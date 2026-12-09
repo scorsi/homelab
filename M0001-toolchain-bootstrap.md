@@ -1,11 +1,11 @@
 ---
 id: M0001
 title: Toolchain bootstrap
-status: proposed
+status: opened
 products: []
 adrs: [SEKKEIZU-ADR-0004, SEKKEIZU-ADR-0005, SEKKEIZU-ADR-0006, SEKKEIZU-ADR-0007, SEKKEIZU-ADR-0008]
 created: 2026-12-09
-opened:
+opened: 2026-12-09
 closed:
 reference-revision:
 ---
