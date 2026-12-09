@@ -4,7 +4,6 @@ title: Secrets — principles that apply before the vault exists
 status: proposed
 importance: structural
 owner: SEKKEIZU
-publication: public
 created: 2026-12-09
 accepted:
 supersedes: []

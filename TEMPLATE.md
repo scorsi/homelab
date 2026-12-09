@@ -4,7 +4,6 @@ title: <decision in a few words>
 status: draft            # draft | proposed | under-review | accepted | rejected | superseded | deprecated
 importance: <required>   # structural | architectural | local | experiment
 owner: <OWNER>
-publication: <required>  # public | private
 created: YYYY-MM-DD
 accepted:                # owner only
 supersedes: []

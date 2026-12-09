@@ -4,7 +4,6 @@ title: Languages, toolchains and cross-language interfaces
 status: proposed
 importance: structural
 owner: SEKKEIZU
-publication: public
 created: 2026-12-09
 accepted:
 supersedes: []

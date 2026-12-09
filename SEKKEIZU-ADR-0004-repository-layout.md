@@ -4,7 +4,6 @@ title: Repository layout — category, domain, project
 status: proposed
 importance: structural
 owner: SEKKEIZU
-publication: public
 created: 2026-12-09
 accepted:
 supersedes: []

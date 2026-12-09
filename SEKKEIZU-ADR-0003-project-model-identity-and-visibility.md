@@ -4,7 +4,6 @@ title: Project model, naming, identity and visibility
 status: proposed
 importance: structural
 owner: SEKKEIZU
-publication: public
 created: 2026-12-09
 accepted:
 supersedes: []

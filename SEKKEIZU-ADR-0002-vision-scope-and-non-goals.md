@@ -4,7 +4,6 @@ title: Vision, scope and non-goals
 status: proposed
 importance: structural
 owner: SEKKEIZU
-publication: public
 created: 2026-12-09
 accepted:
 supersedes: []
@@ -45,8 +44,9 @@ The homelab is powered off. `shosai`, the owner's laptop configured by Nagaya, i
   - compatibility with NixOS, Bazel, Nomad or Kubernetes, or two-way compatibility with Git;
   - abstractions or services split before a need is shown.
 - **Git**: Git is the interim VCS until Kiseki can protect the sources and import their history. After
-  that, Git is **export only**. GitHub is a showcase: never the origin, never a backup, never a
-  dependency.
+  that, Git is **export only**. GitHub is a showcase: never the origin, never the native backup, never a
+  dependency. Until Sekkeizu has its own backups, pushing the `main` and `adr` branches to GitHub
+  serves as an extra off-site copy.
 - **Nagaya**: a reservoir of code and experience. Each product is ported, rewritten or abandoned by an
   explicit decision, when a need arises. No cutover is planned, and Nagaya gets no new development.
 - **Way of working**:

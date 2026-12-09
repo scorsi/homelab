@@ -4,7 +4,6 @@ title: Architecture decision records
 status: proposed
 importance: structural
 owner: SEKKEIZU
-publication: public
 created: 2026-12-09
 accepted:
 supersedes: []
@@ -34,8 +33,6 @@ planned, but decisions must be recorded now.
   - `status`: `draft`, `proposed`, `under-review`, `accepted`, `rejected`, `superseded` or `deprecated`.
   - `importance`: `structural`, `architectural`, `local` or `experiment`. Implementation details get
     no ADR.
-  - `publication`: `public` or `private`. Only an ADR that is both accepted and public may leave the
-    repository.
 - **Authority**: agents write `draft`, `proposed` or `under-review`. Only the owner sets `accepted` or
   `rejected`.
 - **Immutability**: once accepted, only `status`, `superseded-by` and an appended, owner-accepted
@@ -43,6 +40,8 @@ planned, but decisions must be recorded now.
   that `supersedes` it.
 - **Self-contained**: an ADR restates the requirements it applies and keeps its rejected alternatives.
   It never references private or temporary material such as notes or conversations.
+- **Publishable**: every ADR may be published. None contains secrets or private infrastructure data
+  such as addresses, credentials or exploitable security details.
 - **Register**: minor decisions go in the table of [`README.md`](./README.md).
 - **Storage**: ADRs sit flat on the orphan branch `adr`, never merged into `main`. The branch is
   checked out as the `adr/` worktree at the root of `main`, which ignores that directory.
@@ -56,6 +55,7 @@ planned, but decisions must be recorded now.
 - A `SEKKEIZU` prefix for anything that crosses projects: it fills up with local contracts.
 - ADRs on `main`: code changes could also change decisions.
 - Outside any repository: no history, no backup.
+- A `publication: public|private` field: no ADR is private. Private data never belongs in an ADR.
 
 ## Consequences
 
