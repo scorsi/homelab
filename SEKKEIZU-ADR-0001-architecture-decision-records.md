@@ -1,12 +1,12 @@
 ---
 id: SEKKEIZU-ADR-0001
 title: Architecture decision records — naming, ownership, lifecycle and interim storage
-status: proposed
+status: accepted
 importance: structural
 owner: SEKKEIZU
 publication: public
 created: 2026-12-09
-accepted:
+accepted: 2026-12-09
 supersedes: []
 superseded-by:
 related: []
