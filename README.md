@@ -10,6 +10,13 @@ service exists. Naming, ownership and lifecycle rules are set by
 | ID | Title | Status | Importance |
 |---|---|---|---|
 | [SEKKEIZU-ADR-0001](./SEKKEIZU-ADR-0001-architecture-decision-records.md) | Architecture decision records — naming, ownership, lifecycle and interim storage | accepted | structural |
+| [SEKKEIZU-ADR-0002](./SEKKEIZU-ADR-0002-vision-scope-and-non-goals.md) | Vision, scope and non-goals | proposed | structural |
+| [SEKKEIZU-ADR-0003](./SEKKEIZU-ADR-0003-project-model-identity-and-visibility.md) | Project model, naming, identity and visibility | proposed | structural |
+| [SEKKEIZU-ADR-0004](./SEKKEIZU-ADR-0004-repository-layout.md) | Repository layout — category, domain, project | proposed | structural |
+| [SEKKEIZU-ADR-0005](./SEKKEIZU-ADR-0005-languages-and-toolchains.md) | Languages, toolchains and cross-language interfaces | proposed | structural |
+| [SEKKEIZU-ADR-0006](./SEKKEIZU-ADR-0006-bootstrap.md) | Bootstrap of the repository and offline recovery | proposed | structural |
+| [SEKKEIZU-ADR-0007](./SEKKEIZU-ADR-0007-secrets-principles.md) | Secrets — principles that apply before the vault exists | proposed | structural |
+| [SEKKEIZU-ADR-0008](./SEKKEIZU-ADR-0008-definition-of-done.md) | Definition of Done for milestones | proposed | structural |
 
 ## Register of minor decisions
 
@@ -19,3 +26,4 @@ Decisions too small for an ADR. Each entry records its date, owner and source.
 |---|---|---|---|
 | 2026-12-09 | SEKKEIZU | Repository documents are written in English; discussions with the owner are in French. | Owner, 2026-12-09 |
 | 2026-12-09 | SEKKEIZU | Commit and tag signing are disabled in the repository's local Git configuration, because Kiseki will import the history. | Owner, 2026-12-09 |
+| 2026-12-09 | SEKKEIZU | Dandori owns the `BUILD` language and its validation: its ADRs carry the `DANDORI` prefix. | Owner, 2026-12-09 |
