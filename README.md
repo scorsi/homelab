@@ -18,7 +18,7 @@ service exists. Naming, ownership and lifecycle rules are set by
 | [SEKKEIZU-ADR-0006](./SEKKEIZU-ADR-0006-bootstrap.md) | Bootstrap of the repository and offline recovery | accepted | structural |
 | [SEKKEIZU-ADR-0007](./SEKKEIZU-ADR-0007-secrets-principles.md) | Secrets — principles | accepted | structural |
 | [SEKKEIZU-ADR-0008](./SEKKEIZU-ADR-0008-definition-of-done.md) | Definition of Done for milestones | accepted | structural |
-| [KURA-ADR-0001](./KURA-ADR-0001-object-model.md) | Object model, identity and canonical encoding | proposed | architectural |
+| [KURA-ADR-0001](./KURA-ADR-0001-object-model.md) | Object model, identity and canonical encoding | accepted | architectural |
 | [KURA-ADR-0002](./KURA-ADR-0002-durability-and-integrity.md) | Durability, integrity and embedded instances | proposed | architectural |
 
 ## Register of minor decisions
