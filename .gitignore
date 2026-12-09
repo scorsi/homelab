@@ -1,0 +1,6 @@
+# Owner's private working copy of the framing documents; never part of the repository.
+/passation-locale/
+# Worktrees of the orphan `adr`, `docs` and `milestones` branches; their content is versioned on those branches.
+/adr/
+/docs/
+/milestones/
