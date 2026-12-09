@@ -28,4 +28,5 @@ Decisions too small for an ADR. Each entry records its date, owner and source.
 | 2026-12-09 | SEKKEIZU | Commit and tag signing are disabled in the repository's local Git configuration, because Kiseki will import the history. | Owner, 2026-12-09 |
 | 2026-12-09 | SEKKEIZU | Dandori owns the `BUILD` language and its validation: its ADRs carry the `DANDORI` prefix. | Owner, 2026-12-09 |
 | 2026-12-09 | SEKKEIZU | Until Sekkeizu has its own backups, the `main` and `adr` branches are pushed to GitHub as an extra off-site copy. | Owner, 2026-12-09 |
+| 2026-12-09 | SEKKEIZU | Documentation lives on the orphan branch `docs`, checked out as the `docs/` worktree at the root of `main`, the same way as `adr`. | Owner, 2026-12-09 |
 | 2026-12-09 | SEKKEIZU | Initial toolchain pins: Zig 0.17.1 and Nim 2.4.2. They move to the toolchain configuration once it exists. | Owner, 2026-12-09 |
