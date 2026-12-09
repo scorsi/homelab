@@ -9,7 +9,7 @@ service exists. Naming, ownership and lifecycle rules are set by
 
 | ID | Title | Status | Importance |
 |---|---|---|---|
-| [SEKKEIZU-ADR-0001](./SEKKEIZU-ADR-0001-architecture-decision-records.md) | Architecture decision records — naming, ownership, lifecycle and interim storage | proposed | structural |
+| [SEKKEIZU-ADR-0001](./SEKKEIZU-ADR-0001-architecture-decision-records.md) | Architecture decision records — naming, ownership, lifecycle and interim storage | accepted | structural |
 
 ## Register of minor decisions
 
