@@ -1,0 +1,19 @@
+# Working on ADRs as an agent
+
+The repository-wide rules are in `AGENTS.md` on `main` (worktree `../sekkeizu`). Here, the rules of
+[SEKKEIZU-ADR-0001](./SEKKEIZU-ADR-0001-architecture-decision-records.md) apply:
+
+- **Never** set `status: accepted` or `rejected`, and never fill `accepted`. Only the owner does.
+- Never edit the body of an accepted ADR. To change a decision, write a new ADR that `supersedes` it.
+  To clarify one, propose an appended `## Amendment (YYYY-MM-DD)` section for the owner to accept.
+- Name files `<OWNER>-ADR-<NNNN>-<slug>.md`. The owner prefix is the project that must uphold the
+  decision; `SEKKEIZU` is reserved for repository-wide rules. Take the next unused number for that owner,
+  and never reuse one.
+- Start from [`TEMPLATE.md`](./TEMPLATE.md). Every front-matter field is required; write empty values
+  explicitly.
+- Present the credible options fairly, keep the rejected alternatives and their reasons, and cite facts
+  with their source. A proposal is not a fact.
+- Update the index in [`README.md`](./README.md) whenever you add an ADR or change its status.
+- Write no ADR for implementation details. Minor decisions the owner has made go in the register in
+  `README.md`.
+- Commit ADR changes on this branch only, separately from any code change on `main`.
