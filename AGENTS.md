@@ -13,8 +13,10 @@ The repository-wide rules are in `AGENTS.md` on `main`, in the parent directory 
   explicitly.
 - Keep every ADR self-contained. Restate the owner's requirements in its context, and never reference
   private or temporary material such as `passation-locale/`, `PROMPTS.md` or conversation transcripts.
-- Present the credible options fairly, keep the rejected alternatives and their reasons, and cite facts
-  with their source. A proposal is not a fact.
+- Keep ADRs short: about 50 to 80 lines. Write each fact once, in bullets, and leave out narrative.
+  Owners and future agents read them often.
+- Weigh the credible options fairly, keep each rejected alternative with its reason on one line, and
+  cite facts with their source. A proposal is not a fact.
 - Update the index in [`README.md`](./README.md) whenever you add an ADR or change its status.
 - Write no ADR for implementation details. Minor decisions the owner has made go in the register in
   `README.md`.

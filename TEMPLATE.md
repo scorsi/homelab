@@ -6,46 +6,35 @@ importance: <required>   # structural | architectural | local | experiment
 owner: <OWNER>
 publication: <required>  # public | private
 created: YYYY-MM-DD
-accepted:                # filled by the owner only
+accepted:                # owner only
 supersedes: []
 superseded-by:
-related: []              # other ADR ids this one depends on or constrains
+related: []
 ---
 
 # <OWNER>-ADR-<NNNN> — <title>
 
 ## Context
 
-What exists, what was already decided, and the owner's requirements this decision applies, restated
-here so the ADR stands on its own. Cite facts as `revision:path[:lines]`.
-
-## Problem
-
-The question to settle, and why now.
-
-## Options considered
-
-Each credible option, with its advantages, drawbacks and long-term consequences. Do not leave one
-option deliberately underdeveloped.
+The problem, the requirements it applies (restated here), and the relevant facts, cited as
+`revision:path[:lines]`.
 
 ## Decision
 
-What is decided, and why. If it changes an earlier ADR, say so and link it.
+What is decided. Be concise.
+
+## Rejected alternatives
+
+One line per credible option, with the reason it was rejected.
 
 ## Consequences
 
-**Positive**
-
-**Negative**
-
-## Invariants
-
-Properties that must hold, and that a test or review can check.
+The costs and limits this decision accepts.
 
 ## Open questions
 
-What remains open, and at which milestone it will be settled.
+What is deferred, and to which milestone. Omit the section if there is nothing.
 
-## Validation
+## Verification
 
-How compliance is checked: static rule, test, integration scenario, simulation or human review.
+How compliance is checked: invariants, tests, review.

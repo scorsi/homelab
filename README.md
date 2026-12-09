@@ -9,7 +9,7 @@ service exists. Naming, ownership and lifecycle rules are set by
 
 | ID | Title | Status | Importance |
 |---|---|---|---|
-| [SEKKEIZU-ADR-0001](./SEKKEIZU-ADR-0001-architecture-decision-records.md) | Architecture decision records — naming, ownership, lifecycle and interim storage | accepted | structural |
+| [SEKKEIZU-ADR-0001](./SEKKEIZU-ADR-0001-architecture-decision-records.md) | Architecture decision records | proposed | structural |
 | [SEKKEIZU-ADR-0002](./SEKKEIZU-ADR-0002-vision-scope-and-non-goals.md) | Vision, scope and non-goals | proposed | structural |
 | [SEKKEIZU-ADR-0003](./SEKKEIZU-ADR-0003-project-model-identity-and-visibility.md) | Project model, naming, identity and visibility | proposed | structural |
 | [SEKKEIZU-ADR-0004](./SEKKEIZU-ADR-0004-repository-layout.md) | Repository layout — category, domain, project | proposed | structural |

@@ -16,104 +16,57 @@ related: [SEKKEIZU-ADR-0003]
 
 ## Context
 
-The monorepo is expected to hold dozens, and eventually hundreds, of projects at very different levels
-of abstraction. The owner reads history through blame in Neovim, so they want paths that stay stable
-for years. After a long pause, they also want to find a project from its purpose, without remembering
-its name: opening `network/` should show the network projects.
-
-Identity does not depend on paths (SEKKEIZU-ADR-0003), so a move does not break references. Moves
-still disturb history, and they must stay rare.
-
-## Problem
-
-Choose a physical layout that is readable, predictable and stable, and that does not have to classify
-every dimension of a project.
-
-## Options considered
-
-- **Flat `projects/<name>`.** This maximises path stability, but you cannot browse it by purpose
-  without remembering names. Rejected.
-- **By artifact type** (`libraries/`, `services/`, `frontends/`). A project would have to move when its
-  form changes, for example when a library becomes a service. Rejected.
-- **By functional domain only** (`storage/`, `network/`). This mixes levels of abstraction: a CAS
-  primitive, a backup service and a Drive application would all land in `storage/`. Rejected as the
-  top level.
-- **`<category>/<domain>/<project>`, with no product level in between.** Chosen. The category gives the
-  architectural level and the domain gives the purpose.
+The repository will hold up to hundreds of projects at very different levels. The owner reads history
+through blame in Neovim, so paths must stay stable. After a pause, they want to find a project by
+purpose, without remembering its name. Identity does not depend on paths (SEKKEIZU-ADR-0003).
 
 ## Decision
 
-- Projects live at `<category>/<domain>/<project>`. A product is not a directory level:
-  `development/forge/kajiba-server` sits next to the other forge projects.
-- A project is classified by **what it provides**, not by its artifact type and not by its first
-  consumer. A tool that only serves one application lives with that application's domain. A generic
-  capability is classified by its own responsibility.
-- An SDK that follows a product's protocol lives with that product, even when other products consume it.
-- Directories are created only when the current milestone needs them.
-
-### Categories
+- **Layout**: `<category>/<domain>/<project>`. There is no product level: `development/forge/kajiba-server`
+  sits next to the other forge projects.
+- **Classification**: by what a project provides, not by its artifact type nor its first consumer. A
+  product's SDK lives with that product.
+- **Creation**: a directory is created only when the current milestone needs it.
 
 | Category | Responsibility | Status |
 |---|---|---|
-| `foundation/` | Base libraries of the monorepo that projects build on, design included (`foundation/storage/kura`, `foundation/design/nuri`). It does not mean "what a machine needs to boot". | decided |
-| `system/` | Builds, administers and runs the computing environment itself: packages, images, generations, local stores, workload runtime (`system/storage/kuraban`). | decided |
-| `infrastructure/` | Technical services, just above `system/`, that provide capabilities shared by several tools: DNS, proxy, overlay, certificates, secrets, backups, observability, transfers (`infrastructure/network/annai`, `infrastructure/transfer/kairanban`). | decided |
-| `development/` | Designing, building, versioning and publishing software: VCS, build engine, developer interface, forge, registry, editor tooling. | proposed by this ADR |
-| `applications/` | Products for end users: productivity and media. | proposed by this ADR |
+| `foundation/` | Base libraries everything builds on, design included. Not the minimum a machine needs to boot. | decided |
+| `system/` | Building, administering and running the environment: packages, images, generations, local stores, runtime. | decided |
+| `infrastructure/` | Technical services above `system/` shared by several tools: DNS, proxy, overlay, certificates, secrets, backup, observability, transfers. | decided |
+| `development/` | VCS, build engine, developer CLI, forge, registry, editor tooling. | proposed |
+| `applications/` | Products for end users, productivity and media. | proposed |
 
-`foundation/` absorbs what was once considered for a separate `libraries/` category. The two were too
-hard to tell apart after a pause. `components/` was rejected because almost anything is a reusable
-component. `libraries/` was rejected because it describes a form of deliverable, and invites placing
-there SDKs that belong to their products.
-
-### First placements (for the first milestones)
+First placements:
 
 | Project | Path |
 |---|---|
-| Kura (content-addressed storage library) | `foundation/storage/kura` |
-| Kizuna (graph library) | `foundation/graph/kizuna` |
-| Kuraban (local store service) | `system/storage/kuraban` |
-| Kumiki (build engine library) | `development/build/kumiki` |
-| Dandori (developer CLI) | `development/build/dandori` |
+| Kura | `foundation/storage/kura` |
+| Kizuna | `foundation/graph/kizuna` (a generic graph library that Tsutsumi will also use) |
+| Kuraban | `system/storage/kuraban` |
+| Kumiki | `development/build/kumiki` (a library specific to building) |
+| Dandori | `development/build/dandori` |
+| Kairanban | `infrastructure/transfer/kairanban` |
 
-Kumiki is a library, but its responsibility is building software, not a generic primitive: it goes in
-`development/`, not `foundation/`. Kizuna is generic: Tsutsumi will also use it.
+Governance:
 
-Other placements wait until a real project needs them.
+- The root `README.md` lists the domains of each category, one sentence each.
+- A new category needs an ADR. A new domain needs one sentence in that list.
+- A language never justifies a category, and a category never holds a single project.
+- Moves are rare, each in its own commit with no other change.
 
-### Governance
+## Rejected alternatives
 
-- The root `README.md` lists the domains of each category, with one sentence each.
-- A new category requires an ADR. A new domain requires a one-sentence justification in that list.
-- A category never exists only to hold one project, and a language or technology never justifies a
-  category.
-- Moves are exceptional. Each move goes in its own commit, with no other change.
+- Flat `projects/`: nothing can be browsed by purpose.
+- By artifact type: a project would move when its form changes.
+- By domain only: it mixes levels of abstraction.
+- `libraries/`: it names a type of deliverable. `components/`: it applies to everything.
 
 ## Consequences
 
-**Positive**
+Classification stays subjective; the domain list is the reference. The same domain name can appear
+under several categories, for example `storage/`.
 
-- You can browse by purpose (category, then domain) and find a project after a long pause.
-- Paths stay stable as long as a project's responsibility does not fundamentally change.
+## Verification
 
-**Negative**
-
-- Classification is subjective. Two people may place a borderline project differently. The domain list
-  and its sentences are the reference.
-- The same domain name appears under several categories (`storage/` under `foundation/`, `system/` and
-  `infrastructure/`). That is intended: the category tells them apart.
-
-## Invariants
-
-- Every project directory is exactly three levels below the root.
-- No path encodes a product or an artifact type.
-
-## Open questions
-
-- Placement of the other existing and future projects, to be settled when they are needed.
-- Where the configuration of concrete machines and environments lives.
-
-## Validation
-
-A static check in Dandori: every project lies at depth three, under a declared category, in a listed
-domain.
+Dandori checks that every project sits at depth three, under a declared category, in a domain that is
+listed.
