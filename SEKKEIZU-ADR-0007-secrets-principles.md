@@ -1,6 +1,6 @@
 ---
 id: SEKKEIZU-ADR-0007
-title: Secrets — principles that apply before the vault exists
+title: Secrets — principles
 status: proposed
 importance: structural
 owner: SEKKEIZU
@@ -11,16 +11,13 @@ superseded-by:
 related: []
 ---
 
-# SEKKEIZU-ADR-0007 — Secrets: principles that apply before the vault exists
+# SEKKEIZU-ADR-0007 — Secrets: principles
 
 ## Context
 
-Agents read and act on the repository, so secrets must leave it entirely. That includes the encrypted
-ones Nagaya keeps with SOPS and git-crypt (`ab8872b9:platform/features/secrets.nix`). The vault will
-be designed later. Azukari needs one symmetric data key per node, and a restore with `--from-dir`
-needs only that key and a copy of the bucket
-(`ab8872b9:domains/storage/azukari/internal/seal/seal.go:42-88`,
-`ab8872b9:domains/storage/azukari/internal/backup/restore.go:45-68`).
+Agents read and act on the repository, its outputs and its mirrors, so no secret may live there, not
+even encrypted. Secrets have their own lifecycle, separate from code and deployments. The vault must
+never become a prerequisite for its own restoration.
 
 ## Decision
 
@@ -37,9 +34,9 @@ needs only that key and a copy of the bucket
 - **Recovery does not depend on the vault.** The means to restore it are held outside the vault, the
   private network and the control plane, and out of agents' reach. Opening the last-resort backup
   requires the owner to act locally.
-- **Cold-restore keys are kept outside the vault.** For example, Azukari's data key is held as an `age`
-  envelope encrypted to the owner's recovery key.
-- **Nagaya's SOPS and git-crypt material stays in Nagaya.**
+- **Cold-restore keys are kept outside the vault.** A backup that contains the vault can be decrypted
+  without the vault: for example, its data key is held as an envelope encrypted to the owner's
+  recovery key.
 
 ## Rejected alternatives
 
@@ -56,10 +53,9 @@ The vault milestone settles:
 
 - storage and audit;
 - temporary credentials;
-- backup freshness and how backups are triggered (through the local backup client, not the server
-  API);
+- backup freshness and how backups are triggered;
 - the form of the recovery means;
-- the relationship with Hanko identities.
+- the relationship with workload identities and certificates (Hanko).
 
 ## Verification
 

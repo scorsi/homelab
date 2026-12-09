@@ -15,10 +15,9 @@ related: [SEKKEIZU-ADR-0004]
 
 ## Context
 
-Every standalone project carries a Japanese name. In Nagaya, paths were identities: a reorganisation
-rewrote the labels of 148 files, and older commits no longer build
-(`ab8872b9:docs/adr/0002-product-layout.md:96-114,162-207`). Visibility also defaulted to the whole
-product (`ab8872b9:tooling/dandori/dandori-graph/load.go:246-274`).
+Every standalone project carries a Japanese name. Paths change when the repository is reorganised.
+References, history and old revisions must survive those moves. A dependency between projects is a
+contract, and must never be widened or narrowed silently.
 
 ## Decision
 

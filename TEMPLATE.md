@@ -15,8 +15,8 @@ related: []
 
 ## Context
 
-The problem, the requirements it applies (restated here), and the relevant facts, cited as
-`revision:path[:lines]`.
+The problem and the requirements it applies, restated here. Describe the target, not the current state
+or the history that led to it.
 
 ## Decision
 

@@ -15,7 +15,7 @@ service exists. Naming, ownership and lifecycle rules are set by
 | [SEKKEIZU-ADR-0004](./SEKKEIZU-ADR-0004-repository-layout.md) | Repository layout — category, domain, project | proposed | structural |
 | [SEKKEIZU-ADR-0005](./SEKKEIZU-ADR-0005-languages-and-toolchains.md) | Languages, toolchains and cross-language interfaces | proposed | structural |
 | [SEKKEIZU-ADR-0006](./SEKKEIZU-ADR-0006-bootstrap.md) | Bootstrap of the repository and offline recovery | proposed | structural |
-| [SEKKEIZU-ADR-0007](./SEKKEIZU-ADR-0007-secrets-principles.md) | Secrets — principles that apply before the vault exists | proposed | structural |
+| [SEKKEIZU-ADR-0007](./SEKKEIZU-ADR-0007-secrets-principles.md) | Secrets — principles | proposed | structural |
 | [SEKKEIZU-ADR-0008](./SEKKEIZU-ADR-0008-definition-of-done.md) | Definition of Done for milestones | proposed | structural |
 
 ## Register of minor decisions
@@ -27,3 +27,5 @@ Decisions too small for an ADR. Each entry records its date, owner and source.
 | 2026-12-09 | SEKKEIZU | Repository documents are written in English; discussions with the owner are in French. | Owner, 2026-12-09 |
 | 2026-12-09 | SEKKEIZU | Commit and tag signing are disabled in the repository's local Git configuration, because Kiseki will import the history. | Owner, 2026-12-09 |
 | 2026-12-09 | SEKKEIZU | Dandori owns the `BUILD` language and its validation: its ADRs carry the `DANDORI` prefix. | Owner, 2026-12-09 |
+| 2026-12-09 | SEKKEIZU | Until Sekkeizu has its own backups, the `main` and `adr` branches are pushed to GitHub as an extra off-site copy. | Owner, 2026-12-09 |
+| 2026-12-09 | SEKKEIZU | Initial toolchain pins: Zig 0.17.1 and Nim 2.4.2. They move to the toolchain configuration once it exists. | Owner, 2026-12-09 |

@@ -28,20 +28,20 @@ quickly. The first Dandori must be built without Dandori, and Kuraban without a 
   - It builds Kura, Kizuna, Kumiki and Dandori with the native tools: `zig`, and `nim` with `zig cc`.
     Kura is used embedded, so no Kuraban is needed.
   - It uses its pinned archives only, never tools from the host's `PATH` beyond the base system.
-  - Neither nixpkgs, flakes nor any Sekkeizu service is needed.
+  - No external package manager (Nix included) and no Sekkeizu service is needed.
 - **Handoff criterion**: for a revision and a platform, the Dandori that the bootstrap produces
   rebuilds every target of that revision from a clean workspace, itself included.
-- **Offline recovery**: a separate, later exercise. A prepared kit is verified, and a tampered kit is
-  refused before it runs. Then a VM with no network and no cache builds and tests the first foundation.
-  The compilers are not rebuilt. The kit's format, its trust root and when the exercise runs are
-  decided at that point.
-- **Development host**: tools on `shosai` come from its Nagaya configuration. The bootstrap does not
-  rely on them.
+- **Offline recovery**: a separate exercise. A prepared kit is verified, and a tampered kit is refused
+  before it runs. Then a VM with no network and no cache builds and tests the foundations. The
+  compilers are not rebuilt.
+- **Development host**: whatever tools a developer's machine provides, the bootstrap does not rely on
+  them.
 
 ## Rejected alternatives
 
 - Fully offline from the start: it forces a kit format before any component exists.
-- Toolchains from nixpkgs: it brings back the dependency Sekkeizu is leaving.
+- Toolchains provided by an external package manager: Sekkeizu would depend on that manager to
+  rebuild itself.
 
 ## Consequences
 
@@ -50,6 +50,7 @@ the recovery exercise is run.
 
 ## Open questions
 
+- Format and trust root of the recovery kit, and how often the exercise runs.
 - Rebuilding versus installing a host image.
 - Enrolling a new node versus restoring a lost one.
 - Supported architectures.
