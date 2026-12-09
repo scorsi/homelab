@@ -1,11 +1,11 @@
 ---
 id: SEKKEIZU-ADR-0006
 title: Bootstrap of the repository and offline recovery
-status: proposed
+status: accepted
 importance: structural
 owner: SEKKEIZU
 created: 2026-12-09
-accepted:
+accepted: 2026-12-09
 supersedes: []
 superseded-by:
 related: [SEKKEIZU-ADR-0005]
@@ -25,7 +25,7 @@ quickly. The first Dandori must be built without Dandori, and Kuraban without a 
   - It starts from a clean Linux. No distribution is imposed, and no Sekkeizu component is installed.
   - It may download inputs that are declared, pinned and verified. An input that fails verification is
     refused before use.
-  - It builds Kura, Kizuna, Kumiki and Dandori with the native tools: `zig`, and `nim` with `zig cc`.
+  - It builds Kura, Kumiki and Dandori with the native tools: `zig`, and `nim` with `zig cc`.
     Kura is used embedded, so no Kuraban is needed.
   - It uses its pinned archives only, never tools from the host's `PATH` beyond the base system.
   - No external package manager (Nix included) and no Sekkeizu service is needed.

@@ -1,11 +1,11 @@
 ---
 id: SEKKEIZU-ADR-0007
 title: Secrets — principles
-status: proposed
+status: accepted
 importance: structural
 owner: SEKKEIZU
 created: 2026-12-09
-accepted:
+accepted: 2026-12-09
 supersedes: []
 superseded-by:
 related: []

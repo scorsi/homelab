@@ -1,11 +1,11 @@
 ---
 id: SEKKEIZU-ADR-0003
 title: Project model, naming, identity and visibility
-status: proposed
+status: accepted
 importance: structural
 owner: SEKKEIZU
 created: 2026-12-09
-accepted:
+accepted: 2026-12-09
 supersedes: []
 superseded-by:
 related: [SEKKEIZU-ADR-0004]
@@ -24,7 +24,8 @@ contract, and must never be widened or narrowed silently.
 - **Project**: one main implementation language and normally one main artifact. Several binaries are
   acceptable for tightly coupled roles, as in Kekkai. A library can be a project without being a daemon.
 - **Product**: a family of sibling projects prefixed with its name (`kajiba-server`, `kajiba-ui`).
-  Each member declares its product in its own `BUILD`; there is no central list.
+  Each member declares its product in its own `BUILD`; there is no central list. All members share
+  one layer and one domain (SEKKEIZU-ADR-0004).
   - `dandori build <product>` builds every member, reusing compatible results.
   - Installation is a separate step that selects artifacts.
 - **Install from a revision**: internal components carry no version of their own. A generation records
@@ -57,7 +58,6 @@ historical snapshots.
 
 ## Open questions
 
-- Label syntax (`//@:target` is only a suggestion), settled in DANDORI-ADR-0001.
 - What happens to an alias when its project is renamed.
 - Platforms and variants.
 

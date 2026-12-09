@@ -1,11 +1,11 @@
 ---
 id: SEKKEIZU-ADR-0008
 title: Definition of Done for milestones
-status: proposed
+status: accepted
 importance: structural
 owner: SEKKEIZU
 created: 2026-12-09
-accepted:
+accepted: 2026-12-09
 supersedes: []
 superseded-by:
 related: [SEKKEIZU-ADR-0002]

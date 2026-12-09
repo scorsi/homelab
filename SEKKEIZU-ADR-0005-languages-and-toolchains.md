@@ -1,11 +1,11 @@
 ---
 id: SEKKEIZU-ADR-0005
 title: Languages, toolchains and cross-language interfaces
-status: proposed
+status: accepted
 importance: structural
 owner: SEKKEIZU
 created: 2026-12-09
-accepted:
+accepted: 2026-12-09
 supersedes: []
 superseded-by:
 related: [SEKKEIZU-ADR-0006]
@@ -22,7 +22,7 @@ because it is slow to build and heavy on disk.
 ## Decision
 
 - **Roles**:
-  - Zig: primitives, storage, execution and system tools (Kura, Kizuna, Kumiki, Kuraban, Ibuki).
+  - Zig: primitives, storage, execution and system tools (Kura, Kumiki, Kuraban, Ibuki).
   - Nim: CLIs and the upper layer (Dandori; candidate for Tsutsumi and Kumitate).
   - Go, Rust or Elixir: services that justify them, never in the bootstrap path.
   - TypeScript: frontends and their SSR only.

@@ -1,11 +1,11 @@
 ---
 id: SEKKEIZU-ADR-0002
 title: Vision, scope and non-goals
-status: proposed
+status: accepted
 importance: structural
 owner: SEKKEIZU
 created: 2026-12-09
-accepted:
+accepted: 2026-12-09
 supersedes: []
 superseded-by:
 related: [SEKKEIZU-ADR-0008]
@@ -24,7 +24,7 @@ the system itself, orchestration, services, and the applications used every day.
 
 - **Purpose**: a vertically integrated personal platform that provides:
   - native version control (Kiseki);
-  - build and cache (Kizuna, Kumiki, Kura, Dandori);
+  - build and cache (Kumiki, Kura, Dandori);
   - packages and its own Linux systems (Tsutsumi, Daichi, Kumitate, Ibuki);
   - orchestration, forge and CI (Kajiba);
   - network, storage, data, secrets and observability services;
