@@ -1,11 +1,11 @@
 ---
 id: SEKKEIZU-ADR-0001
 title: Architecture decision records
-status: proposed
+status: accepted
 importance: structural
 owner: SEKKEIZU
 created: 2026-12-09
-accepted:
+accepted: 2026-12-09
 supersedes: []
 superseded-by:
 related: []
@@ -30,10 +30,10 @@ planned, but decisions must be recorded now.
 - **Single owner**: a decision belongs to the project that must uphold it, usually the contract's
   provider. Other projects link to it in `related` and never copy it.
 - **Front matter**: every field of [`TEMPLATE.md`](./TEMPLATE.md) is required.
-  - `status`: `draft`, `proposed`, `under-review`, `accepted`, `rejected`, `superseded` or `deprecated`.
+  - `status`: `draft`, `proposed`, `accepted`, `rejected`, `superseded` or `deprecated`.
   - `importance`: `structural`, `architectural`, `local` or `experiment`. Implementation details get
     no ADR.
-- **Authority**: agents write `draft`, `proposed` or `under-review`. Only the owner sets `accepted` or
+- **Authority**: agents write `draft` or `proposed`. Only the owner sets `accepted` or
   `rejected`.
 - **Immutability**: once accepted, only `status`, `superseded-by` and an appended, owner-accepted
   `## Amendment (YYYY-MM-DD)` section may change. To change the substance of a decision, write a new ADR

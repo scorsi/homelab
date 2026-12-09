@@ -1,7 +1,7 @@
 ---
 id: <OWNER>-ADR-<NNNN>
 title: <decision in a few words>
-status: draft            # draft | proposed | under-review | accepted | rejected | superseded | deprecated
+status: draft            # draft | proposed | accepted | rejected | superseded | deprecated
 importance: <required>   # structural | architectural | local | experiment
 owner: <OWNER>
 created: YYYY-MM-DD
