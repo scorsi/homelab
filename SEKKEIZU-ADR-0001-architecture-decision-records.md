@@ -10,17 +10,19 @@ accepted:
 supersedes: []
 superseded-by:
 related: []
-framing: ["§41", "§42", "§43", "§44", "§121", "§126", "§127", "§128"]
 ---
 
 # SEKKEIZU-ADR-0001 — Architecture decision records
 
 ## Context
 
-Sekkeizu's design decisions must outlive any single conversation. The framing asks that a new agent
-can recover the vision, the accepted decisions, the rejected alternatives and the open questions from
-the documentation alone (§126). It also asks that the decisions applying to a given code revision stay
-identifiable (§41), and that no agent-written decision counts as accepted without the owner (§42).
+Sekkeizu's design decisions must outlive any single conversation. The owner requires that:
+
+- a new agent can recover the vision, the accepted decisions, the rejected alternatives and the open
+  questions from the documentation alone;
+- the decisions that applied to a given code revision stay identifiable;
+- no decision written by an agent counts as accepted until the owner accepts it;
+- only material explicitly marked for publication reaches the public mirror.
 
 The long-term plan is a dedicated ADR service, separate from the VCS and authoritative for decisions.
 A CLI would let you read them without a checkout. That service does not exist yet, and decisions must
@@ -98,8 +100,6 @@ empty value must be written explicitly (`[]` or nothing after the colon):
   Implementation details get no ADR.
 - `publication`: `public` or `private`. The value is required. Only `public` ADRs that are accepted may
   ever be projected outside the repository.
-- `framing`: the sections of the owner's framing document that the decision keeps, refines, rejects or
-  defers.
 
 ### Lifecycle and authority
 
@@ -110,8 +110,9 @@ empty value must be written explicitly (`[]` or nothing after the colon):
     sections may change;
   - an amendment clarifies a decision without changing it, and the owner must accept it too;
   - changing the substance of a decision takes a new ADR that `supersedes` the old one.
-- An ADR records what it keeps, refines, rejects or defers, and why. It also keeps the alternatives
-  it rejected.
+- An ADR is self-contained. It restates in its context the owner's requirements it applies, and
+  never relies on private or temporary documents such as design notes or conversation transcripts.
+  It keeps the alternatives it rejected and the reasons for rejecting them.
 - Minor decisions that do not deserve an ADR go in the register table of [`README.md`](./README.md),
   with their date, owner and source.
 

@@ -10,14 +10,14 @@ accepted:                # filled by the owner only
 supersedes: []
 superseded-by:
 related: []              # other ADR ids this one depends on or constrains
-framing: []              # framing sections it keeps, refines, rejects or defers, e.g. ["§21"]
 ---
 
 # <OWNER>-ADR-<NNNN> — <title>
 
 ## Context
 
-What exists, what was already decided, and the facts that matter (cite `revision:path[:lines]`).
+What exists, what was already decided, and the owner's requirements this decision applies, restated
+here so the ADR stands on its own. Cite facts as `revision:path[:lines]`.
 
 ## Problem
 
@@ -30,7 +30,7 @@ option deliberately underdeveloped.
 
 ## Decision
 
-What is decided. Say what it keeps, refines, rejects or defers from the framing, and why.
+What is decided, and why. If it changes an earlier ADR, say so and link it.
 
 ## Consequences
 

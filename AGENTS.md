@@ -11,6 +11,8 @@ The repository-wide rules are in `AGENTS.md` on `main`, in the parent directory 
   and never reuse one.
 - Start from [`TEMPLATE.md`](./TEMPLATE.md). Every front-matter field is required; write empty values
   explicitly.
+- Keep every ADR self-contained. Restate the owner's requirements in its context, and never reference
+  private or temporary material such as `passation-locale/`, `PROMPTS.md` or conversation transcripts.
 - Present the credible options fairly, keep the rejected alternatives and their reasons, and cite facts
   with their source. A proposal is not a fact.
 - Update the index in [`README.md`](./README.md) whenever you add an ADR or change its status.
