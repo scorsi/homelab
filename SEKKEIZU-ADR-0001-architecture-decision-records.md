@@ -17,8 +17,8 @@ related: []
 
 Decisions must outlive conversations. A new agent must be able to recover them, with their rejected
 alternatives, from the documentation alone. The decisions that applied to a revision must stay
-identifiable. No agent-written decision is accepted without the owner. A dedicated ADR service is
-planned, but decisions must be recorded now.
+identifiable. No agent-written decision is accepted without the owner. The storage below holds until a
+dedicated ADR service replaces it.
 
 ## Decision
 
@@ -51,7 +51,7 @@ planned, but decisions must be recorded now.
 ## Rejected alternatives
 
 - A global sequence: ownership is not visible.
-- Per-project directories, as in Nagaya: the ADRs move with the code, and a partial checkout hides them.
+- Per-project directories: the ADRs move with the code, and a partial checkout hides them.
 - A `SEKKEIZU` prefix for anything that crosses projects: it fills up with local contracts.
 - ADRs on `main`: code changes could also change decisions.
 - Outside any repository: no history, no backup.
