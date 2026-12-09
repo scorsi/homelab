@@ -1,6 +1,6 @@
 # Working on ADRs as an agent
 
-The repository-wide rules are in `AGENTS.md` on `main` (worktree `../sekkeizu`). Here, the rules of
+The repository-wide rules are in `AGENTS.md` on `main`, in the parent directory `..`. Here, the rules of
 [SEKKEIZU-ADR-0001](./SEKKEIZU-ADR-0001-architecture-decision-records.md) apply:
 
 - **Never** set `status: accepted` or `rejected`, and never fill `accepted`. Only the owner does.

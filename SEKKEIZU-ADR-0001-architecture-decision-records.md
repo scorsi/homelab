@@ -118,7 +118,8 @@ empty value must be written explicitly (`[]` or nothing after the colon):
 ### Interim storage
 
 - ADRs live flat at the root of the orphan branch `adr` of the Sekkeizu repository, checked out as the
-  worktree `../sekkeizu-adr`. The branch is never merged into `main`.
+  worktree `adr/` at the root of the `main` worktree. `main` ignores that directory, so code and
+  decisions are visible from a single editor session. The branch is never merged into `main`.
 - **Applicability.**
   - A new change follows the ADRs accepted at the head of `adr`.
   - To explain or reproduce an old revision, read the ADRs accepted on `adr` at that revision's date.
