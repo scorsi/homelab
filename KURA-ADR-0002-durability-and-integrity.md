@@ -1,11 +1,11 @@
 ---
 id: KURA-ADR-0002
 title: On-disk instance, durability and integrity
-status: proposed
+status: accepted
 importance: architectural
 owner: KURA
 created: 2026-12-09
-accepted:
+accepted: 2026-12-09
 supersedes: []
 superseded-by:
 related: [KURA-ADR-0001, SEKKEIZU-ADR-0006, SEKKEIZU-ADR-0008]
