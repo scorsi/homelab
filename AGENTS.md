@@ -12,7 +12,8 @@ The repository-wide rules are in `AGENTS.md` on `main`, in the parent directory 
 - Start from [`TEMPLATE.md`](./TEMPLATE.md). Every front-matter field is required; write empty values
   explicitly.
 - Keep every ADR self-contained. Restate the owner's requirements in its context, and never reference
-  private or temporary material such as `passation-locale/`, `PROMPTS.md` or conversation transcripts.
+  private or temporary material such as `passation-locale/` or conversation transcripts.
+- When an ADR formalises an item of [`BACKLOG.md`](./BACKLOG.md), remove that item from the backlog.
 - Describe the target, not the path to it. Leave out the current state of machines, the pinned
   versions, the previous repositories and dated facts: they become false. Put temporary arrangements in
   the register of `README.md`, and pinned versions in the configuration.

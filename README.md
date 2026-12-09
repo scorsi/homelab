@@ -3,7 +3,8 @@
 This orphan branch, `adr`, holds Sekkeizu's architecture decision records until the dedicated ADR
 service exists. Naming, ownership and lifecycle rules are set by
 [SEKKEIZU-ADR-0001](./SEKKEIZU-ADR-0001-architecture-decision-records.md). New ADRs start from
-[`TEMPLATE.md`](./TEMPLATE.md).
+[`TEMPLATE.md`](./TEMPLATE.md). Decisions the owner has made but that have no ADR yet are listed in
+[`BACKLOG.md`](./BACKLOG.md).
 
 ## Index
 
