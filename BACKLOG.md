@@ -13,6 +13,10 @@ installed VM.
 
 ## KURA / KURABAN
 
+- Collection: the mechanism (a sweep that is safe against concurrent writes) belongs to the Kura library.
+  The policy (what to keep, when to run) belongs to each consumer and to Kuraban.
+  - Roots are named, durable files that hold an id. Pins are anonymous and last as long as an operation.
+  - Operations take a shared `flock` and the sweep takes an exclusive one. The two never coexist.
 - Kuraban garbage-collects on a timer and under disk pressure, even when no client is running. It may
   evict cache that is declared recoverable and unreachable objects. It respects Ibuki's roots and
   operations in progress. When space is still short, it reports the shortage rather than sacrificing a
