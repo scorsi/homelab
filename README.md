@@ -16,4 +16,5 @@ the `adr` branch.
 
 | ID | Title | Products | Status |
 |---|---|---|---|
-| [M0001](./M0001-kura-store-and-bootstrap.md) | Kura store and its bootstrap | KURA | proposed |
+| [M0001](./M0001-toolchain-bootstrap.md) | Toolchain bootstrap | — | proposed |
+| [M0002](./M0002-kura-store.md) | Kura store | KURA | proposed |
