@@ -34,3 +34,4 @@ Decisions too small for an ADR. Each entry records its date, owner and source.
 | 2026-12-09 | SEKKEIZU | Documentation lives on the orphan branch `docs`, checked out as the `docs/` worktree at the root of `main`, the same way as `adr`. | Owner, 2026-12-09 |
 | 2026-12-09 | SEKKEIZU | Kizuna is not a project for now. Graph logic stays inside its consumers: the action graph in Kumiki, reference traversal in Kura, the target graph in Dandori. The name is reserved. | Owner, 2026-12-09 |
 | 2026-12-09 | SEKKEIZU | Initial toolchain pins: Zig 0.17.1 and Nim 2.4.2. They move to the toolchain configuration once it exists. | Owner, 2026-12-09 |
+| 2026-12-09 | SEKKEIZU | Milestone entries and their evidence live on the orphan branch `milestones`, checked out as the `milestones/` worktree at the root of `main`, until the forge exists. Only the owner opens and closes a milestone. | Owner, 2026-12-09 |
