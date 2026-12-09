@@ -1,11 +1,11 @@
 ---
 id: KURA-ADR-0001
 title: Object model, identity and canonical encoding
-status: proposed
+status: accepted
 importance: architectural
 owner: KURA
 created: 2026-12-09
-accepted:
+accepted: 2026-12-09
 supersedes: []
 superseded-by:
 related: [SEKKEIZU-ADR-0005, KURA-ADR-0002]
