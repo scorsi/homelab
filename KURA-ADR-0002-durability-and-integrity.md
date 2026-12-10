@@ -27,7 +27,10 @@ service. The on-disk layout must be able to evolve without an old binary misread
     allowed storage encodings).
   - Creation requires every value. Opening an unknown layout version, or a configuration the binary does not
     support, fails.
-- **Layout**: one file per object under `objects/<two hex digits>/<id>`, and in-progress writes in `tmp/`.
+- **Layout**: one file per object under `objects/<kind>/<two hex digits>/<id>`, and in-progress writes in
+  `tmp/`.
+  - The kind is part of the location: a blob can hold the exact canonical bytes of a tree or node, and so
+    have the same id. Each typed object stays independently publishable and verifiable.
   - An object file is a storage header (magic, encoding tag) followed by the stored bytes.
   - The `none` encoding stores the canonical bytes as is. Every other encoding is defined by its own ADR.
 - **Publication**:
@@ -46,7 +49,7 @@ service. The on-disk layout must be able to evolve without an old binary misread
   a mismatch at its end, and the caller discards what it received.
 - **Corruption**: a hash, size or decoding mismatch is a hard error that names the object. Kura never
   rewrites or deletes a corrupt object silently.
-- **Verify command**:
+- **Verification**, an operation of the library:
   - It checks every object's hash, size, decoding and references.
   - It reports corruption, missing references and leftover temporary files, and fails if it finds any.
   - It quarantines only when asked.
