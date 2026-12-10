@@ -1,12 +1,12 @@
 ---
 id: M0001
 title: Toolchain bootstrap
-status: opened
+status: closed
 products: []
 adrs: [SEKKEIZU-ADR-0004, SEKKEIZU-ADR-0005, SEKKEIZU-ADR-0006, SEKKEIZU-ADR-0007, SEKKEIZU-ADR-0008]
 created: 2026-12-09
 opened: 2026-12-09
-closed:
+closed: 2026-12-10
 reference-revision:
 ---
 
@@ -100,6 +100,17 @@ use the exact `bootstrap/tools/update` invocation in `bootstrap/README.md` on `m
 
 ## Evidence
 
+Review follow-up (`f1751d0`, NixOS 26.05, Linux 6.18.66 x86_64):
+
+- `bootstrap/tests/check "$W" "$MINISIGN"` passed on the tree committed as `f1751d0`.
+  `authenticated_release_identity` rejected valid signatures with the wrong version, wrong
+  platform or missing filename. `interrupted_cache_and_retry` and `interrupted_pin_and_retry`
+  killed the command before and after the cache rename, initial pin rename and pin exchange.
+  Each retry succeeded; the visible cache was absent or complete and neither pin file pair was mixed.
+- `bootstrap/tools/update "$W/official" zig-x86_64-linux "$MINISIGN" "$U.minisig" "$U" &&
+  git diff --exit-code HEAD -- bootstrap/pins` verified the official release including the signed
+  filename, exit 0 with no diff (`U` as below).
+
 After the toolchain strategy split, on NixOS 26.05, Linux 6.18.66 x86_64, using the explicit
 scratch directory `W`, release URL `U` and verifier `MINISIGN` as in the original run below:
 
@@ -141,6 +152,9 @@ scratch directory. `MINISIGN` was the absolute path resolved inside `nix shell n
 None identified against the applicable decisions.
 
 ## Known limitations
+
+- `SIGKILL` can leave a `.pin.*` directory in `bootstrap/pins/`. It is not active and need not
+  be removed before retry. Manual cleanup and power-loss limits are documented in `bootstrap/README.md`.
 
 - No clean Linux machine or VM is available. The bootstrap is checked on the owner's workstation, with a
   `PATH` restricted to the prerequisites.
