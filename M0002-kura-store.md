@@ -70,18 +70,22 @@ Out:
 
 | Invariant | Source | Check |
 |---|---|---|
-| An id is the BLAKE3-256 of the canonical bytes; a blob id is the plain hash of its content | KURA-ADR-0001 | *test name* |
-| `encode(decode(b)) == b`; every non-canonical input is rejected | KURA-ADR-0001 | *test name* |
-| Unix metadata other than the executable bit never changes a tree id | KURA-ADR-0001 | *test name* |
-| Nothing is acknowledged unless it is durable | KURA-ADR-0002 | *test name* |
-| A tree or node never references a missing object | KURA-ADR-0002 | *test name* |
-| A crash leaves only temporary files, never an invalid object | KURA-ADR-0002 | *test name* |
-| No bytes are returned as valid unless verified | KURA-ADR-0002 | *test name* |
-| Corruption is reported with the object's id and never repaired silently | KURA-ADR-0002 | *test name* |
+| An id is the BLAKE3-256 of the canonical bytes; a blob id is the plain hash of its content | KURA-ADR-0001 | `canonical vectors in the format document and official blob hashes`; `disk vector and file and stream publication agree across buffer boundaries` |
+| `encode(decode(b)) == b`; every non-canonical input is rejected | KURA-ADR-0001 | `strict decoder rejects malformed fields, truncation and trailing bytes`; `bounded mutation fuzz of a mixed tree and an ordered node`; `fuzz arbitrary and mutated structured bytes round trip exactly when accepted` |
+| Unix metadata other than the executable bit never changes a tree id | KURA-ADR-0001 | `filesystem import identity and materialization preserve only tree metadata`; `filesystem names are opaque single components`; `entry type executable bit and symlink target affect identity` |
+| Nothing is acknowledged unless it is durable | KURA-ADR-0002 | `injected failures never acknowledge and retries survive reopening`; `each post-link directory failure forces a full durable dedup retry under exclusion`; `overlapping_process_writers` |
+| A tree or node never references a missing object | KURA-ADR-0002 | `typed paths separate equal bytes and require children before publication`; `a linked child from an interrupted writer must cross every barrier before a parent is published` |
+| A crash leaves only temporary files, never an invalid object | KURA-ADR-0002 | `seeded_sigkill_during_publication` (initially valid store) |
+| No bytes are returned as valid unless verified | KURA-ADR-0002 | `matching digest does not conceal malformed structured bytes`; `corrupt blob and tree are diagnosed quarantined and repaired on retry` |
+| Corruption is reported with the object's id and never repaired silently | KURA-ADR-0002 | `flipped_blob_tree_and_dedup_repair`; `dedup_rechecks_old_corrupt_copy`; `explicit_quarantine_and_missing_reference`; `repair preserves evidence before unlink and can retry either quarantine barrier` |
+| Closure opens no blobs and returns exactly the reachable typed references | KURA-ADR-0001 | `closure of a shared graph contains exactly the reachable typed references without opening blobs`; `reopened store traverses both kinds of an identical canonical byte sequence` |
+| Only the declared instance configuration and layout are accepted | KURA-ADR-0002 | `creation and opening require the exact declared configuration` |
 
 ## Bootstrap
 
-To be written by the implementation: the exact command, on top of M0001's.
+From the clone root, run `bootstrap/tools/kura "$work" zig-x86_64-linux`, with a private
+work directory outside the clone. The command reuses M0001's checksum, extraction and smoke
+procedure. It prints the absolute CLI path. See `bootstrap/README.md` on `main`.
 
 ## Demonstration
 
@@ -94,12 +98,48 @@ To be written by the implementation: the exact command, on top of M0001's.
 
 ## Evidence
 
+At `bc3bb91` on NixOS 26.05, Linux 6.18.66 x86_64, from a clean local clone:
+`bootstrap/tests/kura-replay "$W/work"` (fresh external `W`), exit 0.
+
+- Restricted `PATH`: M0001 verified the archive and passed its smoke test. The step
+  built the library and CLI, linked and executed a C ABI known-answer test, passed
+  all 25 Zig tests, and matched the CLI's empty-blob digest. The compiler calls
+  and optimization modes are in `bc3bb91:bootstrap/tools/kura`.
+- The five process groups passed, including eight overlapping writers and 32
+  `SIGKILL`/reopen checks. Seeds (delay in microseconds = seed modulo 8000):
+  `42890 43755 60448 56505 20870 37783 1340 60165 10434 643 12696 56721
+  18750 17327 44340 41053 3834 58139 62480 24425 5622 44231 49708 34485
+  14898 44211 5000 49729 38830 11999 9252 65037`. Actual OS scheduling is not deterministic.
+- The source tree was `tree,701,b3:cf2cdb39541a253af0ac920a02f21116b8bcf4b2a5d269ddffe53f85f2d36ae6`.
+  Both materializations matched by `diff -r --no-dereference` and mode checks;
+  touching files preserved the tree reference. Corrupting the blob for `kura.zig`
+  made read and verify fail with its id. Republishing restored the original bytes and verify passed.
+- Both caches existed inside the work directory, the fake `zig` was unused,
+  the external sentinel HOME/TMPDIR remained empty and the clone's status stayed clean.
+  These observable checks do not constitute a filesystem sandbox.
+
+The implementation, format vectors and test sources are at `bc3bb91:foundation/storage/kura`;
+the acceptance replay is at `bc3bb91:bootstrap/tests/kura-replay`.
+
 ## Divergences
+
+- KURA-ADR-0002 at `7426c1a` specifies `objects/<shard>/<id>`. A blob can contain
+  the exact canonical bytes of a tree or node and both typed objects have the same id.
+  Checking by magic alone would treat some opaque blobs as objects with outgoing edges.
+  The owner approved `objects/<kind>/<shard>/<id>` for M0002. This changes placement only;
+  ids and references retain KURA-ADR-0001 semantics. The design branch still needs to record
+  the approved correction. The reopened-store test exercises coexistence and verification.
 
 ## Known limitations
 
 - `SIGKILL` tests do not simulate power loss. Durability across power failure is argued from the
   publication protocol, not proven.
 - Linux x86_64 only. KURA-ADR-0001's behaviour on case-insensitive filesystems is not tested.
+- No build file: the Dandori build language has not been designed. The bootstrap invokes Zig directly.
+- The unprivileged run covered mtime, hard links and modes; the conditional real `chown` assertion
+  did not execute. The filesystem adapter requires Linux `/proc/self/fd`. A failed materialization
+  may leave a partial destination. A failed create may leave an incomplete instance directory.
+- Mutation fuzzing is bounded (2,048 seeded mutations plus malformed fixtures); no long-running
+  coverage-guided fuzz campaign is claimed.
 
 ## Review
