@@ -133,7 +133,7 @@ None identified against the applicable decisions.
 - The update procedure relies on a `minisign` provided by the host. That is acceptable because an update
   is an explicit action by the owner, not part of the bootstrap.
 - Linux x86_64 only.
-- No `BUILD` file: the language is undecided. The smoke check calls Zig directly.
+- No build file: the language is undecided. The smoke check calls Zig directly.
 - Pin replacement needs GNU coreutils with `mv --exchange --no-copy` and a compatible filesystem.
 - Restricted `PATH`, cache locations, unused external HOME/TMPDIR and Git status are observable
   containment checks, not a filesystem sandbox or a system-call trace.
