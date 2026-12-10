@@ -101,7 +101,8 @@ procedure. It prints the absolute library path. Pass its containing directory to
 ## Evidence
 
 **Revision mapping.** The history of `main` was rewritten on 2026-12-10. Evidence below that cites an
-earlier hash refers to the pre-rewrite history, where intermediate revisions were squashed.
+earlier hash refers to the pre-rewrite history, which is no longer kept and whose intermediate
+revisions were squashed.
 `093130a`, the final pre-rewrite state, has the same tree as `3cb0259` except for `AGENTS.md`, which
 gained the commit convention. `git diff --stat 093130a 3cb0259` lists only that file. Later
 rewrites the same day edited only commit messages; the trees are unchanged.
