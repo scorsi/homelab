@@ -73,11 +73,11 @@ Out:
 | An id is the BLAKE3-256 of the canonical bytes; a blob id is the plain hash of its content | KURA-ADR-0001 | `canonical vectors in the format document and official blob hashes`; `disk vector and file and stream publication agree across buffer boundaries` |
 | `encode(decode(b)) == b`; every non-canonical input is rejected | KURA-ADR-0001 | `strict decoder rejects malformed fields, truncation and trailing bytes`; `bounded mutation fuzz of a mixed tree and an ordered node`; `fuzz arbitrary and mutated structured bytes round trip exactly when accepted` |
 | Unix metadata other than the executable bit never changes a tree id | KURA-ADR-0001 | `filesystem import identity and materialization preserve only tree metadata`; `filesystem names are opaque single components`; `entry type executable bit and symlink target affect identity` |
-| Nothing is acknowledged unless it is durable | KURA-ADR-0002 | `injected failures never acknowledge and retries survive reopening`; `each post-link directory failure forces a full durable dedup retry under exclusion`; `overlapping_process_writers` |
+| Nothing is acknowledged unless it is durable | KURA-ADR-0002 | `injected failures never acknowledge and retries survive reopening`; `each post-link directory failure forces a full durable dedup retry`; `overlapping_process_writers` |
 | A tree or node never references a missing object | KURA-ADR-0002 | `typed paths separate equal bytes and require children before publication`; `a linked child from an interrupted writer must cross every barrier before a parent is published` |
 | A crash leaves only temporary files, never an invalid object | KURA-ADR-0002 | `seeded_sigkill_during_publication` (initially valid store) |
 | No bytes are returned as valid unless verified | KURA-ADR-0002 | `matching digest does not conceal malformed structured bytes`; `corrupt blob and tree are diagnosed quarantined and repaired on retry` |
-| Corruption is reported with the object's id and never repaired silently | KURA-ADR-0002 | `flipped_blob_tree_and_dedup_repair`; `dedup_rechecks_old_corrupt_copy`; `explicit_quarantine_and_missing_reference`; `repair preserves evidence before unlink and can retry either quarantine barrier` |
+| Corruption is reported with the object's id and never repaired silently | KURA-ADR-0002 | `flipped_blob_tree_and_dedup_repair`; `dedup_rechecks_old_corrupt_copy`; `explicit_quarantine_and_missing_reference`; `atomic quarantine preserves evidence and can retry either directory barrier`; `competing_repairs_preserve_one_damaged_copy` |
 | Closure opens no blobs and returns exactly the reachable typed references | KURA-ADR-0001 | `closure of a shared graph contains exactly the reachable typed references without opening blobs`; `reopened store traverses both kinds of an identical canonical byte sequence` |
 | Only the declared instance configuration and layout are accepted | KURA-ADR-0002 | `creation and opening require the exact declared configuration` |
 
@@ -98,6 +98,17 @@ procedure. It prints the absolute library path. Pass its containing directory to
 6. Republish the original content: the verify command passes.
 
 ## Evidence
+
+At `093130a` on NixOS 26.05, Linux 6.18.66 x86_64, from a clean local clone:
+`bootstrap/tests/build-replay "$W/work"`, `foundation/storage/kura/tests/check "$run"`
+(restricted test PATH), and `foundation/storage/kura/tests/source-replay "$cli" "$W/work"`
+all passed. 26 Zig tests, C fixture, six process groups, unchanged clone status.
+Eight repairers returned the same reference; only one CLI reported the quarantine and
+the single preserved file matched the damaged bytes. A deterministic stale-observer
+test covered the interleaving after a healthy replacement was published. All 32 crash
+seeds replayed. Verification now takes no locks and does not provide a snapshot while
+writers run. Only the CLI selects terminal streams; the embedded caller owns its
+diagnostic writer and optional quarantine callback.
 
 At `17680c3` on NixOS 26.05, Linux 6.18.66 x86_64, from a clean local clone:
 `bootstrap/tests/build-replay "$W/work"` passed on the M0001 prerequisite PATH,
