@@ -83,7 +83,7 @@ Out:
 
 ## Bootstrap
 
-From the clone root, run `bootstrap/tools/kura "$work" zig-x86_64-linux`, with a private
+From the clone root, run `bootstrap/tools/build "$work" zig-x86_64-linux`, with a private
 work directory outside the clone. The command reuses M0001's checksum, extraction and smoke
 procedure. It prints the absolute CLI path. See `bootstrap/README.md` on `main`.
 
@@ -97,6 +97,16 @@ procedure. It prints the absolute CLI path. See `bootstrap/README.md` on `main`.
 6. Republish the original content: the verify command passes.
 
 ## Evidence
+
+After separating the library, CLI and C fixture at `9d1b154`, on NixOS 26.05,
+Linux 6.18.66 x86_64, `bootstrap/tests/build-replay "$W/work"` exited 0 from a
+fresh local clone. All 25 Zig tests, the C fixture, five process groups (including
+eight writers and the same 32 kill seeds listed below), source replay and bootstrap
+isolation checks passed. The library's `src/` tree imported as
+`tree,497,b3:27d79b2b222154475bebebe461ddb9daf326b8df9540537998528fe146ee552c`.
+The internal recipe is `9d1b154:bootstrap/steps/kura.sh`. The separate executable
+imports `src/kura.zig` as a named Zig module; the C export exists only in
+`9d1b154:foundation/storage/kura/tests/c-abi/adapter.zig`.
 
 At `bc3bb91` on NixOS 26.05, Linux 6.18.66 x86_64, from a clean local clone:
 `bootstrap/tests/kura-replay "$W/work"` (fresh external `W`), exit 0.
