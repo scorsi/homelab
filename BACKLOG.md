@@ -37,6 +37,9 @@ installed VM.
   and returns output references or errors. It does not interpret repository changes.
 - Dandori owns the evictable action-key-to-result index. A successful execution is provisional until
   Dandori validates the attempt. Kumiki does not need the action key to return the outputs.
+- A consumer's action key includes the references of the outputs it consumes, not the action keys
+  that produced them. If a rebuilt producer yields the same consumed output, Dandori records the
+  new producer key and reuses the consumer result when its other inputs match and the result is available.
 - When building from a live workspace, Dandori watches inputs and glob membership from before
   discovery and hashing until it receives the result. A relevant change or loss of watch coverage
   prevents it from reporting success or publishing the cache entry for that attempt.
