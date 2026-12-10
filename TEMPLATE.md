@@ -1,7 +1,7 @@
 ---
 id: M<NNNN>
 title: <what the milestone delivers, in a few words>
-status: proposed         # proposed | open | closed | abandoned
+status: proposed         # proposed | opened | closed | abandoned
 products: []
 adrs: []                 # ADRs the implementation must follow
 created: YYYY-MM-DD

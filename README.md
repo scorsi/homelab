@@ -8,8 +8,8 @@ the `adr` branch.
 - **Name**: `M<NNNN>-<slug>.md`. Numbers follow the order of the path, across all products. A number
   is never reused.
 - **Products**: the `products` field lists every product the milestone delivers or changes.
-- **Status**: `proposed` → `open` → `closed`, or `abandoned`. Agents write `proposed` entries. Only the
-  owner sets `open`, `closed` or `abandoned`, and fills the matching date.
+- **Status**: `proposed` → `opened` → `closed`, or `abandoned`. Agents write `proposed` entries. Only the
+  owner sets `opened`, `closed` or `abandoned`, and fills the matching date.
 - New entries start from [`TEMPLATE.md`](./TEMPLATE.md).
 
 ## Index

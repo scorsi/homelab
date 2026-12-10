@@ -2,9 +2,9 @@
 
 The repository-wide rules are in `AGENTS.md` on `main`, in the parent directory `..`.
 
-- **Never** set `status` to `open`, `closed` or `abandoned`, and never fill `opened` or `closed`. Only
+- **Never** set `status` to `opened`, `closed` or `abandoned`, and never fill `opened` or `closed`. Only
   the owner does.
-- Once an entry is `open`, do not change its goal, scope or acceptance criteria. Propose the change to
+- Once an entry is `opened`, do not change its goal, scope or acceptance criteria. Propose the change to
   the owner instead.
 - An entry applies ADRs and never decides. When work reveals a missing or wrong decision, record it under
   *Divergences* and report it. Never work around an accepted ADR.
