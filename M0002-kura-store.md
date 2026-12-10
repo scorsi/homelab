@@ -166,3 +166,40 @@ the acceptance replay is at `bc3bb91:bootstrap/tests/kura-replay`.
   coverage-guided fuzz campaign is claimed.
 
 ## Review
+
+Separate review on 2026-12-10, by the design-session agent, which did not write the implementation.
+
+Replay at `17680c3`, from a fresh clone, on `shosai` (NixOS 26.05, Linux 6.18.66 x86_64), using the
+commands under *Evidence*. Work directories were outside the clone.
+
+- `bootstrap/tests/build-replay`: exit 0, `libkura.a` built, and
+  `PASS bootstrap_isolation_and_containment`.
+- `foundation/storage/kura/tests/check` on the restricted `PATH`: exit 0. All 25 Zig tests passed, and
+  so did the five process groups, including `seeded_sigkill_during_publication` with 32 seeds.
+- `foundation/storage/kura/tests/source-replay`: both groups passed. The source tree id
+  `b3:b58fe6e8…97cc` matches the implementer's, and `git status` stayed clean.
+
+Code reading of `src/store.zig` and `docs/store.md` at `17680c3` confirms the publication protocol of
+KURA-ADR-0002: temporary file, file sync, non-replacing `link`, directory syncs, then acknowledgement.
+It also confirms verification of an existing copy on deduplication, with quarantine before unlink, and
+verified reads.
+
+Findings, for the owner to decide:
+
+1. **Undeclared divergence: locking.**
+   - The milestone's scope excludes locks, and KURA-ADR-0002 relies on idempotent, non-replacing
+     publication rather than locks.
+   - The implementation takes an exclusive `flock` on the instance for every publication, and a shared
+     one for every read (`docs/store.md`, *Publication and recovery*).
+   - Publication streams and hashes the whole blob while holding the exclusive lock. All writers, in
+     threads and processes alike, are serialised, and readers wait.
+   - This is correct, but it is a design choice the entry does not list. It would serialise parallel
+     build actions in the next milestone.
+2. **The library writes to `stderr`.** `publish` prints the quarantine message with `std.debug.print`
+   (`src/store.zig:278`). The implementer reported this as well. An embedded library should return the
+   event to its caller.
+3. **The cost of syncing children.** Publishing a tree or node syncs five directories per direct child.
+   This is correct, but it is unmeasured for large trees.
+
+The two declared divergences (criterion 1 and the typed object layout) still need the owner's decision,
+recorded in the entry and in KURA-ADR-0002 respectively.
