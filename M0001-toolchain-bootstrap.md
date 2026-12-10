@@ -80,15 +80,15 @@ Out:
 | No tool from the host's `PATH` is used beyond the listed prerequisites | SEKKEIZU-ADR-0006 | `fallback_and_isolation`, `release_smoke_isolation_and_containment` |
 | A pin changes only after the upstream signature has been verified | SEKKEIZU-ADR-0005 | `signature_failure_preserves_pins`; signed release reproduction |
 | Every choice is explicit: work directory, `minisign`, URLs | Repository rules | `explicit_inputs_and_prerequisites` |
-| The bootstrap writes only inside its work directory | SEKKEIZU-ADR-0006 | `release_smoke_isolation_and_containment`; inspect `bootstrap/fetch` and `bootstrap/common.sh` for destinations |
+| The bootstrap writes only inside its work directory | SEKKEIZU-ADR-0006 | `release_smoke_isolation_and_containment`; inspect `bootstrap/tools/common.sh` and `bootstrap/toolchains/zig/strategy.sh` for destinations |
 
 ## Bootstrap
 
 On x86_64 Linux with POSIX `sh`, coreutils, `curl` with HTTPS, `tar` and `xz`, set `work` to a
-private directory outside the clone and run `bootstrap/fetch "$work"`. Expect `archive.tar.xz: OK`,
+private directory outside the clone and run `bootstrap/tools/fetch "$work" zig-x86_64-linux`. Expect `archive.tar.xz: OK`,
 one passing test and `Zig: .../zig/zig`. No compiler or package manager is required on `PATH`.
 Replay steps 1–2 below with `bootstrap/tests/replay "$work"` from a clean clone. For step 3,
-use the exact `bootstrap/update` invocation in `bootstrap/README.md` on `main`.
+use the exact `bootstrap/tools/update` invocation in `bootstrap/README.md` on `main`.
 
 ## Demonstration
 
@@ -99,6 +99,20 @@ use the exact `bootstrap/update` invocation in `bootstrap/README.md` on `main`.
    files.
 
 ## Evidence
+
+After the toolchain strategy split, on NixOS 26.05, Linux 6.18.66 x86_64, using the explicit
+scratch directory `W`, release URL `U` and verifier `MINISIGN` as in the original run below:
+
+- `7e434ff`: `bootstrap/tests/replay "$W/demo"` from a clean local clone passed, including the
+  real Zig test, rejection of the corrupted cache and unchanged Git status.
+- `7e434ff`: `bootstrap/tools/update "$W/update" zig-x86_64-linux "$MINISIGN" "$U.minisig" "$U" &&
+  git diff --exit-code HEAD -- bootstrap/pins` verified the signature and exited 0 with no diff.
+- `7e434ff`: the fixture key generator refused to overwrite the copied public key. `85d3783`
+  changed only `bootstrap/tests/check` to copy strategy code without the release key. At that
+  revision `bootstrap/tests/check "$W/fixtures" "$MINISIGN"` exited 0 (five PASS groups),
+  including rejection of an unknown pin by both commands and an omitted pin by fetch.
+
+Original implementation:
 
 Implementation and interface: `c51becf:bootstrap/{fetch,update,common.sh,README.md}` on `main`.
 The fixture suite (`c51becf:bootstrap/tests/check`) and release demonstration
