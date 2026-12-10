@@ -214,3 +214,23 @@ Findings, for the owner to decide:
 
 The two declared divergences (criterion 1 and the typed object layout) still need the owner's decision,
 recorded in the entry and in KURA-ADR-0002 respectively.
+
+Follow-up on 2026-12-10, after `093130a`:
+
+- **Replay** at `093130a` from a fresh clone, with the same commands and platform: all checks exit 0.
+  - `build-replay` passes.
+  - All 26 Zig tests pass, along with six process groups. The new group is
+    `competing_repairs_preserve_one_damaged_copy`; `seeded_sigkill_during_publication` again runs 32
+    seeds.
+  - Both source-replay groups pass, and `git status` stays clean.
+- **Finding 1 is resolved.** Publication takes no lock.
+  - Quarantine moves the damaged name with `renameat2(RENAME_NOREPLACE)` to a destination derived from the
+    damaged inode. A stale concurrent repairer therefore finds that destination taken, and cannot move a
+    good replacement away.
+  - This protocol is now Linux-specific. A macOS port needs an equivalent exclusive rename.
+- **Finding 2 is resolved.** `src/` no longer prints. Quarantine is reported through `store.repaired`
+  and an optional callback.
+- **Typed object layout.** It is now recorded in KURA-ADR-0002, by an in-place edit at the owner's
+  request.
+- **Criterion 1** still states the original wording. The owner's decision is that the bootstrap builds
+  only the library, and that the CLI is part of the test kit.
