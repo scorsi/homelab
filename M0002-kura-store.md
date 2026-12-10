@@ -1,12 +1,12 @@
 ---
 id: M0002
 title: Kura store
-status: opened
+status: closed
 products: [KURA]
 adrs: [SEKKEIZU-ADR-0003, SEKKEIZU-ADR-0004, SEKKEIZU-ADR-0005, SEKKEIZU-ADR-0006, SEKKEIZU-ADR-0008, KURA-ADR-0001, KURA-ADR-0002]
 created: 2026-12-09
-opened: 2026-12-09
-closed:
+opened: 2026-12-10
+closed: 2026-12-10
 reference-revision: 3cb0259
 ---
 
