@@ -33,7 +33,7 @@ installed VM.
 - An action key ("can this result be reused?") is distinct from a content identifier ("do I have these
   bytes?").
 - *Owner's orientation, to confirm when the first language with third-party dependencies enters the
-  build:* `BUILD` is authoritative, and native manifests are generated outside the VCS.
+  build:* the build files are authoritative, and native manifests are generated outside the VCS.
 
 ## TSUTSUMI / DAICHI / KUMITATE
 

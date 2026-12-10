@@ -29,7 +29,7 @@ Decisions too small for an ADR. Each entry records its date, owner and source.
 |---|---|---|---|
 | 2026-12-09 | SEKKEIZU | Repository documents are written in English; discussions with the owner are in French. | Owner, 2026-12-09 |
 | 2026-12-09 | SEKKEIZU | Commit and tag signing are disabled in the repository's local Git configuration, because Kiseki will import the history. | Owner, 2026-12-09 |
-| 2026-12-09 | SEKKEIZU | Dandori owns the `BUILD` language and its validation: its ADRs carry the `DANDORI` prefix. | Owner, 2026-12-09 |
+| 2026-12-09 | SEKKEIZU | Dandori owns the build language, its files and their validation: its ADRs carry the `DANDORI` prefix. | Owner, 2026-12-09 |
 | 2026-12-09 | SEKKEIZU | Until Sekkeizu has its own backups, the `main` and `adr` branches are pushed to GitHub as an extra off-site copy. | Owner, 2026-12-09 |
 | 2026-12-09 | SEKKEIZU | Documentation lives on the orphan branch `docs`, checked out as the `docs/` worktree at the root of `main`, the same way as `adr`. | Owner, 2026-12-09 |
 | 2026-12-09 | SEKKEIZU | Kizuna is not a project for now. Graph logic stays inside its consumers: the action graph in Kumiki, reference traversal in Kura, the target graph in Dandori. The name is reserved. | Owner, 2026-12-09 |

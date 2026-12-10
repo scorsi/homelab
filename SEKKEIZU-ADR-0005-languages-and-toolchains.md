@@ -27,7 +27,7 @@ Some nodes are small (a VPS, a router), and media clients need rich, streaming w
   - **Zig**, no runtime: the bootstrap path, `foundation` and `system` (primitives, storage, build
     execution, sandboxing, generations, local stores), lightweight system agents, native desktop
     applications. Owner of the C ABI.
-  - **Racket**, languages: the `BUILD` language, package recipes, configuration and test scenarios,
+  - **Racket**, languages: Dandori's build language, package recipes, configuration and test scenarios,
     and their evaluators (Dandori, Tsutsumi). Racket evaluates; nothing a host needs at boot or
     during recovery runs on it.
   - **Go**, I/O-bound network services whose needs its standard library covers (TLS servers,
@@ -55,7 +55,7 @@ Some nodes are small (a VPS, a router), and media clients need rich, streaming w
   - `zig cc` is the only C toolchain.
   - Upgrades are explicit.
   - A rule declares the toolchain it needs; the configuration provides the implementation. No version
-    appears in `BUILD`. The current pins are recorded in the toolchain configuration.
+    appears in a build file. The current pins are recorded in the toolchain configuration.
   - Third-party packages from language registries are pinned and verified. A build never resolves
     against a registry.
 - **In-process interface**: a C ABI, statically linked first. A hand-maintained C header is the
@@ -95,19 +95,19 @@ Some nodes are small (a VPS, a router), and media clients need rich, streaming w
 
 ## Open questions
 
-- Dandori in Racket, for its first milestone: a compiled executable that reads `BUILD` sources
+- Dandori in Racket, for its first milestone: a compiled executable that reads build files
   itself (never compiled files found beside them) and evaluates them in a restricted `#lang` that
   rejects `require`, I/O, the clock, `#reader` and other languages. Still to settle: a time and
-  memory bound per evaluation, a cache of compiled `BUILD` files keyed by content, and the interface
+  memory bound per evaluation, a cache of compiled build files keyed by content, and the interface
   with Kumiki (Racket FFI or protobuf).
 - How native manifests (`Cargo.toml`, `go.mod`, `mix.exs`, `package.json`) and third-party lockfiles
-  relate to `BUILD`: settled when the first language with third-party dependencies enters the build.
+  relate to build files: settled when the first language with third-party dependencies enters the build.
   Bazel, Buck2 and Pants let the native tool resolve versions, then import that resolution one way.
 
 ## Verification
 
 - The bootstrap needs only the pinned archives.
 - An ABI test suite runs on Linux.
-- No `BUILD` file contains a toolchain version.
+- No build file contains a toolchain version.
 - Dandori rejects a `foundation` or `system` target that depends on a Rust target.
 - Each project's ADR names its language and the criterion it meets; review checks it.

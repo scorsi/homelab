@@ -56,7 +56,7 @@ First placements:
 | Nuri | `foundation/design/nuri` |
 | Kuraban | `system/storage/kuraban` |
 | Kumiki | `system/build/kumiki` (the build engine, driven by Dandori and Tsutsumi) |
-| Dandori | `system/build/dandori` (the `BUILD` language, the target graph and the build command) |
+| Dandori | `system/build/dandori` (the build language, the target graph and the build command) |
 | Tsutsumi | `system/build/tsutsumi` (package recipes and their preparation) |
 | Kairanban | `infrastructure/transfer/kairanban` |
 

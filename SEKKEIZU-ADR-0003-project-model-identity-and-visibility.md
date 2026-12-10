@@ -24,7 +24,7 @@ contract, and must never be widened or narrowed silently.
 - **Project**: one main implementation language and normally one main artifact. Several binaries are
   acceptable for tightly coupled roles, as in Kekkai. A library can be a project without being a daemon.
 - **Product**: a family of sibling projects prefixed with its name (`kajiba-server`, `kajiba-ui`).
-  Each member declares its product in its own `BUILD`; there is no central list. All members share
+  Each member declares its product in its own build file; there is no central list. All members share
   one layer and one domain (SEKKEIZU-ADR-0004).
   - `dandori build <product>` builds every member, reusing compatible results.
   - Installation is a separate step that selects artifacts.
@@ -53,7 +53,7 @@ contract, and must never be widened or narrowed silently.
 
 ## Consequences
 
-`BUILD` files are more verbose. Dandori builds the name index on every evaluation, including on
+Build files are more verbose. Dandori builds the name index on every evaluation, including on
 historical snapshots.
 
 ## Open questions
