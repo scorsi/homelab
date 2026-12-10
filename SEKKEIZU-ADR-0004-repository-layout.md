@@ -41,8 +41,8 @@ Layers, from lowest to highest:
 - **Dependency rule**: a project depends only on projects of its own layer or of lower layers, both for
   code and at run time. A few exceptions are expected. Each one is named and justified in the ADR of
   the project that needs it.
-- **Rebuild rule**: being built by a tool is not a dependency on it, but everything needed to rebuild
-  `foundation/` and `system/` sits in those two layers. No exception applies to this rule.
+- **Rebuild rule**: being built by a tool is not a dependency on it, but no project outside
+  `foundation/` and `system/` is needed to rebuild them. No exception applies to this rule.
 - **Third-party packages**: `packages/<name>/` holds the recipes of software from outside the monorepo:
   a shell, Git, a terminal, a desktop environment or a toolchain. System compositions select them for
   an image or a generation. They are not projects: no Japanese name, no layer or domain. Tsutsumi
