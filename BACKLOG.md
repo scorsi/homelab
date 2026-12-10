@@ -32,9 +32,8 @@ installed VM.
   - change only a test, and observe that nothing independent of it is recompiled.
 - An action key ("can this result be reused?") is distinct from a content identifier ("do I have these
   bytes?").
-- Dandori resolves declarations and globs, compares the base and head graphs for `affected`, and
-  plans the action dependencies. Kumiki executes the requested actions, respecting those dependencies,
-  and returns output references or errors. It does not interpret repository changes.
+- Dandori resolves declarations and globs and compares the base and head graphs for `affected`.
+  The executor contract is proposed in [KUMIKI-ADR-0001](./KUMIKI-ADR-0001-action-execution.md).
 - Dandori owns the evictable action-key-to-result index. A successful execution is provisional until
   Dandori validates the attempt. Kumiki does not need the action key to return the outputs.
 - A consumer's action key includes the references of the outputs it consumes, not the action keys
