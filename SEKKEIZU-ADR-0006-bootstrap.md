@@ -1,11 +1,11 @@
 ---
 id: SEKKEIZU-ADR-0006
 title: Bootstrap of the repository and offline recovery
-status: proposed
+status: accepted
 importance: structural
 owner: SEKKEIZU
 created: 2026-12-09
-accepted:
+accepted: 2026-12-10
 supersedes: []
 superseded-by:
 related: [SEKKEIZU-ADR-0005]
@@ -30,7 +30,7 @@ quickly. The first Dandori must be built without Dandori, and Kuraban without a 
   - It uses its pinned archives only, never tools from the host's `PATH` beyond the base system.
     Each toolchain it fetches runs on a clean Linux without a distribution-specific loader or
     library.
-  - No external package manager (Nix included) and no Sekkeizu service is needed.
+  - No external package manager and no Sekkeizu service is needed.
 - **Handoff criterion**: for a revision and a platform, the Dandori that the bootstrap produces
   rebuilds every target of that revision from a clean workspace, itself included.
 - **Offline recovery**: a separate exercise. A prepared kit is verified, and a tampered kit is refused

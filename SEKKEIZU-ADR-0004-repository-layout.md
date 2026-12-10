@@ -1,11 +1,11 @@
 ---
 id: SEKKEIZU-ADR-0004
 title: Repository layout — layer, domain, project
-status: proposed
+status: accepted
 importance: structural
 owner: SEKKEIZU
 created: 2026-12-09
-accepted:
+accepted: 2026-12-10
 supersedes: []
 superseded-by:
 related: [SEKKEIZU-ADR-0003, SEKKEIZU-ADR-0006]

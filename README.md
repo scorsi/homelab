@@ -13,9 +13,9 @@ service exists. Naming, ownership and lifecycle rules are set by
 | [SEKKEIZU-ADR-0001](./SEKKEIZU-ADR-0001-architecture-decision-records.md) | Architecture decision records | accepted | structural |
 | [SEKKEIZU-ADR-0002](./SEKKEIZU-ADR-0002-vision-scope-and-non-goals.md) | Vision, scope and non-goals | accepted | structural |
 | [SEKKEIZU-ADR-0003](./SEKKEIZU-ADR-0003-project-model-identity-and-visibility.md) | Project model, naming, identity and visibility | accepted | structural |
-| [SEKKEIZU-ADR-0004](./SEKKEIZU-ADR-0004-repository-layout.md) | Repository layout — layer, domain, project | proposed | structural |
-| [SEKKEIZU-ADR-0005](./SEKKEIZU-ADR-0005-languages-and-toolchains.md) | Languages, toolchains and cross-language interfaces | proposed | structural |
-| [SEKKEIZU-ADR-0006](./SEKKEIZU-ADR-0006-bootstrap.md) | Bootstrap of the repository and offline recovery | proposed | structural |
+| [SEKKEIZU-ADR-0004](./SEKKEIZU-ADR-0004-repository-layout.md) | Repository layout — layer, domain, project | accepted | structural |
+| [SEKKEIZU-ADR-0005](./SEKKEIZU-ADR-0005-languages-and-toolchains.md) | Languages, toolchains and cross-language interfaces | accepted | structural |
+| [SEKKEIZU-ADR-0006](./SEKKEIZU-ADR-0006-bootstrap.md) | Bootstrap of the repository and offline recovery | accepted | structural |
 | [SEKKEIZU-ADR-0007](./SEKKEIZU-ADR-0007-secrets-principles.md) | Secrets — principles | accepted | structural |
 | [SEKKEIZU-ADR-0008](./SEKKEIZU-ADR-0008-definition-of-done.md) | Definition of Done for milestones | accepted | structural |
 | [KURA-ADR-0001](./KURA-ADR-0001-object-model.md) | Object model, identity and canonical encoding | accepted | architectural |

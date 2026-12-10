@@ -1,11 +1,11 @@
 ---
 id: SEKKEIZU-ADR-0005
 title: Languages, toolchains and cross-language interfaces
-status: proposed
+status: accepted
 importance: structural
 owner: SEKKEIZU
-created: 2026-12-10
-accepted:
+created: 2026-12-09
+accepted: 2026-12-10
 supersedes: []
 superseded-by:
 related: [SEKKEIZU-ADR-0004, SEKKEIZU-ADR-0006]
