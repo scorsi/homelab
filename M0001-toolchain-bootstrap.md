@@ -7,7 +7,7 @@ adrs: [SEKKEIZU-ADR-0004, SEKKEIZU-ADR-0005, SEKKEIZU-ADR-0006, SEKKEIZU-ADR-000
 created: 2026-12-09
 opened: 2026-12-09
 closed: 2026-12-10
-reference-revision:
+reference-revision: 494f4c9
 ---
 
 # M0001 — Toolchain bootstrap
@@ -99,6 +99,12 @@ use the exact `bootstrap/tools/update` invocation in `bootstrap/README.md` on `m
    files.
 
 ## Evidence
+
+**Revision mapping.** The history of `main` was rewritten on 2026-12-10. Evidence below that cites an
+earlier hash refers to the pre-rewrite history, where intermediate revisions were squashed.
+`f1751d0`, the final pre-rewrite state, has the same tree as `494f4c9` except for `AGENTS.md`, which
+gained the commit convention. `git diff --stat f1751d0 494f4c9` lists only that file. *Review* records a
+replay at `494f4c9`.
 
 Review follow-up (`f1751d0`, NixOS 26.05, Linux 6.18.66 x86_64):
 
@@ -201,3 +207,12 @@ Findings, all minor, for the owner to decide:
    under `bootstrap/pins/`.
 
 The reviewer found no divergence from the applicable ADRs.
+
+Replay at the rewritten reference `494f4c9` on 2026-12-10, from a fresh clone, on the same platform:
+
+- `bootstrap/tests/check "$W/fixtures" "$MINISIGN"` exited 0 with eight PASS groups, including
+  `authenticated_release_identity`, `interrupted_cache_and_retry` and `interrupted_pin_and_retry`.
+  Both earlier findings are therefore resolved.
+- `bootstrap/tests/replay "$W/demo"` exited 0 with `PASS release_smoke_isolation_and_containment`.
+- `bootstrap/tools/update` for Zig 0.17.1 exited 0, `git diff --exit-code -- bootstrap/pins` showed no
+  diff, and `git status` was clean.

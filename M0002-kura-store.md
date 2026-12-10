@@ -7,7 +7,7 @@ adrs: [SEKKEIZU-ADR-0003, SEKKEIZU-ADR-0004, SEKKEIZU-ADR-0005, SEKKEIZU-ADR-000
 created: 2026-12-09
 opened: 2026-12-09
 closed:
-reference-revision:
+reference-revision: 05cb790
 ---
 
 # M0002 — Kura store
@@ -99,6 +99,12 @@ procedure. It prints the absolute library path. Pass its containing directory to
 6. Republish the original content: the verify command passes.
 
 ## Evidence
+
+**Revision mapping.** The history of `main` was rewritten on 2026-12-10. Evidence below that cites an
+earlier hash refers to the pre-rewrite history, where intermediate revisions were squashed.
+`093130a`, the final pre-rewrite state, has the same tree as `05cb790` except for `AGENTS.md`, which
+gained the commit convention. `git diff --stat 093130a 05cb790` lists only that file. *Review* records
+a replay at `05cb790`.
 
 At `093130a` on NixOS 26.05, Linux 6.18.66 x86_64, from a clean local clone:
 `bootstrap/tests/build-replay "$W/work"`, `foundation/storage/kura/tests/check "$run"`
@@ -235,3 +241,9 @@ Follow-up on 2026-12-10, after `093130a`:
   request.
 - **Criterion 1** still states the original wording. The owner's decision is that the bootstrap builds
   only the library, and that the CLI is part of the test kit.
+
+Replay at the rewritten reference `05cb790` on 2026-12-10, from a fresh clone, on the same platform:
+
+- `build-replay` passed.
+- All 26 Zig tests and the six process groups passed, including 32 `SIGKILL` seeds.
+- Both source-replay groups passed, and `git status` was clean.
