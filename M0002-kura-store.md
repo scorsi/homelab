@@ -85,7 +85,8 @@ Out:
 
 From the clone root, run `bootstrap/tools/build "$work" zig-x86_64-linux`, with a private
 work directory outside the clone. The command reuses M0001's checksum, extraction and smoke
-procedure. It prints the absolute CLI path. See `bootstrap/README.md` on `main`.
+procedure. It prints the absolute library path. Pass its containing directory to
+`foundation/storage/kura/tests/check "$run"` for CLI construction and milestone tests.
 
 ## Demonstration
 
@@ -97,6 +98,14 @@ procedure. It prints the absolute CLI path. See `bootstrap/README.md` on `main`.
 6. Republish the original content: the verify command passes.
 
 ## Evidence
+
+At `17680c3` on NixOS 26.05, Linux 6.18.66 x86_64, from a clean local clone:
+`bootstrap/tests/build-replay "$W/work"` passed on the M0001 prerequisite PATH,
+producing `libkura.a` and checking that `kura-cli` was absent. Separately,
+`foundation/storage/kura/tests/check "$run"` passed on the restricted Kura test PATH:
+25 Zig tests (including the vectors from `docs/canonical.md`), C fixture and all
+five process groups. `foundation/storage/kura/tests/source-replay "$cli" "$W/work"`
+passed both groups; Git status remained clean.
 
 After separating the library, CLI and C fixture at `9d1b154`, on NixOS 26.05,
 Linux 6.18.66 x86_64, `bootstrap/tests/build-replay "$W/work"` exited 0 from a
@@ -133,6 +142,10 @@ the acceptance replay is at `bc3bb91:bootstrap/tests/kura-replay`.
 
 ## Divergences
 
+- At the owner's direction, the CLI and acceptance tests are a separate verification
+  command, rather than routine bootstrap outputs as originally specified in criterion 1.
+  The routine Kura step builds only the embedded library. The owner can align the criterion
+  with this build/verification split during review.
 - KURA-ADR-0002 at `7426c1a` specifies `objects/<shard>/<id>`. A blob can contain
   the exact canonical bytes of a tree or node and both typed objects have the same id.
   Checking by magic alone would treat some opaque blobs as objects with outgoing edges.
