@@ -46,8 +46,9 @@ Out:
 
 ## Acceptance criteria
 
-1. **Build step.** The bootstrap step builds the library and the CLI, runs every test, and exits 0. It
-   uses only the toolchain fetched by M0001.
+1. **Build step.** The bootstrap step builds the embedded library with the toolchain fetched by M0001, and
+   exits 0. A separate verification command builds the test kit (CLI and fixtures) with the same
+   toolchain, runs every test, and exits 0.
 2. **Isolation and containment.** M0001's criteria on host isolation and containment also hold for this
    step.
 3. **Direct compiler calls.** Zig is invoked directly (`build-lib`, `build-exe`, `test`) with explicit
