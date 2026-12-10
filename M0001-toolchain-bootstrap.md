@@ -153,3 +153,37 @@ None identified against the applicable decisions.
   containment checks, not a filesystem sandbox or a system-call trace.
 
 ## Review
+
+Separate review on 2026-12-10, by the design-session agent, which did not write the implementation.
+It covered the evidence, the scripts and the replay.
+
+Replay at `85d3783`, from a fresh clone, on `shosai` (NixOS 26.05, Linux 6.18.66 x86_64). The work
+directories were outside the clone, and minisign 0.12 came from `nix shell nixpkgs#minisign`.
+
+- `bootstrap/tests/check "$W/fixtures" "$MINISIGN"`: exit 0, five PASS groups.
+- `bootstrap/tests/replay "$W/demo"`: exit 0. The real Zig 0.17.1 smoke test passed, the corrupted cache
+  was refused with `archive checksum mismatch`, and
+  `PASS release_smoke_isolation_and_containment`.
+- `bootstrap/tools/update "$W/update" zig-x86_64-linux "$MINISIGN" "$url.minisig" "$url"`: exit 0 with
+  `Signature and comment signature verified`. `git diff --exit-code -- bootstrap/pins` showed no diff,
+  and `git status` was clean.
+
+Code reading of `bootstrap/tools/common.sh` and `bootstrap/toolchains/zig/strategy.sh` at `85d3783`:
+
+- Archives, cached ones included, are checked against the pin before extraction.
+- Only the extracted compiler runs, with explicit caches, `HOME` and `TMPDIR` under the run directory.
+- Optimisation modes are explicit, the work directory must lie outside the checkout, and no defaults
+  were found.
+- The evidence spans `c51becf`, `7e434ff` and `85d3783`. Between `7e434ff` and `85d3783`, only
+  `bootstrap/tests/check` changes, so the replay above covers the proposed revision.
+
+Findings, all minor, for the owner to decide:
+
+1. `update` does not compare minisign's trusted comment (`file:…`) with the requested archive name. Any
+   other release signed with the same key would be accepted under the URL being pinned. The risk is low,
+   because the update is attended and prints the comment.
+2. DoD item 4: corruption is tested, but interrupting a cache write or a pin publication is not. Both rely
+   on atomic `mv` and were not exercised by a kill test. A killed `update` can leave a `.pin.*` directory
+   under `bootstrap/pins/`.
+
+The reviewer found no divergence from the applicable ADRs.
