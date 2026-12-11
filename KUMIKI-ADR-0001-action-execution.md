@@ -30,10 +30,11 @@ related: [SEKKEIZU-ADR-0004, SEKKEIZU-ADR-0005, KURA-ADR-0001, KURA-ADR-0002]
   execution environment. It does not choose a host compiler or inherit undeclared build settings.
 - Kumiki drives Zig directly (`build-lib`, `build-exe`, `test`, or `zig cc` for C). A `build.zig`
   generated for editor tooling is not a build input.
-- On success Kumiki returns the references of the declared outputs stored in Kura. A failed
-  command or a missing declared output is an execution error, not a successful result.
-- Execution does not publish an action-key-to-result association. The caller can reject an attempt
-  after it ran successfully; doing so never deletes immutable objects that others may reference.
+- After the command succeeds and all declared outputs are present, Kumiki stores them in Kura
+  and returns their references as a **provisional execution result**. Only Dandori may validate
+  the attempt and publish the action-key-to-result association.
+- A failed command or a missing declared output is an execution error. Rejecting a provisional
+  result does not delete its objects from Kura.
 
 ## Rejected alternatives
 
