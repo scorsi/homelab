@@ -30,20 +30,6 @@ installed VM.
   - build Kura and run its tests;
   - run again with identical inputs and observe reuse;
   - change only a test, and observe that nothing independent of it is recompiled.
-- An action key ("can this result be reused?") is distinct from a content identifier ("do I have these
-  bytes?").
-- Dandori compares the base and head graphs for `affected`.
-  The executor contract is defined in [KUMIKI-ADR-0001](./KUMIKI-ADR-0001-action-execution.md).
-- Dandori owns the evictable action-key-to-result index. A successful execution is provisional until
-  Dandori validates the attempt. Kumiki does not need the action key to return the outputs.
-- A consumer's action key includes the references of the outputs it consumes, not the action keys
-  that produced them. If a rebuilt producer yields the same consumed output, Dandori records the
-  new producer key and reuses the consumer result when its other inputs match and the result is available.
-- When building from a live workspace, Dandori watches inputs and glob membership from before
-  discovery and hashing until it receives the result. A relevant change or loss of watch coverage
-  prevents it from reporting success or publishing the cache entry for that attempt.
-- Kura may already hold those output bytes. Rejecting an attempt does not delete its objects:
-  Dandori withholds the association, not the content. No Kura staging transaction is needed for this.
 - *Owner's orientation, to confirm when the first language with third-party dependencies enters the
   build:* the build files are authoritative, and native manifests are generated outside the VCS.
 

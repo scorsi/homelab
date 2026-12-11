@@ -23,6 +23,7 @@ service exists. Naming, ownership and lifecycle rules are set by
 | [KUMIKI-ADR-0001](./KUMIKI-ADR-0001-action-execution.md) | Execute resolved build actions | accepted | architectural |
 | [KUMIKI-ADR-0002](./KUMIKI-ADR-0002-in-process-c-abi.md) | Call Kumiki in process through its C ABI | accepted | architectural |
 | [DANDORI-ADR-0001](./DANDORI-ADR-0001-build-language-and-evaluation.md) | Build declarations and restricted evaluation | draft | architectural |
+| [DANDORI-ADR-0002](./DANDORI-ADR-0002-planning-and-result-reuse.md) | Plan actions and validate result reuse | draft | architectural |
 
 ## Register of minor decisions
 
@@ -35,7 +36,7 @@ Decisions too small for an ADR. Each entry records its date, owner and source.
 | 2026-12-09 | SEKKEIZU | Dandori owns the build language, its files and their validation: its ADRs carry the `DANDORI` prefix. | Owner, 2026-12-09 |
 | 2026-12-09 | SEKKEIZU | Until Sekkeizu has its own backups, the `main` and `adr` branches are pushed to GitHub as an extra off-site copy. | Owner, 2026-12-09 |
 | 2026-12-09 | SEKKEIZU | Documentation lives on the orphan branch `docs`, checked out as the `docs/` worktree at the root of `main`, the same way as `adr`. | Owner, 2026-12-09 |
-| 2026-12-09 | SEKKEIZU | Kizuna is not a project for now. Graph logic stays inside its consumers: the action graph in Kumiki, reference traversal in Kura, the target graph in Dandori. The name is reserved. | Owner, 2026-12-09 |
+| 2026-12-09 | SEKKEIZU | Kizuna is not a project for now. Graph logic stays inside its consumers: the action graph in Kumiki, reference traversal in Kura, the target graph in Dandori. The name is reserved. For action planning, see the later [KUMIKI-ADR-0001](./KUMIKI-ADR-0001-action-execution.md), which assigns it to the caller. | Owner, 2026-12-09 |
 | 2026-12-09 | SEKKEIZU | Initial toolchain pin: Zig 0.17.1. Pins move to the toolchain configuration once it exists. | Owner, 2026-12-09 |
 | 2026-12-09 | SEKKEIZU | Milestone entries and their evidence live on the orphan branch `milestones`, checked out as the `milestones/` worktree at the root of `main`, until the forge exists. Only the owner opens and closes a milestone. | Owner, 2026-12-09 |
 | 2026-12-09 | SEKKEIZU | The routine bootstrap lives in `bootstrap/` at the root of `main`. Toolchain pins are plain files that its scripts read: for each toolchain and platform, the URLs to try in order and a SHA-256 checksum. | Owner, 2026-12-09 |
