@@ -1,11 +1,11 @@
 ---
 id: DANDORI-ADR-0001
 title: Build declarations and restricted evaluation
-status: proposed
+status: accepted
 importance: architectural
 owner: DANDORI
 created: 2026-12-11
-accepted:
+accepted: 2026-12-11
 supersedes: []
 superseded-by:
 related: [SEKKEIZU-ADR-0003, SEKKEIZU-ADR-0005, KUMIKI-ADR-0001]

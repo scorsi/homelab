@@ -1,11 +1,11 @@
 ---
 id: DANDORI-ADR-0002
 title: Plan actions and validate result reuse
-status: proposed
+status: accepted
 importance: architectural
 owner: DANDORI
 created: 2026-12-11
-accepted:
+accepted: 2026-12-11
 supersedes: []
 superseded-by:
 related: [DANDORI-ADR-0001, SEKKEIZU-ADR-0003, KUMIKI-ADR-0001, KURA-ADR-0001, KURA-ADR-0002]
