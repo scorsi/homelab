@@ -1,0 +1,116 @@
+# Build language, version 1
+
+This is the build file contract of BUILD-ENGINE-ADR-0001. A package is a directory that contains a
+file named `BUILD`. The build engine reads that source itself and interprets it, with explicit limits.
+Evaluation produces one [declaration set](formats.md#declaration-set) or an error; an error
+contributes no declarations.
+
+## Source
+
+- The first line is exactly `(build-language 1)`. Any other first line is a `syntax` error.
+- The rest is a sequence of data: lists in parentheses, strings in double quotes with the
+  escapes `\"`, `\\`, `\n` and `\t`, symbols, keywords (`#:name`), booleans `#t` and `#f`, and
+  numbers: decimal integers, fractions `N/D` and decimal reals. `'`, `` ` `` and `,` abbreviate
+  `quote`, `quasiquote` and `unquote`. Comments are `;` to end of line, `#;` before a datum and
+  `#| |#`. Any other syntax, including `#reader` and `#lang` directives, radix or exactness
+  prefixes, vectors and graph notation, is a `syntax` error. Files beside `BUILD` are never read.
+- Top-level forms are evaluated in order in a fresh namespace that contains only the bindings
+  below. Every other identifier is `prohibited`, which leaves no way to reach I/O, the clock,
+  randomness, other files or the build engine's own interfaces.
+
+### Bindings available to computation
+
+Exactly: `define`, `lambda`, `let`, `let*`, `letrec`, `if`, `cond`, `else`, `when`, `unless`,
+`and`, `or`, `not`, `begin`, `quote`, `quasiquote`, `unquote`, `list`, `cons`, `car`, `cdr`,
+`null`, `null?`, `pair?`, `append`, `reverse`, `length`, `map`, `filter`, `foldl`,
+`string-append`, `string=?`, `symbol->string`, `number->string`, `+`, `-`, `*`, `<`, `>`, `=`,
+`equal?`. None has an effect outside the evaluation.
+
+### Declaration forms
+
+```
+(project NAME)
+(rust-library   NAME #:visibility V #:toolchain T #:platform P #:edition E #:optimize O
+                     #:crate C #:flags FLAGS #:root PATH #:srcs SRCS #:links LINKS)
+(rust-staticlib NAME ... same keywords as rust-library ...)
+(rust-binary    NAME ... same keywords as rust-library ... #:output FILE)
+(rust-test      NAME ... same keywords as rust-library ...)
+(glob PATTERN)           ; value used in #:srcs
+```
+
+Every keyword shown is required; a missing, duplicated or unknown keyword is `invalid`.
+Empty lists are written explicitly (`'()`).
+
+| Field | Value |
+|---|---|
+| `project` | Called exactly once per file, before any target. A name. |
+| `NAME` | Target name, unique in the file. |
+| `#:visibility` | `'public` or `'project`. |
+| `#:toolchain` | A symbol naming a toolchain of the [configuration](cli.md#configuration). No version. |
+| `#:platform` | A Rust target triple, e.g. `"x86_64-unknown-linux-gnu"`. |
+| `#:edition` | `"2015"`, `"2018"`, `"2021"` or `"2024"`. |
+| `#:optimize` | `"0"`, `"1"`, `"2"`, `"3"`, `"s"` or `"z"` (the optimisation level). |
+| `#:crate` | The crate name: `[a-z_][a-z0-9_]{0,63}`. |
+| `#:flags` | List of strings, each one of `"-Cdebuginfo=0"`, `"-Cdebuginfo=1"`, `"-Cdebuginfo=2"`, `"-Cpanic=abort"`, `"-Cpanic=unwind"`, `"-Cdebug-assertions=on"`, `"-Cdebug-assertions=off"`, `"-Coverflow-checks=on"`, `"-Coverflow-checks=off"`, `"-Crelocation-model=pic"`, `"-Ccodegen-units=1"`; no duplicates. |
+| `#:root` | Path of the crate root. Resolution requires it among the inputs. |
+| `#:srcs` | List of paths and `glob` values, without duplicates. |
+| `#:links` | List of labels whose outputs this target consumes. |
+| `#:output` | `rust-binary` only: the executable's file name, a single path component. |
+
+- A **name** (project or target) matches `[a-z][a-z0-9-]{0,63}`.
+- A **path** is package-relative: non-empty UTF-8 components separated by `/`, none of which is
+  `.` or `..`, without NUL, leading or trailing `/`.
+- A **label** is `:NAME` (same project) or `PROJECT:NAME`. The core rejects a label naming
+  another project: there is no alias mechanism in M0003.
+- A **glob pattern** is a path whose components may contain `*` (any bytes except `/`, within one
+  component); a component that is exactly `**` matches zero or more components. `**` inside a
+  longer component, `?`, `[` and `{` are `invalid`.
+
+A `glob` value is opaque. It is not a list: it cannot be iterated, measured, compared or
+converted, and using it anywhere except in `#:srcs` is a `runtime` error.
+
+## Evaluation
+
+`evaluate(package-path, source-bytes, time-limit, memory-limit)` returns either the declaration
+set bytes or an error code with a message.
+
+- Both limits are required for every call: time in milliseconds and memory in bytes, each a
+  positive integer. If either is absent, evaluation does not start (`limit-missing`); a
+  supplied value that is not a positive integer is `invalid`.
+- Exceeding the time limit gives `time-limit`; exceeding the memory limit gives `memory-limit`.
+  The memory limit bounds the bytes the evaluation retains at any time, not their cumulative
+  allocation. Declarations made before the limit was reached are discarded.
+- Evaluating the same bytes with the same limits gives the same result. Comments do not affect
+  the declaration set.
+
+| Code | Meaning |
+|---|---|
+| `limit-missing` | A time or memory limit was not supplied. |
+| `time-limit` | The time limit was exceeded. |
+| `memory-limit` | The memory limit was exceeded. |
+| `syntax` | Wrong first line, unreadable data or a rejected reader feature. |
+| `prohibited` | An identifier or form outside the language. |
+| `invalid` | A declaration with a missing, unknown or malformed field, or a duplicate. |
+| `runtime` | Any other error raised while evaluating, including misuse of a `glob` value. |
+
+## Resolution by the core
+
+The build engine resolves the declarations against the workspace, outside the evaluation:
+
+- **Packages**: every directory with a regular file named `BUILD`, excluding entries named
+  `.git`. Symbolic links to directories are not followed. A project name declared twice is an
+  error.
+- **Inputs**: each literal path must name a regular file of the package. Each glob is matched
+  against the package's regular files, excluding every subdirectory that is itself a package.
+  Matching nothing is allowed. A symbolic link or special file selected by a path or pattern is
+  an error. A literal path inside a nested package is an error.
+- **Graph**: labels resolve within the project; cycles, unknown targets and unknown toolchains
+  are errors; `#:root` must be a resolved input. A package-relative input whose first
+  component is `_outputs` is an error (reserved for consumed outputs). What a target may link
+  depends on its rule; anything else is an error:
+
+  | Rule | May link |
+  |---|---|
+  | `rust-library` | nothing |
+  | `rust-staticlib` | `rust-library` |
+  | `rust-binary`, `rust-test` | `rust-library`, `rust-staticlib` |

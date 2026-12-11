@@ -1,0 +1,117 @@
+# Command line, M0003
+
+The acceptance suite drives only this interface.
+Every option shown is required unless marked optional. Paths given on the command line are
+absolute. An option given twice, an unknown option or a relative path is a `usage` error.
+
+```
+hlab-build build    --config FILE --workspace DIR --store DIR --index DIR --scratch DIR
+                    --trace FILE --out DIR [--declarations FILE] [--test-fault FAULT]... LABEL...
+hlab-build evaluate --config FILE --workspace DIR --emit FILE
+hlab-build plan     --config FILE --workspace DIR [--declarations FILE] --emit-actions DIR
+                    [--assume-output LABEL NAME EXECUTABLE REF]... LABEL...
+hlab-build affected --config FILE --base DIR --head DIR
+```
+
+- `--workspace`, `--base`, `--head`: workspace roots. `--store`: an existing store instance.
+  `--index`: the action index (see [formats](formats.md#index-directory)). `--scratch`: where
+  actions run. `--trace`: file to which the engine appends its [execution trace](execution.md). `--out`: a
+  directory that must not exist; it is created and receives the outputs of the requested
+  targets as `OUT/PROJECT/TARGET/OUTPUT`.
+- Store, index, scratch, trace and output paths must lie outside the workspace.
+- `--declarations`: a [declaration bundle](formats.md#declaration-bundle) used instead of
+  discovering and evaluating `BUILD` files (core-only runs). Inputs still come from the workspace.
+- A `LABEL` is `PROJECT:TARGET`. The build covers the requested targets and, transitively,
+  the targets they link.
+
+## Configuration
+
+A text file of lines `KEYWORD SP ARGUMENTS LF`, in any order, with no comment or blank line.
+
+```
+build-engine-config 1
+eval-time-limit-ms MILLISECONDS
+eval-memory-limit-bytes BYTES
+toolchain NAME IDENTITY LAUNCHER
+environment NAME VALUE
+```
+
+- `build-engine-config 1` appears exactly once. Unknown keywords, malformed numbers and duplicate
+  limits, toolchain names or environment names are `config` errors.
+- Each limit may appear at most once. A missing limit is not a configuration error: evaluation
+  cannot start, and the command fails with `evaluation-limit-missing` before evaluating any file.
+- `toolchain`: `NAME` as used in build files, `IDENTITY` an opaque string without spaces
+  (e.g. the pinned archive digest), `LAUNCHER` the absolute path of the executable that runs it.
+- `environment`: `VALUE` is the rest of the line and may contain spaces. These are the only
+  variables the launcher receives.
+
+## Build
+
+1. Establish watch coverage over every directory of the workspace (excluding `.git`), then
+   discover and evaluate packages, resolve inputs and build the graph. Any error stops here and
+   no action is requested.
+2. Visit the covered targets in dependency order; ties are broken by label, bytewise. For each
+   target: compute the references of its inputs without storing them, compute its action and
+   key, look up the index.
+   - **hit**: use the recorded outputs; nothing is executed and no input is stored.
+   - **miss**: publish the inputs in the store, then request execution. An input whose published
+     reference differs from the one computed for the key invalidates the attempt
+     (`inputs-changed`). A provisional result is
+     validated only if no workspace event and no loss of watch coverage has occurred since
+     step 1; it is then published in the index.
+3. A failed execution marks the target `failed` and every target that links it `skipped`;
+   other targets continue. An invalidated attempt (`inputs-changed`, `watch-coverage-lost`)
+   stops the build at once and publishes nothing for that attempt.
+4. If every covered target succeeded, materialize the requested targets' outputs into `--out`.
+
+Report lines on standard output, in this order of events:
+
+```
+hit LABEL KEY
+executed LABEL KEY
+failed LABEL KEY
+skipped LABEL
+rejected LABEL KEY OUTPUT REF [OUTPUT REF]...
+output LABEL OUTPUT REF
+```
+
+`rejected` lists the provisional outputs of an invalidated attempt; they stay in the store.
+Each line is written and flushed when its event occurs. `executed` is written once the result is
+validated, before its index publication: it reports a validated execution, not a durable cache
+entry, so an interrupted publication still leaves it in the report.
+
+## Other commands
+
+- `evaluate` writes the workspace's declaration bundle to `--emit` (a new file).
+- `plan` resolves without executing. For every covered target whose consumed outputs are known,
+  it prints `action LABEL KEY` and writes the action bytes to `DIR/PROJECT/TARGET.action`;
+  otherwise it prints `pending LABEL`. `--assume-output` supplies a linked target's output, so
+  its consumers can be keyed. `DIR` must not exist.
+- `affected` prints `affected LABEL`, sorted bytewise, for every target that exists in only one
+  workspace, whose declaration or resolved inputs (paths, executable flags, contents) differ, or
+  that links an affected target in either workspace. It uses neither the store nor the index.
+
+## Errors and exit status
+
+Errors are written to standard error as `error CODE TEXT`. Exit status `0` is success, `1` a
+build or evaluation failure, `2` a `usage` or `config` error.
+
+| Code | When |
+|---|---|
+| `usage`, `config` | Command line or configuration. |
+| `evaluation-limit-missing` | A limit is missing from the configuration. |
+| `evaluation-time-limit`, `evaluation-memory-limit`, `evaluation-syntax`, `evaluation-prohibited`, `evaluation-invalid`, `evaluation-runtime` | The evaluation [codes](language.md#evaluation); the text names the build file. |
+| `graph` | Package, input or graph resolution. |
+| `execution` | A command failed or a declared output is missing. |
+| `inputs-changed` | A workspace event invalidated an attempt. |
+| `watch-coverage-lost` | Watch coverage was lost; the attempt is invalid. |
+| `index-corrupt`, `store-corrupt` | Detected corruption. |
+
+## Test faults
+
+`--test-fault` exists for the acceptance suite only.
+
+- `watch-loss-after-request=N`: after the `N`th execution request returns, behave as if watch
+  coverage had been lost.
+- `index-kill=STEP:N`: at publication `N`, immediately after `STEP` (`written`, `synced` or
+  `renamed`), terminate the process with `SIGKILL`.

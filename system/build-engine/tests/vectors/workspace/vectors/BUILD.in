@@ -1,0 +1,52 @@
+(build-language 1)
+; Known-answer vectors for the action encoding. Keep in sync with expected.tsv.
+(project "vectors")
+
+(rust-library "lib"
+  #:visibility 'project
+  #:toolchain 'rust
+  #:platform "x86_64-unknown-linux-gnu"
+  #:edition "2024"
+  #:optimize "2"
+  #:crate "vec_lib"
+  #:flags '("-Cdebuginfo=0")
+  #:root "lib.rs"
+  #:srcs (list "lib.rs")
+  #:links '())
+
+(rust-staticlib "stat"
+  #:visibility 'project
+  #:toolchain 'rust
+  #:platform "x86_64-unknown-linux-gnu"
+  #:edition "2024"
+  #:optimize "s"
+  #:crate "vec_stat"
+  #:flags '("-Cpanic=abort" "-Ccodegen-units=1")
+  #:root "stat.rs"
+  #:srcs (list (glob "stat*.rs") (glob "data/**"))
+  #:links '(":lib"))
+
+(rust-binary "app"
+  #:visibility 'public
+  #:toolchain 'rust
+  #:platform "x86_64-unknown-linux-gnu"
+  #:edition "2024"
+  #:optimize "0"
+  #:crate "vec_app"
+  #:flags '()
+  #:root "main.rs"
+  #:srcs (list (glob "*.rs") "tool.sh")
+  #:links '("vectors:stat" ":lib")
+  #:output "app")
+
+(rust-test "check"
+  #:visibility 'project
+  #:toolchain 'rust
+  #:platform "x86_64-unknown-linux-gnu"
+  #:edition "2021"
+  #:optimize "1"
+  #:crate "vec_check"
+  #:flags '("-Cdebug-assertions=on")
+  #:root "main.rs"
+  #:srcs (list (glob "**/*.rs"))
+  #:links '(":lib"))
