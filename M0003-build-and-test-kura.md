@@ -1,11 +1,11 @@
 ---
 id: M0003
 title: Dandori and Kumiki build and test Kura
-status: proposed
+status: opened
 products: [DANDORI, KUMIKI, KURA]
 adrs: [SEKKEIZU-ADR-0003, SEKKEIZU-ADR-0004, SEKKEIZU-ADR-0005, SEKKEIZU-ADR-0006, SEKKEIZU-ADR-0007, SEKKEIZU-ADR-0008, DANDORI-ADR-0001, DANDORI-ADR-0002, KUMIKI-ADR-0001, KUMIKI-ADR-0002, KURA-ADR-0001, KURA-ADR-0002]
 created: 2026-12-11
-opened:
+opened: 2026-12-11
 closed:
 reference-revision:
 ---
