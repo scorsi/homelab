@@ -46,13 +46,14 @@ related: [SEKKEIZU-ADR-0003, SEKKEIZU-ADR-0005, KUMIKI-ADR-0001]
 
 ## Open questions
 
-- How can projects share rule definitions within the restricted language?
 - What time and memory bounds apply to an evaluation? Should compiled build sources be cached by content?
 
 ## Verification
 
 - A valid build file yields the same declarations whether or not a compiled file sits beside it.
   The evaluator rejects the prohibited forms and operations.
+- Change only a comment in a build file. Its declarations remain equal; with all previous results
+  available and other inputs unchanged, Dandori requests no action from Kumiki.
 - Evaluating a build file before and after a matching source is added yields the same declared
   pattern; resolving it yields different inputs. A file that tries to iterate over the matches is rejected.
 - Create a nested package around an existing source. The parent target loses that input, its consumer
