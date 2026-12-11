@@ -1,11 +1,11 @@
 ---
 id: KUMIKI-ADR-0002
 title: Call Kumiki in process through its C ABI
-status: proposed
+status: accepted
 importance: architectural
 owner: KUMIKI
 created: 2026-12-10
-accepted:
+accepted: 2026-12-11
 supersedes: []
 superseded-by:
 related: [KUMIKI-ADR-0001, SEKKEIZU-ADR-0005, SEKKEIZU-ADR-0006]
