@@ -23,8 +23,10 @@ results on a second run and execute only the necessary actions after a change.
 - Compare a Racket core and an experimental OCaml core on that same job. Both use the same
   restricted Racket evaluator in process and the same Kumiki library through its C ABI.
 - Parallel scheduling, user-defined shared build rules and changes to Tsutsumi or Kiseki are out of scope.
-- The Dandori ADRs listed above are drafts pending the owner's decision. The comparison does not
-  admit a language to the repository or replace the accepted Racket-to-Kumiki production binding.
+- M0003 does not cache compiled build files. Reevaluating a declaration does not prevent reuse of
+  a validated action result; measure evaluation cost separately in the comparison.
+- The comparison does not admit a language to the repository or replace the accepted
+  Racket-to-Kumiki production binding.
 
 ## Acceptance criteria
 
@@ -63,6 +65,9 @@ results on a second run and execute only the necessary actions after a change.
 | A tool failure returns to the caller without ending the process | KUMIKI-ADR-0002 | In one process, issue a failing request followed by a successful one |
 | A consumer may reuse its result when its input references are unchanged | DANDORI-ADR-0002 | Change the producer key while keeping its output bytes identical |
 | A change in package boundaries can change inputs without changing any source bytes | DANDORI-ADR-0001, DANDORI-ADR-0002 | Compare both graphs against the expected affected targets |
+| An evaluation needs both explicit limits and contributes no partial declarations | DANDORI-ADR-0001 | Omit each limit; exceed each separately; inspect the errors and the graph |
+| Both cores produce the specified canonical bytes and action key | DANDORI-ADR-0002 | Check both against the same published format vectors |
+| A crash may lose work, never manufacture a hit | DANDORI-ADR-0002 | Interrupt index publication, reopen and check every reported hit against the expected result |
 
 ## Bootstrap
 
