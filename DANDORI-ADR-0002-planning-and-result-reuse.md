@@ -1,7 +1,7 @@
 ---
 id: DANDORI-ADR-0002
 title: Plan actions and validate result reuse
-status: draft
+status: proposed
 importance: architectural
 owner: DANDORI
 created: 2026-12-11
@@ -30,6 +30,9 @@ related: [DANDORI-ADR-0001, SEKKEIZU-ADR-0003, KUMIKI-ADR-0001, KURA-ADR-0001, K
 - An action key identifies the resolved operation: input paths and content references, consumed
   outputs, runner and toolchain identities, target platform, options, declared environment and
   execution policy. It includes neither the producer's action key nor incidental build-file text.
+- Compute the key with BLAKE3-256 over an action-specific prefix and the versioned canonical
+  encoding of that operation. An action key is not a Kura object reference. Dandori's format
+  specification defines the prefix and exact byte layout and gives known-answer vectors.
 - Dandori owns the evictable index from action keys to validated results. Reuse requires both an
   entry and materializable outputs. A missing entry or missing output requires execution; detected
   corruption is reported under KURA-ADR-0002 rather than disguised as a cache miss.
@@ -39,6 +42,8 @@ related: [DANDORI-ADR-0001, SEKKEIZU-ADR-0003, KUMIKI-ADR-0001, KURA-ADR-0001, K
 - Only a validated attempt may be reported as a successful build or published in the index.
   Rejecting an attempt leaves its Kura objects alone. Kumiki's result is provisional
   (KUMIKI-ADR-0001); Kura needs no mutable names or staging transaction for this association.
+- After a crash, lookup may return a complete, validated entry whose outputs are available, or
+  a miss. Even a previously published entry may be lost; a partial or provisional entry is never a hit.
 
 ## Rejected alternatives
 
@@ -50,13 +55,7 @@ related: [DANDORI-ADR-0001, SEKKEIZU-ADR-0003, KUMIKI-ADR-0001, KURA-ADR-0001, K
 
 - Two action keys can map to the same output. An independent branch does not have to wait for this
   distinction to be resolved on another branch.
-- Losing the index costs work, not correctness. An interrupted update must never turn a provisional
-  or incomplete result into a hit.
-
-## Open questions
-
-- What versioned encoding fixes the action key across implementations? How is a validated index
-  entry published so that interruption leaves either a usable entry or a miss?
+- Losing the index costs work, not correctness; its entries do not need Kura's object durability.
 
 ## Verification
 
@@ -65,4 +64,6 @@ related: [DANDORI-ADR-0001, SEKKEIZU-ADR-0003, KUMIKI-ADR-0001, KURA-ADR-0001, K
 - Rebuild a producer under a new key with identical output; an available consumer result is reused.
   Change a runner used by every action: none of its old entries qualifies.
 - Change a watched input during execution or lose watch coverage: no successful build or cache entry.
-- Remove a cached output, and interrupt index publication: neither case may produce a false hit.
+- Check canonical bytes and action keys against the format vectors, not just against another implementation.
+- Remove a cached output: lookup misses. Interrupt publication and reopen the index: any reported
+  hit must have the complete validated result for the requested key.

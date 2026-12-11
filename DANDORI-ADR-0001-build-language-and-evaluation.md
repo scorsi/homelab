@@ -1,7 +1,7 @@
 ---
 id: DANDORI-ADR-0001
 title: Build declarations and restricted evaluation
-status: draft
+status: proposed
 importance: architectural
 owner: DANDORI
 created: 2026-12-11
@@ -26,6 +26,9 @@ related: [SEKKEIZU-ADR-0003, SEKKEIZU-ADR-0005, KUMIKI-ADR-0001]
   itself; it never loads compiled files found alongside them.
 - Build files produce declarations. They have no access to `require`, I/O, the clock, `#reader`,
   other languages or Dandori's native execution interface.
+- Each evaluation requires explicit time and memory limits, supplied directly or by reference
+  to a named policy. If either is missing, evaluation cannot start. If either is exceeded,
+  evaluation fails and none of that file's declarations enter the graph.
 - `glob` declares a pattern for a target's inputs. Its value is not a list of matching paths:
   a build file cannot enumerate the matches or use them to generate targets.
 - The evaluator passes the pattern to the Dandori core. The core resolves it in the declaring
@@ -44,14 +47,12 @@ related: [SEKKEIZU-ADR-0003, SEKKEIZU-ADR-0005, KUMIKI-ADR-0001]
   establish that a previous list of matching files is still valid.
 - The evaluator-to-core contract describes data; it does not prescribe a serialization format.
 
-## Open questions
-
-- What time and memory bounds apply to an evaluation? Should compiled build sources be cached by content?
-
 ## Verification
 
 - A valid build file yields the same declarations whether or not a compiled file sits beside it.
   The evaluator rejects the prohibited forms and operations.
+- Omit each limit in turn, then exceed each limit after producing a declaration. Each evaluation
+  fails and contributes no declarations to the graph.
 - Change only a comment in a build file. Its declarations remain equal; with all previous results
   available and other inputs unchanged, Dandori requests no action from Kumiki.
 - Evaluating a build file before and after a matching source is added yields the same declared
