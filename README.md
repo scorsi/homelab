@@ -20,8 +20,8 @@ service exists. Naming, ownership and lifecycle rules are set by
 | [SEKKEIZU-ADR-0008](./SEKKEIZU-ADR-0008-definition-of-done.md) | Definition of Done for milestones | accepted | structural |
 | [KURA-ADR-0001](./KURA-ADR-0001-object-model.md) | Object model, identity and canonical encoding | accepted | architectural |
 | [KURA-ADR-0002](./KURA-ADR-0002-durability-and-integrity.md) | On-disk instance, durability and integrity | accepted | architectural |
-| [KUMIKI-ADR-0001](./KUMIKI-ADR-0001-action-execution.md) | Execute resolved build actions | proposed | architectural |
-| [KUMIKI-ADR-0002](./KUMIKI-ADR-0002-in-process-c-abi.md) | Call Kumiki in process through its C ABI | proposed | architectural |
+| [KUMIKI-ADR-0001](./KUMIKI-ADR-0001-action-execution.md) | Execute resolved build actions | accepted | architectural |
+| [KUMIKI-ADR-0002](./KUMIKI-ADR-0002-in-process-c-abi.md) | Call Kumiki in process through its C ABI | accepted | architectural |
 
 ## Register of minor decisions
 
