@@ -22,6 +22,7 @@ service exists. Naming, ownership and lifecycle rules are set by
 | [KURA-ADR-0002](./KURA-ADR-0002-durability-and-integrity.md) | On-disk instance, durability and integrity | accepted | architectural |
 | [KUMIKI-ADR-0001](./KUMIKI-ADR-0001-action-execution.md) | Execute resolved build actions | accepted | architectural |
 | [KUMIKI-ADR-0002](./KUMIKI-ADR-0002-in-process-c-abi.md) | Call Kumiki in process through its C ABI | accepted | architectural |
+| [DANDORI-ADR-0001](./DANDORI-ADR-0001-build-language-and-evaluation.md) | Build declarations and restricted evaluation | draft | architectural |
 
 ## Register of minor decisions
 
