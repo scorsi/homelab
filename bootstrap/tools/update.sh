@@ -13,4 +13,16 @@ case "$name" in
         . "$base/toolchains/zig/update.sh"
         update_zig "$@"
         ;;
+    glibc-runtime-x86_64-linux)
+        # shellcheck source=../toolchains/glibc-runtime/update.sh
+        . "$base/toolchains/glibc-runtime/update.sh"
+        update_glibc_runtime "$@"
+        ;;
+    ocaml-x86_64-linux)
+        # shellcheck source=../toolchains/glibc-runtime/update.sh
+        . "$base/toolchains/glibc-runtime/update.sh"
+        # shellcheck source=../toolchains/ocaml/update.sh
+        . "$base/toolchains/ocaml/update.sh"
+        update_ocaml "$@"
+        ;;
 esac

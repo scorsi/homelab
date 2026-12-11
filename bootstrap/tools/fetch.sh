@@ -15,5 +15,19 @@ case "$name" in
         fetch_zig
         printf 'Zig: %s/zig/run.sh\n' "$run"
         ;;
+    ocaml-x86_64-linux)
+        [ "$#" -eq 1 ] || die "usage: fetch.sh WORK ocaml-x86_64-linux zig-x86_64-linux"
+        # shellcheck source=../toolchains/glibc-runtime/fetch.sh
+        . "$base/toolchains/glibc-runtime/fetch.sh"
+        # shellcheck source=../toolchains/ocaml/fetch.sh
+        . "$base/toolchains/ocaml/fetch.sh"
+        fetch_zig_pin "$1"
+        fetch_ocaml_archives
+        fetch_glibc_runtime libc6 libzstd1
+        prepare_glibc_runtime core libc6 libzstd1
+        prepare_ocaml
+        printf 'Zig: %s/zig/run.sh\nOCaml: %s/ocaml/run.sh\n' "$run" "$run"
+        printf 'glibc runtime policy: %s/glibc-runtime/env\n' "$run"
+        ;;
     *) die "not a standalone toolchain pin: $name" ;;
 esac

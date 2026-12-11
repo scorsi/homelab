@@ -22,9 +22,29 @@ linked programs refer to its absolute paths.
 
 ```sh
 bootstrap/tools/fetch.sh "$work" zig-x86_64-linux
+bootstrap/tools/fetch.sh "$work" ocaml-x86_64-linux zig-x86_64-linux
 ```
 
-The command prints the absolute launcher path, `RUN/zig/run.sh`.
+Each command prints the absolute launcher paths (`RUN/zig/run.sh`, `RUN/ocaml/run.sh`) and the C
+runtime policy. OCaml needs the named Zig pin: `zig ar` unpacks the verified Debian packages and
+`zig cc` links.
+
+- **OCaml**: Debian Trixie's prebuilt `ocamlopt` 5.3.0 and its standard library. The launcher
+  sends `gcc`, `as` and `ld` to the pinned `zig cc`.
+- **C runtime**: the Debian loader and the shared libraries these compilers and the programs they
+  link need. Source the policy to link a program against it:
+
+  ```sh
+  GLIBC_RUNTIME_DIR=/absolute/path/to/run/glibc-runtime
+  . "$GLIBC_RUNTIME_DIR/env"
+  ```
+
+  `GLIBC_TARGET` is the `zig cc` target, `GLIBC_LOADER` the absolute ELF interpreter path and
+  `GLIBC_LIBDIR` the library search path.
+
+Only the selected files are extracted from Debian packages; no maintainer script is extracted or
+run. This is not a package manager or a sandbox: ordinary execution does not restrict filesystem
+access.
 
 ## Commands and toolchain scripts
 
@@ -72,6 +92,35 @@ bootstrap/tools/update.sh "$work" zig-x86_64-linux "$minisign" "$url.minisig" "$
 git diff --exit-code -- bootstrap/pins
 ```
 
+### C runtime and OCaml
+
+Pass `gpgv` and a Debian archive keyring as explicit absolute paths. Use only a keyring whose
+applicable archive keys have been independently approved; the repository does not supply or
+download one. The update verifies the Trixie `InRelease`, reads the signed size and SHA-256 of
+`main/binary-amd64/Packages.xz`, and matches exact package names, architectures, versions and pool
+paths in that index before accepting any package. It does not choose a version from the index. The
+updater also needs `awk` and coreutils `wc`. The Debian Snapshot URL identifiers locate the files;
+they are not the verification digests.
+
+```sh
+snapshot=https://snapshot.debian.org/file
+release=$snapshot/484bd29ebf2e1869e0d7014fe0146a417052b4f2
+index=$snapshot/1d45c3b255924f8d511b2b33a4ff3e777ce136a7
+bootstrap/tools/update.sh "$work" glibc-runtime-x86_64-linux "$gpgv" "$keyring" "$release" "$index" \
+    "$snapshot/2814165ecd61dee3d64ca4dedfbe47fc9da5e3d1" \
+    "$snapshot/366df9ca4cd9a1009c147a612e6526be145a4732" \
+    "$snapshot/71f2f41f5570ca3482ffb5db97b34f46c6f42b65" \
+    "$snapshot/bdc0b54ff7f971ecd56ae54aea604d2ab0e47aaf"
+bootstrap/tools/update.sh "$work" ocaml-x86_64-linux "$gpgv" "$keyring" "$release" "$index" \
+    5.3.0-3 "$snapshot/72711dcd798a0bf91e29bb739eb1128b702690c8" \
+    "$snapshot/edc249259777ff2ab09539b5973e4de28d6f76ec" \
+    "$snapshot/429f43ff5b068ff554b52872d46add1e0a700b4f"
+git diff --exit-code -- bootstrap/pins
+```
+
+For a new release, review the extraction paths against the package contents, then replay the
+candidate before adoption: authentication alone does not establish runtime compatibility.
+
 ## Replays and checks
 
 | Command | Checks |
@@ -79,6 +128,7 @@ git diff --exit-code -- bootstrap/pins
 | `tests/zig-check.sh WORK MINISIGN` | Local fixtures: missing arguments and prerequisites, URL fallback, cache reuse, tampered archives and signatures, interrupted cache and pin publication. A fixture compiler must not run. |
 | `tests/pins-check.sh WORK` | A concurrent pin exchange cannot mix generations; a new pin selects a different cache entry. |
 | `tests/zig-replay.sh WORK` | The real Zig archive on a restricted `PATH`; a corrupted cache is refused. |
+| `tests/ocaml-replay.sh WORK` | OCaml compiles and runs a native program on a restricted `PATH`. |
 
 Restricted `PATH` holds only the prerequisites and failing `zig`, `rustc`, `ocamlopt`, `cc` and
 `gcc`; none may run. Cache locations, unused `HOME`/`TMPDIR` and Git status are observable
