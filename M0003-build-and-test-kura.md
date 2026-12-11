@@ -3,7 +3,7 @@ id: M0003
 title: Dandori and Kumiki build and test Kura
 status: proposed
 products: [DANDORI, KUMIKI, KURA]
-adrs: [SEKKEIZU-ADR-0003, SEKKEIZU-ADR-0004, SEKKEIZU-ADR-0005, SEKKEIZU-ADR-0006, SEKKEIZU-ADR-0007, SEKKEIZU-ADR-0008, KUMIKI-ADR-0001, KUMIKI-ADR-0002, KURA-ADR-0001, KURA-ADR-0002]
+adrs: [SEKKEIZU-ADR-0003, SEKKEIZU-ADR-0004, SEKKEIZU-ADR-0005, SEKKEIZU-ADR-0006, SEKKEIZU-ADR-0007, SEKKEIZU-ADR-0008, DANDORI-ADR-0001, DANDORI-ADR-0002, KUMIKI-ADR-0001, KUMIKI-ADR-0002, KURA-ADR-0001, KURA-ADR-0002]
 created: 2026-12-11
 opened:
 closed:
@@ -23,8 +23,8 @@ results on a second run and execute only the necessary actions after a change.
 - Compare a Racket core and an experimental OCaml core on that same job. Both use the same
   restricted Racket evaluator in process and the same Kumiki library through its C ABI.
 - Parallel scheduling, user-defined shared build rules and changes to Tsutsumi or Kiseki are out of scope.
-- DANDORI-ADR-0001 is still a draft. The comparison does not admit a language to the repository
-  or replace the accepted Racket-to-Kumiki binding with another production binding.
+- The Dandori ADRs listed above are drafts pending the owner's decision. The comparison does not
+  admit a language to the repository or replace the accepted Racket-to-Kumiki production binding.
 
 ## Acceptance criteria
 
@@ -59,10 +59,10 @@ results on a second run and execute only the necessary actions after a change.
 
 | Invariant | Source | Check |
 |---|---|---|
-| An available blob is not proof of a valid action result | KUMIKI-ADR-0001 | Invalidate an in-flight attempt; inspect the action index and retry |
+| An available blob is not proof of a valid action result | DANDORI-ADR-0002, KUMIKI-ADR-0001 | Invalidate an in-flight attempt; inspect the action index and retry |
 | A tool failure returns to the caller without ending the process | KUMIKI-ADR-0002 | In one process, issue a failing request followed by a successful one |
-| A consumer may reuse its result when its input references are unchanged | Acceptance criterion 3 | Change the producer key while keeping its output bytes identical |
-| A change in package boundaries can change inputs without changing any source bytes | Acceptance criterion 4 | Compare both graphs against the expected affected targets |
+| A consumer may reuse its result when its input references are unchanged | DANDORI-ADR-0002 | Change the producer key while keeping its output bytes identical |
+| A change in package boundaries can change inputs without changing any source bytes | DANDORI-ADR-0001, DANDORI-ADR-0002 | Compare both graphs against the expected affected targets |
 
 ## Bootstrap
 
