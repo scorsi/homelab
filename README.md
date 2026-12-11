@@ -18,3 +18,4 @@ the `adr` branch.
 |---|---|---|---|
 | [M0001](./M0001-toolchain-bootstrap.md) | Toolchain bootstrap | — | closed |
 | [M0002](./M0002-kura-store.md) | Kura store | KURA | closed |
+| [M0003](./M0003-build-and-test-kura.md) | Dandori and Kumiki build and test Kura | DANDORI, KUMIKI, KURA | proposed |
