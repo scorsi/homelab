@@ -1,0 +1,12 @@
+#!/bin/sh
+# Write a linker driver for rustc: the pinned `zig cc` for the pinned glibc runtime, with paths
+# written in, because the Rust launcher passes no environment to the linker.
+set -eu
+[ "$#" -eq 2 ] || { echo "usage: write-linker RUN FILE" >&2; exit 2; }
+run=$1
+GLIBC_RUNTIME_DIR=$run/glibc-runtime
+. "$GLIBC_RUNTIME_DIR/env"
+# Rust's GNU target requests GCC's unwinder. Use Zig's bundled LLVM unwinder.
+printf '#!/bin/sh\nfor a do shift; case "$a" in -lgcc_s) set -- "$@" -lunwind;; *) set -- "$@" "$a";; esac; done\nexec %s cc -target %s "$@"\n' \
+    "$run/zig/run.sh" "$GLIBC_TARGET" > "$2"
+chmod 700 "$2"
