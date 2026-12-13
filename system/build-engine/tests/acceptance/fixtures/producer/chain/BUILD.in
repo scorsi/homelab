@@ -1,0 +1,39 @@
+(build-language 1)
+(project "chain")
+
+(rust-staticlib "gen"
+  #:visibility 'project
+  #:toolchain 'rust
+  #:platform "x86_64-unknown-linux-gnu"
+  #:edition "2024"
+  #:optimize "2"
+  #:crate "chain_gen"
+  #:flags '()
+  #:root "gen.rs"
+  #:srcs (list "gen.rs")
+  #:links '())
+
+(rust-binary "app"
+  #:visibility 'project
+  #:toolchain 'rust
+  #:platform "x86_64-unknown-linux-gnu"
+  #:edition "2024"
+  #:optimize "2"
+  #:crate "chain_app"
+  #:flags '()
+  #:root "main.rs"
+  #:srcs (list "main.rs")
+  #:links '(":gen")
+  #:output "app")
+
+(rust-staticlib "other"
+  #:visibility 'project
+  #:toolchain 'rust
+  #:platform "x86_64-unknown-linux-gnu"
+  #:edition "2024"
+  #:optimize "2"
+  #:crate "chain_other"
+  #:flags '()
+  #:root "other.rs"
+  #:srcs (list "other.rs")
+  #:links '())

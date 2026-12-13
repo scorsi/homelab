@@ -1,0 +1,498 @@
+#!/bin/sh
+# Language-independent acceptance suite for the build engine (M0003). See README.md.
+set -eu
+[ "$#" -ge 5 ] || { echo "usage: run BUILD_ENGINE RUSTC RUN STORE_TOOL WORK [CASE...]" >&2; exit 2; }
+here=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
+repo=$(CDPATH= cd -- "$here/../../../.." && pwd -P)
+engine=$1 rustc=$2 run=$3 store_tool=$4
+shift 4
+for tool in "$engine" "$rustc" "$store_tool" "$run/zig/run.sh"; do
+    case "$tool" in /*) [ -x "$tool" ] || { echo "not executable: $tool" >&2; exit 2; };;
+        *) echo "absolute path required: $tool" >&2; exit 2;; esac
+done
+umask 077
+mkdir -p -- "$1"
+root=$(mktemp -d "$(realpath -- "$1")/acceptance.XXXXXXXX")
+case "$root/" in "$repo/"*) echo "WORK must be outside the checkout" >&2; exit 2;; esac
+shift
+echo "Evidence: $root"
+identity=$("$rustc" --version | tr ' ' '-')
+basepath=$(dirname "$(command -v env)")
+target=x86_64-unknown-linux-gnu
+failures=0
+GLIBC_RUNTIME_DIR=$run/glibc-runtime
+. "$GLIBC_RUNTIME_DIR/env"
+
+# Failing `rustc` and `cc` first on PATH: only the configured toolchain may run.
+mkdir "$root/host"
+for tool in rustc cc; do
+    printf '#!/bin/sh\n: > %s/host-tool-ran\nexit 99\n' "$root" > "$root/host/$tool"
+    chmod 755 "$root/host/$tool"
+done
+# The toolchain links with the pinned `zig cc` against the private glibc runtime; Rust's GNU
+# target asks for GCC's unwinder, replaced by the one bundled with Zig.
+printf '#!/bin/sh\nfor a do shift; case "$a" in -lgcc_s) set -- "$@" -lunwind;; *) set -- "$@" "$a";; esac; done\nexec %s cc -target %s -Wl,--dynamic-linker=%s -Wl,-rpath,%s "$@"\n' \
+    "$run/zig/run.sh" "$GLIBC_TARGET" "$GLIBC_LOADER" "$GLIBC_LIBDIR" > "$root/link"
+toolchain="$rustc -Clinker=$root/link -Clinker-flavor=gcc"
+# Every launcher records its own invocations: the count of tool runs does not rely on the build engine.
+launches=$root/launches
+: > "$launches"
+printf '#!/bin/sh\necho launch >> %s\nexec %s "$@"\n' "$launches" "$toolchain" > "$root/launcher-a"
+printf '#!/bin/sh\n# runner b\necho launch >> %s\nexec %s "$@"\n' "$launches" "$toolchain" > "$root/launcher-b"
+# Independent reproductions use the same toolchain without being counted.
+printf '#!/bin/sh\nexec %s "$@"\n' "$toolchain" > "$root/reproducer"
+chmod 755 "$root/link" "$root/launcher-a" "$root/launcher-b" "$root/reproducer"
+git -C "$repo" archive --format=tar HEAD > "$root/checkout.tar"
+
+pass() { echo "PASS $case: $1"; }
+fail() { echo "FAIL $case: $1"; failures=$((failures + 1)); }
+check() { desc=$1; shift; if "$@"; then pass "$desc"; else fail "$desc"; fi; }
+
+# config FILE LAUNCHER [omit-time|omit-memory] [TIME_MS MEMORY_BYTES]
+config() {
+    file=$1 launcher=$2 omit=${3:-none} time=${4:-60000} memory=${5:-1073741824}
+    {
+        echo 'build-engine-config 1'
+        [ "$omit" = omit-time ] || echo "eval-time-limit-ms $time"
+        [ "$omit" = omit-memory ] || echo "eval-memory-limit-bytes $memory"
+        echo "toolchain rust $identity $launcher"
+        echo "environment PATH $root/host:$basepath"
+        echo 'environment LC_ALL C'
+    } > "$file"
+}
+
+# start NAME FIXTURE...: a fresh case directory; a fixture is "store" or a directory under fixtures/.
+start() {
+    case=$1; shift
+    c=$root/$case
+    mkdir -p "$c/ws" "$c/scratch"
+    for fixture do
+        if [ "$fixture" = store ]; then
+            tar -xf "$root/checkout.tar" -C "$c/ws"
+        else
+            cp -R "$here/fixtures/$fixture/." "$c/ws/"
+            find "$c/ws" -name BUILD.in -exec sh -c 'for f do mv "$f" "${f%.in}"; done' sh {} +
+        fi
+    done
+    "$store_tool" create "$c/store" 1 b3 none
+    config "$c/config" "$root/launcher-a"
+}
+
+# engine TAG ARGS...: run the core, keeping stdout, stderr and status.
+engine() {
+    tag=$1; shift
+    set +e
+    "$engine" "$@" > "$c/$tag.out" 2> "$c/$tag.err" < /dev/null
+    echo "$?" > "$c/$tag.status"
+    set -e
+}
+
+# build TAG [OPTIONS...] LABEL...: a build with a fresh trace and output directory.
+build() {
+    tag=$1; shift
+    before=$(wc -l < "$launches")
+    engine "$tag" build --config "$c/config" --workspace "$c/ws" --store "$c/store" \
+        --index "$c/index" --scratch "$c/scratch" --trace "$c/$tag.trace" --out "$c/$tag.outdir" "$@"
+    [ -e "$c/$tag.trace" ] || : > "$c/$tag.trace"
+    echo $(($(wc -l < "$launches") - before)) > "$c/$tag.launches"
+    check "$tag trace matches the report" consistent "$tag"
+}
+
+status() { [ "$(cat "$c/$1.status")" = "$2" ]; }
+requests() { grep -c '^request ' "$c/$1.trace" || true; }
+nreq() { [ "$(requests "$1")" = "$2" ]; }
+line() { grep -qxF -- "$2" "$c/$1.out"; }
+error() { grep -q "^error $2\( \|\$\)" "$c/$1.err"; }
+key() { awk -v v="$2" -v l="$3" '$1 == v && $2 == l { print $3 }' "$c/$1.out"; }
+verb() { [ -n "$(key "$1" "$2" "$3")" ]; }
+requested() { grep -q "^request $2 " "$c/$1.trace"; }
+noout() { [ ! -e "$c/$1.outdir" ] || [ -z "$(find "$c/$1.outdir" -type f)" ]; }
+same() { cmp -s "$1" "$2"; }
+
+# Every executed, failed or rejected key was requested once, no hit was requested, and the
+# launcher ran once per request.
+consistent() {
+    t=$1
+    [ "$(cat "$c/$t.launches")" = "$(requests "$t")" ] || return 1
+    awk '$1 == "executed" || $1 == "failed" || $1 == "rejected" { print $3 }' "$c/$t.out" | sort > "$c/$t.sent"
+    awk '$1 == "request" { print $2 }' "$c/$t.trace" | sort > "$c/$t.received"
+    cmp -s "$c/$t.sent" "$c/$t.received" || return 1
+    for k in $(awk '$1 == "hit" { print $3 }' "$c/$t.out"); do
+        ! grep -q "^request $k " "$c/$t.trace" || return 1
+    done
+}
+
+# Reproduce an action independently, following the documented execution layout and arguments.
+# reproduce PACKAGE_DIR FILES... -- RUSTC_ARGUMENTS...
+reproduce() {
+    package=$1; shift
+    rm -rf "$c/scratch/action"
+    mkdir -p "$c/scratch/action/work" "$c/scratch/action/out"
+    while [ "$1" != -- ]; do
+        mkdir -p "$c/scratch/action/work/$(dirname "$1")"
+        cp "$package/$1" "$c/scratch/action/work/$1"
+        shift
+    done
+    shift
+    (cd "$c/scratch/action/work" && "$root/reproducer" "$@" < /dev/null > ../stdout 2> ../stderr)
+}
+
+# Test reports list results in completion order and end with a duration.
+same_report() {
+    [ -s "$1" ] && grep -q '^test result: ok\.' "$1" &&
+        [ "$(sed 's/finished in [0-9.]*s//' "$1" | sort)" = "$(sed 's/finished in [0-9.]*s//' "$2" | sort)" ]
+}
+
+store_dir() { echo "$c/ws/foundation/content-addressed-store"; }
+# The flags below are those of foundation/content-addressed-store/BUILD.
+store_lib_oracle() {
+    reproduce "$(store_dir)" $(cd "$(store_dir)" && ls src/*.rs) -- \
+        --edition=2024 --crate-name=content_addressed_store --crate-type=staticlib "--target=$target" -Copt-level=2 \
+        -Cpanic=unwind -Crelocation-model=pic src/lib.rs -o ../out/libcontent_addressed_store.a
+    cp "$c/scratch/action/out/libcontent_addressed_store.a" "$c/oracle-libcontent_addressed_store.a"
+}
+store_test_oracle() {
+    reproduce "$(store_dir)" $(cd "$(store_dir)" && ls src/*.rs) tests/unit.rs tests/canonical.tsv -- \
+        --edition=2024 --crate-name=content_addressed_store --test "--target=$target" -Copt-level=0 src/lib.rs -o ../test
+    (cd "$c/scratch/action/work" && env -i ../test < /dev/null > "$c/oracle-test-stdout" 2> /dev/null)
+}
+object_path() { # REF_TEXT -> object file in the store (the store's docs/store.md)
+    digest=${1##*b3:}; kind=${1%%,*}
+    echo "$c/store/objects/$kind/$(echo "$digest" | cut -c1-2)/b3:$digest"
+}
+ref_of() { awk -v l="$2" -v o="$3" '$1 == "output" && $2 == l && $3 == o { print $4 }' "$c/$1.out"; }
+input_object() { # FILE -> where the store keeps it as a blob
+    object_path "blob,$(wc -c < "$1"),$("$store_tool" hash-blob < "$1")"
+}
+
+# ---------------------------------------------------------------- criteria 2, 3 and reuse
+case_store() {
+    start store store
+    build b1 content-addressed-store:build content-addressed-store:test
+    check 'empty caches: success' status b1 0
+    check 'empty caches: both actions requested' nreq b1 2
+    check 'empty caches: content-addressed-store:build executed' verb b1 executed content-addressed-store:build
+    check 'empty caches: content-addressed-store:test executed' verb b1 executed content-addressed-store:test
+    out=$c/b1.outdir
+    store_lib_oracle
+    check 'library matches an independent build' same "$out/content-addressed-store/build/libcontent_addressed_store.a" "$c/oracle-libcontent_addressed_store.a"
+    store_test_oracle
+    check 'test report matches an independent run' same_report "$out/content-addressed-store/test/stdout" "$c/oracle-test-stdout"
+    ref=$(ref_of b1 content-addressed-store:build libcontent_addressed_store.a)
+    "$store_tool" read "$c/store" "$ref" > "$c/read-libcontent_addressed_store.a"
+    check 'library readable through the store' same "$c/read-libcontent_addressed_store.a" "$out/content-addressed-store/build/libcontent_addressed_store.a"
+    check 'host tools never ran' test ! -e "$root/host-tool-ran"
+
+    build b2 content-addressed-store:build content-addressed-store:test
+    check 'unchanged: success' status b2 0
+    check 'unchanged: no tool runs' nreq b2 0
+    check 'unchanged: content-addressed-store:build hit' verb b2 hit content-addressed-store:build
+    check 'unchanged: content-addressed-store:test hit' verb b2 hit content-addressed-store:test
+    check 'unchanged: library restored' same "$c/b2.outdir/content-addressed-store/build/libcontent_addressed_store.a" "$out/content-addressed-store/build/libcontent_addressed_store.a"
+    check 'unchanged: test output restored' same "$c/b2.outdir/content-addressed-store/test/stdout" "$out/content-addressed-store/test/stdout"
+
+    printf '\n' >> "$(store_dir)/tests/canonical.tsv"
+    build b3 content-addressed-store:build content-addressed-store:test
+    check 'test input changed: success' status b3 0
+    check 'test input changed: one request' nreq b3 1
+    check 'test input changed: content-addressed-store:test executed' verb b3 executed content-addressed-store:test
+    check 'test input changed: content-addressed-store:build not recompiled' verb b3 hit content-addressed-store:build
+
+    printf '; a comment only\n' >> "$(store_dir)/BUILD"
+    build b4 content-addressed-store:build content-addressed-store:test
+    check 'comment changed: success' status b4 0
+    check 'comment changed: no request' nreq b4 0
+
+    check 'library object at its store path' test -f "$(object_path "$ref")"
+    rm -f "$(object_path "$ref")"
+    build b5 content-addressed-store:build content-addressed-store:test
+    check 'output removed from the store: success' status b5 0
+    check 'output removed from the store: content-addressed-store:build executed again' verb b5 executed content-addressed-store:build
+    check 'output removed from the store: content-addressed-store:test hit' verb b5 hit content-addressed-store:test
+
+    ref=$(ref_of b5 content-addressed-store:build libcontent_addressed_store.a)
+    object=$(object_path "$ref")
+    chmod u+w "$object"
+    printf 'X' | dd of="$object" bs=1 seek=40 conv=notrunc 2> /dev/null
+    build b6 content-addressed-store:build content-addressed-store:test
+    check 'corrupt output: failure' status b6 1
+    check 'corrupt output: reported as store corruption' error b6 store-corrupt
+    # Republishing the content repairs the object (CONTENT-ADDRESSED-STORE-ADR-0002).
+    "$store_tool" put-blob "$c/store" "$c/b5.outdir/content-addressed-store/build/libcontent_addressed_store.a" > /dev/null
+
+    k=$(key b5 executed content-addressed-store:build)
+    entry=$c/index/entries/$(echo "$k" | cut -c1-2)/$k
+    check 'index entry stored at its documented path' test -f "$entry"
+    printf 'garbage' > "$entry"
+    build b7 content-addressed-store:build content-addressed-store:test
+    check 'corrupt index entry: failure' status b7 1
+    check 'corrupt index entry: reported as index corruption' error b7 index-corrupt
+    check 'corrupt index entry: no request' nreq b7 0
+}
+
+# Evaluated declarations do not depend on other files found beside a build file.
+case_neighbours() {
+    start neighbours store
+    engine e1 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/clean.bundle"
+    mkdir -p "$(store_dir)/cache"
+    printf '(project "other")' > "$(store_dir)/BUILD.orig"
+    printf '(project "other")' > "$(store_dir)/BUILD~"
+    printf 'not a build file' > "$(store_dir)/cache/BUILD.bin"
+    engine e2 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/planted.bundle"
+    check 'evaluate succeeds' status e1 0
+    check 'planted neighbour files ignored' status e2 0
+    check 'identical declarations' same "$c/clean.bundle" "$c/planted.bundle"
+}
+
+# ---------------------------------------------------------------- producer and runner
+case_producer() {
+    start producer producer
+    labels='chain:app chain:gen chain:other'
+    build b1 $labels
+    check 'empty caches: success' status b1 0
+    check 'empty caches: three requests' nreq b1 3
+    check 'consumer runs' "$c/b1.outdir/chain/app/app"
+    reproduce "$c/ws/chain" gen.rs -- --edition=2024 --crate-name=chain_gen --crate-type=staticlib \
+        "--target=$target" -Copt-level=2 gen.rs -o ../out/libchain_gen.a
+    check 'producer output matches an independent build' same "$c/scratch/action/out/libchain_gen.a" \
+        "$c/b1.outdir/chain/gen/libchain_gen.a"
+    gen_before=$(key b1 executed chain:gen)
+
+    printf '// comment\n' >> "$c/ws/chain/gen.rs"
+    build b2 $labels
+    check 'producer changed: success' status b2 0
+    check 'producer changed: one request' nreq b2 1
+    check 'producer changed: producer executed' verb b2 executed chain:gen
+    check 'producer changed: under a new key' test "$(key b2 executed chain:gen)" != "$gen_before"
+    check 'producer changed: identical output bytes' same "$c/b1.outdir/chain/gen/libchain_gen.a" \
+        "$c/b2.outdir/chain/gen/libchain_gen.a"
+    check 'producer changed: consumer reused' verb b2 hit chain:app
+    check 'producer changed: independent target reused' verb b2 hit chain:other
+
+    # A hit stores no input; the next miss stores it again before running.
+    source=$(input_object "$c/ws/chain/other.rs")
+    check 'input stored by its first execution' test -f "$source"
+    rm -f "$source"
+    build b2b $labels
+    check 'input removed from the store: success' status b2b 0
+    check 'input removed from the store: no request' nreq b2b 0
+    check 'hit: no input stored' test ! -e "$source"
+    printf '// comment\n' >> "$c/ws/chain/other.rs"
+    build b2c $labels
+    check 'miss after removal: success' status b2c 0
+    check 'miss after removal: only the changed target runs' nreq b2c 1
+    check 'miss after removal: executed' verb b2c executed chain:other
+    source=$(input_object "$c/ws/chain/other.rs")
+    check 'miss: input stored before running' test -f "$source"
+
+    config "$c/config" "$root/launcher-b"
+    build b3 $labels
+    check 'runner changed: success' status b3 0
+    check 'runner changed: every action requested' nreq b3 3
+}
+
+# ---------------------------------------------------------------- criterion 4 and glob resolution
+case_nested() {
+    start nested nested/base
+    mkdir "$c/head"
+    cp -R "$c/ws/." "$c/head/"
+    cp -R "$here/fixtures/nested/head-overlay/." "$c/head/"
+    mv "$c/head/p/lib/sub/BUILD.in" "$c/head/p/lib/sub/BUILD"
+    engine a1 affected --config "$c/config" --base "$c/ws" --head "$c/head"
+    printf 'affected p:app\naffected p:lib\naffected sub:extra\n' > "$c/expected-affected"
+    check 'affected succeeds' status a1 0
+    check 'affected: parent target, its consumer and the new package only' same "$c/a1.out" "$c/expected-affected"
+
+    engine e1 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/before.bundle"
+    engine p1 plan --config "$c/config" --workspace "$c/ws" --emit-actions "$c/p1.actions" p:lib
+    printf 'pub const ADDED: u32 = 2;\n' > "$c/ws/p/lib/added.rs"
+    engine e2 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/after.bundle"
+    engine p2 plan --config "$c/config" --workspace "$c/ws" --emit-actions "$c/p2.actions" p:lib
+    check 'glob: same declared pattern after adding a match' same "$c/before.bundle" "$c/after.bundle"
+    check 'glob: resolved inputs differ' test "$(key p1 action p:lib)" != "$(key p2 action p:lib)"
+    check 'glob: plan succeeds' test -n "$(key p2 action p:lib)"
+}
+
+# ---------------------------------------------------------------- tool failure in one process
+# ---------------------------------------------------------------- linkable rules
+link_target() { # NAME RULE ROOT LINKS
+    printf '(%s "%s" #:visibility (quote project) #:toolchain (quote rust)' "$2" "$1"
+    printf ' #:platform "%s" #:edition "2024" #:optimize "0" #:crate "l_%s" #:flags (quote ())' "$target" "$1"
+    printf ' #:root "%s" #:srcs (list "%s") #:links (quote (%s))' "$3" "$3" "$4"
+    [ "$2" != rust-binary ] || printf ' #:output "%s"' "$1"
+    printf ')\n'
+}
+link_build() { # DEP_RULE USER_RULE: a package "l" where l:user links l:dep
+    mkdir -p "$c/ws/l"
+    {
+        printf '(build-language 1)\n(project "l")\n'
+        link_target dep "$1" dep.rs ''
+        link_target user "$2" main.rs '":dep"'
+    } > "$c/ws/l/BUILD"
+    printf 'pub fn dep() {}\n' > "$c/ws/l/dep.rs"
+    printf 'fn main() {}\n' > "$c/ws/l/main.rs"
+}
+case_links() {
+    for pair in rust-binary:rust-binary rust-test:rust-binary rust-library:rust-library \
+        rust-staticlib:rust-staticlib; do
+        start "links-${pair%%:*}-from-${pair#*:}"
+        link_build "${pair%%:*}" "${pair#*:}"
+        build b1 l:user
+        check "${pair#*:} linking a ${pair%%:*}: build fails" status b1 1
+        check "${pair#*:} linking a ${pair%%:*}: graph error" error b1 graph
+        check "${pair#*:} linking a ${pair%%:*}: no request" nreq b1 0
+    done
+    for pair in rust-library:rust-binary rust-staticlib:rust-binary rust-library:rust-staticlib; do
+        start "links-${pair%%:*}-from-${pair#*:}"
+        link_build "${pair%%:*}" "${pair#*:}"
+        build b1 l:user
+        check "${pair#*:} linking a ${pair%%:*}: success" status b1 0
+    done
+}
+
+case_failure() {
+    start failure failing
+    build b1 f:app f:good
+    check 'failing tool: build fails' status b1 1
+    check 'failing tool: reported' verb b1 failed f:bad
+    check 'failing tool: dependent skipped' line b1 'skipped f:app'
+    check 'failing tool: next request succeeds in the same process' verb b1 executed f:good
+    bad=$(key b1 failed f:bad) good=$(key b1 executed f:good)
+    check 'trace: failure then success' test "$(grep '^result ' "$c/b1.trace" | cut -d' ' -f2-3 | tr '\n' ' ')" = "$bad error $good ok "
+    check 'failing tool: execution error' error b1 execution
+}
+
+# ---------------------------------------------------------------- criterion 5
+case_live() {
+    start live producer
+    marker=$root/live-mutated
+    printf '#!/bin/sh\necho launch >> %s\nif [ ! -e %s ]; then : > %s; printf "// changed\\n" >> %s; fi\nexec %s "$@"\n' \
+        "$launches" "$marker" "$marker" "$c/ws/chain/main.rs" "$toolchain" > "$root/launcher-mutate"
+    chmod 755 "$root/launcher-mutate"
+    config "$c/config" "$root/launcher-mutate"
+    build b1 chain:app chain:other
+    check 'change during execution: failure' status b1 1
+    check 'change during execution: inputs-changed' error b1 inputs-changed
+    check 'change during execution: attempt rejected' verb b1 rejected chain:gen
+    check 'change during execution: nothing executed' test -z "$(key b1 executed chain:gen)"
+    check 'change during execution: no output' noout b1
+    rejected=$(awk '$1 == "rejected" { print $5 }' "$c/b1.out")
+    check 'rejected output kept in the store' sh -c '"$1" read "$2" "$3" > /dev/null' sh "$store_tool" "$c/store" "$rejected"
+    gen=$(key b1 rejected chain:gen)
+    build b2 chain:app chain:other
+    check 'retry on stable inputs: success' status b2 0
+    check 'retry: rejected attempt was not published' requested b2 "$gen"
+
+    start coverage producer
+    build b1 --test-fault watch-loss-after-request=1 chain:app chain:other
+    check 'coverage lost: failure' status b1 1
+    check 'coverage lost: watch-coverage-lost' error b1 watch-coverage-lost
+    check 'coverage lost: attempt rejected' verb b1 rejected chain:gen
+    gen=$(key b1 rejected chain:gen)
+    build b2 chain:app chain:other
+    check 'coverage retry: success' status b2 0
+    check 'coverage retry: rejected attempt was not published' requested b2 "$gen"
+}
+
+# ---------------------------------------------------------------- crash during index publication
+case_crash() {
+    for step in written synced renamed; do
+        start "crash-$step" producer
+        build b1 --test-fault "index-kill=$step:1" chain:other
+        check "killed after $step" test "$(cat "$c/b1.status")" -gt 128
+        build b2 chain:other
+        check "after $step: success" status b2 0
+        reproduce "$c/ws/chain" other.rs -- --edition=2024 --crate-name=chain_other \
+            --crate-type=staticlib "--target=$target" -Copt-level=2 other.rs -o ../out/libchain_other.a
+        check "after $step: output matches an independent build" same \
+            "$c/b2.outdir/chain/other/libchain_other.a" "$c/scratch/action/out/libchain_other.a"
+        if [ "$step" = renamed ]; then
+            check "after $step: published entry reused" verb b2 hit chain:other
+        else
+            check "after $step: unpublished entry is a miss" verb b2 executed chain:other
+        fi
+    done
+}
+
+# ---------------------------------------------------------------- evaluation limits and language
+bad_build() { # NAME BODY: a package "bad" declaring one target, then BODY
+    mkdir -p "$c/ws/bad"
+    {
+        printf '(build-language 1)\n(project "bad")\n'
+        printf '(rust-staticlib "x" #:visibility (quote project) #:toolchain (quote rust)'
+        printf ' #:platform "%s" #:edition "2024" #:optimize "0" #:crate "bad_x" #:flags (quote ())' "$target"
+        printf ' #:root "x.rs" #:srcs (list "x.rs") #:links (quote ()))\n'
+        printf '%s\n' "$1"
+    } > "$c/ws/bad/BUILD"
+    printf 'pub fn x() {}\n' > "$c/ws/bad/x.rs"
+}
+evaluation_fails() { # TAG CODE
+    build "$1" bad:x
+    check "$2: build fails" status "$1" 1
+    check "$2: error code" error "$1" "$2"
+    check "$2: no request" nreq "$1" 0
+    engine "$1-eval" evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/$1.bundle"
+    check "$2: no declarations emitted" test ! -e "$c/$1.bundle"
+}
+case_limits() {
+    start limits
+    bad_build ''
+    config "$c/config" "$root/launcher-a" omit-time
+    evaluation_fails no-time evaluation-limit-missing
+    config "$c/config" "$root/launcher-a" omit-memory
+    evaluation_fails no-memory evaluation-limit-missing
+
+    start limit-time
+    bad_build '(define (spin n) (spin (+ n 1)))
+(spin 0)'
+    config "$c/config" "$root/launcher-a" none 1000 1073741824
+    evaluation_fails time evaluation-time-limit
+
+    start limit-memory
+    bad_build '(define (grow l) (grow (cons l l)))
+(grow (list 0))'
+    config "$c/config" "$root/launcher-a" none 600000 134217728
+    evaluation_fails memory evaluation-memory-limit
+}
+case_language() {
+    for form in '(require system)' '(open-input-file "x.rs")' '(current-seconds)' \
+        '(eval (quote (+ 1 2)))'; do
+        start "prohibited-$(echo "$form" | tr -cd 'a-z-' | cut -c1-24)"
+        bad_build "$form"
+        evaluation_fails b evaluation-prohibited
+    done
+    for form in '(length (glob "*.rs"))' '(map (lambda (p) p) (glob "*.rs"))'; do
+        start "glob-iteration-$(echo "$form" | cut -c2-4)"
+        bad_build "$form"
+        evaluation_fails b evaluation-runtime
+    done
+    start reader-extension
+    bad_build '#reader base (+ 1 2)'
+    evaluation_fails b evaluation-syntax
+    start other-language
+    bad_build ''
+    sed -i '1s/.*/#lang other/' "$c/ws/bad/BUILD"
+    evaluation_fails b evaluation-syntax
+    start missing-field
+    bad_build ''
+    sed -i 's/ #:crate "bad_x"//' "$c/ws/bad/BUILD"
+    evaluation_fails b evaluation-invalid
+}
+
+# ---------------------------------------------------------------- format vectors
+case_vectors() {
+    case=vectors
+    if "$here/../vectors/check" "$engine" "$root/vectors" > "$root/vectors.log" 2>&1; then
+        pass 'known-answer action bytes and keys'
+    else
+        fail 'known-answer action bytes and keys'; cat "$root/vectors.log"
+    fi
+}
+
+all='vectors store neighbours producer nested links failure live crash limits language'
+[ "$#" -gt 0 ] || set -- $all
+for name do
+    case " $all " in *" $name "*) "case_$name";; *) echo "unknown case: $name" >&2; exit 2;; esac
+done
+echo "failures: $failures"
+[ "$failures" -eq 0 ]

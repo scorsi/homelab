@@ -1,0 +1,39 @@
+(build-language 1)
+(project "p")
+
+(rust-staticlib "lib"
+  #:visibility 'project
+  #:toolchain 'rust
+  #:platform "x86_64-unknown-linux-gnu"
+  #:edition "2024"
+  #:optimize "2"
+  #:crate "p_lib"
+  #:flags '()
+  #:root "lib/lib.rs"
+  #:srcs (list (glob "lib/**/*.rs"))
+  #:links '())
+
+(rust-binary "app"
+  #:visibility 'project
+  #:toolchain 'rust
+  #:platform "x86_64-unknown-linux-gnu"
+  #:edition "2024"
+  #:optimize "2"
+  #:crate "p_app"
+  #:flags '()
+  #:root "main.rs"
+  #:srcs (list "main.rs")
+  #:links '(":lib")
+  #:output "app")
+
+(rust-staticlib "other"
+  #:visibility 'project
+  #:toolchain 'rust
+  #:platform "x86_64-unknown-linux-gnu"
+  #:edition "2024"
+  #:optimize "2"
+  #:crate "p_other"
+  #:flags '()
+  #:root "other.rs"
+  #:srcs (list "other.rs")
+  #:links '())
