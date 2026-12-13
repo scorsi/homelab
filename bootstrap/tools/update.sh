@@ -13,6 +13,11 @@ case "$name" in
         . "$base/toolchains/zig/update.sh"
         update_zig "$@"
         ;;
+    rust-x86_64-linux)
+        # shellcheck source=../toolchains/rust/update.sh
+        . "$base/toolchains/rust/update.sh"
+        update_rust "$@"
+        ;;
     glibc-runtime-x86_64-linux)
         # shellcheck source=../toolchains/glibc-runtime/update.sh
         . "$base/toolchains/glibc-runtime/update.sh"

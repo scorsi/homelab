@@ -15,6 +15,21 @@ case "$name" in
         fetch_zig
         printf 'Zig: %s/zig/run.sh\n' "$run"
         ;;
+    rust-x86_64-linux)
+        [ "$#" -eq 1 ] || die "usage: fetch.sh WORK rust-x86_64-linux zig-x86_64-linux"
+        # shellcheck source=../toolchains/glibc-runtime/fetch.sh
+        . "$base/toolchains/glibc-runtime/fetch.sh"
+        # shellcheck source=../toolchains/rust/fetch.sh
+        . "$base/toolchains/rust/fetch.sh"
+        # Zig first: every main archive is named archive.tar.xz until it is extracted.
+        fetch_zig_pin "$1"
+        fetch_rust_archives
+        fetch_glibc_runtime libc6 zlib1g libgcc-s1
+        prepare_glibc_runtime compat libc6 zlib1g libgcc-s1
+        prepare_rust
+        printf 'Zig: %s/zig/run.sh\nRust: %s/rust/run.sh\n' "$run" "$run"
+        printf 'glibc runtime policy: %s/glibc-runtime/env\n' "$run"
+        ;;
     ocaml-x86_64-linux)
         [ "$#" -eq 1 ] || die "usage: fetch.sh WORK ocaml-x86_64-linux zig-x86_64-linux"
         # shellcheck source=../toolchains/glibc-runtime/fetch.sh

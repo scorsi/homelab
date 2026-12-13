@@ -24,7 +24,7 @@ setup() {
 select_pin() {
     name=$1
     case "$name" in
-        zig-x86_64-linux|ocaml-x86_64-linux|glibc-runtime-x86_64-linux) ;;
+        zig-x86_64-linux|rust-x86_64-linux|ocaml-x86_64-linux|glibc-runtime-x86_64-linux) ;;
         *) die "unsupported pin: $name" ;;
     esac
     pin=$base/pins/$name

@@ -22,13 +22,18 @@ linked programs refer to its absolute paths.
 
 ```sh
 bootstrap/tools/fetch.sh "$work" zig-x86_64-linux
+bootstrap/tools/fetch.sh "$work" rust-x86_64-linux zig-x86_64-linux
 bootstrap/tools/fetch.sh "$work" ocaml-x86_64-linux zig-x86_64-linux
 ```
 
-Each command prints the absolute launcher paths (`RUN/zig/run.sh`, `RUN/ocaml/run.sh`) and the C
-runtime policy. OCaml needs the named Zig pin: `zig ar` unpacks the verified Debian packages and
-`zig cc` links.
+Each command prints the absolute launcher paths (`RUN/zig/run.sh`, `RUN/rust/run.sh`,
+`RUN/ocaml/run.sh`) and the C runtime policy. Rust and OCaml need the named Zig pin: `zig ar`
+unpacks the verified Debian packages and `zig cc` links.
 
+- **Rust**: the official `rustc` and `rust-std` archives for `x86_64-unknown-linux-gnu`. The
+  launcher runs `rustc` through the pinned loader with an explicit `--sysroot` and no inherited
+  environment besides `PATH`. Callers choose the linker with `-Clinker`; nothing else is selected
+  for them.
 - **OCaml**: Debian Trixie's prebuilt `ocamlopt` 5.3.0 and its standard library. The launcher
   sends `gcc`, `as` and `ld` to the pinned `zig cc`.
 - **C runtime**: the Debian loader and the shared libraries these compilers and the programs they
@@ -40,7 +45,8 @@ runtime policy. OCaml needs the named Zig pin: `zig ar` unpacks the verified Deb
   ```
 
   `GLIBC_TARGET` is the `zig cc` target, `GLIBC_LOADER` the absolute ELF interpreter path and
-  `GLIBC_LIBDIR` the library search path.
+  `GLIBC_LIBDIR` the library search path. Rust's GNU target asks for `-lgcc_s` when linking; pass
+  `-lunwind` instead, Zig's bundled LLVM unwinder.
 
 Only the selected files are extracted from Debian packages; no maintainer script is extracted or
 run. This is not a package manager or a sandbox: ordinary execution does not restrict filesystem
@@ -92,6 +98,27 @@ bootstrap/tools/update.sh "$work" zig-x86_64-linux "$minisign" "$url.minisig" "$
 git diff --exit-code -- bootstrap/pins
 ```
 
+### Rust
+
+Pass `/absolute/path/to/gpgv RUSTC_URL RUST_STD_URL`. Each archive's detached signature
+(`URL.asc`) is verified against `toolchains/rust/rust-key.gpg`, the Rust release signing key
+(fingerprint `108F 6620 5EAE B0AA A8DD 5E1C 85AB 96E6 FA1B E5FE`, published at
+<https://static.rust-lang.org/rust-key.gpg.ascii>). Review that trust root independently before
+updating. A signature does not name its file, so the update also requires every entry of the
+archive to sit under the release directory the URL names.
+
+```sh
+dist=https://static.rust-lang.org/dist
+bootstrap/tools/update.sh "$work" rust-x86_64-linux "$gpgv" \
+    "$dist/rustc-1.95.0-x86_64-unknown-linux-gnu.tar.xz" \
+    "$dist/rust-std-1.95.0-x86_64-unknown-linux-gnu.tar.xz"
+git diff --exit-code -- bootstrap/pins
+```
+
+`bootstrap/tests/rust-update-replay.sh "$work" "$gpgv"` reproduces the pin, then checks that a
+tampered archive and a genuine archive offered under another release name are refused with the pin
+unchanged.
+
 ### C runtime and OCaml
 
 Pass `gpgv` and a Debian archive keyring as explicit absolute paths. Use only a keyring whose
@@ -128,7 +155,9 @@ candidate before adoption: authentication alone does not establish runtime compa
 | `tests/zig-check.sh WORK MINISIGN` | Local fixtures: missing arguments and prerequisites, URL fallback, cache reuse, tampered archives and signatures, interrupted cache and pin publication. A fixture compiler must not run. |
 | `tests/pins-check.sh WORK` | A concurrent pin exchange cannot mix generations; a new pin selects a different cache entry. |
 | `tests/zig-replay.sh WORK` | The real Zig archive on a restricted `PATH`; a corrupted cache is refused. |
+| `tests/rust-replay.sh WORK` | Rust compiles, links and runs a program and a test on a restricted `PATH`. |
 | `tests/ocaml-replay.sh WORK` | OCaml compiles and runs a native program on a restricted `PATH`. |
+| `tests/rust-update-replay.sh WORK GPGV` | The Rust pin reproduction and its refusals. |
 
 Restricted `PATH` holds only the prerequisites and failing `zig`, `rustc`, `ocamlopt`, `cc` and
 `gcc`; none may run. Cache locations, unused `HOME`/`TMPDIR` and Git status are observable
