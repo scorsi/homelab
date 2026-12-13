@@ -1,0 +1,81 @@
+#include <errno.h>
+#include <fcntl.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/inotify.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <caml/alloc.h>
+#include <caml/memory.h>
+#include <caml/mlvalues.h>
+#include <caml/unixsupport.h>
+
+CAMLprim value dn_monotonic_time(value unit) {
+    (void)unit;
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) < 0) caml_uerror("clock_gettime", Nothing);
+    return caml_copy_double((double)now.tv_sec + (double)now.tv_nsec / 1e9);
+}
+
+CAMLprim value dn_watch_open(value unit) {
+    (void)unit;
+    int fd = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
+    if (fd < 0) caml_uerror("inotify_init1", Nothing);
+    return Val_int(fd);
+}
+
+CAMLprim value dn_watch_add(value fd, value directory, value path) {
+    uint32_t mask = IN_DONT_FOLLOW | IN_MODIFY | IN_ATTRIB | IN_CLOSE_WRITE |
+        IN_DELETE_SELF | IN_MOVE_SELF;
+    if (Bool_val(directory))
+        mask |= IN_ONLYDIR | IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_EXCL_UNLINK;
+    if (inotify_add_watch(Int_val(fd), String_val(path), mask) < 0)
+        caml_uerror("inotify_add_watch", path);
+    return Val_unit;
+}
+
+CAMLprim value dn_open_regular(value path) {
+    /* A discovered BUILD can be replaced while coverage is being checked.
+       Never read a final symlink or block opening a substituted FIFO. */
+    int fd = open(String_val(path), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) caml_uerror("open", path);
+    struct stat st;
+    int error = fstat(fd, &st) < 0 ? errno : !S_ISREG(st.st_mode) ? EINVAL : 0;
+    if (error) {
+        close(fd);
+        errno = error;
+        caml_uerror("open regular file", path);
+    }
+    return Val_int(fd);
+}
+
+CAMLprim value dn_watch_check(value fd) {
+    _Alignas(struct inotify_event) char buffer[8192];
+    int changed = 0;
+    for (;;) {
+        ssize_t size = read(Int_val(fd), buffer, sizeof buffer);
+        if (size < 0 && errno == EINTR) continue;
+        if (size < 0 && errno == EAGAIN) return Val_int(changed);
+        if (size <= 0) return Val_int(2);
+        for (ssize_t pos = 0; pos < size;) {
+            const struct inotify_event *event = (const void *)(buffer + pos);
+            if (event->mask & (IN_Q_OVERFLOW | IN_IGNORED | IN_UNMOUNT | IN_DELETE_SELF | IN_MOVE_SELF))
+                return Val_int(2);
+            if (event->len == 0 || strcmp(event->name, ".git") != 0) changed = 1;
+            pos += sizeof *event + event->len;
+        }
+    }
+}
+
+CAMLprim value dn_mkdtemp(value pattern) {
+    CAMLparam1(pattern);
+    CAMLlocal1(out);
+    size_t len = caml_string_length(pattern);
+    out = caml_alloc_string(len);
+    memcpy(Bytes_val(out), String_val(pattern), len);
+    if (!mkdtemp((char *)Bytes_val(out))) caml_uerror("mkdtemp", pattern);
+    CAMLreturn(out);
+}

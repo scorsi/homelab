@@ -1,0 +1,6 @@
+external monotonic_time : unit -> float = "dn_monotonic_time"
+external watch_open : unit -> Unix.file_descr = "dn_watch_open"
+external watch_add : Unix.file_descr -> bool -> string -> unit = "dn_watch_add"
+external watch_status : Unix.file_descr -> int = "dn_watch_check"
+external open_regular : string -> Unix.file_descr = "dn_open_regular"
+external mkdtemp : string -> string = "dn_mkdtemp"
