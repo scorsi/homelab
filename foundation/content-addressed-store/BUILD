@@ -1,0 +1,51 @@
+(build-language 1)
+(project "content-addressed-store")
+
+(rust-library "lib"
+  #:visibility 'project
+  #:toolchain 'rust
+  #:platform "x86_64-unknown-linux-gnu"
+  #:edition "2024"
+  #:optimize "2"
+  #:crate "content_addressed_store"
+  #:flags '("-Cpanic=unwind")
+  #:root "src/lib.rs"
+  #:srcs (list (glob "src/*.rs"))
+  #:links '())
+
+(rust-staticlib "build"
+  #:visibility 'public
+  #:toolchain 'rust
+  #:platform "x86_64-unknown-linux-gnu"
+  #:edition "2024"
+  #:optimize "2"
+  #:crate "content_addressed_store"
+  #:flags '("-Cpanic=unwind" "-Crelocation-model=pic")
+  #:root "src/lib.rs"
+  #:srcs (list (glob "src/*.rs"))
+  #:links '())
+
+(rust-binary "test-tool"
+  #:visibility 'project
+  #:toolchain 'rust
+  #:platform "x86_64-unknown-linux-gnu"
+  #:edition "2024"
+  #:optimize "2"
+  #:crate "cas_test_tool"
+  #:flags '("-Cpanic=abort")
+  #:root "tests/tool.rs"
+  #:srcs (list "tests/tool.rs")
+  #:links '(":lib")
+  #:output "cas-test-tool")
+
+(rust-test "test"
+  #:visibility 'project
+  #:toolchain 'rust
+  #:platform "x86_64-unknown-linux-gnu"
+  #:edition "2024"
+  #:optimize "0"
+  #:crate "content_addressed_store"
+  #:flags '()
+  #:root "src/lib.rs"
+  #:srcs (list (glob "src/*.rs") "tests/unit.rs" "tests/canonical.tsv")
+  #:links '())
