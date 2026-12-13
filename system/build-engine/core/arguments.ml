@@ -1,0 +1,63 @@
+open Common
+
+type command = Build | Evaluate | Plan | Affected
+type fault = Watch_loss of int | Index_kill of string * int
+type args = {
+  command : command;
+  options : string Map.t;
+  labels : string list;
+  assumptions : Action.file list Map.t;
+  faults : fault list;
+}
+
+let usage text = fail "usage" "%s" text
+let must_be_new p = if Option.is_some (stat_opt p) then usage (p ^ " already exists")
+
+let parse argv =
+  let command, required, optional, args = match argv with
+    | "build" :: rest -> Build, ["workspace"; "store"; "index"; "scratch"; "trace"; "out"], ["declarations"], rest
+    | "evaluate" :: rest -> Evaluate, ["workspace"; "emit"], [], rest
+    | "plan" :: rest -> Plan, ["workspace"; "emit-actions"], ["declarations"], rest
+    | "affected" :: rest -> Affected, ["base"; "head"], [], rest
+    | _ -> usage "expected build, evaluate, plan or affected"
+  in
+  let required = "config" :: required in
+  let count s =
+    match int_of_string_opt s with Some n when decimal s && n > 0 -> n | _ -> usage "invalid fault count"
+  in
+  let fault s =
+    match String.split_on_char '=' s with
+    | ["watch-loss-after-request"; n] -> Watch_loss (count n)
+    | ["index-kill"; spec] ->
+        (match String.split_on_char ':' spec with
+         | [("written" | "synced" | "renamed") as step; n] -> Index_kill (step, count n)
+         | _ -> usage "invalid index fault")
+    | _ -> usage "unknown test fault"
+  in
+  let rec loop opts labels assumptions faults = function
+    | [] ->
+        List.iter (fun opt -> if not (Map.mem opt opts) then usage ("missing --" ^ opt)) required;
+        if (command = Build || command = Plan) && labels = [] then usage "missing target label";
+        {command; options = opts; labels = List.rev labels; assumptions; faults}
+    | "--test-fault" :: s :: rest when command = Build ->
+        let value = fault s in
+        if List.mem value faults then usage "duplicate test fault";
+        loop opts labels assumptions (value :: faults) rest
+    | "--assume-output" :: label :: name :: flag :: reference :: rest when command = Plan ->
+        if Option.is_none (Common.label label) || not (Formats.output_name name) then usage "invalid assumed output";
+        let executable = match flag with "0" -> false | "1" -> true | _ -> usage "invalid executable flag" in
+        let reference = try Formats.parse_ref reference with Exit | Failure _ -> usage "invalid output reference" in
+        let items = Option.value ~default:[] (Map.find_opt label assumptions) in
+        if List.exists (fun (n, _, _) -> n = name) items then usage "duplicate assumed output";
+        loop opts labels (Map.add label ((name, executable, reference) :: items) assumptions) faults rest
+    | option :: value :: rest when String.starts_with ~prefix:"--" option ->
+        let key = String.sub option 2 (String.length option - 2) in
+        if not (List.mem key required || List.mem key optional) || Map.mem key opts then
+          usage ("unknown or duplicate option " ^ option);
+        if not (absolute value) then usage ("expected absolute path for " ^ option);
+        loop (Map.add key value opts) labels assumptions faults rest
+    | label :: rest when (command = Build || command = Plan) && Option.is_some (Common.label label) ->
+        loop opts (label :: labels) assumptions faults rest
+    | value :: _ -> usage ("unexpected argument " ^ value)
+  in
+  loop Map.empty [] Map.empty [] args

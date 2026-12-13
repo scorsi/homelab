@@ -1,0 +1,49 @@
+#!/bin/sh
+# Run with no builds in progress: this temporarily renames all WORK/run.* directories.
+set -eu
+[ "$#" -eq 2 ] || { echo "usage: hidden-runs BUILD_ENGINE WORK" >&2; exit 2; }
+for arg do case "$arg" in /*) ;; *) exit 2;; esac; done
+engine=$1 root=$2
+here=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
+vectors=$here/vectors
+work=$(mktemp -d "$root/hidden-runs.XXXXXXXX")
+mkdir "$work/hidden"
+restore() {
+    for path in "$work"/hidden/run.*; do
+        [ -d "$path" ] || continue
+        mv -- "$path" "$root/"
+    done
+}
+trap restore EXIT
+trap 'exit 1' HUP INT TERM
+cp -R "$vectors/workspace" "$work/workspace"
+mv "$work/workspace/vectors/BUILD.in" "$work/workspace/vectors/BUILD"
+chmod 755 "$work/workspace/vectors/tool.sh"
+cp "$vectors/launcher" "$work/launcher"
+sed "s|@LAUNCHER@|$work/launcher|" "$vectors/config.in" > "$work/config"
+
+run() {
+    env -i "$engine" evaluate --config "$work/config" --workspace "$work/workspace" --emit "$work/$1.bundle"
+    env -i "$engine" plan --config "$work/config" --workspace "$work/workspace" \
+        --emit-actions "$work/$1.actions" vectors:lib > "$work/$1.plan"
+}
+run before
+count=0
+for path in "$root"/run.*; do
+    [ -d "$path" ] || continue
+    mv -- "$path" "$work/hidden/"
+    count=$((count + 1))
+done
+test "$count" -gt 0
+printf 'Hidden bootstrap runs: %s\n' "$count"
+run hidden
+env -i "$engine" plan --config "$work/config" --workspace "$work/workspace" \
+    --declarations "$work/hidden.bundle" --emit-actions "$work/bundle.actions" vectors:lib > "$work/bundle.plan"
+cmp "$work/hidden.bundle" "$work/before.bundle"
+for variant in before bundle; do
+    cmp "$work/hidden.plan" "$work/$variant.plan"
+    diff -r "$work/hidden.actions" "$work/$variant.actions"
+done
+printf 'PASS hidden runs: declaration bundle, plans and action bytes match the baseline\n'
+cat "$work/hidden.plan"
+printf 'Evidence: %s\n' "$work"

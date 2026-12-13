@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+[ "$#" -eq 5 ] || { echo "usage: check OCAML_RUN STORE_LIB STORE_TOOL RUSTC WORK" >&2; exit 2; }
+for arg do case "$arg" in /*) ;; *) exit 2;; esac; done
+here=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
+repo=$(CDPATH= cd -- "$here/../../.." && pwd -P)
+base=$(realpath -m -- "$5")
+case "$base/" in "$repo/"*) exit 2;; esac
+umask 077
+mkdir -p "$base"
+work=$(mktemp -d "$base/build-engine-check.XXXXXXXX")
+cd "$work"
+runner=$("$here/../build" --language-tests "$1" "$work/language")
+env -i "$runner"
+runner=$("$here/../build" --boundary "$1" "$2" "$work/boundary")
+"$3" create "$work/store" 1 b3 none
+GLIBC_RUNTIME_DIR=$1/glibc-runtime
+. "$GLIBC_RUNTIME_DIR/env"
+printf '#!/bin/sh\nfor a do shift; case "$a" in -lgcc_s) set -- "$@" -lunwind;; *) set -- "$@" "$a";; esac; done\nexec "%s" cc -target "%s" -Wl,--dynamic-linker="%s" -Wl,-rpath,"%s" "$@"\n' \
+    "$1/zig/run.sh" "$GLIBC_TARGET" "$GLIBC_LOADER" "$GLIBC_LIBDIR" > "$work/link"
+printf '#!/bin/sh\nexec "%s" -Clinker="%s/link" -Clinker-flavor=gcc "$@"\n' "$4" "$work" > "$work/launcher"
+chmod 700 "$work/link" "$work/launcher"
+env -i "$runner" "$work" "$work/launcher" "$PATH"
