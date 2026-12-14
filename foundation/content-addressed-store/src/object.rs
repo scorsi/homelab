@@ -1,4 +1,4 @@
-use super::{Digest, hash};
+use super::digest::{Digest, hash};
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]

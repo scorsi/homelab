@@ -11,6 +11,8 @@ all preceding bytes. The library needs neither an executable nor a service.
 [`src/publish.rs`](src/publish.rs) handles publication, deduplication and quarantine.
 [`src/verify.rs`](src/verify.rs) implements verified reads, closure traversal and integrity scans.
 [`src/filesystem.rs`](src/filesystem.rs) imports directories and materializes blobs and trees.
+[`src/digest.rs`](src/digest.rs) exposes the digest interface used by object identity,
+stream hashing and the C adapter.
 
 Directory import uses only the source file's owner-execute bit (`0o100`). Reimporting
 a tree that previously contained files marked executable solely by group or other execute

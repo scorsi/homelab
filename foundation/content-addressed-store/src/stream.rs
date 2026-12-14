@@ -1,12 +1,13 @@
+use super::digest::{Digest, Hasher};
 use super::error::Result;
 use super::linux::regular_without_links;
-use super::{Error, Hasher, Kind, Ref};
+use super::{Error, Kind, Ref};
 use std::io::{ErrorKind, Read};
 use std::path::Path;
 
 const BUF_SIZE: usize = 16 * 1024;
 
-pub(super) fn pump(mut input: impl Read, mut consume: impl FnMut(&[u8]) -> Result<()>) -> Result<(u64, super::Digest)> {
+pub(super) fn pump(mut input: impl Read, mut consume: impl FnMut(&[u8]) -> Result<()>) -> Result<(u64, Digest)> {
     let mut buffer = [0; BUF_SIZE];
     let mut count = 0u64;
     let mut hash = Hasher::new();

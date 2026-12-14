@@ -1,5 +1,6 @@
 mod blake3;
 mod capi;
+mod digest;
 mod error;
 mod filesystem;
 mod layout;
@@ -9,7 +10,7 @@ mod publish;
 mod stream;
 mod verify;
 
-pub use blake3::{Digest, Hasher, hash};
+pub use digest::{Digest, Hasher, hash};
 pub use error::Error;
 pub use layout::Store;
 pub use linux::regular;

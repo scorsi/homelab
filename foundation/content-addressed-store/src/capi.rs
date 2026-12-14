@@ -1,6 +1,7 @@
 //! Adapter for include/hlab-cas.h. Only the store releases the handles it returns.
 #![deny(unsafe_op_in_unsafe_fn)]
-use crate::{Error, Kind, Ref, Store, hash, hash_file};
+use crate::digest::{Digest, hash};
+use crate::{Error, Kind, Ref, Store, hash_file};
 use std::alloc::{Layout, alloc};
 use std::borrow::Cow;
 use std::ffi::OsStr;
@@ -12,7 +13,6 @@ use std::path::Path;
 use std::{ptr, slice};
 
 type RefBytes = [u8; 42];
-type Digest = [u8; 32];
 
 #[derive(Clone, Copy)]
 #[repr(i32)]
