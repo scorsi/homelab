@@ -1,9 +1,9 @@
 ---
-id: SEKKEIZU-ADR-0007
+id: HOMELAB-ADR-0007
 title: Secrets — principles
 status: accepted
 importance: structural
-owner: SEKKEIZU
+owner: HOMELAB
 created: 2026-12-09
 accepted: 2026-12-09
 supersedes: []
@@ -11,7 +11,7 @@ superseded-by:
 related: []
 ---
 
-# SEKKEIZU-ADR-0007 — Secrets: principles
+# HOMELAB-ADR-0007 — Secrets: principles
 
 ## Context
 
@@ -55,7 +55,7 @@ The vault milestone settles:
 - temporary credentials;
 - backup freshness and how backups are triggered;
 - the form of the recovery means;
-- the relationship with workload identities and certificates (Hanko).
+- the relationship with workload identities and certificates.
 
 ## Verification
 

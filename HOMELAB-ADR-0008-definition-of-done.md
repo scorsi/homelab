@@ -1,17 +1,17 @@
 ---
-id: SEKKEIZU-ADR-0008
+id: HOMELAB-ADR-0008
 title: Definition of Done for milestones
 status: accepted
 importance: structural
-owner: SEKKEIZU
+owner: HOMELAB
 created: 2026-12-09
 accepted: 2026-12-09
 supersedes: []
 superseded-by:
-related: [SEKKEIZU-ADR-0002]
+related: [HOMELAB-ADR-0002]
 ---
 
-# SEKKEIZU-ADR-0008 — Definition of Done for milestones
+# HOMELAB-ADR-0008 — Definition of Done for milestones
 
 ## Context
 
@@ -30,7 +30,7 @@ A milestone is done when its entry links to:
    tests at each transactional boundary of a persistent component (interruption, crash, corruption);
 5. **documentation of interfaces and persistent formats**: a format is versioned, and changes only
    through an ADR;
-6. a **bootstrap procedure** consistent with SEKKEIZU-ADR-0006;
+6. a **bootstrap procedure** consistent with HOMELAB-ADR-0006;
 7. a **reproducible demonstration** that someone other than the author can replay;
 8. **evidence**: tests actually run, with command, result, platform and revision;
 9. a **reference revision or tag**;

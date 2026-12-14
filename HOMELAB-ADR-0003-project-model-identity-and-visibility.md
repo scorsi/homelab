@@ -1,0 +1,78 @@
+---
+id: HOMELAB-ADR-0003
+title: Project model, naming, identity and visibility
+status: proposed
+importance: structural
+owner: HOMELAB
+created: 2026-12-09
+accepted:
+supersedes: []
+superseded-by:
+related: [HOMELAB-ADR-0004]
+---
+
+# HOMELAB-ADR-0003 — Project model, naming, identity and visibility
+
+## Context
+
+The repository will hold up to hundreds of projects. The owner and the agents that work on it must
+recognise a project's role from its name, without a lookup table. Paths change when the repository is
+reorganised; references, history and old revisions must survive those moves. On a host, what the
+homelab installs must be distinguishable from everything else. A dependency between projects is a
+contract, and must never be widened or narrowed silently.
+
+## Decision
+
+- **Project**: one main implementation language and normally one main artifact. Several binaries are
+  acceptable for tightly coupled roles. A library can be a project without being a daemon.
+- **Product**: a family of sibling projects sharing a leading name (`forge-server`, `forge-ui`).
+  Each member declares its product in its own build file; there is no central list. All members share
+  one layer (HOMELAB-ADR-0004).
+  - `hlab-build build <product>` builds every member, reusing compatible results.
+  - Installation is a separate step that selects artifacts.
+- **Install from a revision**: internal components carry no version of their own. A generation records
+  the resolved revision and its exact artifacts. Rollback reuses that record.
+- **Names** describe what a project provides (`content-addressed-store`, `build-engine`):
+  - English, lower-case kebab-case, at most 64 characters;
+  - related projects share a leading word, so they sort together;
+  - unique in the repository, and never reused for another responsibility;
+  - the project's README opens with a one-line description.
+- **Installed names**: everything a project installs on a host (executables, shared libraries,
+  services, system users) starts with `hlab-`. Each project declares short names (`hlab-build`).
+  Test and development executables are never installed.
+- **Identity**: a project is identified by its logical name, not its path.
+  - A reference to another project goes through an alias that project exports. Inside a project,
+    targets are referenced directly.
+  - Names resolve from an index built from the declarations in the snapshot. There is no registry
+    service and no committed generated file.
+- **Visibility**: every target declares its visibility, or references a named policy. Without one,
+  the graph is invalid.
+  - Visibility is checked on the dependencies actually resolved, features included.
+  - An alias makes a target addressable; it does not authorise consuming it.
+
+## Rejected alternatives
+
+- Proper names (Japanese or otherwise): a name says nothing about the role, and must be memorised.
+- Proper names as identity with descriptive paths: every project has two names to keep in sync.
+- Installed names without a prefix: they collide with host tools and cannot be told apart.
+- `hl-` as prefix: `hl` already exists as a command.
+- Path as identity: every move breaks references.
+- A live registry: historical checkouts would need a running service.
+- Default visibility: it changes a contract silently.
+- One project per product: the parts have different languages.
+
+## Consequences
+
+Names and ADR prefixes are long. Build files are more verbose. The build engine builds the name index
+on every evaluation, including on historical snapshots.
+
+## Open questions
+
+- What happens to an alias when its project is renamed.
+- Platforms and variants.
+
+## Verification
+
+The build engine rejects a graph with a missing visibility, a cross-project reference that bypasses an
+alias, an invalid name or a duplicate name. Tests cover dependencies resolved through features. The
+package manager refuses to install an unprefixed name.

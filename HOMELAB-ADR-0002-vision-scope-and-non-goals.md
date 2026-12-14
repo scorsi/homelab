@@ -1,21 +1,21 @@
 ---
-id: SEKKEIZU-ADR-0002
+id: HOMELAB-ADR-0002
 title: Vision, scope and non-goals
 status: accepted
 importance: structural
-owner: SEKKEIZU
+owner: HOMELAB
 created: 2026-12-09
 accepted: 2026-12-09
 supersedes: []
 superseded-by:
-related: [SEKKEIZU-ADR-0008]
+related: [HOMELAB-ADR-0008]
 ---
 
-# SEKKEIZU-ADR-0002 — Vision, scope and non-goals
+# HOMELAB-ADR-0002 — Vision, scope and non-goals
 
 ## Context
 
-Sekkeizu is the owner's personal computing environment. It is also their laboratory for systems
+The homelab is the owner's personal computing environment. It is also their laboratory for systems
 programming and distributed systems, and a project built for the pleasure of building software. The
 goal is to own every layer that serves a learning or mastery purpose: storage, build, packaging,
 the system itself, orchestration, services, and the applications used every day.
@@ -23,15 +23,15 @@ the system itself, orchestration, services, and the applications used every day.
 ## Decision
 
 - **Purpose**: a vertically integrated personal platform that provides:
-  - native version control (Kiseki);
-  - build and cache (Kumiki, Kura, Dandori);
-  - packages and its own Linux systems (Tsutsumi, Daichi, Kumitate, Ibuki);
-  - orchestration, forge and CI (Kajiba);
+  - native version control;
+  - build and cache, on a content-addressed store;
+  - packages and its own Linux systems, with generations and rollback;
+  - orchestration, forge and CI;
   - network, storage, data, secrets and observability services;
   - backup and restore;
   - productivity and media applications.
 
-  These names are working names. The users are the owner and possibly a few relatives. Nothing is
+  The users are the owner and possibly a few relatives. Nothing is
   designed for third parties.
 - **Reuse**: reuse the kernel, libc, init, compilers, codecs, ML models and the like when rewriting
   them teaches nothing. Never invent cryptographic primitives. A component built in-house does not
@@ -42,12 +42,12 @@ the system itself, orchestration, services, and the applications used every day.
   - compatibility with NixOS, Bazel, Nomad or Kubernetes, or two-way compatibility with Git;
   - abstractions or services split before a need is shown.
 - **Version control**:
-  - Kiseki becomes the source of truth only once it has proven it can protect and restore the
-    sources.
+  - The in-house version control becomes the source of truth only once it has proven it can
+    protect and restore the sources.
   - From then on, Git is **export only**. GitHub is a showcase: never the origin, never the native
     backup, never a dependency.
 - **Way of working**:
-  - progress through finished milestones (SEKKEIZU-ADR-0008);
+  - progress through finished milestones (HOMELAB-ADR-0008);
   - design effort proportional to the cost of a wrong decision;
   - decisions deferred to the milestone that needs them.
 

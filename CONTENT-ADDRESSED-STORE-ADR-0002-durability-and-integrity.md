@@ -1,23 +1,23 @@
 ---
-id: KURA-ADR-0002
+id: CONTENT-ADDRESSED-STORE-ADR-0002
 title: On-disk instance, durability and integrity
 status: accepted
 importance: architectural
-owner: KURA
+owner: CONTENT-ADDRESSED-STORE
 created: 2026-12-09
 accepted: 2026-12-09
 supersedes: []
 superseded-by:
-related: [KURA-ADR-0001, SEKKEIZU-ADR-0006, SEKKEIZU-ADR-0008]
+related: [CONTENT-ADDRESSED-STORE-ADR-0001, HOMELAB-ADR-0006, HOMELAB-ADR-0008]
 ---
 
-# KURA-ADR-0002 — On-disk instance, durability and integrity
+# CONTENT-ADDRESSED-STORE-ADR-0002 — On-disk instance, durability and integrity
 
 ## Context
 
 An acknowledged object must survive a crash. A crash must never leave an invalid object, or a structured
 object that references a missing one. Corruption must be detected, never hidden or silently repaired. The
-library runs embedded in its caller (tests, the bootstrap, the build of the future store service), with no
+library runs embedded in its caller (tests, the bootstrap, the build of the future store daemon), with no
 service. The on-disk layout must be able to evolve without an old binary misreading a newer instance.
 
 ## Decision
@@ -47,7 +47,7 @@ service. The on-disk layout must be able to evolve without an old binary misread
   `quarantine/` and the link is retried, so republishing a content repairs it.
 - **Reads verify**: no bytes are returned as valid before their hash and size match. A streamed read reports
   a mismatch at its end, and the caller discards what it received.
-- **Corruption**: a hash, size or decoding mismatch is a hard error that names the object. Kura never
+- **Corruption**: a hash, size or decoding mismatch is a hard error that names the object. The store never
   rewrites or deletes a corrupt object silently.
 - **Verification**, an operation of the library:
   - It checks every object's hash, size, decoding and references.

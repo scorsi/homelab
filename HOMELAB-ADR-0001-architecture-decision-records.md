@@ -1,9 +1,9 @@
 ---
-id: SEKKEIZU-ADR-0001
+id: HOMELAB-ADR-0001
 title: Architecture decision records
 status: accepted
 importance: structural
-owner: SEKKEIZU
+owner: HOMELAB
 created: 2026-12-09
 accepted: 2026-12-09
 supersedes: []
@@ -11,7 +11,7 @@ superseded-by:
 related: []
 ---
 
-# SEKKEIZU-ADR-0001 — Architecture decision records
+# HOMELAB-ADR-0001 — Architecture decision records
 
 ## Context
 
@@ -23,8 +23,8 @@ dedicated ADR service replaces it.
 ## Decision
 
 - **Name**: `<OWNER>-ADR-<NNNN>-<slug>.md`.
-  - `OWNER` is the upper-case product name (`KURA`, `KAJIBA`). A product owns the ADRs of all its
-    member projects. `SEKKEIZU` is reserved for repository-wide rules.
+  - `OWNER` is the upper-case project or product name (`BUILD-ENGINE`, `FORGE`). A product owns the
+    ADRs of all its member projects. `HOMELAB` is reserved for repository-wide rules.
   - `NNNN` is a sequence per owner. A number is never reused.
   - `slug` is short kebab-case English.
 - **Single owner**: a decision belongs to the project that must uphold it, usually the contract's
@@ -52,7 +52,7 @@ dedicated ADR service replaces it.
 
 - A global sequence: ownership is not visible.
 - Per-project directories: the ADRs move with the code, and a partial checkout hides them.
-- A `SEKKEIZU` prefix for anything that crosses projects: it fills up with local contracts.
+- A `HOMELAB` prefix for anything that crosses projects: it fills up with local contracts.
 - ADRs on `main`: code changes could also change decisions.
 - Outside any repository: no history, no backup.
 - A `publication: public|private` field: no ADR is private. Private data never belongs in an ADR.
@@ -67,6 +67,6 @@ dedicated ADR service replaces it.
 
 ## Verification
 
-- Every file name matches `^[A-Z]+-ADR-[0-9]{4}-[a-z0-9-]+\.md$`, and its `id` matches the name.
+- Every file name matches `^[A-Z][A-Z-]*-ADR-[0-9]{4}-[a-z0-9-]+\.md$`, and its `id` matches the name.
 - No owner sequence has a duplicate number.
 - The history shows no forbidden change to an accepted ADR.
