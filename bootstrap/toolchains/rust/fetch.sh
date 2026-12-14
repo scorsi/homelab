@@ -22,4 +22,6 @@ prepare_rust() {
     rm -rf -- rust/unpack archive.tar.xz rust-std.tar.xz
     test -d "$sysroot_target/lib" || die "Rust standard library missing after extraction"
     cp "$base/toolchains/rust/run.sh" rust/run.sh
+    cp "$base/toolchains/rust/driver.sh" rust/driver.sh
+    chmod 700 rust/driver.sh
 }

@@ -56,8 +56,8 @@ unpacks the verified Debian packages and `zig cc` links.
 
 - **Rust**: the official `rustc` and `rust-std` archives for `x86_64-unknown-linux-gnu`. The
   launcher runs `rustc` through the pinned loader with an explicit `--sysroot` and no inherited
-  environment besides `PATH`. Callers choose the linker with `-Clinker`; nothing else is selected
-  for them.
+  environment besides `PATH`. It passes the installed `rust/driver.sh` as linker. The driver
+  invokes pinned Zig and sets the pinned ELF loader and library search path on linked programs.
 - **OCaml**: Debian Trixie's prebuilt `ocamlopt` 5.3.0 and its standard library. The launcher
   sends `gcc`, `as` and `ld` to the pinned `zig cc`.
 - **C runtime**: the Debian loader and the shared libraries these compilers and the programs they
