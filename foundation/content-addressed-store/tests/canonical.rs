@@ -12,7 +12,7 @@ fn unhex(hex: &str) -> Vec<u8> {
 }
 
 fn vectors() -> Vec<(Kind, Vec<u8>, &'static str)> {
-    let rows: Vec<_> = VECTORS.lines().collect();
+    let rows: Vec<_> = VECTORS.trim_end_matches('\n').lines().collect();
     let kinds = [Kind::Blob, Kind::Blob, Kind::Tree, Kind::Node];
     assert_eq!(rows.len(), kinds.len());
     kinds.into_iter().zip(rows).map(|(kind, row)| {
