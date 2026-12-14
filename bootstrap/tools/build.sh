@@ -27,5 +27,5 @@ printf 'Zig: %s/zig/run.sh\nRust: %s/rust/run.sh\nOCaml: %s/ocaml/run.sh\n' "$ru
 printf 'glibc runtime policy: %s/glibc-runtime/env\n' "$run"
 # shellcheck source=../steps/content-addressed-store.sh
 . "$base/steps/content-addressed-store.sh"
-# shellcheck source=../steps/build-engine.sh
-. "$base/steps/build-engine.sh"
+# shellcheck source=../steps/hlab-build.sh
+. "$base/steps/hlab-build.sh"
