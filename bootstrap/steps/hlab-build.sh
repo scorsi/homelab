@@ -40,12 +40,13 @@ exec "$zig" cc -target "$target" "$@"
 EOF
     chmod 700 zig-link
 
-    cp "$project/core/"*.ml "$project/core/"*.mli "$project/lang/"*.ml .
+    cp "$project/core/"*.ml "$project/core/"*.mli "$project/lang/"*.ml "$project/lang/"*.mli .
     "$zig" cc -target "$GLIBC_TARGET" -O2 -Wall -Wextra -Werror \
         "-I$ocaml_where" "-I$repo/foundation/content-addressed-store/include" \
         -c "$project/native/store_stubs.c" -o store_stubs.o
     # ocamlopt quotes a positional archive path, but treats -ccopt as shell text.
     "$ocamlopt" -I +unix -cc ./zig-link -o "$out/hlab-build" unix.cmxa \
+        lexical.ml declaration.mli declaration.ml \
         common.ml cas_ref.mli cas_ref.ml blake3_digest.mli blake3_digest.ml action_key.mli action_key.ml \
         rule.ml formats.ml platform.ml budget.ml number.ml reader.ml syntax.ml \
         value.ml declarations.ml evaluator.ml platform_stubs.o \

@@ -88,7 +88,27 @@ let diagnostics () =
   at 2 4 "syntax" "é \xff";
   at 3 1 "invalid" "; no project\n"
 
+let schema_codec () =
+  let open Declaration in
+  let ok = function Ok x -> x | Error _ -> failwith "expected valid widget declaration" in
+  let steps = field "steps" (Texts (Token, Sequence {unique = false})) in
+  let tags = field "tags" (Texts (Token, Set)) in
+  let registry = ok (registry [schema ~rule:"widget" [Field steps; Field tags]]) in
+  let ticks = ref 0 in
+  let tick () = incr ticks in
+  let target = ok (validate ~tick registry ~rule:"widget" ~name:"one"
+      ["tags", Items [Str "z"; Str "a"]; "steps", Items [Str "z"; Str "a"; Str "z"]]) in
+  assert (!ticks > 5);
+  assert (get target tags = Some ["a"; "z"]);
+  assert (get target steps = Some ["z"; "a"; "z"]);
+  assert (get target (field "tags" Sources) = None);
+  let project = ok (project ~tick ~name:"widgets" [target]) in
+  assert (decode_declaration registry (encode_declaration project) = Ok project);
+  let bundle = ok (encode_bundle ["widgets", project; "", project]) in
+  assert (decode_bundle registry bundle = Ok ["", project; "widgets", project])
+
 let () =
+  schema_codec ();
   let good = {|(project "ok")|} in
   expect ~position:None "limit-missing" "not even read" None memory;
   expect ~position:None "limit-missing" "not even read" time None;

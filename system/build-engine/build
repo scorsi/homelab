@@ -55,8 +55,9 @@ exec "$zig" cc -target "$target" "$@"
 EOF
 chmod 700 zig-link
 
-cp "$here/core/"*.ml "$here/core/"*.mli "$here/lang/"*.ml .
-set -- common.ml cas_ref.mli cas_ref.ml blake3_digest.mli blake3_digest.ml action_key.mli action_key.ml \
+cp "$here/core/"*.ml "$here/core/"*.mli "$here/lang/"*.ml "$here/lang/"*.mli .
+set -- lexical.ml declaration.mli declaration.ml \
+    common.ml cas_ref.mli cas_ref.ml blake3_digest.mli blake3_digest.ml action_key.mli action_key.ml \
     rule.ml formats.ml platform.ml budget.ml number.ml reader.ml syntax.ml \
     value.ml declarations.ml evaluator.ml platform_stubs.o
 case "$mode" in
