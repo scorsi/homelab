@@ -39,9 +39,18 @@ launches_word=$(shell_quote "$launches")
 : > "$launches"
 printf '#!/bin/sh\necho launch >> %s\nexec %s "$@"\n' "$launches_word" "$toolchain" > "$root/launcher-a"
 printf '#!/bin/sh\n# runner b\necho launch >> %s\nexec %s "$@"\n' "$launches_word" "$toolchain" > "$root/launcher-b"
+# Observe the real launcher's call to the base env utility without modifying
+# the installed closure. Only the exact pinned compiler argument counts.
+mkdir "$root/observe"
+{
+    printf '#!/bin/sh\nfor arg do\n'
+    printf '    if [ "$arg" = %s ]; then echo launch >> %s; break; fi\n' \
+        "$(shell_quote "$run/rust/distribution/bin/rustc")" "$launches_word"
+    printf 'done\nexec %s "$@"\n' "$(shell_quote "$basepath/env")"
+} > "$root/observe/env"
 # Independent reproductions use the same toolchain without being counted.
 printf '#!/bin/sh\nexec %s "$@"\n' "$toolchain" > "$root/reproducer"
-chmod 755 "$root/link" "$root/launcher-a" "$root/launcher-b" "$root/reproducer"
+chmod 755 "$root/link" "$root/launcher-a" "$root/launcher-b" "$root/reproducer" "$root/observe/env"
 git -C "$repo" archive --format=tar HEAD > "$root/checkout.tar"
 
 pass() { echo "PASS $case: $1"; }
@@ -52,7 +61,10 @@ check() { desc=$1; shift; if "$@"; then pass "$desc"; else fail "$desc"; fi; }
 # LAUNCHER is a fixture source, or RUN for an unmodified bootstrap toolchain.
 config() {
     file=$1 launcher=$2 omit=${3:-none} time=${4:-60000} memory=${5:-1073741824} toolroot=$2
-    if [ "$launcher" != "$run" ]; then
+    action_path=$root/host:$basepath
+    if [ "$launcher" = "$run" ]; then
+        action_path=$root/observe:$action_path
+    else
         toolroot=$file.toolchain
         mkdir -p "$toolroot"
         cp "$launcher" "$toolroot/launcher"
@@ -63,7 +75,7 @@ config() {
         [ "$omit" = omit-time ] || echo "eval-time-limit-ms $time"
         [ "$omit" = omit-memory ] || echo "eval-memory-limit-bytes $memory"
         echo "toolchain-root rust $toolroot"
-        echo "environment PATH $root/host:$basepath"
+        echo "environment PATH $action_path"
         echo 'environment LC_ALL C'
     } > "$file"
 }
@@ -83,18 +95,16 @@ start_without_store() {
     c=$root/$case
     mkdir -p "$c/ws" "$c/scratch" "$c/traces"
     launcher_source=$root/launcher-a
-    count_launches=yes
     for fixture do
         if [ "$fixture" = store ]; then
             tar -xf "$root/checkout.tar" -C "$c/ws"
             launcher_source=$run
-            count_launches=no
         else
             cp -R "$here/fixtures/$fixture/." "$c/ws/"
             find "$c/ws" -name build.sexp.in -exec sh -c 'for f do mv "$f" "${f%.in}"; done' sh {} +
         fi
     done
-    if [ "$count_launches" = yes ]; then fixture_catalog > "$c/ws/toolchains.sexp"; fi
+    if [ "$launcher_source" != "$run" ]; then fixture_catalog > "$c/ws/toolchains.sexp"; fi
     config "$c/config" "$launcher_source"
 }
 
@@ -134,14 +144,11 @@ requested() { grep -q "^request $2 " "$c/traces/$1.trace"; }
 noout() { [ ! -e "$c/$1.outdir" ] || [ -z "$(find "$c/$1.outdir" -type f)" ]; }
 same() { cmp -s "$1" "$2"; }
 
-# Every executed, failed or rejected key was requested once and no hit was requested.
-# Where there is a fixture launcher, it ran once per request. Real bootstrap
-# launchers are not instrumented; those cases compare outputs independently.
+# Every executed, failed or rejected key was requested once, no hit was requested, and the
+# counter at the launcher boundary observed one launch per request.
 consistent() {
     t=$1
-    if [ "$count_launches" = yes ]; then
-        [ "$(cat "$c/$t.launches")" = "$(requests "$t")" ] || return 1
-    fi
+    [ "$(cat "$c/$t.launches")" = "$(requests "$t")" ] || return 1
     awk '$1 == "executed" || $1 == "failed" || $1 == "rejected" { print $3 }' "$c/$t.out" | sort > "$c/$t.sent"
     awk '$1 == "request" { print $2 }' "$c/traces/$t.trace" | sort > "$c/$t.received"
     cmp -s "$c/$t.sent" "$c/$t.received" || return 1
@@ -981,12 +988,12 @@ case_vectors() {
 case_toolchains() {
     start toolchains toolchains
     # Both entries use the real, identical compiler, stdlib, Zig and runtime.
-    # Link only immutable payloads of the supplied run into our private root.
+    # Copy only the common immutable payloads into our private root.
     tc=$c/toolchain
     mkdir -p "$tc/rust/home" "$tc/rust/tmp" "$tc/zig/home" "$tc/zig/tmp" "$c/ws/bootstrap"
-    cp -al "$run/rust/distribution" "$tc/rust/"
-    cp -al "$run/zig/distribution" "$run/zig/run.sh" "$tc/zig/"
-    cp -al "$run/glibc-runtime" "$run/pins" "$tc/"
+    cp -a --reflink=auto "$run/rust/distribution" "$tc/rust/"
+    cp -a --reflink=auto "$run/zig/distribution" "$run/zig/run.sh" "$tc/zig/"
+    cp -a "$run/glibc-runtime" "$run/pins" "$tc/"
     cp -R "$repo/bootstrap/pins" "$c/ws/bootstrap/"
     launchers=$tc/rust
     marker=$c/drivers-ran
