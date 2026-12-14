@@ -236,6 +236,77 @@ let rust_artifacts reference =
            "lib.rs"; "-o"; "../out/my-bin"]);
   report "PASS Rust link matrix, crate root, duplicate crate names, ABI and argv by artifact kind"
 
+let synthetic_plan work =
+  let open Declaration in
+  let files = field "files" Sources and after = field "after" (Dependencies Set) in
+  let program = field "program" (Symbol Token) in
+  let schemas = [schema ~rule:"copy-file" [Field files; Field after; Field program]] in
+  let payload = Artifact.Specific ("test", "data") in
+  let exports _ : Artifact.spec list =
+    [{name = "payload"; kind = payload; role = "copy-input"; abi = None; executable = false}]
+  in
+  let select decl : Rule.selection =
+    {toolchain = Option.get (get decl program); sources = Option.get (get decl files);
+     dependencies = Option.get (get decl after)}
+  in
+  let check _ ~sources dependencies =
+    match sources, dependencies with
+    | ["source.txt"], [] -> Ok ()
+    | [], ["copy:make", [{Artifact.kind; role = "copy-input"; _}]] when kind = payload -> Ok ()
+    | _ -> Error "copy-file needs one file or one copy-input artifact"
+  in
+  let action (ctx : Rule.context) _ ~inputs ~consumed ~exports : Action.operation =
+    let path, executable, data = match inputs, consumed with
+      | [file], [] -> file
+      | [], [path, artifact] ->
+          let spec = Artifact.spec artifact in
+          assert (spec.kind = payload && spec.role = "copy-input");
+          path, spec.executable, Artifact.reference artifact
+      | _ -> failwith "unexpected resolved copy inputs"
+    in
+    let dest = "../out/" ^ (List.hd exports : Artifact.spec).name in
+    let canonical = String.concat "\000"
+        ["test-copy"; Cas_ref.text ctx.runner; path; string_of_bool executable; Cas_ref.text data; dest] in
+    {canonical; command = "copy"; argv = [path; dest]; run_generated_program = false}
+  in
+  let backend : Rule.t = {schemas; select; exports; check; action} in
+  let registry, backends = checked (Rule.register [backend]) in
+  let workspace = work / "copy-workspace" and launcher = work / "copy-not-executable" in
+  Unix.mkdir workspace 0o700;
+  new_file launcher "This launcher is only hashed; it is not a program.\n";
+  new_file (workspace / "source.txt") "source data\n";
+  new_file (workspace / "build.sexp") {|(build-language 1)
+(project "copy")
+(copy-file "make" #:files (list "source.txt") #:after null #:program 'fake)
+(copy-file "use" #:files null #:after '(":make") #:program 'fake)
+|};
+  let cfg_file = work / "copy-config" in
+  new_file cfg_file ("build-engine-config 1\neval-time-limit-ms 4000\n" ^
+                     "eval-memory-limit-bytes 134217728\ntoolchain fake copy-test " ^ launcher ^ "\n");
+  let cfg = Config.read cfg_file in
+  let graph = Graph.load registry backends cfg workspace None in
+  let nodes = Graph.covered graph ["copy:use"] in
+  assert (List.map (fun node -> node.Graph.label) nodes = ["copy:make"; "copy:use"]);
+  let pending = work / "copy-pending" in
+  Plan.write cfg graph nodes Map.empty pending;
+  assert (not (Sys.file_exists (pending / "copy/use.action")));
+  let ref_source = Store.hash_file (workspace / "source.txt") in
+  let ref_runner = Store.hash_file launcher in
+  let expected path executable =
+    Printf.sprintf "test-copy\000%s\000%s\000%b\000%s\000../out/payload"
+      (Cas_ref.text ref_runner) path executable (Cas_ref.text ref_source)
+  in
+  assert (read (pending / "copy/make.action") = expected "source.txt" false);
+  let assumed = work / "copy-assumed" in
+  Plan.write cfg graph nodes (Map.singleton "copy:make" ["payload", true, ref_source]) assumed;
+  assert (read (assumed / "copy/use.action") = expected "_outputs/copy/make/payload" true);
+  let invalid = work / "copy-invalid" in
+  (match Plan.write cfg graph nodes (Map.singleton "copy:make" ["wrong", false, ref_source]) invalid with
+   | exception Error ("graph", "copy:make: no declared output wrong") -> ()
+   | _ -> failwith "an assumed output did not match the backend's promise");
+  assert (not (Sys.file_exists invalid));
+  report "PASS synthetic backend supplies schemas, validated exports and one action without execution"
+
 let units vectors =
   List.iter (fun (glob, p, expected) ->
       assert (Glob.glob_matches (components glob) (components p) = expected))
@@ -263,4 +334,5 @@ let units vectors =
 let () =
   rust_declarations ();
   units Sys.argv.(4);
+  synthetic_plan Sys.argv.(1);
   boundary Sys.argv.(1) Sys.argv.(2) Sys.argv.(3)
