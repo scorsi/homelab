@@ -556,7 +556,7 @@ case_language() {
 # ---------------------------------------------------------------- format vectors
 case_vectors() {
     case=vectors
-    if "$here/../vectors/check" "$engine" "$root/vectors" > "$root/vectors.log" 2>&1; then
+    if "$here/../vectors/check.sh" "$engine" "$root/vectors" > "$root/vectors.log" 2>&1; then
         pass 'known-answer action bytes and keys'
     else
         fail 'known-answer action bytes and keys'; cat "$root/vectors.log"
