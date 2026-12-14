@@ -14,6 +14,8 @@
     GLIBC_RUNTIME_DIR=$run/glibc-runtime
     # shellcheck source=../toolchains/glibc-runtime/env.sh
     . "$GLIBC_RUNTIME_DIR/env.sh"
+    # shellcheck source=../tools/shell-quote.sh
+    . "$base/tools/shell-quote.sh"
     zig=$run/zig/run.sh
     ocamlopt=$run/ocaml/run.sh
     ocaml_where=$("$ocamlopt" -where)
@@ -42,15 +44,16 @@ EOF
     "$zig" cc -target "$GLIBC_TARGET" -O2 -Wall -Wextra -Werror \
         "-I$ocaml_where" "-I$repo/foundation/content-addressed-store/include" \
         -c "$project/native/store_stubs.c" -o store_stubs.o
+    # ocamlopt quotes a positional archive path, but treats -ccopt as shell text.
     "$ocamlopt" -I +unix -cc ./zig-link -o "$out/hlab-build" unix.cmxa \
         common.ml rule.ml formats.ml platform.ml budget.ml number.ml reader.ml syntax.ml \
         value.ml declarations.ml evaluator.ml platform_stubs.o \
         store.ml store_stubs.o config.ml discovery.ml glob.ml inputs.ml graph.ml \
         action.ml index.ml watch.ml execution.ml \
-        -cclib "$store_lib" -cclib -lunwind -cclib -lutil -cclib -lrt \
+        "$store_lib" -cclib -lunwind -cclib -lutil -cclib -lrt \
         -cclib -pthread -cclib -lm -cclib -ldl \
         arguments.ml build_paths.ml build_command.ml plan.ml cli.ml \
-        -ccopt "-L$runtime" -ccopt "-Wl,-rpath,$runtime" \
-        -ccopt "-Wl,--dynamic-linker,$runtime/${GLIBC_LOADER##*/}"
+        -ccopt "$(shell_quote "-L$runtime")" -ccopt "$(shell_quote "-Wl,-rpath,$runtime")" \
+        -ccopt "$(shell_quote "-Wl,--dynamic-linker,$runtime/${GLIBC_LOADER##*/}")"
     printf 'Build engine: %s/hlab-build\n' "$out"
 )

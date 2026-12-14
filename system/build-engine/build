@@ -29,6 +29,8 @@ cd "$work"
 
 GLIBC_RUNTIME_DIR=$ocaml_run/glibc-runtime
 . "$GLIBC_RUNTIME_DIR/env.sh"
+# shellcheck source=../../bootstrap/tools/shell-quote.sh
+. "$repo/bootstrap/tools/shell-quote.sh"
 zig=$ocaml_run/zig/run.sh
 ocamlopt=$ocaml_run/ocaml/run.sh
 ocaml_where=$("$ocamlopt" -where)
@@ -67,7 +69,7 @@ case "$mode" in
             -c "$here/native/store_stubs.c" -o store_stubs.o
         set -- "$@" store.ml store_stubs.o config.ml discovery.ml glob.ml inputs.ml graph.ml \
             action.ml index.ml watch.ml execution.ml \
-            -cclib "$store_lib" -cclib -lunwind -cclib -lutil -cclib -lrt \
+            "$store_lib" -cclib -lunwind -cclib -lutil -cclib -lrt \
             -cclib -pthread -cclib -lm -cclib -ldl
         cp "$here/tests/boundary.ml" .
         "$zig" cc -target "$GLIBC_TARGET" -O2 -Wall -Wextra -Werror \
@@ -80,7 +82,8 @@ case "$mode" in
             -ccopt -Wl,--wrap=hlab_cas_error_free -ccopt -Wl,--wrap=hlab_cas_blake3
         ;;
 esac
+# ocamlopt quotes a positional archive path, but treats -ccopt as shell text.
 "$ocamlopt" -I +unix -cc ./zig-link -o "$out/$mode" unix.cmxa "$@" \
-    -ccopt "-L$runtime" -ccopt "-Wl,-rpath,$runtime" \
-    -ccopt "-Wl,--dynamic-linker,$runtime/${GLIBC_LOADER##*/}"
+    -ccopt "$(shell_quote "-L$runtime")" -ccopt "$(shell_quote "-Wl,-rpath,$runtime")" \
+    -ccopt "$(shell_quote "-Wl,--dynamic-linker,$runtime/${GLIBC_LOADER##*/}")"
 printf '%s\n' "$out/$mode"
