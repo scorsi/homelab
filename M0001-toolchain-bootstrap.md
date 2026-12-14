@@ -7,7 +7,7 @@ adrs: [HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0006, HOMELAB-ADR-0007, H
 created: 2026-12-09
 opened: 2026-12-09
 closed: 2026-12-10
-reference-revision:
+reference-revision: 5b790da
 ---
 
 # M0001 — Toolchain bootstrap
@@ -102,7 +102,31 @@ package manager is required on `PATH`.
 
 ## Evidence
 
-To be recorded at the reference revision.
+Platform: `shosai`, NixOS 26.05, Linux 6.18.66 x86_64. `W` is a private directory outside the
+clone. Each command ran in a clean checkout of the revision named. Verification tools came from
+`nix shell nixpkgs#minisign` (minisign 0.12) and `nix shell nixpkgs#gnupg` (`gpgv` 2.4.9), passed
+by absolute path.
+
+- `afccdf5` (Zig pinned): `bootstrap/tests/zig-check.sh "$W" "$MINISIGN"` exited 0 with eight PASS
+  groups, from `explicit_inputs_and_prerequisites` to `signature_failure_preserves_pins`;
+  `bootstrap/tests/pins-check.sh "$W"` passed both groups; `bootstrap/tests/zig-replay.sh "$W"` exited 0.
+- `ea76aa8`: `bootstrap/tests/ocaml-replay.sh "$W"` printed `PASS ocaml_native_hello_on_restricted_path`.
+- `8944b05`: `bootstrap/tests/rust-replay.sh "$W"` printed
+  `PASS rust_native_program_and_test_on_restricted_path`: the pinned `rustc`, run by the pinned
+  loader, compiled, linked with `zig cc` and ran a program and its test, with failing `zig`,
+  `rustc`, `ocamlopt`, `cc` and `gcc` first on `PATH`.
+- `5b790da`:
+  - `bootstrap/tests/zig-replay.sh "$W"` and `bootstrap/tests/build-replay.sh "$W"` exited 0; the
+    latter printed `PASS bootstrap_isolation_and_containment`.
+  - `bootstrap/tests/rust-update-replay.sh "$W" "$GPGV"` printed `PASS rust_pin_reproduced`,
+    `PASS tampered_archive_refused` and `PASS other_release_refused`.
+  - The Zig update of *Demonstration* step 3 exited 0, and `git diff --exit-code -- bootstrap/pins`
+    showed no change.
+
+Not run: the authenticated reproduction of the `glibc-runtime-x86_64-linux` and
+`ocaml-x86_64-linux` pins, which needs a Debian archive keyring approved by the owner. The
+`libgcc-s1` entry was written from the Debian index referenced by the pin and its package was
+checked against that index's SHA-256, but the index itself was not authenticated in this run.
 
 ## Divergences
 

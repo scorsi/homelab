@@ -7,7 +7,7 @@ adrs: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0006, H
 created: 2026-12-09
 opened: 2026-12-10
 closed: 2026-12-10
-reference-revision:
+reference-revision: 5b790da
 ---
 
 # M0002 — Content-addressed store
@@ -100,10 +100,22 @@ separate verification command.
 
 ## Evidence
 
-To be recorded at the reference revision.
+Platform: `shosai`, NixOS 26.05, Linux 6.18.66 x86_64, pinned toolchains only, in clean checkouts.
 
-Coverage gaps found by reading the tests at `a58c8dc:foundation/storage/kura`, before the rename
-(six Rust tests, six process groups, a C caller and a source replay). No automated test covers:
+- `e43f96e`: with the run fetched by `bootstrap/tools/fetch.sh "$W" rust-x86_64-linux zig-x86_64-linux`,
+  `foundation/content-addressed-store/build "$run" "$W/cas"`, `tests/check "$run" "$W/check"` and
+  `tests/source-replay "$W/cas/cas-test-tool" "$W/replay"` exited 0.
+- `5b790da`: the same three commands exited 0 with the run of `bootstrap/tools/build.sh`.
+  `tests/check` reported `test result: ok. 6 passed`, `PASS canonical documentation matches the
+  vectors`, the six process groups including `PASS seeded_sigkill_during_publication (32 seeds in
+  crash-seeds)`, and `PASS static store C ABI: ownership, verified output, existing destination
+  and corruption`. `bootstrap/tests/build-replay.sh "$W"` built the library on a restricted `PATH`.
+- The canonical vectors for the tree and the node were recomputed for the `HCAS` header by hashing
+  hand-written bytes with the store's BLAKE3; the same method reproduces the blob vectors, which
+  are the official BLAKE3 ones.
+
+Coverage gaps found by reading the tests at `5b790da:foundation/content-addressed-store` (six Rust
+tests, six process groups, a C caller and a source replay). No automated test covers:
 
 - faults injected on write, file fsync, `link` and directory fsync (criterion 5);
 - mutation fuzzing of the decoder; only truncation and a trailing byte are checked on the vectors;

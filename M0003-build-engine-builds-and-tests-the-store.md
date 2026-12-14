@@ -75,7 +75,26 @@ step and verify the returned artifacts independently.
 
 ## Evidence
 
-To be recorded at the reference revision.
+Platform: `shosai`, NixOS 26.05, Linux 6.18.66 x86_64, pinned toolchains only, in clean checkouts.
+`run` is the run directory of `bootstrap/tools/build.sh`, which holds `libcontent_addressed_store.a`
+and `build-engine/hlab-build`; `rustc` is `$run/rust/run.sh`.
+
+- `9ef1174`: the interpreter tests built by `system/build-engine/build --language-tests` passed.
+- `686d9df`: `system/build-engine/tests/check` (interpreter tests, then the ABI boundary test:
+  success, tool failure, success and store error ownership in one process) and
+  `tests/vectors/check` passed.
+- `5b790da`:
+  - `bootstrap/tests/build-replay.sh "$W"` built the store's library and `hlab-build` on a
+    restricted `PATH`, and the produced engine evaluated the checkout's build files.
+  - `system/build-engine/tests/check "$run" "$lib" "$tool" "$rustc" "$W"` exited 0.
+  - `tests/vectors/check "$run/build-engine/hlab-build" "$W"`: 4 of 4 vectors.
+  - `tests/acceptance/run "$run/build-engine/hlab-build" "$rustc" "$run" "$tool" "$W"`: 201 PASS
+    lines and `failures: 0`, covering criteria 2 to 6 through the cases `vectors`, `store`,
+    `neighbours`, `producer`, `nested`, `links`, `failure`, `live`, `crash`, `limits` and `language`.
+
+The known-answer vectors were recomputed for the `HBLD` header and the
+`homelab-build-engine-action-key` prefix: the action bytes were edited as hexadecimal, and the keys
+hashed with the store's BLAKE3. The same method reproduces the four keys of the previous prefix.
 
 ## Divergences
 
