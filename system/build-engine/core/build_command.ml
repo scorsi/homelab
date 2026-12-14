@@ -8,9 +8,10 @@ let restore store out labels results =
       ignore (mkdir (out / project));
       let dir = out / project / target in
       Unix.mkdir dir 0o700;
-      List.iter (fun (name, executable, r) ->
-          Store.materialize store r (dir / name) executable;
-          report "output %s %s %s" label name (Cas_ref.text r))
+      List.iter (fun artifact ->
+          let spec = Artifact.spec artifact and reference = Artifact.reference artifact in
+          Store.materialize store reference (dir / spec.name) spec.executable;
+          report "output %s %s %s" label spec.name (Cas_ref.text reference))
         (Map.find label results))
 
 let watch_inputs (watch : Watch.watch) nodes =
@@ -43,19 +44,19 @@ let run_actions ~cfg ~store ~index ~trace ~scratch ~check ~faults nodes =
       report "skipped %s" label
     else begin
       let launcher, action =
-        try Action.prepare cfg hash node !results with Error _ as cause -> check (); raise cause
+        try Plan.prepare cfg hash node !results with Error _ as cause -> check (); raise cause
       in
       let key = Action.key (Action.encode action) in
       let key_text = Action_key.hex key in
       check ();
-      match Index.lookup index store key node.rust.outputs with
+      match Index.lookup index store key node.exports with
       | Some outputs ->
           check ();
           results := Map.add label outputs !results;
           report "hit %s %s" label key_text
       | None ->
           check ();
-          (* Action.prepare records inputs in the same order as node.inputs. *)
+          (* Plan.prepare records inputs in the same order as node.inputs. *)
           (try List.iter2 (fun (input : Inputs.t) (_, _, expected) ->
                let published = Store.call (fun () -> Store.put_file store input.full) in
                if not (Cas_ref.equal published expected) then
@@ -73,7 +74,7 @@ let run_actions ~cfg ~store ~index ~trace ~scratch ~check ~faults nodes =
               failed := true
           | Ok outputs ->
               Formats.require
-                (List.map (fun (name, _, _) -> name) outputs = node.rust.outputs)
+                (List.map (fun (name, _, _) -> name) outputs = action.output_names)
                 "execution output names differ from the action";
               (try validate_watch () with Error _ as e ->
                   let fields = List.concat_map (fun (n, _, r) -> [n; Cas_ref.text r]) outputs in
@@ -82,13 +83,15 @@ let run_actions ~cfg ~store ~index ~trace ~scratch ~check ~faults nodes =
               report "executed %s %s" label key_text;
               incr publications;
               Index.publish index key outputs checkpoint;
-              results := Map.add label outputs !results
+              let bound = List.map2 (fun spec (_, executable, reference) ->
+                  Artifact.bind_recorded spec ~executable reference) node.exports outputs in
+              results := Map.add label bound !results
     end
   in
   List.iter visit nodes;
   if !failed then None else (check (); Some !results)
 
-let run registry args cfg root get =
+let run registry backends args cfg root get =
   let external_path option = Build_paths.build_path root (get option) in
   let store_dir = external_path "store" and index_dir = external_path "index" in
   let scratch_dir = Build_paths.resolve "usage" (get "scratch") in
@@ -101,7 +104,7 @@ let run registry args cfg root get =
   Scratch.with_directory ~check_paths:(check_paths "execution") scratch_dir (fun scratch ->
       Watch.with_coverage ~discover_manifests:(Option.is_none declarations) root (fun watch ->
           let nodes =
-            try Graph.load_watched ~before_read:watch.add_file registry cfg root declarations
+            try Graph.load_watched ~before_read:watch.add_file registry backends cfg root declarations
                 |> fun graph -> Graph.covered graph args.labels
             with Error _ as cause -> watch.check (); raise cause
           in

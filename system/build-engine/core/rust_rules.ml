@@ -1,0 +1,128 @@
+open Declaration
+
+type kind = Library | Staticlib | Binary | Test
+
+let tag = function Library -> 1 | Staticlib -> 2 | Binary -> 3 | Test -> 4
+let command = function Library -> "rlib" | Staticlib -> "staticlib" | Binary -> "bin" | Test -> "test"
+
+let visibility = field "visibility" Visibility
+let toolchain = field "toolchain" (Symbol Token)
+let platform = field "platform" (Text Token)
+let edition = field "edition" (Text (Enum ["2015"; "2018"; "2021"; "2024"]))
+let optimize = field "optimize" (Text (Enum ["0"; "1"; "2"; "3"; "s"; "z"]))
+let crate =
+  let first = "abcdefghijklmnopqrstuvwxyz_" in
+  field "crate" (Text (Identifier {first; rest = first ^ "0123456789"; max_length = 64}))
+let flags = field "flags" (Texts (Enum [
+    "-Cdebuginfo=0"; "-Cdebuginfo=1"; "-Cdebuginfo=2";
+    "-Cpanic=abort"; "-Cpanic=unwind";
+    "-Cdebug-assertions=on"; "-Cdebug-assertions=off";
+    "-Coverflow-checks=on"; "-Coverflow-checks=off";
+    "-Crelocation-model=pic"; "-Ccodegen-units=1";
+  ], Sequence {unique = true}))
+let root = field "root" (Text Relative)
+let srcs = field "srcs" Sources
+let links = field "links" (Dependencies Set)
+let output = field "output" (Text Leaf)
+
+let bindings =
+  ["rust-library", Library; "rust-staticlib", Staticlib;
+   "rust-binary", Binary; "rust-test", Test]
+
+let schemas =
+  let fields = [Field visibility; Field toolchain; Field platform; Field edition; Field optimize;
+                Field crate; Field flags; Field root; Field srcs; Field links] in
+  List.map (fun (rule, kind) ->
+      schema ~rule (if kind = Binary then Field output :: fields else fields)) bindings
+
+let get target field = Option.get (Declaration.get target field)
+let kind target = List.assoc (rule target) bindings
+let rlib = Artifact.Specific ("rust", "rlib")
+let c_abi = Some "c"
+
+let select target : Rule.selection =
+  {toolchain = get target toolchain; sources = get target srcs; dependencies = get target links}
+
+let exports target =
+  let crate = get target crate in
+  let spec name kind role abi executable : Artifact.spec = {name; kind; role; abi; executable} in
+  match kind target with
+  | Library -> [spec ("lib" ^ crate ^ ".rlib") rlib crate None false]
+  | Staticlib -> [spec ("lib" ^ crate ^ ".a") Static_archive crate c_abi false]
+  | Binary -> [spec (get target output) Executable crate None true]
+  | Test -> [spec "stderr" Log "stderr" None false; spec "stdout" Log "stdout" None false]
+
+let check target ~sources dependencies =
+  let root = get target root and kind = kind target in
+  let accepts (artifact : Artifact.spec) =
+    match kind with
+    | Library -> false
+    | Staticlib -> artifact.kind = rlib
+    | Binary | Test -> artifact.kind = rlib ||
+        (artifact.kind = Static_archive && artifact.abi = c_abi)
+  in
+  let rec check_artifacts label roles = function
+    | [] -> Ok roles
+    | (artifact : Artifact.spec) :: rest ->
+        if not (accepts artifact) then
+          Error (Printf.sprintf "(%s) cannot link %s: incompatible artifact %s"
+                   (command kind) label artifact.name)
+        else if Common.Set.mem artifact.role roles then
+          Error ("duplicate linked crate name " ^ artifact.role ^ " from " ^ label)
+        else check_artifacts label (Common.Set.add artifact.role roles) rest
+  in
+  let rec check_dependencies roles = function
+    | [] -> Ok ()
+    | (label, []) :: _ -> Error ("cannot link " ^ label ^ ": no exported artifacts")
+    | (label, artifacts) :: rest ->
+        Result.bind (check_artifacts label roles artifacts) (fun roles -> check_dependencies roles rest)
+  in
+  if not (List.mem root sources) then Error ("required source not selected: " ^ root)
+  else check_dependencies Common.Set.empty dependencies
+
+let link_arguments consumed =
+  let externs, archives = List.partition_map (fun (path, artifact) ->
+      let spec = Artifact.spec artifact in
+      if spec.kind = rlib then Either.Left ["--extern"; spec.role ^ "=" ^ path]
+      else if spec.kind = Static_archive && spec.abi = c_abi then Either.Right ("-Clink-arg=" ^ path)
+      else invalid_arg ("unexpected Rust dependency artifact: " ^ path)) consumed in
+  List.concat externs @ archives
+
+(* Transitional kind-3 encoding for the existing vectors and cache keys.
+   The v1 schema is Rust-specific; the engine treats these bytes as opaque. *)
+let lower_v1 (context : Rule.context) target kind ~inputs ~consumed ~output_names =
+  let open Formats.Write in
+  let b = Buffer.create 512 in
+  let pair b (k, v) = sized b k; sized b v in
+  header b 3;
+  u8 b (tag kind);
+  sized b (get target toolchain);
+  sized b context.identity;
+  bytes b (Cas_ref.wire context.runner);
+  sized b (get target platform);
+  sized b (get target edition);
+  sized b (get target optimize);
+  sized b (get target crate);
+  list b sized (get target flags);
+  sized b (get target root);
+  list b Formats.write_file inputs;
+  list b Formats.write_file (List.map Action.artifact_file consumed);
+  list b pair context.environment;
+  list b sized output_names;
+  sized b "local";
+  Buffer.contents b
+
+let action context target ~inputs ~consumed ~exports : Action.operation =
+  let kind = kind target in
+  let output_names = List.map (fun (spec : Artifact.spec) -> spec.name) exports in
+  let crate_type, output = match kind with
+    | Test -> "--test", "../test"
+    | kind -> "--crate-type=" ^ command kind, "../out/" ^ List.hd output_names
+  in
+  let settings = ["--edition=" ^ get target edition; "--crate-name=" ^ get target crate; crate_type;
+                  "--target=" ^ get target platform; "-Copt-level=" ^ get target optimize] in
+  let argv = settings @ get target flags @ link_arguments consumed @ [get target root; "-o"; output] in
+  {canonical = lower_v1 context target kind ~inputs ~consumed ~output_names;
+   command = command kind; argv; run_generated_program = (kind = Test)}
+
+let backend : Rule.t = {schemas; select; exports; check; action}

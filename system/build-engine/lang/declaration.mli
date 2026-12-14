@@ -35,6 +35,7 @@ type error = { category : category; field : string option; message : string }
 
 val field : string -> 'a sort -> 'a field
 val schema : rule:string -> packed list -> schema
+val schema_rule : schema -> string
 val registry : schema list -> (registry, string) result
 val rules : registry -> string list
 val validate :

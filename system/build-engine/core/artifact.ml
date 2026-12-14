@@ -11,5 +11,6 @@ type spec = {
 type t = { spec : spec; reference : Cas_ref.blob }
 
 let bind spec reference = {spec; reference}
+let bind_recorded spec ~executable reference = bind {spec with executable} reference
 let spec artifact = artifact.spec
 let reference artifact = artifact.reference

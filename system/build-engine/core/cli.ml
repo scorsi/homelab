@@ -2,12 +2,15 @@ open Common
 open Arguments
 
 let run args =
-  let registry = Rust_schema.registry in
+  let registry, backends = match Rule.register [Rust_rules.backend] with
+    | Ok registries -> registries
+    | Error message -> fail "graph" "%s" message
+  in
   let get x = Map.find x args.options in
   let cfg = Config.read (get "config") in
   let root key = Discovery.graph_io (fun () -> Unix.realpath (get key)) in
   match args.command with
-  | Build -> Build_command.run registry args cfg (root "workspace") get
+  | Build -> Build_command.run registry backends args cfg (root "workspace") get
   | Evaluate ->
       let dir = root "workspace" and emit = get "emit" in
       must_be_new emit;
@@ -20,7 +23,7 @@ let run args =
   | Plan ->
       let dir = root "workspace" and emit = get "emit-actions" in
       must_be_new emit;
-      let graph = Graph.load registry cfg dir (Map.find_opt "declarations" args.options) in
+      let graph = Graph.load registry backends cfg dir (Map.find_opt "declarations" args.options) in
       let nodes = Graph.covered graph args.labels in
       Plan.write cfg graph nodes args.assumptions emit;
       0
@@ -30,7 +33,8 @@ let run args =
       let base = scan base_dir and head = scan head_dir in
       match Discovery.evaluate_all registry cfg [base_dir, base; head_dir, head] with
       | [a; b] ->
-          let base = Graph.resolve cfg base_dir base a and head = Graph.resolve cfg head_dir head b in
+          let base = Graph.resolve backends cfg base_dir base a in
+          let head = Graph.resolve backends cfg head_dir head b in
           Graph.affected base head |> Set.iter (report "affected %s");
           0
       | _ -> assert false

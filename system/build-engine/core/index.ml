@@ -44,12 +44,13 @@ let location index key =
   let dir = index / "entries" / String.sub key_hex 0 2 in
   dir, dir / key_hex
 
-let lookup index store key expected =
+let lookup index store key specs =
   let dir, file = location index key in
   if not (directory dir) then None else
   match read_regular file with
   | None -> None
   | Some data ->
+      let expected = List.map (fun (spec : Artifact.spec) -> spec.name) specs in
       let outputs =
         try Formats.entry_outputs ~digest:Store.blake3 key expected data with
         | Formats.Invalid msg -> corrupt file msg
@@ -57,7 +58,9 @@ let lookup index store key expected =
       (* Do not let a missing output hide corruption of another output. *)
       let present = List.fold_left (fun all (_, _, r) ->
           Store.call (fun () -> Store.contains store r) && all) true outputs in
-      if present then Some outputs else None
+      if present then Some (List.map2 (fun spec (_, executable, reference) ->
+          Artifact.bind_recorded spec ~executable reference) specs outputs)
+      else None
 
 let publish index key outputs checkpoint =
   let dir, file = location index key in

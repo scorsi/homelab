@@ -3,6 +3,33 @@ open Common
 external ownership : bool -> unit = "dn_test_ownership"
 external fail_next_blake3 : unit -> unit = "dn_test_fail_next_blake3"
 
+let checked = function Ok x -> x | Error message -> failwith message
+let rust = Rust_rules.backend
+let rust_registry, _ = checked (Rule.register [rust])
+
+let interpret registry text =
+  let offset = ref 0 in
+  let read buf pos len =
+    let n = min len (String.length text - !offset) in
+    Bytes.blit_string text !offset buf pos n;
+    offset := !offset + n;
+    n
+  in
+  Evaluator.evaluate registry ~now:Platform.monotonic_time ~read 4000L 134217728L
+
+let rust_source ?(edition = "2024") ?(optimize = {|"s"|}) ?(crate = "valid_crate")
+    ?(flags = {|'("-Cpanic=unwind")|}) rule extra =
+  Printf.sprintf {|(build-language 1)
+(project "p")
+(%s "target" #:visibility 'project #:toolchain 'rust #:platform "x86_64-unknown-linux-gnu"
+ #:edition "%s" #:optimize %s #:crate "%s" #:flags %s #:root "lib.rs"
+ #:srcs (list "lib.rs") #:links null %s)|} rule edition optimize crate flags extra
+
+let only_target (project : Declaration.project) =
+  match project.targets with
+  | [decl] -> decl
+  | _ -> failwith "expected one target"
+
 let expect_store_error fn =
   match fn () with
   | exception Store.Error (_, msg) -> assert (msg <> "")
@@ -15,21 +42,26 @@ let expect_hash_error store_open fn =
    | _ -> failwith "expected the injected hash error");
   ownership store_open
 
-let hash_failure work store action output =
+let hash_failure work store decl action output =
   let bytes = Action.encode action in
   expect_hash_error true (fun () -> Action.key bytes);
   let key = Action.key bytes in
   let index_dir = work / "hash-failure-index" in
   let index = Index.open_index index_dir in
-  let outputs = ["libexample.rlib", false, output] in
-  let expected = ["libexample.rlib"] in
+  let outputs = ["libexample.rlib", true, output] in
+  let expected = rust.exports decl in
   expect_hash_error true (fun () ->
       Index.publish index key outputs (fun _ -> failwith "publication reached a checkpoint"));
   assert (Sys.readdir (index_dir / "tmp") = [||]);
   assert (Index.lookup index store key expected = None);
   Index.publish index key outputs ignore;
   expect_hash_error true (fun () -> Index.lookup index store key expected);
-  assert (Index.lookup index store key expected = Some outputs)
+  let spec = List.hd expected in
+  let artifact = Artifact.bind {spec with executable = true} output in
+  assert (Index.lookup index store key expected = Some [artifact]);
+  match Index.lookup index store key [{spec with name = "wrong"}] with
+  | exception Error ("index-corrupt", _) -> ()
+  | _ -> failwith "an index result bound an unpromised output name"
 
 let boundary work launcher path =
   let scratch = work / "scratch" and traces = work / "traces" in
@@ -47,25 +79,30 @@ let boundary work launcher path =
   expect_store_error (fun () -> Store.with_store (work / "missing") (fun _ -> ()));
   ownership false;
   expect_hash_error false (fun () -> Store.blake3 "test");
-  let target : Rust_schema.transitional_target = {
-    rule = Rule.Library; toolchain = "rust";
-    platform = "x86_64-unknown-linux-gnu"; edition = "2024"; optimize = "2"; crate = "example";
-    flags = []; root = "example.rs"; srcs = []; links = []; outputs = ["libexample.rlib"];
-  } in
+  let target rule =
+    rust_source ~optimize:{|"2"|} ~crate:"example" ~flags:"null" rule ""
+    |> interpret rust_registry |> only_target
+  in
+  let library = target "rust-library" in
   let store_dir = work / "store" in
   let check_paths () = Build_paths.check_scratch "execution" scratch ["store", store_dir] trace in
   Scratch.with_directory ~check_paths scratch @@ fun scratch ->
   Store.with_store store_dir (fun store ->
-      let action_for target source : Action.t = {
-        target; identity = "boundary-test"; runner = Store.hash_file launcher;
-        inputs = [target.root, false, Store.put_file store source];
-        consumed = []; environment = ["BUILD_ENGINE_BOUNDARY", "visible"; "LC_ALL", "C"; "PATH", path];
-      } in
+      let action_for target source : Action.t =
+        let runner = Store.hash_file launcher in
+        let inputs = ["lib.rs", false, Store.put_file store source] in
+        let environment = ["BUILD_ENGINE_BOUNDARY", "visible"; "LC_ALL", "C"; "PATH", path] in
+        let context : Rule.context = {identity = "boundary-test"; runner; environment} in
+        let exports = rust.exports target in
+        let operation = rust.action context target ~inputs ~consumed:[] ~exports in
+        let output_names = List.map (fun (spec : Artifact.spec) -> spec.name) exports in
+        {operation; runner; inputs; consumed = []; environment; output_names}
+      in
       let run launcher action =
         let key = Action.encode action |> Action.key in
         Execution.run ~store ~scratch ~trace ~launcher ~key action
       in
-      let success () = match run launcher (action_for target good) with
+      let success () = match run launcher (action_for library good) with
         | Ok ["libexample.rlib", _, r] ->
             ownership true;
             assert (Store.contains store r);
@@ -74,14 +111,14 @@ let boundary work launcher path =
         | Ok _ -> failwith "missing real output reference"
       in
       let first = success () in
-      hash_failure work store (action_for target good) first;
-      (match run launcher (action_for target bad) with
+      hash_failure work store library (action_for library good) first;
+      (match run launcher (action_for library bad) with
        | Error {code = Execution.Execution; message} ->
            assert (String.starts_with ~prefix:"exited with status " message)
        | _ -> failwith "expected a tool failure");
       ownership true;
       assert (Cas_ref.equal first (success ()));
-      (match run (work / "no-runner") (action_for target good) with
+      (match run (work / "no-runner") (action_for library good) with
        | Error {code = Execution.Runner; _} -> ()
        | _ -> failwith "expected a runner error");
       ownership true;
@@ -89,8 +126,7 @@ let boundary work launcher path =
       Store.materialize store first restored false;
       assert (Cas_ref.equal (Store.hash_file restored) first);
       expect_store_error (fun () -> Store.materialize store first restored false);
-      let test_target = {target with rule = Rule.Test; outputs = ["stderr"; "stdout"]} in
-      (match run launcher (action_for test_target test) with
+      (match run launcher (action_for (target "rust-test") test) with
        | Ok ["stderr", false, _; "stdout", false, stdout] ->
            let log = work / "test-stdout" in
            Store.materialize store stdout log false;
@@ -138,36 +174,16 @@ let action_key vectors =
   report "PASS v1 action key known answer"
 
 let rust_declarations () =
-  let target ?(edition = "2024") ?(optimize = {|"s"|}) ?(crate = "valid_crate")
-      ?(flags = {|'("-Cpanic=unwind")|}) rule extra =
-    Printf.sprintf {|(build-language 1)
-(project "p")
-(%s "target" #:visibility 'project #:toolchain 'rust #:platform "x86_64-unknown-linux-gnu"
- #:edition "%s" #:optimize %s #:crate "%s" #:flags %s #:root "lib.rs"
- #:srcs (list "lib.rs") #:links null %s)|} rule edition optimize crate flags extra
-  in
-  let interpret text =
-    let offset = ref 0 in
-    let read buf pos len =
-      let n = min len (String.length text - !offset) in
-      Bytes.blit_string text !offset buf pos n;
-      offset := !offset + n;
-      n
-    in
-    Evaluator.evaluate Rust_schema.registry ~now:Platform.monotonic_time ~read 4000L 134217728L
-  in
-  List.iter (fun (rule, extra, expected_rule, outputs) ->
+  let target = rust_source and interpret = interpret rust_registry in
+  List.iter (fun (rule, extra, outputs) ->
       let project = interpret (target rule extra) in
-      match project.targets with
-      | [decl] ->
-          let t = Rust_schema.lower_transitional decl in
-          assert (project.name = "p" && t.rule = expected_rule && t.outputs = outputs &&
-                  t.edition = "2024" && t.optimize = "s" && t.crate = "valid_crate")
-      | _ -> failwith "expected a Rust target")
-    ["rust-library", "", Rule.Library, ["libvalid_crate.rlib"];
-     "rust-staticlib", "", Rule.Staticlib, ["libvalid_crate.a"];
-     "rust-binary", {|#:output "my-bin"|}, Rule.Binary, ["my-bin"];
-     "rust-test", "", Rule.Test, ["stderr"; "stdout"]];
+      let decl = only_target project in
+      assert (project.name = "p" && Declaration.rule decl = rule);
+      assert (List.map (fun (spec : Artifact.spec) -> spec.name) (rust.exports decl) = outputs))
+    ["rust-library", "", ["libvalid_crate.rlib"];
+     "rust-staticlib", "", ["libvalid_crate.a"];
+     "rust-binary", {|#:output "my-bin"|}, ["my-bin"];
+     "rust-test", "", ["stderr"; "stdout"]];
   List.iter (fun text ->
       match interpret text with
       | exception Budget.Error ("invalid", _, _) -> ()
@@ -183,7 +199,42 @@ let rust_declarations () =
      target ~crate:"crate-name" "rust-test" "";
      target ~flags:{|'("-Clinker=cc")|} "rust-test" "";
      target ~flags:{|'("-Cdebuginfo=1" "-Cdebuginfo=1")|} "rust-test" ""];
-  report "PASS all four Rust schemas and their action v1 lowering"
+  report "PASS all four Rust schemas and their promised output names"
+
+let rust_artifacts reference =
+  let decl rule extra = rust_source rule extra |> interpret rust_registry |> only_target in
+  let library = decl "rust-library" "" and staticlib = decl "rust-staticlib" "" in
+  let binary = decl "rust-binary" {|#:output "my-bin"|} and test = decl "rust-test" "" in
+  let targets = [library; staticlib; binary; test] in
+  let check consumer = rust.check consumer ~sources:["lib.rs"] in
+  List.iter2 (fun consumer row ->
+      assert (check consumer [] = Ok ());
+      List.iter2 (fun producer allowed ->
+          let result = check consumer ["p:producer", rust.exports producer] in
+          assert (Result.is_ok result = allowed)) targets row)
+    targets [[false; false; false; false]; [true; false; false; false];
+             [true; true; false; false]; [true; true; false; false]];
+  assert (rust.check library ~sources:["other.rs"] [] = Error "required source not selected: lib.rs");
+  let rlib = List.hd (rust.exports library) and archive = List.hd (rust.exports staticlib) in
+  assert (rlib.kind = Specific ("rust", "rlib") && rlib.role = "valid_crate" && not rlib.executable);
+  assert (archive.kind = Static_archive && archive.abi = Some "c" && not archive.executable);
+  assert (check binary ["p:one", [rlib]; "p:two", [{rlib with name = "other.rlib"}]] =
+          Error "duplicate linked crate name valid_crate from p:two");
+  assert (Result.is_error (check binary ["p:producer", [{archive with abi = None}]]));
+  let rlib = {rlib with name = "opaque.data"; role = "by_role"} in
+  let archive = {archive with name = "libx.rlib"} in
+  assert (check binary ["p:producer", [archive; rlib]] = Ok ());
+  let context : Rule.context = {identity = "argv-test"; runner = reference; environment = []} in
+  let consumed = ["mount/libx.rlib", Artifact.bind archive reference;
+                  "mount/opaque.data", Artifact.bind rlib reference] in
+  let operation = rust.action context binary ~inputs:["lib.rs", false, reference] ~consumed
+      ~exports:(rust.exports binary) in
+  assert (operation.argv =
+          ["--edition=2024"; "--crate-name=valid_crate"; "--crate-type=bin";
+           "--target=x86_64-unknown-linux-gnu"; "-Copt-level=s"; "-Cpanic=unwind";
+           "--extern"; "by_role=mount/opaque.data"; "-Clink-arg=mount/libx.rlib";
+           "lib.rs"; "-o"; "../out/my-bin"]);
+  report "PASS Rust link matrix, crate root, duplicate crate names, ABI and argv by artifact kind"
 
 let units vectors =
   List.iter (fun (glob, p, expected) ->
@@ -193,6 +244,7 @@ let units vectors =
      "a*a*b", "aaaaacb", true; "a*a*b", "aaaaac", false];
   let reference = cas_ref () in
   action_key vectors;
+  rust_artifacts reference;
   let digest = Store.blake3 in
   let key = Action.key "test" and outputs = ["file", false, reference] in
   let bytes = Formats.entry ~digest key outputs in

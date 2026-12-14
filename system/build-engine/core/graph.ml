@@ -2,7 +2,9 @@ open Common
 type node = {
   label : string;
   decl : Declaration.t;
-  rust : Rust_schema.transitional_target;
+  backend : Rule.t;
+  tool : Config.toolchain;
+  exports : Artifact.spec list;
   inputs : Inputs.t list;
   deps : string list;
 }
@@ -15,36 +17,48 @@ let packages declarations =
       (Set.empty, Map.empty) declarations in
   packages
 
-let resolve (cfg : Config.config) root tree declarations =
+let resolve backends (cfg : Config.config) root tree declarations =
   let packages = packages declarations in
   Map.fold (fun package (project : Declaration.project) graph ->
       let select_inputs = Inputs.resolver ~root ~tree ~package ~is_package:(fun p -> Map.mem p packages) in
       List.fold_left (fun graph decl ->
-          let rust = Rust_schema.lower_transitional decl in
           let qualify name = project.name ^ ":" ^ name in
           let label = qualify (Declaration.name decl) in
-          if not (Map.mem rust.toolchain cfg.tools) then
-            fail "graph" "%s: unknown toolchain %s" label rust.toolchain;
-          let inputs = select_inputs rust.srcs in
-          if not (Map.mem rust.root inputs) then
-            fail "graph" "%s: required source not selected: %s" label rust.root;
+          let rule = Declaration.rule decl in
+          let backend = match Map.find_opt rule backends with
+            | Some backend -> backend
+            | None -> fail "graph" "%s: no backend for rule %s" label rule
+          in
+          let selection = backend.Rule.select decl in
+          let tool = match Map.find_opt selection.toolchain cfg.tools with
+            | Some tool -> tool
+            | None -> fail "graph" "%s: unknown toolchain %s" label selection.toolchain
+          in
+          let inputs = select_inputs selection.sources |> Map.bindings |> List.map snd in
+          let exports = backend.exports decl in
+          let names = List.map (fun (spec : Artifact.spec) -> spec.name) exports in
+          if names <> List.sort_uniq String.compare names || not (List.for_all Lexical.leaf names) then
+            fail "graph" "%s: invalid output names from rule %s" label rule;
           let deps = List.map (function
               | Declaration.Local name -> qualify name
               | Qualified (owner, name) when owner = project.name -> qualify name
               | Qualified (owner, name) -> fail "graph" "%s: cross-project link %s:%s" label owner name)
-              rust.links |> List.sort_uniq String.compare in
-          Map.add label {label; decl; rust; inputs = List.map snd (Map.bindings inputs); deps} graph)
+              selection.dependencies |> List.sort_uniq String.compare in
+          Map.add label {label; decl; backend; tool; exports; inputs; deps} graph)
         graph project.targets) packages Map.empty
 
 let dependents graph =
   Map.fold (fun label node acc ->
-      List.fold_left (fun acc dep ->
+      let dependencies = List.map (fun dep ->
           match Map.find_opt dep graph with
           | None -> fail "graph" "%s: unknown target %s" label dep
-          | Some target when Rule.links node.rust.rule target.rust.rule ->
-              Map.update dep (function None -> Some [label] | Some ls -> Some (label :: ls)) acc
-          | Some target -> fail "graph" "%s (%s) cannot link %s (%s)"
-              label (Rule.command node.rust.rule) dep (Rule.command target.rust.rule))
+          | Some target -> dep, target.exports) node.deps in
+      let sources = List.map (fun (input : Inputs.t) -> input.rel) node.inputs in
+      (match node.backend.check node.decl ~sources dependencies with
+       | Ok () -> ()
+       | Error message -> fail "graph" "%s: %s" label message);
+      List.fold_left (fun acc dep ->
+          Map.update dep (function None -> Some [label] | Some ls -> Some (label :: ls)) acc)
         acc node.deps) graph Map.empty
 
 let order graph =
@@ -87,23 +101,23 @@ let read_bundle registry file = Discovery.graph_io (fun () ->
     | Ok declarations -> declarations
     | Error error -> fail "graph" "%s: %s" file error.message)
 
-let load registry cfg root declarations =
+let load registry backends cfg root declarations =
   let tree = Discovery.scan ~discover_manifests:(Option.is_none declarations) root in
   let declarations = match declarations with
     | None -> Discovery.evaluate registry cfg root tree
     | Some file -> read_bundle registry file
   in
-  resolve cfg root tree declarations
+  resolve backends cfg root tree declarations
 
-let load_watched ~before_read registry cfg root declarations =
+let load_watched ~before_read registry backends cfg root declarations =
   (* Holding the full input tree across evaluation makes each per-file
      memory baseline scan that same tree. Coverage already guards both
      passes, so interpret just the package paths before snapshotting inputs. *)
   match declarations with
-  | Some _ -> load registry cfg root declarations
+  | Some _ -> load registry backends cfg root declarations
   | None ->
       let declarations = Discovery.evaluate_paths ~before_read registry cfg root (Discovery.discover_paths root) in
-      resolve cfg root (Discovery.scan ~discover_manifests:false root) declarations
+      resolve backends cfg root (Discovery.scan ~discover_manifests:false root) declarations
 
 let hash input =
   try Store.hash_file input with Store.Error (_, msg) -> fail "graph" "%s: %s" input msg

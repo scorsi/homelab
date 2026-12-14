@@ -83,15 +83,16 @@ let perform store scratch launcher (action : Action.t) =
   materialize store work (action.inputs @ action.consumed);
   let stdout = directory / "stdout" and stderr = directory / "stderr" in
   let env = List.map (fun (name, value) -> name ^ "=" ^ value) action.environment |> Array.of_list in
-  spawn launcher (Action.arguments action launcher) env ~work ~stdout ~stderr;
-  if action.target.rule = Rule.Test then
+  spawn launcher (Array.of_list (launcher :: action.operation.argv)) env ~work ~stdout ~stderr;
+  (* Legacy Rust tests still compile and run under one key. *)
+  if action.operation.run_generated_program then
     spawn (directory / "test") [|"../test"|] env ~work ~stdout:(out / "stdout") ~stderr:(out / "stderr");
   let outputs = List.map (fun name ->
       let output = out / name in
       match stat_opt output with
       | Some st when st.st_kind = Unix.S_REG -> name, st.st_perm land 0o100 <> 0, output
       | _ -> reject Execution ("missing or non-regular declared output " ^ name))
-      action.target.outputs in
+      action.output_names in
   List.map (fun (name, executable, output) ->
       name, executable, Store.put_file store output) outputs
 
@@ -108,7 +109,7 @@ let run ~store ~scratch ~trace ~launcher ~key action =
   let key = Action_key.hex key in
   with_fd trace [Unix.O_WRONLY; Unix.O_APPEND; Unix.O_CREAT] 0o600 (fun fd ->
       Scratch.with_action_lock scratch (fun () ->
-          append_trace fd (Printf.sprintf "request %s %s" key (Action.command action));
+          append_trace fd (Printf.sprintf "request %s %s" key action.Action.operation.command);
           let result =
             try Ok (perform store scratch launcher action) with
             | Failed err -> Error err

@@ -38,6 +38,7 @@ let checked f = try Ok (f ()) with Invalid error -> Error error
 
 let field key sort = {key; sort}
 let schema ~rule required = {rule; required}
+let schema_rule (schema : schema) = schema.rule
 let registry schemas =
   let add kind key value map =
     if not (Lexical.name key) || Names.mem key map then
