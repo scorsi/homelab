@@ -1,6 +1,6 @@
 use crate::{Error, Hasher, Kind, Ref, Store, hash, object};
 use crate::store::publication_fault::{self, Step};
-use std::{fs, io::ErrorKind, os::unix::fs::MetadataExt, path::{Path, PathBuf}};
+use std::{fs, io::ErrorKind, os::unix::fs::{MetadataExt, PermissionsExt}, path::{Path, PathBuf}};
 
 const VECTORS: &str = include_str!("canonical.tsv");
 
@@ -69,6 +69,68 @@ impl Scratch {
 
 impl Drop for Scratch {
     fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+}
+
+#[test]
+fn import_uses_only_the_owner_execute_bit() {
+    use object::{Entry, EntryValue, Object};
+    let scratch = Scratch::new();
+    let root = scratch.0.join("store");
+    Store::create(&root, 1, "b3", "none").unwrap();
+    let store = Store::open(&root).unwrap();
+    let source = scratch.0.join("source");
+    fs::create_dir(&source).unwrap();
+    let bytes = b"same content";
+    let blob = Ref::identify(Kind::Blob, bytes);
+    let mut entries = Vec::new();
+    for (mode, executable) in [
+        (0o100, true), (0o644, false), (0o645, false), (0o654, false), (0o711, true), (0o744, true),
+    ] {
+        let name = format!("{mode:03o}");
+        let file = source.join(&name);
+        fs::write(&file, bytes).unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
+        entries.push(Entry { name: name.into_bytes(), value: EntryValue::File { executable, reference: blob } });
+    }
+
+    let tree = match store.import(&source) {
+        Ok(tree) => tree,
+        Err(Error::Io(e)) if e.kind() == ErrorKind::PermissionDenied => {
+            // Import must read the bytes. Without DAC override, mode 0100
+            // denies that read; add only owner-read, preserving all execute bits.
+            let file = source.join("100");
+            assert_eq!(fs::File::open(&file).unwrap_err().kind(), ErrorKind::PermissionDenied);
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o500)).unwrap();
+            store.import(&source).unwrap()
+        }
+        Err(e) => panic!("cannot import files: {e}"),
+    };
+    assert_eq!(object::decode(Kind::Tree, &store.read(tree).unwrap()), Some(Object::Tree(entries)));
+}
+
+#[test]
+fn imported_tree_id_tracks_the_owner_execute_bit_only() {
+    let scratch = Scratch::new();
+    let root = scratch.0.join("store");
+    Store::create(&root, 1, "b3", "none").unwrap();
+    let store = Store::open(&root).unwrap();
+    let source = scratch.0.join("source");
+    fs::create_dir(&source).unwrap();
+    let file = source.join("file");
+    fs::write(&file, b"same content").unwrap();
+    let import_id = |mode| {
+        fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
+        store.import(&source).unwrap().id()
+    };
+
+    let regular = import_id(0o644);
+    assert_eq!(import_id(0o654), regular); // Add group execute.
+    assert_eq!(import_id(0o645), regular); // Add other execute.
+    assert_eq!(import_id(0o655), regular); // Add both.
+    let executable = import_id(0o744);
+    assert_ne!(executable, regular); // Add only owner execute.
+    assert_eq!(import_id(0o755), executable);
+    assert_eq!(import_id(0o644), regular); // Restore the original mode.
 }
 
 #[test]

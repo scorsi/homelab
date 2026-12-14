@@ -33,6 +33,12 @@ Size and digest describe the referenced object, not the reference itself.
 | `2` directory | One tree reference |
 | `3` symlink | `target_length:u16` then 1–4095 target bytes without NUL |
 
+During directory import, a regular file is encoded as type `1` if its owner-execute bit (`0o100`)
+is set and type `0` otherwise. Group and other execute bits are ignored. Reimporting a tree
+that previously contained a file marked executable solely because of group or other execute
+bits now yields a different tree id. Existing instances and stored trees remain valid as written;
+no migration is provided.
+
 Symlink targets are never resolved or normalised. Unknown tags and versions,
 wrong kinds, invalid lengths or order, truncation and unused bytes are errors.
 Decoding establishes syntax only: a reference does not prove that its

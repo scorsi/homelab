@@ -21,18 +21,23 @@ for mode in writable readonly; do
     dest=$t/$mode
     tool materialize "$t/store" "$ref" "$dest" "$mode"
     diff -r --no-dereference "$src" "$dest"
-    # diff checks bytes and links, not mode bits. Inspect actual bits even
-    # when replay is run as root. The root directory is checked too.
+    # diff checks bytes and links, not mode bits. Only the source file's
+    # owner-execute bit matters; directories always get the executable mode.
+    # Inspect actual bits even when run as root, including the root directory.
     (cd "$src" && find . \( -type f -o -type d \) -exec sh -ec '
         dest=$1 mode=$2; shift 2
         for p do
             src_bits=$((0$(stat -c %a "$p")))
             dst_bits=$((0$(stat -c %a "$dest/$p")))
-            [ "$(( (src_bits & 0111) != 0 ))" = "$(( (dst_bits & 0111) != 0 ))" ]
-            case "$mode" in
-                writable) [ "$((dst_bits & 0200))" -ne 0 ];;
-                readonly) [ "$((dst_bits & 0222))" -eq 0 ];;
-            esac
+            expected=$((0444))
+            if [ -d "$p" ] || [ "$((src_bits & 0100))" -ne 0 ]; then
+                expected=$((expected | 0111))
+            fi
+            if [ "$mode" = writable ]; then expected=$((expected | 0200)); fi
+            if [ "$dst_bits" -ne "$expected" ]; then
+                printf "%s: %s replay mode %o, expected %o\n" "$p" "$mode" "$dst_bits" "$expected" >&2
+                exit 1
+            fi
         done
     ' sh "$dest" "$mode" {} +)
 done

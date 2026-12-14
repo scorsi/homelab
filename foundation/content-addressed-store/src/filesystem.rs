@@ -178,7 +178,7 @@ impl Store {
                     continue;
                 } else if stat.is_file() {
                     let reference = self.put_stream(open_regular(&file)?)?;
-                    EntryValue::File { executable: stat.permissions().mode() & 0o111 != 0, reference }
+                    EntryValue::File { executable: stat.permissions().mode() & 0o100 != 0, reference }
                 } else if stat.file_type().is_symlink() {
                     EntryValue::Symlink(symlink_target(&file)?)
                 } else {

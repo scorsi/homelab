@@ -7,6 +7,11 @@ objects on a local Linux filesystem.
 materialization and closure traversal. A final error from a streamed read invalidates
 all preceding bytes. The library needs neither an executable nor a service.
 
+Directory import uses only the source file's owner-execute bit (`0o100`). Reimporting
+a tree that previously contained files marked executable solely by group or other execute
+bits yields a different tree id. Existing instances keep their valid, unchanged trees;
+no migration is provided.
+
 - [`docs/canonical.md`](docs/canonical.md): identity, wire bytes and known-answer vectors.
 - [`docs/store.md`](docs/store.md): publication, recovery and local storage layout.
 - [`include/hlab-cas.h`](include/hlab-cas.h): the C ABI for non-Rust consumers.
