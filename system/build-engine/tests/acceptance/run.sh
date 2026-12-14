@@ -18,12 +18,9 @@ root=$(mktemp -d "$(realpath -- "$1")/acceptance.XXXXXXXX")
 case "$root/" in "$repo/"*) echo "WORK must be outside the checkout" >&2; exit 2;; esac
 shift
 echo "Evidence: $root"
-identity=$("$rustc" --version | tr ' ' '-')
 basepath=$(dirname "$(command -v env)")
 target=x86_64-unknown-linux-gnu
 failures=0
-GLIBC_RUNTIME_DIR=$run/glibc-runtime
-. "$GLIBC_RUNTIME_DIR/env.sh"
 
 # Failing `rustc` and `cc` first on PATH: only the configured toolchain may run.
 mkdir "$root/host"
@@ -31,12 +28,11 @@ for tool in rustc cc; do
     printf '#!/bin/sh\n: > %s\nexit 99\n' "$(shell_quote "$root/host-tool-ran")" > "$root/host/$tool"
     chmod 755 "$root/host/$tool"
 done
-# The toolchain links with the pinned `zig cc` against the private glibc runtime; Rust's GNU
-# target asks for GCC's unwinder, replaced by the one bundled with Zig.
-printf '#!/bin/sh\nfor a do shift; case "$a" in -lgcc_s) set -- "$@" -lunwind;; *) set -- "$@" "$a";; esac; done\nexec %s cc -target %s -Xlinker --dynamic-linker -Xlinker %s -Xlinker -rpath -Xlinker %s "$@"\n' \
-    "$(shell_quote "$run/zig/run.sh")" "$(shell_quote "$GLIBC_TARGET")" \
-    "$(shell_quote "$GLIBC_LOADER")" "$(shell_quote "$GLIBC_LIBDIR")" > "$root/link"
-toolchain="$(shell_quote "$rustc") $(shell_quote "-Clinker=$root/link") -Clinker-flavor=gcc"
+# Undercounting is observable even when execution fails: fixture launchers
+# count before delegating to the pinned compiler. The test linker is a member
+# of the same fixture closure and delegates to the installed Zig driver.
+printf '#!/bin/sh\nexec %s "$@"\n' "$(shell_quote "$run/rust/driver.sh")" > "$root/link"
+toolchain="$(shell_quote "$rustc") \"-Clinker=\${0%/*}/link\" -Clinker-flavor=gcc"
 # Every launcher records its own invocations: the count of tool runs does not rely on the build engine.
 launches=$root/launches
 launches_word=$(shell_quote "$launches")
@@ -53,16 +49,32 @@ fail() { echo "FAIL $case: $1"; failures=$((failures + 1)); }
 check() { desc=$1; shift; if "$@"; then pass "$desc"; else fail "$desc"; fi; }
 
 # config FILE LAUNCHER [omit-time|omit-memory] [TIME_MS MEMORY_BYTES]
+# LAUNCHER is a fixture source, or RUN for an unmodified bootstrap toolchain.
 config() {
-    file=$1 launcher=$2 omit=${3:-none} time=${4:-60000} memory=${5:-1073741824}
+    file=$1 launcher=$2 omit=${3:-none} time=${4:-60000} memory=${5:-1073741824} toolroot=$2
+    if [ "$launcher" != "$run" ]; then
+        toolroot=$file.toolchain
+        mkdir -p "$toolroot"
+        cp "$launcher" "$toolroot/launcher"
+        cp "$root/link" "$toolroot/link"
+    fi
     {
-        echo 'build-engine-config 1'
+        echo 'build-engine-config 2'
         [ "$omit" = omit-time ] || echo "eval-time-limit-ms $time"
         [ "$omit" = omit-memory ] || echo "eval-memory-limit-bytes $memory"
-        echo "toolchain rust $identity $launcher"
+        echo "toolchain-root rust $toolroot"
         echo "environment PATH $root/host:$basepath"
         echo 'environment LC_ALL C'
     } > "$file"
+}
+
+fixture_catalog() {
+    cat <<'EOF'
+(toolchain-catalog 1)
+(toolchain rust (host "x86_64-linux") (target "x86_64-unknown-linux-gnu")
+  (location bound) (launcher "launcher") (uses)
+  (members (file "launcher") (file "link")) (pins))
+EOF
 }
 
 # start_without_store NAME FIXTURE...: a fresh case directory, using "store" or fixtures under fixtures/.
@@ -70,15 +82,20 @@ start_without_store() {
     case=$1; shift
     c=$root/$case
     mkdir -p "$c/ws" "$c/scratch" "$c/traces"
+    launcher_source=$root/launcher-a
+    count_launches=yes
     for fixture do
         if [ "$fixture" = store ]; then
             tar -xf "$root/checkout.tar" -C "$c/ws"
+            launcher_source=$run
+            count_launches=no
         else
             cp -R "$here/fixtures/$fixture/." "$c/ws/"
             find "$c/ws" -name build.sexp.in -exec sh -c 'for f do mv "$f" "${f%.in}"; done' sh {} +
         fi
     done
-    config "$c/config" "$root/launcher-a"
+    if [ "$count_launches" = yes ]; then fixture_catalog > "$c/ws/toolchains.sexp"; fi
+    config "$c/config" "$launcher_source"
 }
 
 start() {
@@ -117,11 +134,14 @@ requested() { grep -q "^request $2 " "$c/traces/$1.trace"; }
 noout() { [ ! -e "$c/$1.outdir" ] || [ -z "$(find "$c/$1.outdir" -type f)" ]; }
 same() { cmp -s "$1" "$2"; }
 
-# Every executed, failed or rejected key was requested once, no hit was requested, and the
-# launcher ran once per request.
+# Every executed, failed or rejected key was requested once and no hit was requested.
+# Where there is a fixture launcher, it ran once per request. Real bootstrap
+# launchers are not instrumented; those cases compare outputs independently.
 consistent() {
     t=$1
-    [ "$(cat "$c/$t.launches")" = "$(requests "$t")" ] || return 1
+    if [ "$count_launches" = yes ]; then
+        [ "$(cat "$c/$t.launches")" = "$(requests "$t")" ] || return 1
+    fi
     awk '$1 == "executed" || $1 == "failed" || $1 == "rejected" { print $3 }' "$c/$t.out" | sort > "$c/$t.sent"
     awk '$1 == "request" { print $2 }' "$c/traces/$t.trace" | sort > "$c/$t.received"
     cmp -s "$c/$t.sent" "$c/$t.received" || return 1
@@ -957,7 +977,157 @@ case_vectors() {
     fi
 }
 
-all='vectors store store-create store-layout neighbours manifest-name manifest-kind producer nested links crate-chain failure live scratch crash limits language'
+# -------------------------------------------------------------- toolchain identity and coverage
+case_toolchains() {
+    start toolchains toolchains
+    # Both entries use the real, identical compiler, stdlib, Zig and runtime.
+    # Link only immutable payloads of the supplied run into our private root.
+    tc=$c/toolchain
+    mkdir -p "$tc/rust/home" "$tc/rust/tmp" "$tc/zig/home" "$tc/zig/tmp" "$c/ws/bootstrap"
+    cp -al "$run/rust/distribution" "$tc/rust/"
+    cp -al "$run/zig/distribution" "$run/zig/run.sh" "$tc/zig/"
+    cp -al "$run/glibc-runtime" "$run/pins" "$tc/"
+    cp -R "$repo/bootstrap/pins" "$c/ws/bootstrap/"
+    launchers=$tc/rust
+    marker=$c/drivers-ran
+    : > "$marker"
+    for pair in 'run.sh driver.sh' 'control.sh driver-control.sh'; do
+        set -- $pair
+        {
+            printf '#!/bin/sh\necho launch >> %s\n' "$launches_word"
+            sed "1d; s@/driver.sh@/$2@" "$run/rust/run.sh"
+        } > "$launchers/$1"
+    done
+    install_driver() {
+        {
+            printf '#!/bin/sh\necho %s >> %s\n' "$(shell_quote "$2")" "$(shell_quote "$marker")"
+            if [ "$2" = app-live ]; then
+                printf ': > %s\n' "$(shell_quote "$c/driver-ready")"
+                printf 'n=0; while [ ! -e %s ]; do\n' "$(shell_quote "$c/driver-release")"
+                printf '  n=$((n + 1)); [ "$n" -lt 600 ] || exit 98; sleep .1\ndone\n'
+            fi
+            sed '1d' "$run/rust/driver.sh"
+        } > "$launchers/$1"
+        chmod 700 "$launchers/$1"
+    }
+    chmod 700 "$launchers/run.sh" "$launchers/control.sh"
+    install_driver driver.sh app-old
+    install_driver driver-control.sh control
+    cp "$launchers/run.sh" "$c/launcher-baseline"
+    cp "$repo/toolchains.sexp" "$c/ws/toolchains.sexp"
+    sed -n '/^(toolchain rust$/,$p' "$repo/toolchains.sexp" |
+        sed 's/^(toolchain rust$/(toolchain rust-control/; s@rust/run.sh@rust/control.sh@g; s@rust/driver.sh@rust/driver-control.sh@g' \
+        >> "$c/ws/toolchains.sexp"
+    cat > "$c/config" <<EOF
+build-engine-config 2
+eval-time-limit-ms 60000
+eval-memory-limit-bytes 1073741824
+toolchain-root rust $tc
+toolchain-root rust-control $tc
+environment PATH $root/host:$basepath
+environment LC_ALL C
+EOF
+    build initial p:app p:control
+    check 'cold: both binaries link' status initial 0
+    check 'cold: both launchers invoked' nreq initial 2
+    printf 'app-old\ncontrol\n' > "$c/initial-drivers"
+    check 'cold: both declared link drivers invoked' same "$marker" "$c/initial-drivers"
+    old_app=$(key initial executed p:app)
+    old_control=$(key initial executed p:control)
+    build warm p:app p:control
+    check 'warm: app and control hit under the original keys' test \
+        "$(key warm hit p:app) $(key warm hit p:control)" = "$old_app $old_control"
+    check 'warm: no launch' nreq warm 0
+
+    install_driver driver.sh app-new
+    check 'driver edit leaves launcher bytes unchanged' cmp "$c/launcher-baseline" "$launchers/run.sh"
+    before=$(wc -l < "$launches")
+    engine offline plan --config "$c/config" --workspace "$c/ws" --emit-actions "$c/offline.actions" p:app p:control
+    check 'offline plan succeeds' status offline 0
+    new_app=$(key offline action p:app)
+    check 'offline plan changes only the app key' sh -c '[ -n "$1" ] && [ "$1" != "$2" ] && [ "$3" = "$4" ]' sh \
+        "$new_app" "$old_app" "$(key offline action p:control)" "$old_control"
+    check 'offline plan invokes no launcher' test "$(wc -l < "$launches")" = "$before"
+    check 'offline plan invokes no driver' same "$marker" "$c/initial-drivers"
+    build changed p:app p:control
+    check 'driver edit: app executes the new key and control retains its hit' test \
+        "$(key changed executed p:app) $(key changed hit p:control)" = "$new_app $old_control"
+    check 'driver edit: exactly one execution request' nreq changed 1
+    printf 'app-old\ncontrol\napp-new\n' > "$c/changed-drivers"
+    check 'driver edit: only the new app driver ran' same "$marker" "$c/changed-drivers"
+    check 'driver edit: runnable output' test "$("$c/changed.outdir/p/app/app")" = 'linked with the measured toolchain'
+    build again p:app p:control
+    check 'after edit: both keys hit' test "$(key again hit p:app) $(key again hit p:control)" = "$new_app $old_control"
+    check 'after edit: no launcher or driver runs' nreq again 0
+    check 'after edit: driver log unchanged' same "$marker" "$c/changed-drivers"
+
+    install_driver driver.sh app-live
+    find "$c/index/entries" -type f | sort > "$c/index-before"
+    build live-driver p:app p:control &
+    job=$!
+    if wait_marker "$c/driver-ready"; then
+        printf '# driver edited while linking\n' >> "$launchers/driver.sh"
+    else
+        fail 'link driver reached the execution barrier'
+    fi
+    : > "$c/driver-release"
+    wait "$job"
+    check 'live driver change: build rejected' status live-driver 1
+    check 'live driver change: inputs-changed' error live-driver inputs-changed
+    check 'live driver change: provisional output reported as rejected' verb live-driver rejected p:app
+    check 'live driver change: one request and one launch' nreq live-driver 1
+    check 'live driver change: launcher count' test "$(cat "$c/live-driver.launches")" = 1
+    check 'live driver change: no restored build output' noout live-driver
+    find "$c/index/entries" -type f | sort > "$c/index-after"
+    check 'live driver change: nothing indexed' same "$c/index-before" "$c/index-after"
+    check 'live driver change: launcher bytes still unchanged' cmp "$c/launcher-baseline" "$launchers/run.sh"
+    check 'host rustc and cc never ran' test ! -e "$root/host-tool-ran"
+}
+
+case_catalog_errors() {
+    start catalog-errors producer
+    catalog=$c/ws/toolchains.sexp
+    tc=$c/config.toolchain
+    for problem in missing unknown duplicate escape overlap missing-member symlink dangling special pin launcher target; do
+        fixture_catalog > "$catalog"
+        case "$problem" in
+            missing) sed -i 's/(location bound) //' "$catalog"; expected='missing field location' ;;
+            unknown) sed -i 's/(uses)/(uses) (extra)/' "$catalog"; expected='unknown field extra' ;;
+            duplicate) sed -i 's/(uses)/(uses) (uses)/' "$catalog"; expected='duplicate field uses' ;;
+            escape) sed -i 's@"link"@"../link"@' "$catalog"; expected='expected a relative path' ;;
+            overlap) sed -i 's@(file "link")@(tree "link") (file "link/child")@' "$catalog"; expected='overlapping members' ;;
+            missing-member) sed -i 's@"link"@"missing"@' "$catalog"; expected='missing: No such file' ;;
+            symlink|dangling)
+                if [ "$problem" = symlink ]; then destination=../outside; : > "$c/outside"; else destination=missing; fi
+                ln -s "$destination" "$tc/alias"
+                sed -i 's@(file "link")@(file "link") (file "alias")@' "$catalog"
+                expected='symlink does not resolve inside the closure'
+                ;;
+            special)
+                mkfifo "$tc/alias"
+                sed -i 's@(file "link")@(file "link") (file "alias")@' "$catalog"
+                expected='special files are not allowed'
+                ;;
+            pin)
+                mkdir -p "$c/ws/bootstrap/pins/sample"
+                printf '%064d  archive.tar.xz\n' 0 > "$c/ws/bootstrap/pins/sample/archive.sha256"
+                printf '%064d  archive.tar.xz\n' 1 > "$tc/snapshot"
+                sed -i 's@(pins)@(pins (pin "bootstrap/pins/sample/archive.sha256" "snapshot"))@' "$catalog"
+                expected='pin snapshot mismatch'
+                ;;
+            launcher) chmod 600 "$tc/launcher"; expected='launcher must be an executable regular closure member' ;;
+            target) sed -i 's/x86_64-unknown-linux-gnu/another-target/' "$catalog"; expected='does not match requested platform' ;;
+        esac
+        build "$problem" chain:other
+        check "$problem: error before any request" nreq "$problem" 0
+        check "$problem: build fails" status "$problem" 1
+        check "$problem: explicit catalog error" grep -q "^error toolchain .*${expected}" "$c/$problem.err"
+        rm -f -- "$tc/alias"
+        chmod 700 "$tc/launcher"
+    done
+}
+
+all='vectors store store-create store-layout neighbours manifest-name manifest-kind producer nested links crate-chain failure live scratch crash limits language toolchains catalog-errors'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in
