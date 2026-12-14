@@ -75,7 +75,7 @@ let perform store scratch launcher (action : Action.t) =
   let runner =
     try Store.hash_file launcher with Store.Error (_, msg) -> reject Runner msg
   in
-  if runner <> action.runner then reject Runner ("launcher reference changed: " ^ launcher);
+  if not (Cas_ref.equal runner action.runner) then reject Runner ("launcher reference changed: " ^ launcher);
   let directory = Scratch.fresh_action scratch in
   let work = directory / "work" and out = directory / "out" in
   Unix.mkdir work 0o700;

@@ -134,29 +134,10 @@ let encode_bundle packages =
   list b (fun b (path, data) -> sized b path; sized b data) packages;
   Buffer.contents b
 
-let blob_ref reference =
-  require (String.length reference = 42 && reference.[0] = '\001' && reference.[9] = '\001')
-    "invalid blob reference";
-  reference
-
-let ref_text reference =
-  Printf.sprintf "blob,%Lu,b3:%s" (String.get_int64_le reference 1) (hex (String.sub reference 10 32))
-
-let parse_ref s =
-  match String.split_on_char ',' s with
-  | ["blob"; size; digest] when decimal size && String.length digest = 67 && String.starts_with ~prefix:"b3:" digest ->
-      let b = Buffer.create 42 in
-      Write.u8 b 1;
-      Buffer.add_int64_le b (Int64.of_string ("0u" ^ size));
-      Write.u8 b 1;
-      Write.bytes b (unhex (String.sub digest 3 64));
-      Buffer.contents b
-  | _ -> raise Exit
-
 let write_file b (name, executable, reference) =
   Write.sized b name;
   Write.u8 b (Bool.to_int executable);
-  Write.bytes b (blob_ref reference)
+  Write.bytes b (Cas_ref.wire reference)
 
 let entry ~digest key outputs =
   let b = Buffer.create 256 in
@@ -175,7 +156,11 @@ let entry_outputs ~digest key expected data =
       let name = str r in
       let executable = u8 r in
       require (output_name name && executable <= 1) "invalid output";
-      let reference = blob_ref (bytes r 42) in
+      let reference =
+        match Cas_ref.blob_of_wire (bytes r Cas_ref.wire_size) with
+        | Some reference -> reference
+        | None -> raise (Invalid "invalid blob reference")
+      in
       name, executable = 1, reference) |> sorted (fun (n, _, _) -> n) in
   let prefix = String.sub data 0 r.pos in
   require (bytes r 32 = digest prefix) "wrong checksum";

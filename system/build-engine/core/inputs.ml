@@ -68,5 +68,5 @@ let resolver ~root ~tree ~package ~is_package =
         List.fold_left (fun inputs input -> Map.add input.rel input inputs) inputs (source spec))
       Map.empty specs
 
-let references reference inputs =
+let references (reference : string -> Cas_ref.blob) inputs =
   List.map (fun f -> f.rel, f.executable, reference f.full) inputs

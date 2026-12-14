@@ -55,8 +55,8 @@ exec "$zig" cc -target "$target" "$@"
 EOF
 chmod 700 zig-link
 
-cp "$here/core/"*.ml "$here/lang/"*.ml .
-set -- common.ml rule.ml formats.ml platform.ml budget.ml number.ml reader.ml syntax.ml \
+cp "$here/core/"*.ml "$here/core/"*.mli "$here/lang/"*.ml .
+set -- common.ml cas_ref.mli cas_ref.ml rule.ml formats.ml platform.ml budget.ml number.ml reader.ml syntax.ml \
     value.ml declarations.ml evaluator.ml platform_stubs.o
 case "$mode" in
     language-tests)

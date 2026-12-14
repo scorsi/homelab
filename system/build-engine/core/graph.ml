@@ -111,9 +111,12 @@ let affected base head =
     | Some r -> r
     | None -> let r = hash path in Hashtbl.add memo path r; r
   in
+  let equal_input (path, executable, blob) (other_path, other_executable, other_blob) =
+    path = other_path && executable = other_executable && Cas_ref.equal blob other_blob
+  in
   let changed = Map.merge (fun _ a b -> match a, b with
       | Some a, Some b when a.decl = b.decl &&
-          Inputs.references reference a.inputs = Inputs.references reference b.inputs -> None
+          List.equal equal_input (Inputs.references reference a.inputs) (Inputs.references reference b.inputs) -> None
       | _ -> Some ()) base head in
   let rec propagate seen = function
     | [] -> seen

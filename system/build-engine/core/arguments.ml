@@ -46,7 +46,10 @@ let parse argv =
     | "--assume-output" :: label :: name :: flag :: reference :: rest when command = Plan ->
         if Option.is_none (Common.label label) || not (Formats.output_name name) then usage "invalid assumed output";
         let executable = match flag with "0" -> false | "1" -> true | _ -> usage "invalid executable flag" in
-        let reference = try Formats.parse_ref reference with Exit | Failure _ -> usage "invalid output reference" in
+        let reference = match Cas_ref.of_text reference with
+          | Some reference -> reference
+          | None -> usage "invalid output reference"
+        in
         let items = Option.value ~default:[] (Map.find_opt label assumptions) in
         if List.exists (fun (n, _, _) -> n = name) items then usage "duplicate assumed output";
         loop opts labels (Map.add label ((name, executable, reference) :: items) assumptions) faults rest

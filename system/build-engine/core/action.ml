@@ -1,10 +1,10 @@
 open Common
 
-type file = string * bool * string
+type file = string * bool * Cas_ref.blob
 type t = {
   target : Formats.target;
   identity : string;
-  runner : string;
+  runner : Cas_ref.blob;
   inputs : file list;
   consumed : file list;
   environment : (string * string) list;
@@ -18,7 +18,7 @@ let encode a =
   u8 b (Rule.tag t.rule);
   sized b t.toolchain;
   sized b a.identity;
-  bytes b (Formats.blob_ref a.runner);
+  bytes b (Cas_ref.wire a.runner);
   sized b t.platform;
   sized b t.edition;
   sized b t.optimize;

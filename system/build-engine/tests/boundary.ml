@@ -68,7 +68,6 @@ let boundary work launcher path =
         | Ok ["libexample.rlib", _, r] ->
             ownership true;
             assert (Store.contains store r);
-            assert (r = Formats.blob_ref r);
             r
         | Error err -> failwith err.message
         | Ok _ -> failwith "missing real output reference"
@@ -80,14 +79,14 @@ let boundary work launcher path =
            assert (String.starts_with ~prefix:"exited with status " message)
        | _ -> failwith "expected a tool failure");
       ownership true;
-      assert (first = success ());
+      assert (Cas_ref.equal first (success ()));
       (match run (work / "no-runner") (action_for target good) with
        | Error {code = Execution.Runner; _} -> ()
        | _ -> failwith "expected a runner error");
       ownership true;
       let restored = work / "restored.rlib" in
       Store.materialize store first restored false;
-      assert (Store.hash_file restored = first);
+      assert (Cas_ref.equal (Store.hash_file restored) first);
       expect_store_error (fun () -> Store.materialize store first restored false);
       let test_target = {target with rule = Rule.Test; outputs = ["stderr"; "stdout"]} in
       (match run launcher (action_for test_target test) with
@@ -102,14 +101,38 @@ let boundary work launcher path =
   report "PASS buffer hash errors: no digest or action key, no index publication or miss, errors released once";
   report "PASS execution success, tool failure, success and store error ownership in one process"
 
+let cas_ref () =
+  let digest = "0123456789abcdef" in
+  let digest = digest ^ digest ^ digest ^ digest in
+  let text = "blob,18446744073709551615,b3:" ^ digest in
+  let wire = "\001" ^ String.make 8 '\xff' ^ "\001" ^ unhex digest in
+  let reference = Option.get (Cas_ref.of_text text) in
+  let decoded = Option.get (Cas_ref.blob_of_wire wire) in
+  assert (Cas_ref.equal reference decoded && Cas_ref.compare reference decoded = 0);
+  assert (Cas_ref.wire reference = wire && Cas_ref.text decoded = text);
+  let zero = Option.get (Cas_ref.of_text ("blob,000,b3:" ^ digest)) in
+  assert (Cas_ref.text zero = "blob,0,b3:" ^ digest);
+  assert (Cas_ref.compare zero reference < 0 && not (Cas_ref.equal zero reference));
+  List.iter (fun s -> assert (Cas_ref.of_text s = None))
+    ["tree,0,b3:" ^ digest; "blob,0,sha256:" ^ digest;
+     "blob,0,b3:" ^ String.sub digest 1 63; "blob,0,b3:" ^ digest ^ "0";
+     "blob,0,b3:g" ^ String.sub digest 1 63;
+     "blob,0,b3:" ^ String.uppercase_ascii digest;
+     "blob,0x1,b3:" ^ digest; "blob,-1,b3:" ^ digest;
+     "blob,18446744073709551616,b3:" ^ digest];
+  List.iter (fun s -> assert (Cas_ref.blob_of_wire s = None))
+    [String.sub wire 0 41; wire ^ "\000"; "\002" ^ String.sub wire 1 41;
+     String.sub wire 0 9 ^ "\002" ^ String.sub wire 10 32];
+  report "PASS blob reference wire/text round trip and validation";
+  reference
+
 let units () =
   List.iter (fun (glob, p, expected) ->
       assert (Glob.glob_matches (components glob) (components p) = expected))
     ["**/a*.rs", "abc.rs", true; "**/a*.rs", "one/two/abc.rs", true;
      "a*/**/x", "aa/x", true; "a*/**/x", "b/x", false; "*.rs", "sub/file.rs", false;
      "a*a*b", "aaaaacb", true; "a*a*b", "aaaaac", false];
-  let reference = Formats.parse_ref ("blob,18446744073709551615,b3:" ^ String.make 64 '0') in
-  assert (Formats.ref_text reference = "blob,18446744073709551615,b3:" ^ String.make 64 '0');
+  let reference = cas_ref () in
   let digest = Store.blake3 in
   let key = digest "test" and outputs = ["file", false, reference] in
   let bytes = Formats.entry ~digest key outputs in

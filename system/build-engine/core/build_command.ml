@@ -10,7 +10,7 @@ let restore store out labels results =
       Unix.mkdir dir 0o700;
       List.iter (fun (name, executable, r) ->
           Store.materialize store r (dir / name) executable;
-          report "output %s %s %s" label name (Formats.ref_text r))
+          report "output %s %s %s" label name (Cas_ref.text r))
         (Map.find label results))
 
 let watch_inputs (watch : Watch.watch) nodes =
@@ -58,7 +58,7 @@ let run_actions ~cfg ~store ~index ~trace ~scratch ~check ~faults nodes =
           (* Action.prepare records inputs in the same order as node.inputs. *)
           (try List.iter2 (fun (input : Inputs.t) (_, _, expected) ->
                let published = Store.call (fun () -> Store.put_file store input.full) in
-               if published <> expected then
+               if not (Cas_ref.equal published expected) then
                  fail "inputs-changed" "%s changed between hashing and publication" input.full)
                node.inputs action.inputs
            with Error _ as cause -> check (); raise cause);
@@ -73,10 +73,10 @@ let run_actions ~cfg ~store ~index ~trace ~scratch ~check ~faults nodes =
               failed := true
           | Ok outputs ->
               Formats.require
-                (List.map (fun (name, _, r) -> ignore (Formats.blob_ref r); name) outputs = node.decl.outputs)
+                (List.map (fun (name, _, _) -> name) outputs = node.decl.outputs)
                 "execution output names differ from the action";
               (try validate_watch () with Error _ as e ->
-                  let fields = List.concat_map (fun (n, _, r) -> [n; Formats.ref_text r]) outputs in
+                  let fields = List.concat_map (fun (n, _, r) -> [n; Cas_ref.text r]) outputs in
                   report "rejected %s %s %s" label key_text (String.concat " " fields);
                   raise e);
               report "executed %s %s" label key_text;
