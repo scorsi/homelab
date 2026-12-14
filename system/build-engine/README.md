@@ -13,8 +13,9 @@ Content is stored in the [content-addressed store](../../foundation/content-addr
 
 ## Build and test
 
-Use a run directory that provides the pinned OCaml compiler, Zig driver and C runtime, and an
-explicit `libcontent_addressed_store.a` built against
+[`bootstrap/tools/build.sh`](../../bootstrap/README.md) builds `hlab-build` into its run
+directory. To build it by hand, use a run directory that provides the pinned OCaml compiler,
+Zig driver and C runtime, and an explicit `libcontent_addressed_store.a` built against
 [`hlab-cas.h`](../../foundation/content-addressed-store/include/hlab-cas.h). No language package
 manager or evaluator runtime is needed.
 

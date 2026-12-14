@@ -1,7 +1,8 @@
 # Bootstrap toolchains on x86_64 Linux
 
-The bootstrap fetches pinned, verified toolchains into an explicit work directory
-(HOMELAB-ADR-0006). `zig` is used only as `zig cc` and `zig ar`. Nothing is installed on the host.
+The bootstrap fetches pinned, verified toolchains into an explicit work directory, then builds
+the content-addressed store with Rust and the build engine with OCaml (HOMELAB-ADR-0006).
+`zig` is used only as `zig cc` and `zig ar`. Nothing is installed on the host.
 
 ## Prerequisites and work directory
 
@@ -17,6 +18,24 @@ private copy before extracting it into a fresh run directory. A changed pin gets
 a bad entry for the current digest is refused until you inspect or remove it. Run directories are
 not reused; remove unwanted runs to reclaim space. Do not move a run directory: launchers and
 linked programs refer to its absolute paths.
+
+## Build the bootstrap chain
+
+```sh
+bootstrap/tools/build.sh "$work" zig-x86_64-linux rust-x86_64-linux ocaml-x86_64-linux
+```
+
+This fetches the three toolchains and the C runtime into one run directory, then runs the
+internal steps:
+
+- `steps/content-addressed-store.sh` builds the store's static library with the pinned `rustc`,
+  with the options of the store's `build` target, and prints its path. The store's test kit
+  belongs to [its own verification command](../foundation/content-addressed-store/README.md).
+- `steps/build-engine.sh` builds `hlab-build` with the pinned `ocamlopt`, linked by `zig cc`
+  against that library, and prints its path.
+
+`bootstrap/tests/build-replay.sh "$work"` replays the chain from a clean checkout on a restricted
+`PATH`, checks containment, and has the produced `hlab-build` evaluate the checkout's build files.
 
 ## Fetch one toolchain
 
@@ -54,7 +73,7 @@ access.
 
 ## Commands and toolchain scripts
 
-`tools/fetch.sh WORK PIN ...` and `tools/update.sh WORK PIN ...`
+`tools/fetch.sh WORK PIN ...`, `tools/update.sh WORK PIN ...` and `tools/build.sh WORK PIN...`
 select toolchains by exact pin name. An omitted or unknown pin is an error. Each toolchain keeps
 its preparation code in `toolchains/<toolchain>/fetch.sh`, execution in
 `toolchains/<toolchain>/run.sh` and pin authentication in `toolchains/<toolchain>/update.sh`.
@@ -157,6 +176,7 @@ candidate before adoption: authentication alone does not establish runtime compa
 | `tests/zig-replay.sh WORK` | The real Zig archive on a restricted `PATH`; a corrupted cache is refused. |
 | `tests/rust-replay.sh WORK` | Rust compiles, links and runs a program and a test on a restricted `PATH`. |
 | `tests/ocaml-replay.sh WORK` | OCaml compiles and runs a native program on a restricted `PATH`. |
+| `tests/build-replay.sh WORK` | The whole chain from a clean checkout, with containment checks. |
 | `tests/rust-update-replay.sh WORK GPGV` | The Rust pin reproduction and its refusals. |
 
 Restricted `PATH` holds only the prerequisites and failing `zig`, `rustc`, `ocamlopt`, `cc` and
