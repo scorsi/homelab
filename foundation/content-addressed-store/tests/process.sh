@@ -165,6 +165,53 @@ done
 "$k" verify shared check
 echo 'PASS overlapping_process_writers'
 
+# Use subordinate ids to vary uid and gid independently without host
+# privileges. Probe the mapping and filesystem before running assertions.
+if unshare --user --map-auto --map-root-user sh -ec '
+    touch owner-probe
+    chown 1:0 owner-probe
+    chown 0:1 owner-probe
+    chown 0:0 owner-probe
+' > owner-namespace.log 2>&1; then
+    create ownership
+    mkdir owner-source
+    printf 'unchanged\n' > owner-source/file
+    chmod 644 owner-source/file
+    owner_ref=$("$k" import ownership owner-source)
+    unshare --user --map-auto --map-root-user sh -ec '
+        [ "$(stat -c %u:%g:%a owner-source/file)" = 0:0:644 ]
+        for owner in 1:0 0:1; do
+            chown "$owner" owner-source/file
+            [ "$(stat -c %u:%g:%a owner-source/file)" = "$owner:644" ]
+            [ "$("$1" import ownership owner-source)" = "$2" ]
+        done
+        chown 0:0 owner-source/file
+    ' sh "$k" "$owner_ref"
+    echo 'PASS import_ignores_owner_and_group'
+else
+    echo "SKIP owner/group change without host privileges (see $t/owner-namespace.log)"
+fi
+
+# CAP_MKNOD in a user namespace does not create device inodes. Bind an
+# existing character device within a private mount namespace instead.
+create devices
+mkdir -p device-source/nested
+touch device-source/nested/device
+if unshare --user --map-root-user --mount --propagation private sh -ec '
+    mount --bind /dev/null device-source/nested/device
+    : > device-mounted
+    [ -c device-source/nested/device ]
+    if "$1" import devices device-source > device-import.log 2>&1; then exit 1; fi
+    grep -F "special files cannot be imported:" device-import.log
+    grep -F "device-source/nested/device" device-import.log
+' sh "$k" > device-namespace.log 2>&1; then
+    echo 'PASS import_rejects_character_device'
+elif [ -f device-mounted ]; then
+    fail "character device import did not reject with its path (see $t/device-namespace.log and device-import.log)"
+else
+    echo "SKIP device bind mount without host privileges (see $t/device-namespace.log)"
+fi
+
 # The first visible subtree proves import has entered publication. Distinct
 # subtrees keep the writer publishing during the seeded scheduling jitter.
 mkdir forest
