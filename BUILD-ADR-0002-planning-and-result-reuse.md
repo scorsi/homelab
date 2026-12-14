@@ -1,17 +1,17 @@
 ---
-id: BUILD-ENGINE-ADR-0002
+id: BUILD-ADR-0002
 title: Plan actions and validate result reuse
 status: accepted
 importance: architectural
-owner: BUILD-ENGINE
+owner: BUILD
 created: 2026-12-11
 accepted: 2026-12-11
 supersedes: []
 superseded-by:
-related: [BUILD-ENGINE-ADR-0001, BUILD-ENGINE-ADR-0003, HOMELAB-ADR-0003, CONTENT-ADDRESSED-STORE-ADR-0001, CONTENT-ADDRESSED-STORE-ADR-0002]
+related: [BUILD-ADR-0001, BUILD-ADR-0003, HOMELAB-ADR-0003, CONTENT-ADDRESSED-STORE-ADR-0001, CONTENT-ADDRESSED-STORE-ADR-0002]
 ---
 
-# BUILD-ENGINE-ADR-0002 — Plan actions and validate result reuse
+# BUILD-ADR-0002 — Plan actions and validate result reuse
 
 ## Context
 

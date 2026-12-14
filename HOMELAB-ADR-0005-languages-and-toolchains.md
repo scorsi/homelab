@@ -63,7 +63,7 @@ Media clients need rich, streaming web interfaces.
 - Rust for build tooling: slow builds and heavy disk use, for code that needs no manual memory control.
 - C or C++ for new code: no memory safety.
 - A separate language for build files or recipes: one more toolchain, where the build engine
-  interprets its own declarations (BUILD-ENGINE-ADR-0001).
+  interprets its own declarations (BUILD-ADR-0001).
 - Server-rendered templates or LiveView for interfaces: unsuited to rich clients such as media players.
 - Rust compiled to WebAssembly for frontends: media APIs are JavaScript, the code compiles twice.
 - Client-side-only frontends: tokens in the browser and one round trip per backend.

@@ -23,7 +23,7 @@ dedicated ADR service replaces it.
 ## Decision
 
 - **Name**: `<OWNER>-ADR-<NNNN>-<slug>.md`.
-  - `OWNER` is the upper-case project or product name (`BUILD-ENGINE`, `FORGE`). A product owns the
+  - `OWNER` is the upper-case project or product name (`BUILD`, `FORGE`). A product owns the
     ADRs of all its member projects. `HOMELAB` is reserved for repository-wide rules.
   - `NNNN` is a sequence per owner. A number is never reused.
   - `slug` is short kebab-case English.

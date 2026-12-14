@@ -21,9 +21,9 @@ service exists. Naming, ownership and lifecycle rules are set by
 | [CONTENT-ADDRESSED-STORE-ADR-0001](./CONTENT-ADDRESSED-STORE-ADR-0001-object-model.md) | Object model, identity and canonical encoding | accepted | architectural |
 | [CONTENT-ADDRESSED-STORE-ADR-0002](./CONTENT-ADDRESSED-STORE-ADR-0002-durability-and-integrity.md) | On-disk instance, durability and integrity | accepted | architectural |
 | [CONTENT-ADDRESSED-STORE-ADR-0003](./CONTENT-ADDRESSED-STORE-ADR-0003-c-abi.md) | C ABI for non-Rust consumers | accepted | architectural |
-| [BUILD-ENGINE-ADR-0001](./BUILD-ENGINE-ADR-0001-build-language-and-evaluation.md) | Build declarations and restricted evaluation | accepted | architectural |
-| [BUILD-ENGINE-ADR-0002](./BUILD-ENGINE-ADR-0002-planning-and-result-reuse.md) | Plan actions and validate result reuse | accepted | architectural |
-| [BUILD-ENGINE-ADR-0003](./BUILD-ENGINE-ADR-0003-action-execution.md) | Execute actions inside the build engine | accepted | architectural |
+| [BUILD-ADR-0001](./BUILD-ADR-0001-build-language-and-evaluation.md) | Build declarations and restricted evaluation | accepted | architectural |
+| [BUILD-ADR-0002](./BUILD-ADR-0002-planning-and-result-reuse.md) | Plan actions and validate result reuse | accepted | architectural |
+| [BUILD-ADR-0003](./BUILD-ADR-0003-action-execution.md) | Execute actions inside the build engine | accepted | architectural |
 
 ## Register of minor decisions
 
@@ -33,7 +33,7 @@ Decisions too small for an ADR. Each entry records its date, owner and source.
 |---|---|---|---|
 | 2026-12-09 | HOMELAB | Repository documents are written in English; discussions with the owner are in French. | Owner, 2026-12-09 |
 | 2026-12-09 | HOMELAB | Commit and tag signing are disabled in the repository's local Git configuration, because the in-house version control will import the history. | Owner, 2026-12-09 |
-| 2026-12-09 | HOMELAB | The build engine owns the build language, its files and their validation: its ADRs carry the `BUILD-ENGINE` prefix. | Owner, 2026-12-09 |
+| 2026-12-09 | HOMELAB | The build product `build` owns the build language, its files and their validation; its ADRs carry the `BUILD` prefix. | Owner, 2026-12-09; prefix renamed by the owner, 2026-12-14 |
 | 2026-12-09 | HOMELAB | Until the homelab has its own backups, the `main` and `adr` branches are pushed to GitHub as an extra off-site copy. | Owner, 2026-12-09 |
 | 2026-12-09 | HOMELAB | Documentation lives on the orphan branch `docs`, checked out as the `docs/` worktree at the root of `main`, the same way as `adr`. | Owner, 2026-12-09 |
 | 2026-12-09 | HOMELAB | There is no graph library project for now. Graph logic stays inside its consumers: reference traversal in the content-addressed store, the target and action graphs in the build engine. | Owner, 2026-12-09 |
@@ -41,3 +41,5 @@ Decisions too small for an ADR. Each entry records its date, owner and source.
 | 2026-12-09 | HOMELAB | The routine bootstrap lives in `bootstrap/` at the root of `main`. Toolchain pins are plain files that its scripts read: for each toolchain and platform, the URLs to try in order and a SHA-256 checksum. | Owner, 2026-12-09 |
 | 2026-12-09 | HOMELAB | Where a toolchain publishes signatures, the signature is verified when a pin is created or changed, with the verification tool (`minisign`, `gpg`) given explicitly to the update procedure. The routine bootstrap verifies only the pinned checksum. | Owner, 2026-12-09 |
 | 2026-12-14 | HOMELAB | The repository and the ecosystem are named `homelab`. The owner's machines that serve it are called the home servers. | Owner, 2026-12-14 |
+| 2026-12-14 | HOMELAB | `BUILD-ENGINE-ADR-0001`, `BUILD-ENGINE-ADR-0002` and `BUILD-ENGINE-ADR-0003` were renamed to [BUILD-ADR-0001](./BUILD-ADR-0001-build-language-and-evaluation.md), [BUILD-ADR-0002](./BUILD-ADR-0002-planning-and-result-reuse.md) and [BUILD-ADR-0003](./BUILD-ADR-0003-action-execution.md), respectively, with unchanged numbers and decisions; these links resolve the old identifiers cited in earlier milestones and commits. | Owner, 2026-12-14 |
+| 2026-12-14 | BUILD | The `build` product has five sibling projects in `system/`: `build-engine` (library providing rule and artifact contracts, graph, planning, cache, execution and validation), `build-cli` (assembles components and the user interface and produces the installed `hlab-build` binary), `build-lang` (pure build-language reader and evaluator with quotas and diagnostics, testable without a store or Rust compiler), and the OCaml libraries `build-rules-rust` and `build-rules-ocaml` (translate Rust and OCaml declarations, respectively, into artifacts and actions). Backends depend on a contract; the cache and executor do not depend on concrete backends; the CLI assembles implementations explicitly, with no dynamic plugins or anticipatory `build-common` project. | Owner, 2026-12-14 |

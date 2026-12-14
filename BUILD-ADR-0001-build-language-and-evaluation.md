@@ -1,17 +1,17 @@
 ---
-id: BUILD-ENGINE-ADR-0001
+id: BUILD-ADR-0001
 title: Build declarations and restricted evaluation
 status: accepted
 importance: architectural
-owner: BUILD-ENGINE
+owner: BUILD
 created: 2026-12-11
 accepted: 2026-12-11
 supersedes: []
 superseded-by:
-related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, BUILD-ENGINE-ADR-0002]
+related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, BUILD-ADR-0002]
 ---
 
-# BUILD-ENGINE-ADR-0001 — Build declarations and restricted evaluation
+# BUILD-ADR-0001 — Build declarations and restricted evaluation
 
 ## Context
 

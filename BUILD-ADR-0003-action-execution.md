@@ -1,17 +1,17 @@
 ---
-id: BUILD-ENGINE-ADR-0003
+id: BUILD-ADR-0003
 title: Execute actions inside the build engine
 status: accepted
 importance: architectural
-owner: BUILD-ENGINE
+owner: BUILD
 created: 2026-12-11
 accepted: 2026-12-11
 supersedes: []
 superseded-by:
-related: [BUILD-ENGINE-ADR-0002, HOMELAB-ADR-0004, HOMELAB-ADR-0005, CONTENT-ADDRESSED-STORE-ADR-0001, CONTENT-ADDRESSED-STORE-ADR-0003]
+related: [BUILD-ADR-0002, HOMELAB-ADR-0004, HOMELAB-ADR-0005, CONTENT-ADDRESSED-STORE-ADR-0001, CONTENT-ADDRESSED-STORE-ADR-0003]
 ---
 
-# BUILD-ENGINE-ADR-0003 — Execute actions inside the build engine
+# BUILD-ADR-0003 — Execute actions inside the build engine
 
 ## Context
 
@@ -24,7 +24,7 @@ related: [BUILD-ENGINE-ADR-0002, HOMELAB-ADR-0004, HOMELAB-ADR-0005, CONTENT-ADD
 ## Decision
 
 - Execution is a module of the build engine, in its process. Planning and validation stay with the
-  caller module (BUILD-ENGINE-ADR-0002); execution neither expands patterns nor compares workspaces.
+  caller module (BUILD-ADR-0002); execution neither expands patterns nor compares workspaces.
 - An action runs exactly what its canonical bytes describe:
   - inputs and consumed outputs are materialised from the store into a fresh directory, at a path
     that is the same for every action;
