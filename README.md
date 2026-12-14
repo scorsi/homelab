@@ -18,4 +18,4 @@ the `adr` branch.
 |---|---|---|---|
 | [M0001](./M0001-toolchain-bootstrap.md) | Toolchain bootstrap | — | closed |
 | [M0002](./M0002-content-addressed-store.md) | Content-addressed store | CONTENT-ADDRESSED-STORE | closed |
-| [M0003](./M0003-build-engine-builds-and-tests-the-store.md) | The build engine builds and tests the content-addressed store | BUILD-ENGINE, CONTENT-ADDRESSED-STORE | opened |
+| [M0003](./M0003-build-engine-builds-and-tests-the-store.md) | The build engine builds and tests the content-addressed store | BUILD-ENGINE, CONTENT-ADDRESSED-STORE | closed |
