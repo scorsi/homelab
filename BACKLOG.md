@@ -31,8 +31,6 @@ generation manager switches the VM between generations and back → delivery to 
   - build the content-addressed store and run its tests;
   - run again with identical inputs and observe reuse;
   - change only a test, and observe that nothing independent of it is recompiled.
-- *Owner's orientation, to confirm when the first language with third-party dependencies enters the
-  build:* the build files are authoritative, and native manifests are generated outside the VCS.
 
 ## Package manager, base system and image builder
 

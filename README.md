@@ -18,6 +18,7 @@ service exists. Naming, ownership and lifecycle rules are set by
 | [HOMELAB-ADR-0006](./HOMELAB-ADR-0006-bootstrap.md) | Bootstrap of the repository and offline recovery | accepted | structural |
 | [HOMELAB-ADR-0007](./HOMELAB-ADR-0007-secrets-principles.md) | Secrets — principles | accepted | structural |
 | [HOMELAB-ADR-0008](./HOMELAB-ADR-0008-definition-of-done.md) | Definition of Done for milestones | accepted | structural |
+| [HOMELAB-ADR-0009](./HOMELAB-ADR-0009-third-party-source-dependencies.md) | Third-party source dependencies | proposed | structural |
 | [CONTENT-ADDRESSED-STORE-ADR-0001](./CONTENT-ADDRESSED-STORE-ADR-0001-object-model.md) | Object model, identity and canonical encoding | accepted | architectural |
 | [CONTENT-ADDRESSED-STORE-ADR-0002](./CONTENT-ADDRESSED-STORE-ADR-0002-durability-and-integrity.md) | On-disk instance, durability and integrity | accepted | architectural |
 | [CONTENT-ADDRESSED-STORE-ADR-0003](./CONTENT-ADDRESSED-STORE-ADR-0003-c-abi.md) | C ABI for non-Rust consumers | accepted | architectural |
