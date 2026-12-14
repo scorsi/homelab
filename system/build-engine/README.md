@@ -8,6 +8,7 @@ Content is stored in the [content-addressed store](../../foundation/content-addr
 - [`docs/formats.md`](docs/formats.md): declarations, actions, action keys and the action index.
 - [`docs/execution.md`](docs/execution.md): how an action runs.
 - [`docs/cli.md`](docs/cli.md): the command line.
+- [`docs/measurements.md`](docs/measurements.md): cold/warm timing baseline and measurement method.
 - [`tests/vectors/`](tests/vectors/) and [`tests/acceptance/`](tests/acceptance/): oracles that
   do not depend on the build engine's implementation.
 
