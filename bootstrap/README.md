@@ -31,8 +31,13 @@ internal steps:
 - `steps/content-addressed-store.sh` builds the store's static library with the pinned `rustc`,
   with the options of the store's `build` target, and prints its path. The store's test kit
   belongs to [its own verification command](../foundation/content-addressed-store/README.md).
-- `steps/build-engine.sh` builds `hlab-build` with the pinned `ocamlopt`, linked by `zig cc`
-  against that library, and prints its path.
+- `steps/hlab-build.sh` holds the recipe for the first `hlab-build` (engine 0). It compiles
+  the OCaml modules with the pinned `ocamlopt`, then links them with `zig cc` against the C
+  stubs and the store's static library. It writes `build-engine/hlab-build` and its pinned C
+  runtime in `build-engine/lib` within the run directory and prints the engine's path.
+
+The [build engine's verification commands](../system/build-engine/README.md#build-and-test)
+compile their own test executables; the bootstrap does not run them.
 
 `bootstrap/tests/build-replay.sh "$work"` replays the chain from a clean checkout on a restricted
 `PATH`, checks containment, and has the produced `hlab-build` evaluate the checkout's build files.

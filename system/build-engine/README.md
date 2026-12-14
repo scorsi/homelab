@@ -13,27 +13,29 @@ Content is stored in the [content-addressed store](../../foundation/content-addr
 
 ## Build and test
 
-[`bootstrap/tools/build.sh`](../../bootstrap/README.md) builds `hlab-build` into its run
-directory. To build it by hand, use a run directory that provides the pinned OCaml compiler,
-Zig driver and C runtime, and an explicit `libcontent_addressed_store.a` built against
-[`hlab-cas.h`](../../foundation/content-addressed-store/include/hlab-cas.h). No language package
-manager or evaluator runtime is needed.
+The [bootstrap](../../bootstrap/README.md) builds the first `hlab-build` (engine 0)
+using [`bootstrap/steps/hlab-build.sh`](../../bootstrap/steps/hlab-build.sh).
+Set `repo` to the absolute checkout path and `work` to a private absolute path outside it:
 
 ```sh
-project=/absolute/path/to/checkout/system/build-engine
-engine=$("$project/build" "$run" "$store_lib" "$work/distribution")
+"$repo/bootstrap/tools/build.sh" "$work" zig-x86_64-linux rust-x86_64-linux ocaml-x86_64-linux
 ```
 
-The distribution contains `hlab-build` and the pinned loader and shared libraries.
-Build it at its final absolute path. At runtime `evaluate` and `plan` need
-neither the checkout nor the bootstrap run. Planning hashes the configured
-launcher file; only building executes it.
+The `Build engine:` line gives the absolute path to `RUN/build-engine/hlab-build`.
+Set `engine` to that path and `run` to its run directory (`RUN`). Keep the distribution
+in place: the executable uses absolute paths to its pinned loader and shared libraries
+in `RUN/build-engine/lib`. `evaluate` and `plan` do not need the checkout that supplied
+the engine's sources. Planning hashes the configured launcher file; only building executes it.
 
-Run the interpreter checks without the store. The full suite needs the store's
-archive and test tool, and the bootstrap run, which provides the pinned `rustc` launcher,
-the `zig cc` linker driver and the glibc policy. Set `rustc` to `$run/rust/run.sh`.
+The project's `build` script is only for the `--language-tests` and `--boundary` test modes.
+Run the interpreter checks without the store. The full suite also needs the store's archive
+from the bootstrap run and its `cas-test-tool` from the
+[store's verification build](../../foundation/content-addressed-store/README.md).
 
 ```sh
+project=$repo/system/build-engine
+store_lib=$run/libcontent_addressed_store.a
+rustc=$run/rust/run.sh
 language_tests=$("$project/build" --language-tests "$run" "$work/language-check")
 "$language_tests"
 "$project/tests/check" "$run" "$store_lib" "$store_tool" "$rustc" "$work"

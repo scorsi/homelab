@@ -1,6 +1,56 @@
 # shellcheck shell=sh
-# Internal step of tools/build.sh: the build engine, linked with the store's library.
-# base, run and store_lib come from tools/common.sh and the previous step.
+# Internal step of tools/build.sh: compile the first build engine (engine 0).
+# base and run come from tools/common.sh; store_lib comes from the previous step.
 # shellcheck disable=SC2154
-engine=$("${base%/*}/system/build-engine/build" "$run" "$store_lib" "$run/build-engine")
-printf 'Build engine: %s\n' "$engine"
+(
+    repo=${base%/*}
+    project=$repo/system/build-engine
+    out=$run/build-engine
+    mkdir -- "$out"
+    compile=$(mktemp -d "$out/.compile.XXXXXXXX")
+    trap 'rm -rf -- "$compile"' 0
+    cd "$compile" || exit 1
+
+    GLIBC_RUNTIME_DIR=$run/glibc-runtime
+    # shellcheck source=../toolchains/glibc-runtime/env
+    . "$GLIBC_RUNTIME_DIR/env"
+    zig=$run/zig/run.sh
+    ocamlopt=$run/ocaml/run.sh
+    ocaml_where=$("$ocamlopt" -where)
+    runtime=$out/lib
+    mkdir "$runtime"
+    cp -a "$GLIBC_LOADER" "$GLIBC_LIBDIR/libc.so.6" "$GLIBC_LIBDIR/libm.so.6" "$runtime/"
+    "$zig" cc -target "$GLIBC_TARGET" -O2 -Wall -Wextra -Werror \
+        "-I$ocaml_where" -c "$project/native/platform_stubs.c" -o platform_stubs.o
+
+    # Override only the link driver. The OCaml bootstrap's assembler already
+    # invokes pinned Zig, but its link driver would embed its own library paths.
+    printf '%s\n%s\n' "$zig" "$GLIBC_TARGET" > zig-link.conf
+    cat > zig-link <<'EOF'
+#!/bin/sh
+set -eu
+{
+    IFS= read -r zig
+    IFS= read -r target
+} < zig-link.conf
+export PATH="$BOOTSTRAP_PATH"
+exec "$zig" cc -target "$target" "$@"
+EOF
+    chmod 700 zig-link
+
+    cp "$project/core/"*.ml "$project/lang/"*.ml .
+    "$zig" cc -target "$GLIBC_TARGET" -O2 -Wall -Wextra -Werror \
+        "-I$ocaml_where" "-I$repo/foundation/content-addressed-store/include" \
+        -c "$project/native/store_stubs.c" -o store_stubs.o
+    "$ocamlopt" -I +unix -cc ./zig-link -o "$out/hlab-build" unix.cmxa \
+        common.ml rule.ml formats.ml platform.ml budget.ml number.ml reader.ml syntax.ml \
+        value.ml declarations.ml evaluator.ml platform_stubs.o \
+        store.ml store_stubs.o config.ml discovery.ml glob.ml inputs.ml graph.ml \
+        action.ml index.ml watch.ml execution.ml \
+        -cclib "$store_lib" -cclib -lunwind -cclib -lutil -cclib -lrt \
+        -cclib -pthread -cclib -lm -cclib -ldl \
+        arguments.ml build_paths.ml build_command.ml plan.ml cli.ml \
+        -ccopt "-L$runtime" -ccopt "-Wl,-rpath,$runtime" \
+        -ccopt "-Wl,--dynamic-linker,$runtime/${GLIBC_LOADER##*/}"
+    printf 'Build engine: %s/hlab-build\n' "$out"
+)

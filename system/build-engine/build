@@ -1,14 +1,13 @@
 #!/bin/sh
 set -eu
 usage() {
-    echo "usage: build [--boundary] OCAML_RUN STORE_LIB OUT | build --language-tests OCAML_RUN OUT" >&2
+    echo "usage: build --boundary OCAML_RUN STORE_LIB OUT | build --language-tests OCAML_RUN OUT" >&2
     exit 2
 }
-mode=hlab-build
 case "${1-}" in
     --language-tests) mode=language-tests; shift; [ "$#" -eq 2 ] || usage ;;
     --boundary) mode=boundary; shift; [ "$#" -eq 3 ] || usage ;;
-    *) [ "$#" -eq 3 ] || usage ;;
+    *) usage ;;
 esac
 for arg do case "$arg" in /*) ;; *) usage;; esac; done
 here=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
@@ -62,7 +61,7 @@ case "$mode" in
         cp "$here/tests/interpreter.ml" .
         set -- "$@" interpreter.ml
         ;;
-    hlab-build|boundary)
+    boundary)
         "$zig" cc -target "$GLIBC_TARGET" -O2 -Wall -Wextra -Werror \
             "-I$ocaml_where" "-I$repo/foundation/content-addressed-store/include" \
             -c "$here/native/store_stubs.c" -o store_stubs.o
@@ -70,19 +69,15 @@ case "$mode" in
             action.ml index.ml watch.ml execution.ml \
             -cclib "$store_lib" -cclib -lunwind -cclib -lutil -cclib -lrt \
             -cclib -pthread -cclib -lm -cclib -ldl
-        if [ "$mode" = hlab-build ]; then
-            set -- "$@" arguments.ml build_paths.ml build_command.ml plan.ml cli.ml
-        else
-            cp "$here/tests/boundary.ml" .
-            "$zig" cc -target "$GLIBC_TARGET" -O2 -Wall -Wextra -Werror \
-                "-I$ocaml_where" "-I$repo/foundation/content-addressed-store/include" \
-                -c "$here/tests/ownership.c" -o ownership.o
-            set -- "$@" boundary.ml ownership.o \
-                -ccopt -Wl,--wrap=hlab_cas_store_open -ccopt -Wl,--wrap=hlab_cas_store_close \
-                -ccopt -Wl,--wrap=hlab_cas_hash_file -ccopt -Wl,--wrap=hlab_cas_put_file \
-                -ccopt -Wl,--wrap=hlab_cas_contains -ccopt -Wl,--wrap=hlab_cas_materialize_blob \
-                -ccopt -Wl,--wrap=hlab_cas_error_free
-        fi
+        cp "$here/tests/boundary.ml" .
+        "$zig" cc -target "$GLIBC_TARGET" -O2 -Wall -Wextra -Werror \
+            "-I$ocaml_where" "-I$repo/foundation/content-addressed-store/include" \
+            -c "$here/tests/ownership.c" -o ownership.o
+        set -- "$@" boundary.ml ownership.o \
+            -ccopt -Wl,--wrap=hlab_cas_store_open -ccopt -Wl,--wrap=hlab_cas_store_close \
+            -ccopt -Wl,--wrap=hlab_cas_hash_file -ccopt -Wl,--wrap=hlab_cas_put_file \
+            -ccopt -Wl,--wrap=hlab_cas_contains -ccopt -Wl,--wrap=hlab_cas_materialize_blob \
+            -ccopt -Wl,--wrap=hlab_cas_error_free
         ;;
 esac
 "$ocamlopt" -I +unix -cc ./zig-link -o "$out/$mode" unix.cmxa "$@" \
