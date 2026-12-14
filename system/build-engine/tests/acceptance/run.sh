@@ -627,7 +627,8 @@ case_scratch() {
     check 'shared trace orders the first result before the next request' same "$shared" "$c/ordered-trace"
     check 'both launchers ran exactly once' test "$(wc -l < "$launches")" -eq "$((before + 2))"
     check 'contender output is intact and runs' "$c/contender.outdir/chain/app/app"
-    reproduce "$c/ws/chain" other.rs -- --edition=2024 --crate-name=chain_other \
+    check 'first output reproduced independently' \
+        reproduce "$c/ws/chain" other.rs -- --edition=2024 --crate-name=chain_other --crate-type=staticlib \
         "--target=$target" -Copt-level=0 other.rs -o ../out/libchain_other.a
     check 'first build restores the independently reproduced output' same "$c/owner.outdir/chain/other/libchain_other.a" \
         "$c/scratch/action/out/libchain_other.a"
