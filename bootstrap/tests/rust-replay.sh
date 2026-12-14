@@ -3,6 +3,8 @@
 set -eu
 [ "$#" -eq 1 ] || { echo "usage: rust-replay.sh WORK" >&2; exit 2; }
 base=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd -P)
+# shellcheck source=../tools/shell-quote.sh
+. "$base/tools/shell-quote.sh"
 [ -n "$1" ] || exit 2
 work=$(realpath -m "$1")
 case "$work/" in "${base%/*}/"*) exit 2;; esac
@@ -21,7 +23,7 @@ GLIBC_RUNTIME_DIR=$r/glibc-runtime
 # shellcheck source=../toolchains/glibc-runtime/env.sh
 . "$GLIBC_RUNTIME_DIR/env.sh"
 printf '#!/bin/sh\nfor a do shift; case "$a" in -lgcc_s) set -- "$@" -lunwind;; *) set -- "$@" "$a";; esac; done\nexec %s cc -target %s "$@"\n' \
-    "$r/zig/run.sh" "$GLIBC_TARGET" > "$t/link"
+    "$(shell_quote "$r/zig/run.sh")" "$(shell_quote "$GLIBC_TARGET")" > "$t/link"
 chmod 700 "$t/link"
 cd "$t"
 cat > hello.rs <<'EOF'
