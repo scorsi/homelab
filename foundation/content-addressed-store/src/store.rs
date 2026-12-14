@@ -1,16 +1,14 @@
 use super::layout::{HEADER, Location, Store, classify};
 use super::linux::{self, random_name, regular, regular_without_links, rename_noreplace};
 use super::object::{self, Kind, Object, Ref};
+use super::stream::pump;
 use super::verify::inspect;
-use super::Hasher;
 use std::ffi::CString;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::{ffi::OsStrExt, fs::{MetadataExt, OpenOptionsExt}};
 use std::path::{Path, PathBuf};
-
-const BUF_SIZE: usize = 16 * 1024;
 
 #[derive(Debug)]
 pub enum Error {
@@ -44,33 +42,6 @@ impl fmt::Display for Error {
 pub(super) type Result<T> = std::result::Result<T, Error>;
 
 pub(super) fn sync_dir(path: &Path) -> io::Result<()> { publication_io!(Step::DirSync(path.to_owned()), linux::sync_dir(path)) }
-
-pub(super) fn pump(mut input: impl Read, mut consume: impl FnMut(&[u8]) -> Result<()>) -> Result<(u64, super::Digest)> {
-    let mut buffer = [0; BUF_SIZE];
-    let mut count = 0u64;
-    let mut hash = Hasher::new();
-    loop {
-        let n = match input.read(&mut buffer) {
-            Ok(0) => break,
-            Ok(n) => n,
-            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-            Err(e) => return Err(e.into()),
-        };
-        count = count.checked_add(n as u64).ok_or(Error::Invalid("object size overflow"))?;
-        consume(&buffer[..n])?;
-        hash.update(&buffer[..n]);
-    }
-    Ok((count, hash.finish()))
-}
-
-pub fn hash_stream(input: impl Read) -> Result<Ref> {
-    let (size, digest) = pump(input, |_| Ok(()))?;
-    Ok(Ref { kind: Kind::Blob, size, digest })
-}
-
-pub fn hash_file(path: &Path) -> Result<Ref> {
-    hash_stream(regular_without_links(path)?)
-}
 
 pub(super) struct Temp {
     pub(super) path: PathBuf,

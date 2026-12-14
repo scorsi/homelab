@@ -1,7 +1,8 @@
 use super::layout::{HEADER, Location, Store, classify};
 use super::linux::{ELOOP, regular};
 use super::object::{self, Kind, Object, Ref, hex};
-use super::store::{Error, Result, pump};
+use super::store::{Error, Result};
+use super::stream::pump;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read, Write};
