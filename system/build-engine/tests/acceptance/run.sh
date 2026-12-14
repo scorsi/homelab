@@ -659,7 +659,7 @@ scratch_overlap() (
 wait_marker() (
     attempts=0
     until [ -e "$1" ]; do
-        [ "$attempts" -lt 100 ] || exit 1
+        [ "$attempts" -lt "$2" ] || exit 1
         attempts=$((attempts + 1))
         sleep .1
     done
@@ -753,7 +753,7 @@ case_scratch() {
         --index "$c/owner.index" --scratch "$c/scratch" --trace "$shared" --out "$c/owner.outdir" \
         chain:other > "$c/owner.out" 2> "$c/owner.err" < /dev/null &
     owner=$!
-    check 'first launcher is running at the reserved path' wait_marker "$c/ready"
+    check 'first launcher is running at the reserved path' wait_marker "$c/ready" 100
     check 'first action records the stable working directory' \
         grep -qxF "$c/scratch/action/work" "$c/scratch/action/work/held"
     ln -s "$c" "$c/alias"
@@ -764,7 +764,7 @@ case_scratch() {
         --index "$c/index" --scratch "$c/alias/scratch" --trace "$shared" --out "$c/contender.outdir" \
         chain:app > "$c/contender.out" 2> "$c/contender.err" < /dev/null &
     contender=$!
-    check 'contender publishes its input while the first action waits' wait_marker "$input"
+    check 'contender publishes its input while the first action waits' wait_marker "$input" 100
 
     hit_status=0
     timeout 10 "$engine" build --config "$c/config" --workspace "$c/ws" --store "$c/store" \
@@ -810,7 +810,7 @@ case_scratch() {
         --index "$c/index" --scratch "$c/scratch" --trace "$c/traces/killed.trace" --out "$c/killed.outdir" \
         chain:other > "$c/killed.out" 2> "$c/killed.err" < /dev/null &
     interrupted=$!
-    check 'interrupted build is blocked inside its action' wait_marker "$c/ready"
+    check 'interrupted build is blocked inside its action' wait_marker "$c/ready" 100
     printf 'protected\n' > "$c/store/sentinel"
     ln -s "$c/store" "$c/scratch/action/work/link"
     check 'kill the engine while it holds the scratch lock' kill -KILL "$interrupted"
@@ -1072,7 +1072,8 @@ EOF
     find "$c/index/entries" -type f | sort > "$c/index-before"
     build live-driver p:app p:control &
     job=$!
-    if wait_marker "$c/driver-ready"; then
+    # This barrier includes two complete toolchain measurements before the driver can run.
+    if wait_marker "$c/driver-ready" 1800; then
         printf '# driver edited while linking\n' >> "$launchers/driver.sh"
     else
         fail 'link driver reached the execution barrier'
