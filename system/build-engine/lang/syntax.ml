@@ -1,6 +1,6 @@
 open Budget
 open Reader
-module Set = Common.Set
+module Set = Set.Make (String)
 
 type params = { fixed : string list; rest : string option }
 type keyword = {name : string; position : position}
@@ -122,14 +122,13 @@ let rec compile budget scope (datum : datum) =
       end
   | Pair (proc, args) ->
       let fn = expr proc in
-      let rec arguments seen rev = function
+      let rec arguments rev = function
         | {node = Keyword name; position} :: arg :: rest ->
-            if Set.mem name seen then invalid ~position ("duplicate keyword: #:" ^ name);
-            arguments (Set.add name seen) ((Some {name; position}, expr arg) :: rev) rest
+            arguments ((Some {name; position}, expr arg) :: rev) rest
         | [{node = Keyword _; position}] -> syntax ~position "keyword has no argument"
-        | x :: rest -> arguments seen ((None, expr x) :: rev) rest
+        | x :: rest -> arguments ((None, expr x) :: rev) rest
         | [] -> List.rev rev
-      in App (fn, arguments Set.empty [] (list budget args))
+      in App (fn, arguments [] (list budget args))
   in here form
 
 and bindings_of budget data =

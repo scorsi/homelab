@@ -1,5 +1,3 @@
-open Common
-
 exception Invalid of string
 let require test message = if not test then raise (Invalid message)
 
@@ -26,10 +24,6 @@ module Read = struct
   let header r kind =
     require (bytes r 6 = "HBLD" ^ String.make 1 (Char.chr kind) ^ "\001") "wrong header"
   let finish r = require (remaining r = 0) "trailing bytes"
-  let tag r max =
-    let tag = u8 r in
-    require (tag >= 1 && tag <= max) "unknown tag";
-    tag
 end
 
 module Write = struct
@@ -43,22 +37,6 @@ module Write = struct
   let header b kind = bytes b "HBLD"; u8 b kind; u8 b 1
 end
 
-type target = {
-  rule : Rule.t;
-  name : string;
-  visibility : int;
-  toolchain : string;
-  platform : string;
-  edition : string;
-  optimize : string;
-  crate : string;
-  flags : string list;
-  root : string;
-  srcs : (int * string) list;
-  links : string list;
-  outputs : string list;
-}
-
 let sorted key xs =
   let rec loop = function
     | a :: (b :: _ as rest) -> compare (key a) (key b) < 0 && loop rest
@@ -67,72 +45,7 @@ let sorted key xs =
   require (loop xs) "unordered or duplicate fields";
   xs
 
-let output_name s = relative s && not (String.contains s '/')
-let read_target r =
-  let open Read in
-  let rule = Rule.of_tag (tag r 4) in
-  let target_name = str r in
-  require (name target_name) "invalid target name";
-  let visibility = tag r 2 in
-  let toolchain = str r in
-  let platform = str r in
-  require (token toolchain && token platform) "invalid toolchain or platform";
-  let edition = str r in
-  let optimize = str r in
-  let crate = str r in
-  require (Rule.edition edition && Rule.optimize optimize && Rule.crate_name crate)
-    "invalid Rust edition, optimization level or crate name";
-  let flags = list r str in
-  require (List.for_all Rule.flag flags &&
-    List.length (List.sort_uniq String.compare flags) = List.length flags) "invalid flags";
-  let root = str r in
-  require (relative root) "invalid root path";
-  let srcs = list r (fun r ->
-      let tag = tag r 2 in
-      let s = str r in
-      require ((if tag = 1 then relative else pattern) s) "invalid source";
-      tag, s) |> sorted Fun.id in
-  let links = list r str |> sorted Fun.id in
-  require (List.for_all (fun s ->
-      Option.is_some (label s) || (String.starts_with ~prefix:":" s && name (String.sub s 1 (String.length s - 1)))) links)
-    "invalid link";
-  let binary =
-    if rule = Rule.Binary then
-      let o = str r in require (output_name o) "invalid output name"; Some o
-    else None
-  in
-  let outputs = Rule.outputs rule ~crate ~binary in
-  {rule; name = target_name; visibility; toolchain; platform; edition; optimize; crate;
-   flags; root; srcs; links; outputs}
-
-let declaration data =
-  let open Read in
-  let r = make data in
-  header r 1;
-  let project = str r in
-  require (name project) "invalid project name";
-  let targets = list r read_target |> sorted (fun t -> t.name) in
-  finish r;
-  project, targets
-
-let bundle data =
-  let open Read in
-  let r = make data in
-  header r 2;
-  let packages = list r (fun r ->
-      let path = str r in
-      require (path = "" || (relative path && not (List.mem ".git" (components path)))) "invalid package path";
-      let size = u32 r in
-      path, bytes r size) |> sorted fst in
-  finish r;
-  packages
-
-let encode_bundle packages =
-  let open Write in
-  let b = Buffer.create 512 in
-  header b 2;
-  list b (fun b (path, data) -> sized b path; sized b data) packages;
-  Buffer.contents b
+let output_name = Lexical.leaf
 
 let write_file b (name, executable, reference) =
   Write.sized b name;

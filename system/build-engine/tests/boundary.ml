@@ -47,8 +47,8 @@ let boundary work launcher path =
   expect_store_error (fun () -> Store.with_store (work / "missing") (fun _ -> ()));
   ownership false;
   expect_hash_error false (fun () -> Store.blake3 "test");
-  let target : Formats.target = {
-    rule = Rule.Library; name = "example"; visibility = 2; toolchain = "rust";
+  let target : Rust_schema.transitional_target = {
+    rule = Rule.Library; toolchain = "rust";
     platform = "x86_64-unknown-linux-gnu"; edition = "2024"; optimize = "2"; crate = "example";
     flags = []; root = "example.rs"; srcs = []; links = []; outputs = ["libexample.rlib"];
   } in
@@ -137,6 +137,54 @@ let action_key vectors =
       | _ -> failwith "expected the vectors:lib known-answer row");
   report "PASS v1 action key known answer"
 
+let rust_declarations () =
+  let target ?(edition = "2024") ?(optimize = {|"s"|}) ?(crate = "valid_crate")
+      ?(flags = {|'("-Cpanic=unwind")|}) rule extra =
+    Printf.sprintf {|(build-language 1)
+(project "p")
+(%s "target" #:visibility 'project #:toolchain 'rust #:platform "x86_64-unknown-linux-gnu"
+ #:edition "%s" #:optimize %s #:crate "%s" #:flags %s #:root "lib.rs"
+ #:srcs (list "lib.rs") #:links null %s)|} rule edition optimize crate flags extra
+  in
+  let interpret text =
+    let offset = ref 0 in
+    let read buf pos len =
+      let n = min len (String.length text - !offset) in
+      Bytes.blit_string text !offset buf pos n;
+      offset := !offset + n;
+      n
+    in
+    Evaluator.evaluate Rust_schema.registry ~now:Platform.monotonic_time ~read 4000L 134217728L
+  in
+  List.iter (fun (rule, extra, expected_rule, outputs) ->
+      let project = interpret (target rule extra) in
+      match project.targets with
+      | [decl] ->
+          let t = Rust_schema.lower_transitional decl in
+          assert (project.name = "p" && t.rule = expected_rule && t.outputs = outputs &&
+                  t.edition = "2024" && t.optimize = "s" && t.crate = "valid_crate")
+      | _ -> failwith "expected a Rust target")
+    ["rust-library", "", Rule.Library, ["libvalid_crate.rlib"];
+     "rust-staticlib", "", Rule.Staticlib, ["libvalid_crate.a"];
+     "rust-binary", {|#:output "my-bin"|}, Rule.Binary, ["my-bin"];
+     "rust-test", "", Rule.Test, ["stderr"; "stdout"]];
+  List.iter (fun text ->
+      match interpret text with
+      | exception Budget.Error ("invalid", _, _) -> ()
+      | _ -> failwith ("expected invalid declaration: " ^ text))
+    [target "rust-binary" "";
+     target "rust-binary" {|#:output "a" #:output "b"|};
+     target "rust-library" {|#:output "a"|};
+     target "rust-staticlib" {|#:unknown null|};
+     target "rust-test" {|#:modules null|};
+     target ~edition:"2027" "rust-test" "";
+     target ~optimize:"2" "rust-test" "";
+     target ~optimize:{|"4"|} "rust-test" "";
+     target ~crate:"crate-name" "rust-test" "";
+     target ~flags:{|'("-Clinker=cc")|} "rust-test" "";
+     target ~flags:{|'("-Cdebuginfo=1" "-Cdebuginfo=1")|} "rust-test" ""];
+  report "PASS all four Rust schemas and their action v1 lowering"
+
 let units vectors =
   List.iter (fun (glob, p, expected) ->
       assert (Glob.glob_matches (components glob) (components p) = expected))
@@ -161,5 +209,6 @@ let units vectors =
   report "PASS glob and strict index encoding unit tests"
 
 let () =
+  rust_declarations ();
   units Sys.argv.(4);
   boundary Sys.argv.(1) Sys.argv.(2) Sys.argv.(3)

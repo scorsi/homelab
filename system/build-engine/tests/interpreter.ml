@@ -5,6 +5,17 @@ let source text = header ^ text
 let time = Some 4000.
 let memory = Some (128. *. 1024. *. 1024.)
 
+module D = Declaration
+let ok = function Ok x -> x | Error _ -> failwith "expected valid widget declaration"
+let steps = D.field "steps" (Texts (Token, Sequence {unique = false}))
+let tags = D.field "tags" (Texts (Token, Set))
+let mode = D.field "mode" (Text (Enum ["fast"; "slow"]))
+let root = D.field "root" (Text Relative)
+let sources = D.field "sources" Sources
+let deps = D.field "deps" (Dependencies (Sequence {unique = false}))
+let widget_registry = ok (D.registry [D.schema ~rule:"widget"
+    [Field steps; Field tags; Field mode; Field root; Field sources; Field deps]])
+
 let reader ?(chunk = max_int) text =
   let offset = ref 0 in
   fun buf pos len ->
@@ -13,7 +24,7 @@ let reader ?(chunk = max_int) text =
     offset := !offset + n;
     n
 
-let interpret text = Evaluator.interpret ~read:(reader text)
+let interpret text = Evaluator.interpret widget_registry ~now:Sys.time ~read:(reader text)
 
 let expect ?message:expected_message ?position code text time memory =
   match interpret text time memory with
@@ -28,20 +39,13 @@ let expect ?message:expected_message ?position code text time memory =
   | _ -> failwith (Printf.sprintf "expected %s: %s" code text)
 
 let project text expected =
-  let bytes = interpret (source text) time memory in
-  assert (Formats.declaration bytes = (expected, []));
-  bytes
-
-let target ?(edition = "2024") ?(optimize = {|"s"|}) ?(crate = "valid_crate")
-    ?(flags = {|'("-Cpanic=unwind")|}) rule extra =
-  Printf.sprintf {|(project "p")
-    (%s "target" #:visibility 'project #:toolchain 'rust #:platform "x86_64-unknown-linux-gnu"
-     #:edition "%s" #:optimize %s #:crate "%s" #:flags %s #:root "lib.rs"
-     #:srcs (list "lib.rs") #:links null %s)|}
-    rule edition optimize crate flags extra
+  let project = interpret (source text) time memory in
+  assert (project.name = expected && project.targets = []);
+  D.encode_declaration project
 
 let read_limits good =
-  let tiny text = Evaluator.interpret ~read:(reader ~chunk:1 text) time memory in
+  let tiny text = Evaluator.interpret widget_registry ~now:Sys.time ~read:(reader ~chunk:1 text) time memory
+                  |> D.encode_declaration in
   let bytes = project good "ok" in
   assert (tiny (source good) = bytes);
   assert (tiny (source ("\xe2\x80\x83" ^ good ^ " ; caf\xc3\xa9")) = bytes);
@@ -57,19 +61,19 @@ let read_limits good =
     delivered := !delivered + n;
     n
   in
-  (match Evaluator.interpret ~read time (Some (float limit)) with
+  (match Evaluator.interpret widget_registry ~now:Sys.time ~read time (Some (float limit)) with
    | exception Budget.Error ("memory-limit", _, None) -> assert (0 < !delivered && !delivered <= limit + 1)
    | _ -> failwith "expected a memory limit while reading an oversized source");
 
   let calls = ref 0 in
+  let now = ref 0. in
   let slow = reader ~chunk:1 (source good) in
   let read buf pos len =
     incr calls;
-    let until = Platform.monotonic_time () +. 0.3 in
-    while Platform.monotonic_time () < until do () done;
+    now := !now +. 0.3;
     slow buf pos len
   in
-  (match Evaluator.interpret ~read (Some 250.) memory with
+  (match Evaluator.interpret widget_registry ~now:(fun () -> !now) ~read (Some 250.) memory with
    | exception Budget.Error ("time-limit", _, None) -> assert (!calls = 1)
    | _ -> failwith "expected a time limit after the first slow read");
   assert (project good "ok" = bytes)
@@ -78,8 +82,8 @@ let diagnostics () =
   let at line col code text = expect ~position:(Some (line, col)) code (source text) time memory in
   at 3 10 "syntax" "; comment before an unterminated string\n(project \"unfinished";
   at 3 17 "prohibited" "(project \"p\")\n  (if #f (list (forbidden)) #t)";
-  at 4 3 "invalid" "(project \"p\")\n(rust-test \"x\"\n  #:unknown null)";
-  at 4 3 "invalid" "(project \"p\")\n(rust-test \"x\" #:visibility 'public\n  #:visibility 'project)";
+  at 4 3 "invalid" "(project \"p\")\n(widget \"x\"\n  #:unknown null)";
+  at 4 3 "invalid" "(project \"p\")\n(widget \"x\" #:mode \"fast\"\n  #:mode \"slow\")";
   at 3 3 "runtime" "(project \"p\")\n  (length (glob \"*.rs\"))";
   at 2 15 "runtime" "(define (f x) (car x))\n(f null)";
   at 2 10 "prohibited" "\"é🙂\" forbidden";
@@ -88,27 +92,124 @@ let diagnostics () =
   at 2 4 "syntax" "é \xff";
   at 3 1 "invalid" "; no project\n"
 
+let fields = let open D in [
+  "tags", {|'("a" "z")|}, Items [Str "a"; Str "z"];
+  "steps", {|'("z" "a" "z")|}, Items [Str "z"; Str "a"; Str "z"];
+  "root", {|"src/main.txt"|}, Scalar (Str "src/main.txt");
+  "mode", {|"fast"|}, Scalar (Str "fast");
+  "sources", {|(list "src/main.txt" (glob "src/*.txt"))|},
+    Items [Str "src/main.txt"; Pattern "src/*.txt"];
+  "deps", {|'("widgets:z" ":a")|}, Items [Str "widgets:z"; Str ":a"];
+]
+
+let widget fields =
+  let keywords = List.map (fun (key, value, _) -> "#:" ^ key ^ " " ^ value) fields in
+  source ("(project \"widgets\")\n(widget \"one\" " ^ String.concat " " keywords ^ ")")
+
 let schema_codec () =
-  let open Declaration in
-  let ok = function Ok x -> x | Error _ -> failwith "expected valid widget declaration" in
-  let steps = field "steps" (Texts (Token, Sequence {unique = false})) in
-  let tags = field "tags" (Texts (Token, Set)) in
-  let registry = ok (registry [schema ~rule:"widget" [Field steps; Field tags]]) in
   let ticks = ref 0 in
   let tick () = incr ticks in
-  let target = ok (validate ~tick registry ~rule:"widget" ~name:"one"
-      ["tags", Items [Str "z"; Str "a"]; "steps", Items [Str "z"; Str "a"; Str "z"]]) in
-  assert (!ticks > 5);
-  assert (get target tags = Some ["a"; "z"]);
-  assert (get target steps = Some ["z"; "a"; "z"]);
-  assert (get target (field "tags" Sources) = None);
-  let project = ok (project ~tick ~name:"widgets" [target]) in
-  assert (decode_declaration registry (encode_declaration project) = Ok project);
-  let bundle = ok (encode_bundle ["widgets", project; "", project]) in
-  assert (decode_bundle registry bundle = Ok ["", project; "widgets", project])
+  let input = ("tags", {|'("z" "a")|}, D.Items [Str "z"; Str "a"]) ::
+              List.filter (fun (key, _, _) -> key <> "tags") fields in
+  let target = ok (D.validate ~tick widget_registry ~rule:"widget" ~name:"one"
+      (List.map (fun (key, _, raw) -> key, raw) input)) in
+  assert (!ticks > List.length fields);
+  let project = interpret (widget input) time memory in
+  assert (project = ok (D.project ~tick ~name:"widgets" [target]));
+  assert (D.rule target = "widget" && D.name target = "one");
+  assert (D.get target tags = Some ["a"; "z"]);
+  assert (D.get target steps = Some ["z"; "a"; "z"]);
+  assert (D.get target mode = Some "fast");
+  assert (D.get target root = Some "src/main.txt");
+  assert (D.get target sources = Some [Path "src/main.txt"; Glob "src/*.txt"]);
+  assert (D.get target deps = Some [Qualified ("widgets", "z"); Local "a"]);
+  assert (D.get target (D.field "tags" Sources) = None);
+  let bytes = D.encode_declaration project in
+  assert (D.decode_declaration widget_registry bytes = Ok project);
+  assert (D.encode_declaration (interpret (widget (List.rev fields)) time memory) = bytes);
+  let bundle = ok (D.encode_bundle ["widgets", project; "", project]) in
+  assert (D.decode_bundle widget_registry bundle = Ok ["", project; "widgets", project]);
+  print_endline "PASS widget evaluation, typed access, canonical normalization and bundle round trip without a backend"
+
+(* Build unvalidated wire fixtures independently of the production encoder.
+   The production encoder cannot construct a malformed declaration. *)
+let wire_bundle fields =
+  let open D in
+  let u32 b n = Buffer.add_int32_le b (Int32.of_int n) in
+  let str b s = u32 b (String.length s); Buffer.add_string b s in
+  let list b item xs = u32 b (List.length xs); List.iter (item b) xs in
+  let scalar b = function
+    | Str s -> Buffer.add_char b '\001'; str b s
+    | Atom s -> Buffer.add_char b '\002'; str b s
+    | Pattern s -> Buffer.add_char b '\003'; str b s
+    | Other _ -> failwith "no wire representation for an unobservable DSL value"
+  in
+  let field b (key, _, raw) =
+    str b key;
+    match raw with
+    | Scalar value -> scalar b value
+    | Items xs -> Buffer.add_char b '\004'; list b scalar xs
+  in
+  let set = Buffer.create 256 in
+  Buffer.add_string set "HBLD\001\002";
+  str set "widgets";
+  u32 set 1;
+  str set "widget";
+  str set "one";
+  list set field fields;
+  let bundle = Buffer.create 256 in
+  Buffer.add_string bundle "HBLD\002\002";
+  u32 bundle 1;
+  str bundle "";
+  str bundle (Buffer.contents set);
+  Buffer.contents bundle
+
+let reject_both () =
+  let open D in
+  let without field = List.filter (fun (key, _, _) -> key <> field) fields in
+  let with_field field dsl raw = (field, dsl, raw) :: without field in
+  let canonical fields = List.stable_sort (fun (a, _, _) (b, _, _) -> String.compare a b) fields in
+  let cases = [
+    "mode", Missing_field, without "mode";
+    "unknown", Unknown_field, ("unknown", {|"value"|}, Scalar (Str "value")) :: fields;
+    "mode", Duplicate_field, ("mode", {|"slow"|}, Scalar (Str "slow")) :: fields;
+    "mode", Wrong_type, with_field "mode" "'fast" (Scalar (Atom "fast"));
+    "tags", Duplicate_item, with_field "tags" {|'("a" "a")|} (Items [Str "a"; Str "a"]);
+    "root", Misplaced_glob, with_field "root" {|(glob "src/*.txt")|} (Scalar (Pattern "src/*.txt"));
+    "tags", Misplaced_glob, with_field "tags" {|(list "a" (glob "*.txt"))|} (Items [Str "a"; Pattern "*.txt"]);
+    "mode", Invalid_value, with_field "mode" {|"medium"|} (Scalar (Str "medium"));
+    "root", Invalid_value, with_field "root" {|"src/../main.txt"|} (Scalar (Str "src/../main.txt"));
+    "tags", Invalid_value,
+      with_field "tags" "'(\"a\xe2\x80\x83z\")" (Items [Str "a\xe2\x80\x83z"]);
+  ] in
+  List.iter (fun (key, expected, fields) ->
+      match decode_bundle widget_registry (wire_bundle (canonical fields)) with
+      | Error {category; field = Some field; message} when category = expected && field = key ->
+          let prefix = "build.sexp: " in
+          assert (String.starts_with ~prefix message);
+          let message = String.sub message (String.length prefix) (String.length message - String.length prefix) in
+          let code = if category = Misplaced_glob then "runtime" else "invalid" in
+          expect ~message code (widget fields) time memory
+      | Error {message; _} -> failwith ("unexpected wire error: " ^ message)
+      | Ok _ -> failwith ("bundle accepted a malformed #:" ^ key)) cases;
+  let project = interpret (widget fields) time memory in
+  let bytes = wire_bundle (canonical fields) in
+  assert (encode_bundle ["", project] = Ok bytes);
+  let reject category bytes =
+    match decode_bundle widget_registry bytes with
+    | Error error when error.category = category -> ()
+    | _ -> failwith "expected a malformed or non-canonical bundle"
+  in
+  reject Non_canonical (wire_bundle fields);
+  reject Non_canonical (wire_bundle (canonical (with_field "tags" "" (Items [Str "z"; Str "a"]))));
+  reject Malformed_wire (bytes ^ "trailing");
+  reject Malformed_wire (String.sub bytes 0 (String.length bytes - 1));
+  reject Malformed_wire ("HBLD\002\001" ^ String.sub bytes 6 (String.length bytes - 6));
+  print_endline "PASS declaration errors match DSL and bundle paths, including Unicode whitespace"
 
 let () =
   schema_codec ();
+  reject_both ();
   let good = {|(project "ok")|} in
   expect ~position:None "limit-missing" "not even read" None memory;
   expect ~position:None "limit-missing" "not even read" time None;
@@ -119,7 +220,7 @@ let () =
      headroom under load without changing the memory ceiling or the expected code. *)
   expect "memory-limit" (source (good ^ "\n(define (grow x) (grow (cons x x))) (grow null)"))
     (Some 600_000.) (Some (32. *. 1024. *. 1024.));
-  assert (project good "ok" = Common.unhex "48424c440101020000006f6b00000000");
+  assert (project good "ok" = "HBLD\001\002\002\000\000\000ok\000\000\000\000");
   read_limits good;
   diagnostics ();
   List.iter (fun text -> expect "prohibited" (source (good ^ "\n" ^ text)) time memory)
@@ -144,29 +245,8 @@ let () =
      "(car null)"];
   List.iter (fun text -> expect "invalid" (source text) time memory)
     [""; {|(project "Uppercase")|}; {|(project "a") (project "b")|};
-     target "rust-binary" "";
-     target "rust-binary" {|#:output "a" #:output "b"|};
-     target "rust-library" {|#:output "a"|};
-     target "rust-staticlib" {|#:unknown null|};
-     target "rust-test" {|#:modules null|};
-     target ~edition:"2027" "rust-test" "";
-     target ~optimize:"2" "rust-test" "";
-     target ~optimize:{|"4"|} "rust-test" "";
-     target ~crate:"crate-name" "rust-test" "";
-     target ~flags:{|'("-Clinker=cc")|} "rust-test" "";
-     target ~flags:{|'("-Cdebuginfo=1" "-Cdebuginfo=1")|} "rust-test" "";
      {|(glob "a**")|}; {|(glob "a?[b]{c}")|}; {|(glob "a//b")|}; {|(glob "a/../b")|};
     ];
-  List.iter (fun (rule, extra, expected_rule, outputs) ->
-      match interpret (source (target rule extra)) time memory |> Formats.declaration with
-      | "p", [t] ->
-          assert (t.rule = expected_rule && t.outputs = outputs && t.edition = "2024" &&
-                  t.optimize = "s" && t.crate = "valid_crate")
-      | _ -> failwith "expected a Rust target")
-    ["rust-library", "", Rule.Library, ["libvalid_crate.rlib"];
-     "rust-staticlib", "", Rule.Staticlib, ["libvalid_crate.a"];
-     "rust-binary", {|#:output "my-bin"|}, Rule.Binary, ["my-bin"];
-     "rust-test", "", Rule.Test, ["stderr"; "stdout"]];
   ignore (project {|(define (f n) (if (= n 0) "ok" (f (- n 1)))) (project (f 3))|} "ok");
   ignore (project {|(project (cond ("o" => (lambda (x) (string-append x "k")))))|} "ok");
   ignore (project {|; line
@@ -193,4 +273,4 @@ let () =
       (not (= 9007199254740993 9007199254740992.0))
       (string=? "one") (< 1))
     "ok" "bad"))|} "ok");
-  Common.report "PASS interpreter syntax, bounded reads, located diagnostics, limit recovery and computation"
+  print_endline "PASS interpreter syntax, bounded reads, located diagnostics, limit recovery and computation"

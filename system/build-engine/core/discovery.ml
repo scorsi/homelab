@@ -8,7 +8,6 @@ let graph_io fn =
   try fn () with
   | Unix.Unix_error (code, _, p) -> fail "graph" "%s: %s" p (Unix.error_message code)
   | Sys_error msg -> fail "graph" "%s" msg
-  | Formats.Invalid msg -> fail "graph" "%s" msg
 
 let require_regular_manifest full kind =
   if kind <> Unix.S_REG then fail "graph" "%s: build file is not a regular file" full
@@ -56,7 +55,7 @@ let discover_paths root = graph_io (fun () ->
     in
     walk "" [] |> List.sort String.compare)
 
-let evaluate_paths ?(before_read = fun _ -> ()) (config : Config.config) root packages =
+let evaluate_paths ?(before_read = fun _ -> ()) registry (config : Config.config) root packages =
   let time, memory = match config.time, config.memory with
     | Some time, Some memory -> time, memory
     | _ -> fail "evaluation-limit-missing" "configuration requires both evaluation limits"
@@ -79,12 +78,12 @@ let evaluate_paths ?(before_read = fun _ -> ()) (config : Config.config) root pa
               try Unix.read fd buf pos len with
               | Unix.Unix_error (code, op, _) -> raise (Unix.Unix_error (code, op, file))
             in
-            Evaluator.evaluate ~read time memory)))
+            Evaluator.evaluate registry ~now:Platform.monotonic_time ~read time memory)))
   in
   List.map evaluate packages
 
-let evaluate_all ?before_read config workspaces =
-  List.map (fun (root, tree) -> evaluate_paths ?before_read config root (discover tree)) workspaces
+let evaluate_all registry config workspaces =
+  List.map (fun (root, tree) -> evaluate_paths registry config root (discover tree)) workspaces
 
-let evaluate ?before_read config root tree =
-  evaluate_paths ?before_read config root (discover tree)
+let evaluate registry config root tree =
+  evaluate_paths registry config root (discover tree)

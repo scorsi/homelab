@@ -6,11 +6,11 @@ let write cfg graph nodes assumptions dir =
         | Some n -> n | None -> fail "graph" "unknown assumed target %s" label
       in
       List.iter (fun (n, _, _) ->
-          if not (List.mem n node.Graph.decl.outputs) then
+          if not (List.mem n node.Graph.rust.outputs) then
             fail "graph" "%s: no declared output %s" label n) outputs) assumptions;
   let known label =
     match Map.find_opt label assumptions with
-    | Some outputs -> List.length outputs = List.length (Map.find label graph).Graph.decl.outputs
+    | Some outputs -> List.length outputs = List.length (Map.find label graph).Graph.rust.outputs
     | None -> false
   in
   Unix.mkdir dir 0o700;

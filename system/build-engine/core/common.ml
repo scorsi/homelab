@@ -10,27 +10,12 @@ let diagnostic code message =
 let ( / ) = Filename.concat
 let path root = function "" -> root | name -> root / name
 let absolute p = p <> "" && p.[0] = '/' && not (String.contains p '\000')
-let components = String.split_on_char '/'
-let component x = x <> "" && x <> "." && x <> ".." && not (String.contains x '\000')
-let relative x = String.is_valid_utf_8 x && List.for_all component (components x)
-let token s =
-  s <> "" && String.is_valid_utf_8 s &&
-  not (String.exists (function ' ' | '\t' | '\r' | '\n' | '\000' -> true | _ -> false) s)
-let name s =
-  let lower = function 'a' .. 'z' -> true | _ -> false in
-  String.length s <= 64 && s <> "" && lower s.[0] &&
-  String.for_all (function '0' .. '9' | '-' -> true | c -> lower c) s
+let components = Lexical.components
+let relative = Lexical.relative
 let label s = match String.split_on_char ':' s with
-  | [p; t] when name p && name t -> Some (p, t)
+  | [p; t] when Lexical.name p && Lexical.name t -> Some (p, t)
   | _ -> None
 let split_label s = Option.get (label s)
-let pattern s =
-  relative s && not (String.exists (function '?' | '[' | '{' -> true | _ -> false) s) &&
-  List.for_all (fun c ->
-      c = "**" ||
-      let rec valid i =
-        i + 1 >= String.length c || ((c.[i] <> '*' || c.[i+1] <> '*') && valid (i+1))
-      in valid 0) (components s)
 
 let not_found = function Unix.ENOENT -> true | _ -> false
 let stat_opt name =

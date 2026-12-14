@@ -48,7 +48,7 @@ let run_actions ~cfg ~store ~index ~trace ~scratch ~check ~faults nodes =
       let key = Action.key (Action.encode action) in
       let key_text = Action_key.hex key in
       check ();
-      match Index.lookup index store key node.decl.outputs with
+      match Index.lookup index store key node.rust.outputs with
       | Some outputs ->
           check ();
           results := Map.add label outputs !results;
@@ -73,7 +73,7 @@ let run_actions ~cfg ~store ~index ~trace ~scratch ~check ~faults nodes =
               failed := true
           | Ok outputs ->
               Formats.require
-                (List.map (fun (name, _, _) -> name) outputs = node.decl.outputs)
+                (List.map (fun (name, _, _) -> name) outputs = node.rust.outputs)
                 "execution output names differ from the action";
               (try validate_watch () with Error _ as e ->
                   let fields = List.concat_map (fun (n, _, r) -> [n; Cas_ref.text r]) outputs in
@@ -88,7 +88,7 @@ let run_actions ~cfg ~store ~index ~trace ~scratch ~check ~faults nodes =
   List.iter visit nodes;
   if !failed then None else (check (); Some !results)
 
-let run args cfg root get =
+let run registry args cfg root get =
   let external_path option = Build_paths.build_path root (get option) in
   let store_dir = external_path "store" and index_dir = external_path "index" in
   let scratch_dir = Build_paths.resolve "usage" (get "scratch") in
@@ -101,7 +101,7 @@ let run args cfg root get =
   Scratch.with_directory ~check_paths:(check_paths "execution") scratch_dir (fun scratch ->
       Watch.with_coverage ~discover_manifests:(Option.is_none declarations) root (fun watch ->
           let nodes =
-            try Graph.load_watched ~before_read:watch.add_file cfg root declarations
+            try Graph.load_watched ~before_read:watch.add_file registry cfg root declarations
                 |> fun graph -> Graph.covered graph args.labels
             with Error _ as cause -> watch.check (); raise cause
           in

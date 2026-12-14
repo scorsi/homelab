@@ -55,11 +55,11 @@ let resolver ~root ~tree ~package ~is_package =
       (Lazy.force entries) []
   in
   let cache = Hashtbl.create 32 in
-  let source (kind, text as spec) =
+  let source spec =
     match Hashtbl.find_opt cache spec with
     | Some inputs -> inputs
     | None ->
-        let inputs = if kind = 1 then literal text else glob text in
+        let inputs = match spec with Declaration.Path text -> literal text | Glob text -> glob text in
         Hashtbl.add cache spec inputs;
         inputs
   in

@@ -99,18 +99,6 @@ let starts r s =
   let rec loop i = i = n || (r.source.[r.offset + i] = s.[i] && loop (i + 1)) in
   loop 0
 let skip_prefix r = r.offset <- r.offset + 2
-let space = function
-  | 9 | 10 | 11 | 12 | 13 | 32 | 133 | 160 | 5760 | 8232 | 8233 | 8239 | 8287 | 12288 -> true
-  | c -> c >= 8192 && c <= 8202
-
-let whitespace source i =
-  let c = Char.code source.[i] in
-  if c < 128 then (if space c then 1 else 0)
-  else if c land 192 = 128 then 0
-  else
-    let d = String.get_utf_8_uchar source i in
-    if space (Uchar.to_int (Uchar.utf_decode_uchar d)) then Uchar.utf_decode_length d else 0
-
 let delimiter c =
   match c with '(' | ')' | '[' | ']' | '{' | '}' | '"' | '\'' | '`' | ',' | ';' -> true | _ -> false
 
@@ -135,7 +123,7 @@ let string r start =
 let token r =
   let start = r.offset in
   let rec loop () =
-    if not (eof r || delimiter (peek r) || whitespace r.source r.offset <> 0 ||
+    if not (eof r || delimiter (peek r) || Lexical.whitespace r.source r.offset <> 0 ||
             starts r "#|" || starts r "#;") then begin
       (match take r with
        | '\\' | '|' | '\000' -> syntax "unsupported symbol notation"
@@ -168,7 +156,7 @@ let abbreviated position name datum =
 
 let rec skip r =
   if not (eof r) then
-    let n = whitespace r.source r.offset in
+    let n = Lexical.whitespace r.source r.offset in
     if n > 0 then begin
       if peek r = '\n' then ignore (take r)
       else (tick r.budget; r.offset <- r.offset + n);

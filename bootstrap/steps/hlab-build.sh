@@ -46,10 +46,10 @@ EOF
         -c "$project/native/store_stubs.c" -o store_stubs.o
     # ocamlopt quotes a positional archive path, but treats -ccopt as shell text.
     "$ocamlopt" -I +unix -cc ./zig-link -o "$out/hlab-build" unix.cmxa \
-        lexical.ml declaration.mli declaration.ml \
+        lexical.ml declaration.mli declaration.ml budget.ml number.ml reader.ml syntax.ml \
+        value.ml declarations.ml evaluator.mli evaluator.ml \
         common.ml cas_ref.mli cas_ref.ml blake3_digest.mli blake3_digest.ml action_key.mli action_key.ml \
-        rule.ml formats.ml platform.ml budget.ml number.ml reader.ml syntax.ml \
-        value.ml declarations.ml evaluator.ml platform_stubs.o \
+        rule.ml rust_schema.ml formats.ml platform.ml platform_stubs.o \
         store.mli store.ml store_stubs.o config.ml discovery.ml glob.ml inputs.ml graph.ml \
         action.ml index.mli index.ml watch.ml build_paths.ml scratch.ml execution.mli execution.ml \
         "$store_lib" -cclib -lunwind -cclib -lutil -cclib -lrt \

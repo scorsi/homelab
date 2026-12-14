@@ -2,7 +2,7 @@ open Common
 
 type file = string * bool * Cas_ref.blob
 type t = {
-  target : Formats.target;
+  target : Rust_schema.transitional_target;
   identity : string;
   runner : Cas_ref.blob;
   inputs : file list;
@@ -42,10 +42,10 @@ let consumed dependencies outputs =
   List.sort (fun (a, _, _) (b, _, _) -> String.compare a b) files
 
 let prepare (cfg : Config.config) reference (node : Graph.node) outputs =
-  let tool = Map.find node.decl.toolchain cfg.tools in
+  let tool = Map.find node.rust.toolchain cfg.tools in
   let inputs = Inputs.references reference node.inputs in
   let action = {
-    target = node.decl;
+    target = node.rust;
     identity = tool.identity;
     runner = Graph.hash tool.launcher;
     inputs;

@@ -21,6 +21,7 @@ let at position fn =
       fail ~position code msg
 
 type t = {
+  now : unit -> float;
   deadline : float;
   limit : float;
   baseline : float;
@@ -30,7 +31,7 @@ type t = {
 
 let live_bytes () = float ((Gc.stat ()).live_words * (Sys.word_size / 8))
 
-let start time memory =
+let start ~now time memory =
   let time, memory = match time, memory with
     | Some time, Some memory -> time, memory
     | _ -> missing "explicit time and memory limits are required"
@@ -38,11 +39,11 @@ let start time memory =
   if time <= 0. || memory <= 0. then invalid "limits must be positive integers";
   Gc.full_major ();
   let baseline = live_bytes () in
-  {deadline = Platform.monotonic_time () +. time /. 1000.; limit = memory; baseline;
+  {now; deadline = now () +. time /. 1000.; limit = memory; baseline;
    allocation_ceiling = Gc.allocated_bytes () +. memory; ticks = 0}
 
 let check_time budget =
-  if Platform.monotonic_time () >= budget.deadline then time_limit ()
+  if budget.now () >= budget.deadline then time_limit ()
 
 let reserve budget bytes =
   check_time budget;

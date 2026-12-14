@@ -22,6 +22,10 @@ let read file =
     | Some n when n <> 0L -> Some n
     | _ -> bad i
   in
+  (* This line format splits on ASCII SP, not on the build language's whitespace. *)
+  let word s =
+    s <> "" && not (String.exists (function '\t' | '\r' -> true | _ -> false) s)
+  in
   let header = ref false in
   let cfg = List.fold_left (fun (i, c) text ->
       let updated =
@@ -31,12 +35,12 @@ let read file =
           | ["eval-time-limit-ms"; n] when Option.is_none c.time -> {c with time = limit i n}
           | ["eval-memory-limit-bytes"; n] when Option.is_none c.memory -> {c with memory = limit i n}
           | "toolchain" :: key :: identity :: rest
-            when token key && token identity && not (Map.mem key c.tools) ->
+            when word key && word identity && not (Map.mem key c.tools) ->
               let launcher = String.concat " " rest in
               if not (absolute launcher) then bad i;
               {c with tools = Map.add key {identity; launcher} c.tools}
           | "environment" :: key :: (_ :: _ as rest)
-            when token key && not (String.contains key '=') && not (Map.mem key c.environment) ->
+            when word key && not (String.contains key '=') && not (Map.mem key c.environment) ->
               {c with environment = Map.add key (String.concat " " rest) c.environment}
           | _ -> bad i
       in i + 1, updated)

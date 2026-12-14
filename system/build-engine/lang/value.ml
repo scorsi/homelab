@@ -1,12 +1,13 @@
 open Budget
+module Map = Map.Make (String)
 
 type t =
   | Symbol of string | Keyword of string | String of string
   | Number of Number.t | Boolean of bool | Nil | Pair of t * t
   | Void | Glob of string
   | Closure of Syntax.params * Syntax.expr * env
-  | Primitive of string
-and env = t option ref Common.Map.t
+  | Primitive of string | Declaration of string
+and env = t option ref Map.t
 
 let rec literal budget (datum : Reader.datum) : t = match datum.node with
   | Symbol s -> Symbol s | Keyword s -> Keyword s | String s -> String s
@@ -18,8 +19,10 @@ let rec literal budget (datum : Reader.datum) : t = match datum.node with
 let make_list budget values =
   List.fold_left (fun tail head -> tick budget; Pair (head, tail)) Nil (List.rev values)
 
+let glob_outside_sources () = runtime "a glob may only be used as a sources list item"
+
 let observable = function
-  | Glob _ -> runtime "a glob may only be used as a #:srcs item"
+  | Glob _ -> glob_outside_sources ()
   | value -> value
 
 let truth value = observable value <> Boolean false
@@ -37,19 +40,22 @@ module Seen = Hashtbl.Make (struct
   let hash v = Hashtbl.hash_param 8 16 v
 end)
 
-let no_globs budget value =
+let contains_glob budget value =
   let rec walk seen = function
-    | [] -> ()
+    | [] -> false
     | value :: rest ->
         tick budget;
-        match observable value with
+        match value with
+        | Glob _ -> true
         | Pair (a, b) ->
-            let seen = match seen with None -> Seen.create 16 | Some seen -> seen in
-            if Seen.mem seen value then walk (Some seen) rest
-            else (Seen.add seen value (); walk (Some seen) (a :: b :: rest))
+            if Seen.mem seen value then walk seen rest
+            else (Seen.add seen value (); walk seen (a :: b :: rest))
         | _ -> walk seen rest
   in
-  match observable value with Pair _ -> walk None [value] | _ -> ()
+  match value with Glob _ -> true | Pair _ -> walk (Seen.create 16) [value] | _ -> false
+
+let no_globs budget value =
+  if contains_glob budget value then glob_outside_sources ()
 
 let equal budget a b =
   no_globs budget a;

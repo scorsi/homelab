@@ -37,9 +37,6 @@ ocaml_where=$("$ocamlopt" -where)
 runtime=$out/lib
 mkdir "$runtime"
 cp -a "$GLIBC_LOADER" "$GLIBC_LIBDIR/libc.so.6" "$GLIBC_LIBDIR/libm.so.6" "$runtime/"
-"$zig" cc -target "$GLIBC_TARGET" -O2 -Wall -Wextra -Werror \
-    "-I$ocaml_where" -c "$here/native/platform_stubs.c" -o platform_stubs.o
-
 # Override only the link driver. The OCaml bootstrap's assembler already
 # invokes pinned Zig, but its link driver would embed its own library paths.
 printf '%s\n%s\n' "$zig" "$GLIBC_TARGET" > zig-link.conf
@@ -56,10 +53,8 @@ EOF
 chmod 700 zig-link
 
 cp "$here/core/"*.ml "$here/core/"*.mli "$here/lang/"*.ml "$here/lang/"*.mli .
-set -- lexical.ml declaration.mli declaration.ml \
-    common.ml cas_ref.mli cas_ref.ml blake3_digest.mli blake3_digest.ml action_key.mli action_key.ml \
-    rule.ml formats.ml platform.ml budget.ml number.ml reader.ml syntax.ml \
-    value.ml declarations.ml evaluator.ml platform_stubs.o
+set -- lexical.ml declaration.mli declaration.ml budget.ml number.ml reader.ml syntax.ml \
+    value.ml declarations.ml evaluator.mli evaluator.ml
 case "$mode" in
     language-tests)
         cp "$here/tests/interpreter.ml" .
@@ -67,9 +62,14 @@ case "$mode" in
         ;;
     boundary)
         "$zig" cc -target "$GLIBC_TARGET" -O2 -Wall -Wextra -Werror \
+            "-I$ocaml_where" -c "$here/native/platform_stubs.c" -o platform_stubs.o
+        "$zig" cc -target "$GLIBC_TARGET" -O2 -Wall -Wextra -Werror \
             "-I$ocaml_where" "-I$repo/foundation/content-addressed-store/include" \
             -c "$here/native/store_stubs.c" -o store_stubs.o
-        set -- "$@" store.mli store.ml store_stubs.o config.ml discovery.ml glob.ml inputs.ml graph.ml \
+        set -- -I +unix unix.cmxa "$@" \
+            common.ml cas_ref.mli cas_ref.ml blake3_digest.mli blake3_digest.ml action_key.mli action_key.ml \
+            rule.ml rust_schema.ml formats.ml platform.ml platform_stubs.o \
+            store.mli store.ml store_stubs.o config.ml discovery.ml glob.ml inputs.ml graph.ml \
             action.ml index.mli index.ml watch.ml build_paths.ml scratch.ml execution.mli execution.ml \
             "$store_lib" -cclib -lunwind -cclib -lutil -cclib -lrt \
             -cclib -pthread -cclib -lm -cclib -ldl
@@ -85,7 +85,7 @@ case "$mode" in
         ;;
 esac
 # ocamlopt quotes a positional archive path, but treats -ccopt as shell text.
-"$ocamlopt" -I +unix -cc ./zig-link -o "$out/$mode" unix.cmxa "$@" \
+"$ocamlopt" -cc ./zig-link -o "$out/$mode" "$@" \
     -ccopt "$(shell_quote "-L$runtime")" -ccopt "$(shell_quote "-Wl,-rpath,$runtime")" \
     -ccopt "$(shell_quote "-Wl,--dynamic-linker,$runtime/${GLIBC_LOADER##*/}")"
 printf '%s\n' "$out/$mode"

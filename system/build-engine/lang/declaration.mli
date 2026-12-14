@@ -43,6 +43,7 @@ val validate :
 val rule : t -> string
 val name : t -> string
 val get : t -> 'a field -> 'a option
+val equal : t -> t -> bool
 
 val project : tick:(unit -> unit) -> name:string -> t list -> (project, error) result
 val encode_declaration : project -> string

@@ -3,13 +3,12 @@ open Value
 module S = Syntax
 module R = Reader
 module N = Number
-module Map = Common.Map
-module Set = Common.Set
+module Set = S.Set
 
 let primitives =
   ["not"; "list"; "cons"; "car"; "cdr"; "null?"; "pair?"; "append"; "reverse"; "length";
    "map"; "filter"; "foldl"; "string-append"; "string=?"; "symbol->string"; "number->string";
-   "+"; "-"; "*"; "<"; ">"; "="; "equal?"] @ Declarations.names
+   "+"; "-"; "*"; "<"; ">"; "="; "equal?"]
 
 let bad ?position name = runtime ?position (name ^ ": wrong number or type of arguments")
 let proper budget name value =
@@ -105,7 +104,7 @@ and apply budget declarations position callee keywords args =
   (* Do not put an exception handler around evaluation of a closure's body:
      an application in tail position must still be a tail call. *)
   match at position (fun () -> observable callee) with
-  | Primitive name when List.mem name Declarations.names ->
+  | Declaration name ->
       at position (fun () -> Declarations.apply budget declarations name keywords args)
   | Primitive name when keywords = [] ->
       at position (fun () -> primitive budget declarations position name args)
@@ -195,14 +194,19 @@ and primitive budget declarations position name args =
   | "equal?", [a; b] -> Boolean (equal budget a b)
   | _ -> bad name
 
-let interpret ~read time memory =
-  let budget = Budget.start time memory in
+let interpret registry ~now ~read time memory =
+  let budget = Budget.start ~now time memory in
   try
-    let declarations = Declarations.create () in
+    let declarations = Declarations.create registry in
     let reader = R.start budget (R.load budget read) in
     let env = List.fold_left (fun env name -> Map.add name (ref (Some (Primitive name))) env)
         (Map.singleton "null" (ref (Some Nil))) primitives in
-    let scope = Set.of_list ("null" :: primitives) in
+    let env = List.fold_left (fun env name ->
+        tick budget;
+        if Map.mem name env || Set.mem name S.syntax_bindings then
+          invalid ("declaration form conflicts with a language binding: " ^ name);
+        Map.add name (ref (Some (Declaration name))) env) env (Declarations.names registry) in
+    let scope = Set.of_list (List.map fst (Map.bindings env)) in
     let rec top (scope, env as state) (form : R.datum) =
       match form.node with
       | R.Pair ({node = R.Symbol "define"; _}, _) when not (Set.mem "define" scope) ->
@@ -224,7 +228,7 @@ let interpret ~read time memory =
       match R.next reader with
       | Some form -> forms (top state form)
       | None ->
-          let result = at (R.position reader) (fun () -> Declarations.encode budget declarations) in
+          let result = at (R.position reader) (fun () -> Declarations.finish budget declarations) in
           Budget.check budget;
           result
     in forms (scope, env)
@@ -233,5 +237,5 @@ let interpret ~read time memory =
 let unsigned_limit n =
   Some (Int64.to_float n +. (if n < 0L then 2. ** 64. else 0.))
 
-let evaluate ~read milliseconds bytes =
-  interpret ~read (unsigned_limit milliseconds) (unsigned_limit bytes)
+let evaluate registry ~now ~read milliseconds bytes =
+  interpret registry ~now ~read (unsigned_limit milliseconds) (unsigned_limit bytes)

@@ -136,8 +136,8 @@ let decode_field : type a. (unit -> unit) -> a field -> raw -> a = fun tick f ra
       items (function
           | Str s ->
               charge_text tick s;
-              (match label s with Some label -> label | None -> invalid Invalid_value "invalid label")
-          | x -> wrong_scalar x) raw |> normalize tick invalid order
+              (match label s with Some label -> s, label | None -> invalid Invalid_value "invalid label")
+          | x -> wrong_scalar x) raw |> normalize tick invalid order |> List.map snd
   | Texts (sort, order) ->
       items (function Str s -> check (text sort) s | x -> wrong_scalar x) raw |> normalize tick invalid order
 
@@ -179,6 +179,9 @@ let get : type a. t -> a field -> a option = fun t field ->
   | None -> None
   | Some (Binding (stored, value)) ->
       match same_sort field.sort stored.sort with Some Equal -> Some value | None -> None
+
+let equal (a : t) (b : t) =
+  a.rule = b.rule && a.name = b.name && Names.equal (=) a.fields b.fields
 
 let sorted ?(tick = ignore) compare describe xs =
   let rec check = function
