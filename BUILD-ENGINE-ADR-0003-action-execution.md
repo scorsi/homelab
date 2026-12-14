@@ -1,11 +1,11 @@
 ---
 id: BUILD-ENGINE-ADR-0003
 title: Execute actions inside the build engine
-status: proposed
+status: accepted
 importance: architectural
 owner: BUILD-ENGINE
-created: 2026-12-14
-accepted:
+created: 2026-12-11
+accepted: 2026-12-11
 supersedes: []
 superseded-by:
 related: [BUILD-ENGINE-ADR-0002, HOMELAB-ADR-0004, HOMELAB-ADR-0005, CONTENT-ADDRESSED-STORE-ADR-0001, CONTENT-ADDRESSED-STORE-ADR-0003]

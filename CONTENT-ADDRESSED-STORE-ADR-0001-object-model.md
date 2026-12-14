@@ -1,11 +1,11 @@
 ---
 id: CONTENT-ADDRESSED-STORE-ADR-0001
 title: Object model, identity and canonical encoding
-status: proposed
+status: accepted
 importance: architectural
 owner: CONTENT-ADDRESSED-STORE
 created: 2026-12-09
-accepted:
+accepted: 2026-12-10
 supersedes: []
 superseded-by:
 related: [HOMELAB-ADR-0005, CONTENT-ADDRESSED-STORE-ADR-0002]

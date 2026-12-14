@@ -1,11 +1,11 @@
 ---
 id: BUILD-ENGINE-ADR-0001
 title: Build declarations and restricted evaluation
-status: proposed
+status: accepted
 importance: architectural
 owner: BUILD-ENGINE
 created: 2026-12-11
-accepted:
+accepted: 2026-12-11
 supersedes: []
 superseded-by:
 related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, BUILD-ENGINE-ADR-0002]

@@ -5,7 +5,7 @@ status: accepted
 importance: architectural
 owner: CONTENT-ADDRESSED-STORE
 created: 2026-12-09
-accepted: 2026-12-09
+accepted: 2026-12-10
 supersedes: []
 superseded-by:
 related: [CONTENT-ADDRESSED-STORE-ADR-0001, HOMELAB-ADR-0006, HOMELAB-ADR-0008]

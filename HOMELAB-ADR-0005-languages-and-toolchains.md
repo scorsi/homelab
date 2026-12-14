@@ -1,11 +1,11 @@
 ---
 id: HOMELAB-ADR-0005
 title: Languages, toolchains and cross-language interfaces
-status: proposed
+status: accepted
 importance: structural
 owner: HOMELAB
 created: 2026-12-09
-accepted:
+accepted: 2026-12-09
 supersedes: []
 superseded-by:
 related: [HOMELAB-ADR-0004, HOMELAB-ADR-0006]

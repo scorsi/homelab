@@ -1,11 +1,11 @@
 ---
 id: HOMELAB-ADR-0006
 title: Bootstrap of the repository and offline recovery
-status: proposed
+status: accepted
 importance: structural
 owner: HOMELAB
 created: 2026-12-09
-accepted:
+accepted: 2026-12-09
 supersedes: []
 superseded-by:
 related: [HOMELAB-ADR-0005]

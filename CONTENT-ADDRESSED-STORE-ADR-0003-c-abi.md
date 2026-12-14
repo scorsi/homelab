@@ -1,11 +1,11 @@
 ---
 id: CONTENT-ADDRESSED-STORE-ADR-0003
 title: C ABI for non-Rust consumers
-status: proposed
+status: accepted
 importance: architectural
 owner: CONTENT-ADDRESSED-STORE
-created: 2026-12-14
-accepted:
+created: 2026-12-09
+accepted: 2026-12-10
 supersedes: []
 superseded-by:
 related: [HOMELAB-ADR-0005, CONTENT-ADDRESSED-STORE-ADR-0001, CONTENT-ADDRESSED-STORE-ADR-0002]

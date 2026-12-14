@@ -1,11 +1,11 @@
 ---
 id: HOMELAB-ADR-0004
 title: Repository layout — layer, project
-status: proposed
+status: accepted
 importance: structural
 owner: HOMELAB
 created: 2026-12-09
-accepted:
+accepted: 2026-12-09
 supersedes: []
 superseded-by:
 related: [HOMELAB-ADR-0003, HOMELAB-ADR-0006]
