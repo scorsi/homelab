@@ -1,7 +1,9 @@
-use crate::{Kind, Ref, object::{self, Entry, EntryValue, Object}};
-use std::ops::Range;
+use super::Scratch;
+use crate::{Hasher, Kind, Ref, hash, hash_file, hash_stream, object::{self, Entry, EntryValue, Object}};
+use std::{fs, ops::Range};
 
 const VECTORS: &str = include_str!("canonical.tsv");
+const BLAKE3_VECTORS: &str = include_str!("blake3-official.tsv");
 
 fn unhex(hex: &str) -> Vec<u8> {
     if hex == "-" { return vec![]; }
@@ -31,6 +33,45 @@ fn published_canonical_vectors() {
         assert_eq!(Ref::parse(&reference.to_string()), Some(reference));
         let decoded = object::decode(kind, &bytes).unwrap();
         assert_eq!(object::encode(&decoded).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn official_blake3_vectors() {
+    const SEED: u64 = 0x31a7_4be2_9c6f_083d;
+    let scratch = Scratch::new();
+    let path = scratch.0.join("blob");
+    assert_eq!(BLAKE3_VECTORS.lines().count(), 35);
+    for row in BLAKE3_VECTORS.lines() {
+        let (length, expected) = row.split_once('\t').expect("expected length and digest");
+        let len: usize = length.parse().expect("expected decimal input length");
+        let data: Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
+        assert_eq!(object::hex(&hash(&data)), expected, "{len} bytes, one shot");
+        for split in [1, 7, 63, 64, 65, 1023, 1024, 1025] {
+            let mut hasher = Hasher::new();
+            for part in data.chunks(split) { hasher.update(part); }
+            assert_eq!(object::hex(&hasher.finish()), expected, "{len} bytes, split {split}");
+        }
+
+        let mut generator = Generator(SEED);
+        let mut hasher = Hasher::new();
+        let mut tail = data.as_slice();
+        while !tail.is_empty() {
+            let split = (1 + (generator.next() % 2048) as usize).min(tail.len());
+            let (part, rest) = tail.split_at(split);
+            hasher.update(part);
+            tail = rest;
+        }
+        assert_eq!(object::hex(&hasher.finish()), expected, "{len} bytes, random splits, seed {SEED:#018x}");
+
+        fs::write(&path, &data).unwrap();
+        let id = format!("b3:{expected}");
+        for (api, result) in [("hash_stream", hash_stream(data.as_slice())), ("hash_file", hash_file(&path))] {
+            let reference = result.unwrap_or_else(|e| panic!("{len} bytes, {api}: {e}"));
+            assert_eq!(reference.kind, Kind::Blob, "{len} bytes, {api}");
+            assert_eq!(reference.size, len as u64, "{len} bytes, {api}");
+            assert_eq!(reference.id(), id, "{len} bytes, {api}");
+        }
     }
 }
 

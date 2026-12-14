@@ -9,6 +9,8 @@ mod import;
 
 #[test]
 fn streaming_at_block_and_chunk_boundaries() {
+    // This checks self-consistency with empty updates; the official vectors in
+    // canonical::official_blake3_vectors are the known-answer oracle.
     for n in [0, 1, 63, 64, 65, 1023, 1024, 1025, 2048, 2049, 6147] {
         let data: Vec<u8> = (0..n).map(|i| (i % 251) as u8).collect();
         let expected = hash(&data);

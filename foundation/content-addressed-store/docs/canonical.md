@@ -57,3 +57,17 @@ The [test fixture](../tests/canonical.tsv) is the source for this table.
 | One zero byte | `00` | `b3:2d3adedff11b61f14c886e35afa036736dcd87a74d27b5c1510225d0f592e213` |
 | Tree: name `ff78`, symlink to `../` | `4843415302010100000002ff780303002e2e2f` | `b3:190099952ece0b6bad1253b39d413ec950901b2386ce9bf7ee04b74e62736862` |
 | Node: one reference to the one-zero-byte blob, payload `ff00` | `48434153030101000000010100000000000000012d3adedff11b61f14c886e35afa036736dcd87a74d27b5c1510225d0f592e21302000000ff00` | `b3:c8f30573b34c4852fc7c7aa1f137eadf0c2863f2670036ced51098d85ef6ec8d` |
+
+### Official BLAKE3 vectors
+
+[`blake3-official.tsv`](../tests/blake3-official.tsv) is extracted from the
+[BLAKE3 team's `test_vectors.json` at tag `1.8.9`](https://raw.githubusercontent.com/BLAKE3-team/BLAKE3/1.8.9/test_vectors/test_vectors.json),
+whose SHA-256 is `dcb91ea8accc77e6d6e632af7cdc1a99a9f3ae78cf648da595c7d064db32f624`.
+Each row contains the `input_len` in decimal, a tab, and the first 32 bytes
+(64 hex digits) of the unkeyed `hash` field. All 35 lengths are included,
+with input byte `i` set to `i mod 251`.
+
+The vectors are available under `CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception`
+([upstream licences](https://github.com/BLAKE3-team/BLAKE3/blob/1.8.9/README.md#licenses)).
+The store tests compare one-shot and incremental digests and the file and
+stream blob references against this fixture.

@@ -156,7 +156,7 @@ store_lib_oracle() {
     cp "$c/scratch/action/out/libcontent_addressed_store.a" "$c/oracle-libcontent_addressed_store.a"
 }
 store_test_oracle() {
-    reproduce "$(store_dir)" $(cd "$(store_dir)" && ls src/*.rs) tests/unit.rs tests/canonical.rs tests/import.rs tests/canonical.tsv -- \
+    reproduce "$(store_dir)" $(cd "$(store_dir)" && ls src/*.rs) tests/unit.rs tests/canonical.rs tests/import.rs tests/canonical.tsv tests/blake3-official.tsv -- \
         --edition=2024 --crate-name=content_addressed_store --test "--target=$target" -Copt-level=0 src/lib.rs -o ../test
     (cd "$c/scratch/action/work" && env -i ../test < /dev/null > "$c/oracle-test-stdout" 2> /dev/null)
 }
