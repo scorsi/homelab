@@ -1,129 +1,11 @@
+use super::linux::{fd_path, open_regular, pin_dir, pinned, resolve_parent, symlink_target};
 use super::object::{self, Entry, EntryValue, Object};
-use super::store::{fd_path, open_regular, pinned};
 use super::{Error, Ref, Store};
-use std::ffi::{CString, OsStr, OsString, c_long};
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, DirBuilder, File, Permissions};
 use std::io;
-use std::mem::size_of;
-use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::{ffi::{OsStrExt, OsStringExt}, fs::{DirBuilderExt, PermissionsExt, symlink}};
-use std::path::{Component, Path, PathBuf};
-
-unsafe extern "C" {
-    fn readlinkat(fd: i32, path: *const std::ffi::c_char, buf: *mut u8, size: usize) -> isize;
-    fn syscall(number: c_long, ...) -> c_long;
-}
-
-// Linux x86_64 openat2(2) UAPI. All fields are fixed-width, including on the ABI.
-const SYS_OPENAT2: c_long = 437;
-const AT_FDCWD: c_long = -100;
-const O_PATH: u64 = 0o10_000_000;
-const O_NOFOLLOW: u64 = 0o400_000;
-const O_CLOEXEC: u64 = 0o2_000_000;
-const RESOLVE_NO_SYMLINKS: u64 = 0x04;
-const ENOSYS: i32 = 38;
-const ELOOP: i32 = 40;
-const PATH_MAX: usize = 4096; // Includes the terminating NUL.
-
-#[repr(C)]
-struct OpenHow {
-    flags: u64,
-    mode: u64,
-    resolve: u64,
-}
-
-#[cfg(test)]
-thread_local! {
-    static OPENAT2_ERROR: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
-}
-
-fn pin_input(path: &[u8]) -> io::Result<File> {
-    #[cfg(test)]
-    if let Some(errno) = OPENAT2_ERROR.get() {
-        return Err(io::Error::from_raw_os_error(errno));
-    }
-
-    let path = CString::new(path).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-    // O_PATH | O_NOFOLLOW allows a final link to be pinned, never followed.
-    // The regular-file check rejects it before opening it for reading.
-    let how = OpenHow { flags: O_PATH | O_NOFOLLOW | O_CLOEXEC, mode: 0, resolve: RESOLVE_NO_SYMLINKS };
-    let fd = unsafe {
-        syscall(SYS_OPENAT2, AT_FDCWD, path.as_ptr(), &how as *const OpenHow, size_of::<OpenHow>())
-    };
-    if fd < 0 { Err(io::Error::last_os_error()) } else { Ok(unsafe { File::from_raw_fd(fd as i32) }) }
-}
-
-fn pin_dir(path: &Path) -> Result<File, Error> {
-    let f = pinned(path)?;
-    if !f.metadata()?.is_dir() { return Err(Error::Invalid("not a directory")); }
-    Ok(f)
-}
-
-// Hold each opened ancestor until its child is pinned; never follow a
-// caller-supplied symlink, including in ancestors of the source or destination.
-fn resolve_parent(path: &Path) -> Result<(File, &OsStr), Error> {
-    if path.as_os_str().is_empty() { return Err(Error::Invalid("empty path")); }
-    let mut dir = pin_dir(Path::new(if path.is_absolute() { "/" } else { "." }))?;
-    let mut parts = path.components().filter(|x| *x != Component::RootDir).peekable();
-    while let Some(part) = parts.next() {
-        let name = part.as_os_str();
-        if parts.peek().is_none() { return Ok((dir, name)); }
-        dir = pin_dir(&fd_path(&dir).join(name))?;
-    }
-    Ok((dir, OsStr::new(".")))
-}
-
-fn pin_input_walk(path: &Path) -> Result<File, Error> {
-    let (parent, name) = resolve_parent(path)?;
-    Ok(pinned(&fd_path(&parent).join(name))?)
-}
-
-fn input_bytes(path: &Path) -> &[u8] {
-    // Path::components in the compatibility walk ignores trailing '/' and
-    // '/.'. Do the same here without normalizing away any '..' components.
-    let mut bytes = path.as_os_str().as_bytes();
-    while bytes.len() > 1 {
-        if let Some(prefix) = bytes.strip_suffix(b"/") {
-            bytes = prefix;
-        } else if let Some(prefix) = bytes.strip_suffix(b"/.") {
-            bytes = if prefix.is_empty() { b"/" } else { prefix };
-        } else {
-            break;
-        }
-    }
-    bytes
-}
-
-pub(super) fn regular_without_links(path: &Path) -> Result<File, Error> {
-    let bytes = input_bytes(path);
-    if bytes.is_empty() { return Err(Error::Invalid("empty path")); }
-    let file = if bytes.len() >= PATH_MAX {
-        // Linux cannot take this absolute/relative path in one syscall, but
-        // the descriptor-relative walk can still resolve it safely.
-        pin_input_walk(path)?
-    } else {
-        match pin_input(bytes) {
-            Ok(file) => file,
-            // Do not turn permission or resolution failures into a retry.
-            Err(e) if e.raw_os_error() == Some(ENOSYS) => pin_input_walk(path)?,
-            Err(e) if e.raw_os_error() == Some(ELOOP) || e.kind() == io::ErrorKind::NotADirectory => {
-                return Err(Error::Invalid("not a directory"));
-            }
-            Err(e) => return Err(e.into()),
-        }
-    };
-    if !file.metadata()?.is_file() { return Err(Error::Invalid("not a regular file")); }
-    Ok(open_regular(&file)?)
-}
-
-fn symlink_target(file: &File) -> Result<Vec<u8>, Error> {
-    let mut bytes = vec![0; 4096];
-    let n = unsafe { readlinkat(file.as_raw_fd(), c"".as_ptr(), bytes.as_mut_ptr(), bytes.len()) };
-    if n < 0 { return Err(io::Error::last_os_error().into()); }
-    if n == 0 || n as usize == bytes.len() { return Err(Error::Invalid("invalid symlink target")); }
-    bytes.truncate(n as usize);
-    Ok(bytes)
-}
+use std::path::{Path, PathBuf};
 
 struct Import {
     dir: File,
@@ -229,6 +111,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::linux::{ENOSYS, OPENAT2_ERROR, PATH_MAX};
     use crate::{Kind, hash_file, tests::Scratch};
 
     #[test]

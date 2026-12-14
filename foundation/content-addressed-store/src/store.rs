@@ -1,3 +1,4 @@
+use super::linux::{self, directory, random_name, regular, regular_without_links, rename_noreplace};
 use super::object::{self, Kind, Object, Ref};
 use super::{Hasher, hex};
 use std::collections::{BTreeMap, BTreeSet};
@@ -5,24 +6,13 @@ use std::ffi::CString;
 use std::fmt;
 use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
-use std::os::fd::AsRawFd;
 use std::os::unix::{ffi::OsStrExt, fs::{MetadataExt, OpenOptionsExt, PermissionsExt}};
 use std::path::{Path, PathBuf};
 
 const LAYOUT: &[u8] = b"content-addressed-store layout 1\nalgorithm=b3\nencoding=none\n";
 const INSTANCE_DIRS: [&str; 6] = ["tmp", "quarantine", "objects", "objects/blob", "objects/tree", "objects/node"];
 const HEADER: &[u8] = b"HOBJ\0";
-const O_NOFOLLOW: i32 = 0o400000;
-const O_DIRECTORY: i32 = 0o200000;
-const O_PATH: i32 = 0o10000000;
-const AT_FDCWD: i32 = -100;
-const RENAME_NOREPLACE: u32 = 1;
 const BUF_SIZE: usize = 16 * 1024;
-
-unsafe extern "C" {
-    fn renameat2(oldfd: i32, old: *const std::ffi::c_char, newfd: i32, new: *const std::ffi::c_char, flags: u32) -> i32;
-    fn getrandom(buf: *mut u8, size: usize, flags: u32) -> isize;
-}
 
 #[derive(Debug)]
 pub enum Error {
@@ -55,34 +45,12 @@ impl fmt::Display for Error {
 
 type Result<T> = std::result::Result<T, Error>;
 
-pub(super) fn pinned(path: &Path) -> io::Result<File> {
-    OpenOptions::new().read(true).custom_flags(O_PATH | O_NOFOLLOW).open(path)
-}
-
-pub(super) fn fd_path(file: &File) -> PathBuf {
-    PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()))
-}
-
-pub(super) fn open_regular(file: &File) -> io::Result<File> { File::open(fd_path(file)) }
-
-pub fn regular(path: &Path) -> io::Result<File> {
-    let file = pinned(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(io::Error::new(ErrorKind::InvalidData, "not a regular file"));
-    }
-    open_regular(&file)
-}
-
-fn directory(path: &Path) -> io::Result<File> {
-    OpenOptions::new().read(true).custom_flags(O_DIRECTORY | O_NOFOLLOW).open(path)
-}
-
 fn instance_directory(path: &Path) -> io::Result<()> {
     directory(path).map(|_| ()).map_err(|e|
         io::Error::new(e.kind(), format!("store directory {}: {e}", path.display())))
 }
 
-fn sync_dir(path: &Path) -> io::Result<()> { publication_io!(Step::DirSync(path.to_owned()), directory(path)?.sync_all()) }
+fn sync_dir(path: &Path) -> io::Result<()> { publication_io!(Step::DirSync(path.to_owned()), linux::sync_dir(path)) }
 
 fn parent_of(path: &Path) -> &Path {
     path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."))
@@ -112,24 +80,7 @@ pub fn hash_stream(input: impl Read) -> Result<Ref> {
 }
 
 pub fn hash_file(path: &Path) -> Result<Ref> {
-    hash_stream(super::filesystem::regular_without_links(path)?)
-}
-
-fn random_name() -> io::Result<String> {
-    let mut buf = [0; 16];
-    let mut done = 0;
-    while done < buf.len() {
-        let rest = &mut buf[done..];
-        let n = unsafe { getrandom(rest.as_mut_ptr(), rest.len(), 0) };
-        if n < 0 {
-            let e = io::Error::last_os_error();
-            if e.kind() == ErrorKind::Interrupted { continue; }
-            return Err(e);
-        }
-        if n == 0 { return Err(io::Error::new(ErrorKind::UnexpectedEof, "getrandom returned zero")); }
-        done += n as usize;
-    }
-    Ok(hex(&buf))
+    hash_stream(regular_without_links(path)?)
 }
 
 struct Temp {
@@ -299,7 +250,7 @@ impl Store {
     }
 
     pub fn put_file(&self, path: &Path) -> Result<Ref> {
-        self.put_stream(super::filesystem::regular_without_links(path)?)
+        self.put_stream(regular_without_links(path)?)
     }
 
     pub fn put_stream(&self, input: impl Read) -> Result<Ref> {
@@ -312,8 +263,7 @@ impl Store {
         let cstr = |p: &Path| CString::new(p.as_os_str().as_bytes()).map_err(|_| Error::Invalid("NUL in store path"));
         let from = cstr(&loc.path)?;
         let to = cstr(&dest)?;
-        if unsafe { renameat2(AT_FDCWD, from.as_ptr(), AT_FDCWD, to.as_ptr(), RENAME_NOREPLACE) } != 0 {
-            let e = io::Error::last_os_error();
+        if let Err(e) = rename_noreplace(&from, &to) {
             return match e.kind() {
                 ErrorKind::NotFound => Ok(false),
                 ErrorKind::AlreadyExists if fs::symlink_metadata(&dest)?.ino() == inode => Ok(false),
