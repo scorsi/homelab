@@ -47,5 +47,5 @@
   #:crate "content_addressed_store"
   #:flags '()
   #:root "src/lib.rs"
-  #:srcs (list (glob "src/*.rs") "tests/unit.rs" "tests/canonical.tsv")
+  #:srcs (list (glob "src/*.rs") "tests/unit.rs" "tests/canonical.rs" "tests/import.rs" "tests/canonical.tsv")
   #:links '())
