@@ -13,7 +13,7 @@ type toolchain = {
 
 let filename = "toolchains.sexp"
 
-let parse ~file ~read =
+let parse ~file ~read:read_bytes =
   let open Reader in
   let bad (form : datum) fmt = Printf.ksprintf (fun message ->
       Budget.invalid ~position:form.position message) fmt in
@@ -63,6 +63,16 @@ let parse ~file ~read =
     | ["bootstrap"; "pins"; _; leaf] when Filename.check_suffix leaf ".sha256" && leaf <> ".sha256" -> p
     | _ -> bad form "pin must name bootstrap/pins/PIN/MANIFEST.sha256"
   in
+  let check_members form members =
+    Map.iter (fun p _ ->
+        let rec ancestors prefix = function
+          | [] | [_] -> ()
+          | part :: rest ->
+              let parent = Common.path prefix part in
+              if Map.mem parent members then bad form "overlapping members %s and %s" parent p;
+              ancestors parent rest
+        in ancestors "" (Common.components p)) members
+  in
   let closure fields =
     let members = List.fold_left (fun members form ->
         match list form with
@@ -82,7 +92,7 @@ let parse ~file ~read =
     Map.union (fun key _ _ -> bad form "%s: overlapping %s %s" name what key) a b
   in
   try
-    let reader = start ~subject:"toolchain catalog" ~header:"(toolchain-catalog 1)" budget (load budget read) in
+    let reader = start ~subject:"toolchain catalog" ~header:"(toolchain-catalog 1)" budget (load budget read_bytes) in
     let rec forms components tools =
       match next reader with
       | None -> components, tools
@@ -91,6 +101,7 @@ let parse ~file ~read =
           | {node = Symbol "component"; _} :: n :: rest ->
               let n = name n in
               let c = closure (fields form ["members"; "pins"] rest) in
+              check_members form c.members;
               forms (add form "component" n c components) tools
           | {node = Symbol "toolchain"; _} :: n :: rest ->
               forms components (add form "toolchain" (name n) (form, rest) tools)
@@ -118,14 +129,7 @@ let parse ~file ~read =
         let snapshots = List.map snd (Map.bindings closure.pins) in
         if List.length (List.sort_uniq String.compare snapshots) <> List.length snapshots then
           bad form "%s: overlapping pin snapshots" n;
-        Map.iter (fun p _ ->
-            let rec ancestors prefix = function
-              | [] | [_] -> ()
-              | part :: rest ->
-                  let parent = Common.path prefix part in
-                  if Map.mem parent closure.members then bad form "%s: overlapping members %s and %s" n parent p;
-                  ancestors parent rest
-            in ancestors "" (Common.components p)) closure.members;
+        check_members form closure.members;
         {host; target; location; launcher; closure}) tools in
     Budget.check budget;
     tools
