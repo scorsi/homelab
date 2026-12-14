@@ -78,6 +78,17 @@ let boundary work launcher path =
   Unix.mkdir traces 0o700;
   expect_store_error (fun () -> Store.with_store (work / "missing") (fun _ -> ()));
   ownership false;
+  let created = work / "created-store" in
+  let create layout_version = Store.create created ~layout_version ~algorithm:"b3" ~encoding:"none" in
+  expect_store_error (fun () -> create 2l);
+  ownership false;
+  create 1l;
+  ownership false;
+  expect_store_error (fun () -> create 1l);
+  ownership false;
+  Store.with_store created (fun _ -> ownership true);
+  ownership false;
+  report "PASS explicit store creation and create error ownership";
   expect_hash_error false (fun () -> Store.blake3 "test");
   let target rule =
     rust_source ~optimize:{|"2"|} ~crate:"example" ~flags:"null" rule ""

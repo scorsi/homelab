@@ -8,6 +8,8 @@ static int stores;
 static hlab_cas_error *owned_error;
 static int fail_next_blake3;
 
+int32_t __real_hlab_cas_store_create(const uint8_t *, size_t, uint32_t, const uint8_t *, size_t,
+                                   const uint8_t *, size_t, hlab_cas_error **);
 int32_t __real_hlab_cas_store_open(const uint8_t *, size_t, hlab_cas_store **, hlab_cas_error **);
 void __real_hlab_cas_store_close(hlab_cas_store *);
 void __real_hlab_cas_error_free(hlab_cas_error *);
@@ -27,6 +29,13 @@ static int32_t record(int32_t status, hlab_cas_error **error) {
         assert(!*error);
     }
     return status;
+}
+
+int32_t __wrap_hlab_cas_store_create(const uint8_t *path, size_t size, uint32_t version,
+                                   const uint8_t *algorithm, size_t algorithm_len,
+                                   const uint8_t *encoding, size_t encoding_len, hlab_cas_error **error) {
+    return record(__real_hlab_cas_store_create(path, size, version, algorithm, algorithm_len,
+                                              encoding, encoding_len, error), error);
 }
 
 int32_t __wrap_hlab_cas_store_open(const uint8_t *path, size_t size, hlab_cas_store **store, hlab_cas_error **error) {

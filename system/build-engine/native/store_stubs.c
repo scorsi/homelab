@@ -49,6 +49,14 @@ CAMLprim value be_store_hash_file(value path) {
     return caml_alloc_initialized_string(sizeof ref, (const char *)ref);
 }
 
+CAMLprim value be_store_create(value path, value version, value algorithm, value encoding) {
+    hlab_cas_error *error = NULL;
+    int32_t code = hlab_cas_store_create(SPAN(path), (uint32_t)Int32_val(version),
+                                        SPAN(algorithm), SPAN(encoding), &error);
+    if (code) failure(code, error);
+    return Val_unit;
+}
+
 CAMLprim value be_store_open(value path) {
     CAMLparam1(path);
     CAMLlocal1(handle);

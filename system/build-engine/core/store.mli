@@ -1,6 +1,9 @@
 type store
 exception Error of int * string
 
+(** Create an instance at a new absolute path. [layout_version] carries a uint32 bit pattern. *)
+val create : string -> layout_version:int32 -> algorithm:string -> encoding:string -> unit
+
 (** The handle is valid only during the callback. *)
 val with_store : string -> (store -> 'a) -> 'a
 val call : (unit -> 'a) -> 'a

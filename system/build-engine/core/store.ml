@@ -5,6 +5,8 @@ type store
 
 external blake3_wire : string -> string = "be_store_blake3"
 external hash_file_wire : string -> string = "be_store_hash_file"
+external create : string -> layout_version:int32 -> algorithm:string -> encoding:string -> unit
+  = "be_store_create"
 external open_store : string -> store = "be_store_open"
 external close_store : store -> unit = "be_store_close"
 external put_file_wire : store -> string -> string = "be_store_put"
