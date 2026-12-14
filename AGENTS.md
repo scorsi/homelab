@@ -2,8 +2,8 @@
 
 The homelab is the owner's personal computing ecosystem, built layer by layer: content-addressed
 storage, build engine, package manager, Linux system, orchestration, infrastructure services and
-personal applications. The goal is learning and mastery, not industrial parity. The project is in its
-**design phase**: nothing is implemented yet.
+personal applications. The goal is learning and mastery, not industrial parity. The project is at its
+**foundations**: a content-addressed store and a build engine exist; the rest is designed only.
 
 The owner talks with agents in French; everything written into the repository is in English.
 
