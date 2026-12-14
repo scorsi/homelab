@@ -11,10 +11,12 @@ hlab-build evaluate --config FILE --workspace DIR --emit FILE
 hlab-build plan     --config FILE --workspace DIR [--declarations FILE] --emit-actions DIR
                     [--assume-output LABEL NAME EXECUTABLE REF]... LABEL...
 hlab-build affected --config FILE --base DIR --head DIR
+hlab-build store-create --store DIR --layout-version VERSION --algorithm ALGORITHM --encoding ENCODING
 ```
 
 - `--workspace`, `--base`, `--head`: workspace roots. `--store`: an existing store instance.
-  `--index`: the action index (see [formats](formats.md#index-directory)). `--scratch`: where
+  `build` never creates or upgrades it. `--index`: the action index (see
+  [formats](formats.md#index-directory)). `--scratch`: where
   actions run. `--trace`: file to which the engine appends its [execution trace](execution.md). `--out`: a
   directory that must not exist; it is created and receives the outputs of the requested
   targets as `OUT/PROJECT/TARGET/OUTPUT`.
@@ -93,6 +95,21 @@ Each line is written and flushed when its event occurs. `executed` is written on
 validated, before its index publication: it reports a validated execution, not a durable cache
 entry, so an interrupted publication still leaves it in the report.
 
+## Store creation
+
+`store-create` creates an empty store at a new absolute path whose parent directory
+already exists. It requires no build configuration or workspace. For example:
+
+```sh
+hlab-build store-create --store /path/to/store --layout-version 1 --algorithm b3 --encoding none
+```
+
+All three configuration values are explicit. `--layout-version` takes an unsigned
+32-bit decimal integer. Missing options, a relative path, or a malformed version
+are `usage` errors. An unsupported configuration, an existing path or another
+store creation failure is an `execution` error. A failed or interrupted creation
+may leave an incomplete directory; `build` will not complete it.
+
 ## Other commands
 
 - `evaluate` writes the workspace's declaration bundle to `--emit` (a new file).
@@ -107,7 +124,7 @@ entry, so an interrupted publication still leaves it in the report.
 ## Errors and exit status
 
 Errors are written to standard error as `error CODE TEXT`. Exit status `0` is success, `1` a
-build or evaluation failure, `2` a `usage` or `config` error.
+command failure, `2` a `usage` or `config` error.
 
 For a located evaluation error the exact format is `error evaluation-CODE PATH:LINE:COLUMN:
 message`, on one line. The line and byte column are 1-based; LF starts a new line. If a

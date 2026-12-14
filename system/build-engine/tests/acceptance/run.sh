@@ -65,8 +65,8 @@ config() {
     } > "$file"
 }
 
-# start NAME FIXTURE...: a fresh case directory; a fixture is "store" or a directory under fixtures/.
-start() {
+# start_without_store NAME FIXTURE...: a fresh case directory, using "store" or fixtures under fixtures/.
+start_without_store() {
     case=$1; shift
     c=$root/$case
     mkdir -p "$c/ws" "$c/scratch" "$c/traces"
@@ -78,8 +78,12 @@ start() {
             find "$c/ws" -name build.sexp.in -exec sh -c 'for f do mv "$f" "${f%.in}"; done' sh {} +
         fi
     done
-    "$store_tool" create "$c/store" 1 b3 none
     config "$c/config" "$root/launcher-a"
+}
+
+start() {
+    start_without_store "$@"
+    "$store_tool" create "$c/store" 1 b3 none
 }
 
 # engine TAG ARGS...: run the core, keeping stdout, stderr and status.
@@ -233,6 +237,49 @@ case_store() {
     check 'corrupt index entry: failure' status b7 1
     check 'corrupt index entry: reported as index corruption' error b7 index-corrupt
     check 'corrupt index entry: no request' nreq b7 0
+}
+
+case_store_create() {
+    start_without_store store-create producer
+    build missing chain:other
+    check 'missing store: build fails' status missing 1
+    check 'missing store: reports a store open error' grep -q '^error execution open store:' "$c/missing.err"
+    check 'missing store: no request' nreq missing 0
+    check 'missing store: instance path stays absent' test ! -e "$c/store"
+    check 'missing store: index path stays absent' test ! -e "$c/index"
+
+    for opt in store layout-version algorithm encoding; do
+        set --
+        [ "$opt" = store ] || set -- "$@" --store "$c/store"
+        [ "$opt" = layout-version ] || set -- "$@" --layout-version 1
+        [ "$opt" = algorithm ] || set -- "$@" --algorithm b3
+        [ "$opt" = encoding ] || set -- "$@" --encoding none
+        engine "no-$opt" store-create "$@"
+        check "missing --$opt: exit status 2" status "no-$opt" 2
+        check "missing --$opt: usage names the option" grep -qxF "error usage missing --$opt" "$c/no-$opt.err"
+    done
+    engine relative store-create --store relative --layout-version 1 --algorithm b3 --encoding none
+    check 'relative instance path: exit status 2' status relative 2
+    check 'relative instance path: usage error' error relative usage
+    engine overflow store-create --store "$c/store" --layout-version 4294967297 --algorithm b3 --encoding none
+    check 'overflowing layout version: exit status 2' status overflow 2
+    check 'overflowing layout version: usage error' error overflow usage
+    engine unsupported store-create --store "$c/store" --layout-version 2 --algorithm b3 --encoding none
+    check 'unsupported configuration: exit status 1' status unsupported 1
+    check 'unsupported configuration: store creation error' \
+        grep -qxF 'error execution create store: unsupported store configuration' "$c/unsupported.err"
+    check 'rejected creation: instance path stays absent' test ! -e "$c/store"
+
+    engine create store-create --store "$c/store" --layout-version 1 --algorithm b3 --encoding none
+    check 'explicit creation succeeds' status create 0
+    check 'test tool verifies the new instance' "$store_tool" verify "$c/store" check
+    engine existing store-create --store "$c/store" --layout-version 1 --algorithm b3 --encoding none
+    check 'existing instance: creation fails' status existing 1
+    check 'existing instance: store creation error' grep -q '^error execution create store:' "$c/existing.err"
+    build first chain:other
+    check 'build into the explicitly created store succeeds' status first 0
+    check 'build into the explicitly created store requests one action' nreq first 1
+    check 'test tool verifies the instance after building' "$store_tool" verify "$c/store" check
 }
 
 case_store_layout() {
@@ -816,7 +863,7 @@ case_vectors() {
     fi
 }
 
-all='vectors store store-layout neighbours manifest-name manifest-kind producer nested links failure live scratch crash limits language'
+all='vectors store store-create store-layout neighbours manifest-name manifest-kind producer nested links failure live scratch crash limits language'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in

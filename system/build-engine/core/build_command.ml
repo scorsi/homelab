@@ -110,8 +110,8 @@ let run registry backends args cfg root get =
           in
           watch.check ();
           watch_inputs watch nodes;
-          let index = Index.open_index index_dir in
           Store.call (fun () -> Store.with_store store_dir (fun store ->
+              let index = Index.open_index index_dir in
               match run_actions ~cfg ~store ~index ~trace ~scratch ~check:watch.check ~faults:args.faults nodes with
               | None -> 1
               | Some results -> restore store out args.labels results; 0))))

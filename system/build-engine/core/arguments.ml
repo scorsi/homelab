@@ -1,6 +1,6 @@
 open Common
 
-type command = Build | Evaluate | Plan | Affected
+type command = Build | Evaluate | Plan | Affected | Store_create
 type fault = Watch_loss of int | Index_kill of string * int
 type args = {
   command : command;
@@ -19,9 +19,11 @@ let parse argv =
     | "evaluate" :: rest -> Evaluate, ["workspace"; "emit"], [], rest
     | "plan" :: rest -> Plan, ["workspace"; "emit-actions"], ["declarations"], rest
     | "affected" :: rest -> Affected, ["base"; "head"], [], rest
-    | _ -> usage "expected build, evaluate, plan or affected"
+    | "store-create" :: rest -> Store_create, ["store"; "layout-version"; "algorithm"; "encoding"], [], rest
+    | _ -> usage "expected build, evaluate, plan, affected or store-create"
   in
-  let required = "config" :: required in
+  let required = if command = Store_create then required else "config" :: required in
+  let path_option key = not (List.mem key ["layout-version"; "algorithm"; "encoding"]) in
   let count s =
     match int_of_string_opt s with Some n when decimal s && n > 0 -> n | _ -> usage "invalid fault count"
   in
@@ -57,10 +59,16 @@ let parse argv =
         let key = String.sub option 2 (String.length option - 2) in
         if not (List.mem key required || List.mem key optional) || Map.mem key opts then
           usage ("unknown or duplicate option " ^ option);
-        if not (absolute value) then usage ("expected absolute path for " ^ option);
+        if String.starts_with ~prefix:"--" value then usage ("missing value for " ^ option);
+        if path_option key && not (absolute value) then usage ("expected absolute path for " ^ option);
         loop (Map.add key value opts) labels assumptions faults rest
     | label :: rest when (command = Build || command = Plan) && Option.is_some (Common.label label) ->
         loop opts (label :: labels) assumptions faults rest
     | value :: _ -> usage ("unexpected argument " ^ value)
   in
   loop Map.empty [] Map.empty [] args
+
+let layout_version text =
+  match Int64.of_string_opt text with
+  | Some n when decimal text && n <= 0xffff_ffffL -> Int64.to_int32 n
+  | _ -> usage "--layout-version must be an unsigned 32-bit decimal integer"

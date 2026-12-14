@@ -1,15 +1,15 @@
 open Common
 open Arguments
 
-let run args =
+let run_configured args get =
   let registry, backends = match Rule.register [Rust_rules.backend] with
     | Ok registries -> registries
     | Error message -> fail "graph" "%s" message
   in
-  let get x = Map.find x args.options in
   let cfg = Config.read (get "config") in
   let root key = Discovery.graph_io (fun () -> Unix.realpath (get key)) in
   match args.command with
+  | Store_create -> assert false
   | Build -> Build_command.run registry backends args cfg (root "workspace") get
   | Evaluate ->
       let dir = root "workspace" and emit = get "emit" in
@@ -38,6 +38,16 @@ let run args =
           Graph.affected base head |> Set.iter (report "affected %s");
           0
       | _ -> assert false
+
+let run args =
+  let get x = Map.find x args.options in
+  match args.command with
+  | Store_create ->
+      let layout_version = layout_version (get "layout-version") in
+      Store.call (fun () -> Store.create (get "store") ~layout_version
+          ~algorithm:(get "algorithm") ~encoding:(get "encoding"));
+      0
+  | _ -> run_configured args get
 
 let () =
   let status =
