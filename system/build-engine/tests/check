@@ -15,7 +15,7 @@ env -i "$runner"
 runner=$("$here/../build" --boundary "$1" "$2" "$work/boundary")
 "$3" create "$work/store" 1 b3 none
 GLIBC_RUNTIME_DIR=$1/glibc-runtime
-. "$GLIBC_RUNTIME_DIR/env"
+. "$GLIBC_RUNTIME_DIR/env.sh"
 printf '#!/bin/sh\nfor a do shift; case "$a" in -lgcc_s) set -- "$@" -lunwind;; *) set -- "$@" "$a";; esac; done\nexec "%s" cc -target "%s" -Wl,--dynamic-linker="%s" -Wl,-rpath,"%s" "$@"\n' \
     "$1/zig/run.sh" "$GLIBC_TARGET" "$GLIBC_LOADER" "$GLIBC_LIBDIR" > "$work/link"
 printf '#!/bin/sh\nexec "%s" -Clinker="%s/link" -Clinker-flavor=gcc "$@"\n' "$4" "$work" > "$work/launcher"

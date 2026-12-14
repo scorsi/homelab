@@ -30,9 +30,9 @@ prepare_glibc_runtime() {
     shift
     GLIBC_RUNTIME_DIR=$run/glibc-runtime
     mkdir "$GLIBC_RUNTIME_DIR"
-    cp "$base/toolchains/glibc-runtime/env" "$GLIBC_RUNTIME_DIR/env"
-    # shellcheck source=../toolchains/glibc-runtime/env
-    . "$GLIBC_RUNTIME_DIR/env"
+    cp "$base/toolchains/glibc-runtime/env.sh" "$GLIBC_RUNTIME_DIR/env.sh"
+    # shellcheck source=../toolchains/glibc-runtime/env.sh
+    . "$GLIBC_RUNTIME_DIR/env.sh"
     mkdir "$GLIBC_LIBDIR"
     for package do
         case "$package" in

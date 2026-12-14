@@ -1,7 +1,7 @@
 #!/bin/sh
 # Language-independent acceptance suite for the build engine (M0003). See README.md.
 set -eu
-[ "$#" -ge 5 ] || { echo "usage: run BUILD_ENGINE RUSTC RUN STORE_TOOL WORK [CASE...]" >&2; exit 2; }
+[ "$#" -ge 5 ] || { echo "usage: run.sh BUILD_ENGINE RUSTC RUN STORE_TOOL WORK [CASE...]" >&2; exit 2; }
 here=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
 repo=$(CDPATH= cd -- "$here/../../../.." && pwd -P)
 engine=$1 rustc=$2 run=$3 store_tool=$4
@@ -21,7 +21,7 @@ basepath=$(dirname "$(command -v env)")
 target=x86_64-unknown-linux-gnu
 failures=0
 GLIBC_RUNTIME_DIR=$run/glibc-runtime
-. "$GLIBC_RUNTIME_DIR/env"
+. "$GLIBC_RUNTIME_DIR/env.sh"
 
 # Failing `rustc` and `cc` first on PATH: only the configured toolchain may run.
 mkdir "$root/host"

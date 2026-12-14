@@ -28,7 +28,7 @@ trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 
 GLIBC_RUNTIME_DIR=$ocaml_run/glibc-runtime
-. "$GLIBC_RUNTIME_DIR/env"
+. "$GLIBC_RUNTIME_DIR/env.sh"
 zig=$ocaml_run/zig/run.sh
 ocamlopt=$ocaml_run/ocaml/run.sh
 ocaml_where=$("$ocamlopt" -where)

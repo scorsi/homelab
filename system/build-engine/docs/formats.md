@@ -124,7 +124,7 @@ INDEX/tmp/                    in-progress publications
 file and `expected.tsv`: for each target, its label, the action bytes in hex and the key.
 They were computed with an encoder independent of the build engine, and BLAKE3 from the store's test tool.
 Replay with `hlab-build plan`, supplying the outputs of `vectors:lib` (the blob `abcd`) and
-`vectors:stat` (the blob `efgh`); see [the test runner](../tests/vectors/check).
+`vectors:stat` (the blob `efgh`); see [the test runner](../tests/vectors/check.sh).
 
 `vectors:lib`, key `c8f60429bb36887b38776ad59a8e8241fa11374731f853ffed5bf8dd326875be`:
 

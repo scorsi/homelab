@@ -18,8 +18,8 @@ set -- "$t"/fetch/run.*
 [ "$#" -eq 1 ] && [ -x "$1/rust/run.sh" ] || exit 1
 r=$1
 GLIBC_RUNTIME_DIR=$r/glibc-runtime
-# shellcheck source=../toolchains/glibc-runtime/env
-. "$GLIBC_RUNTIME_DIR/env"
+# shellcheck source=../toolchains/glibc-runtime/env.sh
+. "$GLIBC_RUNTIME_DIR/env.sh"
 printf '#!/bin/sh\nfor a do shift; case "$a" in -lgcc_s) set -- "$@" -lunwind;; *) set -- "$@" "$a";; esac; done\nexec %s cc -target %s "$@"\n' \
     "$r/zig/run.sh" "$GLIBC_TARGET" > "$t/link"
 chmod 700 "$t/link"

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Check the build engine's action bytes and keys against the known-answer vectors.
 set -eu
-[ "$#" -eq 2 ] && [ -n "$1" ] && [ -n "$2" ] || { echo "usage: check BUILD_ENGINE WORK" >&2; exit 2; }
+[ "$#" -eq 2 ] && [ -n "$1" ] && [ -n "$2" ] || { echo "usage: check.sh BUILD_ENGINE WORK" >&2; exit 2; }
 here=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
 engine=$1
 umask 077
@@ -10,8 +10,8 @@ work=$(mktemp -d "$(realpath -- "$2")/vectors.XXXXXXXX")
 cp -R "$here/workspace" "$work/workspace"
 mv "$work/workspace/vectors/build.sexp.in" "$work/workspace/vectors/build.sexp"
 chmod 755 "$work/workspace/vectors/tool.sh"
-cp "$here/launcher" "$work/launcher"
-sed "s|@LAUNCHER@|$work/launcher|" "$here/config.in" > "$work/config"
+cp "$here/launcher.sh" "$work/launcher.sh"
+sed "s|@LAUNCHER@|$work/launcher.sh|" "$here/config.in" > "$work/config"
 "$engine" plan --config "$work/config" --workspace "$work/workspace" \
     --emit-actions "$work/actions" \
     --assume-output vectors:lib libvec_lib.rlib 0 blob,4,b3:8c9c9881805d1a847102d7a42e58b990d088dd88a84f7314d71c838107571f2b \

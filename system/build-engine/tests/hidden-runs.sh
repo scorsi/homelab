@@ -2,7 +2,7 @@
 # RUN must be dedicated to this check: it temporarily renames every top-level entry
 # other than build-engine. No other job may use RUN until the entries are restored.
 set -eu
-usage() { echo "usage: hidden-runs RUN WORK" >&2; exit 2; }
+usage() { echo "usage: hidden-runs.sh RUN WORK" >&2; exit 2; }
 refuse() { echo "$*" >&2; exit 2; }
 [ "$#" -eq 2 ] || usage
 for arg do case "$arg" in /*) ;; *) usage;; esac; done
@@ -25,8 +25,8 @@ work=$(mktemp -d "$root/hidden-runs.XXXXXXXX")
 cp -R "$vectors/workspace" "$work/workspace"
 mv "$work/workspace/vectors/build.sexp.in" "$work/workspace/vectors/build.sexp"
 chmod 755 "$work/workspace/vectors/tool.sh"
-cp "$vectors/launcher" "$work/launcher"
-sed "s|@LAUNCHER@|$work/launcher|" "$vectors/config.in" > "$work/config"
+cp "$vectors/launcher.sh" "$work/launcher.sh"
+sed "s|@LAUNCHER@|$work/launcher.sh|" "$vectors/config.in" > "$work/config"
 
 run() {
     env -i "$engine" evaluate --config "$work/config" --workspace "$work/workspace" --emit "$work/$1.bundle"

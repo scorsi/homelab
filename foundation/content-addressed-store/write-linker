@@ -5,7 +5,7 @@ set -eu
 [ "$#" -eq 2 ] || { echo "usage: write-linker RUN FILE" >&2; exit 2; }
 run=$1
 GLIBC_RUNTIME_DIR=$run/glibc-runtime
-. "$GLIBC_RUNTIME_DIR/env"
+. "$GLIBC_RUNTIME_DIR/env.sh"
 # Rust's GNU target requests GCC's unwinder. Use Zig's bundled LLVM unwinder.
 printf '#!/bin/sh\nfor a do shift; case "$a" in -lgcc_s) set -- "$@" -lunwind;; *) set -- "$@" "$a";; esac; done\nexec %s cc -target %s "$@"\n' \
     "$run/zig/run.sh" "$GLIBC_TARGET" > "$2"

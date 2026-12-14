@@ -28,7 +28,7 @@ case "$name" in
         prepare_glibc_runtime compat libc6 zlib1g libgcc-s1
         prepare_rust
         printf 'Zig: %s/zig/run.sh\nRust: %s/rust/run.sh\n' "$run" "$run"
-        printf 'glibc runtime policy: %s/glibc-runtime/env\n' "$run"
+        printf 'glibc runtime policy: %s/glibc-runtime/env.sh\n' "$run"
         ;;
     ocaml-x86_64-linux)
         [ "$#" -eq 1 ] || die "usage: fetch.sh WORK ocaml-x86_64-linux zig-x86_64-linux"
@@ -42,7 +42,7 @@ case "$name" in
         prepare_glibc_runtime core libc6 libzstd1
         prepare_ocaml
         printf 'Zig: %s/zig/run.sh\nOCaml: %s/ocaml/run.sh\n' "$run" "$run"
-        printf 'glibc runtime policy: %s/glibc-runtime/env\n' "$run"
+        printf 'glibc runtime policy: %s/glibc-runtime/env.sh\n' "$run"
         ;;
     *) die "not a standalone toolchain pin: $name" ;;
 esac

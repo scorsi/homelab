@@ -6,11 +6,11 @@ invocations, the store's test tool, and the same compiler commands run independe
 [execution layout and arguments](../../docs/execution.md). The engine's trace must agree with them.
 
 ```sh
-system/build-engine/tests/acceptance/run BUILD_ENGINE RUSTC RUN STORE_TOOL WORK [CASE...]
+system/build-engine/tests/acceptance/run.sh BUILD_ENGINE RUSTC RUN STORE_TOOL WORK [CASE...]
 ```
 
 `BUILD_ENGINE` is the `hlab-build` executable, `RUSTC` the Rust compiler, `RUN` a bootstrap run providing the
-pinned `zig cc` and `glibc-runtime/env` (the linker), `STORE_TOOL` the store's `cas-test-tool`, and `WORK` a
+pinned `zig cc` and `glibc-runtime/env.sh` (the linker), `STORE_TOOL` the store's `cas-test-tool`, and `WORK` a
 directory outside the checkout. Every path is absolute. The store cases use `git archive HEAD` of this checkout as the
 workspace, so uncommitted changes are not tested. Fixture build files are stored as `build.sexp.in`
 so that the repository's own workspace never discovers them.

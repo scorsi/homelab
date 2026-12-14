@@ -24,7 +24,7 @@ prepare_glibc_runtime compat libc6 zlib1g libzstd1 libgcc-s1
 prepare_rust
 prepare_ocaml
 printf 'Zig: %s/zig/run.sh\nRust: %s/rust/run.sh\nOCaml: %s/ocaml/run.sh\n' "$run" "$run" "$run"
-printf 'glibc runtime policy: %s/glibc-runtime/env\n' "$run"
+printf 'glibc runtime policy: %s/glibc-runtime/env.sh\n' "$run"
 # shellcheck source=../steps/content-addressed-store.sh
 . "$base/steps/content-addressed-store.sh"
 # shellcheck source=../steps/hlab-build.sh

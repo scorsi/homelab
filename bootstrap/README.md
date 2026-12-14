@@ -65,7 +65,7 @@ unpacks the verified Debian packages and `zig cc` links.
 
   ```sh
   GLIBC_RUNTIME_DIR=/absolute/path/to/run/glibc-runtime
-  . "$GLIBC_RUNTIME_DIR/env"
+  . "$GLIBC_RUNTIME_DIR/env.sh"
   ```
 
   `GLIBC_TARGET` is the `zig cc` target, `GLIBC_LOADER` the absolute ELF interpreter path and

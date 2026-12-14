@@ -1,7 +1,7 @@
 #!/bin/sh
 # Exercise the compiled CLI against the source tree. Run in private scratch.
 set -eu
-[ "$#" -eq 2 ] || { echo "usage: source-replay STORE_TOOL WORK" >&2; exit 2; }
+[ "$#" -eq 2 ] || { echo "usage: source-replay.sh STORE_TOOL WORK" >&2; exit 2; }
 k=$(realpath "$1")
 project=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd -P)
 src=$project/src

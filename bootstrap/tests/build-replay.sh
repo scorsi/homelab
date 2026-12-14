@@ -33,7 +33,7 @@ for launcher in zig rust ocaml; do
     test -x "$1/$launcher/run.sh"
 done
 policy=$(sed -n 's/^glibc runtime policy: //p' "$t/build.log")
-[ "$policy" = "$1/glibc-runtime/env" ] && [ -s "$policy" ] || exit 1
+[ "$policy" = "$1/glibc-runtime/env.sh" ] && [ -s "$policy" ] || exit 1
 test ! -e "$1/cas-test-tool"
 test -d "$1/zig/global-cache"
 for ran in "$t"/path/host-*-ran; do test ! -e "$ran"; done

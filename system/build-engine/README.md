@@ -39,13 +39,13 @@ rustc=$run/rust/run.sh
 language_tests=$("$project/build" --language-tests "$run" "$work/language-check")
 "$language_tests"
 "$project/tests/check" "$run" "$store_lib" "$store_tool" "$rustc" "$work"
-"$project/tests/vectors/check" "$engine" "$work"
-"$project/tests/acceptance/run" "$engine" "$rustc" "$run" "$store_tool" "$work"
-"$project/tests/hidden-runs" "$run" "$work"
+"$project/tests/vectors/check.sh" "$engine" "$work"
+"$project/tests/acceptance/run.sh" "$engine" "$rustc" "$run" "$store_tool" "$work"
+"$project/tests/hidden-runs.sh" "$run" "$work"
 ```
 
 The acceptance suite archives the checkout's committed `HEAD`. Use a dedicated bootstrap
-run for `hidden-runs`; no other job may use that run while the check is in progress.
+run for `hidden-runs.sh`; no other job may use that run while the check is in progress.
 The check temporarily renames every top-level entry in `RUN` except `build-engine`,
 which holds the executable and its runtime. This hides the Zig, Rust, OCaml and glibc
 toolchain directories, the pin snapshots, the store archive and any future bootstrap

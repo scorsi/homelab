@@ -1,7 +1,7 @@
 #!/bin/sh
 # Black-box tests. Each CLI invocation reopens the store.
 set -eu
-[ "$#" -eq 2 ] || { echo "usage: process STORE_TOOL WORK" >&2; exit 2; }
+[ "$#" -eq 2 ] || { echo "usage: process.sh STORE_TOOL WORK" >&2; exit 2; }
 k=$(realpath "$1")
 repo=$(CDPATH= cd -- "$(dirname "$0")/../../.." && pwd -P)
 work=$(realpath -m "$2")

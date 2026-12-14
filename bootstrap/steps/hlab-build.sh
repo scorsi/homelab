@@ -12,8 +12,8 @@
     cd "$compile" || exit 1
 
     GLIBC_RUNTIME_DIR=$run/glibc-runtime
-    # shellcheck source=../toolchains/glibc-runtime/env
-    . "$GLIBC_RUNTIME_DIR/env"
+    # shellcheck source=../toolchains/glibc-runtime/env.sh
+    . "$GLIBC_RUNTIME_DIR/env.sh"
     zig=$run/zig/run.sh
     ocamlopt=$run/ocaml/run.sh
     ocaml_where=$("$ocamlopt" -where)

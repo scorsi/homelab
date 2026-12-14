@@ -3,8 +3,8 @@ set -eu
 tool_dir=$(CDPATH='' cd -- "${0%/*}/.." && pwd -P)
 zig=$tool_dir/../zig/run.sh
 GLIBC_RUNTIME_DIR=${tool_dir%/*}/glibc-runtime
-# shellcheck source=../glibc-runtime/env
-. "$GLIBC_RUNTIME_DIR/env"
+# shellcheck source=../glibc-runtime/env.sh
+. "$GLIBC_RUNTIME_DIR/env.sh"
 # Only Zig's launcher needs the caller's PATH, to find env.
 export PATH="$BOOTSTRAP_PATH"
 case "${0##*/}" in

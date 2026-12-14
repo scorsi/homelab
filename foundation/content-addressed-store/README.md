@@ -20,13 +20,13 @@ all preceding bytes. The library needs neither an executable nor a service.
 There are no third-party crates. On x86_64 Linux, fetch the pinned Rust and Zig with
 `bootstrap/tools/fetch.sh "$work" rust-x86_64-linux zig-x86_64-linux` (see
 [the bootstrap](../../bootstrap/README.md)); the printed run directory provides `rust/run.sh`,
-`zig/run.sh` and `glibc-runtime/env`. From a private work directory, set `repo` and `run` to the
+`zig/run.sh` and `glibc-runtime/env.sh`. From a private work directory, set `repo` and `run` to the
 absolute checkout and run paths:
 
 ```sh
 "$repo/foundation/content-addressed-store/build" "$run" "$PWD/dist"
 "$repo/foundation/content-addressed-store/tests/check" "$run" "$PWD/verify"
-"$repo/foundation/content-addressed-store/tests/source-replay" "$PWD/dist/cas-test-tool" "$PWD/verify"
+"$repo/foundation/content-addressed-store/tests/source-replay.sh" "$PWD/dist/cas-test-tool" "$PWD/verify"
 ```
 
 `write-linker` writes the linker driver both scripts give `rustc`: the pinned `zig cc` for the
@@ -45,7 +45,7 @@ then the store's archive and the system libraries. With an absolute `$caller_obj
 
 ```sh
 GLIBC_RUNTIME_DIR=$run/glibc-runtime
-. "$GLIBC_RUNTIME_DIR/env"
+. "$GLIBC_RUNTIME_DIR/env.sh"
 "$run/zig/run.sh" cc -target "$GLIBC_TARGET" \
     -Xlinker --dynamic-linker -Xlinker "$GLIBC_LOADER" -Xlinker -rpath -Xlinker "$GLIBC_LIBDIR" \
     "$caller_object" "$PWD/dist/libcontent_addressed_store.a" \

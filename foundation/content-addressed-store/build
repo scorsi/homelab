@@ -16,7 +16,7 @@ link=$(mktemp -d "$out/.link.XXXXXXXX")
 trap 'rm -rf -- "$link"' EXIT
 "$project/write-linker" "$run" "$link/cc"
 GLIBC_RUNTIME_DIR=$run/glibc-runtime
-. "$GLIBC_RUNTIME_DIR/env"
+. "$GLIBC_RUNTIME_DIR/env.sh"
 cp -a -- "$GLIBC_LIBDIR" runtime
 
 "$rustc" --edition=2024 --target x86_64-unknown-linux-gnu -O -C panic=unwind -C relocation-model=pic \
