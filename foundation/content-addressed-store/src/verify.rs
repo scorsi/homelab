@@ -139,6 +139,11 @@ impl Store {
                         Ok(Some(object)) => for child in object.children() {
                             match self.require(child) {
                                 Ok(_) => {}
+                                // Missing shards and object files already become Error::Missing.
+                                Err(Error::Io(e)) if e.kind() == ErrorKind::NotFound => {
+                                    bad = true;
+                                    writeln!(out, "missing directory: objects/{} (referenced by {r})", child.kind.name())?;
+                                }
                                 Err(e) if invalid_reference_path(&e) => {
                                     bad = true;
                                     writeln!(out, "{e} (referenced by {r})")?;

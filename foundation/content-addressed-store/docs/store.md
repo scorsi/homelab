@@ -104,7 +104,9 @@ file and the directories `objects`, `objects/{blob,tree,node}`, `tmp` and
   bytes, hashes, sizes and direct references. With `false`, no content changes.
   With `true`, only individually corrupt objects with valid names are quarantined.
   A bad child does not quarantine its parent; invalid names and unexpected entries
-  are reported, not moved. A run finding integrity issues returns `Error::Integrity`
+  are reported, not moved. A missing `objects/<kind>` directory is reported by
+  name, with the referencing object identified when checking a child in that
+  directory. A run finding integrity issues returns `Error::Integrity`
   even if it quarantined all bad copies. A run finding only temporary leftovers
   lists `temporary: tmp/<name>` and returns `Error::Temporary`. See [`src/verify.rs`](../src/verify.rs).
 

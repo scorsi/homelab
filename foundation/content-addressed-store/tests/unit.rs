@@ -168,6 +168,28 @@ fn contains_rejects_a_kind_directory_lost_after_open() {
 }
 
 #[test]
+fn verify_reports_a_missing_kind_directory_with_its_referencing_tree() {
+    use object::{Entry, EntryValue, Object};
+    let scratch = Scratch::new();
+    let path = scratch.0.join("store");
+    Store::create(&path, 1, "b3", "none").unwrap();
+    let store = Store::open(&path).unwrap();
+    let blob = store.put_bytes(Kind::Blob, b"leaf").unwrap();
+    let tree = store.put_object(&Object::Tree(vec![
+        Entry { name: b"file".to_vec(), value: EntryValue::File { executable: false, reference: blob } },
+    ])).unwrap();
+    fs::remove_dir_all(path.join("objects/blob")).unwrap();
+
+    let mut output = Vec::new();
+    let result = store.verify(false, &mut output);
+    let output = std::str::from_utf8(&output).unwrap();
+    assert!(matches!(result, Err(Error::Integrity)), "{result:?}: {output}");
+    let reference_report = format!("missing directory: objects/blob (referenced by {tree})");
+    assert!(output.lines().any(|line| line == reference_report), "{output}");
+    assert!(output.lines().any(|line| line == "missing directory: objects/blob"), "{output}");
+}
+
+#[test]
 fn typed_publication_requires_dependencies_without_merging_equal_ids() {
     let scratch = Scratch::new();
     let path = scratch.0.join("typed-store");
