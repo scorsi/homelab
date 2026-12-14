@@ -1,5 +1,5 @@
 mod blake3;
-mod capi;
+mod c_abi;
 mod digest;
 mod error;
 mod filesystem;
