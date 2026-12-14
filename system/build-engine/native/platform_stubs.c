@@ -9,6 +9,7 @@
 #include <sys/inotify.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/utsname.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -24,6 +25,15 @@ CAMLprim value dn_monotonic_time(value unit) {
     return caml_copy_double((double)now.tv_sec + (double)now.tv_nsec / 1e9);
 }
 
+CAMLprim value dn_linux_host(value unit) {
+    (void)unit;
+    struct utsname host;
+    if (uname(&host) < 0) caml_uerror("uname", Nothing);
+    char name[sizeof host.machine + sizeof "-linux"];
+    snprintf(name, sizeof name, "%s-linux", host.machine);
+    return caml_copy_string(name);
+}
+
 CAMLprim value dn_watch_open(value unit) {
     (void)unit;
     int fd = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
@@ -36,9 +46,9 @@ CAMLprim value dn_watch_add(value fd, value directory, value path) {
         IN_DELETE_SELF | IN_MOVE_SELF;
     if (Bool_val(directory))
         mask |= IN_ONLYDIR | IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_EXCL_UNLINK;
-    if (inotify_add_watch(Int_val(fd), String_val(path), mask) < 0)
-        caml_uerror("inotify_add_watch", path);
-    return Val_unit;
+    int watch = inotify_add_watch(Int_val(fd), String_val(path), mask);
+    if (watch < 0) caml_uerror("inotify_add_watch", path);
+    return Val_int(watch);
 }
 
 CAMLprim value dn_open_regular(value path) {
@@ -72,6 +82,37 @@ CAMLprim value dn_watch_check(value fd) {
             pos += sizeof *event + event->len;
         }
     }
+}
+
+/* A batch for the precise toolchain watch. None means loss of coverage;
+   Some [] means the queue is drained. Preserve .git and other literal names. */
+CAMLprim value dn_watch_events(value fd) {
+    CAMLparam1(fd);
+    CAMLlocal4(events, name, pair, cell);
+    _Alignas(struct inotify_event) char buffer[8192];
+    ssize_t size;
+    do { size = read(Int_val(fd), buffer, sizeof buffer); }
+    while (size < 0 && errno == EINTR);
+    if (size < 0 && errno == EAGAIN) size = 0;
+    else if (size <= 0) CAMLreturn(Val_none);
+    events = Val_emptylist;
+    for (ssize_t pos = 0; pos < size;) {
+        const struct inotify_event *event = (const void *)(buffer + pos);
+        if (event->mask & (IN_Q_OVERFLOW | IN_IGNORED | IN_UNMOUNT | IN_DELETE_SELF | IN_MOVE_SELF))
+            CAMLreturn(Val_none);
+        name = caml_copy_string(event->len ? event->name : "");
+        pair = caml_alloc_small(2, 0);
+        Field(pair, 0) = Val_int(event->wd);
+        Field(pair, 1) = name;
+        cell = caml_alloc_small(2, 0);
+        Field(cell, 0) = pair;
+        Field(cell, 1) = events;
+        events = cell;
+        pos += sizeof *event + event->len;
+    }
+    cell = caml_alloc_small(1, 0);
+    Field(cell, 0) = events;
+    CAMLreturn(cell);
 }
 
 CAMLprim value dn_mkdtemp(value pattern) {

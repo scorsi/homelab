@@ -51,7 +51,7 @@ EOF
         common.ml cas_ref.mli cas_ref.ml blake3_digest.mli blake3_digest.ml action_key.mli action_key.ml \
         artifact.mli artifact.ml formats.ml platform.ml platform_stubs.o store.mli store.ml store_stubs.o \
         action.mli action.ml rule.mli rule.ml rust_rules.mli rust_rules.ml config.ml toolchain_catalog.ml discovery.ml glob.ml inputs.ml \
-        graph.ml index.mli index.ml watch.ml build_paths.ml scratch.ml execution.mli execution.ml \
+        graph.ml index.mli index.ml watch.ml toolchain.ml build_paths.ml scratch.ml execution.mli execution.ml \
         "$store_lib" -cclib -lunwind -cclib -lutil -cclib -lrt \
         -cclib -pthread -cclib -lm -cclib -ldl \
         arguments.ml plan.ml build_command.ml cli.ml \
