@@ -1,5 +1,6 @@
 type selection = {
   toolchain : string;
+  platform : string;
   sources : Declaration.source list;
   dependencies : Declaration.target_ref list;
 }

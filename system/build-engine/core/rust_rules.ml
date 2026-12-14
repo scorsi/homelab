@@ -48,7 +48,8 @@ let rlib = Artifact.Specific ("rust", "rlib")
 let c_abi = Some "c"
 
 let select target : Rule.selection =
-  {toolchain = get target toolchain; sources = get target srcs; dependencies = get target links}
+  {toolchain = get target toolchain; platform = get target platform;
+   sources = get target srcs; dependencies = get target links}
 
 let exports target =
   let crate = get target crate in

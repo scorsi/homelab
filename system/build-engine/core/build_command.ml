@@ -14,18 +14,7 @@ let restore store out labels results =
           report "output %s %s %s" label spec.name (Cas_ref.text reference))
         (Map.find label results))
 
-let watch_inputs (watch : Watch.watch) nodes =
-  List.iter (fun node ->
-      List.iter (fun input ->
-          watch.add_file input.Inputs.full;
-          match stat_opt input.full with
-          | Some st when st.st_kind = Unix.S_REG &&
-              (st.st_perm land 0o100 <> 0) = input.executable -> ()
-          | _ -> fail "inputs-changed" "%s changed during discovery" input.full)
-        node.Graph.inputs) nodes;
-  watch.check ()
-
-let run_actions ~cfg ~store ~index ~trace ~scratch ~check ~faults nodes =
+let run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~faults nodes =
   let results = ref Map.empty and failed = ref false and requests = ref 0 and publications = ref 0 in
   let hash p = Store.call (fun () -> Store.hash_file p) in
   let validate_watch () =
@@ -44,7 +33,7 @@ let run_actions ~cfg ~store ~index ~trace ~scratch ~check ~faults nodes =
       report "skipped %s" label
     else begin
       let launcher, action =
-        try Plan.prepare cfg hash node !results with Error _ as cause -> check (); raise cause
+        try Plan.prepare cfg tools hash node !results with Error _ as cause -> check (); raise cause
       in
       let key = Action.key (Action.encode action) in
       let key_text = Action_key.hex key in
@@ -102,16 +91,9 @@ let run registry backends args cfg root get =
   must_be_new out;
   let declarations = Map.find_opt "declarations" args.options in
   Scratch.with_directory ~check_paths:(check_paths "execution") scratch_dir (fun scratch ->
-      Watch.with_coverage ~discover_manifests:(Option.is_none declarations) root (fun watch ->
-          let nodes =
-            try Graph.load_watched ~before_read:watch.add_file registry backends cfg root declarations
-                |> fun graph -> Graph.covered graph args.labels
-            with Error _ as cause -> watch.check (); raise cause
-          in
-          watch.check ();
-          watch_inputs watch nodes;
+      Plan.with_inputs registry backends cfg root declarations args.labels (fun ~check tools _ nodes ->
           Store.call (fun () -> Store.with_store store_dir (fun store ->
               let index = Index.open_index index_dir in
-              match run_actions ~cfg ~store ~index ~trace ~scratch ~check:watch.check ~faults:args.faults nodes with
+              match run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~faults:args.faults nodes with
               | None -> 1
               | Some results -> restore store out args.labels results; 0))))

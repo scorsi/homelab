@@ -78,7 +78,6 @@ let verify_runner launcher expected =
   if not (Cas_ref.equal runner expected) then reject Runner ("launcher reference changed: " ^ launcher)
 
 let perform store scratch launcher (action : Action.t) =
-  verify_runner launcher action.runner;
   let directory = Scratch.fresh_action scratch in
   let action_path path =
     if not (relative path) then reject Execution ("invalid action path " ^ path);
@@ -92,9 +91,7 @@ let perform store scratch launcher (action : Action.t) =
   let env = List.map (fun (name, value) -> name ^ "=" ^ value) action.environment |> Array.of_list in
   List.iteri (fun i (step : Action.step) ->
       let program, argv0 = match step.program with
-        | Launcher ->
-            if i <> 0 then verify_runner launcher action.runner;
-            launcher, launcher
+        | Launcher -> launcher, launcher
         | Produced {path; argv0} ->
             let program = action_path path in
             let invalid () = reject Execution ("not a program produced by an earlier step: " ^ path) in
@@ -108,6 +105,7 @@ let perform store scratch launcher (action : Action.t) =
       let work = if step.cwd = "." then directory else action_path step.cwd in
       let stdin = match step.stdin with Null -> "/dev/null" | From_file path -> action_path path in
       let stdout = action_path step.stdout and stderr = action_path step.stderr in
+      (match step.program with Launcher -> verify_runner launcher action.runner | Produced _ -> ());
       spawn program (Array.of_list (argv0 :: step.argv)) env ~work ~stdin ~stdout ~stderr)
     action.operation.steps;
   let outputs = List.map (fun ((spec : Artifact.spec), path) ->

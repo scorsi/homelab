@@ -22,11 +22,8 @@ engine=$distribution/hlab-build
 vectors=$here/vectors
 umask 077
 work=$(mktemp -d "$root/hidden-runs.XXXXXXXX")
-cp -R "$vectors/workspace" "$work/workspace"
-mv "$work/workspace/vectors/build.sexp.in" "$work/workspace/vectors/build.sexp"
-chmod 755 "$work/workspace/vectors/tool.sh"
-cp "$vectors/launcher.sh" "$work/launcher.sh"
-sed "s|@LAUNCHER@|$work/launcher.sh|" "$vectors/config.in" > "$work/config"
+. "$vectors/setup.sh"
+setup_vectors
 
 run() {
     env -i "$engine" evaluate --config "$work/config" --workspace "$work/workspace" --emit "$work/$1.bundle"

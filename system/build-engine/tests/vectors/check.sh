@@ -7,11 +7,9 @@ engine=$1
 umask 077
 mkdir -p -- "$2"
 work=$(mktemp -d "$(realpath -- "$2")/vectors.XXXXXXXX")
-cp -R "$here/workspace" "$work/workspace"
-mv "$work/workspace/vectors/build.sexp.in" "$work/workspace/vectors/build.sexp"
-chmod 755 "$work/workspace/vectors/tool.sh"
-cp "$here/launcher.sh" "$work/launcher.sh"
-sed "s|@LAUNCHER@|$work/launcher.sh|" "$here/config.in" > "$work/config"
+vectors=$here
+. "$vectors/setup.sh"
+setup_vectors
 "$engine" plan --config "$work/config" --workspace "$work/workspace" \
     --emit-actions "$work/actions" \
     --assume-output vectors:lib libvec_lib.rlib 0 blob,4,b3:8c9c9881805d1a847102d7a42e58b990d088dd88a84f7314d71c838107571f2b \

@@ -283,6 +283,18 @@ let rust_artifacts reference =
            "lib.rs"; "-o"; "../out/my-bin"]);
   report "PASS Rust link matrix, crate root, duplicate crate names, ABI and argv by artifact kind"
 
+let test_catalog workspace work launcher tool =
+  let host = Platform.linux_host () in
+  let manifest = Printf.sprintf {|(toolchain-catalog 1)
+(toolchain %s (host "%s") (target "test-platform") (location relocatable)
+  (launcher "%s") (uses) (members (file "%s")) (pins))
+|} tool host (Filename.basename launcher) (Filename.basename launcher) in
+  new_file (workspace / Toolchain_catalog.filename) manifest;
+  let cfg_file = work / (tool ^ "-config") in
+  new_file cfg_file ("build-engine-config 2\neval-time-limit-ms 4000\n" ^
+                     "eval-memory-limit-bytes 134217728\ntoolchain-root " ^ tool ^ " " ^ work ^ "\n");
+  Config.read cfg_file
+
 let synthetic_plan work =
   let open Declaration in
   let files = field "files" Sources and after = field "after" (Dependencies Set) in
@@ -293,7 +305,7 @@ let synthetic_plan work =
     [{name = "payload"; kind = payload; role = "copy-input"; abi = None; executable = false}]
   in
   let select decl : Rule.selection =
-    {toolchain = Option.get (get decl program); sources = Option.get (get decl files);
+    {toolchain = Option.get (get decl program); platform = "test-platform"; sources = Option.get (get decl files);
      dependencies = Option.get (get decl after)}
   in
   let forward _ _ = false in
@@ -322,24 +334,25 @@ let synthetic_plan work =
   in
   let backend : Rule.t = {schemas; select; exports; forward; check; action} in
   let registry, backends = checked (Rule.register [backend]) in
-  let workspace = work / "copy-workspace" and launcher = work / "copy-not-executable" in
+  let workspace = work / "copy-workspace" and launcher = work / "copy-launcher" in
+  let ran = work / "copy-launcher-ran" in
   Unix.mkdir workspace 0o700;
-  new_file launcher "This launcher is only hashed; it is not a program.\n";
+  new_file launcher (Printf.sprintf "#!/bin/sh\n: > %s\nexit 42\n" (Filename.quote ran));
+  Unix.chmod launcher 0o700;
   new_file (workspace / "source.txt") "source data\n";
   new_file (workspace / "build.sexp") {|(build-language 1)
 (project "copy")
 (copy-file "make" #:files (list "source.txt") #:after null #:program 'fake)
 (copy-file "use" #:files null #:after '(":make") #:program 'fake)
 |};
-  let cfg_file = work / "copy-config" in
-  new_file cfg_file ("build-engine-config 1\neval-time-limit-ms 4000\n" ^
-                     "eval-memory-limit-bytes 134217728\ntoolchain fake copy-test " ^ launcher ^ "\n");
-  let cfg = Config.read cfg_file in
-  let graph = Graph.load registry backends cfg workspace None in
-  let nodes = Graph.covered graph ["copy:use"] in
-  assert (List.map (fun node -> node.Graph.label) nodes = ["copy:make"; "copy:use"]);
+  let cfg = test_catalog workspace work launcher "fake" in
+  let plan assumptions dir =
+    Plan.with_inputs registry backends cfg workspace None ["copy:use"] (fun ~check tools graph nodes ->
+        assert (List.map (fun node -> node.Graph.label) nodes = ["copy:make"; "copy:use"]);
+        Plan.write ~check cfg tools graph nodes assumptions dir)
+  in
   let pending = work / "copy-pending" in
-  Plan.write cfg graph nodes Map.empty pending;
+  plan Map.empty pending;
   assert (not (Sys.file_exists (pending / "copy/use.action")));
   let ref_source = Store.hash_file (workspace / "source.txt") in
   let ref_runner = Store.hash_file launcher in
@@ -349,13 +362,14 @@ let synthetic_plan work =
   in
   assert (read (pending / "copy/make.action") = expected "source.txt" false);
   let assumed = work / "copy-assumed" in
-  Plan.write cfg graph nodes (Map.singleton "copy:make" ["payload", true, ref_source]) assumed;
+  plan (Map.singleton "copy:make" ["payload", true, ref_source]) assumed;
   assert (read (assumed / "copy/use.action") = expected "_outputs/copy/make/payload" true);
   let invalid = work / "copy-invalid" in
-  (match Plan.write cfg graph nodes (Map.singleton "copy:make" ["wrong", false, ref_source]) invalid with
+  (match plan (Map.singleton "copy:make" ["wrong", false, ref_source]) invalid with
    | exception Error ("graph", "copy:make: no declared output wrong") -> ()
    | _ -> failwith "an assumed output did not match the backend's promise");
   assert (not (Sys.file_exists invalid));
+  assert (not (Sys.file_exists ran));
   report "PASS synthetic backend supplies schemas, validated exports and one action without execution"
 
 let synthetic_execution work =
@@ -366,7 +380,7 @@ let synthetic_execution work =
     List.map (fun name -> {Artifact.name; kind = Log; role = name; abi = None; executable = false})
       ["first"; "second"]
   in
-  let select _ : Rule.selection = {toolchain = "script"; sources = []; dependencies = []} in
+  let select _ : Rule.selection = {toolchain = "script"; platform = "test-platform"; sources = []; dependencies = []} in
   let forward _ _ = false in
   let check _ ~sources ~inherited dependencies =
     if sources = [] && inherited = [] && dependencies = [] then Ok () else Error "two-step takes no inputs"
@@ -415,10 +429,7 @@ case "$1" in
 esac
 |};
   Unix.chmod launcher 0o700;
-  let cfg_file = work / "two-step-config" in
-  new_file cfg_file ("build-engine-config 1\neval-time-limit-ms 4000\n" ^
-                     "eval-memory-limit-bytes 134217728\ntoolchain script two-step-test " ^ launcher ^ "\n");
-  let cfg = Config.read cfg_file in
+  let cfg = test_catalog workspace work launcher "script" in
   let graph = Graph.load registry backends cfg workspace None in
   (* Keep the trace out of the scratch directory and its ancestors. *)
   let trace_dir = work / "two-step-traces" in
@@ -430,10 +441,13 @@ esac
   Scratch.with_directory ~check_paths scratch_dir (fun scratch ->
       Store.with_store store_dir (fun store ->
           let run label =
-            let node = List.hd (Graph.covered graph [label]) in
-            let launcher, action = Plan.prepare cfg Graph.hash node Map.empty in
-            let key = Action.key (Action.encode action) in
-            Action_key.hex key, Execution.run ~store ~scratch ~trace ~launcher ~key action
+             Plan.with_inputs registry backends cfg workspace None [label] (fun ~check tools _ _ ->
+                 let node = Map.find label graph in
+                 let launcher, action = Plan.prepare cfg tools Graph.hash node Map.empty in
+                 let key = Action.key (Action.encode action) in
+                 let result = Execution.run ~store ~scratch ~trace ~launcher ~key action in
+                 check ();
+                 Action_key.hex key, result)
           in
           let first outcome = "written by the first step: " ^ outcome ^ "\n" in
           let second outcome = "read by the second step: " ^ first outcome in

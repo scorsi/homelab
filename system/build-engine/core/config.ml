@@ -1,10 +1,9 @@
 open Common
 
-type toolchain = { identity : string; launcher : string }
 type config = {
   time : int64 option;
   memory : int64 option;
-  tools : toolchain Map.t;
+  toolchain_roots : string Map.t;
   environment : string Map.t;
 }
 
@@ -31,19 +30,19 @@ let read file =
       let updated =
         if String.contains text '\000' || not (String.is_valid_utf_8 text) then bad i
         else match String.split_on_char ' ' text with
-          | ["build-engine-config"; "1"] when not !header -> header := true; c
+          | ["build-engine-config"; "2"] when not !header -> header := true; c
           | ["eval-time-limit-ms"; n] when Option.is_none c.time -> {c with time = limit i n}
           | ["eval-memory-limit-bytes"; n] when Option.is_none c.memory -> {c with memory = limit i n}
-          | "toolchain" :: key :: identity :: rest
-            when word key && word identity && not (Map.mem key c.tools) ->
-              let launcher = String.concat " " rest in
-              if not (absolute launcher) then bad i;
-              {c with tools = Map.add key {identity; launcher} c.tools}
+          | "toolchain-root" :: key :: rest
+            when Lexical.name key && not (Map.mem key c.toolchain_roots) ->
+              let root = String.concat " " rest in
+              if not (absolute root) then bad i;
+              {c with toolchain_roots = Map.add key root c.toolchain_roots}
           | "environment" :: key :: (_ :: _ as rest)
             when word key && not (String.contains key '=') && not (Map.mem key c.environment) ->
               {c with environment = Map.add key (String.concat " " rest) c.environment}
           | _ -> bad i
       in i + 1, updated)
-      (1, {time = None; memory = None; tools = Map.empty; environment = Map.empty}) lines |> snd in
-  if not !header then fail "config" "%s: missing build-engine-config 1" file;
+      (1, {time = None; memory = None; toolchain_roots = Map.empty; environment = Map.empty}) lines |> snd in
+  if not !header then fail "config" "%s: missing build-engine-config 2" file;
   cfg

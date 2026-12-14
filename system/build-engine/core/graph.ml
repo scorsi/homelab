@@ -3,7 +3,8 @@ type node = {
   label : string;
   decl : Declaration.t;
   backend : Rule.t;
-  tool : Config.toolchain;
+  tool : string;
+  platform : string;
   exports : Artifact.spec list;
   inputs : Inputs.t list;
   deps : string list;
@@ -18,7 +19,7 @@ let packages declarations =
       (Set.empty, Map.empty) declarations in
   packages
 
-let resolve backends (cfg : Config.config) root tree declarations =
+let resolve backends root tree declarations =
   let packages = packages declarations in
   Map.fold (fun package (project : Declaration.project) graph ->
       let select_inputs = Inputs.resolver ~root ~tree ~package ~is_package:(fun p -> Map.mem p packages) in
@@ -31,10 +32,6 @@ let resolve backends (cfg : Config.config) root tree declarations =
             | None -> fail "graph" "%s: no backend for rule %s" label rule
           in
           let selection = backend.Rule.select decl in
-          let tool = match Map.find_opt selection.toolchain cfg.tools with
-            | Some tool -> tool
-            | None -> fail "graph" "%s: unknown toolchain %s" label selection.toolchain
-          in
           let inputs = select_inputs selection.sources |> Map.bindings |> List.map snd in
           let exports = backend.exports decl in
           let names = List.map (fun (spec : Artifact.spec) -> spec.name) exports in
@@ -45,7 +42,8 @@ let resolve backends (cfg : Config.config) root tree declarations =
               | Qualified (owner, name) when owner = project.name -> qualify name
               | Qualified (owner, name) -> fail "graph" "%s: cross-project link %s:%s" label owner name)
               selection.dependencies |> List.sort_uniq String.compare in
-          Map.add label {label; decl; backend; tool; exports; inputs; deps; mounts = []} graph)
+          Map.add label {label; decl; backend; tool = selection.toolchain; platform = selection.platform;
+                         exports; inputs; deps; mounts = []} graph)
         graph project.targets) packages Map.empty
 
 let dependents graph =
@@ -124,7 +122,7 @@ let load registry backends cfg root declarations =
     | None -> Discovery.evaluate registry cfg root tree
     | Some file -> read_bundle registry file
   in
-  resolve backends cfg root tree declarations
+  resolve backends root tree declarations
 
 let load_watched ~before_read registry backends cfg root declarations =
   (* Holding the full input tree across evaluation makes each per-file
@@ -134,7 +132,7 @@ let load_watched ~before_read registry backends cfg root declarations =
   | Some _ -> load registry backends cfg root declarations
   | None ->
       let declarations = Discovery.evaluate_paths ~before_read registry cfg root (Discovery.discover_paths root) in
-      resolve backends cfg root (Discovery.scan ~discover_manifests:false root) declarations
+      resolve backends root (Discovery.scan ~discover_manifests:false root) declarations
 
 let hash input =
   try Store.hash_file input with Store.Error (_, msg) -> fail "graph" "%s: %s" input msg

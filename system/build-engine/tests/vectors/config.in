@@ -1,6 +1,5 @@
-build-engine-config 1
+build-engine-config 2
 eval-time-limit-ms 10000
 eval-memory-limit-bytes 268435456
-toolchain rust rustc-1.95.0 @LAUNCHER@
 environment PATH /nonexistent/bin
 environment LC_ALL C

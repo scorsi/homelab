@@ -21,11 +21,11 @@ let run_configured args get =
        | Error error -> fail "graph" "%s: %s" emit error.message);
       0
   | Plan ->
-      let dir = root "workspace" and emit = get "emit-actions" in
+      let dir = root "workspace" in
+      let emit = Build_paths.build_path dir (get "emit-actions") in
       must_be_new emit;
-      let graph = Graph.load registry backends cfg dir (Map.find_opt "declarations" args.options) in
-      let nodes = Graph.covered graph args.labels in
-      Plan.write cfg graph nodes args.assumptions emit;
+      Plan.with_inputs registry backends cfg dir (Map.find_opt "declarations" args.options) args.labels
+        (fun ~check tools graph nodes -> Plan.write ~check cfg tools graph nodes args.assumptions emit);
       0
   | Affected ->
       let base_dir = root "base" and head_dir = root "head" in
@@ -33,8 +33,8 @@ let run_configured args get =
       let base = scan base_dir and head = scan head_dir in
       match Discovery.evaluate_all registry cfg [base_dir, base; head_dir, head] with
       | [a; b] ->
-          let base = Graph.resolve backends cfg base_dir base a in
-          let head = Graph.resolve backends cfg head_dir head b in
+          let base = Graph.resolve backends base_dir base a in
+          let head = Graph.resolve backends head_dir head b in
           Graph.affected base head |> Set.iter (report "affected %s");
           0
       | _ -> assert false
