@@ -20,7 +20,7 @@ What is in, and what is explicitly out.
 
 ## Acceptance criteria
 
-Numbered and checkable. They come on top of the Definition of Done (SEKKEIZU-ADR-0008).
+Numbered and checkable. They come on top of the Definition of Done (HOMELAB-ADR-0008).
 
 ## Invariants
 
@@ -29,7 +29,7 @@ Numbered and checkable. They come on top of the Definition of Done (SEKKEIZU-ADR
 
 ## Bootstrap
 
-How the milestone's artifacts are built from a clean machine (SEKKEIZU-ADR-0006).
+How the milestone's artifacts are built from a clean machine (HOMELAB-ADR-0006).
 
 ## Demonstration
 

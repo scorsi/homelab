@@ -1,8 +1,8 @@
-# Sekkeizu milestones
+# Homelab milestones
 
-This orphan branch, `milestones`, holds Sekkeizu's milestone entries until the forge exists. An entry
+This orphan branch, `milestones`, holds the homelab's milestone entries until the forge exists. An entry
 specifies a milestone, its acceptance criteria and invariants, and records the evidence required by the
-Definition of Done (SEKKEIZU-ADR-0008). Entries apply decisions; they never make them. Decisions live on
+Definition of Done (HOMELAB-ADR-0008). Entries apply decisions; they never make them. Decisions live on
 the `adr` branch.
 
 - **Name**: `M<NNNN>-<slug>.md`. Numbers follow the order of the path, across all products. A number
@@ -17,5 +17,5 @@ the `adr` branch.
 | ID | Title | Products | Status |
 |---|---|---|---|
 | [M0001](./M0001-toolchain-bootstrap.md) | Toolchain bootstrap | — | closed |
-| [M0002](./M0002-kura-store.md) | Kura store | KURA | closed |
-| [M0003](./M0003-build-and-test-kura.md) | Dandori and Kumiki build and test Kura | DANDORI, KUMIKI, KURA | opened |
+| [M0002](./M0002-content-addressed-store.md) | Content-addressed store | CONTENT-ADDRESSED-STORE | closed |
+| [M0003](./M0003-build-engine-builds-and-tests-the-store.md) | The build engine builds and tests the content-addressed store | BUILD-ENGINE, CONTENT-ADDRESSED-STORE | opened |
