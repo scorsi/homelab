@@ -91,6 +91,7 @@ fn imported_tree_id_tracks_the_owner_execute_bit_only() {
     fs::write(&file, b"same content").unwrap();
     let import_id = |mode| {
         fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
+        assert_eq!(fs::metadata(&file).unwrap().mode() & 0o7777, mode);
         store.import(&source).unwrap().id()
     };
 
@@ -98,6 +99,8 @@ fn imported_tree_id_tracks_the_owner_execute_bit_only() {
     assert_eq!(import_id(0o654), regular); // Add group execute.
     assert_eq!(import_id(0o645), regular); // Add other execute.
     assert_eq!(import_id(0o655), regular); // Add both.
+    assert_eq!(import_id(0o400), regular); // Remove write and all group/other access.
+    assert_eq!(import_id(0o1612), regular); // Sticky, group execute and other write.
     let executable = import_id(0o744);
     assert_ne!(executable, regular); // Add only owner execute.
     assert_eq!(import_id(0o755), executable);
