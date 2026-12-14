@@ -1,5 +1,5 @@
 /*
- * Content-addressed store C ABI, version 1.
+ * Content-addressed store C ABI, version 2. Version 2 makes hlab_cas_blake3 fallible.
  *
  * This hand-maintained header is the contract between the store and its non-Rust consumers. Every
  * buffer is a pointer and a length in bytes; paths are absolute and contain no NUL. A reference
@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define HLAB_CAS_ABI_VERSION 1u
+#define HLAB_CAS_ABI_VERSION 2u
 #define HLAB_CAS_REF_SIZE 42u
 #define HLAB_CAS_DIGEST_SIZE 32u
 
@@ -43,8 +43,10 @@ int32_t hlab_cas_error_code(const hlab_cas_error *error);
 void hlab_cas_error_message(const hlab_cas_error *error, const uint8_t **message, size_t *message_len);
 void hlab_cas_error_free(hlab_cas_error *error);
 
-/* BLAKE3-256 of a buffer. */
-void hlab_cas_blake3(const uint8_t *data, size_t data_len, uint8_t out_digest[HLAB_CAS_DIGEST_SIZE]);
+/* BLAKE3-256 of a buffer. NULL data with nonzero length or NULL out_digest is invalid.
+ * On success writes the complete digest; on error leaves out_digest unchanged. */
+int32_t hlab_cas_blake3(const uint8_t *data, size_t data_len,
+                      uint8_t out_digest[HLAB_CAS_DIGEST_SIZE], hlab_cas_error **out_error);
 
 /* Blob reference of a regular file's bytes, without a store. Symbolic links are not followed. */
 int32_t hlab_cas_hash_file(const uint8_t *path, size_t path_len,

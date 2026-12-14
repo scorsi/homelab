@@ -77,7 +77,7 @@ case "$mode" in
             -ccopt -Wl,--wrap=hlab_cas_store_open -ccopt -Wl,--wrap=hlab_cas_store_close \
             -ccopt -Wl,--wrap=hlab_cas_hash_file -ccopt -Wl,--wrap=hlab_cas_put_file \
             -ccopt -Wl,--wrap=hlab_cas_contains -ccopt -Wl,--wrap=hlab_cas_materialize_blob \
-            -ccopt -Wl,--wrap=hlab_cas_error_free
+            -ccopt -Wl,--wrap=hlab_cas_error_free -ccopt -Wl,--wrap=hlab_cas_blake3
         ;;
 esac
 "$ocamlopt" -I +unix -cc ./zig-link -o "$out/$mode" unix.cmxa "$@" \

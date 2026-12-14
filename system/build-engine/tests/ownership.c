@@ -4,11 +4,14 @@
 #include <caml/mlvalues.h>
 #include "hlab-cas.h"
 
-static int stores, errors;
+static int stores;
+static hlab_cas_error *owned_error;
+static int fail_next_blake3;
 
 int32_t __real_hlab_cas_store_open(const uint8_t *, size_t, hlab_cas_store **, hlab_cas_error **);
 void __real_hlab_cas_store_close(hlab_cas_store *);
 void __real_hlab_cas_error_free(hlab_cas_error *);
+int32_t __real_hlab_cas_blake3(const uint8_t *, size_t, uint8_t *, hlab_cas_error **);
 int32_t __real_hlab_cas_hash_file(const uint8_t *, size_t, uint8_t *, hlab_cas_error **);
 int32_t __real_hlab_cas_put_file(hlab_cas_store *, const uint8_t *, size_t, uint8_t *, hlab_cas_error **);
 int32_t __real_hlab_cas_contains(hlab_cas_store *, const uint8_t *, uint8_t *, hlab_cas_error **);
@@ -16,10 +19,10 @@ int32_t __real_hlab_cas_materialize_blob(hlab_cas_store *, const uint8_t *, cons
                                      uint8_t, hlab_cas_error **);
 
 static int32_t record(int32_t status, hlab_cas_error **error) {
-    assert(errors == 0 && error);
+    assert(!owned_error && error);
     if (status != HLAB_CAS_OK) {
         assert(*error);
-        ++errors;
+        owned_error = *error;
     } else {
         assert(!*error);
     }
@@ -36,15 +39,27 @@ int32_t __wrap_hlab_cas_store_open(const uint8_t *path, size_t size, hlab_cas_st
 }
 
 void __wrap_hlab_cas_store_close(hlab_cas_store *store) {
-    assert(store && stores == 1 && errors == 0);
+    assert(store && stores == 1 && !owned_error);
     --stores;
     __real_hlab_cas_store_close(store);
 }
 
 void __wrap_hlab_cas_error_free(hlab_cas_error *error) {
-    assert(error && errors == 1);
-    --errors;
+    assert(error && error == owned_error);
+    owned_error = NULL;
     __real_hlab_cas_error_free(error);
+}
+
+int32_t __wrap_hlab_cas_blake3(const uint8_t *data, size_t size, uint8_t *digest, hlab_cas_error **error) {
+    if (fail_next_blake3) {
+        fail_next_blake3 = 0;
+        /* Get a real owned error from a rejected ABI call without writing to digest. */
+        uint8_t ref[HLAB_CAS_REF_SIZE];
+        int32_t status = __real_hlab_cas_hash_file(NULL, 0, ref, error);
+        assert(status == HLAB_CAS_ERR_INVALID);
+        return record(status, error);
+    }
+    return record(__real_hlab_cas_blake3(data, size, digest, error), error);
 }
 
 int32_t __wrap_hlab_cas_hash_file(const uint8_t *path, size_t size, uint8_t *ref, hlab_cas_error **error) {
@@ -68,7 +83,14 @@ int32_t __wrap_hlab_cas_materialize_blob(hlab_cas_store *store, const uint8_t *r
     return record(__real_hlab_cas_materialize_blob(store, ref, dest, size, executable, error), error);
 }
 
+CAMLprim value dn_test_fail_next_blake3(value unit) {
+    (void)unit;
+    assert(!fail_next_blake3 && !owned_error);
+    fail_next_blake3 = 1;
+    return Val_unit;
+}
+
 CAMLprim value dn_test_ownership(value open) {
-    assert(stores == Bool_val(open) && errors == 0);
+    assert(stores == Bool_val(open) && !owned_error && !fail_next_blake3);
     return Val_unit;
 }

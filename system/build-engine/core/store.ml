@@ -3,6 +3,7 @@ let () = Callback.register_exception "build-engine.store" (Error (0, ""))
 
 type store
 
+(* Returns the complete digest, or raises Error. *)
 external blake3 : string -> string = "be_store_blake3"
 external hash_file : string -> string = "be_store_hash_file"
 external open_store : string -> store = "be_store_open"

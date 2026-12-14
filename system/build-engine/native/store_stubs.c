@@ -35,7 +35,9 @@ static const uint8_t *reference(value ref) {
 
 CAMLprim value be_store_blake3(value input) {
     uint8_t digest[HLAB_CAS_DIGEST_SIZE];
-    hlab_cas_blake3(SPAN(input), digest);
+    hlab_cas_error *error = NULL;
+    int32_t code = hlab_cas_blake3(SPAN(input), digest, &error);
+    if (code) failure(code, error);
     return caml_alloc_initialized_string(sizeof digest, (const char *)digest);
 }
 

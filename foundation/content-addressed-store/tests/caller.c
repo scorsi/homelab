@@ -38,8 +38,39 @@ static void check_file(const char *path, const uint8_t *expected, size_t size) {
     assert(!memcmp(actual, expected, size));
 }
 
+static void digest_hex(char hex[HLAB_CAS_DIGEST_SIZE * 2 + 1], const uint8_t digest[HLAB_CAS_DIGEST_SIZE]) {
+    for (unsigned i = 0; i < HLAB_CAS_DIGEST_SIZE; ++i) sprintf(hex + i * 2, "%02x", (unsigned)digest[i]);
+}
+
+static void check_buffer_hash(void) {
+    uint8_t digest[HLAB_CAS_DIGEST_SIZE], sentinel[HLAB_CAS_DIGEST_SIZE], zero = 0;
+    char hex[HLAB_CAS_DIGEST_SIZE * 2 + 1];
+    hlab_cas_error *error = NULL;
+    memset(sentinel, 0xa5, sizeof(sentinel));
+    memcpy(digest, sentinel, sizeof(digest));
+    const int32_t invalid = HLAB_CAS_ERR_INVALID;
+    expect(hlab_cas_blake3(NULL, 1, digest, &error), invalid, &error, "invalid argument");
+    assert(!memcmp(digest, sentinel, sizeof(digest)));
+    assert(hlab_cas_blake3(NULL, 1, digest, NULL) == invalid);
+    assert(!memcmp(digest, sentinel, sizeof(digest)));
+
+    int32_t status = hlab_cas_blake3(&zero, 1, NULL, &error);
+    assert(status == invalid && error);
+    hlab_cas_error *retained = error;
+    /* Official BLAKE3 vectors for the empty input and one zero byte. */
+    assert(hlab_cas_blake3(NULL, 0, digest, &error) == HLAB_CAS_OK && error == retained);
+    digest_hex(hex, digest);
+    assert(!strcmp(hex, "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"));
+    expect(status, invalid, &error, "invalid argument");
+
+    assert(hlab_cas_blake3(&zero, 1, digest, NULL) == HLAB_CAS_OK);
+    digest_hex(hex, digest);
+    assert(!strcmp(hex, "2d3adedff11b61f14c886e35afa036736dcd87a74d27b5c1510225d0f592e213"));
+}
+
 int main(int argc, char **argv) {
     assert(argc == 3 && hlab_cas_abi_version() == HLAB_CAS_ABI_VERSION);
+    check_buffer_hash();
     const char *store_path = argv[1], *work = argv[2];
     char source[4096], dest[4096], rejected[4096], link[4096], via_link[4096], object[4096];
     join(source, sizeof(source), work, "input");
@@ -62,7 +93,7 @@ int main(int argc, char **argv) {
     assert(hlab_cas_hash_file(B(source), ref, &error) == HLAB_CAS_OK);
     assert(ref[0] == 1 && ref[1] == sizeof(contents) && ref[9] == 1);
     for (unsigned i = 2; i < 9; ++i) assert(!ref[i]);
-    hlab_cas_blake3(contents, sizeof(contents), digest);
+    assert(hlab_cas_blake3(contents, sizeof(contents), digest, &error) == HLAB_CAS_OK && !error);
     assert(!memcmp(ref + 10, digest, sizeof(digest)));
     assert(!symlink("input", link));
     expect(hlab_cas_hash_file(B(link), published, &error), HLAB_CAS_ERR_IO, &error, NULL);
@@ -96,8 +127,8 @@ int main(int argc, char **argv) {
     expect(status, HLAB_CAS_ERR_EXISTS, &error, NULL);
     check_file(dest, contents, sizeof(contents));
 
-    char hex[65];
-    for (unsigned i = 0; i < sizeof(digest); ++i) sprintf(hex + i * 2, "%02x", (unsigned)digest[i]);
+    char hex[HLAB_CAS_DIGEST_SIZE * 2 + 1];
+    digest_hex(hex, digest);
     int n = snprintf(object, sizeof(object), "%s/objects/blob/%.2s/b3:%s", store_path, hex, hex);
     assert(n > 0 && (size_t)n < sizeof(object));
     f = fopen(object, "r+b");
@@ -121,6 +152,6 @@ int main(int argc, char **argv) {
     assert(!store && !mkdir(object, 0700));
     hlab_cas_store_close(NULL);
     hlab_cas_error_free(NULL);
-    puts("PASS static store C ABI: ownership, verified output, existing destination, corruption and missing namespace");
+    puts("PASS static store C ABI: buffer hash vectors and errors, ownership, verified output, existing destination, corruption and missing namespace");
     return 0;
 }

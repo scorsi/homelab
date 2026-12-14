@@ -29,7 +29,7 @@ let write cfg graph nodes assumptions dir =
         let project, target = split_label node.label in
         let _, action = Action.prepare cfg Graph.hash node assumptions in
         let bytes = Action.encode action in
-        let key = Action.key bytes in
+        let key = Store.call (fun () -> Action.key bytes) in
         new_file (project_directory project / (target ^ ".action")) bytes;
         report "action %s %s" node.label (hex key)
       end else report "pending %s" node.label) nodes

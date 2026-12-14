@@ -58,10 +58,13 @@ Zig C driver in that order. The library spawns no processes.
 
 Use the matching release function for every handle. The archive uses
 `panic=unwind`; the fallible entry points catch panics and report an I/O error on an
-unexpected internal panic. The void hash entry point leaves its output unchanged
-on invalid input or panic. Handle and diagnostic allocations are fallible, with
-a static error object when error allocation itself fails. Infallible standard
-library allocations can still abort the process on allocator exhaustion.
+unexpected internal panic. In ABI version 2, `hlab_cas_blake3` returns a status like
+the other fallible operations: it writes a complete BLAKE3-256 digest on success
+and leaves the digest buffer unchanged on error. NULL input is allowed only with
+zero length, and the digest buffer is required. Handle and diagnostic allocations
+are fallible, with a static error object when error allocation itself fails.
+Infallible standard library allocations can still abort the process on allocator
+exhaustion.
 
 ## Test tool
 

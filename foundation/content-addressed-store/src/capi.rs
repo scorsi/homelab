@@ -131,7 +131,7 @@ unsafe fn reference(p: *const RefBytes) -> Result<Ref> {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn hlab_cas_abi_version() -> u32 { 1 }
+pub extern "C" fn hlab_cas_abi_version() -> u32 { 2 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn hlab_cas_error_code(error: *const ErrorObject) -> i32 {
@@ -153,14 +153,22 @@ pub unsafe extern "C" fn hlab_cas_error_free(error: *mut ErrorObject) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn hlab_cas_blake3(data: *const u8, len: usize, digest: *mut Digest) {
-    if digest.is_null() { return; }
-    // The void function has no status; leave the digest unchanged on failure.
-    let _ = catch_unwind(AssertUnwindSafe(|| {
-        if let Ok(data) = unsafe { bytes(data, len) } {
-            unsafe { digest.write(hash(data)) };
-        }
-    }));
+pub unsafe extern "C" fn hlab_cas_blake3(
+    data: *const u8, len: usize, digest: *mut Digest, error: *mut *mut ErrorObject,
+) -> i32 {
+    unsafe { buffer_hash(data, len, digest, error, hash) }
+}
+
+unsafe fn buffer_hash(
+    data: *const u8, len: usize, digest: *mut Digest, error: *mut *mut ErrorObject,
+    compute: impl FnOnce(&[u8]) -> Digest,
+) -> i32 {
+    unsafe { call(error, "BLAKE3 buffer hash", || {
+        output(digest)?;
+        let result = compute(bytes(data, len)?);
+        digest.write(result);
+        Ok(())
+    }) }
 }
 
 #[unsafe(no_mangle)]
@@ -241,6 +249,19 @@ mod tests {
         let status = unsafe { call(&mut error, "test", || panic!("test the unwind guard")) };
         assert_eq!(status, Code::Io as i32);
         assert!(ptr::eq(error, &PANIC));
+        unsafe { hlab_cas_error_free(error) };
+    }
+
+    #[test]
+    fn buffer_hash_panic_does_not_write_a_digest() {
+        let mut digest = [0xa5; 32];
+        let mut error = ptr::null_mut();
+        let status = unsafe {
+            buffer_hash(ptr::null(), 0, &mut digest, &mut error, |_| panic!("injected hash panic"))
+        };
+        assert_eq!(status, Code::Io as i32);
+        assert!(ptr::eq(error, &PANIC));
+        assert_eq!(digest, [0xa5; 32]);
         unsafe { hlab_cas_error_free(error) };
     }
 }

@@ -1,11 +1,34 @@
 open Common
 
 external ownership : bool -> unit = "dn_test_ownership"
+external fail_next_blake3 : unit -> unit = "dn_test_fail_next_blake3"
 
 let expect_store_error fn =
   match fn () with
   | exception Store.Error (_, msg) -> assert (msg <> "")
   | _ -> failwith "expected a store error"
+
+let expect_hash_error store_open fn =
+  fail_next_blake3 ();
+  (match fn () with
+   | exception Store.Error (1, "hash file: invalid argument") -> ()
+   | _ -> failwith "expected the injected hash error");
+  ownership store_open
+
+let hash_failure work store action output =
+  let bytes = Action.encode action in
+  expect_hash_error true (fun () -> Action.key bytes);
+  let key = Action.key bytes in
+  let index = Index.open_index (work / "hash-failure-index") in
+  let outputs = ["libexample.rlib", false, output] in
+  let expected = ["libexample.rlib"] in
+  expect_hash_error true (fun () ->
+      Index.publish index key outputs (fun _ -> failwith "publication reached a checkpoint"));
+  assert (Sys.readdir (index / "tmp") = [||]);
+  assert (Index.lookup index store key expected = None);
+  Index.publish index key outputs ignore;
+  expect_hash_error true (fun () -> Index.lookup index store key expected);
+  assert (Index.lookup index store key expected = Some outputs)
 
 let boundary work launcher path =
   let scratch = work / "scratch" and trace = work / "trace" in
@@ -21,6 +44,7 @@ let boundary work launcher path =
   Unix.mkdir scratch 0o700;
   expect_store_error (fun () -> Store.with_store (work / "missing") (fun _ -> ()));
   ownership false;
+  expect_hash_error false (fun () -> Store.blake3 "test");
   let target : Formats.target = {
     rule = Rule.Library; name = "example"; visibility = 2; toolchain = "rust";
     platform = "x86_64-unknown-linux-gnu"; edition = "2024"; optimize = "2"; crate = "example";
@@ -46,6 +70,7 @@ let boundary work launcher path =
         | Ok _ -> failwith "missing real output reference"
       in
       let first = success () in
+      hash_failure work store (action_for target good) first;
       (match run launcher (action_for target bad) with
        | Error {code = Execution.Execution; message} ->
            assert (String.starts_with ~prefix:"exited with status " message)
@@ -70,6 +95,7 @@ let boundary work launcher path =
        | _ -> failwith "missing Rust test streams");
       ownership true);
   ownership false;
+  report "PASS buffer hash errors: no digest or action key, no index publication or miss, errors released once";
   report "PASS execution success, tool failure, success and store error ownership in one process"
 
 let units () =

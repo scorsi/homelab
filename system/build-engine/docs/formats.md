@@ -83,7 +83,7 @@ The action contains no package path, no label, no producer key and no build file
 `key = BLAKE3-256(prefix | action bytes)`, where `prefix` is the 31 ASCII bytes
 `homelab-build-engine-action-key` followed by one `0x00` byte, 32 bytes in total. The key is
 written as 64 lowercase hex digits. It is not a store id: a blob with the same bytes as an action
-has a different id.
+has a different id. A store hashing error prevents the engine from producing a key.
 
 ## Index entry
 
@@ -94,7 +94,8 @@ header(4) | key:32 bytes | outputs:list<result> | checksum:32 bytes
 result   := name:str | executable:u8 | ref            sorted by name
 ```
 
-`checksum` is BLAKE3-256 of all preceding bytes of the entry.
+`checksum` is BLAKE3-256 of all preceding bytes of the entry. A failure to compute it is a
+store error: publication leaves no new entry, and lookup does not report a miss.
 
 ### Index directory
 
