@@ -4,6 +4,8 @@ use std::{fs, io::ErrorKind, os::unix::fs::{MetadataExt, PermissionsExt}, path::
 
 #[path = "canonical.rs"]
 mod canonical;
+#[path = "import.rs"]
+mod import;
 
 #[test]
 fn streaming_at_block_and_chunk_boundaries() {

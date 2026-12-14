@@ -182,7 +182,13 @@ impl Store {
                 } else if stat.file_type().is_symlink() {
                     EntryValue::Symlink(symlink_target(&file)?)
                 } else {
-                    return Err(Error::Invalid("special files cannot be imported"));
+                    let mut entry_path = path.to_path_buf();
+                    for ancestor in &stack[1..] {
+                        entry_path.push(OsStr::from_bytes(&ancestor.parent_name));
+                    }
+                    entry_path.push(OsStr::from_bytes(&name));
+                    return Err(io::Error::new(io::ErrorKind::InvalidData,
+                        format!("special files cannot be imported: {entry_path:?}")).into());
                 };
                 frame.entries.push(Entry { name, value });
             } else {
