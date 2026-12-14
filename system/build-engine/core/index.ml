@@ -1,5 +1,7 @@
 open Common
 
+type t = string
+
 let format = "build-engine-action-index 1\n"
 let corrupt file msg = fail "index-corrupt" "%s: %s" file msg
 
@@ -15,7 +17,7 @@ let directory dir =
   | Some st when st.st_kind = Unix.S_DIR -> true
   | Some _ -> corrupt dir "not a directory"
 
-let open_index index =
+let open_index index : t =
   let fmt = index / "format" in
   if not (directory index) then begin
     (* Stage the format before making the new index visible. *)

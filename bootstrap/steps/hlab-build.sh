@@ -49,8 +49,8 @@ EOF
         common.ml cas_ref.mli cas_ref.ml blake3_digest.mli blake3_digest.ml action_key.mli action_key.ml \
         rule.ml formats.ml platform.ml budget.ml number.ml reader.ml syntax.ml \
         value.ml declarations.ml evaluator.ml platform_stubs.o \
-        store.ml store_stubs.o config.ml discovery.ml glob.ml inputs.ml graph.ml \
-        action.ml index.ml watch.ml build_paths.ml scratch.ml execution.ml \
+        store.mli store.ml store_stubs.o config.ml discovery.ml glob.ml inputs.ml graph.ml \
+        action.ml index.mli index.ml watch.ml build_paths.ml scratch.ml execution.mli execution.ml \
         "$store_lib" -cclib -lunwind -cclib -lutil -cclib -lrt \
         -cclib -pthread -cclib -lm -cclib -ldl \
         arguments.ml build_command.ml plan.ml cli.ml \

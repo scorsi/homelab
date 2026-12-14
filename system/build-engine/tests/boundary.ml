@@ -19,12 +19,13 @@ let hash_failure work store action output =
   let bytes = Action.encode action in
   expect_hash_error true (fun () -> Action.key bytes);
   let key = Action.key bytes in
-  let index = Index.open_index (work / "hash-failure-index") in
+  let index_dir = work / "hash-failure-index" in
+  let index = Index.open_index index_dir in
   let outputs = ["libexample.rlib", false, output] in
   let expected = ["libexample.rlib"] in
   expect_hash_error true (fun () ->
       Index.publish index key outputs (fun _ -> failwith "publication reached a checkpoint"));
-  assert (Sys.readdir (index / "tmp") = [||]);
+  assert (Sys.readdir (index_dir / "tmp") = [||]);
   assert (Index.lookup index store key expected = None);
   Index.publish index key outputs ignore;
   expect_hash_error true (fun () -> Index.lookup index store key expected);
