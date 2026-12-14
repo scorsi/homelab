@@ -31,7 +31,8 @@ let hash_failure work store action output =
   assert (Index.lookup index store key expected = Some outputs)
 
 let boundary work launcher path =
-  let scratch = work / "scratch" and trace = work / "trace" in
+  let scratch = work / "scratch" and traces = work / "traces" in
+  let trace = traces / "boundary.trace" in
   let good = work / "good.rs" and bad = work / "bad.rs" and test = work / "test.rs" in
   new_file good "pub fn answer() -> u32 { 42 }\n";
   new_file bad "not Rust source\n";
@@ -41,6 +42,7 @@ let boundary work launcher path =
         assert_eq!(std::env::var("BUILD_ENGINE_BOUNDARY").unwrap(), "visible");
     }
   |};
+  Unix.mkdir traces 0o700;
   expect_store_error (fun () -> Store.with_store (work / "missing") (fun _ -> ()));
   ownership false;
   expect_hash_error false (fun () -> Store.blake3 "test");

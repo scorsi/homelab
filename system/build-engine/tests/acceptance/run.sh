@@ -69,7 +69,7 @@ config() {
 start() {
     case=$1; shift
     c=$root/$case
-    mkdir -p "$c/ws" "$c/scratch"
+    mkdir -p "$c/ws" "$c/scratch" "$c/traces"
     for fixture do
         if [ "$fixture" = store ]; then
             tar -xf "$root/checkout.tar" -C "$c/ws"
@@ -96,20 +96,20 @@ build() {
     tag=$1; shift
     before=$(wc -l < "$launches")
     engine "$tag" build --config "$c/config" --workspace "$c/ws" --store "$c/store" \
-        --index "$c/index" --scratch "$c/scratch" --trace "$c/$tag.trace" --out "$c/$tag.outdir" "$@"
-    [ -e "$c/$tag.trace" ] || : > "$c/$tag.trace"
+        --index "$c/index" --scratch "$c/scratch" --trace "$c/traces/$tag.trace" --out "$c/$tag.outdir" "$@"
+    [ -e "$c/traces/$tag.trace" ] || : > "$c/traces/$tag.trace"
     echo $(($(wc -l < "$launches") - before)) > "$c/$tag.launches"
     check "$tag trace matches the report" consistent "$tag"
 }
 
 status() { [ "$(cat "$c/$1.status")" = "$2" ]; }
-requests() { grep -c '^request ' "$c/$1.trace" || true; }
+requests() { grep -c '^request ' "$c/traces/$1.trace" || true; }
 nreq() { [ "$(requests "$1")" = "$2" ]; }
 line() { grep -qxF -- "$2" "$c/$1.out"; }
 error() { grep -q "^error $2\( \|\$\)" "$c/$1.err"; }
 key() { awk -v v="$2" -v l="$3" '$1 == v && $2 == l { print $3 }' "$c/$1.out"; }
 verb() { [ -n "$(key "$1" "$2" "$3")" ]; }
-requested() { grep -q "^request $2 " "$c/$1.trace"; }
+requested() { grep -q "^request $2 " "$c/traces/$1.trace"; }
 noout() { [ ! -e "$c/$1.outdir" ] || [ -z "$(find "$c/$1.outdir" -type f)" ]; }
 same() { cmp -s "$1" "$2"; }
 
@@ -119,10 +119,10 @@ consistent() {
     t=$1
     [ "$(cat "$c/$t.launches")" = "$(requests "$t")" ] || return 1
     awk '$1 == "executed" || $1 == "failed" || $1 == "rejected" { print $3 }' "$c/$t.out" | sort > "$c/$t.sent"
-    awk '$1 == "request" { print $2 }' "$c/$t.trace" | sort > "$c/$t.received"
+    awk '$1 == "request" { print $2 }' "$c/traces/$t.trace" | sort > "$c/$t.received"
     cmp -s "$c/$t.sent" "$c/$t.received" || return 1
     for k in $(awk '$1 == "hit" { print $3 }' "$c/$t.out"); do
-        ! grep -q "^request $k " "$c/$t.trace" || return 1
+        ! grep -q "^request $k " "$c/traces/$t.trace" || return 1
     done
 }
 
@@ -430,7 +430,7 @@ case_failure() {
     check 'failing tool: dependent skipped' line b1 'skipped f:app'
     check 'failing tool: next request succeeds in the same process' verb b1 executed f:good
     bad=$(key b1 failed f:bad) good=$(key b1 executed f:good)
-    check 'trace: failure then success' test "$(grep '^result ' "$c/b1.trace" | cut -d' ' -f2-3 | tr '\n' ' ')" = "$bad error $good ok "
+    check 'trace: failure then success' test "$(grep '^result ' "$c/traces/b1.trace" | cut -d' ' -f2-3 | tr '\n' ' ')" = "$bad error $good ok "
     check 'failing tool: execution error' error b1 execution
 }
 
@@ -471,7 +471,7 @@ case_live() {
 # ---------------------------------------------------------------- scratch reservation and cleanup
 scratch_overlap() (
     attempt=$1 option=$2 scratch_path=$3 protected_dir=$4
-    workspace=$c/ws store=$c/store index=$c/index out=$c/$attempt.outdir trace=$c/$attempt.trace
+    workspace=$c/ws store=$c/store index=$c/index out=$c/$attempt.outdir trace=$c/traces/$attempt.trace
     case "$option" in
         workspace) workspace=$protected_dir ;;
         store) store=$protected_dir ;;
@@ -547,7 +547,7 @@ case_scratch() {
     config "$c/config" "$c/launcher"
     before=$(wc -l < "$launches")
     engine retargeted build --config "$c/config" --workspace "$c/ws" --store "$c/store" \
-        --index "$c/index" --scratch "$c/scratch" --trace "$c/retargeted.trace" \
+        --index "$c/index" --scratch "$c/scratch" --trace "$c/traces/retargeted.trace" \
         --out "$c/retargeted.outdir" chain:gen chain:other
     check 'retargeted output: first action succeeds' verb retargeted executed chain:gen
     check 'retargeted output: second action fails' verb retargeted failed chain:other
@@ -565,7 +565,7 @@ case_scratch() {
     chmod 755 "$c/launcher"
     config "$c/config" "$c/launcher"
     "$engine" build --config "$c/config" --workspace "$c/ws" --store "$c/store" \
-        --index "$c/index" --scratch "$c/scratch" --trace "$c/owner.trace" --out "$c/owner.outdir" \
+        --index "$c/index" --scratch "$c/scratch" --trace "$c/traces/owner.trace" --out "$c/owner.outdir" \
         chain:other > "$c/owner.out" 2> "$c/owner.err" < /dev/null &
     owner=$!
     check 'first launcher is running at the reserved path' wait_marker "$c/ready"
@@ -576,14 +576,14 @@ case_scratch() {
         tag=contender-$(basename "$(dirname "$scratch_path")")
         contender_status=0
         timeout 5 "$engine" build --config "$c/config" --workspace "$c/ws" --store "$c/store" \
-            --index "$c/$tag.index" --scratch "$scratch_path" --trace "$c/$tag.trace" \
+            --index "$c/$tag.index" --scratch "$scratch_path" --trace "$c/traces/$tag.trace" \
             --out "$c/$tag.outdir" chain:other > "$c/$tag.out" 2> "$c/$tag.err" < /dev/null || contender_status=$?
         echo "$contender_status" > "$c/$tag.status"
         check "$tag: fails fast with status 2" status "$tag" 2
         check "$tag: reports the scratch reservation" \
             grep -qxF "error usage --scratch $c/scratch is already reserved" "$c/$tag.err"
         check "$tag: no request or output" sh -c 'test ! -e "$1" && test ! -e "$2"' sh \
-            "$c/$tag.trace" "$c/$tag.outdir"
+            "$c/traces/$tag.trace" "$c/$tag.outdir"
         check "$tag: first action's working directory survives" test -s "$c/scratch/action/work/held"
     done
     : > "$c/release"
