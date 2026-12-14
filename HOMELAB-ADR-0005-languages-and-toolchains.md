@@ -41,8 +41,8 @@ Media clients need rich, streaming web interfaces.
   the platform imposes, confined to the code that runs there. It is not a repository language.
 - **Toolchains**:
   - Pinned official archives, verified by checksum, and by signature where the project publishes one.
-  - `zig cc` is the only C compiler and the only linker driver, for C, Rust and OCaml. Zig itself is
-    not a repository language.
+  - `zig cc` is the only C compiler and the only linker driver, for C, Rust and OCaml; `zig ar` is
+    the only archiver. Zig itself is not a repository language.
   - Upgrades are explicit. No version appears in a build file: a rule names the toolchain it needs,
     the configuration provides it.
   - Third-party packages from language registries are pinned and verified. A build never resolves
