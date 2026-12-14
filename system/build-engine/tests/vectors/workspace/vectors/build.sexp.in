@@ -7,6 +7,8 @@
   #:toolchain 'rust
   #:platform "x86_64-unknown-linux-gnu"
   #:edition "2024"
+  #:features '()
+  #:cfgs '()
   #:optimize "2"
   #:crate "vec_lib"
   #:flags '("-Cdebuginfo=0")
@@ -19,6 +21,8 @@
   #:toolchain 'rust
   #:platform "x86_64-unknown-linux-gnu"
   #:edition "2024"
+  #:features '()
+  #:cfgs '()
   #:optimize "s"
   #:crate "vec_stat"
   #:flags '("-Cpanic=abort" "-Ccodegen-units=1")
@@ -31,6 +35,8 @@
   #:toolchain 'rust
   #:platform "x86_64-unknown-linux-gnu"
   #:edition "2024"
+  #:features '()
+  #:cfgs '()
   #:optimize "0"
   #:crate "vec_app"
   #:flags '()
@@ -44,6 +50,8 @@
   #:toolchain 'rust
   #:platform "x86_64-unknown-linux-gnu"
   #:edition "2021"
+  #:features '()
+  #:cfgs '()
   #:optimize "1"
   #:crate "vec_check"
   #:flags '("-Cdebug-assertions=on")

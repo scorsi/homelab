@@ -136,7 +136,7 @@ They were computed with an encoder independent of the build engine, and BLAKE3 f
 Replay with `hlab-build plan`, supplying the outputs of `vectors:lib` (the blob `abcd`) and
 `vectors:stat` (the blob `efgh`); see [the test runner](../tests/vectors/check.sh).
 
-`vectors:lib`, key `c8f60429bb36887b38776ad59a8e8241fa11374731f853ffed5bf8dd326875be`:
+`vectors:lib`, key `ea7c73d9c988d02bc81b025f4160ce554ff5a51246314d14dd451b61903309b7`:
 
 | Field | Bytes |
 |---|---|
@@ -150,6 +150,8 @@ Replay with `hlab-build plan`, supplying the outputs of `vectors:lib` (the blob 
 | `optimize` | `0100000032` |
 | `crate` | `070000007665635f6c6962` |
 | `flags` | `010000000d0000002d436465627567696e666f3d30` |
+| `features` | `00000000` |
+| `cfgs` | `00000000` |
 | `root` | `060000006c69622e7273` |
 | `inputs` | `01000000060000006c69622e72730001210000000000000001bd96667b3d816c356859e8c7a5684c1af1a0309302540a4e5d43eee8a243ac62` |
 | `consumed` | `00000000` |
