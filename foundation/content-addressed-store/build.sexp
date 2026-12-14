@@ -6,6 +6,8 @@
   #:toolchain 'rust
   #:platform "x86_64-unknown-linux-gnu"
   #:edition "2024"
+  #:features '()
+  #:cfgs '()
   #:optimize "2"
   #:crate "content_addressed_store"
   #:flags '("-Cpanic=unwind")
@@ -18,6 +20,8 @@
   #:toolchain 'rust
   #:platform "x86_64-unknown-linux-gnu"
   #:edition "2024"
+  #:features '()
+  #:cfgs '()
   #:optimize "2"
   #:crate "content_addressed_store"
   #:flags '("-Cpanic=unwind" "-Crelocation-model=pic")
@@ -30,6 +34,8 @@
   #:toolchain 'rust
   #:platform "x86_64-unknown-linux-gnu"
   #:edition "2024"
+  #:features '()
+  #:cfgs '()
   #:optimize "2"
   #:crate "cas_test_tool"
   #:flags '("-Cpanic=abort")
@@ -43,6 +49,8 @@
   #:toolchain 'rust
   #:platform "x86_64-unknown-linux-gnu"
   #:edition "2024"
+  #:features '()
+  #:cfgs '()
   #:optimize "0"
   #:crate "content_addressed_store"
   #:flags '()

@@ -20,6 +20,13 @@ let flags = field "flags" (Texts (Enum [
     "-Coverflow-checks=on"; "-Coverflow-checks=off";
     "-Crelocation-model=pic"; "-Ccodegen-units=1";
   ], Sequence {unique = true}))
+let cfg_initial = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
+let features =
+  let first = cfg_initial ^ "0123456789" in
+  field "features" (Texts (Identifier {first; rest = first ^ ".+-"; max_length = 64}, Set))
+let cfgs =
+  let name = {first = cfg_initial; rest = cfg_initial ^ "0123456789"; max_length = 64} in
+  field "cfgs" (Texts (Identifier_setting {name; reserved = ["_"; "feature"]}, Set))
 let root = field "root" (Text Relative)
 let srcs = field "srcs" Sources
 let links = field "links" (Dependencies Set)
@@ -31,7 +38,7 @@ let bindings =
 
 let schemas =
   let fields = [Field visibility; Field toolchain; Field platform; Field edition; Field optimize;
-                Field crate; Field flags; Field root; Field srcs; Field links] in
+                Field crate; Field flags; Field features; Field cfgs; Field root; Field srcs; Field links] in
   List.map (fun (rule, kind) ->
       schema ~rule (if kind = Binary then Field output :: fields else fields)) bindings
 
@@ -52,12 +59,13 @@ let exports target =
   | Binary -> [spec (get target output) Executable crate None true]
   | Test -> [spec "stderr" Log "stderr" None false; spec "stdout" Log "stdout" None false]
 
-let check target ~sources dependencies =
+let forward target (spec : Artifact.spec) = kind target = Library && spec.kind = rlib
+
+let check target ~sources ~inherited dependencies =
   let root = get target root and kind = kind target in
   let accepts (artifact : Artifact.spec) =
     match kind with
-    | Library -> false
-    | Staticlib -> artifact.kind = rlib
+    | Library | Staticlib -> artifact.kind = rlib
     | Binary | Test -> artifact.kind = rlib ||
         (artifact.kind = Static_archive && artifact.abi = c_abi)
   in
@@ -72,7 +80,10 @@ let check target ~sources dependencies =
         else check_artifacts label (Common.Set.add artifact.role roles) rest
   in
   let rec check_dependencies roles = function
-    | [] -> Ok ()
+    | [] ->
+        List.fold_left (fun checked (origin : Artifact.origin) ->
+            Result.bind checked (fun roles -> check_artifacts origin.producer roles [origin.output]))
+          (Ok roles) inherited |> Result.map (fun _ -> ())
     | (label, []) :: _ -> Error ("cannot link " ^ label ^ ": no exported artifacts")
     | (label, artifacts) :: rest ->
         Result.bind (check_artifacts label roles artifacts) (fun roles -> check_dependencies roles rest)
@@ -80,13 +91,28 @@ let check target ~sources dependencies =
   if not (List.mem root sources) then Error ("required source not selected: " ^ root)
   else check_dependencies Common.Set.empty dependencies
 
+let cfg_arguments target =
+  let features = List.map (fun name -> "feature=\"" ^ name ^ "\"") (get target features) in
+  (* rustc parses a Rust string literal. Declaration values are literal text. *)
+  let quote_backslashes s = String.split_on_char '\\' s |> String.concat "\\\\" in
+  let cfgs = List.map quote_backslashes (get target cfgs) in
+  List.sort String.compare (features @ cfgs) |> List.concat_map (fun cfg -> ["--cfg"; cfg])
+
 let link_arguments consumed =
-  let externs, archives = List.partition_map (fun (path, artifact) ->
+  let externs, dirs, archives = List.fold_left (fun (externs, dirs, archives) (path, artifact) ->
       let spec = Artifact.spec artifact in
-      if spec.kind = rlib then Either.Left ["--extern"; spec.role ^ "=" ^ path]
-      else if spec.kind = Static_archive && spec.abi = c_abi then Either.Right ("-Clink-arg=" ^ path)
-      else invalid_arg ("unexpected Rust dependency artifact: " ^ path)) consumed in
-  List.concat externs @ archives
+      if spec.kind = rlib then
+        let externs =
+          if Artifact.inherited_path path then externs else (spec.role, path) :: externs in
+        externs, Common.Set.add (Filename.dirname path) dirs, archives
+      else if spec.kind = Static_archive && spec.abi = c_abi then
+        externs, dirs, ("-Clink-arg=" ^ path) :: archives
+      else invalid_arg ("unexpected Rust dependency artifact: " ^ path))
+      ([], Common.Set.empty, []) consumed in
+  let externs = List.sort (fun (a, _) (b, _) -> String.compare a b) externs
+    |> List.concat_map (fun (role, path) -> ["--extern"; role ^ "=" ^ path]) in
+  let dirs = Common.Set.elements dirs |> List.concat_map (fun dir -> ["-L"; "dependency=" ^ dir]) in
+  externs @ dirs @ List.rev archives
 
 (* Transitional kind-3 encoding for the existing vectors and cache keys.
    The v1 schema is Rust-specific; the engine treats these bytes as opaque. *)
@@ -104,6 +130,8 @@ let lower_v1 (context : Rule.context) target kind ~inputs ~consumed ~output_name
   sized b (get target optimize);
   sized b (get target crate);
   list b sized (get target flags);
+  list b sized (get target features);
+  list b sized (get target cfgs);
   sized b (get target root);
   list b Formats.write_file inputs;
   list b Formats.write_file (List.map Action.artifact_file consumed);
@@ -125,7 +153,8 @@ let action context target ~inputs ~consumed ~exports : Action.operation =
   in
   let settings = ["--edition=" ^ get target edition; "--crate-name=" ^ get target crate; crate_type;
                   "--target=" ^ get target platform; "-Copt-level=" ^ get target optimize] in
-  let argv = settings @ get target flags @ link_arguments consumed @ [get target root; "-o"; output] in
+  let argv = settings @ get target flags @ cfg_arguments target @ link_arguments consumed @
+             [get target root; "-o"; output] in
   let compile = {program = Launcher; argv; cwd = "work"; stdin = Null; stdout = "stdout"; stderr = "stderr"} in
   let steps = match kind with
     | Test ->
@@ -137,4 +166,4 @@ let action context target ~inputs ~consumed ~exports : Action.operation =
   {canonical = lower_v1 context target kind ~inputs ~consumed ~output_names;
    trace_name = command kind; steps; outputs}
 
-let backend : Rule.t = {schemas; select; exports; check; action}
+let backend : Rule.t = {schemas; select; exports; forward; check; action}

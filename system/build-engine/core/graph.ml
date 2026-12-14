@@ -7,6 +7,7 @@ type node = {
   exports : Artifact.spec list;
   inputs : Inputs.t list;
   deps : string list;
+  mounts : (string * Artifact.origin) list;
 }
 type graph = node Map.t
 
@@ -44,22 +45,38 @@ let resolve backends (cfg : Config.config) root tree declarations =
               | Qualified (owner, name) when owner = project.name -> qualify name
               | Qualified (owner, name) -> fail "graph" "%s: cross-project link %s:%s" label owner name)
               selection.dependencies |> List.sort_uniq String.compare in
-          Map.add label {label; decl; backend; tool; exports; inputs; deps} graph)
+          Map.add label {label; decl; backend; tool; exports; inputs; deps; mounts = []} graph)
         graph project.targets) packages Map.empty
 
 let dependents graph =
   Map.fold (fun label node acc ->
-      let dependencies = List.map (fun dep ->
-          match Map.find_opt dep graph with
-          | None -> fail "graph" "%s: unknown target %s" label dep
-          | Some target -> dep, target.exports) node.deps in
-      let sources = List.map (fun (input : Inputs.t) -> input.rel) node.inputs in
-      (match node.backend.check node.decl ~sources dependencies with
-       | Ok () -> ()
-       | Error message -> fail "graph" "%s: %s" label message);
       List.fold_left (fun acc dep ->
+          if not (Map.mem dep graph) then fail "graph" "%s: unknown target %s" label dep;
           Map.update dep (function None -> Some [label] | Some ls -> Some (label :: ls)) acc)
         acc node.deps) graph Map.empty
+
+let resolve_mounts graph nodes =
+  let forwarded = Hashtbl.create (List.length nodes) in
+  List.map (fun node ->
+      let dependencies = List.map (fun label -> label, (Map.find label graph).exports) node.deps in
+      let direct = List.concat_map (fun (producer, outputs) ->
+          List.map (fun output -> {Artifact.producer; output}) outputs) dependencies in
+      let direct_labels = Set.of_list node.deps in
+      let inherited = List.concat_map (Hashtbl.find forwarded) node.deps
+        |> List.filter (fun (origin : Artifact.origin) -> not (Set.mem origin.producer direct_labels))
+        |> List.sort_uniq Artifact.compare_origin in
+      let sources = List.map (fun (input : Inputs.t) -> input.rel) node.inputs in
+      (match node.backend.check node.decl ~sources ~inherited dependencies with
+       | Ok () -> ()
+       | Error message -> fail "graph" "%s: %s" node.label message);
+      Hashtbl.add forwarded node.label
+        (List.filter (fun (origin : Artifact.origin) -> node.backend.forward node.decl origin.output)
+           (direct @ inherited));
+      let mounts inherited origins =
+        List.map (fun origin -> Artifact.mount_path ~inherited origin, origin) origins in
+      let mounts = List.sort (fun (a, _) (b, _) -> String.compare a b)
+          (mounts false direct @ mounts true inherited) in
+      {node with mounts}) nodes
 
 let order graph =
   let reverse = dependents graph in
@@ -81,7 +98,7 @@ let order graph =
           (Set.remove label ready) (Option.value ~default:[] (Map.find_opt label reverse)) in
       loop ready (Map.find label graph :: acc) (count+1)
   in
-  loop ready [] 0
+  resolve_mounts graph (loop ready [] 0)
 
 let covered graph labels =
   let rec loop acc = function

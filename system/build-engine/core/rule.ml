@@ -14,7 +14,9 @@ type t = {
   schemas : Declaration.schema list;
   select : Declaration.t -> selection;
   exports : Declaration.t -> Artifact.spec list;
-  check : Declaration.t -> sources:string list -> (string * Artifact.spec list) list ->
+  forward : Declaration.t -> Artifact.spec -> bool;
+  check : Declaration.t -> sources:string list -> inherited:Artifact.origin list ->
+    (string * Artifact.spec list) list ->
     (unit, string) result;
   action : context -> Declaration.t -> inputs:Action.file list ->
     consumed:(string * Artifact.t) list -> exports:Artifact.spec list -> Action.operation;

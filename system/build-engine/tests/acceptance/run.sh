@@ -441,6 +441,7 @@ case_nested() {
 link_target() { # NAME RULE ROOT LINKS
     printf '(%s "%s" #:visibility (quote project) #:toolchain (quote rust)' "$2" "$1"
     printf ' #:platform "%s" #:edition "2024" #:optimize "0" #:crate "l_%s" #:flags (quote ())' "$target" "$1"
+    printf ' #:features (quote ()) #:cfgs (quote ())'
     printf ' #:root "%s" #:srcs (list "%s") #:links (quote (%s))' "$3" "$3" "$4"
     [ "$2" != rust-binary ] || printf ' #:output "%s"' "$1"
     printf ')\n'
@@ -456,7 +457,7 @@ link_build() { # DEP_RULE USER_RULE: a package "l" where l:user links l:dep
     printf 'fn main() {}\n' > "$c/ws/l/main.rs"
 }
 case_links() {
-    for pair in rust-binary:rust-binary rust-test:rust-binary rust-library:rust-library \
+    for pair in rust-binary:rust-binary rust-test:rust-binary rust-staticlib:rust-library \
         rust-staticlib:rust-staticlib; do
         start "links-${pair%%:*}-from-${pair#*:}"
         link_build "${pair%%:*}" "${pair#*:}"
@@ -465,12 +466,104 @@ case_links() {
         check "${pair#*:} linking a ${pair%%:*}: graph error" error b1 graph
         check "${pair#*:} linking a ${pair%%:*}: no request" nreq b1 0
     done
-    for pair in rust-library:rust-binary rust-staticlib:rust-binary rust-library:rust-staticlib; do
+    for pair in rust-library:rust-binary rust-staticlib:rust-binary rust-library:rust-staticlib rust-library:rust-library; do
         start "links-${pair%%:*}-from-${pair#*:}"
         link_build "${pair%%:*}" "${pair#*:}"
         build b1 l:user
         check "${pair#*:} linking a ${pair%%:*}: success" status b1 0
     done
+}
+
+case_crate_chain() {
+    start crate-chain crate-chain
+    build chain crate-chain:a crate-chain:b crate-chain:c crate-chain:app crate-chain:test
+    check 'engine builds and tests the chain' status chain 0
+    check 'exactly five actions requested' nreq chain 5
+    result=$c/chain.outdir/crate-chain
+    oracle=$c/oracle
+    a=_outputs/crate-chain/a
+    b=_outputs/crate-chain/b
+    d=_outputs/crate-chain/c
+    transitive=_outputs/_transitive/crate-chain
+    mkdir -p "$oracle/$a" "$oracle/$b" "$oracle/$d" "$oracle/$transitive/a" "$oracle/$transitive/b"
+    cp "$c/ws/crate-chain/"*.rs "$oracle/"
+
+    check 'independent a compiles with explicit features and cfgs' reproduce "$oracle" a.rs -- \
+        --edition=2018 --crate-name=a --crate-type=rlib "--target=$target" -Copt-level=0 \
+        --cfg 'feature="x"' --cfg 'mode="fixture"' --cfg special a.rs -o ../out/liba.rlib
+    cp "$c/scratch/action/out/liba.rlib" "$oracle/$a/"
+    cp "$oracle/$a/liba.rlib" "$oracle/$transitive/a/"
+    check 'a matches independent rustc bytes' same "$result/a/liba.rlib" "$oracle/$a/liba.rlib"
+
+    check 'independent b compiles against a' reproduce "$oracle" b.rs "$a/liba.rlib" -- \
+        --edition=2021 --crate-name=b --crate-type=rlib "--target=$target" -Copt-level=0 \
+        --extern "a=$a/liba.rlib" -L "dependency=$a" b.rs -o ../out/libb.rlib
+    cp "$c/scratch/action/out/libb.rlib" "$oracle/$b/"
+    cp "$oracle/$b/libb.rlib" "$oracle/$transitive/b/"
+    check 'b matches independent rustc bytes' same "$result/b/libb.rlib" "$oracle/$b/libb.rlib"
+
+    # Even though a is staged and b is directly available, a must be searchable.
+    if reproduce "$oracle" c.rs "$b/libb.rlib" "$transitive/a/liba.rlib" -- \
+        --edition=2024 --crate-name=c --crate-type=rlib "--target=$target" -Copt-level=0 \
+        --extern "b=$b/libb.rlib" c.rs -o ../out/libc.rlib; then
+        fail 'rustc unexpectedly accepted c with no dependency search path'
+    else
+        check 'rustc needs the transitive a on its search path' \
+            grep -q '^error\[E0463\]:.*crate for `a`' "$c/scratch/action/stderr"
+    fi
+    check 'independent c compiles with a only on the search path' \
+        reproduce "$oracle" c.rs "$b/libb.rlib" "$transitive/a/liba.rlib" -- \
+        --edition=2024 --crate-name=c --crate-type=rlib "--target=$target" -Copt-level=0 \
+        --extern "b=$b/libb.rlib" -L "dependency=$transitive/a" -L "dependency=$b" c.rs -o ../out/libc.rlib
+    cp "$c/scratch/action/out/libc.rlib" "$oracle/$d/"
+    check 'c matches independent rustc bytes' same "$result/c/libc.rlib" "$oracle/$d/libc.rlib"
+
+    check 'independent app compiles with only c as a direct extern' \
+        reproduce "$oracle" app.rs "$d/libc.rlib" "$transitive/a/liba.rlib" "$transitive/b/libb.rlib" -- \
+        --edition=2024 --crate-name=app --crate-type=bin "--target=$target" -Copt-level=0 \
+        --extern "c=$d/libc.rlib" -L "dependency=$transitive/a" -L "dependency=$transitive/b" \
+        -L "dependency=$d" app.rs -o ../out/app
+    check 'app matches independent rustc bytes' same "$result/app/app" "$c/scratch/action/out/app"
+    "$result/app/app" > "$c/engine-answer"
+    "$c/scratch/action/out/app" > "$c/oracle-answer"
+    printf '42\n' > "$c/expected-answer"
+    check 'app output matches the standalone binary' same "$c/engine-answer" "$c/oracle-answer"
+    check 'app prints the expected result' same "$c/engine-answer" "$c/expected-answer"
+
+    check 'independent rustc compiles the tests on c' \
+        reproduce "$oracle" c.rs "$b/libb.rlib" "$transitive/a/liba.rlib" -- \
+        --edition=2024 --crate-name=c --test "--target=$target" -Copt-level=0 \
+        --extern "b=$b/libb.rlib" -L "dependency=$transitive/a" -L "dependency=$b" c.rs -o ../test
+    (cd "$c/scratch/action/work" && env -i ../test < /dev/null > "$c/oracle-tests")
+    check 'test report matches an independent run' same_report "$result/test/stdout" "$c/oracle-tests"
+
+    a_ref=$(ref_of chain crate-chain:a liba.rlib)
+    b_ref=$(ref_of chain crate-chain:b libb.rlib)
+    engine partial plan --config "$c/config" --workspace "$c/ws" --emit-actions "$c/partial.actions" \
+        --assume-output crate-chain:b libb.rlib 0 "$b_ref" crate-chain:c
+    check 'a plan without an assumed transitive output is pending' line partial 'pending crate-chain:c'
+    engine complete plan --config "$c/config" --workspace "$c/ws" --emit-actions "$c/complete.actions" \
+        --assume-output crate-chain:a liba.rlib 0 "$a_ref" \
+        --assume-output crate-chain:b libb.rlib 0 "$b_ref" crate-chain:c
+    check 'the complete plan matches the executed key' \
+        line complete "action crate-chain:c $(key chain executed crate-chain:c)"
+
+    # If a is also reached directly, the same producer/output is mounted only once.
+    sed -i 's/#:links '\''(":b"))/#:links '\''(":a" ":b"))/' "$c/ws/crate-chain/build.sexp"
+    build shared crate-chain:c
+    check 'a repeated reference to the same output is allowed' status shared 0
+    check 'only c was rebuilt' nreq shared 1
+    check 'direct a was mounted' test -s "$c/scratch/action/work/$a/liba.rlib"
+    check 'inherited a was not mounted again' test ! -e "$c/scratch/action/work/$transitive/a/liba.rlib"
+
+    start crate-chain-conflict crate-chain
+    sed -i 's/#:links '\''(":b"))/#:links '\''(":b" ":other-b"))/' "$c/ws/crate-chain/build.sexp"
+    cat "$c/ws/duplicate.sexp" >> "$c/ws/crate-chain/build.sexp"
+    build conflict crate-chain:c
+    check 'two transitive producers for a are rejected' status conflict 1
+    check 'duplicate crate name is a graph error' \
+        grep -qxF 'error graph crate-chain:c: duplicate linked crate name a from crate-chain:other-a' "$c/conflict.err"
+    check 'duplicate crate name is rejected before any request' nreq conflict 0
 }
 
 case_failure() {
@@ -768,6 +861,7 @@ bad_build() { # NAME BODY: a package "bad" declaring one target, then BODY
         printf '(build-language 1)\n(project "bad")\n'
         printf '(rust-staticlib "x" #:visibility (quote project) #:toolchain (quote rust)'
         printf ' #:platform "%s" #:edition "2024" #:optimize "0" #:crate "bad_x" #:flags (quote ())' "$target"
+        printf ' #:features (quote ()) #:cfgs (quote ())'
         printf ' #:root "x.rs" #:srcs (list "x.rs") #:links (quote ()))\n'
         printf '%s\n' "$1"
     } > "$c/ws/bad/build.sexp"
@@ -863,7 +957,7 @@ case_vectors() {
     fi
 }
 
-all='vectors store store-create store-layout neighbours manifest-name manifest-kind producer nested links failure live scratch crash limits language'
+all='vectors store store-create store-layout neighbours manifest-name manifest-kind producer nested links crate-chain failure live scratch crash limits language'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in

@@ -36,8 +36,9 @@ The registered rule schema determines the required fields, their types and allow
 whether each list is a set or a sequence. The same schema validates build-file declarations and
 decoded fields. Set items must be strictly sorted by tag, then text. Sequences preserve declared
 order, and their schema specifies whether repetitions are allowed. Lists are not nested.
-For Rust, flags are a sequence without repetitions; source paths and globs form a set, and links
-are a set of labels as written (`:gen` and `p:gen` are distinct strings; the core resolves both).
+For Rust, flags are a sequence without repetitions; features, cfgs, and source paths and globs form
+sets, and links are a set of labels as written (`:gen` and `p:gen` are distinct strings; the core
+resolves both).
 
 ## Declaration bundle
 
@@ -60,7 +61,8 @@ v1 encoding; the planner and action index treat the canonical bytes as opaque.
 
 ```
 header(3, 1) | command:u8 | toolchain:str | toolchain_identity:str | runner:ref | platform:str
-          | edition:str | optimize:str | crate:str | flags:list<str> | root:str
+          | edition:str | optimize:str | crate:str | flags:list<str>
+          | features:list<str> | cfgs:list<str> | root:str
           | inputs:list<file> | consumed:list<file> | environment:list<variable>
           | outputs:list<str> | policy:str
 file     := path:str | executable:u8 | ref            sorted by path; ref kind is blob
@@ -76,8 +78,9 @@ The Rust backend lowers a resolved target as follows:
 | `toolchain_identity` | The identity given for that toolchain by the configuration. |
 | `runner` | Blob reference of the bytes of the toolchain's launcher file. |
 | `platform`, `edition`, `optimize`, `crate`, `flags`, `root` | From the declaration. |
+| `features`, `cfgs` | From the declaration, each list sorted bytewise and encoded even when empty. |
 | `inputs` | Every resolved input: package-relative path, `1` if the file's owner-execute bit is set, else `0`, and the blob reference of its bytes. |
-| `consumed` | For each output `O` of each linked target `P:T`: path `_outputs/P/T/O`, its executable flag and reference from that target's validated result. |
+| `consumed` | For each direct linked output `O` of `P:T`: path `_outputs/P/T/O`. For an inherited-only output: `_outputs/_transitive/P/T/O`. Both use the executable flag and reference from the original producer's result. |
 | `environment` | The configuration's `environment` entries. |
 | `outputs` | `lib<crate>.rlib` for `rlib`, `lib<crate>.a` for `staticlib`, the declared output for `bin`, `["stderr", "stdout"]` for `test`. |
 | `policy` | `local`: the only execution policy of M0003. |

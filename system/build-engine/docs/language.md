@@ -31,7 +31,8 @@ Exactly: `define`, `lambda`, `let`, `let*`, `letrec`, `if`, `cond`, `else`, `whe
 ```
 (project NAME)
 (rust-library   NAME #:visibility V #:toolchain T #:platform P #:edition E #:optimize O
-                     #:crate C #:flags FLAGS #:root PATH #:srcs SRCS #:links LINKS)
+                     #:crate C #:flags FLAGS #:features FEATURES #:cfgs CFGS
+                     #:root PATH #:srcs SRCS #:links LINKS)
 (rust-staticlib NAME ... same keywords as rust-library ...)
 (rust-binary    NAME ... same keywords as rust-library ... #:output FILE)
 (rust-test      NAME ... same keywords as rust-library ...)
@@ -53,6 +54,8 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
 | `#:optimize` | `"0"`, `"1"`, `"2"`, `"3"`, `"s"` or `"z"` (the optimisation level). |
 | `#:crate` | The crate name: `[a-z_][a-z0-9_]{0,63}`. |
 | `#:flags` | List of strings, each one of `"-Cdebuginfo=0"`, `"-Cdebuginfo=1"`, `"-Cdebuginfo=2"`, `"-Cpanic=abort"`, `"-Cpanic=unwind"`, `"-Cdebug-assertions=on"`, `"-Cdebug-assertions=off"`, `"-Coverflow-checks=on"`, `"-Coverflow-checks=off"`, `"-Crelocation-model=pic"`, `"-Ccodegen-units=1"`; no duplicates. |
+| `#:features` | Set of feature names, e.g. `'("std" "pure")`. Names match `[A-Za-z0-9_][A-Za-z0-9_.+-]{0,63}`. |
+| `#:cfgs` | Set of `NAME` or `NAME="VALUE"` strings, e.g. `'("blake3_sse2_rust" "mode=\"portable\"")`. Names match `[A-Za-z_][A-Za-z0-9_]{0,63}`; `_` and `feature` are reserved. Values are literal UTF-8, excluding NUL, CR, LF and double quote. |
 | `#:root` | Path of the crate root. Resolution requires it among the inputs. |
 | `#:srcs` | List of paths and `glob` values, without duplicates. |
 | `#:links` | List of labels whose outputs this target consumes. |
@@ -65,6 +68,8 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
   `.` or `..`, without NUL, leading or trailing `/`.
 - A **label** is `:NAME` (same project) or `PROJECT:NAME`. The core rejects a label naming
   another project: there is no alias mechanism in M0003.
+- Feature and cfg sets reject duplicate strings and ignore input order. They are passed only to
+  the target that declares them. They neither select dependencies nor run probes or build scripts.
 - A **glob pattern** is a path whose components may contain `*` (any bytes except `/`, within one
   component); a component that is exactly `**` matches zero or more components. `**` inside a
   longer component, `?`, `[` and `{` are `invalid`.
@@ -136,6 +141,11 @@ The build engine resolves the declarations against the workspace, outside the ev
 
   | Rule | May link |
   |---|---|
-  | `rust-library` | nothing |
+  | `rust-library` | `rust-library` |
   | `rust-staticlib` | `rust-library` |
   | `rust-binary`, `rust-test` | `rust-library`, `rust-staticlib` |
+
+  A Rust library carries its Rust library dependencies transitively. Only a direct link makes
+  a crate name available as an extern, using the producer's `#:crate` name without renaming.
+  Reaching one output through multiple edges is allowed, but different outputs with the same
+  linked crate name are a graph error, before any action runs.

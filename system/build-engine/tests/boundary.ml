@@ -18,12 +18,13 @@ let interpret registry text =
   Evaluator.evaluate registry ~now:Platform.monotonic_time ~read 4000L 134217728L
 
 let rust_source ?(edition = "2024") ?(optimize = {|"s"|}) ?(crate = "valid_crate")
-    ?(flags = {|'("-Cpanic=unwind")|}) rule extra =
+    ?(flags = {|'("-Cpanic=unwind")|}) ?(features = "#:features null") ?(cfgs = "#:cfgs null")
+    rule extra =
   Printf.sprintf {|(build-language 1)
 (project "p")
 (%s "target" #:visibility 'project #:toolchain 'rust #:platform "x86_64-unknown-linux-gnu"
- #:edition "%s" #:optimize %s #:crate "%s" #:flags %s #:root "lib.rs"
- #:srcs (list "lib.rs") #:links null %s)|} rule edition optimize crate flags extra
+ #:edition "%s" #:optimize %s #:crate "%s" #:flags %s %s %s #:root "lib.rs"
+ #:srcs (list "lib.rs") #:links null %s)|} rule edition optimize crate flags features cfgs extra
 
 let only_target (project : Declaration.project) =
   match project.targets with
@@ -208,26 +209,45 @@ let rust_declarations () =
      target ~optimize:{|"4"|} "rust-test" "";
      target ~crate:"crate-name" "rust-test" "";
      target ~flags:{|'("-Clinker=cc")|} "rust-test" "";
-     target ~flags:{|'("-Cdebuginfo=1" "-Cdebuginfo=1")|} "rust-test" ""];
+     target ~flags:{|'("-Cdebuginfo=1" "-Cdebuginfo=1")|} "rust-test" "";
+     target ~features:"" "rust-test" "";
+     target ~features:{|#:features '("std" "std")|} "rust-test" "";
+     target ~features:{|#:features '("space here")|} "rust-test" "";
+     target ~cfgs:"" "rust-test" "";
+     target ~cfgs:{|#:cfgs '("1name")|} "rust-test" "";
+     target ~cfgs:{|#:cfgs '("no-dashes")|} "rust-test" "";
+     target ~cfgs:{|#:cfgs '("feature=\"std\"")|} "rust-test" "";
+     target ~cfgs:{|#:cfgs '("mode=bare")|} "rust-test" "";
+     target ~cfgs:{|#:cfgs '("mode=\"quoted\"value\"")|} "rust-test" "";
+     target ~cfgs:{|#:cfgs '("mode=\"line\nbreak\"")|} "rust-test" "";
+     target ~cfgs:("#:cfgs '(\"mode=\\\"nul\000byte\\\"\")") "rust-test" "";
+     target ~cfgs:{|#:cfgs '("same" "same")|} "rust-test" ""];
   report "PASS all four Rust schemas and their promised output names"
 
 let rust_artifacts reference =
   let decl rule extra = rust_source rule extra |> interpret rust_registry |> only_target in
   let library = decl "rust-library" "" and staticlib = decl "rust-staticlib" "" in
-  let binary = decl "rust-binary" {|#:output "my-bin"|} and test = decl "rust-test" "" in
+  let binary_with features cfgs =
+    rust_source ~features ~cfgs "rust-binary" {|#:output "my-bin"|}
+    |> interpret rust_registry |> only_target in
+  let binary = binary_with {|#:features '("z-feature" "a_feature")|}
+      {|#:cfgs '("zeta" "alpha=\"a\\b\"" "alpha=\"\"")|}
+  and test = decl "rust-test" "" in
   let targets = [library; staticlib; binary; test] in
-  let check consumer = rust.check consumer ~sources:["lib.rs"] in
+  let check consumer = rust.check consumer ~sources:["lib.rs"] ~inherited:[] in
   List.iter2 (fun consumer row ->
       assert (check consumer [] = Ok ());
       List.iter2 (fun producer allowed ->
           let result = check consumer ["p:producer", rust.exports producer] in
           assert (Result.is_ok result = allowed)) targets row)
-    targets [[false; false; false; false]; [true; false; false; false];
+    targets [[true; false; false; false]; [true; false; false; false];
              [true; true; false; false]; [true; true; false; false]];
-  assert (rust.check library ~sources:["other.rs"] [] = Error "required source not selected: lib.rs");
+  assert (rust.check library ~sources:["other.rs"] ~inherited:[] [] =
+          Error "required source not selected: lib.rs");
   let rlib = List.hd (rust.exports library) and archive = List.hd (rust.exports staticlib) in
   assert (rlib.kind = Specific ("rust", "rlib") && rlib.role = "valid_crate" && not rlib.executable);
   assert (archive.kind = Static_archive && archive.abi = Some "c" && not archive.executable);
+  assert (rust.forward library rlib && not (rust.forward staticlib rlib));
   assert (check binary ["p:one", [rlib]; "p:two", [{rlib with name = "other.rlib"}]] =
           Error "duplicate linked crate name valid_crate from p:two");
   assert (Result.is_error (check binary ["p:producer", [{archive with abi = None}]]));
@@ -235,14 +255,31 @@ let rust_artifacts reference =
   let archive = {archive with name = "libx.rlib"} in
   assert (check binary ["p:producer", [archive; rlib]] = Ok ());
   let context : Rule.context = {identity = "argv-test"; runner = reference; environment = []} in
-  let consumed = ["mount/libx.rlib", Artifact.bind archive reference;
-                  "mount/opaque.data", Artifact.bind rlib reference] in
-  let operation = rust.action context binary ~inputs:["lib.rs", false, reference] ~consumed
+  let consumed = ["_outputs/_transitive/p/shared/libinherited.rlib",
+                  Artifact.bind {rlib with role = "inherited"} reference;
+                  "_outputs/p/producer/libx.rlib", Artifact.bind archive reference;
+                  "_outputs/p/producer/opaque.data", Artifact.bind rlib reference;
+                  "_outputs/p/producer/z.data", Artifact.bind {rlib with role = "a_crate"} reference] in
+  let operation binary = rust.action context binary ~inputs:["lib.rs", false, reference] ~consumed
       ~exports:(rust.exports binary) in
+  let permuted = binary_with {|#:features '("a_feature" "z-feature")|}
+      {|#:cfgs '("alpha=\"\"" "zeta" "alpha=\"a\\b\"")|} in
+  let operation = let original = operation binary in
+    assert (operation permuted = original);
+    let without_features = binary_with "#:features null" {|#:cfgs '("zeta" "alpha=\"a\\b\"" "alpha=\"\"")|} in
+    let without_cfgs = binary_with {|#:features '("z-feature" "a_feature")|} "#:cfgs null" in
+    assert ((operation without_features).canonical <> original.canonical);
+    assert ((operation without_cfgs).canonical <> original.canonical);
+    original in
   assert ((List.hd operation.steps : Action.step).argv =
           ["--edition=2024"; "--crate-name=valid_crate"; "--crate-type=bin";
            "--target=x86_64-unknown-linux-gnu"; "-Copt-level=s"; "-Cpanic=unwind";
-           "--extern"; "by_role=mount/opaque.data"; "-Clink-arg=mount/libx.rlib";
+           "--cfg"; "alpha=\"\""; "--cfg"; "alpha=\"a\\\\b\"";
+           "--cfg"; "feature=\"a_feature\""; "--cfg"; "feature=\"z-feature\""; "--cfg"; "zeta";
+           "--extern"; "a_crate=_outputs/p/producer/z.data";
+           "--extern"; "by_role=_outputs/p/producer/opaque.data";
+           "-L"; "dependency=_outputs/_transitive/p/shared"; "-L"; "dependency=_outputs/p/producer";
+           "-Clink-arg=_outputs/p/producer/libx.rlib";
            "lib.rs"; "-o"; "../out/my-bin"]);
   report "PASS Rust link matrix, crate root, duplicate crate names, ABI and argv by artifact kind"
 
@@ -259,10 +296,11 @@ let synthetic_plan work =
     {toolchain = Option.get (get decl program); sources = Option.get (get decl files);
      dependencies = Option.get (get decl after)}
   in
-  let check _ ~sources dependencies =
-    match sources, dependencies with
-    | ["source.txt"], [] -> Ok ()
-    | [], ["copy:make", [{Artifact.kind; role = "copy-input"; _}]] when kind = payload -> Ok ()
+  let forward _ _ = false in
+  let check _ ~sources ~inherited dependencies =
+    match sources, inherited, dependencies with
+    | ["source.txt"], [], [] -> Ok ()
+    | [], [], ["copy:make", [{Artifact.kind; role = "copy-input"; _}]] when kind = payload -> Ok ()
     | _ -> Error "copy-file needs one file or one copy-input artifact"
   in
   let action (ctx : Rule.context) _ ~inputs ~consumed ~exports : Action.operation =
@@ -282,7 +320,7 @@ let synthetic_plan work =
                stdin = Null; stdout = "stdout"; stderr = "stderr"}];
      outputs = List.map (fun (spec : Artifact.spec) -> spec, "out/" ^ spec.name) exports}
   in
-  let backend : Rule.t = {schemas; select; exports; check; action} in
+  let backend : Rule.t = {schemas; select; exports; forward; check; action} in
   let registry, backends = checked (Rule.register [backend]) in
   let workspace = work / "copy-workspace" and launcher = work / "copy-not-executable" in
   Unix.mkdir workspace 0o700;
@@ -329,8 +367,9 @@ let synthetic_execution work =
       ["first"; "second"]
   in
   let select _ : Rule.selection = {toolchain = "script"; sources = []; dependencies = []} in
-  let check _ ~sources dependencies =
-    if sources = [] && dependencies = [] then Ok () else Error "two-step takes no inputs"
+  let forward _ _ = false in
+  let check _ ~sources ~inherited dependencies =
+    if sources = [] && inherited = [] && dependencies = [] then Ok () else Error "two-step takes no inputs"
   in
   let action (ctx : Rule.context) decl ~inputs:_ ~consumed:_ ~exports : Action.operation =
     let outcome = Option.get (get decl outcome) in
@@ -344,7 +383,7 @@ let synthetic_execution work =
         stdout = "out/result"; stderr = "second-errors"};
      ]}
   in
-  let backend : Rule.t = {schemas; select; exports; check; action} in
+  let backend : Rule.t = {schemas; select; exports; forward; check; action} in
   let registry, backends = checked (Rule.register [backend]) in
   let workspace = work / "two-step-workspace" and launcher = work / "two-step-launcher" in
   let store_dir = work / "store" and scratch_dir = work / "two-step-scratch" in

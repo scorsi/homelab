@@ -6,6 +6,8 @@
   #:toolchain 'rust
   #:platform "x86_64-unknown-linux-gnu"
   #:edition "2024"
+  #:features '()
+  #:cfgs '()
   #:optimize "2"
   #:crate "sub_extra"
   #:flags '()

@@ -1,12 +1,8 @@
 open Common
 
-let consumed dependencies outputs =
-  let files = List.concat_map (fun label ->
-      let project, target = split_label label in
-      List.map (fun artifact ->
-          let name = (Artifact.spec artifact).name in
-          "_outputs" / project / target / name, artifact) (Map.find label outputs)) dependencies in
-  List.sort (fun (a, _) (b, _) -> String.compare a b) files
+let find_output outputs (origin : Artifact.origin) =
+  Option.bind (Map.find_opt origin.producer outputs)
+    (List.find_opt (fun artifact -> (Artifact.spec artifact).name = origin.output.name))
 
 let prepare (cfg : Config.config) reference (node : Graph.node) outputs =
   let tool = node.tool in
@@ -14,7 +10,8 @@ let prepare (cfg : Config.config) reference (node : Graph.node) outputs =
   let runner = Graph.hash tool.launcher in
   let environment = Map.bindings cfg.environment in
   let context : Rule.context = {identity = tool.identity; runner; environment} in
-  let consumed = consumed node.deps outputs in
+  let consumed = List.map (fun (path, origin) ->
+      path, Option.get (find_output outputs origin)) node.mounts in
   let operation = node.backend.action context node.decl ~inputs ~consumed ~exports:node.exports in
   if List.map fst operation.outputs <> node.exports then
     fail "graph" "%s: action outputs differ from promised exports" node.label;
@@ -31,11 +28,6 @@ let write cfg graph nodes assumptions dir =
           match List.find_opt (fun (spec : Artifact.spec) -> spec.name = name) node.Graph.exports with
           | Some spec -> Artifact.bind_recorded spec ~executable reference
           | None -> fail "graph" "%s: no declared output %s" label name) outputs) assumptions in
-  let known label =
-    match Map.find_opt label assumptions with
-    | Some outputs -> List.length outputs = List.length (Map.find label graph).Graph.exports
-    | None -> false
-  in
   Unix.mkdir dir 0o700;
   let project_directories = Hashtbl.create 32 in
   let project_directory project =
@@ -48,7 +40,7 @@ let write cfg graph nodes assumptions dir =
         path
   in
   List.iter (fun node ->
-      if List.for_all known node.Graph.deps then begin
+      if List.for_all (fun (_, origin) -> Option.is_some (find_output assumptions origin)) node.Graph.mounts then begin
         let project, target = split_label node.label in
         let _, action = prepare cfg Graph.hash node assumptions in
         let bytes = Action.encode action in

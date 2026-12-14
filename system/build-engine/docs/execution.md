@@ -75,7 +75,7 @@ embed it. The backend builds the following vector; the executor supplies the lau
 
 ```
 LAUNCHER --edition=EDITION --crate-name=CRATE CRATE-TYPE --target=PLATFORM -Copt-level=OPTIMIZE
-  FLAGS... EXTERNS... LINKED... ROOT -o OUTPUT-PATH
+  FLAGS... CFGS... EXTERNS... SEARCH... LINKED... ROOT -o OUTPUT-PATH
 ```
 
 | Command | `CRATE-TYPE` | `OUTPUT-PATH` |
@@ -86,10 +86,17 @@ LAUNCHER --edition=EDITION --crate-name=CRATE CRATE-TYPE --target=PLATFORM -Copt
 | `test` | `--test` | `../test` |
 
 - `FLAGS` are the action's flags in order.
-- For each consumed Rust rlib, in the action's order, `EXTERNS` holds `--extern` and
-  `ROLE=PATH`, two arguments. For each consumed C ABI static archive, in the action's order,
-  `LINKED` holds `-Clink-arg=PATH`. `ROLE` is the exported crate name; `PATH` is the
-  consumed file's action path. Neither argument form is selected by the file name.
+- `CFGS` is a pair `--cfg`, `SETTING` for each declared feature (`feature="NAME"`) and
+  cfg (`NAME` or `NAME="VALUE"`), in bytewise order of the argument `SETTING`. The value
+  of a cfg is literal text; backslashes are doubled for rustc's string literal parser.
+- For each **direct** Rust rlib, `EXTERNS` holds `--extern` and `ROLE=PATH`, ordered
+  by `ROLE` (the exported crate name). No inherited rlib gets an `--extern`.
+- `SEARCH` contains `-L` and `dependency=DIR` once for every directory holding a consumed
+  Rust rlib, direct or inherited, in bytewise directory order. A directly linked rlib can
+  also be needed transitively. All these files are already recorded in the closed action.
+- For each consumed C ABI static archive, in the action's path order, `LINKED` holds
+  `-Clink-arg=PATH`. `PATH` is the consumed file's action path. Artifact kinds, not file
+  suffixes, select the argument forms.
 - No other argument is added: the launcher chooses the linker and anything else that belongs to
   the toolchain, never the build engine.
 

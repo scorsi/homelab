@@ -6,6 +6,8 @@
   #:toolchain 'rust
   #:platform "x86_64-unknown-linux-gnu"
   #:edition "2024"
+  #:features '()
+  #:cfgs '()
   #:optimize "2"
   #:crate "f_bad"
   #:flags '()
@@ -18,6 +20,8 @@
   #:toolchain 'rust
   #:platform "x86_64-unknown-linux-gnu"
   #:edition "2024"
+  #:features '()
+  #:cfgs '()
   #:optimize "2"
   #:crate "f_app"
   #:flags '()
@@ -31,6 +35,8 @@
   #:toolchain 'rust
   #:platform "x86_64-unknown-linux-gnu"
   #:edition "2024"
+  #:features '()
+  #:cfgs '()
   #:optimize "2"
   #:crate "f_good"
   #:flags '()

@@ -15,10 +15,15 @@ type t = {
   select : Declaration.t -> selection;
   exports : Declaration.t -> Artifact.spec list;
   (** Output names must be distinct leaf names, in bytewise order. *)
-  check : Declaration.t -> sources:string list -> (string * Artifact.spec list) list ->
+  forward : Declaration.t -> Artifact.spec -> bool;
+  (** Select consumed artifacts that must accompany this target's outputs
+      into its consumers' actions. They keep their original producers;
+      they are not extra outputs of this target. *)
+  check : Declaration.t -> sources:string list -> inherited:Artifact.origin list ->
+    (string * Artifact.spec list) list ->
     (unit, string) result;
-  (** Check the selected source paths and each resolved dependency's label
-      and promised exports, before looking up or executing any action. *)
+  (** Check selected sources, directly linked targets' exports, and inherited
+      artifacts not already directly consumed, before cache lookup or execution. *)
   action : context -> Declaration.t -> inputs:Action.file list ->
     consumed:(string * Artifact.t) list -> exports:Artifact.spec list -> Action.operation;
   (** Produce one closed operation from sorted, resolved inputs and mounted

@@ -2,9 +2,13 @@ type visibility = Public | Project
 type source = Path of string | Glob of string
 type target_ref = Local of string | Qualified of string * string
 type order = Set | Sequence of { unique : bool }
+type identifier = { first : string; rest : string; max_length : int }
 type text =
   | Token | Relative | Leaf | Enum of string list
-  | Identifier of { first : string; rest : string; max_length : int }
+  | Identifier of identifier
+  | Identifier_setting of { name : identifier; reserved : string list }
+    (** An identifier, optionally followed by [="VALUE"]. The value is literal
+        UTF-8 excluding NUL, CR, LF and double quote. *)
 
 type _ sort =
   | Text : text -> string sort

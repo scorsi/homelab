@@ -4,9 +4,11 @@ type visibility = Public | Project
 type source = Path of string | Glob of string
 type target_ref = Local of string | Qualified of string * string
 type order = Set | Sequence of { unique : bool }
+type identifier = { first : string; rest : string; max_length : int }
 type text =
   | Token | Relative | Leaf | Enum of string list
-  | Identifier of { first : string; rest : string; max_length : int }
+  | Identifier of identifier
+  | Identifier_setting of { name : identifier; reserved : string list }
 
 type _ sort =
   | Text : text -> string sort
@@ -62,16 +64,30 @@ let token s =
   in
   s <> "" && String.is_valid_utf_8 s && loop 0
 
+let identifier {first; rest; max_length} s =
+  let n = String.length s in
+  let rec loop i = i = n || (String.contains rest s.[i] && loop (i + 1)) in
+  n > 0 && n <= max_length && String.is_valid_utf_8 s && String.contains first s.[0] && loop 1
+
 let text sort s =
   match sort with
   | Token -> token s
   | Relative -> Lexical.relative s
   | Leaf -> Lexical.leaf s
   | Enum choices -> String.is_valid_utf_8 s && List.mem s choices
-  | Identifier {first; rest; max_length} ->
-      let n = String.length s in
-      let rec loop i = i = n || (String.contains rest s.[i] && loop (i + 1)) in
-      n > 0 && n <= max_length && String.is_valid_utf_8 s && String.contains first s.[0] && loop 1
+  | Identifier name -> identifier name s
+  | Identifier_setting {name; reserved} ->
+      let valid_name s = identifier name s && not (List.mem s reserved) in
+      match String.index_opt s '=' with
+      | None -> valid_name s
+      | Some i ->
+          let n = String.length s in
+          let rec valid_value j =
+            j = n - 1 ||
+            (match s.[j] with '\000' | '\r' | '\n' | '"' -> false | _ -> valid_value (j + 1))
+          in
+          n - i >= 3 && s.[i + 1] = '"' && s.[n - 1] = '"' &&
+          valid_name (String.sub s 0 i) && String.is_valid_utf_8 s && valid_value (i + 2)
 
 let label s = match String.split_on_char ':' s with
   | [""; target] when Lexical.name target -> Some (Local target)
