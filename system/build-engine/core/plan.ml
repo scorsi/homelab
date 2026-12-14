@@ -52,7 +52,6 @@ let write ~check cfg tools graph nodes assumptions dir =
           let project, target = split_label label in
           new_file (project_directory project / (target ^ ".action")) bytes
       | _, None -> ()) actions;
-  check ();
   List.iter (function
       | label, Some (_, key) -> report "action %s %s" label (Action_key.hex key)
       | label, None -> report "pending %s" label) actions

@@ -21,8 +21,7 @@ let run_configured args get =
        | Error error -> fail "graph" "%s: %s" emit error.message);
       0
   | Plan ->
-      let dir = root "workspace" in
-      let emit = Build_paths.build_path dir (get "emit-actions") in
+      let dir = root "workspace" and emit = get "emit-actions" in
       must_be_new emit;
       Plan.with_inputs registry backends cfg dir (Map.find_opt "declarations" args.options) args.labels
         (fun ~check tools graph nodes -> Plan.write ~check cfg tools graph nodes args.assumptions emit);
