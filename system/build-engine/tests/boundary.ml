@@ -463,6 +463,33 @@ esac
                     failed_key failed_key success_key success_key)));
   report "PASS synthetic backend executes two ordered steps, reports the failing step's stderr and publishes nothing on failure"
 
+let catalog () =
+  let parse source =
+    let offset = ref 0 in
+    Toolchain_catalog.parse ~file:"toolchains.sexp" ~read:(fun buffer pos len ->
+        let n = min len (String.length source - !offset) in
+        Bytes.blit_string source !offset buffer pos n;
+        offset := !offset + n;
+        n)
+  in
+  let header = "(toolchain-catalog 1)\n" in
+  let driver = {|(component shared (members (file "lib/driver")) (pins))|} in
+  let tool extras = Printf.sprintf {|(toolchain rust (host "x86_64-linux") (target "example")
+      (location relocatable) (launcher "launch") (uses shared) %s (pins))|} extras in
+  let valid = tool {|(members (file "launch"))|} in
+  let parsed = parse (header ^ valid ^ "\n" ^ driver) |> Map.find "rust" in
+  assert (parsed.launcher = "launch" && parsed.location = Toolchain_catalog.Relocatable);
+  assert (List.map fst (Map.bindings parsed.closure.members) = ["launch"; "lib/driver"]);
+  List.iter (fun body ->
+      match parse (header ^ driver ^ "\n" ^ body) with
+      | exception Error ("toolchain", _) -> ()
+      | _ -> failwith ("invalid catalog accepted: " ^ body))
+    ["(eval (toolchain rust))"; tool ""; tool {|(member "launch")|};
+     tool "(members) (members)"; tool {|(members (file "../launch"))|};
+     tool {|(members (tree "lib"))|}; valid ^ "\n" ^ valid;
+     {|(component bad (members) (pins (pin "arbitrary.sha256" "pin")))|}];
+  report "PASS strict, data-only toolchain catalog and component resolution"
+
 let units vectors =
   List.iter (fun (glob, p, expected) ->
       assert (Glob.glob_matches (components glob) (components p) = expected))
@@ -471,6 +498,7 @@ let units vectors =
      "a*a*b", "aaaaacb", true; "a*a*b", "aaaaac", false];
   let reference = cas_ref () in
   action_key vectors;
+  catalog ();
   rust_artifacts reference;
   let digest = Store.blake3 in
   let key = Action.key "test" and outputs = ["file", false, reference] in

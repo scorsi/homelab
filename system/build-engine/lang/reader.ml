@@ -7,6 +7,7 @@ and node =
 
 type t = {
   source : string;
+  subject : string;
   mutable offset : int;
   mutable line : int;
   mutable line_start : int;
@@ -59,7 +60,7 @@ let load budget read =
     in fill 0
   in gather [] 0
 
-let start budget source =
+let start ~subject ~header budget source =
   check_time budget;
   let utf_8 = String.is_valid_utf_8 source in
   check_time budget;
@@ -68,19 +69,18 @@ let start budget source =
       tick budget;
       let decoded = String.get_utf_8_uchar source offset in
       if not (Uchar.utf_decode_is_valid decoded) then
-        syntax ~position:{line; column = offset - line_start + 1} "the build file is not UTF-8";
+        syntax ~position:{line; column = offset - line_start + 1} ("the " ^ subject ^ " is not UTF-8");
       let next = offset + Uchar.utf_decode_length decoded in
       if source.[offset] = '\n' then locate next (line + 1) next else locate next line line_start
     in locate 0 1 0
   end;
-  let header = "(build-language 1)" in
   let length = Option.value ~default:(String.length source) (String.index_opt source '\n') in
   check_time budget;
   if length <> String.length header || not (String.starts_with ~prefix:header source) then
-    syntax ~position:{line = 1; column = 1} "first line must be (build-language 1)";
+    syntax ~position:{line = 1; column = 1} ("first line must be " ^ header);
   let offset = min (length + 1) (String.length source) in
-  if offset = length then {source; offset; line = 1; line_start = 0; budget}
-  else {source; offset; line = 2; line_start = offset; budget}
+  if offset = length then {source; subject; offset; line = 1; line_start = 0; budget}
+  else {source; subject; offset; line = 2; line_start = offset; budget}
 
 let eof r = r.offset = String.length r.source
 let peek r = r.source.[r.offset]
@@ -102,11 +102,11 @@ let skip_prefix r = r.offset <- r.offset + 2
 let delimiter c =
   match c with '(' | ')' | '[' | ']' | '{' | '}' | '"' | '\'' | '`' | ',' | ';' -> true | _ -> false
 
-let unexpected_end position = syntax ~position "unexpected end of the build file"
+let unexpected_end r position = syntax ~position ("unexpected end of the " ^ r.subject)
 
 let string r start =
   let b = Buffer.create 24 in
-  let next () = if eof r then unexpected_end start else take r in
+  let next () = if eof r then unexpected_end r start else take r in
   let rec loop () =
     match next () with
     | '"' -> Buffer.contents b
@@ -171,7 +171,7 @@ let rec skip r =
         tick r.budget;
         if starts r "|#" then (skip_prefix r; if depth > 1 then block (depth - 1))
         else if starts r "#|" then (skip_prefix r; block (depth + 1))
-        else if eof r then unexpected_end start
+        else if eof r then unexpected_end r start
         else (ignore (take r); block depth)
       in
       block 1;
@@ -186,7 +186,7 @@ let rec skip r =
 and read ?after r =
   skip r;
   let start = position r in
-  if eof r then unexpected_end (Option.value after ~default:start);
+  if eof r then unexpected_end r (Option.value after ~default:start);
   let node = match peek r with
   | '(' ->
       ignore (take r);

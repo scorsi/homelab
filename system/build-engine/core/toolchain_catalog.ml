@@ -1,0 +1,137 @@
+open Common
+
+type location = Bound | Relocatable
+type member = File | Tree
+type closure = {members : member Map.t; pins : string Map.t}
+type toolchain = {
+  host : string;
+  target : string;
+  location : location;
+  launcher : string;
+  closure : closure;
+}
+
+let filename = "toolchains.sexp"
+
+let parse ~file ~read =
+  let open Reader in
+  let bad (form : datum) fmt = Printf.ksprintf (fun message ->
+      Budget.invalid ~position:form.position message) fmt in
+  (* This is a bounded data reader, not an evaluation. Its resource ceiling
+     is independent of the per-build-file evaluation policy. *)
+  let budget = Budget.start ~now:(fun () -> 0.) (Some infinity) (Some (16. *. 1024. *. 1024.)) in
+  let list = Syntax.list budget in
+  let symbol form = fst (Syntax.symbol form) in
+  let name form =
+    let n = symbol form in
+    if not (Lexical.name n) then bad form "invalid name %s" n;
+    n
+  in
+  let text valid what form = match form.node with
+    | String s when valid s -> s
+    | _ -> bad form "expected %s" what
+  in
+  let path = text relative "a relative path without empty, '.' or '..' components" in
+  let token = text (fun s ->
+      s <> "" && String.for_all (function 'a'..'z' | 'A'..'Z' | '0'..'9' | '_' | '-' | '.' -> true | _ -> false) s)
+      "a platform token" in
+  let fields form required forms =
+    let fields = List.fold_left (fun fields field ->
+        match list field with
+        | key :: values ->
+            let key = symbol key in
+            if not (List.mem key required) then bad field "unknown field %s" key;
+            if Map.mem key fields then bad field "duplicate field %s" key;
+            Map.add key (field, values) fields
+        | [] -> bad field "empty field") Map.empty forms in
+    List.iter (fun key -> if not (Map.mem key fields) then bad form "missing field %s" key) required;
+    fields
+  in
+  let arguments fields name = snd (Map.find name fields) in
+  let argument fields name =
+    match Map.find name fields with
+    | _, [value] -> value
+    | field, _ -> bad field "field %s requires exactly one argument" name
+  in
+  let add form what key value map =
+    if Map.mem key map then bad form "duplicate %s %s" what key;
+    Map.add key value map
+  in
+  let manifest form =
+    let p = path form in
+    match components p with
+    | ["bootstrap"; "pins"; _; leaf] when Filename.check_suffix leaf ".sha256" && leaf <> ".sha256" -> p
+    | _ -> bad form "pin must name bootstrap/pins/PIN/MANIFEST.sha256"
+  in
+  let closure fields =
+    let members = List.fold_left (fun members form ->
+        match list form with
+        | [{node = Symbol "file"; _}; p] -> add form "member" (path p) File members
+        | [{node = Symbol "tree"; _}; p] -> add form "member" (path p) Tree members
+        | _ -> bad form "expected (file PATH) or (tree PATH)") Map.empty (arguments fields "members") in
+    let pins = List.fold_left (fun pins form ->
+        match list form with
+        | [{node = Symbol "pin"; _}; source; snapshot] ->
+            let snapshot = path snapshot in
+            if Map.exists (fun _ p -> p = snapshot) pins then bad form "duplicate pin snapshot %s" snapshot;
+            add form "pin" (manifest source) snapshot pins
+        | _ -> bad form "expected (pin MANIFEST SNAPSHOT)") Map.empty (arguments fields "pins") in
+    {members; pins}
+  in
+  let merge form name what a b =
+    Map.union (fun key _ _ -> bad form "%s: overlapping %s %s" name what key) a b
+  in
+  try
+    let reader = start ~subject:"toolchain catalog" ~header:"(toolchain-catalog 1)" budget (load budget read) in
+    let rec forms components tools =
+      match next reader with
+      | None -> components, tools
+      | Some form ->
+          match list form with
+          | {node = Symbol "component"; _} :: n :: rest ->
+              let n = name n in
+              let c = closure (fields form ["members"; "pins"] rest) in
+              forms (add form "component" n c components) tools
+          | {node = Symbol "toolchain"; _} :: n :: rest ->
+              forms components (add form "toolchain" (name n) (form, rest) tools)
+          | _ -> bad form "expected a component or toolchain declaration"
+    in
+    let components, tools = forms Map.empty Map.empty in
+    let tools = Map.mapi (fun n (form, forms) ->
+        let fields = fields form ["host"; "target"; "location"; "launcher"; "uses"; "members"; "pins"] forms in
+        let host = token (argument fields "host") and target = token (argument fields "target") in
+        let location_form = argument fields "location" in
+        let location = match symbol location_form with
+          | "bound" -> Bound | "relocatable" -> Relocatable
+          | _ -> bad location_form "location must be bound or relocatable"
+        in
+        let launcher = path (argument fields "launcher") in
+        let closure = List.fold_left_map (fun used use ->
+            let component = name use in
+            if Set.mem component used then bad use "duplicate use of component %s" component;
+            match Map.find_opt component components with
+            | None -> bad use "unknown component %s" component
+            | Some c -> Set.add component used, c) Set.empty (arguments fields "uses") |> snd
+          |> List.fold_left (fun a b ->
+              {members = merge form n "member" a.members b.members;
+               pins = merge form n "pin" a.pins b.pins}) (closure fields) in
+        let snapshots = List.map snd (Map.bindings closure.pins) in
+        if List.length (List.sort_uniq String.compare snapshots) <> List.length snapshots then
+          bad form "%s: overlapping pin snapshots" n;
+        Map.iter (fun p _ ->
+            let rec ancestors prefix = function
+              | [] | [_] -> ()
+              | part :: rest ->
+                  let parent = Common.path prefix part in
+                  if Map.mem parent closure.members then bad form "%s: overlapping members %s and %s" n parent p;
+                  ancestors parent rest
+            in ancestors "" (Common.components p)) closure.members;
+        {host; target; location; launcher; closure}) tools in
+    Budget.check budget;
+    tools
+  with
+  | Budget.Error (_, message, position) ->
+      (match position with
+       | Some p -> fail "toolchain" "%s:%d:%d: %s" file p.line p.column message
+       | None -> fail "toolchain" "%s: %s" file message)
+  | Stack_overflow | Out_of_memory -> fail "toolchain" "%s: catalog exceeds reader capacity" file
