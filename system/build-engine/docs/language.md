@@ -2,8 +2,8 @@
 
 This is the build file contract of BUILD-ADR-0001. The build engine reads and interprets each
 package's `build.sexp` file itself, with explicit limits.
-Evaluation produces one [declaration set](formats.md#declaration-set) or an error; an error
-contributes no declarations.
+Evaluation produces one project and its typed target declarations, or an error. An error contributes
+no declarations. The project can be encoded as a [declaration set](formats.md#declaration-set).
 
 ## Source
 
@@ -38,16 +38,17 @@ Exactly: `define`, `lambda`, `let`, `let*`, `letrec`, `if`, `cond`, `else`, `whe
 (glob PATTERN)           ; value used in #:srcs
 ```
 
-Every keyword shown is required; a missing, duplicated or unknown keyword is `invalid`.
-Empty lists are written explicitly (`'()`).
+The engine supplies the rule registry; a build file cannot define a rule schema. Every keyword
+shown is required; a missing, duplicated or unknown keyword is `invalid`. Empty lists are written
+explicitly (`'()`). The same schema checks these fields when decoding a declaration bundle.
 
 | Field | Value |
 |---|---|
 | `project` | Called exactly once per file, before any target. A name. |
 | `NAME` | Target name, unique in the file. |
 | `#:visibility` | `'public` or `'project`. |
-| `#:toolchain` | A symbol naming a toolchain of the [configuration](cli.md#configuration). No version. |
-| `#:platform` | A Rust target triple, e.g. `"x86_64-unknown-linux-gnu"`. |
+| `#:toolchain` | A token symbol naming a toolchain of the [configuration](cli.md#configuration). No version. |
+| `#:platform` | A token string giving the Rust target triple, e.g. `"x86_64-unknown-linux-gnu"`. |
 | `#:edition` | `"2015"`, `"2018"`, `"2021"` or `"2024"`. |
 | `#:optimize` | `"0"`, `"1"`, `"2"`, `"3"`, `"s"` or `"z"` (the optimisation level). |
 | `#:crate` | The crate name: `[a-z_][a-z0-9_]{0,63}`. |
@@ -58,6 +59,8 @@ Empty lists are written explicitly (`'()`).
 | `#:output` | `rust-binary` only: the executable's file name, a single path component. |
 
 - A **name** (project or target) matches `[a-z][a-z0-9-]{0,63}`.
+- A **token** is non-empty UTF-8 without NUL or Unicode whitespace (the same whitespace as the
+  reader uses between datums).
 - A **path** is package-relative: non-empty UTF-8 components separated by `/`, none of which is
   `.` or `..`, without NUL, leading or trailing `/`.
 - A **label** is `:NAME` (same project) or `PROJECT:NAME`. The core rejects a label naming
@@ -67,19 +70,22 @@ Empty lists are written explicitly (`'()`).
   longer component, `?`, `[` and `{` are `invalid`.
 
 A `glob` value is opaque. It is not a list: it cannot be iterated, measured, compared or
-converted, and using it anywhere except in `#:srcs` is a `runtime` error.
+converted. Consuming it except as a direct item of a sources list (`#:srcs` for Rust) is a
+`runtime` error.
 
 ## Evaluation
 
-`evaluate(read-source, time-limit, memory-limit)` returns either the declaration
-set bytes or an error code with a message and an optional source position.
+`evaluate(registry, monotonic-clock, read-source, time-limit, memory-limit)` returns a typed
+project or an error code with a message and an optional source position. Encoding a declaration
+bundle is separate from evaluation.
 
 - Both limits are required for every call: time in milliseconds and memory in bytes, each a
   positive integer. If either is absent, evaluation does not start (`limit-missing`); a
   supplied value that is not a positive integer is `invalid`.
 - The monotonic time limit starts before the first read and covers reading, parsing and
-  evaluation. The evaluator checks the deadline before and after each chunk read and reports
-  `time-limit` if it expires. It does not interrupt a read already in progress.
+  evaluation, including schema validation. The evaluator checks the deadline before and after
+  each chunk read and reports `time-limit` if it expires. It does not interrupt a read already
+  in progress.
 - The memory limit bounds the bytes the evaluation retains at any time, not their cumulative
   allocation. It includes the source and the buffers used to assemble it. An oversized
   manifest gives `memory-limit`; the evaluator reads at most the memory limit plus one byte,

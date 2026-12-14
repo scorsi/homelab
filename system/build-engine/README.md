@@ -29,7 +29,8 @@ in `RUN/build-engine/lib`. `evaluate` and `plan` do not need the checkout that s
 the engine's sources. Planning hashes the configured launcher file; only building executes it.
 
 The project's `build` script is only for the `--language-tests` and `--boundary` test modes.
-Run the interpreter checks without the store. The full suite also needs the store's archive
+The interpreter checks link only the language modules, without the Rust registry or engine core.
+The full suite also needs the store's archive
 from the bootstrap run and its `cas-test-tool` from the
 [store's verification build](../../foundation/content-addressed-store/README.md).
 
@@ -55,9 +56,10 @@ which must be outside both the checkout and `RUN`.
 
 ## Implementation
 
-`lang/` reads and lexically checks build file data, evaluates it with a monotonic
-deadline and retained-heap limit, and encodes declarations. `core/` resolves
-the graph and prepares canonical actions. `execution.ml` runs actions on the
+`lang/` reads build file data, evaluates it with a supplied clock and retained-heap limit, and
+validates and encodes declarations. Its bundle decoder uses the same schemas as evaluation.
+`core/` supplies the Rust rule registry, resolves the graph and prepares canonical actions.
+`execution.ml` runs actions on the
 engine's single thread using `Unix.create_process_env` and returns provisional
 outputs. The build command validates workspace watches before publishing a
 result. `native/` binds the store's C ABI and the Linux filesystem and clock

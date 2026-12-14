@@ -1,39 +1,43 @@
-# Formats, version 1
+# Formats
 
 Byte layouts of the build engine. They apply BUILD-ADR-0001 and
 BUILD-ADR-0002. Concatenate fields in the order shown. Integers are unsigned, fixed-width and
 little-endian. There is no padding, terminator, optional field or trailing data. A decoder
 rejects unknown tags and versions, wrong order, duplicates, truncation and unused bytes.
 
-- `str` is `length:u32 | bytes`. Strings are UTF-8 as written in the build file.
+- `str` is `length:u32 | bytes`. Strings are UTF-8, with no Unicode normalization.
 - `ref` is the 42-byte store reference: `kind:u8 | size:u64 | algorithm:u8 | digest:32 bytes`
   (see the store's [`docs/canonical.md`](../../../foundation/content-addressed-store/docs/canonical.md)). Its text form is `blob|tree|node,SIZE,b3:HEX`.
 - `list<T>` is `count:u32 | T...`. "Sorted" means strictly increasing by the unsigned bytes of
   the named field, which therefore has no duplicates.
-- Every structure starts with a header: the four ASCII bytes `HBLD`, `kind:u8`, `version:u8`
-  (`1`). Kinds: `1` declaration set, `2` declaration bundle, `3` action, `4` index entry.
+- Every structure starts with a header: the four ASCII bytes `HBLD`, `kind:u8`, `version:u8`.
+  The current (kind, version) pairs are `(1, 2)` declaration set, `(2, 2)` declaration bundle,
+  `(3, 1)` action and `(4, 1)` index entry. Version 1 declaration sets and bundles are not accepted.
 
 ## Declaration set
 
-What evaluating one `build.sexp` file produces.
+The canonical encoding of the declarations from one `build.sexp` file.
 
 ```
-header(1) | project:str | targets:list<target>        targets sorted by name
-target   := rule:u8 | name:str | visibility:u8 | toolchain:str | platform:str | edition:str
-            | optimize:str | crate:str | flags:list<str> | root:str | srcs:list<src>
-            | links:list<str> | output
-src      := tag:u8 | text:str                         sorted by tag, then text
-output   := file:str  (rule 3)  |  nothing  (rules 1, 2 and 4)
+header(1, 2) | project:str | targets:list<target>     targets sorted by name
+target   := rule:str | name:str | fields:list<field>  fields sorted by name
+field    := name:str | value
+value    := scalar  OR  (4:u8 | items:list<scalar>)
+scalar   := tag:u8 | text:str
 ```
 
-| Field | Tags |
+| Scalar tag | Text represents |
 |---|---|
-| `rule` | `1` rust-library, `2` rust-staticlib, `3` rust-binary, `4` rust-test |
-| `visibility` | `1` public, `2` project |
-| `src` tag | `1` path, `2` glob pattern |
+| `1` | A string, including a literal source path or a dependency label. |
+| `2` | A symbol, including a visibility or a symbolic toolchain name. |
+| `3` | A glob pattern; valid only as an item of a sources list. |
 
-`flags` keep their declared order. `links` are sorted, as written (`:gen` and `p:gen` are
-distinct strings; the core resolves both).
+The registered rule schema determines the required fields, their types and allowed values, and
+whether each list is a set or a sequence. The same schema validates build-file declarations and
+decoded fields. Set items must be strictly sorted by tag, then text. Sequences preserve declared
+order, and their schema specifies whether repetitions are allowed. Lists are not nested.
+For Rust, flags are a sequence without repetitions; source paths and globs form a set, and links
+are a set of labels as written (`:gen` and `p:gen` are distinct strings; the core resolves both).
 
 ## Declaration bundle
 
@@ -41,11 +45,12 @@ The evaluated declarations of a whole workspace, used to run the build engine wi
 files.
 
 ```
-header(2) | packages:list<package>                    sorted by path
-package  := path:str | set_length:u32 | declaration set bytes
+header(2, 2) | packages:list<package>                sorted by path
+package  := path:str | set_length:u32 | v2 declaration set bytes
 ```
 
-`path` is workspace-relative; the workspace root package has the empty path.
+`path` is workspace-relative and must not have a `.git` component. The workspace root package
+has the empty path.
 
 ## Action
 
@@ -53,7 +58,7 @@ The canonical description of one resolved operation. The build engine computes i
 and [executes](execution.md) exactly what they describe.
 
 ```
-header(3) | command:u8 | toolchain:str | toolchain_identity:str | runner:ref | platform:str
+header(3, 1) | command:u8 | toolchain:str | toolchain_identity:str | runner:ref | platform:str
           | edition:str | optimize:str | crate:str | flags:list<str> | root:str
           | inputs:list<file> | consumed:list<file> | environment:list<variable>
           | outputs:list<str> | policy:str
@@ -90,7 +95,7 @@ has a different id. A store hashing error prevents the engine from producing a k
 The action index maps an action key to a validated result (BUILD-ADR-0002).
 
 ```
-header(4) | key:32 bytes | outputs:list<result> | checksum:32 bytes
+header(4, 1) | key:32 bytes | outputs:list<result> | checksum:32 bytes
 result   := name:str | executable:u8 | ref            sorted by name
 ```
 
