@@ -1,19 +1,20 @@
 # Acceptance suite (M0003)
 
 A suite that drives the build engine only through its [command line](../../docs/cli.md) and checks
-the results against oracles that do not come from the build engine: launchers that count their own
-invocations, the store's test tool, and the same compiler commands run independently with the documented
+the results against oracles that do not come from the build engine: independent invocation counters,
+the store's test tool, and the same compiler commands run independently with the documented
 [execution layout and arguments](../../docs/execution.md). The engine's trace must agree with them.
 
 ```sh
 system/build-engine/tests/acceptance/run.sh BUILD_ENGINE RUSTC RUN STORE_TOOL WORK [CASE...]
 ```
 
-`BUILD_ENGINE` is the `hlab-build` executable, `RUSTC` the Rust compiler, `RUN` a bootstrap run providing the
-pinned `zig cc` and `glibc-runtime/env.sh` (the linker), `STORE_TOOL` the store's `cas-test-tool`, and `WORK` a
-directory outside the checkout. Every path is absolute. The store cases use `git archive HEAD` of this checkout as the
-workspace, so uncommitted changes are not tested. Fixture build files are stored as `build.sexp.in`
-so that the repository's own workspace never discovers them.
+`BUILD_ENGINE` is the `hlab-build` executable, `RUSTC` is `RUN/rust/run.sh`, `RUN` is a bootstrap run,
+`STORE_TOOL` is the store's `cas-test-tool`, and `WORK` is a directory outside the checkout. Every
+path is absolute. The store cases use `git archive HEAD` of this checkout as the workspace and read
+its committed `toolchains.sexp`; the invocation counter observes the real launcher's call to `env`
+without changing the installed closure. Other cases use fixture catalogs with self-counting launchers.
+Fixture build files are stored as `build.sexp.in` so the repository's own workspace never discovers them.
 
 | Case | Checks | Source |
 |---|---|---|
@@ -33,6 +34,8 @@ so that the repository's own workspace never discovers them.
 | `crash` | Killed after each publication step: a later build hits only a renamed entry, otherwise runs again, and always returns the independently built output. | BUILD-ADR-0002 |
 | `limits` | Each limit omitted; time exceeded; memory exceeded while reading or after a declaration: the right error, no request, no bundle. The oversized comment leaves the bundle unchanged with a larger memory limit. | BUILD-ADR-0001 |
 | `language` | `require`, file I/O, the clock and `eval` are prohibited; iterating a glob is a runtime error; reader extensions and a wrong first line are syntax errors; a missing keyword is invalid. | BUILD-ADR-0001 |
+| `toolchains` | Two binaries share a pinned compiler, Zig and runtime but have separate launchers and drivers. Only changing one driver's bytes changes one key in an offline plan, then invokes that driver in a single miss and produces a runnable binary. A driver edit while linking rejects the provisional result and leaves the index unchanged. | [Toolchain identity](../../docs/formats.md#toolchain-identity) |
+| `catalog-errors` | Bad fields, unsafe paths and symlinks, overlapping or missing members, a special file, a changed pin snapshot, a non-executable launcher and the wrong platform fail before any request. | [Toolchain catalog](../../docs/formats.md#toolchain-catalog) |
 
 A failure prints `FAIL CASE: CHECK`. The evidence directory keeps each command's output, error,
 status, the engine's trace and the launcher log.

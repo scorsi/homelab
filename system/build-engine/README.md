@@ -27,7 +27,9 @@ The `Build engine:` line gives the absolute path to `RUN/build-engine/hlab-build
 Set `engine` to that path and `run` to its run directory (`RUN`). Keep the distribution
 in place: the executable uses absolute paths to its pinned loader and shared libraries
 in `RUN/build-engine/lib`. `evaluate` and `plan` do not need the checkout that supplied
-the engine's sources. Planning hashes the configured launcher file; only building executes it.
+the engine's sources. Planning hashes the catalog's selected toolchain closures; only building
+executes a launcher. Use `toolchain-root rust RUN` in the [local configuration](docs/cli.md#configuration)
+to build this repository with the bootstrap's Rust toolchain.
 
 The project's `build` script is only for the `--language-tests` and `--boundary` test modes.
 The interpreter checks link only the language modules, without any rule backend or engine core.
@@ -52,7 +54,8 @@ run for `hidden-runs.sh`; no other job may use that run while the check is in pr
 The check temporarily renames every top-level entry in `RUN` except `build-engine`,
 which holds the executable and its runtime. This hides the Zig, Rust, OCaml and glibc
 toolchain directories, the pin snapshots, the store archive and any future bootstrap
-inputs. The check restores the entries on exit and keeps its evidence in `WORK`,
+inputs. The plan in this check uses a separate fixture toolchain. The check restores the entries
+on exit and keeps its evidence in `WORK`,
 which must be outside both the checkout and `RUN`.
 
 ## Implementation
@@ -63,6 +66,6 @@ The CLI registers the Rust backend, which supplies the schemas, artifact specifi
 checks, arguments and v1 action bytes. The engine resolves the graph and plans through the
 [backend contract](docs/rules.md). `execution.ml` runs actions on the
 engine's single thread using `Unix.create_process_env` and returns provisional
-outputs. The build command validates workspace watches before publishing a
+outputs. The build command validates workspace and toolchain watches before publishing a
 result. `native/` binds the store's C ABI and the Linux filesystem and clock
 operations used by the core.

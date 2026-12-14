@@ -41,24 +41,23 @@ launcher outlives a killed engine, stop it before reusing that scratch.
 1. Open the trace and wait for the exclusive scratch lock. After acquiring it, append
    `request KEY COMMAND`, where `KEY` is the action key and `COMMAND` is the operation's
    trace name. The trace name does not select a command or affect execution.
-2. Refuse the action (`runner`) if the bytes of the toolchain's launcher file do not have the
-   action's `runner` reference.
-3. Safely replace `SCRATCH/action` as described above, then create `SCRATCH/action/work` and
+2. Safely replace `SCRATCH/action` as described above, then create `SCRATCH/action/work` and
    `SCRATCH/action/out`. Materialize every input and consumed file from the store at
    `work/PATH`, creating parent directories, with mode `0755` if executable and `0644` otherwise.
    Paths must not collide, and no path may be a directory of another.
-4. Run each step in order. A step names the verified launcher or a regular file produced by an
-   earlier step inside `SCRATCH/action`, not a mounted input. A later use of the launcher checks
-   its reference again. Each step specifies its arguments, working directory, standard input
+3. Run each step in order. Before each launcher invocation, rehash the launcher and refuse
+   the action (`runner`) if its bytes do not match the action's `runner` reference. Other steps
+   name a regular file produced by an earlier step inside `SCRATCH/action`, not a mounted input.
+   Each step specifies its arguments, working directory, standard input
    (`/dev/null` or an action file), and fresh capture files for standard output and error.
    The file paths are relative to `SCRATCH/action`. Every step receives exactly the action's
    environment, not the engine's environment.
-5. Stop at the first nonzero exit or signal, without publishing outputs. The `execution`
+4. Stop at the first nonzero exit or signal, without publishing outputs. The `execution`
    diagnostic gives the status and the last 64 KiB of that step's standard error.
-6. Only after all steps succeed, check that each declared output is a regular file at the
+5. Only after all steps succeed, check that each declared output is a regular file at the
    specified action-relative path; otherwise `execution`. Publish each output as a blob;
    its executable flag is the owner-execute bit of the file.
-7. Append `result KEY ok` or `result KEY error CODE` to the trace, where `CODE` is `runner`,
+6. Append `result KEY ok` or `result KEY error CODE` to the trace, where `CODE` is `runner`,
    `execution`, `store` or `corrupt`. Release the scratch lock.
 
 Trace lines are written with one `write` each and end with LF. A failure of the tool never

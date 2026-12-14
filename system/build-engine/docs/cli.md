@@ -41,28 +41,40 @@ hlab-build store-create --store DIR --layout-version VERSION --algorithm ALGORIT
 A text file of lines `KEYWORD SP ARGUMENTS LF`, in any order, with no comment or blank line.
 
 ```
-build-engine-config 1
+build-engine-config 2
 eval-time-limit-ms MILLISECONDS
 eval-memory-limit-bytes BYTES
-toolchain NAME IDENTITY LAUNCHER
+toolchain-root NAME ABSOLUTE_PATH
 environment NAME VALUE
 ```
 
-- `build-engine-config 1` appears exactly once. Unknown keywords, malformed numbers and duplicate
+- `build-engine-config 2` appears exactly once. Unknown keywords, malformed numbers and duplicate
   limits, toolchain names or environment names are `config` errors.
 - Each limit may appear at most once. A missing limit is not a configuration error: evaluation
   cannot start, and the command fails with `evaluation-limit-missing` before evaluating any file.
-- `toolchain`: `NAME` as used in build files, `IDENTITY` an opaque string without spaces
-  (e.g. the pinned archive digest), `LAUNCHER` the absolute path of the executable that runs it.
+- `toolchain-root`: `NAME` as used in build files and in `WORKSPACE/toolchains.sexp`. The
+  absolute root is the rest of the line and may contain spaces. A bootstrap run is itself the
+  toolchain root. `build` and `plan` need a root for each toolchain used by the requested targets
+  or their dependencies. `evaluate` and `affected` do not open the catalog or toolchain roots.
 - `environment`: `VALUE` is the rest of the line and may contain spaces. These are the only
   variables the launcher receives.
+
+The [catalog](formats.md#toolchain-catalog) declares the launcher, pinned manifests and installed
+closure. The engine requires the declared host to match the running Linux host and the declared
+target to match the action platform. It hashes the selected closures in full on every `build`
+and `plan`, even for cache hits or pending consumers. Neither the local configuration nor the
+bootstrap supplies an identity string. Linux's base shell and utilities (such as `/bin/sh` and
+`env`) are trusted platform inputs outside the identity; host compilers are not.
 
 ## Build
 
 1. Establish watch coverage over workspace directories, excluding `.git` entries. Without
    `--declarations`, directories named `build.sexp` are not watched: their parents are covered,
    and discovery will reject them. Then discover and evaluate packages, resolve inputs and build
-   the graph. Any error stops here and no action is requested.
+   the graph. Read the root toolchain catalog with watch coverage, establish and keep coverage over
+   the selected closure members, pin files and their containing directories, then measure their
+   identities. Only the named entries of containing directories are relevant unless the directory
+   is itself in a declared `tree`. Any error stops here and no action is requested.
 2. Open the store and visit the covered targets in dependency order; ties are broken by label,
    bytewise. An invalid store instance fails before any cache lookup or execution request.
    For each target: compute the references of its inputs without storing them, compute its
@@ -72,8 +84,8 @@ environment NAME VALUE
    - **miss**: publish the inputs in the store, then request execution. An input whose published
      reference differs from the one computed for the key invalidates the attempt
      (`inputs-changed`). A provisional result is
-     validated only if no workspace event and no loss of watch coverage has occurred since
-     step 1; it is then published in the index.
+     validated only if no relevant workspace or toolchain event and no loss of watch coverage
+     occurred since coverage was established in step 1; it is then published in the index.
 3. A failed execution marks the target `failed` and every target that links it `skipped`;
    other targets continue. An invalidated attempt (`inputs-changed`, `watch-coverage-lost`)
    stops the build at once and publishes nothing for that attempt.
@@ -113,7 +125,8 @@ may leave an incomplete directory; `build` will not complete it.
 ## Other commands
 
 - `evaluate` writes the workspace's declaration bundle to `--emit` (a new file).
-- `plan` resolves without executing. For every covered target whose consumed outputs are known,
+- `plan` discovers, measures and resolves watched inputs without executing tools. For every
+  covered target whose consumed outputs are known,
   it prints `action LABEL KEY` and writes the action bytes to `DIR/PROJECT/TARGET.action`;
   otherwise it prints `pending LABEL`. `--assume-output` supplies a linked target's output, so
   its consumers can be keyed. `DIR` must not exist.
@@ -139,7 +152,8 @@ position: `error evaluation-limit-missing configuration requires both evaluation
 | `evaluation-time-limit`, `evaluation-memory-limit`, `evaluation-syntax`, `evaluation-prohibited`, `evaluation-invalid`, `evaluation-runtime` | The evaluation [codes](language.md#evaluation); the text names the build file. |
 | `graph` | Package, input or graph resolution. |
 | `execution` | A command failed, scratch could not be safely prepared, a declared output is missing, or a store operation failed for a reason other than object corruption (including failure to open an invalid store instance). |
-| `inputs-changed` | A workspace event invalidated an attempt. |
+| `toolchain` | A missing or malformed catalog, invalid toolchain selection, pin or installed closure. |
+| `inputs-changed` | A workspace or toolchain event invalidated an attempt. |
 | `watch-coverage-lost` | Watch coverage was lost; the attempt is invalid. |
 | `index-corrupt`, `store-corrupt` | Detected corruption. |
 

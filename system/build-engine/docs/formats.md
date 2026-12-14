@@ -5,14 +5,15 @@ BUILD-ADR-0002. Concatenate fields in the order shown. Integers are unsigned, fi
 little-endian. There is no padding, terminator, optional field or trailing data. A decoder
 rejects unknown tags and versions, wrong order, duplicates, truncation and unused bytes.
 
-- `str` is `length:u32 | bytes`. Strings are UTF-8, with no Unicode normalization.
+- `bstr` is `length:u32 | bytes`. A `str` is a `bstr` restricted to UTF-8, with no Unicode normalization.
 - `ref` is the 42-byte store reference: `kind:u8 | size:u64 | algorithm:u8 | digest:32 bytes`
   (see the store's [`docs/canonical.md`](../../../foundation/content-addressed-store/docs/canonical.md)). Its text form is `blob|tree|node,SIZE,b3:HEX`.
 - `list<T>` is `count:u32 | T...`. "Sorted" means strictly increasing by the unsigned bytes of
   the named field, which therefore has no duplicates.
 - Every structure starts with a header: the four ASCII bytes `HBLD`, `kind:u8`, `version:u8`.
   The current (kind, version) pairs are `(1, 2)` declaration set, `(2, 2)` declaration bundle,
-  `(3, 1)` action and `(4, 1)` index entry. Version 1 declaration sets and bundles are not accepted.
+  `(3, 1)` action, `(4, 1)` index entry and `(5, 1)` toolchain identity payload.
+  Version 1 declaration sets and bundles are not accepted.
 
 ## Declaration set
 
@@ -53,6 +54,73 @@ package  := path:str | set_length:u32 | v2 declaration set bytes
 `path` is workspace-relative and must not have a `.git` component. The workspace root package
 has the empty path.
 
+## Toolchain catalog
+
+`toolchains.sexp` is a UTF-8 file at the workspace root. Its exact first line is
+`(toolchain-catalog 1)`. It uses the build file's S-expression reader, but the following forms
+are data, never evaluated. `NAME`, component references and location tags are symbols; host,
+target and paths are quoted strings. The catalog reader has a fixed 16 MiB retained-memory
+ceiling, independent of the limits for evaluation.
+
+```scheme
+(component NAME
+  (members (file "PATH") (tree "DIR") ...)
+  (pins (pin "WORKSPACE-PATH" "INSTALLED-SNAPSHOT-PATH") ...))
+
+(toolchain NAME
+  (host "HOST") (target "TARGET") (location bound) ; or relocatable
+  (launcher "PATH") (uses COMPONENT ...)
+  (members (file "PATH") (tree "DIR") ...)
+  (pins (pin "WORKSPACE-PATH" "INSTALLED-SNAPSHOT-PATH") ...))
+```
+
+Each field is required and unique, in any order; a list field may be explicitly empty.
+Names are lower-case kebab-case as for projects. Component and toolchain names are unique in their
+respective namespaces. `uses` names distinct components, which may be declared later in the file.
+A component contributes its members and pins directly to the toolchain. Duplicate and overlapping
+member declarations and duplicate pin paths on either side are errors, including after composition.
+Host and target tokens contain only ASCII letters, digits, `_`, `-` and `.`. Linux host tokens
+are the machine architecture followed by `-linux` (for example `x86_64-linux`).
+
+Every declared path is relative, without empty, `.` or `..` components. Only a pin manifest on
+the workspace side is relative to the workspace; all other paths are relative to the configured
+toolchain root. The root is resolved to its canonical absolute path before use. Manifest paths
+have the form `bootstrap/pins/PIN/MANIFEST.sha256`. Both copies must be regular files and byte-for-byte
+equal. A manifest is a 64-digit lowercase hexadecimal SHA-256 digest, two ASCII spaces, an archive
+basename and a final LF. The basename excludes whitespace in the bootstrap's pin format (ASCII
+space, tab and CR), NUL, slash, backslash, `.` and `..`; it is at most 255 bytes. These manifests
+record installed pins; the archives need not be present and the installed files are independently hashed.
+
+`file` selects one regular file or symlink; `tree` selects a directory and every entry below it,
+including empty directories, dotfiles and symlinks. No pattern is expanded and nothing is implicitly
+excluded. Missing paths, special files, and symlinks in ancestors of declared paths are refused;
+a `tree` does not follow symlinks. A symlink's raw target must resolve without leaving the
+root, through measured members or their containing directories, to a measured member. Dangling
+links and cycles are errors. Absolute targets are allowed only for `bound` toolchains and must
+start at the canonical root. The launcher must be a measured, executable regular file.
+
+## Toolchain identity
+
+The identity is `b3:` followed by 64 lowercase hex digits. The digest is BLAKE3-256 of
+`homelab-build-toolchain-identity` followed by one `0x00` byte, then the payload below.
+
+```
+header(5, 1) | name:str | host:str | target:str | launcher:str | location
+             | pins:list<pin> | members:list<member>
+location := 1:u8 | canonical_absolute_root:bstr    (bound)
+          | 2:u8                                  (relocatable)
+pin      := workspace_manifest:str | installed_snapshot:str | basename:str | digest:32 bytes
+member   := path:bstr | data
+data     := 1:u8 | mode:u32 | ref                 (regular file; ref kind is blob)
+          | 2:u8 | mode:u32                       (directory)
+          | 3:u8 | raw_target:bstr                (symlink)
+```
+
+Pins are sorted by workspace manifest path and members by full root-relative path, both bytewise.
+The pin digest is the 32 bytes decoded from the SHA-256 manifest. The mode contains the file
+permission bits masked with octal `0777`; time, ownership and inode numbering are not encoded.
+Component names and catalog formatting are not encoded: only the expanded closure is relevant.
+
 ## Action
 
 The canonical description of one resolved operation. The build engine computes its key from these bytes
@@ -75,7 +143,7 @@ The Rust backend lowers a resolved target as follows:
 |---|---|
 | `command` | `1` rlib (rust-library), `2` staticlib (rust-staticlib), `3` bin (rust-binary), `4` test (rust-test) |
 | `toolchain` | The target's toolchain name. |
-| `toolchain_identity` | The identity given for that toolchain by the configuration. |
+| `toolchain_identity` | The measured [toolchain identity](#toolchain-identity), formatted as `b3:HEX`. |
 | `runner` | Blob reference of the bytes of the toolchain's launcher file. |
 | `platform`, `edition`, `optimize`, `crate`, `flags`, `root` | From the declaration. |
 | `features`, `cfgs` | From the declaration, each list sorted bytewise and encoded even when empty. |
@@ -130,20 +198,33 @@ INDEX/tmp/                    in-progress publications
 
 ## Known-answer vectors
 
-[`tests/vectors/`](../tests/vectors/) holds a workspace, a configuration template, a launcher
-file and `expected.tsv`: for each target, its label, the action bytes in hex and the key.
-They were computed with an encoder independent of the build engine, and BLAKE3 from the store's test tool.
+[`tests/vectors/`](../tests/vectors/) holds a workspace, a fixture catalog and closure,
+and `expected.tsv`: for each target, its label, the action bytes in hex and the key.
+[`encode.pl`](../tests/vectors/encode.pl), independent of the build engine, packs the fields
+directly and sends the bytes to the store's `cas-test-tool hash-blob` for BLAKE3:
+
+```sh
+perl system/build-engine/tests/vectors/encode.pl /absolute/path/to/cas-test-tool
+```
+
+The `rust` toolchain is relocatable, on `x86_64-linux` for `x86_64-unknown-linux-gnu`.
+Its pin names `bootstrap/pins/vector/payload.sha256`, `snapshot.sha256`, `payload.tar.xz`,
+and digest bytes `00 01 … 1f`. The sorted members are `launcher.sh` (0755),
+`payload` (0755), `payload/.git` (0644, the four bytes `dot\n`), `payload/alias`
+(symlink with target `.git`) and `payload/empty` (0755). The identity is
+`b3:001cde2e7a5d7b403171d7fd02d09cf8a4a16919a85b91fa76ec9d84246d2950`.
+
 Replay with `hlab-build plan`, supplying the outputs of `vectors:lib` (the blob `abcd`) and
 `vectors:stat` (the blob `efgh`); see [the test runner](../tests/vectors/check.sh).
 
-`vectors:lib`, key `ea7c73d9c988d02bc81b025f4160ce554ff5a51246314d14dd451b61903309b7`:
+`vectors:lib`, key `1306a1b515a4b52cacda8bf11c37edf99d2a7dc3dc2e894fb5b63ccefe95ff63`:
 
 | Field | Bytes |
 |---|---|
 | `header` | `48424c440301` |
 | `command` | `01` |
 | `toolchain` | `0400000072757374` |
-| `toolchain_identity` | `0c00000072757374632d312e39352e30` |
+| `toolchain_identity` | `4300000062333a30303163646532653761356437623430333137316437666430326430396366386134613136393139613835623931666137366563396438343234366432393530` |
 | `runner` | `013700000000000000018075d20e654a3f9543a460900288be87592a0aebae296e1580689f062db17ece` |
 | `platform` | `180000007838365f36342d756e6b6e6f776e2d6c696e75782d676e75` |
 | `edition` | `0400000032303234` |
