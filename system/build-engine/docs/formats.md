@@ -15,7 +15,7 @@ rejects unknown tags and versions, wrong order, duplicates, truncation and unuse
 
 ## Declaration set
 
-What evaluating one `BUILD` file produces.
+What evaluating one `build.sexp` file produces.
 
 ```
 header(1) | project:str | targets:list<target>        targets sorted by name

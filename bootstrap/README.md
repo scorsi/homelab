@@ -40,7 +40,7 @@ The [build engine's verification commands](../system/build-engine/README.md#buil
 compile their own test executables; the bootstrap does not run them.
 
 `bootstrap/tests/build-replay.sh "$work"` replays the chain from a clean checkout on a restricted
-`PATH`, checks containment, and has the produced `hlab-build` evaluate the checkout's build files.
+`PATH`, checks containment, and has the produced `hlab-build` evaluate the checkout's `build.sexp` files.
 
 ## Fetch one toolchain
 

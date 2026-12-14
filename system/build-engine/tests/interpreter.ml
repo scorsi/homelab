@@ -5,9 +5,10 @@ let source text = header ^ text
 let time = Some 4000.
 let memory = Some (128. *. 1024. *. 1024.)
 
-let expect code text time memory =
+let expect ?message:expected_message code text time memory =
   match Evaluator.interpret text time memory with
-  | exception Budget.Error (actual, message) when code = actual && message <> "" -> ()
+  | exception Budget.Error (actual, message) when code = actual &&
+      Option.fold ~none:(message <> "") ~some:(String.equal message) expected_message -> ()
   | exception Budget.Error (actual, message) ->
       failwith (Printf.sprintf "wanted %s, received %s (%s): %s" code actual message text)
   | _ -> failwith (Printf.sprintf "expected %s: %s" code text)
@@ -40,10 +41,14 @@ let () =
      "(eval '(+ 1 2))"; {|(if #f (load "x") #f)|};
      "(module a base 3)"; "(project (f 3))"];
   List.iter (fun text -> expect "syntax" (source text) time memory)
-    ["#reader base 1"; "#lang other"; "#.(current-seconds)"; "#~"; "("; "\xff";
+    ["#reader base 1"; "#lang other"; "#.(current-seconds)"; "#~"; "(";
      "#1=(a . #1#)"; "#(a)"; "#&1"; "#\\x"; {|#rx"a"|}; "(a . b)";
      "(#%app + 1 2)"; "[+ 1 2]"; "{+ 1 2}"; "#true"; "#x42"; "#e1.1"; "+inf.0";
      {|(project "\q")|}; {|(project "\u006f")|}];
+  expect ~message:"the build file is not UTF-8" "syntax" (source "\xff") time memory;
+  List.iter (fun text ->
+      expect ~message:"unexpected end of the build file" "syntax" (source text) time memory)
+    ["'"; "\""];
   expect "syntax" "(build-language 2)\n(project \"store\")" time memory;
   expect "syntax" "(build-language 1) \n(project \"store\")" time memory;
   List.iter (fun text -> expect "runtime" (source text) time memory)

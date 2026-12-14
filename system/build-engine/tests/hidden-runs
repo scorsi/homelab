@@ -23,7 +23,7 @@ vectors=$here/vectors
 umask 077
 work=$(mktemp -d "$root/hidden-runs.XXXXXXXX")
 cp -R "$vectors/workspace" "$work/workspace"
-mv "$work/workspace/vectors/BUILD.in" "$work/workspace/vectors/BUILD"
+mv "$work/workspace/vectors/build.sexp.in" "$work/workspace/vectors/build.sexp"
 chmod 755 "$work/workspace/vectors/tool.sh"
 cp "$vectors/launcher" "$work/launcher"
 sed "s|@LAUNCHER@|$work/launcher|" "$vectors/config.in" > "$work/config"

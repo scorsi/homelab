@@ -38,7 +38,7 @@ CAMLprim value dn_watch_add(value fd, value directory, value path) {
 }
 
 CAMLprim value dn_open_regular(value path) {
-    /* A discovered BUILD can be replaced while coverage is being checked.
+    /* A discovered build file can be replaced while coverage is being checked.
        Never read a final symlink or block opening a substituted FIFO. */
     int fd = open(String_val(path), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0) caml_uerror("open", path);

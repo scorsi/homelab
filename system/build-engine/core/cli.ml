@@ -10,7 +10,7 @@ let run args =
   | Evaluate ->
       let dir = root "workspace" and emit = get "emit" in
       must_be_new emit;
-      let declarations = Discovery.evaluate cfg dir (Discovery.scan dir) in
+      let declarations = Discovery.evaluate cfg dir (Discovery.scan ~discover_manifests:true dir) in
       ignore (Graph.packages declarations);
       new_file emit (Formats.encode_bundle declarations);
       0
@@ -23,7 +23,8 @@ let run args =
       0
   | Affected ->
       let base_dir = root "base" and head_dir = root "head" in
-      let base = Discovery.scan base_dir and head = Discovery.scan head_dir in
+      let scan = Discovery.scan ~discover_manifests:true in
+      let base = scan base_dir and head = scan head_dir in
       match Discovery.evaluate_all cfg [base_dir, base; head_dir, head] with
       | [a; b] ->
           let base = Graph.resolve cfg base_dir base a and head = Graph.resolve cfg head_dir head b in

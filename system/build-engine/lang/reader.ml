@@ -7,7 +7,7 @@ type datum =
 type t = { source : string; mutable position : int; budget : Budget.t }
 
 let start budget source =
-  if not (String.is_valid_utf_8 source) then syntax "BUILD is not UTF-8";
+  if not (String.is_valid_utf_8 source) then syntax "the build file is not UTF-8";
   let header = "(build-language 1)" in
   let length = Option.value ~default:(String.length source) (String.index_opt source '\n') in
   if length <> String.length header || not (String.starts_with ~prefix:header source) then
@@ -18,7 +18,7 @@ let eof r = r.position = String.length r.source
 let at r = r.source.[r.position]
 let take r =
   tick r.budget;
-  if eof r then syntax "unexpected end of BUILD";
+  if eof r then syntax "unexpected end of the build file";
   let c = at r in
   r.position <- r.position + 1;
   c
@@ -115,7 +115,7 @@ let rec skip r =
 
 and read r =
   skip r;
-  if eof r then syntax "unexpected end of BUILD";
+  if eof r then syntax "unexpected end of the build file";
   match at r with
   | '(' ->
       ignore (take r);

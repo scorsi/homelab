@@ -1,7 +1,7 @@
 # build-engine
 
-The homelab's build language, target graph and build command, `hlab-build`. It interprets build
-files, plans actions, executes them and reuses validated results (BUILD-ADR-0001 to -0003).
+The homelab's build language, target graph and build command, `hlab-build`. It interprets
+`build.sexp` files, plans actions, executes them and reuses validated results (BUILD-ADR-0001 to -0003).
 Content is stored in the [content-addressed store](../../foundation/content-addressed-store/README.md).
 
 - [`docs/language.md`](docs/language.md): build files and their restricted evaluation.
@@ -54,7 +54,7 @@ which must be outside both the checkout and `RUN`.
 
 ## Implementation
 
-`lang/` reads and lexically checks BUILD data, evaluates it with a monotonic
+`lang/` reads and lexically checks build file data, evaluates it with a monotonic
 deadline and retained-heap limit, and encodes declarations. `core/` resolves
 the graph and prepares canonical actions. `execution.ml` runs actions on the
 engine's single thread using `Unix.create_process_env` and returns provisional

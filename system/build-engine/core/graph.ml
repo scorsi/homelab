@@ -6,7 +6,7 @@ let packages declarations =
   let _, packages = List.fold_left (fun (projects, packages) (relative, bytes) ->
       let project, targets =
         try Formats.declaration bytes with Formats.Invalid msg ->
-          fail "graph" "%s: %s" (path relative "BUILD") msg
+          fail "graph" "%s: %s" (path relative Discovery.manifest_name) msg
       in
       if Set.mem project projects then fail "graph" "duplicate project %s" project;
       Set.add project projects, Map.add relative (project, targets) packages)
@@ -81,7 +81,7 @@ let covered graph labels =
 let read_bundle file = Discovery.graph_io (fun () -> Formats.bundle (read file))
 
 let load cfg root declarations =
-  let tree = Discovery.scan root in
+  let tree = Discovery.scan ~discover_manifests:(Option.is_none declarations) root in
   let declarations = match declarations with
     | None -> Discovery.evaluate cfg root tree
     | Some file -> read_bundle file
@@ -96,7 +96,7 @@ let load_watched ~before_read cfg root declarations =
   | Some _ -> load cfg root declarations
   | None ->
       let declarations = Discovery.evaluate_paths ~before_read cfg root (Discovery.discover_paths root) in
-      resolve cfg root (Discovery.scan root) declarations
+      resolve cfg root (Discovery.scan ~discover_manifests:false root) declarations
 
 let hash input =
   try Store.hash_file input with Store.Error (_, msg) -> fail "graph" "%s: %s" input msg

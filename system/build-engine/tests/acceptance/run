@@ -71,7 +71,7 @@ start() {
             tar -xf "$root/checkout.tar" -C "$c/ws"
         else
             cp -R "$here/fixtures/$fixture/." "$c/ws/"
-            find "$c/ws" -name BUILD.in -exec sh -c 'for f do mv "$f" "${f%.in}"; done' sh {} +
+            find "$c/ws" -name build.sexp.in -exec sh -c 'for f do mv "$f" "${f%.in}"; done' sh {} +
         fi
     done
     "$store_tool" create "$c/store" 1 b3 none
@@ -144,7 +144,7 @@ same_report() {
 }
 
 store_dir() { echo "$c/ws/foundation/content-addressed-store"; }
-# The flags below are those of foundation/content-addressed-store/BUILD.
+# The flags below are those of foundation/content-addressed-store/build.sexp.
 store_lib_oracle() {
     reproduce "$(store_dir)" $(cd "$(store_dir)" && ls src/*.rs) -- \
         --edition=2024 --crate-name=content_addressed_store --crate-type=staticlib "--target=$target" -Copt-level=2 \
@@ -198,7 +198,7 @@ case_store() {
     check 'test input changed: content-addressed-store:test executed' verb b3 executed content-addressed-store:test
     check 'test input changed: content-addressed-store:build not recompiled' verb b3 hit content-addressed-store:build
 
-    printf '; a comment only\n' >> "$(store_dir)/BUILD"
+    printf '; a comment only\n' >> "$(store_dir)/build.sexp"
     build b4 content-addressed-store:build content-addressed-store:test
     check 'comment changed: success' status b4 0
     check 'comment changed: no request' nreq b4 0
@@ -251,14 +251,65 @@ case_store_layout() {
 case_neighbours() {
     start neighbours store
     engine e1 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/clean.bundle"
-    mkdir -p "$(store_dir)/cache"
-    printf '(project "other")' > "$(store_dir)/BUILD.orig"
-    printf '(project "other")' > "$(store_dir)/BUILD~"
-    printf 'not a build file' > "$(store_dir)/cache/BUILD.bin"
+    mkdir -p "$(store_dir)/cache" "$(store_dir)/.git/build.sexp" "$c/outside" "$c/ws/mixed" "$c/ws/upper"
+    printf '(project "other")' > "$(store_dir)/build.sexp.orig"
+    printf '(project "other")' > "$(store_dir)/build.sexp~"
+    printf 'not a build file' > "$(store_dir)/cache/build.sexp.bin"
+    cp "$(store_dir)/build.sexp" "$(store_dir)/BUILD"
+    cp "$(store_dir)/build.sexp" "$(store_dir)/Build.sexp"
+    cp "$(store_dir)/build.sexp" "$c/ws/mixed/Build.sexp"
+    cp "$(store_dir)/build.sexp" "$c/ws/upper/BUILD.SEXP"
+    cp "$(store_dir)/build.sexp" "$c/outside/build.sexp"
+    ln -s "$c/outside" "$(store_dir)/linked-directory"
     engine e2 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/planted.bundle"
     check 'evaluate succeeds' status e1 0
     check 'planted neighbour files ignored' status e2 0
     check 'identical declarations' same "$c/clean.bundle" "$c/planted.bundle"
+}
+
+case_manifest_name() {
+    start manifest-name
+    engine e1 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/empty.bundle"
+    mkdir "$c/ws/p"
+    {
+        printf '(build-language 1)\n(project "p")\n'
+        link_target old rust-library BUILD ''
+    } > "$c/ws/p/BUILD"
+    engine e2 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/planted.bundle"
+    check 'evaluate succeeds on an empty workspace' status e1 0
+    check 'evaluate succeeds with BUILD only' status e2 0
+    check 'BUILD alone adds no package' same "$c/empty.bundle" "$c/planted.bundle"
+
+    cp "$c/ws/p/BUILD" "$c/ws/p/build.sexp"
+    engine p1 plan --config "$c/config" --workspace "$c/ws" --emit-actions "$c/p1.actions" p:old
+    check 'BUILD can be selected as a regular input' status p1 0
+    check 'target using BUILD as its source has an action' test -n "$(key p1 action p:old)"
+}
+
+case_manifest_kind() {
+    for kind in symlink directory fifo; do
+        start "manifest-$kind" producer
+        mkdir "$c/ws/bad"
+        manifest=$c/ws/bad/build.sexp
+        case "$kind" in
+            symlink) ln -s ../chain/build.sexp "$manifest" ;;
+            directory) mkdir "$manifest" ;;
+            fifo) mkfifo "$manifest" ;;
+        esac
+
+        engine e1 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/bad.bundle"
+        engine p1 plan --config "$c/config" --workspace "$c/ws" --emit-actions "$c/p1.actions" chain:other
+        engine a1 affected --config "$c/config" --base "$c/ws" --head "$c/ws"
+        build b1 chain:other
+        for attempt in e1 p1 a1 b1; do
+            check "$attempt rejects the $kind" status "$attempt" 1
+            check "$attempt reports a graph error naming the $kind" \
+                grep -qxF "error graph $manifest: build file is not a regular file" "$c/$attempt.err"
+        done
+        check 'invalid manifest: no bundle emitted' test ! -e "$c/bad.bundle"
+        check 'invalid manifest: no plan emitted' test ! -e "$c/p1.actions"
+        check 'invalid manifest: no request' nreq b1 0
+    done
 }
 
 # ---------------------------------------------------------------- producer and runner
@@ -314,7 +365,7 @@ case_nested() {
     mkdir "$c/head"
     cp -R "$c/ws/." "$c/head/"
     cp -R "$here/fixtures/nested/head-overlay/." "$c/head/"
-    mv "$c/head/p/lib/sub/BUILD.in" "$c/head/p/lib/sub/BUILD"
+    mv "$c/head/p/lib/sub/build.sexp.in" "$c/head/p/lib/sub/build.sexp"
     engine a1 affected --config "$c/config" --base "$c/ws" --head "$c/head"
     printf 'affected p:app\naffected p:lib\naffected sub:extra\n' > "$c/expected-affected"
     check 'affected succeeds' status a1 0
@@ -345,7 +396,7 @@ link_build() { # DEP_RULE USER_RULE: a package "l" where l:user links l:dep
         printf '(build-language 1)\n(project "l")\n'
         link_target dep "$1" dep.rs ''
         link_target user "$2" main.rs '":dep"'
-    } > "$c/ws/l/BUILD"
+    } > "$c/ws/l/build.sexp"
     printf 'pub fn dep() {}\n' > "$c/ws/l/dep.rs"
     printf 'fn main() {}\n' > "$c/ws/l/main.rs"
 }
@@ -440,7 +491,7 @@ bad_build() { # NAME BODY: a package "bad" declaring one target, then BODY
         printf ' #:platform "%s" #:edition "2024" #:optimize "0" #:crate "bad_x" #:flags (quote ())' "$target"
         printf ' #:root "x.rs" #:srcs (list "x.rs") #:links (quote ()))\n'
         printf '%s\n' "$1"
-    } > "$c/ws/bad/BUILD"
+    } > "$c/ws/bad/build.sexp"
     printf 'pub fn x() {}\n' > "$c/ws/bad/x.rs"
 }
 evaluation_fails() { # TAG CODE
@@ -488,11 +539,11 @@ case_language() {
     evaluation_fails b evaluation-syntax
     start other-language
     bad_build ''
-    sed -i '1s/.*/#lang other/' "$c/ws/bad/BUILD"
+    sed -i '1s/.*/#lang other/' "$c/ws/bad/build.sexp"
     evaluation_fails b evaluation-syntax
     start missing-field
     bad_build ''
-    sed -i 's/ #:crate "bad_x"//' "$c/ws/bad/BUILD"
+    sed -i 's/ #:crate "bad_x"//' "$c/ws/bad/build.sexp"
     evaluation_fails b evaluation-invalid
 }
 
@@ -506,7 +557,7 @@ case_vectors() {
     fi
 }
 
-all='vectors store store-layout neighbours producer nested links failure live crash limits language'
+all='vectors store store-layout neighbours manifest-name manifest-kind producer nested links failure live crash limits language'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in

@@ -8,7 +8,7 @@ umask 077
 mkdir -p -- "$2"
 work=$(mktemp -d "$(realpath -- "$2")/vectors.XXXXXXXX")
 cp -R "$here/workspace" "$work/workspace"
-mv "$work/workspace/vectors/BUILD.in" "$work/workspace/vectors/BUILD"
+mv "$work/workspace/vectors/build.sexp.in" "$work/workspace/vectors/build.sexp"
 chmod 755 "$work/workspace/vectors/tool.sh"
 cp "$here/launcher" "$work/launcher"
 sed "s|@LAUNCHER@|$work/launcher|" "$here/config.in" > "$work/config"

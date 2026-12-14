@@ -16,6 +16,7 @@ all preceding bytes. The library needs neither an executable nor a service.
 
 ## Build and check
 
+[`build.sexp`](build.sexp) declares the store's targets for `hlab-build`.
 There are no third-party crates. On x86_64 Linux, fetch the pinned Rust and Zig with
 `bootstrap/tools/fetch.sh "$work" rust-x86_64-linux zig-x86_64-linux` (see
 [the bootstrap](../../bootstrap/README.md)); the printed run directory provides `rust/run.sh`,

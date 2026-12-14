@@ -12,7 +12,7 @@ system/build-engine/tests/acceptance/run BUILD_ENGINE RUSTC RUN STORE_TOOL WORK 
 `BUILD_ENGINE` is the `hlab-build` executable, `RUSTC` the Rust compiler, `RUN` a bootstrap run providing the
 pinned `zig cc` and `glibc-runtime/env` (the linker), `STORE_TOOL` the store's `cas-test-tool`, and `WORK` a
 directory outside the checkout. Every path is absolute. The store cases use `git archive HEAD` of this checkout as the
-workspace, so uncommitted changes are not tested. Fixture build files are stored as `BUILD.in`
+workspace, so uncommitted changes are not tested. Fixture build files are stored as `build.sexp.in`
 so that the repository's own workspace never discovers them.
 
 | Case | Checks | Source |
@@ -20,7 +20,9 @@ so that the repository's own workspace never discovers them.
 | `vectors` | Action bytes and keys equal the [known-answer vectors](../vectors/). | BUILD-ADR-0002 |
 | `store` | Empty caches: `content-addressed-store:build` and `content-addressed-store:test` both requested; the static library equals an independent build and the test report an independent run; outputs readable through the store; failing host `rustc` and `cc` first on `PATH` never run. Unchanged rerun: zero requests, outputs restored. Test input changed: only `content-addressed-store:test` runs. Build file comment changed: zero requests. Output removed from the store: only `content-addressed-store:build` runs. Output corrupted: `store-corrupt`, zero requests. Index entry corrupted: `index-corrupt`, zero requests. | Criteria 2, 3; BUILD-ADR-0001, -0002; [execution](../../docs/execution.md) |
 | `store-layout` | With a warm action cache, removing `objects/blob` produces an `execution` error while opening the store, no cache hit and no launcher request. | CONTENT-ADDRESSED-STORE-ADR-0002; BUILD-ADR-0002 |
-| `neighbours` | Other files planted beside a build file leave the evaluated bundle unchanged. | BUILD-ADR-0001 |
+| `neighbours` | Other files planted beside a build file (including `BUILD` and case variants of `build.sexp`), `.git` entries and linked directories leave the evaluated bundle unchanged. | BUILD-ADR-0001 |
+| `manifest-name` | `BUILD` alone adds no package to the evaluated bundle; a target can still select it as an input. | [Build language](../../docs/language.md#resolution-by-the-core) |
+| `manifest-kind` | A symlink, directory or FIFO named `build.sexp` is a `graph` error naming the path for `evaluate`, `plan`, `affected` and `build`; no bundle or plan is emitted and no action is requested. | [Build language](../../docs/language.md#resolution-by-the-core) |
 | `producer` | A producer changed without changing its output runs alone; its consumer and an independent target are reused. A hit stores no input; the next miss stores it before running. Changing the runner requests every action. | Criteria 3, 4 |
 | `nested` | A nested package around an unchanged source: `affected` lists exactly `p:app`, `p:lib`, `sub:extra`. Adding a matching source keeps the bundle and changes the resolved key. | Criterion 4; BUILD-ADR-0001 |
 | `links` | Each rule may link only what the build language allows: forbidden links are `graph` errors with no request, allowed ones build. | [Build language](../../docs/language.md) |

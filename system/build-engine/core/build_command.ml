@@ -93,9 +93,10 @@ let run args cfg root get =
   let store_dir = external_path "store" and index_dir = external_path "index" in
   let scratch = external_path "scratch" and trace = external_path "trace" and out = external_path "out" in
   must_be_new out;
-  Watch.with_coverage root (fun watch ->
+  let declarations = Map.find_opt "declarations" args.options in
+  Watch.with_coverage ~discover_manifests:(Option.is_none declarations) root (fun watch ->
       let nodes =
-        try Graph.load_watched ~before_read:watch.add_file cfg root (Map.find_opt "declarations" args.options)
+        try Graph.load_watched ~before_read:watch.add_file cfg root declarations
             |> fun graph -> Graph.covered graph args.labels
         with Error _ as cause -> watch.check (); raise cause
       in

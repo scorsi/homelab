@@ -20,7 +20,7 @@ hlab-build affected --config FILE --base DIR --head DIR
   targets as `OUT/PROJECT/TARGET/OUTPUT`.
 - Store, index, scratch, trace and output paths must lie outside the workspace.
 - `--declarations`: a [declaration bundle](formats.md#declaration-bundle) used instead of
-  discovering and evaluating `BUILD` files (core-only runs). Inputs still come from the workspace.
+  discovering and evaluating `build.sexp` files (core-only runs). Inputs still come from the workspace.
 - A `LABEL` is `PROJECT:TARGET`. The build covers the requested targets and, transitively,
   the targets they link.
 
@@ -47,9 +47,10 @@ environment NAME VALUE
 
 ## Build
 
-1. Establish watch coverage over every directory of the workspace (excluding `.git`), then
-   discover and evaluate packages, resolve inputs and build the graph. Any error stops here and
-   no action is requested.
+1. Establish watch coverage over workspace directories, excluding `.git` entries. Without
+   `--declarations`, directories named `build.sexp` are not watched: their parents are covered,
+   and discovery will reject them. Then discover and evaluate packages, resolve inputs and build
+   the graph. Any error stops here and no action is requested.
 2. Open the store and visit the covered targets in dependency order; ties are broken by label,
    bytewise. An invalid store instance fails before any cache lookup or execution request.
    For each target: compute the references of its inputs without storing them, compute its

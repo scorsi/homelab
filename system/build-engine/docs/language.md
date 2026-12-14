@@ -1,7 +1,7 @@
 # Build language, version 1
 
-This is the build file contract of BUILD-ADR-0001. A package is a directory that contains a
-file named `BUILD`. The build engine reads that source itself and interprets it, with explicit limits.
+This is the build file contract of BUILD-ADR-0001. The build engine reads and interprets each
+package's `build.sexp` file itself, with explicit limits.
 Evaluation produces one [declaration set](formats.md#declaration-set) or an error; an error
 contributes no declarations.
 
@@ -13,7 +13,7 @@ contributes no declarations.
   numbers: decimal integers, fractions `N/D` and decimal reals. `'`, `` ` `` and `,` abbreviate
   `quote`, `quasiquote` and `unquote`. Comments are `;` to end of line, `#;` before a datum and
   `#| |#`. Any other syntax, including `#reader` and `#lang` directives, radix or exactness
-  prefixes, vectors and graph notation, is a `syntax` error. Files beside `BUILD` are never read.
+  prefixes, vectors and graph notation, is a `syntax` error. Evaluation does not read other files.
 - Top-level forms are evaluated in order in a fresh namespace that contains only the bindings
   below. Every other identifier is `prohibited`, which leaves no way to reach I/O, the clock,
   randomness, other files or the build engine's own interfaces.
@@ -97,9 +97,11 @@ set bytes or an error code with a message.
 
 The build engine resolves the declarations against the workspace, outside the evaluation:
 
-- **Packages**: every directory with a regular file named `BUILD`, excluding entries named
-  `.git`. Symbolic links to directories are not followed. A project name declared twice is an
-  error.
+- **Packages**: a package is a directory containing a regular file named exactly `build.sexp`.
+  Discovery excludes entries named `.git` and does not follow symbolic links. An entry named
+  `build.sexp` that is a symbolic link, directory or any other non-regular file is a `graph` error
+  naming the path. Other names, including case variants, are ordinary entries and do not mark
+  packages. A project name declared twice is an error.
 - **Inputs**: each literal path must name a regular file of the package. Each glob is matched
   against the package's regular files, excluding every subdirectory that is itself a package.
   Matching nothing is allowed. A symbolic link or special file selected by a path or pattern is
