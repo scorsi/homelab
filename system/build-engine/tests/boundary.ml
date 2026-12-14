@@ -309,6 +309,110 @@ let synthetic_plan work =
   assert (not (Sys.file_exists invalid));
   report "PASS synthetic backend supplies schemas, validated exports and one action without execution"
 
+let synthetic_execution work =
+  let open Declaration in
+  let outcome = field "outcome" (Text (Enum ["success"; "failure"])) in
+  let schemas = [schema ~rule:"two-step" [Field outcome]] in
+  let exports _ : Artifact.spec list =
+    List.map (fun name -> {Artifact.name; kind = Log; role = name; abi = None; executable = false})
+      ["first"; "second"]
+  in
+  let select _ : Rule.selection = {toolchain = "script"; sources = []; dependencies = []} in
+  let check _ ~sources dependencies =
+    if sources = [] && dependencies = [] then Ok () else Error "two-step takes no inputs"
+  in
+  let action (ctx : Rule.context) decl ~inputs:_ ~consumed:_ ~exports : Action.operation =
+    let outcome = Option.get (get decl outcome) in
+    let canonical = String.concat "\000" ["test-two-step"; Cas_ref.text ctx.runner; outcome] in
+    let outputs = List.map2 (fun spec path -> spec, path) exports ["out/seed"; "out/result"] in
+    {canonical; trace_name = "two-step"; outputs;
+     steps = [
+       {program = Launcher; argv = ["write"; outcome]; cwd = "work"; stdin = Null;
+        stdout = "out/seed"; stderr = "first-errors"};
+       {program = Launcher; argv = ["read"; outcome]; cwd = "out"; stdin = From_file "out/seed";
+        stdout = "out/result"; stderr = "second-errors"};
+     ]}
+  in
+  let backend : Rule.t = {schemas; select; exports; check; action} in
+  let registry, backends = checked (Rule.register [backend]) in
+  let workspace = work / "two-step-workspace" and launcher = work / "two-step-launcher" in
+  let store_dir = work / "store" and scratch_dir = work / "two-step-scratch" in
+  Unix.mkdir workspace 0o700;
+  new_file (workspace / "build.sexp") {|(build-language 1)
+(project "synthetic")
+(two-step "good" #:outcome "success")
+(two-step "bad" #:outcome "failure")
+|};
+  new_file launcher {|#!/bin/sh
+set -eu
+case "$1" in
+    write)
+        case "$(pwd -P)" in */action/work) ;; *) exit 91;; esac
+        if IFS= read -r unexpected; then exit 92; fi
+        printf 'first diagnostic\n' >&2
+        printf 'written by the first step: %s\n' "$2"
+        ;;
+    read)
+        case "$(pwd -P)" in */action/out) ;; *) exit 93;; esac
+        IFS= read -r line
+        printf 'read by the second step: %s\n' "$line"
+        if [ "$2" = failure ]; then
+            printf 'second diagnostic prefix\n%65536ssecond diagnostic\n' '' >&2
+            exit 37
+        fi
+        ;;
+    *) exit 94;;
+esac
+|};
+  Unix.chmod launcher 0o700;
+  let cfg_file = work / "two-step-config" in
+  new_file cfg_file ("build-engine-config 1\neval-time-limit-ms 4000\n" ^
+                     "eval-memory-limit-bytes 134217728\ntoolchain script two-step-test " ^ launcher ^ "\n");
+  let cfg = Config.read cfg_file in
+  let graph = Graph.load registry backends cfg workspace None in
+  (* Keep the trace out of the scratch directory and its ancestors. *)
+  let trace_dir = work / "two-step-traces" in
+  Unix.mkdir trace_dir 0o700;
+  let trace = trace_dir / "trace" in
+  let check_paths () =
+    Build_paths.check_scratch "execution" scratch_dir ["store", store_dir; "workspace", workspace] trace
+  in
+  Scratch.with_directory ~check_paths scratch_dir (fun scratch ->
+      Store.with_store store_dir (fun store ->
+          let run label =
+            let node = List.hd (Graph.covered graph [label]) in
+            let launcher, action = Plan.prepare cfg Graph.hash node Map.empty in
+            let key = Action.key (Action.encode action) in
+            Action_key.hex key, Execution.run ~store ~scratch ~trace ~launcher ~key action
+          in
+          let first outcome = "written by the first step: " ^ outcome ^ "\n" in
+          let second outcome = "read by the second step: " ^ first outcome in
+          let failed_key, failure = run "synthetic:bad" in
+          (match failure with
+           | Error {code = Execution.Execution; message} ->
+               let last = "second diagnostic\n" in
+               assert (message = "exited with status 37\n" ^ String.make (65536 - String.length last) ' ' ^ last)
+           | _ -> failwith "expected the second step to fail");
+          List.iter (fun (path, expected) ->
+              let file = scratch_dir / "action/out" / path in
+              assert (read file = expected);
+              assert (not (Store.contains store (Store.hash_file file))))
+            ["seed", first "failure"; "result", second "failure"];
+          let success_key, success = run "synthetic:good" in
+          (match success with
+           | Ok ["first", false, first_ref; "second", false, second_ref] ->
+               List.iter (fun (name, reference, expected) ->
+                   let restored = work / name in
+                   Store.materialize store reference restored false;
+                   assert (read restored = expected))
+                 ["two-step-first", first_ref, first "success"; "two-step-second", second_ref, second "success"]
+           | Error err -> failwith err.message
+           | Ok _ -> failwith "expected both declared outputs");
+          assert (read trace =
+                  Printf.sprintf "request %s two-step\nresult %s error execution\nrequest %s two-step\nresult %s ok\n"
+                    failed_key failed_key success_key success_key)));
+  report "PASS synthetic backend executes two ordered steps, reports the failing step's stderr and publishes nothing on failure"
+
 let units vectors =
   List.iter (fun (glob, p, expected) ->
       assert (Glob.glob_matches (components glob) (components p) = expected))
@@ -337,4 +441,5 @@ let () =
   rust_declarations ();
   units Sys.argv.(4);
   synthetic_plan Sys.argv.(1);
+  synthetic_execution Sys.argv.(1);
   boundary Sys.argv.(1) Sys.argv.(2) Sys.argv.(3)
