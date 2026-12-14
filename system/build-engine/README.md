@@ -1,7 +1,7 @@
 # build-engine
 
 The homelab's build language, target graph and build command, `hlab-build`. It interprets build
-files, plans actions, executes them and reuses validated results (BUILD-ENGINE-ADR-0001 to -0003).
+files, plans actions, executes them and reuses validated results (BUILD-ADR-0001 to -0003).
 Content is stored in the [content-addressed store](../../foundation/content-addressed-store/README.md).
 
 - [`docs/language.md`](docs/language.md): build files and their restricted evaluation.

@@ -18,7 +18,7 @@ The owner talks with agents in French; everything written into the repository is
   **`milestones`**, checked out as the worktree `milestones/`, which `main` also ignores. Read its
   `README.md` and `AGENTS.md` before working on a milestone.
 - Before changing a project, read every **accepted** `HOMELAB-ADR-*` and the accepted ADRs of the
-  project's owner prefix (e.g. `BUILD-ENGINE-ADR-*`), plus those of any project whose contract you consume.
+  project's owner prefix (e.g. `BUILD-ADR-*`), plus those of any project whose contract you consume.
 - An ADR written by an agent is never accepted until the owner accepts it. Do not change an accepted
   decision to make an implementation easier: report the divergence, explain it, and propose a new ADR.
 - `passation-locale/` is the owner's private framing material, ignored by Git. Read it only when the

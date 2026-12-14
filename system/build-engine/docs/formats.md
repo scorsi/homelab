@@ -1,7 +1,7 @@
 # Formats, version 1
 
-Byte layouts of the build engine. They apply BUILD-ENGINE-ADR-0001 and
-BUILD-ENGINE-ADR-0002. Concatenate fields in the order shown. Integers are unsigned, fixed-width and
+Byte layouts of the build engine. They apply BUILD-ADR-0001 and
+BUILD-ADR-0002. Concatenate fields in the order shown. Integers are unsigned, fixed-width and
 little-endian. There is no padding, terminator, optional field or trailing data. A decoder
 rejects unknown tags and versions, wrong order, duplicates, truncation and unused bytes.
 
@@ -87,7 +87,7 @@ has a different id.
 
 ## Index entry
 
-The action index maps an action key to a validated result (BUILD-ENGINE-ADR-0002).
+The action index maps an action key to a validated result (BUILD-ADR-0002).
 
 ```
 header(4) | key:32 bytes | outputs:list<result> | checksum:32 bytes

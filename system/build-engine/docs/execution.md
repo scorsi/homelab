@@ -3,7 +3,7 @@
 How the build engine runs one action once it has missed in the action index. The action bytes are those
 of [formats](formats.md#action); execution uses exactly what they describe. Inputs, consumed
 files and outputs go through the store ([`hlab-cas.h`](../../../foundation/content-addressed-store/include/hlab-cas.h)).
-The result is provisional until the build validates it (BUILD-ENGINE-ADR-0002).
+The result is provisional until the build validates it (BUILD-ADR-0002).
 
 ## Steps
 

@@ -17,17 +17,17 @@ so that the repository's own workspace never discovers them.
 
 | Case | Checks | Source |
 |---|---|---|
-| `vectors` | Action bytes and keys equal the [known-answer vectors](../vectors/). | BUILD-ENGINE-ADR-0002 |
-| `store` | Empty caches: `content-addressed-store:build` and `content-addressed-store:test` both requested; the static library equals an independent build and the test report an independent run; outputs readable through the store; failing host `rustc` and `cc` first on `PATH` never run. Unchanged rerun: zero requests, outputs restored. Test input changed: only `content-addressed-store:test` runs. Build file comment changed: zero requests. Output removed from the store: only `content-addressed-store:build` runs. Output corrupted: `store-corrupt`. Index entry corrupted: `index-corrupt`, zero requests. | Criteria 2, 3; BUILD-ENGINE-ADR-0001, -0002; [execution](../../docs/execution.md) |
-| `neighbours` | Other files planted beside a build file leave the evaluated bundle unchanged. | BUILD-ENGINE-ADR-0001 |
+| `vectors` | Action bytes and keys equal the [known-answer vectors](../vectors/). | BUILD-ADR-0002 |
+| `store` | Empty caches: `content-addressed-store:build` and `content-addressed-store:test` both requested; the static library equals an independent build and the test report an independent run; outputs readable through the store; failing host `rustc` and `cc` first on `PATH` never run. Unchanged rerun: zero requests, outputs restored. Test input changed: only `content-addressed-store:test` runs. Build file comment changed: zero requests. Output removed from the store: only `content-addressed-store:build` runs. Output corrupted: `store-corrupt`. Index entry corrupted: `index-corrupt`, zero requests. | Criteria 2, 3; BUILD-ADR-0001, -0002; [execution](../../docs/execution.md) |
+| `neighbours` | Other files planted beside a build file leave the evaluated bundle unchanged. | BUILD-ADR-0001 |
 | `producer` | A producer changed without changing its output runs alone; its consumer and an independent target are reused. A hit stores no input; the next miss stores it before running. Changing the runner requests every action. | Criteria 3, 4 |
-| `nested` | A nested package around an unchanged source: `affected` lists exactly `p:app`, `p:lib`, `sub:extra`. Adding a matching source keeps the bundle and changes the resolved key. | Criterion 4; BUILD-ENGINE-ADR-0001 |
+| `nested` | A nested package around an unchanged source: `affected` lists exactly `p:app`, `p:lib`, `sub:extra`. Adding a matching source keeps the bundle and changes the resolved key. | Criterion 4; BUILD-ADR-0001 |
 | `links` | Each rule may link only what the build language allows: forbidden links are `graph` errors with no request, allowed ones build. | [Build language](../../docs/language.md) |
 | `failure` | In one process: a failing compilation, its dependent skipped, then a successful action. | [execution](../../docs/execution.md) |
-| `live` | A watched file changes during an execution, or coverage is lost: the build fails, the attempt is rejected, its output stays in the store, and a retry requests the action again and succeeds. | Criterion 5; BUILD-ENGINE-ADR-0002 |
-| `crash` | Killed after each publication step: a later build hits only a renamed entry, otherwise runs again, and always returns the independently built output. | BUILD-ENGINE-ADR-0002 |
-| `limits` | Each limit omitted; time exceeded; memory exceeded after a declaration: the right error, no request, no bundle. | BUILD-ENGINE-ADR-0001 |
-| `language` | `require`, file I/O, the clock and `eval` are prohibited; iterating a glob is a runtime error; reader extensions and a wrong first line are syntax errors; a missing keyword is invalid. | BUILD-ENGINE-ADR-0001 |
+| `live` | A watched file changes during an execution, or coverage is lost: the build fails, the attempt is rejected, its output stays in the store, and a retry requests the action again and succeeds. | Criterion 5; BUILD-ADR-0002 |
+| `crash` | Killed after each publication step: a later build hits only a renamed entry, otherwise runs again, and always returns the independently built output. | BUILD-ADR-0002 |
+| `limits` | Each limit omitted; time exceeded; memory exceeded after a declaration: the right error, no request, no bundle. | BUILD-ADR-0001 |
+| `language` | `require`, file I/O, the clock and `eval` are prohibited; iterating a glob is a runtime error; reader extensions and a wrong first line are syntax errors; a missing keyword is invalid. | BUILD-ADR-0001 |
 
 A failure prints `FAIL CASE: CHECK`. The evidence directory keeps each command's output, error,
 status, the engine's trace and the launcher log.

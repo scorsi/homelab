@@ -1,6 +1,6 @@
 # Build language, version 1
 
-This is the build file contract of BUILD-ENGINE-ADR-0001. A package is a directory that contains a
+This is the build file contract of BUILD-ADR-0001. A package is a directory that contains a
 file named `BUILD`. The build engine reads that source itself and interprets it, with explicit limits.
 Evaluation produces one [declaration set](formats.md#declaration-set) or an error; an error
 contributes no declarations.
