@@ -1,8 +1,8 @@
 use super::layout::{HEADER, Location, Store, classify, parent_of};
 use super::linux::{self, random_name, regular, regular_without_links, rename_noreplace};
 use super::object::{self, Kind, Object, Ref};
-use super::{Hasher, hex};
-use std::collections::{BTreeMap, BTreeSet};
+use super::verify::inspect;
+use super::Hasher;
 use std::ffi::CString;
 use std::fmt;
 use std::fs::{self, File, OpenOptions, Permissions};
@@ -45,7 +45,7 @@ pub(super) type Result<T> = std::result::Result<T, Error>;
 
 pub(super) fn sync_dir(path: &Path) -> io::Result<()> { publication_io!(Step::DirSync(path.to_owned()), linux::sync_dir(path)) }
 
-fn pump(mut input: impl Read, mut consume: impl FnMut(&[u8]) -> Result<()>) -> Result<(u64, super::Digest)> {
+pub(super) fn pump(mut input: impl Read, mut consume: impl FnMut(&[u8]) -> Result<()>) -> Result<(u64, super::Digest)> {
     let mut buffer = [0; BUF_SIZE];
     let mut count = 0u64;
     let mut hash = Hasher::new();
@@ -102,34 +102,6 @@ impl Drop for Temp {
     }
 }
 
-fn inspect(mut file: &File, r: Ref, mut sink: impl Write) -> Result<Option<Object>> {
-    if file.metadata()?.len().checked_sub(HEADER.len() as u64) != Some(r.size)
-        || r.size > object::max_size(r.kind)
-    { return Err(Error::Corrupt(r)); }
-    let mut header = [0; HEADER.len()];
-    if let Err(e) = file.read_exact(&mut header) {
-        return Err(if e.kind() == ErrorKind::UnexpectedEof { Error::Corrupt(r) } else { e.into() });
-    }
-    if header != HEADER { return Err(Error::Corrupt(r)); }
-    let mut structured = Vec::new();
-    let (n, digest) = pump(file.take(r.size.saturating_add(1)), |bytes| {
-        if r.kind != Kind::Blob {
-            structured.try_reserve(bytes.len()).map_err(|_| Error::Memory)?;
-            structured.extend_from_slice(bytes);
-        }
-        sink.write_all(bytes)?;
-        Ok(())
-    })?;
-    if n != r.size || digest != r.digest { return Err(Error::Corrupt(r)); }
-    if r.kind == Kind::Blob { return Ok(None); }
-    object::decode(r.kind, &structured).map(Some).ok_or(Error::Corrupt(r))
-}
-
-fn invalid_reference_path(error: &Error) -> bool {
-    matches!(error, Error::Missing(_) | Error::Corrupt(_))
-        || matches!(error, Error::Io(e) if e.kind() == ErrorKind::NotADirectory || e.raw_os_error() == Some(40))
-}
-
 impl Store {
     fn sync_location(&self, loc: &Location) -> Result<()> {
         // A competing repairer may not yet have synced the preserved inode.
@@ -141,23 +113,12 @@ impl Store {
         Ok(())
     }
 
-    fn require(&self, r: Ref, durable: bool) -> Result<()> {
-        let loc = self.locate(r, false)?;
-        let file = regular(&loc.path).map_err(|e| classify(r, e))?;
-        inspect(&file, r, io::sink())?;
-        if durable {
-            self.sync_location(&loc)?;
-            sync_dir(&self.root.join("tmp"))?;
-        }
+    fn require_durable(&self, r: Ref) -> Result<()> {
+        // Keep the verified file open through the directory syncs.
+        let (loc, _file) = self.require(r)?;
+        self.sync_location(&loc)?;
+        sync_dir(&self.root.join("tmp"))?;
         Ok(())
-    }
-
-    pub fn contains(&self, r: Ref) -> Result<bool> {
-        match self.require(r, false) {
-            Ok(()) => Ok(true),
-            Err(Error::Missing(_)) => Ok(false),
-            Err(e) => Err(e),
-        }
     }
 
     pub fn put_object(&self, object: &Object) -> Result<Ref> {
@@ -169,7 +130,7 @@ impl Store {
         let expected = Ref::identify(kind, bytes);
         if kind != Kind::Blob {
             let object = object::decode(kind, bytes).ok_or(Error::Invalid("invalid canonical object"))?;
-            for child in object.children() { self.require(child, true)?; }
+            for child in object.children() { self.require_durable(child)?; }
         }
         self.publish(kind, bytes, Some(expected))
     }
@@ -182,7 +143,7 @@ impl Store {
         self.publish(Kind::Blob, input, None)
     }
 
-    fn quarantine(&self, loc: &Location, r: Ref, inode: u64, notify: bool) -> Result<bool> {
+    pub(super) fn quarantine(&self, loc: &Location, r: Ref, inode: u64, notify: bool) -> Result<bool> {
         let q = self.root.join("quarantine");
         let dest = q.join(format!("{}-{}-{inode:032x}", r.kind.name(), r.id()));
         let cstr = |p: &Path| CString::new(p.as_os_str().as_bytes()).map_err(|_| Error::Invalid("NUL in store path"));
@@ -234,26 +195,6 @@ impl Store {
         Ok(r)
     }
 
-    /// Bytes delivered to a writer before a failure must be discarded.
-    pub fn read_stream(&self, r: Ref, writer: impl Write) -> Result<()> {
-        let loc = self.locate(r, false)?;
-        let f = regular(&loc.path).map_err(|e| classify(r, e))?;
-        inspect(&f, r, writer)?;
-        Ok(())
-    }
-
-    pub(super) fn structured(&self, r: Ref) -> Result<Object> {
-        let loc = self.locate(r, false)?;
-        let f = regular(&loc.path).map_err(|e| classify(r, e))?;
-        inspect(&f, r, io::sink())?.ok_or(Error::Invalid("expected a structured object"))
-    }
-
-    pub fn read(&self, r: Ref) -> Result<Vec<u8>> {
-        let mut bytes = Vec::new();
-        self.read_stream(r, &mut bytes)?;
-        Ok(bytes)
-    }
-
     pub fn materialize_blob(&self, r: Ref, path: &Path, mode: u32) -> Result<()> {
         if r.kind != Kind::Blob { return Err(Error::Invalid("expected a blob")); }
         match fs::symlink_metadata(path) {
@@ -269,103 +210,6 @@ impl Store {
         Ok(())
     }
 
-    pub fn closure(&self, root: Ref) -> Result<Vec<Ref>> {
-        let mut refs = vec![root];
-        let mut sizes = BTreeMap::from([(root.digest, root.size)]);
-        let mut seen = BTreeSet::from([root]);
-        let mut i = 0;
-        while let Some(&r) = refs.get(i) {
-            i += 1;
-            if r.kind == Kind::Blob { continue; }
-            for child in self.structured(r)?.children() {
-                let size = sizes.entry(child.digest).or_insert(child.size);
-                if *size != child.size { return Err(Error::Invalid("conflicting sizes for an object ID")); }
-                if seen.insert(child) { refs.push(child); }
-            }
-        }
-        Ok(refs)
-    }
-
-    pub fn verify(&self, repair: bool, mut out: impl Write) -> Result<()> {
-        let mut temporary = false;
-        let mut bad = false;
-        for file in fs::read_dir(self.root.join("tmp"))? {
-            temporary = true;
-            writeln!(out, "temporary: tmp/{}", file?.file_name().to_string_lossy())?;
-        }
-        let mut seen = BTreeSet::new();
-        for kind_dir in fs::read_dir(self.root.join("objects"))? {
-            let kind_dir = kind_dir?;
-            let kname = kind_dir.file_name();
-            let kind = kname.to_str().and_then(Kind::parse);
-            let is_dir = kind_dir.file_type()?.is_dir();
-            let Some(kind) = kind.filter(|_| is_dir) else {
-                bad = true;
-                writeln!(out, "invalid path: objects/{}", kname.to_string_lossy())?;
-                continue;
-            };
-            seen.insert(kind);
-            for shard in fs::read_dir(kind_dir.path())? {
-                let shard = shard?;
-                let shard_name = shard.file_name();
-                let raw = shard_name.as_bytes();
-                if raw.len() != 2 || !raw.iter().all(|&b| object::hex_byte(b).is_some()) || !shard.file_type()?.is_dir() {
-                    bad = true;
-                    writeln!(out, "invalid path: {}/{}", kind.name(), shard_name.to_string_lossy())?;
-                    continue;
-                }
-                let mut quarantine = Vec::new();
-                for entry in fs::read_dir(shard.path())? {
-                    let entry = entry?;
-                    let name = entry.file_name();
-                    let digest = name.to_str().and_then(object::parse_id);
-                    let is_file = entry.file_type()?.is_file();
-                    let Some(digest) = digest.filter(|d| hex(&d[..1]).as_bytes() == raw && is_file) else {
-                        bad = true;
-                        writeln!(out, "invalid path: {}", entry.path().display())?;
-                        continue;
-                    };
-                    let file = match regular(&entry.path()) {
-                        Ok(f) => f,
-                        Err(e) if e.kind() == ErrorKind::NotFound => continue, // Concurrent quarantine.
-                        Err(e) => return Err(e.into()),
-                    };
-                    let stat = file.metadata()?;
-                    let r = Ref { kind, size: stat.len().saturating_sub(HEADER.len() as u64), digest };
-                    match inspect(&file, r, io::sink()) {
-                        Ok(Some(object)) => for child in object.children() {
-                            match self.require(child, false) {
-                                Ok(()) => {}
-                                Err(e) if invalid_reference_path(&e) => {
-                                    bad = true;
-                                    writeln!(out, "{e} (referenced by {r})")?;
-                                }
-                                Err(e) => return Err(e),
-                            }
-                        },
-                        Ok(None) => {}
-                        Err(e @ Error::Corrupt(_)) => {
-                            bad = true;
-                            writeln!(out, "{e}")?;
-                            if repair { quarantine.push((r, stat.ino(), entry.path())); }
-                        }
-                        Err(e) => return Err(e),
-                    }
-                }
-                for (r, inode, path) in quarantine {
-                    let loc = Location { kind: kind_dir.path(), shard: shard.path(), path };
-                    if self.quarantine(&loc, r, inode, false)? { writeln!(out, "quarantined: {r}")?; }
-                }
-            }
-        }
-        for kind in Kind::ALL {
-            if !seen.contains(&kind) {
-                bad = true;
-                writeln!(out, "missing directory: objects/{}", kind.name())?;
-            }
-        }
-        if bad { Err(Error::Integrity) } else if temporary { Err(Error::Temporary) } else { Ok(()) }
-    }
 }
 
 // In a release build this expands to the original I/O expression, with

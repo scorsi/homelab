@@ -91,7 +91,7 @@ file and the directories `objects`, `objects/{blob,tree,node}`, `tmp` and
   writer. Structured reads buffer canonical bytes to validate syntax; individual
   reads do not traverse children. `contains(reference)` verifies a present object
   and returns `false` for an absent object. A missing kind directory is an I/O
-  error, not an absent object.
+  error, not an absent object. See [`src/verify.rs`](../src/verify.rs) for reads and closure traversal.
 - `Error::Corrupt(reference)` and `Error::Missing(reference)` identify the requested
   object without reconstructing an id from suspect bytes. I/O and memory errors
   are separate. Publication calls the optional `on_quarantine(reference)` callback
@@ -102,7 +102,7 @@ file and the directories `objects`, `objects/{blob,tree,node}`, `tmp` and
   A bad child does not quarantine its parent; invalid names and unexpected entries
   are reported, not moved. A run finding integrity issues returns `Error::Integrity`
   even if it quarantined all bad copies. A run finding only temporary leftovers
-  lists `temporary: tmp/<name>` and returns `Error::Temporary`.
+  lists `temporary: tmp/<name>` and returns `Error::Temporary`. See [`src/verify.rs`](../src/verify.rs).
 
 The [C ABI](../include/hlab-cas.h) exposes the subset used by non-Rust consumers.
 The library uses Linux, glibc and procfs for reopening pinned inodes, but no

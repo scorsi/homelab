@@ -5,6 +5,7 @@ mod layout;
 mod linux;
 pub mod object;
 mod store;
+mod verify;
 
 pub use blake3::{Digest, Hasher, hash};
 pub use layout::Store;
