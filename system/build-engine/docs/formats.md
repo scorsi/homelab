@@ -55,7 +55,8 @@ has the empty path.
 ## Action
 
 The canonical description of one resolved operation. The build engine computes its key from these bytes
-and [executes](execution.md) exactly what they describe.
+and [executes](execution.md) exactly what they describe. The Rust backend owns this transitional
+v1 encoding; the planner and action index treat the canonical bytes as opaque.
 
 ```
 header(3, 1) | command:u8 | toolchain:str | toolchain_identity:str | runner:ref | platform:str
@@ -66,7 +67,7 @@ file     := path:str | executable:u8 | ref            sorted by path; ref kind i
 variable := name:str | value:str                      sorted by name
 ```
 
-Built from a resolved target as follows:
+The Rust backend lowers a resolved target as follows:
 
 | Field | Value |
 |---|---|
@@ -117,10 +118,11 @@ INDEX/tmp/                    in-progress publications
   fsync `entries/HH` and, if it was created, `entries/`. Replacing an existing entry for the
   same key is allowed.
 - **Lookup**: no entry is a miss. An entry that fails to decode, whose checksum differs or whose
-  key differs from its file name is an `index-corrupt` error naming the file, never a miss.
+  key differs from its file name is an `index-corrupt` error naming the file, never a miss. The
+  output names must match the backend's promised exports, or lookup reports the same error.
   Otherwise each output must be present in the store instance: a missing object is a miss
   (the action runs again and its new entry replaces this one); a corrupt object is a
-  `store-corrupt` error.
+  `store-corrupt` error. A hit binds the recorded files to their [artifact specifications](rules.md).
 - Files in `tmp/` are never read as entries.
 
 ## Known-answer vectors

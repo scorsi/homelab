@@ -5,6 +5,7 @@ The homelab's build language, target graph and build command, `hlab-build`. It i
 Content is stored in the [content-addressed store](../../foundation/content-addressed-store/README.md).
 
 - [`docs/language.md`](docs/language.md): build files and their restricted evaluation.
+- [`docs/rules.md`](docs/rules.md): the contract between rule backends and the engine.
 - [`docs/formats.md`](docs/formats.md): declarations, actions, action keys and the action index.
 - [`docs/execution.md`](docs/execution.md): how an action runs.
 - [`docs/cli.md`](docs/cli.md): the command line.
@@ -29,7 +30,7 @@ in `RUN/build-engine/lib`. `evaluate` and `plan` do not need the checkout that s
 the engine's sources. Planning hashes the configured launcher file; only building executes it.
 
 The project's `build` script is only for the `--language-tests` and `--boundary` test modes.
-The interpreter checks link only the language modules, without the Rust registry or engine core.
+The interpreter checks link only the language modules, without any rule backend or engine core.
 The full suite also needs the store's archive
 from the bootstrap run and its `cas-test-tool` from the
 [store's verification build](../../foundation/content-addressed-store/README.md).
@@ -58,8 +59,9 @@ which must be outside both the checkout and `RUN`.
 
 `lang/` reads build file data, evaluates it with a supplied clock and retained-heap limit, and
 validates and encodes declarations. Its bundle decoder uses the same schemas as evaluation.
-`core/` supplies the Rust rule registry, resolves the graph and prepares canonical actions.
-`execution.ml` runs actions on the
+The CLI registers the Rust backend, which supplies the schemas, artifact specifications, rule
+checks, arguments and v1 action bytes. The engine resolves the graph and plans through the
+[backend contract](docs/rules.md). `execution.ml` runs actions on the
 engine's single thread using `Unix.create_process_env` and returns provisional
 outputs. The build command validates workspace watches before publishing a
 result. `native/` binds the store's C ABI and the Linux filesystem and clock
