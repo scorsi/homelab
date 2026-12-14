@@ -18,7 +18,7 @@ service exists. Naming, ownership and lifecycle rules are set by
 | [HOMELAB-ADR-0006](./HOMELAB-ADR-0006-bootstrap.md) | Bootstrap of the repository and offline recovery | accepted | structural |
 | [HOMELAB-ADR-0007](./HOMELAB-ADR-0007-secrets-principles.md) | Secrets — principles | accepted | structural |
 | [HOMELAB-ADR-0008](./HOMELAB-ADR-0008-definition-of-done.md) | Definition of Done for milestones | accepted | structural |
-| [HOMELAB-ADR-0009](./HOMELAB-ADR-0009-third-party-source-dependencies.md) | Third-party source dependencies | proposed | structural |
+| [HOMELAB-ADR-0009](./HOMELAB-ADR-0009-third-party-source-dependencies.md) | Third-party source dependencies | accepted | structural |
 | [CONTENT-ADDRESSED-STORE-ADR-0001](./CONTENT-ADDRESSED-STORE-ADR-0001-object-model.md) | Object model, identity and canonical encoding | accepted | architectural |
 | [CONTENT-ADDRESSED-STORE-ADR-0002](./CONTENT-ADDRESSED-STORE-ADR-0002-durability-and-integrity.md) | On-disk instance, durability and integrity | accepted | architectural |
 | [CONTENT-ADDRESSED-STORE-ADR-0003](./CONTENT-ADDRESSED-STORE-ADR-0003-c-abi.md) | C ABI for non-Rust consumers | accepted | architectural |
@@ -46,3 +46,4 @@ Decisions too small for an ADR. Each entry records its date, owner and source.
 | 2026-12-14 | BUILD | The `build` product has five sibling projects in `system/`: `build-engine` (library providing rule and artifact contracts, graph, planning, cache, execution and validation), `build-cli` (assembles components and the user interface and produces the installed `hlab-build` binary), `build-lang` (pure build-language reader and evaluator with quotas and diagnostics, testable without a store or Rust compiler), and the OCaml libraries `build-rules-rust` and `build-rules-ocaml` (translate Rust and OCaml declarations, respectively, into artifacts and actions). Backends depend on a contract; the cache and executor do not depend on concrete backends; the CLI assembles implementations explicitly, with no dynamic plugins or anticipatory `build-common` project. | Owner, 2026-12-14 |
 | 2026-12-14 | BUILD | Build files are named `build.sexp` and discovered by exact name; their first form names the dialect and its version. | Owner, 2026-12-14 |
 | 2026-12-14 | BUILD | A change to the build-file format, its name included, needs no compatibility path: the build engine reads only the current name and version, and earlier revisions are not interpreted. | Owner, 2026-12-14 |
+| 2026-12-14 | HOMELAB | Third-party pins reuse the bootstrap pin format: an ordered list of archive URLs and a SHA-256 manifest. Fetching them needs the network, like the routine bootstrap; offline rebuilding is left to the recovery exercise (HOMELAB-ADR-0006). | Owner, 2026-12-14 |

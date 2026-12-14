@@ -1,11 +1,11 @@
 ---
 id: HOMELAB-ADR-0009
 title: Third-party source dependencies
-status: proposed
+status: accepted
 importance: structural
 owner: HOMELAB
 created: 2026-12-14
-accepted:
+accepted: 2026-12-14
 supersedes: []
 superseded-by:
 related: [HOMELAB-ADR-0002, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0006, BUILD-ADR-0001, BUILD-ADR-0002, BUILD-ADR-0003]
