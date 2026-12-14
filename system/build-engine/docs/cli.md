@@ -109,6 +109,12 @@ entry, so an interrupted publication still leaves it in the report.
 Errors are written to standard error as `error CODE TEXT`. Exit status `0` is success, `1` a
 build or evaluation failure, `2` a `usage` or `config` error.
 
+For a located evaluation error the exact format is `error evaluation-CODE PATH:LINE:COLUMN:
+message`, on one line. The line and byte column are 1-based; LF starts a new line. If a
+file-wide error has no position (for example `time-limit` or `memory-limit`), the format is
+`error evaluation-CODE PATH: message`. A missing configuration limit has no build file or
+position: `error evaluation-limit-missing configuration requires both evaluation limits`.
+
 | Code | When |
 |---|---|
 | `usage`, `config` | Command line or configuration. |

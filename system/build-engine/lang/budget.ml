@@ -1,16 +1,24 @@
 (* The native interpreter is single-threaded. Only the current file's retained
    OCaml allocations count against its memory limit. Allocation counters let
    constant-space computation take the inexpensive path between collections. *)
-exception Error of string * string
-let fail code msg = raise (Error (code, msg))
+type position = {line : int; column : int}
+exception Error of string * string * position option
+let fail ?position code msg = raise (Error (code, msg, position))
 
 let missing msg = fail "limit-missing" msg
 let time_limit () = fail "time-limit" "evaluation exceeded its time limit"
 let memory_limit () = fail "memory-limit" "evaluation exceeded its memory limit"
-let syntax msg = fail "syntax" msg
-let prohibited name = fail "prohibited" ("unbound build identifier: " ^ name)
-let invalid msg = fail "invalid" msg
-let runtime msg = fail "runtime" msg
+let syntax ?position msg = fail ?position "syntax" msg
+let prohibited ~position name = fail ~position "prohibited" ("unbound build identifier: " ^ name)
+let invalid ?position msg = fail ?position "invalid" msg
+let runtime ?position msg = fail ?position "runtime" msg
+
+(* Attribute a failing operation without replacing a more specific position or
+   attributing a resource exhaustion to an arbitrary datum. *)
+let at position fn =
+  try fn () with
+  | Error (("syntax" | "prohibited" | "invalid" | "runtime") as code, msg, None) ->
+      fail ~position code msg
 
 type t = {
   deadline : float;

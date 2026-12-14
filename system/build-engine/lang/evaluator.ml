@@ -11,7 +11,7 @@ let primitives =
    "map"; "filter"; "foldl"; "string-append"; "string=?"; "symbol->string"; "number->string";
    "+"; "-"; "*"; "<"; ">"; "="; "equal?"] @ Declarations.names
 
-let bad name = runtime (name ^ ": wrong number or type of arguments")
+let bad ?position name = runtime ?position (name ^ ": wrong number or type of arguments")
 let proper budget name value =
   match to_list budget value with Some xs -> xs | None -> bad name
 let number primitive v = match observable v with Number n -> n | _ -> bad primitive
@@ -23,15 +23,18 @@ let compare_chain f = function
       let rec loop a = function [] -> true | b :: rest -> f a b && loop b rest in
       loop a rest
 
-let rec eval budget declarations env expression =
+let test_truth (test : S.expr) value = at test.position (fun () -> truth value)
+
+let rec eval budget declarations env (expression : S.expr) =
   tick budget;
   let eval_here = eval budget declarations env in
-  match expression with
+  let position = expression.position in
+  match expression.form with
   | S.Literal d -> literal budget d
   | S.Var name ->
       (match !(Map.find name env) with
        | Some value -> value
-       | None -> runtime ("binding used before initialization: " ^ name))
+       | None -> runtime ~position ("binding used before initialization: " ^ name))
   | S.Lambda (params, body) -> Closure (params, body, env)
   | S.App (callee, args) ->
       let callee = eval_here callee in
@@ -39,10 +42,10 @@ let rec eval budget declarations env expression =
           let v = eval_here expr in
           match key with None -> v :: args, keywords | Some k -> args, (k, v) :: keywords)
           ([], []) args in
-      apply budget declarations callee (List.rev rev_keywords) (List.rev rev_args)
-  | S.If (test, yes, no) -> if truth (eval_here test) then eval_here yes else eval_here no
+      apply budget declarations position callee (List.rev rev_keywords) (List.rev rev_args)
+  | S.If (test, yes, no) -> if test_truth test (eval_here test) then eval_here yes else eval_here no
   | S.Guard (sense, test, body) ->
-      if truth (eval_here test) = sense then eval_here body else Void
+      if test_truth test (eval_here test) = sense then eval_here body else Void
   | S.Begin forms ->
       let rec loop = function
         | [] -> Void
@@ -53,7 +56,7 @@ let rec eval budget declarations env expression =
       let rec loop = function
         | [] -> Boolean true
         | [last] -> eval_here last
-        | form :: rest -> if truth (eval_here form) then loop rest else Boolean false
+        | form :: rest -> if test_truth form (eval_here form) then loop rest else Boolean false
       in loop forms
   | S.Or forms ->
       let rec loop = function
@@ -61,7 +64,7 @@ let rec eval budget declarations env expression =
         | [last] -> eval_here last
         | form :: rest ->
             let value = eval_here form in
-            if truth value then value else loop rest
+            if test_truth form value then value else loop rest
       in loop forms
   | S.Cond clauses ->
       let rec loop = function
@@ -69,11 +72,11 @@ let rec eval budget declarations env expression =
         | S.Else expr :: _ -> eval_here expr
         | S.Test (test, next) :: rest ->
             let result = eval_here test in
-            if not (truth result) then loop rest else
+            if not (test_truth test result) then loop rest else
               match next with
               | S.Return -> result
               | S.Body expr -> eval_here expr
-              | S.Arrow proc -> apply budget declarations (eval_here proc) [] [result]
+              | S.Arrow proc -> apply budget declarations proc.position (eval_here proc) [] [result]
       in loop clauses
   | S.Let (recursive, bindings, body) ->
       let inner =
@@ -97,12 +100,15 @@ let rec eval budget declarations env expression =
             Pair (a, materialize b)
       in materialize tree
 
-and apply budget declarations callee keywords args =
+and apply budget declarations position callee keywords args =
   tick budget;
-  match observable callee with
+  (* Do not put an exception handler around evaluation of a closure's body:
+     an application in tail position must still be a tail call. *)
+  match at position (fun () -> observable callee) with
   | Primitive name when List.mem name Declarations.names ->
-      Declarations.apply budget declarations name keywords args
-  | Primitive name when keywords = [] -> primitive budget declarations name args
+      at position (fun () -> Declarations.apply budget declarations name keywords args)
+  | Primitive name when keywords = [] ->
+      at position (fun () -> primitive budget declarations position name args)
   | Closure (params, body, captured) when keywords = [] ->
       let rec bind env names args =
         match names, args with
@@ -112,16 +118,16 @@ and apply budget declarations callee keywords args =
             (match params.S.rest, args with
              | None, [] -> env
              | Some name, args -> Map.add name (ref (Some (make_list budget args))) env
-             | None, _ :: _ -> bad "lambda")
-        | _ -> bad "lambda"
+             | None, _ :: _ -> bad ~position "lambda")
+        | _ -> bad ~position "lambda"
       in
       eval budget declarations (bind captured params.fixed args) body
-  | _ -> runtime "application: expected a procedure accepting these arguments"
+  | _ -> runtime ~position "application: expected a procedure accepting these arguments"
 
-and primitive budget declarations name args =
+and primitive budget declarations position name args =
   let proper = proper budget name in
   let number = number name and string = string name in
-  let call proc args = apply budget declarations proc [] args in
+  let call proc args = apply budget declarations position proc [] args in
   let rec append = function
     | [] -> Nil
     | [last] -> last
@@ -197,27 +203,28 @@ let interpret ~read time memory =
     let env = List.fold_left (fun env name -> Map.add name (ref (Some (Primitive name))) env)
         (Map.singleton "null" (ref (Some Nil))) primitives in
     let scope = Set.of_list ("null" :: primitives) in
-    let rec top (scope, env as state) form =
-      match form with
-      | R.Pair (R.Symbol "define", _) when not (Set.mem "define" scope) ->
-          let name, rhs = S.definition budget form in
+    let rec top (scope, env as state) (form : R.datum) =
+      match form.node with
+      | R.Pair ({node = R.Symbol "define"; _}, _) when not (Set.mem "define" scope) ->
+          let (name, _), rhs = S.definition budget form in
           let scope = Set.add name scope in
           let cell = ref None in
           let env = Map.add name cell env in
           let value = eval budget declarations env (S.compile budget scope rhs) in
           cell := Some value;
           scope, env
-      | R.Pair (R.Symbol "begin", forms) when not (Set.mem "begin" scope) ->
+      | R.Pair ({node = R.Symbol "begin"; _}, forms) when not (Set.mem "begin" scope) ->
           List.fold_left top state (S.list budget forms)
-      | form ->
-          no_globs budget (eval budget declarations env (S.compile budget scope form));
+      | _ ->
+          let result = eval budget declarations env (S.compile budget scope form) in
+          at form.position (fun () -> no_globs budget result);
           state
     in
     let rec forms state =
       match R.next reader with
       | Some form -> forms (top state form)
       | None ->
-          let result = Declarations.encode budget declarations in
+          let result = at (R.position reader) (fun () -> Declarations.encode budget declarations) in
           Budget.check budget;
           result
     in forms (scope, env)

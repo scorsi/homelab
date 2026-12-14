@@ -269,6 +269,10 @@ case_neighbours() {
     check 'evaluate succeeds' status e1 0
     check 'planted neighbour files ignored' status e2 0
     check 'identical declarations' same "$c/clean.bundle" "$c/planted.bundle"
+    sed -i '2i#| a comment shifts the source locations |#' "$(store_dir)/build.sexp"
+    engine e3 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/comment.bundle"
+    check 'comment change evaluates' status e3 0
+    check 'comment change preserves identical bundle bytes' same "$c/clean.bundle" "$c/comment.bundle"
 }
 
 case_manifest_name() {
@@ -737,6 +741,8 @@ case_limits() {
     bad_build ''
     config "$c/config" "$root/launcher-a" omit-time
     evaluation_fails no-time evaluation-limit-missing
+    check 'missing configuration limit has no build file position' \
+        grep -qxF 'error evaluation-limit-missing configuration requires both evaluation limits' "$c/no-time.err"
     config "$c/config" "$root/launcher-a" omit-memory
     evaluation_fails no-memory evaluation-limit-missing
 
@@ -745,6 +751,8 @@ case_limits() {
 (spin 0)'
     config "$c/config" "$root/launcher-a" none 1000 1073741824
     evaluation_fails time evaluation-time-limit
+    check 'time limit names the build file without a position' \
+        grep -qxF "error evaluation-time-limit $c/ws/bad/build.sexp: evaluation exceeded its time limit" "$c/time.err"
 
     start limit-memory
     bad_build '(define (grow l) (grow (cons l l)))
@@ -784,6 +792,10 @@ case_language() {
     start reader-extension
     bad_build '#reader base (+ 1 2)'
     evaluation_fails b evaluation-syntax
+    for attempt in b b-eval; do
+        check "$attempt syntax diagnostic names the path, line and column" \
+            grep -qxF "error evaluation-syntax $c/ws/bad/build.sexp:4:1: unsupported reader notation" "$c/$attempt.err"
+    done
     start other-language
     bad_build ''
     sed -i '1s/.*/#lang other/' "$c/ws/bad/build.sexp"

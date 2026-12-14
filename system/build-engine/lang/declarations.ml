@@ -46,8 +46,11 @@ let declare budget state rule keywords args =
   let required = ["visibility"; "toolchain"; "platform"; "edition"; "optimize"; "crate";
                   "flags"; "root"; "srcs"; "links"] in
   let required = if rule = Rule.Binary then "output" :: required else required in
-  if List.length keywords <> List.length required ||
-     not (List.for_all (fun k -> List.mem_assoc k keywords) required) then invalid_field "target keywords";
+  List.iter (fun ((key : Syntax.keyword), _) ->
+      if not (List.mem key.name required) then
+        invalid ~position:key.position "invalid or duplicate target keywords") keywords;
+  (* The compiler has already rejected duplicate keywords. *)
+  if List.length keywords <> List.length required then invalid_field "target keywords";
   let target = match args with
     | [target] -> target
     | _ -> invalid_field "target name"
@@ -55,20 +58,23 @@ let declare budget state rule keywords args =
   if state.project = None then invalid "project must precede every target";
   let name = name budget "target name" target in
   if Hashtbl.mem state.targets name then invalid_field "target name";
-  let get = Fun.flip List.assoc keywords in
-  let visibility = enum "visibility" ["public"; "project"] (get "visibility") in
-  let toolchain = need budget "toolchain" (function Symbol s when token s -> Some s | _ -> None) (get "toolchain") in
-  let platform = need budget "platform" (text token) (get "platform") in
-  let edition = need budget "edition" (text Rule.edition) (get "edition") in
-  let optimize = need budget "optimize" (text Rule.optimize) (get "optimize") in
-  let crate = need budget "crate" (text Rule.crate_name) (get "crate") in
-  let flags = items budget "flags" (need budget "flags" (text Rule.flag)) (get "flags") in
-  let root = path budget "root" (get "root") in
-  let srcs = items budget "srcs" (function Glob p -> 2, p | v -> 1, path budget "srcs" v) (get "srcs")
+  let field key decode =
+    let key, value = List.find (fun ((k : Syntax.keyword), _) -> k.name = key) keywords in
+    at key.position (fun () -> decode value)
+  in
+  let visibility = field "visibility" (enum "visibility" ["public"; "project"]) in
+  let toolchain = field "toolchain" (need budget "toolchain" (function Symbol s when token s -> Some s | _ -> None)) in
+  let platform = field "platform" (need budget "platform" (text token)) in
+  let edition = field "edition" (need budget "edition" (text Rule.edition)) in
+  let optimize = field "optimize" (need budget "optimize" (text Rule.optimize)) in
+  let crate = field "crate" (need budget "crate" (text Rule.crate_name)) in
+  let flags = field "flags" (items budget "flags" (need budget "flags" (text Rule.flag))) in
+  let root = field "root" (path budget "root") in
+  let srcs = field "srcs" (items budget "srcs" (function Glob p -> 2, p | v -> 1, path budget "srcs" v))
       |> List.sort compare in
-  let links = items budget "links" (need budget "links" (text label)) (get "links") |> List.sort String.compare in
+  let links = field "links" (items budget "links" (need budget "links" (text label))) |> List.sort String.compare in
   let binary =
-    if rule = Rule.Binary then Some (need budget "output" (text Formats.output_name) (get "output"))
+    if rule = Rule.Binary then Some (field "output" (need budget "output" (text Formats.output_name)))
     else None
   in
   let outputs = Rule.outputs rule ~crate ~binary in
@@ -86,7 +92,10 @@ let apply budget state primitive keywords args =
   | _ ->
       match List.assoc_opt primitive Rule.bindings with
       | Some rule -> declare budget state rule keywords args
-      | None -> runtime (primitive ^ ": unexpected keyword")
+      | None ->
+          match keywords with
+          | ((key : Syntax.keyword), _) :: _ -> runtime ~position:key.position (primitive ^ ": unexpected keyword")
+          | [] -> runtime (primitive ^ ": unexpected keyword")
 
 let encode budget state =
   let open Formats.Write in

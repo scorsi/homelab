@@ -8,7 +8,7 @@ type t =
   | Primitive of string
 and env = t option ref Common.Map.t
 
-let rec literal budget : Reader.datum -> t = function
+let rec literal budget (datum : Reader.datum) : t = match datum.node with
   | Symbol s -> Symbol s | Keyword s -> Keyword s | String s -> String s
   | Number n -> Number n | Boolean b -> Boolean b | Nil -> Nil
   | Pair (a, b) ->

@@ -15,12 +15,16 @@ let reader ?(chunk = max_int) text =
 
 let interpret text = Evaluator.interpret ~read:(reader text)
 
-let expect ?message:expected_message code text time memory =
+let expect ?message:expected_message ?position code text time memory =
   match interpret text time memory with
-  | exception Budget.Error (actual, message) when code = actual &&
-      Option.fold ~none:(message <> "") ~some:(String.equal message) expected_message -> ()
-  | exception Budget.Error (actual, message) ->
-      failwith (Printf.sprintf "wanted %s, received %s (%s): %s" code actual message text)
+  | exception Budget.Error (actual, message, pos) ->
+      let coordinates = Option.map (fun (p : Budget.position) -> p.line, p.column) pos in
+      let show = function None -> "unlocated" | Some (line, col) -> Printf.sprintf "%d:%d" line col in
+      if code <> actual ||
+         not (Option.fold ~none:(message <> "") ~some:(String.equal message) expected_message) ||
+         not (Option.fold ~none:true ~some:(Option.equal (=) coordinates) position) then
+        failwith (Printf.sprintf "wanted %s (%s), received %s (%s: %s): %s"
+                    code (show (Option.join position)) actual (show coordinates) message text)
   | _ -> failwith (Printf.sprintf "expected %s: %s" code text)
 
 let project text expected =
@@ -42,7 +46,7 @@ let read_limits good =
   assert (tiny (source good) = bytes);
   assert (tiny (source ("\xe2\x80\x83" ^ good ^ " ; caf\xc3\xa9")) = bytes);
   (match tiny (source (good ^ " ; \xc3(")) with
-   | exception Budget.Error ("syntax", "the build file is not UTF-8") -> ()
+   | exception Budget.Error ("syntax", "the build file is not UTF-8", Some {line = 2; column = 18}) -> ()
    | _ -> failwith "expected a syntax error for invalid UTF-8 split between reads");
 
   let limit = 65_536 in
@@ -54,7 +58,7 @@ let read_limits good =
     n
   in
   (match Evaluator.interpret ~read time (Some (float limit)) with
-   | exception Budget.Error ("memory-limit", _) -> assert (0 < !delivered && !delivered <= limit + 1)
+   | exception Budget.Error ("memory-limit", _, None) -> assert (0 < !delivered && !delivered <= limit + 1)
    | _ -> failwith "expected a memory limit while reading an oversized source");
 
   let calls = ref 0 in
@@ -66,15 +70,29 @@ let read_limits good =
     slow buf pos len
   in
   (match Evaluator.interpret ~read (Some 250.) memory with
-   | exception Budget.Error ("time-limit", _) -> assert (!calls = 1)
+   | exception Budget.Error ("time-limit", _, None) -> assert (!calls = 1)
    | _ -> failwith "expected a time limit after the first slow read");
   assert (project good "ok" = bytes)
 
+let diagnostics () =
+  let at line col code text = expect ~position:(Some (line, col)) code (source text) time memory in
+  at 3 10 "syntax" "; comment before an unterminated string\n(project \"unfinished";
+  at 3 17 "prohibited" "(project \"p\")\n  (if #f (list (forbidden)) #t)";
+  at 4 3 "invalid" "(project \"p\")\n(rust-test \"x\"\n  #:unknown null)";
+  at 4 3 "invalid" "(project \"p\")\n(rust-test \"x\" #:visibility 'public\n  #:visibility 'project)";
+  at 3 3 "runtime" "(project \"p\")\n  (length (glob \"*.rs\"))";
+  at 2 15 "runtime" "(define (f x) (car x))\n(f null)";
+  at 2 10 "prohibited" "\"é🙂\" forbidden";
+  at 4 14 "prohibited" " ; line comment\n#| multi\n #| é |# |# forbidden";
+  at 3 4 "syntax" "; a line\n   #| unclosed";
+  at 2 4 "syntax" "é \xff";
+  at 3 1 "invalid" "; no project\n"
+
 let () =
   let good = {|(project "ok")|} in
-  expect "limit-missing" "not even read" None memory;
-  expect "limit-missing" "not even read" time None;
-  expect "invalid" (source good) (Some 0.) memory;
+  expect ~position:None "limit-missing" "not even read" None memory;
+  expect ~position:None "limit-missing" "not even read" time None;
+  expect ~position:None "invalid" (source good) (Some 0.) memory;
   expect "invalid" (source good) time (Some (-1.));
   expect "time-limit" (source (good ^ "\n(define (spin) (spin)) (spin)")) (Some 1500.) memory;
   (* Each tail call retains one new pair. Give this finite amount of growth
@@ -83,6 +101,7 @@ let () =
     (Some 600_000.) (Some (32. *. 1024. *. 1024.));
   assert (project good "ok" = Common.unhex "48424c440101020000006f6b00000000");
   read_limits good;
+  diagnostics ();
   List.iter (fun text -> expect "prohibited" (source (good ^ "\n" ^ text)) time memory)
     ["(require base)"; {|(open-input-file "x")|}; "(current-seconds)";
      "(eval '(+ 1 2))"; {|(if #f (load "x") #f)|};
@@ -154,4 +173,4 @@ let () =
       (not (= 9007199254740993 9007199254740992.0))
       (string=? "one") (< 1))
     "ok" "bad"))|} "ok");
-  Common.report "PASS interpreter syntax, bounded reads, error codes, limit recovery and computation"
+  Common.report "PASS interpreter syntax, bounded reads, located diagnostics, limit recovery and computation"

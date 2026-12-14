@@ -72,7 +72,7 @@ converted, and using it anywhere except in `#:srcs` is a `runtime` error.
 ## Evaluation
 
 `evaluate(read-source, time-limit, memory-limit)` returns either the declaration
-set bytes or an error code with a message.
+set bytes or an error code with a message and an optional source position.
 
 - Both limits are required for every call: time in milliseconds and memory in bytes, each a
   positive integer. If either is absent, evaluation does not start (`limit-missing`); a
@@ -84,9 +84,21 @@ set bytes or an error code with a message.
   allocation. It includes the source and the buffers used to assemble it. An oversized
   manifest gives `memory-limit`; the evaluator reads at most the memory limit plus one byte,
   even if the file grows during reading. Buffering and other retained data can exhaust the
-  memory budget sooner. Any error discards all declarations from that file.
+  memory budget sooner. Source positions count towards retained evaluation memory. Any error
+  discards all declarations from that file.
 - Successful evaluations of the same bytes produce the same declaration set. Comments do not
-  affect the declaration set, but their bytes count towards the limits.
+  affect the declaration set, but their bytes count towards the limits. Positions are not
+  included in declarations, bundles, actions or keys.
+
+The CLI prints a located error as `error evaluation-CODE PATH:LINE:COLUMN: message`.
+Positions start at the offending token, datum or operation (for example an application
+that misuses a `glob`, or an invalid target keyword). A missing project points to EOF;
+an invalid header points to the start of the file. Lines and columns start at 1;
+only LF starts a new line, and columns count UTF-8 bytes, not characters or screen cells.
+An error without a position uses `error evaluation-CODE PATH: message` if it belongs to
+a file (`time-limit`, `memory-limit`, or an invalid evaluation limit). If a required
+configuration limit is missing, neither a file nor a position is available: the CLI
+prints `error evaluation-limit-missing configuration requires both evaluation limits`.
 
 | Code | Meaning |
 |---|---|

@@ -62,8 +62,11 @@ let evaluate_paths ?(before_read = fun _ -> ()) (config : Config.config) root pa
     | _ -> fail "evaluation-limit-missing" "configuration requires both evaluation limits"
   in
   let run file fn =
-    try fn () with Budget.Error (code, msg) ->
-      fail ("evaluation-" ^ code) "%s: %s" file msg
+    try fn () with
+    | Budget.Error (code, msg, Some pos) ->
+        fail ("evaluation-" ^ code) "%s:%d:%d: %s" file pos.line pos.column msg
+    | Budget.Error (code, msg, None) ->
+        fail ("evaluation-" ^ code) "%s: %s" file msg
   in
   let evaluate package =
     let file = path root package / manifest_name in
