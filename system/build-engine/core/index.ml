@@ -37,12 +37,13 @@ let open_index index =
   List.iter (fun dir -> ignore (directory dir); ignore (mkdir dir)) [index / "entries"; index / "tmp"];
   index
 
-let location index key_hex =
+let location index key =
+  let key_hex = Action_key.hex key in
   let dir = index / "entries" / String.sub key_hex 0 2 in
   dir, dir / key_hex
 
 let lookup index store key expected =
-  let dir, file = location index (hex key) in
+  let dir, file = location index key in
   if not (directory dir) then None else
   match read_regular file with
   | None -> None
@@ -57,7 +58,7 @@ let lookup index store key expected =
       if present then Some outputs else None
 
 let publish index key outputs checkpoint =
-  let dir, file = location index (hex key) in
+  let dir, file = location index key in
   let temp, channel = Filename.open_temp_file ~temp_dir:(index / "tmp") "entry." "" in
   let fd = Unix.descr_of_out_channel channel in
   Fun.protect ~finally:(fun () ->

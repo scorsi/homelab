@@ -31,5 +31,5 @@ let write cfg graph nodes assumptions dir =
         let bytes = Action.encode action in
         let key = Store.call (fun () -> Action.key bytes) in
         new_file (project_directory project / (target ^ ".action")) bytes;
-        report "action %s %s" node.label (hex key)
+        report "action %s %s" node.label (Action_key.hex key)
       end else report "pending %s" node.label) nodes

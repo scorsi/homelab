@@ -142,16 +142,16 @@ let write_file b (name, executable, reference) =
 let entry ~digest key outputs =
   let b = Buffer.create 256 in
   Write.header b 4;
-  Write.bytes b key;
+  Write.bytes b (Action_key.wire key);
   Write.list b write_file outputs;
   let bytes = Buffer.contents b in
-  bytes ^ digest bytes
+  bytes ^ Blake3_digest.wire (digest bytes)
 
 let entry_outputs ~digest key expected data =
   let open Read in
   let r = make data in
   header r 4;
-  require (bytes r 32 = key) "wrong action key";
+  require (bytes r Action_key.wire_size = Action_key.wire key) "wrong action key";
   let outputs = list r (fun r ->
       let name = str r in
       let executable = u8 r in
@@ -163,7 +163,7 @@ let entry_outputs ~digest key expected data =
       in
       name, executable = 1, reference) |> sorted (fun (n, _, _) -> n) in
   let prefix = String.sub data 0 r.pos in
-  require (bytes r 32 = digest prefix) "wrong checksum";
+  require (bytes r Blake3_digest.wire_size = Blake3_digest.wire (digest prefix)) "wrong checksum";
   finish r;
   require (List.map (fun (n, _, _) -> n) outputs = expected) "wrong output names";
   outputs

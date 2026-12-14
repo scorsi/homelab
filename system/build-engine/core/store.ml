@@ -3,8 +3,7 @@ let () = Callback.register_exception "build-engine.store" (Error (0, ""))
 
 type store
 
-(* Returns the complete digest, or raises Error. *)
-external blake3 : string -> string = "be_store_blake3"
+external blake3_wire : string -> string = "be_store_blake3"
 external hash_file_wire : string -> string = "be_store_hash_file"
 external open_store : string -> store = "be_store_open"
 external close_store : store -> unit = "be_store_close"
@@ -16,6 +15,11 @@ let blob bytes =
   match Cas_ref.blob_of_wire bytes with
   | Some reference -> reference
   | None -> raise (Error (1, "invalid blob reference returned by store"))
+
+let blake3 bytes =
+  match Blake3_digest.of_wire (blake3_wire bytes) with
+  | Some digest -> digest
+  | None -> raise (Error (1, "invalid BLAKE3 digest returned by store"))
 
 let hash_file path = blob (hash_file_wire path)
 let put_file store path = blob (put_file_wire store path)

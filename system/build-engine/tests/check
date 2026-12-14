@@ -20,4 +20,4 @@ printf '#!/bin/sh\nfor a do shift; case "$a" in -lgcc_s) set -- "$@" -lunwind;; 
     "$1/zig/run.sh" "$GLIBC_TARGET" "$GLIBC_LOADER" "$GLIBC_LIBDIR" > "$work/link"
 printf '#!/bin/sh\nexec "%s" -Clinker="%s/link" -Clinker-flavor=gcc "$@"\n' "$4" "$work" > "$work/launcher"
 chmod 700 "$work/link" "$work/launcher"
-env -i "$runner" "$work" "$work/launcher" "$PATH"
+env -i "$runner" "$work" "$work/launcher" "$PATH" "$here/vectors/expected.tsv"

@@ -32,7 +32,7 @@ let encode a =
   sized b "local";
   Buffer.contents b
 
-let key bytes = Store.blake3 ("homelab-build-engine-action-key\000" ^ bytes)
+let key = Action_key.of_canonical ~blake3:Store.blake3
 
 let consumed dependencies outputs =
   let files = List.concat_map (fun label ->

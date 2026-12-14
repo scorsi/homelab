@@ -105,6 +105,7 @@ let append_trace fd line =
   in append ()
 
 let run ~store ~scratch ~trace ~launcher ~key action =
+  let key = Action_key.hex key in
   with_fd trace [Unix.O_WRONLY; Unix.O_APPEND; Unix.O_CREAT] 0o600 (fun fd ->
       Scratch.with_action_lock scratch (fun () ->
           append_trace fd (Printf.sprintf "request %s %s" key (Action.command action));

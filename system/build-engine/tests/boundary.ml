@@ -61,7 +61,7 @@ let boundary work launcher path =
         consumed = []; environment = ["BUILD_ENGINE_BOUNDARY", "visible"; "LC_ALL", "C"; "PATH", path];
       } in
       let run launcher action =
-        let key = Action.encode action |> Action.key |> hex in
+        let key = Action.encode action |> Action.key in
         Execution.run ~store ~scratch ~trace ~launcher ~key action
       in
       let success () = match run launcher (action_for target good) with
@@ -126,15 +126,26 @@ let cas_ref () =
   report "PASS blob reference wire/text round trip and validation";
   reference
 
-let units () =
+let action_key vectors =
+  In_channel.with_open_text vectors (fun channel ->
+      match String.split_on_char '\t' (input_line channel) with
+      | ["vectors:lib"; canonical; expected] ->
+          let key = Action_key.of_canonical ~blake3:Store.blake3 (unhex canonical) in
+          assert (Action_key.hex key = expected);
+          assert (Action_key.wire key = unhex expected)
+      | _ -> failwith "expected the vectors:lib known-answer row");
+  report "PASS v1 action key known answer"
+
+let units vectors =
   List.iter (fun (glob, p, expected) ->
       assert (Glob.glob_matches (components glob) (components p) = expected))
     ["**/a*.rs", "abc.rs", true; "**/a*.rs", "one/two/abc.rs", true;
      "a*/**/x", "aa/x", true; "a*/**/x", "b/x", false; "*.rs", "sub/file.rs", false;
      "a*a*b", "aaaaacb", true; "a*a*b", "aaaaac", false];
   let reference = cas_ref () in
+  action_key vectors;
   let digest = Store.blake3 in
-  let key = digest "test" and outputs = ["file", false, reference] in
+  let key = Action.key "test" and outputs = ["file", false, reference] in
   let bytes = Formats.entry ~digest key outputs in
   assert (Formats.entry_outputs ~digest key ["file"] bytes = outputs);
   let bad key names bytes =
@@ -143,11 +154,11 @@ let units () =
     | _ -> failwith "malformed index entry accepted"
   in
   bad key ["other"] bytes;
-  bad (digest "different") ["file"] bytes;
+  bad (Action.key "different") ["file"] bytes;
   bad key ["file"] (bytes ^ "trailing");
   bad key ["file"] (String.sub bytes 0 (String.length bytes - 1) ^ "\xff");
   report "PASS glob and strict index encoding unit tests"
 
 let () =
-  units ();
+  units Sys.argv.(4);
   boundary Sys.argv.(1) Sys.argv.(2) Sys.argv.(3)

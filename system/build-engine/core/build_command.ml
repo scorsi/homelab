@@ -46,7 +46,7 @@ let run_actions ~cfg ~store ~index ~trace ~scratch ~check ~faults nodes =
         try Action.prepare cfg hash node !results with Error _ as cause -> check (); raise cause
       in
       let key = Action.key (Action.encode action) in
-      let key_text = hex key in
+      let key_text = Action_key.hex key in
       check ();
       match Index.lookup index store key node.decl.outputs with
       | Some outputs ->
@@ -64,7 +64,7 @@ let run_actions ~cfg ~store ~index ~trace ~scratch ~check ~faults nodes =
            with Error _ as cause -> check (); raise cause);
           check ();
           incr requests;
-          match Execution.run ~store ~scratch ~trace ~launcher ~key:key_text action with
+          match Execution.run ~store ~scratch ~trace ~launcher ~key action with
           | Error err ->
               report "failed %s %s" label key_text;
               validate_watch ();
