@@ -50,9 +50,11 @@ environment NAME VALUE
 1. Establish watch coverage over every directory of the workspace (excluding `.git`), then
    discover and evaluate packages, resolve inputs and build the graph. Any error stops here and
    no action is requested.
-2. Visit the covered targets in dependency order; ties are broken by label, bytewise. For each
-   target: compute the references of its inputs without storing them, compute its action and
-   key, look up the index.
+2. Open the store and visit the covered targets in dependency order; ties are broken by label,
+   bytewise. An invalid store instance fails before any cache lookup or execution request.
+   For each target: compute the references of its inputs without storing them, compute its
+   action and key, look up the index. A missing entry or missing output can cause a cache miss;
+   a store error or detected corruption cannot.
    - **hit**: use the recorded outputs; nothing is executed and no input is stored.
    - **miss**: publish the inputs in the store, then request execution. An input whose published
      reference differs from the one computed for the key invalidates the attempt
@@ -102,7 +104,7 @@ build or evaluation failure, `2` a `usage` or `config` error.
 | `evaluation-limit-missing` | A limit is missing from the configuration. |
 | `evaluation-time-limit`, `evaluation-memory-limit`, `evaluation-syntax`, `evaluation-prohibited`, `evaluation-invalid`, `evaluation-runtime` | The evaluation [codes](language.md#evaluation); the text names the build file. |
 | `graph` | Package, input or graph resolution. |
-| `execution` | A command failed or a declared output is missing. |
+| `execution` | A command failed, a declared output is missing, or a store operation failed for a reason other than object corruption (including failure to open an invalid store instance). |
 | `inputs-changed` | A workspace event invalidated an attempt. |
 | `watch-coverage-lost` | Watch coverage was lost; the attempt is invalid. |
 | `index-corrupt`, `store-corrupt` | Detected corruption. |

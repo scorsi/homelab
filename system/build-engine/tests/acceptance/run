@@ -217,6 +217,7 @@ case_store() {
     build b6 content-addressed-store:build content-addressed-store:test
     check 'corrupt output: failure' status b6 1
     check 'corrupt output: reported as store corruption' error b6 store-corrupt
+    check 'corrupt output: no request' nreq b6 0
     # Republishing the content repairs the object (CONTENT-ADDRESSED-STORE-ADR-0002).
     "$store_tool" put-blob "$c/store" "$c/b5.outdir/content-addressed-store/build/libcontent_addressed_store.a" > /dev/null
 
@@ -228,6 +229,22 @@ case_store() {
     check 'corrupt index entry: failure' status b7 1
     check 'corrupt index entry: reported as index corruption' error b7 index-corrupt
     check 'corrupt index entry: no request' nreq b7 0
+}
+
+case_store_layout() {
+    start store-layout store
+    build seed content-addressed-store:build
+    check 'valid store: build succeeds' status seed 0
+    build cached content-addressed-store:build
+    check 'valid store: cached result is reused' verb cached hit content-addressed-store:build
+
+    mv "$c/store/objects/blob" "$c/removed-blob"
+    build broken content-addressed-store:build
+    check 'missing namespace: build fails' status broken 1
+    check 'missing namespace: no request' nreq broken 0
+    check 'missing namespace: no hit or other action report' test ! -s "$c/broken.out"
+    check 'missing namespace: reported as a store open error' \
+        grep -q '^error execution open store: store directory .*/objects/blob:' "$c/broken.err"
 }
 
 # Evaluated declarations do not depend on other files found beside a build file.
@@ -489,10 +506,13 @@ case_vectors() {
     fi
 }
 
-all='vectors store neighbours producer nested links failure live crash limits language'
+all='vectors store store-layout neighbours producer nested links failure live crash limits language'
 [ "$#" -gt 0 ] || set -- $all
 for name do
-    case " $all " in *" $name "*) "case_$name";; *) echo "unknown case: $name" >&2; exit 2;; esac
+    case " $all " in
+        *" $name "*) "case_$(printf '%s' "$name" | tr '-' '_')";;
+        *) echo "unknown case: $name" >&2; exit 2;;
+    esac
 done
 echo "failures: $failures"
 [ "$failures" -eq 0 ]
