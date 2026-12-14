@@ -1,5 +1,5 @@
 /*
- * Content-addressed store C ABI, version 2. Version 2 makes hlab_cas_blake3 fallible.
+ * Content-addressed store C ABI, version 3. Version 3 adds explicit instance creation.
  *
  * This hand-maintained header is the contract between the store and its non-Rust consumers. Every
  * buffer is a pointer and a length in bytes; paths are absolute and contain no NUL. A reference
@@ -20,13 +20,13 @@
 extern "C" {
 #endif
 
-#define HLAB_CAS_ABI_VERSION 2u
+#define HLAB_CAS_ABI_VERSION 3u
 #define HLAB_CAS_REF_SIZE 42u
 #define HLAB_CAS_DIGEST_SIZE 32u
 
 enum {
     HLAB_CAS_OK = 0,
-    HLAB_CAS_ERR_INVALID = 1, /* malformed argument, path or reference */
+    HLAB_CAS_ERR_INVALID = 1, /* malformed argument, path or reference, or unsupported creation configuration */
     HLAB_CAS_ERR_IO = 2,      /* filesystem failure, incomplete or unsupported instance, unsupported file type */
     HLAB_CAS_ERR_CORRUPT = 3, /* detected corruption; the message names the object */
     HLAB_CAS_ERR_EXISTS = 4,  /* a destination that must be new already exists */
@@ -52,7 +52,15 @@ int32_t hlab_cas_blake3(const uint8_t *data, size_t data_len,
 int32_t hlab_cas_hash_file(const uint8_t *path, size_t path_len,
                        uint8_t out_ref[HLAB_CAS_REF_SIZE], hlab_cas_error **out_error);
 
-/* Open an existing instance. Creating one is an explicit, separate operation not yet part of this ABI. */
+/* Create a new instance without opening a handle. The parent must exist and all configuration
+ * values are required. The supported values are layout_version=1, algorithm="b3", encoding="none".
+ * Unsupported configuration is HLAB_CAS_ERR_INVALID; an existing path is HLAB_CAS_ERR_EXISTS.
+ * A filesystem failure after creating the directory may leave an incomplete instance. */
+int32_t hlab_cas_store_create(const uint8_t *path, size_t path_len, uint32_t layout_version,
+                            const uint8_t *algorithm, size_t algorithm_len,
+                            const uint8_t *encoding, size_t encoding_len, hlab_cas_error **out_error);
+
+/* Open an existing supported instance. This never creates, repairs or upgrades an instance. */
 int32_t hlab_cas_store_open(const uint8_t *path, size_t path_len,
                         hlab_cas_store **out_store, hlab_cas_error **out_error);
 void hlab_cas_store_close(hlab_cas_store *store);

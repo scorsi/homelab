@@ -32,7 +32,6 @@ echo 'PASS canonical documentation matches the vectors'
 "$ZIG" cc -target "$GLIBC_TARGET" -O2 -Wall -Wextra -Werror "-I$project/include" \
     -Xlinker --dynamic-linker -Xlinker "$GLIBC_LOADER" -Xlinker -rpath -Xlinker "$GLIBC_LIBDIR" \
     "$project/tests/caller.c" "$work/dist/libcontent_addressed_store.a" -lunwind -lutil -lrt -pthread -lm -ldl -o caller
-"$work/dist/cas-test-tool" create "$work/c-store" 1 b3 none
 mkdir "$work/c-work"
 env -i "$work/caller" "$work/c-store" "$work/c-work"
 "$work/dist/cas-test-tool" verify "$work/c-store" check

@@ -70,8 +70,11 @@ Zig C driver in that order. The library spawns no processes.
 
 Use the matching release function for every handle. The archive uses
 `panic=unwind`; the fallible entry points catch panics and report an I/O error on an
-unexpected internal panic. In ABI version 2, `hlab_cas_blake3` returns a status like
-the other fallible operations: it writes a complete BLAKE3-256 digest on success
+unexpected internal panic. ABI version 3 adds `hlab_cas_store_create`: pass the absolute
+path and all three values (`1`, `b3`, `none`) explicitly. The parent must exist and the
+instance path must not exist. `hlab_cas_store_open` only opens an existing instance.
+
+`hlab_cas_blake3` writes a complete BLAKE3-256 digest on success
 and leaves the digest buffer unchanged on error. NULL input is allowed only with
 zero length, and the digest buffer is required. Handle and diagnostic allocations
 are fallible, with a static error object when error allocation itself fails.

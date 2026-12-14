@@ -6,6 +6,20 @@ on one local Linux filesystem that supports hard links and file and directory
 no file or directory locks. Neither network filesystems nor simultaneous
 out-of-band changes to the instance are supported.
 
+## Instance creation and opening
+
+Creation requires an existing parent directory and a new instance path. The
+caller must explicitly supply the layout version (`1`), hash algorithm (`b3`)
+and storage encoding (`none`). In the [C ABI](../include/hlab-cas.h), use
+`hlab_cas_store_create` with an absolute path. It returns `HLAB_CAS_ERR_INVALID`
+for unsupported configuration and `HLAB_CAS_ERR_EXISTS` if the path already
+exists. Creation does not return a handle; call `hlab_cas_store_open` separately.
+
+Opening only accepts an existing instance with a readable, supported `layout`
+file and all mandatory directories. It never creates or upgrades anything.
+If creation is interrupted, the directory may be incomplete; it will not
+be completed automatically.
+
 ## Bytes and names
 
 `layout` is a regular file. Its complete content is the following ASCII text
@@ -72,10 +86,6 @@ Temporary leftovers may remain after a crash. Verification reports them but
 never promotes or removes them. A crash during repair may leave a corrupt or
 absent final name: the object was already corrupt, and the original evidence
    is moved, not deleted. Retry with known-good bytes to complete repair.
-An interrupted instance creation is not automatically completed; `create`
-requires a new directory, and `open` requires a readable supported `layout`
-file and the directories `objects`, `objects/{blob,tree,node}`, `tmp` and
-`quarantine`.
 
 ## Rust API
 

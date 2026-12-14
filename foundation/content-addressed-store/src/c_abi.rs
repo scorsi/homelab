@@ -28,6 +28,7 @@ static PANIC: ErrorObject = ErrorObject { code: Code::Io, text: Cow::Borrowed(b"
 
 enum Failure {
     Argument,
+    UnsupportedConfiguration(&'static str),
     Operation(Error),
 }
 
@@ -38,7 +39,7 @@ impl From<Error> for Failure {
 impl Failure {
     fn code(&self) -> Code {
         match self {
-            Self::Argument => Code::Invalid,
+            Self::Argument | Self::UnsupportedConfiguration(_) => Code::Invalid,
             Self::Operation(Error::Corrupt(_)) => Code::Corrupt,
             Self::Operation(Error::Memory) => Code::Memory,
             Self::Operation(Error::Io(e)) if e.kind() == ErrorKind::AlreadyExists => Code::Exists,
@@ -79,6 +80,7 @@ fn describe(failure: Failure, context: &str) -> *mut ErrorObject {
     let mut message = Message(Vec::new());
     let written = match failure {
         Failure::Argument => write!(message, "{context}: invalid argument"),
+        Failure::UnsupportedConfiguration(text) => write!(message, "{context}: {text}"),
         Failure::Operation(e) => write!(message, "{context}: {e}"),
     };
     if written.is_ok()
@@ -131,7 +133,7 @@ unsafe fn reference(p: *const RefBytes) -> Result<Ref> {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn hlab_cas_abi_version() -> u32 { 2 }
+pub extern "C" fn hlab_cas_abi_version() -> u32 { 3 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn hlab_cas_error_code(error: *const ErrorObject) -> i32 {
@@ -180,6 +182,23 @@ pub unsafe extern "C" fn hlab_cas_hash_file(
         let r = hash_file(path(p, n)?)?;
         out.write(r.encode());
         Ok(())
+    }) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hlab_cas_store_create(
+    p: *const u8, n: usize, layout_version: u32,
+    algorithm: *const u8, algorithm_len: usize, encoding: *const u8, encoding_len: usize,
+    error: *mut *mut ErrorObject,
+) -> i32 {
+    unsafe { call(error, "create store", || {
+        let path = path(p, n)?;
+        let algorithm = str::from_utf8(bytes(algorithm, algorithm_len)?).map_err(|_| Failure::Argument)?;
+        let encoding = str::from_utf8(bytes(encoding, encoding_len)?).map_err(|_| Failure::Argument)?;
+        Store::create(path, layout_version, algorithm, encoding).map_err(|e| match e {
+            Error::Invalid(text) => Failure::UnsupportedConfiguration(text),
+            e => e.into(),
+        })
     }) }
 }
 

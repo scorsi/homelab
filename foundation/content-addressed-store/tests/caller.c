@@ -87,6 +87,22 @@ int main(int argc, char **argv) {
     assert(!store);
     expect(hlab_cas_store_open(B(rejected), &store, &error), HLAB_CAS_ERR_IO, &error, NULL);
     assert(!store && access(rejected, F_OK) == -1);
+    expect(hlab_cas_store_create(B("relative"), 1, B("b3"), B("none"), &error),
+           HLAB_CAS_ERR_INVALID, &error, "invalid argument");
+    expect(hlab_cas_store_create(B(store_path), 2, B("b3"), B("none"), &error),
+           HLAB_CAS_ERR_INVALID, &error, "unsupported store configuration");
+    expect(hlab_cas_store_create(B(store_path), 1, B("sha256"), B("none"), &error),
+           HLAB_CAS_ERR_INVALID, &error, "unsupported store configuration");
+    expect(hlab_cas_store_create(B(store_path), 1, B("b3"), B("gzip"), &error),
+           HLAB_CAS_ERR_INVALID, &error, "unsupported store configuration");
+    expect(hlab_cas_store_create(B(store_path), 1, NULL, 0, B("none"), &error),
+           HLAB_CAS_ERR_INVALID, &error, "unsupported store configuration");
+    assert(access(store_path, F_OK) == -1);
+    assert(hlab_cas_store_create(B(store_path), 1, B("b3"), B("none"), &error) == HLAB_CAS_OK && !error);
+    expect(hlab_cas_store_create(B(store_path), 1, B("b3"), B("none"), &error),
+           HLAB_CAS_ERR_EXISTS, &error, "create store");
+    expect(hlab_cas_store_create(B(source), 1, B("b3"), B("none"), &error),
+           HLAB_CAS_ERR_EXISTS, &error, "create store");
     assert(hlab_cas_store_open(B(store_path), &store, &error) == HLAB_CAS_OK && store && !error);
 
     uint8_t ref[HLAB_CAS_REF_SIZE], published[HLAB_CAS_REF_SIZE], digest[HLAB_CAS_DIGEST_SIZE];
@@ -152,6 +168,7 @@ int main(int argc, char **argv) {
     assert(!store && !mkdir(object, 0700));
     hlab_cas_store_close(NULL);
     hlab_cas_error_free(NULL);
+    puts("PASS static store C ABI: explicit creation, open, rejected configuration and existing paths");
     puts("PASS static store C ABI: buffer hash vectors and errors, ownership, verified output, existing destination, corruption and missing namespace");
     return 0;
 }
