@@ -1,5 +1,5 @@
 use crate::{Error, Hasher, Kind, Ref, Store, hash, object};
-use crate::store::publication_fault::{self, Step};
+use crate::publish::publication_fault::{self, Step};
 use std::{fs, io::ErrorKind, os::unix::fs::{MetadataExt, PermissionsExt}, path::{Path, PathBuf}};
 
 #[path = "canonical.rs"]

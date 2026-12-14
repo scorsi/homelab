@@ -86,7 +86,7 @@ file and the directories `objects`, `objects/{blob,tree,node}`, `tmp` and
   publishing it. See [`src/stream.rs`](../src/stream.rs).
 - `put_bytes(kind, canonical)`, `put_object(object)`, `put_stream(reader)` and
   `put_file(path)` return a sized `Ref`. Streams and files are blobs; file inputs
-  must be regular files. Blob streaming uses bounded memory.
+  must be regular files. Blob streaming uses bounded memory. See [`src/publish.rs`](../src/publish.rs).
 - `read(reference)` returns owned canonical bytes only after verification.
   `read_stream(reference, writer)` can deliver provisional bytes before a
   mismatch is known: **discard all output on error**. It does not flush the
@@ -98,8 +98,8 @@ file and the directories `objects`, `objects/{blob,tree,node}`, `tmp` and
   destination. See [`src/filesystem.rs`](../src/filesystem.rs) for import and materialization.
 - `Error::Corrupt(reference)` and `Error::Missing(reference)` identify the requested
   object without reconstructing an id from suspect bytes. I/O and memory errors
-  are separate. Publication calls the optional `on_quarantine(reference)` callback
-  at the move, before sync. This is not a durability acknowledgement.
+  are separate (see [`src/error.rs`](../src/error.rs)). Publication calls the optional
+  `on_quarantine(reference)` callback at the move, before sync. This is not a durability acknowledgement.
 - `verify(quarantine, writer)` checks names and shard placement, headers, canonical
   bytes, hashes, sizes and direct references. With `false`, no content changes.
   With `true`, only individually corrupt objects with valid names are quarantined.

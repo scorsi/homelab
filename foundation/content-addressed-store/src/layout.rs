@@ -1,5 +1,6 @@
+use super::error::Result;
 use super::linux::{directory, regular};
-use super::store::{Result, sync_dir};
+use super::publish::sync_dir;
 use super::{Error, Ref};
 use std::fs::{self, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};

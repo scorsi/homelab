@@ -1,18 +1,19 @@
 mod blake3;
 mod capi;
+mod error;
 mod filesystem;
 mod layout;
 mod linux;
 pub mod object;
-mod store;
+mod publish;
 mod stream;
 mod verify;
 
 pub use blake3::{Digest, Hasher, hash};
+pub use error::Error;
 pub use layout::Store;
 pub use linux::regular;
 pub use object::{Kind, Ref, hex};
-pub use store::Error;
 pub use stream::{hash_file, hash_stream};
 
 #[cfg(test)]

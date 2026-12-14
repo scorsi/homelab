@@ -1,5 +1,5 @@
+use super::error::Result;
 use super::linux::regular_without_links;
-use super::store::Result;
 use super::{Error, Hasher, Kind, Ref};
 use std::io::{ErrorKind, Read};
 use std::path::Path;

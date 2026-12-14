@@ -8,6 +8,7 @@ materialization and closure traversal. A final error from a streamed read invali
 all preceding bytes. The library needs neither an executable nor a service.
 
 [`src/layout.rs`](src/layout.rs) defines instance creation, opening and paths.
+[`src/publish.rs`](src/publish.rs) handles publication, deduplication and quarantine.
 [`src/verify.rs`](src/verify.rs) implements verified reads, closure traversal and integrity scans.
 [`src/filesystem.rs`](src/filesystem.rs) imports directories and materializes blobs and trees.
 

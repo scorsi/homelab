@@ -1,7 +1,7 @@
 use super::layout::parent_of;
 use super::linux::{fd_path, open_regular, pin_dir, pinned, resolve_parent, symlink_target};
 use super::object::{self, Entry, EntryValue, Object};
-use super::store::Temp;
+use super::publish::Temp;
 use super::{Error, Kind, Ref, Store};
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, DirBuilder, File, Permissions};

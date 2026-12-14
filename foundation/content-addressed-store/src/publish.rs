@@ -1,45 +1,14 @@
+use super::error::{Error, Result};
 use super::layout::{HEADER, Location, Store, classify};
 use super::linux::{self, random_name, regular, regular_without_links, rename_noreplace};
 use super::object::{self, Kind, Object, Ref};
 use super::stream::pump;
 use super::verify::inspect;
 use std::ffi::CString;
-use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::{ffi::OsStrExt, fs::{MetadataExt, OpenOptionsExt}};
 use std::path::{Path, PathBuf};
-
-#[derive(Debug)]
-pub enum Error {
-    Io(io::Error),
-    Missing(Ref),
-    Corrupt(Ref),
-    Invalid(&'static str),
-    Memory,
-    Integrity,
-    Temporary,
-}
-
-impl From<io::Error> for Error {
-    fn from(e: io::Error) -> Self { Self::Io(e) }
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Io(e) => write!(out, "{e}"),
-            Self::Missing(r) => write!(out, "missing {r}"),
-            Self::Corrupt(r) => write!(out, "corrupt {r}"),
-            Self::Invalid(e) => out.write_str(e),
-            Self::Memory => out.write_str("store allocation failed"),
-            Self::Integrity => out.write_str("store integrity failure"),
-            Self::Temporary => out.write_str("temporary leftovers"),
-        }
-    }
-}
-
-pub(super) type Result<T> = std::result::Result<T, Error>;
 
 pub(super) fn sync_dir(path: &Path) -> io::Result<()> { publication_io!(Step::DirSync(path.to_owned()), linux::sync_dir(path)) }
 
@@ -165,7 +134,6 @@ impl Store {
         sync_dir(&tmp)?;
         Ok(r)
     }
-
 }
 
 // In a release build this expands to the original I/O expression, with
