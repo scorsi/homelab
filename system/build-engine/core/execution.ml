@@ -106,17 +106,19 @@ let append_trace fd line =
 
 let run ~store ~scratch ~trace ~launcher ~key action =
   with_fd trace [Unix.O_WRONLY; Unix.O_APPEND; Unix.O_CREAT] 0o600 (fun fd ->
-      append_trace fd (Printf.sprintf "request %s %s" key (Action.command action));
-      let result =
-        try Ok (perform store scratch launcher action) with
-        | Failed err -> Error err
-        | Error ("execution", message) -> Error {code = Execution; message}
-        | Store.Error (status, message) -> Error {code = (if status = 3 then Corrupt else Store); message}
-        | Unix.Unix_error (err, op, file) ->
-            Error {code = Execution; message = Printf.sprintf "%s %s: %s" op file (Unix.error_message err)}
-        | Sys_error message -> Error {code = Execution; message}
-      in
-      (match result with
-       | Ok _ -> append_trace fd ("result " ^ key ^ " ok")
-       | Error err -> append_trace fd ("result " ^ key ^ " error " ^ code_text err.code));
-      result)
+      Scratch.with_action_lock scratch (fun () ->
+          append_trace fd (Printf.sprintf "request %s %s" key (Action.command action));
+          let result =
+            try Ok (perform store scratch launcher action) with
+            | Failed err -> Error err
+            | Error ("execution", message) -> Error {code = Execution; message}
+            | Store.Error (status, message) -> Error {code = (if status = 3 then Corrupt else Store); message}
+            | Unix.Unix_error (err, op, file) ->
+                Error {code = Execution; message = Printf.sprintf "%s %s: %s" op file (Unix.error_message err)}
+            | Sys_error message -> Error {code = Execution; message}
+          in
+          (* Record completion before unlocking, so a shared trace orders actions. *)
+          (match result with
+           | Ok _ -> append_trace fd ("result " ^ key ^ " ok")
+           | Error err -> append_trace fd ("result " ^ key ^ " error " ^ code_text err.code));
+          result))

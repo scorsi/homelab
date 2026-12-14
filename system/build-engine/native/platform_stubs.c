@@ -90,14 +90,21 @@ CAMLprim value dn_open_directory(value path) {
     return Val_int(fd);
 }
 
-CAMLprim value dn_try_flock(value fd) {
+static value scratch_flock(value fd, int operation) {
     int rc;
     do {
-        rc = flock(Int_val(fd), LOCK_EX | LOCK_NB);
+        rc = flock(Int_val(fd), operation);
     } while (rc < 0 && errno == EINTR);
-    if (rc < 0 && errno == EWOULDBLOCK) return Val_false;
     if (rc < 0) caml_uerror("flock scratch", Nothing);
-    return Val_true;
+    return Val_unit;
+}
+
+CAMLprim value dn_flock_exclusive(value fd) {
+    return scratch_flock(fd, LOCK_EX);
+}
+
+CAMLprim value dn_flock_unlock(value fd) {
+    return scratch_flock(fd, LOCK_UN);
 }
 
 CAMLprim value dn_open_child_directory(value parent, value name) {

@@ -23,10 +23,11 @@ hlab-build affected --config FILE --base DIR --head DIR
   trace file and the trace file's containing directory. Neither path in a pair may equal or
   contain the other. The engine resolves symlinks in existing path components, including
   ancestors of a path that does not yet exist. An overlap is a `usage` error.
-- The engine creates `--scratch` if absent (its parent must exist) and reserves it exclusively
-  before discovery or any execution request, even on a cache hit. If another build holds that
-  directory, the command immediately fails with `usage` (status `2`). Do not rename, mount over,
-  or edit the reserved directory or use any of its descendants as another build's scratch.
+- The engine creates `--scratch` if absent (its parent must exist). Builds may share it. A cache
+  miss waits for exclusive use of scratch for that action only; the engine releases it after
+  publishing the action's outputs into the store and recording its result in the trace, before
+  validation or index publication. Cache hits do not wait or clean scratch. Do not rename, mount
+  over, or edit the directory or use any of its descendants as another build's scratch.
   See [scratch cleanup](execution.md#scratch-reservation-and-cleanup) for recovery.
 - `--declarations`: a [declaration bundle](formats.md#declaration-bundle) used instead of
   discovering and evaluating `build.sexp` files (core-only runs). Inputs still come from the workspace.

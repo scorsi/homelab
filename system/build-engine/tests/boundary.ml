@@ -53,7 +53,7 @@ let boundary work launcher path =
   } in
   let store_dir = work / "store" in
   let check_paths () = Build_paths.check_scratch "execution" scratch ["store", store_dir] trace in
-  Scratch.with_reservation ~check_paths scratch @@ fun scratch ->
+  Scratch.with_directory ~check_paths scratch @@ fun scratch ->
   Store.with_store store_dir (fun store ->
       let action_for target source : Action.t = {
         target; identity = "boundary-test"; runner = Store.hash_file launcher;

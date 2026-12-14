@@ -494,6 +494,22 @@ wait_marker() (
     done
 )
 
+waiting_launcher() {
+    # Stay in the action directory until released. Cancellation exits without
+    # touching that directory, even if the engine has died and it is now stale.
+    {
+        printf '#!/bin/sh\nset -eu\necho launch >> %s\npwd -P > held\n' "$launches_word"
+        printf 'echo "$$" > %s\n: > %s\n' "$(shell_quote "$c/launcher.pid")" "$(shell_quote "$c/ready")"
+        printf 'n=0\nwhile [ "$n" -lt 600 ]; do\n'
+        printf '    if [ -e %s ]; then\n' "$(shell_quote "$c/release")"
+        printf '        [ ! -e %s ] || exit 0\n' "$(shell_quote "$c/cancel")"
+        printf '        test -s held\n        exec %s "$@"\n    fi\n' "$toolchain"
+        printf '    n=$((n + 1))\n    sleep .1\ndone\nexit 90\n'
+    } > "$c/launcher"
+    chmod 755 "$c/launcher"
+    config "$c/waiting.config" "$c/launcher"
+}
+
 case_scratch() {
     start scratch-overlap producer
     protected=$c/arena/action
@@ -557,75 +573,117 @@ case_scratch() {
     check 'retargeted output: first action tree survives' test -s "$c/retargeted.outdir/libchain_gen.a"
 
     start scratch-concurrent producer
-    # Signal from inside the action, as in live; hold it until the contenders return.
-    printf '#!/bin/sh\nset -eu\necho launch >> %s\npwd -P > held\n: > %s\n' \
-        "$launches_word" "$(shell_quote "$c/ready")" > "$c/launcher"
-    printf 'n=0\nwhile [ "$n" -lt 300 ]; do\n    [ ! -e %s ] || { test -s held; exec %s "$@"; }\n    n=$((n + 1))\n    sleep .1\ndone\nexit 90\n' \
-        "$(shell_quote "$c/release")" "$toolchain" >> "$c/launcher"
-    chmod 755 "$c/launcher"
-    config "$c/config" "$c/launcher"
-    "$engine" build --config "$c/config" --workspace "$c/ws" --store "$c/store" \
-        --index "$c/index" --scratch "$c/scratch" --trace "$c/traces/owner.trace" --out "$c/owner.outdir" \
+    build warm chain:gen
+    check 'warm-up builds the target to be reused' status warm 0
+    waiting_launcher
+    before=$(wc -l < "$launches")
+    shared=$c/traces/shared.trace
+    "$engine" build --config "$c/waiting.config" --workspace "$c/ws" --store "$c/store" \
+        --index "$c/owner.index" --scratch "$c/scratch" --trace "$shared" --out "$c/owner.outdir" \
         chain:other > "$c/owner.out" 2> "$c/owner.err" < /dev/null &
     owner=$!
     check 'first launcher is running at the reserved path' wait_marker "$c/ready"
     check 'first action records the stable working directory' \
         grep -qxF "$c/scratch/action/work" "$c/scratch/action/work/held"
     ln -s "$c" "$c/alias"
-    for scratch_path in "$c/scratch" "$c/alias/scratch"; do
-        tag=contender-$(basename "$(dirname "$scratch_path")")
-        contender_status=0
-        timeout 5 "$engine" build --config "$c/config" --workspace "$c/ws" --store "$c/store" \
-            --index "$c/$tag.index" --scratch "$scratch_path" --trace "$c/traces/$tag.trace" \
-            --out "$c/$tag.outdir" chain:other > "$c/$tag.out" 2> "$c/$tag.err" < /dev/null || contender_status=$?
-        echo "$contender_status" > "$c/$tag.status"
-        check "$tag: fails fast with status 2" status "$tag" 2
-        check "$tag: reports the scratch reservation" \
-            grep -qxF "error usage --scratch $c/scratch is already reserved" "$c/$tag.err"
-        check "$tag: no request or output" sh -c 'test ! -e "$1" && test ! -e "$2"' sh \
-            "$c/traces/$tag.trace" "$c/$tag.outdir"
-        check "$tag: first action's working directory survives" test -s "$c/scratch/action/work/held"
-    done
+    # The contender's new input is published only on a miss, just before requesting execution.
+    input=$(input_object "$c/ws/chain/main.rs")
+    check 'not-yet-built target starts with an absent input object' test ! -e "$input"
+    timeout 90 "$engine" build --config "$c/config" --workspace "$c/ws" --store "$c/store" \
+        --index "$c/index" --scratch "$c/alias/scratch" --trace "$shared" --out "$c/contender.outdir" \
+        chain:app > "$c/contender.out" 2> "$c/contender.err" < /dev/null &
+    contender=$!
+    check 'contender publishes its input while the first action waits' wait_marker "$input"
+
+    hit_status=0
+    timeout 10 "$engine" build --config "$c/config" --workspace "$c/ws" --store "$c/store" \
+        --index "$c/index" --scratch "$c/scratch" --trace "$c/traces/hit.trace" --out "$c/hit.outdir" \
+        chain:gen > "$c/hit.out" 2> "$c/hit.err" < /dev/null || hit_status=$?
+    echo "$hit_status" > "$c/hit.status"
+    [ -e "$c/traces/hit.trace" ] || : > "$c/traces/hit.trace"
+    check 'cache-hit build finishes before releasing the first action' status hit 0
+    check 'cache-hit build reports a hit' verb hit hit chain:gen
+    check 'cache-hit build did not request execution' nreq hit 0
+    check 'cache-hit build restored the seeded output' same "$c/hit.outdir/chain/gen/libchain_gen.a" \
+        "$c/warm.outdir/chain/gen/libchain_gen.a"
+    check 'contender is still waiting' kill -0 "$contender"
+    check 'only the first request is traced while the first action is blocked' \
+        test "$(wc -l < "$shared")" -eq 1
+    check 'only the first launcher ran while it held scratch' test "$(wc -l < "$launches")" -eq "$((before + 1))"
+    check 'first action working directory is still intact' test -s "$c/scratch/action/work/held"
+
     : > "$c/release"
     owner_status=0
     wait "$owner" || owner_status=$?
     echo "$owner_status" > "$c/owner.status"
+    contender_status=0
+    wait "$contender" || contender_status=$?
+    echo "$contender_status" > "$c/contender.status"
     check 'first build succeeds' status owner 0
-    check 'first build requests one action' nreq owner 1
-    check 'first build records the successful outcome' verb owner executed chain:other
-    check 'first build restores intact output' same "$c/owner.outdir/chain/other/libchain_other.a" \
+    check 'contender succeeds' status contender 0
+    printf 'request %s staticlib\nresult %s ok\nrequest %s bin\nresult %s ok\n' \
+        "$(key owner executed chain:other)" "$(key owner executed chain:other)" \
+        "$(key contender executed chain:app)" "$(key contender executed chain:app)" > "$c/ordered-trace"
+    check 'shared trace orders the first result before the next request' same "$shared" "$c/ordered-trace"
+    check 'both launchers ran exactly once' test "$(wc -l < "$launches")" -eq "$((before + 2))"
+    check 'contender output is intact and runs' "$c/contender.outdir/chain/app/app"
+    reproduce "$c/ws/chain" other.rs -- --edition=2024 --crate-name=chain_other \
+        "--target=$target" -Copt-level=0 other.rs -o ../out/libchain_other.a
+    check 'first build restores the independently reproduced output' same "$c/owner.outdir/chain/other/libchain_other.a" \
         "$c/scratch/action/out/libchain_other.a"
 
     start scratch-recovery producer
-    build killed --test-fault index-kill=written:1 chain:other
-    check 'interrupted build dies with a request and without restoring output' \
-        sh -c 'test "$1" -gt 128 && test "$2" = 1 && test ! -e "$3"' sh \
-        "$(cat "$c/killed.status")" "$(requests killed)" "$c/killed.outdir"
-    mkdir "$c/scratch/action/stale"
+    waiting_launcher
+    "$engine" build --config "$c/waiting.config" --workspace "$c/ws" --store "$c/store" \
+        --index "$c/index" --scratch "$c/scratch" --trace "$c/traces/killed.trace" --out "$c/killed.outdir" \
+        chain:other > "$c/killed.out" 2> "$c/killed.err" < /dev/null &
+    interrupted=$!
+    check 'interrupted build is blocked inside its action' wait_marker "$c/ready"
     printf 'protected\n' > "$c/store/sentinel"
-    ln -s "$c/store" "$c/scratch/action/stale/link"
-    build recovered chain:other
-    check 'recovery: kernel released the reservation' status recovered 0
+    ln -s "$c/store" "$c/scratch/action/work/link"
+    check 'kill the engine while it holds the scratch lock' kill -KILL "$interrupted"
+    killed_status=0
+    wait "$interrupted" || killed_status=$?
+    echo "$killed_status" > "$c/killed.status"
+    check 'interrupted build was killed after its request' status killed 137
+    check 'interrupted action has a request and no result' test "$(wc -l < "$c/traces/killed.trace")" -eq 1
+    check 'the killed build left its action tree behind' test -s "$c/scratch/action/work/held"
+    : > "$c/cancel"
+    # Leave the old launcher waiting harmlessly. It must not inherit the lock.
+    recovered_status=0
+    timeout 15 "$engine" build --config "$c/config" --workspace "$c/ws" --store "$c/store" \
+        --index "$c/index" --scratch "$c/scratch" --trace "$c/traces/recovered.trace" --out "$c/recovered.outdir" \
+        chain:other > "$c/recovered.out" 2> "$c/recovered.err" < /dev/null || recovered_status=$?
+    echo "$recovered_status" > "$c/recovered.status"
+    check 'recovery succeeds without waiting for the old launcher to exit' status recovered 0
+    check 'the old launcher is still alive after recovery' kill -0 "$(cat "$c/launcher.pid")"
+    : > "$c/release"
     check 'recovery: next build ran one action' nreq recovered 1
-    check 'recovery: stale action data removed' test ! -e "$c/scratch/action/stale"
+    check 'recovery: stale action data removed' test ! -e "$c/scratch/action/work/held"
+    check 'recovery: stale child symlink removed' test ! -L "$c/scratch/action/work/link"
     check 'recovery: child symlink was not followed' grep -qxF protected "$c/store/sentinel"
     check 'recovery: output restored from the fresh action' same \
         "$c/recovered.outdir/chain/other/libchain_other.a" "$c/scratch/action/out/libchain_other.a"
     build recovered-hit chain:other
     check 'cache hit: build succeeds without executing' status recovered-hit 0
     check 'cache hit: no request' nreq recovered-hit 0
-    check 'cache hit: reservation also clears the previous action' test ! -e "$c/scratch/action"
+    check 'cache hit: previous action tree is untouched' test -s "$c/scratch/action/out/libchain_other.a"
     check 'cache hit: output still restored' same "$c/recovered-hit.outdir/chain/other/libchain_other.a" \
         "$c/recovered.outdir/chain/other/libchain_other.a"
 
     start scratch-symlink producer
     printf 'protected\n' > "$c/store/sentinel"
     ln -s "$c/store" "$c/scratch/action"
-    build planted chain:other
+    before=$(wc -l < "$launches")
+    engine planted build --config "$c/config" --workspace "$c/ws" --store "$c/store" \
+        --index "$c/index" --scratch "$c/scratch" --trace "$c/traces/planted.trace" \
+        --out "$c/planted.outdir" chain:other
     check 'symlink action: fails with status 1' status planted 1
     check 'symlink action: execution error names the action directory' \
-        grep -qxF "error execution $c/scratch/action must be a real directory owned by the build user" "$c/planted.err"
-    check 'symlink action: no request' nreq planted 0
+        grep -qxF "error execution chain:other: $c/scratch/action must be a real directory owned by the build user" "$c/planted.err"
+    check 'symlink action: one refused request' nreq planted 1
+    check 'symlink action: trace records the execution error' grep -q '^result .* error execution$' "$c/traces/planted.trace"
+    check 'symlink action: launcher did not run' test "$(wc -l < "$launches")" -eq "$before"
     check 'symlink action: no output' noout planted
     check 'symlink action: link left untouched' test -L "$c/scratch/action"
     check 'symlink action: protected sentinel survives' grep -qxF protected "$c/store/sentinel"

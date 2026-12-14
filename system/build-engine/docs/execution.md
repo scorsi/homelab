@@ -7,21 +7,28 @@ The result is provisional until the build validates it (BUILD-ADR-0002).
 
 ## Scratch reservation and cleanup
 
-The build command opens the effective scratch directory and takes a nonblocking, exclusive
-Linux `flock` on the directory descriptor itself. There is no separate lock file to remove
-or replace. The descriptor is close-on-exec and is held through output restoration, then
-closed. The kernel also releases it if the engine dies. No other engine can reserve the same
-directory at the same time, even through a symlink alias.
+At build start, the engine opens the effective scratch directory to pin its identity, without
+locking it. On a cache miss it takes a blocking, exclusive Linux `flock` (`LOCK_EX`, retried
+on `EINTR`) on that directory descriptor. There is no separate lock file. Action executions
+on the same scratch, including through a symlink alias, are serialized. The lock is held from
+the trace request through scratch preparation, execution, output publication to the store
+and the trace result, then released before validation or index publication. The descriptor
+is close-on-exec, and the kernel releases the lock if the engine dies.
 
-The engine clears stale state when it reserves scratch, even if the build would be all hits.
-It cleans again before preparing each action. Before each cleanup it verifies that the
-scratch path still names the reserved directory and rechecks the [path exclusions](cli.md).
-It only removes the direct child `action`: if it exists, it must be a real directory owned by
-the build user. A symlink or any other non-directory at `SCRATCH/action` is left untouched and
-cleanup fails with `execution`, without invoking the launcher. Within a real action directory,
-cleanup unlinks symlinks without following them and refuses to descend into mounts (including
-bind mounts). The walk uses open directory descriptors under Linux `/proc/self/fd` and `openat2`
-(Linux 5.6 or later) for child directories.
+An engine holds at most one scratch lock at a time. While holding it, it waits only for its
+own action's I/O and children, never for another lock or build phase. Evaluation, graph
+resolution, input hashing, index lookups, validation, index publication and output restoration
+can proceed concurrently with an action in another build. A cache hit neither locks nor
+cleans scratch.
+
+The next action replaces any stale tree after acquiring the lock. Before cleaning, the
+engine verifies that the scratch path still names the directory opened at build start and
+rechecks the [path exclusions](cli.md). It only removes the direct child `action`: if it
+exists, it must be a real directory owned by the build user. A symlink or any other
+non-directory at `SCRATCH/action` is left untouched and cleanup fails with `execution`,
+without invoking the launcher. Within a real action directory, cleanup unlinks symlinks
+without following them and refuses to descend into mounts (including bind mounts). The
+walk uses open directory descriptors under Linux `/proc/self/fd` and `openat2` (Linux 5.6 or later).
 
 This is coordination between build engines, not a filesystem sandbox: the caller must dedicate
 scratch to the build engine and not separately modify it, its ancestors, or the protected paths
@@ -30,8 +37,9 @@ launcher outlives a killed engine, stop it before reusing that scratch.
 
 ## Steps
 
-1. Append `request KEY COMMAND` to the trace, where `KEY` is the action key and `COMMAND` is
-   `rlib`, `staticlib`, `bin` or `test`.
+1. Open the trace and wait for the exclusive scratch lock. After acquiring it, append
+   `request KEY COMMAND`, where `KEY` is the action key and `COMMAND` is `rlib`, `staticlib`,
+   `bin` or `test`.
 2. Refuse the action (`runner`) if the bytes of the toolchain's launcher file do not have the
    action's `runner` reference.
 3. Safely replace `SCRATCH/action` as described above, then create `SCRATCH/action/work` and
@@ -51,10 +59,10 @@ launcher outlives a killed engine, stop it before reusing that scratch.
 6. Every declared output must be a regular file in `out/`; otherwise `execution`. Publish each
    output as a blob; its executable flag is the owner-execute bit of the file.
 7. Append `result KEY ok` or `result KEY error CODE` to the trace, where `CODE` is `runner`,
-   `execution`, `store` or `corrupt`.
+   `execution`, `store` or `corrupt`. Release the scratch lock.
 
 Trace lines are written with one `write` each and end with LF. A failure of the tool never
-ends the engine's process. Executions are sequential.
+ends the engine's process. Each build executes actions sequentially.
 
 ## Argument vector
 

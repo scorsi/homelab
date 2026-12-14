@@ -98,7 +98,7 @@ let run args cfg root get =
   check_paths "usage" ();
   must_be_new out;
   let declarations = Map.find_opt "declarations" args.options in
-  Scratch.with_reservation ~check_paths:(check_paths "execution") scratch_dir (fun scratch ->
+  Scratch.with_directory ~check_paths:(check_paths "execution") scratch_dir (fun scratch ->
       Watch.with_coverage ~discover_manifests:(Option.is_none declarations) root (fun watch ->
           let nodes =
             try Graph.load_watched ~before_read:watch.add_file cfg root declarations
