@@ -16,9 +16,10 @@ let prepare (cfg : Config.config) reference (node : Graph.node) outputs =
   let context : Rule.context = {identity = tool.identity; runner; environment} in
   let consumed = consumed node.deps outputs in
   let operation = node.backend.action context node.decl ~inputs ~consumed ~exports:node.exports in
+  if List.map fst operation.outputs <> node.exports then
+    fail "graph" "%s: action outputs differ from promised exports" node.label;
   let action : Action.t = {operation; runner; inputs; environment;
-    consumed = List.map Action.artifact_file consumed;
-    output_names = List.map (fun (spec : Artifact.spec) -> spec.name) node.exports} in
+    consumed = List.map Action.artifact_file consumed} in
   tool.launcher, action
 
 let write cfg graph nodes assumptions dir =

@@ -95,8 +95,7 @@ let boundary work launcher path =
         let context : Rule.context = {identity = "boundary-test"; runner; environment} in
         let exports = rust.exports target in
         let operation = rust.action context target ~inputs ~consumed:[] ~exports in
-        let output_names = List.map (fun (spec : Artifact.spec) -> spec.name) exports in
-        {operation; runner; inputs; consumed = []; environment; output_names}
+        {operation; runner; inputs; consumed = []; environment}
       in
       let run launcher action =
         let key = Action.encode action |> Action.key in
@@ -229,7 +228,7 @@ let rust_artifacts reference =
                   "mount/opaque.data", Artifact.bind rlib reference] in
   let operation = rust.action context binary ~inputs:["lib.rs", false, reference] ~consumed
       ~exports:(rust.exports binary) in
-  assert (operation.argv =
+  assert ((List.hd operation.steps : Action.step).argv =
           ["--edition=2024"; "--crate-name=valid_crate"; "--crate-type=bin";
            "--target=x86_64-unknown-linux-gnu"; "-Copt-level=s"; "-Cpanic=unwind";
            "--extern"; "by_role=mount/opaque.data"; "-Clink-arg=mount/libx.rlib";
@@ -267,7 +266,10 @@ let synthetic_plan work =
     let dest = "../out/" ^ (List.hd exports : Artifact.spec).name in
     let canonical = String.concat "\000"
         ["test-copy"; Cas_ref.text ctx.runner; path; string_of_bool executable; Cas_ref.text data; dest] in
-    {canonical; command = "copy"; argv = [path; dest]; run_generated_program = false}
+    {canonical; trace_name = "copy";
+     steps = [{program = Launcher; argv = [path; dest]; cwd = "work";
+               stdin = Null; stdout = "stdout"; stderr = "stderr"}];
+     outputs = List.map (fun (spec : Artifact.spec) -> spec, "out/" ^ spec.name) exports}
   in
   let backend : Rule.t = {schemas; select; exports; check; action} in
   let registry, backends = checked (Rule.register [backend]) in

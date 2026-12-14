@@ -20,6 +20,9 @@ name. The index format still contains only name, executable flag and reference. 
 recorded or assumed executable flag is used for materialization and keying.
 
 A backend produces one action per target from resolved sources and bound dependency artifacts.
-It supplies the argument vector and canonical bytes; the planner computes the key. Rust still
-lowers to [action v1](formats.md#action), including the legacy compile-and-run test. Multi-action
-planning and dependency discovery are extensions to this boundary, not part of this contract.
+It supplies the canonical bytes and a [closed operation](../core/action.mli): a trace name,
+ordered commands with explicit programs, arguments, working directories and streams, and paths
+for the promised outputs. The planner computes the key, and the executor runs the commands
+without consulting the rule. Rust still lowers to [action v1](formats.md#action); its test
+operation contains both compile and run steps under one key. Multi-action planning and dependency
+discovery are extensions to this boundary, not part of this contract.

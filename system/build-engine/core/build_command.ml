@@ -74,7 +74,7 @@ let run_actions ~cfg ~store ~index ~trace ~scratch ~check ~faults nodes =
               failed := true
           | Ok outputs ->
               Formats.require
-                (List.map (fun (name, _, _) -> name) outputs = action.output_names)
+                (List.map (fun (name, _, _) -> name) outputs = Action.output_names action)
                 "execution output names differ from the action";
               (try validate_watch () with Error _ as e ->
                   let fields = List.concat_map (fun (n, _, r) -> [n; Cas_ref.text r]) outputs in

@@ -21,7 +21,8 @@ type t = {
       and promised exports, before looking up or executing any action. *)
   action : context -> Declaration.t -> inputs:Action.file list ->
     consumed:(string * Artifact.t) list -> exports:Artifact.spec list -> Action.operation;
-  (** Produce one action from sorted, resolved inputs and mounted artifacts.
+  (** Produce one closed operation from sorted, resolved inputs and mounted
+      artifacts. Its output specs must match the promised exports.
       Multi-action targets and discovery will extend this boundary later. *)
 }
 

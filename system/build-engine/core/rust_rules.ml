@@ -113,16 +113,28 @@ let lower_v1 (context : Rule.context) target kind ~inputs ~consumed ~output_name
   Buffer.contents b
 
 let action context target ~inputs ~consumed ~exports : Action.operation =
+  let open Action in
   let kind = kind target in
   let output_names = List.map (fun (spec : Artifact.spec) -> spec.name) exports in
+  let out name = "out/" ^ name in
+  let test_program = "test" in
+  let from_work name = "../" ^ name in
   let crate_type, output = match kind with
-    | Test -> "--test", "../test"
-    | kind -> "--crate-type=" ^ command kind, "../out/" ^ List.hd output_names
+    | Test -> "--test", from_work test_program
+    | kind -> "--crate-type=" ^ command kind, from_work (out (List.hd output_names))
   in
   let settings = ["--edition=" ^ get target edition; "--crate-name=" ^ get target crate; crate_type;
                   "--target=" ^ get target platform; "-Copt-level=" ^ get target optimize] in
   let argv = settings @ get target flags @ link_arguments consumed @ [get target root; "-o"; output] in
+  let compile = {program = Launcher; argv; cwd = "work"; stdin = Null; stdout = "stdout"; stderr = "stderr"} in
+  let steps = match kind with
+    | Test ->
+        [compile; {program = Produced {path = test_program; argv0 = output}; argv = [];
+                   cwd = compile.cwd; stdin = compile.stdin; stdout = out "stdout"; stderr = out "stderr"}]
+    | Library | Staticlib | Binary -> [compile]
+  in
+  let outputs = List.map (fun (spec : Artifact.spec) -> spec, out spec.name) exports in
   {canonical = lower_v1 context target kind ~inputs ~consumed ~output_names;
-   command = command kind; argv; run_generated_program = (kind = Test)}
+   trace_name = command kind; steps; outputs}
 
 let backend : Rule.t = {schemas; select; exports; check; action}

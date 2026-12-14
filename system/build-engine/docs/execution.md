@@ -1,8 +1,9 @@
 # Execution
 
-How the build engine runs one action once it has missed in the action index. The action bytes are those
-of [formats](formats.md#action); execution uses exactly what they describe. Inputs, consumed
-files and outputs go through the store ([`hlab-cas.h`](../../../foundation/content-addressed-store/include/hlab-cas.h)).
+How the build engine runs one action once it has missed in the action index. The backend supplies
+the [canonical action bytes](formats.md#action) and the corresponding closed operation: ordered
+steps and declared outputs, with no rule interpretation at execution. Inputs, consumed files
+and outputs go through the store ([`hlab-cas.h`](../../../foundation/content-addressed-store/include/hlab-cas.h)).
 The result is provisional until the build validates it (BUILD-ADR-0002).
 
 ## Scratch reservation and cleanup
@@ -38,35 +39,39 @@ launcher outlives a killed engine, stop it before reusing that scratch.
 ## Steps
 
 1. Open the trace and wait for the exclusive scratch lock. After acquiring it, append
-   `request KEY COMMAND`, where `KEY` is the action key and `COMMAND` is `rlib`, `staticlib`,
-   `bin` or `test`.
+   `request KEY COMMAND`, where `KEY` is the action key and `COMMAND` is the operation's
+   trace name. The trace name does not select a command or affect execution.
 2. Refuse the action (`runner`) if the bytes of the toolchain's launcher file do not have the
    action's `runner` reference.
 3. Safely replace `SCRATCH/action` as described above, then create `SCRATCH/action/work` and
    `SCRATCH/action/out`. Materialize every input and consumed file from the store at
    `work/PATH`, creating parent directories, with mode `0755` if executable and `0644` otherwise.
    Paths must not collide, and no path may be a directory of another.
-4. Run the launcher with the backend's argument vector, working directory `SCRATCH/action/work`,
-   standard input `/dev/null`, standard output and error captured to `SCRATCH/action/stdout` and
-   `SCRATCH/action/stderr`, and exactly the action's environment. Nothing is inherited from
-   the engine's process. The path `SCRATCH/action/work` is the same for every action, so outputs
-   that embed it stay reproducible.
-5. A nonzero exit or a signal is an `execution` failure; its diagnostic gives the status and the
-   last 64 KiB of standard error. For `test`, step 4 compiles the test executable to
-   `SCRATCH/action/test`; then run it with no argument, the same working directory, standard
-   input and environment, and capture its streams to `out/stdout` and `out/stderr`. A nonzero
-   exit or a signal of the test executable is also an `execution` failure.
-6. Every declared output must be a regular file in `out/`; otherwise `execution`. Publish each
-   output as a blob; its executable flag is the owner-execute bit of the file.
+4. Run each step in order. A step names the verified launcher or a regular file produced by an
+   earlier step inside `SCRATCH/action`, not a mounted input. A later use of the launcher checks
+   its reference again. Each step specifies its arguments, working directory, standard input
+   (`/dev/null` or an action file), and fresh capture files for standard output and error.
+   The file paths are relative to `SCRATCH/action`. Every step receives exactly the action's
+   environment, not the engine's environment.
+5. Stop at the first nonzero exit or signal, without publishing outputs. The `execution`
+   diagnostic gives the status and the last 64 KiB of that step's standard error.
+6. Only after all steps succeed, check that each declared output is a regular file at the
+   specified action-relative path; otherwise `execution`. Publish each output as a blob;
+   its executable flag is the owner-execute bit of the file.
 7. Append `result KEY ok` or `result KEY error CODE` to the trace, where `CODE` is `runner`,
    `execution`, `store` or `corrupt`. Release the scratch lock.
 
 Trace lines are written with one `write` each and end with LF. A failure of the tool never
-ends the engine's process. Each build executes actions sequentially.
+ends the engine's process. Each build executes actions sequentially, with one request and one
+result per action regardless of the number of steps.
 
-## Rust argument vector
+## Rust operations
 
-The Rust backend builds the following vector; the executor supplies the launcher as `argv[0]`.
+The Rust backend uses the trace names `rlib`, `staticlib`, `bin` and `test`. Its launcher step
+runs in `SCRATCH/action/work`, with standard input `/dev/null` and captures `stdout` and `stderr`
+in `SCRATCH/action`. The stable working directory is unchanged for reproducible outputs that
+embed it. The backend builds the following vector; the executor supplies the launcher path as
+`argv[0]`.
 
 ```
 LAUNCHER --edition=EDITION --crate-name=CRATE CRATE-TYPE --target=PLATFORM -Copt-level=OPTIMIZE
@@ -87,3 +92,8 @@ LAUNCHER --edition=EDITION --crate-name=CRATE CRATE-TYPE --target=PLATFORM -Copt
   consumed file's action path. Neither argument form is selected by the file name.
 - No other argument is added: the launcher chooses the linker and anything else that belongs to
   the toolchain, never the build engine.
+
+The `test` operation adds a second step that runs the produced `test` file with `argv[0]` set to
+`../test` and no further arguments. It uses the same working directory, standard input and
+environment as the launcher step, but captures its streams to `out/stdout` and `out/stderr`.
+These two files are the declared test outputs. Both steps still form one action under one v1 key.

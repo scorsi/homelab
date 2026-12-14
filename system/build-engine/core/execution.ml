@@ -45,17 +45,17 @@ let stderr_tail file =
 let rec wait pid =
   try snd (Unix.waitpid [] pid) with Unix.Unix_error (Unix.EINTR, _, _) -> wait pid
 
-let spawn launcher argv environment ~work ~stdout ~stderr =
+let spawn program argv environment ~work ~stdin ~stdout ~stderr =
   let capture = [Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL] in
   let pid =
-    with_fd "/dev/null" [Unix.O_RDONLY] 0 (fun input ->
+    with_fd stdin [Unix.O_RDONLY] 0 (fun input ->
         with_fd stdout capture 0o600 (fun output ->
             with_fd stderr capture 0o600 (fun errors ->
                 (* The build engine runs actions sequentially on its only thread.
                    create_process_env never calls back into OCaml in the child. *)
                 let cwd = Unix.getcwd () in
                 Unix.chdir work;
-                match Unix.create_process_env launcher argv environment input output errors with
+                match Unix.create_process_env program argv environment input output errors with
                 | exception cause -> Unix.chdir cwd; raise cause
                 | pid ->
                     (match Unix.chdir cwd with
@@ -71,28 +71,51 @@ let spawn launcher argv environment ~work ~stdout ~stderr =
       in
       reject Execution (text ^ "\n" ^ stderr_tail stderr)
 
-let perform store scratch launcher (action : Action.t) =
+let verify_runner launcher expected =
   let runner =
     try Store.hash_file launcher with Store.Error (_, msg) -> reject Runner msg
   in
-  if not (Cas_ref.equal runner action.runner) then reject Runner ("launcher reference changed: " ^ launcher);
+  if not (Cas_ref.equal runner expected) then reject Runner ("launcher reference changed: " ^ launcher)
+
+let perform store scratch launcher (action : Action.t) =
+  verify_runner launcher action.runner;
   let directory = Scratch.fresh_action scratch in
-  let work = directory / "work" and out = directory / "out" in
+  let action_path path =
+    if not (relative path) then reject Execution ("invalid action path " ^ path);
+    directory / path
+  in
+  let work = directory / "work" in
   Unix.mkdir work 0o700;
-  Unix.mkdir out 0o700;
-  materialize store work (action.inputs @ action.consumed);
-  let stdout = directory / "stdout" and stderr = directory / "stderr" in
+  Unix.mkdir (directory / "out") 0o700;
+  let files = action.inputs @ action.consumed in
+  materialize store work files;
   let env = List.map (fun (name, value) -> name ^ "=" ^ value) action.environment |> Array.of_list in
-  spawn launcher (Array.of_list (launcher :: action.operation.argv)) env ~work ~stdout ~stderr;
-  (* Legacy Rust tests still compile and run under one key. *)
-  if action.operation.run_generated_program then
-    spawn (directory / "test") [|"../test"|] env ~work ~stdout:(out / "stdout") ~stderr:(out / "stderr");
-  let outputs = List.map (fun name ->
-      let output = out / name in
+  List.iteri (fun i (step : Action.step) ->
+      let program, argv0 = match step.program with
+        | Launcher ->
+            if i <> 0 then verify_runner launcher action.runner;
+            launcher, launcher
+        | Produced {path; argv0} ->
+            let program = action_path path in
+            let invalid () = reject Execution ("not a program produced by an earlier step: " ^ path) in
+            if i = 0 || List.exists (fun (input, _, _) -> path = "work/" ^ input) files then invalid ();
+            (match stat_opt program with
+             | None -> () (* Preserve the process error if the program is missing. *)
+             | Some st when st.st_kind = Unix.S_REG && Unix.realpath program = program -> ()
+             | Some _ -> invalid ());
+            program, argv0
+      in
+      let work = if step.cwd = "." then directory else action_path step.cwd in
+      let stdin = match step.stdin with Null -> "/dev/null" | From_file path -> action_path path in
+      let stdout = action_path step.stdout and stderr = action_path step.stderr in
+      spawn program (Array.of_list (argv0 :: step.argv)) env ~work ~stdin ~stdout ~stderr)
+    action.operation.steps;
+  let outputs = List.map (fun ((spec : Artifact.spec), path) ->
+      let name = spec.name and output = action_path path in
       match stat_opt output with
       | Some st when st.st_kind = Unix.S_REG -> name, st.st_perm land 0o100 <> 0, output
       | _ -> reject Execution ("missing or non-regular declared output " ^ name))
-      action.output_names in
+      action.operation.outputs in
   List.map (fun (name, executable, output) ->
       name, executable, Store.put_file store output) outputs
 
@@ -109,7 +132,7 @@ let run ~store ~scratch ~trace ~launcher ~key action =
   let key = Action_key.hex key in
   with_fd trace [Unix.O_WRONLY; Unix.O_APPEND; Unix.O_CREAT] 0o600 (fun fd ->
       Scratch.with_action_lock scratch (fun () ->
-          append_trace fd (Printf.sprintf "request %s %s" key action.Action.operation.command);
+          append_trace fd (Printf.sprintf "request %s %s" key action.Action.operation.trace_name);
           let result =
             try Ok (perform store scratch launcher action) with
             | Failed err -> Error err
