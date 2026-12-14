@@ -7,6 +7,8 @@ objects on a local Linux filesystem.
 materialization and closure traversal. A final error from a streamed read invalidates
 all preceding bytes. The library needs neither an executable nor a service.
 
+[`src/layout.rs`](src/layout.rs) defines instance creation, opening and paths.
+
 Directory import uses only the source file's owner-execute bit (`0o100`). Reimporting
 a tree that previously contained files marked executable solely by group or other execute
 bits yields a different tree id. Existing instances keep their valid, unchanged trees;

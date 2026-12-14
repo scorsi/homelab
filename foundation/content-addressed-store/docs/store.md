@@ -77,11 +77,11 @@ requires a new directory, and `open` requires a readable supported `layout`
 file and the directories `objects`, `objects/{blob,tree,node}`, `tmp` and
 `quarantine`.
 
-## Rust API (`src/store.rs`)
+## Rust API
 
 - `Store::create(path, version, algorithm, encoding)` requires an existing parent and
   an absent instance path. All three values are mandatory: `1`, `"b3"`, `"none"`.
-  `Store::open(path)` opens an existing instance.
+  `Store::open(path)` opens an existing instance. See [`src/layout.rs`](../src/layout.rs).
 - `put_bytes(kind, canonical)`, `put_object(object)`, `put_stream(reader)` and
   `put_file(path)` return a sized `Ref`. Streams and files are blobs; file inputs
   must be regular files. Blob streaming uses bounded memory.
