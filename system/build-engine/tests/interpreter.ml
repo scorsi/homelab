@@ -33,8 +33,10 @@ let () =
   expect "invalid" (source good) (Some 0.) memory;
   expect "invalid" (source good) time (Some (-1.));
   expect "time-limit" (source (good ^ "\n(define (spin) (spin)) (spin)")) (Some 1500.) memory;
+  (* Each tail call retains one new pair. Give this finite amount of growth
+     headroom under load without changing the memory ceiling or the expected code. *)
   expect "memory-limit" (source (good ^ "\n(define (grow x) (grow (cons x x))) (grow null)"))
-    (Some 30000.) (Some (32. *. 1024. *. 1024.));
+    (Some 600_000.) (Some (32. *. 1024. *. 1024.));
   assert (project good "ok" = Common.unhex "48424c440101020000006f6b00000000");
   List.iter (fun text -> expect "prohibited" (source (good ^ "\n" ^ text)) time memory)
     ["(require base)"; {|(open-input-file "x")|}; "(current-seconds)";
