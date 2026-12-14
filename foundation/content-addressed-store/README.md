@@ -9,6 +9,7 @@ all preceding bytes. The library needs neither an executable nor a service.
 
 [`src/layout.rs`](src/layout.rs) defines instance creation, opening and paths.
 [`src/verify.rs`](src/verify.rs) implements verified reads, closure traversal and integrity scans.
+[`src/filesystem.rs`](src/filesystem.rs) imports directories and materializes blobs and trees.
 
 Directory import uses only the source file's owner-execute bit (`0o100`). Reimporting
 a tree that previously contained files marked executable solely by group or other execute

@@ -1,13 +1,13 @@
-use super::layout::{HEADER, Location, Store, classify, parent_of};
+use super::layout::{HEADER, Location, Store, classify};
 use super::linux::{self, random_name, regular, regular_without_links, rename_noreplace};
 use super::object::{self, Kind, Object, Ref};
 use super::verify::inspect;
 use super::Hasher;
 use std::ffi::CString;
 use std::fmt;
-use std::fs::{self, File, OpenOptions, Permissions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
-use std::os::unix::{ffi::OsStrExt, fs::{MetadataExt, OpenOptionsExt, PermissionsExt}};
+use std::os::unix::{ffi::OsStrExt, fs::{MetadataExt, OpenOptionsExt}};
 use std::path::{Path, PathBuf};
 
 const BUF_SIZE: usize = 16 * 1024;
@@ -72,14 +72,14 @@ pub fn hash_file(path: &Path) -> Result<Ref> {
     hash_stream(regular_without_links(path)?)
 }
 
-struct Temp {
-    path: PathBuf,
-    file: File,
+pub(super) struct Temp {
+    pub(super) path: PathBuf,
+    pub(super) file: File,
     linked: bool,
 }
 
 impl Temp {
-    fn new(dir: &Path, prefix: &str) -> io::Result<Self> {
+    pub(super) fn new(dir: &Path, prefix: &str) -> io::Result<Self> {
         loop {
             let path = dir.join(format!("{prefix}{}", random_name()?));
             match OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
@@ -89,7 +89,7 @@ impl Temp {
             }
         }
     }
-    fn unlink(&mut self) -> io::Result<()> {
+    pub(super) fn unlink(&mut self) -> io::Result<()> {
         fs::remove_file(&self.path)?;
         self.linked = false;
         Ok(())
@@ -193,21 +193,6 @@ impl Store {
         stage.unlink()?;
         sync_dir(&tmp)?;
         Ok(r)
-    }
-
-    pub fn materialize_blob(&self, r: Ref, path: &Path, mode: u32) -> Result<()> {
-        if r.kind != Kind::Blob { return Err(Error::Invalid("expected a blob")); }
-        match fs::symlink_metadata(path) {
-            Ok(_) => return Err(io::Error::from(ErrorKind::AlreadyExists).into()),
-            Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(e) => return Err(e.into()),
-        }
-        let mut stage = Temp::new(parent_of(path), ".cas-")?;
-        self.read_stream(r, &mut stage.file)?;
-        stage.file.set_permissions(Permissions::from_mode(mode))?;
-        fs::hard_link(&stage.path, path)?;
-        stage.unlink()?;
-        Ok(())
     }
 
 }

@@ -1,9 +1,11 @@
+use super::layout::parent_of;
 use super::linux::{fd_path, open_regular, pin_dir, pinned, resolve_parent, symlink_target};
 use super::object::{self, Entry, EntryValue, Object};
-use super::{Error, Ref, Store};
+use super::store::Temp;
+use super::{Error, Kind, Ref, Store};
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, DirBuilder, File, Permissions};
-use std::io;
+use std::io::{self, ErrorKind};
 use std::os::unix::{ffi::{OsStrExt, OsStringExt}, fs::{DirBuilderExt, PermissionsExt, symlink}};
 use std::path::{Path, PathBuf};
 
@@ -45,6 +47,21 @@ impl Output {
 }
 
 impl Store {
+    pub fn materialize_blob(&self, r: Ref, path: &Path, mode: u32) -> Result<(), Error> {
+        if r.kind != Kind::Blob { return Err(Error::Invalid("expected a blob")); }
+        match fs::symlink_metadata(path) {
+            Ok(_) => return Err(io::Error::from(ErrorKind::AlreadyExists).into()),
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        let mut stage = Temp::new(parent_of(path), ".cas-")?;
+        self.read_stream(r, &mut stage.file)?;
+        stage.file.set_permissions(Permissions::from_mode(mode))?;
+        fs::hard_link(&stage.path, path)?;
+        stage.unlink()?;
+        Ok(())
+    }
+
     pub fn import(&self, path: &Path) -> Result<Ref, Error> {
         let (parent, name) = resolve_parent(path)?;
         let dir = pin_dir(&fd_path(&parent).join(name))?;
@@ -112,7 +129,7 @@ impl Store {
 mod tests {
     use super::*;
     use crate::linux::{ENOSYS, OPENAT2_ERROR, PATH_MAX};
-    use crate::{Kind, hash_file, tests::Scratch};
+    use crate::{hash_file, tests::Scratch};
 
     #[test]
     fn hash_and_put_reject_links_with_and_without_openat2() {

@@ -92,6 +92,8 @@ file and the directories `objects`, `objects/{blob,tree,node}`, `tmp` and
   reads do not traverse children. `contains(reference)` verifies a present object
   and returns `false` for an absent object. A missing kind directory is an I/O
   error, not an absent object. See [`src/verify.rs`](../src/verify.rs) for reads and closure traversal.
+- `materialize_blob(reference, path, mode)` writes a verified blob to an absent
+  destination. See [`src/filesystem.rs`](../src/filesystem.rs) for import and materialization.
 - `Error::Corrupt(reference)` and `Error::Missing(reference)` identify the requested
   object without reconstructing an id from suspect bytes. I/O and memory errors
   are separate. Publication calls the optional `on_quarantine(reference)` callback
