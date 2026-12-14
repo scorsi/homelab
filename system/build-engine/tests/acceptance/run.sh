@@ -4,6 +4,8 @@ set -eu
 [ "$#" -ge 5 ] || { echo "usage: run.sh BUILD_ENGINE RUSTC RUN STORE_TOOL WORK [CASE...]" >&2; exit 2; }
 here=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
 repo=$(CDPATH= cd -- "$here/../../../.." && pwd -P)
+# shellcheck source=../../../../bootstrap/tools/shell-quote.sh
+. "$repo/bootstrap/tools/shell-quote.sh"
 engine=$1 rustc=$2 run=$3 store_tool=$4
 shift 4
 for tool in "$engine" "$rustc" "$store_tool" "$run/zig/run.sh"; do
@@ -26,19 +28,21 @@ GLIBC_RUNTIME_DIR=$run/glibc-runtime
 # Failing `rustc` and `cc` first on PATH: only the configured toolchain may run.
 mkdir "$root/host"
 for tool in rustc cc; do
-    printf '#!/bin/sh\n: > %s/host-tool-ran\nexit 99\n' "$root" > "$root/host/$tool"
+    printf '#!/bin/sh\n: > %s\nexit 99\n' "$(shell_quote "$root/host-tool-ran")" > "$root/host/$tool"
     chmod 755 "$root/host/$tool"
 done
 # The toolchain links with the pinned `zig cc` against the private glibc runtime; Rust's GNU
 # target asks for GCC's unwinder, replaced by the one bundled with Zig.
-printf '#!/bin/sh\nfor a do shift; case "$a" in -lgcc_s) set -- "$@" -lunwind;; *) set -- "$@" "$a";; esac; done\nexec %s cc -target %s -Wl,--dynamic-linker=%s -Wl,-rpath,%s "$@"\n' \
-    "$run/zig/run.sh" "$GLIBC_TARGET" "$GLIBC_LOADER" "$GLIBC_LIBDIR" > "$root/link"
-toolchain="$rustc -Clinker=$root/link -Clinker-flavor=gcc"
+printf '#!/bin/sh\nfor a do shift; case "$a" in -lgcc_s) set -- "$@" -lunwind;; *) set -- "$@" "$a";; esac; done\nexec %s cc -target %s -Xlinker --dynamic-linker -Xlinker %s -Xlinker -rpath -Xlinker %s "$@"\n' \
+    "$(shell_quote "$run/zig/run.sh")" "$(shell_quote "$GLIBC_TARGET")" \
+    "$(shell_quote "$GLIBC_LOADER")" "$(shell_quote "$GLIBC_LIBDIR")" > "$root/link"
+toolchain="$(shell_quote "$rustc") $(shell_quote "-Clinker=$root/link") -Clinker-flavor=gcc"
 # Every launcher records its own invocations: the count of tool runs does not rely on the build engine.
 launches=$root/launches
+launches_word=$(shell_quote "$launches")
 : > "$launches"
-printf '#!/bin/sh\necho launch >> %s\nexec %s "$@"\n' "$launches" "$toolchain" > "$root/launcher-a"
-printf '#!/bin/sh\n# runner b\necho launch >> %s\nexec %s "$@"\n' "$launches" "$toolchain" > "$root/launcher-b"
+printf '#!/bin/sh\necho launch >> %s\nexec %s "$@"\n' "$launches_word" "$toolchain" > "$root/launcher-a"
+printf '#!/bin/sh\n# runner b\necho launch >> %s\nexec %s "$@"\n' "$launches_word" "$toolchain" > "$root/launcher-b"
 # Independent reproductions use the same toolchain without being counted.
 printf '#!/bin/sh\nexec %s "$@"\n' "$toolchain" > "$root/reproducer"
 chmod 755 "$root/link" "$root/launcher-a" "$root/launcher-b" "$root/reproducer"
@@ -434,8 +438,10 @@ case_failure() {
 case_live() {
     start live producer
     marker=$root/live-mutated
+    marker_word=$(shell_quote "$marker")
     printf '#!/bin/sh\necho launch >> %s\nif [ ! -e %s ]; then : > %s; printf "// changed\\n" >> %s; fi\nexec %s "$@"\n' \
-        "$launches" "$marker" "$marker" "$c/ws/chain/main.rs" "$toolchain" > "$root/launcher-mutate"
+        "$launches_word" "$marker_word" "$marker_word" "$(shell_quote "$c/ws/chain/main.rs")" \
+        "$toolchain" > "$root/launcher-mutate"
     chmod 755 "$root/launcher-mutate"
     config "$c/config" "$root/launcher-mutate"
     build b1 chain:app chain:other
