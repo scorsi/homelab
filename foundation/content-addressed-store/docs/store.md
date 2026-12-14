@@ -106,6 +106,8 @@ file and the directories `objects`, `objects/{blob,tree,node}`, `tmp` and
 
 The [C ABI](../include/hlab-cas.h) exposes the subset used by non-Rust consumers.
 The library uses Linux, glibc and procfs for reopening pinned inodes, but no
-service. The process tests exercise competing writers and repairers, and reopen
-instances after interrupted publication. They do not prove power-loss behaviour
-of the underlying storage device.
+service. Rust unit tests fail one write, file sync, hard link or directory sync
+at a time in blob, tree and node publication and in deduplication and repair.
+They reopen, verify and retry each publication. The process tests exercise
+competing writers and repairers, and reopen instances after `SIGKILL`. Neither
+test simulates power loss.

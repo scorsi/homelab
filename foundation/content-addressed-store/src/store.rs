@@ -82,7 +82,7 @@ fn instance_directory(path: &Path) -> io::Result<()> {
         io::Error::new(e.kind(), format!("store directory {}: {e}", path.display())))
 }
 
-fn sync_dir(path: &Path) -> io::Result<()> { directory(path)?.sync_all() }
+fn sync_dir(path: &Path) -> io::Result<()> { publication_io!(Step::DirSync(path.to_owned()), directory(path)?.sync_all()) }
 
 fn parent_of(path: &Path) -> &Path {
     path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."))
@@ -329,14 +329,14 @@ impl Store {
     fn publish(&self, kind: Kind, input: impl Read, expected: Option<Ref>) -> Result<Ref> {
         let tmp = self.root.join("tmp");
         let mut stage = Temp::new(&tmp, "")?;
-        stage.file.write_all(HEADER)?;
-        let (size, digest) = pump(input, |bytes| { stage.file.write_all(bytes)?; Ok(()) })?;
+        publication_io!(Step::Write, stage.file.write_all(HEADER))?;
+        let (size, digest) = pump(input, |bytes| { publication_io!(Step::Write, stage.file.write_all(bytes))?; Ok(()) })?;
         let r = Ref { kind, size, digest };
         if expected.is_some_and(|want| want != r) { return Err(Error::Corrupt(r)); }
-        stage.file.sync_all()?;
+        publication_io!(Step::FileSync, stage.file.sync_all())?;
         let loc = self.locate(r, true)?;
         loop {
-            match fs::hard_link(&stage.path, &loc.path) {
+            match publication_io!(Step::Link, fs::hard_link(&stage.path, &loc.path)) {
                 Ok(()) => break,
                 Err(e) if e.kind() == ErrorKind::AlreadyExists => {
                     let file = match regular(&loc.path) {
@@ -490,5 +490,58 @@ impl Store {
             }
         }
         if bad { Err(Error::Integrity) } else if temporary { Err(Error::Temporary) } else { Ok(()) }
+    }
+}
+
+// In a release build this expands to the original I/O expression, with
+// no probe arguments, thread-local state or error-handling changes.
+#[cfg(not(test))]
+macro_rules! publication_io {
+    ($step:expr, $call:expr) => { $call };
+}
+
+#[cfg(test)]
+macro_rules! publication_io {
+    ($step:expr, $call:expr) => { publication_fault::before_io(|| $step).and_then(|()| $call) };
+}
+
+use publication_io;
+
+#[cfg(test)]
+use publication_fault::Step;
+
+#[cfg(test)]
+pub(super) mod publication_fault {
+    use std::{cell::RefCell, io, path::PathBuf};
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub(crate) enum Step { Write, FileSync, Link, DirSync(PathBuf) }
+
+    pub(crate) const MESSAGE: &str = "injected publication I/O failure";
+
+    struct Probe {
+        fail_at: Option<usize>,
+        steps: Vec<Step>,
+    }
+
+    thread_local! {
+        static PROBE: RefCell<Option<Probe>> = const { RefCell::new(None) };
+    }
+
+    // Choose a zero-based call index in the trace of an uninterrupted run.
+    // Record the failed operation too; no subsequent call is faulted.
+    pub(crate) fn trace<T>(fail_at: Option<usize>, publish: impl FnOnce() -> T) -> (T, Vec<Step>) {
+        assert!(PROBE.replace(Some(Probe { fail_at, steps: Vec::new() })).is_none());
+        let result = publish();
+        (result, PROBE.replace(None).unwrap().steps)
+    }
+
+    pub(super) fn before_io(step: impl FnOnce() -> Step) -> io::Result<()> {
+        PROBE.with_borrow_mut(|probe| {
+            let Some(probe) = probe else { return Ok(()); };
+            let fail = probe.fail_at == Some(probe.steps.len());
+            probe.steps.push(step());
+            if fail { Err(io::Error::other(MESSAGE)) } else { Ok(()) }
+        })
     }
 }
