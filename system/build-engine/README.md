@@ -41,12 +41,16 @@ language_tests=$("$project/build" --language-tests "$run" "$work/language-check"
 "$project/tests/check" "$run" "$store_lib" "$store_tool" "$rustc" "$work"
 "$project/tests/vectors/check" "$engine" "$work"
 "$project/tests/acceptance/run" "$engine" "$rustc" "$run" "$store_tool" "$work"
-"$project/tests/hidden-runs" "$engine" "$work"
+"$project/tests/hidden-runs" "$run" "$work"
 ```
 
-The acceptance suite archives the checkout's committed `HEAD`. The hidden-runs
-check renames `run.*` directories in `work`, then restores them; run it only
-when no other job is using those runs.
+The acceptance suite archives the checkout's committed `HEAD`. Use a dedicated bootstrap
+run for `hidden-runs`; no other job may use that run while the check is in progress.
+The check temporarily renames every top-level entry in `RUN` except `build-engine`,
+which holds the executable and its runtime. This hides the Zig, Rust, OCaml and glibc
+toolchain directories, the pin snapshots, the store archive and any future bootstrap
+inputs. The check restores the entries on exit and keeps its evidence in `WORK`,
+which must be outside both the checkout and `RUN`.
 
 ## Implementation
 

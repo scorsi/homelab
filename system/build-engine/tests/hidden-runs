@@ -1,21 +1,27 @@
 #!/bin/sh
-# Run with no builds in progress: this temporarily renames all WORK/run.* directories.
+# RUN must be dedicated to this check: it temporarily renames every top-level entry
+# other than build-engine. No other job may use RUN until the entries are restored.
 set -eu
-[ "$#" -eq 2 ] || { echo "usage: hidden-runs BUILD_ENGINE WORK" >&2; exit 2; }
-for arg do case "$arg" in /*) ;; *) exit 2;; esac; done
-engine=$1 root=$2
+usage() { echo "usage: hidden-runs RUN WORK" >&2; exit 2; }
+refuse() { echo "$*" >&2; exit 2; }
+[ "$#" -eq 2 ] || usage
+for arg do case "$arg" in /*) ;; *) usage;; esac; done
 here=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
+repo=$(CDPATH= cd -- "$here/../../.." && pwd -P)
+run_dir=$(realpath -e -- "$1")
+root=$(realpath -e -- "$2")
+[ "$run_dir" != / ] || refuse "RUN must not contain the checkout"
+case "$run_dir/" in "$repo/"*) refuse "RUN must be outside the checkout";; esac
+case "$repo/" in "$run_dir/"*) refuse "RUN must not contain the checkout";; esac
+case "$root/" in "$repo/"*|"$run_dir/"*) refuse "WORK must be outside the checkout and RUN";; esac
+distribution=$run_dir/build-engine
+engine=$distribution/hlab-build
+[ ! -L "$distribution" ] && [ -f "$engine" ] && [ -x "$engine" ] ||
+    refuse "RUN must contain the engine distribution"
+
 vectors=$here/vectors
+umask 077
 work=$(mktemp -d "$root/hidden-runs.XXXXXXXX")
-mkdir "$work/hidden"
-restore() {
-    for path in "$work"/hidden/run.*; do
-        [ -d "$path" ] || continue
-        mv -- "$path" "$root/"
-    done
-}
-trap restore EXIT
-trap 'exit 1' HUP INT TERM
 cp -R "$vectors/workspace" "$work/workspace"
 mv "$work/workspace/vectors/BUILD.in" "$work/workspace/vectors/BUILD"
 chmod 755 "$work/workspace/vectors/tool.sh"
@@ -28,14 +34,34 @@ run() {
         --emit-actions "$work/$1.actions" vectors:lib > "$work/$1.plan"
 }
 run before
+
+# Stage the hidden entries on the run's filesystem so renames do not copy them.
+hidden=$(mktemp -d "$distribution/.hidden.XXXXXXXX")
+restore() {
+    status=$?
+    trap '' HUP INT TERM
+    for path in "$hidden"/* "$hidden"/.[!.]* "$hidden"/..?*; do
+        [ -e "$path" ] || [ -L "$path" ] || continue
+        target=$run_dir/${path##*/}
+        if [ -e "$target" ] || [ -L "$target" ] || ! mv -- "$path" "$run_dir/"; then
+            echo "could not restore $target from $hidden" >&2
+            status=1
+        fi
+    done
+    rmdir -- "$hidden" || status=1
+    exit "$status"
+}
+trap restore 0
+trap 'exit 1' HUP INT TERM
 count=0
-for path in "$root"/run.*; do
-    [ -d "$path" ] || continue
-    mv -- "$path" "$work/hidden/"
+for path in "$run_dir"/* "$run_dir"/.[!.]* "$run_dir"/..?*; do
+    [ "$path" != "$distribution" ] || continue
+    [ -e "$path" ] || [ -L "$path" ] || continue
+    mv -- "$path" "$hidden/"
     count=$((count + 1))
 done
 test "$count" -gt 0
-printf 'Hidden bootstrap runs: %s\n' "$count"
+printf 'Hidden bootstrap run entries: %s\n' "$count"
 run hidden
 env -i "$engine" plan --config "$work/config" --workspace "$work/workspace" \
     --declarations "$work/hidden.bundle" --emit-actions "$work/bundle.actions" vectors:lib > "$work/bundle.plan"
