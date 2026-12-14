@@ -2,39 +2,8 @@ use crate::{Error, Hasher, Kind, Ref, Store, hash, object};
 use crate::store::publication_fault::{self, Step};
 use std::{fs, io::ErrorKind, os::unix::fs::{MetadataExt, PermissionsExt}, path::{Path, PathBuf}};
 
-const VECTORS: &str = include_str!("canonical.tsv");
-
-#[test]
-fn published_canonical_vectors() {
-    let mut rows = VECTORS.trim_end_matches('\n').lines();
-    for kind in [Kind::Blob, Kind::Blob, Kind::Tree, Kind::Node] {
-        let line = rows.next().expect("missing canonical vector");
-        let [description, encoded, id]: [&str; 3] =
-            line.split('\t').collect::<Vec<_>>().try_into().expect("expected three vector fields");
-        let bytes: Vec<u8> = if encoded == "-" { vec![] } else {
-            assert_eq!(encoded.len() % 2, 0, "odd hex length: {description}");
-            encoded.as_bytes().chunks_exact(2)
-                .map(|pair| object::hex_byte(pair[0]).unwrap() << 4 | object::hex_byte(pair[1]).unwrap())
-                .collect()
-        };
-        let reference = Ref::identify(kind, &bytes);
-        assert_eq!(reference.id(), id, "{description}");
-        assert_eq!(Ref::decode(&reference.encode()), Some(reference));
-        assert_eq!(Ref::parse(&reference.to_string()), Some(reference));
-        let decoded = object::decode(kind, &bytes).unwrap();
-        assert_eq!(object::encode(&decoded).unwrap(), bytes);
-        if kind != Kind::Blob {
-            for n in 0..bytes.len() { assert!(object::decode(kind, &bytes[..n]).is_none()); }
-            let mut invalid = bytes;
-            invalid.push(0);
-            assert!(object::decode(kind, &invalid).is_none());
-            invalid.pop();
-            invalid[5] = 2;
-            assert!(object::decode(kind, &invalid).is_none());
-        }
-    }
-    assert!(rows.next().is_none(), "unexpected extra canonical vector");
-}
+#[path = "canonical.rs"]
+mod canonical;
 
 #[test]
 fn streaming_at_block_and_chunk_boundaries() {
