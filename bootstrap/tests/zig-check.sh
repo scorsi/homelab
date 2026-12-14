@@ -3,6 +3,8 @@
 set -eu
 [ "$#" -eq 2 ] || { echo "usage: zig-check.sh WORK /path/to/minisign" >&2; exit 2; }
 base=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd -P)
+# shellcheck source=file-url.sh
+. "$base/tests/file-url.sh"
 [ -n "$1" ] || exit 2
 work=$(realpath -m -- "$1")
 case "$work/" in "${base%/*}/"*) exit 2;; esac
@@ -18,9 +20,9 @@ cp "$base/toolchains/zig/fetch.sh" "$base/toolchains/zig/run.sh" "$base/toolchai
 pin=zig-x86_64-linux
 filename=$pin-0.17.1.tar.xz
 mkdir "$t/upstream"
-archive=file://$t/upstream/$filename
-absent=file://$t/absent/$filename
-sig=file://$t/release.minisig
+archive=$(file_url "$t/upstream/$filename")
+absent=$(file_url "$t/absent/$filename")
+sig=$(file_url "$t/release.minisig")
 trap 'rm -f "$t/secret"' 0
 trap 'exit 1' HUP INT TERM
 cat > "$t/tool/zig" <<'SH'
@@ -69,7 +71,7 @@ p=$b/pins/$pin
 cp -r "$p" "$t/original"
 for bad in wrong-version wrong-platform missing-file; do
     reason='invalid Zig trusted comment'
-    refuses "$b/tools/update.sh" "$t/update" "$pin" "$verifier" "file://$t/$bad.sig" "$archive"
+    refuses "$b/tools/update.sh" "$t/update" "$pin" "$verifier" "$(file_url "$t/$bad.sig")" "$archive"
     diff -r "$t/original" "$p"
 done
 echo 'PASS authenticated_release_identity'
@@ -78,7 +80,7 @@ set -- "$t"/fetch/run.*/zig/run.sh
 [ "$#" -eq 1 ] && [ -x "$1" ] && [ -x "${1%/*}/distribution/zig" ] || exit 1
 for ran in "$t"/path/host-*-ran; do test ! -e "$ran"; done
 echo 'PASS fallback_and_isolation'
-printf '%s\n' "file://$t/absent" > "$p/archive.url"
+file_url "$t/absent" > "$p/archive.url"
 fetch "$t/fetch"
 echo 'PASS verified_cache_reuse'
 reason='all archive URLs failed'; refuses fetch "$t/all-fail"

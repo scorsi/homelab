@@ -6,6 +6,8 @@ set -eu
 . "${0%/*}/../tools/common.sh"
 # This script lives one level below bootstrap, just like the CLI entry points.
 setup "$1"
+# shellcheck source=file-url.sh
+. "$base/tests/file-url.sh"
 name=fixture
 pin=$run/active
 next=$run/next
@@ -17,7 +19,7 @@ for generation in A B; do
         line=$(sha256sum "$run/$generation-$artifact")
         expected=${line%% *}
         printf '%s  %s.blob\n' "$expected" "$artifact" > "$dir/$artifact.sha256"
-        printf 'file://%s/%s-%s\n' "$run" "$generation" "$artifact" > "$dir/$artifact.url"
+        file_url "$run/$generation-$artifact" > "$dir/$artifact.url"
     done
 done
 
