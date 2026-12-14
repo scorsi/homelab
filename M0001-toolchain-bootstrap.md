@@ -29,7 +29,8 @@ In:
   `.url` file (one URL per line, tried in order) and a `.sha256` file in `sha256sum -c` format.
   - Rust: the official standalone archive of `rustc` and its standard library for `x86_64-linux`,
     and the Rust release signing key in its own file.
-  - Zig: the official archive, used only for `zig cc`, and Zig's minisign public key in its own file.
+  - Zig: the official archive, used only for `zig cc` and `zig ar`, and Zig's minisign public key in
+    its own file.
   - OCaml, which publishes no official binary: Debian's prebuilt `ocamlopt` and standard library.
   - C runtime: Debian's loader and shared libraries, so that prepared tools and linked programs run
     without the host's loader or libraries.
@@ -45,8 +46,8 @@ In:
   - OCaml and C runtime: Debian's signed release metadata, then the package index, then each package;
   - it rewrites the `.url` and `.sha256` files only after verification, never commits, and never
     changes a public key.
-- **Smoke checks**: a Rust program with one test, an OCaml program and a C program, each built by
-  the fetched toolchain and linked by `zig cc` against the pinned C runtime, then run.
+- **Smoke checks**: a Rust program and its test, and an OCaml program, each built by the fetched
+  toolchain and linked by `zig cc` against the pinned C runtime, then run.
 - **Automated tests** for the scripts, using local fixtures (`file://` URLs, tampered archives, bad
   signatures).
 
