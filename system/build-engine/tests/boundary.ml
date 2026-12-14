@@ -41,7 +41,6 @@ let boundary work launcher path =
         assert_eq!(std::env::var("BUILD_ENGINE_BOUNDARY").unwrap(), "visible");
     }
   |};
-  Unix.mkdir scratch 0o700;
   expect_store_error (fun () -> Store.with_store (work / "missing") (fun _ -> ()));
   ownership false;
   expect_hash_error false (fun () -> Store.blake3 "test");
@@ -50,7 +49,10 @@ let boundary work launcher path =
     platform = "x86_64-unknown-linux-gnu"; edition = "2024"; optimize = "2"; crate = "example";
     flags = []; root = "example.rs"; srcs = []; links = []; outputs = ["libexample.rlib"];
   } in
-  Store.with_store (work / "store") (fun store ->
+  let store_dir = work / "store" in
+  let check_paths () = Build_paths.check_scratch "execution" scratch ["store", store_dir] trace in
+  Scratch.with_reservation ~check_paths scratch @@ fun scratch ->
+  Store.with_store store_dir (fun store ->
       let action_for target source : Action.t = {
         target; identity = "boundary-test"; runner = Store.hash_file launcher;
         inputs = [target.root, false, Store.put_file store source];

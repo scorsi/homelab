@@ -49,10 +49,10 @@ EOF
         common.ml rule.ml formats.ml platform.ml budget.ml number.ml reader.ml syntax.ml \
         value.ml declarations.ml evaluator.ml platform_stubs.o \
         store.ml store_stubs.o config.ml discovery.ml glob.ml inputs.ml graph.ml \
-        action.ml index.ml watch.ml execution.ml \
+        action.ml index.ml watch.ml build_paths.ml scratch.ml execution.ml \
         "$store_lib" -cclib -lunwind -cclib -lutil -cclib -lrt \
         -cclib -pthread -cclib -lm -cclib -ldl \
-        arguments.ml build_paths.ml build_command.ml plan.ml cli.ml \
+        arguments.ml build_command.ml plan.ml cli.ml \
         -ccopt "$(shell_quote "-L$runtime")" -ccopt "$(shell_quote "-Wl,-rpath,$runtime")" \
         -ccopt "$(shell_quote "-Wl,--dynamic-linker,$runtime/${GLIBC_LOADER##*/}")"
     printf 'Build engine: %s/hlab-build\n' "$out"

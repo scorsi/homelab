@@ -7,14 +7,6 @@ exception Failed of failure
 let reject code message = raise (Failed {code; message})
 let code_text = function Runner -> "runner" | Execution -> "execution" | Store -> "store" | Corrupt -> "corrupt"
 
-let rec remove path =
-  match stat_opt path with
-  | None -> ()
-  | Some st when st.st_kind = Unix.S_DIR ->
-      Array.iter (fun child -> remove (path / child)) (Sys.readdir path);
-      Unix.rmdir path
-  | Some _ -> Unix.unlink path
-
 let rec ensure_parent root = function
   | [] | [_] -> ()
   | component :: rest ->
@@ -84,10 +76,8 @@ let perform store scratch launcher (action : Action.t) =
     try Store.hash_file launcher with Store.Error (_, msg) -> reject Runner msg
   in
   if runner <> action.runner then reject Runner ("launcher reference changed: " ^ launcher);
-  let directory = scratch / "action" in
+  let directory = Scratch.fresh_action scratch in
   let work = directory / "work" and out = directory / "out" in
-  remove directory;
-  Unix.mkdir directory 0o700;
   Unix.mkdir work 0o700;
   Unix.mkdir out 0o700;
   materialize store work (action.inputs @ action.consumed);
@@ -120,6 +110,7 @@ let run ~store ~scratch ~trace ~launcher ~key action =
       let result =
         try Ok (perform store scratch launcher action) with
         | Failed err -> Error err
+        | Error ("execution", message) -> Error {code = Execution; message}
         | Store.Error (status, message) -> Error {code = (if status = 3 then Corrupt else Store); message}
         | Unix.Unix_error (err, op, file) ->
             Error {code = Execution; message = Printf.sprintf "%s %s: %s" op file (Unix.error_message err)}

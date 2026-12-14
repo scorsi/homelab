@@ -68,7 +68,7 @@ case "$mode" in
             "-I$ocaml_where" "-I$repo/foundation/content-addressed-store/include" \
             -c "$here/native/store_stubs.c" -o store_stubs.o
         set -- "$@" store.ml store_stubs.o config.ml discovery.ml glob.ml inputs.ml graph.ml \
-            action.ml index.ml watch.ml execution.ml \
+            action.ml index.ml watch.ml build_paths.ml scratch.ml execution.ml \
             "$store_lib" -cclib -lunwind -cclib -lutil -cclib -lrt \
             -cclib -pthread -cclib -lm -cclib -ldl
         cp "$here/tests/boundary.ml" .

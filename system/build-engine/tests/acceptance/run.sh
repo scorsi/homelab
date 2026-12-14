@@ -468,6 +468,169 @@ case_live() {
     check 'coverage retry: rejected attempt was not published' requested b2 "$gen"
 }
 
+# ---------------------------------------------------------------- scratch reservation and cleanup
+scratch_overlap() (
+    attempt=$1 option=$2 scratch_path=$3 protected_dir=$4
+    workspace=$c/ws store=$c/store index=$c/index out=$c/$attempt.outdir trace=$c/$attempt.trace
+    case "$option" in
+        workspace) workspace=$protected_dir ;;
+        store) store=$protected_dir ;;
+        index) index=$protected_dir ;;
+        out) out=$protected_dir ;;
+        trace) trace=$protected_dir/trace ;;
+    esac
+    engine "$attempt" build --config "$c/config" --workspace "$workspace" --store "$store" \
+        --index "$index" --scratch "$scratch_path" --trace "$trace" --out "$out" chain:other
+    [ ! -e "$trace" ] || cp "$trace" "$c/$attempt.actual-trace"
+    [ -e "$c/$attempt.actual-trace" ] || : > "$c/$attempt.actual-trace"
+)
+
+wait_marker() (
+    attempts=0
+    until [ -e "$1" ]; do
+        [ "$attempts" -lt 100 ] || exit 1
+        attempts=$((attempts + 1))
+        sleep .1
+    done
+)
+
+case_scratch() {
+    start scratch-overlap producer
+    protected=$c/arena/action
+    mkdir -p "$protected/inside/action" "$protected/action"
+    printf 'sentinel\n' > "$c/expected"
+    cp "$c/expected" "$protected/sentinel"
+    cp "$c/expected" "$protected/action/sentinel"
+    cp "$c/expected" "$protected/inside/action/sentinel"
+    ln -s "$c/arena" "$c/alias"
+    for option in workspace store index out trace; do
+        for relation in equal parent inside alias; do
+            case "$relation" in
+                equal) scratch_path=$protected ;;
+                parent) scratch_path=$c/arena ;;
+                inside) scratch_path=$protected/inside ;;
+                alias) scratch_path=$c/alias/action/inside ;;
+            esac
+            tag=$option-$relation
+            scratch_overlap "$tag" "$option" "$scratch_path" "$protected"
+            check "$tag: exit status 2" status "$tag" 2
+            check "$tag: usage reports overlap with --$option" \
+                grep -q "^error usage --scratch .* overlaps --$option " "$c/$tag.err"
+            check "$tag: no request" test ! -s "$c/$tag.actual-trace"
+            check "$tag: protected sentinel survives" same "$protected/sentinel" "$c/expected"
+            if [ "$relation" = equal ] || [ "$relation" = inside ] || [ "$relation" = alias ]; then
+                check "$tag: action sentinel survives" same "$scratch_path/action/sentinel" "$c/expected"
+            fi
+        done
+    done
+    # A missing leaf must still be checked after resolving its symlinked ancestor.
+    scratch_overlap absent out "$c/arena" "$c/alias/action/new-out"
+    check 'prospective output: exit status 2' status absent 2
+    check 'prospective output: overlap names its effective path' \
+        grep -qxF "error usage --scratch $c/arena overlaps --out $protected/new-out" "$c/absent.err"
+    check 'prospective output: no request' test ! -s "$c/absent.actual-trace"
+    check 'prospective output: protected sentinel survives' same "$protected/sentinel" "$c/expected"
+    cp "$c/expected" "$protected/trace"
+    scratch_overlap trace-file trace "$protected/trace" "$protected"
+    check 'trace file as scratch: exit status 2' status trace-file 2
+    check 'trace file as scratch: usage names the overlap' \
+        grep -qxF "error usage --scratch $protected/trace overlaps --trace $protected/trace" "$c/trace-file.err"
+    check 'trace file as scratch: trace unchanged' same "$c/trace-file.actual-trace" "$c/expected"
+
+    start scratch-recheck producer
+    # The first launcher retargets the previously absent output into its own action tree.
+    # The second request must not remove that tree based on the initial path check.
+    printf '#!/bin/sh\nset -eu\necho launch >> %s\n%s "$@"\nln -s %s %s\n' \
+        "$launches_word" "$toolchain" "$(shell_quote "$c/scratch/action/out")" \
+        "$(shell_quote "$c/retargeted.outdir")" > "$c/launcher"
+    chmod 755 "$c/launcher"
+    config "$c/config" "$c/launcher"
+    before=$(wc -l < "$launches")
+    engine retargeted build --config "$c/config" --workspace "$c/ws" --store "$c/store" \
+        --index "$c/index" --scratch "$c/scratch" --trace "$c/retargeted.trace" \
+        --out "$c/retargeted.outdir" chain:gen chain:other
+    check 'retargeted output: first action succeeds' verb retargeted executed chain:gen
+    check 'retargeted output: second action fails' verb retargeted failed chain:other
+    check 'retargeted output: reports the new effective overlap' \
+        grep -q '^error execution chain:other: --scratch .* overlaps --out ' "$c/retargeted.err"
+    check 'retargeted output: launcher ran only once' test "$(wc -l < "$launches")" = "$((before + 1))"
+    check 'retargeted output: first action tree survives' test -s "$c/retargeted.outdir/libchain_gen.a"
+
+    start scratch-concurrent producer
+    # Signal from inside the action, as in live; hold it until the contenders return.
+    printf '#!/bin/sh\nset -eu\necho launch >> %s\npwd -P > held\n: > %s\n' \
+        "$launches_word" "$(shell_quote "$c/ready")" > "$c/launcher"
+    printf 'n=0\nwhile [ "$n" -lt 300 ]; do\n    [ ! -e %s ] || { test -s held; exec %s "$@"; }\n    n=$((n + 1))\n    sleep .1\ndone\nexit 90\n' \
+        "$(shell_quote "$c/release")" "$toolchain" >> "$c/launcher"
+    chmod 755 "$c/launcher"
+    config "$c/config" "$c/launcher"
+    "$engine" build --config "$c/config" --workspace "$c/ws" --store "$c/store" \
+        --index "$c/index" --scratch "$c/scratch" --trace "$c/owner.trace" --out "$c/owner.outdir" \
+        chain:other > "$c/owner.out" 2> "$c/owner.err" < /dev/null &
+    owner=$!
+    check 'first launcher is running at the reserved path' wait_marker "$c/ready"
+    check 'first action records the stable working directory' \
+        grep -qxF "$c/scratch/action/work" "$c/scratch/action/work/held"
+    ln -s "$c" "$c/alias"
+    for scratch_path in "$c/scratch" "$c/alias/scratch"; do
+        tag=contender-$(basename "$(dirname "$scratch_path")")
+        contender_status=0
+        timeout 5 "$engine" build --config "$c/config" --workspace "$c/ws" --store "$c/store" \
+            --index "$c/$tag.index" --scratch "$scratch_path" --trace "$c/$tag.trace" \
+            --out "$c/$tag.outdir" chain:other > "$c/$tag.out" 2> "$c/$tag.err" < /dev/null || contender_status=$?
+        echo "$contender_status" > "$c/$tag.status"
+        check "$tag: fails fast with status 2" status "$tag" 2
+        check "$tag: reports the scratch reservation" \
+            grep -qxF "error usage --scratch $c/scratch is already reserved" "$c/$tag.err"
+        check "$tag: no request or output" sh -c 'test ! -e "$1" && test ! -e "$2"' sh \
+            "$c/$tag.trace" "$c/$tag.outdir"
+        check "$tag: first action's working directory survives" test -s "$c/scratch/action/work/held"
+    done
+    : > "$c/release"
+    owner_status=0
+    wait "$owner" || owner_status=$?
+    echo "$owner_status" > "$c/owner.status"
+    check 'first build succeeds' status owner 0
+    check 'first build requests one action' nreq owner 1
+    check 'first build records the successful outcome' verb owner executed chain:other
+    check 'first build restores intact output' same "$c/owner.outdir/chain/other/libchain_other.a" \
+        "$c/scratch/action/out/libchain_other.a"
+
+    start scratch-recovery producer
+    build killed --test-fault index-kill=written:1 chain:other
+    check 'interrupted build dies with a request and without restoring output' \
+        sh -c 'test "$1" -gt 128 && test "$2" = 1 && test ! -e "$3"' sh \
+        "$(cat "$c/killed.status")" "$(requests killed)" "$c/killed.outdir"
+    mkdir "$c/scratch/action/stale"
+    printf 'protected\n' > "$c/store/sentinel"
+    ln -s "$c/store" "$c/scratch/action/stale/link"
+    build recovered chain:other
+    check 'recovery: kernel released the reservation' status recovered 0
+    check 'recovery: next build ran one action' nreq recovered 1
+    check 'recovery: stale action data removed' test ! -e "$c/scratch/action/stale"
+    check 'recovery: child symlink was not followed' grep -qxF protected "$c/store/sentinel"
+    check 'recovery: output restored from the fresh action' same \
+        "$c/recovered.outdir/chain/other/libchain_other.a" "$c/scratch/action/out/libchain_other.a"
+    build recovered-hit chain:other
+    check 'cache hit: build succeeds without executing' status recovered-hit 0
+    check 'cache hit: no request' nreq recovered-hit 0
+    check 'cache hit: reservation also clears the previous action' test ! -e "$c/scratch/action"
+    check 'cache hit: output still restored' same "$c/recovered-hit.outdir/chain/other/libchain_other.a" \
+        "$c/recovered.outdir/chain/other/libchain_other.a"
+
+    start scratch-symlink producer
+    printf 'protected\n' > "$c/store/sentinel"
+    ln -s "$c/store" "$c/scratch/action"
+    build planted chain:other
+    check 'symlink action: fails with status 1' status planted 1
+    check 'symlink action: execution error names the action directory' \
+        grep -qxF "error execution $c/scratch/action must be a real directory owned by the build user" "$c/planted.err"
+    check 'symlink action: no request' nreq planted 0
+    check 'symlink action: no output' noout planted
+    check 'symlink action: link left untouched' test -L "$c/scratch/action"
+    check 'symlink action: protected sentinel survives' grep -qxF protected "$c/store/sentinel"
+}
+
 # ---------------------------------------------------------------- crash during index publication
 case_crash() {
     for step in written synced renamed; do
@@ -563,7 +726,7 @@ case_vectors() {
     fi
 }
 
-all='vectors store store-layout neighbours manifest-name manifest-kind producer nested links failure live crash limits language'
+all='vectors store store-layout neighbours manifest-name manifest-kind producer nested links failure live scratch crash limits language'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in

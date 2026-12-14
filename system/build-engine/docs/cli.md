@@ -19,6 +19,15 @@ hlab-build affected --config FILE --base DIR --head DIR
   directory that must not exist; it is created and receives the outputs of the requested
   targets as `OUT/PROJECT/TARGET/OUTPUT`.
 - Store, index, scratch, trace and output paths must lie outside the workspace.
+- `--scratch` must be a dedicated directory, disjoint from the workspace, store, index, output,
+  trace file and the trace file's containing directory. Neither path in a pair may equal or
+  contain the other. The engine resolves symlinks in existing path components, including
+  ancestors of a path that does not yet exist. An overlap is a `usage` error.
+- The engine creates `--scratch` if absent (its parent must exist) and reserves it exclusively
+  before discovery or any execution request, even on a cache hit. If another build holds that
+  directory, the command immediately fails with `usage` (status `2`). Do not rename, mount over,
+  or edit the reserved directory or use any of its descendants as another build's scratch.
+  See [scratch cleanup](execution.md#scratch-reservation-and-cleanup) for recovery.
 - `--declarations`: a [declaration bundle](formats.md#declaration-bundle) used instead of
   discovering and evaluating `build.sexp` files (core-only runs). Inputs still come from the workspace.
 - A `LABEL` is `PROJECT:TARGET`. The build covers the requested targets and, transitively,
@@ -105,7 +114,7 @@ build or evaluation failure, `2` a `usage` or `config` error.
 | `evaluation-limit-missing` | A limit is missing from the configuration. |
 | `evaluation-time-limit`, `evaluation-memory-limit`, `evaluation-syntax`, `evaluation-prohibited`, `evaluation-invalid`, `evaluation-runtime` | The evaluation [codes](language.md#evaluation); the text names the build file. |
 | `graph` | Package, input or graph resolution. |
-| `execution` | A command failed, a declared output is missing, or a store operation failed for a reason other than object corruption (including failure to open an invalid store instance). |
+| `execution` | A command failed, scratch could not be safely prepared, a declared output is missing, or a store operation failed for a reason other than object corruption (including failure to open an invalid store instance). |
 | `inputs-changed` | A workspace event invalidated an attempt. |
 | `watch-coverage-lost` | Watch coverage was lost; the attempt is invalid. |
 | `index-corrupt`, `store-corrupt` | Detected corruption. |

@@ -1,10 +1,14 @@
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/openat2.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/inotify.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -78,4 +82,36 @@ CAMLprim value dn_mkdtemp(value pattern) {
     memcpy(Bytes_val(out), String_val(pattern), len);
     if (!mkdtemp((char *)Bytes_val(out))) caml_uerror("mkdtemp", pattern);
     CAMLreturn(out);
+}
+
+CAMLprim value dn_open_directory(value path) {
+    int fd = open(String_val(path), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) caml_uerror("open directory", path);
+    return Val_int(fd);
+}
+
+CAMLprim value dn_try_flock(value fd) {
+    int rc;
+    do {
+        rc = flock(Int_val(fd), LOCK_EX | LOCK_NB);
+    } while (rc < 0 && errno == EINTR);
+    if (rc < 0 && errno == EWOULDBLOCK) return Val_false;
+    if (rc < 0) caml_uerror("flock scratch", Nothing);
+    return Val_true;
+}
+
+CAMLprim value dn_open_child_directory(value parent, value name) {
+    struct open_how how = {
+        .flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC,
+        .resolve = RESOLVE_NO_SYMLINKS | RESOLVE_NO_XDEV | RESOLVE_BENEATH,
+    };
+    int fd = syscall(SYS_openat2, Int_val(parent), String_val(name), &how, sizeof how);
+    if (fd < 0) caml_uerror("open scratch child directory", name);
+    return Val_int(fd);
+}
+
+CAMLprim value dn_fd_path(value fd) {
+    char path[64];
+    snprintf(path, sizeof path, "/proc/self/fd/%d", Int_val(fd));
+    return caml_copy_string(path);
 }

@@ -91,19 +91,24 @@ let run_actions ~cfg ~store ~index ~trace ~scratch ~check ~faults nodes =
 let run args cfg root get =
   let external_path option = Build_paths.build_path root (get option) in
   let store_dir = external_path "store" and index_dir = external_path "index" in
-  let scratch = external_path "scratch" and trace = external_path "trace" and out = external_path "out" in
+  let scratch_dir = Build_paths.resolve "usage" (get "scratch") in
+  let trace = external_path "trace" and out = external_path "out" in
+  let protected = ["--workspace", root; "--store", store_dir; "--index", index_dir; "--out", out] in
+  let check_paths code () = Build_paths.check_scratch code scratch_dir protected trace in
+  check_paths "usage" ();
   must_be_new out;
   let declarations = Map.find_opt "declarations" args.options in
-  Watch.with_coverage ~discover_manifests:(Option.is_none declarations) root (fun watch ->
-      let nodes =
-        try Graph.load_watched ~before_read:watch.add_file cfg root declarations
-            |> fun graph -> Graph.covered graph args.labels
-        with Error _ as cause -> watch.check (); raise cause
-      in
-      watch.check ();
-      watch_inputs watch nodes;
-      let index = Index.open_index index_dir in
-      Store.call (fun () -> Store.with_store store_dir (fun store ->
-          match run_actions ~cfg ~store ~index ~trace ~scratch ~check:watch.check ~faults:args.faults nodes with
-          | None -> 1
-          | Some results -> restore store out args.labels results; 0)))
+  Scratch.with_reservation ~check_paths:(check_paths "execution") scratch_dir (fun scratch ->
+      Watch.with_coverage ~discover_manifests:(Option.is_none declarations) root (fun watch ->
+          let nodes =
+            try Graph.load_watched ~before_read:watch.add_file cfg root declarations
+                |> fun graph -> Graph.covered graph args.labels
+            with Error _ as cause -> watch.check (); raise cause
+          in
+          watch.check ();
+          watch_inputs watch nodes;
+          let index = Index.open_index index_dir in
+          Store.call (fun () -> Store.with_store store_dir (fun store ->
+              match run_actions ~cfg ~store ~index ~trace ~scratch ~check:watch.check ~faults:args.faults nodes with
+              | None -> 1
+              | Some results -> restore store out args.labels results; 0))))

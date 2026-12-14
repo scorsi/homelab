@@ -1,5 +1,4 @@
 open Common
-open Arguments
 
 (* Resolve existing ancestor symlinks, including when the final path does
    not exist. Do not let a lexical alias put build state in the workspace. *)
@@ -15,10 +14,21 @@ let prospective p =
           | "." -> parent | ".." -> Filename.dirname parent | part -> parent / part
   in loop p
 
+let resolve code p =
+  try prospective p with Unix.Unix_error (err, _, _) -> fail code "%s: %s" p (Unix.error_message err)
+
+let contains parent child =
+  child = parent || String.starts_with ~prefix:(if parent = "/" then "/" else parent ^ "/") child
+
 let build_path root p =
-  let path =
-    try prospective p with Unix.Unix_error (code, _, _) -> usage (p ^ ": " ^ Unix.error_message code)
-  in
-  if path = root || String.starts_with ~prefix:(if root = "/" then "/" else root ^ "/") path then
-    usage (p ^ " must lie outside the workspace");
+  let path = resolve "usage" p in
+  if contains root path then fail "usage" "%s must lie outside the workspace" p;
   path
+
+let check_scratch code scratch protected trace =
+  let trace = resolve code trace in
+  let paths = ("--trace", trace) :: ("--trace directory", Filename.dirname trace) ::
+    List.map (fun (option, path) -> option, resolve code path) protected in
+  List.iter (fun (option, path) ->
+      if contains scratch path || contains path scratch then
+        fail code "--scratch %s overlaps %s %s" scratch option path) paths
