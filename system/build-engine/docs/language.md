@@ -71,17 +71,22 @@ converted, and using it anywhere except in `#:srcs` is a `runtime` error.
 
 ## Evaluation
 
-`evaluate(package-path, source-bytes, time-limit, memory-limit)` returns either the declaration
+`evaluate(read-source, time-limit, memory-limit)` returns either the declaration
 set bytes or an error code with a message.
 
 - Both limits are required for every call: time in milliseconds and memory in bytes, each a
   positive integer. If either is absent, evaluation does not start (`limit-missing`); a
   supplied value that is not a positive integer is `invalid`.
-- Exceeding the time limit gives `time-limit`; exceeding the memory limit gives `memory-limit`.
-  The memory limit bounds the bytes the evaluation retains at any time, not their cumulative
-  allocation. Declarations made before the limit was reached are discarded.
-- Evaluating the same bytes with the same limits gives the same result. Comments do not affect
-  the declaration set.
+- The monotonic time limit starts before the first read and covers reading, parsing and
+  evaluation. The evaluator checks the deadline before and after each chunk read and reports
+  `time-limit` if it expires. It does not interrupt a read already in progress.
+- The memory limit bounds the bytes the evaluation retains at any time, not their cumulative
+  allocation. It includes the source and the buffers used to assemble it. An oversized
+  manifest gives `memory-limit`; the evaluator reads at most the memory limit plus one byte,
+  even if the file grows during reading. Buffering and other retained data can exhaust the
+  memory budget sooner. Any error discards all declarations from that file.
+- Successful evaluations of the same bytes produce the same declaration set. Comments do not
+  affect the declaration set, but their bytes count towards the limits.
 
 | Code | Meaning |
 |---|---|

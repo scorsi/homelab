@@ -6,10 +6,54 @@ type datum =
 
 type t = { source : string; mutable position : int; budget : Budget.t }
 
+(* The reader fills at most the requested length, returning zero only at EOF.
+   Keep short reads packed in bounded blocks, and reserve room for the blocks
+   and then for the contiguous string used by the lexer. *)
+let load budget read =
+  let limit =
+    if budget.limit >= float Sys.max_string_length then Sys.max_string_length
+    else int_of_float budget.limit
+  in
+  let block_size = max 1 (min 16_384 (limit / 4)) in
+  let rec gather blocks total =
+    let remaining = limit - total in
+    (* One extra byte can distinguish EOF from a source over the limit. *)
+    let len = min block_size (remaining + 1) in
+    reserve budget (float len +. 16.);
+    let block = Bytes.create len in
+    let rec fill pos =
+      check_time budget;
+      let n = read block pos (len - pos) in
+      check_time budget;
+      let pos = pos + n in
+      if pos > remaining then memory_limit ();
+      if n = 0 then begin
+        let length = total + pos in
+        reserve budget (float length +. 16.);
+        let source = Bytes.create length in
+        Bytes.blit block 0 source total pos;
+        let rec copy offset = function
+          | [] -> Bytes.unsafe_to_string source
+          | previous :: rest ->
+              check_time budget;
+              let len = Bytes.length previous in
+              let offset = offset - len in
+              Bytes.blit previous 0 source offset len;
+              copy offset rest
+        in copy total blocks
+      end else if pos = len then gather (block :: blocks) (total + len)
+      else fill pos
+    in fill 0
+  in gather [] 0
+
 let start budget source =
-  if not (String.is_valid_utf_8 source) then syntax "the build file is not UTF-8";
+  check_time budget;
+  let utf_8 = String.is_valid_utf_8 source in
+  check_time budget;
+  if not utf_8 then syntax "the build file is not UTF-8";
   let header = "(build-language 1)" in
   let length = Option.value ~default:(String.length source) (String.index_opt source '\n') in
+  check_time budget;
   if length <> String.length header || not (String.starts_with ~prefix:header source) then
     syntax "first line must be (build-language 1)";
   {source; position = min (length + 1) (String.length source); budget}

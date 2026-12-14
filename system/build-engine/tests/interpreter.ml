@@ -5,8 +5,18 @@ let source text = header ^ text
 let time = Some 4000.
 let memory = Some (128. *. 1024. *. 1024.)
 
+let reader ?(chunk = max_int) text =
+  let offset = ref 0 in
+  fun buf pos len ->
+    let n = min chunk (min len (String.length text - !offset)) in
+    Bytes.blit_string text !offset buf pos n;
+    offset := !offset + n;
+    n
+
+let interpret text = Evaluator.interpret ~read:(reader text)
+
 let expect ?message:expected_message code text time memory =
-  match Evaluator.interpret text time memory with
+  match interpret text time memory with
   | exception Budget.Error (actual, message) when code = actual &&
       Option.fold ~none:(message <> "") ~some:(String.equal message) expected_message -> ()
   | exception Budget.Error (actual, message) ->
@@ -14,7 +24,7 @@ let expect ?message:expected_message code text time memory =
   | _ -> failwith (Printf.sprintf "expected %s: %s" code text)
 
 let project text expected =
-  let bytes = Evaluator.interpret (source text) time memory in
+  let bytes = interpret (source text) time memory in
   assert (Formats.declaration bytes = (expected, []));
   bytes
 
@@ -25,6 +35,40 @@ let target ?(edition = "2024") ?(optimize = {|"s"|}) ?(crate = "valid_crate")
      #:edition "%s" #:optimize %s #:crate "%s" #:flags %s #:root "lib.rs"
      #:srcs (list "lib.rs") #:links null %s)|}
     rule edition optimize crate flags extra
+
+let read_limits good =
+  let tiny text = Evaluator.interpret ~read:(reader ~chunk:1 text) time memory in
+  let bytes = project good "ok" in
+  assert (tiny (source good) = bytes);
+  assert (tiny (source ("\xe2\x80\x83" ^ good ^ " ; caf\xc3\xa9")) = bytes);
+  (match tiny (source (good ^ " ; \xc3(")) with
+   | exception Budget.Error ("syntax", "the build file is not UTF-8") -> ()
+   | _ -> failwith "expected a syntax error for invalid UTF-8 split between reads");
+
+  let limit = 65_536 in
+  let delivered = ref 0 in
+  let read buf pos len =
+    let n = min len (4 * limit - !delivered) in
+    Bytes.fill buf pos n ' ';
+    delivered := !delivered + n;
+    n
+  in
+  (match Evaluator.interpret ~read time (Some (float limit)) with
+   | exception Budget.Error ("memory-limit", _) -> assert (0 < !delivered && !delivered <= limit + 1)
+   | _ -> failwith "expected a memory limit while reading an oversized source");
+
+  let calls = ref 0 in
+  let slow = reader ~chunk:1 (source good) in
+  let read buf pos len =
+    incr calls;
+    let until = Platform.monotonic_time () +. 0.3 in
+    while Platform.monotonic_time () < until do () done;
+    slow buf pos len
+  in
+  (match Evaluator.interpret ~read (Some 250.) memory with
+   | exception Budget.Error ("time-limit", _) -> assert (!calls = 1)
+   | _ -> failwith "expected a time limit after the first slow read");
+  assert (project good "ok" = bytes)
 
 let () =
   let good = {|(project "ok")|} in
@@ -38,6 +82,7 @@ let () =
   expect "memory-limit" (source (good ^ "\n(define (grow x) (grow (cons x x))) (grow null)"))
     (Some 600_000.) (Some (32. *. 1024. *. 1024.));
   assert (project good "ok" = Common.unhex "48424c440101020000006f6b00000000");
+  read_limits good;
   List.iter (fun text -> expect "prohibited" (source (good ^ "\n" ^ text)) time memory)
     ["(require base)"; {|(open-input-file "x")|}; "(current-seconds)";
      "(eval '(+ 1 2))"; {|(if #f (load "x") #f)|};
@@ -74,7 +119,7 @@ let () =
      {|(glob "a**")|}; {|(glob "a?[b]{c}")|}; {|(glob "a//b")|}; {|(glob "a/../b")|};
     ];
   List.iter (fun (rule, extra, expected_rule, outputs) ->
-      match Evaluator.interpret (source (target rule extra)) time memory |> Formats.declaration with
+      match interpret (source (target rule extra)) time memory |> Formats.declaration with
       | "p", [t] ->
           assert (t.rule = expected_rule && t.outputs = outputs && t.edition = "2024" &&
                   t.optimize = "s" && t.crate = "valid_crate")
@@ -109,4 +154,4 @@ let () =
       (not (= 9007199254740993 9007199254740992.0))
       (string=? "one") (< 1))
     "ok" "bad"))|} "ok");
-  Common.report "PASS interpreter syntax, error codes, limit recovery and computation"
+  Common.report "PASS interpreter syntax, bounded reads, error codes, limit recovery and computation"

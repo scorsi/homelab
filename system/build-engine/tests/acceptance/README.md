@@ -30,7 +30,7 @@ so that the repository's own workspace never discovers them.
 | `live` | A watched file changes during an execution, or coverage is lost: the build fails, the attempt is rejected, its output stays in the store, and a retry requests the action again and succeeds. | Criterion 5; BUILD-ADR-0002 |
 | `scratch` | Overlaps, including a symlinked ancestor, a prospective output and a path retargeted between actions, leave protected files untouched. A cache-hit build finishes while another action holds scratch, and a contender using an alias runs only after that action's result. Killing an engine during an action leaves the next build able to replace the stale tree without following nested symlinks. A symlink at `SCRATCH/action` is refused without running the launcher. | [Execution](../../docs/execution.md#scratch-reservation-and-cleanup) |
 | `crash` | Killed after each publication step: a later build hits only a renamed entry, otherwise runs again, and always returns the independently built output. | BUILD-ADR-0002 |
-| `limits` | Each limit omitted; time exceeded; memory exceeded after a declaration: the right error, no request, no bundle. | BUILD-ADR-0001 |
+| `limits` | Each limit omitted; time exceeded; memory exceeded while reading or after a declaration: the right error, no request, no bundle. The oversized comment leaves the bundle unchanged with a larger memory limit. | BUILD-ADR-0001 |
 | `language` | `require`, file I/O, the clock and `eval` are prohibited; iterating a glob is a runtime error; reader extensions and a wrong first line are syntax errors; a missing keyword is invalid. | BUILD-ADR-0001 |
 
 A failure prints `FAIL CASE: CHECK`. The evidence directory keeps each command's output, error,

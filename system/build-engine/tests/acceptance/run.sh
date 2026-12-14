@@ -728,6 +728,8 @@ evaluation_fails() { # TAG CODE
     check "$2: error code" error "$1" "$2"
     check "$2: no request" nreq "$1" 0
     engine "$1-eval" evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/$1.bundle"
+    check "$2: evaluate fails" status "$1-eval" 1
+    check "$2: evaluate error code" error "$1-eval" "$2"
     check "$2: no declarations emitted" test ! -e "$c/$1.bundle"
 }
 case_limits() {
@@ -749,6 +751,23 @@ case_limits() {
 (grow (list 0))'
     config "$c/config" "$root/launcher-a" none 600000 134217728
     evaluation_fails memory evaluation-memory-limit
+
+    start limit-source
+    bad_build ''
+    engine small evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/small.bundle"
+    check 'original manifest evaluates' status small 0
+    {
+        printf '#|'
+        dd if=/dev/zero bs=1048576 count=3 2>/dev/null | tr '\000' x
+        printf '|#\n'
+    } >> "$c/ws/bad/build.sexp"
+    config "$c/config" "$root/launcher-a" none 60000 1048576
+    evaluation_fails oversized evaluation-memory-limit
+
+    config "$c/config" "$root/launcher-a" none 60000 67108864
+    engine large evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/large.bundle"
+    check 'same manifest evaluates with a larger memory limit' status large 0
+    check 'large comment does not change the bundle' same "$c/small.bundle" "$c/large.bundle"
 }
 case_language() {
     for form in '(require system)' '(open-input-file "x.rs")' '(current-seconds)' \

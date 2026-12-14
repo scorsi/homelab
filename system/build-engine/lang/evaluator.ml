@@ -189,11 +189,11 @@ and primitive budget declarations name args =
   | "equal?", [a; b] -> Boolean (equal budget a b)
   | _ -> bad name
 
-let interpret source time memory =
+let interpret ~read time memory =
   let budget = Budget.start time memory in
   try
     let declarations = Declarations.create () in
-    let reader = R.start budget source in
+    let reader = R.start budget (R.load budget read) in
     let env = List.fold_left (fun env name -> Map.add name (ref (Some (Primitive name))) env)
         (Map.singleton "null" (ref (Some Nil))) primitives in
     let scope = Set.of_list ("null" :: primitives) in
@@ -226,5 +226,5 @@ let interpret source time memory =
 let unsigned_limit n =
   Some (Int64.to_float n +. (if n < 0L then 2. ** 64. else 0.))
 
-let evaluate source milliseconds bytes =
-  interpret source (unsigned_limit milliseconds) (unsigned_limit bytes)
+let evaluate ~read milliseconds bytes =
+  interpret ~read (unsigned_limit milliseconds) (unsigned_limit bytes)

@@ -33,8 +33,11 @@ let start time memory =
   {deadline = Platform.monotonic_time () +. time /. 1000.; limit = memory; baseline;
    allocation_ceiling = Gc.allocated_bytes () +. memory; ticks = 0}
 
+let check_time budget =
+  if Platform.monotonic_time () >= budget.deadline then time_limit ()
+
 let reserve budget bytes =
-  if Platform.monotonic_time () >= budget.deadline then time_limit ();
+  check_time budget;
   if Gc.allocated_bytes () +. bytes >= budget.allocation_ceiling then begin
     Gc.full_major ();
     let used = max 0. (live_bytes () -. budget.baseline) in

@@ -68,11 +68,15 @@ let evaluate_paths ?(before_read = fun _ -> ()) (config : Config.config) root pa
   let evaluate package =
     let file = path root package / manifest_name in
     before_read file;
-    let source = graph_io (fun () ->
-        let channel = Unix.in_channel_of_descr (Platform.open_regular file) in
-        Fun.protect ~finally:(fun () -> close_in_noerr channel)
-          (fun () -> In_channel.input_all channel)) in
-    package, run file (fun () -> Evaluator.evaluate source time memory)
+    package, run file (fun () -> graph_io (fun () ->
+        let fd = Platform.open_regular file in
+        let close () = try Unix.close fd with Unix.Unix_error _ -> () in
+        Fun.protect ~finally:close (fun () ->
+            let read buf pos len =
+              try Unix.read fd buf pos len with
+              | Unix.Unix_error (code, op, _) -> raise (Unix.Unix_error (code, op, file))
+            in
+            Evaluator.evaluate ~read time memory)))
   in
   List.map evaluate packages
 
