@@ -71,6 +71,66 @@ impl Drop for Scratch {
 }
 
 #[test]
+fn open_requires_the_layout_file_and_every_mandatory_directory() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("store");
+    let saved = scratch.0.join("saved");
+    Store::create(&path, 1, "b3", "none").unwrap();
+    Store::open(&path).unwrap();
+
+    for name in ["objects/blob", "objects/tree", "objects/node", "objects", "tmp", "quarantine", "layout"] {
+        let entry = path.join(name);
+        fs::rename(&entry, &saved).unwrap();
+        assert!(matches!(Store::open(&path), Err(Error::Io(e)) if e.kind() == ErrorKind::NotFound),
+            "opening with missing {name} must return an I/O error");
+        if name == "layout" {
+            fs::create_dir(&entry).unwrap();
+        } else {
+            fs::write(&entry, b"not a directory").unwrap();
+        }
+        assert!(matches!(Store::open(&path), Err(Error::Io(_))),
+            "opening with a wrong file type for {name} must return an I/O error");
+        if name == "layout" { fs::remove_dir(&entry).unwrap(); } else { fs::remove_file(&entry).unwrap(); }
+        fs::rename(&saved, &entry).unwrap();
+    }
+}
+
+#[test]
+fn contains_distinguishes_an_absent_blob_from_a_corrupt_one() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("store");
+    Store::create(&path, 1, "b3", "none").unwrap();
+    let store = Store::open(&path).unwrap();
+    let payload = b"blob";
+    let reference = Ref::identify(Kind::Blob, payload);
+    assert!(!store.contains(reference).unwrap());
+    assert_eq!(store.put_bytes(Kind::Blob, payload).unwrap(), reference);
+    assert!(store.contains(reference).unwrap());
+
+    let id = reference.id();
+    let object = path.join("objects/blob").join(&id[3..5]).join(id);
+    let mut bytes = fs::read(&object).unwrap();
+    *bytes.last_mut().unwrap() ^= 1;
+    fs::write(&object, bytes).unwrap();
+    assert!(matches!(store.contains(reference), Err(Error::Corrupt(r)) if r == reference));
+
+    fs::remove_file(object).unwrap();
+    assert!(!store.contains(reference).unwrap()); // The shard still exists.
+}
+
+#[test]
+fn contains_rejects_a_kind_directory_lost_after_open() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("store");
+    Store::create(&path, 1, "b3", "none").unwrap();
+    let store = Store::open(&path).unwrap();
+    fs::remove_dir(path.join("objects/blob")).unwrap();
+
+    let reference = Ref::identify(Kind::Blob, b"absent");
+    assert!(matches!(store.contains(reference), Err(Error::Io(e)) if e.kind() == ErrorKind::NotFound));
+}
+
+#[test]
 fn typed_publication_requires_dependencies_without_merging_equal_ids() {
     let scratch = Scratch::new();
     let path = scratch.0.join("typed-store");

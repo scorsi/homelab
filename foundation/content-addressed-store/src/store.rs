@@ -10,6 +10,7 @@ use std::os::unix::{ffi::OsStrExt, fs::{MetadataExt, OpenOptionsExt, Permissions
 use std::path::{Path, PathBuf};
 
 const LAYOUT: &[u8] = b"content-addressed-store layout 1\nalgorithm=b3\nencoding=none\n";
+const INSTANCE_DIRS: [&str; 6] = ["tmp", "quarantine", "objects", "objects/blob", "objects/tree", "objects/node"];
 const HEADER: &[u8] = b"HOBJ\0";
 const O_NOFOLLOW: i32 = 0o400000;
 const O_DIRECTORY: i32 = 0o200000;
@@ -74,6 +75,11 @@ pub fn regular(path: &Path) -> io::Result<File> {
 
 fn directory(path: &Path) -> io::Result<File> {
     OpenOptions::new().read(true).custom_flags(O_DIRECTORY | O_NOFOLLOW).open(path)
+}
+
+fn instance_directory(path: &Path) -> io::Result<()> {
+    directory(path).map(|_| ()).map_err(|e|
+        io::Error::new(e.kind(), format!("store directory {}: {e}", path.display())))
 }
 
 fn sync_dir(path: &Path) -> io::Result<()> { directory(path)?.sync_all() }
@@ -210,7 +216,7 @@ impl Store {
             return Err(Error::Invalid("unsupported store configuration"));
         }
         fs::create_dir(path)?;
-        for dir in ["tmp", "quarantine", "objects", "objects/blob", "objects/tree", "objects/node"] {
+        for dir in INSTANCE_DIRS {
             fs::create_dir(path.join(dir))?;
         }
         sync_dir(&path.join("objects"))?;
@@ -227,13 +233,14 @@ impl Store {
         let mut bytes = Vec::new();
         regular(&path.join("layout"))?.take(LAYOUT.len() as u64 + 1).read_to_end(&mut bytes)?;
         if bytes != LAYOUT { return Err(Error::Invalid("unsupported store layout")); }
-        for dir in ["objects", "tmp", "quarantine"] { directory(&path.join(dir))?; }
+        for dir in INSTANCE_DIRS { instance_directory(&path.join(dir))?; }
         Ok(Self { root: fs::canonicalize(path)?, on_quarantine: None })
     }
 
     fn locate(&self, r: Ref, create: bool) -> Result<Location> {
         let kind = self.root.join("objects").join(r.kind.name());
-        directory(&kind).map_err(|e| classify(r, e))?;
+        // Unlike shards, kind directories are mandatory.
+        instance_directory(&kind)?;
         let id = r.id();
         let shard = kind.join(&id[3..5]);
         if create {

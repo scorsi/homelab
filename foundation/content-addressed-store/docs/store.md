@@ -73,7 +73,9 @@ never promotes or removes them. A crash during repair may leave a corrupt or
 absent final name: the object was already corrupt, and the original evidence
    is moved, not deleted. Retry with known-good bytes to complete repair.
 An interrupted instance creation is not automatically completed; `create`
-requires a new directory, and `open` requires a readable supported layout.
+requires a new directory, and `open` requires a readable supported `layout`
+file and the directories `objects`, `objects/{blob,tree,node}`, `tmp` and
+`quarantine`.
 
 ## Rust API (`src/store.rs`)
 
@@ -87,7 +89,9 @@ requires a new directory, and `open` requires a readable supported layout.
   `read_stream(reference, writer)` can deliver provisional bytes before a
   mismatch is known: **discard all output on error**. It does not flush the
   writer. Structured reads buffer canonical bytes to validate syntax; individual
-  reads do not traverse children. `contains(reference)` verifies a present object.
+  reads do not traverse children. `contains(reference)` verifies a present object
+  and returns `false` for an absent object. A missing kind directory is an I/O
+  error, not an absent object.
 - `Error::Corrupt(reference)` and `Error::Missing(reference)` identify the requested
   object without reconstructing an id from suspect bytes. I/O and memory errors
   are separate. Publication calls the optional `on_quarantine(reference)` callback

@@ -114,8 +114,13 @@ int main(int argc, char **argv) {
     assert(!stat(rejected, &mode) && (mode.st_mode & 0777) == 0644);
 
     hlab_cas_store_close(store);
+    store = NULL;
+    join(object, sizeof(object), store_path, "objects/node");
+    assert(!rmdir(object));
+    expect(hlab_cas_store_open(B(store_path), &store, &error), HLAB_CAS_ERR_IO, &error, "objects/node");
+    assert(!store && !mkdir(object, 0700));
     hlab_cas_store_close(NULL);
     hlab_cas_error_free(NULL);
-    puts("PASS static store C ABI: ownership, verified output, existing destination and corruption");
+    puts("PASS static store C ABI: ownership, verified output, existing destination, corruption and missing namespace");
     return 0;
 }

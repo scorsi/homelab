@@ -27,7 +27,7 @@ extern "C" {
 enum {
     HLAB_CAS_OK = 0,
     HLAB_CAS_ERR_INVALID = 1, /* malformed argument, path or reference */
-    HLAB_CAS_ERR_IO = 2,      /* filesystem failure, unsupported instance or file type */
+    HLAB_CAS_ERR_IO = 2,      /* filesystem failure, incomplete or unsupported instance, unsupported file type */
     HLAB_CAS_ERR_CORRUPT = 3, /* detected corruption; the message names the object */
     HLAB_CAS_ERR_EXISTS = 4,  /* a destination that must be new already exists */
     HLAB_CAS_ERR_MEMORY = 5   /* allocation failure */
@@ -59,7 +59,8 @@ void hlab_cas_store_close(hlab_cas_store *store);
 int32_t hlab_cas_put_file(hlab_cas_store *store, const uint8_t *path, size_t path_len,
                       uint8_t out_ref[HLAB_CAS_REF_SIZE], hlab_cas_error **out_error);
 
-/* *out_present is 1 if the referenced object is stored, 0 if it is missing. */
+/* On success, *out_present is 1 if the object is stored and verified, 0 if it is absent.
+ * A missing object namespace is HLAB_CAS_ERR_IO; a corrupt object is HLAB_CAS_ERR_CORRUPT. */
 int32_t hlab_cas_contains(hlab_cas_store *store, const uint8_t ref[HLAB_CAS_REF_SIZE],
                       uint8_t *out_present, hlab_cas_error **out_error);
 
