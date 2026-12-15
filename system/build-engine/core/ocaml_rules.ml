@@ -54,35 +54,54 @@ let units paths =
 
 let interface unit = match unit.intf with Some path -> path | None -> Option.get unit.impl
 
-(* Before native compilation is implemented, linked targets promise the
-   source defining each interface. The artifact role, not the filename or
-   the producer label, supplies the OCaml module name to the consumer. *)
-let module_source = Artifact.Specific ("ocaml", "module-source")
-let interfaces units =
-  Map.bindings units |> List.map (fun (name, unit) ->
-      let path = interface unit in
-      let spec : Artifact.spec =
-        {name = Filename.basename path; kind = module_source; role = name; abi = None; executable = false} in
-      spec, path)
+let cmi = Artifact.Specific ("ocaml", "cmi")
+let cmx = Artifact.Specific ("ocaml", "cmx")
+let opaque_cmx = Artifact.Specific ("ocaml", "opaque-cmx")
+let obj = Artifact.Specific ("ocaml", "object")
+let opaque target = List.mem "-opaque" (get target flags)
+
+let spec unit role extension kind : Artifact.spec =
+  {name = Filename.basename unit.stem ^ extension; kind; role; abi = None; executable = false}
+
+let artifacts target units =
+  let native = if opaque target then opaque_cmx else cmx in
+  Map.bindings units |> List.concat_map (fun (name, unit) ->
+      (spec unit name ".cmi" cmi, interface unit) ::
+      (match unit.impl with
+       | None -> []
+       | Some impl -> [spec unit name ".cmx" native, impl; spec unit name ".o" obj, impl]))
   |> List.sort (fun ((a : Artifact.spec), _) (b, _) -> String.compare a.name b.name)
 
 let exports target =
-  match checked (fun () -> interfaces (units (get target modules))) with
+  match checked (fun () -> artifacts target (units (get target modules))) with
   | Ok exports -> List.map fst exports
   | Error _ -> [] (* [check] reports the source error with the target label. *)
+
+type linked_unit = { producer : string; artifacts : Rule.dependency list }
+type environment = { units : unit_sources Map.t; stdlib : Set.t; linked : linked_unit Map.t }
 
 let environment target paths dependencies =
   let units = units paths in
   let stdlib = Set.of_list (get target stdlib) in
   Map.iter (fun name _ ->
       if Set.mem name stdlib then reject "OCaml module %s collides with the declared standard library" name) units;
-  let external_names = List.fold_left (fun names ({spec; producer; _} : Rule.dependency) ->
-      if spec.kind <> module_source || not (valid_name upper spec.role) then
+  let linked = List.fold_left (fun names ({spec; producer; _} as dep : Rule.dependency) ->
+      if not (List.mem spec.kind [cmi; cmx; opaque_cmx; obj]) || not (valid_name upper spec.role) then
         reject "cannot link %s: incompatible artifact %s" producer spec.name;
-      if Map.mem spec.role units || Set.mem spec.role names then
+      if Map.mem spec.role units || Set.mem spec.role stdlib then
         reject "OCaml module %s from %s collides with another module" spec.role producer;
-      Set.add spec.role names) stdlib dependencies in
-  units, external_names
+      Map.update spec.role (function
+          | None -> Some {producer; artifacts = [dep]}
+          | Some linked when linked.producer = producer &&
+                             not (List.exists (fun (other : Rule.dependency) -> other.spec.kind = spec.kind)
+                                    linked.artifacts) ->
+              Some {linked with artifacts = dep :: linked.artifacts}
+          | Some _ -> reject "OCaml module %s from %s collides with another linked module" spec.role producer) names)
+    Map.empty dependencies in
+  Map.iter (fun name linked ->
+      if not (List.exists (fun (dep : Rule.dependency) -> dep.spec.kind = cmi) linked.artifacts) then
+        reject "OCaml module %s from %s has no interface artifact" name linked.producer) linked;
+  {units; stdlib; linked}
 
 let check target ~sources ~dependencies =
   checked (fun () -> ignore (environment target (List.assoc "modules" sources) dependencies))
@@ -147,26 +166,115 @@ let order edges =
   in
   loop ready remaining []
 
-let graph units external_names paths report =
-  checked (fun () ->
-      let own_interfaces = Map.fold (fun _ unit edges ->
-          match unit.impl, unit.intf with
-          | Some impl, Some intf -> Map.add impl intf edges
-          | _ -> edges) units Map.empty in
-      records paths report |> Map.mapi (fun path names ->
-          let own = match Map.find_opt path own_interfaces with None -> Set.empty | Some intf -> Set.singleton intf in
-          Set.fold (fun name deps ->
-              match Map.find_opt name units with
-              | Some unit -> Set.add (interface unit) deps
-              | None when Set.mem name external_names -> deps
-              | None -> reject "%s: unknown OCaml module %s" path name) names own)
-      |> order)
+let owners units =
+  Map.fold (fun role unit owners ->
+      List.fold_left (fun owners path -> Map.add path (role, unit) owners)
+        owners (Option.to_list unit.intf @ Option.to_list unit.impl)) units Map.empty
+
+let own_interface unit path = if unit.impl = Some path then unit.intf else None
+
+let interface_edges env owners references =
+  Map.mapi (fun path names ->
+      let _, unit = Map.find path owners in
+      let own = match own_interface unit path with None -> Set.empty | Some intf -> Set.singleton intf in
+      Set.fold (fun name deps ->
+          match Map.find_opt name env.units with
+          | Some unit -> Set.add (interface unit) deps
+          | None when Set.mem name env.stdlib || Map.mem name env.linked -> deps
+          | None -> reject "%s: unknown OCaml module %s" path name) names own) references
+
+let prepare target ~sources ~dependencies report =
+  let paths = List.assoc "modules" sources in
+  let env = environment target paths dependencies in
+  let owners = owners env.units and references = records paths report in
+  let edges = interface_edges env owners references in
+  let ordered = order edges in
+  env, owners, references, edges, ordered
 
 let dependency_graph target ~sources ~dependencies report =
-  let paths = List.assoc "modules" sources in
-  match checked (fun () -> environment target paths dependencies) with
-  | Ok (units, external_names) -> graph units external_names paths report
-  | Error _ as err -> err
+  checked (fun () ->
+      let _, _, _, _, ordered = prepare target ~sources ~dependencies report in
+      ordered)
+
+let native_edges target env owners references edges =
+  if opaque target then edges
+  else Map.mapi (fun path deps ->
+      let _, unit = Map.find path owners in
+      if unit.impl <> Some path then deps
+      else Set.fold (fun name deps ->
+          match Map.find_opt name env.units with
+          | Some {impl = Some impl; _} -> Set.add impl deps
+          | _ -> deps) (Map.find path references) deps) edges
+
+(* A compiled signature may expose types from one of its own imports. Follow
+   the local interface graph to mount those CMIs, without following CMXs. *)
+let interface_imports references owners ordered =
+  List.fold_left (fun all (path, deps) ->
+      let names = List.fold_left (fun names dep ->
+          let name, _ = Map.find dep owners in
+          Set.add name (Set.union names (Map.find dep all))) (Map.find path references) deps in
+      Map.add path names all) Map.empty ordered
+
+let action_id ordinal unit path =
+  let prefix = if unit.intf = Some path then "mli-" else "ml-" in
+  let base = Filename.basename unit.stem |> String.uncapitalize_ascii in
+  let id = prefix ^ base in
+  if Lexical.name id then id else prefix ^ string_of_int ordinal
+
+let stdlib_dir = function "Unix" | "UnixLabels" -> Some "+unix" | _ -> None
+
+let compile target ~sources ~dependencies report =
+  let env, owners, references, edges, ordered = prepare target ~sources ~dependencies report in
+  let imported = interface_imports references owners ordered in
+  let schedule = order (native_edges target env owners references edges) in
+  let ids = Map.bindings owners |> List.mapi (fun i (path, (_, unit)) -> path, action_id i unit path) |> Map.of_list in
+  let outputs = artifacts target env.units in
+  let by_source = List.fold_left (fun by_source (spec, path) ->
+      Map.update path (function None -> Some [spec] | Some specs -> Some (spec :: specs)) by_source)
+    Map.empty outputs in
+  let literal text = [Action.Literal text] in
+  let action (path, _) : Rule.action =
+    let role, unit = Map.find path owners in
+    let is_impl = unit.impl = Some path in
+    let uses_cmx name = is_impl && Set.mem name (Map.find path references) in
+    let dependency name =
+      match Map.find_opt name env.units, Map.find_opt name env.linked with
+      | Some other, _ ->
+          let mount_output dir ((spec : Artifact.spec), producer) =
+            dir, Rule.Produced (dir / spec.name, (Map.find producer ids, spec.name)) in
+          let own = name = role && Option.is_some (own_interface unit path) in
+          let dir = if own then Filename.dirname (mount path) else "work/_outputs" / name in
+          mount_output dir (spec other name ".cmi" cmi, interface other) ::
+          (match other.impl with
+           | Some impl when uses_cmx name && not (opaque target) ->
+               [mount_output dir (spec other name ".cmx" cmx, impl)]
+           | _ -> [])
+      | None, Some linked ->
+          List.filter_map (fun ({slot; spec; _} : Rule.dependency) ->
+              if spec.kind = cmi || (uses_cmx name && spec.kind = cmx) then
+                Some (Rule.mount_directory slot, Rule.Dependency slot)
+              else None) linked.artifacts
+      | None, None -> [] in
+    let names = Set.elements (Map.find path imported) in
+    let mounts = List.concat_map dependency names in
+    let dirs = List.map fst mounts @ List.filter_map stdlib_dir names |> List.sort_uniq String.compare in
+    let includes = List.concat_map (fun dir -> [literal "-I"; literal dir]) dirs in
+    (* With an explicit interface, the neighbouring compiled CMI is also
+       the compiler's interface-presence marker. Never mount the .mli text. *)
+    let intf_suffix =
+      if Option.is_some (own_interface unit path) then ["-intf-suffix"; ".cmi"] else [] in
+    let primary = if is_impl then ".cmx" else ".cmi" in
+    let argv = List.map literal (["-c"] @ (if is_impl then ["-S"] else []) @ get target flags @ intf_suffix) @
+               includes @ [literal "-o"; [Action.Output_name (Filename.basename unit.stem ^ primary)];
+                           [Action.Input_path (mount path)]] in
+    let step : Action.step =
+      {program = Launcher; argv; cwd = "."; stdin = Null; stdout = "stdout"; stderr = "stderr"} in
+    let outputs = List.map (fun (spec : Artifact.spec) -> spec, Action.File ("out" / spec.name))
+        (Map.find path by_source) in
+    {id = Map.find path ids; trace_name = (if is_impl then "ocaml-ml" else "ocaml-mli");
+     source_paths = [path]; consumed = List.map snd mounts; operation = {steps = [step]; outputs}} in
+  Rule.static (List.map action schedule)
+    (List.map (fun ((spec : Artifact.spec), path) -> Rule.Output (Map.find path ids, spec.name)) outputs)
 
 let recipe target ~sources ~dependencies ~exports:_ =
   let paths = List.assoc "modules" sources in
@@ -180,10 +288,7 @@ let recipe target ~sources ~dependencies ~exports:_ =
   let action : Rule.action =
     {id = "discover"; trace_name = "ocaml-depend"; source_paths = paths; consumed = [];
      operation = {steps = [step]; outputs = [spec, Action.Stdout 0]}} in
-  let expand report =
-    dependency_graph target ~sources ~dependencies report |> Result.map (fun _ ->
-        (* D4 stops at the validated graph. D5 lowers it to compilation actions. *)
-        Rule.Finish (List.map (fun (_, path) -> Rule.Source path) (interfaces (units paths)))) in
+  let expand report = checked (fun () -> compile target ~sources ~dependencies report) in
   Rule.Discover (action, spec.name, expand)
 
 let backend : Rule.t = {schemas; select; exports; forward = (fun _ _ -> false); check; recipe}

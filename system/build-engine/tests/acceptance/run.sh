@@ -1739,8 +1739,8 @@ case_catalog_errors() {
     done
 }
 
-case_ocaml_discovery() {
-    start ocaml-discovery ocaml-discovery
+start_ocaml() {
+    start "$1" ocaml-discovery
     config "$c/config" "$run"
     printf 'toolchain-root ocaml %s\n' "$run" >> "$c/config"
     cp "$repo/toolchains.sexp" "$c/ws/toolchains.sexp"
@@ -1749,6 +1749,10 @@ case_ocaml_discovery() {
     package=$c/ws/system/ocaml-witness
     label=ocaml-witness:library
     peer=ocaml-witness:peer
+}
+
+case_ocaml_discovery() {
+    start_ocaml ocaml-discovery
     cp -R "$package" "$c/oracle/work"
     (
         cd "$c/oracle"
@@ -1776,11 +1780,12 @@ EOF
     check 'offline plan reports pending discovery' line pending "pending $label discover"
     build cold "$label"
     check 'cold build succeeds and runs both discoveries' status cold 0
-    check 'cold build makes exactly two discovery requests' nreq cold 2
-    k=$(key cold executed "$label" discover)
+    check 'cold build makes exactly two discovery requests' test \
+        "$(grep -c '^request .* ocaml-depend$' "$c/traces/cold.trace")" = 2
+    library_key=$(key cold executed "$label" discover)
     peer_key=$(key cold executed "$peer" discover)
-    check 'offline plan and build compute the same discovery key' test "$k" = "$(key pending action "$label" discover)"
-    ref=$(indexed_output "$k" modules.dep 0)
+    check 'offline plan and build compute the same discovery key' test "$library_key" = "$(key pending action "$label" discover)"
+    ref=$(indexed_output "$library_key" modules.dep 0)
     peer_ref=$(indexed_output "$peer_key" modules.dep 0)
     "$store_tool" read "$c/store" "$ref" > "$c/cached-report"
     check 'independent pinned invocation matches the cached report byte for byte' same "$c/oracle/report" "$c/cached-report"
@@ -1789,21 +1794,23 @@ EOF
     build warm "$label"
     check 'warm build succeeds with no request' status warm 0
     check 'warm build requests nothing' nreq warm 0
-    check 'warm build hits the same key' test "$k" = "$(key warm hit "$label" discover)"
+    check 'warm build hits the same key' test "$library_key" = "$(key warm hit "$label" discover)"
     before=$(wc -l < "$launches")
     engine assumed plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
         --store "$c/store" --assume-report "$label" discover "$ref" --assume-report "$peer" discover "$peer_ref" \
         --emit-actions "$c/assumed.actions" "$label"
     check 'offline plan expands explicitly assumed reports' status assumed 0
-    check 'assumed reports leave no pending stages' test "$(grep -c '^pending ' "$c/assumed.out" || true)" = 0
+    check 'assumed report exposes the independent compilation key' verb assumed action "$peer" ml-peer
+    check 'assumed report leaves a consumer pending without compiled inputs' line assumed "pending $label ml-b"
     check 'assumed plan does not invoke the compiler' test "$(wc -l < "$launches")" = "$before"
 
     sed -i 's/let x = 1/let x = 17/' "$package/a.ml"
     build body "$label"
     check 'body edit succeeds' status body 0
-    check 'body edit reruns discovery once' nreq body 1
+    check 'body edit reruns discovery once' test \
+        "$(grep -c '^request .* ocaml-depend$' "$c/traces/body.trace")" = 1
     body_key=$(key body executed "$label" discover)
-    check 'body edit changes the discovery key' test "$k" != "$body_key"
+    check 'body edit changes the discovery key' test "$library_key" != "$body_key"
     check 'body edit yields the same report reference' test "$ref" = "$(indexed_output "$body_key" modules.dep 0)"
 
     # Install a validly checksummed entry and a valid CAS blob whose report is
@@ -1854,7 +1861,178 @@ EOF
         grep -qx "error graph $label: OCaml module A is defined by both a and internal/A" "$c/collision.err"
 }
 
-all='vectors store exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery'
+# Reproduce a single compile in the same absolute scratch and relative layout.
+# The remaining arguments before -- are NAME:DEST mounts from the oracle's own
+# previous compilations, not the engine's action descriptions or outputs.
+ocaml_compile_oracle() (
+    source=$1; shift
+    dest=$c/scratch/action
+    rm -rf -- "$dest"
+    mkdir -p "$dest/work/$(dirname "$source")" "$dest/out"
+    cp "$package/$source" "$dest/work/$source"
+    while [ "$1" != -- ]; do
+        out=${1#*:}
+        mkdir -p "$dest/$(dirname "$out")"
+        cp "$c/oracle/artifacts/${1%%:*}" "$dest/$out"
+        shift
+    done
+    shift
+    cd "$dest"
+    "$run/ocaml/run.sh" "$@"
+    # -S retains an intermediate the engine does not publish.
+    for output in out/*.cmi out/*.cmx out/*.o; do
+        [ -f "$output" ] || continue
+        cp "$output" "$c/oracle/artifacts/"
+    done
+)
+
+ocaml_witness_oracle() {
+    mkdir "$c/oracle/artifacts"
+    ocaml_compile_oracle peer.ml -- -c -S -o out/peer.cmx work/peer.ml
+    ocaml_compile_oracle internal/types.ml -- -c -S -o out/types.cmx work/internal/types.ml
+    ocaml_compile_oracle a.mli types.cmi:work/_outputs/Types/types.cmi -- \
+        -c -I work/_outputs/Types -o out/a.cmi work/a.mli
+    ocaml_compile_oracle a.ml a.cmi:work/a.cmi types.cmi:work/_outputs/Types/types.cmi \
+        types.cmx:work/_outputs/Types/types.cmx -- \
+        -c -S -intf-suffix .cmi -I work -I work/_outputs/Types -o out/a.cmx work/a.ml
+    ocaml_compile_oracle b.ml a.cmi:work/_outputs/A/a.cmi a.cmx:work/_outputs/A/a.cmx \
+        peer.cmi:work/_outputs/Peer/peer.cmi peer.cmx:work/_outputs/Peer/peer.cmx \
+        types.cmi:work/_outputs/Types/types.cmi -- \
+        -c -S -I work/_outputs/A -I work/_outputs/Peer -I work/_outputs/Types -o out/b.cmx work/b.ml
+    ocaml_compile_oracle c.ml a.cmi:work/_outputs/A/a.cmi b.cmi:work/_outputs/B/b.cmi \
+        b.cmx:work/_outputs/B/b.cmx peer.cmi:work/_outputs/Peer/peer.cmi \
+        types.cmi:work/_outputs/Types/types.cmi -- \
+        -c -S -I +unix -I work/_outputs/A -I work/_outputs/B -I work/_outputs/Peer \
+        -I work/_outputs/Types -o out/c.cmx work/c.ml
+}
+
+ocaml_executed() {
+    actual=$(awk -v label="$label" '$1 == "executed" && $2 == label {print $3}' "$c/$1.out" | paste -sd ' ' -)
+    test "$actual" = "$2"
+}
+
+case_ocaml_compilation() {
+    start_ocaml ocaml-compilation
+    build cold "$label" "$peer"
+    check 'cold native build succeeds' status cold 0
+    check 'cold: two scans and six compilations' nreq cold 8
+    check 'cold: independent launcher counter sees eight invocations' test "$(cat "$c/cold.launches")" = 8
+    check 'cold: declared implementation and interface prerequisites run first' \
+        ocaml_executed cold 'discover ml-types mli-a ml-a ml-b ml-c'
+    if ! status cold 0; then cat "$c/cold.err" >&2; return 0; fi
+
+    ocaml_witness_oracle > "$c/oracle/stdout" 2> "$c/oracle/stderr"
+    for module in peer types a b c; do
+        target=library
+        [ "$module" != peer ] || target=peer
+        for ext in cmi cmx o; do
+            file=$module.$ext
+            check "$file matches independent pinned compilation" same "$c/oracle/artifacts/$file" \
+                "$c/cold.outdir/ocaml-witness/$target/$file"
+        done
+    done
+    check 'the retained assembler source is not exported' test ! -e "$c/cold.outdir/ocaml-witness/library/a.s"
+
+    build warm "$label" "$peer"
+    check 'warm native build succeeds' status warm 0
+    check 'warm: no launcher invocation' test "$(cat "$c/warm.launches")" = 0
+
+    # Different code, same optimized definition: compiler bytes, not source
+    # text changes or a producer's action key, determine consumer reuse.
+    sed -i 's/(1+0)/(2-1)/' "$package/a.ml"
+    build folded "$label"
+    check 'folded body edit succeeds' status folded 0
+    check 'folded: only discovery and A implementation execute' ocaml_executed folded 'discover ml-a'
+    check 'folded: independent launcher counter sees two invocations' test "$(cat "$c/folded.launches")" = 2
+    check 'folded: explicit A interface hits' verb folded hit "$label" mli-a
+    check 'folded: different A implementation action key' test \
+        "$(key folded executed "$label" ml-a)" != "$(key cold executed "$label" ml-a)"
+    check 'folded: A CMX reference is unchanged' test \
+        "$(ref_of folded "$label" a.cmx)" = "$(ref_of cold "$label" a.cmx)"
+    check 'folded: A object reference is unchanged' test \
+        "$(ref_of folded "$label" a.o)" = "$(ref_of cold "$label" a.o)"
+
+    sed -i 's/(2-1)/(2+1)/' "$package/a.ml"
+    build inline "$label"
+    check 'inlinable body edit succeeds' status inline 0
+    check 'inline: discovery and the native consumers execute' ocaml_executed inline 'discover ml-a ml-b ml-c'
+    check 'inline: independent launcher counter sees four invocations' test "$(cat "$c/inline.launches")" = 4
+    check 'inline: explicit A interface hits' verb inline hit "$label" mli-a
+    check 'inline: A CMX reference changes' test "$(ref_of inline "$label" a.cmx)" != "$(ref_of folded "$label" a.cmx)"
+    check 'inline: A object reference changes' test "$(ref_of inline "$label" a.o)" != "$(ref_of folded "$label" a.o)"
+    check 'inline: B object reference changes' test "$(ref_of inline "$label" b.o)" != "$(ref_of folded "$label" b.o)"
+    check 'inline: A interface reference does not change' test "$(ref_of inline "$label" a.cmi)" = "$(ref_of folded "$label" a.cmi)"
+
+    printf 'val marker : int\n' >> "$package/a.mli"
+    build interface "$label"
+    check 'interface edit succeeds' status interface 0
+    check 'interface: discovery, the new interface and its consumers execute' \
+        ocaml_executed interface 'discover mli-a ml-a ml-b ml-c'
+    check 'interface: independent launcher counter sees five invocations' test "$(cat "$c/interface.launches")" = 5
+    check 'interface: A CMI reference changes' test "$(ref_of interface "$label" a.cmi)" != "$(ref_of inline "$label" a.cmi)"
+    check 'interface: unrelated inferred Types interface and implementation hit' verb interface hit "$label" ml-types
+
+    printf '\n(* Trailing comment; no signature locations change. *)\n' >> "$package/a.mli"
+    build comment "$label"
+    check 'interface comment succeeds' status comment 0
+    check 'comment: discovery and A interface execute; implementations hit' ocaml_executed comment 'discover mli-a'
+    check 'comment: independent launcher counter sees two invocations' test "$(cat "$c/comment.launches")" = 2
+    check 'comment: A CMI reference stays identical' test "$(ref_of comment "$label" a.cmi)" = "$(ref_of interface "$label" a.cmi)"
+
+    sed -i '/#:links.*:peer/s/#:flags .* #:stdlib/#:flags '\''("-opaque") #:stdlib/' "$package/build.sexp"
+    build opaque "$label"
+    check 'explicit opaque build succeeds' status opaque 0
+    sed -i 's/(2+1)/(2+2)/' "$package/a.ml"
+    build opaque_body "$label"
+    check 'opaque body edit succeeds' status opaque_body 0
+    check 'opaque body: only discovery and A implementation execute' ocaml_executed opaque_body 'discover ml-a'
+    check 'opaque body: independent launcher counter sees two invocations' test "$(cat "$c/opaque_body.launches")" = 2
+    check 'opaque body: A object changes while B reuses its result' test \
+        "$(ref_of opaque_body "$label" a.o)" != "$(ref_of opaque "$label" a.o)"
+
+    sed -i 's/let x = 2/let x = 3/' "$package/peer.ml"
+    build external_native "$label"
+    check 'an opaque consumer still uses a linked native producer CMX' status external_native 0
+    check 'native link edit reexecutes B despite its own opaque flag' ocaml_executed external_native 'ml-b'
+    check 'native link edit: independent launcher counter sees three invocations' test \
+        "$(cat "$c/external_native.launches")" = 3
+    sed -i '/#:modules.*peer\.ml/s/#:flags .* #:stdlib/#:flags '\''("-opaque") #:stdlib/' "$package/build.sexp"
+    build external_opaque "$label"
+    check 'a linked opaque producer builds' status external_opaque 0
+    sed -i 's/let x = 3/let x = 4/' "$package/peer.ml"
+    build external_opaque_body "$label"
+    check 'an opaque linked body edit succeeds' status external_opaque_body 0
+    check 'opaque linked body edit does not rerun dependent actions' ocaml_executed external_opaque_body ''
+    check 'opaque link edit: independent launcher counter sees two invocations' test \
+        "$(cat "$c/external_opaque_body.launches")" = 2
+
+    sed -i 's/let marker = 7/let marker = false/' "$package/a.ml"
+    build incompatible "$label"
+    check 'implementation still must match its separately compiled interface' status incompatible 1
+    check 'the compiler names the mismatching interface declaration' \
+        grep -q 'does not match the interface "work/a.cmi"' "$c/incompatible.err"
+    check 'incompatible implementation does not restore outputs' noout incompatible
+
+    cat > "$package/build.sexp" <<'EOF'
+(build-language 2)
+(project "ocaml-witness" #:product "ocaml-witness")
+(ocaml-library "library" #:visibility 'project
+  #:toolchain 'ocaml #:platform "x86_64-unknown-linux-gnu"
+  #:modules '("b.ml" "b.mli" "c.ml" "c.mli") #:links '() #:flags '() #:stdlib '())
+EOF
+    printf 'val x : unit -> int\n' > "$package/b.mli"
+    cp "$package/b.mli" "$package/c.mli"
+    printf 'let x () = C.x ()\n' > "$package/b.ml"
+    printf 'let x () = B.x ()\n' > "$package/c.ml"
+    build native_cycle "$label"
+    check 'interface-only ordering cannot hide a native CMX cycle' status native_cycle 1
+    check 'native cycle names both implementations' \
+        grep -qx "error discovery $label discover/modules.dep: OCaml module dependency cycle: b.ml -> c.ml -> b.ml" \
+        "$c/native_cycle.err"
+    check 'native cycle is found before any compiler action' ocaml_executed native_cycle 'discover'
+}
+
+all='vectors store exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in

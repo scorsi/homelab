@@ -811,11 +811,11 @@ let ocaml_graph fixture first edited =
   let target name = List.find (fun decl -> Declaration.name decl = name) project.targets in
   let library = target "library" in
   let sources = ["modules", ["a.ml"; "a.mli"; "b.ml"; "c.ml"; "internal/types.ml"]] in
-  let spec = List.hd (ocaml.exports (target "peer")) in
   let producer = "ocaml-witness:peer" in
-  let dep : Rule.dependency = {slot = Rule.slot ~directory:"dependency" {producer; output = spec};
-                               spec; producer; relation = Direct} in
-  let graph = Ocaml_rules.dependency_graph library ~sources ~dependencies:[dep] in
+  let dependencies = List.map (fun spec ->
+      {Rule.slot = Rule.slot ~directory:"work/_outputs/Peer" {producer; output = spec};
+       spec; producer; relation = Direct}) (ocaml.exports (target "peer")) in
+  let graph = Ocaml_rules.dependency_graph library ~sources ~dependencies in
   let expected = ["internal/types.ml", []; "a.mli", ["internal/types.ml"];
                   "a.ml", ["a.mli"; "internal/types.ml"]; "b.ml", ["a.mli"]; "c.ml", ["b.ml"]] in
   let raw = read first in
@@ -825,7 +825,28 @@ let ocaml_graph fixture first edited =
   assert (graph (raw ^ "work/b.ml: A\n") = Error "malformed OCaml report: duplicate record for b.ml");
   assert (graph (raw ^ "work/not-selected.ml:\n") =
           Error "malformed OCaml report: unexpected source \"work/not-selected.ml\"");
-  report "PASS hand-written OCaml source graph agrees with pinned discovery before and after a body edit"
+  report "PASS hand-written OCaml source graph agrees with pinned discovery before and after a body edit";
+  let recipe = ocaml.recipe library ~sources ~dependencies ~exports:(ocaml.exports library) in
+  let actions, _ = match recipe with
+    | Rule.Discover (_, _, expand) -> checked (expand raw) |> static_recipe
+    | _ -> failwith "expected OCaml discovery before compilation" in
+  let mounts (action : Rule.action) =
+    List.map (function
+        | Rule.Produced (path, _) -> path
+        | Rule.Dependency slot -> Rule.mount_path slot) action.consumed |> List.sort String.compare in
+  let local role file = "work/_outputs/" ^ role ^ "/" ^ file in
+  let expected = [
+    "ml-types", ["internal/types.ml"], [];
+    "mli-a", ["a.mli"], [local "Types" "types.cmi"];
+    "ml-a", ["a.ml"], ["work/a.cmi"; local "Types" "types.cmi"; local "Types" "types.cmx"];
+    "ml-b", ["b.ml"], [local "A" "a.cmi"; local "A" "a.cmx"; local "Peer" "peer.cmi";
+                      local "Peer" "peer.cmx"; local "Types" "types.cmi"];
+    "ml-c", ["c.ml"], [local "A" "a.cmi"; local "B" "b.cmi"; local "B" "b.cmx";
+                      local "Peer" "peer.cmi"; local "Types" "types.cmi"];
+  ] in
+  assert (List.map (fun (action : Rule.action) -> action.id, action.source_paths, mounts action) actions =
+          List.map (fun (id, src, files) -> id, src, List.sort String.compare files) expected);
+  report "PASS OCaml compile stages select one source, interface closure and only directly referenced native CMXs"
 
 let units vectors =
   List.iter (fun (glob, p, expected) ->
