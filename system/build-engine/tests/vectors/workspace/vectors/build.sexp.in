@@ -38,7 +38,7 @@
   #:features '()
   #:cfgs '()
   #:optimize "0"
-  #:crate "vec_native"
+  #:crate "vec_z_native"
   #:flags '()
   #:root "stat.rs"
   #:srcs (list "stat.rs")

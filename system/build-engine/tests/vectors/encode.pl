@@ -91,27 +91,27 @@ for my $path ('lib.rs', 'main.rs', 'stat.rs', 'tool.sh', 'data/b.txt', 'data/dee
 my %dependency = (
     lib    => file('work/_outputs/vec_lib/libvec_lib.rlib', 0, 'abcd'),
     stat   => file('work/_outputs/vec_stat/libvec_stat.a', 0, 'efgh'),
-    native => file('work/_outputs/vec_native/libvec_native.a', 0, 'ijkl'),
+    native => file('work/_outputs/vec_z_native/libvec_z_native.a', 0, 'ijkl'),
     test   => file('test', 1, 'vector test executable'),
 );
 my $rlib = tag(4) . strs('rust', 'rlib');
 my @targets = (
-    ['lib', 'rlib', '2024', '2', 'lib.rs', ['-Cdebuginfo=0'], ['lib.rs'], [],
+    ['lib', 'vec_lib', 'rlib', '2024', '2', 'lib.rs', ['-Cdebuginfo=0'], ['lib.rs'], [],
      artifact('libvec_lib.rlib', $rlib, 'vec_lib', undef, 0, disk('out/libvec_lib.rlib'))],
-    ['stat', 'staticlib', '2024', 's', 'stat.rs', ['-Cpanic=abort', '-Ccodegen-units=1'],
+    ['stat', 'vec_stat', 'staticlib', '2024', 's', 'stat.rs', ['-Cpanic=abort', '-Ccodegen-units=1'],
      ['stat.rs', 'data/b.txt', 'data/deep/c.rs'], ['lib'],
      artifact('libvec_stat.a', tag(2), 'vec_stat', 'c', 0, disk('out/libvec_stat.a'))],
-    ['native', 'staticlib', '2024', '0', 'stat.rs', [], ['stat.rs'], [],
-     artifact('libvec_native.a', tag(2), 'vec_native', 'c', 0, disk('out/libvec_native.a'))],
-    ['app', 'bin', '2024', '0', 'main.rs', [], ['tool.sh', 'stat.rs', 'main.rs', 'lib.rs'],
+    ['native', 'vec_z_native', 'staticlib', '2024', '0', 'stat.rs', [], ['stat.rs'], [],
+     artifact('libvec_z_native.a', tag(2), 'vec_z_native', 'c', 0, disk('out/libvec_z_native.a'))],
+    ['app', 'vec_app', 'bin', '2024', '0', 'main.rs', [], ['tool.sh', 'stat.rs', 'main.rs', 'lib.rs'],
      ['lib', 'native', 'stat'], artifact('app', tag(1), 'vec_app', undef, 1, disk('out/app'))],
-    ['check', 'test', '2021', '1', 'main.rs', ['-Cdebug-assertions=on'],
+    ['check', 'vec_check', 'test', '2021', '1', 'main.rs', ['-Cdebug-assertions=on'],
      ['data/deep/c.rs', 'lib.rs', 'main.rs', 'stat.rs'], ['lib'],
      artifact('test', tag(1), 'vec_check', undef, 1, disk('test'))],
 );
 for my $row (@targets) {
-    my ($target, $kind, $edition, $opt, $root, $flags, $inputs, $consumed, $output) = @$row;
-    my @argv = args("--edition=$edition", "--crate-name=vec_$target",
+    my ($target, $crate, $kind, $edition, $opt, $root, $flags, $inputs, $consumed, $output) = @$row;
+    my @argv = args("--edition=$edition", "--crate-name=$crate",
         ($kind eq 'test' ? '--test' : "--crate-type=$kind"), "--target=$platform", "-Copt-level=$opt", @$flags);
     for my $dep (@$consumed) {
         if ($dep eq 'lib') {

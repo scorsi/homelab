@@ -327,10 +327,11 @@ let rust_artifacts reference =
   let rlib = {rlib with name = "opaque.data"; role = "by_role"} in
   let archive = {archive with name = "libx.rlib"} in
   assert (check binary ["p:producer", [archive; rlib]] = Ok ());
-  let dependencies = ["_outputs/_transitive/p/shared/libinherited.rlib", {rlib with role = "inherited"};
+  let dependencies = ["_outputs/_transitive/p/shared/libinherited.rlib",
+                      {rlib with name = "libinherited.rlib"; role = "inherited"};
                       "_outputs/p/producer/libx.rlib", archive;
                       "_outputs/p/producer/opaque.data", rlib;
-                      "_outputs/p/producer/z.data", {rlib with role = "a_crate"}] in
+                      "_outputs/p/producer/z.data", {rlib with name = "z.data"; role = "a_crate"}] in
   let operation binary =
     let recipe = rust.recipe binary ~sources:["compile", ["lib.rs"]] ~dependencies
         ~exports:(rust.exports binary) in

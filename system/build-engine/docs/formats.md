@@ -242,10 +242,13 @@ and digest bytes `00 01 … 1f`. The sorted members are `launcher.sh` (0755),
 Replay the compile vectors with `hlab-build plan --scratch /homelab-action-vector-scratch`,
 assuming the outputs of `vectors:lib`, `vectors:stat` and `vectors:native` (the blobs `abcd`,
 `efgh` and `ijkl` respectively); see [the test runner](../tests/vectors/check.sh). The
-binary consumes both archives in order (`native`, then `stat`). The `permuted` variant changes
+binary's arguments link `native` before `stat` even though `stat`'s mount sorts before `native`'s.
+The `permuted` variant changes
 the order of the static library's inputs and environment; the bytes are the same. The `producer`
 variant changes the library's key but not its assumed output reference; the consumer's bytes
-and key are the same. The [boundary suite](../tests/boundary.ml) resolves the internal
+and key are the same. The runner also checks that renaming the library target without changing
+its artifact role leaves both its own and the consumer's bytes unchanged. The
+[boundary suite](../tests/boundary.ml) resolves the internal
 executable to the indexed fixture blob `vector test executable` and checks the `run` vector.
 
 `vectors:lib compile`, key `a0c0d7e87084bfdd2e6245e01267b71e5bba1d37e22783b4469e0173e610e0d7`:

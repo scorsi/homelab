@@ -14,9 +14,9 @@ plan() {
     variant=$1; shift
     "$engine" plan --config "$work/config" --workspace "$work/workspace" \
         --scratch /homelab-action-vector-scratch --emit-actions "$work/$variant.actions" \
-        --assume-output vectors:lib libvec_lib.rlib 0 blob,4,b3:8c9c9881805d1a847102d7a42e58b990d088dd88a84f7314d71c838107571f2b \
+        --assume-output "vectors:${lib_target:-lib}" libvec_lib.rlib 0 blob,4,b3:8c9c9881805d1a847102d7a42e58b990d088dd88a84f7314d71c838107571f2b \
         --assume-output vectors:stat libvec_stat.a 0 blob,4,b3:23cb6e2cef673ae06ea53be5341a710062d1ee5382de081a7af2fdae11d69715 \
-        --assume-output vectors:native libvec_native.a 0 blob,4,b3:1873b248cb45ebd7c86523f0fa3122c890eb983d70545778ad063d8a57ee135a \
+        --assume-output vectors:native libvec_z_native.a 0 blob,4,b3:1873b248cb45ebd7c86523f0fa3122c890eb983d70545778ad063d8a57ee135a \
         "$@" > "$work/$variant.plan"
 }
 plan base vectors:app vectors:check
@@ -26,6 +26,8 @@ sed -i '/^environment PATH/{h;d;}; /^environment LC_ALL/G' "$work/config"
 plan permuted vectors:stat
 printf '// changed producer\n' >> "$work/workspace/vectors/lib.rs"
 plan producer vectors:stat
+sed -i 's/"lib"/"renamed-lib"/; s/":lib"/":renamed-lib"/g' "$work/workspace/vectors/build.sexp"
+lib_target=renamed-lib plan renamed vectors:stat
 status=0
 while IFS="$(printf '\t')" read -r variant label id hex key; do
     target=${label#*:}
@@ -49,6 +51,13 @@ while IFS="$(printf '\t')" read -r variant label id hex key; do
 done < "$here/expected.tsv"
 cmp "$work/base.actions/vectors/stat/compile.action" "$work/permuted.actions/vectors/stat/compile.action"
 cmp "$work/base.actions/vectors/stat/compile.action" "$work/producer.actions/vectors/stat/compile.action"
+cmp "$work/producer.actions/vectors/stat/compile.action" "$work/renamed.actions/vectors/stat/compile.action"
+cmp "$work/producer.actions/vectors/lib/compile.action" "$work/renamed.actions/vectors/renamed-lib/compile.action"
+test "$(awk '$2 == "vectors:stat" { print $4 }' "$work/producer.plan")" = \
+    "$(awk '$2 == "vectors:stat" { print $4 }' "$work/renamed.plan")"
+test "$(awk '$2 == "vectors:lib" { print $4 }' "$work/producer.plan")" = \
+    "$(awk '$2 == "vectors:renamed-lib" { print $4 }' "$work/renamed.plan")"
+printf 'PASS renamed producer and consumer actions retain their bytes\n'
 if cmp -s "$work/base.actions/vectors/lib/compile.action" "$work/producer.actions/vectors/lib/compile.action"; then
     echo 'FAIL changed producer retained its canonical bytes'; status=1
 fi
