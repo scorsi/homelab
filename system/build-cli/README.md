@@ -11,6 +11,10 @@ bootstrap run directory (`RUN`). `evaluate` and `plan` do not need the checkout 
 the executable's sources. Planning measures the selected toolchain closures; only building
 executes a launcher.
 
+## Build and test
+
+Run `hlab-build build --product build` with the [required build options](docs/cli.md#build).
+
 ## Verification
 
 Use the [bootstrap](../../bootstrap/README.md) to build `hlab-build`. Set `run` to the absolute
