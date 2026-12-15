@@ -211,10 +211,11 @@ INDEX/tmp/                    in-progress publications
 
 - A missing `INDEX` directory is created with its `format` file. An existing one whose `format`
   differs is refused.
-- **Publication** of a validated result: write a new uniquely named file in `tmp/` (step
-  `written`), fsync it (step `synced`), rename it to `entries/HH/KEY` (step `renamed`), then
-  fsync `entries/HH` and, if it was created, `entries/`. Replacing an existing entry for the
-  same key is allowed.
+- **Publication**: write a new uniquely named provisional file in `tmp/` (step `written`) and
+  fsync it (step `synced`). Prepare `entries/HH`, then validate the attempt immediately before
+  renaming the file to `entries/HH/KEY` (step `renamed`). The rename is the commit point; failed
+  validation leaves no new entry. After the rename, fsync `entries/HH` and, if it was created,
+  `entries/`, then report `executed`. Replacing an existing entry for the same key is allowed.
 - **Lookup**: no entry is a miss. An entry that fails to decode, whose checksum differs or whose
   key differs from its file name is an `index-corrupt` error naming the file, never a miss. The
   output names and executable flags must match the action's specs, including internal outputs,

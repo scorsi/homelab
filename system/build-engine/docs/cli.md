@@ -91,12 +91,15 @@ bootstrap supplies an identity string. Linux's base shell and utilities (such as
    (including any output of a previous action), compute its key and look up the index.
    Source inputs are hashed without storing them. A missing entry or missing output can
    cause a cache miss; a store error or detected corruption cannot.
-   - **hit**: use the recorded outputs; nothing is executed and no input is stored.
+   - **hit**: use the recorded outputs; nothing is executed, no input is stored and there is no
+     second measurement.
    - **miss**: publish the inputs in the store, then request execution. An input whose published
      reference differs from the one computed for the key invalidates the attempt
-     (`inputs-changed`). A provisional result is
-     validated only if no relevant workspace or toolchain event and no loss of watch coverage
-     occurred since coverage was established in step 1; it is then published in the index.
+     (`inputs-changed`). Stage the provisional entry in the index, then validate just before
+     the publication rename. Validation checks for relevant events and loss of watch coverage
+     since step 1. It also checks the action's workspace sources and toolchain closure against
+     the references and identity used for the key: writes through an existing shared mapping
+     need not produce watch events.
 3. A failed execution stops the remaining actions of the target and skips dependent targets;
    independent targets continue. Already validated action results remain reusable. An invalidated
    attempt (`inputs-changed`, `watch-coverage-lost`) stops the build at once and publishes nothing
@@ -118,9 +121,10 @@ output LABEL OUTPUT REF
 `rejected` lists the provisional outputs of an invalidated attempt; they stay in the store.
 `ACTION-ID` is unique within a target. Rust uses `compile` for compilation and `run` for the
 test run. Neither the label nor the action ID participates in the key.
-Each line is written and flushed when its event occurs. `executed` is written once the result is
-validated, before its index publication: it reports a validated execution, not a durable cache
-entry, so an interrupted publication still leaves it in the report.
+Each line is written and flushed when its event occurs. `executed` is written only after validation,
+the index commit rename and directory synchronisation. A blocked or interrupted report does not
+prevent a validated entry from being reused. A later watched edit can still fail the rest of the
+build without invalidating entries already committed.
 
 ## Store creation
 
@@ -173,7 +177,7 @@ position: `error evaluation-limit-missing configuration requires both evaluation
 | `graph` | Package, input or graph resolution. |
 | `execution` | A command failed, scratch could not be safely prepared, a declared output is missing, or a store operation failed for a reason other than object corruption (including failure to open an invalid store instance). |
 | `toolchain` | A missing or malformed catalog, invalid toolchain selection, pin or installed closure. |
-| `inputs-changed` | A workspace or toolchain event invalidated an attempt. |
+| `inputs-changed` | A workspace or toolchain event or differing input measurement invalidated an attempt. |
 | `watch-coverage-lost` | Watch coverage was lost; the attempt is invalid. |
 | `index-corrupt`, `store-corrupt` | Detected corruption. |
 

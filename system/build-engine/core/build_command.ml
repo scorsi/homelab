@@ -64,13 +64,13 @@ let run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~faults nodes =
             diagnostic "execution" (label ^ ": " ^ err.message);
             None
         | Ok outputs ->
-            (try validate_inputs action hashes with Error _ as e ->
+            incr publications;
+            (try Index.publish index key outputs ~validate:(fun () -> validate_inputs action hashes) checkpoint
+             with Error (("inputs-changed" | "watch-coverage-lost"), _) as e ->
                 let fields = List.concat_map (fun (n, _, r) -> [n; Cas_ref.text r]) outputs in
                 report "rejected %s %s %s %s" label stage.id key_text (String.concat " " fields);
                 raise e);
             report "executed %s %s %s" label stage.id key_text;
-            incr publications;
-            Index.publish index key outputs checkpoint;
             Some (List.map2 (fun spec (_, _, reference) -> Artifact.bind spec reference) specs outputs)
   in
   let visit (node : Graph.node) =

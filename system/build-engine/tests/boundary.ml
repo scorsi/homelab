@@ -54,10 +54,11 @@ let hash_failure work store decl action output =
   let outputs = ["libexample.rlib", false, output] in
   let expected = rust.exports decl in
   expect_hash_error true (fun () ->
-      Index.publish index key outputs (fun _ -> failwith "publication reached a checkpoint"));
+      Index.publish index key outputs ~validate:(fun () -> failwith "validation attempted")
+        (fun _ -> failwith "publication reached a checkpoint"));
   assert (Sys.readdir (index_dir / "tmp") = [||]);
   assert (Index.lookup index store key expected = None);
-  Index.publish index key outputs ignore;
+  Index.publish index key outputs ~validate:(fun () -> ()) ignore;
   expect_hash_error true (fun () -> Index.lookup index store key expected);
   let spec = List.hd expected in
   let artifact = Artifact.bind spec output in
@@ -220,7 +221,7 @@ let run_vector work vectors =
           let reference = Store.put_file store executable in
           let index = Index.open_index (work / "vector-index") in
           let producer_key = Action.key "fixture producer" in
-          Index.publish index producer_key [spec.name, true, reference] ignore;
+          Index.publish index producer_key [spec.name, true, reference] ~validate:(fun () -> ()) ignore;
           let compiled = Option.get (Index.lookup index store producer_key [spec]) in
           let _, action, _ = Option.get (resolve (Map.singleton compile.id compiled)) in
           let bytes = Action.encode action in

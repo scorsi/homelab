@@ -64,7 +64,7 @@ let lookup index store key specs =
           Artifact.bind spec reference) specs outputs)
       else None
 
-let publish index key outputs checkpoint =
+let publish index key outputs ~validate checkpoint =
   let dir, file = location index key in
   let temp, channel = Filename.open_temp_file ~temp_dir:(index / "tmp") "entry." "" in
   let fd = Unix.descr_of_out_channel channel in
@@ -78,6 +78,7 @@ let publish index key outputs checkpoint =
       close_out channel;
       ignore (directory dir);
       let created = mkdir dir in
+      validate ();
       Unix.rename temp file;
       checkpoint "renamed";
       fsync_dir dir;

@@ -1168,12 +1168,51 @@ case_scratch() {
     check 'symlink action: protected sentinel survives' grep -qxF protected "$c/store/sentinel"
 }
 
-# ---------------------------------------------------------------- crash during index publication
+# ---------------------------------------------------------------- index publication
+case_blocked_report() {
+    for phase in before report; do
+        start "blocked-report-$phase" producer
+        waiting_launcher
+        engine plan plan --config "$c/waiting.config" --workspace "$c/ws" --scratch "$c/scratch" \
+            --emit-actions "$c/plan.actions" chain:other
+        planned=$(key plan action chain:other)
+        check 'plan supplies the old action key' test -n "$planned"
+        check 'edit while stdout is full, then drain' perl "$here/block-report.pl" "$phase" "$c" "$planned" \
+            "$engine" build --config "$c/waiting.config" --workspace "$c/ws" --store "$c/store" \
+            --index "$c/index" --scratch "$c/scratch" --trace "$c/traces/b1.trace" --out "$c/b1.outdir" chain:other
+        check 'build detects the edit' status b1 1
+        check 'build reports inputs-changed' error b1 inputs-changed
+        check 'the old action ran' requested b1 "$planned"
+        check 'nothing restored' noout b1
+        entry=$c/index/entries/$(echo "$planned" | cut -c1-2)/$planned
+        if [ "$phase" = before ]; then
+            check 'entry absent when edited during action' grep -qxF absent "$c/before-edit"
+            check 'pre-commit change: action rejected' verb b1 rejected chain:other
+            check 'pre-commit change: no entry installed after draining' test ! -e "$entry"
+            check 'rejected staging file removed' test -z "$(ls -A "$c/index/tmp")"
+        else
+            # With the old ordering the edit was pre-commit even though the
+            # engine was reporting executed, and the entry appeared on drain.
+            check 'entry already committed when writing executed blocks' grep -qxF committed "$c/before-edit"
+            if grep -qxF committed "$c/before-edit"; then
+                check 'post-commit change: executed report survives' verb b1 executed chain:other
+                check 'post-commit change: validated entry remains' test -f "$entry"
+            else
+                check 'pre-commit change: no entry installed on drain' test ! -e "$entry"
+            fi
+        fi
+    done
+}
+
 case_crash() {
     for step in written synced renamed; do
         start "crash-$step" producer
-        build b1 --test-fault "index-kill=$step:1" chain:other
+        engine b1 build --config "$c/config" --workspace "$c/ws" --store "$c/store" \
+            --index "$c/index" --scratch "$c/scratch" --trace "$c/traces/b1.trace" --out "$c/b1.outdir" \
+            --test-fault "index-kill=$step:1" chain:other
         check "killed after $step" test "$(cat "$c/b1.status")" -gt 128
+        check "after $step: the action ran" nreq b1 1
+        check "after $step: no report before syncing directories" test ! -s "$c/b1.out"
         build b2 chain:other
         check "after $step: success" status b2 0
         reproduce "$c/ws/foundation/chain" other.rs -- --edition=2024 --crate-name=chain_other \
@@ -1443,7 +1482,7 @@ case_catalog_errors() {
     done
 }
 
-all='vectors store store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch crash limits language toolchains catalog-errors'
+all='vectors store store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report crash limits language toolchains catalog-errors'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in
