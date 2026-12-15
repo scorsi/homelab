@@ -336,11 +336,12 @@ case_c_abi() {
     check 'cold: Rust archive, C compile/link and C test run' nreq cold 3
     check 'C caller exports its executable' test -x "$c/cold.outdir/content-addressed-store/caller/test"
     build warm "$label"
+    check 'warm: C caller succeeds' status warm 0
     check 'warm: C caller reuses both actions' nreq warm 0
 
     manifest=$(store_dir)/build.sexp
     cp "$manifest" "$c/valid"
-    sed "/^(c-test /,\\$s/#:toolchain 'c/#:toolchain 'ocaml/" "$c/valid" > "$manifest"
+    sed "s/#:toolchain 'c\$/#:toolchain 'ocaml/" "$c/valid" > "$manifest"
     build wrong_toolchain "$label"
     check 'c-test rejects the OCaml toolchain during evaluation' error wrong_toolchain evaluation-invalid
     check 'wrong toolchain: no requests' nreq wrong_toolchain 0
