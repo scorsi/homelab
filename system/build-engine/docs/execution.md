@@ -24,7 +24,7 @@ cleans scratch.
 
 The next action replaces any stale tree after acquiring the lock. Before cleaning, the
 engine verifies that the scratch path still names the directory opened at build start and
-rechecks the [path exclusions](cli.md). It only removes the direct child `action`: if it
+rechecks the [path exclusions](../../build-cli/docs/cli.md). It only removes the direct child `action`: if it
 exists, it must be a real directory owned by the build user. A symlink or any other
 non-directory at `SCRATCH/action` is left untouched and cleanup fails with `execution`,
 without invoking the launcher. Within a real action directory, cleanup unlinks symlinks

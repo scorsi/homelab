@@ -60,7 +60,7 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
 | `NAME` | Alias or target name, unique across both kinds except for an alias that explicitly exports the target of the same name. |
 | `#:target` | A local target reference of the form `":TARGET"`. It resolves to a target, never through an alias. |
 | `#:visibility` | Required for every target: `'project`, `'product` or `'public`. Named policies are not supported. |
-| `#:toolchain` | A token symbol naming a toolchain of the [configuration](../../build-engine/docs/cli.md#configuration). No version. |
+| `#:toolchain` | A token symbol naming a toolchain of the [configuration](../../build-cli/docs/cli.md#configuration). No version. |
 | `#:platform` | A token string giving the target triple, e.g. `"x86_64-unknown-linux-gnu"`. |
 | `#:edition` | `"2015"`, `"2018"`, `"2021"` or `"2024"`. |
 | `#:optimize` | `"0"`, `"1"`, `"2"`, `"3"`, `"s"` or `"z"` (the optimisation level). |

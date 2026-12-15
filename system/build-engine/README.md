@@ -8,9 +8,9 @@ Content is stored in the [content-addressed store](../../foundation/content-addr
 - [`docs/rules.md`](docs/rules.md): the contract between rule backends and the engine.
 - [`docs/formats.md`](docs/formats.md): declarations, actions, action keys and the action index.
 - [`docs/execution.md`](docs/execution.md): how an action runs.
-- [`docs/cli.md`](docs/cli.md): the command line.
+- [Command line](../build-cli/docs/cli.md).
 - [`docs/measurements.md`](docs/measurements.md): cold/warm timing baseline and measurement method.
-- [`tests/vectors/`](tests/vectors/) and [`tests/acceptance/`](tests/acceptance/): oracles that
+- [`tests/vectors/`](tests/vectors/) and [CLI acceptance tests](../build-cli/tests/acceptance/): oracles that
   do not depend on the build engine's implementation.
 
 ## Build and test
@@ -28,7 +28,7 @@ Set `engine` to that path and `run` to its run directory (`RUN`). Keep the distr
 in place: the executable uses absolute paths to its pinned loader and shared libraries
 in `RUN/build-engine/lib`. `evaluate` and `plan` do not need the checkout that supplied
 the engine's sources. Planning hashes the catalog's selected toolchain closures; only building
-executes a launcher. Use `toolchain-root rust RUN` in the [local configuration](docs/cli.md#configuration)
+executes a launcher. Use `toolchain-root rust RUN` in the [local configuration](../build-cli/docs/cli.md#configuration)
 to build this repository with the bootstrap's Rust toolchain.
 Use `toolchain-root ocaml RUN` when planning or building an OCaml target.
 
@@ -40,14 +40,15 @@ from the bootstrap run and its `cas-test-tool` from the
 
 ```sh
 project=$repo/system/build-engine
+cli=$repo/system/build-cli
 store_lib=$run/libcontent_addressed_store.a
 rustc=$run/rust/run.sh
 language_tests=$("$project/build" --language-tests "$run" "$work/language-check")
 "$language_tests"
 "$project/tests/check" "$run" "$store_lib" "$store_tool" "$rustc" "$work"
 "$project/tests/vectors/check.sh" "$engine" "$work"
-"$project/tests/acceptance/run.sh" "$engine" "$rustc" "$run" "$store_tool" "$work"
-"$project/tests/hidden-runs.sh" "$run" "$work"
+"$cli/tests/acceptance/run.sh" "$engine" "$rustc" "$run" "$store_tool" "$work"
+"$cli/tests/hidden-runs.sh" "$run" "$work"
 ```
 
 The acceptance suite uses Perl to inspect index entries and archives the checkout's committed

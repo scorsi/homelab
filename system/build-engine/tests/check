@@ -17,7 +17,7 @@ runner=$("$here/../build" --boundary "$1" "$2" "$work/boundary")
 vectors=$here/vectors
 . "$vectors/setup.sh"
 setup_vectors
-fixture=$here/acceptance/fixtures/ocaml-discovery/system/ocaml-witness
+fixture=$repo/system/build-cli/tests/acceptance/fixtures/ocaml-discovery/system/ocaml-witness
 cp -R "$fixture" "$work/work"
 set -- "$@" "$work/ocaml-report" "$work/edited-ocaml-report"
 "$1/ocaml/run.sh" -depend -modules work/a.ml work/a.mli work/b.ml work/c.ml work/internal/types.ml > "$6"

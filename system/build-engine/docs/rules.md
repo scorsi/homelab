@@ -71,7 +71,7 @@ backend's pure continuation. The planner checks the same action and export contr
 An invalid report is an error on either path: even an indexed, valid CAS artifact can be rejected by
 the continuation. Expansion can add actions of the same target, but cannot select new workspace
 inputs or add target edges. `plan` does not run discovery; see its
-[assumption interface](cli.md#other-commands).
+[assumption interface](../../build-cli/docs/cli.md#other-commands).
 
 ## OCaml discovery and compilation
 
