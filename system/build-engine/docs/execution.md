@@ -68,6 +68,37 @@ Trace lines are written with one `write` each and end with LF. A failure of the 
 ends the engine's process. Each build executes actions sequentially, with one request and one
 result per action regardless of the number of steps.
 
+## Known limitation: Zig's embedded Clang probes the host
+
+The launchers keep temporary files, home directories and Zig caches in the current action's
+working directory, not in the installed toolchain. This does not isolate filesystem reads.
+With the explicit `x86_64-linux-gnu.2.41` target, `zig cc` 0.17.1 still invokes its embedded
+Clang driver for C and assembly, including for runtime objects built on a cold link. Clang
+constructs its Linux toolchain before compiling, running distro and GCC installation detection
+even though Zig supplies the headers and drives LLD itself. This is separate from Zig's own
+native path detection and from the trusted base shell and utilities.
+
+On NixOS, `strace -f -e trace=%file` attributed successful opens of `/etc/os-release` and
+`/etc/lsb-release` to the Clang subprocess. It also showed probes of `/etc/redhat-release`,
+`/etc/debian_version`, `/etc/SuSE-release`, `/etc/gentoo-release`, `/etc/env.d/gcc`, `/opt/rh`,
+`/lib`, `/lib/../lib64`, `/lib/x86_64-linux-gnu`, `/usr/lib`, `/usr/lib32`, `/usr/lib64`,
+`/usr/libx32` and `/usr/lib/x86_64-linux-gnu`. The distro lookup can also fall back to
+`/usr/lib/os-release` if opening `/etc/os-release` fails. These paths are not declared inputs.
+
+An explicit Linux version in the target, `-nostdlibinc` and an empty `--sysroot` did not stop
+the distro reads. `--gcc-toolchain` redirected some GCC probes for user source compilation
+but did not stop distro detection or cover Clang subprocesses for bundled runtime objects.
+The [pinned Zig bootstrap sources](https://ziglang.org/download/0.17.1/zig-bootstrap-0.17.1.tar.xz)
+show the unconditional Linux driver lookup in `clang/lib/Driver/ToolChains/Linux.cpp` and
+host paths in `clang/lib/Driver/Distro.cpp`, with no driver flag to disable it for Linux targets.
+No masking is applied by the launcher.
+
+As a check on this host, cold builds of a C object and stripped C, Rust and OCaml executables
+produced byte-identical outputs when the existing release files and `/lib64` were bind-masked
+with empty files and an empty directory in a private mount namespace. That check does not
+establish independence from all host installations; the probes remain visible and the engine
+does not provide a filesystem sandbox.
+
 ## Rust operations
 
 The Rust backend uses the compile trace names `rlib`, `staticlib`, `bin` and `test-compile`.
