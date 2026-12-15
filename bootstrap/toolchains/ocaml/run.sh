@@ -17,6 +17,10 @@ case "${1-}" in
         shift
         exec "$tool_dir/../zig/run.sh" cc -target "$GLIBC_TARGET" "-I$tool_dir/distribution/lib" "$@"
         ;;
+    --hlab-ar)
+        shift
+        exec "$tool_dir/../zig/run.sh" ar "$@"
+        ;;
     --hlab-link-distribution)
         launcher=$2 script=$3 elf=$4 loader=$5 libc=$6 libm=$7
         shift 7

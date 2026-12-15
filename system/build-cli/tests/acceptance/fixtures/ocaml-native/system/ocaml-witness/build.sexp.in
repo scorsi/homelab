@@ -3,24 +3,25 @@
 
 (define target-platform "x86_64-unknown-linux-gnu")
 (define c-runtime-flags '("-lunwind" "-lutil" "-lrt" "-pthread" "-lm" "-ldl"))
-(define native-links '(":support" ":clock" ":bridge" ":stub" "content-addressed-store:archive"))
+(define native-links '(":support" ":clock" ":bridge" "content-addressed-store:archive"))
 
 (ocaml-library "support" #:visibility 'project #:toolchain 'ocaml #:platform target-platform
+  #:c-stubs '() #:c-flags '()
   #:archive "support" #:srcs '("types.ml") #:links '() #:flags '() #:stdlib-libraries '())
 (ocaml-library "clock" #:visibility 'project #:toolchain 'ocaml #:platform target-platform
+  #:c-stubs '() #:c-flags '()
   #:archive "clock" #:srcs (list (glob "clock.ml*")) #:links '(":support") #:flags '() #:stdlib-libraries '("unix"))
 (ocaml-library "bridge" #:visibility 'project #:toolchain 'ocaml #:platform target-platform
-  #:archive "bridge" #:srcs '("bridge.ml") #:links '(":clock") #:flags '() #:stdlib-libraries '())
-
-(c-object "stub" #:visibility 'project #:toolchain 'ocaml #:platform target-platform
-  #:srcs '("stub.c") #:flags '("-O2" "-g0" "-Wall" "-Wextra" "-Werror")
-  #:links '("content-addressed-store:header"))
+  #:archive "bridge" #:srcs '("bridge.ml") #:flags '() #:stdlib-libraries '()
+  #:c-stubs (list (glob "stub*.c")) #:c-flags '("-O2" "-g0" "-Wall" "-Wextra" "-Werror")
+  #:links '(":clock" "content-addressed-store:header"))
 
 (ocaml-binary "program" #:visibility 'project #:toolchain 'ocaml #:platform target-platform
   #:output "witness" #:distribution 'none
   #:srcs '("program.ml") #:links native-links #:flags '()
   #:stdlib-libraries '("unix") #:c-link-flags c-runtime-flags)
 (ocaml-test "test" #:visibility 'project #:toolchain 'ocaml #:platform target-platform
+  #:c-stubs '() #:c-flags '()
   #:executable 'internal
   #:wrap-symbols '("hlab_cas_abi_version")
   #:run-srcs '("expected.txt") #:srcs '("witness_test.ml") #:links native-links #:flags '()

@@ -1,8 +1,6 @@
 (build-language 2)
 (project "build-engine" #:product "build")
 (alias "library" #:target ":library")
-(alias "platform-stubs" #:target ":platform-stubs")
-(alias "store-stubs" #:target ":store-stubs")
 
 (define target-platform "x86_64-unknown-linux-gnu")
 (define c-flags '("-O2" "-Wall" "-Wextra" "-Werror"))
@@ -12,34 +10,12 @@
   #:toolchain 'ocaml
   #:platform target-platform
   #:archive "build_engine"
+  #:c-stubs (list (glob "src/*_stubs.c"))
+  #:c-flags c-flags
   #:stdlib-libraries '("unix")
   #:srcs (list (glob "src/*.ml*"))
   #:flags '()
-  #:links '("build-lang:library"))
-
-(c-object "platform-stubs"
-  #:visibility 'product
-  #:toolchain 'ocaml
-  #:platform target-platform
-  #:srcs '("src/platform_stubs.c")
-  #:flags c-flags
-  #:links '())
-
-(c-object "store-stubs"
-  #:visibility 'product
-  #:toolchain 'ocaml
-  #:platform target-platform
-  #:srcs '("src/store_stubs.c")
-  #:flags c-flags
-  #:links '("content-addressed-store:header"))
-
-(c-object "ownership"
-  #:visibility 'project
-  #:toolchain 'ocaml
-  #:platform target-platform
-  #:srcs '("tests/ownership.c")
-  #:flags c-flags
-  #:links '("content-addressed-store:header"))
+  #:links '("build-lang:library" "content-addressed-store:header"))
 
 (ocaml-test "boundary"
   #:visibility 'project
@@ -47,9 +23,11 @@
   #:platform target-platform
   #:executable 'restorable
   #:srcs '("tests/boundary.ml")
+  #:c-stubs '("tests/ownership.c")
+  #:c-flags c-flags
   #:flags '()
   #:links '("build-lang:library" ":library" "build-rules-rust:library" "build-rules-ocaml:library"
-            ":platform-stubs" ":store-stubs" ":ownership" "content-addressed-store:archive")
+            "content-addressed-store:header" "content-addressed-store:archive")
   #:stdlib-libraries '("unix")
   #:c-link-flags '("-lunwind" "-lutil" "-lrt" "-pthread" "-lm" "-ldl")
   #:wrap-symbols '("hlab_cas_abi_version" "hlab_cas_store_create" "hlab_cas_store_open" "hlab_cas_store_close"

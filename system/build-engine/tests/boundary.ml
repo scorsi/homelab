@@ -838,7 +838,7 @@ let ocaml_graph manifest first edited =
   let target name = List.find (fun decl -> Declaration.name decl = name) project.targets in
   let library = target "library" in
   let libraries = Map.of_list ["stdlib", Set.singleton "List"; "unix", Set.of_list ["Unix"; "UnixLabels"]] in
-  let sources = ["compile", ["a.ml"; "a.mli"; "b.ml"; "c.ml"; "internal/types.ml"]] in
+  let sources = ["compile", ["a.ml"; "a.mli"; "b.ml"; "c.ml"; "internal/types.ml"]; "stubs", []] in
   let producer = "ocaml-witness:peer" in
   let dependencies = List.map (fun spec ->
       {Rule.slot = Rule.slot ~directory:("work/_outputs" / spec.Artifact.role) {producer; output = spec};

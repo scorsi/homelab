@@ -33,8 +33,8 @@ Exactly: `define`, `lambda`, `let`, `let*`, `letrec`, `if`, `cond`, `else`, `whe
 (project NAME #:product PRODUCT)
 (alias NAME #:target ":TARGET")
 (files          NAME #:visibility V #:kind KIND #:role ROLE #:srcs PATHS)
-(c-object       NAME #:visibility V #:toolchain T #:platform P #:srcs PATHS #:flags C-FLAGS #:links LINKS)
-(c-test         NAME ... same keywords as c-object, with #:c-link-flags FLAGS)
+(c-test         NAME #:visibility V #:toolchain T #:platform P #:srcs PATHS #:flags C-FLAGS
+                     #:links LINKS #:c-link-flags FLAGS)
 (rust-library   NAME #:visibility V #:toolchain T #:platform P #:edition E #:optimize O
                      #:crate C #:flags FLAGS #:features FEATURES #:cfgs CFGS
                      #:root PATH #:srcs SRCS #:links LINKS)
@@ -42,12 +42,14 @@ Exactly: `define`, `lambda`, `let`, `let*`, `letrec`, `if`, `cond`, `else`, `whe
 (rust-binary    NAME ... same keywords as rust-library ... #:output FILE)
 (rust-test      NAME ... same keywords as rust-library ... #:run-srcs SRCS)
 (ocaml-library  NAME #:visibility V #:toolchain T #:platform P #:srcs SRCS #:links LINKS
-                     #:flags OCAML-FLAGS #:stdlib-libraries LIBRARIES #:archive STEM)
-(ocaml-binary   NAME ... same common keywords as ocaml-library, except #:archive ...
+                     #:flags OCAML-FLAGS #:stdlib-libraries LIBRARIES #:archive STEM
+                     #:c-stubs SRCS #:c-flags C-FLAGS)
+(ocaml-binary   NAME ... same keywords as ocaml-library, except #:archive, #:c-stubs and #:c-flags ...
                      #:c-link-flags FLAGS #:output FILE #:distribution MODE)
-(ocaml-test     NAME ... same keywords as ocaml-binary, with #:run-srcs SRCS, #:wrap-symbols SYMBOLS
+(ocaml-test     NAME ... same keywords as ocaml-binary, with #:run-srcs SRCS, #:wrap-symbols SYMBOLS,
+                         #:c-stubs SRCS, #:c-flags C-FLAGS
                          and #:executable MODE instead of #:output and #:distribution ...)
-(glob PATTERN)           ; value used in #:srcs or #:run-srcs
+(glob PATTERN)           ; value used in #:srcs, #:run-srcs or #:c-stubs
 ```
 
 The engine supplies the rule registry; a build file cannot define a rule schema. Every keyword
@@ -73,9 +75,11 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
 | `#:root` | Path of the crate root. Resolution requires it among the inputs. |
 | `#:kind` | `files` only: artifact kind, currently `'c-header`. |
 | `#:role` | `files` only: a leaf name for the dependency mount directory. |
-| `#:srcs` | For Rust and OCaml, compile-time paths and `glob` values, without duplicates, e.g. `(list "src/main.ml" (glob "src/lib/*.ml*"))`. A quoted list may contain literal paths only. OCaml requires `.ml` and `.mli` paths and at least one `.ml`; paired implementations and interfaces share the same stem, including any directory. The basename begins with an ASCII letter and contains only letters, digits, `_` or `'`. Directories may also use `.` and `-`. For `files`, `c-object` or `c-test`, a non-empty set of literal paths with distinct basenames; C sources must end in `.c`. |
+| `#:srcs` | For Rust and OCaml, compile-time paths and `glob` values, without duplicates, e.g. `(list "src/main.ml" (glob "src/lib/*.ml*"))`. A quoted list may contain literal paths only. OCaml requires `.ml` and `.mli` paths and at least one `.ml`; paired implementations and interfaces share the same stem, including any directory. The basename begins with an ASCII letter and contains only letters, digits, `_` or `'`. Directories may also use `.` and `-`. For `files` and `c-test`, a non-empty set of literal paths with distinct basenames; C sources must end in `.c`. |
 | `#:run-srcs` | Rust and OCaml test rules only: paths and `glob` values selected separately for runtime. Use `'()` if there is no runtime data. An input read by both actions must be in both sets. |
 | `#:archive` | `ocaml-library` only: the leaf name shared by the `.cmxa` and `.a` outputs before their extensions. |
+| `#:c-stubs` | `ocaml-library` and `ocaml-test` only: paths and `glob` values selecting `.c` sources with distinct basenames. Use `'()` if there are no stubs. |
+| `#:c-flags` | `ocaml-library` and `ocaml-test` only: ordered C compile flags, with the same allow-list as `c-test`'s `#:flags`. Use `'()` when no flags are needed or when there are no stubs. |
 | `#:stdlib-libraries` | OCaml rules only: ordered list of additional libraries from the pinned toolchain, without duplicates. Currently the only permitted entry is `"unix"`; otherwise use `'()`. `stdlib` is always available. The [toolchain catalog](../../build-engine/docs/formats.md#toolchain-catalog) declares the module names of both libraries. Executables declare all toolchain libraries needed for their final link. |
 | `#:c-link-flags` | `c-test`, `ocaml-binary` and `ocaml-test` only: explicit ordered list of C linker flags, without duplicates. Allowed: `"-lunwind"`, `"-lutil"`, `"-lrt"`, `"-pthread"`, `"-lm"`, `"-ldl"`. |
 | `#:wrap-symbols` | `ocaml-test` only: explicit ordered list of C function names to wrap at link time, without duplicates. Each string matches `[A-Za-z_][A-Za-z0-9_]{0,254}`. Use `'()` when no wrapping is needed. |
@@ -103,8 +107,8 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
   longer component, `?`, `[` and `{` are `invalid`.
 
 A `glob` value is opaque. It is not a list: it cannot be iterated, measured, compared or
-converted. Consuming it except as a direct item of a sources list (`#:srcs` for Rust and OCaml
-or `#:run-srcs` for their tests) is a
+converted. Consuming it except as a direct item of a sources list (`#:srcs` for Rust and OCaml,
+`#:run-srcs` for their tests or `#:c-stubs`) is a
 `runtime` error.
 
 `files` exports each selected file under its basename as a non-executable artifact of the declared
@@ -194,10 +198,10 @@ The build engine resolves the declarations against the workspace, outside the ev
   | `rust-library` | `rust-library` |
   | `rust-staticlib` | `rust-library` |
   | `rust-binary`, `rust-test` | `rust-library`, `rust-staticlib` |
-  | `c-object` | `files` exporting `c-header` |
   | `c-test` | `files` exporting `c-header`, `rust-staticlib` |
-  | `ocaml-library` | `ocaml-library` |
-  | `ocaml-binary`, `ocaml-test` | `ocaml-library`, `c-object`, `rust-staticlib` |
+  | `ocaml-library` | `ocaml-library`, `files` exporting `c-header` for its stubs |
+  | `ocaml-binary` | `ocaml-library`, `rust-staticlib` |
+  | `ocaml-test` | `ocaml-library`, `rust-staticlib`, `files` exporting `c-header` for its stubs |
 
   A Rust library carries its Rust library dependencies transitively. Only a direct link makes
   a crate name available as an extern, using the producer's `#:crate` name without renaming.

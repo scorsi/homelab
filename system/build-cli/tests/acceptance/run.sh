@@ -2052,6 +2052,7 @@ case_ocaml_compilation() {
 (ocaml-library "library" #:visibility 'project
   #:toolchain 'ocaml #:platform "x86_64-unknown-linux-gnu"
   #:archive "library"
+  #:c-stubs '() #:c-flags '()
   #:srcs '("b.ml" "b.mli" "c.ml" "c.mli") #:links '() #:flags '() #:stdlib-libraries '())
 EOF
     printf 'val x : unit -> int\n' > "$package/b.mli"
@@ -2068,7 +2069,7 @@ EOF
 
 # These oracles spell out the inputs and order independently of the engine's
 # plan. Reuse accepted unit outputs from the library targets, then reproduce
-# the archive, the C stub, each entry unit and both native links.
+# the C stub, each archive, each entry unit and both native links.
 ocaml_native_scratch() {
     dest=$c/scratch/action
     rm -rf -- "$dest"
@@ -2082,12 +2083,17 @@ ocaml_native_mount() {
 
 ocaml_pack_oracle() (
     target=$1 role=$2 stem=$3
+    shift 3
     ocaml_native_scratch
     for ext in cmx o; do
         ocaml_native_mount "$units/$target/$stem.$ext" "work/_units/$role/$stem.$ext"
     done
     cd "$dest"
     "$run/ocaml/run.sh" -a -o "out/$target.cmxa" "work/_units/$role/$stem.cmx"
+    if [ "$#" -gt 0 ]; then
+        ocaml_native_mount "$c/oracle/$1" "work/_stubs/$1"
+        "$run/zig/run.sh" ar r "out/$target.a" "work/_stubs/$1"
+    fi
     cp out/* "$c/oracle/"
 )
 
@@ -2101,8 +2107,8 @@ ocaml_stub_oracle() (
     . "$GLIBC_RUNTIME_DIR/env.sh"
     "$run/zig/run.sh" cc -target "$GLIBC_TARGET" "-I$run/ocaml/distribution/lib" \
         -c -O2 -g0 -Wall -Wextra -Werror -I work/_outputs/content_addressed_store \
-        -o out/stub.o work/stub.c
-    cp out/stub.o "$c/oracle/"
+        -o out/c-stub-stub.o work/stub.c
+    cp out/c-stub-stub.o "$c/oracle/"
 )
 
 ocaml_link_oracle() (
@@ -2125,7 +2131,6 @@ ocaml_link_oracle() (
             ocaml_native_mount "$c/oracle/$archive.$ext" "work/_outputs/$archive/$archive.$ext"
         done
     done
-    ocaml_native_mount "$c/oracle/stub.o" work/_outputs/stub/stub.o
     ocaml_native_mount "$native_inputs/content-addressed-store/build/libcontent_addressed_store.a" \
         work/_outputs/content_addressed_store/libcontent_addressed_store.a
     ocaml_native_mount "$c/oracle/$stem.cmx" "work/_units/$role/$stem.cmx"
@@ -2135,7 +2140,7 @@ ocaml_link_oracle() (
     if [ "$exe" = test ]; then set -- -ccopt -Wl,--wrap=hlab_cas_abi_version; fi
     "$run/ocaml/run.sh" -ccopt -s -o "out/$exe" -I +unix unix.cmxa \
         work/_outputs/support/support.cmxa work/_outputs/clock/clock.cmxa work/_outputs/bridge/bridge.cmxa \
-        work/_outputs/stub/stub.o work/_outputs/content_addressed_store/libcontent_addressed_store.a \
+        work/_outputs/content_addressed_store/libcontent_addressed_store.a \
         "work/_units/$role/$stem.cmx" \
         -cclib -lunwind -cclib -lutil -cclib -lrt -cclib -pthread -cclib -lm -cclib -ldl "$@"
     cp "out/$exe" "$c/oracle/"
@@ -2147,13 +2152,13 @@ case_ocaml_native() {
     start ocaml-native ocaml-native store
     printf 'toolchain-root ocaml %s\n' "$run" >> "$c/config"
     package=$c/ws/system/ocaml-witness
-    app=ocaml-witness:program test_label=ocaml-witness:test stub=ocaml-witness:stub
+    app=ocaml-witness:program test_label=ocaml-witness:test
     header_label=content-addressed-store:header rust_archive=content-addressed-store:build
     support=ocaml-witness:support clock=ocaml-witness:clock bridge=ocaml-witness:bridge
     header=$c/ws/foundation/content-addressed-store/include/hlab-cas.h
 
     started_ns=$(date +%s%N)
-    build cold "$app" "$test_label" "$stub" "$support" "$clock" "$bridge" "$header_label" "$rust_archive"
+    build cold "$app" "$test_label" "$support" "$clock" "$bridge" "$header_label" "$rust_archive"
     elapsed_ms=$(( ($(date +%s%N) - started_ns) / 1000000 ))
     links=$(grep -c '^request .* ocaml-link$' "$c/traces/cold.trace" || true)
     echo "MEASURE ocaml-native cold ${elapsed_ms}ms; OCaml executable links: $links"
@@ -2183,15 +2188,15 @@ case_ocaml_native() {
     native_inputs=$c/cold.outdir
     units=$native_inputs/ocaml-witness
     mkdir "$c/oracle"
+    ocaml_stub_oracle
     ocaml_pack_oracle support Types types
     ocaml_pack_oracle clock Clock clock
-    ocaml_pack_oracle bridge Bridge bridge
+    ocaml_pack_oracle bridge Bridge bridge c-stub-stub.o
     for lib in support clock bridge; do
         check "$lib.cmxa matches independent ocamlopt -a" same "$units/$lib/$lib.cmxa" "$c/oracle/$lib.cmxa"
         check "$lib.a matches the independent Zig archive" same "$units/$lib/$lib.a" "$c/oracle/$lib.a"
     done
-    ocaml_stub_oracle
-    check 'stub object matches Zig with only the exported header mounted' same "$units/stub/stub.o" "$c/oracle/stub.o"
+    check 'stub object is internal to the library' test ! -e "$units/bridge/c-stub-stub.o"
     ocaml_link_oracle program Program witness
     check 'witness matches the independent native link byte for byte' same "$units/program/witness" "$c/oracle/witness"
     check 'witness prints the C ABI value and the library result' test \
@@ -2230,17 +2235,17 @@ case_ocaml_native() {
     check 'test runtime input edit invokes no launcher' test "$(cat "$c/test_input.launches")" = 0
 
     printf '\n/* This comment does not affect the native object. */\n' >> "$header"
-    build header_comment "$app" "$stub"
+    build header_comment "$app" "$bridge"
     check 'header comment edit succeeds' status header_comment 0
     check 'header comment edit recompiles only the stub' nreq header_comment 1
-    check 'header comment leaves stub reference unchanged' test \
-        "$(ref_of header_comment "$stub" stub.o)" = "$(ref_of cold "$stub" stub.o)"
+    check 'header comment reuses the native archive' verb header_comment hit "$bridge" archive
     check 'header comment reuses the link' verb header_comment hit "$app" link
     sed -i 's/^#define HLAB_CAS_ABI_VERSION 3u$/#define HLAB_CAS_ABI_VERSION 4u/' "$header"
-    build header_byte "$app" "$stub"
+    build header_byte "$app" "$bridge"
     check 'ABI macro edit succeeds' status header_byte 0
-    check 'ABI macro edit requests exactly the stub compile and native link' nreq header_byte 2
-    check 'ABI macro edit recompiles the stub' verb header_byte executed "$stub" compile-0
+    check 'ABI macro edit requests exactly the stub compile, archive and native link' nreq header_byte 3
+    check 'ABI macro edit recompiles the stub' verb header_byte executed "$bridge" stub-0
+    check 'ABI macro edit rebuilds the native archive' verb header_byte executed "$bridge" archive
     check 'ABI macro edit re-links the program' verb header_byte executed "$app" link
     check 'new program still calls the same Rust archive but uses the new header byte' test \
         "$("$c/header_byte.outdir/ocaml-witness/program/witness")" = 'ABI 3 (header 4); clock 42'
@@ -2254,10 +2259,12 @@ case_ocaml_native() {
     check 'compiler identifies the Types implementation needed before Clock' \
         grep -Fq '"Types" referenced from "Clock"' "$c/order.err"
 
-    sed -i 's/#:links '\''("content-addressed-store:header")/#:links '\''()/' "$package/build.sexp"
-    build undeclared_header "$stub"
+    cp "$package/build.sexp" "$c/declared-header.sexp"
+    sed -i 's/":clock" "content-addressed-store:header"/":clock"/' "$package/build.sexp"
+    build undeclared_header "$bridge"
     check 'without its header declaration, the stub cannot fall back to the checkout' status undeclared_header 1
     check 'compiler diagnosis identifies the absent hlab-cas.h' grep -Fq 'hlab-cas.h' "$c/undeclared_header.err"
+    cp "$c/declared-header.sexp" "$package/build.sexp"
 
     printf '\nlet undeclared = Types.answer\n' >> "$package/bridge.ml"
     build inherited_name "$bridge"
@@ -2285,7 +2292,7 @@ start_distribution() {
     printf 'toolchain-root ocaml %s\n' "$run" >> "$c/config"
     package=$c/ws/system/ocaml-witness
     app=ocaml-witness:program
-    sed -i "s/#:distribution 'none/#:distribution 'relocatable/; s/'(\"Printf\")/'(\"Array\" \"Printf\" \"Sys\")/" \
+    sed -i "s/#:distribution 'none/#:distribution 'relocatable/" \
         "$package/build.sexp"
     cat >> "$package/program.ml" <<'EOF'
 

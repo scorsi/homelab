@@ -11,6 +11,8 @@
   #:archive "build_lang"
   #:stdlib-libraries '()
   #:srcs (list (glob "src/*.ml*"))
+  #:c-stubs '()
+  #:c-flags '()
   #:flags '()
   #:links '())
 
@@ -20,6 +22,8 @@
   #:platform target-platform
   #:executable 'internal
   #:srcs '("tests/interpreter.ml")
+  #:c-stubs '()
+  #:c-flags '()
   #:flags '()
   #:links '(":library")
   #:stdlib-libraries '()

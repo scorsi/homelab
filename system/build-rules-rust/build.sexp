@@ -9,5 +9,7 @@
   #:archive "build_rules_rust"
   #:stdlib-libraries '()
   #:srcs (list (glob "src/*.ml*"))
+  #:c-stubs '()
+  #:c-flags '()
   #:flags '()
   #:links '("build-lang:library" "build-engine:library"))

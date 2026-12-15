@@ -146,7 +146,7 @@ the `.a` is not a standalone C ABI archive.
 
 An `ocaml-binary` or `ocaml-test` has a separate native link action. It mounts both files
 of each declared OCaml archive, passing only the `.cmxa` positionally; the compiler opens the
-sibling `.a`. It also passes declared C objects and C ABI static archives positionally.
+sibling `.a`. It also passes declared C ABI static archives and any test-local stub objects positionally.
 The backend preserves the declared direct dependency sequence in the compiler arguments.
 The explicitly listed toolchain libraries, such as `unix.cmxa` from `+unix`, precede them;
 the target's own CMXs follow in their implementation dependency order. Explicit C linker
@@ -192,15 +192,21 @@ not preserve those characters. The launcher preserves `argv[0]` and the argument
 This bundle does not provide any other shared libraries or sandbox the running program.
 Rust binaries and the bootstrap seed are unchanged.
 
-## C glue
+## OCaml C stubs
 
-`c-object` requires a launcher that implements `--hlab-cc`; the pinned `ocaml` launcher
-implements it with `zig cc` and the C headers in its own pinned OCaml distribution. There
-is no runtime or planning probe for the OCaml include directory. Each source produces a
-separate `Specific ("c", "object")` artifact with C ABI. Each action selects just that source
-and the linked C headers, and passes the mounted header directories as `-I` arguments.
-It does not look in a provider's source directory. The linker keys on the resulting object
-bytes: a header change that leaves those bytes identical does not invalidate a link.
+An `ocaml-library` or `ocaml-test` selects its own `#:c-stubs`. The pinned `ocaml` launcher
+implements `--hlab-cc` with `zig cc` and the C headers in its own distribution. There is no
+runtime or planning probe for the OCaml include directory. Each stub compile action selects
+just one C source and the C header artifacts supplied by the target's `#:links`, passing
+their mount directories as `-I` arguments. It does not look in a provider's source directory.
+
+Stub objects are internal to their target. A library's archive action appends them to its
+native `.a` with pinned `zig ar`, after `ocamlopt -a`. The companion `.cmxa` needs no extra
+stub paths, aliases or link flags. A binary links the library as before; a test links any
+test-local objects directly. A header edit that leaves the stub object's bytes unchanged
+does not invalidate the archive or link.
+
+## C ABI tests
 
 `c-test` is for C ABI callers. Its `c` toolchain invokes pinned `zig cc` and binds the
 executable to the pinned glibc runtime. The `compile` action compiles and links the sources,

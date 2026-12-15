@@ -5,8 +5,9 @@
   #:toolchain 'ocaml #:platform "x86_64-unknown-linux-gnu"
   #:archive "library"
   #:srcs '("a.mli" "a.ml" "b.ml" "c.ml" "internal/types.ml")
+  #:c-stubs '() #:c-flags '()
   #:links '(":peer") #:flags '() #:stdlib-libraries '("unix"))
 (ocaml-library "peer" #:visibility 'project
   #:toolchain 'ocaml #:platform "x86_64-unknown-linux-gnu"
   #:archive "peer"
-  #:srcs '("peer.ml") #:links '() #:flags '() #:stdlib-libraries '())
+  #:srcs '("peer.ml") #:links '() #:flags '() #:stdlib-libraries '() #:c-stubs '() #:c-flags '())

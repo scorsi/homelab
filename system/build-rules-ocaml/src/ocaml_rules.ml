@@ -11,13 +11,15 @@ let platform = field "platform" (Text Token)
 let srcs = field "srcs" Sources
 let links = field "links" (Dependencies ordered)
 let flags = field "flags" (Texts (Enum ["-g"; "-opaque"; "-no-keep-locs"], ordered))
+let c_stubs = field "c-stubs" Sources
+let c_flags = field "c-flags" (Texts (Enum C_abi.compile_flags, ordered))
 let archive = field "archive" (Text Leaf)
 let output = field "output" (Text Leaf)
 let distribution = field "distribution" (Symbol (Enum ["none"; "relocatable"]))
 let test_executable = field "executable" (Symbol (Enum ["internal"; "restorable"]))
 let run_srcs = field "run-srcs" Sources
 let stdlib_libraries = field "stdlib-libraries" (Texts (Enum ["unix"], ordered))
-let c_link_flags = C_rules.link_flags
+let c_link_flags = field "c-link-flags" (Texts (Enum C_abi.link_flags, ordered))
 let upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 let letters = upper ^ "abcdefghijklmnopqrstuvwxyz"
 let tail = letters ^ "0123456789_'"
@@ -25,16 +27,18 @@ let wrap_symbols = field "wrap-symbols"
     (Texts (Identifier {first = letters ^ "_"; rest = letters ^ "_0123456789"; max_length = 255}, ordered))
 let schemas =
   let common = [Field toolchain; Field platform; Field srcs; Field links; Field flags; Field stdlib_libraries] in
+  let stubs = [Field c_stubs; Field c_flags] in
   let linking = Field c_link_flags :: common in
   List.map (fun (rule, kind) ->
-      schema ~rule (match kind with Library -> Field archive :: common
+      schema ~rule (match kind with Library -> Field archive :: stubs @ common
         | Binary -> Field output :: Field distribution :: linking
-        | Test -> Field run_srcs :: Field wrap_symbols :: Field test_executable :: linking)) rules
+        | Test -> Field run_srcs :: Field wrap_symbols :: Field test_executable :: stubs @ linking)) rules
 let get target field = Option.get (Declaration.get target field)
 
 let select target : Rule.selection =
+  let stubs = if kind target = Binary then [] else get target c_stubs in
   {toolchain = Some (get target toolchain, get target platform);
-   sources = ("compile", get target srcs) ::
+   sources = ("compile", get target srcs) :: ("stubs", stubs) ::
      (if kind target = Test then ["run", get target run_srcs] else []);
    dependencies = get target links}
 
@@ -174,8 +178,13 @@ let environment target paths dependencies libraries =
   Map.iter check linked;
   {units; modules; enabled_libraries; linked}
 
-let c_input (spec : Artifact.spec) =
-  spec.abi = Some "c" && (spec.kind = Artifact.c_object || spec.kind = Artifact.Static_archive)
+let headers = List.filter (fun (dep : Rule.dependency) -> C_abi.is_header dep.spec)
+
+let stub_stem path = Filename.basename (Filename.remove_extension path)
+let stub_name path = "c-stub-" ^ stub_stem path ^ ".o"
+
+let require_distinct what names =
+  if List.length names <> Set.cardinal (Set.of_list names) then reject "%s must be distinct" what
 
 let archive_key (dep : Rule.dependency) = dep.producer, dep.spec.role
 
@@ -183,11 +192,20 @@ let check target ~sources ~dependencies =
   checked (fun () ->
       let units = units (List.assoc "compile" sources) in
       ignore (linked_units units dependencies);
+      let stubs = List.assoc "stubs" sources in
+      List.iter (fun path ->
+          if Filename.extension path <> ".c" || not (Lexical.leaf (stub_stem path)) then
+            reject "expected a .c stub source with a non-empty basename: %s" path) stubs;
+      require_distinct "C stub basenames" (List.map stub_name stubs);
+      if kind target <> Binary && stubs = [] && get target c_flags <> [] then reject "C compile flags require C stubs";
+      require_distinct "linked C header basenames"
+        (List.map (fun (dep : Rule.dependency) -> dep.spec.name) (headers dependencies));
       if not (Map.exists (fun _ unit -> Option.is_some unit.impl) units) then
         reject "OCaml target requires at least one .ml implementation";
       List.iter (fun ({spec; producer; _} : Rule.dependency) ->
           if not (unit_artifact spec || spec.kind = cmxa || spec.kind = native_archive ||
-                  (kind target <> Library && c_input spec)) then
+                  (stubs <> [] && C_abi.is_header spec) ||
+                  (kind target <> Library && C_abi.is_archive spec)) then
             reject "cannot link %s: incompatible artifact %s" producer spec.name) dependencies;
       match kind target with
       | Library ->
@@ -355,6 +373,22 @@ let operation program argv cwd stdout stderr outputs : Action.operation =
 
 let produces specs = List.map (fun (spec : Artifact.spec) -> spec, Action.File ("out" / spec.name)) specs
 
+let stub_actions target paths dependencies =
+  let headers = headers dependencies in
+  let includes = List.map (fun (dep : Rule.dependency) -> Rule.mount_directory dep.slot) headers
+      |> List.sort_uniq String.compare
+      |> List.concat_map (fun dir -> [literal "-I"; literal dir]) in
+  List.mapi (fun i path ->
+      let name = stub_name path and id = "stub-" ^ string_of_int i in
+      let spec = named name (Specific ("ocaml", "c-stub")) (stub_stem path) false in
+      let argv = List.map literal (["--hlab-cc"; "-c"] @ get target c_flags) @ includes @
+                 [literal "-o"; output_name name; [Action.Input_path (mount path)]] in
+      let action : Rule.action =
+        {id; trace_name = "ocaml-c-stub"; source_paths = [path]; consumed = List.map dependency_mount headers;
+         operation = operation Launcher argv "." "stdout" "stderr" (produces [spec])} in
+      let mount = "work/_stubs" / name in
+      action, ([Action.Input_path mount], Rule.Produced (mount, (id, name)))) paths |> List.split
+
 let implementation_order units references =
   Map.fold (fun _ unit order ->
       match unit.impl with
@@ -422,7 +456,9 @@ let compile target ~libraries ~sources ~dependencies ~exports report =
     {id = Map.find path ids; trace_name = (if is_impl then "ocaml-ml" else "ocaml-mli");
      source_paths = [path]; consumed = List.map snd mounts;
      operation = operation Launcher argv "." "stdout" "stderr" (produces (Map.find path by_source))} in
-  let compilation = List.map action schedule in
+  let stubs, stub_inputs = stub_actions target (List.assoc "stubs" sources) dependencies in
+  let stub_argv, stub_mounts = List.split stub_inputs in
+  let compilation = List.map action schedule @ stubs in
   let native_members = implementation_order env.units references in
   let native_argv, native_mounts = List.map (fun path ->
       let role, unit = Map.find path owners in
@@ -439,9 +475,15 @@ let compile target ~libraries ~sources ~dependencies ~exports report =
   match kind target with
   | Library ->
       let archive_outputs = archives target in
+      let stem = get target archive in
       let archive = make "archive" "ocaml-archive"
-          ([literal "-a"; literal "-o"; [Action.Output_name ((get target archive) ^ ".cmxa")]] @ native_argv)
-          (List.concat native_mounts) archive_outputs in
+          ([literal "-a"; literal "-o"; output_name (stem ^ ".cmxa")] @ native_argv)
+          (List.concat native_mounts @ stub_mounts) archive_outputs in
+      let archive = if stub_argv = [] then archive else
+          let append : Action.step =
+            {program = Launcher; argv = [literal "--hlab-ar"; literal "r"; output_name (stem ^ ".a")] @ stub_argv;
+             cwd = "."; stdin = Null; stdout = "ar-stdout"; stderr = "ar-stderr"} in
+          {archive with operation = {archive.operation with steps = archive.operation.steps @ [append]}} in
       let finish = List.map (fun (spec : Artifact.spec) ->
           let id = match List.find_opt (fun ((unit : Artifact.spec), _) -> unit.name = spec.name) outputs with
             | Some (_, path) -> Map.find path ids
@@ -450,7 +492,7 @@ let compile target ~libraries ~sources ~dependencies ~exports report =
       append [archive] finish
   | Binary | Test as kind ->
       (* OCaml libraries have a positional CMXA and a sibling archive that
-         ocamlopt opens itself. C objects/archives are positional as well.
+         ocamlopt opens itself. C ABI archives are positional as well.
          Preserve the declared order; inherited interfaces do not imply
          a native archive position. *)
       let external_argv, external_mounts = List.filter_map (fun ({slot; spec; relation; _} as dep : Rule.dependency) ->
@@ -459,7 +501,7 @@ let compile target ~libraries ~sources ~dependencies ~exports report =
             let companion = List.find (fun (other : Rule.dependency) ->
                 other.spec.kind = native_archive && archive_key other = archive_key dep) dependencies in
             Some ([Action.Input_path (Rule.mount_path slot)], [dependency_mount dep; dependency_mount companion])
-          else if c_input spec then Some ([Action.Input_path (Rule.mount_path slot)], [dependency_mount dep])
+          else if C_abi.is_archive spec then Some ([Action.Input_path (Rule.mount_path slot)], [dependency_mount dep])
           else None) dependencies |> List.split in
       let stdlib = List.concat_map (fun name -> [literal "-I"; literal ("+" ^ name); literal (name ^ ".cmxa")])
           (get target stdlib_libraries) in
@@ -476,8 +518,8 @@ let compile target ~libraries ~sources ~dependencies ~exports report =
            List.map literal ["-ccopt"; "-Wl,--no-dynamic-linker"; "-ccopt"; "-s"], exports)
         else ([literal "-ccopt"; literal "-s"; literal "-o"; output_name exe.name], [exe]) in
       let link = make "link" "ocaml-link"
-          (prefix @ stdlib @ external_argv @ native_argv @ c_flags @ wraps)
-          (List.concat external_mounts @ List.concat native_mounts) link_outputs in
+          (prefix @ stdlib @ stub_argv @ external_argv @ native_argv @ c_flags @ wraps)
+          (List.concat external_mounts @ List.concat native_mounts @ stub_mounts) link_outputs in
       if kind = Binary then
         append [link] (List.map (fun (spec : Artifact.spec) -> Rule.Output (link.id, spec.name)) exports)
       else
