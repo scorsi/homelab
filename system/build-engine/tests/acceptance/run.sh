@@ -1604,7 +1604,8 @@ case_toolchains() {
     install_driver driver-control.sh control
     cp "$launchers/run.sh" "$c/launcher-baseline"
     cp "$repo/toolchains.sexp" "$c/ws/toolchains.sexp"
-    sed -n '/^(toolchain rust$/,$p' "$repo/toolchains.sexp" |
+    # Clone only the Rust entry, even when other toolchains follow it.
+    awk 'found && /^\(/ { exit } /^\(toolchain rust$/ { found = 1 } found' "$repo/toolchains.sexp" |
         sed 's/^(toolchain rust$/(toolchain rust-control/; s@rust/run.sh@rust/control.sh@g; s@rust/driver.sh@rust/driver-control.sh@g' \
         >> "$c/ws/toolchains.sexp"
     cat > "$c/config" <<EOF
