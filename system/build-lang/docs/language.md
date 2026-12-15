@@ -95,9 +95,9 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
   `.` or `..`, without NUL, leading or trailing `/`.
 - A dependency **label** is `:TARGET` (same project) or `PROJECT:NAME`. If `PROJECT` is the
   declaring project, `NAME` must be a target. Otherwise `NAME` must be an alias exported by
-  the named project. For example, an alias `(alias "archive" #:target ":build")` declared in
+  the named project. For example, an alias `(alias "archive" #:target ":archive")` declared in
   `content-addressed-store` makes `"content-addressed-store:archive"` addressable to its
-  consumers; it does not permit them to use `"content-addressed-store:build"` directly.
+  consumers.
   If different label spellings resolve to the same target, the first occurrence determines
   its place in the resolved list.
 - Feature and cfg sets reject duplicate strings and ignore input order. They are passed only to

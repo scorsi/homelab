@@ -1,5 +1,5 @@
 # shellcheck shell=sh
-# Internal step of tools/build.sh: the embedded library only, with the options of its `build`
+# Internal step of tools/build.sh: the embedded library only, with the options of its `archive`
 # target. Its test kit is built by the project's own verification command.
 # base and run come from tools/common.sh.
 # shellcheck disable=SC2154

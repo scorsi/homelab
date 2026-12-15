@@ -1,6 +1,6 @@
 (build-language 2)
 (project "content-addressed-store" #:product "content-addressed-store")
-(define abi-archive ":build")
+(define abi-archive ":archive")
 (alias "archive" #:target abi-archive)
 (alias "header" #:target ":header")
 (alias "test-tool" #:target ":test-tool")
@@ -25,7 +25,7 @@
   #:srcs (list (glob "src/*.rs"))
   #:links '())
 
-(rust-staticlib "build"
+(rust-staticlib "archive"
   #:visibility 'public
   #:toolchain 'rust
   #:platform "x86_64-unknown-linux-gnu"

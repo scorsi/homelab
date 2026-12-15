@@ -29,7 +29,7 @@ This fetches the three toolchains and the C runtime into one run directory, then
 internal steps:
 
 - `steps/content-addressed-store.sh` builds the store's static library with the pinned `rustc`,
-  with the options of the store's `build` target, and prints its path. The store's test kit
+  with the options of the store's `archive` target, and prints its path. The store's test kit
   belongs to [its own verification command](../foundation/content-addressed-store/README.md).
 - `steps/hlab-build.sh` holds the recipe for the first `hlab-build` (engine 0). It compiles
   the OCaml modules with the pinned `ocamlopt`, then links them with `zig cc` against the C
@@ -77,7 +77,7 @@ build_products() {
     env -i "$1" build --config "$e/config" --workspace "$workspace" \
         --store "$2" --index "$3" --scratch "$e/scratch" \
         --trace "$e/traces/$4" --out "$e/$4.out" --product build \
-        content-addressed-store:build content-addressed-store:caller content-addressed-store:header \
+        content-addressed-store:archive content-addressed-store:caller content-addressed-store:header \
         content-addressed-store:lib content-addressed-store:test content-addressed-store:test-tool
 }
 

@@ -253,15 +253,15 @@ input_object() { # FILE -> where the store keeps it as a blob
 # ---------------------------------------------------------------- criteria 2, 3 and reuse
 case_store() {
     start store store
-    build b1 content-addressed-store:build content-addressed-store:test
+    build b1 content-addressed-store:archive content-addressed-store:test
     check 'empty caches: success' status b1 0
     check 'empty caches: library, test compile and test run requested' nreq b1 3
-    check 'empty caches: content-addressed-store:build executed' verb b1 executed content-addressed-store:build
+    check 'empty caches: content-addressed-store:archive executed' verb b1 executed content-addressed-store:archive
     check 'empty caches: content-addressed-store:test compiled' verb b1 executed content-addressed-store:test compile
     check 'empty caches: content-addressed-store:test ran' verb b1 executed content-addressed-store:test run
     out=$c/b1.outdir
     store_lib_oracle
-    check 'library matches an independent build' same "$out/content-addressed-store/build/libcontent_addressed_store.a" "$c/oracle-libcontent_addressed_store.a"
+    check 'library matches an independent build' same "$out/content-addressed-store/archive/libcontent_addressed_store.a" "$c/oracle-libcontent_addressed_store.a"
     check 'independent rustc compiles the store tests' store_test_oracle
     test_ref=$(test_executable "$(key b1 executed content-addressed-store:test compile)")
     "$store_tool" read "$c/store" "$test_ref" > "$c/read-test"
@@ -271,57 +271,57 @@ case_store() {
     check 'test exit status matches the independent run' test "$(cat "$c/oracle-test.run-status")" = 0
     check 'test stdout matches an independent run' same_report "$out/content-addressed-store/test/stdout" "$c/oracle-test.stdout"
     check 'test stderr matches an independent run' same "$out/content-addressed-store/test/stderr" "$c/oracle-test.stderr"
-    ref=$(ref_of b1 content-addressed-store:build libcontent_addressed_store.a)
+    ref=$(ref_of b1 content-addressed-store:archive libcontent_addressed_store.a)
     "$store_tool" read "$c/store" "$ref" > "$c/read-libcontent_addressed_store.a"
-    check 'library readable through the store' same "$c/read-libcontent_addressed_store.a" "$out/content-addressed-store/build/libcontent_addressed_store.a"
+    check 'library readable through the store' same "$c/read-libcontent_addressed_store.a" "$out/content-addressed-store/archive/libcontent_addressed_store.a"
     check 'host tools never ran' test ! -e "$root/host-tool-ran"
 
-    build b2 content-addressed-store:build content-addressed-store:test
+    build b2 content-addressed-store:archive content-addressed-store:test
     check 'unchanged: success' status b2 0
     check 'unchanged: no tool runs' nreq b2 0
-    check 'unchanged: content-addressed-store:build hit' verb b2 hit content-addressed-store:build
+    check 'unchanged: content-addressed-store:archive hit' verb b2 hit content-addressed-store:archive
     check 'unchanged: content-addressed-store:test compile hit' verb b2 hit content-addressed-store:test compile
     check 'unchanged: content-addressed-store:test run hit' verb b2 hit content-addressed-store:test run
-    check 'unchanged: library restored' same "$c/b2.outdir/content-addressed-store/build/libcontent_addressed_store.a" "$out/content-addressed-store/build/libcontent_addressed_store.a"
+    check 'unchanged: library restored' same "$c/b2.outdir/content-addressed-store/archive/libcontent_addressed_store.a" "$out/content-addressed-store/archive/libcontent_addressed_store.a"
     check 'unchanged: test output restored' same "$c/b2.outdir/content-addressed-store/test/stdout" "$out/content-addressed-store/test/stdout"
 
     printf '\n' >> "$(store_dir)/tests/canonical.tsv"
-    build b3 content-addressed-store:build content-addressed-store:test
+    build b3 content-addressed-store:archive content-addressed-store:test
     check 'test input changed: success' status b3 0
     check 'embedded test input changed: compile and run requested' nreq b3 2
     check 'test input changed: content-addressed-store:test compiled' verb b3 executed content-addressed-store:test compile
     check 'test input changed: content-addressed-store:test ran' verb b3 executed content-addressed-store:test run
-    check 'test input changed: content-addressed-store:build not recompiled' verb b3 hit content-addressed-store:build
+    check 'test input changed: content-addressed-store:archive not recompiled' verb b3 hit content-addressed-store:archive
 
     printf '; a comment only\n' >> "$(store_dir)/build.sexp"
-    build b4 content-addressed-store:build content-addressed-store:test
+    build b4 content-addressed-store:archive content-addressed-store:test
     check 'comment changed: success' status b4 0
     check 'comment changed: no request' nreq b4 0
 
     check 'library object at its store path' test -f "$(object_path "$ref")"
     rm -f "$(object_path "$ref")"
-    build b5 content-addressed-store:build content-addressed-store:test
+    build b5 content-addressed-store:archive content-addressed-store:test
     check 'output removed from the store: success' status b5 0
-    check 'output removed from the store: content-addressed-store:build executed again' verb b5 executed content-addressed-store:build
+    check 'output removed from the store: content-addressed-store:archive executed again' verb b5 executed content-addressed-store:archive
     check 'output removed from the store: content-addressed-store:test compile hit' verb b5 hit content-addressed-store:test compile
     check 'output removed from the store: content-addressed-store:test run hit' verb b5 hit content-addressed-store:test run
 
-    ref=$(ref_of b5 content-addressed-store:build libcontent_addressed_store.a)
+    ref=$(ref_of b5 content-addressed-store:archive libcontent_addressed_store.a)
     object=$(object_path "$ref")
     chmod u+w "$object"
     printf 'X' | dd of="$object" bs=1 seek=40 conv=notrunc 2> /dev/null
-    build b6 content-addressed-store:build content-addressed-store:test
+    build b6 content-addressed-store:archive content-addressed-store:test
     check 'corrupt output: failure' status b6 1
     check 'corrupt output: reported as store corruption' error b6 store-corrupt
     check 'corrupt output: no request' nreq b6 0
     # Republishing the content repairs the object (CONTENT-ADDRESSED-STORE-ADR-0002).
-    "$store_tool" put-blob "$c/store" "$c/b5.outdir/content-addressed-store/build/libcontent_addressed_store.a" > /dev/null
+    "$store_tool" put-blob "$c/store" "$c/b5.outdir/content-addressed-store/archive/libcontent_addressed_store.a" > /dev/null
 
-    k=$(key b5 executed content-addressed-store:build)
+    k=$(key b5 executed content-addressed-store:archive)
     entry=$c/index/entries/$(echo "$k" | cut -c1-2)/$k
     check 'index entry stored at its documented path' test -f "$entry"
     printf 'garbage' > "$entry"
-    build b7 content-addressed-store:build content-addressed-store:test
+    build b7 content-addressed-store:archive content-addressed-store:test
     check 'corrupt index entry: failure' status b7 1
     check 'corrupt index entry: reported as index corruption' error b7 index-corrupt
     check 'corrupt index entry: no request' nreq b7 0
@@ -397,13 +397,13 @@ case_store_create() {
 
 case_store_layout() {
     start store-layout store
-    build seed content-addressed-store:build
+    build seed content-addressed-store:archive
     check 'valid store: build succeeds' status seed 0
-    build cached content-addressed-store:build
-    check 'valid store: cached result is reused' verb cached hit content-addressed-store:build
+    build cached content-addressed-store:archive
+    check 'valid store: cached result is reused' verb cached hit content-addressed-store:archive
 
     mv "$c/store/objects/blob" "$c/removed-blob"
-    build broken content-addressed-store:build
+    build broken content-addressed-store:archive
     check 'missing namespace: build fails' status broken 1
     check 'missing namespace: no request' nreq broken 0
     check 'missing namespace: no hit or other action report' test ! -s "$c/broken.out"
@@ -1475,7 +1475,7 @@ case_exports() {
     header=$(store_dir)/include/hlab-cas.h
     manifest=$(store_dir)/build.sexp
     header_label=content-addressed-store:header
-    archive_label=content-addressed-store:build
+    archive_label=content-addressed-store:archive
     mv "$c/ws/toolchains.sexp" "$c/catalog"
     mv "$c/config" "$c/config-with-rust"
     sed '/^toolchain-root /d' "$c/config-with-rust" > "$c/config"
@@ -1522,8 +1522,8 @@ case_exports() {
     check 'header edit does not affect the archive key' test \
         "$(key archive-before action "$archive_label")" = "$(key archive-after action "$archive_label")"
     check 'header edit leaves the archive action bytes identical' same \
-        "$c/archive-before.actions/content-addressed-store/build/compile.action" \
-        "$c/archive-after.actions/content-addressed-store/build/compile.action"
+        "$c/archive-before.actions/content-addressed-store/archive/compile.action" \
+        "$c/archive-after.actions/content-addressed-store/archive/compile.action"
 
     # The archived build product also consumes the store header. Isolate the
     # witness before breaking that contract, so only its diagnostic is tested.
@@ -2164,7 +2164,7 @@ ocaml_link_oracle() (
             ocaml_native_mount "$c/oracle/$archive.$ext" "work/_outputs/$archive/$archive.$ext"
         done
     done
-    ocaml_native_mount "$native_inputs/content-addressed-store/build/libcontent_addressed_store.a" \
+    ocaml_native_mount "$native_inputs/content-addressed-store/archive/libcontent_addressed_store.a" \
         work/_outputs/content_addressed_store/libcontent_addressed_store.a
     ocaml_native_mount "$c/oracle/$stem.cmx" "work/_units/$role/$stem.cmx"
     ocaml_native_mount "$c/oracle/$stem.o" "work/_units/$role/$stem.o"
@@ -2186,7 +2186,7 @@ case_ocaml_native() {
     printf 'toolchain-root ocaml %s\n' "$run" >> "$c/config"
     package=$c/ws/system/ocaml-witness
     app=ocaml-witness:program test_label=ocaml-witness:test
-    header_label=content-addressed-store:header rust_archive=content-addressed-store:build
+    header_label=content-addressed-store:header rust_archive=content-addressed-store:archive
     support=ocaml-witness:support clock=ocaml-witness:clock bridge=ocaml-witness:bridge
     header=$c/ws/foundation/content-addressed-store/include/hlab-cas.h
 

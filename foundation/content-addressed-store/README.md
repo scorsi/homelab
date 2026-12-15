@@ -40,7 +40,7 @@ run paths, and `work` to a private absolute directory outside both:
 
 The verifier creates a fresh store and action index, then builds `--product content-addressed-store`.
 The engine caches the Rust tests (`content-addressed-store:test`) and the C ABI caller
-(`content-addressed-store:caller`). The caller uses the same local `build` target that the
+(`content-addressed-store:caller`). The caller uses the same local `archive` target that the
 `archive` alias exposes to other projects. The verifier then replays the caller and checks its
 store, checks the published canonical table and fixture digests, runs the process tests and
 replays the source tree. These black-box checks use the restored `content-addressed-store:test-tool`,
@@ -71,7 +71,7 @@ GLIBC_RUNTIME_DIR=$run/glibc-runtime
 . "$GLIBC_RUNTIME_DIR/env.sh"
 "$run/zig/run.sh" cc -target "$GLIBC_TARGET" \
     -Xlinker --dynamic-linker -Xlinker "$GLIBC_LOADER" -Xlinker -rpath -Xlinker "$GLIBC_LIBDIR" \
-    "$caller_object" "$store_out/build/libcontent_addressed_store.a" \
+    "$caller_object" "$store_out/archive/libcontent_addressed_store.a" \
     -lunwind -lutil -lrt -pthread -lm -ldl -o "$PWD/caller"
 ```
 

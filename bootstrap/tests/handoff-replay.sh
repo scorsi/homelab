@@ -88,7 +88,7 @@ build() {
     # explicitly so the shared archive is executed only once in a cold build.
     # The warm store-product check below guards against omissions from this list.
     run_build --product build \
-        content-addressed-store:build content-addressed-store:caller content-addressed-store:lib \
+        content-addressed-store:archive content-addressed-store:caller content-addressed-store:lib \
         content-addressed-store:test content-addressed-store:test-tool "$@"
 }
 run_build() {
