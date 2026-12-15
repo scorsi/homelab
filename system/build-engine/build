@@ -52,15 +52,17 @@ exec "$zig" cc -target "$target" "$@"
 EOF
 chmod 700 zig-link
 
-cp "$here/core/"*.ml "$here/core/"*.mli "$here/lang/"*.ml "$here/lang/"*.mli .
+lang=$repo/system/build-lang
+cp "$lang/src/"*.ml "$lang/src/"*.mli .
 set -- lexical.ml declaration.mli declaration.ml budget.ml number.ml reader.ml syntax.ml \
     value.ml declarations.ml evaluator.mli evaluator.ml
 case "$mode" in
     language-tests)
-        cp "$here/tests/interpreter.ml" .
+        cp "$lang/tests/interpreter.ml" .
         set -- "$@" interpreter.ml
         ;;
     boundary)
+        cp "$here/core/"*.ml "$here/core/"*.mli .
         "$zig" cc -target "$GLIBC_TARGET" -O2 -Wall -Wextra -Werror \
             "-I$ocaml_where" -c "$here/native/platform_stubs.c" -o platform_stubs.o
         "$zig" cc -target "$GLIBC_TARGET" -O2 -Wall -Wextra -Werror \

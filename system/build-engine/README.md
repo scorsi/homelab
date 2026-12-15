@@ -4,7 +4,7 @@ The homelab's build language, target graph and build command, `hlab-build`. It i
 `build.sexp` files, plans actions, executes them and reuses validated results (BUILD-ADR-0001 to -0003).
 Content is stored in the [content-addressed store](../../foundation/content-addressed-store/README.md).
 
-- [`docs/language.md`](docs/language.md): build files and their restricted evaluation.
+- [Build language](../build-lang/docs/language.md): build files and their restricted evaluation.
 - [`docs/rules.md`](docs/rules.md): the contract between rule backends and the engine.
 - [`docs/formats.md`](docs/formats.md): declarations, actions, action keys and the action index.
 - [`docs/execution.md`](docs/execution.md): how an action runs.
@@ -62,7 +62,7 @@ which must be outside both the checkout and `RUN`.
 
 ## Implementation
 
-`lang/` reads build file data, evaluates it with a supplied clock and retained-heap limit, and
+`build-lang` reads build file data, evaluates it with a supplied clock and retained-heap limit, and
 validates and encodes declarations. Its bundle decoder uses the same schemas as evaluation.
 The CLI registers the Rust, OCaml, C and `files` backends, which supply schemas, artifact specifications,
 rule checks and action recipes. The engine resolves the graph, encodes canonical actions and plans through the

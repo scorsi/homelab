@@ -85,7 +85,7 @@ declared `.mli`, or its `.ml` when no separate interface is declared. Each imple
 requires its own explicit interface. The backend rejects duplicate unit definitions, names not
 supplied by the target, its declared standard library or an explicit link, and dependency
 cycles (the error shows a cycle). Standard library names are an explicit
-[`#:stdlib` list](language.md#declaration-forms), not a directory scan at plan time. Linked module
+[`#:stdlib` list](../../build-lang/docs/language.md#declaration-forms), not a directory scan at plan time. Linked module
 names come from the dependencies' typed artifact roles. The backend adds the pinned compiler's
 `-I +unix` for imports of `Unix` or `UnixLabels`.
 
