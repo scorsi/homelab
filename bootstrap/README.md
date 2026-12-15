@@ -54,6 +54,11 @@ Each command prints the absolute launcher paths (`RUN/zig/run.sh`, `RUN/rust/run
 `RUN/ocaml/run.sh`) and the C runtime policy. Rust and OCaml need the named Zig pin: `zig ar`
 unpacks the verified Debian packages and `zig cc` links.
 
+Zig keeps its local and global caches in `.zig-cache/` under the current working directory,
+not under its installed toolchain directory. Run launchers directly from private work directories.
+The bootstrap uses its own build directories; the build engine recreates the working directory
+for every action, so a link cannot reuse cache entries from a previous action.
+
 - **Rust**: the official `rustc` and `rust-std` archives for `x86_64-unknown-linux-gnu`. The
   launcher runs `rustc` through the pinned loader with an explicit `--sysroot` and no inherited
   environment besides `PATH`. It passes the installed `rust/driver.sh` as linker. The driver

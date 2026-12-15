@@ -69,12 +69,14 @@ environment NAME VALUE
 - `environment`: `VALUE` is the rest of the line and may contain spaces. These are the only
   variables any action step receives.
 
-The [catalog](formats.md#toolchain-catalog) declares the launcher, pinned manifests and installed
-closure. The engine requires the declared host to match the running Linux host and the declared
-target to match the action platform. It hashes the selected closures in full on every `build`
-and `plan`, even for cache hits or pending consumers. Neither the local configuration nor the
-bootstrap supplies an identity string. Linux's base shell and utilities (such as `/bin/sh` and
-`env`) are trusted platform inputs outside the identity; host compilers are not.
+The [catalog](formats.md#toolchain-catalog) declares the launcher, pinned manifests and glue.
+The engine requires the declared host to match the running Linux host and the declared target
+to match the action platform. On every `build` or `plan`, it compares the declared manifests to
+the installed snapshots and hashes the glue files. The engine does not read the pinned payloads
+to establish their integrity; that is the installer's responsibility. Zig uses private local
+and global caches under each action's fresh working directory. Linux's base shell and utilities
+(such as `/bin/sh` and `env`) are trusted platform inputs outside the identity; host compilers
+are not.
 
 ## Build
 
@@ -82,9 +84,9 @@ bootstrap supplies an identity string. Linux's base shell and utilities (such as
    `--declarations`, directories named `build.sexp` are not watched: their parents are covered,
    and discovery will reject them. Then discover and evaluate packages, resolve inputs and build
    the graph. Read the root toolchain catalog with watch coverage, establish and keep coverage over
-   the selected closure members, pin files and their containing directories, then measure their
-   identities. Only the named entries of containing directories are relevant unless the directory
-   is itself in a declared `tree`. Any error stops here and no action is requested.
+   the selected glue and pin files, then measure the toolchain identities. Watch their containing
+   directories for changes to the declared paths, not for changes to other installed files.
+   Any error stops here and no action is requested.
 2. Open the store and visit the covered targets in dependency order; ties are broken by label,
    bytewise. An invalid store instance fails before any cache lookup or execution request.
    For each action of a target, in its backend-declared order: resolve the input references
@@ -97,9 +99,9 @@ bootstrap supplies an identity string. Linux's base shell and utilities (such as
      reference differs from the one computed for the key invalidates the attempt
      (`inputs-changed`). Stage the provisional entry in the index, then validate just before
      the publication rename. Validation checks for relevant events and loss of watch coverage
-     since step 1. It also checks the action's workspace sources and toolchain closure against
-     the references and identity used for the key: writes through an existing shared mapping
-     need not produce watch events.
+     since step 1. It rehashes the action's workspace sources and its toolchain's glue and
+     rechecks the pin records against the identity used for the key: writes through an existing
+     shared mapping need not produce watch events.
 3. A failed execution stops the remaining actions of the target and skips dependent targets;
    independent targets continue. Already validated action results remain reusable. An invalidated
    attempt (`inputs-changed`, `watch-coverage-lost`) stops the build at once and publishes nothing
@@ -176,7 +178,7 @@ position: `error evaluation-limit-missing configuration requires both evaluation
 | `evaluation-time-limit`, `evaluation-memory-limit`, `evaluation-syntax`, `evaluation-prohibited`, `evaluation-invalid`, `evaluation-runtime` | The evaluation [codes](language.md#evaluation); the text names the build file. |
 | `graph` | Package, input or graph resolution. |
 | `execution` | A command failed, scratch could not be safely prepared, a declared output is missing, or a store operation failed for a reason other than object corruption (including failure to open an invalid store instance). |
-| `toolchain` | A missing or malformed catalog, invalid toolchain selection, pin or installed closure. |
+| `toolchain` | A missing or malformed catalog, invalid toolchain selection, pin or glue file. |
 | `inputs-changed` | A workspace or toolchain event or differing input measurement invalidated an attempt. |
 | `watch-coverage-lost` | Watch coverage was lost; the attempt is invalid. |
 | `index-corrupt`, `store-corrupt` | Detected corruption. |

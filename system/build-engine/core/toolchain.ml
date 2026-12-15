@@ -102,7 +102,7 @@ let measure ~watch ~workspace ~roots ~catalog requests =
   io (fun () ->
       let host = Platform.linux_host () in
       (* Cover the glue and pins of every selected toolchain before hashing,
-         files shared by two catalog entries. The watch remains live after
+         including files shared by two catalog entries. The watch remains live after
          the measured identities have been returned to the planner. *)
       let selected = List.fold_left (fun selected (name, target) ->
           let tool = match Map.find_opt name catalog with

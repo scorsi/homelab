@@ -12,7 +12,7 @@ rejects unknown tags and versions, wrong order, duplicates, truncation and unuse
   the named field, which therefore has no duplicates.
 - Every structure starts with a header: the four ASCII bytes `HBLD`, `kind:u8`, `version:u8`.
   The current (kind, version) pairs are `(1, 3)` declaration set, `(2, 3)` declaration bundle,
-  `(3, 2)` action, `(4, 1)` index entry and `(5, 1)` toolchain identity payload.
+  `(3, 2)` action, `(4, 1)` index entry and `(5, 2)` toolchain identity payload.
   Earlier declaration sets and bundles are not accepted.
 
 ## Declaration set
@@ -67,13 +67,13 @@ ceiling, independent of the limits for evaluation.
 
 ```scheme
 (component NAME
-  (members (file "PATH") (tree "DIR") ...)
+  (members (file "PATH") ...)
   (pins (pin "WORKSPACE-PATH" "INSTALLED-SNAPSHOT-PATH") ...))
 
 (toolchain NAME
   (host "HOST") (target "TARGET") (location bound) ; or relocatable
   (launcher "PATH") (uses COMPONENT ...)
-  (members (file "PATH") (tree "DIR") ...)
+  (members (file "PATH") ...)
   (pins (pin "WORKSPACE-PATH" "INSTALLED-SNAPSHOT-PATH") ...))
 ```
 
@@ -92,15 +92,15 @@ have the form `bootstrap/pins/PIN/MANIFEST.sha256`. Both copies must be regular 
 equal. A manifest is a 64-digit lowercase hexadecimal SHA-256 digest, two ASCII spaces, an archive
 basename and a final LF. The basename excludes whitespace in the bootstrap's pin format (ASCII
 space, tab and CR), NUL, slash, backslash, `.` and `..`; it is at most 255 bytes. These manifests
-record installed pins; the archives need not be present and the installed files are independently hashed.
+attest the installed payloads; the installer verifies the archives and is responsible for
+the integrity of the installed contents.
 
-`file` selects one regular file or symlink; `tree` selects a directory and every entry below it,
-including empty directories, dotfiles and symlinks. No pattern is expanded and nothing is implicitly
-excluded. Missing paths, special files, and symlinks in ancestors of declared paths are refused;
-a `tree` does not follow symlinks. A symlink's raw target must resolve without leaving the
-root, through measured members or their containing directories, to a measured member. Dangling
-links and cycles are errors. Absolute targets are allowed only for `bound` toolchains and must
-start at the canonical root. The launcher must be a measured, executable regular file.
+`file` selects one regular glue file: for example, a launcher, link driver or environment
+script. Missing files, non-regular files (including symlinks), and symlinks in ancestors of
+declared paths are refused. The launcher must be a declared executable file. There is no `tree`
+form: the engine neither walks installed payloads nor includes them in its watch coverage.
+The catalog is interim; the package manager will provide the toolchain's declared root and
+installer hash.
 
 ## Toolchain identity
 
@@ -108,21 +108,20 @@ The identity is `b3:` followed by 64 lowercase hex digits. The digest is BLAKE3-
 `homelab-build-toolchain-identity` followed by one `0x00` byte, then the payload below.
 
 ```
-header(5, 1) | name:str | host:str | target:str | launcher:str | location
+header(5, 2) | name:str | host:str | target:str | launcher:str | location
              | pins:list<pin> | members:list<member>
 location := 1:u8 | canonical_absolute_root:bstr    (bound)
           | 2:u8                                  (relocatable)
 pin      := workspace_manifest:str | installed_snapshot:str | basename:str | digest:32 bytes
-member   := path:bstr | data
-data     := 1:u8 | mode:u32 | ref                 (regular file; ref kind is blob)
-          | 2:u8 | mode:u32                       (directory)
-          | 3:u8 | raw_target:bstr                (symlink)
+member   := path:str | mode:u32 | ref             (ref kind is blob)
 ```
 
 Pins are sorted by workspace manifest path and members by full root-relative path, both bytewise.
-The pin digest is the 32 bytes decoded from the SHA-256 manifest. The mode contains the file
-permission bits masked with octal `0777`; time, ownership and inode numbering are not encoded.
-Component names and catalog formatting are not encoded: only the expanded closure is relevant.
+The pin digest is the 32 bytes decoded from the SHA-256 manifest. The blob reference measures
+the glue file's bytes. The mode contains file permission bits masked with octal `0777`; time,
+ownership and inode numbering are not encoded. Component names and catalog formatting are not
+encoded: only the expanded declarations are relevant. The version change leaves the action
+record layout unchanged, but old toolchain identities and their action keys are not reused.
 
 ## Action
 
@@ -228,7 +227,7 @@ INDEX/tmp/                    in-progress publications
 
 ## Known-answer vectors
 
-[`tests/vectors/`](../tests/vectors/) holds a workspace, a fixture catalog and closure,
+[`tests/vectors/`](../tests/vectors/) holds a workspace, a fixture catalog and glue files,
 and `expected.tsv`: fixture variant, target label, action ID, action bytes in hex, and key.
 [`encode.pl`](../tests/vectors/encode.pl), independent of the build engine, packs the fields
 directly and sends the bytes to the store's `cas-test-tool hash-blob` for BLAKE3:
@@ -239,10 +238,9 @@ perl system/build-engine/tests/vectors/encode.pl /absolute/path/to/cas-test-tool
 
 The `rust` toolchain is relocatable, on `x86_64-linux` for `x86_64-unknown-linux-gnu`.
 Its pin names `bootstrap/pins/vector/payload.sha256`, `snapshot.sha256`, `payload.tar.xz`,
-and digest bytes `00 01 … 1f`. The sorted members are `launcher.sh` (0755),
-`payload` (0755), `payload/.git` (0644, the four bytes `dot\n`), `payload/alias`
-(symlink with target `.git`) and `payload/empty` (0755). The identity is
-`b3:001cde2e7a5d7b403171d7fd02d09cf8a4a16919a85b91fa76ec9d84246d2950`.
+and digest bytes `00 01 … 1f`. The sorted members are `driver.sh` and `launcher.sh`,
+both mode `0755`. The identity is
+`b3:fc41601df7e25e4951c38c2eb6f521ab07d68fd71f7c457ffaa7009969da617b`.
 
 Replay the compile vectors with `hlab-build plan --scratch /homelab-action-vector-scratch`,
 assuming the outputs of `vectors:lib`, `vectors:stat` and `vectors:native` (the blobs `abcd`,
@@ -256,13 +254,13 @@ its artifact role leaves both its own and the consumer's bytes unchanged. The
 [boundary suite](../tests/boundary.ml) resolves the internal
 executable to the indexed fixture blob `vector test executable` and checks the `run` vector.
 
-`vectors:lib compile`, key `a0c0d7e87084bfdd2e6245e01267b71e5bba1d37e22783b4469e0173e610e0d7`:
+`vectors:lib compile`, key `3382c9ac77c0ae2fcdd6bb2c96f52bc6cd13a4d7bc6a404bde7a35ce191ebeee`:
 
 | Field | Bytes |
 |---|---|
 | `header` | `48424c440302` |
 | `toolchain` | `0400000072757374` |
-| `toolchain_identity` | `001cde2e7a5d7b403171d7fd02d09cf8a4a16919a85b91fa76ec9d84246d2950` |
+| `toolchain_identity` | `fc41601df7e25e4951c38c2eb6f521ab07d68fd71f7c457ffaa7009969da617b` |
 | `runner` | `013700000000000000018075d20e654a3f9543a460900288be87592a0aebae296e1580689f062db17ece` |
 | `platform` | `180000007838365f36342d756e6b6e6f776e2d6c696e75782d676e75` |
 | `policy` | `011e0000002f686f6d656c61622d616374696f6e2d766563746f722d73637261746368` |
