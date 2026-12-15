@@ -14,6 +14,7 @@ let flags = field "flags" (Texts (Enum ["-g"; "-opaque"; "-no-keep-locs"], order
 let archive = field "archive" (Text Leaf)
 let output = field "output" (Text Leaf)
 let distribution = field "distribution" (Symbol (Enum ["none"; "relocatable"]))
+let test_executable = field "executable" (Symbol (Enum ["internal"; "restorable"]))
 let run_srcs = field "run-srcs" Sources
 let stdlib_libraries = field "stdlib-libraries" (Texts (Enum ["unix"], ordered))
 let c_link_flags = C_rules.link_flags
@@ -29,7 +30,7 @@ let schemas =
   List.map (fun (rule, kind) ->
       schema ~rule (match kind with Library -> Field archive :: common
         | Binary -> Field output :: Field distribution :: linking
-        | Test -> Field run_srcs :: Field wrap_symbols :: linking)) rules
+        | Test -> Field run_srcs :: Field wrap_symbols :: Field test_executable :: linking)) rules
 let get target field = Option.get (Declaration.get target field)
 
 let select target : Rule.selection =
@@ -118,6 +119,7 @@ let distribution_files name =
     List.map (fun member -> named member runtime member (member = loader)) [loader; libc; libm]
 
 let logs () = List.map (fun name -> named name Log name false) ["stderr"; "stdout"]
+let restorable target = get target test_executable = "restorable"
 
 let exports target =
   match kind target with
@@ -125,7 +127,7 @@ let exports target =
       let exe = executable target in
       let members = if relocatable target then distribution_files exe.name else [] in
       List.sort (fun (a : Artifact.spec) b -> String.compare a.name b.name) (exe :: members)
-  | Test -> logs ()
+  | Test -> logs () @ (if restorable target then [executable target] else [])
   | Library ->
       match checked (fun () -> artifacts target (units (get target modules))) with
       | Ok outputs -> List.sort (fun (a : Artifact.spec) b -> String.compare a.name b.name)
@@ -456,13 +458,15 @@ let compile target ~sources ~dependencies ~exports report =
       if kind = Binary then
         append [link] (List.map (fun (spec : Artifact.spec) -> Rule.Output (link.id, spec.name)) exports)
       else
+        let logs = logs () in
         let outputs = List.map (fun (spec : Artifact.spec) ->
-            spec, if spec.name = "stdout" then Action.Stdout 0 else Action.Stderr 0) exports in
+            spec, if spec.name = "stdout" then Action.Stdout 0 else Action.Stderr 0) logs in
         let run : Rule.action =
           {id = "run"; trace_name = "test-run"; source_paths = List.assoc "run" sources;
            consumed = [Rule.Produced ("test", (link.id, exe.name))];
            operation = operation (Mounted "test") [] "work" "out/stdout" "out/stderr" outputs} in
-        append [link; run] (List.map (fun (spec : Artifact.spec) -> Rule.Output (run.id, spec.name)) exports)
+        let streams = List.map (fun (spec : Artifact.spec) -> Rule.Output (run.id, spec.name)) logs in
+        append [link; run] (streams @ (if restorable target then [Rule.Output (link.id, exe.name)] else []))
 
 let recipe target ~sources ~dependencies ~exports =
   let paths = List.assoc "modules" sources in

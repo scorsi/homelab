@@ -905,8 +905,8 @@ let suite work launcher path vectors manifest first edited =
   boundary work launcher path
 
 (* The native target tests the same executor/ownership paths without borrowing
-   an undeclared Rust toolchain from its caller. The transitional check and CLI
-   acceptance independently exercise the real compiler. *)
+   an undeclared Rust toolchain from its caller. The black-box check reuses
+   this executable with the pinned compiler and fresh OCaml discovery reports. *)
 let compiler_fixture args =
   match List.rev args with
   | output :: "-o" :: source :: flags when List.mem "--test" flags ->

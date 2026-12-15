@@ -21,6 +21,7 @@
   #:visibility 'project
   #:toolchain 'ocaml
   #:platform target-platform
+  #:executable 'internal
   #:modules '("tests/interpreter.ml")
   #:stdlib '("Buffer" "Bytes" "Int32" "List" "Option" "Printf" "String" "Sys")
   #:flags '()

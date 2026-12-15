@@ -155,9 +155,10 @@ compiler and linker, including libraries needed at initialisation by a linked ar
 the toolchain's pinned loader and shared libraries. The action uses `-ccopt -s` to strip the
 ELF, avoiding incidental startup assembly names in the output. With `#:distribution 'none`,
 the binary's only export is this executable, bound to the toolchain runtime's absolute paths.
-An OCaml test caches the linked executable internally and runs it in a separate action
-with its declared runtime files. Only stdout and stderr are exported. A failed run leaves the
-successful link reusable.
+An OCaml test caches the linked executable and runs it in a separate action with its declared
+runtime files. In `#:executable 'internal` mode, only stdout and stderr are exported.
+`#:executable 'restorable` also exports the same linked executable as `test`, so a black-box
+check can use it without rebuilding it. A failed run leaves the successful link reusable.
 
 For an `ocaml-test`, every name in `#:wrap-symbols` becomes one `-ccopt -Wl,--wrap=NAME`
 pair in declared order. This redirects references to `NAME` to a test-provided `__wrap_NAME`,

@@ -3,6 +3,7 @@
 (define abi-archive ":build")
 (alias "archive" #:target abi-archive)
 (alias "header" #:target ":header")
+(alias "test-tool" #:target ":test-tool")
 
 (files "header"
   #:visibility 'public
@@ -39,7 +40,7 @@
   #:links '())
 
 (rust-binary "test-tool"
-  #:visibility 'project
+  #:visibility 'public
   #:toolchain 'rust
   #:platform "x86_64-unknown-linux-gnu"
   #:edition "2024"

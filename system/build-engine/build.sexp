@@ -54,6 +54,7 @@
   #:visibility 'project
   #:toolchain 'ocaml
   #:platform target-platform
+  #:executable 'restorable
   #:modules '("tests/boundary.ml")
   #:stdlib '("Array" "Bytes" "Filename" "In_channel" "List" "Map" "Option" "Printf" "Result"
              "Set" "String" "Sys" "Unix")

@@ -45,8 +45,8 @@ Exactly: `define`, `lambda`, `let`, `let*`, `letrec`, `if`, `cond`, `else`, `whe
                      #:flags OCAML-FLAGS #:stdlib MODULE-NAMES #:archive STEM)
 (ocaml-binary   NAME ... same common keywords as ocaml-library, except #:archive ...
                      #:stdlib-libraries LIBRARIES #:c-link-flags FLAGS #:output FILE #:distribution MODE)
-(ocaml-test     NAME ... same keywords as ocaml-binary, with #:run-srcs SRCS and #:wrap-symbols SYMBOLS
-                         instead of #:output and #:distribution ...)
+(ocaml-test     NAME ... same keywords as ocaml-binary, with #:run-srcs SRCS, #:wrap-symbols SYMBOLS
+                         and #:executable MODE instead of #:output and #:distribution ...)
 (glob PATTERN)           ; value used in #:srcs or #:run-srcs
 ```
 
@@ -74,13 +74,14 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
 | `#:kind` | `files` only: artifact kind, currently `'c-header`. |
 | `#:role` | `files` only: a leaf name for the dependency mount directory. |
 | `#:srcs` | For Rust, compile-time paths and `glob` values, without duplicates. For `files`, `c-object` or `c-test`, a non-empty set of literal paths with distinct basenames; C sources must end in `.c`. |
-| `#:run-srcs` | Test rules only: paths and `glob` values selected separately for runtime. Use `'()` if there is no runtime data. An input read by both actions must be in both sets. |
+| `#:run-srcs` | Rust and OCaml test rules only: paths and `glob` values selected separately for runtime. Use `'()` if there is no runtime data. An input read by both actions must be in both sets. |
 | `#:modules` | OCaml rules only: a set of literal `.ml` and `.mli` paths without globs, including at least one `.ml`. Basenames before the extension start with an ASCII letter and use only ASCII letters, digits, underscores or apostrophes. Directory components may also use `.` and `-`. An implementation and interface for the same module have identical paths before the extension. |
 | `#:stdlib` | OCaml rules only: the names from the pinned standard library available to this target's discovery, written as a set of strings (e.g. `'("List" "Unix")`). Each starts with an ASCII capital letter and otherwise uses the same characters as module basenames. The backend does not infer a list from the installation. |
 | `#:archive` | `ocaml-library` only: the leaf name shared by the `.cmxa` and `.a` outputs before their extensions. |
 | `#:stdlib-libraries` | `ocaml-binary` and `ocaml-test` only: ordered list of native OCaml libraries from the pinned toolchain, without duplicates. Currently the only permitted entry is `"unix"`. This is separate from the module names in `#:stdlib`. |
 | `#:c-link-flags` | `c-test`, `ocaml-binary` and `ocaml-test` only: explicit ordered list of C linker flags, without duplicates. Allowed: `"-lunwind"`, `"-lutil"`, `"-lrt"`, `"-pthread"`, `"-lm"`, `"-ldl"`. |
 | `#:wrap-symbols` | `ocaml-test` only: explicit ordered list of C function names to wrap at link time, without duplicates. Each string matches `[A-Za-z_][A-Za-z0-9_]{0,254}`. Use `'()` when no wrapping is needed. |
+| `#:executable` | `ocaml-test` only: `'internal` for an executable used only by the test run, or `'restorable` to export it for black-box use after the test passes. |
 | `#:distribution` | `ocaml-binary` only: `'none` for a single executable bound to the toolchain runtime, or `'relocatable` for an executable launcher and sibling runtime files. There is no default. |
 | `#:links` | Ordered list of labels whose outputs this target consumes, without duplicate labels. The declared order sets native static archive link order. |
 | `#:output` | Binary rules only: the executable's file name, a single path component. |

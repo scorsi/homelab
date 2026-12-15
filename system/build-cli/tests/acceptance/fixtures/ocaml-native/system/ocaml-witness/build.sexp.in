@@ -21,6 +21,7 @@
   #:modules '("program.ml") #:links native-links #:flags '() #:stdlib '("Printf")
   #:stdlib-libraries '("unix") #:c-link-flags c-runtime-flags)
 (ocaml-test "test" #:visibility 'project #:toolchain 'ocaml #:platform target-platform
+  #:executable 'internal
   #:wrap-symbols '("hlab_cas_abi_version")
   #:run-srcs '("expected.txt") #:modules '("witness_test.ml") #:links native-links #:flags '() #:stdlib '("In_channel")
   #:stdlib-libraries '("unix") #:c-link-flags c-runtime-flags)
