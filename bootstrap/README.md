@@ -64,7 +64,7 @@ for every action, so a link cannot reuse cache entries from a previous action.
   environment besides `PATH`. It passes the installed `rust/driver.sh` as linker. The driver
   invokes pinned Zig and sets the pinned ELF loader and library search path on linked programs.
 - **OCaml**: Debian Trixie's prebuilt `ocamlopt` 5.3.0 and its standard library. The launcher
-  sends `gcc`, `as` and `ld` to the pinned `zig cc`.
+  sends `gcc`, `as` and `ld` to the pinned `zig cc`, and `ar` to `zig ar`.
 - **C runtime**: the Debian loader and the shared libraries these compilers and the programs they
   link need. Source the policy to link a program against it:
 

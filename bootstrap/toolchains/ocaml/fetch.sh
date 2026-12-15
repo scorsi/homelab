@@ -27,7 +27,7 @@ prepare_ocaml() {
             ./usr/lib/x86_64-linux-gnu/ocaml/5.3.0
     done
     rm -- ocaml-archive.tar.xz ocaml-libstdlib-ocaml.tar.xz ocaml-libstdlib-ocaml-dev.tar.xz
-    for driver in gcc as ld; do
+    for driver in gcc as ld ar; do
         cp "$base/toolchains/ocaml/driver.sh" "ocaml/drivers/x86_64-linux-gnu-$driver"
     done
     cp "$base/toolchains/ocaml/run.sh" ocaml/run.sh
