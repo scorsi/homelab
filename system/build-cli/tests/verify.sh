@@ -32,7 +32,9 @@ mkdir "$work/traces"
 
 out=$work/out
 store_tool=$out/content-addressed-store/test-tool/cas-test-tool
+rebuilt_engine=$out/build-cli/hlab-build/hlab-build
+printf 'Rebuilt engine: %s\nStore test tool: %s\n' "$rebuilt_engine" "$store_tool"
 cat "$out/build-lang/interpreter/stdout" "$out/build-engine/boundary/stdout"
 "$repo/system/build-engine/tests/boundary-real.sh" "$out/build-engine/boundary/test" \
     "$run/rust/run.sh" "$run/ocaml/run.sh" "$store_tool" "$work"
-"$here/acceptance/run.sh" "$engine" "$run/rust/run.sh" "$run" "$store_tool" "$work"
+"$here/acceptance/run.sh" "$rebuilt_engine" "$run/rust/run.sh" "$run" "$store_tool" "$work"

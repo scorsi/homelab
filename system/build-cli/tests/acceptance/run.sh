@@ -1,5 +1,5 @@
 #!/bin/sh
-# Language-independent acceptance suite for the build engine (M0003). See README.md.
+# Black-box acceptance with the restored cas-test-tool; see README.md.
 set -eu
 [ "$#" -ge 5 ] || { echo "usage: run.sh BUILD_ENGINE RUSTC RUN STORE_TOOL WORK [CASE...]" >&2; exit 2; }
 here=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
@@ -2195,6 +2195,15 @@ case_ocaml_native() {
 
     build warm "$app" "$test_label"
     check 'warm: no requests' nreq warm 0
+    sed -i "s/#:executable 'internal/#:executable 'restorable/" "$package/build.sexp"
+    build restored "$test_label"
+    check 'exporting the test executable succeeds' status restored 0
+    check 'changing test export policy requests no action' nreq restored 0
+    restored=$c/restored.outdir/ocaml-witness/test
+    check 'restored test executable matches the independent native link' same "$restored/test" "$c/oracle/test"
+    check 'restored test file is executable' test -x "$restored/test"
+    check 'restoring the test also restores the same logs' sh -c \
+        'cmp -s "$1/stdout" "$2/stdout" && cmp -s "$1/stderr" "$2/stderr"' sh "$restored" "$c/oracle"
     printf '03\n' > "$package/expected.txt"
     build test_input "$test_label"
     check 'test runtime input edit succeeds' status test_input 0
