@@ -11,17 +11,18 @@ rejects unknown tags and versions, wrong order, duplicates, truncation and unuse
 - `list<T>` is `count:u32 | T...`. "Sorted" means strictly increasing by the unsigned bytes of
   the named field, which therefore has no duplicates.
 - Every structure starts with a header: the four ASCII bytes `HBLD`, `kind:u8`, `version:u8`.
-  The current (kind, version) pairs are `(1, 2)` declaration set, `(2, 2)` declaration bundle,
+  The current (kind, version) pairs are `(1, 3)` declaration set, `(2, 3)` declaration bundle,
   `(3, 2)` action, `(4, 1)` index entry and `(5, 1)` toolchain identity payload.
-  Version 1 declaration sets and bundles are not accepted.
+  Earlier declaration sets and bundles are not accepted.
 
 ## Declaration set
 
 The canonical encoding of the declarations from one `build.sexp` file.
 
 ```
-header(1, 2) | project:str | targets:list<target>     targets sorted by name
+header(1, 3) | project:str | product:str | targets:list<target> | aliases:list<alias>
 target   := rule:str | name:str | fields:list<field>  fields sorted by name
+alias    := name:str | target:str
 field    := name:str | value
 value    := scalar  OR  (4:u8 | items:list<scalar>)
 scalar   := tag:u8 | text:str
@@ -33,7 +34,9 @@ scalar   := tag:u8 | text:str
 | `2` | A symbol, including a visibility or a symbolic toolchain name. |
 | `3` | A glob pattern; valid only as an item of a sources list. |
 
-The registered rule schema determines the required fields, their types and allowed values, and
+Targets and aliases are each sorted by name and share a namespace. An alias's `target` is the bare
+local target name, without the source form's `:` prefix. All targets require the common visibility
+field. The registered rule schema determines the other required fields, their types and allowed values, and
 whether each list is a set or a sequence. The same schema validates build-file declarations and
 decoded fields. Set items must be strictly sorted by tag, then text. Sequences preserve declared
 order, and their schema specifies whether repetitions are allowed. Lists are not nested.
@@ -47,12 +50,12 @@ The evaluated declarations of a whole workspace, used to run the build engine wi
 files.
 
 ```
-header(2, 2) | packages:list<package>                sorted by path
-package  := path:str | set_length:u32 | v2 declaration set bytes
+header(2, 3) | packages:list<package>                sorted by path
+package  := path:str | set_length:u32 | v3 declaration set bytes
 ```
 
-`path` is workspace-relative and must not have a `.git` component. The workspace root package
-has the empty path.
+`path` is workspace-relative and must not have a `.git` component. The core applies the same
+`<layer>/<project>` layout checks to paths from bundles as to discovered manifests.
 
 ## Toolchain catalog
 

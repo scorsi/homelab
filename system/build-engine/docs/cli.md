@@ -1,4 +1,4 @@
-# Command line, M0003
+# Command line
 
 The acceptance suite drives only this interface.
 Every option shown is required unless marked optional. Paths given on the command line are
@@ -6,11 +6,12 @@ absolute. An option given twice, an unknown option or a relative path is a `usag
 
 ```
 hlab-build build    --config FILE --workspace DIR --store DIR --index DIR --scratch DIR
-                    --trace FILE --out DIR [--declarations FILE] [--test-fault FAULT]... LABEL...
+                    --trace FILE --out DIR [--declarations FILE] [--test-fault FAULT]...
+                    [--product PRODUCT] [LABEL...]
 hlab-build evaluate --config FILE --workspace DIR --emit FILE
 hlab-build plan     --config FILE --workspace DIR --scratch DIR [--declarations FILE] --emit-actions DIR
-                    [--assume-output LABEL NAME EXECUTABLE REF]... LABEL...
-hlab-build affected --config FILE --base DIR --head DIR
+                    [--assume-output LABEL NAME EXECUTABLE REF]... [--product PRODUCT] [LABEL...]
+hlab-build affected --config FILE --base DIR --head DIR [--product PRODUCT]
 hlab-build store-create --store DIR --layout-version VERSION --algorithm ALGORITHM --encoding ENCODING
 ```
 
@@ -35,8 +36,15 @@ hlab-build store-create --store DIR --layout-version VERSION --algorithm ALGORIT
   create, lock or clean it. That path is part of every action's key.
 - `--declarations`: a [declaration bundle](formats.md#declaration-bundle) used instead of
   discovering and evaluating `build.sexp` files (core-only runs). Inputs still come from the workspace.
-- A `LABEL` is `PROJECT:TARGET`. The build covers the requested targets and, transitively,
-  the targets they link.
+- A CLI `LABEL` is `PROJECT:TARGET`, naming a target rather than an alias. Alias and visibility
+  rules concern dependency references, not explicit CLI requests. The build covers the requested
+  targets and, transitively, the targets they link.
+- `build` and `plan` require a target label or `--product PRODUCT`. `--product` requests every
+  target of every member of that product, including test targets and targets with project-only
+  visibility. It can be combined with target labels; overlapping requests are deduplicated.
+  An unknown product is a `graph` error. A declared product with no targets selects none.
+  For example, `hlab-build build ... --product content-addressed-store` requests the store's
+  archive, Rust library, test tool and test (compile and run); it does not install anything.
 
 ## Configuration
 
@@ -131,7 +139,8 @@ may leave an incomplete directory; `build` will not complete it.
 
 ## Other commands
 
-- `evaluate` writes the workspace's declaration bundle to `--emit` (a new file).
+- `evaluate` writes the workspace's declaration bundle to `--emit` (a new file). It checks
+  the declarations' name index, aliases and layout; it does not resolve dependency edges or inputs.
 - `plan` discovers, measures and resolves watched inputs without executing tools or reading an
   index. For every action with known consumed references it prints `action LABEL ACTION-ID KEY`
   and writes the bytes to `DIR/PROJECT/TARGET/ACTION-ID.action`; otherwise it prints
@@ -139,8 +148,11 @@ may leave an incomplete directory; `build` will not complete it.
   by consumers. There are no assumptions for internal outputs: an offline Rust test plan can
   emit `compile` (if its dependencies are known) but cannot emit `run`. `DIR` must not exist.
 - `affected` prints `affected LABEL`, sorted bytewise, for every target that exists in only one
-  workspace, whose declaration or resolved inputs (paths, executable flags, contents) differ, or
-  that links an affected target in either workspace. It uses neither the store nor the index.
+  workspace, whose declaration, resolved edges or resolved inputs (paths, executable flags,
+  contents) differ, or that links an affected target in either workspace. `--product PRODUCT`
+  filters the resulting report to targets of that product in either snapshot, including removed
+  targets. The product must be declared in at least one snapshot. The command still compares
+  both full graphs and uses neither the store nor the index.
 
 ## Errors and exit status
 

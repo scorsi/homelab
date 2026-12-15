@@ -1,4 +1,4 @@
-# Acceptance suite (M0003)
+# Acceptance suite
 
 A suite that drives the build engine only through its [command line](../../docs/cli.md) and checks
 the results against oracles that do not come from the build engine: independent invocation counters,
@@ -28,8 +28,9 @@ without using the engine or comparing a copy left behind in scratch.
 | `manifest-name` | `BUILD` alone adds no package to the evaluated bundle; a target can still select it as an input. | [Build language](../../docs/language.md#resolution-by-the-core) |
 | `manifest-kind` | A symlink, directory or FIFO named `build.sexp` is a `graph` error naming the path for `evaluate`, `plan`, `affected` and `build`; no bundle or plan is emitted and no action is requested. | [Build language](../../docs/language.md#resolution-by-the-core) |
 | `producer` | A producer changed without changing its output runs alone; its consumer and an independent target are reused. A hit stores no input; the next miss stores it before running. Changing the runner requests every action. | Criteria 3, 4 |
-| `nested` | A nested package around an unchanged source: `affected` lists exactly `p:app`, `p:lib`, `sub:extra`. Adding a matching source keeps the bundle and changes the resolved key. | Criterion 4; BUILD-ADR-0001 |
+| `nested` | A new nested project is rejected. Adding a matching source without a new project keeps the bundle and changes the resolved key. The boundary suite separately checks exclusion of nested package inputs by the resolver. | BUILD-ADR-0001; HOMELAB-ADR-0004 |
 | `links` | Each rule may link only what the build language allows: forbidden links are `graph` errors with no request, allowed ones build. | [Build language](../../docs/language.md) |
+| `products` | Product selection builds all member targets, including tests, and reuses them from a declaration bundle. Public aliases work across products and layers, and product visibility works for siblings only. Missing or invalid aliases, duplicate names, private direct or forwarded links, and invalid layer or layout are rejected before execution. A legal product move preserves action keys; alias retargeting affects consumers through their resolved edges. | HOMELAB-ADR-0003, -0004 |
 | `crate-chain` | Independent Rust invocations check compiled libraries, executable and test harness through transitive and direct externs, including explicit features/cfgs. Both test streams and exit status have an independent run oracle. An incomplete offline plan stays pending and the complete compile plan has the executed key. | [Command line](../../docs/cli.md), [Execution](../../docs/execution.md) |
 | `test-stages` | A failed run matches the standalone harness's failure and preserves compilation. Changing only a declared runtime file hits compile and executes run. Changing only a declared, unused compile input requests a new compile but its executable ref is identical and the original run hits. A compile failure makes no run request. | [Rust operations](../../docs/execution.md#rust-operations) |
 | `failure` | In one process: a failing compilation, its dependent skipped, then a successful action. | [execution](../../docs/execution.md) |

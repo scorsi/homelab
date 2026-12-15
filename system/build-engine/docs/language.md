@@ -1,13 +1,14 @@
-# Build language, version 1
+# Build language, version 2
 
 This is the build file contract of BUILD-ADR-0001. The build engine reads and interprets each
 package's `build.sexp` file itself, with explicit limits.
-Evaluation produces one project and its typed target declarations, or an error. An error contributes
-no declarations. The project can be encoded as a [declaration set](formats.md#declaration-set).
+Evaluation produces one project, its product membership, targets and aliases, or an error. An
+error contributes no declarations. The project can be encoded as a [declaration set](formats.md#declaration-set).
 
 ## Source
 
-- The first line is exactly `(build-language 1)`. Any other first line is a `syntax` error.
+- The first line is exactly `(build-language 2)`. Any other first line, including version 1, is a
+  `syntax` error.
 - The rest is a sequence of data: lists in parentheses, strings in double quotes with the
   escapes `\"`, `\\`, `\n` and `\t`, symbols, keywords (`#:name`), booleans `#t` and `#f`, and
   numbers: decimal integers, fractions `N/D` and decimal reals. `'`, `` ` `` and `,` abbreviate
@@ -29,7 +30,8 @@ Exactly: `define`, `lambda`, `let`, `let*`, `letrec`, `if`, `cond`, `else`, `whe
 ### Declaration forms
 
 ```
-(project NAME)
+(project NAME #:product PRODUCT)
+(alias NAME #:target ":TARGET")
 (rust-library   NAME #:visibility V #:toolchain T #:platform P #:edition E #:optimize O
                      #:crate C #:flags FLAGS #:features FEATURES #:cfgs CFGS
                      #:root PATH #:srcs SRCS #:links LINKS)
@@ -45,9 +47,12 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
 
 | Field | Value |
 |---|---|
-| `project` | Called exactly once per file, before any target. A name. |
-| `NAME` | Target name, unique in the file. |
-| `#:visibility` | `'public` or `'project`. |
+| `project` | Called exactly once per file, before any alias or target. The workspace-wide logical project name. |
+| `#:product` | A product name, explicitly declared even if the project is its only member. |
+| `alias` | An exported name for a target in the same project. An alias may precede the target. |
+| `NAME` | Alias or target name, unique across both kinds in the project. |
+| `#:target` | A local target reference of the form `":TARGET"`; never another alias. |
+| `#:visibility` | Required for every target: `'project`, `'product` or `'public`. Named policies are not supported. |
 | `#:toolchain` | A token symbol naming a toolchain of the [configuration](cli.md#configuration). No version. |
 | `#:platform` | A token string giving the Rust target triple, e.g. `"x86_64-unknown-linux-gnu"`. |
 | `#:edition` | `"2015"`, `"2018"`, `"2021"` or `"2024"`. |
@@ -62,13 +67,16 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
 | `#:links` | List of labels whose outputs this target consumes. |
 | `#:output` | `rust-binary` only: the executable's file name, a single path component. |
 
-- A **name** (project or target) matches `[a-z][a-z0-9-]{0,63}`.
+- A **name** (project, product, target or alias) matches `[a-z][a-z0-9-]{0,63}`.
 - A **token** is non-empty UTF-8 without NUL or Unicode whitespace (the same whitespace as the
   reader uses between datums).
 - A **path** is package-relative: non-empty UTF-8 components separated by `/`, none of which is
   `.` or `..`, without NUL, leading or trailing `/`.
-- A **label** is `:NAME` (same project) or `PROJECT:NAME`. The core rejects a label naming
-  another project: there is no alias mechanism in M0003.
+- A dependency **label** is `:TARGET` (same project) or `PROJECT:NAME`. If `PROJECT` is the
+  declaring project, `NAME` must be a target. Otherwise `NAME` must be an alias exported by
+  the named project. For example, an alias `(alias "archive" #:target ":build")` declared in
+  `content-addressed-store` makes `"content-addressed-store:archive"` addressable to its
+  consumers; it does not permit them to use `"content-addressed-store:build"` directly.
 - Feature and cfg sets reject duplicate strings and ignore input order. They are passed only to
   the target that declares them. They neither select dependencies nor run probes or build scripts.
 - A **glob pattern** is a path whose components may contain `*` (any bytes except `/`, within one
@@ -131,12 +139,29 @@ The build engine resolves the declarations against the workspace, outside the ev
   `build.sexp` that is a symbolic link, directory or any other non-regular file is a `graph` error
   naming the path. Other names, including case variants, are ordinary entries and do not mark
   packages. A project name declared twice is an error.
+- **Layout** (HOMELAB-ADR-0004): every project lives at `<layer>/<project>`, with exactly those
+  two path components and the directory name equal to the declared name. In ascending order, the
+  layers are `foundation`, `system`, `infrastructure` and `applications`. There is no workspace
+  mode that relaxes the layout. All members of a product must share a layer, and no dependency may
+  point to a higher layer. No layer exceptions are currently implemented.
+- **Identity** (HOMELAB-ADR-0003): the engine indexes projects, products, targets and aliases
+  from the declarations in each snapshot, not from a central registry. Project names, not directory
+  paths, identify both ends of a resolved edge. A move between layers that leaves the layout,
+  product membership and dependency rules valid does not require changing any labels. This does
+  not permit a project directory to be renamed independently of its logical name.
+- **Visibility**: the engine checks the resolved target, not the alias spelling. A `'project`
+  target can be consumed only within its project; a `'product` target only by a project in its
+  product (including itself); and a `'public` target by any project, subject to layer and alias
+  rules. Exporting an alias grants no visibility. Artifacts forwarded by a backend are also
+  checked against the receiving target's project; forwarding cannot widen visibility. A forwarded
+  artifact is an implicit dependency, not a new source label or a direct link.
 - **Inputs**: each literal path must name a regular file of the package. Each glob is matched
-  against the package's regular files, excluding every subdirectory that is itself a package.
-  Matching nothing is allowed. A symbolic link or special file selected by a path or pattern is
-  an error. A literal path inside a nested package is an error.
-- **Graph**: labels resolve within the project; cycles, unknown targets and unknown toolchains
-  are errors; `#:root` must be a resolved compile input. A package-relative input whose first
+  against the package's regular files. Matching nothing is allowed. A symbolic link or special
+  file selected by a path or pattern is an error. Package boundaries are never crossed; the project
+  layout also rejects nested project declarations.
+- **Graph**: dependency cycles, unknown projects, unknown targets and aliases, aliases to unknown
+  targets, chained or cyclic aliases, and duplicate project, alias or target names are `graph`
+  errors. A Rust target's `#:root` must be a resolved compile input. A package-relative input whose first
   component is `_outputs` is an error (reserved for consumed outputs). What a target may link
   depends on its rule; anything else is an error:
 
