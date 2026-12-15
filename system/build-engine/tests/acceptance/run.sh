@@ -857,6 +857,22 @@ case_failure() {
     bad=$(key b1 failed f:bad) good=$(key b1 executed f:good)
     check 'trace: failure then success' test "$(grep '^result ' "$c/traces/b1.trace" | cut -d' ' -f2-3 | tr '\n' ' ')" = "$bad error $good ok "
     check 'failing tool: execution error' error b1 execution
+
+    {
+        printf '#!/bin/sh\necho launch >> %s\n' "$launches_word"
+        printf 'case " $* " in *" --crate-name=f_bad "*) echo "about to terminate" >&2; kill -TERM "$$";; esac\n'
+        printf 'exec %s "$@"\n' "$toolchain"
+    } > "$root/launcher-term"
+    chmod 755 "$root/launcher-term"
+    config "$c/config" "$root/launcher-term"
+    build b2 f:app f:good
+    check 'signalled tool: build fails' status b2 1
+    check 'signalled tool: failure reported' verb b2 failed f:bad
+    check 'signalled tool: dependent skipped' line b2 'skipped f:app'
+    check 'signalled tool: next request succeeds in the same process' verb b2 executed f:good
+    check 'signalled tool: execution error names SIGTERM and its Linux number' \
+        grep -qF 'error execution f:bad: terminated by signal SIGTERM (15)\n' "$c/b2.err"
+    check 'signalled tool: stderr preserved' grep -qF '\nabout to terminate\n' "$c/b2.err"
 }
 
 # ---------------------------------------------------------------- criterion 5

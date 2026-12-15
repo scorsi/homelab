@@ -1,5 +1,6 @@
 external monotonic_time : unit -> float = "dn_monotonic_time"
 external linux_host : unit -> string = "dn_linux_host"
+external signal_description : int -> string = "dn_signal_description"
 external watch_open : unit -> Unix.file_descr = "dn_watch_open"
 external watch_add : Unix.file_descr -> bool -> string -> int = "dn_watch_add"
 external watch_status : Unix.file_descr -> int = "dn_watch_check"

@@ -1,6 +1,11 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/openat2.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,10 +18,14 @@
 #include <time.h>
 #include <unistd.h>
 
+/* Unix.waitpid uses the runtime's portable Sys signal numbers. */
+#define CAML_INTERNALS
 #include <caml/alloc.h>
 #include <caml/memory.h>
 #include <caml/mlvalues.h>
+#include <caml/signals.h>
 #include <caml/unixsupport.h>
+#undef CAML_INTERNALS
 
 CAMLprim value dn_monotonic_time(value unit) {
     (void)unit;
@@ -32,6 +41,23 @@ CAMLprim value dn_linux_host(value unit) {
     char name[sizeof host.machine + sizeof "-linux"];
     snprintf(name, sizeof name, "%s-linux", host.machine);
     return caml_copy_string(name);
+}
+
+CAMLprim value dn_signal_description(value signal) {
+    int number = caml_convert_signal_number(Int_val(signal));
+    const char *name = sigabbrev_np(number);
+    char text[64];
+    if (name)
+        snprintf(text, sizeof text, "SIG%s (%d)", name, number);
+    else if (number == SIGRTMIN)
+        snprintf(text, sizeof text, "SIGRTMIN (%d)", number);
+    else if (number == SIGRTMAX)
+        snprintf(text, sizeof text, "SIGRTMAX (%d)", number);
+    else if (number > SIGRTMIN && number < SIGRTMAX)
+        snprintf(text, sizeof text, "SIGRTMIN+%d (%d)", number - SIGRTMIN, number);
+    else
+        snprintf(text, sizeof text, "%d", number);
+    return caml_copy_string(text);
 }
 
 CAMLprim value dn_watch_open(value unit) {

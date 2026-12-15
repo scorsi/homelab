@@ -53,7 +53,8 @@ let spawn program argv environment ~work ~stdin ~stdout ~stderr =
   | status ->
       let text = match status with
         | Unix.WEXITED n -> Printf.sprintf "exited with status %d" n
-        | Unix.WSIGNALED n | Unix.WSTOPPED n -> Printf.sprintf "terminated by signal %d" n
+        | Unix.WSIGNALED n -> "terminated by signal " ^ Platform.signal_description n
+        | Unix.WSTOPPED n -> "stopped by signal " ^ Platform.signal_description n
       in
       reject Execution (text ^ "\n" ^ stderr_tail stderr)
 
