@@ -61,7 +61,7 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
 | `#:edition` | `"2015"`, `"2018"`, `"2021"` or `"2024"`. |
 | `#:optimize` | `"0"`, `"1"`, `"2"`, `"3"`, `"s"` or `"z"` (the optimisation level). |
 | `#:crate` | The crate name: `[a-z_][a-z0-9_]{0,63}`. |
-| `#:flags` | Ordered list without duplicates. Rust: `"-Cdebuginfo=0"`, `"-Cdebuginfo=1"`, `"-Cdebuginfo=2"`, `"-Cpanic=abort"`, `"-Cpanic=unwind"`, `"-Cdebug-assertions=on"`, `"-Cdebug-assertions=off"`, `"-Coverflow-checks=on"`, `"-Coverflow-checks=off"`, `"-Crelocation-model=pic"`, `"-Ccodegen-units=1"`. OCaml: `"-g"`, `"-opaque"`, `"-no-keep-locs"`; these compilation flags do not affect syntactic discovery. |
+| `#:flags` | Ordered list without duplicates. Rust: `"-Cdebuginfo=0"`, `"-Cdebuginfo=1"`, `"-Cdebuginfo=2"`, `"-Cpanic=abort"`, `"-Cpanic=unwind"`, `"-Cdebug-assertions=on"`, `"-Cdebug-assertions=off"`, `"-Coverflow-checks=on"`, `"-Coverflow-checks=off"`, `"-Crelocation-model=pic"`, `"-Ccodegen-units=1"`. OCaml: `"-g"`, `"-opaque"`, `"-no-keep-locs"`; these compilation flags do not affect syntactic discovery. With an explicit empty list, OCaml uses native cross-module optimisation. `"-opaque"` prevents consumers from using this target's CMXs for optimisation. |
 | `#:features` | Set of feature names, e.g. `'("std" "pure")`. Names match `[A-Za-z0-9_][A-Za-z0-9_.+-]{0,63}`. |
 | `#:cfgs` | Set of `NAME` or `NAME="VALUE"` strings, e.g. `'("blake3_sse2_rust" "mode=\"portable\"")`. Names match `[A-Za-z_][A-Za-z0-9_]{0,63}`; `_` and `feature` are reserved. Values are literal UTF-8, excluding NUL, CR, LF and double quote. |
 | `#:root` | Path of the crate root. Resolution requires it among the inputs. |
@@ -189,5 +189,6 @@ The build engine resolves the declarations against the workspace, outside the ev
   a crate name available as an extern, using the producer's `#:crate` name without renaming.
   Reaching one output through multiple edges is allowed, but different outputs with the same
   linked crate name are a graph error, before any action runs.
-  OCaml library links supply module names by artifact role; they do not supply undeclared
-  source paths to discovery. See [OCaml discovery](rules.md#ocaml-discovery).
+  OCaml library links supply compiled modules by artifact role; they do not supply undeclared
+  source paths to discovery. An OCaml library target exports individual `.cmi`, `.cmx`
+  and `.o` units, not an archive. See [OCaml discovery and compilation](rules.md#ocaml-discovery-and-compilation).

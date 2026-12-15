@@ -73,7 +73,7 @@ the continuation. Expansion can add actions of the same target, but cannot selec
 inputs or add target edges. `plan` does not run discovery; see its
 [assumption interface](cli.md#other-commands).
 
-## OCaml discovery
+## OCaml discovery and compilation
 
 `ocaml-library` invokes the pinned `ocamlopt -depend -modules` with each selected path, relative to
 the action directory and prefixed by `work/`. The report is its captured stdout, a cacheable
@@ -83,12 +83,51 @@ module names unchanged can change the action's key without changing the report's
 The backend requires exactly one record per source. It resolves a module name to the target's
 declared `.mli`, or its `.ml` when no separate interface is declared. Each implementation also
 requires its own explicit interface. The backend rejects duplicate unit definitions, names not
-supplied by the target, its declared standard library or an explicit link, and cycles in this
-source graph (the error shows a cycle). Standard library names are an explicit
+supplied by the target, its declared standard library or an explicit link, and dependency
+cycles (the error shows a cycle). Standard library names are an explicit
 [`#:stdlib` list](language.md#declaration-forms), not a directory scan at plan time. Linked module
-names come from the dependencies' typed artifact roles.
+names come from the dependencies' typed artifact roles. The backend adds the pinned compiler's
+`-I +unix` for imports of `Unix` or `UnixLabels`.
 
-This rule currently stops at discovery. It exposes the graph in dependency order through the
-backend interface and temporarily exports the source defining each interface. It does not produce
-compiled interfaces, objects or archives yet. The source graph is not a native compilation graph:
-it does not express `.cmx` optimisation inputs or native link order.
+The backend expands the report into separate `ocamlopt -c` actions, ordered by their
+prerequisites. Each mounts only the source it compiles and the required compiled inputs,
+not the workspace tree and not every module in a linked target.
+
+| Source | Exported outputs (artifact kind under `ocaml`) |
+|---|---|
+| `.mli` | `.cmi` (`cmi`) |
+| `.ml` with an `.mli` | `.cmx` (`cmx` or `opaque-cmx`), `.o` (`object`) |
+| `.ml` without an `.mli` | `.cmi`, `.cmx`, `.o` |
+
+Artifacts carry the module name as their role, independent of the target's name or source
+directory. A consumer reads the `.cmi` of each referenced module. It also gets the CMIs
+reachable through local interfaces: for example, a consumer of `A.t` may need to resolve its
+definition in `Types.cmi` without writing `Types` in its own source. This type closure is
+conservative for inferred interfaces; discovery does not inspect typed signatures. Across an
+explicit link, this rule resolves directly referenced modules, but does not infer extra interface
+imports from the linked target's signatures. Imported types that need such an interface
+must have it available through a resolved reference. No choice or lookup is delegated to a
+package manager.
+
+An implementation also consumes the `.cmx` of each module named in its own report, unless the
+**producer** uses `-opaque`. Interface actions do not consume CMXs. With the normal OCaml
+native behaviour, inlining can change the consumer's `.cmx` or `.o` without a change to the
+producer's `.cmi`. Passing `-opaque` applies to the target's own compilation and advertises
+its CMXs as opaque; it does not prevent its implementations from using CMXs of non-opaque
+linked producers. The backend checks the native edges separately, since two implementations
+can require each other's CMXs even if their interfaces are acyclic. Consumers key their actions
+on the mounted artifact bytes, not on their producer's action keys.
+
+For a paired `.ml`, the backend places the compiled interface next to the source under
+`work/` and uses `-intf-suffix .cmi`. The compiler sees the compiled interface both as the
+marker that an interface exists and as the signature it must check; the action does not need
+the `.mli` text. Other consumed artifacts are mounted under `work/_outputs/`, which is outside
+the namespace of declared source paths. Arguments and output paths are relative to the action
+directory.
+
+Implementation actions pass `-S` to give the assembler a stable input file name rather than a
+random `camlasm` name. The `.s` is an intermediate, not a result. Identical inputs reproduce
+the same bytes at the same keyed scratch root, with or without `-g` on the pinned compiler.
+This does not promise relocation: the assembler may still embed the working directory. Comment
+edits can still change location metadata; consumers hit only if their inputs stay identical.
+This rule produces compilation units, not an archive, executable or native link order.
