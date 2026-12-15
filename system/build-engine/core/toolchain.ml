@@ -101,7 +101,7 @@ let measure_covered ~pin_error workspace name root (tool : Catalog.toolchain) =
 let measure ~watch ~workspace ~roots ~catalog requests =
   io (fun () ->
       let host = Platform.linux_host () in
-      (* Cover every selected closure before hashing any of them, including
+      (* Cover the glue and pins of every selected toolchain before hashing,
          files shared by two catalog entries. The watch remains live after
          the measured identities have been returned to the planner. *)
       let selected = List.fold_left (fun selected (name, target) ->
@@ -125,9 +125,7 @@ let measure ~watch ~workspace ~roots ~catalog requests =
       let measured = Map.mapi (fun name (root, (tool : Catalog.toolchain)) ->
           let identity, runner = measure_covered ~pin_error:"toolchain" workspace name root tool in
           let remeasure () =
-            io (fun () ->
-                cover watch workspace root tool.closure;
-                fst (measure_covered ~pin_error:"inputs-changed" workspace name root tool))
+            io (fun () -> fst (measure_covered ~pin_error:"inputs-changed" workspace name root tool))
           in
           {identity; launcher = root / tool.launcher; runner; remeasure}) selected in
       watch.check ();

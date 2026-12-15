@@ -109,11 +109,11 @@ let with_inputs ?product registry backends (cfg : Config.config) root declaratio
         with cause -> watch.check (); raise cause
       in
       watch.check ();
-      Watch.with_precise (fun closure ->
-          let catalog = Toolchain.catalog ~watch:closure root in
+      Watch.with_precise (fun toolchain_watch ->
+          let catalog = Toolchain.catalog ~watch:toolchain_watch root in
           let requests = List.map (fun (node : Graph.node) -> node.tool, node.platform) nodes in
-          let tools = Toolchain.measure ~watch:closure ~workspace:root ~roots:cfg.toolchain_roots ~catalog requests in
-          let check () = watch.check (); closure.check () in
+          let tools = Toolchain.measure ~watch:toolchain_watch ~workspace:root ~roots:cfg.toolchain_roots ~catalog requests in
+          let check () = watch.check (); toolchain_watch.check () in
           check ();
           try use ~check ~labels tools graph nodes with
           | Error (("inputs-changed" | "watch-coverage-lost"), _) as cause -> raise cause

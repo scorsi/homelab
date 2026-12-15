@@ -1400,11 +1400,13 @@ case_toolchains() {
     install_driver() {
         {
             printf '#!/bin/sh\necho %s >> %s\n' "$(shell_quote "$2")" "$(shell_quote "$marker")"
-            if [ "$2" = app-live ]; then
-                printf ': > %s\n' "$(shell_quote "$c/driver-ready")"
-                printf 'n=0; while [ ! -e %s ]; do\n' "$(shell_quote "$c/driver-release")"
-                printf '  n=$((n + 1)); [ "$n" -lt 600 ] || exit 98; sleep .1\ndone\n'
-            fi
+            case "$2" in
+                app-old|app-live)
+                    printf ': > %s\n' "$(shell_quote "$c/$2-ready")"
+                    printf 'n=0; while [ ! -e %s ]; do\n' "$(shell_quote "$c/$2-release")"
+                    printf '  n=$((n + 1)); [ "$n" -lt 600 ] || exit 98; sleep .1\ndone\n'
+                    ;;
+            esac
             sed '1d' "$run/rust/driver.sh"
         } > "$launchers/$1"
         chmod 700 "$launchers/$1"
@@ -1426,13 +1428,30 @@ toolchain-root rust-control $tc
 environment PATH $root/host:$basepath
 environment LC_ALL C
 EOF
-    build initial p:app p:control
+    # This file is inside an installed tree but is neither glue nor a compiler
+    # input. Editing it must neither change a key nor abort an in-flight build.
+    probe=$tc/rust/distribution/lib/identity-probe
+    printf 'before\n' > "$probe"
+    engine before-plan plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --emit-actions "$c/before.actions" p:app p:control
+    check 'offline plan over the installed toolchain succeeds' status before-plan 0
+    build initial p:app p:control &
+    job=$!
+    if wait_marker "$c/app-old-ready" 600; then
+        printf 'after\n' >> "$probe"
+    else
+        fail 'link driver reached the initial execution barrier'
+    fi
+    : > "$c/app-old-release"
+    wait "$job"
     check 'cold: both binaries link' status initial 0
     check 'cold: both launchers invoked' nreq initial 2
     printf 'app-old\ncontrol\n' > "$c/initial-drivers"
     check 'cold: both declared link drivers invoked' same "$marker" "$c/initial-drivers"
     old_app=$(key initial executed p:app)
     old_control=$(key initial executed p:control)
+    check 'installed tree edit during linking leaves both planned keys valid' test \
+        "$old_app $old_control" = "$(key before-plan action p:app) $(key before-plan action p:control)"
     build warm p:app p:control
     check 'warm: app and control hit under the original keys' test \
         "$(key warm hit p:app) $(key warm hit p:control)" = "$old_app $old_control"
@@ -1465,13 +1484,12 @@ EOF
     find "$c/index/entries" -type f | sort > "$c/index-before"
     build live-driver p:app p:control &
     job=$!
-    # This barrier includes two complete toolchain measurements before the driver can run.
-    if wait_marker "$c/driver-ready" 1800; then
+    if wait_marker "$c/app-live-ready" 600; then
         printf '# driver edited while linking\n' >> "$launchers/driver.sh"
     else
         fail 'link driver reached the execution barrier'
     fi
-    : > "$c/driver-release"
+    : > "$c/app-live-release"
     wait "$job"
     check 'live driver change: build rejected' status live-driver 1
     check 'live driver change: inputs-changed' error live-driver inputs-changed

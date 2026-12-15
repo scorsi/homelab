@@ -24,8 +24,9 @@ let run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~faults nodes =
   in
   let validate_inputs (action : Action.t) hashes =
     validate_watch ();
-    (* An existing writable shared mapping can change bytes without any
-       inotify event. Re-measure only the inputs of this executed action. *)
+    (* An existing writable shared mapping can change bytes without inotify
+       events. Re-measure this action's sources and its toolchain's glue and
+       pin records, not the installer-owned payloads. *)
     Toolchain.validate action.toolchain (Map.find action.toolchain tools);
     List.iter (fun ((input : Inputs.t), expected) ->
         if not (Cas_ref.equal (hash input.full) expected) then

@@ -37,11 +37,10 @@ let with_coverage ~discover_manifests root fn =
 
 type precise = {
   entry : string -> Unix.stats;
-  tree_directory : string -> unit;
   check : unit -> unit;
 }
 
-type interest = {path : string; mutable children : Set.t; mutable all_children : bool}
+type interest = {path : string; mutable children : Set.t}
 
 let with_precise fn =
   let fd = io Platform.watch_open in
@@ -55,7 +54,7 @@ let with_precise fn =
             let interest = match Hashtbl.find_opt interests id with
               | Some interest -> interest
               | None ->
-                  let interest = {path; children = Set.empty; all_children = false} in
+                  let interest = {path; children = Set.empty} in
                   Hashtbl.add interests id interest;
                   interest
             in
@@ -81,11 +80,10 @@ let with_precise fn =
         mark_parent path;
         let st = Unix.lstat path in
         (match st.st_kind with
-         | Unix.S_REG | Unix.S_LNK -> ignore (watch false path)
+         | Unix.S_REG -> ignore (watch false path)
          | _ -> ());
         st
       in
-      let tree_directory path = (directory path).all_children <- true in
       let rec check () =
         match Platform.watch_events fd with
         | None -> fail "watch-coverage-lost" "lost toolchain watch coverage"
@@ -95,12 +93,12 @@ let with_precise fn =
                 match Hashtbl.find_opt interests id with
                 | None -> fail "watch-coverage-lost" "unknown toolchain watch"
                 | Some interest ->
-                    if name = "" || interest.all_children || Set.mem name interest.children then
+                    if name = "" || Set.mem name interest.children then
                       fail "inputs-changed" "%s changed during toolchain use" (path interest.path name))
               events;
             check ()
       in
-      let watch = {entry; tree_directory; check} in
+      let watch = {entry; check} in
       (* Give a concurrent replacement or coverage loss precedence over errors
          encountered while trying to read the old path. *)
       try fn watch with
