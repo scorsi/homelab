@@ -1,14 +1,10 @@
-(build-language 2)
+(build-language 3)
 (project "build-engine" #:product "build")
-(alias "library" #:target ":library")
+(export #:target ":library" #:visibility 'product)
 
-(define target-platform "x86_64-unknown-linux-gnu")
 (define c-flags '("-O2" "-Wall" "-Wextra" "-Werror"))
 
 (ocaml-library "library"
-  #:visibility 'product
-  #:toolchain 'ocaml
-  #:platform target-platform
   #:archive "build_engine"
   #:c-stubs (list (glob "src/*_stubs.c"))
   #:c-flags c-flags
@@ -18,9 +14,6 @@
   #:links '("build-lang:library" "content-addressed-store:header"))
 
 (ocaml-test "boundary"
-  #:visibility 'project
-  #:toolchain 'ocaml
-  #:platform target-platform
   #:executable 'restorable
   #:srcs '("tests/boundary.ml")
   #:c-stubs '("tests/ownership.c")

@@ -1,8 +1,7 @@
-(build-language 2)
+(build-language 3)
 (project "peer" #:product "peer")
-(alias "archive" #:target ":build")
-(rust-staticlib "build"
-  #:visibility 'public #:toolchain 'rust #:platform "x86_64-unknown-linux-gnu"
+(export #:target ":archive" #:visibility 'public)
+(rust-staticlib "archive"
   #:edition "2024" #:optimize "0" #:crate "archive_peer"
   #:flags '() #:features '() #:cfgs '()
   #:root "lib.rs" #:srcs '("lib.rs") #:links '())

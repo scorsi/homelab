@@ -6,8 +6,6 @@ let rules = ["ocaml-library", Library; "ocaml-binary", Binary; "ocaml-test", Tes
 let kind target = List.assoc (rule target) rules
 
 let ordered = Sequence {unique = true}
-let toolchain = field "toolchain" (Symbol Token)
-let platform = field "platform" (Text Token)
 let srcs = field "srcs" Sources
 let links = field "links" (Dependencies ordered)
 let flags = field "flags" (Texts (Enum ["-g"; "-opaque"; "-no-keep-locs"], ordered))
@@ -26,7 +24,7 @@ let tail = letters ^ "0123456789_'"
 let wrap_symbols = field "wrap-symbols"
     (Texts (Identifier {first = letters ^ "_"; rest = letters ^ "_0123456789"; max_length = 255}, ordered))
 let schemas =
-  let common = [Field toolchain; Field platform; Field srcs; Field links; Field flags; Field stdlib_libraries] in
+  let common = [Field srcs; Field links; Field flags; Field stdlib_libraries] in
   let stubs = [Field c_stubs; Field c_flags] in
   let linking = Field c_link_flags :: common in
   List.map (fun (rule, kind) ->
@@ -37,8 +35,7 @@ let get target field = Option.get (Declaration.get target field)
 
 let select target : Rule.selection =
   let stubs = if kind target = Binary then [] else get target c_stubs in
-  {toolchain = Some (get target toolchain, get target platform);
-   sources = ("compile", get target srcs) :: ("stubs", stubs) ::
+  {sources = ("compile", get target srcs) :: ("stubs", stubs) ::
      (if kind target = Test then ["run", get target run_srcs] else []);
    dependencies = get target links}
 
@@ -169,7 +166,7 @@ let environment target paths dependencies libraries =
   let enabled_libraries = Set.of_list ("stdlib" :: get target stdlib_libraries) in
   Set.iter (fun library ->
       if not (Map.mem library libraries) then
-        reject "OCaml toolchain %s does not declare library %s" (get target toolchain) library) enabled_libraries;
+        reject "OCaml toolchain does not declare library %s" library) enabled_libraries;
   let modules = Map.fold (fun library names modules ->
       Set.fold (fun name modules -> Map.add name library modules) names modules) libraries Map.empty in
   let check name _ =
@@ -533,7 +530,7 @@ let compile target ~libraries ~sources ~dependencies ~exports report =
         let streams = List.map (fun (spec : Artifact.spec) -> Rule.Output (run.id, spec.name)) logs in
         append [link; run] (streams @ (if restorable target then [Rule.Output (link.id, exe.name)] else []))
 
-let recipe target ~libraries ~sources ~dependencies ~exports =
+let recipe target ~platform:_ ~libraries ~sources ~dependencies ~exports =
   let paths = List.assoc "compile" sources in
   let spec : Artifact.spec =
     {name = "modules.dep"; kind = Specific ("ocaml", "dependency-report");
@@ -548,4 +545,4 @@ let recipe target ~libraries ~sources ~dependencies ~exports =
   let expand report = checked (fun () -> compile target ~libraries ~sources ~dependencies ~exports report) in
   Rule.Discover (action, spec.name, expand)
 
-let backend : Rule.t = {schemas; select; exports; forward; check; recipe}
+let backend : Rule.t = {schemas; toolchain = Some "ocaml"; select; exports; forward; check; recipe}

@@ -1,4 +1,4 @@
-type visibility = Public | Product | Project
+type visibility = Public | Product
 type source = Path of string | Glob of string
 type target_ref = Local of string | Qualified of string * string
 type order = Set | Sequence of { unique : bool }
@@ -13,7 +13,6 @@ type text =
 type _ sort =
   | Text : text -> string sort
   | Symbol : text -> string sort
-  | Visibility : visibility sort
   | Sources : source list sort
   | Dependencies : order -> target_ref list sort
   | Texts : text * order -> string list sort
@@ -33,17 +32,16 @@ type project = private {
   name : string;
   product : string;
   targets : t list;
-  aliases : (string * string) list;
+  exports : (string * visibility) list;
 }
 
 type category =
   | Unknown_rule | Invalid_name | Missing_field | Unknown_field | Duplicate_field
   | Wrong_type | Invalid_value | Duplicate_item | Misplaced_glob
-  | Malformed_wire | Non_canonical
+  | Unknown_target | Malformed_wire | Non_canonical
 type error = { category : category; field : string option; message : string }
 
 val field : string -> 'a sort -> 'a field
-(** Every target schema also requires the common [visibility] field. *)
 val schema : rule:string -> packed list -> schema
 val schema_rule : schema -> string
 val registry : schema list -> (registry, string) result
@@ -54,11 +52,10 @@ val validate :
 val rule : t -> string
 val name : t -> string
 val get : t -> 'a field -> 'a option
-val visibility : t -> visibility
 val equal : t -> t -> bool
 
 val project :
-  tick:(unit -> unit) -> name:string -> product:string -> aliases:(string * string) list ->
+  tick:(unit -> unit) -> name:string -> product:string -> exports:(string * visibility) list ->
   t list -> (project, error) result
 val encode_declaration : project -> string
 val decode_declaration : registry -> string -> (project, error) result

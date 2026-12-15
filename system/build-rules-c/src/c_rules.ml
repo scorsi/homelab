@@ -1,19 +1,16 @@
 open Common
 open Declaration
 
-let toolchain = field "toolchain" (Symbol (Enum ["c"]))
-let platform = field "platform" (Text Token)
 let srcs = field "srcs" (Texts (Relative, Set))
 let flags = field "flags" (Texts (Enum C_abi.compile_flags, Sequence {unique = true}))
 let links = field "links" (Dependencies (Sequence {unique = true}))
 let link_flags = field "c-link-flags"
     (Texts (Enum C_abi.link_flags, Sequence {unique = true}))
-let schemas = [schema ~rule:"c-test" [Field toolchain; Field platform; Field srcs; Field flags; Field links; Field link_flags]]
+let schemas = [schema ~rule:"c-test" [Field srcs; Field flags; Field links; Field link_flags]]
 let get target field = Option.get (Declaration.get target field)
 
 let select target : Rule.selection =
-  {toolchain = Some (get target toolchain, get target platform);
-   sources = ["compile", List.map (fun path -> Path path) (get target srcs)]; dependencies = get target links}
+  {sources = ["compile", List.map (fun path -> Path path) (get target srcs)]; dependencies = get target links}
 
 let valid_path path = Filename.extension path = ".c" && Lexical.leaf (Filename.basename (Filename.remove_extension path))
 let unique xs = List.length xs = Set.cardinal (Set.of_list xs)
@@ -56,7 +53,7 @@ let launch argv : Action.step =
 
 let file (spec : Artifact.spec) = spec, Action.File ("out" / spec.name)
 
-let recipe target ~libraries:_ ~sources ~dependencies ~exports:_ =
+let recipe target ~platform:_ ~libraries:_ ~sources ~dependencies ~exports:_ =
   let headers, archives = List.partition (fun (dep : Rule.dependency) -> C_abi.is_header dep.spec) dependencies in
   let source_paths = List.assoc "compile" sources and exe = test_executable in
   let sources = List.map (fun path -> [Action.Input_path ("work" / path)]) source_paths in
@@ -77,4 +74,4 @@ let recipe target ~libraries:_ ~sources ~dependencies ~exports:_ =
     (List.map (fun (spec : Artifact.spec) -> Rule.Output (run.id, spec.name)) test_logs @
      [Rule.Output (compile.id, exe.name)])
 
-let backend : Rule.t = {schemas; select; exports; check; recipe; forward = (fun _ _ -> false)}
+let backend : Rule.t = {schemas; toolchain = Some "c"; select; exports; check; recipe; forward = (fun _ _ -> false)}

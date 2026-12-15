@@ -11,18 +11,21 @@ let find_output outputs (origin : Artifact.origin) =
 let bad (node : Graph.node) fmt =
   Printf.ksprintf (fun message -> fail "graph" "%s: %s" node.label message) fmt
 
-let libraries tools (node : Graph.node) =
-  match node.toolchain with
-  | None -> Map.empty
-  | Some (name, _) -> (Map.find name tools : Toolchain.measured).libraries
-
-let prepare ~libraries (node : Graph.node) =
+let prepare ~platform ~libraries (node : Graph.node) =
   let dependencies = node.dependencies in
-  let recipe = node.backend.recipe node.decl ~libraries ~sources:node.source_sets ~dependencies ~exports:node.exports in
+  let recipe = node.backend.recipe node.decl ~platform ~libraries
+      ~sources:node.source_sets ~dependencies ~exports:node.exports in
   let inputs = List.map (fun (input : Inputs.t) -> input.rel, input) node.inputs |> Map.of_list in
   let mounts = Rule.Slot_map.of_list (List.map (fun (dep : Rule.dependency) ->
       dep.slot, {Artifact.producer = dep.producer; output = dep.spec}) dependencies) in
   recipe, inputs, mounts
+
+let prepare_with_tools tools (node : Graph.node) =
+  match node.backend.toolchain with
+  | None -> prepare ~platform:None ~libraries:Map.empty node
+  | Some name ->
+      let tool : Toolchain.measured = Map.find name tools in
+      prepare ~platform:(Some tool.target) ~libraries:tool.libraries node
 
 type discovery = {
   action : Rule.action;
@@ -37,7 +40,7 @@ type boundary = Finished of Rule.export list | Report of discovery
 let stage node inputs mounts prior recipe =
   let bad fmt = bad node fmt in
   let add prior (action : Rule.action) =
-      if Option.is_none node.Graph.toolchain then bad "action recipe has no toolchain";
+      if Option.is_none node.Graph.backend.toolchain then bad "action recipe has no toolchain";
       if not (Lexical.name action.id) || Map.mem action.id prior then bad "invalid or duplicate action ID %s" action.id;
       if not (Lexical.name action.trace_name) then bad "invalid trace name %s" action.trace_name;
       List.iter (fun source ->
@@ -63,7 +66,7 @@ let stage node inputs mounts prior recipe =
           | _ -> bad "%s: discovery report %s is not a declared non-executable output" action.id name in
         List.rev (action :: rev), prior, Report {action; spec; expand}
     | Rule.Finish exports ->
-        if Map.is_empty prior && Option.is_some node.toolchain then bad "actionless recipe selects a toolchain";
+        if Map.is_empty prior && Option.is_some node.backend.toolchain then bad "actionless recipe selects a toolchain";
         if List.length exports <> List.length node.exports then bad "recipe exports differ from promised exports";
         List.iter2 (fun (spec : Artifact.spec) -> function
             | Rule.Output (id, name) ->
@@ -118,7 +121,7 @@ let read_report ~directory store reference size =
 
 let resolve (cfg : Config.config) ~scratch_root tools reference (node : Graph.node)
     inputs mounts outputs earlier (action : Rule.action) =
-  let name, platform = Option.get node.toolchain in
+  let name = Option.get node.backend.toolchain in
   let tool : Toolchain.measured = Map.find name tools in
   let consumed = List.map (fun input ->
       let path, artifact = match input with
@@ -138,7 +141,7 @@ let resolve (cfg : Config.config) ~scratch_root tools reference (node : Graph.no
         "work/" ^ input.rel, input.executable, reference) hashes in
     let closed =
       try Action.make ~toolchain:name ~identity:tool.identity ~runner:tool.runner
-          ~platform ~scratch_root ~environment:(Map.bindings cfg.environment)
+          ~platform:tool.target ~scratch_root ~environment:(Map.bindings cfg.environment)
           ~inputs ~consumed action.operation
       with Formats.Invalid message -> fail "graph" "%s %s: %s" node.label action.id message in
     Some (tool.launcher, closed, hashes @ List.filter_map Fun.id exported_sources)
@@ -154,7 +157,7 @@ let write ?(reports = Map.empty) ?read_report:read ~check ~scratch_root cfg tool
           | None -> fail "graph" "%s: no declared output %s" label name) outputs) assumptions in
   let unused = ref reports in
   let _, actions = List.fold_left (fun (known, actions) (node : Graph.node) ->
-      let recipe, inputs, mounts = prepare ~libraries:(libraries tools node) node in
+      let recipe, inputs, mounts = prepare_with_tools tools node in
       let assumed = Option.value ~default:[] (Map.find_opt node.label assumptions) in
       let assumed_for spec =
         List.find_opt (fun bound -> (Artifact.spec bound.artifact).name = spec.Artifact.name) assumed in
@@ -229,7 +232,7 @@ let with_inputs ?product registry backends (cfg : Config.config) root declaratio
       in
       watch.check ();
       Watch.with_precise (fun toolchain_watch ->
-          let requests = List.filter_map (fun (node : Graph.node) -> node.toolchain) nodes in
+          let requests = List.filter_map (fun (node : Graph.node) -> node.backend.toolchain) nodes in
           let tools = match requests with
             | [] -> Map.empty
             | _ ->

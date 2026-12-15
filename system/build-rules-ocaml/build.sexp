@@ -1,11 +1,8 @@
-(build-language 2)
+(build-language 3)
 (project "build-rules-ocaml" #:product "build")
-(alias "library" #:target ":library")
+(export #:target ":library" #:visibility 'product)
 
 (ocaml-library "library"
-  #:visibility 'product
-  #:toolchain 'ocaml
-  #:platform "x86_64-unknown-linux-gnu"
   #:archive "build_rules_ocaml"
   #:stdlib-libraries '()
   #:srcs (list (glob "src/*.ml") (glob "src/*.mli"))

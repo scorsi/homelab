@@ -7,7 +7,7 @@ type project = {
   package : string;
   layer : layer;
   targets : Declaration.t Map.t;
-  aliases : string Map.t;
+  visibility : Declaration.visibility Map.t;
 }
 
 type node = {
@@ -15,7 +15,6 @@ type node = {
   owner : project;
   decl : Declaration.t;
   backend : Rule.t;
-  toolchain : (string * string) option;
   exports : Artifact.spec list;
   inputs : Inputs.t list;
   source_sets : (string * string list) list;
@@ -46,12 +45,8 @@ let index declarations =
         | Some layer -> layer
         | None -> fail "graph" "%s: project %s must be at <layer>/%s" (path package "build.sexp") name name in
       let targets = List.map (fun target -> Declaration.name target, target) decl.targets |> Map.of_list in
-      let aliases = Map.of_list decl.aliases in
-      Map.iter (fun alias target ->
-          if not (Map.mem target targets) then
-            if Map.mem target aliases then fail "graph" "%s:%s: alias points to alias :%s" name alias target
-            else fail "graph" "%s:%s: alias points to unknown target :%s" name alias target) aliases;
-      {name; product = decl.product; package; layer; targets; aliases}) declared in
+      let visibility = Map.of_list decl.exports in
+      {name; product = decl.product; package; layer; targets; visibility}) declared in
   let products = Map.fold (fun _ project products ->
       let labels = List.map (fun (name, _) -> qualify project name) (Map.bindings project.targets) in
       Map.update project.product (function
@@ -62,36 +57,29 @@ let index declarations =
               Some (first, List.rev_append labels prior)) products) projects Map.empty in
   projects, Map.map (fun (_, labels) -> List.sort String.compare labels) products
 
-let check_edge ~consumer ~label ~producer ~target ~visibility =
+let check_edge ~consumer ~label ~producer ~name =
+  let target = qualify producer name in
   if producer.layer > consumer.layer then
     fail "graph" "%s: dependency %s is in a higher layer (%s)" label target producer.package;
   if producer.name <> consumer.name then
-    match visibility with
-    | Declaration.Public -> ()
-    | Product when consumer.product = producer.product -> ()
-    | Product -> fail "graph" "%s: dependency %s has product visibility (%s, not %s)"
-                   label target producer.product consumer.product
-    | Project -> fail "graph" "%s: dependency %s has project visibility" label target
+    match Map.find_opt name producer.visibility with
+    | Some Declaration.Public -> ()
+    | Some Product when consumer.product = producer.product -> ()
+    | Some Product -> fail "graph" "%s: dependency %s has product visibility (%s, not %s)"
+                        label target producer.product consumer.product
+    | None -> fail "graph" "%s: dependency %s is not exported" label target
 
 let dependency projects consumer label reference =
   let producer, name = match reference with
     | Declaration.Local name -> consumer, name
-    | Qualified (owner, name) when owner = consumer.name -> consumer, name
-    | Qualified (owner, alias) ->
+    | Qualified (owner, name) ->
         let producer = match Map.find_opt owner projects with
           | Some project -> project
-          | None -> fail "graph" "%s: unknown project %s in %s:%s" label owner owner alias in
-        let name = match Map.find_opt alias producer.aliases with
-          | Some target -> target
-          | None when Map.mem alias producer.targets ->
-              fail "graph" "%s: cross-project reference %s:%s must use an exported alias" label owner alias
-          | None -> fail "graph" "%s: unknown alias %s:%s" label owner alias in
+          | None -> fail "graph" "%s: unknown project %s in %s:%s" label owner owner name in
         producer, name in
   let target = qualify producer name in
-  let decl = match Map.find_opt name producer.targets with
-    | Some decl -> decl
-    | None -> fail "graph" "%s: unknown target %s" label target in
-  check_edge ~consumer ~label ~producer ~target ~visibility:(Declaration.visibility decl);
+  if not (Map.mem name producer.targets) then fail "graph" "%s: unknown target %s" label target;
+  check_edge ~consumer ~label ~producer ~name;
   target
 
 let first_occurrences key items =
@@ -130,7 +118,7 @@ let resolve backends root tree declarations =
             fail "graph" "%s: invalid output names from rule %s" label rule;
           let deps = List.map (dependency projects project label)
               selection.dependencies |> first_occurrences Fun.id in
-          Map.add label {label; owner = project; decl; backend; toolchain = selection.toolchain;
+          Map.add label {label; owner = project; decl; backend;
                          exports; inputs; source_sets; deps; dependencies = []} nodes)
         project.targets nodes) projects Map.empty in
   {nodes; products}
@@ -158,7 +146,7 @@ let resolve_mounts graph ordered =
       List.iter (fun (origin : Artifact.origin) ->
           let producer = Map.find origin.producer graph.nodes in
           check_edge ~consumer:node.owner ~label:node.label ~producer:producer.owner
-            ~target:producer.label ~visibility:(Declaration.visibility producer.decl)) inherited;
+            ~name:(Declaration.name producer.decl)) inherited;
       let mount relation (origin : Artifact.origin) : Rule.dependency =
         let spec = origin.output in
         if not (Lexical.leaf spec.role) then

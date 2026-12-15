@@ -1,5 +1,4 @@
 type selection = {
-  toolchain : (string * string) option;
   sources : (string * Declaration.source list) list;
   dependencies : Declaration.target_ref list;
 }
@@ -38,12 +37,14 @@ type stage =
 
 type t = {
   schemas : Declaration.schema list;
+  toolchain : string option;
   select : Declaration.t -> selection;
   exports : Declaration.t -> sources:(string * string list) list -> Artifact.spec list;
   forward : Declaration.t -> Artifact.spec -> bool;
   check : Declaration.t -> sources:(string * string list) list ->
     dependencies:dependency list -> (unit, string) result;
-  recipe : Declaration.t -> libraries:Common.Set.t Common.Map.t -> sources:(string * string list) list ->
+  recipe : Declaration.t -> platform:string option -> libraries:Common.Set.t Common.Map.t ->
+    sources:(string * string list) list ->
     dependencies:dependency list -> exports:Artifact.spec list -> stage;
 }
 

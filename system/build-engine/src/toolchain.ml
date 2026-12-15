@@ -2,6 +2,7 @@ open Common
 module Catalog = Toolchain_catalog
 
 type measured = {
+  target : string;
   identity : Blake3_digest.t;
   launcher : string;
   runner : Cas_ref.blob;
@@ -108,14 +109,12 @@ let measure ~watch ~workspace ~roots ~catalog requests =
       (* Cover the glue and pins of every selected toolchain before hashing,
          including files shared by two catalog entries. The watch remains live after
          the measured identities have been returned to the planner. *)
-      let selected = List.fold_left (fun selected (name, target) ->
+      let selected = List.fold_left (fun selected name ->
           let tool = match Map.find_opt name catalog with
             | Some tool -> tool
             | None -> fail "toolchain" "%s: unknown toolchain %s" Catalog.filename name in
           if tool.Catalog.host <> host then
             fail "toolchain" "%s: host %s does not match %s" name tool.host host;
-          if tool.target <> target then
-            fail "toolchain" "%s: target %s does not match requested platform %s" name tool.target target;
           if Map.mem name selected then selected
           else begin
             let root = match Map.find_opt name roots with
@@ -131,7 +130,8 @@ let measure ~watch ~workspace ~roots ~catalog requests =
           let remeasure () =
             io (fun () -> fst (measure_covered ~pin_error:"inputs-changed" workspace name root tool))
           in
-          {identity; launcher = root / tool.launcher; runner; libraries = tool.libraries; remeasure}) selected in
+          {target = tool.target; identity; launcher = root / tool.launcher; runner;
+           libraries = tool.libraries; remeasure}) selected in
       watch.check ();
       measured)
 

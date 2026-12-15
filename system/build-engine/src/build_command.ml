@@ -92,7 +92,7 @@ let run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~faults nodes =
     let label = node.label in
     if List.exists (fun dep -> not (Map.mem dep !results)) node.deps then report "skipped %s" label
     else
-      let recipe, inputs, mounts = Plan.prepare ~libraries:(Plan.libraries tools node) node in
+      let recipe, inputs, mounts = Plan.prepare_with_tools tools node in
       let read_report = Plan.read_report ~directory:(Platform.fd_path scratch.Scratch.fd) store in
       let rec run prior earlier recipe =
         let actions, prior, boundary = Plan.stage node inputs mounts prior recipe in

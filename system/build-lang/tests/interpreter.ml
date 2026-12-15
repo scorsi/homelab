@@ -1,6 +1,6 @@
 (* A successful declaration after each limit failure must start with an empty
    environment and declaration set. *)
-let header = "(build-language 2)\n"
+let header = "(build-language 3)\n"
 let source text = header ^ text
 let time = Some 4000.
 let memory = Some (128. *. 1024. *. 1024.)
@@ -40,7 +40,7 @@ let expect ?message:expected_message ?position code text time memory =
 
 let project text expected =
   let project = interpret (source text) time memory in
-  assert (project.name = expected && project.product = "demo" && project.targets = [] && project.aliases = []);
+  assert (project.name = expected && project.product = "demo" && project.targets = [] && project.exports = []);
   D.encode_declaration project
 
 let read_limits good =
@@ -93,7 +93,6 @@ let diagnostics () =
   at 3 1 "invalid" "; no project\n"
 
 let fields = let open D in [
-  "visibility", "'product", Scalar (Atom "product");
   "tags", {|'("a" "z")|}, Items [Str "a"; Str "z"];
   "steps", {|'("z" "a" "z")|}, Items [Str "z"; Str "a"; Str "z"];
   "root", {|"src/main.txt"|}, Scalar (Str "src/main.txt");
@@ -103,9 +102,9 @@ let fields = let open D in [
   "deps", {|'("widgets:z" ":a")|}, Items [Str "widgets:z"; Str ":a"];
 ]
 
-let widget_target fields =
+let widget_target ?(name = "one") fields =
   let keywords = List.map (fun (key, value, _) -> "#:" ^ key ^ " " ^ value) fields in
-  "(widget \"one\" " ^ String.concat " " keywords ^ ")"
+  Printf.sprintf "(widget %S %s)" name (String.concat " " keywords)
 
 let widget fields = source ("(project \"widgets\" #:product \"demo\")\n" ^ widget_target fields)
 
@@ -118,8 +117,7 @@ let schema_codec () =
       (List.map (fun (key, _, raw) -> key, raw) input)) in
   assert (!ticks > List.length fields);
   let project = interpret (widget input) time memory in
-  assert (project = ok (D.project ~tick ~name:"widgets" ~product:"demo" ~aliases:[] [target]));
-  assert (D.visibility target = Product);
+  assert (project = ok (D.project ~tick ~name:"widgets" ~product:"demo" ~exports:[] [target]));
   assert (D.rule target = "widget" && D.name target = "one");
   assert (D.get target tags = Some ["a"; "z"]);
   assert (D.get target steps = Some ["z"; "a"; "z"]);
@@ -137,7 +135,7 @@ let schema_codec () =
 
 (* Build unvalidated wire fixtures independently of the production encoder.
    The production encoder cannot construct a malformed declaration. *)
-let wire_bundle fields =
+let wire_bundle ?(exports = []) fields =
   let open D in
   let u32 b n = Buffer.add_int32_le b (Int32.of_int n) in
   let str b s = u32 b (String.length s); Buffer.add_string b s in
@@ -155,16 +153,16 @@ let wire_bundle fields =
     | Items xs -> Buffer.add_char b '\004'; list b scalar xs
   in
   let set = Buffer.create 256 in
-  Buffer.add_string set "HBLD\001\003";
+  Buffer.add_string set "HBLD\001\004";
   str set "widgets";
   str set "demo";
   u32 set 1;
   str set "widget";
   str set "one";
   list set field fields;
-  u32 set 0;
+  list set (fun b (target, tag) -> str b target; Buffer.add_uint8 b tag) exports;
   let bundle = Buffer.create 256 in
-  Buffer.add_string bundle "HBLD\002\003";
+  Buffer.add_string bundle "HBLD\002\004";
   u32 bundle 1;
   str bundle "";
   str bundle (Buffer.contents set);
@@ -176,8 +174,9 @@ let reject_both () =
   let with_field field dsl raw = (field, dsl, raw) :: without field in
   let canonical fields = List.stable_sort (fun (a, _, _) (b, _, _) -> String.compare a b) fields in
   let cases = [
-    "visibility", Missing_field, without "visibility";
-    "visibility", Invalid_value, with_field "visibility" "'unknown" (Scalar (Atom "unknown"));
+    "visibility", Unknown_field, with_field "visibility" "'public" (Scalar (Atom "public"));
+    "toolchain", Unknown_field, with_field "toolchain" "'rust" (Scalar (Atom "rust"));
+    "platform", Unknown_field, with_field "platform" {|"example"|} (Scalar (Str "example"));
     "mode", Missing_field, without "mode";
     "unknown", Unknown_field, ("unknown", {|"value"|}, Scalar (Str "value")) :: fields;
     "mode", Duplicate_field, ("mode", {|"slow"|}, Scalar (Str "slow")) :: fields;
@@ -212,10 +211,15 @@ let reject_both () =
   reject Non_canonical (wire_bundle (canonical (with_field "tags" "" (Items [Str "z"; Str "a"]))));
   reject Malformed_wire (bytes ^ "trailing");
   reject Malformed_wire (String.sub bytes 0 (String.length bytes - 1));
-  reject Malformed_wire ("HBLD\002\002" ^ String.sub bytes 6 (String.length bytes - 6));
+  reject Malformed_wire ("HBLD\002\003" ^ String.sub bytes 6 (String.length bytes - 6));
+  reject Malformed_wire (wire_bundle ~exports:["one", 0] (canonical fields));
+  reject Non_canonical (wire_bundle ~exports:["one", 1; "one", 2] (canonical fields));
+  reject Unknown_target (wire_bundle ~exports:["missing", 2] (canonical fields));
+  let exported = interpret (widget fields ^ {|(export #:target ":one" #:visibility 'public)|}) time memory in
+  assert (encode_bundle ["", exported] = Ok (wire_bundle ~exports:["one", 2] (canonical fields)));
   print_endline "PASS declaration errors match DSL and bundle paths, including Unicode whitespace"
 
-let products_and_aliases () =
+let products_and_exports () =
   let project = {|(project "widgets" #:product "build")|} in
   let expect code forms = expect code (source forms) time memory in
   expect "invalid" {|(project "widgets")|};
@@ -223,34 +227,35 @@ let products_and_aliases () =
   expect "invalid" {|(project "widgets" #:product 'build)|};
   expect "invalid" {|(project "Uppercase" #:product "build")|};
   expect "invalid" {|(project "widgets" #:product "build" #:product "build")|};
-  expect "invalid" {|(alias "early" #:target ":one") (project "widgets" #:product "build")|};
-  List.iter (fun alias -> expect "invalid" (project ^ alias))
-    [{|(alias "build")|}; {|(alias "Build" #:target ":one")|};
-     {|(alias "build" #:target "widgets:one")|}; {|(alias "build" #:target ":Invalid")|};
-     {|(alias "build" #:target ":one" #:target ":two")|}];
-  expect "graph" (project ^ {|(alias "build" #:target ":one") (alias "build" #:target ":two")|});
-  let build = widget fields in
-  let a = {|(alias "export-a" #:target ":one")|} and z = {|(alias "export-z" #:target ":one")|} in
-  let first = interpret (build ^ a ^ z) time memory in
-  let second = interpret (build ^ z ^ a) time memory in
-  assert (first.aliases = ["export-a", "one"; "export-z", "one"] && first = second);
-  let bytes = D.encode_declaration first in
-  assert (D.decode_declaration widget_registry bytes = Ok second);
+  expect "invalid" {|(export #:target ":one" #:visibility 'public) (project "widgets" #:product "build")|};
+  expect "prohibited" (project ^ {|(alias "one" #:target ":one")|});
+  List.iter (fun export -> expect "invalid" (project ^ export))
+    [{|(export #:target ":one")|}; {|(export #:visibility 'public)|};
+     {|(export "renamed" #:target ":one" #:visibility 'public)|};
+     {|(export #:target "widgets:one" #:visibility 'public)|};
+     {|(export #:target ":Invalid" #:visibility 'public)|};
+     {|(export #:target ":one" #:visibility 'project)|};
+     {|(export #:target ":one" #:visibility "public")|};
+     {|(export #:target ":one" #:target ":two" #:visibility 'public)|};
+     {|(export #:target ":one" #:visibility 'public #:visibility 'product)|};
+     {|(export #:target ":one" #:visibility 'public #:extra #f)|}];
   let target_form = widget_target fields in
-  let self = {|(alias "one" #:target ":one")|} in
-  let first = interpret (source (project ^ target_form ^ self)) time memory in
-  let second = interpret (source (project ^ self ^ target_form)) time memory in
-  assert (first.aliases = ["one", "one"] && first = second);
+  let another = widget_target ~name:"another" fields in
+  let public = {|(export #:target ":one" #:visibility 'public)|}
+  and product = {|(export #:visibility 'product #:target ":another")|} in
+  let first = interpret (source (project ^ target_form ^ another ^ public ^ product)) time memory in
+  let second = interpret (source (project ^ product ^ public ^ another ^ target_form)) time memory in
+  assert (first.exports = ["another", D.Product; "one", D.Public] && first = second);
   assert (D.decode_declaration widget_registry (D.encode_declaration first) = Ok second);
-  expect "graph" (project ^ target_form ^ {|(alias "one" #:target ":another")|});
-  expect "graph" (project ^ {|(alias "one" #:target ":another")|} ^ target_form);
+  expect "graph" (project ^ target_form ^ product);
+  expect "graph" (project ^ target_form ^ public ^ public);
   expect "graph" (project ^ target_form ^ target_form);
-  print_endline "PASS explicit products and visibility, alias syntax, duplicate names and canonical round trip"
+  print_endline "PASS explicit products and exports, duplicate and unknown targets, and canonical round trip"
 
 let () =
   schema_codec ();
   reject_both ();
-  products_and_aliases ();
+  products_and_exports ();
   let good = {|(project "ok" #:product "demo")|} in
   expect ~position:None "limit-missing" "not even read" None memory;
   expect ~position:None "limit-missing" "not even read" time None;
@@ -261,7 +266,7 @@ let () =
      headroom under load without changing the memory ceiling or the expected code. *)
   expect "memory-limit" (source (good ^ "\n(define (grow x) (grow (cons x x))) (grow null)"))
     (Some 600_000.) (Some (32. *. 1024. *. 1024.));
-  assert (project good "ok" = "HBLD\001\003\002\000\000\000ok\004\000\000\000demo\000\000\000\000\000\000\000\000");
+  assert (project good "ok" = "HBLD\001\004\002\000\000\000ok\004\000\000\000demo\000\000\000\000\000\000\000\000");
   read_limits good;
   diagnostics ();
   List.iter (fun text -> expect "prohibited" (source (good ^ "\n" ^ text)) time memory)
@@ -278,7 +283,8 @@ let () =
       expect ~message:"unexpected end of the build file" "syntax" (source text) time memory)
     ["'"; "\""];
   expect "syntax" "(build-language 1)\n(project \"store\")" time memory;
-  expect "syntax" "(build-language 2) \n(project \"store\")" time memory;
+  expect "syntax" "(build-language 2)\n(project \"store\")" time memory;
+  expect "syntax" "(build-language 3) \n(project \"store\")" time memory;
   List.iter (fun text -> expect "runtime" (source text) time memory)
     [{|(length (glob "*.rs"))|}; {|(map (lambda (x) x) (glob "*.rs"))|};
      {|(equal? (list (glob "a")) (list (glob "b")))|}; {|(if (glob "*.rs") 1 2)|};

@@ -341,9 +341,10 @@ case_c_abi() {
 
     manifest=$(store_dir)/build.sexp
     cp "$manifest" "$c/valid"
-    sed "s/#:toolchain 'c\$/#:toolchain 'ocaml/" "$c/valid" > "$manifest"
+    sed "/^(c-test /s/\$/ #:toolchain 'ocaml/" "$c/valid" > "$manifest"
     build wrong_toolchain "$label"
-    check 'c-test rejects the OCaml toolchain during evaluation' error wrong_toolchain evaluation-invalid
+    check 'c-test refuses any per-target toolchain selection' grep -q \
+        '^error evaluation-invalid .*unknown keyword: #:toolchain' "$c/wrong_toolchain.err"
     check 'wrong toolchain: no requests' nreq wrong_toolchain 0
 
     sed 's/^(c-test /(c-object /' "$c/valid" > "$manifest"
@@ -440,7 +441,7 @@ case_manifest_name() {
     engine e1 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/empty.bundle"
     mkdir -p "$c/ws/foundation/p"
     {
-        printf '(build-language 2)\n(project "p" #:product "p")\n'
+        printf '(build-language 3)\n(project "p" #:product "p")\n'
         link_target old rust-library BUILD ''
     } > "$c/ws/foundation/p/BUILD"
     engine e2 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/planted.bundle"
@@ -552,8 +553,8 @@ case_nested() {
 # ---------------------------------------------------------------- tool failure in one process
 # ---------------------------------------------------------------- linkable rules
 link_target() { # NAME RULE ROOT LINKS
-    printf '(%s "%s" #:visibility (quote project) #:toolchain (quote rust)' "$2" "$1"
-    printf ' #:platform "%s" #:edition "2024" #:optimize "0" #:crate "l_%s" #:flags (quote ())' "$target" "$1"
+    printf '(%s "%s"' "$2" "$1"
+    printf ' #:edition "2024" #:optimize "0" #:crate "l_%s" #:flags (quote ())' "$1"
     printf ' #:features (quote ()) #:cfgs (quote ())'
     printf ' #:root "%s" #:srcs (list "%s") #:links (quote (%s))' "$3" "$3" "$4"
     [ "$2" != rust-binary ] || printf ' #:output "%s"' "$1"
@@ -563,7 +564,7 @@ link_target() { # NAME RULE ROOT LINKS
 link_build() { # DEP_RULE USER_RULE: a package "l" where l:user links l:dep
     mkdir -p "$c/ws/foundation/l"
     {
-        printf '(build-language 2)\n(project "l" #:product "l")\n'
+        printf '(build-language 3)\n(project "l" #:product "l")\n'
         link_target dep "$1" dep.rs ''
         link_target user "$2" main.rs '":dep"'
     } > "$c/ws/foundation/l/build.sexp"
@@ -595,14 +596,14 @@ case_products() {
     check 'product: six compiler launches and one test run' nreq product 7
     check 'product: independent compiler launch count' grep -qx 6 "$c/product.launches"
     check 'product: test runs' verb product executed kit-tool:check run
-    check 'product: running consumer uses public and same-product aliases' "$c/product.outdir/kit-tool/main/kit-tool"
+    check 'product: running consumer uses public and same-product exports' "$c/product.outdir/kit-tool/main/kit-tool"
     check 'product: unrelated product not selected' test ! -e "$c/product.outdir/outside"
     check 'product: private member target restored' test -s "$c/product.outdir/kit-lib/secret/libkit_secret.rlib"
 
     engine e evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/kit.bundle"
-    check 'evaluate encodes products and aliases' status e 0
+    check 'evaluate encodes products and exports' status e 0
     build bundle --declarations "$c/kit.bundle" --product kit
-    check 'bundle resolves the same targets and aliases' status bundle 0
+    check 'bundle resolves the same targets and exports' status bundle 0
     check 'bundle product build: no request' nreq bundle 0
     check 'bundle: test result reused' verb bundle hit kit-tool:check run
 
@@ -615,8 +616,8 @@ case_products() {
     check 'plan does not cover the unrelated product' test ! -e "$c/p1.actions/outside"
 
     build external outside:main
-    check 'public alias is usable across both a product and a layer' status external 0
-    check 'public alias consumer runs' "$c/external.outdir/outside/main/outside"
+    check 'public export is usable across both a product and a layer' status external 0
+    check 'public export consumer runs' "$c/external.outdir/outside/main/outside"
     check 'external consumer reuses the already built producer' nreq external 1
 
     # A product can move as a unit if every layer edge remains legal.
@@ -632,14 +633,17 @@ case_products() {
     check 'affected accepts the product move' status move-affected 0
     check 'affected finds no target changes in the move' test ! -s "$c/move-affected.out"
 
-    # Retargeting an alias changes resolved edges even though neither consumer changed.
-    sed -i 's/#:target ":core"/#:target ":alternate"/' "$c/ws/system/kit-lib/build.sexp"
-    engine alias-affected affected --config "$c/config" --base "$c/base" --head "$c/ws"
+    # Each consumer names its new producer directly; the extra export does
+    # not change the newly exported target's own build.
+    printf '\n(export #:target ":alternate" #:visibility (quote public))\n' >> "$c/ws/system/kit-lib/build.sexp"
+    sed -i 's/kit-lib:core/kit-lib:alternate/' \
+        "$c/ws/system/kit-tool/build.sexp" "$c/ws/infrastructure/outside/build.sexp"
+    engine export-affected affected --config "$c/config" --base "$c/base" --head "$c/ws"
     engine kit-affected affected --config "$c/config" --base "$c/base" --head "$c/ws" --product kit
     printf 'affected kit-tool:main\naffected outside:main\n' > "$c/expected-all"
     printf 'affected kit-tool:main\n' > "$c/expected-kit"
-    check 'affected accepts the retargeted alias' status alias-affected 0
-    check 'only consumers of the changed edge are affected' same "$c/alias-affected.out" "$c/expected-all"
+    check 'affected accepts the newly exported target' status export-affected 0
+    check 'only consumers of the changed edge are affected' same "$c/export-affected.out" "$c/expected-all"
     check 'affected can filter to the selected product' status kit-affected 0
     check 'filtered affected omits the consumer outside the product' same "$c/kit-affected.out" "$c/expected-kit"
     rm "$c/ws/infrastructure/outside/build.sexp"
@@ -651,59 +655,50 @@ case_products() {
     check 'unknown product is a graph error' error unknown graph
     check 'unknown product requests no action' nreq unknown 0
 
-    for problem in target-name private outside-product unknown-project unknown-alias unknown-target \
-        duplicate-project duplicate-alias duplicate-target alias-target-collision alias-to-alias \
-        alias-cycle same-project-alias transitive-private split-product higher-layer wrong-directory \
+    for problem in unexported private outside-product unknown-project unknown-target unknown-export-target \
+        duplicate-project duplicate-export duplicate-target transitive-private transitive-product \
+        split-product higher-layer wrong-directory \
         wrong-depth unknown-layer; do
         start "products-$problem" products
         lib=$c/ws/foundation/kit-lib/build.sexp
         consumer=$c/ws/foundation/kit-tool/build.sexp
         outside=$c/ws/infrastructure/outside/build.sexp
         case "$problem" in
-            target-name)
-                sed -i 's/kit-lib:api/kit-lib:core/' "$consumer"
-                expected='cross-project reference kit-lib:core must use an exported alias' ;;
+            unexported)
+                sed -i '/^(export #:target ":core" /d' "$lib"
+                expected='dependency kit-lib:core is not exported' ;;
             private)
-                sed -i 's/kit-lib:api/kit-lib:sealed/' "$consumer"
-                expected='dependency kit-lib:secret has project visibility' ;;
+                sed -i 's/kit-lib:core/kit-lib:secret/' "$consumer"
+                expected='dependency kit-lib:secret is not exported' ;;
             outside-product)
-                sed -i 's/kit-lib:api/kit-lib:shared/' "$outside"
+                sed -i 's/kit-lib:core/kit-lib:sibling/' "$outside"
                 expected='dependency kit-lib:sibling has product visibility' ;;
             unknown-project)
-                sed -i 's/kit-lib:api/missing:api/' "$consumer"
+                sed -i 's/kit-lib:core/missing:core/' "$consumer"
                 expected='unknown project missing' ;;
-            unknown-alias)
-                sed -i 's/kit-lib:api/kit-lib:missing/' "$consumer"
-                expected='unknown alias kit-lib:missing' ;;
             unknown-target)
+                sed -i 's/kit-lib:core/kit-lib:missing/' "$consumer"
+                expected='unknown target kit-lib:missing' ;;
+            unknown-export-target)
                 sed -i 's/#:target ":core"/#:target ":missing"/' "$lib"
-                expected='alias points to unknown target :missing' ;;
+                expected='export of unknown target :missing' ;;
             duplicate-project)
                 mkdir "$c/ws/system"
                 cp -R "$c/ws/foundation/kit-lib" "$c/ws/system/"
                 expected='duplicate project kit-lib' ;;
-            duplicate-alias)
-                printf '(alias "api" #:target ":alternate")\n' >> "$lib"
-                expected='duplicate alias api' ;;
+            duplicate-export)
+                printf '(export #:target ":core" #:visibility (quote product))\n' >> "$lib"
+                expected='duplicate export core' ;;
             duplicate-target)
                 grep '^(library "core"' "$lib" > "$c/repeated"
                 cat "$c/repeated" >> "$lib"
                 expected='duplicate target core' ;;
-            alias-target-collision)
-                printf '(alias "core" #:target ":alternate")\n' >> "$lib"
-                expected='duplicate alias core' ;;
-            alias-to-alias)
-                printf '(alias "hop" #:target ":api")\n' >> "$lib"
-                expected='alias points to alias :api' ;;
-            alias-cycle)
-                printf '(alias "a" #:target ":b")\n(alias "b" #:target ":a")\n' >> "$lib"
-                expected='alias points to alias :b' ;;
-            same-project-alias)
-                sed -i "/^(library \"alternate\"/s/'()/'(\":api\")/" "$lib"
-                expected='unknown target kit-lib:api' ;;
             transitive-private)
                 sed -i "/^(library \"core\"/s/'()/'(\":secret\")/" "$lib"
-                expected='dependency kit-lib:secret has project visibility' ;;
+                expected='dependency kit-lib:secret is not exported' ;;
+            transitive-product)
+                sed -i "/^(library \"core\"/s/'()/'(\":sibling\")/" "$lib"
+                expected='outside:main: dependency kit-lib:sibling has product visibility' ;;
             split-product)
                 mv "$c/ws/foundation/kit-lib" "$c/ws/infrastructure/"
                 expected='product kit spans layers' ;;
@@ -741,7 +736,7 @@ native_archive_order() {
     } > "$launcher"
 
     # Request the archives explicitly so build restores and reports them too.
-    build linked native:build peer:build consumer:app
+    build linked native:archive peer:archive consumer:app
     check 'two static archives and their consumer build' status linked 0
     check 'three compiler launches' nreq linked 3
     app=$c/linked.outdir/consumer/app/app
@@ -762,15 +757,15 @@ native_archive_order() {
             lib.rs -o "../out/$name"
         cp "$c/scratch/action/out/$name" "$oracle/_outputs/$crate/"
         check "$producer archive matches independent rustc bytes" \
-            same "$c/linked.outdir/$producer/build/$name" "$oracle/_outputs/$crate/$name"
+            same "$c/linked.outdir/$producer/archive/$name" "$oracle/_outputs/$crate/$name"
     done
     check 'independent binary links with the declared archive order' reproduce "$oracle" main.rs "$peer" "$native" -- \
         --edition=2024 --crate-name=app --crate-type=bin "--target=$target" -Copt-level=0 \
         "-Clink-arg=$peer" "-Clink-arg=$native" main.rs -o ../out/app
     check 'binary matches independent rustc bytes' same "$app" "$c/scratch/action/out/app"
 
-    native_ref=$(ref_of linked native:build libarchive_native.a)
-    peer_ref=$(ref_of linked peer:build libarchive_peer.a)
+    native_ref=$(ref_of linked native:archive libarchive_native.a)
+    peer_ref=$(ref_of linked peer:archive libarchive_peer.a)
     archive_plan before native
     mv "$c/ws/foundation/native" "$c/ws/foundation/z-native"
     sed -i 's/(project "native"/(project "z-native"/' "$c/ws/foundation/z-native/build.sexp"
@@ -788,8 +783,8 @@ native_archive_order() {
 
 archive_plan() { # TAG NATIVE_PROJECT
     engine "$1" plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
-        --emit-actions "$c/$1.actions" --assume-output "peer:build" libarchive_peer.a 0 "$peer_ref" \
-        --assume-output "$2:build" libarchive_native.a 0 "$native_ref" consumer:app
+        --emit-actions "$c/$1.actions" --assume-output "peer:archive" libarchive_peer.a 0 "$peer_ref" \
+        --assume-output "$2:archive" libarchive_native.a 0 "$native_ref" consumer:app
     check "$1 plan emits a closed consumer action" verb "$1" action consumer:app
 }
 
@@ -1062,7 +1057,7 @@ case_live_mmap() {
         pkg=$c/ws/foundation/p
         mkdir -p "$pkg"
         {
-            printf '(build-language 2)\n(project "p" #:product "p")\n'
+            printf '(build-language 3)\n(project "p" #:product "p")\n'
             link_target app rust-binary main.rs ''
         } > "$pkg/build.sexp"
         printf 'fn main() { println!("O"); }\n' > "$pkg/main.rs"
@@ -1381,9 +1376,9 @@ case_crash() {
 bad_build() { # NAME BODY: a package "bad" declaring one target, then BODY
     mkdir -p "$c/ws/foundation/bad"
     {
-        printf '(build-language 2)\n(project "bad" #:product "bad")\n'
-        printf '(rust-staticlib "x" #:visibility (quote project) #:toolchain (quote rust)'
-        printf ' #:platform "%s" #:edition "2024" #:optimize "0" #:crate "bad_x" #:flags (quote ())' "$target"
+        printf '(build-language 3)\n(project "bad" #:product "bad")\n'
+        printf '(rust-staticlib "x"'
+        printf ' #:edition "2024" #:optimize "0" #:crate "bad_x" #:flags (quote ())'
         printf ' #:features (quote ()) #:cfgs (quote ())'
         printf ' #:root "x.rs" #:srcs (list "x.rs") #:links (quote ()))\n'
         printf '%s\n' "$1"
@@ -1534,33 +1529,32 @@ case_exports() {
     mkdir -p "$consumer"
     printf 'fn main() {}\n' > "$consumer/main.rs"
     cat > "$consumer/build.sexp" <<'EOF'
-(build-language 2)
+(build-language 3)
 (project "header-consumer" #:product "header-consumer")
-(rust-binary "main" #:visibility 'project #:toolchain 'rust #:platform "x86_64-unknown-linux-gnu"
+(rust-binary "main"
   #:edition "2024" #:features '() #:cfgs '() #:optimize "0" #:crate "header_consumer" #:flags '()
   #:root "main.rs" #:srcs '("main.rs") #:links '("content-addressed-store:header") #:output "main")
 EOF
     engine incompatible plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
         --emit-actions "$c/incompatible.actions" header-consumer:main
     check 'Rust cannot consume a C header' status incompatible 1
-    check 'the alias reached the Rust kind check' grep -qxF \
+    check 'the public export reached the Rust kind check' grep -qxF \
         'error graph header-consumer:main: (bin) cannot link content-addressed-store:header: incompatible artifact hlab-cas.h' \
         "$c/incompatible.err"
-    sed -i '/^(alias "header" /d' "$manifest"
-    engine missing-alias plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
-        --emit-actions "$c/missing-alias.actions" header-consumer:main
-    check 'a target name alone is not a cross-project export' status missing-alias 1
-    check 'a cross-project reference must use an explicit alias' grep -qxF \
-        'error graph header-consumer:main: cross-project reference content-addressed-store:header must use an exported alias' \
-        "$c/missing-alias.err"
-    printf '\n(alias "header" #:target ":header")\n' >> "$manifest"
-    sed -i "/^(files \"header\"/,+1 s/visibility 'public/visibility 'project/" "$manifest"
-    engine private-header plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
-        --emit-actions "$c/private-header.actions" header-consumer:main
-    check 'an alias does not widen visibility' status private-header 1
-    check 'project visibility is checked before backend compatibility' grep -qxF \
-        'error graph header-consumer:main: dependency content-addressed-store:header has project visibility' \
-        "$c/private-header.err"
+    sed -i '/^(export #:target ":header" /d' "$manifest"
+    engine missing-export plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --emit-actions "$c/missing-export.actions" header-consumer:main
+    check 'a target name alone is not a cross-project export' status missing-export 1
+    check 'a cross-project reference must target an export' grep -qxF \
+        'error graph header-consumer:main: dependency content-addressed-store:header is not exported' \
+        "$c/missing-export.err"
+    printf '\n(export #:target ":header" #:visibility (quote product))\n' >> "$manifest"
+    engine product-header plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --emit-actions "$c/product-header.actions" header-consumer:main
+    check 'a product export does not reach an outside consumer' status product-header 1
+    check 'product visibility is checked before backend compatibility' grep -qxF \
+        'error graph header-consumer:main: dependency content-addressed-store:header has product visibility (content-addressed-store, not header-consumer)' \
+        "$c/product-header.err"
 }
 
 # ---------------------------------------------------------------- format vectors
@@ -1575,32 +1569,22 @@ case_vectors() {
 
 # -------------------------------------------------------------- toolchain identity and coverage
 case_toolchain_scope() {
-    start toolchain-scope producer
-    other=$c/ws/system/other-toolchain
-    mkdir -p "$other"
+    start toolchain-scope producer toolchains
     cat >> "$c/ws/toolchains.sexp" <<'EOF'
-(toolchain rust-other (host "x86_64-linux") (target "x86_64-unknown-linux-gnu")
+(toolchain c (host "x86_64-linux") (target "x86_64-unknown-linux-gnu")
   (location bound) (launcher "launcher") (uses)
   (members (file "launcher") (file "link")) (pins) (libraries))
 EOF
-    printf 'pub fn value() -> u8 { 1 }\n' > "$other/lib.rs"
-    cat > "$other/build.sexp" <<'EOF'
-(build-language 2)
-(project "other-toolchain" #:product "other-toolchain")
-(rust-library "lib" #:visibility 'project #:toolchain 'rust-other #:platform "x86_64-unknown-linux-gnu"
-  #:edition "2024" #:features '() #:cfgs '() #:optimize "0" #:crate "other_lib" #:flags '()
-  #:root "lib.rs" #:srcs '("lib.rs") #:links '())
-EOF
-    build missing-root chain:other other-toolchain:lib
+    build missing-root chain:other p:control
     check 'a covered target with no root fails the build' status missing-root 1
     check 'missing root is reported before either target requests execution' nreq missing-root 0
     check 'build names the toolchain with the missing root' grep -qxF \
-        'error toolchain rust-other: missing toolchain-root configuration' "$c/missing-root.err"
+        'error toolchain c: missing toolchain-root configuration' "$c/missing-root.err"
     engine missing-root-plan plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
-        --emit-actions "$c/missing-root.actions" chain:other other-toolchain:lib
+        --emit-actions "$c/missing-root.actions" chain:other p:control
     check 'a covered target with no root fails the plan' status missing-root-plan 1
     check 'plan names the toolchain with the missing root' grep -qxF \
-        'error toolchain rust-other: missing toolchain-root configuration' "$c/missing-root-plan.err"
+        'error toolchain c: missing toolchain-root configuration' "$c/missing-root-plan.err"
     check 'no action files are emitted when a root is missing' test ! -e "$c/missing-root.actions"
     engine one-tool-plan plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
         --emit-actions "$c/one-tool.actions" chain:other
@@ -1614,8 +1598,8 @@ EOF
 
 case_toolchains() {
     start toolchains toolchains
-    # Both entries use the real, identical compiler, stdlib, Zig and runtime.
-    # Copy only the common immutable payloads into our private root.
+    # Rust uses an instrumented private copy of the real toolchain. The C
+    # control uses the untouched bootstrap root, with an independent closure.
     tc=$c/toolchain
     mkdir -p "$tc/rust/home" "$tc/rust/tmp" "$tc/zig/home" "$tc/zig/tmp" "$c/ws/bootstrap"
     cp -a --reflink=auto "$run/rust/distribution" "$tc/rust/"
@@ -1625,43 +1609,35 @@ case_toolchains() {
     launchers=$tc/rust
     marker=$c/drivers-ran
     : > "$marker"
-    for pair in 'run.sh driver.sh' 'control.sh driver-control.sh'; do
-        set -- $pair
-        {
-            printf '#!/bin/sh\necho launch >> %s\n' "$launches_word"
-            sed "1d; s@/driver.sh@/$2@" "$run/rust/run.sh"
-        } > "$launchers/$1"
-    done
+    {
+        printf '#!/bin/sh\necho launch >> %s\n' "$launches_word"
+        sed '1d' "$run/rust/run.sh"
+    } > "$launchers/run.sh"
     install_driver() {
         {
-            printf '#!/bin/sh\necho %s >> %s\n' "$(shell_quote "$2")" "$(shell_quote "$marker")"
-            case "$2" in
+            printf '#!/bin/sh\necho %s >> %s\n' "$(shell_quote "$1")" "$(shell_quote "$marker")"
+            case "$1" in
                 app-old|app-live)
-                    printf ': > %s\n' "$(shell_quote "$c/$2-ready")"
-                    printf 'n=0; while [ ! -e %s ]; do\n' "$(shell_quote "$c/$2-release")"
+                    printf ': > %s\n' "$(shell_quote "$c/$1-ready")"
+                    printf 'n=0; while [ ! -e %s ]; do\n' "$(shell_quote "$c/$1-release")"
                     printf '  n=$((n + 1)); [ "$n" -lt 600 ] || exit 98; sleep .1\ndone\n'
                     ;;
             esac
             sed '1d' "$run/rust/driver.sh"
-        } > "$launchers/$1"
-        chmod 700 "$launchers/$1"
+        } > "$launchers/driver.sh"
+        chmod 700 "$launchers/driver.sh"
     }
-    chmod 700 "$launchers/run.sh" "$launchers/control.sh"
-    install_driver driver.sh app-old
-    install_driver driver-control.sh control
+    chmod 700 "$launchers/run.sh"
+    install_driver app-old
     cp "$launchers/run.sh" "$c/launcher-baseline"
     cp "$repo/toolchains.sexp" "$c/ws/toolchains.sexp"
-    # Clone only the Rust entry, even when other toolchains follow it.
-    awk 'found && /^\(/ { exit } /^\(toolchain rust$/ { found = 1 } found' "$repo/toolchains.sexp" |
-        sed 's/^(toolchain rust$/(toolchain rust-control/; s@rust/run.sh@rust/control.sh@g; s@rust/driver.sh@rust/driver-control.sh@g' \
-        >> "$c/ws/toolchains.sexp"
     cat > "$c/config" <<EOF
 build-engine-config 2
 eval-time-limit-ms 60000
 eval-memory-limit-bytes 1073741824
 toolchain-root rust $tc
-toolchain-root rust-control $tc
-environment PATH $root/host:$basepath
+toolchain-root c $run
+environment PATH $root/observe:$root/host:$basepath
 environment LC_ALL C
 EOF
     # This file is inside an installed tree but is neither glue nor a compiler
@@ -1680,20 +1656,22 @@ EOF
     fi
     : > "$c/app-old-release"
     wait "$job"
-    check 'cold: both binaries link' status initial 0
-    check 'cold: both launchers invoked' nreq initial 2
-    printf 'app-old\ncontrol\n' > "$c/initial-drivers"
-    check 'cold: both declared link drivers invoked' same "$marker" "$c/initial-drivers"
+    check 'cold: both binaries link and the C test runs' status initial 0
+    check 'cold: both compile/link actions and the control run are requested' nreq initial 3
+    printf 'app-old\n' > "$c/initial-drivers"
+    check 'cold: the declared Rust link driver was invoked' same "$marker" "$c/initial-drivers"
     old_app=$(key initial executed p:app)
     old_control=$(key initial executed p:control)
+    old_run=$(key initial executed p:control run)
+    check 'cold: control test run executes' test -n "$old_run"
     check 'installed tree edit during linking leaves both planned keys valid' test \
         "$old_app $old_control" = "$(key before-plan action p:app) $(key before-plan action p:control)"
     build warm p:app p:control
-    check 'warm: app and control hit under the original keys' test \
-        "$(key warm hit p:app) $(key warm hit p:control)" = "$old_app $old_control"
+    check 'warm: app and both control actions hit under the original keys' test \
+        "$(key warm hit p:app) $(key warm hit p:control) $(key warm hit p:control run)" = "$old_app $old_control $old_run"
     check 'warm: no launch' nreq warm 0
 
-    install_driver driver.sh app-new
+    install_driver app-new
     check 'driver edit leaves launcher bytes unchanged' cmp "$c/launcher-baseline" "$launchers/run.sh"
     before=$(wc -l < "$launches")
     engine offline plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
@@ -1702,13 +1680,16 @@ EOF
     new_app=$(key offline action p:app)
     check 'offline plan changes only the app key' sh -c '[ -n "$1" ] && [ "$1" != "$2" ] && [ "$3" = "$4" ]' sh \
         "$new_app" "$old_app" "$(key offline action p:control)" "$old_control"
+    check 'offline plan preserves the exact C compile/link action bytes' same \
+        "$c/before.actions/p/control/compile.action" "$c/offline.actions/p/control/compile.action"
     check 'offline plan invokes no launcher' test "$(wc -l < "$launches")" = "$before"
     check 'offline plan invokes no driver' same "$marker" "$c/initial-drivers"
     build changed p:app p:control
-    check 'driver edit: app executes the new key and control retains its hit' test \
-        "$(key changed executed p:app) $(key changed hit p:control)" = "$new_app $old_control"
+    check 'driver edit: app executes the new key and both C actions retain their hits' test \
+        "$(key changed executed p:app) $(key changed hit p:control) $(key changed hit p:control run)" = \
+        "$new_app $old_control $old_run"
     check 'driver edit: exactly one execution request' nreq changed 1
-    printf 'app-old\ncontrol\napp-new\n' > "$c/changed-drivers"
+    printf 'app-old\napp-new\n' > "$c/changed-drivers"
     check 'driver edit: only the new app driver ran' same "$marker" "$c/changed-drivers"
     check 'driver edit: runnable output' test "$("$c/changed.outdir/p/app/app")" = 'linked with the measured toolchain'
     zig_cache=$c/scratch/action/work/.zig-cache/global
@@ -1716,11 +1697,12 @@ EOF
     check 'driver edit: no shared Zig global cache' test ! -e "$tc/zig/global-cache"
     : > "$zig_cache/previous-action"
     build again p:app p:control
-    check 'after edit: both keys hit' test "$(key again hit p:app) $(key again hit p:control)" = "$new_app $old_control"
+    check 'after edit: all three keys hit' test \
+        "$(key again hit p:app) $(key again hit p:control) $(key again hit p:control run)" = "$new_app $old_control $old_run"
     check 'after edit: no launcher or driver runs' nreq again 0
     check 'after edit: driver log unchanged' same "$marker" "$c/changed-drivers"
 
-    install_driver driver.sh app-live
+    install_driver app-live
     find "$c/index/entries" -type f | sort > "$c/index-before"
     build live-driver p:app p:control &
     job=$!
@@ -1775,7 +1757,7 @@ case_catalog_errors() {
                 expected='pin snapshot mismatch'
                 ;;
             launcher) chmod 600 "$tc/launcher"; expected='launcher is not executable' ;;
-            target) sed -i 's/x86_64-unknown-linux-gnu/another-target/' "$catalog"; expected='does not match requested platform' ;;
+            target) sed -i 's/ (target "[^"]*")//' "$catalog"; expected='missing field target' ;;
         esac
         build "$problem" chain:other
         check "$problem: error before any request" nreq "$problem" 0
@@ -1784,6 +1766,21 @@ case_catalog_errors() {
         if [ "$problem" = directory ]; then rmdir "$tc/alias"; else rm -f -- "$tc/alias"; fi
         chmod 700 "$tc/launcher"
     done
+    fixture_catalog > "$catalog"
+    engine platform-before plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --emit-actions "$c/platform-before.actions" chain:other
+    sed -i 's/x86_64-unknown-linux-gnu/another-target/' "$catalog"
+    engine platform-after plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --emit-actions "$c/platform-after.actions" chain:other
+    check 'catalog target is accepted without a matching build-file field' status platform-after 0
+    check 'catalog target changes the action key' sh -c '[ -n "$1" ] && [ -n "$2" ] && [ "$1" != "$2" ]' sh \
+        "$(key platform-before action chain:other)" "$(key platform-after action chain:other)"
+    check 'catalog target is in the canonical platform field and rustc argv' perl -0777 -ne '
+        $offset = 6 + 4 + length("rust") + 32 + 42;
+        $target = "another-target";
+        exit !(substr($_, $offset, 4 + length($target)) eq pack("V", length($target)) . $target
+            && index($_, "--target=$target") >= 0);
+    ' "$c/platform-after.actions/chain/other/compile.action"
 }
 
 start_ocaml() {
@@ -2080,10 +2077,9 @@ case_ocaml_compilation() {
     check 'incompatible implementation does not restore outputs' noout incompatible
 
     cat > "$package/build.sexp" <<'EOF'
-(build-language 2)
+(build-language 3)
 (project "ocaml-witness" #:product "ocaml-witness")
-(ocaml-library "library" #:visibility 'project
-  #:toolchain 'ocaml #:platform "x86_64-unknown-linux-gnu"
+(ocaml-library "library"
   #:archive "library"
   #:c-stubs '() #:c-flags '()
   #:srcs '("b.ml" "b.mli" "c.ml" "c.mli") #:links '() #:flags '() #:stdlib-libraries '())

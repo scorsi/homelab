@@ -1,7 +1,6 @@
-(build-language 2)
+(build-language 3)
 (project "outside" #:product "outside")
 
-(rust-binary "main" #:visibility 'project #:toolchain 'rust
-  #:platform "x86_64-unknown-linux-gnu" #:edition "2024" #:optimize "0"
+(rust-binary "main" #:edition "2024" #:optimize "0"
   #:crate "outside" #:flags '() #:features '() #:cfgs '()
-  #:root "main.rs" #:srcs '("main.rs") #:links '("kit-lib:api") #:output "outside")
+  #:root "main.rs" #:srcs '("main.rs") #:links '("kit-lib:core") #:output "outside")

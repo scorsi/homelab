@@ -1,20 +1,15 @@
-(build-language 2)
+(build-language 3)
 (project "content-addressed-store" #:product "content-addressed-store")
-(define abi-archive ":archive")
-(alias "archive" #:target abi-archive)
-(alias "header" #:target ":header")
-(alias "test-tool" #:target ":test-tool")
+(export #:target ":archive" #:visibility 'public)
+(export #:target ":header" #:visibility 'public)
+(export #:target ":test-tool" #:visibility 'public)
 
 (files "header"
-  #:visibility 'public
   #:kind 'c-header
   #:role "content_addressed_store"
   #:srcs '("include/hlab-cas.h"))
 
 (rust-library "lib"
-  #:visibility 'project
-  #:toolchain 'rust
-  #:platform "x86_64-unknown-linux-gnu"
   #:edition "2024"
   #:features '()
   #:cfgs '()
@@ -26,9 +21,6 @@
   #:links '())
 
 (rust-staticlib "archive"
-  #:visibility 'public
-  #:toolchain 'rust
-  #:platform "x86_64-unknown-linux-gnu"
   #:edition "2024"
   #:features '()
   #:cfgs '()
@@ -40,9 +32,6 @@
   #:links '())
 
 (rust-binary "test-tool"
-  #:visibility 'public
-  #:toolchain 'rust
-  #:platform "x86_64-unknown-linux-gnu"
   #:edition "2024"
   #:features '()
   #:cfgs '()
@@ -55,9 +44,6 @@
   #:output "cas-test-tool")
 
 (rust-test "test"
-  #:visibility 'project
-  #:toolchain 'rust
-  #:platform "x86_64-unknown-linux-gnu"
   #:edition "2024"
   #:features '()
   #:cfgs '()
@@ -70,10 +56,7 @@
   #:links '())
 
 (c-test "caller"
-  #:visibility 'project
-  #:toolchain 'c
-  #:platform "x86_64-unknown-linux-gnu"
   #:srcs '("tests/caller.c")
   #:flags '("-O2" "-Wall" "-Wextra" "-Werror")
-  #:links (list ":header" abi-archive)
+  #:links '(":header" ":archive")
   #:c-link-flags '("-lunwind" "-lutil" "-lrt" "-pthread" "-lm" "-ldl"))

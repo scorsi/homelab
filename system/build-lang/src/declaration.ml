@@ -1,6 +1,6 @@
 module Names = Map.Make (String)
 
-type visibility = Public | Product | Project
+type visibility = Public | Product
 type source = Path of string | Glob of string
 type target_ref = Local of string | Qualified of string * string
 type order = Set | Sequence of { unique : bool }
@@ -13,7 +13,6 @@ type text =
 type _ sort =
   | Text : text -> string sort
   | Symbol : text -> string sort
-  | Visibility : visibility sort
   | Sources : source list sort
   | Dependencies : order -> target_ref list sort
   | Texts : text * order -> string list sort
@@ -27,20 +26,19 @@ type schema = { rule : string; required : packed list }
 type registry = packed Names.t Names.t
 type binding = Binding : 'a field * 'a -> binding
 type t = { rule : string; name : string; fields : binding Names.t }
-type project = { name : string; product : string; targets : t list; aliases : (string * string) list }
+type project = { name : string; product : string; targets : t list; exports : (string * visibility) list }
 
 type category =
   | Unknown_rule | Invalid_name | Missing_field | Unknown_field | Duplicate_field
   | Wrong_type | Invalid_value | Duplicate_item | Misplaced_glob
-  | Malformed_wire | Non_canonical
+  | Unknown_target | Malformed_wire | Non_canonical
 type error = { category : category; field : string option; message : string }
 exception Invalid of error
 let reject ?field category message = raise (Invalid {category; field; message})
 let checked f = try Ok (f ()) with Invalid error -> Error error
 
 let field key sort = {key; sort}
-let visibility_field = field "visibility" Visibility
-let schema ~rule required = {rule; required = Field visibility_field :: required}
+let schema ~rule required = {rule; required}
 let schema_rule (schema : schema) = schema.rule
 let registry schemas =
   let add kind key value map =
@@ -139,13 +137,6 @@ let decode_field : type a. (unit -> unit) -> a field -> raw -> a = fun tick f ra
   match f.sort with
   | Text sort -> (match raw with Scalar (Str s) -> check (text sort) s | _ -> wrong_shape ())
   | Symbol sort -> (match raw with Scalar (Atom s) -> check (text sort) s | _ -> wrong_shape ())
-  | Visibility ->
-      (match raw with
-       | Scalar (Atom "public") -> Public
-       | Scalar (Atom "product") -> Product
-       | Scalar (Atom "project") -> Project
-       | Scalar (Atom _) -> invalid Invalid_value "invalid visibility"
-       | _ -> wrong_shape ())
   | Sources ->
       items (function
           | Str s -> Path (check Lexical.relative s)
@@ -187,7 +178,6 @@ let same_sort : type a b. a sort -> b sort -> (a, b) equality option = fun a b -
   match a, b with
   | Text a, Text b when a = b -> Some Equal
   | Symbol a, Symbol b when a = b -> Some Equal
-  | Visibility, Visibility -> Some Equal
   | Sources, Sources -> Some Equal
   | Dependencies a, Dependencies b when a = b -> Some Equal
   | Texts (a, order_a), Texts (b, order_b) when a = b && order_a = order_b -> Some Equal
@@ -198,8 +188,6 @@ let get : type a. t -> a field -> a option = fun t field ->
   | None -> None
   | Some (Binding (stored, value)) ->
       match same_sort field.sort stored.sort with Some Equal -> Some value | None -> None
-
-let visibility target = Option.get (get target visibility_field)
 
 let equal (a : t) (b : t) =
   a.rule = b.rule && a.name = b.name && Names.equal (=) a.fields b.fields
@@ -216,33 +204,31 @@ let sorted ?(tick = ignore) compare describe xs =
   xs
 
 let by_name a b = String.compare (name a) (name b)
-let by_alias (a, _) (b, _) = String.compare a b
+let by_export (a, _) (b, _) = String.compare a b
 let check_project name product =
   if not (Lexical.name name) then reject Invalid_name "invalid project name";
   if not (Lexical.name product) then reject Invalid_name "invalid product name"
 
-let make_project ~tick ~name ~product targets aliases =
+let make_project ~tick ~name ~product targets exports =
   let names = List.fold_left (fun names (target : t) -> tick (); Names.add target.name () names)
       Names.empty targets in
-  List.iter (fun (alias, target) ->
+  List.iter (fun (target, _) ->
       tick ();
-      if not (Lexical.name alias && Lexical.name target) then reject Invalid_name "invalid alias name or target";
-      if alias <> target && Names.mem alias names then
-        reject Duplicate_item ("alias and target share the name " ^ alias)) aliases;
-  {name; product; targets; aliases}
+      if not (Lexical.name target) then reject Invalid_name "invalid export target";
+      if not (Names.mem target names) then reject Unknown_target ("export of unknown target :" ^ target)) exports;
+  {name; product; targets; exports}
 
-let project ~tick ~name ~product ~aliases targets = checked (fun () ->
+let project ~tick ~name ~product ~exports targets = checked (fun () ->
     check_project name product;
     let targets = List.sort (fun a b -> tick (); by_name a b) targets in
-    let aliases = List.sort (fun a b -> tick (); by_alias a b) aliases in
+    let exports = List.sort (fun a b -> tick (); by_export a b) exports in
     make_project ~tick ~name ~product (sorted ~tick by_name "targets" targets)
-      (sorted ~tick by_alias "aliases" aliases))
+      (sorted ~tick by_export "exports" exports))
 
 let label_text = function Local name -> ":" ^ name | Qualified (project, name) -> project ^ ":" ^ name
 let raw_value (Binding (f, value)) = match f.sort with
   | Text _ -> Scalar (Str value)
   | Symbol _ -> Scalar (Atom value)
-  | Visibility -> Scalar (Atom (match value with Public -> "public" | Product -> "product" | Project -> "project"))
   | Sources -> Items (List.map (function Path s -> Str s | Glob s -> Pattern s) value)
   | Dependencies _ -> Items (List.map (fun label -> Str (label_text label)) value)
   | Texts _ -> Items (List.map (fun s -> Str s) value)
@@ -269,7 +255,7 @@ module Wire = struct
     let n = u32 r in
     if n > remaining r then reject Malformed_wire "truncated list";
     List.init n (fun _ -> read r)
-  let header kind = "HBLD" ^ String.make 1 (Char.chr kind) ^ "\003"
+  let header kind = "HBLD" ^ String.make 1 (Char.chr kind) ^ "\004"
   let start r kind =
     if bytes r 6 <> header kind then reject Malformed_wire "wrong header"
   let finish r =
@@ -325,7 +311,9 @@ let encode_declaration project =
       put_str b (name t);
       put_list b (fun b (key, value) -> put_str b key; put_raw b (raw_value value))
         (Names.bindings t.fields)) project.targets;
-  put_list b (fun b (alias, target) -> put_str b alias; put_str b target) project.aliases;
+  put_list b (fun b (target, visibility) ->
+      put_str b target;
+      put_u8 b (match visibility with Product -> 1 | Public -> 2)) project.exports;
   Buffer.contents b
 
 let decode_declaration registry data = checked (fun () ->
@@ -336,9 +324,13 @@ let decode_declaration registry data = checked (fun () ->
     let product = str r in
     check_project name product;
     let targets = list r (read_target registry) |> sorted by_name "targets" in
-    let aliases = list r (fun r -> let alias = str r in alias, str r) |> sorted by_alias "aliases" in
+    let exports = list r (fun r ->
+        let target = str r in
+        let visibility = match u8 r with
+          | 1 -> Product | 2 -> Public | _ -> reject Malformed_wire "unknown export visibility" in
+        target, visibility) |> sorted by_export "exports" in
     finish r;
-    make_project ~tick:ignore ~name ~product targets aliases)
+    make_project ~tick:ignore ~name ~product targets exports)
 
 let package_path path =
   if path <> "" && (not (Lexical.relative path) || List.mem ".git" (Lexical.components path)) then

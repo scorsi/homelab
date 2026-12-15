@@ -1,6 +1,4 @@
 type selection = {
-  toolchain : (string * string) option;
-  (** Toolchain name and target platform. Absent exactly for actionless recipes. *)
   sources : (string * Declaration.source list) list;
   (** Named source sets, resolved separately within the package. *)
   dependencies : Declaration.target_ref list;
@@ -59,6 +57,8 @@ val static : action list -> export list -> stage
 
 type t = {
   schemas : Declaration.schema list;
+  toolchain : string option;
+  (** Fixed toolchain of the backend's rules. Absent exactly for actionless recipes. *)
   select : Declaration.t -> selection;
   exports : Declaration.t -> sources:(string * string list) list -> Artifact.spec list;
   (** Promise outputs from the declaration and resolved source paths. Output names
@@ -73,10 +73,12 @@ type t = {
       Both hooks get direct artifacts in declared dependency order (export name order
       within each dependency), followed by inherited artifacts. The latter come in
       first-appearance order across the direct dependencies' ordered forwarded lists. *)
-  recipe : Declaration.t -> libraries:Common.Set.t Common.Map.t -> sources:(string * string list) list ->
+  recipe : Declaration.t -> platform:string option -> libraries:Common.Set.t Common.Map.t ->
+    sources:(string * string list) list ->
     dependencies:dependency list -> exports:Artifact.spec list -> stage;
-  (** Produce ordered stages using the selected toolchain's declared library
-      module sets, without using content references.
+  (** Produce ordered stages using the selected toolchain's declared target
+      platform and library module sets, without using content references.
+      The platform is absent when the backend has no toolchain.
       Use the slot's mount accessors when constructing command arguments;
       the path spelling does not define the artifact's relation or kind.
       The planner resolves slots before encoding each action. *)

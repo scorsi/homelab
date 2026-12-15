@@ -1,13 +1,9 @@
-(build-language 2)
+(build-language 3)
 (project "build-lang" #:product "build")
-(alias "library" #:target ":library")
+(export #:target ":library" #:visibility 'product)
 
-(define target-platform "x86_64-unknown-linux-gnu")
 
 (ocaml-library "library"
-  #:visibility 'product
-  #:toolchain 'ocaml
-  #:platform target-platform
   #:archive "build_lang"
   #:stdlib-libraries '()
   #:srcs (list (glob "src/*.ml") (glob "src/*.mli"))
@@ -17,9 +13,6 @@
   #:links '())
 
 (ocaml-test "interpreter"
-  #:visibility 'project
-  #:toolchain 'ocaml
-  #:platform target-platform
   #:executable 'internal
   #:srcs '("tests/interpreter.ml")
   #:c-stubs '()

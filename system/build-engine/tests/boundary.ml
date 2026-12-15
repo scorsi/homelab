@@ -26,9 +26,9 @@ let rust_source ?(edition = "2024") ?(optimize = {|"s"|}) ?(crate = "valid_crate
     ?(run_srcs = "#:run-srcs null") ?(links = "null")
     rule extra =
   let extra = (if rule = "rust-test" then run_srcs ^ " " else "") ^ extra in
-  Printf.sprintf {|(build-language 2)
+  Printf.sprintf {|(build-language 3)
 (project "p" #:product "p")
-(%s "target" #:visibility 'project #:toolchain 'rust #:platform "x86_64-unknown-linux-gnu"
+(%s "target"
  #:edition "%s" #:optimize %s #:crate "%s" #:flags %s %s %s #:root "lib.rs"
  #:srcs (list "lib.rs") #:links %s %s)|} rule edition optimize crate flags features cfgs links extra
 
@@ -129,7 +129,7 @@ let boundary work launcher path =
           ~identity:(Store.blake3 "boundary-test") ~scratch_root:scratch.Scratch.path
           ~runner ~environment ~inputs ~consumed stage.operation
       in
-      let stages target = rust.recipe target ~libraries:Map.empty ~sources:["compile", ["lib.rs"]; "run", []]
+      let stages target = rust.recipe target ~platform:(Some "x86_64-unknown-linux-gnu") ~libraries:Map.empty ~sources:["compile", ["lib.rs"]; "run", []]
           ~dependencies:[] ~exports:(rust.exports target ~sources:[]) |> static_recipe |> fst in
       let compile_artifact target source =
         action_for (List.hd (stages target)) ["work/lib.rs", false, Store.put_file store source] [] in
@@ -229,7 +229,7 @@ let run_vector work vectors =
       | _ -> None) |> Option.get in
   Plan.with_inputs rust_registry backends cfg workspace None [label] (fun ~check ~labels:_ tools _ nodes ->
       let node = List.find (fun (n : Graph.node) -> n.label = label) nodes in
-      let recipe, inputs, mounts = Plan.prepare ~libraries:Map.empty node in
+      let recipe, inputs, mounts = Plan.prepare_with_tools tools node in
       let compile, run = match fst (static_recipe recipe) with [compile; run] -> compile, run | _ -> assert false in
       let spec = fst (List.hd compile.operation.outputs) in
       let resolve earlier = Plan.resolve cfg ~scratch_root tools Graph.hash node inputs mounts Map.empty earlier run in
@@ -361,7 +361,7 @@ let rust_artifacts reference =
     dependency ~directory:"work/_outputs/inherited" Inherited "p:shared"
       {rlib with name = "libinherited.rlib"; role = "inherited"}] in
   let operation binary =
-    let recipe = rust.recipe binary ~libraries:Map.empty ~sources:["compile", ["lib.rs"]] ~dependencies
+    let recipe = rust.recipe binary ~platform:(Some "x86_64-unknown-linux-gnu") ~libraries:Map.empty ~sources:["compile", ["lib.rs"]] ~dependencies
         ~exports:(rust.exports binary ~sources:[]) in
     (List.hd (fst (static_recipe recipe))).operation in
   let permuted = binary_with {|#:features '("a_feature" "z-feature")|}
@@ -393,15 +393,15 @@ let rust_artifacts reference =
 let rust_link_order reference =
   let _, backends = checked (Rule.register [rust]) in
   let package name declarations =
-    let text = Printf.sprintf "(build-language 2)\n(project %S #:product %S)\n%s" name name declarations in
+    let text = Printf.sprintf "(build-language 3)\n(project %S #:product %S)\n%s" name name declarations in
     "foundation/" ^ name, interpret rust_registry text in
   let target rule name crate links extra =
     Printf.sprintf {|
-(%s %S #:visibility 'public #:toolchain 'rust #:platform "x86_64-unknown-linux-gnu"
+(%s %S
  #:edition "2024" #:optimize "0" #:crate %S #:flags null #:features null #:cfgs null
  #:root "lib.rs" #:srcs (list "lib.rs") #:links '(%s) %s)|} rule name crate links extra in
   let archive project crate =
-    package project (target "rust-staticlib" "lib" crate "" "" ^ {| (alias "archive" #:target ":lib")|}) in
+    package project (target "rust-staticlib" "archive" crate "" "" ^ {| (export #:target ":archive" #:visibility 'public)|}) in
   let library name crate links = target "rust-library" name crate links "" in
   let build ~native ~reverse =
     let archives = ["peer:archive"; native ^ ":archive"] in
@@ -427,10 +427,11 @@ let rust_link_order reference =
     assert (List.map (fun (d : Rule.dependency) -> d.relation, d.spec.role) node.dependencies =
             (List.map (fun role -> Rule.Direct, role) (expected_archive_roles @ ["gateway"; "gateway_two"; "shared"]) @
              List.map (fun role -> Rule.Inherited, role) ["zeta"; "deeper"; "alpha"]));
-    let recipe, _, _ = Plan.prepare ~libraries:Map.empty node in
+    let platform = "x86_64-unknown-linux-gnu" in
+    let recipe, _, _ = Plan.prepare ~platform:(Some platform) ~libraries:Map.empty node in
     let operation = (List.hd (fst (static_recipe recipe))).operation in
     let consumed = List.map (fun (d : Rule.dependency) -> Rule.mount_path d.slot, false, reference) node.dependencies in
-    let toolchain, platform = Option.get node.toolchain in
+    let toolchain = Option.get node.backend.toolchain in
     let action = Action.make ~toolchain ~platform ~scratch_root:"/argv-test"
         ~identity:(Store.blake3 "argv-test") ~runner:reference ~environment:[]
         ~inputs:["work/lib.rs", false, reference] ~consumed operation in
@@ -461,14 +462,13 @@ let test_catalog workspace work launcher tool =
 let synthetic_plan work =
   let open Declaration in
   let files = field "files" Sources and after = field "after" (Dependencies Set) in
-  let program = field "program" (Symbol Token) in
-  let schemas = [schema ~rule:"copy-file" [Field files; Field after; Field program]] in
+  let schemas = [schema ~rule:"copy-file" [Field files; Field after]] in
   let payload = Artifact.Specific ("test", "data") in
   let exports _ ~sources:_ : Artifact.spec list =
     [{name = "payload"; kind = payload; role = "copy-input"; abi = None; executable = false}]
   in
   let select decl : Rule.selection =
-    {toolchain = Some (Option.get (get decl program), "test-platform"); sources = ["files", Option.get (get decl files)];
+    {sources = ["files", Option.get (get decl files)];
      dependencies = Option.get (get decl after)}
   in
   let forward _ _ = false in
@@ -481,7 +481,7 @@ let synthetic_plan work =
             spec = {kind; role = "api"; abi = Some "c"; _}; _}] when kind = Artifact.c_header -> Ok ()
     | _ -> Error "copy-file needs one file or one copy-input artifact"
   in
-  let recipe _ ~libraries:_ ~sources ~dependencies ~exports =
+  let recipe _ ~platform:_ ~libraries:_ ~sources ~dependencies ~exports =
     let paths = List.assoc "files" sources in
     let path, consumed = match paths, dependencies with
       | [file], [] -> "work/" ^ file, []
@@ -497,7 +497,7 @@ let synthetic_plan work =
                   operation = {steps = [step]; outputs = [spec, File ("out/" ^ spec.name)]}}]
       [Rule.Output ("copy", spec.name)]
   in
-  let backend : Rule.t = {schemas; select; exports; forward; check; recipe} in
+  let backend : Rule.t = {schemas; toolchain = Some "fake"; select; exports; forward; check; recipe} in
   let registry, backends = checked (Rule.register [backend; Files_rules.backend]) in
   let workspace = work / "copy-workspace" and launcher = work / "copy-launcher" in
   let layer = workspace / "foundation" in
@@ -507,16 +507,16 @@ let synthetic_plan work =
   new_file launcher (Printf.sprintf "#!/bin/sh\n: > %s\nexit 42\n" (Filename.quote ran));
   Unix.chmod launcher 0o700;
   new_file (package / "source.txt") "source data\n";
-  new_file (package / "build.sexp") {|(build-language 2)
+  new_file (package / "build.sexp") {|(build-language 3)
 (project "copy" #:product "copy")
-(copy-file "make" #:visibility 'project #:files (list "source.txt") #:after null #:program 'fake)
-(copy-file "use" #:visibility 'project #:files null #:after '(":make") #:program 'fake)
-(copy-file "use-header" #:visibility 'project #:files null #:after '("provider:header") #:program 'fake)
+(copy-file "make" #:files (list "source.txt") #:after null)
+(copy-file "use" #:files null #:after '(":make"))
+(copy-file "use-header" #:files null #:after '("provider:header"))
 |};
-  new_file (provider / "build.sexp") {|(build-language 2)
+  new_file (provider / "build.sexp") {|(build-language 3)
 (project "provider" #:product "provider")
-(alias "header" #:target ":header")
-(files "header" #:visibility 'public #:kind 'c-header #:role "api" #:srcs '("public.h"))
+(export #:target ":header" #:visibility 'public)
+(files "header" #:kind 'c-header #:role "api" #:srcs '("public.h"))
 |};
   let header = provider / "public.h" in
   new_file header "#define API 1\n";
@@ -548,11 +548,11 @@ let synthetic_plan work =
   let plan_header assumptions dir =
     Plan.with_inputs registry backends cfg workspace None ["copy:use-header"] (fun ~check ~labels:_ tools graph nodes ->
         let producer, consumer = match nodes with [p; c] -> p, c | _ -> assert false in
-        let recipe, inputs, _ = Plan.prepare ~libraries:Map.empty producer in
+        let recipe, inputs, _ = Plan.prepare_with_tools tools producer in
         let actions, exports = static_recipe recipe in
         assert (actions = [] && producer.label = "provider:header");
         let bindings = Plan.bind_exports Graph.hash producer exports inputs (fun _ _ -> assert false) in
-        let recipe, inputs, mounts = Plan.prepare ~libraries:Map.empty consumer in
+        let recipe, inputs, mounts = Plan.prepare_with_tools tools consumer in
         let known = Map.singleton producer.label bindings in
         let stage = List.hd (fst (static_recipe recipe)) in
         let _, action, sources = Option.get (Plan.resolve cfg ~scratch_root:(work / "copy-scratch")
@@ -590,12 +590,12 @@ let synthetic_execution work =
     List.map (fun name -> {Artifact.name; kind = Log; role = name; abi = None; executable = false})
       ["first"; "second"]
   in
-  let select _ : Rule.selection = {toolchain = Some ("script", "test-platform"); sources = []; dependencies = []} in
+  let select _ : Rule.selection = {sources = []; dependencies = []} in
   let forward _ _ = false in
   let check _ ~sources ~dependencies =
     if sources = [] && dependencies = [] then Ok () else Error "two-step takes no inputs"
   in
-  let recipe decl ~libraries:_ ~sources:_ ~dependencies:_ ~exports =
+  let recipe decl ~platform:_ ~libraries:_ ~sources:_ ~dependencies:_ ~exports =
     let outcome = Option.get (get decl outcome) in
     let outputs = List.mapi (fun i spec -> spec, Action.Stdout i) exports in
     let operation : Action.operation = {outputs; steps = [
@@ -607,17 +607,17 @@ let synthetic_execution work =
     Rule.static [{id = "two-step"; trace_name = "two-step"; source_paths = []; consumed = []; operation}]
       (List.map (fun (spec : Artifact.spec) -> Rule.Output ("two-step", spec.name)) exports)
   in
-  let backend : Rule.t = {schemas; select; exports; forward; check; recipe} in
+  let backend : Rule.t = {schemas; toolchain = Some "script"; select; exports; forward; check; recipe} in
   let registry, backends = checked (Rule.register [backend]) in
   let workspace = work / "two-step-workspace" and launcher = work / "two-step-launcher" in
   let layer = workspace / "foundation" in
   let package = layer / "synthetic" in
   let store_dir = work / "store" and scratch_dir = work / "two-step-scratch" in
   List.iter (fun dir -> Unix.mkdir dir 0o700) [workspace; layer; package];
-  new_file (package / "build.sexp") {|(build-language 2)
+  new_file (package / "build.sexp") {|(build-language 3)
 (project "synthetic" #:product "synthetic")
-(two-step "good" #:visibility 'project #:outcome "success")
-(two-step "bad" #:visibility 'project #:outcome "failure")
+(two-step "good" #:outcome "success")
+(two-step "bad" #:outcome "failure")
 |};
   new_file launcher {|#!/bin/sh
 set -eu
@@ -654,7 +654,7 @@ esac
           let run label =
              Plan.with_inputs registry backends cfg workspace None [label] (fun ~check ~labels:_ tools _ nodes ->
                  let node = List.hd nodes in
-                 let recipe, inputs, mounts = Plan.prepare ~libraries:Map.empty node in
+                 let recipe, inputs, mounts = Plan.prepare_with_tools tools node in
                  let stage = List.hd (fst (static_recipe recipe)) in
                  let launcher, action, _ = Option.get (Plan.resolve cfg ~scratch_root:scratch_dir tools Graph.hash
                      node inputs mounts Map.empty Map.empty stage) in
@@ -736,13 +736,13 @@ let synthetic_discovery work =
   let report_spec = spec "report" and answer = spec "answer" in
   let exports _ ~sources:_ = [answer] in
   let select _ : Rule.selection =
-    {toolchain = Some ("discovery-script", "test-platform"); sources = []; dependencies = []} in
+    {sources = []; dependencies = []} in
   let check _ ~sources:_ ~dependencies:_ = Ok () in
   let action id argv consumed spec : Rule.action =
     let step : Action.step = {program = Launcher; argv; cwd = "work"; stdin = Null; stdout = "stdout"; stderr = "stderr"} in
     {id; trace_name = id; source_paths = []; consumed; operation = {steps = [step]; outputs = [spec, Stdout 0]}}
   in
-  let recipe _ ~libraries:_ ~sources:_ ~dependencies:_ ~exports:_ =
+  let recipe _ ~platform:_ ~libraries:_ ~sources:_ ~dependencies:_ ~exports:_ =
     let first = action "scan" [[Literal "scan"]] [] report_spec in
     let next = action "use" [[Literal "use"]; [Input_path "work/report"]]
         [Rule.Produced ("work/report", ("scan", report_spec.name))] answer in
@@ -750,7 +750,8 @@ let synthetic_discovery work =
       | "known\n" -> Ok (Rule.static [next] [Rule.Output ("use", answer.name)])
       | _ -> Error "unexpected synthetic report")
   in
-  let backend : Rule.t = {schemas; select; exports; check; recipe; forward = (fun _ _ -> false)} in
+  let backend : Rule.t =
+    {schemas; toolchain = Some "discovery-script"; select; exports; check; recipe; forward = (fun _ _ -> false)} in
   let registry, backends = checked (Rule.register [backend]) in
   let workspace = work / "discover-workspace" and launcher = work / "discover-launcher" in
   let layer = workspace / "foundation" in
@@ -758,9 +759,9 @@ let synthetic_discovery work =
   let store_dir = work / "store" and scratch_dir = work / "discover-scratch" in
   let traces = work / "discover-traces" and label = "discover:test" in
   List.iter (fun dir -> Unix.mkdir dir 0o700) [workspace; layer; package; traces];
-  new_file (package / "build.sexp") {|(build-language 2)
+  new_file (package / "build.sexp") {|(build-language 3)
 (project "discover" #:product "discover")
-(discover-file "test" #:visibility 'project)
+(discover-file "test")
 |};
   new_file launcher {|#!/bin/sh
 set -eu
@@ -852,7 +853,7 @@ let ocaml_graph manifest first edited =
   assert (graph (raw ^ "work/not-selected.ml:\n") =
           Error "malformed OCaml report: unexpected source \"work/not-selected.ml\"");
   report "PASS hand-written OCaml source graph agrees with the discovery reports";
-  let recipe = ocaml.recipe library ~libraries ~sources ~dependencies ~exports:(ocaml.exports library ~sources) in
+  let recipe = ocaml.recipe library ~platform:(Some "x86_64-unknown-linux-gnu") ~libraries ~sources ~dependencies ~exports:(ocaml.exports library ~sources) in
   let actions, _ = match recipe with
     | Rule.Discover (_, _, expand) -> checked (expand raw) |> static_recipe
     | _ -> failwith "expected OCaml discovery before compilation" in
@@ -879,13 +880,13 @@ let ocaml_graph manifest first edited =
 let c_abi_rule () =
   let c = C_rules.backend in
   let registry, _ = checked (Rule.register [c]) in
-  let target = interpret registry {|(build-language 2)
+  let target = interpret registry {|(build-language 3)
 (project "p" #:product "p")
-(c-test "caller" #:visibility 'project #:toolchain 'c #:platform "x86_64-unknown-linux-gnu"
+(c-test "caller"
   #:srcs '("caller.c") #:flags '() #:links '(":header" ":archive") #:c-link-flags '())
 |} |> only_target in
   let sources = ["compile", ["caller.c"]] in
-  assert ((c.select target).toolchain = Some ("c", "x86_64-unknown-linux-gnu"));
+  assert (c.toolchain = Some "c");
   let dependency producer name kind : Rule.dependency =
     let spec : Artifact.spec = {name; kind; role = "abi"; abi = Some "c"; executable = false} in
     {producer; spec; relation = Direct;
@@ -898,7 +899,7 @@ let c_abi_rule () =
   assert (Result.is_error (c.check target ~sources
       ~dependencies:[dependency "p:wrong" "libapi.cmxa" (Specific ("ocaml", "cmxa"))]));
   let exports = c.exports target ~sources in
-  let actions, bindings = c.recipe target ~libraries:Map.empty ~sources ~dependencies ~exports |> static_recipe in
+  let actions, bindings = c.recipe target ~platform:(Some "x86_64-unknown-linux-gnu") ~libraries:Map.empty ~sources ~dependencies ~exports |> static_recipe in
   assert (List.map (fun (action : Rule.action) -> action.id, action.trace_name, action.source_paths) actions =
           ["compile", "c-test-compile", ["caller.c"]; "run", "test-run", []]);
   assert (bindings = [Rule.Output ("run", "stderr"); Rule.Output ("run", "stdout"); Rule.Output ("compile", "test")]);

@@ -6,12 +6,12 @@ type t = {
   registry : D.registry;
   mutable project : (string * string) option;
   targets : (string, D.t) Hashtbl.t;
-  aliases : (string, string) Hashtbl.t;
+  exports : (string, D.visibility) Hashtbl.t;
 }
 
 let create registry =
-  {registry; project = None; targets = Hashtbl.create 32; aliases = Hashtbl.create 16}
-let names registry = "project" :: "alias" :: "glob" :: D.rules registry
+  {registry; project = None; targets = Hashtbl.create 32; exports = Hashtbl.create 16}
+let names registry = "project" :: "export" :: "glob" :: D.rules registry
 
 let invalid_form form = invalid ("invalid or duplicate " ^ form)
 let text budget form pred = function
@@ -65,9 +65,6 @@ let declare budget state rule keywords args =
       key.name, raw budget value) keywords in
   match D.validate ~tick:(fun () -> tick budget) state.registry ~rule ~name fields with
   | Ok target ->
-      (match Hashtbl.find_opt state.aliases name with
-       | Some target when target <> name -> duplicate "alias" name
-       | _ -> ());
       if Hashtbl.mem state.targets name then duplicate "target" name;
       Hashtbl.add state.targets name target;
       Void
@@ -83,25 +80,40 @@ let apply budget state primitive keywords args =
       let product = require_field "project" "product" keywords |> text budget "product name" Lexical.name in
       state.project <- Some (name, product);
       Void
-  | "alias", keywords, [v] ->
-      if state.project = None then invalid "project must precede every alias";
-      let name = text budget "alias name" Lexical.name v in
-      let target = require_field "alias" "target" keywords |> text budget "alias target" (fun s ->
-          String.starts_with ~prefix:":" s && String.length s <= 65 &&
+  | "export", keywords, [] ->
+      if state.project = None then invalid "project must precede every export";
+      let rec fields target visibility = function
+        | [] -> target, visibility
+        | ((key : Syntax.keyword), value) :: rest ->
+            tick budget;
+            match key.name with
+            | "target" when target = None -> fields (Some value) visibility rest
+            | "visibility" when visibility = None -> fields target (Some value) rest
+            | "target" | "visibility" -> invalid ~position:key.position ("duplicate keyword: #:" ^ key.name)
+            | _ -> invalid ~position:key.position ("unknown keyword: #:" ^ key.name)
+      in
+      let required name = function Some value -> value | None -> invalid ("export: missing keyword: #:" ^ name) in
+      let target, visibility = fields None None keywords in
+      let target = required "target" target |> text budget "export target" (fun s ->
+          String.length s <= 65 && String.starts_with ~prefix:":" s &&
           Lexical.name (String.sub s 1 (String.length s - 1))) in
       let target = String.sub target 1 (String.length target - 1) in
-      if Hashtbl.mem state.aliases name || (name <> target && Hashtbl.mem state.targets name) then
-        duplicate "alias" name;
-      Hashtbl.add state.aliases name target;
+      let visibility = match required "visibility" visibility with
+        | Symbol "product" -> D.Product
+        | Symbol "public" -> D.Public
+        | value -> no_globs budget value; invalid "export: visibility must be 'product or 'public" in
+      if Hashtbl.mem state.exports target then duplicate "export" target;
+      Hashtbl.add state.exports target visibility;
       Void
   | "glob", [], [v] -> Glob (text budget "glob pattern" Lexical.pattern v)
-  | ("glob" | "project" | "alias"), _, _ -> invalid_form primitive
+  | ("glob" | "project" | "export"), _, _ -> invalid_form primitive
   | _ -> declare budget state primitive keywords args
 
 let finish budget state =
   let name, product = match state.project with Some p -> p | None -> invalid "missing project declaration" in
   let targets = Hashtbl.fold (fun _ target acc -> tick budget; target :: acc) state.targets [] in
-  let aliases = Hashtbl.fold (fun name target acc -> tick budget; (name, target) :: acc) state.aliases [] in
-  match D.project ~tick:(fun () -> tick budget) ~name ~product ~aliases targets with
+  let exports = Hashtbl.fold (fun name visibility acc -> tick budget; (name, visibility) :: acc) state.exports [] in
+  match D.project ~tick:(fun () -> tick budget) ~name ~product ~exports targets with
   | Ok project -> project
+  | Error {category = D.Unknown_target; message; _} -> fail "graph" message
   | Error error -> invalid error.message

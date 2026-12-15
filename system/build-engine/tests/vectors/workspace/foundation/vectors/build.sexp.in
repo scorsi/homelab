@@ -1,11 +1,8 @@
-(build-language 2)
+(build-language 3)
 ; Known-answer vectors for the action encoding. Keep in sync with expected.tsv.
 (project "vectors" #:product "vectors")
 
 (rust-library "lib"
-  #:visibility 'project
-  #:toolchain 'rust
-  #:platform "x86_64-unknown-linux-gnu"
   #:edition "2024"
   #:features '()
   #:cfgs '()
@@ -17,9 +14,6 @@
   #:links '())
 
 (rust-staticlib "stat"
-  #:visibility 'project
-  #:toolchain 'rust
-  #:platform "x86_64-unknown-linux-gnu"
   #:edition "2024"
   #:features '()
   #:cfgs '()
@@ -31,9 +25,6 @@
   #:links '(":lib"))
 
 (rust-staticlib "native"
-  #:visibility 'project
-  #:toolchain 'rust
-  #:platform "x86_64-unknown-linux-gnu"
   #:edition "2024"
   #:features '()
   #:cfgs '()
@@ -45,9 +36,6 @@
   #:links '())
 
 (rust-binary "app"
-  #:visibility 'public
-  #:toolchain 'rust
-  #:platform "x86_64-unknown-linux-gnu"
   #:edition "2024"
   #:features '()
   #:cfgs '()
@@ -60,9 +48,6 @@
   #:output "app")
 
 (rust-test "check"
-  #:visibility 'project
-  #:toolchain 'rust
-  #:platform "x86_64-unknown-linux-gnu"
   #:edition "2021"
   #:features '()
   #:cfgs '()

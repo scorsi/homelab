@@ -1,33 +1,28 @@
-(build-language 2)
+(build-language 3)
 (project "crate-chain" #:product "crate-chain")
 
 (rust-library "a"
-  #:visibility 'project #:toolchain 'rust #:platform "x86_64-unknown-linux-gnu"
   #:edition "2018" #:optimize "0" #:crate "a" #:flags '()
   #:features '("x") #:cfgs '("special" "mode=\"fixture\"")
   #:root "a.rs" #:srcs '("a.rs") #:links '())
 
 (rust-library "b"
-  #:visibility 'project #:toolchain 'rust #:platform "x86_64-unknown-linux-gnu"
   #:edition "2021" #:optimize "0" #:crate "b" #:flags '()
   #:features '() #:cfgs '()
   #:root "b.rs" #:srcs '("b.rs") #:links '(":a"))
 
 (rust-library "c"
-  #:visibility 'project #:toolchain 'rust #:platform "x86_64-unknown-linux-gnu"
   #:edition "2024" #:optimize "0" #:crate "c" #:flags '()
   #:features '() #:cfgs '()
   #:root "c.rs" #:srcs '("c.rs") #:links '(":b"))
 
 (rust-binary "app"
-  #:visibility 'project #:toolchain 'rust #:platform "x86_64-unknown-linux-gnu"
   #:edition "2024" #:optimize "0" #:crate "app" #:flags '()
   #:features '() #:cfgs '()
   #:root "app.rs" #:srcs '("app.rs") #:links '(":c") #:output "app")
 
 (rust-test "test"
   #:run-srcs '()
-  #:visibility 'project #:toolchain 'rust #:platform "x86_64-unknown-linux-gnu"
   #:edition "2024" #:optimize "0" #:crate "c" #:flags '()
   #:features '() #:cfgs '()
   #:root "c.rs" #:srcs '("c.rs") #:links '(":b"))

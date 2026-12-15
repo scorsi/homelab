@@ -1,10 +1,7 @@
-(build-language 2)
+(build-language 3)
 (project "build-cli" #:product "build")
 
 (ocaml-binary "hlab-build"
-  #:visibility 'public
-  #:toolchain 'ocaml
-  #:platform "x86_64-unknown-linux-gnu"
   #:output "hlab-build"
   #:distribution 'relocatable
   #:srcs (list (glob "src/*.ml") (glob "src/*.mli"))

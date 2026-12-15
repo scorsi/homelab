@@ -1,13 +1,11 @@
-(build-language 2)
+(build-language 3)
 (project "ocaml-witness" #:product "ocaml-witness")
 
-(ocaml-library "library" #:visibility 'project
-  #:toolchain 'ocaml #:platform "x86_64-unknown-linux-gnu"
+(ocaml-library "library"
   #:archive "library"
   #:srcs '("a.mli" "a.ml" "b.ml" "c.ml" "internal/types.ml")
   #:c-stubs '() #:c-flags '()
   #:links '(":peer") #:flags '() #:stdlib-libraries '("unix"))
-(ocaml-library "peer" #:visibility 'project
-  #:toolchain 'ocaml #:platform "x86_64-unknown-linux-gnu"
+(ocaml-library "peer"
   #:archive "peer"
   #:srcs '("peer.ml") #:links '() #:flags '() #:stdlib-libraries '() #:c-stubs '() #:c-flags '())

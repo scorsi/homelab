@@ -10,7 +10,7 @@ let paths target =
   List.sort (fun a b -> String.compare (Filename.basename a) (Filename.basename b)) (get target srcs)
 
 let select target : Rule.selection =
-  {toolchain = None; sources = ["files", List.map (fun p -> Path p) (paths target)]; dependencies = []}
+  {sources = ["files", List.map (fun p -> Path p) (paths target)]; dependencies = []}
 
 let exports target ~sources:_ =
   let kind, abi = match get target kind with
@@ -23,7 +23,7 @@ let exports target ~sources:_ =
 let check _ ~sources ~dependencies:_ =
   if List.assoc "files" sources = [] then Error "files requires at least one source" else Ok ()
 
-let recipe target ~libraries:_ ~sources:_ ~dependencies:_ ~exports:_ =
+let recipe target ~platform:_ ~libraries:_ ~sources:_ ~dependencies:_ ~exports:_ =
   Rule.static [] (List.map (fun path -> Rule.Source path) (paths target))
 
-let backend : Rule.t = {schemas; select; exports; forward = (fun _ _ -> false); check; recipe}
+let backend : Rule.t = {schemas; toolchain = None; select; exports; forward = (fun _ _ -> false); check; recipe}

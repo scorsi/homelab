@@ -4,8 +4,6 @@ type kind = Library | Staticlib | Binary | Test
 
 let command = function Library -> "rlib" | Staticlib -> "staticlib" | Binary -> "bin" | Test -> "test"
 
-let toolchain = field "toolchain" (Symbol Token)
-let platform = field "platform" (Text Token)
 let edition = field "edition" (Text (Enum ["2015"; "2018"; "2021"; "2024"]))
 let optimize = field "optimize" (Text (Enum ["0"; "1"; "2"; "3"; "s"; "z"]))
 let crate =
@@ -36,7 +34,7 @@ let bindings =
    "rust-binary", Binary; "rust-test", Test]
 
 let schemas =
-  let fields = [Field toolchain; Field platform; Field edition; Field optimize;
+  let fields = [Field edition; Field optimize;
                 Field crate; Field flags; Field features; Field cfgs; Field root; Field srcs; Field links] in
   List.map (fun (rule, kind) ->
       schema ~rule (match kind with Binary -> Field output :: fields
@@ -48,8 +46,7 @@ let rlib = Artifact.Specific ("rust", "rlib")
 let c_abi = Some "c"
 
 let select target : Rule.selection =
-  {toolchain = Some (get target toolchain, get target platform);
-   sources = ("compile", get target srcs) ::
+  {sources = ("compile", get target srcs) ::
      (if kind target = Test then ["run", get target run_srcs] else []);
    dependencies = get target links}
 
@@ -115,7 +112,7 @@ let link_arguments consumed =
   let dirs = Common.Set.elements dirs |> List.concat_map (fun dir -> List.map literal ["-L"; "dependency=" ^ dir]) in
   externs @ dirs @ List.rev archives
 
-let recipe target ~libraries:_ ~sources ~dependencies ~exports =
+let recipe target ~platform ~libraries:_ ~sources ~dependencies ~exports =
   let open Action in
   let kind = kind target in
   let out name = "out/" ^ name in
@@ -128,7 +125,7 @@ let recipe target ~libraries:_ ~sources ~dependencies ~exports =
         let spec : Artifact.spec = List.hd exports in spec, File (out spec.name), "--crate-type=" ^ command kind
   in
   let settings = ["--edition=" ^ get target edition; "--crate-name=" ^ get target crate; crate_type;
-                  "--target=" ^ get target platform; "-Copt-level=" ^ get target optimize] in
+                  "--target=" ^ Option.get platform; "-Copt-level=" ^ get target optimize] in
   let argv = List.map literal (settings @ get target flags @ cfg_arguments target) @
              link_arguments dependencies @ [[Input_path (work (get target root))]; literal "-o"; [Output_name spec.name]] in
   let compile_step = {program = Launcher; argv; cwd = "work"; stdin = Null; stdout = "stdout"; stderr = "stderr"} in
@@ -151,4 +148,4 @@ let recipe target ~libraries:_ ~sources ~dependencies ~exports =
       Rule.static [compile; run] (List.map (fun (spec : Artifact.spec) -> Rule.Output (run.id, spec.name)) exports)
   | Library | Staticlib | Binary -> Rule.static [compile] [Rule.Output (compile.id, spec.name)]
 
-let backend : Rule.t = {schemas; select; exports; forward; check; recipe}
+let backend : Rule.t = {schemas; toolchain = Some "rust"; select; exports; forward; check; recipe}
