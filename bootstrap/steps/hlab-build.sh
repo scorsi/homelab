@@ -42,10 +42,12 @@ EOF
 
     lang=$repo/system/build-lang/src
     rust_rules=$repo/system/build-rules-rust/src
+    c_rules=$repo/system/build-rules-c/src
     ocaml_rules=$repo/system/build-rules-ocaml/src
     cli=$repo/system/build-cli/src
     cp "$project/src/"*.ml "$project/src/"*.mli "$lang/"*.ml "$lang/"*.mli \
         "$rust_rules/"*.ml "$rust_rules/"*.mli "$ocaml_rules/"*.ml "$ocaml_rules/"*.mli \
+        "$c_rules/"*.ml "$c_rules/"*.mli \
         "$cli/"*.ml .
     "$zig" cc -target "$GLIBC_TARGET" -O2 -Wall -Wextra -Werror \
         "-I$ocaml_where" "-I$repo/foundation/content-addressed-store/include" \
