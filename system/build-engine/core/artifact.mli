@@ -3,6 +3,9 @@ type kind = Executable | Static_archive | Log | Specific of string * string
 val c_header : kind
 (** [Specific ("c", "header")], independent of the producing backend. *)
 
+val c_object : kind
+(** [Specific ("c", "object")], a native object with the C ABI. *)
+
 (** The backend's promise. [name] is a file name; [role] describes how the
     artifact is consumed (for example, as a named library). *)
 type spec = {

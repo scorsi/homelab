@@ -2,7 +2,7 @@ open Common
 open Arguments
 
 let run_configured args get =
-  let registry, backends = match Rule.register [Files_rules.backend; Rust_rules.backend; Ocaml_rules.backend] with
+  let registry, backends = match Rule.register [Files_rules.backend; Rust_rules.backend; C_rules.backend; Ocaml_rules.backend] with
     | Ok registries -> registries
     | Error message -> fail "graph" "%s" message
   in
