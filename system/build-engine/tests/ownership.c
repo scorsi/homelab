@@ -7,7 +7,9 @@
 static int stores;
 static hlab_cas_error *owned_error;
 static int fail_next_blake3;
+static int incompatible_abi;
 
+uint32_t __real_hlab_cas_abi_version(void);
 int32_t __real_hlab_cas_store_create(const uint8_t *, size_t, uint32_t, const uint8_t *, size_t,
                                    const uint8_t *, size_t, hlab_cas_error **);
 int32_t __real_hlab_cas_store_open(const uint8_t *, size_t, hlab_cas_store **, hlab_cas_error **);
@@ -31,14 +33,20 @@ static int32_t record(int32_t status, hlab_cas_error **error) {
     return status;
 }
 
+uint32_t __wrap_hlab_cas_abi_version(void) {
+    return incompatible_abi ? 0 : __real_hlab_cas_abi_version();
+}
+
 int32_t __wrap_hlab_cas_store_create(const uint8_t *path, size_t size, uint32_t version,
                                    const uint8_t *algorithm, size_t algorithm_len,
                                    const uint8_t *encoding, size_t encoding_len, hlab_cas_error **error) {
+    assert(!incompatible_abi);
     return record(__real_hlab_cas_store_create(path, size, version, algorithm, algorithm_len,
                                               encoding, encoding_len, error), error);
 }
 
 int32_t __wrap_hlab_cas_store_open(const uint8_t *path, size_t size, hlab_cas_store **store, hlab_cas_error **error) {
+    assert(!incompatible_abi);
     int32_t status = record(__real_hlab_cas_store_open(path, size, store, error), error);
     if (status == HLAB_CAS_OK) {
         assert(*store && stores == 0);
@@ -60,6 +68,7 @@ void __wrap_hlab_cas_error_free(hlab_cas_error *error) {
 }
 
 int32_t __wrap_hlab_cas_blake3(const uint8_t *data, size_t size, uint8_t *digest, hlab_cas_error **error) {
+    assert(!incompatible_abi);
     if (fail_next_blake3) {
         fail_next_blake3 = 0;
         /* Get a real owned error from a rejected ABI call without writing to digest. */
@@ -72,6 +81,7 @@ int32_t __wrap_hlab_cas_blake3(const uint8_t *data, size_t size, uint8_t *digest
 }
 
 int32_t __wrap_hlab_cas_hash_file(const uint8_t *path, size_t size, uint8_t *ref, hlab_cas_error **error) {
+    assert(!incompatible_abi);
     return record(__real_hlab_cas_hash_file(path, size, ref, error), error);
 }
 
@@ -101,5 +111,11 @@ CAMLprim value dn_test_fail_next_blake3(value unit) {
 
 CAMLprim value dn_test_ownership(value open) {
     assert(stores == Bool_val(open) && !owned_error && !fail_next_blake3);
+    return Val_unit;
+}
+
+CAMLprim value dn_test_incompatible_abi(value enabled) {
+    assert(!stores && !owned_error);
+    incompatible_abi = Bool_val(enabled);
     return Val_unit;
 }

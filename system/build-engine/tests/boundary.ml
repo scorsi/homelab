@@ -2,6 +2,7 @@ open Common
 
 external ownership : bool -> unit = "dn_test_ownership"
 external fail_next_blake3 : unit -> unit = "dn_test_fail_next_blake3"
+external incompatible_abi : bool -> unit = "dn_test_incompatible_abi"
 
 let checked = function Ok x -> x | Error message -> failwith message
 let rust = Rust_rules.backend
@@ -87,6 +88,21 @@ let boundary work launcher path =
   ownership false;
   let created = work / "created-store" in
   let create layout_version = Store.create created ~layout_version ~algorithm:"b3" ~encoding:"none" in
+  let expect_abi_mismatch operation =
+    match Store.call operation with
+    | exception Error ("execution", msg) ->
+        assert (String.starts_with ~prefix:"store ABI version mismatch: expected " msg);
+        assert (String.ends_with ~suffix:", got 0" msg)
+    | _ -> failwith "expected the incompatible store ABI to be refused"
+  in
+  incompatible_abi true;
+  expect_abi_mismatch (fun () -> Store.blake3 "test");
+  expect_abi_mismatch (fun () -> Store.hash_file good);
+  expect_abi_mismatch (fun () -> create 1l);
+  expect_abi_mismatch (fun () -> Store.with_store created (fun _ -> ()));
+  incompatible_abi false;
+  assert (not (Sys.file_exists created));
+  report "PASS incompatible store ABI refuses operations";
   expect_store_error (fun () -> create 2l);
   ownership false;
   create 1l;

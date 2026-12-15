@@ -62,7 +62,7 @@
             ":platform-stubs" ":store-stubs" ":ownership" "content-addressed-store:archive")
   #:stdlib-libraries '("unix")
   #:c-link-flags '("-lunwind" "-lutil" "-lrt" "-pthread" "-lm" "-ldl")
-  #:wrap-symbols '("hlab_cas_store_create" "hlab_cas_store_open" "hlab_cas_store_close"
+  #:wrap-symbols '("hlab_cas_abi_version" "hlab_cas_store_create" "hlab_cas_store_open" "hlab_cas_store_close"
                   "hlab_cas_hash_file" "hlab_cas_put_file" "hlab_cas_contains"
                   "hlab_cas_materialize_blob" "hlab_cas_error_free" "hlab_cas_blake3")
   #:run-srcs (list "tests/fixtures/ocaml-discovery.sexp.in" "tests/vectors/config.in"

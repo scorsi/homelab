@@ -86,7 +86,7 @@ case "$mode" in
             "-I$ocaml_where" "-I$repo/foundation/content-addressed-store/include" \
             -c "$here/tests/ownership.c" -o ownership.o
         set -- "$@" boundary.ml ownership.o \
-            -ccopt -Wl,--wrap=hlab_cas_store_create \
+            -ccopt -Wl,--wrap=hlab_cas_abi_version -ccopt -Wl,--wrap=hlab_cas_store_create \
             -ccopt -Wl,--wrap=hlab_cas_store_open -ccopt -Wl,--wrap=hlab_cas_store_close \
             -ccopt -Wl,--wrap=hlab_cas_hash_file -ccopt -Wl,--wrap=hlab_cas_put_file \
             -ccopt -Wl,--wrap=hlab_cas_contains -ccopt -Wl,--wrap=hlab_cas_materialize_blob \
