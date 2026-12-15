@@ -32,7 +32,7 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, BUILD-ADR-0002]
   Every other identifier is rejected: a build file has no I/O, clock, randomness, access to other
   files or access to the build engine's interfaces.
 - Build files produce declarations, nothing else. Each project's build file declares its product
-  membership, aliases and target visibility as specified by
+  membership and its exports with their visibility, as specified by
   [HOMELAB-ADR-0003](./HOMELAB-ADR-0003-project-model-identity-and-visibility.md).
 - One schema validates declarations both in the language and when decoding a declaration bundle.
 - Each evaluation requires explicit time and memory limits, supplied directly or by reference to a
