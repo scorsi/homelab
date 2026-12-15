@@ -1,6 +1,6 @@
 # Rule backends
 
-The CLI explicitly registers the Rust and `files` backends. The same list supplies
+The CLI explicitly registers the Rust, OCaml and `files` backends. The same list supplies
 the declaration schemas for evaluation and bundle decoding, and the rule dispatch table for graph
 resolution. Backends are not discovered at runtime.
 
@@ -47,9 +47,11 @@ artifact's role (a leaf component for consumed artifacts) and name, not the prod
 Backends can get the mount file and directory for command arguments but do not infer artifact
 semantics from them.
 
-It returns an ordered recipe of actions and maps each promised export, in order, to an action
-output or a selected source path. An actionless recipe requires no toolchain; a recipe with
-actions requires one. Each action selects sources and consumed slots and supplies an operation: ordered steps
+It returns ordered stages: `Emit` adds ordinary actions, `Finish` maps each promised export,
+in order, to an action output or a selected source path, and `Discover` emits one action and
+suspends planning for the target until its named report output has been read. An actionless recipe
+requires no toolchain; a recipe with actions requires one. Each action selects sources and consumed
+slots and supplies an operation: ordered steps
 with explicit programs, arguments, working directories and streams, plus specs and locations for
 its outputs. The backend supplies no encoder or content identities. The planner resolves slots
 from dependencies and from validated earlier actions of the same target before closing the
@@ -63,5 +65,30 @@ restoring `--out`; neither case creates an action or index entry for the source 
 
 Lookup, execution, validation and index publication are separate for each action. Rust tests
 compile an internal executable then run it by its blob reference; only the run's logs are exported.
-Later, a discovery stage could read a validated output to expand the remainder of a recipe.
-There is no discovery or dynamic action expansion in this contract.
+A discovery action follows the same path through the index and executor. The planner materializes
+the verified report blob outside the action directory and passes at most 1 MiB of bytes to the
+backend's pure continuation. The planner checks the same action and export contracts after expansion.
+An invalid report is an error on either path: even an indexed, valid CAS artifact can be rejected by
+the continuation. Expansion can add actions of the same target, but cannot select new workspace
+inputs or add target edges. `plan` does not run discovery; see its
+[assumption interface](cli.md#other-commands).
+
+## OCaml discovery
+
+`ocaml-library` invokes the pinned `ocamlopt -depend -modules` with each selected path, relative to
+the action directory and prefixed by `work/`. The report is its captured stdout, a cacheable
+internal artifact. This is a syntactic scan of the declared sources only. A source edit that leaves
+module names unchanged can change the action's key without changing the report's blob.
+
+The backend requires exactly one record per source. It resolves a module name to the target's
+declared `.mli`, or its `.ml` when no separate interface is declared. Each implementation also
+requires its own explicit interface. The backend rejects duplicate unit definitions, names not
+supplied by the target, its declared standard library or an explicit link, and cycles in this
+source graph (the error shows a cycle). Standard library names are an explicit
+[`#:stdlib` list](language.md#declaration-forms), not a directory scan at plan time. Linked module
+names come from the dependencies' typed artifact roles.
+
+This rule currently stops at discovery. It exposes the graph in dependency order through the
+backend interface and temporarily exports the source defining each interface. It does not produce
+compiled interfaces, objects or archives yet. The source graph is not a native compilation graph:
+it does not express `.cmx` optimisation inputs or native link order.

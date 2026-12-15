@@ -1,0 +1,7 @@
+val backend : Rule.t
+
+(** The source-level graph accepted by discovery: prerequisites sorted by
+    path, sources in dependency order. Local consumers use the source defining
+    the interface, and implementations also depend on their explicit interface. *)
+val dependency_graph : Declaration.t -> sources:(string * string list) list ->
+  dependencies:Rule.dependency list -> string -> ((string * string list) list, string) result

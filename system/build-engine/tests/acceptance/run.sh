@@ -8,7 +8,7 @@ repo=$(CDPATH= cd -- "$here/../../../.." && pwd -P)
 . "$repo/bootstrap/tools/shell-quote.sh"
 engine=$1 rustc=$2 run=$3 store_tool=$4
 shift 4
-for tool in "$engine" "$rustc" "$store_tool" "$run/zig/run.sh"; do
+for tool in "$engine" "$rustc" "$store_tool" "$run/zig/run.sh" "$run/ocaml/run.sh"; do
     case "$tool" in /*) [ -x "$tool" ] || { echo "not executable: $tool" >&2; exit 2; };;
         *) echo "absolute path required: $tool" >&2; exit 2;; esac
 done
@@ -44,8 +44,9 @@ printf '#!/bin/sh\n# runner b\necho launch >> %s\nexec %s "$@"\n' "$launches_wor
 mkdir "$root/observe"
 {
     printf '#!/bin/sh\nfor arg do\n'
-    printf '    if [ "$arg" = %s ]; then echo launch >> %s; break; fi\n' \
-        "$(shell_quote "$run/rust/distribution/bin/rustc")" "$launches_word"
+    printf '    case "$arg" in %s|%s) echo launch >> %s; break;; esac\n' \
+        "$(shell_quote "$run/rust/distribution/bin/rustc")" \
+        "$(shell_quote "$run/ocaml/distribution/ocamlopt.opt")" "$launches_word"
     printf 'done\nexec %s "$@"\n' "$(shell_quote "$basepath/env")"
 } > "$root/observe/env"
 # Independent reproductions use the same toolchain without being counted.
@@ -179,21 +180,24 @@ reproduce_with() (
 action_env() { env -i "PATH=$(sed -n 's/^environment PATH //p' "$c/config")" LC_ALL=C "$@"; }
 
 # The v1 index entry (not the action encoding) contains the private artifact.
-# Read it independently; the oracle never takes the executable from scratch.
-test_executable() {
+# Read it independently; the oracle never takes the output from scratch.
+indexed_output() {
     k=$1
     perl -e '
         use strict; use warnings;
         binmode STDIN;
-        read STDIN, my $entry, 125;
+        my ($want_key, $want_name, $want_exec) = @ARGV;
+        my $n = length($want_name);
+        read STDIN, my $entry, 121 + $n;
         my ($header, $key, $count, $len, $name, $exec, $kind, $size, $algo, $digest) =
-            unpack "a6 H64 V V a4 C C Q< C H64", $entry;
-        die "not a test compile entry" unless length($entry) == 125 &&
-            $header eq "HBLD\x04\x01" && $key eq $ARGV[0] && $count == 1 &&
-            $len == 4 && $name eq "test" && $exec == 1 && $kind == 1 && $algo == 1;
+            unpack "a6 H64 V V a$n C C Q< C H64", $entry;
+        die "not the expected single-output entry" unless length($entry) == 121 + $n &&
+            $header eq "HBLD\x04\x01" && $key eq $want_key && $count == 1 &&
+            $len == $n && $name eq $want_name && $exec == $want_exec && $kind == 1 && $algo == 1;
         print "blob,$size,b3:$digest\n";
-    ' "$k" < "$c/index/entries/$(echo "$k" | cut -c1-2)/$k"
+    ' "$@" < "$c/index/entries/$(echo "$k" | cut -c1-2)/$k"
 }
+test_executable() { indexed_output "$1" test 1; }
 
 # The independent compile left ../test under precisely the same absolute cwd
 # and with the same argv[0]. A run gets only declared runtime files, not sources.
@@ -1734,7 +1738,122 @@ case_catalog_errors() {
     done
 }
 
-all='vectors store exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors'
+case_ocaml_discovery() {
+    start ocaml-discovery ocaml-discovery
+    config "$c/config" "$run"
+    printf 'toolchain-root ocaml %s\n' "$run" >> "$c/config"
+    cp "$repo/toolchains.sexp" "$c/ws/toolchains.sexp"
+    mkdir "$c/ws/bootstrap" "$c/oracle"
+    cp -R "$repo/bootstrap/pins" "$c/ws/bootstrap/"
+    package=$c/ws/system/ocaml-witness
+    label=ocaml-witness:library
+    peer=ocaml-witness:peer
+    cp -R "$package" "$c/oracle/work"
+    (
+        cd "$c/oracle"
+        "$run/ocaml/run.sh" -depend -modules work/a.ml work/a.mli work/b.ml work/c.ml work/internal/types.ml
+    ) > "$c/oracle/report"
+    # Parse the independent compiler invocation without using the OCaml backend.
+    perl -ne '
+        m{^work/(\S+?):(.*)$} or die "expected a dependency record";
+        print join(" ", $1, sort grep { length } split /\s+/, $2), "\n";
+    ' "$c/oracle/report" | LC_ALL=C sort > "$c/oracle/normalized"
+    cat > "$c/expected-names" <<'EOF'
+a.ml Types
+a.mli Types
+b.ml A Peer
+c.ml B List Unix
+internal/types.ml
+EOF
+    check 'independent parser sees the hand-written module names' same "$c/expected-names" "$c/oracle/normalized"
+
+    before=$(wc -l < "$launches")
+    engine pending plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --emit-actions "$c/pending.actions" "$label"
+    check 'offline plan succeeds without invoking the compiler' status pending 0
+    check 'offline plan does not invoke the compiler' test "$(wc -l < "$launches")" = "$before"
+    check 'offline plan reports pending discovery' line pending "pending $label discover"
+    build cold "$label"
+    check 'cold build succeeds and runs both discoveries' status cold 0
+    check 'cold build makes exactly two discovery requests' nreq cold 2
+    k=$(key cold executed "$label" discover)
+    peer_key=$(key cold executed "$peer" discover)
+    check 'offline plan and build compute the same discovery key' test "$k" = "$(key pending action "$label" discover)"
+    ref=$(indexed_output "$k" modules.dep 0)
+    peer_ref=$(indexed_output "$peer_key" modules.dep 0)
+    "$store_tool" read "$c/store" "$ref" > "$c/cached-report"
+    check 'independent pinned invocation matches the cached report byte for byte' same "$c/oracle/report" "$c/cached-report"
+    check 'discovery report is internal' test ! -e "$c/cold.outdir/ocaml-witness/library/modules.dep"
+
+    build warm "$label"
+    check 'warm build succeeds with no request' status warm 0
+    check 'warm build requests nothing' nreq warm 0
+    check 'warm build hits the same key' test "$k" = "$(key warm hit "$label" discover)"
+    before=$(wc -l < "$launches")
+    engine assumed plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --store "$c/store" --assume-report "$label" discover "$ref" --assume-report "$peer" discover "$peer_ref" \
+        --emit-actions "$c/assumed.actions" "$label"
+    check 'offline plan expands explicitly assumed reports' status assumed 0
+    check 'assumed reports leave no pending stages' test "$(grep -c '^pending ' "$c/assumed.out" || true)" = 0
+    check 'assumed plan does not invoke the compiler' test "$(wc -l < "$launches")" = "$before"
+
+    sed -i 's/let x = 1/let x = 17/' "$package/a.ml"
+    build body "$label"
+    check 'body edit succeeds' status body 0
+    check 'body edit reruns discovery once' nreq body 1
+    body_key=$(key body executed "$label" discover)
+    check 'body edit changes the discovery key' test "$k" != "$body_key"
+    check 'body edit yields the same report reference' test "$ref" = "$(indexed_output "$body_key" modules.dep 0)"
+
+    # Install a validly checksummed entry and a valid CAS blob whose report is
+    # incomplete. The engine must not treat a cache hit as a validation bypass.
+    sed '/^work\/c\.ml:/d' "$c/cached-report" > "$c/incomplete"
+    bad_ref=$("$store_tool" put-blob "$c/store" "$c/incomplete")
+    perl -e '
+        my ($key, $size, $digest) = @ARGV;
+        print pack("a6 H64 V V a11 C C Q< C H64", "HBLD\x04\x01", $key, 1, 11,
+                   "modules.dep", 0, 1, $size, 1, $digest);
+    ' "$body_key" "$(wc -c < "$c/incomplete")" "${bad_ref##*b3:}" > "$c/entry-body"
+    checksum=$("$store_tool" hash-blob < "$c/entry-body")
+    entry=$c/index/entries/$(echo "$body_key" | cut -c1-2)/$body_key
+    cat "$c/entry-body" > "$entry"
+    perl -e 'print pack("H64", $ARGV[0])' "${checksum#b3:}" >> "$entry"
+    build malformed "$label"
+    check 'malformed cached report fails without rerunning the action' status malformed 1
+    check 'malformed hit does not request any action' nreq malformed 0
+    check 'malformed hit names the missing record' \
+        grep -qx "error discovery $label discover/modules.dep: malformed OCaml report: missing record for c.ml" "$c/malformed.err"
+    check 'malformed hit does not restore outputs' noout malformed
+
+    engine oversized plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --store "$c/store" --assume-report "$label" discover "blob,18446744073709551615,${ref##*,}" \
+        --assume-report "$peer" discover "$peer_ref" --emit-actions "$c/oversized.actions" "$label"
+    check 'oversized unsigned size is rejected before materializing the report' \
+        grep -qx "error discovery $label discover/modules.dep: report exceeds 1 MiB" "$c/oversized.err"
+    check 'oversized report does not emit a plan' test ! -e "$c/oversized.actions"
+
+    cp "$package/c.ml" "$c/c-original"
+    printf 'let invalid = Unknown_module.x\n' >> "$package/c.ml"
+    build unknown "$label"
+    check 'unknown module rejects executed discovery' status unknown 1
+    check 'unknown module names its source and name' \
+        grep -qx "error discovery $label discover/modules.dep: c.ml: unknown OCaml module Unknown_module" "$c/unknown.err"
+    cp "$c/c-original" "$package/c.ml"
+    printf 'let cycle () = C.use ()\n' >> "$package/b.ml"
+    build cycle "$label"
+    check 'local cycle rejects executed discovery' status cycle 1
+    check 'cycle names the dependency chain' \
+        grep -qx "error discovery $label discover/modules.dep: OCaml module dependency cycle: b.ml -> c.ml -> b.ml" "$c/cycle.err"
+
+    cp "$package/a.ml" "$package/internal/A.ml"
+    sed -i 's/"a.ml" "b.ml"/"a.ml" "internal\/A.ml" "b.ml"/' "$package/build.sexp"
+    build collision "$label"
+    check 'module-name collision is refused before execution' nreq collision 0
+    check 'collision names both declarations' \
+        grep -qx "error graph $label: OCaml module A is defined by both a and internal/A" "$c/collision.err"
+}
+
+all='vectors store exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in

@@ -804,6 +804,29 @@ let package_boundary () =
    | _ -> failwith "literal input crossed package boundary");
   report "PASS input resolver excludes nested package files from globs and rejects literal paths into them"
 
+let ocaml_graph fixture first edited =
+  let ocaml = Ocaml_rules.backend in
+  let registry, _ = checked (Rule.register [ocaml]) in
+  let project : Declaration.project = interpret registry (read (fixture / "build.sexp.in")) in
+  let target name = List.find (fun decl -> Declaration.name decl = name) project.targets in
+  let library = target "library" in
+  let sources = ["modules", ["a.ml"; "a.mli"; "b.ml"; "c.ml"; "internal/types.ml"]] in
+  let spec = List.hd (ocaml.exports (target "peer")) in
+  let producer = "ocaml-witness:peer" in
+  let dep : Rule.dependency = {slot = Rule.slot ~directory:"dependency" {producer; output = spec};
+                               spec; producer; relation = Direct} in
+  let graph = Ocaml_rules.dependency_graph library ~sources ~dependencies:[dep] in
+  let expected = ["internal/types.ml", []; "a.mli", ["internal/types.ml"];
+                  "a.ml", ["a.mli"; "internal/types.ml"]; "b.ml", ["a.mli"]; "c.ml", ["b.ml"]] in
+  let raw = read first in
+  assert (graph raw = Ok expected);
+  assert (graph (read edited) = Ok expected);
+  assert (Ocaml_rules.dependency_graph library ~sources ~dependencies:[] raw = Error "b.ml: unknown OCaml module Peer");
+  assert (graph (raw ^ "work/b.ml: A\n") = Error "malformed OCaml report: duplicate record for b.ml");
+  assert (graph (raw ^ "work/not-selected.ml:\n") =
+          Error "malformed OCaml report: unexpected source \"work/not-selected.ml\"");
+  report "PASS hand-written OCaml source graph agrees with pinned discovery before and after a body edit"
+
 let units vectors =
   List.iter (fun (glob, p, expected) ->
       assert (Glob.glob_matches (components glob) (components p) = expected))
@@ -835,6 +858,7 @@ let units vectors =
 let () =
   rust_declarations ();
   units Sys.argv.(4);
+  ocaml_graph Sys.argv.(5) Sys.argv.(6) Sys.argv.(7);
   run_vector Sys.argv.(1) Sys.argv.(4);
   synthetic_plan Sys.argv.(1);
   synthetic_execution Sys.argv.(1);

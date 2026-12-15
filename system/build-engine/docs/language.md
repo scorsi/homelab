@@ -39,6 +39,8 @@ Exactly: `define`, `lambda`, `let`, `let*`, `letrec`, `if`, `cond`, `else`, `whe
 (rust-staticlib NAME ... same keywords as rust-library ...)
 (rust-binary    NAME ... same keywords as rust-library ... #:output FILE)
 (rust-test      NAME ... same keywords as rust-library ... #:run-srcs SRCS)
+(ocaml-library  NAME #:visibility V #:toolchain T #:platform P #:modules MODULES
+                     #:links LINKS #:flags OCAML-FLAGS #:stdlib MODULE-NAMES)
 (glob PATTERN)           ; value used in #:srcs or #:run-srcs
 ```
 
@@ -55,11 +57,11 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
 | `#:target` | A local target reference of the form `":TARGET"`. It resolves to a target, never through an alias. |
 | `#:visibility` | Required for every target: `'project`, `'product` or `'public`. Named policies are not supported. |
 | `#:toolchain` | A token symbol naming a toolchain of the [configuration](cli.md#configuration). No version. |
-| `#:platform` | A token string giving the Rust target triple, e.g. `"x86_64-unknown-linux-gnu"`. |
+| `#:platform` | A token string giving the target triple, e.g. `"x86_64-unknown-linux-gnu"`. |
 | `#:edition` | `"2015"`, `"2018"`, `"2021"` or `"2024"`. |
 | `#:optimize` | `"0"`, `"1"`, `"2"`, `"3"`, `"s"` or `"z"` (the optimisation level). |
 | `#:crate` | The crate name: `[a-z_][a-z0-9_]{0,63}`. |
-| `#:flags` | List of strings, each one of `"-Cdebuginfo=0"`, `"-Cdebuginfo=1"`, `"-Cdebuginfo=2"`, `"-Cpanic=abort"`, `"-Cpanic=unwind"`, `"-Cdebug-assertions=on"`, `"-Cdebug-assertions=off"`, `"-Coverflow-checks=on"`, `"-Coverflow-checks=off"`, `"-Crelocation-model=pic"`, `"-Ccodegen-units=1"`; no duplicates. |
+| `#:flags` | Ordered list without duplicates. Rust: `"-Cdebuginfo=0"`, `"-Cdebuginfo=1"`, `"-Cdebuginfo=2"`, `"-Cpanic=abort"`, `"-Cpanic=unwind"`, `"-Cdebug-assertions=on"`, `"-Cdebug-assertions=off"`, `"-Coverflow-checks=on"`, `"-Coverflow-checks=off"`, `"-Crelocation-model=pic"`, `"-Ccodegen-units=1"`. OCaml: `"-g"`, `"-opaque"`, `"-no-keep-locs"`; these compilation flags do not affect syntactic discovery. |
 | `#:features` | Set of feature names, e.g. `'("std" "pure")`. Names match `[A-Za-z0-9_][A-Za-z0-9_.+-]{0,63}`. |
 | `#:cfgs` | Set of `NAME` or `NAME="VALUE"` strings, e.g. `'("blake3_sse2_rust" "mode=\"portable\"")`. Names match `[A-Za-z_][A-Za-z0-9_]{0,63}`; `_` and `feature` are reserved. Values are literal UTF-8, excluding NUL, CR, LF and double quote. |
 | `#:root` | Path of the crate root. Resolution requires it among the inputs. |
@@ -67,6 +69,8 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
 | `#:role` | `files` only: a leaf name for the dependency mount directory. |
 | `#:srcs` | For Rust, compile-time paths and `glob` values, without duplicates. For `files`, a non-empty set of literal paths whose basenames must be distinct; glob values are not accepted. |
 | `#:run-srcs` | `rust-test` only: paths and `glob` values selected separately for runtime. Use `'()` if there is no runtime data. An input read by both actions must be in both sets. |
+| `#:modules` | `ocaml-library` only: a non-empty set of literal `.ml` and `.mli` paths, without globs. Basenames before the extension start with an ASCII letter and use only ASCII letters, digits, underscores or apostrophes. Directory components may also use `.` and `-`. An implementation and interface for the same module have identical paths before the extension. |
+| `#:stdlib` | `ocaml-library` only: the names from the pinned standard library available to this target's discovery, written as a set of strings (e.g. `'("List" "Unix")`). Each starts with an ASCII capital letter and otherwise uses the same characters as module basenames. The backend does not infer a list from the installation. |
 | `#:links` | Ordered list of labels whose outputs this target consumes, without duplicate labels. The declared order sets native static archive link order. |
 | `#:output` | `rust-binary` only: the executable's file name, a single path component. |
 
@@ -179,8 +183,11 @@ The build engine resolves the declarations against the workspace, outside the ev
   | `rust-library` | `rust-library` |
   | `rust-staticlib` | `rust-library` |
   | `rust-binary`, `rust-test` | `rust-library`, `rust-staticlib` |
+  | `ocaml-library` | `ocaml-library` |
 
   A Rust library carries its Rust library dependencies transitively. Only a direct link makes
   a crate name available as an extern, using the producer's `#:crate` name without renaming.
   Reaching one output through multiple edges is allowed, but different outputs with the same
   linked crate name are a graph error, before any action runs.
+  OCaml library links supply module names by artifact role; they do not supply undeclared
+  source paths to discovery. See [OCaml discovery](rules.md#ocaml-discovery).

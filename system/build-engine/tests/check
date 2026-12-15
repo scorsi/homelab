@@ -17,4 +17,10 @@ runner=$("$here/../build" --boundary "$1" "$2" "$work/boundary")
 vectors=$here/vectors
 . "$vectors/setup.sh"
 setup_vectors
-env -i "$runner" "$work" "$4" "$PATH" "$vectors/expected.tsv"
+fixture=$here/acceptance/fixtures/ocaml-discovery/system/ocaml-witness
+cp -R "$fixture" "$work/work"
+set -- "$@" "$work/ocaml-report" "$work/edited-ocaml-report"
+"$1/ocaml/run.sh" -depend -modules work/a.ml work/a.mli work/b.ml work/c.ml work/internal/types.ml > "$6"
+sed -i 's/let x = 1/let x = 17/' work/a.ml
+"$1/ocaml/run.sh" -depend -modules work/a.ml work/a.mli work/b.ml work/c.ml work/internal/types.ml > "$7"
+env -i "$runner" "$work" "$4" "$PATH" "$vectors/expected.tsv" "$fixture" "$6" "$7"
