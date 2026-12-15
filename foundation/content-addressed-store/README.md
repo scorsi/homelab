@@ -41,7 +41,7 @@ run paths, and `work` to a private absolute directory outside both:
 The verifier creates a fresh store and action index, then builds `--product content-addressed-store`.
 The engine caches the Rust tests (`content-addressed-store:test`) and the C ABI caller
 (`content-addressed-store:caller`). The caller uses the same local `archive` target that the
-`archive` alias exposes to other projects. The verifier then replays the caller and checks its
+project exports to other projects. The verifier then replays the caller and checks its
 store, checks the published canonical table and fixture digests, runs the process tests and
 replays the source tree. These black-box checks use the restored `content-addressed-store:test-tool`,
 whose absolute path is printed as `Store test tool:`. The tool is not installed and needs the
@@ -55,10 +55,10 @@ or run them through a shell build rule.
 
 ## Link a C or OCaml caller
 
-`build.sexp` exports two public aliases for the C ABI: `content-addressed-store:archive`
+`build.sexp` declares two public exports for the C ABI: `content-addressed-store:archive`
 provides `libcontent_addressed_store.a`, a C ABI static archive, and
 `content-addressed-store:header` provides `hlab-cas.h`, a C header. Consumers built by
-`hlab-build` declare the aliases they need and use the mounted artifacts, not paths into
+`hlab-build` link those targets by name and use the mounted artifacts, not paths into
 this checkout. The header target needs no toolchain or action.
 
 For a manual link, compile the caller or OCaml stubs against `include/hlab-cas.h`. Link

@@ -1,13 +1,13 @@
-# Build language, version 2
+# Build language, version 3
 
 This is the build file contract of BUILD-ADR-0001. The build engine reads and interprets each
 package's `build.sexp` file itself, with explicit limits.
-Evaluation produces one project, its product membership, targets and aliases, or an error. An
+Evaluation produces one project, its product membership, targets and exports, or an error. An
 error contributes no declarations. The project can be encoded as a [declaration set](../../build-engine/docs/formats.md#declaration-set).
 
 ## Source
 
-- The first line is exactly `(build-language 2)`. Any other first line, including version 1, is a
+- The first line is exactly `(build-language 3)`. Any other first line, including earlier versions, is a
   `syntax` error.
 - The rest is a sequence of data: lists in parentheses, strings in double quotes with the
   escapes `\"`, `\\`, `\n` and `\t`, symbols, keywords (`#:name`), booleans `#t` and `#f`, and
@@ -31,17 +31,17 @@ Exactly: `define`, `lambda`, `let`, `let*`, `letrec`, `if`, `cond`, `else`, `whe
 
 ```
 (project NAME #:product PRODUCT)
-(alias NAME #:target ":TARGET")
-(files          NAME #:visibility V #:kind KIND #:role ROLE #:srcs PATHS)
-(c-test         NAME #:visibility V #:toolchain T #:platform P #:srcs PATHS #:flags C-FLAGS
+(export #:target ":TARGET" #:visibility V)
+(files          NAME #:kind KIND #:role ROLE #:srcs PATHS)
+(c-test         NAME #:srcs PATHS #:flags C-FLAGS
                      #:links LINKS #:c-link-flags FLAGS)
-(rust-library   NAME #:visibility V #:toolchain T #:platform P #:edition E #:optimize O
+(rust-library   NAME #:edition E #:optimize O
                      #:crate C #:flags FLAGS #:features FEATURES #:cfgs CFGS
                      #:root PATH #:srcs SRCS #:links LINKS)
 (rust-staticlib NAME ... same keywords as rust-library ...)
 (rust-binary    NAME ... same keywords as rust-library ... #:output FILE)
 (rust-test      NAME ... same keywords as rust-library ... #:run-srcs SRCS)
-(ocaml-library  NAME #:visibility V #:toolchain T #:platform P #:srcs SRCS #:links LINKS
+(ocaml-library  NAME #:srcs SRCS #:links LINKS
                      #:flags OCAML-FLAGS #:stdlib-libraries LIBRARIES #:archive STEM
                      #:c-stubs SRCS #:c-flags C-FLAGS)
 (ocaml-binary   NAME ... same keywords as ocaml-library, except #:archive, #:c-stubs and #:c-flags ...
@@ -56,16 +56,18 @@ The engine supplies the rule registry; a build file cannot define a rule schema.
 shown is required; a missing, duplicated or unknown keyword is `invalid`. Empty lists are written
 explicitly (`'()`). The same schema checks these fields when decoding a declaration bundle.
 
+Rules select the toolchain: `rust-*` uses `rust`, `ocaml-*` uses `ocaml` and `c-test` uses `c`.
+The selected entry's `target` in the [toolchain catalog](../../build-engine/docs/formats.md#toolchain-catalog)
+supplies the action platform. Build files name neither the toolchain nor the platform.
+
 | Field | Value |
 |---|---|
-| `project` | Called exactly once per file, before any alias or target. The workspace-wide logical project name. |
+| `project` | Called exactly once per file, before any export or target. The workspace-wide logical project name. |
 | `#:product` | A product name, explicitly declared even if the project is its only member. |
-| `alias` | An exported name for a target in the same project. An alias may precede the target. |
-| `NAME` | Alias or target name, unique across both kinds except for an alias that explicitly exports the target of the same name. |
-| `#:target` | A local target reference of the form `":TARGET"`. It resolves to a target, never through an alias. |
-| `#:visibility` | Required for every target: `'project`, `'product` or `'public`. Named policies are not supported. |
-| `#:toolchain` | A token symbol naming a toolchain of the [configuration](../../build-cli/docs/cli.md#configuration). No version. `c-test` requires `'c`. |
-| `#:platform` | A token string giving the target triple, e.g. `"x86_64-unknown-linux-gnu"`. |
+| `export` | Allows other projects to consume the target under its own name. It may precede the target. |
+| `NAME` | Target name, unique within the project. |
+| `#:target` | Export only: the name of an existing local target, written `":TARGET"`. Export a target at most once. |
+| `#:visibility` | Export only: `'product` for sibling projects in the product, or `'public` for any project that may depend on the producer's layer. |
 | `#:edition` | `"2015"`, `"2018"`, `"2021"` or `"2024"`. |
 | `#:optimize` | `"0"`, `"1"`, `"2"`, `"3"`, `"s"` or `"z"` (the optimisation level). |
 | `#:crate` | The crate name: `[a-z_][a-z0-9_]{0,63}`. |
@@ -75,7 +77,7 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
 | `#:root` | Path of the crate root. Resolution requires it among the inputs. |
 | `#:kind` | `files` only: artifact kind, currently `'c-header`. |
 | `#:role` | `files` only: a leaf name for the dependency mount directory. |
-| `#:srcs` | For Rust and OCaml, compile-time paths and `glob` values, without duplicates, e.g. `(list "src/main.ml" (glob "src/lib/*.ml*"))`. A quoted list may contain literal paths only. OCaml requires `.ml` and `.mli` paths and at least one `.ml`; paired implementations and interfaces share the same stem, including any directory. The basename begins with an ASCII letter and contains only letters, digits, `_` or `'`. Directories may also use `.` and `-`. For `files` and `c-test`, a non-empty set of literal paths with distinct basenames; C sources must end in `.c`. |
+| `#:srcs` | For Rust and OCaml, compile-time paths and `glob` values, without duplicates, e.g. `(list (glob "src/*.ml") (glob "src/*.mli"))`. A quoted list may contain literal paths only. OCaml requires `.ml` and `.mli` paths and at least one `.ml`; paired implementations and interfaces share the same stem, including any directory. The basename begins with an ASCII letter and contains only letters, digits, `_` or `'`. Directories may also use `.` and `-`. For `files` and `c-test`, a non-empty set of literal paths with distinct basenames; C sources must end in `.c`. |
 | `#:run-srcs` | Rust and OCaml test rules only: paths and `glob` values selected separately for runtime. Use `'()` if there is no runtime data. An input read by both actions must be in both sets. |
 | `#:archive` | `ocaml-library` only: the leaf name shared by the `.cmxa` and `.a` outputs before their extensions. |
 | `#:c-stubs` | `ocaml-library` and `ocaml-test` only: paths and `glob` values selecting `.c` sources with distinct basenames. Use `'()` if there are no stubs. |
@@ -88,16 +90,16 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
 | `#:links` | Ordered list of labels whose outputs this target consumes, without duplicate labels. The declared order sets native static archive link order. |
 | `#:output` | Binary rules only: the executable's file name, a single path component. |
 
-- A **name** (project, product, target or alias) matches `[a-z][a-z0-9-]{0,63}`.
+- A **name** (project, product or target) matches `[a-z][a-z0-9-]{0,63}`.
 - A **token** is non-empty UTF-8 without NUL or Unicode whitespace (the same whitespace as the
   reader uses between datums).
 - A **path** is package-relative: non-empty UTF-8 components separated by `/`, none of which is
   `.` or `..`, without NUL, leading or trailing `/`.
-- A dependency **label** is `:TARGET` (same project) or `PROJECT:NAME`. If `PROJECT` is the
-  declaring project, `NAME` must be a target. Otherwise `NAME` must be an alias exported by
-  the named project. For example, an alias `(alias "archive" #:target ":archive")` declared in
-  `content-addressed-store` makes `"content-addressed-store:archive"` addressable to its
-  consumers.
+- A dependency **label** is `:TARGET` (same project) or `PROJECT:TARGET`. A same-project
+  reference names a target directly, whether or not it is exported. A cross-project reference
+  requires an export visible to the consumer. For example, `(export #:target ":archive"
+  #:visibility 'public)` in `content-addressed-store` allows a consumer in the same or a higher
+  layer to link `"content-addressed-store:archive"`.
   If different label spellings resolve to the same target, the first occurrence determines
   its place in the resolved list.
 - Feature and cfg sets reject duplicate strings and ignore input order. They are passed only to
@@ -156,6 +158,7 @@ prints `error evaluation-limit-missing configuration requires both evaluation li
 | `syntax` | Wrong first line, unreadable data or a rejected reader feature. |
 | `prohibited` | An identifier or form outside the language. |
 | `invalid` | A declaration with a missing, unknown or malformed field, or a duplicate. |
+| `graph` | Duplicate target names, duplicate exports or exports of unknown local targets. The CLI reports these as `error graph`. |
 | `runtime` | Any other error raised while evaluating, including misuse of a `glob` value. |
 
 ## Resolution by the core
@@ -172,24 +175,24 @@ The build engine resolves the declarations against the workspace, outside the ev
   layers are `foundation`, `system`, `infrastructure` and `applications`. There is no workspace
   mode that relaxes the layout. All members of a product must share a layer, and no dependency may
   point to a higher layer. No layer exceptions are currently implemented.
-- **Identity** (HOMELAB-ADR-0003): the engine indexes projects, products, targets and aliases
+- **Identity** (HOMELAB-ADR-0003): the engine indexes projects, products, targets and exports
   from the declarations in each snapshot, not from a central registry. Project names, not directory
   paths, identify both ends of a resolved edge. A move between layers that leaves the layout,
   product membership and dependency rules valid does not require changing any labels. This does
   not permit a project directory to be renamed independently of its logical name.
-- **Visibility**: the engine checks the resolved target, not the alias spelling. A `'project`
-  target can be consumed only within its project; a `'product` target only by a project in its
-  product (including itself); and a `'public` target by any project, subject to layer and alias
-  rules. Exporting an alias grants no visibility. Artifacts forwarded by a backend are also
-  checked against the receiving target's project; forwarding cannot widen visibility. A forwarded
-  artifact is an implicit dependency, not a new source label or a direct link.
+- **Visibility**: an unexported target is private to its project. A `'product` export can be
+  consumed by projects in its product; a `'public` export is also visible outside the product,
+  subject to layer rules. Otherwise valid same-project references remain direct. The engine
+  checks the original producer of each artifact forwarded by a backend against the receiving
+  target's project; forwarding cannot widen visibility. A forwarded artifact is an implicit
+  dependency, not a new source label or a direct link.
 - **Inputs**: each literal path must name a regular file of the package. Each glob is matched
   against the package's regular files. Matching nothing is allowed. A symbolic link or special
   file selected by a path or pattern is an error. Package boundaries are never crossed; the project
   layout also rejects nested project declarations.
-- **Graph**: dependency cycles, unknown projects, unknown targets and aliases, aliases to unknown
-  targets, chained or cyclic aliases, and duplicate project, alias or target names are `graph`
-  errors. A Rust target's `#:root` must be a resolved compile input. A package-relative input whose first
+- **Graph**: dependency cycles, unknown projects or targets, duplicate project names, and
+  references that violate layer or visibility rules are `graph` errors.
+  A Rust target's `#:root` must be a resolved compile input. A package-relative input whose first
   component is `_outputs` is an error (reserved for consumed outputs). What a target may link
   depends on its rule; anything else is an error:
 

@@ -6,6 +6,8 @@ The engine defines the rule and artifact contracts, consumes declarations from
 [build-lang](../build-lang/README.md) and stores content in the
 [content-addressed store](../../foundation/content-addressed-store/README.md).
 [build-cli](../build-cli/README.md) assembles the engine and backends into the `hlab-build` executable.
+The engine resolves [v3 build declarations](../build-lang/docs/language.md), checks exports on
+resolved edges and takes the action platform from the rule's toolchain catalog entry.
 
 - [`docs/rules.md`](docs/rules.md): the contract between rule backends and the engine.
 - [`docs/formats.md`](docs/formats.md): declarations, actions, action keys and the action index.

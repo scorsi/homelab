@@ -2,7 +2,8 @@
 
 Reads and evaluates build declarations with explicit quotas and located diagnostics.
 
-The [language reference](docs/language.md) describes the reader, evaluator and declaration data.
+The [language reference](docs/language.md) describes version 3 of `build.sexp`, including
+same-name target exports. Earlier build-language versions are not read.
 The evaluator uses a caller-supplied clock and input; it does not depend on the build engine,
 the store or a rule backend.
 

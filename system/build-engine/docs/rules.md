@@ -4,11 +4,16 @@ The CLI explicitly registers the Rust, OCaml, C and `files` backends. The same l
 the declaration schemas for evaluation and bundle decoding, and the rule dispatch table for graph
 resolution. Backends are not discovered at runtime.
 
-A [backend](../src/rule.mli) identifies the sources, dependencies and any toolchain named in each
-declaration, and promises output [artifacts](../src/artifact.mli) with distinct leaf names. The
+A [backend](../src/rule.mli) identifies the sources and dependencies in each declaration and
+promises output [artifacts](../src/artifact.mli) with distinct leaf names. The
 engine resolves source paths and target labels. The consuming backend checks the selected sources
 and each dependency's promised artifacts, including inherited requirements, before any cache
 lookup or execution.
+
+The backend fixes the toolchain its rules use: `rust` for `rust-*`, `ocaml` for `ocaml-*`, `c`
+for `c-test`, and none for `files`. The planner takes the platform from that entry's `target` in
+the [catalog](formats.md#toolchain-catalog), and passes it and the library inventory to the
+recipe. Rust uses the same value for `--target` that the planner encodes in the action.
 
 An artifact specification describes its kind, role, optional ABI and expected executable flag.
 In Rust, an rlib has the Rust-specific rlib kind and its crate name as its role; a static archive
@@ -28,6 +33,8 @@ and appends its forwarded list in order. Each forwarded list is the subset selec
 backend from its own direct-then-inherited list. Multiple paths to the same `(producer, output name)`
 keep only the first occurrence; a direct link takes precedence over an inherited one. This is
 decided on output references in the graph, not by comparing blobs that might not exist yet.
+Cross-project links must name a visible project export. For inherited artifacts the core checks
+visibility against the original producer's export, never against the forwarding target.
 Rust libraries forward rlibs;
 Rust static archives do not forward them because they already include their linked Rust code.
 The core walks the resolved graph once in dependency order without knowing which artifact
@@ -202,7 +209,7 @@ their mount directories as `-I` arguments. It does not look in a provider's sour
 
 Stub objects are internal to their target. A library's archive action appends them to its
 native `.a` with pinned `zig ar`, after `ocamlopt -a`. The companion `.cmxa` needs no extra
-stub paths, aliases or link flags. A binary links the library as before; a test links any
+stub paths or link flags. A binary links the library as before; a test links any
 test-local objects directly. A header edit that leaves the stub object's bytes unchanged
 does not invalidate the archive or link.
 

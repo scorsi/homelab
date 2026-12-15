@@ -5,9 +5,10 @@ Assembles the build product components into the `hlab-build` command.
 [`src/cli.ml`](src/cli.ml) explicitly registers the generic files, Rust, OCaml and C glue
 backends. See the [command reference](docs/cli.md) for commands, options and configuration.
 
-Use `toolchain-root rust RUN` or `toolchain-root ocaml RUN` in the
-[local configuration](docs/cli.md#configuration) to select a toolchain from an absolute
-bootstrap run directory (`RUN`). `evaluate` and `plan` do not need the checkout that supplied
+Use `toolchain-root rust RUN`, `toolchain-root ocaml RUN` or `toolchain-root c RUN` in the
+[local configuration](docs/cli.md#configuration) to locate the toolchains used by the rules
+in an absolute bootstrap run directory (`RUN`). Build declarations name neither the
+toolchain nor its target platform. `evaluate` and `plan` do not need the checkout that supplied
 the executable's sources. Planning measures the selected toolchain closures; only building
 executes a launcher.
 

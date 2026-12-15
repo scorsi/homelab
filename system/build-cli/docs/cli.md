@@ -37,12 +37,12 @@ hlab-build store-create --store DIR --layout-version VERSION --algorithm ALGORIT
   create, lock or clean it. That path is part of every action's key.
 - `--declarations`: a [declaration bundle](../../build-engine/docs/formats.md#declaration-bundle) used instead of
   discovering and evaluating `build.sexp` files (core-only runs). Inputs still come from the workspace.
-- A CLI `LABEL` is `PROJECT:TARGET`, naming a target rather than an alias. Alias and visibility
-  rules concern dependency references, not explicit CLI requests. The build covers the requested
+- A CLI `LABEL` is `PROJECT:TARGET`. Export and visibility rules concern dependency references,
+  not explicit CLI requests. The build covers the requested
   targets and, transitively, the targets they link.
 - `build` and `plan` require a target label or `--product PRODUCT`. `--product` requests every
-  target of every member of that product, including test targets and targets with project-only
-  visibility. It can be combined with target labels; overlapping requests are deduplicated.
+  target of every member of that product, including tests and unexported targets.
+  It can be combined with target labels; overlapping requests are deduplicated.
   An unknown product is a `graph` error. A declared product with no targets selects none.
   For example, `hlab-build build ... --product content-addressed-store` requests the store's
   archive, C header, Rust library, test tool, Rust tests and C ABI caller; it does not install anything.
@@ -63,7 +63,7 @@ environment NAME VALUE
   limits, toolchain names or environment names are `config` errors.
 - Each limit may appear at most once. A missing limit is not a configuration error: evaluation
   cannot start, and the command fails with `evaluation-limit-missing` before evaluating any file.
-- `toolchain-root`: `NAME` as used in build files and in `WORKSPACE/toolchains.sexp`. The
+- `toolchain-root`: `NAME` as fixed by the backend and declared in `WORKSPACE/toolchains.sexp`. The
   absolute root is the rest of the line and may contain spaces. A bootstrap run is itself the
   toolchain root. `build` and `plan` need a root for each toolchain used by the requested targets
   or their dependencies. They do not read the catalog if none of those targets uses a toolchain.
@@ -72,8 +72,8 @@ environment NAME VALUE
   variables any action step receives.
 
 The [catalog](../../build-engine/docs/formats.md#toolchain-catalog) declares the launcher, pinned manifests and glue.
-The engine requires the declared host to match the running Linux host and the declared target
-to match the action platform. For selected toolchains, `build` and `plan` compare the declared
+The engine requires the declared host to match the running Linux host and uses the declared
+target as the action platform. For selected toolchains, `build` and `plan` compare the declared
 manifests to the installed snapshots and hash the glue files. The engine does not read the pinned payloads
 to establish their integrity; that is the installer's responsibility. Zig uses private local
 and global caches under each action's fresh working directory. Linux's base shell and utilities
@@ -155,7 +155,7 @@ may leave an incomplete directory; `build` will not complete it.
 ## Other commands
 
 - `evaluate` writes the workspace's declaration bundle to `--emit` (a new file). It checks
-  the declarations' name index, aliases and layout; it does not resolve dependency edges or inputs.
+  the declarations' name index, exports and layout; it does not resolve dependency edges or inputs.
 - `plan` discovers, measures and resolves watched inputs without executing tools or reading an
   index. For every action with known consumed references it prints `action LABEL ACTION-ID KEY`
   and writes the bytes to `DIR/PROJECT/TARGET/ACTION-ID.action`; otherwise it prints

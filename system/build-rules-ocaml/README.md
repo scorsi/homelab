@@ -6,6 +6,7 @@ The backend implements the [engine's rule contract](../build-engine/docs/rules.m
 [OCaml discovery, compilation](../build-engine/docs/rules.md#ocaml-discovery-and-compilation),
 [archives, linking and tests](../build-engine/docs/rules.md#ocaml-archives-links-and-tests),
 and [C stubs compiled with `zig cc`](../build-engine/docs/rules.md#ocaml-c-stubs).
+All of these use the `ocaml` toolchain.
 
 An `ocaml-binary` must choose `#:distribution 'none` or `#:distribution 'relocatable`.
 The relocatable mode exports the named launcher, its ELF and the three pinned runtime files
