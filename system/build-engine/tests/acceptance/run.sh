@@ -935,6 +935,59 @@ waiting_launcher() {
     config "$c/waiting.config" "$c/launcher"
 }
 
+case_live_mmap() {
+    "$rustc" --edition=2024 "--target=$target" "$here/mmap-write.rs" -o "$root/mmap-write"
+    for edit in driver source; do
+        start "live-mmap-$edit"
+        pkg=$c/ws/foundation/p
+        mkdir -p "$pkg"
+        {
+            printf '(build-language 2)\n(project "p" #:product "p")\n'
+            link_target app rust-binary main.rs ''
+        } > "$pkg/build.sexp"
+        printf 'fn main() { println!("O"); }\n' > "$pkg/main.rs"
+        waiting_launcher
+        cp "$c/waiting.config" "$c/config"
+        # A shell can read the driver while it is mapped writable, unlike
+        # execve (which would return ETXTBSY). Both files are closure members.
+        driver=$c/waiting.config.toolchain/driver.sh
+        sed -i 's/(file "link")/(file "link") (file "driver.sh")/' "$c/ws/toolchains.sexp"
+        printf '#!/bin/sh\nexec /bin/sh %s "$@"\n' "$(shell_quote "$driver")" > "$c/waiting.config.toolchain/link"
+        {
+            printf '#!/bin/sh\nprintf "O\\\\n" > %s\n' "$(shell_quote "$c/driver-ran")"
+            printf 'exec %s "$@"\n' "$(shell_quote "$run/rust/driver.sh")"
+        } > "$driver"
+        case "$edit" in
+            driver) file=$driver; expected_driver=N ;;
+            source) file=$pkg/main.rs; expected_driver=O ;;
+        esac
+
+        engine before plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+            --emit-actions "$c/before.actions" p:app
+        old_key=$(key before action p:app)
+        check "$edit: old key known" test -n "$old_key"
+        "$root/mmap-write" "$file" "$c/mapped" "$c/ready" "$c/release" "$c/done" &
+        writer=$!
+        if ! wait_marker "$c/mapped" 100; then
+            kill "$writer" 2>/dev/null || :
+            wait "$writer" || :
+            fail "$edit: writer did not reach the mapping barrier"
+            continue
+        fi
+        build b1 p:app
+        : > "$c/done"
+        check "$edit: writer kept the shared mapping open during the build" wait "$writer"
+        check "$edit: action ran under the old key" requested b1 "$old_key"
+        check "$edit: action observed the expected live driver" grep -qxF "$expected_driver" "$c/driver-ran"
+        check "$edit: action used the original stored source" test "$("$c/scratch/action/out/app")" = O
+        check "$edit: build rejected" status b1 1
+        check "$edit: reports inputs-changed" error b1 inputs-changed
+        check "$edit: provisional result rejected" verb b1 rejected p:app
+        check "$edit: restores nothing" noout b1
+        check "$edit: nothing indexed" test -z "$(find "$c/index/entries" -type f -print)"
+    done
+}
+
 case_scratch() {
     start scratch-overlap producer
     protected=$c/arena/action
@@ -1390,7 +1443,7 @@ case_catalog_errors() {
     done
 }
 
-all='vectors store store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live scratch crash limits language toolchains catalog-errors'
+all='vectors store store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch crash limits language toolchains catalog-errors'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in

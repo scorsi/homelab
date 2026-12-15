@@ -1,7 +1,12 @@
 open Common
 module Catalog = Toolchain_catalog
 
-type measured = {identity : Blake3_digest.t; launcher : string; runner : Cas_ref.blob}
+type measured = {
+  identity : Blake3_digest.t;
+  launcher : string;
+  runner : Cas_ref.blob;
+  remeasure : unit -> Blake3_digest.t;
+}
 type member = Regular of int * Cas_ref.blob | Directory of int | Symlink of string
 
 let io fn =
@@ -46,23 +51,23 @@ let cover (watch : Watch.precise) workspace root (closure : Catalog.closure) =
   Map.iter (fun source snapshot -> pin (workspace / source); pin (root / snapshot)) closure.pins;
   !members
 
-let pin_bytes file =
+let pin_bytes ~pin_error file =
   let fd = Platform.open_regular file in
   let max = 64 + 2 + 255 + 1 in
   Fun.protect ~finally:(fun () -> Unix.close fd) (fun () ->
       let bytes = Bytes.create (max + 1) in
       let rec read offset =
-        if offset > max then fail "toolchain" "%s: invalid pin manifest length" file;
+        if offset > max then fail pin_error "%s: invalid pin manifest length" file;
         match Unix.read fd bytes offset (Bytes.length bytes - offset) with
         | 0 -> Bytes.sub_string bytes 0 offset
         | n -> read (offset + n)
       in read 0)
 
-let pins workspace root pins =
+let pins ~pin_error workspace root pins =
   Map.bindings pins |> List.map (fun (source, snapshot) ->
       let manifest = workspace / source in
-      let bytes = pin_bytes manifest in
-      let bad () = fail "toolchain" "%s: invalid SHA-256 pin manifest" manifest in
+      let bytes = pin_bytes ~pin_error manifest in
+      let bad () = fail pin_error "%s: invalid SHA-256 pin manifest" manifest in
       let digest, basename =
         match String.split_on_char '\n' bytes with
         | [line; ""] when String.length line > 66 && String.sub line 64 2 = "  " ->
@@ -74,8 +79,8 @@ let pins workspace root pins =
         | _ -> bad ()
       in
       let installed = root / snapshot in
-      if pin_bytes installed <> bytes then
-        fail "toolchain" "%s: pin snapshot mismatch against %s" installed manifest;
+      if pin_bytes ~pin_error installed <> bytes then
+        fail pin_error "%s: pin snapshot mismatch against %s" installed manifest;
       source, snapshot, basename, digest)
 
 let verify_symlinks root location members =
@@ -135,6 +140,29 @@ let encode name root (tool : Catalog.toolchain) pins members =
       | Symlink target -> u8 b 3; sized b target) (Map.bindings members);
   Store.blake3 (Buffer.contents b)
 
+let measure_covered ~pin_error workspace name root (tool : Catalog.toolchain) covered =
+  let launcher = root / tool.launcher in
+  (match Map.find_opt tool.launcher covered with
+   | Some Unix.S_REG when (Unix.lstat launcher).st_perm land 0o111 <> 0 ->
+       (try Unix.access launcher [Unix.X_OK] with
+        | Unix.Unix_error _ -> fail "toolchain" "%s: launcher is not executable" launcher)
+   | _ -> fail "toolchain" "%s: launcher must be an executable regular closure member" launcher);
+  let pins = pins ~pin_error workspace root tool.closure.pins in
+  let members = Map.mapi (fun relative expected ->
+      let path = root / relative in
+      let st = Unix.lstat path in
+      if st.st_kind <> expected then fail "inputs-changed" "%s changed during measurement" path;
+      let mode = st.st_perm land 0o777 in
+      match expected with
+      | Unix.S_REG -> Regular (mode, Store.hash_file path)
+      | Unix.S_DIR -> Directory mode
+      | Unix.S_LNK -> Symlink (Unix.readlink path)
+      | _ -> assert false) covered in
+  verify_symlinks root tool.location members;
+  let runner = match Map.find tool.launcher members with
+    | Regular (_, runner) -> runner | _ -> assert false in
+  encode name root tool pins members, runner
+
 let measure ~watch ~workspace ~roots ~catalog requests =
   io (fun () ->
       let host = Platform.linux_host () in
@@ -159,28 +187,16 @@ let measure ~watch ~workspace ~roots ~catalog requests =
           end) Map.empty requests in
       watch.check ();
       let measured = Map.mapi (fun name (root, (tool : Catalog.toolchain), covered) ->
-          let launcher = root / tool.launcher in
-          let check_launcher () = match Map.find_opt tool.launcher covered with
-            | Some Unix.S_REG when (Unix.lstat launcher).st_perm land 0o111 <> 0 ->
-                (try Unix.access launcher [Unix.X_OK] with
-                 | Unix.Unix_error _ -> fail "toolchain" "%s: launcher is not executable" launcher)
-            | _ -> fail "toolchain" "%s: launcher must be an executable regular closure member" launcher
+          let identity, runner = measure_covered ~pin_error:"toolchain" workspace name root tool covered in
+          let remeasure () =
+            io (fun () ->
+                let covered = cover watch workspace root tool.closure in
+                fst (measure_covered ~pin_error:"inputs-changed" workspace name root tool covered))
           in
-          check_launcher ();
-          let pins = pins workspace root tool.closure.pins in
-          let members = Map.mapi (fun relative expected ->
-              let path = root / relative in
-              let st = Unix.lstat path in
-              if st.st_kind <> expected then fail "inputs-changed" "%s changed during measurement" path;
-              let mode = st.st_perm land 0o777 in
-              match expected with
-              | Unix.S_REG -> Regular (mode, Store.hash_file path)
-              | Unix.S_DIR -> Directory mode
-              | Unix.S_LNK -> Symlink (Unix.readlink path)
-              | _ -> assert false) covered in
-          verify_symlinks root tool.location members;
-          let runner = match Map.find tool.launcher members with
-            | Regular (_, runner) -> runner | _ -> assert false in
-          {identity = encode name root tool pins members; launcher; runner}) selected in
+          {identity; launcher = root / tool.launcher; runner; remeasure}) selected in
       watch.check ();
       measured)
+
+let validate name tool =
+  if tool.remeasure () <> tool.identity then
+    fail "inputs-changed" "toolchain %s changed during execution" name

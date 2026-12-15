@@ -22,6 +22,16 @@ let run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~faults nodes =
       fail "watch-coverage-lost" "injected loss after request %d" !requests;
     check ()
   in
+  let validate_inputs (action : Action.t) hashes =
+    validate_watch ();
+    (* An existing writable shared mapping can change bytes without any
+       inotify event. Re-measure only the inputs of this executed action. *)
+    Toolchain.validate action.toolchain (Map.find action.toolchain tools);
+    List.iter (fun ((input : Inputs.t), expected) ->
+        if not (Cas_ref.equal (hash input.full) expected) then
+          fail "inputs-changed" "%s changed during execution" input.full) hashes;
+    check ()
+  in
   let checkpoint step =
     if List.mem (Index_kill (step, !publications)) faults then
       Unix.kill (Unix.getpid ()) Sys.sigkill
@@ -54,7 +64,7 @@ let run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~faults nodes =
             diagnostic "execution" (label ^ ": " ^ err.message);
             None
         | Ok outputs ->
-            (try validate_watch () with Error _ as e ->
+            (try validate_inputs action hashes with Error _ as e ->
                 let fields = List.concat_map (fun (n, _, r) -> [n; Cas_ref.text r]) outputs in
                 report "rejected %s %s %s %s" label stage.id key_text (String.concat " " fields);
                 raise e);
