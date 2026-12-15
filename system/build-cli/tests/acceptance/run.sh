@@ -1520,8 +1520,8 @@ case_exports() {
 
     # The archived build product also consumes the store header. Isolate the
     # witness before breaking that contract, so only its diagnostic is tested.
-    for member in build-cli build-engine build-lang build-rules-ocaml build-rules-rust; do
-        rm -f -- "$c/ws/system/$member/build.sexp"
+    for member in "$c/ws/system"/*; do
+        rm -f -- "$member/build.sexp"
     done
     consumer=$c/ws/system/header-consumer
     mkdir -p "$consumer"
