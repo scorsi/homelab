@@ -13,10 +13,6 @@ type spec = {
 (** A graph reference identifies a promised output before its blob is known. *)
 type origin = { producer : string; output : spec }
 
-val compare_origin : origin -> origin -> int
-val mount_path : inherited:bool -> origin -> string
-val inherited_path : string -> bool
-
 type t
 
 val bind : spec -> Cas_ref.blob -> t

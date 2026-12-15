@@ -298,6 +298,9 @@ let rust_declarations () =
      target ~cfgs:{|#:cfgs '("same" "same")|} "rust-test" ""];
   report "PASS all four Rust schemas and their promised output names"
 
+let dependency ~directory relation producer spec : Rule.dependency =
+  {slot = Rule.slot ~directory {Artifact.producer; output = spec}; spec; relation; producer}
+
 let rust_artifacts reference =
   let decl rule extra = rust_source rule extra |> interpret rust_registry |> only_target in
   let library = decl "rust-library" "" and staticlib = decl "rust-staticlib" "" in
@@ -308,31 +311,35 @@ let rust_artifacts reference =
       {|#:cfgs '("zeta" "alpha=\"a\\b\"" "alpha=\"\"")|}
   and test = decl "rust-test" "" in
   let targets = [library; staticlib; binary; test] in
-  let check consumer = rust.check consumer ~sources:["compile", ["lib.rs"]] ~inherited:[] in
+  let check consumer dependencies = rust.check consumer ~sources:["compile", ["lib.rs"]] ~dependencies in
+  let direct = dependency ~directory:"work/unused" Rule.Direct in
   List.iter2 (fun consumer row ->
       assert (check consumer [] = Ok ());
       List.iter2 (fun producer allowed ->
-          let result = check consumer ["p:producer", rust.exports producer] in
+          let result = check consumer (List.map (direct "p:producer") (rust.exports producer)) in
           assert (Result.is_ok result = allowed)) targets row)
     targets [[true; false; false; false]; [true; false; false; false];
              [true; true; false; false]; [true; true; false; false]];
-  assert (rust.check library ~sources:["compile", ["other.rs"]; "run", ["lib.rs"]] ~inherited:[] [] =
+  assert (rust.check library ~sources:["compile", ["other.rs"]; "run", ["lib.rs"]] ~dependencies:[] =
           Error "required source not selected: lib.rs");
   let rlib = List.hd (rust.exports library) and archive = List.hd (rust.exports staticlib) in
   assert (rlib.kind = Specific ("rust", "rlib") && rlib.role = "valid_crate" && not rlib.executable);
   assert (archive.kind = Static_archive && archive.abi = Some "c" && not archive.executable);
   assert (rust.forward library rlib && not (rust.forward staticlib rlib));
-  assert (check binary ["p:one", [rlib]; "p:two", [{rlib with name = "other.rlib"}]] =
+  assert (check binary [direct "p:one" rlib; direct "p:two" {rlib with name = "other.rlib"}] =
           Error "duplicate linked crate name valid_crate from p:two");
-  assert (Result.is_error (check binary ["p:producer", [{archive with abi = None}]]));
+  assert (Result.is_error (check binary [direct "p:producer" {archive with abi = None}]));
   let rlib = {rlib with name = "opaque.data"; role = "by_role"} in
   let archive = {archive with name = "libx.rlib"} in
-  assert (check binary ["p:producer", [archive; rlib]] = Ok ());
-  let dependencies = ["_outputs/_transitive/p/shared/libinherited.rlib",
-                      {rlib with name = "libinherited.rlib"; role = "inherited"};
-                      "_outputs/p/producer/libx.rlib", archive;
-                      "_outputs/p/producer/opaque.data", rlib;
-                      "_outputs/p/producer/z.data", {rlib with name = "z.data"; role = "a_crate"}] in
+  assert (check binary [direct "p:producer" archive; direct "p:producer" rlib] = Ok ());
+  (* Deliberately swap the path conventions for two rlibs: only the typed
+     relation, not the directory or the suffix, says whether to emit --extern. *)
+  let dependencies = [
+    dependency ~directory:"work/_outputs/valid_crate" Direct "p:producer" archive;
+    dependency ~directory:"work/_outputs/_transitive/by_role" Direct "p:producer" rlib;
+    dependency ~directory:"work/_outputs/a_crate" Direct "p:producer" {rlib with name = "z.data"; role = "a_crate"};
+    dependency ~directory:"work/_outputs/inherited" Inherited "p:shared"
+      {rlib with name = "libinherited.rlib"; role = "inherited"}] in
   let operation binary =
     let recipe = rust.recipe binary ~sources:["compile", ["lib.rs"]] ~dependencies
         ~exports:(rust.exports binary) in
@@ -346,23 +353,22 @@ let rust_artifacts reference =
     assert (operation without_features <> original);
     assert (operation without_cfgs <> original);
     original in
-  let actual_mounts = ["_outputs/_transitive/inherited/libinherited.rlib";
-                       "_outputs/valid_crate/libx.rlib"; "_outputs/by_role/opaque.data"; "_outputs/a_crate/z.data"] in
   let closed = Action.make ~toolchain:"rust" ~platform:"x86_64-unknown-linux-gnu"
       ~identity:(Store.blake3 "argv-test") ~scratch_root:"/argv-test" ~runner:reference ~environment:[]
       ~inputs:["work/lib.rs", false, reference]
-      ~consumed:(List.map (fun path -> "work/" ^ path, false, reference) actual_mounts) operation in
+      ~consumed:(List.map (fun (dep : Rule.dependency) -> Rule.mount_path dep.slot, false, reference) dependencies)
+      operation in
   assert (Action.argv closed (List.hd operation.steps) =
           ["--edition=2024"; "--crate-name=valid_crate"; "--crate-type=bin";
            "--target=x86_64-unknown-linux-gnu"; "-Copt-level=s"; "-Cpanic=unwind";
            "--cfg"; "alpha=\"\""; "--cfg"; "alpha=\"a\\\\b\"";
            "--cfg"; "feature=\"a_feature\""; "--cfg"; "feature=\"z-feature\""; "--cfg"; "zeta";
            "--extern"; "a_crate=_outputs/a_crate/z.data";
-           "--extern"; "by_role=_outputs/by_role/opaque.data";
-           "-L"; "dependency=_outputs/_transitive/inherited"; "-L"; "dependency=_outputs/a_crate";
-           "-L"; "dependency=_outputs/by_role"; "-Clink-arg=_outputs/valid_crate/libx.rlib";
+           "--extern"; "by_role=_outputs/_transitive/by_role/opaque.data";
+           "-L"; "dependency=_outputs/_transitive/by_role"; "-L"; "dependency=_outputs/a_crate";
+           "-L"; "dependency=_outputs/inherited"; "-Clink-arg=_outputs/valid_crate/libx.rlib";
            "lib.rs"; "-o"; "../out/my-bin"]);
-  report "PASS Rust link matrix, crate root, duplicate crate names, ABI and argv by artifact kind"
+  report "PASS Rust link matrix, crate root, duplicate crate names, ABI and argv by artifact kind and relation"
 
 let test_catalog workspace work launcher tool =
   let host = Platform.linux_host () in
@@ -390,19 +396,20 @@ let synthetic_plan work =
      dependencies = Option.get (get decl after)}
   in
   let forward _ _ = false in
-  let check _ ~sources ~inherited dependencies =
-    match List.assoc "files" sources, inherited, dependencies with
-    | ["source.txt"], [], [] -> Ok ()
-    | [], [], ["copy:make", [{Artifact.kind; role = "copy-input"; _}]] when kind = payload -> Ok ()
+  let check _ ~sources ~dependencies =
+    match List.assoc "files" sources, dependencies with
+    | ["source.txt"], [] -> Ok ()
+    | [], [{Rule.producer = "copy:make"; relation = Direct; spec = {kind; role = "copy-input"; _}; _}]
+      when kind = payload -> Ok ()
     | _ -> Error "copy-file needs one file or one copy-input artifact"
   in
   let recipe _ ~sources ~dependencies ~exports : Rule.recipe =
     let paths = List.assoc "files" sources in
     let path, consumed = match paths, dependencies with
       | [file], [] -> "work/" ^ file, []
-      | [], [path, (spec : Artifact.spec)] ->
+      | [], [{Rule.slot; spec; relation = Direct; _}] ->
           assert (spec.kind = payload && spec.role = "copy-input");
-          "work/input", ["work/input", Rule.Dependency path]
+          Rule.mount_path slot, [Rule.Dependency slot]
       | _ -> failwith "unexpected resolved copy inputs"
     in
     let spec : Artifact.spec = List.hd exports in
@@ -466,8 +473,8 @@ let synthetic_execution work =
   in
   let select _ : Rule.selection = {toolchain = "script"; platform = "test-platform"; sources = []; dependencies = []} in
   let forward _ _ = false in
-  let check _ ~sources ~inherited dependencies =
-    if sources = [] && inherited = [] && dependencies = [] then Ok () else Error "two-step takes no inputs"
+  let check _ ~sources ~dependencies =
+    if sources = [] && dependencies = [] then Ok () else Error "two-step takes no inputs"
   in
   let recipe decl ~sources:_ ~dependencies:_ ~exports : Rule.recipe =
     let outcome = Option.get (get decl outcome) in

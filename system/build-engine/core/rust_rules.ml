@@ -64,7 +64,7 @@ let exports target =
 
 let forward target (spec : Artifact.spec) = kind target = Library && spec.kind = rlib
 
-let check target ~sources ~inherited dependencies =
+let check target ~sources ~dependencies =
   let root = get target root and kind = kind target in
   let accepts (artifact : Artifact.spec) =
     match kind with
@@ -72,27 +72,18 @@ let check target ~sources ~inherited dependencies =
     | Binary | Test -> artifact.kind = rlib ||
         (artifact.kind = Static_archive && artifact.abi = c_abi)
   in
-  let rec check_artifacts label roles = function
-    | [] -> Ok roles
-    | (artifact : Artifact.spec) :: rest ->
-        if not (accepts artifact) then
+  let rec check_artifacts roles = function
+    | [] -> Ok ()
+    | ({spec; producer; _} : Rule.dependency) :: rest ->
+        if not (accepts spec) then
           Error (Printf.sprintf "(%s) cannot link %s: incompatible artifact %s"
-                   (command kind) label artifact.name)
-        else if Common.Set.mem artifact.role roles then
-          Error ("duplicate linked crate name " ^ artifact.role ^ " from " ^ label)
-        else check_artifacts label (Common.Set.add artifact.role roles) rest
-  in
-  let rec check_dependencies roles = function
-    | [] ->
-        List.fold_left (fun checked (origin : Artifact.origin) ->
-            Result.bind checked (fun roles -> check_artifacts origin.producer roles [origin.output]))
-          (Ok roles) inherited |> Result.map (fun _ -> ())
-    | (label, []) :: _ -> Error ("cannot link " ^ label ^ ": no exported artifacts")
-    | (label, artifacts) :: rest ->
-        Result.bind (check_artifacts label roles artifacts) (fun roles -> check_dependencies roles rest)
+                   (command kind) producer spec.name)
+        else if Common.Set.mem spec.role roles then
+          Error ("duplicate linked crate name " ^ spec.role ^ " from " ^ producer)
+        else check_artifacts (Common.Set.add spec.role roles) rest
   in
   if not (List.mem root (List.assoc "compile" sources)) then Error ("required source not selected: " ^ root)
-  else check_dependencies Common.Set.empty dependencies
+  else check_artifacts Common.Set.empty dependencies
 
 let cfg_arguments target =
   let features = List.map (fun name -> "feature=\"" ^ name ^ "\"") (get target features) in
@@ -104,26 +95,23 @@ let cfg_arguments target =
 let work p = "work/" ^ p
 let literal s = [Action.Literal s]
 
-(* Dependency slots can mention producer labels; paths observed by rustc do
-   not. The link check has already established that crate roles are unique. *)
-let dependency_path slot (spec : Artifact.spec) =
-  let base = if Artifact.inherited_path slot then "_outputs/_transitive/" else "_outputs/" in
-  base ^ spec.role ^ "/" ^ spec.name
-
 let link_arguments consumed =
   let open Action in
-  let externs, dirs, archives = List.fold_left (fun (externs, dirs, archives) (slot, (spec : Artifact.spec)) ->
-      let path = dependency_path slot spec in
+  let externs, dirs, archives = List.fold_left (fun (externs, dirs, archives)
+      ({slot; spec; relation; _} : Rule.dependency) ->
+      let path = Rule.mount_path slot in
       if spec.kind = rlib then
-        let externs =
-          if Artifact.inherited_path slot then externs else (spec.role, path) :: externs in
-        externs, Common.Set.add (Filename.dirname path) dirs, archives
+        let externs = match relation with
+          | Direct -> (spec.role, path) :: externs
+          | Inherited -> externs in
+        let dir = relative_to ~cwd:"work" (Rule.mount_directory slot) in
+        externs, Common.Set.add dir dirs, archives
       else if spec.kind = Static_archive && spec.abi = c_abi then
-        externs, dirs, [Literal "-Clink-arg="; Input_path (work path)] :: archives
+        externs, dirs, [Literal "-Clink-arg="; Input_path path] :: archives
       else invalid_arg ("unexpected Rust dependency artifact: " ^ path))
       ([], Common.Set.empty, []) consumed in
   let externs = List.sort (fun (a, _) (b, _) -> String.compare a b) externs
-    |> List.concat_map (fun (role, path) -> [literal "--extern"; [Literal (role ^ "="); Input_path (work path)]]) in
+    |> List.concat_map (fun (role, path) -> [literal "--extern"; [Literal (role ^ "="); Input_path path]]) in
   let dirs = Common.Set.elements dirs |> List.concat_map (fun dir -> List.map literal ["-L"; "dependency=" ^ dir]) in
   externs @ dirs @ List.rev archives
 
@@ -147,7 +135,7 @@ let recipe target ~sources ~dependencies ~exports : Rule.recipe =
   let compile : Rule.action =
     {id = "compile"; trace_name = (if kind = Test then "test-compile" else command kind);
      source_paths = List.assoc "compile" sources;
-     consumed = List.map (fun (slot, spec) -> work (dependency_path slot spec), Rule.Dependency slot) dependencies;
+     consumed = List.map (fun (dep : Rule.dependency) -> Rule.Dependency dep.slot) dependencies;
      operation = {steps = [compile_step]; outputs = [spec, source]}}
   in
   match kind with
@@ -158,7 +146,7 @@ let recipe target ~sources ~dependencies ~exports : Rule.recipe =
           spec, if spec.name = "stdout" then Stdout 0 else Stderr 0) exports in
       let run : Rule.action =
         {id = "run"; trace_name = "test-run"; source_paths = List.assoc "run" sources;
-         consumed = ["test", Rule.Produced (compile.id, spec.name)];
+         consumed = [Rule.Produced ("test", (compile.id, spec.name))];
          operation = {steps = [step]; outputs}} in
       {actions = [compile; run]; exports = List.map (fun (spec : Artifact.spec) -> run.id, spec.name) exports}
   | Library | Staticlib | Binary -> {actions = [compile]; exports = [compile.id, spec.name]}

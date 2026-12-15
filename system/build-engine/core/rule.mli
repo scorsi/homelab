@@ -6,26 +6,43 @@ type selection = {
   dependencies : Declaration.target_ref list;
 }
 
-type slot = string * string
+type slot
+(** Opaque graph-assigned dependency mount. *)
+
+type relation = Direct | Inherited
+type dependency = {
+  slot : slot;
+  spec : Artifact.spec;
+  relation : relation;
+  producer : string;
+  (** Resolved target label, for diagnostics. *)
+}
+
+(** Allocate a slot for a promised output in a core-assigned action-relative directory. *)
+val slot : directory:string -> Artifact.origin -> slot
+val mount_path : slot -> string
+val mount_directory : slot -> string
+module Slot_map : Map.S with type key = slot
+
+type output_slot = string * string
 (** An action ID and one of that action's output names. *)
 
-type input = Dependency of string | Produced of slot
-(** A graph-assigned dependency slot or an output of a strictly earlier action
-    of this target. Neither a producer key nor a provisional result is usable. *)
+type input = Dependency of slot | Produced of string * output_slot
+(** A graph-assigned dependency mount or an explicitly mounted output of a
+    strictly earlier action of this target. *)
 
 type action = {
   id : string;
   trace_name : string;
   source_paths : string list;
   (** Selected package-relative sources, mounted under [work/]. *)
-  consumed : (string * input) list;
-  (** Action-relative mount paths for artifact references. *)
+  consumed : input list;
   operation : Action.operation;
 }
 
 type recipe = {
   actions : action list;
-  exports : slot list;
+  exports : output_slot list;
   (** Slots for the promised exports, in their declared order. Unlisted outputs
       are internal but are still validated and cached independently. *)
 }
@@ -39,17 +56,15 @@ type t = {
   (** Select consumed artifacts that must accompany this target's outputs
       into its consumers' actions. They keep their original producers;
       they are not extra outputs of this target. *)
-  check : Declaration.t -> sources:(string * string list) list -> inherited:Artifact.origin list ->
-    (string * Artifact.spec list) list ->
-    (unit, string) result;
-  (** Check selected sources, directly linked targets' exports, and inherited
-      artifacts not already directly consumed, before cache lookup or execution. *)
+  check : Declaration.t -> sources:(string * string list) list ->
+    dependencies:dependency list -> (unit, string) result;
+  (** Check selected sources and dependency artifacts before cache lookup or execution. *)
   recipe : Declaration.t -> sources:(string * string list) list ->
-    dependencies:(string * Artifact.spec) list -> exports:Artifact.spec list -> recipe;
+    dependencies:dependency list -> exports:Artifact.spec list -> recipe;
   (** Produce the ordered static actions without using content references.
-      Dependency slots identify graph edges; use them to select inputs, not
-      as physical paths or argv. The
-      planner resolves slots before encoding each action. A future discovery
+      Use the slot's mount accessors when constructing command arguments;
+      the path spelling does not define the artifact's relation or kind.
+      The planner resolves slots before encoding each action. A future discovery
       stage may extend this boundary to emit actions after reading a validated
       output; no such stage is present now. *)
 }

@@ -32,7 +32,14 @@ references: the planner cannot emit an action with an unknown inherited output. 
 stores name, executable flag and reference; a build checks the recorded flag against the action's
 output specification.
 
-A backend receives named sets of resolved sources and artifact specs for known dependency slots.
+A backend receives named sets of resolved sources and the same dependency records in `check`
+and `recipe`: an opaque mount slot, the artifact spec, the `Direct` or `Inherited` relation,
+and the original producer label for diagnostics. A directly linked target must export at least
+one artifact. The core assigns the mount under `work/_outputs` using the relation and the
+artifact's role (a leaf component for consumed artifacts) and name, not the producer label.
+Backends can get the mount file and directory for command arguments but do not infer artifact
+semantics from them.
+
 It returns an ordered recipe of actions and an explicit mapping from target exports to action
 outputs. Each action selects sources and consumed slots and supplies an operation: ordered steps
 with explicit programs, arguments, working directories and streams, plus specs and locations for

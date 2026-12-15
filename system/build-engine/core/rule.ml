@@ -5,20 +5,35 @@ type selection = {
   dependencies : Declaration.target_ref list;
 }
 
-type slot = string * string
-type input = Dependency of string | Produced of slot
+type slot = { directory : string; origin : Artifact.origin }
+
+let slot ~directory origin = {directory; origin}
+let mount_directory slot = slot.directory
+let mount_path slot = Common.path slot.directory slot.origin.output.name
+module Slot_map = Map.Make (struct type t = slot let compare = Stdlib.compare end)
+
+type relation = Direct | Inherited
+type dependency = {
+  slot : slot;
+  spec : Artifact.spec;
+  relation : relation;
+  producer : string;
+}
+
+type output_slot = string * string
+type input = Dependency of slot | Produced of string * output_slot
 
 type action = {
   id : string;
   trace_name : string;
   source_paths : string list;
-  consumed : (string * input) list;
+  consumed : input list;
   operation : Action.operation;
 }
 
 type recipe = {
   actions : action list;
-  exports : slot list;
+  exports : output_slot list;
 }
 
 type t = {
@@ -26,11 +41,10 @@ type t = {
   select : Declaration.t -> selection;
   exports : Declaration.t -> Artifact.spec list;
   forward : Declaration.t -> Artifact.spec -> bool;
-  check : Declaration.t -> sources:(string * string list) list -> inherited:Artifact.origin list ->
-    (string * Artifact.spec list) list ->
-    (unit, string) result;
+  check : Declaration.t -> sources:(string * string list) list ->
+    dependencies:dependency list -> (unit, string) result;
   recipe : Declaration.t -> sources:(string * string list) list ->
-    dependencies:(string * Artifact.spec) list -> exports:Artifact.spec list -> recipe;
+    dependencies:dependency list -> exports:Artifact.spec list -> recipe;
 }
 
 let register backends =

@@ -97,12 +97,13 @@ LAUNCHER --edition=EDITION --crate-name=CRATE CRATE-TYPE --target=PLATFORM -Copt
   by `ROLE` (the exported crate name). No inherited rlib gets an `--extern`.
 - The path under `work` for a direct dependency is `_outputs/ROLE/NAME`; inherited-only
   paths use `_outputs/_transitive/ROLE/NAME`. Mounts use crate roles and artifact names,
-  not producer labels. Rust's link checks reject duplicate crate roles.
+  not producer labels. The core assigns these paths; Rust gets directness from the typed
+  dependency relation. Rust's link checks reject duplicate crate roles.
 - `SEARCH` contains `-L` and `dependency=DIR` once for every directory holding a consumed
   Rust rlib, direct or inherited, in bytewise directory order. A directly linked rlib can
   also be needed transitively. All these files are already recorded in the closed action.
 - For each consumed C ABI static archive, `LINKED` holds `-Clink-arg=PATH`. The backend preserves
-  the graph's order of the dependency slots (bytewise by graph-assigned slot): the ordered
+  the graph's dependency order: the ordered
   arguments are not sorted or deduplicated by the encoder. Artifact kinds, not file suffixes,
   select the argument forms.
 - No other argument is added: the launcher chooses the linker and anything else that belongs to

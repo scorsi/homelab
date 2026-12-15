@@ -6,10 +6,11 @@ let find_output outputs (origin : Artifact.origin) =
 
 let prepare (node : Graph.node) =
   let bad fmt = Printf.ksprintf (fun message -> fail "graph" "%s: %s" node.label message) fmt in
-  let dependencies = List.map (fun (path, (origin : Artifact.origin)) -> path, origin.output) node.mounts in
+  let dependencies = node.dependencies in
   let recipe = node.backend.recipe node.decl ~sources:node.source_sets ~dependencies ~exports:node.exports in
   let inputs = List.map (fun (input : Inputs.t) -> input.rel, input) node.inputs |> Map.of_list in
-  let mounts = Map.of_list node.mounts in
+  let mounts = Rule.Slot_map.of_list (List.map (fun (dep : Rule.dependency) ->
+      dep.slot, {Artifact.producer = dep.producer; output = dep.spec}) dependencies) in
   if recipe.actions = [] then bad "empty action recipe";
   let prior = List.fold_left (fun prior (action : Rule.action) ->
       if not (Lexical.name action.id) || Map.mem action.id prior then bad "invalid or duplicate action ID %s" action.id;
@@ -17,9 +18,10 @@ let prepare (node : Graph.node) =
       List.iter (fun source ->
           if not (Map.mem source inputs) then bad "%s: unknown source %s" action.id source) action.source_paths;
       List.iter (function
-          | _, Rule.Dependency path ->
-              if not (Map.mem path mounts) then bad "%s: unknown dependency mount %s" action.id path
-          | _, Rule.Produced (producer, name) ->
+          | Rule.Dependency slot ->
+              if not (Rule.Slot_map.mem slot mounts) then
+                bad "%s: unknown dependency mount %s" action.id (Rule.mount_path slot)
+          | Rule.Produced (_, (producer, name)) ->
               if not (Option.fold ~none:false ~some:(Map.mem name) (Map.find_opt producer prior)) then
                 bad "%s: unknown earlier output %s/%s" action.id producer name) action.consumed;
       let specs = List.fold_left (fun specs ((spec : Artifact.spec), _) ->
@@ -39,10 +41,10 @@ let find_slot results (id, name) =
 let resolve (cfg : Config.config) ~scratch_root tools reference (node : Graph.node)
     inputs mounts outputs earlier (action : Rule.action) =
   let tool : Toolchain.measured = Map.find node.tool tools in
-  let consumed = List.map (fun (path, input) ->
-      let artifact = match input with
-        | Rule.Dependency key -> find_output outputs (Map.find key mounts)
-        | Rule.Produced slot -> find_slot earlier slot in
+  let consumed = List.map (fun input ->
+      let path, artifact = match input with
+        | Rule.Dependency slot -> Rule.mount_path slot, find_output outputs (Rule.Slot_map.find slot mounts)
+        | Rule.Produced (path, slot) -> path, find_slot earlier slot in
       Option.map (fun artifact -> Action.artifact_file (path, artifact)) artifact) action.consumed in
   if List.exists Option.is_none consumed then None
   else

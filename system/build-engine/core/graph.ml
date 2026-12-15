@@ -21,7 +21,7 @@ type node = {
   inputs : Inputs.t list;
   source_sets : (string * string list) list;
   deps : string list;
-  mounts : (string * Artifact.origin) list;
+  dependencies : Rule.dependency list;
 }
 type graph = { nodes : node Map.t; products : string list Map.t }
 
@@ -125,7 +125,7 @@ let resolve backends root tree declarations =
           let deps = List.map (dependency projects project label)
               selection.dependencies |> List.sort_uniq String.compare in
           Map.add label {label; owner = project; decl; backend; tool = selection.toolchain; platform = selection.platform;
-                         exports; inputs; source_sets; deps; mounts = []} nodes)
+                         exports; inputs; source_sets; deps; dependencies = []} nodes)
         project.targets nodes) projects Map.empty in
   {nodes; products}
 
@@ -136,30 +136,35 @@ let dependents graph =
         acc node.deps) graph.nodes Map.empty
 
 let resolve_mounts graph ordered =
+  let origin_key (origin : Artifact.origin) = origin.producer, origin.output.name in
   let forwarded = Hashtbl.create (List.length ordered) in
   List.map (fun node ->
       let dependencies = List.map (fun label -> label, (Map.find label graph.nodes).exports) node.deps in
       let direct = List.concat_map (fun (producer, outputs) ->
+          if outputs = [] then fail "graph" "%s: cannot link %s: no exported artifacts" node.label producer;
           List.map (fun output -> {Artifact.producer; output}) outputs) dependencies in
       let direct_labels = Set.of_list node.deps in
       let inherited = List.concat_map (Hashtbl.find forwarded) node.deps
         |> List.filter (fun (origin : Artifact.origin) -> not (Set.mem origin.producer direct_labels))
-        |> List.sort_uniq Artifact.compare_origin in
+        |> List.sort_uniq (fun a b -> compare (origin_key a) (origin_key b)) in
       List.iter (fun (origin : Artifact.origin) ->
           let producer = Map.find origin.producer graph.nodes in
           check_edge ~consumer:node.owner ~label:node.label ~producer:producer.owner
             ~target:producer.label ~visibility:(Declaration.visibility producer.decl)) inherited;
-      (match node.backend.check node.decl ~sources:node.source_sets ~inherited dependencies with
+      let mount relation (origin : Artifact.origin) : Rule.dependency =
+        let spec = origin.output in
+        if not (Lexical.leaf spec.role) then
+          fail "graph" "%s: invalid dependency mount role %S from %s" node.label spec.role origin.producer;
+        let base = match relation with Rule.Direct -> "work/_outputs" | Inherited -> "work/_outputs/_transitive" in
+        {slot = Rule.slot ~directory:(path base spec.role) origin; spec; relation; producer = origin.producer} in
+      let dependencies = List.map (mount Rule.Direct) direct @ List.map (mount Rule.Inherited) inherited in
+      (match node.backend.check node.decl ~sources:node.source_sets ~dependencies with
        | Ok () -> ()
        | Error message -> fail "graph" "%s: %s" node.label message);
       Hashtbl.add forwarded node.label
         (List.filter (fun (origin : Artifact.origin) -> node.backend.forward node.decl origin.output)
            (direct @ inherited));
-      let mounts inherited origins =
-        List.map (fun origin -> Artifact.mount_path ~inherited origin, origin) origins in
-      let mounts = List.sort (fun (a, _) (b, _) -> String.compare a b)
-          (mounts false direct @ mounts true inherited) in
-      {node with mounts}) ordered
+      {node with dependencies}) ordered
 
 let order graph =
   let reverse = dependents graph in
