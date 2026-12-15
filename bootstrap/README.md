@@ -106,8 +106,9 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   `libc.so.6`, `libm.so.6`) form `engine1`. It rebuilds the same targets with an independent, empty
   store and absent index. The engine's reports and request/result trace must show that every
   action ran, with no hits. The workspace, toolchain roots and absolute scratch path are held
-  fixed: action keys include the scratch path, and some non-distribution artifacts and boundary
-  test diagnostics depend on it. Each execution recreates its private action directory.
+  fixed: action keys include the scratch path, and some non-distribution artifacts may depend
+  on it. The boundary test keeps scratch-dependent fixture reports in its own work directory.
+  Each execution recreates its private action directory.
 - The replay compares all restored files from the two builds, including all five distribution
   files, without rewriting artifact bytes. If `content-addressed-store/test/stdout` differs, it
   compares a copy with only the final Rust libtest `finished in N.NNs` value normalized. The

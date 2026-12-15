@@ -580,8 +580,7 @@ let synthetic_plan work =
    | exception Error ("graph", "provider:header: cannot assume source export public.h") -> ()
    | _ -> failwith "an assumption overrode a source export");
   assert (not (Sys.file_exists invalid));
-  assert (not (Sys.file_exists ran));
-  report "PASS synthetic backend supplies schemas, validated exports and one action without execution"
+  assert (not (Sys.file_exists ran))
 
 let synthetic_execution work =
   let open Declaration in
@@ -811,8 +810,7 @@ esac
               let expected = Printf.sprintf "request %s scan\nresult %s ok\nrequest %s use\nresult %s ok\n" scan scan use use in
               assert (read trace = expected);
               assert (read_answer (List.hd (build ())) = "answer\n");
-              assert (read trace = expected))));
-  report "PASS a non-OCaml discovery emits a follow-up action consuming the verified report, in plan and build"
+              assert (read trace = expected))))
 
 let package_boundary () =
   let open Discovery in
@@ -935,14 +933,27 @@ let units vectors =
   bad key ["file"] (String.sub bytes 0 (String.length bytes - 1) ^ "\xff");
   report "PASS glob and strict index encoding unit tests"
 
+(* Nested reports contain real scratch-dependent keys. Keep them in the
+   test's work directory, not in its exported stdout. *)
+let capture_reports work run =
+  with_fd (work / "nested-reports") [Unix.O_WRONLY; Unix.O_CREAT; Unix.O_APPEND] 0o600 @@ fun capture ->
+  flush stdout;
+  let saved = Unix.dup ~cloexec:true Unix.stdout in
+  Fun.protect ~finally:(fun () -> Unix.close saved) @@ fun () ->
+  Unix.dup2 capture Unix.stdout;
+  Fun.protect ~finally:(fun () -> Unix.dup2 saved Unix.stdout) @@ fun () ->
+  Fun.protect ~finally:(fun () -> flush stdout) run
+
 let suite work launcher path vectors manifest first edited =
   rust_declarations ();
   units vectors;
   ocaml_graph manifest first edited;
   run_vector work vectors;
-  synthetic_plan work;
+  capture_reports work (fun () -> synthetic_plan work);
+  report "PASS synthetic backend supplies schemas, validated exports and one action without execution";
   synthetic_execution work;
-  synthetic_discovery work;
+  capture_reports work (fun () -> synthetic_discovery work);
+  report "PASS a non-OCaml discovery emits a follow-up action consuming the verified report, in plan and build";
   boundary work launcher path
 
 (* The native target tests the same executor/ownership paths without borrowing
