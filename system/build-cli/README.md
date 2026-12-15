@@ -25,7 +25,9 @@ system/build-cli/tests/hidden-runs.sh "$run" "$work"
 ```
 
 The [acceptance suite](tests/acceptance/) uses Perl to inspect index entries and archives the
-checkout's committed `HEAD`. Use a dedicated bootstrap run for `hidden-runs.sh`: it temporarily
-hides every top-level entry in `RUN` except `build-engine`, which holds the executable and its
-runtime. The plan uses a separate fixture toolchain. The check restores the entries on exit and
+checkout's committed `HEAD`. Its `distribution` case also needs `mount` and `unshare -Urm`
+to verify relocation in a private mount namespace. Use a dedicated bootstrap run for
+`hidden-runs.sh`: it temporarily hides every top-level entry in `RUN` except `build-engine`,
+which holds the executable and its runtime. The plan uses a separate fixture toolchain. The
+check restores the entries on exit and
 keeps its evidence in `WORK`.

@@ -13,6 +13,7 @@ let links = field "links" (Dependencies ordered)
 let flags = field "flags" (Texts (Enum ["-g"; "-opaque"; "-no-keep-locs"], ordered))
 let archive = field "archive" (Text Leaf)
 let output = field "output" (Text Leaf)
+let distribution = field "distribution" (Symbol (Enum ["none"; "relocatable"]))
 let run_srcs = field "run-srcs" Sources
 let stdlib_libraries = field "stdlib-libraries" (Texts (Enum ["unix"], ordered))
 let c_link_flags = field "c-link-flags" (Texts (Enum ["-lunwind"; "-lutil"; "-lrt"; "-pthread"; "-lm"; "-ldl"], ordered))
@@ -25,7 +26,7 @@ let schemas =
   let linking = Field stdlib_libraries :: Field c_link_flags :: common in
   List.map (fun (rule, kind) ->
       schema ~rule (match kind with Library -> Field archive :: common
-        | Binary -> Field output :: linking | Test -> Field run_srcs :: linking)) rules
+        | Binary -> Field output :: Field distribution :: linking | Test -> Field run_srcs :: linking)) rules
 let get target field = Option.get (Declaration.get target field)
 
 let select target : Rule.selection =
@@ -102,11 +103,25 @@ let executable target =
   let name = match kind target with Binary -> get target output | Test -> "test" | Library -> assert false in
   named name Executable name true
 
+let relocatable target = kind target = Binary && get target distribution = "relocatable"
+let loader = "ld-linux-x86-64.so.2"
+let libc = "libc.so.6"
+let libm = "libm.so.6"
+let real_name name = name ^ "-real"
+
+let distribution_files name =
+  let runtime = Artifact.Specific ("ocaml", "distribution-runtime") in
+  named (real_name name) (Specific ("ocaml", "distribution-elf")) name false ::
+    List.map (fun member -> named member runtime member (member = loader)) [loader; libc; libm]
+
 let logs () = List.map (fun name -> named name Log name false) ["stderr"; "stdout"]
 
 let exports target =
   match kind target with
-  | Binary -> [executable target]
+  | Binary ->
+      let exe = executable target in
+      let members = if relocatable target then distribution_files exe.name else [] in
+      List.sort (fun (a : Artifact.spec) b -> String.compare a.name b.name) (exe :: members)
   | Test -> logs ()
   | Library ->
       match checked (fun () -> artifacts target (units (get target modules))) with
@@ -283,7 +298,29 @@ let action_id ordinal unit path =
 let stdlib_dir = function "Unix" | "UnixLabels" -> Some "+unix" | _ -> None
 
 let literal text = [Action.Literal text]
+let output_name name = [Action.Output_name name]
 let dependency_mount (dep : Rule.dependency) = Rule.Dependency dep.slot
+
+let shell_quote text = "'" ^ String.concat "'\\''" (String.split_on_char '\'' text) ^ "'"
+
+let launcher_script name =
+  (* glibc splits the search list before expanding $ORIGIN. A literal $dir
+     value would not work in directories containing ':' or ';'. *)
+  Printf.sprintf {|#!/bin/sh
+set -eu
+case "$0" in /*) path=$0 ;; *) path=./$0 ;; esac
+dir=${path%%/*}
+dir=${dir:-/}
+unset LD_LIBRARY_PATH LD_AUDIT LD_PRELOAD
+for file in %s %s %s %s; do
+    if [ ! -f "$dir/$file" ]; then
+        printf '%%s: missing distribution file: %%s\n' "$0" "$file" >&2
+        exit 1
+    fi
+done
+exec "$dir/%s" --inhibit-cache --glibc-hwcaps-mask '' --argv0 "$0" --library-path '$ORIGIN' "$dir/"%s "$@"|}
+    (shell_quote loader) (shell_quote libc) (shell_quote libm) (shell_quote (real_name name))
+    loader (shell_quote (real_name name))
 
 let operation program argv cwd stdout stderr outputs : Action.operation =
   {steps = [{program; argv; cwd; stdin = Null; stdout; stderr}]; outputs}
@@ -400,11 +437,17 @@ let compile target ~sources ~dependencies ~exports report =
           (get target stdlib_libraries) in
       let c_flags = List.concat_map (fun flag -> [literal "-cclib"; literal flag]) (get target c_link_flags) in
       let exe = executable target in
+      let prefix, link_outputs =
+        if relocatable target then
+          ([literal "--hlab-link-distribution"; output_name exe.name; literal (launcher_script exe.name)] @
+           List.map output_name [real_name exe.name; loader; libc; libm] @
+           List.map literal ["-ccopt"; "-Wl,--no-dynamic-linker"; "-ccopt"; "-s"], exports)
+        else ([literal "-ccopt"; literal "-s"; literal "-o"; output_name exe.name], [exe]) in
       let link = make "link" "ocaml-link"
-          ([literal "-ccopt"; literal "-s"; literal "-o"; [Action.Output_name exe.name]] @
-           stdlib @ external_argv @ native_argv @ c_flags)
-          (List.concat external_mounts @ List.concat native_mounts) [exe] in
-      if kind = Binary then append [link] [Rule.Output (link.id, exe.name)]
+          (prefix @ stdlib @ external_argv @ native_argv @ c_flags)
+          (List.concat external_mounts @ List.concat native_mounts) link_outputs in
+      if kind = Binary then
+        append [link] (List.map (fun (spec : Artifact.spec) -> Rule.Output (link.id, spec.name)) exports)
       else
         let outputs = List.map (fun (spec : Artifact.spec) ->
             spec, if spec.name = "stdout" then Action.Stdout 0 else Action.Stderr 0) exports in

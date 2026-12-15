@@ -2231,7 +2231,122 @@ case_ocaml_native() {
         'bridge.ml: unknown OCaml module Types' "$c/inherited_name.err"
 }
 
-all='vectors store exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native'
+start_distribution() {
+    start "$1" ocaml-native store
+    case=distribution
+    printf 'toolchain-root ocaml %s\n' "$run" >> "$c/config"
+    package=$c/ws/system/ocaml-witness
+    app=ocaml-witness:program
+    sed -i "s/#:distribution 'none/#:distribution 'relocatable/; s/'(\"Printf\")/'(\"Array\" \"Printf\" \"Sys\")/" \
+        "$package/build.sexp"
+    cat >> "$package/program.ml" <<'EOF'
+
+let () =
+  if Sys.argv.(1) <> "two words" || Sys.argv.(2) <> "" then failwith "incorrect arguments";
+  Printf.printf "argv0: %s\n" Sys.argv.(0)
+EOF
+}
+
+no_distribution_path() {
+    grep -aFl -- "$1" "$bundle"/* "$second_bundle"/*
+    [ "$?" -eq 1 ]
+}
+
+run_relocated() {
+    unshare -Urm --propagation private sh -eu -c '
+        moved=$1 empty=$2
+        shift 2
+        cd /
+        for dir do
+            mount --bind "$empty" "$dir"
+            [ -z "$(ls -A -- "$dir")" ]
+            printf "masked: %s\n" "$dir" >&2
+        done
+        export LD_DEBUG=libs
+        exec "$moved/witness" "two words" ""
+    ' sh "$moved" "$empty" "$@" > "$c/relocated.out" 2> "$c/relocated.err"
+}
+
+case_distribution() {
+    start_distribution distribution-first
+    first=$c
+    sed -i "s/ #:distribution 'relocatable//" "$package/build.sexp"
+    build missing "$app"
+    check 'distribution must be explicit' error missing evaluation-invalid
+    check 'missing distribution makes no execution request' nreq missing 0
+    sed -i "s/#:output \"witness\"/#:output \"witness\" #:distribution 'relocatable/" "$package/build.sexp"
+    build cold "$app"
+    check 'first cold build succeeds' status cold 0
+    check 'first cold build executes the link' verb cold executed "$app" link
+    if ! status cold 0; then cat "$c/cold.err" >&2; return 0; fi
+    first_link=$(key cold executed "$app" link)
+    build restored "$app"
+    check 'fresh out restores the cached distribution' status restored 0
+    check 'restoring the distribution makes no request' nreq restored 0
+    bundle=$c/restored.outdir/ocaml-witness/program
+
+    start_distribution distribution-second
+    second=$c
+    build cold "$app"
+    check 'second cold build succeeds' status cold 0
+    check 'different scratch and empty store execute the link' verb cold executed "$app" link
+    check 'link action keys differ between the scratch roots' test \
+        "$(key cold executed "$app" link)" != "$first_link"
+    if ! status cold 0; then cat "$c/cold.err" >&2; return 0; fi
+    second_bundle=$c/cold.outdir/ocaml-witness/program
+    files='ld-linux-x86-64.so.2 libc.so.6 libm.so.6 witness witness-real'
+    for dir in "$bundle" "$second_bundle"; do
+        check 'the distribution has exactly the five expected siblings' test \
+            "$(find "$dir" -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort | paste -sd ' ' -)" = "$files"
+        for file in $files; do
+            check "$file is a regular file" test -f "$dir/$file"
+            check "$file is not a symlink" test ! -L "$dir/$file"
+            case "$file" in
+                witness|ld-linux-x86-64.so.2) check "$file is executable" test -x "$dir/$file" ;;
+                *) check "$file is not executable" test ! -x "$dir/$file" ;;
+            esac
+        done
+    done
+    for file in $files; do
+        check "$file is byte-identical across cold builds" same "$bundle/$file" "$second_bundle/$file"
+    done
+    for file in ld-linux-x86-64.so.2 libc.so.6 libm.so.6; do
+        check "$file matches the pinned toolchain byte for byte" same "$bundle/$file" "$run/glibc-runtime/lib/$file"
+    done
+    check 'stripped ELF has dynamic dependencies but no interpreter or search path' \
+        perl "$here/check-distribution-elf.pl" "$bundle/witness-real"
+    for path in "$first/scratch" "$second/scratch" "$first/ws" "$second/ws" "$run" "$repo"; do
+        check "no restored file embeds $path" no_distribution_path "$path"
+    done
+
+    # Test glibc's $ORIGIN expansion beyond spaces: ':' and ';' are library
+    # search-list separators and must be part of the directory, not delimiters.
+    moved="$root/moved bundle :;"
+    empty="$root/empty"
+    mkdir "$moved" "$empty"
+    cp -p "$bundle/"* "$moved/"
+    check 'launcher runs with the original build paths masked' \
+        run_relocated "$run" "$repo" "$first/ws" "$second/ws" \
+        "$first/scratch" "$second/scratch" "$first/store" "$second/store" \
+        "$first/cold.outdir" "$first/restored.outdir" "$second/cold.outdir"
+    printf 'ABI 3 (header 3); clock 42\nargv0: %s/witness\n' "$moved" > "$c/relocated.expected"
+    check 'relocated witness prints the expected result and receives argv unchanged' \
+        same "$c/relocated.expected" "$c/relocated.out"
+    for file in libc.so.6 libm.so.6; do
+        check "loader initializes relocated $file rather than a host library" \
+            grep -Fq "calling init: $moved/$file" "$c/relocated.err"
+    done
+
+    mv "$moved/libm.so.6" "$moved/libm.removed"
+    if "$moved/witness" "two words" "" > "$c/missing-runtime.out" 2> "$c/missing-runtime.err"; then
+        fail 'launcher refuses to run without its bundled libm'
+    else
+        check 'launcher names missing bundled libm instead of falling back' \
+            grep -qxF "$moved/witness: missing distribution file: libm.so.6" "$c/missing-runtime.err"
+    fi
+}
+
+all='vectors store exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in

@@ -43,8 +43,8 @@ Exactly: `define`, `lambda`, `let`, `let*`, `letrec`, `if`, `cond`, `else`, `whe
 (ocaml-library  NAME #:visibility V #:toolchain T #:platform P #:modules MODULES #:links LINKS
                      #:flags OCAML-FLAGS #:stdlib MODULE-NAMES #:archive STEM)
 (ocaml-binary   NAME ... same common keywords as ocaml-library, except #:archive ...
-                     #:stdlib-libraries LIBRARIES #:c-link-flags FLAGS #:output FILE)
-(ocaml-test     NAME ... same keywords as ocaml-binary, with #:run-srcs SRCS instead of #:output ...)
+                     #:stdlib-libraries LIBRARIES #:c-link-flags FLAGS #:output FILE #:distribution MODE)
+(ocaml-test     NAME ... same keywords as ocaml-binary, with #:run-srcs SRCS instead of #:output and #:distribution ...)
 (glob PATTERN)           ; value used in #:srcs or #:run-srcs
 ```
 
@@ -78,6 +78,7 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
 | `#:archive` | `ocaml-library` only: the leaf name shared by the `.cmxa` and `.a` outputs before their extensions. |
 | `#:stdlib-libraries` | `ocaml-binary` and `ocaml-test` only: ordered list of native OCaml libraries from the pinned toolchain, without duplicates. Currently the only permitted entry is `"unix"`. This is separate from the module names in `#:stdlib`. |
 | `#:c-link-flags` | `ocaml-binary` and `ocaml-test` only: explicit ordered list of C linker flags, without duplicates. Allowed: `"-lunwind"`, `"-lutil"`, `"-lrt"`, `"-pthread"`, `"-lm"`, `"-ldl"`. |
+| `#:distribution` | `ocaml-binary` only: `'none` for a single executable bound to the toolchain runtime, or `'relocatable` for an executable launcher and sibling runtime files. There is no default. |
 | `#:links` | Ordered list of labels whose outputs this target consumes, without duplicate labels. The declared order sets native static archive link order. |
 | `#:output` | Binary rules only: the executable's file name, a single path component. |
 
