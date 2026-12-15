@@ -30,6 +30,7 @@ in `RUN/build-engine/lib`. `evaluate` and `plan` do not need the checkout that s
 the engine's sources. Planning hashes the catalog's selected toolchain closures; only building
 executes a launcher. Use `toolchain-root rust RUN` in the [local configuration](docs/cli.md#configuration)
 to build this repository with the bootstrap's Rust toolchain.
+Use `toolchain-root ocaml RUN` when planning or building an OCaml target.
 
 The project's `build` script is only for the `--language-tests` and `--boundary` test modes.
 The interpreter checks link only the language modules, without any rule backend or engine core.
@@ -63,8 +64,8 @@ which must be outside both the checkout and `RUN`.
 
 `lang/` reads build file data, evaluates it with a supplied clock and retained-heap limit, and
 validates and encodes declarations. Its bundle decoder uses the same schemas as evaluation.
-The CLI registers the Rust backend, which supplies the schemas, artifact specifications, rule
-checks and action recipes. The engine resolves the graph, encodes canonical actions and plans through the
+The CLI registers the Rust, OCaml and `files` backends, which supply schemas, artifact specifications,
+rule checks and action recipes. The engine resolves the graph, encodes canonical actions and plans through the
 [backend contract](docs/rules.md). `execution.ml` runs actions on the
 engine's single thread using `Unix.create_process_env` and returns provisional
 outputs. The build command validates workspace and toolchain watches before publishing a
