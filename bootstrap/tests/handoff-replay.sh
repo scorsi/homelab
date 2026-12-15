@@ -266,19 +266,10 @@ compare_outputs "$t/generation-2.out" "$t/warm.out" warm > "$t/warm.comparison"
 object_list "$store" > "$t/warm.objects-after"
 diff -u "$t/warm.objects-before" "$t/warm.objects-after"
 # Object counts alone miss deduplicated writes. Catch those by tracing the
-# store's publication link, distinguishing the requested raw source export.
-header_id=$(awk '$1 == "output" && $2 == "content-addressed-store:header" && $3 == "hlab-cas.h" {
-    sub(/^.*b3:/, "", $4); print $4
-}' "$t/warm.report")
-test "${#header_id}" -eq 64
+# store's publication link, including for the requested raw source export.
 publication_links
-if [ -s "$t/warm.publications" ]; then
-    test "$(wc -l < "$t/warm.publications")" -eq 1 &&
-        grep -Eq "/objects/blob/[0-9a-f]{2}/b3:$header_id\".*= -1 EEXIST" "$t/warm.publications" ||
-        die 'warm build published more than the expected source export'
-    echo 'NOTE warm restoration attempted to republish the requested header export (deduplicated)'
-fi
-pass "engine 2 warm: all hits, identical restoration, $(wc -l < "$t/warm.objects-after") objects unchanged"
+test ! -s "$t/warm.publications" || die 'warm build attempted to publish an object'
+pass "engine 2 warm: all hits, identical restoration, no publication attempt, $(wc -l < "$t/warm.objects-after") objects unchanged"
 
 start
 stage=warm-no-source-export

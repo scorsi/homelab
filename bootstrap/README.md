@@ -119,10 +119,8 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   checker exercises `engine1` directly.
 - The warm build uses `engine2` and the second store and index. No action may execute, restored
   files must match exactly, and the set of object names must be unchanged. Counting objects
-  alone cannot detect a deduplicated write. The syscall trace distinguishes the current
-  exception: restoration attempts to publish the explicitly requested `hlab-cas.h` source
-  export again, which the store deduplicates. Requesting the same warm action graph without
-  explicitly restoring that header performs no publication attempt.
+  alone cannot detect a deduplicated write, so a syscall trace of the store's publication links
+  must show no attempt, including for the explicitly requested `hlab-cas.h` source export.
 - Each edit starts from a separate archive and copies of the warm store and index. The Rust test
   edit recompiles and reruns that test; a manifest comment runs nothing; exposing an existing
   name in an OCaml interface rebuilds the interface and its dependent compile, archive, link
