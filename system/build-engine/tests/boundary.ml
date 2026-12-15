@@ -581,7 +581,7 @@ let catalog () =
   let valid = tool {|(members (file "launch"))|} in
   let parsed = parse (header ^ valid ^ "\n" ^ driver) |> Map.find "rust" in
   assert (parsed.launcher = "launch" && parsed.location = Toolchain_catalog.Relocatable);
-  assert (List.map fst (Map.bindings parsed.closure.members) = ["launch"; "lib/driver"]);
+  assert (Set.elements parsed.closure.members = ["launch"; "lib/driver"]);
   List.iter (fun body ->
       match parse (header ^ driver ^ "\n" ^ body) with
       | exception Error ("toolchain", _) -> ()

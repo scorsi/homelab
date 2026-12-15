@@ -1,8 +1,7 @@
 open Common
 
 type location = Bound | Relocatable
-type member = File | Tree
-type closure = {members : member Map.t; pins : string Map.t}
+type closure = {members : Set.t; pins : string Map.t}
 type toolchain = {
   host : string;
   target : string;
@@ -64,21 +63,23 @@ let parse ~file ~read:read_bytes =
     | _ -> bad form "pin must name bootstrap/pins/PIN/MANIFEST.sha256"
   in
   let check_members form members =
-    Map.iter (fun p _ ->
+    Set.iter (fun p ->
         let rec ancestors prefix = function
           | [] | [_] -> ()
           | part :: rest ->
               let parent = Common.path prefix part in
-              if Map.mem parent members then bad form "overlapping members %s and %s" parent p;
+              if Set.mem parent members then bad form "overlapping members %s and %s" parent p;
               ancestors parent rest
         in ancestors "" (Common.components p)) members
   in
   let closure fields =
     let members = List.fold_left (fun members form ->
         match list form with
-        | [{node = Symbol "file"; _}; p] -> add form "member" (path p) File members
-        | [{node = Symbol "tree"; _}; p] -> add form "member" (path p) Tree members
-        | _ -> bad form "expected (file PATH) or (tree PATH)") Map.empty (arguments fields "members") in
+        | [{node = Symbol "file"; _}; p] ->
+            let p = path p in
+            if Set.mem p members then bad form "duplicate member %s" p;
+            Set.add p members
+        | _ -> bad form "expected (file PATH)") Set.empty (arguments fields "members") in
     let pins = List.fold_left (fun pins form ->
         match list form with
         | [{node = Symbol "pin"; _}; source; snapshot] ->
@@ -124,7 +125,10 @@ let parse ~file ~read:read_bytes =
             | None -> bad use "unknown component %s" component
             | Some c -> Set.add component used, c) Set.empty (arguments fields "uses") |> snd
           |> List.fold_left (fun a b ->
-              {members = merge form n "member" a.members b.members;
+              (match Set.min_elt_opt (Set.inter a.members b.members) with
+               | Some p -> bad form "%s: overlapping member %s" n p
+               | None -> ());
+              {members = Set.union a.members b.members;
                pins = merge form n "pin" a.pins b.pins}) (closure fields) in
         let snapshots = List.map snd (Map.bindings closure.pins) in
         if List.length (List.sort_uniq String.compare snapshots) <> List.length snapshots then

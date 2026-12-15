@@ -1489,25 +1489,24 @@ case_catalog_errors() {
     start catalog-errors producer
     catalog=$c/ws/toolchains.sexp
     tc=$c/config.toolchain
-    for problem in missing unknown duplicate escape overlap missing-member symlink dangling special pin launcher target; do
+    for problem in missing unknown duplicate escape tree overlap missing-member symlink directory special pin launcher target; do
         fixture_catalog > "$catalog"
         case "$problem" in
             missing) sed -i 's/(location bound) //' "$catalog"; expected='missing field location' ;;
             unknown) sed -i 's/(uses)/(uses) (extra)/' "$catalog"; expected='unknown field extra' ;;
             duplicate) sed -i 's/(uses)/(uses) (uses)/' "$catalog"; expected='duplicate field uses' ;;
             escape) sed -i 's@"link"@"../link"@' "$catalog"; expected='expected a relative path' ;;
-            overlap) sed -i 's@(file "link")@(tree "link") (file "link/child")@' "$catalog"; expected='overlapping members' ;;
+            tree) sed -i 's@(file "link")@(tree "link")@' "$catalog"; expected='expected (file PATH)' ;;
+            overlap) sed -i 's@(file "link")@(file "link") (file "link/child")@' "$catalog"; expected='overlapping members' ;;
             missing-member) sed -i 's@"link"@"missing"@' "$catalog"; expected='missing: No such file' ;;
-            symlink|dangling)
-                if [ "$problem" = symlink ]; then destination=../outside; : > "$c/outside"; else destination=missing; fi
-                ln -s "$destination" "$tc/alias"
+            symlink|directory|special)
+                case "$problem" in
+                    symlink) ln -s link "$tc/alias" ;;
+                    directory) mkdir "$tc/alias" ;;
+                    special) mkfifo "$tc/alias" ;;
+                esac
                 sed -i 's@(file "link")@(file "link") (file "alias")@' "$catalog"
-                expected='symlink does not resolve inside the closure'
-                ;;
-            special)
-                mkfifo "$tc/alias"
-                sed -i 's@(file "link")@(file "link") (file "alias")@' "$catalog"
-                expected='special files are not allowed'
+                expected='expected a regular glue file'
                 ;;
             pin)
                 mkdir -p "$c/ws/bootstrap/pins/sample"
@@ -1516,14 +1515,14 @@ case_catalog_errors() {
                 sed -i 's@(pins)@(pins (pin "bootstrap/pins/sample/archive.sha256" "snapshot"))@' "$catalog"
                 expected='pin snapshot mismatch'
                 ;;
-            launcher) chmod 600 "$tc/launcher"; expected='launcher must be an executable regular closure member' ;;
+            launcher) chmod 600 "$tc/launcher"; expected='launcher is not executable' ;;
             target) sed -i 's/x86_64-unknown-linux-gnu/another-target/' "$catalog"; expected='does not match requested platform' ;;
         esac
         build "$problem" chain:other
         check "$problem: error before any request" nreq "$problem" 0
         check "$problem: build fails" status "$problem" 1
         check "$problem: explicit catalog error" grep -q "^error toolchain .*${expected}" "$c/$problem.err"
-        rm -f -- "$tc/alias"
+        if [ "$problem" = directory ]; then rmdir "$tc/alias"; else rm -f -- "$tc/alias"; fi
         chmod 700 "$tc/launcher"
     done
 }
