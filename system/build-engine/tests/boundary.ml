@@ -415,12 +415,14 @@ let synthetic_plan work =
   let backend : Rule.t = {schemas; select; exports; forward; check; recipe} in
   let registry, backends = checked (Rule.register [backend]) in
   let workspace = work / "copy-workspace" and launcher = work / "copy-launcher" in
+  let layer = workspace / "foundation" in
+  let package = layer / "copy" in
   let ran = work / "copy-launcher-ran" in
-  Unix.mkdir workspace 0o700;
+  List.iter (fun dir -> Unix.mkdir dir 0o700) [workspace; layer; package];
   new_file launcher (Printf.sprintf "#!/bin/sh\n: > %s\nexit 42\n" (Filename.quote ran));
   Unix.chmod launcher 0o700;
-  new_file (workspace / "source.txt") "source data\n";
-  new_file (workspace / "build.sexp") {|(build-language 2)
+  new_file (package / "source.txt") "source data\n";
+  new_file (package / "build.sexp") {|(build-language 2)
 (project "copy" #:product "copy")
 (copy-file "make" #:visibility 'project #:files (list "source.txt") #:after null #:program 'fake)
 (copy-file "use" #:visibility 'project #:files null #:after '(":make") #:program 'fake)
@@ -434,7 +436,7 @@ let synthetic_plan work =
   let pending = work / "copy-pending" in
   plan Map.empty pending;
   assert (not (Sys.file_exists (pending / "copy/use/copy.action")));
-  let ref_source = Store.hash_file (workspace / "source.txt") in
+  let ref_source = Store.hash_file (package / "source.txt") in
   let producer = read (pending / "copy/make/copy.action") in
   assert (String.starts_with ~prefix:"HBLD\003\002" producer);
   let assumed = work / "copy-assumed" in
@@ -481,9 +483,11 @@ let synthetic_execution work =
   let backend : Rule.t = {schemas; select; exports; forward; check; recipe} in
   let registry, backends = checked (Rule.register [backend]) in
   let workspace = work / "two-step-workspace" and launcher = work / "two-step-launcher" in
+  let layer = workspace / "foundation" in
+  let package = layer / "synthetic" in
   let store_dir = work / "store" and scratch_dir = work / "two-step-scratch" in
-  Unix.mkdir workspace 0o700;
-  new_file (workspace / "build.sexp") {|(build-language 2)
+  List.iter (fun dir -> Unix.mkdir dir 0o700) [workspace; layer; package];
+  new_file (package / "build.sexp") {|(build-language 2)
 (project "synthetic" #:product "synthetic")
 (two-step "good" #:visibility 'project #:outcome "success")
 (two-step "bad" #:visibility 'project #:outcome "failure")
@@ -587,6 +591,23 @@ let catalog () =
      {|(component bad (members) (pins (pin "arbitrary.sha256" "pin")))|}];
   report "PASS strict, data-only toolchain catalog and component resolution"
 
+let package_boundary () =
+  let open Discovery in
+  let files entries = Dir (Map.of_list entries) in
+  let package = "foundation/parent" in
+  let tree = files ["foundation", files ["parent", files [
+      "top.rs", File false; "child", files ["nested.rs", File false]]]] in
+  let select is_package = Inputs.resolver ~root:"/unused" ~tree ~package ~is_package in
+  let glob resolve =
+    resolve [Declaration.Glob "**/*.rs"] |> Map.bindings |> List.map fst in
+  assert (glob (select (fun _ -> false)) = ["child/nested.rs"; "top.rs"]);
+  let bounded = select ((=) (package / "child")) in
+  assert (glob bounded = ["top.rs"]);
+  (match bounded [Declaration.Path "child/nested.rs"] with
+   | exception Error ("graph", _) -> ()
+   | _ -> failwith "literal input crossed package boundary");
+  report "PASS input resolver excludes nested package files from globs and rejects literal paths into them"
+
 let units vectors =
   List.iter (fun (glob, p, expected) ->
       assert (Glob.glob_matches (components glob) (components p) = expected))
@@ -594,6 +615,7 @@ let units vectors =
      "a*/**/x", "aa/x", true; "a*/**/x", "b/x", false; "*.rs", "sub/file.rs", false;
      "a*a*b", "aaaaacb", true; "a*a*b", "aaaaac", false];
   let reference = cas_ref () in
+  package_boundary ();
   action_key vectors;
   closed_action reference;
   catalog ();

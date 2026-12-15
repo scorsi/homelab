@@ -15,7 +15,7 @@ let run_configured args get =
       let dir = root "workspace" and emit = get "emit" in
       must_be_new emit;
       let declarations = Discovery.evaluate registry cfg dir (Discovery.scan ~discover_manifests:true dir) in
-      ignore (Graph.packages declarations);
+      ignore (Graph.index declarations);
       (match Declaration.encode_bundle declarations with
        | Ok bundle -> new_file emit bundle
        | Error error -> fail "graph" "%s: %s" emit error.message);

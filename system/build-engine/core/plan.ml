@@ -60,7 +60,7 @@ let resolve (cfg : Config.config) ~scratch_root tools reference (node : Graph.no
 
 let write ~check ~scratch_root cfg tools graph nodes assumptions dir =
   let assumptions = Map.mapi (fun label outputs ->
-      let node = match Map.find_opt label graph with
+      let node = match Map.find_opt label graph.Graph.nodes with
         | Some n -> n | None -> fail "graph" "unknown assumed target %s" label
       in
       List.map (fun (name, executable, reference) ->
