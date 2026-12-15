@@ -23,16 +23,23 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, BUILD-ADR-0002]
 
 ## Decision
 
-- Build files are S-expression data in a small language that the build engine interprets natively,
-  in its own process. Its first line names the language and its version.
+- The engine discovers build files by the exact name `build.sexp`. The first form names the dialect
+  and its version. There is no compatibility path for format changes: earlier names and versions
+  are not interpreted.
+- The engine interprets the small S-expression language natively, in its own process.
 - The reader accepts data syntax only: no reader extensions, no imports, no other language.
 - Evaluation runs in a fresh namespace holding a fixed set of pure bindings and the declaration forms.
   Every other identifier is rejected: a build file has no I/O, clock, randomness, access to other
   files or access to the build engine's interfaces.
-- Build files produce declarations, nothing else.
+- Build files produce declarations, nothing else. Each project's build file declares its product
+  membership, aliases and target visibility as specified by
+  [HOMELAB-ADR-0003](./HOMELAB-ADR-0003-project-model-identity-and-visibility.md).
+- One schema validates declarations both in the language and when decoding a declaration bundle.
 - Each evaluation requires explicit time and memory limits, supplied directly or by reference to a
-  named policy. If either is missing, evaluation cannot start. If either is exceeded, evaluation fails
-  and none of that file's declarations enter the graph.
+  named policy. The budget starts before reading and covers reading, parsing, evaluation and
+  validation. If either limit is missing or exceeded, none of the file's declarations enter the graph.
+- Diagnostics identify the file and, for a located error, its line and column. Locations do not
+  change the error categories.
 - `glob` declares a pattern for a target's inputs. Its value is not a list of matching paths: a build
   file cannot enumerate the matches or use them to generate targets.
 - The engine's core resolves the pattern in the declaring package against the workspace, respecting
@@ -44,25 +51,26 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, BUILD-ADR-0002]
 - Starlark: a larger language than needed, with its own interpreter to embed or reimplement.
 - Lua: a general-purpose runtime whose I/O and modules must be stripped and kept stripped.
 - Build files in OCaml: they would have to be compiled, and could reach the whole standard library.
-- An external Racket `#lang` evaluator: an order of magnitude slower per file than a native
-  interpreter, and tens of megabytes of runtime in every distribution.
-- Return a list of paths from `glob`: the build file could change the target graph by enumerating
-  the workspace.
+- An external Racket `#lang` evaluator: a separate runtime and per-file evaluation overhead.
+- Return a list of paths from `glob`: the build file could change the graph by enumerating the workspace.
 - Expand patterns at execution: execution could see different inputs from the planner.
 
 ## Consequences
 
-- The build engine maintains its own reader and evaluator, and their error codes.
+- The build engine maintains its own reader, evaluator and diagnostics.
 - Identical declarations can resolve to different inputs. Reusing an evaluation result does not
   establish that a previous list of matching files is still valid.
-- The evaluator-to-core contract describes data; it does not prescribe a serialization format.
+- The evaluator-to-core contract describes data independently of the declaration bundle's encoding.
 
 ## Verification
 
 - A valid build file yields the same declarations whatever files sit beside it. The evaluator rejects
   the prohibited syntax, identifiers and operations.
-- Omit each limit in turn, then exceed each limit after producing a declaration. Each evaluation
-  fails and contributes no declarations to the graph.
+- Ignore a file under an earlier name and reject an earlier version under the exact name.
+- Omit each limit in turn, then exceed each while reading and after producing a declaration. No
+  failed evaluation contributes declarations to the graph.
+- Submit the same invalid field via a build file and a bundle; both paths reject it. Check that
+  located evaluation diagnostics give the file, line and column with the original error category.
 - Change only a comment in a build file. Its declarations remain equal; with all previous results
   available and other inputs unchanged, the build engine executes no action.
 - Evaluating a build file before and after a matching source is added yields the same declared
