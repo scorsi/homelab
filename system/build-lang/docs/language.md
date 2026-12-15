@@ -34,6 +34,7 @@ Exactly: `define`, `lambda`, `let`, `let*`, `letrec`, `if`, `cond`, `else`, `whe
 (alias NAME #:target ":TARGET")
 (files          NAME #:visibility V #:kind KIND #:role ROLE #:srcs PATHS)
 (c-object       NAME #:visibility V #:toolchain T #:platform P #:srcs PATHS #:flags C-FLAGS #:links LINKS)
+(c-test         NAME ... same keywords as c-object, with #:c-link-flags FLAGS)
 (rust-library   NAME #:visibility V #:toolchain T #:platform P #:edition E #:optimize O
                      #:crate C #:flags FLAGS #:features FEATURES #:cfgs CFGS
                      #:root PATH #:srcs SRCS #:links LINKS)
@@ -72,13 +73,13 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
 | `#:root` | Path of the crate root. Resolution requires it among the inputs. |
 | `#:kind` | `files` only: artifact kind, currently `'c-header`. |
 | `#:role` | `files` only: a leaf name for the dependency mount directory. |
-| `#:srcs` | For Rust, compile-time paths and `glob` values, without duplicates. For `files` or `c-object`, a non-empty set of literal paths with distinct basenames; `c-object` sources must end in `.c`. |
+| `#:srcs` | For Rust, compile-time paths and `glob` values, without duplicates. For `files`, `c-object` or `c-test`, a non-empty set of literal paths with distinct basenames; C sources must end in `.c`. |
 | `#:run-srcs` | Test rules only: paths and `glob` values selected separately for runtime. Use `'()` if there is no runtime data. An input read by both actions must be in both sets. |
 | `#:modules` | OCaml rules only: a set of literal `.ml` and `.mli` paths without globs, including at least one `.ml`. Basenames before the extension start with an ASCII letter and use only ASCII letters, digits, underscores or apostrophes. Directory components may also use `.` and `-`. An implementation and interface for the same module have identical paths before the extension. |
 | `#:stdlib` | OCaml rules only: the names from the pinned standard library available to this target's discovery, written as a set of strings (e.g. `'("List" "Unix")`). Each starts with an ASCII capital letter and otherwise uses the same characters as module basenames. The backend does not infer a list from the installation. |
 | `#:archive` | `ocaml-library` only: the leaf name shared by the `.cmxa` and `.a` outputs before their extensions. |
 | `#:stdlib-libraries` | `ocaml-binary` and `ocaml-test` only: ordered list of native OCaml libraries from the pinned toolchain, without duplicates. Currently the only permitted entry is `"unix"`. This is separate from the module names in `#:stdlib`. |
-| `#:c-link-flags` | `ocaml-binary` and `ocaml-test` only: explicit ordered list of C linker flags, without duplicates. Allowed: `"-lunwind"`, `"-lutil"`, `"-lrt"`, `"-pthread"`, `"-lm"`, `"-ldl"`. |
+| `#:c-link-flags` | `c-test`, `ocaml-binary` and `ocaml-test` only: explicit ordered list of C linker flags, without duplicates. Allowed: `"-lunwind"`, `"-lutil"`, `"-lrt"`, `"-pthread"`, `"-lm"`, `"-ldl"`. |
 | `#:wrap-symbols` | `ocaml-test` only: explicit ordered list of C function names to wrap at link time, without duplicates. Each string matches `[A-Za-z_][A-Za-z0-9_]{0,254}`. Use `'()` when no wrapping is needed. |
 | `#:distribution` | `ocaml-binary` only: `'none` for a single executable bound to the toolchain runtime, or `'relocatable` for an executable launcher and sibling runtime files. There is no default. |
 | `#:links` | Ordered list of labels whose outputs this target consumes, without duplicate labels. The declared order sets native static archive link order. |
@@ -194,6 +195,7 @@ The build engine resolves the declarations against the workspace, outside the ev
   | `rust-staticlib` | `rust-library` |
   | `rust-binary`, `rust-test` | `rust-library`, `rust-staticlib` |
   | `c-object` | `files` exporting `c-header` |
+  | `c-test` | `files` exporting `c-header`, `rust-staticlib` |
   | `ocaml-library` | `ocaml-library` |
   | `ocaml-binary`, `ocaml-test` | `ocaml-library`, `c-object`, `rust-staticlib` |
 

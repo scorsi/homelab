@@ -10,5 +10,5 @@ fetch_zig() {
     mkdir zig zig/distribution
     env -i PATH="$PATH" tar -xJf archive.tar.xz --strip-components=1 -C zig/distribution
     rm -- archive.tar.xz
-    cp "$base/toolchains/zig/run.sh" zig/run.sh
+    cp "$base/toolchains/zig/run.sh" "$base/toolchains/zig/c-run.sh" zig/
 }

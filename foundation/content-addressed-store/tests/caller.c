@@ -68,10 +68,14 @@ static void check_buffer_hash(void) {
     assert(!strcmp(hex, "2d3adedff11b61f14c886e35afa036736dcd87a74d27b5c1510225d0f592e213"));
 }
 
-int main(int argc, char **argv) {
-    assert(argc == 3 && hlab_cas_abi_version() == HLAB_CAS_ABI_VERSION);
+int main(void) {
+    assert(hlab_cas_abi_version() == HLAB_CAS_ABI_VERSION);
     check_buffer_hash();
-    const char *store_path = argv[1], *work = argv[2];
+    char cwd[4096], store_path[4096], work[4096];
+    assert(getcwd(cwd, sizeof(cwd)));
+    join(store_path, sizeof(store_path), cwd, "c-store");
+    join(work, sizeof(work), cwd, "c-work");
+    assert(!mkdir(work, 0700));
     char source[4096], dest[4096], rejected[4096], link[4096], via_link[4096], object[4096];
     join(source, sizeof(source), work, "input");
     join(dest, sizeof(dest), work, "restored");

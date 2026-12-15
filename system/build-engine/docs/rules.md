@@ -197,3 +197,11 @@ separate `Specific ("c", "object")` artifact with C ABI. Each action selects jus
 and the linked C headers, and passes the mounted header directories as `-I` arguments.
 It does not look in a provider's source directory. The linker keys on the resulting object
 bytes: a header change that leaves those bytes identical does not invalidate a link.
+
+`c-test` is for C ABI callers. Its `c` toolchain invokes pinned `zig cc` and binds the
+executable to the pinned glibc runtime. The `compile` action compiles and links the sources,
+with mounted headers and C ABI static archives. Archives are passed in declared order after
+the sources, followed by the declared C linker flags. The `run` action mounts the executable
+and invokes it without arguments, in a fresh writable `work/` directory. Success exports
+`stderr`, `stdout` and `test`; the executable can be restored for a black-box replay. A failing
+run does not invalidate a successful compilation.

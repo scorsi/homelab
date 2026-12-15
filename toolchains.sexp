@@ -12,6 +12,15 @@
     (pin "bootstrap/pins/glibc-runtime-x86_64-linux/libzstd1.sha256" "pins/glibc-runtime-x86_64-linux/libzstd1.sha256")
     (pin "bootstrap/pins/glibc-runtime-x86_64-linux/zlib1g.sha256" "pins/glibc-runtime-x86_64-linux/zlib1g.sha256")))
 
+(toolchain c
+  (host "x86_64-linux")
+  (target "x86_64-unknown-linux-gnu")
+  (location bound)
+  (launcher "zig/c-run.sh")
+  (uses zig glibc)
+  (members (file "zig/c-run.sh"))
+  (pins))
+
 (toolchain rust
   (host "x86_64-linux")
   (target "x86_64-unknown-linux-gnu")

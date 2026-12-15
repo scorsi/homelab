@@ -45,7 +45,7 @@ hlab-build store-create --store DIR --layout-version VERSION --algorithm ALGORIT
   visibility. It can be combined with target labels; overlapping requests are deduplicated.
   An unknown product is a `graph` error. A declared product with no targets selects none.
   For example, `hlab-build build ... --product content-addressed-store` requests the store's
-  archive, C header, Rust library, test tool and test (compile and run); it does not install anything.
+  archive, C header, Rust library, test tool, Rust tests and C ABI caller; it does not install anything.
 
 ## Configuration
 

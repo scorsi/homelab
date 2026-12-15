@@ -1,6 +1,7 @@
 (build-language 2)
 (project "content-addressed-store" #:product "content-addressed-store")
-(alias "archive" #:target ":build")
+(define abi-archive ":build")
+(alias "archive" #:target abi-archive)
 (alias "header" #:target ":header")
 
 (files "header"
@@ -66,3 +67,12 @@
   #:srcs (list (glob "src/*.rs") "tests/unit.rs" "tests/canonical.rs" "tests/import.rs" "tests/canonical.tsv" "tests/blake3-official.tsv")
   #:run-srcs '()
   #:links '())
+
+(c-test "caller"
+  #:visibility 'project
+  #:toolchain 'c
+  #:platform "x86_64-unknown-linux-gnu"
+  #:srcs '("tests/caller.c")
+  #:flags '("-O2" "-Wall" "-Wextra" "-Werror")
+  #:links (list ":header" abi-archive)
+  #:c-link-flags '("-lunwind" "-lutil" "-lrt" "-pthread" "-lm" "-ldl"))
