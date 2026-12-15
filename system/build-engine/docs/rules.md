@@ -159,6 +159,11 @@ An OCaml test caches the linked executable internally and runs it in a separate 
 with its declared runtime files. Only stdout and stderr are exported. A failed run leaves the
 successful link reusable.
 
+For an `ocaml-test`, every name in `#:wrap-symbols` becomes one `-ccopt -Wl,--wrap=NAME`
+pair in declared order. This redirects references to `NAME` to a test-provided `__wrap_NAME`,
+which can call `__real_NAME`. Only C identifiers are accepted; the field cannot supply other
+linker switches or shell text. It applies to the test link, not to any linked library or binary.
+
 With `#:distribution 'relocatable`, the pinned OCaml launcher handles `--hlab-link-distribution`
 in the same link action. The backend adds `-ccopt -Wl,--no-dynamic-linker`; the Zig driver omits
 its usual absolute interpreter and search path. With `NAME` set by `#:output`, the action exports

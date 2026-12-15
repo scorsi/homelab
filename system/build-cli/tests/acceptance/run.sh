@@ -2107,11 +2107,13 @@ ocaml_link_oracle() (
     ocaml_native_mount "$c/oracle/$stem.cmx" "work/_units/$role/$stem.cmx"
     ocaml_native_mount "$c/oracle/$stem.o" "work/_units/$role/$stem.o"
     cd "$dest"
+    set --
+    if [ "$exe" = test ]; then set -- -ccopt -Wl,--wrap=hlab_cas_abi_version; fi
     "$run/ocaml/run.sh" -ccopt -s -o "out/$exe" -I +unix unix.cmxa \
         work/_outputs/support/support.cmxa work/_outputs/clock/clock.cmxa work/_outputs/bridge/bridge.cmxa \
         work/_outputs/stub/stub.o work/_outputs/content_addressed_store/libcontent_addressed_store.a \
         "work/_units/$role/$stem.cmx" \
-        -cclib -lunwind -cclib -lutil -cclib -lrt -cclib -pthread -cclib -lm -cclib -ldl
+        -cclib -lunwind -cclib -lutil -cclib -lrt -cclib -pthread -cclib -lm -cclib -ldl "$@"
     cp "out/$exe" "$c/oracle/"
 )
 
@@ -2229,6 +2231,19 @@ case_ocaml_native() {
     check 'an inherited CMI is available for signatures but not as a direct source name' status inherited_name 1
     check 'discovery rejects an inherited reference without an explicit link' grep -Fq \
         'bridge.ml: unknown OCaml module Types' "$c/inherited_name.err"
+
+    cp "$package/build.sexp" "$c/wrap-valid"
+    for bad in missing duplicate punctuation; do
+        case "$bad" in
+            missing) field='' ;;
+            duplicate) field="#:wrap-symbols '(\"symbol\" \"symbol\")" ;;
+            punctuation) field="#:wrap-symbols '(\"symbol,--other-option\" \"symbol;exit\")" ;;
+        esac
+        sed "s/^  #:wrap-symbols .*$/  $field/" "$c/wrap-valid" > "$package/build.sexp"
+        build "wrap_$bad" "$test_label"
+        check "reject $bad wrap-symbols before execution" error "wrap_$bad" evaluation-invalid
+        check "no execution with $bad wrap-symbols" nreq "wrap_$bad" 0
+    done
 }
 
 start_distribution() {

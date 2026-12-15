@@ -20,13 +20,16 @@ let c_link_flags = field "c-link-flags" (Texts (Enum ["-lunwind"; "-lutil"; "-lr
 let upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 let letters = upper ^ "abcdefghijklmnopqrstuvwxyz"
 let tail = letters ^ "0123456789_'"
+let wrap_symbols = field "wrap-symbols"
+    (Texts (Identifier {first = letters ^ "_"; rest = letters ^ "_0123456789"; max_length = 255}, ordered))
 let stdlib = field "stdlib" (Texts (Identifier {first = upper; rest = tail; max_length = 255}, Set))
 let schemas =
   let common = [Field toolchain; Field platform; Field modules; Field links; Field flags; Field stdlib] in
   let linking = Field stdlib_libraries :: Field c_link_flags :: common in
   List.map (fun (rule, kind) ->
       schema ~rule (match kind with Library -> Field archive :: common
-        | Binary -> Field output :: Field distribution :: linking | Test -> Field run_srcs :: linking)) rules
+        | Binary -> Field output :: Field distribution :: linking
+        | Test -> Field run_srcs :: Field wrap_symbols :: linking)) rules
 let get target field = Option.get (Declaration.get target field)
 
 let select target : Rule.selection =
@@ -436,6 +439,10 @@ let compile target ~sources ~dependencies ~exports report =
       let stdlib = List.concat_map (fun name -> [literal "-I"; literal ("+" ^ name); literal (name ^ ".cmxa")])
           (get target stdlib_libraries) in
       let c_flags = List.concat_map (fun flag -> [literal "-cclib"; literal flag]) (get target c_link_flags) in
+      let wraps = if kind = Test then
+          List.concat_map (fun symbol -> [literal "-ccopt"; literal ("-Wl,--wrap=" ^ symbol)])
+            (get target wrap_symbols)
+        else [] in
       let exe = executable target in
       let prefix, link_outputs =
         if relocatable target then
@@ -444,7 +451,7 @@ let compile target ~sources ~dependencies ~exports report =
            List.map literal ["-ccopt"; "-Wl,--no-dynamic-linker"; "-ccopt"; "-s"], exports)
         else ([literal "-ccopt"; literal "-s"; literal "-o"; output_name exe.name], [exe]) in
       let link = make "link" "ocaml-link"
-          (prefix @ stdlib @ external_argv @ native_argv @ c_flags)
+          (prefix @ stdlib @ external_argv @ native_argv @ c_flags @ wraps)
           (List.concat external_mounts @ List.concat native_mounts) link_outputs in
       if kind = Binary then
         append [link] (List.map (fun (spec : Artifact.spec) -> Rule.Output (link.id, spec.name)) exports)
