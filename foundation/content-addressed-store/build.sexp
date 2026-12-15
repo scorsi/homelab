@@ -1,5 +1,6 @@
-(build-language 1)
-(project "content-addressed-store")
+(build-language 2)
+(project "content-addressed-store" #:product "content-addressed-store")
+(alias "archive" #:target ":build")
 
 (rust-library "lib"
   #:visibility 'project
