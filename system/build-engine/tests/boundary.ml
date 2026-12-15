@@ -6,6 +6,9 @@ external fail_next_blake3 : unit -> unit = "dn_test_fail_next_blake3"
 let checked = function Ok x -> x | Error message -> failwith message
 let rust = Rust_rules.backend
 let rust_registry, _ = checked (Rule.register [rust])
+let static_recipe = function
+  | Rule.Emit (actions, Rule.Finish exports) -> actions, exports
+  | _ -> failwith "expected a static recipe"
 
 let interpret registry text =
   let offset = ref 0 in
@@ -110,8 +113,8 @@ let boundary work launcher path =
           ~identity:(Store.blake3 "boundary-test") ~scratch_root:scratch.Scratch.path
           ~runner ~environment ~inputs ~consumed stage.operation
       in
-      let stages target = (rust.recipe target ~sources:["compile", ["lib.rs"]; "run", []]
-          ~dependencies:[] ~exports:(rust.exports target)).actions in
+      let stages target = rust.recipe target ~sources:["compile", ["lib.rs"]; "run", []]
+          ~dependencies:[] ~exports:(rust.exports target) |> static_recipe |> fst in
       let compile_artifact target source =
         action_for (List.hd (stages target)) ["work/lib.rs", false, Store.put_file store source] [] in
       let run launcher trace_name action =
@@ -211,7 +214,7 @@ let run_vector work vectors =
   Plan.with_inputs rust_registry backends cfg workspace None [label] (fun ~check ~labels:_ tools _ nodes ->
       let node = List.find (fun (n : Graph.node) -> n.label = label) nodes in
       let recipe, inputs, mounts = Plan.prepare node in
-      let compile, run = match recipe.actions with [compile; run] -> compile, run | _ -> assert false in
+      let compile, run = match fst (static_recipe recipe) with [compile; run] -> compile, run | _ -> assert false in
       let spec = fst (List.hd compile.operation.outputs) in
       let resolve earlier = Plan.resolve cfg ~scratch_root tools Graph.hash node inputs mounts Map.empty earlier run in
       assert (resolve Map.empty = None);
@@ -344,7 +347,7 @@ let rust_artifacts reference =
   let operation binary =
     let recipe = rust.recipe binary ~sources:["compile", ["lib.rs"]] ~dependencies
         ~exports:(rust.exports binary) in
-    (List.hd recipe.actions).operation in
+    (List.hd (fst (static_recipe recipe))).operation in
   let permuted = binary_with {|#:features '("a_feature" "z-feature")|}
       {|#:cfgs '("alpha=\"\"" "zeta" "alpha=\"a\\b\"")|} in
   let operation = let original = operation binary in
@@ -409,7 +412,7 @@ let rust_link_order reference =
             (List.map (fun role -> Rule.Direct, role) (expected_archive_roles @ ["gateway"; "gateway_two"; "shared"]) @
              List.map (fun role -> Rule.Inherited, role) ["zeta"; "deeper"; "alpha"]));
     let recipe, _, _ = Plan.prepare node in
-    let operation = (List.hd recipe.actions).operation in
+    let operation = (List.hd (fst (static_recipe recipe))).operation in
     let consumed = List.map (fun (d : Rule.dependency) -> Rule.mount_path d.slot, false, reference) node.dependencies in
     let toolchain, platform = Option.get node.toolchain in
     let action = Action.make ~toolchain ~platform ~scratch_root:"/argv-test"
@@ -462,7 +465,7 @@ let synthetic_plan work =
             spec = {kind; role = "api"; abi = Some "c"; _}; _}] when kind = Artifact.c_header -> Ok ()
     | _ -> Error "copy-file needs one file or one copy-input artifact"
   in
-  let recipe _ ~sources ~dependencies ~exports : Rule.recipe =
+  let recipe _ ~sources ~dependencies ~exports =
     let paths = List.assoc "files" sources in
     let path, consumed = match paths, dependencies with
       | [file], [] -> "work/" ^ file, []
@@ -474,9 +477,9 @@ let synthetic_plan work =
     let step : Action.step =
       {program = Launcher; argv = [[Input_path path]; [Output_name spec.name]]; cwd = "work";
        stdin = Null; stdout = "stdout"; stderr = "stderr"} in
-    {actions = [{id = "copy"; trace_name = "copy"; source_paths = paths; consumed;
-                 operation = {steps = [step]; outputs = [spec, File ("out/" ^ spec.name)]}}];
-     exports = [Rule.Output ("copy", spec.name)]}
+    Rule.static [{id = "copy"; trace_name = "copy"; source_paths = paths; consumed;
+                  operation = {steps = [step]; outputs = [spec, File ("out/" ^ spec.name)]}}]
+      [Rule.Output ("copy", spec.name)]
   in
   let backend : Rule.t = {schemas; select; exports; forward; check; recipe} in
   let registry, backends = checked (Rule.register [backend; Files_rules.backend]) in
@@ -530,11 +533,12 @@ let synthetic_plan work =
     Plan.with_inputs registry backends cfg workspace None ["copy:use-header"] (fun ~check ~labels:_ tools graph nodes ->
         let producer, consumer = match nodes with [p; c] -> p, c | _ -> assert false in
         let recipe, inputs, _ = Plan.prepare producer in
-        assert (recipe.actions = [] && producer.label = "provider:header");
-        let bindings = Plan.bind_exports Graph.hash producer recipe inputs (fun _ _ -> assert false) in
+        let actions, exports = static_recipe recipe in
+        assert (actions = [] && producer.label = "provider:header");
+        let bindings = Plan.bind_exports Graph.hash producer exports inputs (fun _ _ -> assert false) in
         let recipe, inputs, mounts = Plan.prepare consumer in
         let known = Map.singleton producer.label bindings in
-        let stage = List.hd recipe.actions in
+        let stage = List.hd (fst (static_recipe recipe)) in
         let _, action, sources = Option.get (Plan.resolve cfg ~scratch_root:(work / "copy-scratch")
             tools Graph.hash consumer inputs mounts known Map.empty stage) in
         let reference = Store.hash_file header in
@@ -576,7 +580,7 @@ let synthetic_execution work =
   let check _ ~sources ~dependencies =
     if sources = [] && dependencies = [] then Ok () else Error "two-step takes no inputs"
   in
-  let recipe decl ~sources:_ ~dependencies:_ ~exports : Rule.recipe =
+  let recipe decl ~sources:_ ~dependencies:_ ~exports =
     let outcome = Option.get (get decl outcome) in
     let outputs = List.mapi (fun i spec -> spec, Action.Stdout i) exports in
     let operation : Action.operation = {outputs; steps = [
@@ -585,8 +589,8 @@ let synthetic_execution work =
        {program = Launcher; argv = [[Literal "read"]; [Literal outcome]]; cwd = "out"; stdin = From_file "out/seed";
         stdout = "out/result"; stderr = "second-errors"};
      ]} in
-    {actions = [{id = "two-step"; trace_name = "two-step"; source_paths = []; consumed = []; operation}];
-     exports = List.map (fun (spec : Artifact.spec) -> Rule.Output ("two-step", spec.name)) exports}
+    Rule.static [{id = "two-step"; trace_name = "two-step"; source_paths = []; consumed = []; operation}]
+      (List.map (fun (spec : Artifact.spec) -> Rule.Output ("two-step", spec.name)) exports)
   in
   let backend : Rule.t = {schemas; select; exports; forward; check; recipe} in
   let registry, backends = checked (Rule.register [backend]) in
@@ -636,7 +640,7 @@ esac
              Plan.with_inputs registry backends cfg workspace None [label] (fun ~check ~labels:_ tools _ nodes ->
                  let node = List.hd nodes in
                  let recipe, inputs, mounts = Plan.prepare node in
-                 let stage = List.hd recipe.actions in
+                 let stage = List.hd (fst (static_recipe recipe)) in
                  let launcher, action, _ = Option.get (Plan.resolve cfg ~scratch_root:scratch_dir tools Graph.hash
                      node inputs mounts Map.empty Map.empty stage) in
                  let key = Action.key (Action.encode action) in
@@ -699,6 +703,90 @@ let catalog () =
      {|(component bad (members) (pins (pin "arbitrary.sha256" "pin")))|}];
   report "PASS strict, data-only toolchain catalog and component resolution"
 
+let synthetic_discovery work =
+  let schemas = [Declaration.schema ~rule:"discover-file" []] in
+  let spec name : Artifact.spec =
+    {name; kind = Specific ("test", name); role = name; abi = None; executable = false} in
+  let report_spec = spec "report" and answer = spec "answer" in
+  let exports _ = [answer] in
+  let select _ : Rule.selection =
+    {toolchain = Some ("discovery-script", "test-platform"); sources = []; dependencies = []} in
+  let check _ ~sources:_ ~dependencies:_ = Ok () in
+  let action id argv consumed spec : Rule.action =
+    let step : Action.step = {program = Launcher; argv; cwd = "work"; stdin = Null; stdout = "stdout"; stderr = "stderr"} in
+    {id; trace_name = id; source_paths = []; consumed; operation = {steps = [step]; outputs = [spec, Stdout 0]}}
+  in
+  let recipe _ ~sources:_ ~dependencies:_ ~exports:_ =
+    let first = action "scan" [[Literal "scan"]] [] report_spec in
+    let next = action "use" [[Literal "use"]; [Input_path "work/report"]]
+        [Rule.Produced ("work/report", ("scan", report_spec.name))] answer in
+    Rule.Discover (first, report_spec.name, function
+      | "known\n" -> Ok (Rule.static [next] [Rule.Output ("use", answer.name)])
+      | _ -> Error "unexpected synthetic report")
+  in
+  let backend : Rule.t = {schemas; select; exports; check; recipe; forward = (fun _ _ -> false)} in
+  let registry, backends = checked (Rule.register [backend]) in
+  let workspace = work / "discover-workspace" and launcher = work / "discover-launcher" in
+  let layer = workspace / "foundation" in
+  let package = layer / "discover" in
+  let store_dir = work / "store" and scratch_dir = work / "discover-scratch" in
+  let traces = work / "discover-traces" and label = "discover:test" in
+  List.iter (fun dir -> Unix.mkdir dir 0o700) [workspace; layer; package; traces];
+  new_file (package / "build.sexp") {|(build-language 2)
+(project "discover" #:product "discover")
+(discover-file "test" #:visibility 'project)
+|};
+  new_file launcher {|#!/bin/sh
+set -eu
+case "$1" in
+    scan) printf 'known\n' ;;
+    use)
+        IFS= read -r line < "$2"
+        [ "$line" = known ]
+        printf 'answer\n'
+        ;;
+    *) exit 99 ;;
+esac
+|};
+  Unix.chmod launcher 0o700;
+  let cfg = test_catalog workspace work launcher "discovery-script" in
+  let trace = traces / "trace" in
+  let check_paths () =
+    Build_paths.check_scratch "execution" scratch_dir ["store", store_dir; "workspace", workspace] trace in
+  Scratch.with_directory ~check_paths scratch_dir (fun scratch ->
+      Store.with_store store_dir (fun store ->
+          Plan.with_inputs registry backends cfg workspace None [label] (fun ~check ~labels:_ tools graph nodes ->
+              let plan ?reports ?read_report dest =
+                Plan.write ?reports ?read_report ~check ~scratch_root:scratch_dir cfg tools graph nodes Map.empty dest in
+              let pending = work / "discover-pending" in
+              plan pending;
+              assert (Sys.file_exists (pending / "discover/test/scan.action"));
+              assert (not (Sys.file_exists (pending / "discover/test/use.action")));
+              let known_file = work / "known" in
+              new_file known_file "known\n";
+              let reference = Store.put_file store known_file in
+              let assumed = work / "discover-assumed" in
+              plan ~reports:(Map.singleton label (Map.singleton "scan" reference))
+                ~read_report:(Plan.read_report ~directory:work store) assumed;
+              let key id = Action.key (read (assumed / "discover/test" / (id ^ ".action"))) |> Action_key.hex in
+              let index = Index.open_index (work / "discover-index") in
+              let build () =
+                Build_command.run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~faults:[] nodes
+                |> Option.get |> Map.find label in
+              let read_answer (binding : Plan.binding) =
+                let path = work / "answer" in
+                Store.materialize store (Artifact.reference binding.artifact) path false;
+                let bytes = read path in
+                Unix.unlink path;
+                bytes in
+              assert (read_answer (List.hd (build ())) = "answer\n");
+              let scan, use = key "scan", key "use" in
+              let expected = Printf.sprintf "request %s scan\nresult %s ok\nrequest %s use\nresult %s ok\n" scan scan use use in
+              assert (read trace = expected);
+              assert (read_answer (List.hd (build ())) = "answer\n");
+              assert (read trace = expected))));
+  report "PASS a non-OCaml discovery emits a follow-up action consuming the verified report, in plan and build"
+
 let package_boundary () =
   let open Discovery in
   let files entries = Dir (Map.of_list entries) in
@@ -750,4 +838,5 @@ let () =
   run_vector Sys.argv.(1) Sys.argv.(4);
   synthetic_plan Sys.argv.(1);
   synthetic_execution Sys.argv.(1);
+  synthetic_discovery Sys.argv.(1);
   boundary Sys.argv.(1) Sys.argv.(2) Sys.argv.(3)

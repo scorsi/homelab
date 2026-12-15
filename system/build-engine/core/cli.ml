@@ -26,7 +26,15 @@ let run_configured args get =
       must_be_new emit;
       Plan.with_inputs ?product:(Map.find_opt "product" args.options)
         registry backends cfg dir (Map.find_opt "declarations" args.options) args.labels
-        (fun ~check ~labels:_ tools graph nodes -> Plan.write ~check ~scratch_root cfg tools graph nodes args.assumptions emit);
+        (fun ~check ~labels:_ tools graph nodes ->
+          let write ?read_report emit =
+            Plan.write ~reports:args.reports ?read_report ~check ~scratch_root cfg tools graph nodes args.assumptions emit in
+          match Map.find_opt "store" args.options with
+          | None -> write emit
+          | Some store ->
+              let store = Build_paths.build_path dir store and emit = Build_paths.build_path dir emit in
+              Store.call (fun () -> Store.with_store store (fun handle ->
+                  write ~read_report:(Plan.read_report ~directory:(Filename.dirname emit) handle) emit)));
       0
   | Affected ->
       let base_dir = root "base" and head_dir = root "head" in

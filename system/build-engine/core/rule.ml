@@ -31,10 +31,10 @@ type action = {
   operation : Action.operation;
 }
 
-type recipe = {
-  actions : action list;
-  exports : export list;
-}
+type stage =
+  | Emit of action list * stage
+  | Discover of action * string * (string -> (stage, string) result)
+  | Finish of export list
 
 type t = {
   schemas : Declaration.schema list;
@@ -44,8 +44,10 @@ type t = {
   check : Declaration.t -> sources:(string * string list) list ->
     dependencies:dependency list -> (unit, string) result;
   recipe : Declaration.t -> sources:(string * string list) list ->
-    dependencies:dependency list -> exports:Artifact.spec list -> recipe;
+    dependencies:dependency list -> exports:Artifact.spec list -> stage;
 }
+
+let static actions exports = Emit (actions, Finish exports)
 
 let register backends =
   let schemas = List.concat_map (fun backend -> backend.schemas) backends in

@@ -7,6 +7,7 @@ type args = {
   options : string Map.t;
   labels : string list;
   assumptions : Action.file list Map.t;
+  reports : Cas_ref.blob Map.t Map.t;
   faults : fault list;
 }
 
@@ -17,7 +18,7 @@ let parse argv =
   let command, required, optional, args = match argv with
     | "build" :: rest -> Build, ["workspace"; "store"; "index"; "scratch"; "trace"; "out"], ["declarations"; "product"], rest
     | "evaluate" :: rest -> Evaluate, ["workspace"; "emit"], [], rest
-    | "plan" :: rest -> Plan, ["workspace"; "scratch"; "emit-actions"], ["declarations"; "product"], rest
+    | "plan" :: rest -> Plan, ["workspace"; "scratch"; "emit-actions"], ["declarations"; "product"; "store"], rest
     | "affected" :: rest -> Affected, ["base"; "head"], ["product"], rest
     | "store-create" :: rest -> Store_create, ["store"; "layout-version"; "algorithm"; "encoding"], [], rest
     | _ -> usage "expected build, evaluate, plan, affected or store-create"
@@ -36,16 +37,18 @@ let parse argv =
          | _ -> usage "invalid index fault")
     | _ -> usage "unknown test fault"
   in
-  let rec loop opts labels assumptions faults = function
+  let rec loop opts labels assumptions reports faults = function
     | [] ->
         List.iter (fun opt -> if not (Map.mem opt opts) then usage ("missing --" ^ opt)) required;
         if (command = Build || command = Plan) && labels = [] && not (Map.mem "product" opts) then
           usage "expected a target label or --product";
-        {command; options = opts; labels = List.rev labels; assumptions; faults}
+        if command = Plan && Map.mem "store" opts <> (not (Map.is_empty reports)) then
+          usage "--store and --assume-report must be used together in plan";
+        {command; options = opts; labels = List.rev labels; assumptions; reports; faults}
     | "--test-fault" :: s :: rest when command = Build ->
         let value = fault s in
         if List.mem value faults then usage "duplicate test fault";
-        loop opts labels assumptions (value :: faults) rest
+        loop opts labels assumptions reports (value :: faults) rest
     | "--assume-output" :: label :: name :: flag :: reference :: rest when command = Plan ->
         if Option.is_none (Common.label label) || not (Formats.output_name name) then usage "invalid assumed output";
         let executable = match flag with "0" -> false | "1" -> true | _ -> usage "invalid executable flag" in
@@ -55,7 +58,16 @@ let parse argv =
         in
         let items = Option.value ~default:[] (Map.find_opt label assumptions) in
         if List.exists (fun (n, _, _) -> n = name) items then usage "duplicate assumed output";
-        loop opts labels (Map.add label ((name, executable, reference) :: items) assumptions) faults rest
+        loop opts labels (Map.add label ((name, executable, reference) :: items) assumptions) reports faults rest
+    | "--assume-report" :: label :: id :: reference :: rest when command = Plan ->
+        if Option.is_none (Common.label label) || not (Lexical.name id) then usage "invalid assumed report";
+        let reference = match Cas_ref.of_text reference with
+          | Some reference -> reference
+          | None -> usage "invalid report reference" in
+        let items = Option.value ~default:Map.empty (Map.find_opt label reports) in
+        if Map.mem id items then usage "duplicate assumed report";
+        let reports = Map.add label (Map.add id reference items) reports in
+        loop opts labels assumptions reports faults rest
     | option :: value :: rest when String.starts_with ~prefix:"--" option ->
         let key = String.sub option 2 (String.length option - 2) in
         if not (List.mem key required || List.mem key optional) || Map.mem key opts then
@@ -63,12 +75,12 @@ let parse argv =
         if String.starts_with ~prefix:"--" value then usage ("missing value for " ^ option);
         if path_option key && not (absolute value) then usage ("expected absolute path for " ^ option);
         if key = "product" && not (Lexical.name value) then usage "invalid product name";
-        loop (Map.add key value opts) labels assumptions faults rest
+        loop (Map.add key value opts) labels assumptions reports faults rest
     | label :: rest when (command = Build || command = Plan) && Option.is_some (Common.label label) ->
-        loop opts (label :: labels) assumptions faults rest
+        loop opts (label :: labels) assumptions reports faults rest
     | value :: _ -> usage ("unexpected argument " ^ value)
   in
-  loop Map.empty [] Map.empty [] args
+  loop Map.empty [] Map.empty Map.empty [] args
 
 let layout_version text =
   match Int64.of_string_opt text with

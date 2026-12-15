@@ -23,7 +23,7 @@ let exports target =
 let check _ ~sources ~dependencies:_ =
   if List.assoc "files" sources = [] then Error "files requires at least one source" else Ok ()
 
-let recipe target ~sources:_ ~dependencies:_ ~exports:_ : Rule.recipe =
-  {actions = []; exports = List.map (fun path -> Rule.Source path) (paths target)}
+let recipe target ~sources:_ ~dependencies:_ ~exports:_ =
+  Rule.static [] (List.map (fun path -> Rule.Source path) (paths target))
 
 let backend : Rule.t = {schemas; select; exports; forward = (fun _ _ -> false); check; recipe}

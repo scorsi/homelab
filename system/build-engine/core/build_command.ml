@@ -87,22 +87,37 @@ let run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~faults nodes =
     if List.exists (fun dep -> not (Map.mem dep !results)) node.deps then report "skipped %s" label
     else
       let recipe, inputs, mounts = Plan.prepare node in
-      let rec run earlier = function
-        | [] ->
-            let exports = Plan.bind_exports hash node recipe inputs (fun _ slot ->
-                Some (Plan.produced (Option.get (Plan.find_slot earlier slot)))) in
-            results := Map.add label exports !results
-        | (stage : Rule.action) :: rest ->
-            let launcher, action, hashes =
-              match Plan.resolve cfg ~scratch_root:scratch.Scratch.path tools hash node inputs mounts !results earlier stage with
-              | Some resolved -> resolved
-              | None -> fail "graph" "%s %s: unresolved action input" label stage.id
-              | exception (Error _ as cause) -> check (); raise cause in
-            match run_one label stage launcher action hashes with
-            | Some outputs -> run (Map.add stage.id outputs earlier) rest
-            | None -> failed := true
+      let read_report = Plan.read_report ~directory:(Platform.fd_path scratch.Scratch.fd) store in
+      let rec run prior earlier recipe =
+        let actions, prior, boundary = Plan.stage node inputs mounts prior recipe in
+        let rec run_batch earlier = function
+          | [] ->
+              (match boundary with
+               | Plan.Finished exports ->
+                   let exports = Plan.bind_exports hash node exports inputs (fun _ slot ->
+                       Some (Plan.produced (Option.get (Plan.find_slot earlier slot)))) in
+                   results := Map.add label exports !results
+               | Plan.Report discovery ->
+                   let artifact = Option.get (Plan.find_slot earlier (discovery.action.id, discovery.spec.name)) in
+                   let next = Plan.expand ~check ~read_report node discovery (Artifact.reference artifact) in
+                   run prior earlier next)
+          | (action_stage : Rule.action) :: rest ->
+              let launcher, action, hashes =
+                match Plan.resolve cfg ~scratch_root:scratch.Scratch.path tools hash node inputs mounts !results earlier action_stage with
+                | Some resolved -> resolved
+                | None -> fail "graph" "%s %s: unresolved action input" label action_stage.id
+                | exception (Error _ as cause) -> check (); raise cause in
+              match run_one label action_stage launcher action hashes with
+              | Some outputs -> run_batch (Map.add action_stage.id outputs earlier) rest
+              | None -> failed := true
+        in
+        run_batch earlier actions
       in
-      run Map.empty recipe.actions
+      try run Map.empty Map.empty recipe with
+      | Error ("discovery", message) ->
+          check ();
+          diagnostic "discovery" message;
+          failed := true
   in
   List.iter visit nodes;
   if !failed then None else (check (); Some !results)

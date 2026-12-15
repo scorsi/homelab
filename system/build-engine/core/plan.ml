@@ -8,18 +8,31 @@ let find_output outputs (origin : Artifact.origin) =
   Option.bind (Map.find_opt origin.producer outputs)
     (List.find_opt (fun bound -> (Artifact.spec bound.artifact).name = origin.output.name))
 
+let bad (node : Graph.node) fmt =
+  Printf.ksprintf (fun message -> fail "graph" "%s: %s" node.label message) fmt
+
 let prepare (node : Graph.node) =
-  let bad fmt = Printf.ksprintf (fun message -> fail "graph" "%s: %s" node.label message) fmt in
   let dependencies = node.dependencies in
   let recipe = node.backend.recipe node.decl ~sources:node.source_sets ~dependencies ~exports:node.exports in
   let inputs = List.map (fun (input : Inputs.t) -> input.rel, input) node.inputs |> Map.of_list in
   let mounts = Rule.Slot_map.of_list (List.map (fun (dep : Rule.dependency) ->
       dep.slot, {Artifact.producer = dep.producer; output = dep.spec}) dependencies) in
-  (match node.toolchain, recipe.actions with
-   | None, _ :: _ -> bad "action recipe has no toolchain"
-   | Some _, [] -> bad "actionless recipe selects a toolchain"
-   | _ -> ());
-  let prior = List.fold_left (fun prior (action : Rule.action) ->
+  recipe, inputs, mounts
+
+type discovery = {
+  action : Rule.action;
+  spec : Artifact.spec;
+  expand : string -> (Rule.stage, string) result;
+}
+
+type boundary = Finished of Rule.export list | Report of discovery
+
+(* Validate all actions that are known up to the next discovery, including the
+   promises at Finish. Carry the prior slots across discovery boundaries. *)
+let stage node inputs mounts prior recipe =
+  let bad fmt = bad node fmt in
+  let add prior (action : Rule.action) =
+      if Option.is_none node.Graph.toolchain then bad "action recipe has no toolchain";
       if not (Lexical.name action.id) || Map.mem action.id prior then bad "invalid or duplicate action ID %s" action.id;
       if not (Lexical.name action.trace_name) then bad "invalid trace name %s" action.trace_name;
       List.iter (fun source ->
@@ -34,30 +47,69 @@ let prepare (node : Graph.node) =
       let specs = List.fold_left (fun specs ((spec : Artifact.spec), _) ->
           if Map.mem spec.name specs then bad "%s: duplicate output %s" action.id spec.name;
           Map.add spec.name spec specs) Map.empty action.operation.outputs in
-      Map.add action.id specs prior) Map.empty recipe.actions in
-  if List.length recipe.exports <> List.length node.exports then bad "recipe exports differ from promised exports";
-  List.iter2 (fun (spec : Artifact.spec) -> function
-      | Rule.Output (id, name) ->
-          (match Option.bind (Map.find_opt id prior) (Map.find_opt name) with
-           | None -> bad "unknown exported slot %s/%s" id name
-           | Some actual when spec <> actual -> bad "action outputs differ from promised exports"
-           | Some _ -> ())
-      | Rule.Source path ->
-          if not (Map.mem path inputs) then bad "unknown exported source %s" path)
-    node.exports recipe.exports;
-  recipe, inputs, mounts
+      Map.add action.id specs prior in
+  let rec validate rev prior = function
+    | Rule.Emit (actions, rest) ->
+        validate (List.rev_append actions rev) (List.fold_left add prior actions) rest
+    | Rule.Discover (action, name, expand) ->
+        let prior = add prior action in
+        let spec = match Map.find_opt name (Map.find action.id prior) with
+          | Some spec when not spec.Artifact.executable -> spec
+          | _ -> bad "%s: discovery report %s is not a declared non-executable output" action.id name in
+        List.rev (action :: rev), prior, Report {action; spec; expand}
+    | Rule.Finish exports ->
+        if Map.is_empty prior && Option.is_some node.toolchain then bad "actionless recipe selects a toolchain";
+        if List.length exports <> List.length node.exports then bad "recipe exports differ from promised exports";
+        List.iter2 (fun (spec : Artifact.spec) -> function
+            | Rule.Output (id, name) ->
+                (match Option.bind (Map.find_opt id prior) (Map.find_opt name) with
+                 | None -> bad "unknown exported slot %s/%s" id name
+                 | Some actual when spec <> actual -> bad "action outputs differ from promised exports"
+                 | Some _ -> ())
+            | Rule.Source path ->
+                if not (Map.mem path inputs) then bad "unknown exported source %s" path)
+          node.exports exports;
+        List.rev rev, prior, Finished exports
+  in
+  validate [] prior recipe
 
 let find_slot results (id, name) =
   Option.bind (Map.find_opt id results)
     (List.find_opt (fun artifact -> (Artifact.spec artifact).name = name))
 
-let bind_exports reference (node : Graph.node) (recipe : Rule.recipe) inputs output =
+let bind_exports reference (node : Graph.node) exports inputs output =
   List.filter_map Fun.id (List.map2 (fun spec slot -> match slot with
       | Rule.Output slot -> output spec slot
       | Rule.Source path ->
           let input : Inputs.t = Map.find path inputs in
           Some {artifact = Artifact.bind spec (reference input.full); source = Some input})
-    node.exports recipe.exports)
+    node.exports exports)
+
+let expand ~check ~read_report (node : Graph.node) discovery reference =
+  let reject message =
+    fail "discovery" "%s %s/%s: %s" node.label discovery.action.id discovery.spec.name message in
+  let size = Cas_ref.size reference in
+  if Int64.unsigned_compare size 1048576L > 0 then reject "report exceeds 1 MiB";
+  check ();
+  let bytes = read_report reference (Int64.to_int size) in
+  check ();
+  match discovery.expand bytes with Ok stage -> stage | Error message -> reject message
+
+let read_report ~directory store reference size =
+  (* Materialize verifies the blob. Use a private path independent of the
+     executor's action tree, and bound the read even after the size check. *)
+  let temp = Platform.mkdtemp (directory / ".discovery.XXXXXX") in
+  let file = temp / "report" in
+  Fun.protect ~finally:(fun () ->
+      if Sys.file_exists file then Unix.unlink file;
+      Unix.rmdir temp) (fun () ->
+      Store.call (fun () -> Store.materialize store reference file false);
+      In_channel.with_open_bin file (fun channel ->
+          let bytes =
+            try really_input_string channel size with End_of_file ->
+              fail "discovery" "report length changed after materialization" in
+          if In_channel.input_char channel <> None then fail "discovery" "report length changed after materialization";
+          bytes))
 
 let resolve (cfg : Config.config) ~scratch_root tools reference (node : Graph.node)
     inputs mounts outputs earlier (action : Rule.action) =
@@ -86,7 +138,7 @@ let resolve (cfg : Config.config) ~scratch_root tools reference (node : Graph.no
       with Formats.Invalid message -> fail "graph" "%s %s: %s" node.label action.id message in
     Some (tool.launcher, closed, hashes @ List.filter_map Fun.id exported_sources)
 
-let write ~check ~scratch_root cfg tools graph nodes assumptions dir =
+let write ?(reports = Map.empty) ?read_report:read ~check ~scratch_root cfg tools graph nodes assumptions dir =
   let assumptions = Map.mapi (fun label outputs ->
       let node = match Map.find_opt label graph.Graph.nodes with
         | Some n -> n | None -> fail "graph" "unknown assumed target %s" label
@@ -95,22 +147,47 @@ let write ~check ~scratch_root cfg tools graph nodes assumptions dir =
           match List.find_opt (fun (spec : Artifact.spec) -> spec.name = name) node.Graph.exports with
           | Some spec -> produced (Artifact.bind_recorded spec ~executable reference)
           | None -> fail "graph" "%s: no declared output %s" label name) outputs) assumptions in
+  let unused = ref reports in
   let _, actions = List.fold_left (fun (known, actions) (node : Graph.node) ->
       let recipe, inputs, mounts = prepare node in
       let assumed = Option.value ~default:[] (Map.find_opt node.label assumptions) in
       let assumed_for spec =
         List.find_opt (fun bound -> (Artifact.spec bound.artifact).name = spec.Artifact.name) assumed in
-      let exports = bind_exports Graph.hash node recipe inputs (fun spec _ -> assumed_for spec) in
-      List.iter (fun {artifact; source} ->
-          if Option.is_some source && Option.is_some (assumed_for (Artifact.spec artifact)) then
-            fail "graph" "%s: cannot assume source export %s" node.label (Artifact.spec artifact).name) exports;
-      let actions = List.fold_left (fun actions (stage : Rule.action) ->
-          let planned = resolve cfg ~scratch_root tools Graph.hash node inputs mounts known Map.empty stage
-            |> Option.map (fun (_, action, _) ->
-                let bytes = Action.encode action in
-                bytes, Store.call (fun () -> Action.key bytes)) in
-          (node.label, stage.id, planned) :: actions) actions recipe.actions in
+      let rec plan prior earlier actions recipe =
+        let discovered, prior, boundary = stage node inputs mounts prior recipe in
+        let actions = List.fold_left (fun actions (action : Rule.action) ->
+            let planned = resolve cfg ~scratch_root tools Graph.hash node inputs mounts known earlier action
+              |> Option.map (fun (_, action, _) ->
+                  let bytes = Action.encode action in
+                  bytes, Store.call (fun () -> Action.key bytes)) in
+            (node.label, action.id, planned) :: actions) actions discovered in
+        match boundary with
+        | Finished exports ->
+            let exports = bind_exports Graph.hash node exports inputs (fun spec slot ->
+                match find_slot earlier slot with
+                | Some artifact -> Some (produced artifact)
+                | None -> assumed_for spec) in
+            List.iter (fun {artifact; source} ->
+                if Option.is_some source && Option.is_some (assumed_for (Artifact.spec artifact)) then
+                  bad node "cannot assume source export %s" (Artifact.spec artifact).name) exports;
+            exports, actions
+        | Report discovery ->
+            let id = discovery.action.id in
+            let assumed_reports = Option.value ~default:Map.empty (Map.find_opt node.label !unused) in
+            match Map.find_opt id assumed_reports, read with
+            | Some reference, Some read_report ->
+                let rest = Map.remove id assumed_reports in
+                unused := if Map.is_empty rest then Map.remove node.label !unused else Map.add node.label rest !unused;
+                let recipe = expand ~check ~read_report node discovery reference in
+                let earlier = Map.add id [Artifact.bind discovery.spec reference] earlier in
+                plan prior earlier actions recipe
+            | _ -> assumed, (node.label, id, None) :: actions
+      in
+      let exports, actions = plan Map.empty Map.empty actions recipe in
       Map.add node.label exports known, actions) (assumptions, []) nodes in
+  (match Map.min_binding_opt !unused with
+   | None -> ()
+   | Some (label, reports) -> fail "graph" "unused discovery assumption %s %s" label (fst (Map.min_binding reports)));
   let actions = List.rev actions in
   check ();
   Unix.mkdir dir 0o700;

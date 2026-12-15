@@ -45,12 +45,17 @@ type action = {
   operation : Action.operation;
 }
 
-type recipe = {
-  actions : action list;
-  exports : export list;
+type stage =
+  | Emit of action list * stage
+  | Discover of action * string * (string -> (stage, string) result)
+  (** Run or reuse an ordinary action, then pass the verified bytes of its
+      named output (at most 1 MiB) to a pure continuation. The continuation
+      may extend this target's actions only, not its inputs, links or promises. *)
+  | Finish of export list
   (** Slots for the promised exports, in their declared order. Unlisted outputs
       are internal but are still validated and cached independently. *)
-}
+
+val static : action list -> export list -> stage
 
 type t = {
   schemas : Declaration.schema list;
@@ -68,13 +73,11 @@ type t = {
       within each dependency), followed by inherited artifacts. The latter come in
       first-appearance order across the direct dependencies' ordered forwarded lists. *)
   recipe : Declaration.t -> sources:(string * string list) list ->
-    dependencies:dependency list -> exports:Artifact.spec list -> recipe;
-  (** Produce the ordered static actions without using content references.
+    dependencies:dependency list -> exports:Artifact.spec list -> stage;
+  (** Produce ordered stages without using content references.
       Use the slot's mount accessors when constructing command arguments;
       the path spelling does not define the artifact's relation or kind.
-      The planner resolves slots before encoding each action. A future discovery
-      stage may extend this boundary to emit actions after reading a validated
-      output; no such stage is present now. *)
+      The planner resolves slots before encoding each action. *)
 }
 
 (** Validate the schemas and build both the evaluator registry and the rule

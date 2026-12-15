@@ -115,7 +115,7 @@ let link_arguments consumed =
   let dirs = Common.Set.elements dirs |> List.concat_map (fun dir -> List.map literal ["-L"; "dependency=" ^ dir]) in
   externs @ dirs @ List.rev archives
 
-let recipe target ~sources ~dependencies ~exports : Rule.recipe =
+let recipe target ~sources ~dependencies ~exports =
   let open Action in
   let kind = kind target in
   let out name = "out/" ^ name in
@@ -148,7 +148,7 @@ let recipe target ~sources ~dependencies ~exports : Rule.recipe =
         {id = "run"; trace_name = "test-run"; source_paths = List.assoc "run" sources;
          consumed = [Rule.Produced ("test", (compile.id, spec.name))];
          operation = {steps = [step]; outputs}} in
-      {actions = [compile; run]; exports = List.map (fun (spec : Artifact.spec) -> Rule.Output (run.id, spec.name)) exports}
-  | Library | Staticlib | Binary -> {actions = [compile]; exports = [Rule.Output (compile.id, spec.name)]}
+      Rule.static [compile; run] (List.map (fun (spec : Artifact.spec) -> Rule.Output (run.id, spec.name)) exports)
+  | Library | Staticlib | Binary -> Rule.static [compile] [Rule.Output (compile.id, spec.name)]
 
 let backend : Rule.t = {schemas; select; exports; forward; check; recipe}

@@ -10,9 +10,10 @@ let blob_of_wire bytes =
   else None
 
 let wire blob = blob
+let size blob = String.get_int64_le blob 1
 
 let text blob =
-  Printf.sprintf "blob,%Lu,b3:%s" (String.get_int64_le blob 1) (Common.hex (String.sub blob 10 32))
+  Printf.sprintf "blob,%Lu,b3:%s" (size blob) (Common.hex (String.sub blob 10 32))
 
 let of_text s =
   match String.split_on_char ',' s with

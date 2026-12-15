@@ -10,6 +10,7 @@ hlab-build build    --config FILE --workspace DIR --store DIR --index DIR --scra
                     [--product PRODUCT] [LABEL...]
 hlab-build evaluate --config FILE --workspace DIR --emit FILE
 hlab-build plan     --config FILE --workspace DIR --scratch DIR [--declarations FILE] --emit-actions DIR
+                    [--store DIR --assume-report LABEL ACTION-ID REF ...]
                     [--assume-output LABEL NAME EXECUTABLE REF]... [--product PRODUCT] [LABEL...]
 hlab-build affected --config FILE --base DIR --head DIR [--product PRODUCT]
 hlab-build store-create --store DIR --layout-version VERSION --algorithm ALGORITHM --encoding ENCODING
@@ -105,8 +106,10 @@ are not.
      since step 1. It rehashes the action's workspace sources and its toolchain's glue and
      rechecks the pin records against the identity used for the key: writes through an existing
      shared mapping need not produce watch events.
-3. A failed execution stops the remaining actions of the target and skips dependent targets;
-   independent targets continue. Already validated action results remain reusable. An invalidated
+3. If an action supplies a discovery report, the planner reads its verified blob (at most
+   1 MiB) and asks the backend to expand the target, on both hits and misses. A failed
+   execution or a rejected report stops the remaining actions of the target and skips
+   dependent targets; independent targets continue. Already validated action results remain reusable. An invalidated
    attempt (`inputs-changed`, `watch-coverage-lost`) stops the build at once and publishes nothing
    for that attempt.
 4. If every covered target succeeded, publish any requested source exports and materialize the
@@ -157,7 +160,15 @@ may leave an incomplete directory; `build` will not complete it.
   `pending LABEL ACTION-ID`. Source exports supply their real blob reference to covered consumers
   and do not emit action files. `--assume-output` supplies an action-produced export for use
   by consumers. There are no assumptions for internal outputs: an offline Rust test plan can
-  emit `compile` (if its dependencies are known) but cannot emit `run`. `DIR` must not exist.
+  emit `compile` (if its dependencies are known) but cannot emit `run`.
+  A discovery action can be planned without its result, but the continuation is then reported as
+  `pending LABEL ACTION-ID`, where `ACTION-ID` identifies the discovery action; this can follow
+  an `action` line for the same ID. To expand discovery offline, supply the report's blob
+  reference using `--assume-report LABEL ACTION-ID REF` and its existing `--store`, outside
+  the workspace. The reference is an explicit assumption about the chosen action's result:
+  the planner verifies the blob and checks the report, but does not check it against an index.
+  When materializing an assumed report, the planner uses a private temporary directory next to
+  `--emit-actions`, not under `--scratch`. The emit directory must not exist.
 - `affected` prints `affected LABEL`, sorted bytewise, for every target that exists in only one
   workspace, whose declaration, resolved edges or resolved inputs (paths, executable flags,
   contents) differ, or that links an affected target in either workspace. `--product PRODUCT`
@@ -182,6 +193,7 @@ position: `error evaluation-limit-missing configuration requires both evaluation
 | `evaluation-limit-missing` | A limit is missing from the configuration. |
 | `evaluation-time-limit`, `evaluation-memory-limit`, `evaluation-syntax`, `evaluation-prohibited`, `evaluation-invalid`, `evaluation-runtime` | The evaluation [codes](language.md#evaluation); the text names the build file. |
 | `graph` | Package, input or graph resolution. |
+| `discovery` | An oversized or malformed discovery report, or dependencies the rule cannot resolve from it. |
 | `execution` | A command failed, scratch could not be safely prepared, a declared output is missing, or a store operation failed for a reason other than object corruption (including failure to open an invalid store instance). |
 | `toolchain` | A missing or malformed catalog, invalid toolchain selection, pin or glue file. |
 | `inputs-changed` | A workspace or toolchain event or differing input measurement invalidated an attempt. |
