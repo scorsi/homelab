@@ -4,7 +4,7 @@ A personal, self-hosted computing ecosystem: from its own storage, build, packag
 foundations up to the applications its owner uses every day. It succeeds the
 [Nagaya](https://github.com/scorsi/nagaya) monorepo.
 
-**Status: build and storage foundations.** The [build engine](./system/build-engine/README.md)
+**Status: build and storage foundations.** The [build tool](./system/build-cli/README.md)
 interprets build declarations, executes actions and reuses validated results from the
 [content-addressed store](./foundation/content-addressed-store/README.md).
 Decisions live on `adr`, documentation on `docs`, and acceptance evidence on `milestones`.
@@ -18,6 +18,10 @@ layer. Anything a project installs on a host starts with `hlab-` (HOMELAB-ADR-00
 | Layer | Project | Provides |
 |---|---|---|
 | `foundation/` | [`content-addressed-store`](./foundation/content-addressed-store/README.md) | An embedded library that stores immutable objects by the hash of their content. |
-| `system/` | [`build-engine`](./system/build-engine/README.md) | The build language, its interpreter and the `hlab-build` command, which plans, executes and reuses actions. |
+| `system/` | [`build-cli`](./system/build-cli/README.md) | Assembles the build product components into the `hlab-build` command. |
+| `system/` | [`build-engine`](./system/build-engine/README.md) | Defines rules and artifacts, resolves the graph, and plans, executes, validates and reuses actions. |
+| `system/` | [`build-lang`](./system/build-lang/README.md) | Reads and evaluates build declarations with explicit quotas and located diagnostics. |
+| `system/` | [`build-rules-ocaml`](./system/build-rules-ocaml/README.md) | Translates OCaml and C glue declarations into artifact specifications and action recipes. |
+| `system/` | [`build-rules-rust`](./system/build-rules-rust/README.md) | Translates Rust build declarations into artifact specifications and action recipes. |
 
 Recipes for software from outside the monorepo live in `packages/<name>/`.
