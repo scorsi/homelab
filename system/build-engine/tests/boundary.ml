@@ -56,7 +56,7 @@ let hash_failure work store decl action output =
   let index_dir = work / "hash-failure-index" in
   let index = Index.open_index index_dir in
   let outputs = ["libexample.rlib", false, output] in
-  let expected = rust.exports decl in
+  let expected = rust.exports decl ~sources:[] in
   expect_hash_error true (fun () ->
       Index.publish index key outputs ~validate:(fun () -> failwith "validation attempted")
         (fun _ -> failwith "publication reached a checkpoint"));
@@ -129,8 +129,8 @@ let boundary work launcher path =
           ~identity:(Store.blake3 "boundary-test") ~scratch_root:scratch.Scratch.path
           ~runner ~environment ~inputs ~consumed stage.operation
       in
-      let stages target = rust.recipe target ~sources:["compile", ["lib.rs"]; "run", []]
-          ~dependencies:[] ~exports:(rust.exports target) |> static_recipe |> fst in
+      let stages target = rust.recipe target ~libraries:Map.empty ~sources:["compile", ["lib.rs"]; "run", []]
+          ~dependencies:[] ~exports:(rust.exports target ~sources:[]) |> static_recipe |> fst in
       let compile_artifact target source =
         action_for (List.hd (stages target)) ["work/lib.rs", false, Store.put_file store source] [] in
       let run launcher trace_name action =
@@ -229,7 +229,7 @@ let run_vector work vectors =
       | _ -> None) |> Option.get in
   Plan.with_inputs rust_registry backends cfg workspace None [label] (fun ~check ~labels:_ tools _ nodes ->
       let node = List.find (fun (n : Graph.node) -> n.label = label) nodes in
-      let recipe, inputs, mounts = Plan.prepare node in
+      let recipe, inputs, mounts = Plan.prepare ~libraries:Map.empty node in
       let compile, run = match fst (static_recipe recipe) with [compile; run] -> compile, run | _ -> assert false in
       let spec = fst (List.hd compile.operation.outputs) in
       let resolve earlier = Plan.resolve cfg ~scratch_root tools Graph.hash node inputs mounts Map.empty earlier run in
@@ -282,7 +282,7 @@ let rust_declarations () =
       let project = interpret (target rule extra) in
       let decl = only_target project in
       assert (project.name = "p" && Declaration.rule decl = rule);
-      assert (List.map (fun (spec : Artifact.spec) -> spec.name) (rust.exports decl) = outputs))
+      assert (List.map (fun (spec : Artifact.spec) -> spec.name) (rust.exports decl ~sources:[]) = outputs))
     ["rust-library", "", ["libvalid_crate.rlib"];
      "rust-staticlib", "", ["libvalid_crate.a"];
      "rust-binary", {|#:output "my-bin"|}, ["my-bin"];
@@ -336,13 +336,13 @@ let rust_artifacts reference =
   List.iter2 (fun consumer row ->
       assert (check consumer [] = Ok ());
       List.iter2 (fun producer allowed ->
-          let result = check consumer (List.map (direct "p:producer") (rust.exports producer)) in
+          let result = check consumer (List.map (direct "p:producer") (rust.exports producer ~sources:[])) in
           assert (Result.is_ok result = allowed)) targets row)
     targets [[true; false; false; false]; [true; false; false; false];
              [true; true; false; false]; [true; true; false; false]];
   assert (rust.check library ~sources:["compile", ["other.rs"]; "run", ["lib.rs"]] ~dependencies:[] =
           Error "required source not selected: lib.rs");
-  let rlib = List.hd (rust.exports library) and archive = List.hd (rust.exports staticlib) in
+  let rlib = List.hd (rust.exports library ~sources:[]) and archive = List.hd (rust.exports staticlib ~sources:[]) in
   assert (rlib.kind = Specific ("rust", "rlib") && rlib.role = "valid_crate" && not rlib.executable);
   assert (archive.kind = Static_archive && archive.abi = Some "c" && not archive.executable);
   assert (rust.forward library rlib && not (rust.forward staticlib rlib));
@@ -361,8 +361,8 @@ let rust_artifacts reference =
     dependency ~directory:"work/_outputs/inherited" Inherited "p:shared"
       {rlib with name = "libinherited.rlib"; role = "inherited"}] in
   let operation binary =
-    let recipe = rust.recipe binary ~sources:["compile", ["lib.rs"]] ~dependencies
-        ~exports:(rust.exports binary) in
+    let recipe = rust.recipe binary ~libraries:Map.empty ~sources:["compile", ["lib.rs"]] ~dependencies
+        ~exports:(rust.exports binary ~sources:[]) in
     (List.hd (fst (static_recipe recipe))).operation in
   let permuted = binary_with {|#:features '("a_feature" "z-feature")|}
       {|#:cfgs '("alpha=\"\"" "zeta" "alpha=\"a\\b\"")|} in
@@ -427,7 +427,7 @@ let rust_link_order reference =
     assert (List.map (fun (d : Rule.dependency) -> d.relation, d.spec.role) node.dependencies =
             (List.map (fun role -> Rule.Direct, role) (expected_archive_roles @ ["gateway"; "gateway_two"; "shared"]) @
              List.map (fun role -> Rule.Inherited, role) ["zeta"; "deeper"; "alpha"]));
-    let recipe, _, _ = Plan.prepare node in
+    let recipe, _, _ = Plan.prepare ~libraries:Map.empty node in
     let operation = (List.hd (fst (static_recipe recipe))).operation in
     let consumed = List.map (fun (d : Rule.dependency) -> Rule.mount_path d.slot, false, reference) node.dependencies in
     let toolchain, platform = Option.get node.toolchain in
@@ -448,9 +448,9 @@ let rust_link_order reference =
 
 let test_catalog workspace work launcher tool =
   let host = Platform.linux_host () in
-  let manifest = Printf.sprintf {|(toolchain-catalog 1)
+  let manifest = Printf.sprintf {|(toolchain-catalog 2)
 (toolchain %s (host "%s") (target "test-platform") (location relocatable)
-  (launcher "%s") (uses) (members (file "%s")) (pins))
+  (launcher "%s") (uses) (members (file "%s")) (pins) (libraries))
 |} tool host (Filename.basename launcher) (Filename.basename launcher) in
   new_file (workspace / Toolchain_catalog.filename) manifest;
   let cfg_file = work / (tool ^ "-config") in
@@ -464,7 +464,7 @@ let synthetic_plan work =
   let program = field "program" (Symbol Token) in
   let schemas = [schema ~rule:"copy-file" [Field files; Field after; Field program]] in
   let payload = Artifact.Specific ("test", "data") in
-  let exports _ : Artifact.spec list =
+  let exports _ ~sources:_ : Artifact.spec list =
     [{name = "payload"; kind = payload; role = "copy-input"; abi = None; executable = false}]
   in
   let select decl : Rule.selection =
@@ -481,7 +481,7 @@ let synthetic_plan work =
             spec = {kind; role = "api"; abi = Some "c"; _}; _}] when kind = Artifact.c_header -> Ok ()
     | _ -> Error "copy-file needs one file or one copy-input artifact"
   in
-  let recipe _ ~sources ~dependencies ~exports =
+  let recipe _ ~libraries:_ ~sources ~dependencies ~exports =
     let paths = List.assoc "files" sources in
     let path, consumed = match paths, dependencies with
       | [file], [] -> "work/" ^ file, []
@@ -548,11 +548,11 @@ let synthetic_plan work =
   let plan_header assumptions dir =
     Plan.with_inputs registry backends cfg workspace None ["copy:use-header"] (fun ~check ~labels:_ tools graph nodes ->
         let producer, consumer = match nodes with [p; c] -> p, c | _ -> assert false in
-        let recipe, inputs, _ = Plan.prepare producer in
+        let recipe, inputs, _ = Plan.prepare ~libraries:Map.empty producer in
         let actions, exports = static_recipe recipe in
         assert (actions = [] && producer.label = "provider:header");
         let bindings = Plan.bind_exports Graph.hash producer exports inputs (fun _ _ -> assert false) in
-        let recipe, inputs, mounts = Plan.prepare consumer in
+        let recipe, inputs, mounts = Plan.prepare ~libraries:Map.empty consumer in
         let known = Map.singleton producer.label bindings in
         let stage = List.hd (fst (static_recipe recipe)) in
         let _, action, sources = Option.get (Plan.resolve cfg ~scratch_root:(work / "copy-scratch")
@@ -587,7 +587,7 @@ let synthetic_execution work =
   let open Declaration in
   let outcome = field "outcome" (Text (Enum ["success"; "failure"])) in
   let schemas = [schema ~rule:"two-step" [Field outcome]] in
-  let exports _ : Artifact.spec list =
+  let exports _ ~sources:_ : Artifact.spec list =
     List.map (fun name -> {Artifact.name; kind = Log; role = name; abi = None; executable = false})
       ["first"; "second"]
   in
@@ -596,7 +596,7 @@ let synthetic_execution work =
   let check _ ~sources ~dependencies =
     if sources = [] && dependencies = [] then Ok () else Error "two-step takes no inputs"
   in
-  let recipe decl ~sources:_ ~dependencies:_ ~exports =
+  let recipe decl ~libraries:_ ~sources:_ ~dependencies:_ ~exports =
     let outcome = Option.get (get decl outcome) in
     let outputs = List.mapi (fun i spec -> spec, Action.Stdout i) exports in
     let operation : Action.operation = {outputs; steps = [
@@ -655,7 +655,7 @@ esac
           let run label =
              Plan.with_inputs registry backends cfg workspace None [label] (fun ~check ~labels:_ tools _ nodes ->
                  let node = List.hd nodes in
-                 let recipe, inputs, mounts = Plan.prepare node in
+                 let recipe, inputs, mounts = Plan.prepare ~libraries:Map.empty node in
                  let stage = List.hd (fst (static_recipe recipe)) in
                  let launcher, action, _ = Option.get (Plan.resolve cfg ~scratch_root:scratch_dir tools Graph.hash
                      node inputs mounts Map.empty Map.empty stage) in
@@ -701,14 +701,17 @@ let catalog () =
         offset := !offset + n;
         n)
   in
-  let header = "(toolchain-catalog 1)\n" in
+  let header = "(toolchain-catalog 2)\n" in
   let driver = {|(component shared (members (file "lib/driver")) (pins))|} in
-  let tool extras = Printf.sprintf {|(toolchain rust (host "x86_64-linux") (target "example")
-      (location relocatable) (launcher "launch") (uses shared) %s (pins))|} extras in
+  let tool ?(libraries = {|(libraries (library stdlib "List" "Array") (library unix "Unix"))|}) extras =
+    Printf.sprintf {|(toolchain rust (host "x86_64-linux") (target "example")
+      (location relocatable) (launcher "launch") (uses shared) %s (pins) %s)|} extras libraries in
   let valid = tool {|(members (file "launch"))|} in
   let parsed = parse (header ^ valid ^ "\n" ^ driver) |> Map.find "rust" in
   assert (parsed.launcher = "launch" && parsed.location = Toolchain_catalog.Relocatable);
   assert (Set.elements parsed.closure.members = ["launch"; "lib/driver"]);
+  assert (Map.bindings parsed.libraries |> List.map (fun (n, modules) -> n, Set.elements modules) =
+          ["stdlib", ["Array"; "List"]; "unix", ["Unix"]]);
   List.iter (fun body ->
       match parse (header ^ driver ^ "\n" ^ body) with
       | exception Error ("toolchain", _) -> ()
@@ -717,6 +720,14 @@ let catalog () =
      tool "(members) (members)"; tool {|(members (file "../launch"))|};
      tool {|(members (tree "lib"))|}; valid ^ "\n" ^ valid;
      {|(component bad (members) (pins (pin "arbitrary.sha256" "pin")))|}];
+  List.iter (fun libraries ->
+      match parse (header ^ driver ^ "\n" ^ tool ~libraries {|(members (file "launch"))|}) with
+      | exception Error ("toolchain", _) -> ()
+      | _ -> failwith ("invalid library inventory accepted: " ^ libraries))
+    [""; "(libraries (library stdlib))"; {|(libraries (library stdlib "list"))|};
+     {|(libraries (library stdlib "List" "List"))|};
+     {|(libraries (library stdlib "List") (library stdlib "Array"))|};
+     {|(libraries (library stdlib "List") (library other "List"))|}];
   report "PASS strict, data-only toolchain catalog and component resolution"
 
 let synthetic_discovery work =
@@ -724,7 +735,7 @@ let synthetic_discovery work =
   let spec name : Artifact.spec =
     {name; kind = Specific ("test", name); role = name; abi = None; executable = false} in
   let report_spec = spec "report" and answer = spec "answer" in
-  let exports _ = [answer] in
+  let exports _ ~sources:_ = [answer] in
   let select _ : Rule.selection =
     {toolchain = Some ("discovery-script", "test-platform"); sources = []; dependencies = []} in
   let check _ ~sources:_ ~dependencies:_ = Ok () in
@@ -732,7 +743,7 @@ let synthetic_discovery work =
     let step : Action.step = {program = Launcher; argv; cwd = "work"; stdin = Null; stdout = "stdout"; stderr = "stderr"} in
     {id; trace_name = id; source_paths = []; consumed; operation = {steps = [step]; outputs = [spec, Stdout 0]}}
   in
-  let recipe _ ~sources:_ ~dependencies:_ ~exports:_ =
+  let recipe _ ~libraries:_ ~sources:_ ~dependencies:_ ~exports:_ =
     let first = action "scan" [[Literal "scan"]] [] report_spec in
     let next = action "use" [[Literal "use"]; [Input_path "work/report"]]
         [Rule.Produced ("work/report", ("scan", report_spec.name))] answer in
@@ -826,23 +837,24 @@ let ocaml_graph manifest first edited =
   let project : Declaration.project = interpret registry (read manifest) in
   let target name = List.find (fun decl -> Declaration.name decl = name) project.targets in
   let library = target "library" in
-  let sources = ["modules", ["a.ml"; "a.mli"; "b.ml"; "c.ml"; "internal/types.ml"]] in
+  let libraries = Map.of_list ["stdlib", Set.singleton "List"; "unix", Set.of_list ["Unix"; "UnixLabels"]] in
+  let sources = ["compile", ["a.ml"; "a.mli"; "b.ml"; "c.ml"; "internal/types.ml"]] in
   let producer = "ocaml-witness:peer" in
   let dependencies = List.map (fun spec ->
       {Rule.slot = Rule.slot ~directory:("work/_outputs" / spec.Artifact.role) {producer; output = spec};
-       spec; producer; relation = Direct}) (ocaml.exports (target "peer")) in
-  let graph = Ocaml_rules.dependency_graph library ~sources ~dependencies in
+       spec; producer; relation = Direct}) (ocaml.exports (target "peer") ~sources:["compile", ["peer.ml"]]) in
+  let graph = Ocaml_rules.dependency_graph library ~libraries ~sources ~dependencies in
   let expected = ["internal/types.ml", []; "a.mli", ["internal/types.ml"];
                   "a.ml", ["a.mli"; "internal/types.ml"]; "b.ml", ["a.mli"]; "c.ml", ["b.ml"]] in
   let raw = first in
   assert (graph raw = Ok expected);
   Option.iter (fun edited -> assert (graph edited = Ok expected)) edited;
-  assert (Ocaml_rules.dependency_graph library ~sources ~dependencies:[] raw = Error "b.ml: unknown OCaml module Peer");
+  assert (Ocaml_rules.dependency_graph library ~libraries ~sources ~dependencies:[] raw = Error "b.ml: unknown OCaml module Peer");
   assert (graph (raw ^ "work/b.ml: A\n") = Error "malformed OCaml report: duplicate record for b.ml");
   assert (graph (raw ^ "work/not-selected.ml:\n") =
           Error "malformed OCaml report: unexpected source \"work/not-selected.ml\"");
   report "PASS hand-written OCaml source graph agrees with the discovery reports";
-  let recipe = ocaml.recipe library ~sources ~dependencies ~exports:(ocaml.exports library) in
+  let recipe = ocaml.recipe library ~libraries ~sources ~dependencies ~exports:(ocaml.exports library ~sources) in
   let actions, _ = match recipe with
     | Rule.Discover (_, _, expand) -> checked (expand raw) |> static_recipe
     | _ -> failwith "expected OCaml discovery before compilation" in

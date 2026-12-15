@@ -39,8 +39,9 @@ references: the planner cannot emit an action with an unknown inherited output. 
 stores name, executable flag and reference; a build checks the recorded flag against the action's
 output specification.
 
-A backend receives named sets of resolved sources and the same dependency records in `check`
-and `recipe`: an opaque mount slot, the artifact spec, the `Direct` or `Inherited` relation,
+A backend promises its exports from the resolved sources. Its `check` and `recipe` hooks
+receive those same sources and dependency records: an opaque mount slot, the artifact spec,
+the `Direct` or `Inherited` relation,
 and the original producer label for diagnostics. A directly linked target must export at least
 one artifact. The core assigns the mount under `work/_outputs` using the relation and the
 artifact's role (a leaf component for consumed artifacts) and name, not the producer label.
@@ -84,10 +85,12 @@ The backend requires exactly one record per source. It resolves a module name to
 declared `.mli`, or its `.ml` when no separate interface is declared. Each implementation also
 requires its own explicit interface. The backend rejects duplicate unit definitions, names not
 supplied by the target, its declared standard library or an explicit link, and dependency
-cycles (the error shows a cycle). Standard library names are an explicit
-[`#:stdlib` list](../../build-lang/docs/language.md#declaration-forms), not a directory scan at plan time. Linked module
-names come from the dependencies' typed artifact roles. The backend adds the pinned compiler's
-`-I +unix` for imports of `Unix` or `UnixLabels`.
+cycles (the error shows a cycle). Module inventories come from the selected
+[toolchain catalog](formats.md#toolchain-catalog), not a directory scan. The base `stdlib`
+is always available. A report that names `Unix` or `UnixLabels` without
+`#:stdlib-libraries '("unix")` fails during plan expansion, before the compiler builds units.
+The backend adds `-I +unix` for those imports when `unix` is enabled. Linked module names
+come from the dependencies' typed artifact roles.
 
 The backend expands the report into separate `ocamlopt -c` actions, ordered by their
 prerequisites. Each mounts only the source it compiles and the required compiled inputs,

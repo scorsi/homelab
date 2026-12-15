@@ -12,17 +12,8 @@
   #:toolchain 'ocaml
   #:platform target-platform
   #:archive "build_engine"
-  #:modules '("src/action.ml" "src/action.mli" "src/action_key.ml" "src/action_key.mli"
-              "src/artifact.ml" "src/artifact.mli" "src/blake3_digest.ml" "src/blake3_digest.mli"
-              "src/build_command.ml" "src/build_paths.ml" "src/cas_ref.ml" "src/cas_ref.mli"
-              "src/common.ml" "src/config.ml" "src/discovery.ml" "src/execution.ml" "src/execution.mli"
-              "src/files_rules.ml" "src/files_rules.mli" "src/formats.ml" "src/glob.ml" "src/graph.ml"
-              "src/index.ml" "src/index.mli" "src/inputs.ml" "src/plan.ml" "src/platform.ml"
-              "src/rule.ml" "src/rule.mli" "src/scratch.ml" "src/store.ml" "src/store.mli"
-              "src/toolchain.ml" "src/toolchain_catalog.ml" "src/watch.ml")
-  #:stdlib '("Array" "Bool" "Buffer" "Bytes" "Callback" "Char" "Filename" "Fun" "Hashtbl"
-             "In_channel" "Int32" "Int64" "Lazy" "List" "Map" "Option" "Printf" "Result" "Set"
-             "Stdlib" "String" "Sys" "Unix")
+  #:stdlib-libraries '("unix")
+  #:srcs (list (glob "src/*.ml*"))
   #:flags '()
   #:links '("build-lang:library"))
 
@@ -55,9 +46,7 @@
   #:toolchain 'ocaml
   #:platform target-platform
   #:executable 'restorable
-  #:modules '("tests/boundary.ml")
-  #:stdlib '("Array" "Bytes" "Filename" "In_channel" "List" "Map" "Option" "Printf" "Result"
-             "Set" "String" "Sys" "Unix")
+  #:srcs '("tests/boundary.ml")
   #:flags '()
   #:links '("build-lang:library" ":library" "build-rules-rust:library" "build-rules-ocaml:library"
             ":platform-stubs" ":store-stubs" ":ownership" "content-addressed-store:archive")

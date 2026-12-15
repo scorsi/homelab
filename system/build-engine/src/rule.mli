@@ -60,8 +60,9 @@ val static : action list -> export list -> stage
 type t = {
   schemas : Declaration.schema list;
   select : Declaration.t -> selection;
-  exports : Declaration.t -> Artifact.spec list;
-  (** Output names must be distinct leaf names, in bytewise order. *)
+  exports : Declaration.t -> sources:(string * string list) list -> Artifact.spec list;
+  (** Promise outputs from the declaration and resolved source paths. Output names
+      must be distinct leaf names, in bytewise order. *)
   forward : Declaration.t -> Artifact.spec -> bool;
   (** Select consumed artifacts that must accompany this target's outputs
       into its consumers' actions. They keep their original producers;
@@ -72,9 +73,10 @@ type t = {
       Both hooks get direct artifacts in declared dependency order (export name order
       within each dependency), followed by inherited artifacts. The latter come in
       first-appearance order across the direct dependencies' ordered forwarded lists. *)
-  recipe : Declaration.t -> sources:(string * string list) list ->
+  recipe : Declaration.t -> libraries:Common.Set.t Common.Map.t -> sources:(string * string list) list ->
     dependencies:dependency list -> exports:Artifact.spec list -> stage;
-  (** Produce ordered stages without using content references.
+  (** Produce ordered stages using the selected toolchain's declared library
+      module sets, without using content references.
       Use the slot's mount accessors when constructing command arguments;
       the path spelling does not define the artifact's relation or kind.
       The planner resolves slots before encoding each action. *)

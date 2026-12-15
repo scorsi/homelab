@@ -53,7 +53,7 @@ let select target : Rule.selection =
      (if kind target = Test then ["run", get target run_srcs] else []);
    dependencies = get target links}
 
-let exports target =
+let exports target ~sources:_ =
   let crate = get target crate in
   let spec name kind role abi executable : Artifact.spec = {name; kind; role; abi; executable} in
   match kind target with
@@ -115,7 +115,7 @@ let link_arguments consumed =
   let dirs = Common.Set.elements dirs |> List.concat_map (fun dir -> List.map literal ["-L"; "dependency=" ^ dir]) in
   externs @ dirs @ List.rev archives
 
-let recipe target ~sources ~dependencies ~exports =
+let recipe target ~libraries:_ ~sources ~dependencies ~exports =
   let open Action in
   let kind = kind target in
   let out name = "out/" ^ name in

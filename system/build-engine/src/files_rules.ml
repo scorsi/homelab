@@ -12,7 +12,7 @@ let paths target =
 let select target : Rule.selection =
   {toolchain = None; sources = ["files", List.map (fun p -> Path p) (paths target)]; dependencies = []}
 
-let exports target =
+let exports target ~sources:_ =
   let kind, abi = match get target kind with
     | "c-header" -> Artifact.c_header, Some "c"
     | _ -> assert false in
@@ -23,7 +23,7 @@ let exports target =
 let check _ ~sources ~dependencies:_ =
   if List.assoc "files" sources = [] then Error "files requires at least one source" else Ok ()
 
-let recipe target ~sources:_ ~dependencies:_ ~exports:_ =
+let recipe target ~libraries:_ ~sources:_ ~dependencies:_ ~exports:_ =
   Rule.static [] (List.map (fun path -> Rule.Source path) (paths target))
 
 let backend : Rule.t = {schemas; select; exports; forward = (fun _ _ -> false); check; recipe}

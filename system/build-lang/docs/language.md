@@ -41,10 +41,10 @@ Exactly: `define`, `lambda`, `let`, `let*`, `letrec`, `if`, `cond`, `else`, `whe
 (rust-staticlib NAME ... same keywords as rust-library ...)
 (rust-binary    NAME ... same keywords as rust-library ... #:output FILE)
 (rust-test      NAME ... same keywords as rust-library ... #:run-srcs SRCS)
-(ocaml-library  NAME #:visibility V #:toolchain T #:platform P #:modules MODULES #:links LINKS
-                     #:flags OCAML-FLAGS #:stdlib MODULE-NAMES #:archive STEM)
+(ocaml-library  NAME #:visibility V #:toolchain T #:platform P #:srcs SRCS #:links LINKS
+                     #:flags OCAML-FLAGS #:stdlib-libraries LIBRARIES #:archive STEM)
 (ocaml-binary   NAME ... same common keywords as ocaml-library, except #:archive ...
-                     #:stdlib-libraries LIBRARIES #:c-link-flags FLAGS #:output FILE #:distribution MODE)
+                     #:c-link-flags FLAGS #:output FILE #:distribution MODE)
 (ocaml-test     NAME ... same keywords as ocaml-binary, with #:run-srcs SRCS, #:wrap-symbols SYMBOLS
                          and #:executable MODE instead of #:output and #:distribution ...)
 (glob PATTERN)           ; value used in #:srcs or #:run-srcs
@@ -73,12 +73,10 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
 | `#:root` | Path of the crate root. Resolution requires it among the inputs. |
 | `#:kind` | `files` only: artifact kind, currently `'c-header`. |
 | `#:role` | `files` only: a leaf name for the dependency mount directory. |
-| `#:srcs` | For Rust, compile-time paths and `glob` values, without duplicates. For `files`, `c-object` or `c-test`, a non-empty set of literal paths with distinct basenames; C sources must end in `.c`. |
+| `#:srcs` | For Rust and OCaml, compile-time paths and `glob` values, without duplicates, e.g. `(list "src/main.ml" (glob "src/lib/*.ml*"))`. A quoted list may contain literal paths only. OCaml requires `.ml` and `.mli` paths and at least one `.ml`; paired implementations and interfaces share the same stem, including any directory. The basename begins with an ASCII letter and contains only letters, digits, `_` or `'`. Directories may also use `.` and `-`. For `files`, `c-object` or `c-test`, a non-empty set of literal paths with distinct basenames; C sources must end in `.c`. |
 | `#:run-srcs` | Rust and OCaml test rules only: paths and `glob` values selected separately for runtime. Use `'()` if there is no runtime data. An input read by both actions must be in both sets. |
-| `#:modules` | OCaml rules only: a set of literal `.ml` and `.mli` paths without globs, including at least one `.ml`. Basenames before the extension start with an ASCII letter and use only ASCII letters, digits, underscores or apostrophes. Directory components may also use `.` and `-`. An implementation and interface for the same module have identical paths before the extension. |
-| `#:stdlib` | OCaml rules only: the names from the pinned standard library available to this target's discovery, written as a set of strings (e.g. `'("List" "Unix")`). Each starts with an ASCII capital letter and otherwise uses the same characters as module basenames. The backend does not infer a list from the installation. |
 | `#:archive` | `ocaml-library` only: the leaf name shared by the `.cmxa` and `.a` outputs before their extensions. |
-| `#:stdlib-libraries` | `ocaml-binary` and `ocaml-test` only: ordered list of native OCaml libraries from the pinned toolchain, without duplicates. Currently the only permitted entry is `"unix"`. This is separate from the module names in `#:stdlib`. |
+| `#:stdlib-libraries` | OCaml rules only: ordered list of additional libraries from the pinned toolchain, without duplicates. Currently the only permitted entry is `"unix"`; otherwise use `'()`. `stdlib` is always available. The [toolchain catalog](../../build-engine/docs/formats.md#toolchain-catalog) declares the module names of both libraries. Executables declare all toolchain libraries needed for their final link. |
 | `#:c-link-flags` | `c-test`, `ocaml-binary` and `ocaml-test` only: explicit ordered list of C linker flags, without duplicates. Allowed: `"-lunwind"`, `"-lutil"`, `"-lrt"`, `"-pthread"`, `"-lm"`, `"-ldl"`. |
 | `#:wrap-symbols` | `ocaml-test` only: explicit ordered list of C function names to wrap at link time, without duplicates. Each string matches `[A-Za-z_][A-Za-z0-9_]{0,254}`. Use `'()` when no wrapping is needed. |
 | `#:executable` | `ocaml-test` only: `'internal` for an executable used only by the test run, or `'restorable` to export it for black-box use after the test passes. |
@@ -105,7 +103,8 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
   longer component, `?`, `[` and `{` are `invalid`.
 
 A `glob` value is opaque. It is not a list: it cannot be iterated, measured, compared or
-converted. Consuming it except as a direct item of a sources list (`#:srcs` for Rust or `#:run-srcs` for tests) is a
+converted. Consuming it except as a direct item of a sources list (`#:srcs` for Rust and OCaml
+or `#:run-srcs` for their tests) is a
 `runtime` error.
 
 `files` exports each selected file under its basename as a non-executable artifact of the declared

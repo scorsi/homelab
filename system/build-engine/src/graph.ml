@@ -124,7 +124,7 @@ let resolve backends root tree declarations =
             |> Map.bindings |> List.map snd in
           let source_sets = List.map (fun (name, inputs) ->
               name, List.map fst (Map.bindings inputs)) source_sets in
-          let exports = backend.exports decl in
+          let exports = backend.exports decl ~sources:source_sets in
           let names = List.map (fun (spec : Artifact.spec) -> spec.name) exports in
           if names <> List.sort_uniq String.compare names || not (List.for_all Lexical.leaf names) then
             fail "graph" "%s: invalid output names from rule %s" label rule;

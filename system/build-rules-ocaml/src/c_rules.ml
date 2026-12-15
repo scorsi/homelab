@@ -36,7 +36,7 @@ let named name kind executable : Artifact.spec =
 let test_executable = named "test" Executable true
 let test_logs = List.map (fun name -> named name Log false) ["stderr"; "stdout"]
 
-let exports target =
+let exports target ~sources:_ =
   let paths = paths target in
   if is_test target then test_logs @ [test_executable]
   else if List.for_all valid_path paths && unique (names paths) then List.map spec paths
@@ -110,7 +110,7 @@ let test_recipe target dependencies =
     (List.map (fun (spec : Artifact.spec) -> Rule.Output (run.id, spec.name)) test_logs @
      [Rule.Output (compile.id, exe.name)])
 
-let recipe target ~sources:_ ~dependencies ~exports:_ =
+let recipe target ~libraries:_ ~sources:_ ~dependencies ~exports:_ =
   if is_test target then test_recipe target dependencies else object_recipe target dependencies
 
 let backend : Rule.t = {schemas; select; exports; check; recipe; forward = (fun _ _ -> false)}

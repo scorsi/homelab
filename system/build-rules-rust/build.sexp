@@ -7,7 +7,7 @@
   #:toolchain 'ocaml
   #:platform "x86_64-unknown-linux-gnu"
   #:archive "build_rules_rust"
-  #:modules '("src/rust_rules.ml" "src/rust_rules.mli")
-  #:stdlib '("List" "Option" "Printf" "String")
+  #:stdlib-libraries '()
+  #:srcs (list (glob "src/*.ml*"))
   #:flags '()
   #:links '("build-lang:library" "build-engine:library"))

@@ -92,10 +92,10 @@ config() {
 
 fixture_catalog() {
     cat <<'EOF'
-(toolchain-catalog 1)
+(toolchain-catalog 2)
 (toolchain rust (host "x86_64-linux") (target "x86_64-unknown-linux-gnu")
   (location bound) (launcher "launcher") (uses)
-  (members (file "launcher") (file "link")) (pins))
+  (members (file "launcher") (file "link")) (pins) (libraries))
 EOF
 }
 
@@ -1548,7 +1548,7 @@ case_toolchain_scope() {
     cat >> "$c/ws/toolchains.sexp" <<'EOF'
 (toolchain rust-other (host "x86_64-linux") (target "x86_64-unknown-linux-gnu")
   (location bound) (launcher "launcher") (uses)
-  (members (file "launcher") (file "link")) (pins))
+  (members (file "launcher") (file "link")) (pins) (libraries))
 EOF
     printf 'pub fn value() -> u8 { 1 }\n' > "$other/lib.rs"
     cat > "$other/build.sexp" <<'EOF'
@@ -1768,6 +1768,12 @@ start_ocaml() {
 
 case_ocaml_discovery() {
     start_ocaml ocaml-discovery
+    cp "$package/build.sexp" "$c/literal-sources.sexp"
+    sed -i 's/#:srcs '\''("peer.ml")/#:srcs (glob "peer.ml")/' "$package/build.sexp"
+    build bare_glob "$label"
+    check 'a bare glob is not a sources list' status bare_glob 1
+    check 'bare glob is refused before execution' nreq bare_glob 0
+    cp "$c/literal-sources.sexp" "$package/build.sexp"
     cp -R "$package" "$c/oracle/work"
     (
         cd "$c/oracle"
@@ -1818,6 +1824,18 @@ EOF
     check 'assumed report exposes the independent compilation key' verb assumed action "$peer" ml-peer
     check 'assumed report leaves a consumer pending without compiled inputs' line assumed "pending $label ml-b"
     check 'assumed plan does not invoke the compiler' test "$(wc -l < "$launches")" = "$before"
+
+    cp "$package/build.sexp" "$c/declared-unix.sexp"
+    sed -i 's/#:stdlib-libraries '\''("unix")/#:stdlib-libraries '\''()/' "$package/build.sexp"
+    engine undeclared_unix plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --store "$c/store" --assume-report "$label" discover "$ref" --assume-report "$peer" discover "$peer_ref" \
+        --emit-actions "$c/undeclared-unix.actions" "$label"
+    check 'offline plan rejects Unix without an explicit library' status undeclared_unix 1
+    check 'offline plan names the missing library declaration' grep -qxF \
+        "error discovery $label discover/modules.dep: c.ml: OCaml module Unix requires \"unix\" in #:stdlib-libraries" \
+        "$c/undeclared_unix.err"
+    check 'rejecting undeclared Unix requires no compiler invocation' test "$(wc -l < "$launches")" = "$before"
+    cp "$c/declared-unix.sexp" "$package/build.sexp"
 
     sed -i 's/let x = 1/let x = 17/' "$package/a.ml"
     build body "$label"
@@ -1994,7 +2012,7 @@ case_ocaml_compilation() {
     check 'comment: independent launcher counter sees two invocations' test "$(cat "$c/comment.launches")" = 2
     check 'comment: A CMI reference stays identical' test "$(ref_of comment "$label" a.cmi)" = "$(ref_of interface "$label" a.cmi)"
 
-    sed -i '/#:links.*:peer/s/#:flags .* #:stdlib/#:flags '\''("-opaque") #:stdlib/' "$package/build.sexp"
+    sed -i '/#:links.*:peer/s/#:flags .* #:stdlib-libraries/#:flags '\''("-opaque") #:stdlib-libraries/' "$package/build.sexp"
     build opaque "$label"
     check 'explicit opaque build succeeds' status opaque 0
     sed -i 's/(2+1)/(2+2)/' "$package/a.ml"
@@ -2011,7 +2029,7 @@ case_ocaml_compilation() {
     check 'native link edit reexecutes B despite its own opaque flag' ocaml_executed external_native 'ml-b archive'
     check 'native link edit: independent launcher counter sees five invocations' test \
         "$(cat "$c/external_native.launches")" = 5
-    sed -i '/#:modules.*peer\.ml/s/#:flags .* #:stdlib/#:flags '\''("-opaque") #:stdlib/' "$package/build.sexp"
+    sed -i '/#:srcs.*peer\.ml/s/#:flags .* #:stdlib-libraries/#:flags '\''("-opaque") #:stdlib-libraries/' "$package/build.sexp"
     build external_opaque "$label"
     check 'a linked opaque producer builds' status external_opaque 0
     sed -i 's/let x = 3/let x = 4/' "$package/peer.ml"
@@ -2034,7 +2052,7 @@ case_ocaml_compilation() {
 (ocaml-library "library" #:visibility 'project
   #:toolchain 'ocaml #:platform "x86_64-unknown-linux-gnu"
   #:archive "library"
-  #:modules '("b.ml" "b.mli" "c.ml" "c.mli") #:links '() #:flags '() #:stdlib '())
+  #:srcs '("b.ml" "b.mli" "c.ml" "c.mli") #:links '() #:flags '() #:stdlib-libraries '())
 EOF
     printf 'val x : unit -> int\n' > "$package/b.mli"
     cp "$package/b.mli" "$package/c.mli"

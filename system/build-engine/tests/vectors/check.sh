@@ -20,6 +20,17 @@ plan() {
         "$@" > "$work/$variant.plan"
 }
 plan base vectors:app vectors:check
+sed -i 's/(library optional "Extra") (library base "Second" "First")/(library base "First" "Second") (library optional "Extra")/' \
+    "$work/workspace/toolchains.sexp"
+plan reordered_libraries vectors:stat
+cmp "$work/base.actions/vectors/stat/compile.action" "$work/reordered_libraries.actions/vectors/stat/compile.action"
+sed -i 's/"Extra"/"NewExtra"/' "$work/workspace/toolchains.sexp"
+plan changed_library vectors:stat
+if cmp -s "$work/base.actions/vectors/stat/compile.action" "$work/changed_library.actions/vectors/stat/compile.action"; then
+    echo 'FAIL changed library inventory retained its action bytes'; exit 1
+fi
+sed -i 's/"NewExtra"/"Extra"/' "$work/workspace/toolchains.sexp"
+echo 'PASS library inventory order does not affect identity, but changing a module does'
 sed -i 's/(glob "stat\*\.rs") (glob "data\/\*\*")/(glob "data\/**") (glob "stat*.rs")/' \
     "$work/workspace/foundation/vectors/build.sexp"
 sed -i '/^environment PATH/{h;d;}; /^environment LC_ALL/G' "$work/config"

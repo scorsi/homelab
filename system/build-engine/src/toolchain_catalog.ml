@@ -8,6 +8,7 @@ type toolchain = {
   location : location;
   launcher : string;
   closure : closure;
+  libraries : Set.t Map.t;
 }
 
 let filename = "toolchains.sexp"
@@ -56,6 +57,24 @@ let parse ~file ~read:read_bytes =
     if Map.mem key map then bad form "duplicate %s %s" what key;
     Map.add key value map
   in
+  let module_name = text (fun s ->
+      let n = String.length s in
+      n > 0 && n <= 255 && (match s.[0] with 'A'..'Z' -> true | _ -> false) &&
+      String.for_all (function 'A'..'Z' | 'a'..'z' | '0'..'9' | '_' | '\'' -> true | _ -> false) s)
+      "an OCaml module name" in
+  let libraries forms =
+    List.fold_left (fun (libraries, names) form ->
+        match list form with
+        | {node = Symbol "library"; _} :: n :: (_ :: _ as modules) ->
+            let n = name n in
+            let modules, names = List.fold_left (fun (modules, names) form ->
+                let m = module_name form in
+                if Set.mem m names then bad form "duplicate library module %s" m;
+                Set.add m modules, Set.add m names) (Set.empty, names) modules in
+            add form "library" n modules libraries, names
+        | _ -> bad form "expected (library NAME MODULE ...) with at least one module")
+      (Map.empty, Set.empty) forms |> fst
+  in
   let manifest form =
     let p = path form in
     match components p with
@@ -93,7 +112,7 @@ let parse ~file ~read:read_bytes =
     Map.union (fun key _ _ -> bad form "%s: overlapping %s %s" name what key) a b
   in
   try
-    let reader = start ~subject:"toolchain catalog" ~header:"(toolchain-catalog 1)" budget (load budget read_bytes) in
+    let reader = start ~subject:"toolchain catalog" ~header:"(toolchain-catalog 2)" budget (load budget read_bytes) in
     let rec forms components tools =
       match next reader with
       | None -> components, tools
@@ -110,7 +129,7 @@ let parse ~file ~read:read_bytes =
     in
     let components, tools = forms Map.empty Map.empty in
     let tools = Map.mapi (fun n (form, forms) ->
-        let fields = fields form ["host"; "target"; "location"; "launcher"; "uses"; "members"; "pins"] forms in
+        let fields = fields form ["host"; "target"; "location"; "launcher"; "uses"; "members"; "pins"; "libraries"] forms in
         let host = token (argument fields "host") and target = token (argument fields "target") in
         let location_form = argument fields "location" in
         let location = match symbol location_form with
@@ -134,7 +153,7 @@ let parse ~file ~read:read_bytes =
         if List.length (List.sort_uniq String.compare snapshots) <> List.length snapshots then
           bad form "%s: overlapping pin snapshots" n;
         check_members form closure.members;
-        {host; target; location; launcher; closure}) tools in
+        {host; target; location; launcher; closure; libraries = libraries (arguments fields "libraries")}) tools in
     Budget.check budget;
     tools
   with

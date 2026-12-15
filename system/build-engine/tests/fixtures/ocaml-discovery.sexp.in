@@ -1,13 +1,12 @@
 (build-language 2)
 (project "ocaml-witness" #:product "ocaml-witness")
 
-(define witness-stdlib '("List" "Unix"))
 (ocaml-library "library" #:visibility 'project
   #:toolchain 'ocaml #:platform "x86_64-unknown-linux-gnu"
   #:archive "library"
-  #:modules '("a.mli" "a.ml" "b.ml" "c.ml" "internal/types.ml")
-  #:links '(":peer") #:flags '() #:stdlib witness-stdlib)
+  #:srcs '("a.mli" "a.ml" "b.ml" "c.ml" "internal/types.ml")
+  #:links '(":peer") #:flags '() #:stdlib-libraries '("unix"))
 (ocaml-library "peer" #:visibility 'project
   #:toolchain 'ocaml #:platform "x86_64-unknown-linux-gnu"
   #:archive "peer"
-  #:modules '("peer.ml") #:links '() #:flags '() #:stdlib witness-stdlib)
+  #:srcs '("peer.ml") #:links '() #:flags '() #:stdlib-libraries '())

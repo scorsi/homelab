@@ -39,11 +39,11 @@ type stage =
 type t = {
   schemas : Declaration.schema list;
   select : Declaration.t -> selection;
-  exports : Declaration.t -> Artifact.spec list;
+  exports : Declaration.t -> sources:(string * string list) list -> Artifact.spec list;
   forward : Declaration.t -> Artifact.spec -> bool;
   check : Declaration.t -> sources:(string * string list) list ->
     dependencies:dependency list -> (unit, string) result;
-  recipe : Declaration.t -> sources:(string * string list) list ->
+  recipe : Declaration.t -> libraries:Common.Set.t Common.Map.t -> sources:(string * string list) list ->
     dependencies:dependency list -> exports:Artifact.spec list -> stage;
 }
 

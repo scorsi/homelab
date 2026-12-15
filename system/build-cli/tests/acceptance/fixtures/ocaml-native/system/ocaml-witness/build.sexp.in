@@ -6,11 +6,11 @@
 (define native-links '(":support" ":clock" ":bridge" ":stub" "content-addressed-store:archive"))
 
 (ocaml-library "support" #:visibility 'project #:toolchain 'ocaml #:platform target-platform
-  #:archive "support" #:modules '("types.ml") #:links '() #:flags '() #:stdlib '())
+  #:archive "support" #:srcs '("types.ml") #:links '() #:flags '() #:stdlib-libraries '())
 (ocaml-library "clock" #:visibility 'project #:toolchain 'ocaml #:platform target-platform
-  #:archive "clock" #:modules '("clock.ml" "clock.mli") #:links '(":support") #:flags '() #:stdlib '("Unix"))
+  #:archive "clock" #:srcs (list (glob "clock.ml*")) #:links '(":support") #:flags '() #:stdlib-libraries '("unix"))
 (ocaml-library "bridge" #:visibility 'project #:toolchain 'ocaml #:platform target-platform
-  #:archive "bridge" #:modules '("bridge.ml") #:links '(":clock") #:flags '() #:stdlib '())
+  #:archive "bridge" #:srcs '("bridge.ml") #:links '(":clock") #:flags '() #:stdlib-libraries '())
 
 (c-object "stub" #:visibility 'project #:toolchain 'ocaml #:platform target-platform
   #:srcs '("stub.c") #:flags '("-O2" "-g0" "-Wall" "-Wextra" "-Werror")
@@ -18,10 +18,10 @@
 
 (ocaml-binary "program" #:visibility 'project #:toolchain 'ocaml #:platform target-platform
   #:output "witness" #:distribution 'none
-  #:modules '("program.ml") #:links native-links #:flags '() #:stdlib '("Printf")
+  #:srcs '("program.ml") #:links native-links #:flags '()
   #:stdlib-libraries '("unix") #:c-link-flags c-runtime-flags)
 (ocaml-test "test" #:visibility 'project #:toolchain 'ocaml #:platform target-platform
   #:executable 'internal
   #:wrap-symbols '("hlab_cas_abi_version")
-  #:run-srcs '("expected.txt") #:modules '("witness_test.ml") #:links native-links #:flags '() #:stdlib '("In_channel")
+  #:run-srcs '("expected.txt") #:srcs '("witness_test.ml") #:links native-links #:flags '()
   #:stdlib-libraries '("unix") #:c-link-flags c-runtime-flags)

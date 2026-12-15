@@ -61,7 +61,7 @@ package  := path:str | set_length:u32 | v3 declaration set bytes
 ## Toolchain catalog
 
 `toolchains.sexp` is a UTF-8 file at the workspace root. Its exact first line is
-`(toolchain-catalog 1)`. It uses the build file's S-expression reader, but the following forms
+`(toolchain-catalog 2)`. It uses the build file's S-expression reader, but the following forms
 are data, never evaluated. `NAME`, component references and location tags are symbols; host,
 target and paths are quoted strings. The catalog reader has a fixed 16 MiB retained-memory
 ceiling, independent of the limits for evaluation.
@@ -74,6 +74,7 @@ ceiling, independent of the limits for evaluation.
 (toolchain NAME
   (host "HOST") (target "TARGET") (location bound) ; or relocatable
   (launcher "PATH") (uses COMPONENT ...)
+  (libraries (library NAME "MODULE" ...) ...)
   (members (file "PATH") ...)
   (pins (pin "WORKSPACE-PATH" "INSTALLED-SNAPSHOT-PATH") ...))
 ```
@@ -85,6 +86,11 @@ A component contributes its members and pins directly to the toolchain. Duplicat
 member declarations and duplicate pin paths on either side are errors, including after composition.
 Host and target tokens contain only ASCII letters, digits, `_`, `-` and `.`. Linux host tokens
 are the machine architecture followed by `-linux` (for example `x86_64-linux`).
+
+`libraries` declares the toolchain's module inventories. Library names are distinct, and module
+names are distinct across the inventories of a toolchain. Each library has at least one module.
+Module names start with an ASCII capital letter and contain only ASCII letters, digits, `_`
+or `'`, up to 255 bytes. Toolchains without module inventories declare `(libraries)`.
 
 Every declared path is relative, without empty, `.` or `..` components. Only a pin manifest on
 the workspace side is relative to the workspace; all other paths are relative to the configured
@@ -109,15 +115,17 @@ The identity is `b3:` followed by 64 lowercase hex digits. The digest is BLAKE3-
 `homelab-build-toolchain-identity` followed by one `0x00` byte, then the payload below.
 
 ```
-header(5, 2) | name:str | host:str | target:str | launcher:str | location
-             | pins:list<pin> | members:list<member>
+header(5, 3) | name:str | host:str | target:str | launcher:str | location
+             | pins:list<pin> | members:list<member> | libraries:list<library>
 location := 1:u8 | canonical_absolute_root:bstr    (bound)
           | 2:u8                                  (relocatable)
 pin      := workspace_manifest:str | installed_snapshot:str | basename:str | digest:32 bytes
 member   := path:str | mode:u32 | ref             (ref kind is blob)
+library  := name:str | modules:list<str>
 ```
 
-Pins are sorted by workspace manifest path and members by full root-relative path, both bytewise.
+Pins are sorted by workspace manifest path, members by full root-relative path, and libraries
+and their modules by name, all bytewise.
 The pin digest is the 32 bytes decoded from the SHA-256 manifest. The blob reference measures
 the glue file's bytes. The mode contains file permission bits masked with octal `0777`; time,
 ownership and inode numbering are not encoded. Component names and catalog formatting are not
@@ -240,8 +248,9 @@ perl system/build-engine/tests/vectors/encode.pl /absolute/path/to/cas-test-tool
 The `rust` toolchain is relocatable, on `x86_64-linux` for `x86_64-unknown-linux-gnu`.
 Its pin names `bootstrap/pins/vector/payload.sha256`, `snapshot.sha256`, `payload.tar.xz`,
 and digest bytes `00 01 … 1f`. The sorted members are `driver.sh` and `launcher.sh`,
-both mode `0755`. The identity is
-`b3:fc41601df7e25e4951c38c2eb6f521ab07d68fd71f7c457ffaa7009969da617b`.
+both mode `0755`. Its fixture inventories are `base` (`First`, `Second`) and `optional`
+(`Extra`). The identity is
+`b3:22da67cb742ce73bb790ba6a080e4120681d71515e7f4d3d5f395a04d7806f9a`.
 
 Replay the compile vectors with `hlab-build plan --scratch /homelab-action-vector-scratch`,
 assuming the outputs of `vectors:lib`, `vectors:stat` and `vectors:native` (the blobs `abcd`,
@@ -255,13 +264,13 @@ its artifact role leaves both its own and the consumer's bytes unchanged. The
 [boundary suite](../tests/boundary.ml) resolves the internal
 executable to the indexed fixture blob `vector test executable` and checks the `run` vector.
 
-`vectors:lib compile`, key `3382c9ac77c0ae2fcdd6bb2c96f52bc6cd13a4d7bc6a404bde7a35ce191ebeee`:
+`vectors:lib compile`, key `7abb9e8c6ac83092c4710296f91cd25ba155a8ce3bf7cb3260252ab5c1ff8fbf`:
 
 | Field | Bytes |
 |---|---|
 | `header` | `48424c440302` |
 | `toolchain` | `0400000072757374` |
-| `toolchain_identity` | `fc41601df7e25e4951c38c2eb6f521ab07d68fd71f7c457ffaa7009969da617b` |
+| `toolchain_identity` | `22da67cb742ce73bb790ba6a080e4120681d71515e7f4d3d5f395a04d7806f9a` |
 | `runner` | `013700000000000000018075d20e654a3f9543a460900288be87592a0aebae296e1580689f062db17ece` |
 | `platform` | `180000007838365f36342d756e6b6e6f776e2d6c696e75782d676e75` |
 | `policy` | `011e0000002f686f6d656c61622d616374696f6e2d766563746f722d73637261746368` |

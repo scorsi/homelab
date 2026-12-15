@@ -39,12 +39,13 @@ sub set {
 
 my $platform = 'x86_64-unknown-linux-gnu';
 my $launcher = blob(contents("$Bin/launcher.sh"));
-my $identity_bytes = "homelab-build-toolchain-identity\0HBLD\x05\x02"
+my $identity_bytes = "homelab-build-toolchain-identity\0HBLD\x05\x03"
     . strs('rust', 'x86_64-linux', $platform, 'launcher.sh') . "\x02"
     . pack('V', 1) . strs('bootstrap/pins/vector/payload.sha256', 'snapshot.sha256', 'payload.tar.xz')
     . pack('C*', 0..31)
     . list(str('driver.sh') . pack('V', 0755) . blob(contents("$Bin/driver.sh")),
-           str('launcher.sh') . pack('V', 0755) . $launcher);
+           str('launcher.sh') . pack('V', 0755) . $launcher)
+    . list(str('base') . list(str('First'), str('Second')), str('optional') . list(str('Extra')));
 my $identity = digest($identity_bytes);
 print STDERR "toolchain identity b3:$identity\n";
 

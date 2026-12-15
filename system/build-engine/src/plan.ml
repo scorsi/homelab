@@ -11,9 +11,14 @@ let find_output outputs (origin : Artifact.origin) =
 let bad (node : Graph.node) fmt =
   Printf.ksprintf (fun message -> fail "graph" "%s: %s" node.label message) fmt
 
-let prepare (node : Graph.node) =
+let libraries tools (node : Graph.node) =
+  match node.toolchain with
+  | None -> Map.empty
+  | Some (name, _) -> (Map.find name tools : Toolchain.measured).libraries
+
+let prepare ~libraries (node : Graph.node) =
   let dependencies = node.dependencies in
-  let recipe = node.backend.recipe node.decl ~sources:node.source_sets ~dependencies ~exports:node.exports in
+  let recipe = node.backend.recipe node.decl ~libraries ~sources:node.source_sets ~dependencies ~exports:node.exports in
   let inputs = List.map (fun (input : Inputs.t) -> input.rel, input) node.inputs |> Map.of_list in
   let mounts = Rule.Slot_map.of_list (List.map (fun (dep : Rule.dependency) ->
       dep.slot, {Artifact.producer = dep.producer; output = dep.spec}) dependencies) in
@@ -149,7 +154,7 @@ let write ?(reports = Map.empty) ?read_report:read ~check ~scratch_root cfg tool
           | None -> fail "graph" "%s: no declared output %s" label name) outputs) assumptions in
   let unused = ref reports in
   let _, actions = List.fold_left (fun (known, actions) (node : Graph.node) ->
-      let recipe, inputs, mounts = prepare node in
+      let recipe, inputs, mounts = prepare ~libraries:(libraries tools node) node in
       let assumed = Option.value ~default:[] (Map.find_opt node.label assumptions) in
       let assumed_for spec =
         List.find_opt (fun bound -> (Artifact.spec bound.artifact).name = spec.Artifact.name) assumed in

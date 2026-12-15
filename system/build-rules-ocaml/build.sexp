@@ -7,7 +7,7 @@
   #:toolchain 'ocaml
   #:platform "x86_64-unknown-linux-gnu"
   #:archive "build_rules_ocaml"
-  #:modules '("src/c_rules.ml" "src/c_rules.mli" "src/ocaml_rules.ml" "src/ocaml_rules.mli")
-  #:stdlib '("Filename" "List" "Map" "Option" "Printf" "Set" "String")
+  #:stdlib-libraries '()
+  #:srcs (list (glob "src/*.ml*"))
   #:flags '()
   #:links '("build-lang:library" "build-engine:library"))

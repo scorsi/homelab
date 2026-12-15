@@ -5,6 +5,7 @@ type measured = {
   identity : Blake3_digest.t;
   launcher : string;
   runner : Cas_ref.blob;
+  libraries : Set.t Map.t;
   remeasure : unit -> Blake3_digest.t;
 }
 let io fn =
@@ -67,7 +68,7 @@ let encode name root (tool : Catalog.toolchain) pins members =
   let open Formats.Write in
   let b = Buffer.create 4096 in
   bytes b "homelab-build-toolchain-identity\000";
-  bytes b "HBLD\005\002";
+  bytes b "HBLD\005\003";
   List.iter (sized b) [name; tool.host; tool.target; tool.launcher];
   (match tool.location with Catalog.Bound -> u8 b 1; sized b root | Relocatable -> u8 b 2);
   list b (fun b (path, installed, basename, digest) ->
@@ -77,6 +78,9 @@ let encode name root (tool : Catalog.toolchain) pins members =
       sized b path;
       u32 b mode;
       bytes b (Cas_ref.wire reference)) members;
+  list b (fun b (name, modules) ->
+      sized b name;
+      list b sized (Set.elements modules)) (Map.bindings tool.libraries);
   Store.blake3 (Buffer.contents b)
 
 let measure_covered ~pin_error workspace name root (tool : Catalog.toolchain) =
@@ -127,7 +131,7 @@ let measure ~watch ~workspace ~roots ~catalog requests =
           let remeasure () =
             io (fun () -> fst (measure_covered ~pin_error:"inputs-changed" workspace name root tool))
           in
-          {identity; launcher = root / tool.launcher; runner; remeasure}) selected in
+          {identity; launcher = root / tool.launcher; runner; libraries = tool.libraries; remeasure}) selected in
       watch.check ();
       measured)
 
