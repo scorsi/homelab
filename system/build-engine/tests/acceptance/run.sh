@@ -952,7 +952,7 @@ waiting_launcher() {
 }
 
 case_live_mmap() {
-    "$rustc" --edition=2024 "--target=$target" "$here/mmap-write.rs" -o "$root/mmap-write"
+    (cd "$root" && "$rustc" --edition=2024 "--target=$target" "$here/mmap-write.rs" -o mmap-write)
     for edit in driver source; do
         start "live-mmap-$edit"
         pkg=$c/ws/foundation/p
@@ -1475,6 +1475,10 @@ EOF
     printf 'app-old\ncontrol\napp-new\n' > "$c/changed-drivers"
     check 'driver edit: only the new app driver ran' same "$marker" "$c/changed-drivers"
     check 'driver edit: runnable output' test "$("$c/changed.outdir/p/app/app")" = 'linked with the measured toolchain'
+    zig_cache=$c/scratch/action/work/.zig-cache/global
+    check 'driver edit: Zig global cache lives in the action' test -d "$zig_cache"
+    check 'driver edit: no shared Zig global cache' test ! -e "$tc/zig/global-cache"
+    : > "$zig_cache/previous-action"
     build again p:app p:control
     check 'after edit: both keys hit' test "$(key again hit p:app) $(key again hit p:control)" = "$new_app $old_control"
     check 'after edit: no launcher or driver runs' nreq again 0
@@ -1495,6 +1499,7 @@ EOF
     check 'live driver change: inputs-changed' error live-driver inputs-changed
     check 'live driver change: provisional output reported as rejected' verb live-driver rejected p:app
     check 'live driver change: one request and one launch' nreq live-driver 1
+    check 'the next action used a fresh Zig cache' test ! -e "$zig_cache/previous-action"
     check 'live driver change: launcher count' test "$(cat "$c/live-driver.launches")" = 1
     check 'live driver change: no restored build output' noout live-driver
     find "$c/index/entries" -type f | sort > "$c/index-after"

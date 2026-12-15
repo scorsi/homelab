@@ -35,7 +35,9 @@ done
 policy=$(sed -n 's/^glibc runtime policy: //p' "$t/build.log")
 [ "$policy" = "$1/glibc-runtime/env.sh" ] && [ -s "$policy" ] || exit 1
 test ! -e "$1/cas-test-tool"
-test -d "$1/zig/global-cache"
+test ! -e "$1/zig/global-cache"
+test ! -e "$1/zig/local-cache"
+test ! -e "$1/zig/.zig-cache"
 for ran in "$t"/path/host-*-ran; do test ! -e "$ran"; done
 test -z "$(find "$t/home" "$t/tmp" -mindepth 1 -print)"
 
