@@ -701,7 +701,8 @@ native_archive_order() {
         sed '1d' "$root/launcher-a"
     } > "$launcher"
 
-    build linked consumer:app
+    # Request the archives explicitly so build restores and reports them too.
+    build linked native:build peer:build consumer:app
     check 'two static archives and their consumer build' status linked 0
     check 'three compiler launches' nreq linked 3
     app=$c/linked.outdir/consumer/app/app
