@@ -223,6 +223,19 @@ let load_watched ~before_read registry backends cfg root declarations =
 let hash input =
   try Store.hash_file input with Store.Error (_, msg) -> fail "graph" "%s: %s" input msg
 
+let product_targets graph product = Map.find_opt product graph.products
+
+let unknown_product product = fail "graph" "unknown product %s" product
+
+let requested graph ~product labels =
+  let members = match product with
+    | None -> []
+    | Some product ->
+        match product_targets graph product with
+        | Some members -> members
+        | None -> unknown_product product in
+  List.sort_uniq String.compare (List.rev_append members labels)
+
 let affected base head =
   ignore (order base);
   ignore (order head);

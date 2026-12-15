@@ -24,8 +24,9 @@ let run_configured args get =
       let dir = root "workspace" and emit = get "emit-actions" in
       let scratch_root = Build_paths.resolve "usage" (get "scratch") in
       must_be_new emit;
-      Plan.with_inputs registry backends cfg dir (Map.find_opt "declarations" args.options) args.labels
-        (fun ~check tools graph nodes -> Plan.write ~check ~scratch_root cfg tools graph nodes args.assumptions emit);
+      Plan.with_inputs ?product:(Map.find_opt "product" args.options)
+        registry backends cfg dir (Map.find_opt "declarations" args.options) args.labels
+        (fun ~check ~labels:_ tools graph nodes -> Plan.write ~check ~scratch_root cfg tools graph nodes args.assumptions emit);
       0
   | Affected ->
       let base_dir = root "base" and head_dir = root "head" in
@@ -35,7 +36,16 @@ let run_configured args get =
       | [a; b] ->
           let base = Graph.resolve backends base_dir base a in
           let head = Graph.resolve backends head_dir head b in
-          Graph.affected base head |> Set.iter (report "affected %s");
+          let changed = Graph.affected base head in
+          let selected = match Map.find_opt "product" args.options with
+            | None -> changed
+            | Some product ->
+                match Graph.product_targets base product, Graph.product_targets head product with
+                | None, None -> Graph.unknown_product product
+                | before, after ->
+                    let members = function None -> [] | Some labels -> labels in
+                    Set.inter changed (Set.of_list (List.rev_append (members before) (members after))) in
+          Set.iter (report "affected %s") selected;
           0
       | _ -> assert false
 

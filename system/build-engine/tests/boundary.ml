@@ -207,7 +207,7 @@ let run_vector work vectors =
       match String.split_on_char '\t' row with
       | ["base"; target; "run"; hex; key] when target = label -> Some (unhex hex, key)
       | _ -> None) |> Option.get in
-  Plan.with_inputs rust_registry backends cfg workspace None [label] (fun ~check tools _ nodes ->
+  Plan.with_inputs rust_registry backends cfg workspace None [label] (fun ~check ~labels:_ tools _ nodes ->
       let node = List.find (fun (n : Graph.node) -> n.label = label) nodes in
       let recipe, inputs, mounts = Plan.prepare node in
       let compile, run = match recipe.actions with [compile; run] -> compile, run | _ -> assert false in
@@ -429,7 +429,7 @@ let synthetic_plan work =
 |};
   let cfg = test_catalog workspace work launcher "fake" in
   let plan assumptions dir =
-    Plan.with_inputs registry backends cfg workspace None ["copy:use"] (fun ~check tools graph nodes ->
+    Plan.with_inputs registry backends cfg workspace None ["copy:use"] (fun ~check ~labels:_ tools graph nodes ->
         assert (List.map (fun node -> node.Graph.label) nodes = ["copy:make"; "copy:use"]);
         Plan.write ~check ~scratch_root:(work / "copy-scratch") cfg tools graph nodes assumptions dir)
   in
@@ -525,7 +525,7 @@ esac
   Scratch.with_directory ~check_paths scratch_dir (fun scratch ->
       Store.with_store store_dir (fun store ->
           let run label =
-             Plan.with_inputs registry backends cfg workspace None [label] (fun ~check tools _ nodes ->
+             Plan.with_inputs registry backends cfg workspace None [label] (fun ~check ~labels:_ tools _ nodes ->
                  let node = List.hd nodes in
                  let recipe, inputs, mounts = Plan.prepare node in
                  let stage = List.hd recipe.actions in

@@ -96,10 +96,11 @@ let run registry backends args cfg root get =
   check_paths "usage" ();
   must_be_new out;
   let declarations = Map.find_opt "declarations" args.options in
+  let product = Map.find_opt "product" args.options in
   Scratch.with_directory ~check_paths:(check_paths "execution") scratch_dir (fun scratch ->
-      Plan.with_inputs registry backends cfg root declarations args.labels (fun ~check tools _ nodes ->
+      Plan.with_inputs ?product registry backends cfg root declarations args.labels (fun ~check ~labels tools _ nodes ->
           Store.call (fun () -> Store.with_store store_dir (fun store ->
               let index = Index.open_index index_dir in
               match run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~faults:args.faults nodes with
               | None -> 1
-              | Some results -> restore store out args.labels results; 0))))
+              | Some results -> restore store out labels results; 0))))

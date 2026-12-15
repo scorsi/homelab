@@ -90,11 +90,12 @@ let write ~check ~scratch_root cfg tools graph nodes assumptions dir =
       | label, id, Some (_, key) -> report "action %s %s %s" label id (Action_key.hex key)
       | label, id, None -> report "pending %s %s" label id) actions
 
-let with_inputs registry backends (cfg : Config.config) root declarations labels use =
+let with_inputs ?product registry backends (cfg : Config.config) root declarations labels use =
   Watch.with_coverage ~discover_manifests:(Option.is_none declarations) root (fun watch ->
-      let graph, nodes =
+      let graph, labels, nodes =
         try
           let graph = Graph.load_watched ~before_read:watch.add_file registry backends cfg root declarations in
+          let labels = Graph.requested graph ~product labels in
           let nodes = Graph.covered graph labels in
           List.iter (fun node ->
               List.iter (fun (input : Inputs.t) ->
@@ -104,7 +105,7 @@ let with_inputs registry backends (cfg : Config.config) root declarations labels
                       (st.st_perm land 0o100 <> 0) = input.executable -> ()
                   | _ -> fail "inputs-changed" "%s changed during discovery" input.full)
                 node.Graph.inputs) nodes;
-          graph, nodes
+          graph, labels, nodes
         with cause -> watch.check (); raise cause
       in
       watch.check ();
@@ -114,6 +115,6 @@ let with_inputs registry backends (cfg : Config.config) root declarations labels
           let tools = Toolchain.measure ~watch:closure ~workspace:root ~roots:cfg.toolchain_roots ~catalog requests in
           let check () = watch.check (); closure.check () in
           check ();
-          try use ~check tools graph nodes with
+          try use ~check ~labels tools graph nodes with
           | Error (("inputs-changed" | "watch-coverage-lost"), _) as cause -> raise cause
           | cause -> check (); raise cause))

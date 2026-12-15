@@ -15,15 +15,15 @@ let must_be_new p = if Option.is_some (stat_opt p) then usage (p ^ " already exi
 
 let parse argv =
   let command, required, optional, args = match argv with
-    | "build" :: rest -> Build, ["workspace"; "store"; "index"; "scratch"; "trace"; "out"], ["declarations"], rest
+    | "build" :: rest -> Build, ["workspace"; "store"; "index"; "scratch"; "trace"; "out"], ["declarations"; "product"], rest
     | "evaluate" :: rest -> Evaluate, ["workspace"; "emit"], [], rest
-    | "plan" :: rest -> Plan, ["workspace"; "scratch"; "emit-actions"], ["declarations"], rest
-    | "affected" :: rest -> Affected, ["base"; "head"], [], rest
+    | "plan" :: rest -> Plan, ["workspace"; "scratch"; "emit-actions"], ["declarations"; "product"], rest
+    | "affected" :: rest -> Affected, ["base"; "head"], ["product"], rest
     | "store-create" :: rest -> Store_create, ["store"; "layout-version"; "algorithm"; "encoding"], [], rest
     | _ -> usage "expected build, evaluate, plan, affected or store-create"
   in
   let required = if command = Store_create then required else "config" :: required in
-  let path_option key = not (List.mem key ["layout-version"; "algorithm"; "encoding"]) in
+  let path_option key = not (List.mem key ["layout-version"; "algorithm"; "encoding"; "product"]) in
   let count s =
     match int_of_string_opt s with Some n when decimal s && n > 0 -> n | _ -> usage "invalid fault count"
   in
@@ -39,7 +39,8 @@ let parse argv =
   let rec loop opts labels assumptions faults = function
     | [] ->
         List.iter (fun opt -> if not (Map.mem opt opts) then usage ("missing --" ^ opt)) required;
-        if (command = Build || command = Plan) && labels = [] then usage "missing target label";
+        if (command = Build || command = Plan) && labels = [] && not (Map.mem "product" opts) then
+          usage "expected a target label or --product";
         {command; options = opts; labels = List.rev labels; assumptions; faults}
     | "--test-fault" :: s :: rest when command = Build ->
         let value = fault s in
@@ -61,6 +62,7 @@ let parse argv =
           usage ("unknown or duplicate option " ^ option);
         if String.starts_with ~prefix:"--" value then usage ("missing value for " ^ option);
         if path_option key && not (absolute value) then usage ("expected absolute path for " ^ option);
+        if key = "product" && not (Lexical.name value) then usage "invalid product name";
         loop (Map.add key value opts) labels assumptions faults rest
     | label :: rest when (command = Build || command = Plan) && Option.is_some (Common.label label) ->
         loop opts (label :: labels) assumptions faults rest
