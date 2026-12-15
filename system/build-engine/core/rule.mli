@@ -4,6 +4,8 @@ type selection = {
   sources : (string * Declaration.source list) list;
   (** Named source sets, resolved separately within the package. *)
   dependencies : Declaration.target_ref list;
+  (** Declared order. If different references resolve to the same target, its
+      first occurrence wins. *)
 }
 
 type slot
@@ -58,7 +60,10 @@ type t = {
       they are not extra outputs of this target. *)
   check : Declaration.t -> sources:(string * string list) list ->
     dependencies:dependency list -> (unit, string) result;
-  (** Check selected sources and dependency artifacts before cache lookup or execution. *)
+  (** Check selected sources and dependency artifacts before cache lookup or execution.
+      Both hooks get direct artifacts in declared dependency order (export name order
+      within each dependency), followed by inherited artifacts. The latter come in
+      first-appearance order across the direct dependencies' ordered forwarded lists. *)
   recipe : Declaration.t -> sources:(string * string list) list ->
     dependencies:dependency list -> exports:Artifact.spec list -> recipe;
   (** Produce the ordered static actions without using content references.

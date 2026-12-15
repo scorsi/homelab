@@ -28,7 +28,7 @@ let cfgs =
 let root = field "root" (Text Relative)
 let srcs = field "srcs" Sources
 let run_srcs = field "run-srcs" Sources
-let links = field "links" (Dependencies Set)
+let links = field "links" (Dependencies (Sequence {unique = true}))
 let output = field "output" (Text Leaf)
 
 let bindings =

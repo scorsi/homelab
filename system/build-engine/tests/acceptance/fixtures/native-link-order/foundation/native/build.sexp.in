@@ -1,0 +1,8 @@
+(build-language 2)
+(project "native" #:product "native")
+(alias "archive" #:target ":build")
+(rust-staticlib "build"
+  #:visibility 'public #:toolchain 'rust #:platform "x86_64-unknown-linux-gnu"
+  #:edition "2024" #:optimize "0" #:crate "archive_native"
+  #:flags '() #:features '() #:cfgs '()
+  #:root "lib.rs" #:srcs '("lib.rs") #:links '())

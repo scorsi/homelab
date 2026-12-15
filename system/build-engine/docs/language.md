@@ -64,7 +64,7 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
 | `#:root` | Path of the crate root. Resolution requires it among the inputs. |
 | `#:srcs` | List of compile-time paths and `glob` values, without duplicates. |
 | `#:run-srcs` | `rust-test` only: paths and `glob` values selected separately for runtime. Use `'()` if there is no runtime data. An input read by both actions must be in both sets. |
-| `#:links` | List of labels whose outputs this target consumes. |
+| `#:links` | Ordered list of labels whose outputs this target consumes, without duplicate labels. The declared order sets native static archive link order. |
 | `#:output` | `rust-binary` only: the executable's file name, a single path component. |
 
 - A **name** (project, product, target or alias) matches `[a-z][a-z0-9-]{0,63}`.
@@ -77,6 +77,8 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
   the named project. For example, an alias `(alias "archive" #:target ":build")` declared in
   `content-addressed-store` makes `"content-addressed-store:archive"` addressable to its
   consumers; it does not permit them to use `"content-addressed-store:build"` directly.
+  If different label spellings resolve to the same target, the first occurrence determines
+  its place in the resolved list.
 - Feature and cfg sets reject duplicate strings and ignore input order. They are passed only to
   the target that declares them. They neither select dependencies nor run probes or build scripts.
 - A **glob pattern** is a path whose components may contain `*` (any bytes except `/`, within one

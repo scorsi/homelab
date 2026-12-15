@@ -691,6 +691,68 @@ case_products() {
     done
 }
 
+native_archive_order() {
+    start native-link-order native-link-order
+    launcher=$c/config.toolchain/launcher
+    {
+        printf '#!/bin/sh\nfor arg do\n'
+        printf '    case "$arg" in -Clink-arg=*) printf "%%s\\n" "$arg";; esac\n'
+        printf 'done >> %s\n' "$(shell_quote "$c/archive-argv")"
+        sed '1d' "$root/launcher-a"
+    } > "$launcher"
+
+    build linked consumer:app
+    check 'two static archives and their consumer build' status linked 0
+    check 'three compiler launches' nreq linked 3
+    app=$c/linked.outdir/consumer/app/app
+    check 'the binary uses symbols from both archives' "$app"
+    peer=_outputs/archive_peer/libarchive_peer.a
+    native=_outputs/archive_native/libarchive_native.a
+    printf '%s\n' "-Clink-arg=$peer" "-Clink-arg=$native" > "$c/expected-argv"
+    check 'rustc receives the declared archive order' same "$c/expected-argv" "$c/archive-argv"
+
+    oracle=$c/oracle
+    mkdir -p "$oracle/${peer%/*}" "$oracle/${native%/*}"
+    cp "$c/ws/system/consumer/main.rs" "$oracle/"
+    for producer in native peer; do
+        crate=archive_$producer
+        name=lib$crate.a
+        check "independent $producer archive compiles" reproduce "$c/ws/foundation/$producer" lib.rs -- \
+            --edition=2024 "--crate-name=$crate" --crate-type=staticlib "--target=$target" -Copt-level=0 \
+            lib.rs -o "../out/$name"
+        cp "$c/scratch/action/out/$name" "$oracle/_outputs/$crate/"
+        check "$producer archive matches independent rustc bytes" \
+            same "$c/linked.outdir/$producer/build/$name" "$oracle/_outputs/$crate/$name"
+    done
+    check 'independent binary links with the declared archive order' reproduce "$oracle" main.rs "$peer" "$native" -- \
+        --edition=2024 --crate-name=app --crate-type=bin "--target=$target" -Copt-level=0 \
+        "-Clink-arg=$peer" "-Clink-arg=$native" main.rs -o ../out/app
+    check 'binary matches independent rustc bytes' same "$app" "$c/scratch/action/out/app"
+
+    native_ref=$(ref_of linked native:build libarchive_native.a)
+    peer_ref=$(ref_of linked peer:build libarchive_peer.a)
+    archive_plan before native
+    mv "$c/ws/foundation/native" "$c/ws/foundation/z-native"
+    sed -i 's/(project "native"/(project "z-native"/' "$c/ws/foundation/z-native/build.sexp"
+    sed -i 's/"native:archive"/"z-native:archive"/' "$c/ws/system/consumer/build.sexp"
+    archive_plan renamed z-native
+    check 'a producer project rename preserves every consumer action byte' \
+        same "$c/before.actions/consumer/app/compile.action" "$c/renamed.actions/consumer/app/compile.action"
+    check 'the renamed graph has the same consumer key' line renamed \
+        "action consumer:app compile $(key linked executed consumer:app)"
+    build reused consumer:app
+    check 'renamed graph builds successfully' status reused 0
+    check 'renamed graph makes no execution requests' nreq reused 0
+    check 'consumer hits the original cache entry' verb reused hit consumer:app
+}
+
+archive_plan() { # TAG NATIVE_PROJECT
+    engine "$1" plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --emit-actions "$c/$1.actions" --assume-output "peer:build" libarchive_peer.a 0 "$peer_ref" \
+        --assume-output "$2:build" libarchive_native.a 0 "$native_ref" consumer:app
+    check "$1 plan emits a closed consumer action" verb "$1" action consumer:app
+}
+
 case_crate_chain() {
     start crate-chain crate-chain
     build chain crate-chain:a crate-chain:b crate-chain:c crate-chain:app crate-chain:test
@@ -787,6 +849,8 @@ case_crate_chain() {
     check 'duplicate crate name is a graph error' \
         grep -qxF 'error graph crate-chain:c: duplicate linked crate name a from crate-chain:other-a' "$c/conflict.err"
     check 'duplicate crate name is rejected before any request' nreq conflict 0
+
+    native_archive_order
 }
 
 case_test_stages() {

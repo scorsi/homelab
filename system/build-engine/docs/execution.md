@@ -94,7 +94,8 @@ LAUNCHER --edition=EDITION --crate-name=CRATE CRATE-TYPE --target=PLATFORM -Copt
   cfg (`NAME` or `NAME="VALUE"`), in bytewise order of the argument `SETTING`. The value
   of a cfg is literal text; backslashes are doubled for rustc's string literal parser.
 - For each **direct** Rust rlib, `EXTERNS` holds `--extern` and `ROLE=PATH`, ordered
-  by `ROLE` (the exported crate name). No inherited rlib gets an `--extern`.
+  by `ROLE` (the exported crate name), since `--extern` order does not matter to rustc.
+  No inherited rlib gets an `--extern`.
 - The path under `work` for a direct dependency is `_outputs/ROLE/NAME`; inherited-only
   paths use `_outputs/_transitive/ROLE/NAME`. Mounts use crate roles and artifact names,
   not producer labels. The core assigns these paths; Rust gets directness from the typed
@@ -102,10 +103,11 @@ LAUNCHER --edition=EDITION --crate-name=CRATE CRATE-TYPE --target=PLATFORM -Copt
 - `SEARCH` contains `-L` and `dependency=DIR` once for every directory holding a consumed
   Rust rlib, direct or inherited, in bytewise directory order. A directly linked rlib can
   also be needed transitively. All these files are already recorded in the closed action.
-- For each consumed C ABI static archive, `LINKED` holds `-Clink-arg=PATH`. The backend preserves
-  the graph's dependency order: the ordered
-  arguments are not sorted or deduplicated by the encoder. Artifact kinds, not file suffixes,
-  select the argument forms.
+- For each consumed C ABI static archive, `LINKED` holds `-Clink-arg=PATH` in declared
+  `#:links` order, not producer-label or mount-path order. The core appends inherited
+  artifacts after direct ones in [first-appearance order](rules.md); Rust libraries
+  only forward rlibs. The encoder sorts the mount records separately, never the arguments.
+  Artifact kinds, not file suffixes, select the argument forms.
 - No other argument is added: the launcher chooses the linker and anything else that belongs to
   the toolchain, never the build engine.
 

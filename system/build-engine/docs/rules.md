@@ -19,9 +19,13 @@ to decide how to link an artifact.
 In dependency order, the engine lets each producer forward selected artifact requirements from
 its own action. These references accompany its exports to the next consumer, but are still
 outputs of their original producers: they are not published or looked up again as outputs of
-the forwarding target. Multiple paths to the same `(producer, output name)` are deduplicated;
-a direct link takes precedence over an inherited one. This is decided on output references in
-the graph, not by comparing blobs that might not exist yet. Rust libraries forward rlibs;
+the forwarding target. Direct dependencies come first in declared order, with each producer's
+exports in output-name order. The core then visits each direct dependency in that same order
+and appends its forwarded list in order. Each forwarded list is the subset selected by the
+backend from its own direct-then-inherited list. Multiple paths to the same `(producer, output name)`
+keep only the first occurrence; a direct link takes precedence over an inherited one. This is
+decided on output references in the graph, not by comparing blobs that might not exist yet.
+Rust libraries forward rlibs;
 Rust static archives do not forward them because they already include their linked Rust code.
 The core walks the resolved graph once in dependency order without knowing which artifact
 kinds any backend forwards.

@@ -95,6 +95,13 @@ let dependency projects consumer label reference =
   check_edge ~consumer ~label ~producer ~target ~visibility:(Declaration.visibility decl);
   target
 
+let first_occurrences key items =
+  let seen = Hashtbl.create (List.length items) in
+  List.filter (fun item ->
+      let key = key item in
+      if Hashtbl.mem seen key then false
+      else (Hashtbl.add seen key (); true)) items
+
 let resolve backends root tree declarations =
   let projects, products = index declarations in
   let packages = Map.fold (fun _ project packages -> Set.add project.package packages) projects Set.empty in
@@ -123,7 +130,7 @@ let resolve backends root tree declarations =
           if names <> List.sort_uniq String.compare names || not (List.for_all Lexical.leaf names) then
             fail "graph" "%s: invalid output names from rule %s" label rule;
           let deps = List.map (dependency projects project label)
-              selection.dependencies |> List.sort_uniq String.compare in
+              selection.dependencies |> first_occurrences Fun.id in
           Map.add label {label; owner = project; decl; backend; tool = selection.toolchain; platform = selection.platform;
                          exports; inputs; source_sets; deps; dependencies = []} nodes)
         project.targets nodes) projects Map.empty in
@@ -144,9 +151,11 @@ let resolve_mounts graph ordered =
           if outputs = [] then fail "graph" "%s: cannot link %s: no exported artifacts" node.label producer;
           List.map (fun output -> {Artifact.producer; output}) outputs) dependencies in
       let direct_labels = Set.of_list node.deps in
+      (* Each producer's forwarded list already has its declared order.
+         Visit those lists in declaration order, keeping the first origin. *)
       let inherited = List.concat_map (Hashtbl.find forwarded) node.deps
         |> List.filter (fun (origin : Artifact.origin) -> not (Set.mem origin.producer direct_labels))
-        |> List.sort_uniq (fun a b -> compare (origin_key a) (origin_key b)) in
+        |> first_occurrences origin_key in
       List.iter (fun (origin : Artifact.origin) ->
           let producer = Map.find origin.producer graph.nodes in
           check_edge ~consumer:node.owner ~label:node.label ~producer:producer.owner

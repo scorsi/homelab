@@ -19,14 +19,14 @@ let interpret registry text =
 
 let rust_source ?(edition = "2024") ?(optimize = {|"s"|}) ?(crate = "valid_crate")
     ?(flags = {|'("-Cpanic=unwind")|}) ?(features = "#:features null") ?(cfgs = "#:cfgs null")
-    ?(run_srcs = "#:run-srcs null")
+    ?(run_srcs = "#:run-srcs null") ?(links = "null")
     rule extra =
   let extra = (if rule = "rust-test" then run_srcs ^ " " else "") ^ extra in
   Printf.sprintf {|(build-language 2)
 (project "p" #:product "p")
 (%s "target" #:visibility 'project #:toolchain 'rust #:platform "x86_64-unknown-linux-gnu"
  #:edition "%s" #:optimize %s #:crate "%s" #:flags %s %s %s #:root "lib.rs"
- #:srcs (list "lib.rs") #:links null %s)|} rule edition optimize crate flags features cfgs extra
+ #:srcs (list "lib.rs") #:links %s %s)|} rule edition optimize crate flags features cfgs links extra
 
 let only_target (project : Declaration.project) =
   match project.targets with
@@ -284,6 +284,7 @@ let rust_declarations () =
      target ~crate:"crate-name" "rust-test" "";
      target ~flags:{|'("-Clinker=cc")|} "rust-test" "";
      target ~flags:{|'("-Cdebuginfo=1" "-Cdebuginfo=1")|} "rust-test" "";
+     target ~links:{|'(":dep" ":dep")|} "rust-library" "";
      target ~features:"" "rust-test" "";
      target ~features:{|#:features '("std" "std")|} "rust-test" "";
      target ~features:{|#:features '("space here")|} "rust-test" "";
@@ -369,6 +370,61 @@ let rust_artifacts reference =
            "-L"; "dependency=_outputs/inherited"; "-Clink-arg=_outputs/valid_crate/libx.rlib";
            "lib.rs"; "-o"; "../out/my-bin"]);
   report "PASS Rust link matrix, crate root, duplicate crate names, ABI and argv by artifact kind and relation"
+
+let rust_link_order reference =
+  let _, backends = checked (Rule.register [rust]) in
+  let package name declarations =
+    let text = Printf.sprintf "(build-language 2)\n(project %S #:product %S)\n%s" name name declarations in
+    "foundation/" ^ name, interpret rust_registry text in
+  let target rule name crate links extra =
+    Printf.sprintf {|
+(%s %S #:visibility 'public #:toolchain 'rust #:platform "x86_64-unknown-linux-gnu"
+ #:edition "2024" #:optimize "0" #:crate %S #:flags null #:features null #:cfgs null
+ #:root "lib.rs" #:srcs (list "lib.rs") #:links '(%s) %s)|} rule name crate links extra in
+  let archive project crate =
+    package project (target "rust-staticlib" "lib" crate "" "" ^ {| (alias "archive" #:target ":lib")|}) in
+  let library name crate links = target "rust-library" name crate links "" in
+  let build ~native ~reverse =
+    let archives = ["peer:archive"; native ^ ":archive"] in
+    let archives = if reverse then List.rev archives else archives in
+    let refs = archives @ [":gateway"; ":gateway-two"; ":shared"; "p:gateway"] in
+    let links = String.concat " " (List.map (Printf.sprintf "%S") refs) in
+    let p = package "p" (String.concat "\n" [
+        target "rust-binary" "app" "app" links {|#:output "app"|};
+        library "gateway" "gateway" {|":shared" ":zeta"|};
+        library "gateway-two" "gateway_two" {|":alpha" ":zeta"|};
+        library "zeta" "zeta" {|":deeper"|};
+        library "deeper" "deeper" ""; library "shared" "shared" ""; library "alpha" "alpha" ""]) in
+    let bundle_result = function Ok x -> x | Error (e : Declaration.error) -> failwith e.message in
+    let declarations = [p; archive "peer" "z_peer"; archive native "a_native"]
+      |> Declaration.encode_bundle |> bundle_result
+      |> Declaration.decode_bundle rust_registry |> bundle_result in
+    let dir entries = Discovery.Dir (Map.of_list entries) in
+    let file = dir ["lib.rs", File false] in
+    let tree = dir ["foundation", dir ["p", file; "peer", file; native, file]] in
+    let graph = Graph.resolve backends "/unused" tree declarations in
+    let node = List.find (fun (n : Graph.node) -> n.label = "p:app") (Graph.covered graph ["p:app"]) in
+    let expected_archive_roles = if reverse then ["a_native"; "z_peer"] else ["z_peer"; "a_native"] in
+    assert (List.map (fun (d : Rule.dependency) -> d.relation, d.spec.role) node.dependencies =
+            (List.map (fun role -> Rule.Direct, role) (expected_archive_roles @ ["gateway"; "gateway_two"; "shared"]) @
+             List.map (fun role -> Rule.Inherited, role) ["zeta"; "deeper"; "alpha"]));
+    let recipe, _, _ = Plan.prepare node in
+    let operation = (List.hd recipe.actions).operation in
+    let consumed = List.map (fun (d : Rule.dependency) -> Rule.mount_path d.slot, false, reference) node.dependencies in
+    let action = Action.make ~toolchain:"rust" ~platform:node.platform ~scratch_root:"/argv-test"
+        ~identity:(Store.blake3 "argv-test") ~runner:reference ~environment:[]
+        ~inputs:["work/lib.rs", false, reference] ~consumed operation in
+    let argv = Action.argv action (List.hd operation.steps) in
+    let archive_args = List.filter (String.starts_with ~prefix:"-Clink-arg=") argv in
+    assert (archive_args = List.map (fun role -> Printf.sprintf "-Clink-arg=_outputs/%s/lib%s.a" role role)
+              expected_archive_roles);
+    argv, action.consumed, Action.encode action in
+  let original = build ~native:"native" ~reverse:false in
+  assert (build ~native:"z-native" ~reverse:false = original);
+  let _, mounts, bytes = original in
+  let _, reversed_mounts, reversed_bytes = build ~native:"native" ~reverse:true in
+  assert (mounts = reversed_mounts && Action.key bytes <> Action.key reversed_bytes);
+  report "PASS declared archive order, inherited first appearances, and rename-stable argv and action bytes"
 
 let test_catalog workspace work launcher tool =
   let host = Platform.linux_host () in
@@ -628,6 +684,7 @@ let units vectors =
   closed_action reference;
   catalog ();
   rust_artifacts reference;
+  rust_link_order reference;
   let digest = Store.blake3 in
   let key = Action.key "test" and outputs = ["file", false, reference] in
   let bytes = Formats.entry ~digest key outputs in

@@ -100,7 +100,7 @@ my @targets = (
     ['native', 'vec_z_native', 'staticlib', '2024', '0', 'stat.rs', [], ['stat.rs'], [],
      artifact('libvec_z_native.a', tag(2), 'vec_z_native', 'c', 0, disk('out/libvec_z_native.a'))],
     ['app', 'vec_app', 'bin', '2024', '0', 'main.rs', [], ['tool.sh', 'stat.rs', 'main.rs', 'lib.rs'],
-     ['lib', 'native', 'stat'], artifact('app', tag(1), 'vec_app', undef, 1, disk('out/app'))],
+     ['stat', 'lib', 'native'], artifact('app', tag(1), 'vec_app', undef, 1, disk('out/app'))],
     ['check', 'vec_check', 'test', '2021', '1', 'main.rs', ['-Cdebug-assertions=on'],
      ['data/deep/c.rs', 'lib.rs', 'main.rs', 'stat.rs'], ['lib'],
      artifact('test', tag(1), 'vec_check', undef, 1, disk('test'))],
@@ -109,13 +109,12 @@ for my $row (@targets) {
     my ($target, $crate, $kind, $edition, $opt, $root, $flags, $inputs, $consumed, $output) = @$row;
     my @argv = args("--edition=$edition", "--crate-name=$crate",
         ($kind eq 'test' ? '--test' : "--crate-type=$kind"), "--target=$platform", "-Copt-level=$opt", @$flags);
-    for my $dep (@$consumed) {
-        if ($dep eq 'lib') {
-            push @argv, args('--extern'), list(lit('vec_lib='), inp($dependency{lib}[0])),
-                args('-L', 'dependency=_outputs/vec_lib');
-        } else {
-            push @argv, list(lit('-Clink-arg='), inp($dependency{$dep}[0]));
-        }
+    if (grep { $_ eq 'lib' } @$consumed) {
+        push @argv, args('--extern'), list(lit('vec_lib='), inp($dependency{lib}[0])),
+            args('-L', 'dependency=_outputs/vec_lib');
+    }
+    for my $dep (grep { $_ ne 'lib' } @$consumed) {
+        push @argv, list(lit('-Clink-arg='), inp($dependency{$dep}[0]));
     }
     push @argv, list(inp("work/$root")), args('-o'), list(out($output->[0]));
     my @steps = (step(tag(1), 'stdout', 'stderr', @argv));

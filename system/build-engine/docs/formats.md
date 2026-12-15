@@ -40,9 +40,10 @@ field. The registered rule schema determines the other required fields, their ty
 whether each list is a set or a sequence. The same schema validates build-file declarations and
 decoded fields. Set items must be strictly sorted by tag, then text. Sequences preserve declared
 order, and their schema specifies whether repetitions are allowed. Lists are not nested.
-For Rust, flags are a sequence without repetitions; features, cfgs, and source paths and globs form
-sets, and links are a set of labels as written (`:gen` and `p:gen` are distinct strings; the core
-resolves both).
+For Rust, flags and links are sequences without repetitions; features, cfgs, and source paths
+and globs form sets. Link labels are encoded as written (`:gen` and `p:gen` are distinct strings;
+the core resolves both). Re-evaluate old bundles to recover the source order: bundles produced
+when links were sets only contained sorted labels.
 
 ## Declaration bundle
 
@@ -245,7 +246,7 @@ both mode `0755`. The identity is
 Replay the compile vectors with `hlab-build plan --scratch /homelab-action-vector-scratch`,
 assuming the outputs of `vectors:lib`, `vectors:stat` and `vectors:native` (the blobs `abcd`,
 `efgh` and `ijkl` respectively); see [the test runner](../tests/vectors/check.sh). The
-binary's arguments link `native` before `stat` even though `stat`'s mount sorts before `native`'s.
+binary's arguments link `stat` before `native` as declared, though `native` sorts first by label.
 The `permuted` variant changes
 the order of the static library's inputs and environment; the bytes are the same. The `producer`
 variant changes the library's key but not its assumed output reference; the consumer's bytes
