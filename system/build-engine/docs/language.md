@@ -35,8 +35,8 @@ Exactly: `define`, `lambda`, `let`, `let*`, `letrec`, `if`, `cond`, `else`, `whe
                      #:root PATH #:srcs SRCS #:links LINKS)
 (rust-staticlib NAME ... same keywords as rust-library ...)
 (rust-binary    NAME ... same keywords as rust-library ... #:output FILE)
-(rust-test      NAME ... same keywords as rust-library ...)
-(glob PATTERN)           ; value used in #:srcs
+(rust-test      NAME ... same keywords as rust-library ... #:run-srcs SRCS)
+(glob PATTERN)           ; value used in #:srcs or #:run-srcs
 ```
 
 The engine supplies the rule registry; a build file cannot define a rule schema. Every keyword
@@ -57,7 +57,8 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
 | `#:features` | Set of feature names, e.g. `'("std" "pure")`. Names match `[A-Za-z0-9_][A-Za-z0-9_.+-]{0,63}`. |
 | `#:cfgs` | Set of `NAME` or `NAME="VALUE"` strings, e.g. `'("blake3_sse2_rust" "mode=\"portable\"")`. Names match `[A-Za-z_][A-Za-z0-9_]{0,63}`; `_` and `feature` are reserved. Values are literal UTF-8, excluding NUL, CR, LF and double quote. |
 | `#:root` | Path of the crate root. Resolution requires it among the inputs. |
-| `#:srcs` | List of paths and `glob` values, without duplicates. |
+| `#:srcs` | List of compile-time paths and `glob` values, without duplicates. |
+| `#:run-srcs` | `rust-test` only: paths and `glob` values selected separately for runtime. Use `'()` if there is no runtime data. An input read by both actions must be in both sets. |
 | `#:links` | List of labels whose outputs this target consumes. |
 | `#:output` | `rust-binary` only: the executable's file name, a single path component. |
 
@@ -75,7 +76,7 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
   longer component, `?`, `[` and `{` are `invalid`.
 
 A `glob` value is opaque. It is not a list: it cannot be iterated, measured, compared or
-converted. Consuming it except as a direct item of a sources list (`#:srcs` for Rust) is a
+converted. Consuming it except as a direct item of a sources list (`#:srcs` or `#:run-srcs` for Rust) is a
 `runtime` error.
 
 ## Evaluation
@@ -135,7 +136,7 @@ The build engine resolves the declarations against the workspace, outside the ev
   Matching nothing is allowed. A symbolic link or special file selected by a path or pattern is
   an error. A literal path inside a nested package is an error.
 - **Graph**: labels resolve within the project; cycles, unknown targets and unknown toolchains
-  are errors; `#:root` must be a resolved input. A package-relative input whose first
+  are errors; `#:root` must be a resolved compile input. A package-relative input whose first
   component is `_outputs` is an error (reserved for consumed outputs). What a target may link
   depends on its rule; anything else is an error:
 

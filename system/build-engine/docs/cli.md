@@ -8,7 +8,7 @@ absolute. An option given twice, an unknown option or a relative path is a `usag
 hlab-build build    --config FILE --workspace DIR --store DIR --index DIR --scratch DIR
                     --trace FILE --out DIR [--declarations FILE] [--test-fault FAULT]... LABEL...
 hlab-build evaluate --config FILE --workspace DIR --emit FILE
-hlab-build plan     --config FILE --workspace DIR [--declarations FILE] --emit-actions DIR
+hlab-build plan     --config FILE --workspace DIR --scratch DIR [--declarations FILE] --emit-actions DIR
                     [--assume-output LABEL NAME EXECUTABLE REF]... LABEL...
 hlab-build affected --config FILE --base DIR --head DIR
 hlab-build store-create --store DIR --layout-version VERSION --algorithm ALGORITHM --encoding ENCODING
@@ -31,6 +31,8 @@ hlab-build store-create --store DIR --layout-version VERSION --algorithm ALGORIT
   validation or index publication. Cache hits do not wait or clean scratch. Do not rename, mount
   over, or edit the directory or use any of its descendants as another build's scratch.
   See [scratch cleanup](execution.md#scratch-reservation-and-cleanup) for recovery.
+- `plan` resolves `--scratch` to the same effective absolute path as `build`, but does not
+  create, lock or clean it. That path is part of every action's key.
 - `--declarations`: a [declaration bundle](formats.md#declaration-bundle) used instead of
   discovering and evaluating `build.sexp` files (core-only runs). Inputs still come from the workspace.
 - A `LABEL` is `PROJECT:TARGET`. The build covers the requested targets and, transitively,
@@ -57,7 +59,7 @@ environment NAME VALUE
   toolchain root. `build` and `plan` need a root for each toolchain used by the requested targets
   or their dependencies. `evaluate` and `affected` do not open the catalog or toolchain roots.
 - `environment`: `VALUE` is the rest of the line and may contain spaces. These are the only
-  variables the launcher receives.
+  variables any action step receives.
 
 The [catalog](formats.md#toolchain-catalog) declares the launcher, pinned manifests and installed
 closure. The engine requires the declared host to match the running Linux host and the declared
@@ -77,32 +79,37 @@ bootstrap supplies an identity string. Linux's base shell and utilities (such as
    is itself in a declared `tree`. Any error stops here and no action is requested.
 2. Open the store and visit the covered targets in dependency order; ties are broken by label,
    bytewise. An invalid store instance fails before any cache lookup or execution request.
-   For each target: compute the references of its inputs without storing them, compute its
-   action and key, look up the index. A missing entry or missing output can cause a cache miss;
-   a store error or detected corruption cannot.
+   For each action of a target, in its backend-declared order: resolve the input references
+   (including any output of a previous action), compute its key and look up the index.
+   Source inputs are hashed without storing them. A missing entry or missing output can
+   cause a cache miss; a store error or detected corruption cannot.
    - **hit**: use the recorded outputs; nothing is executed and no input is stored.
    - **miss**: publish the inputs in the store, then request execution. An input whose published
      reference differs from the one computed for the key invalidates the attempt
      (`inputs-changed`). A provisional result is
      validated only if no relevant workspace or toolchain event and no loss of watch coverage
      occurred since coverage was established in step 1; it is then published in the index.
-3. A failed execution marks the target `failed` and every target that links it `skipped`;
-   other targets continue. An invalidated attempt (`inputs-changed`, `watch-coverage-lost`)
-   stops the build at once and publishes nothing for that attempt.
-4. If every covered target succeeded, materialize the requested targets' outputs into `--out`.
+3. A failed execution stops the remaining actions of the target and skips dependent targets;
+   independent targets continue. Already validated action results remain reusable. An invalidated
+   attempt (`inputs-changed`, `watch-coverage-lost`) stops the build at once and publishes nothing
+   for that attempt.
+4. If every covered target succeeded, materialize the requested targets' exported outputs into
+   `--out`. Internal outputs, such as a Rust test executable, are not restored there.
 
 Report lines on standard output, in this order of events:
 
 ```
-hit LABEL KEY
-executed LABEL KEY
-failed LABEL KEY
+hit LABEL ACTION-ID KEY
+executed LABEL ACTION-ID KEY
+failed LABEL ACTION-ID KEY
 skipped LABEL
-rejected LABEL KEY OUTPUT REF [OUTPUT REF]...
+rejected LABEL ACTION-ID KEY OUTPUT REF [OUTPUT REF]...
 output LABEL OUTPUT REF
 ```
 
 `rejected` lists the provisional outputs of an invalidated attempt; they stay in the store.
+`ACTION-ID` is unique within a target. Rust uses `compile` for compilation and `run` for the
+test run. Neither the label nor the action ID participates in the key.
 Each line is written and flushed when its event occurs. `executed` is written once the result is
 validated, before its index publication: it reports a validated execution, not a durable cache
 entry, so an interrupted publication still leaves it in the report.
@@ -125,11 +132,12 @@ may leave an incomplete directory; `build` will not complete it.
 ## Other commands
 
 - `evaluate` writes the workspace's declaration bundle to `--emit` (a new file).
-- `plan` discovers, measures and resolves watched inputs without executing tools. For every
-  covered target whose consumed outputs are known,
-  it prints `action LABEL KEY` and writes the action bytes to `DIR/PROJECT/TARGET.action`;
-  otherwise it prints `pending LABEL`. `--assume-output` supplies a linked target's output, so
-  its consumers can be keyed. `DIR` must not exist.
+- `plan` discovers, measures and resolves watched inputs without executing tools or reading an
+  index. For every action with known consumed references it prints `action LABEL ACTION-ID KEY`
+  and writes the bytes to `DIR/PROJECT/TARGET/ACTION-ID.action`; otherwise it prints
+  `pending LABEL ACTION-ID`. `--assume-output` still supplies a target's declared export for use
+  by consumers. There are no assumptions for internal outputs: an offline Rust test plan can
+  emit `compile` (if its dependencies are known) but cannot emit `run`. `DIR` must not exist.
 - `affected` prints `affected LABEL`, sorted bytewise, for every target that exists in only one
   workspace, whose declaration or resolved inputs (paths, executable flags, contents) differ, or
   that links an affected target in either workspace. It uses neither the store nor the index.

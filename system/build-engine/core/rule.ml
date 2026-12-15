@@ -1,14 +1,24 @@
 type selection = {
   toolchain : string;
   platform : string;
-  sources : Declaration.source list;
+  sources : (string * Declaration.source list) list;
   dependencies : Declaration.target_ref list;
 }
 
-type context = {
-  identity : string;
-  runner : Cas_ref.blob;
-  environment : (string * string) list;
+type slot = string * string
+type input = Dependency of string | Produced of slot
+
+type action = {
+  id : string;
+  trace_name : string;
+  source_paths : string list;
+  consumed : (string * input) list;
+  operation : Action.operation;
+}
+
+type recipe = {
+  actions : action list;
+  exports : slot list;
 }
 
 type t = {
@@ -16,11 +26,11 @@ type t = {
   select : Declaration.t -> selection;
   exports : Declaration.t -> Artifact.spec list;
   forward : Declaration.t -> Artifact.spec -> bool;
-  check : Declaration.t -> sources:string list -> inherited:Artifact.origin list ->
+  check : Declaration.t -> sources:(string * string list) list -> inherited:Artifact.origin list ->
     (string * Artifact.spec list) list ->
     (unit, string) result;
-  action : context -> Declaration.t -> inputs:Action.file list ->
-    consumed:(string * Artifact.t) list -> exports:Artifact.spec list -> Action.operation;
+  recipe : Declaration.t -> sources:(string * string list) list ->
+    dependencies:(string * Artifact.spec) list -> exports:Artifact.spec list -> recipe;
 }
 
 let register backends =

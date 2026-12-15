@@ -49,7 +49,8 @@ language_tests=$("$project/build" --language-tests "$run" "$work/language-check"
 "$project/tests/hidden-runs.sh" "$run" "$work"
 ```
 
-The acceptance suite archives the checkout's committed `HEAD`. Use a dedicated bootstrap
+The acceptance suite uses Perl to inspect index entries and archives the checkout's committed
+`HEAD`. Use a dedicated bootstrap
 run for `hidden-runs.sh`; no other job may use that run while the check is in progress.
 The check temporarily renames every top-level entry in `RUN` except `build-engine`,
 which holds the executable and its runtime. This hides the Zig, Rust, OCaml and glibc
@@ -63,7 +64,7 @@ which must be outside both the checkout and `RUN`.
 `lang/` reads build file data, evaluates it with a supplied clock and retained-heap limit, and
 validates and encodes declarations. Its bundle decoder uses the same schemas as evaluation.
 The CLI registers the Rust backend, which supplies the schemas, artifact specifications, rule
-checks, arguments and v1 action bytes. The engine resolves the graph and plans through the
+checks and action recipes. The engine resolves the graph, encodes canonical actions and plans through the
 [backend contract](docs/rules.md). `execution.ml` runs actions on the
 engine's single thread using `Unix.create_process_env` and returns provisional
 outputs. The build command validates workspace and toolchain watches before publishing a

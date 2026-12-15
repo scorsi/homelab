@@ -30,6 +30,20 @@
   #:srcs (list (glob "stat*.rs") (glob "data/**"))
   #:links '(":lib"))
 
+(rust-staticlib "native"
+  #:visibility 'project
+  #:toolchain 'rust
+  #:platform "x86_64-unknown-linux-gnu"
+  #:edition "2024"
+  #:features '()
+  #:cfgs '()
+  #:optimize "0"
+  #:crate "vec_native"
+  #:flags '()
+  #:root "stat.rs"
+  #:srcs (list "stat.rs")
+  #:links '())
+
 (rust-binary "app"
   #:visibility 'public
   #:toolchain 'rust
@@ -42,7 +56,7 @@
   #:flags '()
   #:root "main.rs"
   #:srcs (list (glob "*.rs") "tool.sh")
-  #:links '("vectors:stat" ":lib")
+  #:links '("vectors:stat" ":lib" ":native")
   #:output "app")
 
 (rust-test "check"
@@ -57,4 +71,5 @@
   #:flags '("-Cdebug-assertions=on")
   #:root "main.rs"
   #:srcs (list (glob "**/*.rs"))
+  #:run-srcs (list "data/b.txt")
   #:links '(":lib"))

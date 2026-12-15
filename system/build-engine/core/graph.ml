@@ -7,6 +7,7 @@ type node = {
   platform : string;
   exports : Artifact.spec list;
   inputs : Inputs.t list;
+  source_sets : (string * string list) list;
   deps : string list;
   mounts : (string * Artifact.origin) list;
 }
@@ -32,7 +33,16 @@ let resolve backends root tree declarations =
             | None -> fail "graph" "%s: no backend for rule %s" label rule
           in
           let selection = backend.Rule.select decl in
-          let inputs = select_inputs selection.sources |> Map.bindings |> List.map snd in
+          let groups = List.map fst selection.sources in
+          if not (List.for_all Lexical.name groups) ||
+             Set.cardinal (Set.of_list groups) <> List.length groups then
+            fail "graph" "%s: invalid or duplicate source sets from rule %s" label rule;
+          let source_sets = List.map (fun (name, sources) -> name, select_inputs sources) selection.sources in
+          let inputs = List.fold_left (fun all (_, inputs) ->
+              Map.union (fun _ a _ -> Some a) all inputs) Map.empty source_sets
+            |> Map.bindings |> List.map snd in
+          let source_sets = List.map (fun (name, inputs) ->
+              name, List.map fst (Map.bindings inputs)) source_sets in
           let exports = backend.exports decl in
           let names = List.map (fun (spec : Artifact.spec) -> spec.name) exports in
           if names <> List.sort_uniq String.compare names || not (List.for_all Lexical.leaf names) then
@@ -43,7 +53,7 @@ let resolve backends root tree declarations =
               | Qualified (owner, name) -> fail "graph" "%s: cross-project link %s:%s" label owner name)
               selection.dependencies |> List.sort_uniq String.compare in
           Map.add label {label; decl; backend; tool = selection.toolchain; platform = selection.platform;
-                         exports; inputs; deps; mounts = []} graph)
+                         exports; inputs; source_sets; deps; mounts = []} graph)
         graph project.targets) packages Map.empty
 
 let dependents graph =
@@ -63,8 +73,7 @@ let resolve_mounts graph nodes =
       let inherited = List.concat_map (Hashtbl.find forwarded) node.deps
         |> List.filter (fun (origin : Artifact.origin) -> not (Set.mem origin.producer direct_labels))
         |> List.sort_uniq Artifact.compare_origin in
-      let sources = List.map (fun (input : Inputs.t) -> input.rel) node.inputs in
-      (match node.backend.check node.decl ~sources ~inherited dependencies with
+      (match node.backend.check node.decl ~sources:node.source_sets ~inherited dependencies with
        | Ok () -> ()
        | Error message -> fail "graph" "%s: %s" node.label message);
       Hashtbl.add forwarded node.label

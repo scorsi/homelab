@@ -26,16 +26,21 @@ Rust static archives do not forward them because they already include their link
 The core walks the resolved graph once in dependency order without knowing which artifact
 kinds any backend forwards.
 
-The planner binds artifacts to blob references from validated results or plan assumptions by output
-name on the original producer. Inherited references are required just like direct references:
-the planner cannot emit an action with an unknown inherited output. The index format still
-contains only name, executable flag and reference. For v1, the recorded or assumed executable
-flag is used for materialization and keying.
+The planner binds artifacts to blob references from validated results or explicit plan assumptions
+by output name on the original producer. Inherited references are required just like direct
+references: the planner cannot emit an action with an unknown inherited output. The index format
+stores name, executable flag and reference; a build checks the recorded flag against the action's
+output specification.
 
-A backend produces one action per target from resolved sources and bound dependency artifacts.
-It supplies the canonical bytes and a [closed operation](../core/action.mli): a trace name,
-ordered commands with explicit programs, arguments, working directories and streams, and paths
-for the promised outputs. The planner computes the key, and the executor runs the commands
-without consulting the rule. Rust still lowers to [action v1](formats.md#action); its test
-operation contains both compile and run steps under one key. Multi-action planning and dependency
-discovery are extensions to this boundary, not part of this contract.
+A backend receives named sets of resolved sources and artifact specs for known dependency slots.
+It returns an ordered recipe of actions and an explicit mapping from target exports to action
+outputs. Each action selects sources and consumed slots and supplies an operation: ordered steps
+with explicit programs, arguments, working directories and streams, plus specs and locations for
+its outputs. The backend supplies no encoder or content identities. The planner resolves slots
+from dependencies and from validated earlier actions of the same target before closing the
+[action](../core/action.mli) and computing its [v2 key](formats.md#action).
+
+Lookup, execution, validation and index publication are separate for each action. Rust tests
+compile an internal executable then run it by its blob reference; only the run's logs are exported.
+Later, a discovery stage could read a validated output to expand the remainder of a recipe.
+There is no discovery or dynamic action expansion in this contract.

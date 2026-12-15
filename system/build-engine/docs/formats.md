@@ -12,7 +12,7 @@ rejects unknown tags and versions, wrong order, duplicates, truncation and unuse
   the named field, which therefore has no duplicates.
 - Every structure starts with a header: the four ASCII bytes `HBLD`, `kind:u8`, `version:u8`.
   The current (kind, version) pairs are `(1, 2)` declaration set, `(2, 2)` declaration bundle,
-  `(3, 1)` action, `(4, 1)` index entry and `(5, 1)` toolchain identity payload.
+  `(3, 2)` action, `(4, 1)` index entry and `(5, 1)` toolchain identity payload.
   Version 1 declaration sets and bundles are not accepted.
 
 ## Declaration set
@@ -123,42 +123,66 @@ Component names and catalog formatting are not encoded: only the expanded closur
 
 ## Action
 
-The canonical description of one resolved operation. The build engine computes its key from these bytes
-and [executes](execution.md) exactly what they describe. The Rust backend owns this transitional
-v1 encoding; the planner and action index treat the canonical bytes as opaque.
+The canonical description of one closed command sequence. The engine validates and encodes the
+same operation that it [executes](execution.md); backends cannot supply canonical bytes.
+All input references are known before keying. Action v1 is not supported, and old keys
+are neither read as v2 keys nor migrated.
 
 ```
-header(3, 1) | command:u8 | toolchain:str | toolchain_identity:str | runner:ref | platform:str
-          | edition:str | optimize:str | crate:str | flags:list<str>
-          | features:list<str> | cfgs:list<str> | root:str
-          | inputs:list<file> | consumed:list<file> | environment:list<variable>
-          | outputs:list<str> | policy:str
-file     := path:str | executable:u8 | ref            sorted by path; ref kind is blob
-variable := name:str | value:str                      sorted by name
+header(3, 2) | toolchain:str | toolchain_identity:32 bytes | runner:ref | platform:str
+             | policy | steps:list<step> | environment:list<variable>
+             | inputs:list<file> | consumed:list<file> | outputs:list<output>
+policy   := 1:u8 | scratch_root:bstr                 (local)
+step     := program | argv:list<arg> | cwd:str | stdin | stdout:str | stderr:str
+program  := 1:u8                                     (verified launcher)
+          | 2:u8 | path:str                          (file made by an earlier step)
+          | 3:u8 | path:str                          (executable input or consumed file)
+arg      := list<atom>
+atom     := 1:u8 | literal:bstr
+          | 2:u8 | path:str                          (input or consumed mount)
+          | 3:u8 | name:str                          (declared output)
+stdin    := 1:u8                                     (/dev/null)
+          | 2:u8 | path:str                          (file)
+variable := name:bstr | value:bstr                    sorted by name
+file     := path:str | executable:u8 | ref            sorted by mount path; ref kind is blob
+output   := name:str | kind | role:str | abi | executable:u8 | source
+kind     := 1:u8                                     (executable)
+          | 2:u8                                     (static archive)
+          | 3:u8                                     (log)
+          | 4:u8 | owner:str | kind_name:str          (opaque backend-specific kind)
+abi      := 0:u8                                     (absent)
+          | 1:u8 | name:str
+source   := 1:u8 | path:str                          (file)
+          | 2:u8 | step_index:u32                    (stdout)
+          | 3:u8 | step_index:u32                    (stderr)
 ```
 
-The Rust backend lowers a resolved target as follows:
+- `toolchain_identity` is the raw [measured digest](#toolchain-identity), without a length or
+  textual `b3:` prefix. `runner` is the blob reference of the toolchain launcher, including
+  in an action that runs a mounted executable with that toolchain's runtime.
+- The effective absolute scratch root is keyed: the current directory and generated paths can
+  be observed or embedded by tools and tests. Resolving path aliases gives the same effective
+  root; distinct roots are not treated as equivalent until relocation is proven.
+- Steps, arguments and atoms preserve order. Atoms concatenate to form one argument; a path
+  placeholder resolves lexically relative to the step's `cwd`. An empty argument list has no
+  arguments after `argv[0]`; an empty atom list represents an empty argument.
+- Paths other than `scratch_root` are relative to the action directory, with no empty, `.`
+  or `..` component (`cwd` may be `.`). Environment names are nonempty and contain no `=`;
+  neither names, values nor literal arguments contain NUL. Executable flags are `0` or `1`.
+- The step list is nonempty. Step indices are zero-based. Outputs are sorted by leaf `name`.
+  Duplicate names, duplicate or overlapping mount, capture and output file paths, and file/directory
+  collisions are errors. A stream output names its capture location without creating a second file.
+  A file output may also be used by a later step in the same action. A mounted program must
+  name an executable mount; a produced program or unmounted standard input needs an earlier step.
 
-| Field | Value |
-|---|---|
-| `command` | `1` rlib (rust-library), `2` staticlib (rust-staticlib), `3` bin (rust-binary), `4` test (rust-test) |
-| `toolchain` | The target's toolchain name. |
-| `toolchain_identity` | The measured [toolchain identity](#toolchain-identity), formatted as `b3:HEX`. |
-| `runner` | Blob reference of the bytes of the toolchain's launcher file. |
-| `platform`, `edition`, `optimize`, `crate`, `flags`, `root` | From the declaration. |
-| `features`, `cfgs` | From the declaration, each list sorted bytewise and encoded even when empty. |
-| `inputs` | Every resolved input: package-relative path, `1` if the file's owner-execute bit is set, else `0`, and the blob reference of its bytes. |
-| `consumed` | For each direct linked output `O` of `P:T`: path `_outputs/P/T/O`. For an inherited-only output: `_outputs/_transitive/P/T/O`. Both use the executable flag and reference from the original producer's result. |
-| `environment` | The configuration's `environment` entries. |
-| `outputs` | `lib<crate>.rlib` for `rlib`, `lib<crate>.a` for `staticlib`, the declared output for `bin`, `["stderr", "stdout"]` for `test`. |
-| `policy` | `local`: the only execution policy of M0003. |
-
-The action contains no package path, no label, no producer key and no build file text.
+The format contains no rule name, label, action ID, trace name, producer key or build-file text.
+Backend-specific values appear only in literal arguments and artifact specs. Consumed files use
+blob references and executable flags, not any identity for the actions that produced them.
 
 ### Action key
 
-`key = BLAKE3-256(prefix | action bytes)`, where `prefix` is the 31 ASCII bytes
-`homelab-build-engine-action-key` followed by one `0x00` byte, 32 bytes in total. The key is
+`key = BLAKE3-256(prefix | action bytes)`, where `prefix` is the ASCII string
+`homelab-build-action-key` followed by one `0x00` byte. The key is
 written as 64 lowercase hex digits. It is not a store id: a blob with the same bytes as an action
 has a different id. A store hashing error prevents the engine from producing a key.
 
@@ -190,7 +214,8 @@ INDEX/tmp/                    in-progress publications
   same key is allowed.
 - **Lookup**: no entry is a miss. An entry that fails to decode, whose checksum differs or whose
   key differs from its file name is an `index-corrupt` error naming the file, never a miss. The
-  output names must match the backend's promised exports, or lookup reports the same error.
+  output names and executable flags must match the action's specs, including internal outputs,
+  or lookup reports the same error.
   Otherwise each output must be present in the store instance: a missing object is a miss
   (the action runs again and its new entry replaces this one); a corrupt object is a
   `store-corrupt` error. A hit binds the recorded files to their [artifact specifications](rules.md).
@@ -199,7 +224,7 @@ INDEX/tmp/                    in-progress publications
 ## Known-answer vectors
 
 [`tests/vectors/`](../tests/vectors/) holds a workspace, a fixture catalog and closure,
-and `expected.tsv`: for each target, its label, the action bytes in hex and the key.
+and `expected.tsv`: fixture variant, target label, action ID, action bytes in hex, and key.
 [`encode.pl`](../tests/vectors/encode.pl), independent of the build engine, packs the fields
 directly and sends the bytes to the store's `cas-test-tool hash-blob` for BLAKE3:
 
@@ -214,28 +239,27 @@ and digest bytes `00 01 … 1f`. The sorted members are `launcher.sh` (0755),
 (symlink with target `.git`) and `payload/empty` (0755). The identity is
 `b3:001cde2e7a5d7b403171d7fd02d09cf8a4a16919a85b91fa76ec9d84246d2950`.
 
-Replay with `hlab-build plan`, supplying the outputs of `vectors:lib` (the blob `abcd`) and
-`vectors:stat` (the blob `efgh`); see [the test runner](../tests/vectors/check.sh).
+Replay the compile vectors with `hlab-build plan --scratch /homelab-action-vector-scratch`,
+assuming the outputs of `vectors:lib`, `vectors:stat` and `vectors:native` (the blobs `abcd`,
+`efgh` and `ijkl` respectively); see [the test runner](../tests/vectors/check.sh). The
+binary consumes both archives in order (`native`, then `stat`). The `permuted` variant changes
+the order of the static library's inputs and environment; the bytes are the same. The `producer`
+variant changes the library's key but not its assumed output reference; the consumer's bytes
+and key are the same. The [boundary suite](../tests/boundary.ml) resolves the internal
+executable to the indexed fixture blob `vector test executable` and checks the `run` vector.
 
-`vectors:lib`, key `1306a1b515a4b52cacda8bf11c37edf99d2a7dc3dc2e894fb5b63ccefe95ff63`:
+`vectors:lib compile`, key `a0c0d7e87084bfdd2e6245e01267b71e5bba1d37e22783b4469e0173e610e0d7`:
 
 | Field | Bytes |
 |---|---|
-| `header` | `48424c440301` |
-| `command` | `01` |
+| `header` | `48424c440302` |
 | `toolchain` | `0400000072757374` |
-| `toolchain_identity` | `4300000062333a30303163646532653761356437623430333137316437666430326430396366386134613136393139613835623931666137366563396438343234366432393530` |
+| `toolchain_identity` | `001cde2e7a5d7b403171d7fd02d09cf8a4a16919a85b91fa76ec9d84246d2950` |
 | `runner` | `013700000000000000018075d20e654a3f9543a460900288be87592a0aebae296e1580689f062db17ece` |
 | `platform` | `180000007838365f36342d756e6b6e6f776e2d6c696e75782d676e75` |
-| `edition` | `0400000032303234` |
-| `optimize` | `0100000032` |
-| `crate` | `070000007665635f6c6962` |
-| `flags` | `010000000d0000002d436465627567696e666f3d30` |
-| `features` | `00000000` |
-| `cfgs` | `00000000` |
-| `root` | `060000006c69622e7273` |
-| `inputs` | `01000000060000006c69622e72730001210000000000000001bd96667b3d816c356859e8c7a5684c1af1a0309302540a4e5d43eee8a243ac62` |
-| `consumed` | `00000000` |
+| `policy` | `011e0000002f686f6d656c61622d616374696f6e2d766563746f722d73637261746368` |
+| `steps` | `01000000010900000001000000010e0000002d2d65646974696f6e3d323032340100000001140000002d2d63726174652d6e616d653d7665635f6c69620100000001110000002d2d63726174652d747970653d726c69620100000001210000002d2d7461726765743d7838365f36342d756e6b6e6f776e2d6c696e75782d676e7501000000010d0000002d436f70742d6c6576656c3d3201000000010d0000002d436465627567696e666f3d3001000000020b000000776f726b2f6c69622e72730100000001020000002d6f01000000030f0000006c69627665635f6c69622e726c696204000000776f726b01060000007374646f757406000000737464657272` |
 | `environment` | `02000000060000004c435f414c4c01000000430400000050415448100000002f6e6f6e6578697374656e742f62696e` |
-| `outputs` | `010000000f0000006c69627665635f6c69622e726c6962` |
-| `policy` | `050000006c6f63616c` |
+| `inputs` | `010000000b000000776f726b2f6c69622e72730001210000000000000001bd96667b3d816c356859e8c7a5684c1af1a0309302540a4e5d43eee8a243ac62` |
+| `consumed` | `00000000` |
+| `outputs` | `010000000f0000006c69627665635f6c69622e726c696204040000007275737404000000726c6962070000007665635f6c6962000001130000006f75742f6c69627665635f6c69622e726c6962` |

@@ -1,45 +1,50 @@
 type file = string * bool * Cas_ref.blob
 
-type program =
-  | Launcher
-  (** The verified launcher; its configured path is also argv[0]. *)
-  | Produced of {path : string; argv0 : string}
-  (** A regular file created by an earlier step, relative to the action directory,
-      with the exact spelling to pass as argv[0]. *)
-
+type program = Launcher | Produced of string | Mounted of string
+type atom = Literal of string | Input_path of string | Output_name of string
 type stdin = Null | From_file of string
 
 type step = {
   program : program;
-  argv : string list;
-  (** Arguments after argv[0], in order. *)
+  argv : atom list list;
   cwd : string;
   stdin : stdin;
   stdout : string;
   stderr : string;
 }
-(** Paths are relative to the action directory; [cwd] may also be ["."]
-    and [Null] reads from /dev/null. Capture files must not already exist. *)
+(** Paths are relative to the action directory; [cwd] may also be ["."]. Each
+    argument concatenates its atoms, resolving placeholders relative to [cwd]. *)
+
+type output_source = File of string | Stdout of int | Stderr of int
+(** Stream sources refer to a zero-based step index. *)
 
 type operation = {
-  canonical : string;
-  trace_name : string;
   steps : step list;
-  outputs : (Artifact.spec * string) list;
+  outputs : (Artifact.spec * output_source) list;
 }
-(** The backend supplies both the canonical bytes and the corresponding ordered
-    steps. Outputs pair promised specs, in export order, with paths relative
-    to the action directory. They are collected only after all steps succeed. *)
 
-type t = {
-  operation : operation;
+type t = private {
+  toolchain : string;
+  identity : Blake3_digest.t;
   runner : Cas_ref.blob;
+  platform : string;
+  scratch_root : string;
+  operation : operation;
   inputs : file list;
   consumed : file list;
   environment : (string * string) list;
 }
 
+(** Validate the closed operation and sort its unordered sets. *)
+val make :
+  toolchain:string -> identity:Blake3_digest.t -> runner:Cas_ref.blob ->
+  platform:string -> scratch_root:string -> environment:(string * string) list ->
+  inputs:file list -> consumed:file list -> operation -> t
+
 val encode : t -> string
 val key : string -> Action_key.t
-val output_names : t -> string list
+val specs : t -> Artifact.spec list
+val output_path : operation -> output_source -> string
+val argv : t -> step -> string list
+val relative_to : cwd:string -> string -> string
 val artifact_file : string * Artifact.t -> file

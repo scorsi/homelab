@@ -56,4 +56,5 @@
   #:flags '()
   #:root "src/lib.rs"
   #:srcs (list (glob "src/*.rs") "tests/unit.rs" "tests/canonical.rs" "tests/import.rs" "tests/canonical.tsv" "tests/blake3-official.tsv")
+  #:run-srcs '()
   #:links '())

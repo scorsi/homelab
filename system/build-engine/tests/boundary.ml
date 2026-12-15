@@ -19,7 +19,9 @@ let interpret registry text =
 
 let rust_source ?(edition = "2024") ?(optimize = {|"s"|}) ?(crate = "valid_crate")
     ?(flags = {|'("-Cpanic=unwind")|}) ?(features = "#:features null") ?(cfgs = "#:cfgs null")
+    ?(run_srcs = "#:run-srcs null")
     rule extra =
+  let extra = (if rule = "rust-test" then run_srcs ^ " " else "") ^ extra in
   Printf.sprintf {|(build-language 1)
 (project "p")
 (%s "target" #:visibility 'project #:toolchain 'rust #:platform "x86_64-unknown-linux-gnu"
@@ -49,7 +51,7 @@ let hash_failure work store decl action output =
   let key = Action.key bytes in
   let index_dir = work / "hash-failure-index" in
   let index = Index.open_index index_dir in
-  let outputs = ["libexample.rlib", true, output] in
+  let outputs = ["libexample.rlib", false, output] in
   let expected = rust.exports decl in
   expect_hash_error true (fun () ->
       Index.publish index key outputs (fun _ -> failwith "publication reached a checkpoint"));
@@ -58,7 +60,7 @@ let hash_failure work store decl action output =
   Index.publish index key outputs ignore;
   expect_hash_error true (fun () -> Index.lookup index store key expected);
   let spec = List.hd expected in
-  let artifact = Artifact.bind {spec with executable = true} output in
+  let artifact = Artifact.bind spec output in
   assert (Index.lookup index store key expected = Some [artifact]);
   match Index.lookup index store key [{spec with name = "wrong"}] with
   | exception Error ("index-corrupt", _) -> ()
@@ -100,20 +102,22 @@ let boundary work launcher path =
   let check_paths () = Build_paths.check_scratch "execution" scratch ["store", store_dir] trace in
   Scratch.with_directory ~check_paths scratch @@ fun scratch ->
   Store.with_store store_dir (fun store ->
-      let action_for target source : Action.t =
+      let action_for (stage : Rule.action) inputs consumed =
         let runner = Store.hash_file launcher in
-        let inputs = ["lib.rs", false, Store.put_file store source] in
         let environment = ["BUILD_ENGINE_BOUNDARY", "visible"; "LC_ALL", "C"; "PATH", path] in
-        let context : Rule.context = {identity = "boundary-test"; runner; environment} in
-        let exports = rust.exports target in
-        let operation = rust.action context target ~inputs ~consumed:[] ~exports in
-        {operation; runner; inputs; consumed = []; environment}
+        Action.make ~toolchain:"rust" ~platform:"x86_64-unknown-linux-gnu"
+          ~identity:(Store.blake3 "boundary-test") ~scratch_root:scratch.Scratch.path
+          ~runner ~environment ~inputs ~consumed stage.operation
       in
-      let run launcher action =
+      let stages target = (rust.recipe target ~sources:["compile", ["lib.rs"]; "run", []]
+          ~dependencies:[] ~exports:(rust.exports target)).actions in
+      let compile_artifact target source =
+        action_for (List.hd (stages target)) ["work/lib.rs", false, Store.put_file store source] [] in
+      let run launcher trace_name action =
         let key = Action.encode action |> Action.key in
-        Execution.run ~store ~scratch ~trace ~launcher ~key action
+        Execution.run ~store ~scratch ~trace ~trace_name ~launcher ~key action
       in
-      let success () = match run launcher (action_for library good) with
+      let success () = match run launcher "rlib" (compile_artifact library good) with
         | Ok ["libexample.rlib", _, r] ->
             ownership true;
             assert (Store.contains store r);
@@ -122,14 +126,14 @@ let boundary work launcher path =
         | Ok _ -> failwith "missing real output reference"
       in
       let first = success () in
-      hash_failure work store library (action_for library good) first;
-      (match run launcher (action_for library bad) with
+      hash_failure work store library (compile_artifact library good) first;
+      (match run launcher "rlib" (compile_artifact library bad) with
        | Error {code = Execution.Execution; message} ->
            assert (String.starts_with ~prefix:"exited with status " message)
        | _ -> failwith "expected a tool failure");
       ownership true;
       assert (Cas_ref.equal first (success ()));
-      (match run (work / "no-runner") (action_for library good) with
+      (match run (work / "no-runner") "rlib" (compile_artifact library good) with
        | Error {code = Execution.Runner; _} -> ()
        | _ -> failwith "expected a runner error");
       ownership true;
@@ -137,7 +141,12 @@ let boundary work launcher path =
       Store.materialize store first restored false;
       assert (Cas_ref.equal (Store.hash_file restored) first);
       expect_store_error (fun () -> Store.materialize store first restored false);
-      (match run launcher (action_for (target "rust-test") test) with
+      let test_decl = target "rust-test" in
+      let executable = match run launcher "test-compile" (compile_artifact test_decl test) with
+        | Ok ["test", true, executable] -> executable
+        | Error err -> failwith err.message
+        | Ok _ -> failwith "missing Rust test executable" in
+      (match run launcher "test-run" (action_for (List.nth (stages test_decl) 1) [] ["test", true, executable]) with
        | Ok ["stderr", false, _; "stdout", false, stdout] ->
            let log = work / "test-stdout" in
            Store.materialize store stdout log false;
@@ -176,13 +185,76 @@ let cas_ref () =
 
 let action_key vectors =
   In_channel.with_open_text vectors (fun channel ->
-      match String.split_on_char '\t' (input_line channel) with
-      | ["vectors:lib"; canonical; expected] ->
-          let key = Action_key.of_canonical ~blake3:Store.blake3 (unhex canonical) in
-          assert (Action_key.hex key = expected);
-          assert (Action_key.wire key = unhex expected)
-      | _ -> failwith "expected the vectors:lib known-answer row");
-  report "PASS v1 action key known answer"
+      let rec rows () = match input_line channel with
+        | exception End_of_file -> ()
+        | line ->
+            (match String.split_on_char '\t' line with
+             | [_; _; _; canonical; expected] ->
+                 let key = Action_key.of_canonical ~blake3:Store.blake3 (unhex canonical) in
+                 assert (Action_key.hex key = expected);
+                 assert (Action_key.wire key = unhex expected)
+             | _ -> failwith "invalid v2 known-answer row");
+            rows () in
+      rows ());
+  report "PASS v2 action key known answers"
+
+let run_vector work vectors =
+  let workspace = work / "workspace" in
+  let _, backends = checked (Rule.register [rust]) in
+  let cfg = Config.read (work / "config") and scratch_root = "/homelab-action-vector-scratch" in
+  let label = "vectors:check" in
+  let expected = read vectors |> String.split_on_char '\n' |> List.find_map (fun row ->
+      match String.split_on_char '\t' row with
+      | ["base"; target; "run"; hex; key] when target = label -> Some (unhex hex, key)
+      | _ -> None) |> Option.get in
+  Plan.with_inputs rust_registry backends cfg workspace None [label] (fun ~check tools _ nodes ->
+      let node = List.find (fun (n : Graph.node) -> n.label = label) nodes in
+      let recipe, inputs, mounts = Plan.prepare node in
+      let compile, run = match recipe.actions with [compile; run] -> compile, run | _ -> assert false in
+      let spec = fst (List.hd compile.operation.outputs) in
+      let resolve earlier = Plan.resolve cfg ~scratch_root tools Graph.hash node inputs mounts Map.empty earlier run in
+      assert (resolve Map.empty = None);
+      let executable = work / "vector-test-executable" in
+      new_file executable "vector test executable";
+      Store.with_store (work / "store") (fun store ->
+          let reference = Store.put_file store executable in
+          let index = Index.open_index (work / "vector-index") in
+          let producer_key = Action.key "fixture producer" in
+          Index.publish index producer_key [spec.name, true, reference] ignore;
+          let compiled = Option.get (Index.lookup index store producer_key [spec]) in
+          let _, action, _ = Option.get (resolve (Map.singleton compile.id compiled)) in
+          let bytes = Action.encode action in
+          assert ((bytes, Action_key.hex (Action.key bytes)) = expected));
+      check ());
+  report "PASS v2 run-action bytes and key after resolving an indexed internal executable reference"
+
+let closed_action reference =
+  let open Action in
+  let artifact name : Artifact.spec = {name; kind = Log; role = name; abi = None; executable = false} in
+  let output name = artifact name, File ("out/" ^ name) in
+  let step = {program = Launcher; cwd = "work"; stdin = Null; stdout = "stdout"; stderr = "stderr";
+              argv = [[Input_path "work/a"]; [Input_path "work/b"]]} in
+  let make ?(root = "/vector") ?(env = ["B", "b"; "A", "a"]) ?(steps = [step])
+      ?(inputs = ["work/b", false, reference; "work/a", false, reference])
+      ?(consumed = []) ?(outputs = [output "b"; output "a"]) () =
+    Action.make ~toolchain:"test" ~identity:(Store.blake3 "test") ~runner:reference ~platform:"test"
+      ~scratch_root:root ~environment:env ~inputs ~consumed {steps; outputs}
+    |> Action.encode in
+  let original = make () in
+  assert (make ~env:["A", "a"; "B", "b"] ~inputs:["work/a", false, reference; "work/b", false, reference]
+      ~outputs:[output "a"; output "b"] () = original);
+  assert (make ~steps:[{step with argv = List.rev step.argv}] () <> original);
+  assert (make ~root:"/other-root" () <> original);
+  let invalid f = match f () with exception Formats.Invalid _ -> () | _ -> assert false in
+  invalid (fun () -> make ~env:["A", "a"; "A", "b"] ());
+  invalid (fun () -> make ~consumed:["work/a", false, reference] ());
+  invalid (fun () -> make ~consumed:["work/a/b", false, reference] ());
+  invalid (fun () -> make ~outputs:[output "a"; output "a"] ());
+  invalid (fun () -> make ~outputs:[artifact "a", File "stdout"] ());
+  invalid (fun () -> make ~outputs:[artifact "a", Stdout 1] ());
+  invalid (fun () -> make ~steps:[{step with program = Mounted "work/a"}] ());
+  invalid (fun () -> make ~steps:[{step with argv = [[Input_path "work/unknown"]]}] ());
+  report "PASS v2 sets, ordered argv, scratch root, path collisions and unresolved placeholders"
 
 let rust_declarations () =
   let target = rust_source and interpret = interpret rust_registry in
@@ -204,6 +276,7 @@ let rust_declarations () =
      target "rust-library" {|#:output "a"|};
      target "rust-staticlib" {|#:unknown null|};
      target "rust-test" {|#:modules null|};
+     target ~run_srcs:"" "rust-test" "";
      target ~edition:"2027" "rust-test" "";
      target ~optimize:"2" "rust-test" "";
      target ~optimize:{|"4"|} "rust-test" "";
@@ -234,7 +307,7 @@ let rust_artifacts reference =
       {|#:cfgs '("zeta" "alpha=\"a\\b\"" "alpha=\"\"")|}
   and test = decl "rust-test" "" in
   let targets = [library; staticlib; binary; test] in
-  let check consumer = rust.check consumer ~sources:["lib.rs"] ~inherited:[] in
+  let check consumer = rust.check consumer ~sources:["compile", ["lib.rs"]] ~inherited:[] in
   List.iter2 (fun consumer row ->
       assert (check consumer [] = Ok ());
       List.iter2 (fun producer allowed ->
@@ -242,7 +315,7 @@ let rust_artifacts reference =
           assert (Result.is_ok result = allowed)) targets row)
     targets [[true; false; false; false]; [true; false; false; false];
              [true; true; false; false]; [true; true; false; false]];
-  assert (rust.check library ~sources:["other.rs"] ~inherited:[] [] =
+  assert (rust.check library ~sources:["compile", ["other.rs"]; "run", ["lib.rs"]] ~inherited:[] [] =
           Error "required source not selected: lib.rs");
   let rlib = List.hd (rust.exports library) and archive = List.hd (rust.exports staticlib) in
   assert (rlib.kind = Specific ("rust", "rlib") && rlib.role = "valid_crate" && not rlib.executable);
@@ -254,32 +327,38 @@ let rust_artifacts reference =
   let rlib = {rlib with name = "opaque.data"; role = "by_role"} in
   let archive = {archive with name = "libx.rlib"} in
   assert (check binary ["p:producer", [archive; rlib]] = Ok ());
-  let context : Rule.context = {identity = "argv-test"; runner = reference; environment = []} in
-  let consumed = ["_outputs/_transitive/p/shared/libinherited.rlib",
-                  Artifact.bind {rlib with role = "inherited"} reference;
-                  "_outputs/p/producer/libx.rlib", Artifact.bind archive reference;
-                  "_outputs/p/producer/opaque.data", Artifact.bind rlib reference;
-                  "_outputs/p/producer/z.data", Artifact.bind {rlib with role = "a_crate"} reference] in
-  let operation binary = rust.action context binary ~inputs:["lib.rs", false, reference] ~consumed
-      ~exports:(rust.exports binary) in
+  let dependencies = ["_outputs/_transitive/p/shared/libinherited.rlib", {rlib with role = "inherited"};
+                      "_outputs/p/producer/libx.rlib", archive;
+                      "_outputs/p/producer/opaque.data", rlib;
+                      "_outputs/p/producer/z.data", {rlib with role = "a_crate"}] in
+  let operation binary =
+    let recipe = rust.recipe binary ~sources:["compile", ["lib.rs"]] ~dependencies
+        ~exports:(rust.exports binary) in
+    (List.hd recipe.actions).operation in
   let permuted = binary_with {|#:features '("a_feature" "z-feature")|}
       {|#:cfgs '("alpha=\"\"" "zeta" "alpha=\"a\\b\"")|} in
   let operation = let original = operation binary in
     assert (operation permuted = original);
     let without_features = binary_with "#:features null" {|#:cfgs '("zeta" "alpha=\"a\\b\"" "alpha=\"\"")|} in
     let without_cfgs = binary_with {|#:features '("z-feature" "a_feature")|} "#:cfgs null" in
-    assert ((operation without_features).canonical <> original.canonical);
-    assert ((operation without_cfgs).canonical <> original.canonical);
+    assert (operation without_features <> original);
+    assert (operation without_cfgs <> original);
     original in
-  assert ((List.hd operation.steps : Action.step).argv =
+  let actual_mounts = ["_outputs/_transitive/inherited/libinherited.rlib";
+                       "_outputs/valid_crate/libx.rlib"; "_outputs/by_role/opaque.data"; "_outputs/a_crate/z.data"] in
+  let closed = Action.make ~toolchain:"rust" ~platform:"x86_64-unknown-linux-gnu"
+      ~identity:(Store.blake3 "argv-test") ~scratch_root:"/argv-test" ~runner:reference ~environment:[]
+      ~inputs:["work/lib.rs", false, reference]
+      ~consumed:(List.map (fun path -> "work/" ^ path, false, reference) actual_mounts) operation in
+  assert (Action.argv closed (List.hd operation.steps) =
           ["--edition=2024"; "--crate-name=valid_crate"; "--crate-type=bin";
            "--target=x86_64-unknown-linux-gnu"; "-Copt-level=s"; "-Cpanic=unwind";
            "--cfg"; "alpha=\"\""; "--cfg"; "alpha=\"a\\\\b\"";
            "--cfg"; "feature=\"a_feature\""; "--cfg"; "feature=\"z-feature\""; "--cfg"; "zeta";
-           "--extern"; "a_crate=_outputs/p/producer/z.data";
-           "--extern"; "by_role=_outputs/p/producer/opaque.data";
-           "-L"; "dependency=_outputs/_transitive/p/shared"; "-L"; "dependency=_outputs/p/producer";
-           "-Clink-arg=_outputs/p/producer/libx.rlib";
+           "--extern"; "a_crate=_outputs/a_crate/z.data";
+           "--extern"; "by_role=_outputs/by_role/opaque.data";
+           "-L"; "dependency=_outputs/_transitive/inherited"; "-L"; "dependency=_outputs/a_crate";
+           "-L"; "dependency=_outputs/by_role"; "-Clink-arg=_outputs/valid_crate/libx.rlib";
            "lib.rs"; "-o"; "../out/my-bin"]);
   report "PASS Rust link matrix, crate root, duplicate crate names, ABI and argv by artifact kind"
 
@@ -305,34 +384,34 @@ let synthetic_plan work =
     [{name = "payload"; kind = payload; role = "copy-input"; abi = None; executable = false}]
   in
   let select decl : Rule.selection =
-    {toolchain = Option.get (get decl program); platform = "test-platform"; sources = Option.get (get decl files);
+    {toolchain = Option.get (get decl program); platform = "test-platform"; sources = ["files", Option.get (get decl files)];
      dependencies = Option.get (get decl after)}
   in
   let forward _ _ = false in
   let check _ ~sources ~inherited dependencies =
-    match sources, inherited, dependencies with
+    match List.assoc "files" sources, inherited, dependencies with
     | ["source.txt"], [], [] -> Ok ()
     | [], [], ["copy:make", [{Artifact.kind; role = "copy-input"; _}]] when kind = payload -> Ok ()
     | _ -> Error "copy-file needs one file or one copy-input artifact"
   in
-  let action (ctx : Rule.context) _ ~inputs ~consumed ~exports : Action.operation =
-    let path, executable, data = match inputs, consumed with
-      | [file], [] -> file
-      | [], [path, artifact] ->
-          let spec = Artifact.spec artifact in
+  let recipe _ ~sources ~dependencies ~exports : Rule.recipe =
+    let paths = List.assoc "files" sources in
+    let path, consumed = match paths, dependencies with
+      | [file], [] -> "work/" ^ file, []
+      | [], [path, (spec : Artifact.spec)] ->
           assert (spec.kind = payload && spec.role = "copy-input");
-          path, spec.executable, Artifact.reference artifact
+          "work/input", ["work/input", Rule.Dependency path]
       | _ -> failwith "unexpected resolved copy inputs"
     in
-    let dest = "../out/" ^ (List.hd exports : Artifact.spec).name in
-    let canonical = String.concat "\000"
-        ["test-copy"; Cas_ref.text ctx.runner; path; string_of_bool executable; Cas_ref.text data; dest] in
-    {canonical; trace_name = "copy";
-     steps = [{program = Launcher; argv = [path; dest]; cwd = "work";
-               stdin = Null; stdout = "stdout"; stderr = "stderr"}];
-     outputs = List.map (fun (spec : Artifact.spec) -> spec, "out/" ^ spec.name) exports}
+    let spec : Artifact.spec = List.hd exports in
+    let step : Action.step =
+      {program = Launcher; argv = [[Input_path path]; [Output_name spec.name]]; cwd = "work";
+       stdin = Null; stdout = "stdout"; stderr = "stderr"} in
+    {actions = [{id = "copy"; trace_name = "copy"; source_paths = paths; consumed;
+                 operation = {steps = [step]; outputs = [spec, File ("out/" ^ spec.name)]}}];
+     exports = ["copy", spec.name]}
   in
-  let backend : Rule.t = {schemas; select; exports; forward; check; action} in
+  let backend : Rule.t = {schemas; select; exports; forward; check; recipe} in
   let registry, backends = checked (Rule.register [backend]) in
   let workspace = work / "copy-workspace" and launcher = work / "copy-launcher" in
   let ran = work / "copy-launcher-ran" in
@@ -349,21 +428,22 @@ let synthetic_plan work =
   let plan assumptions dir =
     Plan.with_inputs registry backends cfg workspace None ["copy:use"] (fun ~check tools graph nodes ->
         assert (List.map (fun node -> node.Graph.label) nodes = ["copy:make"; "copy:use"]);
-        Plan.write ~check cfg tools graph nodes assumptions dir)
+        Plan.write ~check ~scratch_root:(work / "copy-scratch") cfg tools graph nodes assumptions dir)
   in
   let pending = work / "copy-pending" in
   plan Map.empty pending;
-  assert (not (Sys.file_exists (pending / "copy/use.action")));
+  assert (not (Sys.file_exists (pending / "copy/use/copy.action")));
   let ref_source = Store.hash_file (workspace / "source.txt") in
-  let ref_runner = Store.hash_file launcher in
-  let expected path executable =
-    Printf.sprintf "test-copy\000%s\000%s\000%b\000%s\000../out/payload"
-      (Cas_ref.text ref_runner) path executable (Cas_ref.text ref_source)
-  in
-  assert (read (pending / "copy/make.action") = expected "source.txt" false);
+  let producer = read (pending / "copy/make/copy.action") in
+  assert (String.starts_with ~prefix:"HBLD\003\002" producer);
   let assumed = work / "copy-assumed" in
   plan (Map.singleton "copy:make" ["payload", true, ref_source]) assumed;
-  assert (read (assumed / "copy/use.action") = expected "_outputs/copy/make/payload" true);
+  assert (read (assumed / "copy/make/copy.action") = producer);
+  let consumer = read (assumed / "copy/use/copy.action") in
+  assert (String.starts_with ~prefix:"HBLD\003\002" consumer && consumer <> producer);
+  let nonexec = work / "copy-nonexec" in
+  plan (Map.singleton "copy:make" ["payload", false, ref_source]) nonexec;
+  assert (read (nonexec / "copy/use/copy.action") <> consumer);
   let invalid = work / "copy-invalid" in
   (match plan (Map.singleton "copy:make" ["wrong", false, ref_source]) invalid with
    | exception Error ("graph", "copy:make: no declared output wrong") -> ()
@@ -385,19 +465,19 @@ let synthetic_execution work =
   let check _ ~sources ~inherited dependencies =
     if sources = [] && inherited = [] && dependencies = [] then Ok () else Error "two-step takes no inputs"
   in
-  let action (ctx : Rule.context) decl ~inputs:_ ~consumed:_ ~exports : Action.operation =
+  let recipe decl ~sources:_ ~dependencies:_ ~exports : Rule.recipe =
     let outcome = Option.get (get decl outcome) in
-    let canonical = String.concat "\000" ["test-two-step"; Cas_ref.text ctx.runner; outcome] in
-    let outputs = List.map2 (fun spec path -> spec, path) exports ["out/seed"; "out/result"] in
-    {canonical; trace_name = "two-step"; outputs;
-     steps = [
-       {program = Launcher; argv = ["write"; outcome]; cwd = "work"; stdin = Null;
+    let outputs = List.mapi (fun i spec -> spec, Action.Stdout i) exports in
+    let operation : Action.operation = {outputs; steps = [
+       {program = Launcher; argv = [[Literal "write"]; [Literal outcome]]; cwd = "work"; stdin = Null;
         stdout = "out/seed"; stderr = "first-errors"};
-       {program = Launcher; argv = ["read"; outcome]; cwd = "out"; stdin = From_file "out/seed";
+       {program = Launcher; argv = [[Literal "read"]; [Literal outcome]]; cwd = "out"; stdin = From_file "out/seed";
         stdout = "out/result"; stderr = "second-errors"};
-     ]}
+     ]} in
+    {actions = [{id = "two-step"; trace_name = "two-step"; source_paths = []; consumed = []; operation}];
+     exports = List.map (fun (spec : Artifact.spec) -> "two-step", spec.name) exports}
   in
-  let backend : Rule.t = {schemas; select; exports; forward; check; action} in
+  let backend : Rule.t = {schemas; select; exports; forward; check; recipe} in
   let registry, backends = checked (Rule.register [backend]) in
   let workspace = work / "two-step-workspace" and launcher = work / "two-step-launcher" in
   let store_dir = work / "store" and scratch_dir = work / "two-step-scratch" in
@@ -430,7 +510,6 @@ esac
 |};
   Unix.chmod launcher 0o700;
   let cfg = test_catalog workspace work launcher "script" in
-  let graph = Graph.load registry backends cfg workspace None in
   (* Keep the trace out of the scratch directory and its ancestors. *)
   let trace_dir = work / "two-step-traces" in
   Unix.mkdir trace_dir 0o700;
@@ -441,11 +520,14 @@ esac
   Scratch.with_directory ~check_paths scratch_dir (fun scratch ->
       Store.with_store store_dir (fun store ->
           let run label =
-             Plan.with_inputs registry backends cfg workspace None [label] (fun ~check tools _ _ ->
-                 let node = Map.find label graph in
-                 let launcher, action = Plan.prepare cfg tools Graph.hash node Map.empty in
+             Plan.with_inputs registry backends cfg workspace None [label] (fun ~check tools _ nodes ->
+                 let node = List.hd nodes in
+                 let recipe, inputs, mounts = Plan.prepare node in
+                 let stage = List.hd recipe.actions in
+                 let launcher, action, _ = Option.get (Plan.resolve cfg ~scratch_root:scratch_dir tools Graph.hash
+                     node inputs mounts Map.empty Map.empty stage) in
                  let key = Action.key (Action.encode action) in
-                 let result = Execution.run ~store ~scratch ~trace ~launcher ~key action in
+                 let result = Execution.run ~store ~scratch ~trace ~trace_name:stage.trace_name ~launcher ~key action in
                  check ();
                  Action_key.hex key, result)
           in
@@ -512,6 +594,7 @@ let units vectors =
      "a*a*b", "aaaaacb", true; "a*a*b", "aaaaac", false];
   let reference = cas_ref () in
   action_key vectors;
+  closed_action reference;
   catalog ();
   rust_artifacts reference;
   let digest = Store.blake3 in
@@ -532,6 +615,7 @@ let units vectors =
 let () =
   rust_declarations ();
   units Sys.argv.(4);
+  run_vector Sys.argv.(1) Sys.argv.(4);
   synthetic_plan Sys.argv.(1);
   synthetic_execution Sys.argv.(1);
   boundary Sys.argv.(1) Sys.argv.(2) Sys.argv.(3)

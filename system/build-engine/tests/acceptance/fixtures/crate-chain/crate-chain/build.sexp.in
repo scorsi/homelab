@@ -26,6 +26,7 @@
   #:root "app.rs" #:srcs '("app.rs") #:links '(":c") #:output "app")
 
 (rust-test "test"
+  #:run-srcs '()
   #:visibility 'project #:toolchain 'rust #:platform "x86_64-unknown-linux-gnu"
   #:edition "2024" #:optimize "0" #:crate "c" #:flags '()
   #:features '() #:cfgs '()

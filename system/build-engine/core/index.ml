@@ -55,11 +55,13 @@ let lookup index store key specs =
         try Formats.entry_outputs ~digest:Store.blake3 key expected data with
         | Formats.Invalid msg -> corrupt file msg
       in
+      if not (List.for_all2 (fun (spec : Artifact.spec) (_, executable, _) ->
+          spec.executable = executable) specs outputs) then corrupt file "wrong output executable flag";
       (* Do not let a missing output hide corruption of another output. *)
       let present = List.fold_left (fun all (_, _, r) ->
           Store.call (fun () -> Store.contains store r) && all) true outputs in
-      if present then Some (List.map2 (fun spec (_, executable, reference) ->
-          Artifact.bind_recorded spec ~executable reference) specs outputs)
+      if present then Some (List.map2 (fun spec (_, _, reference) ->
+          Artifact.bind spec reference) specs outputs)
       else None
 
 let publish index key outputs checkpoint =

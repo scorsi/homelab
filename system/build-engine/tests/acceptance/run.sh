@@ -138,28 +138,31 @@ requests() { grep -c '^request ' "$c/traces/$1.trace" || true; }
 nreq() { [ "$(requests "$1")" = "$2" ]; }
 line() { grep -qxF -- "$2" "$c/$1.out"; }
 error() { grep -q "^error $2\( \|\$\)" "$c/$1.err"; }
-key() { awk -v v="$2" -v l="$3" '$1 == v && $2 == l { print $3 }' "$c/$1.out"; }
-verb() { [ -n "$(key "$1" "$2" "$3")" ]; }
+key() { awk -v v="$2" -v l="$3" -v a="${4:-compile}" '$1 == v && $2 == l && $3 == a { print $4 }' "$c/$1.out"; }
+verb() { [ -n "$(key "$@")" ]; }
 requested() { grep -q "^request $2 " "$c/traces/$1.trace"; }
 noout() { [ ! -e "$c/$1.outdir" ] || [ -z "$(find "$c/$1.outdir" -type f)" ]; }
 same() { cmp -s "$1" "$2"; }
 
 # Every executed, failed or rejected key was requested once, no hit was requested, and the
-# counter at the launcher boundary observed one launch per request.
+# counter at the launcher boundary observed one launch per request using a
+# launcher. Test-run requests execute a CAS-mounted executable, not the launcher.
 consistent() {
     t=$1
-    [ "$(cat "$c/$t.launches")" = "$(requests "$t")" ] || return 1
-    awk '$1 == "executed" || $1 == "failed" || $1 == "rejected" { print $3 }' "$c/$t.out" | sort > "$c/$t.sent"
+    [ "$(cat "$c/$t.launches")" = "$(awk '$1 == "request" && $3 != "test-run" { n++ } END { print n+0 }' "$c/traces/$t.trace")" ] || return 1
+    awk '$1 == "executed" || $1 == "failed" || $1 == "rejected" { print $4 }' "$c/$t.out" | sort > "$c/$t.sent"
     awk '$1 == "request" { print $2 }' "$c/traces/$t.trace" | sort > "$c/$t.received"
     cmp -s "$c/$t.sent" "$c/$t.received" || return 1
-    for k in $(awk '$1 == "hit" { print $3 }' "$c/$t.out"); do
+    for k in $(awk '$1 == "hit" { print $4 }' "$c/$t.out"); do
         ! grep -q "^request $k " "$c/traces/$t.trace" || return 1
     done
 }
 
 # Reproduce an action independently, following the documented execution layout and arguments.
 # reproduce PACKAGE_DIR FILES... -- RUSTC_ARGUMENTS...
-reproduce() {
+reproduce() { reproduce_with "$root/reproducer" "$@"; }
+reproduce_with() (
+    compiler=$1; shift
     package=$1; shift
     rm -rf "$c/scratch/action"
     mkdir -p "$c/scratch/action/work" "$c/scratch/action/out"
@@ -169,13 +172,47 @@ reproduce() {
         shift
     done
     shift
-    (cd "$c/scratch/action/work" && "$root/reproducer" "$@" < /dev/null > ../stdout 2> ../stderr)
+    cd "$c/scratch/action/work"
+    action_env "$compiler" "$@" < /dev/null > ../stdout 2> ../stderr
+)
+
+action_env() { env -i "PATH=$(sed -n 's/^environment PATH //p' "$c/config")" LC_ALL=C "$@"; }
+
+# The v1 index entry (not the action encoding) contains the private artifact.
+# Read it independently; the oracle never takes the executable from scratch.
+test_executable() {
+    k=$1
+    perl -e '
+        use strict; use warnings;
+        binmode STDIN;
+        read STDIN, my $entry, 125;
+        my ($header, $key, $count, $len, $name, $exec, $kind, $size, $algo, $digest) =
+            unpack "a6 H64 V V a4 C C Q< C H64", $entry;
+        die "not a test compile entry" unless length($entry) == 125 &&
+            $header eq "HBLD\x04\x01" && $key eq $ARGV[0] && $count == 1 &&
+            $len == 4 && $name eq "test" && $exec == 1 && $kind == 1 && $algo == 1;
+        print "blob,$size,b3:$digest\n";
+    ' "$k" < "$c/index/entries/$(echo "$k" | cut -c1-2)/$k"
 }
 
-# Test reports list results in completion order and end with a duration.
+# The independent compile left ../test under precisely the same absolute cwd
+# and with the same argv[0]. A run gets only declared runtime files, not sources.
+test_run_oracle() (
+    tag=$1 package=$2; shift 2
+    rm -rf "$c/scratch/action/work"
+    mkdir "$c/scratch/action/work"
+    cd "$c/scratch/action/work"
+    for path do mkdir -p "$(dirname "$path")"; cp "$package/$path" "$path"; done
+    rc=0
+    action_env ../test --test-threads=1 < /dev/null > "$c/$tag.stdout" 2> "$c/$tag.stderr" || rc=$?
+    printf '%s\n' "$rc" > "$c/$tag.run-status"
+)
+
+# Serial libtest runs are ordered. Normalize only the duration on its summary line.
 same_report() {
-    [ -s "$1" ] && grep -q '^test result: ok\.' "$1" &&
-        [ "$(sed 's/finished in [0-9.]*s//' "$1" | sort)" = "$(sed 's/finished in [0-9.]*s//' "$2" | sort)" ]
+    sed '/^test result: /s/finished in [0-9.]*s$/finished in <duration>/' "$1" > "$c/actual.normalized" &&
+        sed '/^test result: /s/finished in [0-9.]*s$/finished in <duration>/' "$2" > "$c/oracle.normalized" &&
+        same "$c/actual.normalized" "$c/oracle.normalized"
 }
 
 store_dir() { echo "$c/ws/foundation/content-addressed-store"; }
@@ -187,9 +224,8 @@ store_lib_oracle() {
     cp "$c/scratch/action/out/libcontent_addressed_store.a" "$c/oracle-libcontent_addressed_store.a"
 }
 store_test_oracle() {
-    reproduce "$(store_dir)" $(cd "$(store_dir)" && ls src/*.rs) tests/unit.rs tests/canonical.rs tests/import.rs tests/canonical.tsv tests/blake3-official.tsv -- \
+    reproduce_with "$rustc" "$(store_dir)" $(cd "$(store_dir)" && ls src/*.rs) tests/unit.rs tests/canonical.rs tests/import.rs tests/canonical.tsv tests/blake3-official.tsv -- \
         --edition=2024 --crate-name=content_addressed_store --test "--target=$target" -Copt-level=0 src/lib.rs -o ../test
-    (cd "$c/scratch/action/work" && env -i ../test < /dev/null > "$c/oracle-test-stdout" 2> /dev/null)
 }
 object_path() { # REF_TEXT -> object file in the store (the store's docs/store.md)
     digest=${1##*b3:}; kind=${1%%,*}
@@ -205,14 +241,22 @@ case_store() {
     start store store
     build b1 content-addressed-store:build content-addressed-store:test
     check 'empty caches: success' status b1 0
-    check 'empty caches: both actions requested' nreq b1 2
+    check 'empty caches: library, test compile and test run requested' nreq b1 3
     check 'empty caches: content-addressed-store:build executed' verb b1 executed content-addressed-store:build
-    check 'empty caches: content-addressed-store:test executed' verb b1 executed content-addressed-store:test
+    check 'empty caches: content-addressed-store:test compiled' verb b1 executed content-addressed-store:test compile
+    check 'empty caches: content-addressed-store:test ran' verb b1 executed content-addressed-store:test run
     out=$c/b1.outdir
     store_lib_oracle
     check 'library matches an independent build' same "$out/content-addressed-store/build/libcontent_addressed_store.a" "$c/oracle-libcontent_addressed_store.a"
-    store_test_oracle
-    check 'test report matches an independent run' same_report "$out/content-addressed-store/test/stdout" "$c/oracle-test-stdout"
+    check 'independent rustc compiles the store tests' store_test_oracle
+    test_ref=$(test_executable "$(key b1 executed content-addressed-store:test compile)")
+    "$store_tool" read "$c/store" "$test_ref" > "$c/read-test"
+    check 'stored internal test executable matches independent rustc bytes' same "$c/read-test" "$c/scratch/action/test"
+    check 'test executable is not exported' test ! -e "$out/content-addressed-store/test/test"
+    test_run_oracle oracle-test "$(store_dir)"
+    check 'test exit status matches the independent run' test "$(cat "$c/oracle-test.run-status")" = 0
+    check 'test stdout matches an independent run' same_report "$out/content-addressed-store/test/stdout" "$c/oracle-test.stdout"
+    check 'test stderr matches an independent run' same "$out/content-addressed-store/test/stderr" "$c/oracle-test.stderr"
     ref=$(ref_of b1 content-addressed-store:build libcontent_addressed_store.a)
     "$store_tool" read "$c/store" "$ref" > "$c/read-libcontent_addressed_store.a"
     check 'library readable through the store' same "$c/read-libcontent_addressed_store.a" "$out/content-addressed-store/build/libcontent_addressed_store.a"
@@ -222,15 +266,17 @@ case_store() {
     check 'unchanged: success' status b2 0
     check 'unchanged: no tool runs' nreq b2 0
     check 'unchanged: content-addressed-store:build hit' verb b2 hit content-addressed-store:build
-    check 'unchanged: content-addressed-store:test hit' verb b2 hit content-addressed-store:test
+    check 'unchanged: content-addressed-store:test compile hit' verb b2 hit content-addressed-store:test compile
+    check 'unchanged: content-addressed-store:test run hit' verb b2 hit content-addressed-store:test run
     check 'unchanged: library restored' same "$c/b2.outdir/content-addressed-store/build/libcontent_addressed_store.a" "$out/content-addressed-store/build/libcontent_addressed_store.a"
     check 'unchanged: test output restored' same "$c/b2.outdir/content-addressed-store/test/stdout" "$out/content-addressed-store/test/stdout"
 
     printf '\n' >> "$(store_dir)/tests/canonical.tsv"
     build b3 content-addressed-store:build content-addressed-store:test
     check 'test input changed: success' status b3 0
-    check 'test input changed: one request' nreq b3 1
-    check 'test input changed: content-addressed-store:test executed' verb b3 executed content-addressed-store:test
+    check 'embedded test input changed: compile and run requested' nreq b3 2
+    check 'test input changed: content-addressed-store:test compiled' verb b3 executed content-addressed-store:test compile
+    check 'test input changed: content-addressed-store:test ran' verb b3 executed content-addressed-store:test run
     check 'test input changed: content-addressed-store:build not recompiled' verb b3 hit content-addressed-store:build
 
     printf '; a comment only\n' >> "$(store_dir)/build.sexp"
@@ -243,7 +289,8 @@ case_store() {
     build b5 content-addressed-store:build content-addressed-store:test
     check 'output removed from the store: success' status b5 0
     check 'output removed from the store: content-addressed-store:build executed again' verb b5 executed content-addressed-store:build
-    check 'output removed from the store: content-addressed-store:test hit' verb b5 hit content-addressed-store:test
+    check 'output removed from the store: content-addressed-store:test compile hit' verb b5 hit content-addressed-store:test compile
+    check 'output removed from the store: content-addressed-store:test run hit' verb b5 hit content-addressed-store:test run
 
     ref=$(ref_of b5 content-addressed-store:build libcontent_addressed_store.a)
     object=$(object_path "$ref")
@@ -363,7 +410,7 @@ case_manifest_name() {
     check 'BUILD alone adds no package' same "$c/empty.bundle" "$c/planted.bundle"
 
     cp "$c/ws/p/BUILD" "$c/ws/p/build.sexp"
-    engine p1 plan --config "$c/config" --workspace "$c/ws" --emit-actions "$c/p1.actions" p:old
+    engine p1 plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" --emit-actions "$c/p1.actions" p:old
     check 'BUILD can be selected as a regular input' status p1 0
     check 'target using BUILD as its source has an action' test -n "$(key p1 action p:old)"
 }
@@ -380,7 +427,7 @@ case_manifest_kind() {
         esac
 
         engine e1 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/bad.bundle"
-        engine p1 plan --config "$c/config" --workspace "$c/ws" --emit-actions "$c/p1.actions" chain:other
+        engine p1 plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" --emit-actions "$c/p1.actions" chain:other
         engine a1 affected --config "$c/config" --base "$c/ws" --head "$c/ws"
         build b1 chain:other
         for attempt in e1 p1 a1 b1; do
@@ -454,10 +501,10 @@ case_nested() {
     check 'affected: parent target, its consumer and the new package only' same "$c/a1.out" "$c/expected-affected"
 
     engine e1 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/before.bundle"
-    engine p1 plan --config "$c/config" --workspace "$c/ws" --emit-actions "$c/p1.actions" p:lib
+    engine p1 plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" --emit-actions "$c/p1.actions" p:lib
     printf 'pub const ADDED: u32 = 2;\n' > "$c/ws/p/lib/added.rs"
     engine e2 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/after.bundle"
-    engine p2 plan --config "$c/config" --workspace "$c/ws" --emit-actions "$c/p2.actions" p:lib
+    engine p2 plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" --emit-actions "$c/p2.actions" p:lib
     check 'glob: same declared pattern after adding a match' same "$c/before.bundle" "$c/after.bundle"
     check 'glob: resolved inputs differ' test "$(key p1 action p:lib)" != "$(key p2 action p:lib)"
     check 'glob: plan succeeds' test -n "$(key p2 action p:lib)"
@@ -471,6 +518,7 @@ link_target() { # NAME RULE ROOT LINKS
     printf ' #:features (quote ()) #:cfgs (quote ())'
     printf ' #:root "%s" #:srcs (list "%s") #:links (quote (%s))' "$3" "$3" "$4"
     [ "$2" != rust-binary ] || printf ' #:output "%s"' "$1"
+    [ "$2" != rust-test ] || printf ' #:run-srcs null'
     printf ')\n'
 }
 link_build() { # DEP_RULE USER_RULE: a package "l" where l:user links l:dep
@@ -505,13 +553,13 @@ case_crate_chain() {
     start crate-chain crate-chain
     build chain crate-chain:a crate-chain:b crate-chain:c crate-chain:app crate-chain:test
     check 'engine builds and tests the chain' status chain 0
-    check 'exactly five actions requested' nreq chain 5
+    check 'exactly six actions requested' nreq chain 6
     result=$c/chain.outdir/crate-chain
     oracle=$c/oracle
-    a=_outputs/crate-chain/a
-    b=_outputs/crate-chain/b
-    d=_outputs/crate-chain/c
-    transitive=_outputs/_transitive/crate-chain
+    a=_outputs/a
+    b=_outputs/b
+    d=_outputs/c
+    transitive=_outputs/_transitive
     mkdir -p "$oracle/$a" "$oracle/$b" "$oracle/$d" "$oracle/$transitive/a" "$oracle/$transitive/b"
     cp "$c/ws/crate-chain/"*.rs "$oracle/"
 
@@ -558,22 +606,28 @@ case_crate_chain() {
     check 'app prints the expected result' same "$c/engine-answer" "$c/expected-answer"
 
     check 'independent rustc compiles the tests on c' \
-        reproduce "$oracle" c.rs "$b/libb.rlib" "$transitive/a/liba.rlib" -- \
+        reproduce_with "$rustc" "$oracle" c.rs "$b/libb.rlib" "$transitive/a/liba.rlib" -- \
+        "-Clinker=$c/config.toolchain/link" -Clinker-flavor=gcc \
         --edition=2024 --crate-name=c --test "--target=$target" -Copt-level=0 \
         --extern "b=$b/libb.rlib" -L "dependency=$transitive/a" -L "dependency=$b" c.rs -o ../test
-    (cd "$c/scratch/action/work" && env -i ../test < /dev/null > "$c/oracle-tests")
-    check 'test report matches an independent run' same_report "$result/test/stdout" "$c/oracle-tests"
+    test_ref=$(test_executable "$(key chain executed crate-chain:test compile)")
+    "$store_tool" read "$c/store" "$test_ref" > "$c/read-test"
+    check 'stored internal test executable matches independent rustc bytes' same "$c/read-test" "$c/scratch/action/test"
+    test_run_oracle oracle-tests "$oracle"
+    check 'test exit status matches the independent run' test "$(cat "$c/oracle-tests.run-status")" = 0
+    check 'test stdout matches an independent run' same_report "$result/test/stdout" "$c/oracle-tests.stdout"
+    check 'test stderr matches an independent run' same "$result/test/stderr" "$c/oracle-tests.stderr"
 
     a_ref=$(ref_of chain crate-chain:a liba.rlib)
     b_ref=$(ref_of chain crate-chain:b libb.rlib)
-    engine partial plan --config "$c/config" --workspace "$c/ws" --emit-actions "$c/partial.actions" \
+    engine partial plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" --emit-actions "$c/partial.actions" \
         --assume-output crate-chain:b libb.rlib 0 "$b_ref" crate-chain:c
-    check 'a plan without an assumed transitive output is pending' line partial 'pending crate-chain:c'
-    engine complete plan --config "$c/config" --workspace "$c/ws" --emit-actions "$c/complete.actions" \
+    check 'a plan without an assumed transitive output is pending' line partial 'pending crate-chain:c compile'
+    engine complete plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" --emit-actions "$c/complete.actions" \
         --assume-output crate-chain:a liba.rlib 0 "$a_ref" \
         --assume-output crate-chain:b libb.rlib 0 "$b_ref" crate-chain:c
     check 'the complete plan matches the executed key' \
-        line complete "action crate-chain:c $(key chain executed crate-chain:c)"
+        line complete "action crate-chain:c compile $(key chain executed crate-chain:c)"
 
     # If a is also reached directly, the same producer/output is mounted only once.
     sed -i 's/#:links '\''(":b"))/#:links '\''(":a" ":b"))/' "$c/ws/crate-chain/build.sexp"
@@ -621,7 +675,7 @@ case_live() {
     check 'change during execution: attempt rejected' verb b1 rejected chain:gen
     check 'change during execution: nothing executed' test -z "$(key b1 executed chain:gen)"
     check 'change during execution: no output' noout b1
-    rejected=$(awk '$1 == "rejected" { print $5 }' "$c/b1.out")
+    rejected=$(awk '$1 == "rejected" { print $6 }' "$c/b1.out")
     check 'rejected output kept in the store' sh -c '"$1" read "$2" "$3" > /dev/null' sh "$store_tool" "$c/store" "$rejected"
     gen=$(key b1 rejected chain:gen)
     build b2 chain:app chain:other
@@ -1049,7 +1103,8 @@ EOF
     install_driver driver.sh app-new
     check 'driver edit leaves launcher bytes unchanged' cmp "$c/launcher-baseline" "$launchers/run.sh"
     before=$(wc -l < "$launches")
-    engine offline plan --config "$c/config" --workspace "$c/ws" --emit-actions "$c/offline.actions" p:app p:control
+    engine offline plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --emit-actions "$c/offline.actions" p:app p:control
     check 'offline plan succeeds' status offline 0
     new_app=$(key offline action p:app)
     check 'offline plan changes only the app key' sh -c '[ -n "$1" ] && [ "$1" != "$2" ] && [ "$3" = "$4" ]' sh \

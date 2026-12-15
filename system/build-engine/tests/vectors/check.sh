@@ -10,19 +10,46 @@ work=$(mktemp -d "$(realpath -- "$2")/vectors.XXXXXXXX")
 vectors=$here
 . "$vectors/setup.sh"
 setup_vectors
-"$engine" plan --config "$work/config" --workspace "$work/workspace" \
-    --emit-actions "$work/actions" \
-    --assume-output vectors:lib libvec_lib.rlib 0 blob,4,b3:8c9c9881805d1a847102d7a42e58b990d088dd88a84f7314d71c838107571f2b \
-    --assume-output vectors:stat libvec_stat.a 0 blob,4,b3:23cb6e2cef673ae06ea53be5341a710062d1ee5382de081a7af2fdae11d69715 \
-    vectors:app vectors:check > "$work/plan"
+plan() {
+    variant=$1; shift
+    "$engine" plan --config "$work/config" --workspace "$work/workspace" \
+        --scratch /homelab-action-vector-scratch --emit-actions "$work/$variant.actions" \
+        --assume-output vectors:lib libvec_lib.rlib 0 blob,4,b3:8c9c9881805d1a847102d7a42e58b990d088dd88a84f7314d71c838107571f2b \
+        --assume-output vectors:stat libvec_stat.a 0 blob,4,b3:23cb6e2cef673ae06ea53be5341a710062d1ee5382de081a7af2fdae11d69715 \
+        --assume-output vectors:native libvec_native.a 0 blob,4,b3:1873b248cb45ebd7c86523f0fa3122c890eb983d70545778ad063d8a57ee135a \
+        "$@" > "$work/$variant.plan"
+}
+plan base vectors:app vectors:check
+sed -i 's/(glob "stat\*\.rs") (glob "data\/\*\*")/(glob "data\/**") (glob "stat*.rs")/' \
+    "$work/workspace/vectors/build.sexp"
+sed -i '/^environment PATH/{h;d;}; /^environment LC_ALL/G' "$work/config"
+plan permuted vectors:stat
+printf '// changed producer\n' >> "$work/workspace/vectors/lib.rs"
+plan producer vectors:stat
 status=0
-while IFS="$(printf '\t')" read -r label hex key; do
+while IFS="$(printf '\t')" read -r variant label id hex key; do
     target=${label#*:}
-    actual=$(od -An -v -tx1 "$work/actions/vectors/$target.action" | tr -d ' \n')
-    if [ "$actual" = "$hex" ] && grep -qx "action $label $key" "$work/plan"; then
-        echo "PASS $label"
+    file=$work/$variant.actions/vectors/$target/$id.action
+    if [ "$id" = run ]; then
+        # The boundary suite checks these bytes after supplying the internal
+        # executable reference. Offline plan must not guess that reference.
+        if [ ! -e "$file" ] && grep -qx "pending $label $id" "$work/$variant.plan"; then
+            echo "PASS $variant $label $id (pending)"
+        else
+            echo "FAIL $variant $label $id (expected pending)"; status=1
+        fi
+        continue
+    fi
+    if [ -f "$file" ] && [ "$(od -An -v -tx1 "$file" | tr -d ' \n')" = "$hex" ] &&
+        grep -qx "action $label $id $key" "$work/$variant.plan"; then
+        echo "PASS $variant $label $id"
     else
-        echo "FAIL $label"; status=1
+        echo "FAIL $variant $label $id"; status=1
     fi
 done < "$here/expected.tsv"
+cmp "$work/base.actions/vectors/stat/compile.action" "$work/permuted.actions/vectors/stat/compile.action"
+cmp "$work/base.actions/vectors/stat/compile.action" "$work/producer.actions/vectors/stat/compile.action"
+if cmp -s "$work/base.actions/vectors/lib/compile.action" "$work/producer.actions/vectors/lib/compile.action"; then
+    echo 'FAIL changed producer retained its canonical bytes'; status=1
+fi
 exit "$status"

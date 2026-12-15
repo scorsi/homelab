@@ -22,9 +22,10 @@ let run_configured args get =
       0
   | Plan ->
       let dir = root "workspace" and emit = get "emit-actions" in
+      let scratch_root = Build_paths.resolve "usage" (get "scratch") in
       must_be_new emit;
       Plan.with_inputs registry backends cfg dir (Map.find_opt "declarations" args.options) args.labels
-        (fun ~check tools graph nodes -> Plan.write ~check cfg tools graph nodes args.assumptions emit);
+        (fun ~check tools graph nodes -> Plan.write ~check ~scratch_root cfg tools graph nodes args.assumptions emit);
       0
   | Affected ->
       let base_dir = root "base" and head_dir = root "head" in

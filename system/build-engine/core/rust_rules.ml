@@ -2,7 +2,6 @@ open Declaration
 
 type kind = Library | Staticlib | Binary | Test
 
-let tag = function Library -> 1 | Staticlib -> 2 | Binary -> 3 | Test -> 4
 let command = function Library -> "rlib" | Staticlib -> "staticlib" | Binary -> "bin" | Test -> "test"
 
 let visibility = field "visibility" Visibility
@@ -29,6 +28,7 @@ let cfgs =
   field "cfgs" (Texts (Identifier_setting {name; reserved = ["_"; "feature"]}, Set))
 let root = field "root" (Text Relative)
 let srcs = field "srcs" Sources
+let run_srcs = field "run-srcs" Sources
 let links = field "links" (Dependencies Set)
 let output = field "output" (Text Leaf)
 
@@ -40,7 +40,8 @@ let schemas =
   let fields = [Field visibility; Field toolchain; Field platform; Field edition; Field optimize;
                 Field crate; Field flags; Field features; Field cfgs; Field root; Field srcs; Field links] in
   List.map (fun (rule, kind) ->
-      schema ~rule (if kind = Binary then Field output :: fields else fields)) bindings
+      schema ~rule (match kind with Binary -> Field output :: fields
+        | Test -> Field run_srcs :: fields | Library | Staticlib -> fields)) bindings
 
 let get target field = Option.get (Declaration.get target field)
 let kind target = List.assoc (rule target) bindings
@@ -49,7 +50,9 @@ let c_abi = Some "c"
 
 let select target : Rule.selection =
   {toolchain = get target toolchain; platform = get target platform;
-   sources = get target srcs; dependencies = get target links}
+   sources = ("compile", get target srcs) ::
+     (if kind target = Test then ["run", get target run_srcs] else []);
+   dependencies = get target links}
 
 let exports target =
   let crate = get target crate in
@@ -89,7 +92,7 @@ let check target ~sources ~inherited dependencies =
     | (label, artifacts) :: rest ->
         Result.bind (check_artifacts label roles artifacts) (fun roles -> check_dependencies roles rest)
   in
-  if not (List.mem root sources) then Error ("required source not selected: " ^ root)
+  if not (List.mem root (List.assoc "compile" sources)) then Error ("required source not selected: " ^ root)
   else check_dependencies Common.Set.empty dependencies
 
 let cfg_arguments target =
@@ -99,72 +102,66 @@ let cfg_arguments target =
   let cfgs = List.map quote_backslashes (get target cfgs) in
   List.sort String.compare (features @ cfgs) |> List.concat_map (fun cfg -> ["--cfg"; cfg])
 
+let work p = "work/" ^ p
+let literal s = [Action.Literal s]
+
+(* Dependency slots can mention producer labels; paths observed by rustc do
+   not. The link check has already established that crate roles are unique. *)
+let dependency_path slot (spec : Artifact.spec) =
+  let base = if Artifact.inherited_path slot then "_outputs/_transitive/" else "_outputs/" in
+  base ^ spec.role ^ "/" ^ spec.name
+
 let link_arguments consumed =
-  let externs, dirs, archives = List.fold_left (fun (externs, dirs, archives) (path, artifact) ->
-      let spec = Artifact.spec artifact in
+  let open Action in
+  let externs, dirs, archives = List.fold_left (fun (externs, dirs, archives) (slot, (spec : Artifact.spec)) ->
+      let path = dependency_path slot spec in
       if spec.kind = rlib then
         let externs =
-          if Artifact.inherited_path path then externs else (spec.role, path) :: externs in
+          if Artifact.inherited_path slot then externs else (spec.role, path) :: externs in
         externs, Common.Set.add (Filename.dirname path) dirs, archives
       else if spec.kind = Static_archive && spec.abi = c_abi then
-        externs, dirs, ("-Clink-arg=" ^ path) :: archives
+        externs, dirs, [Literal "-Clink-arg="; Input_path (work path)] :: archives
       else invalid_arg ("unexpected Rust dependency artifact: " ^ path))
       ([], Common.Set.empty, []) consumed in
   let externs = List.sort (fun (a, _) (b, _) -> String.compare a b) externs
-    |> List.concat_map (fun (role, path) -> ["--extern"; role ^ "=" ^ path]) in
-  let dirs = Common.Set.elements dirs |> List.concat_map (fun dir -> ["-L"; "dependency=" ^ dir]) in
+    |> List.concat_map (fun (role, path) -> [literal "--extern"; [Literal (role ^ "="); Input_path (work path)]]) in
+  let dirs = Common.Set.elements dirs |> List.concat_map (fun dir -> List.map literal ["-L"; "dependency=" ^ dir]) in
   externs @ dirs @ List.rev archives
 
-(* Transitional kind-3 encoding for the existing vectors and cache keys.
-   The v1 schema is Rust-specific; the engine treats these bytes as opaque. *)
-let lower_v1 (context : Rule.context) target kind ~inputs ~consumed ~output_names =
-  let open Formats.Write in
-  let b = Buffer.create 512 in
-  let pair b (k, v) = sized b k; sized b v in
-  header b 3;
-  u8 b (tag kind);
-  sized b (get target toolchain);
-  sized b context.identity;
-  bytes b (Cas_ref.wire context.runner);
-  sized b (get target platform);
-  sized b (get target edition);
-  sized b (get target optimize);
-  sized b (get target crate);
-  list b sized (get target flags);
-  list b sized (get target features);
-  list b sized (get target cfgs);
-  sized b (get target root);
-  list b Formats.write_file inputs;
-  list b Formats.write_file (List.map Action.artifact_file consumed);
-  list b pair context.environment;
-  list b sized output_names;
-  sized b "local";
-  Buffer.contents b
-
-let action context target ~inputs ~consumed ~exports : Action.operation =
+let recipe target ~sources ~dependencies ~exports : Rule.recipe =
   let open Action in
   let kind = kind target in
-  let output_names = List.map (fun (spec : Artifact.spec) -> spec.name) exports in
   let out name = "out/" ^ name in
-  let test_program = "test" in
-  let from_work name = "../" ^ name in
-  let crate_type, output = match kind with
-    | Test -> "--test", from_work test_program
-    | kind -> "--crate-type=" ^ command kind, from_work (out (List.hd output_names))
+  let spec, source, crate_type = match kind with
+    | Test ->
+        let spec : Artifact.spec =
+          {name = "test"; kind = Executable; role = get target crate; abi = None; executable = true} in
+        spec, File "test", "--test"
+    | kind ->
+        let spec : Artifact.spec = List.hd exports in spec, File (out spec.name), "--crate-type=" ^ command kind
   in
   let settings = ["--edition=" ^ get target edition; "--crate-name=" ^ get target crate; crate_type;
                   "--target=" ^ get target platform; "-Copt-level=" ^ get target optimize] in
-  let argv = settings @ get target flags @ cfg_arguments target @ link_arguments consumed @
-             [get target root; "-o"; output] in
-  let compile = {program = Launcher; argv; cwd = "work"; stdin = Null; stdout = "stdout"; stderr = "stderr"} in
-  let steps = match kind with
-    | Test ->
-        [compile; {program = Produced {path = test_program; argv0 = output}; argv = [];
-                   cwd = compile.cwd; stdin = compile.stdin; stdout = out "stdout"; stderr = out "stderr"}]
-    | Library | Staticlib | Binary -> [compile]
+  let argv = List.map literal (settings @ get target flags @ cfg_arguments target) @
+             link_arguments dependencies @ [[Input_path (work (get target root))]; literal "-o"; [Output_name spec.name]] in
+  let compile_step = {program = Launcher; argv; cwd = "work"; stdin = Null; stdout = "stdout"; stderr = "stderr"} in
+  let compile : Rule.action =
+    {id = "compile"; trace_name = (if kind = Test then "test-compile" else command kind);
+     source_paths = List.assoc "compile" sources;
+     consumed = List.map (fun (slot, spec) -> work (dependency_path slot spec), Rule.Dependency slot) dependencies;
+     operation = {steps = [compile_step]; outputs = [spec, source]}}
   in
-  let outputs = List.map (fun (spec : Artifact.spec) -> spec, out spec.name) exports in
-  {canonical = lower_v1 context target kind ~inputs ~consumed ~output_names;
-   trace_name = command kind; steps; outputs}
+  match kind with
+  | Test ->
+      let step = {program = Mounted "test"; argv = [literal "--test-threads=1"]; cwd = "work"; stdin = Null;
+                  stdout = out "stdout"; stderr = out "stderr"} in
+      let outputs = List.map (fun (spec : Artifact.spec) ->
+          spec, if spec.name = "stdout" then Stdout 0 else Stderr 0) exports in
+      let run : Rule.action =
+        {id = "run"; trace_name = "test-run"; source_paths = List.assoc "run" sources;
+         consumed = ["test", Rule.Produced (compile.id, spec.name)];
+         operation = {steps = [step]; outputs}} in
+      {actions = [compile; run]; exports = List.map (fun (spec : Artifact.spec) -> run.id, spec.name) exports}
+  | Library | Staticlib | Binary -> {actions = [compile]; exports = [compile.id, spec.name]}
 
-let backend : Rule.t = {schemas; select; exports; forward; check; action}
+let backend : Rule.t = {schemas; select; exports; forward; check; recipe}

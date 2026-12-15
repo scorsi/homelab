@@ -1,8 +1,8 @@
 # Execution
 
-How the build engine runs one action once it has missed in the action index. The backend supplies
-the [canonical action bytes](formats.md#action) and the corresponding closed operation: ordered
-steps and declared outputs, with no rule interpretation at execution. Inputs, consumed files
+How the build engine runs one action once it has missed in the action index. The planner closes
+the operation and the engine generates its [canonical bytes](formats.md#action). The executor
+uses the same ordered steps and declared outputs, with no rule interpretation. Inputs, consumed files
 and outputs go through the store ([`hlab-cas.h`](../../../foundation/content-addressed-store/include/hlab-cas.h)).
 The result is provisional until the build validates it (BUILD-ADR-0002).
 
@@ -39,24 +39,28 @@ launcher outlives a killed engine, stop it before reusing that scratch.
 ## Steps
 
 1. Open the trace and wait for the exclusive scratch lock. After acquiring it, append
-   `request KEY COMMAND`, where `KEY` is the action key and `COMMAND` is the operation's
+   `request KEY TRACE_NAME`, where `KEY` is the action key and `TRACE_NAME` is the backend's
    trace name. The trace name does not select a command or affect execution.
-2. Safely replace `SCRATCH/action` as described above, then create `SCRATCH/action/work` and
-   `SCRATCH/action/out`. Materialize every input and consumed file from the store at
-   `work/PATH`, creating parent directories, with mode `0755` if executable and `0644` otherwise.
+2. Verify that scratch matches the keyed root. Safely replace `SCRATCH/action` as described
+   above, then create `SCRATCH/action/work` and `SCRATCH/action/out`. Materialize each input
+   and consumed file at its action-relative path, creating parent directories, with mode
+   `0755` if executable and `0644` otherwise.
    Paths must not collide, and no path may be a directory of another.
 3. Run each step in order. Before each launcher invocation, rehash the launcher and refuse
    the action (`runner`) if its bytes do not match the action's `runner` reference. Other steps
-   name a regular file produced by an earlier step inside `SCRATCH/action`, not a mounted input.
+   name a regular file from an earlier step or an executable mount. The format distinguishes
+   these cases; a mounted program must have a known executable reference.
    Each step specifies its arguments, working directory, standard input
    (`/dev/null` or an action file), and fresh capture files for standard output and error.
-   The file paths are relative to `SCRATCH/action`. Every step receives exactly the action's
-   environment, not the engine's environment.
+   The file paths are relative to `SCRATCH/action`. Concatenate literal and path atoms for each
+   argument, resolving path atoms and non-launcher `argv[0]` relative to the step's working
+   directory. The working directory and capture parents are created if needed. Every step
+   receives exactly the action's environment, not the engine's environment.
 4. Stop at the first nonzero exit or signal, without publishing outputs. The `execution`
    diagnostic gives the status and the last 64 KiB of that step's standard error.
 5. Only after all steps succeed, check that each declared output is a regular file at the
-   specified action-relative path; otherwise `execution`. Publish each output as a blob;
-   its executable flag is the owner-execute bit of the file.
+   specified path (or designated stream capture) and that its owner-execute bit matches
+   the spec; otherwise `execution`. Publish each output as a blob.
 6. Append `result KEY ok` or `result KEY error CODE` to the trace, where `CODE` is `runner`,
    `execution`, `store` or `corrupt`. Release the scratch lock.
 
@@ -66,7 +70,8 @@ result per action regardless of the number of steps.
 
 ## Rust operations
 
-The Rust backend uses the trace names `rlib`, `staticlib`, `bin` and `test`. Its launcher step
+The Rust backend uses the compile trace names `rlib`, `staticlib`, `bin` and `test-compile`.
+Its launcher step
 runs in `SCRATCH/action/work`, with standard input `/dev/null` and captures `stdout` and `stderr`
 in `SCRATCH/action`. The stable working directory is unchanged for reproducible outputs that
 embed it. The backend builds the following vector; the executor supplies the launcher path as
@@ -82,7 +87,7 @@ LAUNCHER --edition=EDITION --crate-name=CRATE CRATE-TYPE --target=PLATFORM -Copt
 | `rlib` | `--crate-type=rlib` | `../out/lib<crate>.rlib` |
 | `staticlib` | `--crate-type=staticlib` | `../out/lib<crate>.a` |
 | `bin` | `--crate-type=bin` | `../out/OUTPUT` |
-| `test` | `--test` | `../test` |
+| `test-compile` | `--test` | `../test` |
 
 - `FLAGS` are the action's flags in order.
 - `CFGS` is a pair `--cfg`, `SETTING` for each declared feature (`feature="NAME"`) and
@@ -90,16 +95,23 @@ LAUNCHER --edition=EDITION --crate-name=CRATE CRATE-TYPE --target=PLATFORM -Copt
   of a cfg is literal text; backslashes are doubled for rustc's string literal parser.
 - For each **direct** Rust rlib, `EXTERNS` holds `--extern` and `ROLE=PATH`, ordered
   by `ROLE` (the exported crate name). No inherited rlib gets an `--extern`.
+- The path under `work` for a direct dependency is `_outputs/ROLE/NAME`; inherited-only
+  paths use `_outputs/_transitive/ROLE/NAME`. Mounts use crate roles and artifact names,
+  not producer labels. Rust's link checks reject duplicate crate roles.
 - `SEARCH` contains `-L` and `dependency=DIR` once for every directory holding a consumed
   Rust rlib, direct or inherited, in bytewise directory order. A directly linked rlib can
   also be needed transitively. All these files are already recorded in the closed action.
-- For each consumed C ABI static archive, in the action's path order, `LINKED` holds
-  `-Clink-arg=PATH`. `PATH` is the consumed file's action path. Artifact kinds, not file
-  suffixes, select the argument forms.
+- For each consumed C ABI static archive, `LINKED` holds `-Clink-arg=PATH`. The backend preserves
+  the graph's order of the dependency slots (bytewise by graph-assigned slot): the ordered
+  arguments are not sorted or deduplicated by the encoder. Artifact kinds, not file suffixes,
+  select the argument forms.
 - No other argument is added: the launcher chooses the linker and anything else that belongs to
   the toolchain, never the build engine.
 
-The `test` operation adds a second step that runs the produced `test` file with `argv[0]` set to
-`../test` and no further arguments. It uses the same working directory, standard input and
-environment as the launcher step, but captures its streams to `out/stdout` and `out/stderr`.
-These two files are the declared test outputs. Both steps still form one action under one v1 key.
+`test-compile` produces an executable artifact named `test`. A separate action, `test-run`,
+mounts that reference at `test` and runs it with `argv[0]` set to `../test` and `--test-threads=1`
+for stable report order. It uses the same working directory, standard input and environment,
+but only its `#:run-srcs` are mounted under `work`. The run captures its streams to
+`out/stdout` and `out/stderr`, the only exported test artifacts. It does not invoke rustc.
+If the run fails, the validated compile entry remains reusable; recompilation to the same
+executable reference does not invalidate a successful run.

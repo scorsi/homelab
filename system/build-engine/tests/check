@@ -14,4 +14,7 @@ runner=$("$here/../build" --language-tests "$1" "$work/language")
 env -i "$runner"
 runner=$("$here/../build" --boundary "$1" "$2" "$work/boundary")
 "$3" create "$work/store" 1 b3 none
-env -i "$runner" "$work" "$4" "$PATH" "$here/vectors/expected.tsv"
+vectors=$here/vectors
+. "$vectors/setup.sh"
+setup_vectors
+env -i "$runner" "$work" "$4" "$PATH" "$vectors/expected.tsv"

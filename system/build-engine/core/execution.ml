@@ -14,24 +14,10 @@ let rec ensure_parent root = function
       ignore (mkdir dir);
       ensure_parent dir rest
 
-let check_paths files =
-  let all = List.fold_left (fun seen (path, _, _) ->
-      if not (relative path) || Set.mem path seen then reject Execution ("invalid or duplicate input " ^ path);
-      Set.add path seen) Set.empty files in
-  let rec check prefix = function
-    | [] | [_] -> ()
-    | part :: rest ->
-        let parent = path prefix part in
-        if Set.mem parent all then reject Execution ("input is also a parent directory: " ^ parent);
-        check parent rest
-  in
-  Set.iter (fun path -> check "" (components path)) all
-
-let materialize store work files =
-  check_paths files;
+let materialize store directory files =
   List.iter (fun (path, executable, reference) ->
-      ensure_parent work (components path);
-      let dest = work / path in
+      ensure_parent directory (components path);
+      let dest = directory / path in
       Store.materialize store reference dest executable;
       Unix.chmod dest (if executable then 0o755 else 0o644)) files
 
@@ -78,40 +64,40 @@ let verify_runner launcher expected =
   if not (Cas_ref.equal runner expected) then reject Runner ("launcher reference changed: " ^ launcher)
 
 let perform store scratch launcher (action : Action.t) =
+  if scratch.Scratch.path <> action.scratch_root then
+    reject Execution "effective scratch root differs from the action";
   let directory = Scratch.fresh_action scratch in
-  let action_path path =
-    if not (relative path) then reject Execution ("invalid action path " ^ path);
-    directory / path
-  in
+  let action_path path = directory / path in
   let work = directory / "work" in
   Unix.mkdir work 0o700;
   Unix.mkdir (directory / "out") 0o700;
-  let files = action.inputs @ action.consumed in
-  materialize store work files;
+  materialize store directory (action.inputs @ action.consumed);
   let env = List.map (fun (name, value) -> name ^ "=" ^ value) action.environment |> Array.of_list in
-  List.iteri (fun i (step : Action.step) ->
+  List.iter (fun (step : Action.step) ->
       let program, argv0 = match step.program with
-        | Launcher -> launcher, launcher
-        | Produced {path; argv0} ->
+        | Launcher -> verify_runner launcher action.runner; launcher, launcher
+        | Produced path | Mounted path ->
             let program = action_path path in
-            let invalid () = reject Execution ("not a program produced by an earlier step: " ^ path) in
-            if i = 0 || List.exists (fun (input, _, _) -> path = "work/" ^ input) files then invalid ();
             (match stat_opt program with
              | None -> () (* Preserve the process error if the program is missing. *)
              | Some st when st.st_kind = Unix.S_REG && Unix.realpath program = program -> ()
-             | Some _ -> invalid ());
-            program, argv0
+             | Some _ -> reject Execution ("not a regular action executable: " ^ path));
+            program, Action.relative_to ~cwd:step.cwd path
       in
       let work = if step.cwd = "." then directory else action_path step.cwd in
+      if step.cwd <> "." then ensure_parent directory (components (step.cwd / "."));
       let stdin = match step.stdin with Null -> "/dev/null" | From_file path -> action_path path in
+      List.iter (fun p -> ensure_parent directory (components p)) [step.stdout; step.stderr];
       let stdout = action_path step.stdout and stderr = action_path step.stderr in
-      (match step.program with Launcher -> verify_runner launcher action.runner | Produced _ -> ());
-      spawn program (Array.of_list (argv0 :: step.argv)) env ~work ~stdin ~stdout ~stderr)
+      spawn program (Array.of_list (argv0 :: Action.argv action step)) env ~work ~stdin ~stdout ~stderr)
     action.operation.steps;
-  let outputs = List.map (fun ((spec : Artifact.spec), path) ->
-      let name = spec.name and output = action_path path in
+  let outputs = List.map (fun ((spec : Artifact.spec), source) ->
+      let name = spec.name and output = action_path (Action.output_path action.operation source) in
       match stat_opt output with
-      | Some st when st.st_kind = Unix.S_REG -> name, st.st_perm land 0o100 <> 0, output
+      | Some st when st.st_kind = Unix.S_REG && Unix.realpath output = output ->
+          let executable = st.st_perm land 0o100 <> 0 in
+          if executable <> spec.executable then reject Execution ("wrong executable flag on " ^ name);
+          name, executable, output
       | _ -> reject Execution ("missing or non-regular declared output " ^ name))
       action.operation.outputs in
   List.map (fun (name, executable, output) ->
@@ -126,11 +112,11 @@ let append_trace fd line =
     | exception Unix.Unix_error (Unix.EINTR, _, _) -> append ()
   in append ()
 
-let run ~store ~scratch ~trace ~launcher ~key action =
+let run ~store ~scratch ~trace ~trace_name ~launcher ~key action =
   let key = Action_key.hex key in
   with_fd trace [Unix.O_WRONLY; Unix.O_APPEND; Unix.O_CREAT] 0o600 (fun fd ->
       Scratch.with_action_lock scratch (fun () ->
-          append_trace fd (Printf.sprintf "request %s %s" key action.Action.operation.trace_name);
+          append_trace fd (Printf.sprintf "request %s %s" key trace_name);
           let result =
             try Ok (perform store scratch launcher action) with
             | Failed err -> Error err

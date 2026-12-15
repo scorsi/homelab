@@ -28,7 +28,7 @@ setup_vectors
 run() {
     env -i "$engine" evaluate --config "$work/config" --workspace "$work/workspace" --emit "$work/$1.bundle"
     env -i "$engine" plan --config "$work/config" --workspace "$work/workspace" \
-        --emit-actions "$work/$1.actions" vectors:lib > "$work/$1.plan"
+        --scratch "$work/scratch" --emit-actions "$work/$1.actions" vectors:lib > "$work/$1.plan"
 }
 run before
 
@@ -61,7 +61,8 @@ test "$count" -gt 0
 printf 'Hidden bootstrap run entries: %s\n' "$count"
 run hidden
 env -i "$engine" plan --config "$work/config" --workspace "$work/workspace" \
-    --declarations "$work/hidden.bundle" --emit-actions "$work/bundle.actions" vectors:lib > "$work/bundle.plan"
+    --scratch "$work/scratch" --declarations "$work/hidden.bundle" \
+    --emit-actions "$work/bundle.actions" vectors:lib > "$work/bundle.plan"
 cmp "$work/hidden.bundle" "$work/before.bundle"
 for variant in before bundle; do
     cmp "$work/hidden.plan" "$work/$variant.plan"

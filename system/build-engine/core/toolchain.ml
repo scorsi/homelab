@@ -1,7 +1,7 @@
 open Common
 module Catalog = Toolchain_catalog
 
-type measured = {identity : string; launcher : string; runner : Cas_ref.blob}
+type measured = {identity : Blake3_digest.t; launcher : string; runner : Cas_ref.blob}
 type member = Regular of int * Cas_ref.blob | Directory of int | Symlink of string
 
 let io fn =
@@ -133,7 +133,7 @@ let encode name root (tool : Catalog.toolchain) pins members =
       | Regular (mode, reference) -> u8 b 1; u32 b mode; bytes b (Cas_ref.wire reference)
       | Directory mode -> u8 b 2; u32 b mode
       | Symlink target -> u8 b 3; sized b target) (Map.bindings members);
-  "b3:" ^ hex (Blake3_digest.wire (Store.blake3 (Buffer.contents b)))
+  Store.blake3 (Buffer.contents b)
 
 let measure ~watch ~workspace ~roots ~catalog requests =
   io (fun () ->

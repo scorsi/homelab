@@ -26,56 +26,62 @@ let run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~faults nodes =
     if List.mem (Index_kill (step, !publications)) faults then
       Unix.kill (Unix.getpid ()) Sys.sigkill
   in
+  let run_one label (stage : Rule.action) launcher action hashes =
+    let key = Action.key (Action.encode action) in
+    let key_text = Action_key.hex key in
+    let specs = Action.specs action in
+    check ();
+    match Index.lookup index store key specs with
+    | Some outputs ->
+        check ();
+        report "hit %s %s %s" label stage.id key_text;
+        Some outputs
+    | None ->
+        check ();
+        (try List.iter (fun ((input : Inputs.t), expected) ->
+             let published = Store.call (fun () -> Store.put_file store input.full) in
+             if not (Cas_ref.equal published expected) then
+               fail "inputs-changed" "%s changed between hashing and publication" input.full)
+             hashes
+         with Error _ as cause -> check (); raise cause);
+        check ();
+        incr requests;
+        match Execution.run ~store ~scratch ~trace ~trace_name:stage.trace_name ~launcher ~key action with
+        | Error err ->
+            report "failed %s %s %s" label stage.id key_text;
+            validate_watch ();
+            if err.code = Execution.Corrupt then fail "store-corrupt" "%s: %s" label err.message;
+            diagnostic "execution" (label ^ ": " ^ err.message);
+            None
+        | Ok outputs ->
+            (try validate_watch () with Error _ as e ->
+                let fields = List.concat_map (fun (n, _, r) -> [n; Cas_ref.text r]) outputs in
+                report "rejected %s %s %s %s" label stage.id key_text (String.concat " " fields);
+                raise e);
+            report "executed %s %s %s" label stage.id key_text;
+            incr publications;
+            Index.publish index key outputs checkpoint;
+            Some (List.map2 (fun spec (_, _, reference) -> Artifact.bind spec reference) specs outputs)
+  in
   let visit (node : Graph.node) =
     check ();
     let label = node.label in
-    if List.exists (fun dep -> not (Map.mem dep !results)) node.deps then
-      report "skipped %s" label
-    else begin
-      let launcher, action =
-        try Plan.prepare cfg tools hash node !results with Error _ as cause -> check (); raise cause
+    if List.exists (fun dep -> not (Map.mem dep !results)) node.deps then report "skipped %s" label
+    else
+      let recipe, inputs, mounts = Plan.prepare node in
+      let rec run earlier = function
+        | [] -> results := Map.add label (List.map (fun slot -> Option.get (Plan.find_slot earlier slot)) recipe.exports) !results
+        | (stage : Rule.action) :: rest ->
+            let launcher, action, hashes =
+              match Plan.resolve cfg ~scratch_root:scratch.Scratch.path tools hash node inputs mounts !results earlier stage with
+              | Some resolved -> resolved
+              | None -> fail "graph" "%s %s: unresolved action input" label stage.id
+              | exception (Error _ as cause) -> check (); raise cause in
+            match run_one label stage launcher action hashes with
+            | Some outputs -> run (Map.add stage.id outputs earlier) rest
+            | None -> failed := true
       in
-      let key = Action.key (Action.encode action) in
-      let key_text = Action_key.hex key in
-      check ();
-      match Index.lookup index store key node.exports with
-      | Some outputs ->
-          check ();
-          results := Map.add label outputs !results;
-          report "hit %s %s" label key_text
-      | None ->
-          check ();
-          (* Plan.prepare records inputs in the same order as node.inputs. *)
-          (try List.iter2 (fun (input : Inputs.t) (_, _, expected) ->
-               let published = Store.call (fun () -> Store.put_file store input.full) in
-               if not (Cas_ref.equal published expected) then
-                 fail "inputs-changed" "%s changed between hashing and publication" input.full)
-               node.inputs action.inputs
-           with Error _ as cause -> check (); raise cause);
-          check ();
-          incr requests;
-          match Execution.run ~store ~scratch ~trace ~launcher ~key action with
-          | Error err ->
-              report "failed %s %s" label key_text;
-              validate_watch ();
-              if err.code = Execution.Corrupt then fail "store-corrupt" "%s: %s" label err.message;
-              diagnostic "execution" (label ^ ": " ^ err.message);
-              failed := true
-          | Ok outputs ->
-              Formats.require
-                (List.map (fun (name, _, _) -> name) outputs = Action.output_names action)
-                "execution output names differ from the action";
-              (try validate_watch () with Error _ as e ->
-                  let fields = List.concat_map (fun (n, _, r) -> [n; Cas_ref.text r]) outputs in
-                  report "rejected %s %s %s" label key_text (String.concat " " fields);
-                  raise e);
-              report "executed %s %s" label key_text;
-              incr publications;
-              Index.publish index key outputs checkpoint;
-              let bound = List.map2 (fun spec (_, executable, reference) ->
-                  Artifact.bind_recorded spec ~executable reference) node.exports outputs in
-              results := Map.add label bound !results
-    end
+      run Map.empty recipe.actions
   in
   List.iter visit nodes;
   if !failed then None else (check (); Some !results)

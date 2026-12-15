@@ -17,7 +17,7 @@ let parse argv =
   let command, required, optional, args = match argv with
     | "build" :: rest -> Build, ["workspace"; "store"; "index"; "scratch"; "trace"; "out"], ["declarations"], rest
     | "evaluate" :: rest -> Evaluate, ["workspace"; "emit"], [], rest
-    | "plan" :: rest -> Plan, ["workspace"; "emit-actions"], ["declarations"], rest
+    | "plan" :: rest -> Plan, ["workspace"; "scratch"; "emit-actions"], ["declarations"], rest
     | "affected" :: rest -> Affected, ["base"; "head"], [], rest
     | "store-create" :: rest -> Store_create, ["store"; "layout-version"; "algorithm"; "encoding"], [], rest
     | _ -> usage "expected build, evaluate, plan, affected or store-create"
