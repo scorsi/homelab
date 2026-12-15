@@ -10,11 +10,12 @@ the store or a rule backend.
 
 Run `hlab-build build --product build` with the [required build options](../build-cli/docs/cli.md#build).
 
-The interpreter tests link only the language modules. To run them with the OCaml compiler
-from a [bootstrap run](../../bootstrap/README.md), pass its absolute path as `run` and choose
-a new absolute output directory `out` outside the checkout:
+The `build-lang:interpreter` target links only the language modules and caches the test run
+separately. Request that label with the same build options and the pinned `ocaml` toolchain;
+it needs no Rust build target. The test log is `OUT/build-lang/interpreter/stdout`. The
+[build product verifier](../build-cli/README.md#verification) also runs and prints it.
 
 ```sh
-runner=$(system/build-engine/build --language-tests "$run" "$out")
-"$runner"
+"$engine" build --config "$config" --workspace "$repo" --store "$store" --index "$index" \
+    --scratch "$scratch" --trace "$trace" --out "$out" build-lang:interpreter
 ```

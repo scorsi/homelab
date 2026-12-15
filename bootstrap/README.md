@@ -36,8 +36,10 @@ internal steps:
   stubs and the store's static library. It writes `build-engine/hlab-build` and its pinned C
   runtime in `build-engine/lib` within the run directory and prints the engine's path.
 
-The [build engine's verification commands](../system/build-engine/README.md#build-and-test)
-compile their own test executables; the bootstrap does not run them.
+The bootstrap builds only the seed library and engine, not the test executables. Use the
+[store verifier](../foundation/content-addressed-store/README.md#build-and-check) and
+[build verifier](../system/build-cli/README.md#verification) with that engine to build the
+repository's manifest targets and replay their restored test artifacts.
 
 `bootstrap/tests/build-replay.sh "$work"` replays the chain from a clean checkout on a restricted
 `PATH`, checks containment, and has the produced `hlab-build` evaluate the checkout's `build.sexp` files.
@@ -66,6 +68,8 @@ for every action, so a link cannot reuse cache entries from a previous action.
 - **OCaml**: Debian Trixie's prebuilt `ocamlopt` 5.3.0 and its standard library. The launcher
   sends `gcc`, `as` and `ld` to the pinned `zig cc`, and `ar` to `zig ar`. Its `--hlab-cc`
   entry sends C compilation directly to `zig cc` with the installed OCaml include directory.
+- **C ABI tests**: the `c` toolchain uses `RUN/zig/c-run.sh`, which links with pinned `zig cc`
+  and the pinned glibc runtime without consulting the OCaml toolchain.
 - **C runtime**: the Debian loader and the shared libraries these compilers and the programs they
   link need. Source the policy to link a program against it:
 

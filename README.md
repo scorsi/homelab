@@ -9,6 +9,11 @@ interprets build declarations, executes actions and reuses validated results fro
 [content-addressed store](./foundation/content-addressed-store/README.md).
 Decisions live on `adr`, documentation on `docs`, and acceptance evidence on `milestones`.
 
+The [bootstrap](./bootstrap/README.md#build-the-bootstrap-chain) builds the first `hlab-build`.
+Use it to build the manifests and replay the restored artifacts with the
+[store verifier](./foundation/content-addressed-store/README.md#build-and-check) and the
+[build product verifier](./system/build-cli/README.md#verification).
+
 ## Layout
 
 Projects live at `<layer>/<project>` (HOMELAB-ADR-0004). Layers, from lowest to highest, are

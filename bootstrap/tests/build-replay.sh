@@ -32,8 +32,10 @@ engine=$(sed -n 's/^Build engine: //p' "$t/build.log")
 for launcher in zig rust ocaml; do
     test -x "$1/$launcher/run.sh"
 done
+test -x "$1/zig/c-run.sh"
 policy=$(sed -n 's/^glibc runtime policy: //p' "$t/build.log")
 [ "$policy" = "$1/glibc-runtime/env.sh" ] && [ -s "$policy" ] || exit 1
+# The store test tool belongs to the engine build, not the seed.
 test ! -e "$1/cas-test-tool"
 test ! -e "$1/zig/global-cache"
 test ! -e "$1/zig/local-cache"

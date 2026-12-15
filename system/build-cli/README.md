@@ -17,21 +17,22 @@ Run `hlab-build build --product build` with the [required build options](docs/cl
 
 ## Verification
 
-Use the [bootstrap](../../bootstrap/README.md) to build `hlab-build`. Set `run` to the absolute
-bootstrap run directory (`RUN`), `store_tool` to the absolute path to the
-[store's test tool](../../foundation/content-addressed-store/README.md#build-and-check) and
-`work` to a private absolute directory outside the checkout and `RUN`. From the checkout root:
+Use the [bootstrap](../../bootstrap/README.md) to build the first `hlab-build`. Set `run` to the
+absolute bootstrap run directory (`RUN`) and `work` to a private absolute directory outside
+the checkout and `RUN`. From the checkout root:
 
 ```sh
-engine=$run/build-engine/hlab-build
-system/build-cli/tests/acceptance/run.sh "$engine" "$run/rust/run.sh" "$run" "$store_tool" "$work"
-system/build-cli/tests/hidden-runs.sh "$run" "$work"
+system/build-cli/tests/verify.sh "$run/build-engine/hlab-build" "$run" "$work"
 ```
 
-The [acceptance suite](tests/acceptance/) uses Perl to inspect index entries and archives the
-checkout's committed `HEAD`. Its `distribution` case also needs `mount` and `unshare -Urm`
-to verify relocation in a private mount namespace. Use a dedicated bootstrap run for
-`hidden-runs.sh`: it temporarily hides every top-level entry in `RUN` except `build-engine`,
-which holds the executable and its runtime. The plan uses a separate fixture toolchain. The
-check restores the entries on exit and
-keeps its evidence in `WORK`.
+The verifier builds `--product build` and `content-addressed-store:test-tool` with a fresh store
+and index, then replays the restored boundary test with real toolchains and runs the full
+[acceptance suite](tests/acceptance/) against the rebuilt engine and restored `cas-test-tool`.
+Acceptance uses Perl to inspect index entries, archives the checkout's committed `HEAD` and
+retains its own compiler, counters and known-answer oracles. Its `distribution` case needs
+`mount` and `unshare -Urm` to verify relocation in a private mount namespace.
+
+Separately, on a dedicated bootstrap run, use `system/build-cli/tests/hidden-runs.sh "$run" "$work"`
+to check that the seed can plan using a fixture toolchain when the rest of `RUN` is hidden. It
+temporarily hides every top-level entry in `RUN` except `build-engine`, which holds the seed and
+its runtime. The check restores the entries on exit and keeps its evidence in `WORK`.

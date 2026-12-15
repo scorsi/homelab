@@ -29,26 +29,29 @@ no migration is provided.
 ## Build and check
 
 [`build.sexp`](build.sexp) declares the store's targets for `hlab-build`.
-There are no third-party crates. On x86_64 Linux, fetch the pinned Rust and Zig with
-`bootstrap/tools/fetch.sh "$work" rust-x86_64-linux zig-x86_64-linux` (see
-[the bootstrap](../../bootstrap/README.md)); the printed run directory provides `rust/run.sh`,
-`zig/run.sh` and `glibc-runtime/env.sh`. From a private work directory, set `repo` and `run` to the
-absolute checkout and run paths:
+There are no third-party crates. On x86_64 Linux, use the
+[bootstrap](../../bootstrap/README.md#build-the-bootstrap-chain) to provide the first engine and
+the pinned Rust, Zig and C runtime. Set `repo` and `run` to the absolute checkout and bootstrap
+run paths, and `work` to a private absolute directory outside both:
 
 ```sh
-"$repo/foundation/content-addressed-store/build" "$run" "$PWD/dist"
-"$repo/foundation/content-addressed-store/tests/check" "$run" "$PWD/verify"
-"$repo/foundation/content-addressed-store/tests/source-replay.sh" "$PWD/dist/cas-test-tool" "$PWD/verify"
+"$repo/foundation/content-addressed-store/tests/verify.sh" "$run/build-engine/hlab-build" "$run" "$work"
 ```
 
-`write-linker` writes the linker driver both scripts give `rustc`: the pinned `zig cc` for the
-pinned glibc runtime.
+The verifier creates a fresh store and action index, then builds `--product content-addressed-store`.
+The engine caches the Rust tests (`content-addressed-store:test`) and the C ABI caller
+(`content-addressed-store:caller`). The caller uses the same local `build` target that the
+`archive` alias exposes to other projects. The verifier then replays the caller and checks its
+store, checks the published canonical table and fixture digests, runs the process tests and
+replays the source tree. These black-box checks use the restored `content-addressed-store:test-tool`,
+whose absolute path is printed as `Store test tool:`. The tool is not installed and needs the
+pinned glibc runtime at its original path in `RUN`. The two user-namespace process checks
+report a skip if their ownership or mount prerequisites are unavailable.
 
-`build` requires a new output directory and prints the static library and test tool paths.
-Keep the test tool at that location: its ELF interpreter points at the private
-glibc runtime in `OUT/runtime`. `tests/check` runs the Rust tests, compares the canonical
-table with its fixture, replays the process tests against the test tool and links a C
-caller against `libcontent_addressed_store.a`.
+The documentation, process and source replay scenarios remain shell scripts outside the engine,
+rather than cached OCaml scenarios (a known divergence from HOMELAB-ADR-0005). They retain their
+independent fixture, filesystem and byte-comparison oracles; the verifier does not compile them
+or run them through a shell build rule.
 
 ## Link a C or OCaml caller
 
@@ -58,15 +61,17 @@ provides `libcontent_addressed_store.a`, a C ABI static archive, and
 `hlab-build` declare the aliases they need and use the mounted artifacts, not paths into
 this checkout. The header target needs no toolchain or action.
 
-For a manual build, compile the caller or OCaml stubs against `include/hlab-cas.h`. Link
-those objects first, then the store's archive and the system libraries. With an absolute `$caller_object`:
+For a manual link, compile the caller or OCaml stubs against `include/hlab-cas.h`. Link
+those objects first, then the store's archive and the system libraries. Set `store_out` to
+`out/content-addressed-store` inside the printed evidence directory, and use an absolute
+`caller_object`:
 
 ```sh
 GLIBC_RUNTIME_DIR=$run/glibc-runtime
 . "$GLIBC_RUNTIME_DIR/env.sh"
 "$run/zig/run.sh" cc -target "$GLIBC_TARGET" \
     -Xlinker --dynamic-linker -Xlinker "$GLIBC_LOADER" -Xlinker -rpath -Xlinker "$GLIBC_LIBDIR" \
-    "$caller_object" "$PWD/dist/libcontent_addressed_store.a" \
+    "$caller_object" "$store_out/build/libcontent_addressed_store.a" \
     -lunwind -lutil -lrt -pthread -lm -ldl -o "$PWD/caller"
 ```
 

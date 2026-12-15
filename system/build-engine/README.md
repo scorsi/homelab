@@ -30,19 +30,14 @@ Set `engine` to that path and `run` to its run directory (`RUN`). Keep the distr
 in place: the executable uses absolute paths to its pinned loader and shared libraries
 in `RUN/build-engine/lib`.
 
-The boundary tests link the concrete backends as test dependencies. The declared test uses a
-local compiler double for the executor checks and a fixture discovery report, so its run does not
-need an undeclared compiler. The transitional `build` script compiles the same test executables;
-`tests/check` runs the boundary suite with the pinned Rust compiler and fresh OCaml reports.
-Set `store_tool` to the
-absolute path to `cas-test-tool` from the
-[store's verification build](../../foundation/content-addressed-store/README.md#build-and-check).
+The [build product verifier](../build-cli/README.md#verification) runs the boundary and
+[interpreter](../build-lang/README.md) targets. `build-engine:boundary` links the concrete
+backends and C ownership wrappers, then runs with a local compiler double and a fixture
+discovery report. That cached action needs no undeclared compiler. The verifier restores
+the very same executable and replays it with the real pinned Rust compiler and fresh
+`ocamlopt -depend` reports from the original and edited fixture. The shell replay only
+prepares those reports and invokes the executable; it does not compile a second copy.
 
-```sh
-project=$repo/system/build-engine
-"$project/tests/check" "$run" "$run/libcontent_addressed_store.a" "$store_tool" "$run/rust/run.sh" "$work"
-"$project/tests/vectors/check.sh" "$engine" "$work"
-```
-
-See [build-cli verification](../build-cli/README.md#verification) for black-box command checks
-and [build-lang](../build-lang/README.md) for the standalone interpreter tests.
+Acceptance compares the rebuilt engine with the checked-in action vectors, independently
+of the action encoder. To run just that check, give [`tests/vectors/check.sh`](tests/vectors/check.sh)
+the absolute path printed as `Rebuilt engine:` and a private absolute work directory.
