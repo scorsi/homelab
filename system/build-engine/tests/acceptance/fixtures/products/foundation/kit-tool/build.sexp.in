@@ -1,0 +1,13 @@
+(build-language 2)
+(project "kit-tool" #:product "kit")
+
+(rust-binary "main" #:visibility 'project #:toolchain 'rust
+  #:platform "x86_64-unknown-linux-gnu" #:edition "2024" #:optimize "0"
+  #:crate "kit_tool" #:flags '() #:features '() #:cfgs '()
+  #:root "main.rs" #:srcs '("main.rs") #:links '("kit-lib:api" "kit-lib:shared")
+  #:output "kit-tool")
+
+(rust-test "check" #:visibility 'project #:toolchain 'rust
+  #:platform "x86_64-unknown-linux-gnu" #:edition "2024" #:optimize "0"
+  #:crate "kit_test" #:flags '() #:features '() #:cfgs '()
+  #:root "test.rs" #:srcs '("test.rs") #:links '() #:run-srcs '())

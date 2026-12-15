@@ -549,6 +549,148 @@ case_links() {
     done
 }
 
+case_products() {
+    start products products
+    build product --product kit kit-tool:main
+    check 'product builds every target of both members' status product 0
+    check 'product: six compiler launches and one test run' nreq product 7
+    check 'product: independent compiler launch count' grep -qx 6 "$c/product.launches"
+    check 'product: test runs' verb product executed kit-tool:check run
+    check 'product: running consumer uses public and same-product aliases' "$c/product.outdir/kit-tool/main/kit-tool"
+    check 'product: unrelated product not selected' test ! -e "$c/product.outdir/outside"
+    check 'product: private member target restored' test -s "$c/product.outdir/kit-lib/secret/libkit_secret.rlib"
+
+    engine e evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/kit.bundle"
+    check 'evaluate encodes products and aliases' status e 0
+    build bundle --declarations "$c/kit.bundle" --product kit
+    check 'bundle resolves the same targets and aliases' status bundle 0
+    check 'bundle product build: no request' nreq bundle 0
+    check 'bundle: test result reused' verb bundle hit kit-tool:check run
+
+    engine p1 plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --emit-actions "$c/p1.actions" --product kit
+    check 'plan selects the product' status p1 0
+    check 'plan includes otherwise unused member target' verb p1 action kit-lib:alternate
+    check 'plan includes the test compile' verb p1 action kit-tool:check
+    check 'plan includes the pending test run' line p1 'pending kit-tool:check run'
+    check 'plan does not cover the unrelated product' test ! -e "$c/p1.actions/outside"
+
+    build external outside:main
+    check 'public alias is usable across both a product and a layer' status external 0
+    check 'public alias consumer runs' "$c/external.outdir/outside/main/outside"
+    check 'external consumer reuses the already built producer' nreq external 1
+
+    # A product can move as a unit if every layer edge remains legal.
+    mkdir "$c/base" "$c/ws/system"
+    cp -R "$c/ws/." "$c/base/"
+    mv "$c/ws/foundation/kit-lib" "$c/ws/foundation/kit-tool" "$c/ws/system/"
+    build moved --product kit outside:main
+    check 'the same logical selectors work after the product moves' status moved 0
+    check 'moving the product does not change action keys' nreq moved 0
+    check 'external consumer key survives producer directory move' \
+        test "$(key external executed outside:main)" = "$(key moved hit outside:main)"
+    engine move-affected affected --config "$c/config" --base "$c/base" --head "$c/ws"
+    check 'affected accepts the product move' status move-affected 0
+    check 'affected finds no target changes in the move' test ! -s "$c/move-affected.out"
+
+    # Retargeting an alias changes resolved edges even though neither consumer changed.
+    sed -i 's/#:target ":core"/#:target ":alternate"/' "$c/ws/system/kit-lib/build.sexp"
+    engine alias-affected affected --config "$c/config" --base "$c/base" --head "$c/ws"
+    engine kit-affected affected --config "$c/config" --base "$c/base" --head "$c/ws" --product kit
+    printf 'affected kit-tool:main\naffected outside:main\n' > "$c/expected-all"
+    printf 'affected kit-tool:main\n' > "$c/expected-kit"
+    check 'affected accepts the retargeted alias' status alias-affected 0
+    check 'only consumers of the changed edge are affected' same "$c/alias-affected.out" "$c/expected-all"
+    check 'affected can filter to the selected product' status kit-affected 0
+    check 'filtered affected omits the consumer outside the product' same "$c/kit-affected.out" "$c/expected-kit"
+    rm "$c/ws/infrastructure/outside/build.sexp"
+    engine removed affected --config "$c/config" --base "$c/base" --head "$c/ws" --product outside
+    check 'affected can select a removed product' status removed 0
+    check 'affected reports removed members' line removed 'affected outside:main'
+
+    build unknown --product unknown
+    check 'unknown product is a graph error' error unknown graph
+    check 'unknown product requests no action' nreq unknown 0
+
+    for problem in target-name private outside-product unknown-project unknown-alias unknown-target \
+        duplicate-project duplicate-alias duplicate-target alias-target-collision alias-to-alias \
+        alias-cycle same-project-alias transitive-private split-product higher-layer wrong-directory \
+        wrong-depth unknown-layer; do
+        start "products-$problem" products
+        lib=$c/ws/foundation/kit-lib/build.sexp
+        consumer=$c/ws/foundation/kit-tool/build.sexp
+        outside=$c/ws/infrastructure/outside/build.sexp
+        case "$problem" in
+            target-name)
+                sed -i 's/kit-lib:api/kit-lib:core/' "$consumer"
+                expected='cross-project reference kit-lib:core must use an exported alias' ;;
+            private)
+                sed -i 's/kit-lib:api/kit-lib:sealed/' "$consumer"
+                expected='dependency kit-lib:secret has project visibility' ;;
+            outside-product)
+                sed -i 's/kit-lib:api/kit-lib:shared/' "$outside"
+                expected='dependency kit-lib:sibling has product visibility' ;;
+            unknown-project)
+                sed -i 's/kit-lib:api/missing:api/' "$consumer"
+                expected='unknown project missing' ;;
+            unknown-alias)
+                sed -i 's/kit-lib:api/kit-lib:missing/' "$consumer"
+                expected='unknown alias kit-lib:missing' ;;
+            unknown-target)
+                sed -i 's/#:target ":core"/#:target ":missing"/' "$lib"
+                expected='alias points to unknown target :missing' ;;
+            duplicate-project)
+                mkdir "$c/ws/system"
+                cp -R "$c/ws/foundation/kit-lib" "$c/ws/system/"
+                expected='duplicate project kit-lib' ;;
+            duplicate-alias)
+                printf '(alias "api" #:target ":alternate")\n' >> "$lib"
+                expected='duplicate alias api' ;;
+            duplicate-target)
+                grep '^(library "core"' "$lib" > "$c/repeated"
+                cat "$c/repeated" >> "$lib"
+                expected='duplicate target core' ;;
+            alias-target-collision)
+                printf '(alias "core" #:target ":alternate")\n' >> "$lib"
+                expected='duplicate alias core' ;;
+            alias-to-alias)
+                printf '(alias "hop" #:target ":api")\n' >> "$lib"
+                expected='alias points to alias :api' ;;
+            alias-cycle)
+                printf '(alias "a" #:target ":b")\n(alias "b" #:target ":a")\n' >> "$lib"
+                expected='alias points to alias :b' ;;
+            same-project-alias)
+                sed -i "/^(library \"alternate\"/s/'()/'(\":api\")/" "$lib"
+                expected='unknown target kit-lib:api' ;;
+            transitive-private)
+                sed -i "/^(library \"core\"/s/'()/'(\":secret\")/" "$lib"
+                expected='dependency kit-lib:secret has project visibility' ;;
+            split-product)
+                mv "$c/ws/foundation/kit-lib" "$c/ws/infrastructure/"
+                expected='product kit spans layers' ;;
+            higher-layer)
+                mkdir "$c/ws/applications"
+                mv "$c/ws/foundation/kit-lib" "$c/ws/foundation/kit-tool" "$c/ws/applications/"
+                expected='dependency kit-lib:core is in a higher layer' ;;
+            wrong-directory)
+                mv "$c/ws/foundation/kit-lib" "$c/ws/foundation/wrong"
+                expected='foundation/wrong/build.sexp: project kit-lib must be at <layer>/kit-lib' ;;
+            wrong-depth)
+                mv "$c/ws/foundation/kit-lib" "$c/ws/"
+                expected='kit-lib/build.sexp: project kit-lib must be at <layer>/kit-lib' ;;
+            unknown-layer)
+                mkdir "$c/ws/packages"
+                mv "$c/ws/foundation/kit-lib" "$c/ws/packages/"
+                expected='packages/kit-lib/build.sexp: project kit-lib must be at <layer>/kit-lib' ;;
+        esac
+        build rejected --product kit
+        check "$problem: rejects the graph" status rejected 1
+        check "$problem: graph diagnostic" error rejected graph
+        check "$problem: diagnostic describes the failed invariant" grep -qF "$expected" "$c/rejected.err"
+        check "$problem: no request" nreq rejected 0
+    done
+}
+
 case_crate_chain() {
     start crate-chain crate-chain
     build chain crate-chain:a crate-chain:b crate-chain:c crate-chain:app crate-chain:test
@@ -1248,7 +1390,7 @@ case_catalog_errors() {
     done
 }
 
-all='vectors store store-create store-layout neighbours manifest-name manifest-kind producer nested links crate-chain test-stages failure live scratch crash limits language toolchains catalog-errors'
+all='vectors store store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live scratch crash limits language toolchains catalog-errors'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in
