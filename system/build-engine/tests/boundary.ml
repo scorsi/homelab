@@ -804,10 +804,10 @@ let package_boundary () =
    | _ -> failwith "literal input crossed package boundary");
   report "PASS input resolver excludes nested package files from globs and rejects literal paths into them"
 
-let ocaml_graph fixture first edited =
+let ocaml_graph manifest first edited =
   let ocaml = Ocaml_rules.backend in
   let registry, _ = checked (Rule.register [ocaml]) in
-  let project : Declaration.project = interpret registry (read (fixture / "build.sexp.in")) in
+  let project : Declaration.project = interpret registry (read manifest) in
   let target name = List.find (fun decl -> Declaration.name decl = name) project.targets in
   let library = target "library" in
   let sources = ["modules", ["a.ml"; "a.mli"; "b.ml"; "c.ml"; "internal/types.ml"]] in
@@ -818,14 +818,14 @@ let ocaml_graph fixture first edited =
   let graph = Ocaml_rules.dependency_graph library ~sources ~dependencies in
   let expected = ["internal/types.ml", []; "a.mli", ["internal/types.ml"];
                   "a.ml", ["a.mli"; "internal/types.ml"]; "b.ml", ["a.mli"]; "c.ml", ["b.ml"]] in
-  let raw = read first in
+  let raw = first in
   assert (graph raw = Ok expected);
-  assert (graph (read edited) = Ok expected);
+  Option.iter (fun edited -> assert (graph edited = Ok expected)) edited;
   assert (Ocaml_rules.dependency_graph library ~sources ~dependencies:[] raw = Error "b.ml: unknown OCaml module Peer");
   assert (graph (raw ^ "work/b.ml: A\n") = Error "malformed OCaml report: duplicate record for b.ml");
   assert (graph (raw ^ "work/not-selected.ml:\n") =
           Error "malformed OCaml report: unexpected source \"work/not-selected.ml\"");
-  report "PASS hand-written OCaml source graph agrees with pinned discovery before and after a body edit";
+  report "PASS hand-written OCaml source graph agrees with the discovery reports";
   let recipe = ocaml.recipe library ~sources ~dependencies ~exports:(ocaml.exports library) in
   let actions, _ = match recipe with
     | Rule.Discover (_, _, expand) -> checked (expand raw) |> static_recipe
@@ -878,12 +878,76 @@ let units vectors =
   bad key ["file"] (String.sub bytes 0 (String.length bytes - 1) ^ "\xff");
   report "PASS glob and strict index encoding unit tests"
 
-let () =
+let suite work launcher path vectors manifest first edited =
   rust_declarations ();
-  units Sys.argv.(4);
-  ocaml_graph Sys.argv.(5) Sys.argv.(6) Sys.argv.(7);
-  run_vector Sys.argv.(1) Sys.argv.(4);
-  synthetic_plan Sys.argv.(1);
-  synthetic_execution Sys.argv.(1);
-  synthetic_discovery Sys.argv.(1);
-  boundary Sys.argv.(1) Sys.argv.(2) Sys.argv.(3)
+  units vectors;
+  ocaml_graph manifest first edited;
+  run_vector work vectors;
+  synthetic_plan work;
+  synthetic_execution work;
+  synthetic_discovery work;
+  boundary work launcher path
+
+(* The native target tests the same executor/ownership paths without borrowing
+   an undeclared Rust toolchain from its caller. The transitional check and CLI
+   acceptance independently exercise the real compiler. *)
+let compiler_fixture args =
+  match List.rev args with
+  | output :: "-o" :: source :: flags when List.mem "--test" flags ->
+      assert (String.starts_with ~prefix:"\n    #[test]" (read source));
+      new_file output (read Sys.executable_name);
+      Unix.chmod output 0o700
+  | output :: "-o" :: source :: flags when List.mem "--crate-type=rlib" flags ->
+      if read source = "not Rust source\n" then exit 1;
+      assert (read source = "pub fn answer() -> u32 { 42 }\n");
+      new_file output "library fixture\n"
+  | _ -> failwith "unexpected compiler fixture invocation"
+
+let declared_suite () =
+  let vectors = Sys.getcwd () / "tests/vectors" in
+  let work = Sys.getcwd () / "boundary-work" in
+  Unix.mkdir work 0o700;
+  let rec copy_tree src dst =
+    let st = Unix.stat src in
+    if st.st_kind = Unix.S_DIR then begin
+      Unix.mkdir dst 0o700;
+      List.iter (fun name -> copy_tree (src / name) (dst / name)) (children src)
+    end else begin
+      new_file dst (read src);
+      Unix.chmod dst (st.st_perm land 0o700)
+    end
+  in
+  let workspace = work / "workspace" and toolchain = work / "toolchain" in
+  copy_tree (vectors / "workspace") workspace;
+  let manifest = workspace / "foundation/vectors/build.sexp" in
+  Unix.rename (manifest ^ ".in") manifest;
+  Unix.mkdir toolchain 0o700;
+  List.iter (fun file ->
+      let dst = toolchain / file in
+      copy_tree (vectors / file) dst;
+      Unix.chmod dst 0o755) ["launcher.sh"; "driver.sh"];
+  copy_tree (workspace / "bootstrap/pins/vector/payload.sha256") (toolchain / "snapshot.sha256");
+  new_file (work / "config")
+    (read (vectors / "config.in") ^ "toolchain-root rust " ^ toolchain ^ "\n");
+  Store.create (work / "store") ~layout_version:1l ~algorithm:"b3" ~encoding:"none";
+  let launcher = work / "compiler-fixture" in
+  Unix.link (Unix.realpath Sys.executable_name) launcher;
+  let report = {|work/a.ml: Types
+work/a.mli: Types
+work/b.ml: A Peer
+work/c.ml: B List Unix
+work/internal/types.ml:
+|} in
+  suite work launcher "/nonexistent/bin" (vectors / "expected.tsv")
+    "tests/fixtures/ocaml-discovery.sexp.in" report None
+
+let () =
+  match Array.to_list Sys.argv with
+  | executable :: args when Filename.basename executable = "compiler-fixture" -> compiler_fixture args
+  | [_; "--test-threads=1"] ->
+      assert (Sys.getenv "BUILD_ENGINE_BOUNDARY" = "visible");
+      print_endline "test result: ok (executor fixture)"
+  | [_] -> declared_suite ()
+  | [_; work; launcher; path; vectors; manifest; first; edited] ->
+      suite work launcher path vectors manifest (read first) (Some (read edited))
+  | _ -> failwith "invalid boundary test invocation"

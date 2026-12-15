@@ -1492,6 +1492,11 @@ case_exports() {
         "$c/archive-before.actions/content-addressed-store/build/compile.action" \
         "$c/archive-after.actions/content-addressed-store/build/compile.action"
 
+    # The archived build product also consumes the store header. Isolate the
+    # witness before breaking that contract, so only its diagnostic is tested.
+    for member in build-cli build-engine build-lang build-rules-ocaml build-rules-rust; do
+        rm -f -- "$c/ws/system/$member/build.sexp"
+    done
     consumer=$c/ws/system/header-consumer
     mkdir -p "$consumer"
     printf 'fn main() {}\n' > "$consumer/main.rs"
@@ -1756,6 +1761,7 @@ start_ocaml() {
     mkdir "$c/ws/bootstrap" "$c/oracle"
     cp -R "$repo/bootstrap/pins" "$c/ws/bootstrap/"
     package=$c/ws/system/ocaml-witness
+    cp "$repo/system/build-engine/tests/fixtures/ocaml-discovery.sexp.in" "$package/build.sexp"
     label=ocaml-witness:library
     peer=ocaml-witness:peer
 }

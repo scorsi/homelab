@@ -15,6 +15,8 @@ The engine defines the rule and artifact contracts, consumes declarations from
 
 ## Build and test
 
+Run `hlab-build build --product build` with the [required build options](../build-cli/docs/cli.md#build).
+
 The [bootstrap](../../bootstrap/README.md) builds the first `hlab-build` (engine 0)
 using [`bootstrap/steps/hlab-build.sh`](../../bootstrap/steps/hlab-build.sh).
 Set `repo` to the absolute checkout path and `work` to a private absolute path outside it:
@@ -28,8 +30,11 @@ Set `engine` to that path and `run` to its run directory (`RUN`). Keep the distr
 in place: the executable uses absolute paths to its pinned loader and shared libraries
 in `RUN/build-engine/lib`.
 
-The transitional `build` script compiles the interpreter and boundary test executables.
-The boundary tests link the concrete backends as test dependencies. Set `store_tool` to the
+The boundary tests link the concrete backends as test dependencies. The declared test uses a
+local compiler double for the executor checks and a fixture discovery report, so its run does not
+need an undeclared compiler. The transitional `build` script compiles the same test executables;
+`tests/check` runs the boundary suite with the pinned Rust compiler and fresh OCaml reports.
+Set `store_tool` to the
 absolute path to `cas-test-tool` from the
 [store's verification build](../../foundation/content-addressed-store/README.md#build-and-check).
 
