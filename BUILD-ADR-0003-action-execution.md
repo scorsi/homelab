@@ -25,9 +25,10 @@ related: [BUILD-ADR-0002, HOMELAB-ADR-0004, HOMELAB-ADR-0005, CONTENT-ADDRESSED-
 
 - Execution is a module of the build engine, in its process. Planning and validation stay with the
   caller module (BUILD-ADR-0002); execution neither expands patterns nor compares workspaces.
-- An action runs the closed sequence of steps described by its canonical bytes. A step runs either
-  the toolchain's launcher, verified against the action's runner reference, or a file produced by
-  an earlier step in that action. Steps take their arguments and exact environment from the action;
+- An action runs the closed sequence of steps described by its canonical bytes. A step runs the
+  toolchain's launcher, verified against the action's runner reference, a file produced by an
+  earlier step in that action, or an executable output it consumes by reference, such as a compiled
+  test. Steps take their arguments and exact environment from the action;
   they inherit nothing from the engine's environment.
 - Materialise inputs and consumed outputs from the store in a fresh private directory at the same
   path for every action on that scratch. An exclusive scratch lock covers only that action's
@@ -77,4 +78,5 @@ related: [BUILD-ADR-0002, HOMELAB-ADR-0004, HOMELAB-ADR-0005, CONTENT-ADDRESSED-
   engine continues with independent targets.
 - Read a successful output back through the store. Reject the attempt and check that the object is
   still readable and that no reusable result is published for it.
-- Refuse a changed launcher or a step whose program is neither the launcher nor an earlier step's output.
+- Refuse a changed launcher, or a step whose program is neither the launcher, an earlier step's output
+  nor a consumed executable output.
