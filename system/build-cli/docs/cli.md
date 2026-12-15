@@ -18,8 +18,8 @@ hlab-build store-create --store DIR --layout-version VERSION --algorithm ALGORIT
 
 - `--workspace`, `--base`, `--head`: workspace roots. `--store`: an existing store instance.
   `build` never creates or upgrades it. `--index`: the action index (see
-  [formats](formats.md#index-directory)). `--scratch`: where
-  actions run. `--trace`: file to which the engine appends its [execution trace](execution.md). `--out`: a
+  [formats](../../build-engine/docs/formats.md#index-directory)). `--scratch`: where
+  actions run. `--trace`: file to which the engine appends its [execution trace](../../build-engine/docs/execution.md). `--out`: a
   directory that must not exist; it is created and receives the outputs of the requested
   targets as `OUT/PROJECT/TARGET/OUTPUT`.
 - Store, index, scratch, trace and output paths must lie outside the workspace.
@@ -32,10 +32,10 @@ hlab-build store-create --store DIR --layout-version VERSION --algorithm ALGORIT
   publishing the action's outputs into the store and recording its result in the trace, before
   validation or index publication. Cache hits do not wait or clean scratch. Do not rename, mount
   over, or edit the directory or use any of its descendants as another build's scratch.
-  See [scratch cleanup](execution.md#scratch-reservation-and-cleanup) for recovery.
+  See [scratch cleanup](../../build-engine/docs/execution.md#scratch-reservation-and-cleanup) for recovery.
 - `plan` resolves `--scratch` to the same effective absolute path as `build`, but does not
   create, lock or clean it. That path is part of every action's key.
-- `--declarations`: a [declaration bundle](formats.md#declaration-bundle) used instead of
+- `--declarations`: a [declaration bundle](../../build-engine/docs/formats.md#declaration-bundle) used instead of
   discovering and evaluating `build.sexp` files (core-only runs). Inputs still come from the workspace.
 - A CLI `LABEL` is `PROJECT:TARGET`, naming a target rather than an alias. Alias and visibility
   rules concern dependency references, not explicit CLI requests. The build covers the requested
@@ -71,7 +71,7 @@ environment NAME VALUE
 - `environment`: `VALUE` is the rest of the line and may contain spaces. These are the only
   variables any action step receives.
 
-The [catalog](formats.md#toolchain-catalog) declares the launcher, pinned manifests and glue.
+The [catalog](../../build-engine/docs/formats.md#toolchain-catalog) declares the launcher, pinned manifests and glue.
 The engine requires the declared host to match the running Linux host and the declared target
 to match the action platform. For selected toolchains, `build` and `plan` compare the declared
 manifests to the installed snapshots and hash the glue files. The engine does not read the pinned payloads

@@ -19,7 +19,7 @@ engine=$distribution/hlab-build
 [ ! -L "$distribution" ] && [ -f "$engine" ] && [ -x "$engine" ] ||
     refuse "RUN must contain the engine distribution"
 
-vectors=$here/vectors
+vectors=$repo/system/build-engine/tests/vectors
 umask 077
 work=$(mktemp -d "$root/hidden-runs.XXXXXXXX")
 . "$vectors/setup.sh"
