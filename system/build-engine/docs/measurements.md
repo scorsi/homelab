@@ -8,8 +8,8 @@ were all on that filesystem. No CPU pinning or OS page-cache flushing was used.
 ## Workloads and method
 
 - **Repository:** `git archive 5cb29d1`, with one manifest (1,282 bytes), 48 directories
-  including the root and 152 regular files. Each build requested both
-  `content-addressed-store:archive` and `content-addressed-store:test`.
+  including the root and 152 regular files. Each build requested the store's static library
+  (now `content-addressed-store:archive`) and `content-addressed-store:test`.
 - **Synthetic:** 1,000 packages generated outside the checkout: 250 parents with three
   nested packages each underneath `src/`. Each manifest was 893 bytes, with a Rust
   library, static library and test target, a helper binding and recursive

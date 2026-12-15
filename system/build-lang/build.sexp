@@ -2,7 +2,6 @@
 (project "build-lang" #:product "build")
 (export #:target ":library" #:visibility 'product)
 
-
 (ocaml-library "library"
   #:archive "build_lang"
   #:stdlib-libraries '()
