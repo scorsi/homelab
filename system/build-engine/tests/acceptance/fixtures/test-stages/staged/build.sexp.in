@@ -1,0 +1,17 @@
+(build-language 1)
+(project "staged")
+
+(rust-test "check"
+  #:visibility 'project
+  #:toolchain 'rust
+  #:platform "x86_64-unknown-linux-gnu"
+  #:edition "2024"
+  #:features '()
+  #:cfgs '()
+  #:optimize "0"
+  #:crate "staged"
+  #:flags '()
+  #:root "test.rs"
+  #:srcs (list "test.rs" "compile-only.txt")
+  #:run-srcs (list "runtime.txt")
+  #:links '())

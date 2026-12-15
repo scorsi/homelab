@@ -647,6 +647,64 @@ case_crate_chain() {
     check 'duplicate crate name is rejected before any request' nreq conflict 0
 }
 
+case_test_stages() {
+    start test-stages test-stages
+    pkg=$c/ws/staged
+    build bad staged:check
+    check 'runtime failure rejects the target' status bad 1
+    check 'runtime failure requests compile and run' nreq bad 2
+    check 'runtime failure leaves the successful compile report' verb bad executed staged:check compile
+    check 'runtime failure reports the run action' verb bad failed staged:check run
+    check 'runtime failure exports nothing' noout bad
+    compile=$(key bad executed staged:check compile)
+    test_ref=$(test_executable "$compile")
+    "$store_tool" read "$c/store" "$test_ref" > "$c/read-test"
+    cp "$c/scratch/action/out/stdout" "$c/bad-run.stdout"
+    cp "$c/scratch/action/out/stderr" "$c/bad-run.stderr"
+    check 'independent invocation compiles the test harness' \
+        reproduce_with "$rustc" "$pkg" test.rs compile-only.txt -- \
+        "-Clinker=$c/config.toolchain/link" -Clinker-flavor=gcc \
+        --edition=2024 --crate-name=staged --test "--target=$target" -Copt-level=0 test.rs -o ../test
+    check 'stored test executable equals the independently compiled bytes' same "$c/read-test" "$c/scratch/action/test"
+    test_run_oracle oracle-bad "$pkg" runtime.txt
+    check 'engine and oracle report the same nonzero test exit' sh -c '
+        status=$(cat "$1"); [ "$status" -gt 0 ] && grep -q "exited with status $status" "$2"
+    ' sh "$c/oracle-bad.run-status" "$c/bad.err"
+    check 'failed test stdout matches the independent run' same_report "$c/bad-run.stdout" "$c/oracle-bad.stdout"
+    check 'failed test stderr matches the independent run' same "$c/bad-run.stderr" "$c/oracle-bad.stderr"
+
+    printf 'ready\n' > "$pkg/runtime.txt"
+    build fixed staged:check
+    check 'fixing only runtime data succeeds' status fixed 0
+    check 'runtime-only change reuses the same compile entry' test "$(key fixed hit staged:check compile)" = "$compile"
+    check 'runtime-only change requests just the run' nreq fixed 1
+    check 'runtime-only change executes a new run key' sh -c '[ -n "$1" ] && [ "$1" != "$2" ]' sh \
+        "$(key fixed executed staged:check run)" "$(key bad failed staged:check run)"
+    check 'run has not mounted compile-only files' test ! -e "$c/scratch/action/work/compile-only.txt"
+    check 'run captures nonempty stderr' test -s "$c/fixed.outdir/staged/check/stderr"
+
+    printf 'another unused compile input\n' > "$pkg/compile-only.txt"
+    build recompiled staged:check
+    check 'compile-only change succeeds' status recompiled 0
+    check 'compile-only change requests just the compiler' nreq recompiled 1
+    compiled_again=$(key recompiled executed staged:check compile)
+    check 'compile-only change produces a new compile key' sh -c '[ -n "$1" ] && [ "$1" != "$2" ]' sh \
+        "$compiled_again" "$compile"
+    check 'both compile keys produced the same executable reference' test "$(test_executable "$compiled_again")" = "$test_ref"
+    check 'same executable reference hits the original successful run key' test \
+        "$(key recompiled hit staged:check run)" = "$(key fixed executed staged:check run)"
+    check 'run-only input was not mounted for compilation' test ! -e "$c/scratch/action/work/runtime.txt"
+    check 'run hit restores the original stdout and stderr' diff -r \
+        "$c/fixed.outdir/staged/check" "$c/recompiled.outdir/staged/check"
+
+    printf 'this will not compile\n' > "$pkg/test.rs"
+    build broken staged:check
+    check 'compile failure rejects the target' status broken 1
+    check 'compile failure reports the compile action' verb broken failed staged:check compile
+    check 'compile failure makes no run request' nreq broken 1
+    check 'compile failure exports nothing' noout broken
+}
+
 case_failure() {
     start failure failing
     build b1 f:app f:good
@@ -1190,7 +1248,7 @@ case_catalog_errors() {
     done
 }
 
-all='vectors store store-create store-layout neighbours manifest-name manifest-kind producer nested links crate-chain failure live scratch crash limits language toolchains catalog-errors'
+all='vectors store store-create store-layout neighbours manifest-name manifest-kind producer nested links crate-chain test-stages failure live scratch crash limits language toolchains catalog-errors'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in
