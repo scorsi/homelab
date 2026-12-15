@@ -1,0 +1,443 @@
+#!/bin/sh
+# Replay the bootstrap handoff from committed sources, retaining the evidence.
+set -eu
+export LC_ALL=C
+unset CDPATH
+die() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
+[ "$#" -eq 1 ] && [ -n "$1" ] || { echo 'usage: handoff-replay.sh WORK' >&2; exit 2; }
+repo=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd -P)
+work=$(realpath -m -- "$1")
+case "$work/" in "$repo/"*) die 'WORK must be outside the checkout';; esac
+for tool in git strace perl unshare mount; do
+    command -v "$tool" >/dev/null || die "missing prerequisite: $tool"
+done
+umask 077
+mkdir -p -- "$work"
+t=$(mktemp -d -- "$work/handoff-replay.XXXXXXXX")
+printf 'Handoff evidence: %s\n' "$t"
+status() { git -C "$repo" status --porcelain --untracked-files=all; }
+status > "$t/before"
+test ! -s "$t/before" || die 'start with a clean checkout'
+revision=$(git -C "$repo" rev-parse HEAD)
+printf '%s\n' "$revision" > "$t/revision"
+uname -a > "$t/platform"
+
+start() { started=$(date +%s%N); }
+pass() {
+    elapsed=$(( ($(date +%s%N) - started) / 1000000 ))
+    printf 'PASS %s (%s ms)\n' "$*" "$elapsed" | tee -a "$t/steps"
+}
+logged() {
+    log=$1; shift
+    if ! "$@" > "$log" 2>&1; then
+        tail -n 40 "$log" >&2
+        die "see $log"
+    fi
+}
+archive_into() {
+    mkdir "$1"
+    tar -xf "$t/checkout.tar" -C "$1"
+}
+
+start
+git -C "$repo" archive --format=tar "$revision" > "$t/checkout.tar"
+ws=$t/workspace
+archive_into "$ws"
+pass "clean workspace from $revision"
+
+start
+"$ws/bootstrap/tests/restrict-path.sh" "$t/path"
+mkdir "$t/home" "$t/tmp"
+logged "$t/bootstrap.log" env -i HOME="$t/home" TMPDIR="$t/tmp" LC_ALL=C PATH="$t/path" \
+    "$ws/bootstrap/tools/build.sh" "$work/bootstrap" \
+    zig-x86_64-linux rust-x86_64-linux ocaml-x86_64-linux
+engine0=$(sed -n 's/^Build engine: //p' "$t/bootstrap.log")
+run=${engine0%/build-engine/hlab-build}
+test "$run" != "$engine0" && test -x "$engine0" || die 'missing seed distribution'
+printf 'Bootstrap run: %s\n' "$run"
+test -z "$(find "$t/home" "$t/tmp" -mindepth 1 -print)" || die 'bootstrap used host HOME or TMPDIR'
+pass 'engine 0 built with pinned toolchains on a restricted PATH'
+
+config=$t/config
+cat > "$config" <<EOF
+build-engine-config 2
+eval-time-limit-ms 60000
+eval-memory-limit-bytes 1073741824
+toolchain-root rust $run
+toolchain-root ocaml $run
+toolchain-root c $run
+environment PATH $t/path
+environment LC_ALL C
+EOF
+mkdir "$t/traces"
+seed_workspace=$ws
+
+object_list() (cd "$1/objects" && find . -type f -print | sort)
+create_store() {
+    [ ! -e "$store" ] && [ ! -e "$index" ] || die "$stage store or index already exists"
+    logged "$t/$stage.store-create" "$1" store-create --store "$store" \
+        --layout-version 1 --algorithm b3 --encoding none
+    object_list "$store" > "$t/$stage.initial-objects"
+    [ ! -s "$t/$stage.initial-objects" ] && [ ! -e "$index" ] ||
+        die "$stage did not start with an empty store and absent index"
+    printf '0 objects; index absent: %s\n' "$index" > "$t/$stage.initial-state"
+}
+
+build() {
+    # build accepts only one --product. Request every target of the store
+    # explicitly so the shared archive is executed only once in a cold build.
+    # The warm store-product check below guards against omissions from this list.
+    run_build --product build \
+        content-addressed-store:build content-addressed-store:caller content-addressed-store:lib \
+        content-addressed-store:test content-addressed-store:test-tool "$@"
+}
+run_build() {
+    : > "$t/traces/$stage"
+    set -- env -i "$engine" build --config "$config" --workspace "$ws" --store "$store" \
+        --index "$index" --scratch "$scratch" --trace "$t/traces/$stage" --out "$t/$stage.out" "$@"
+    case "$stage" in
+        generation-1|generation-2) ;;
+        *) set -- strace -f -qq -s 4096 -e trace=execve,execveat,link,linkat -o "$t/$stage.syscalls" "$@";;
+    esac
+    logged "$t/$stage.report" "$@"
+
+    # Demand complete request/result pairs and match their keys, in order, to
+    # validated executions. The report supplies the label/ID for each key.
+    awk '
+        $1 == "request" && NF == 3 && !key {key = $2; print $2, $3; next}
+        $1 == "result" && NF == 3 && key && $2 == key && $3 == "ok" {key = ""; next}
+        {bad = 1}
+        END {if (bad || key) exit 1}
+    ' "$t/traces/$stage" > "$t/$stage.requests" || die "$stage has an invalid execution trace"
+    cut -d ' ' -f 1 "$t/$stage.requests" > "$t/$stage.request-keys"
+    awk '$1 == "executed" {print $4}' "$t/$stage.report" > "$t/$stage.executed-keys"
+    cmp "$t/$stage.request-keys" "$t/$stage.executed-keys"
+    awk '$1 == "executed" {print $2, $3}' "$t/$stage.report" | sort > "$t/$stage.executed"
+    awk '$1 == "executed" || $1 == "hit" {print $2, $3}' "$t/$stage.report" | sort > "$t/$stage.actions"
+    awk '$1 == "hit" {print $2, $3, $4}' "$t/$stage.report" | sort > "$t/$stage.hit-keys"
+    ! grep -Eq '^(failed|skipped|rejected) ' "$t/$stage.report" || die "$stage has failed actions"
+}
+
+# Scratch's absolute path is part of every action key and can appear in
+# non-distribution artifacts. Keep that path fixed, not its contents:
+# every cold execution recreates scratch/action before running.
+scratch=$t/scratch
+for generation in 1 2; do
+    start
+    stage=generation-$generation
+    store=$t/S$generation index=$t/I$generation
+    case "$generation" in
+        1) engine=$engine0;;
+        2) engine=$t/generation-1.out/build-cli/hlab-build/hlab-build;;
+    esac
+    create_store "$engine"
+    build content-addressed-store:header
+    [ -s "$t/$stage.executed" ] && [ ! -s "$t/$stage.hit-keys" ] ||
+        die "$stage was not all executions"
+    test -x "$t/$stage.out/build-cli/hlab-build/hlab-build"
+    pass "engine $generation restored: $(wc -l < "$t/$stage.executed") executions, no hits"
+done
+cmp "$t/generation-1.actions" "$t/generation-2.actions"
+engine1=$t/generation-1.out/build-cli/hlab-build/hlab-build
+engine2=$t/generation-2.out/build-cli/hlab-build/hlab-build
+
+inventory() (
+    cd "$1"
+    find . -printf '%y %P\n' | sort
+)
+compare_outputs() (
+    left=$1 right=$2 mode=$3
+    inventory "$left" > "$t/$mode.left"
+    inventory "$right" > "$t/$mode.right"
+    diff -u "$t/$mode.left" "$t/$mode.right"
+    awk '$1 != "d" && $1 != "f" {exit 1}' "$t/$mode.left"
+    files=0 normalized=0
+    sed -n 's/^f //p' "$t/$mode.left" > "$t/$mode.files"
+    while IFS= read -r file; do
+        files=$((files + 1))
+        if test -x "$left/$file"; then
+            test -x "$right/$file" || die "lost executable flag: $file"
+        else
+            test ! -x "$right/$file" || die "unexpected executable flag: $file"
+        fi
+        if cmp -s "$left/$file" "$right/$file"; then
+            printf 'identical %s\n' "$file"
+            continue
+        fi
+        case "$mode:$file" in
+            cold:content-addressed-store/test/stdout)
+                # libtest is run with --test-threads=1; do not reorder its lines.
+                pattern='^(test result: ok\. .*; finished in )[0-9]+\.[0-9]+s$'
+                for side in left right; do
+                    case "$side" in left) src=$left;; right) src=$right;; esac
+                    test "$(grep -Ec "$pattern" "$src/$file")" -eq 1 ||
+                        die "expected one libtest duration in $src/$file"
+                    sed -E "s/$pattern/\\1<DURATION>/" "$src/$file" > "$t/$mode.$side.normalized"
+                done
+                diff -u "$t/$mode.left.normalized" "$t/$mode.right.normalized" >&2 ||
+                    die "$file differs beyond the libtest duration"
+                printf 'duration only %s\n' "$file"
+                normalized=$((normalized + 1));;
+            header-comment:content-addressed-store/header/hlab-cas.h)
+                printf 'edited source export %s\n' "$file";;
+            *) die "unexpected bytes: $left/$file and $right/$file";;
+        esac
+    done < "$t/$mode.files"
+    printf '%s files compared; %s normalized\n' "$files" "$normalized"
+)
+
+start
+for dir in "${engine1%/*}" "${engine2%/*}"; do
+    test "$(find "$dir" -mindepth 1 -maxdepth 1 -type f -printf '%f\n' | sort)" = \
+        "$(printf '%s\n' hlab-build hlab-build-real ld-linux-x86-64.so.2 libc.so.6 libm.so.6)" ||
+        die "unexpected distribution files in $dir"
+done
+compare_outputs "$t/generation-1.out" "$t/generation-2.out" cold > "$t/cold.comparison"
+grep -v '^identical ' "$t/cold.comparison"
+pass 'cold restorations agree, including all five distribution files byte for byte'
+
+# The acceptance verifier itself uses git archive HEAD. Give it a checkout of
+# the pinned revision without any ignored files from the original checkout.
+start
+logged "$t/verification-checkout.log" git clone --quiet --shared --no-checkout -- "$repo" "$t/verifier"
+logged "$t/verification-checkout.log" git -C "$t/verifier" checkout --quiet --detach "$revision"
+pass 'verification checkout at the archived revision'
+
+start
+logged "$t/build-suite.log" "$t/verifier/system/build-cli/tests/verify.sh" "$engine1" "$run" "$t/suites"
+pass 'build suite with restored engine 1 (acceptance with the engine it rebuilds)'
+start
+logged "$t/store-suite.log" "$t/verifier/foundation/content-addressed-store/tests/verify.sh" \
+    "$engine1" "$run" "$t/suites"
+pass 'store suite with restored engine 1'
+start
+logged "$t/vectors.log" "$ws/system/build-engine/tests/vectors/check.sh" "$engine1" "$t/suites"
+pass 'action vectors with restored engine 1'
+
+observed_processes() {
+    # Count the actual first-level launcher and test executables. Zig, the ELF
+    # loader and other subprocesses underneath a launcher do not count twice.
+    # Match the pathname argument to execve, not an occurrence in argv.
+    perl -ne '
+        BEGIN { ($run, $scratch) = splice @ARGV, 0, 2 }
+        if (/execve\("((?:[^"\\]|\\.)*)",/) {
+            $p = $1;
+            $p =~ s/\\(?:([0-7]{1,3})|(.))/defined($1) ? chr(oct($1)) : $2/eg;
+            print "ocaml\n" if $p eq "$run/ocaml/run.sh";
+            print "rust\n" if $p eq "$run/rust/run.sh";
+            print "c\n" if $p eq "$run/zig/c-run.sh";
+            print "test\n" if $p eq "$scratch/action/test";
+        }
+    ' "$run" "$scratch" "$t/$stage.syscalls" > "$t/$stage.processes"
+
+    # A test run is its own process; the engine archive launches ocamlopt and
+    # then the archiver, through the same launcher, in one action request.
+    awk '
+        NR == FNR { if ($1 == "executed") label[$4] = $2; next }
+        $2 == "test-run" {print "test"; next}
+        $2 == "c-test-compile" {print "c"; next}
+        $2 ~ /^ocaml-/ {
+            print "ocaml";
+            if ($2 == "ocaml-archive" && label[$1] == "build-engine:library") print "ocaml";
+            next
+        }
+        $2 == "test-compile" || $2 == "rustc-lib" || $2 == "rustc-staticlib" || $2 == "rustc-bin" {
+            print "rust"; next
+        }
+        {exit 1}
+    ' "$t/$stage.report" "$t/$stage.requests" > "$t/$stage.expected-processes"
+    diff -u "$t/$stage.expected-processes" "$t/$stage.processes"
+    printf 'Processes observed: %s (%s requests)\n' \
+        "$(wc -l < "$t/$stage.processes")" "$(wc -l < "$t/$stage.requests")"
+}
+
+publication_links() {
+    grep -E 'link(at)?\(.*"/[^"]*/objects/' "$t/$stage.syscalls" > "$t/$stage.publications" || test "$?" -eq 1
+}
+
+start
+stage=warm engine=$engine2
+object_list "$store" > "$t/warm.objects-before"
+build content-addressed-store:header
+observed_processes
+cmp "$t/generation-2.actions" "$t/warm.actions"
+test ! -s "$t/warm.executed"
+compare_outputs "$t/generation-2.out" "$t/warm.out" warm > "$t/warm.comparison"
+object_list "$store" > "$t/warm.objects-after"
+diff -u "$t/warm.objects-before" "$t/warm.objects-after"
+# Object counts alone miss deduplicated writes. Catch those by tracing the
+# store's publication link, distinguishing the requested raw source export.
+header_id=$(awk '$1 == "output" && $2 == "content-addressed-store:header" && $3 == "hlab-cas.h" {
+    sub(/^.*b3:/, "", $4); print $4
+}' "$t/warm.report")
+test "${#header_id}" -eq 64
+publication_links
+if [ -s "$t/warm.publications" ]; then
+    test "$(wc -l < "$t/warm.publications")" -eq 1 &&
+        grep -Eq "/objects/blob/[0-9a-f]{2}/b3:$header_id\".*= -1 EEXIST" "$t/warm.publications" ||
+        die 'warm build published more than the expected source export'
+    echo 'NOTE warm restoration attempted to republish the requested header export (deduplicated)'
+fi
+pass "engine 2 warm: all hits, identical restoration, $(wc -l < "$t/warm.objects-after") objects unchanged"
+
+start
+stage=warm-no-source-export
+build
+observed_processes
+cmp "$t/warm.actions" "$t/$stage.actions"
+test ! -s "$t/$stage.executed"
+publication_links
+test ! -s "$t/$stage.publications" || die 'warm action inputs were republished'
+pass 'same warm action graph without requesting the raw header export: no publication attempts'
+
+start
+stage=store-product
+run_build --product content-addressed-store
+observed_processes
+test ! -s "$t/$stage.executed"
+compare_outputs "$t/generation-2.out/content-addressed-store" \
+    "$t/$stage.out/content-addressed-store" store-product > "$t/$stage.comparison"
+pass 'the explicit store targets cover the complete store product'
+
+expected_actions() {
+    case "$1" in
+        test-source) cat <<'EOF'
+content-addressed-store:test compile
+content-addressed-store:test run
+EOF
+            ;;
+        manifest-comment) ;;
+        interface) cat <<'EOF'
+build-cli:hlab-build link
+build-cli:hlab-build ml-arguments
+build-cli:hlab-build ml-cli
+build-engine:boundary link
+build-engine:boundary ml-boundary
+build-engine:boundary run
+build-engine:library archive
+build-engine:library discover
+build-engine:library ml-18
+build-engine:library mli-19
+build-rules-c:library ml-0
+build-rules-c:library mli-1
+build-rules-ocaml:library ml-0
+build-rules-ocaml:library mli-1
+build-rules-rust:library ml-0
+build-rules-rust:library mli-1
+EOF
+            ;;
+        header-comment) cat <<'EOF'
+build-engine:boundary stub-0
+build-engine:library stub-0
+build-engine:library stub-1
+content-addressed-store:caller compile
+EOF
+            ;;
+        header-semantic) cat <<'EOF'
+build-cli:hlab-build link
+build-engine:boundary link
+build-engine:boundary run
+build-engine:boundary stub-0
+build-engine:library archive
+build-engine:library stub-0
+build-engine:library stub-1
+content-addressed-store:caller compile
+content-addressed-store:caller run
+EOF
+            ;;
+    esac
+}
+
+stub_outputs() (
+    # Read the refs of the three internal stub objects from their single-output
+    # index entries (format in system/build-engine/docs/formats.md).
+    report=$1 entry_root=$2
+    awk '$2 ~ /^build-engine:(boundary|library)$/ && $3 ~ /^stub-/ {print $2, $3, $4}' "$report" | sort |
+        while read -r label action key; do
+            ref=$(perl -e '
+                use strict; use warnings;
+                binmode STDIN;
+                my $entry = do { local $/; <STDIN> };
+                my ($magic, $key, $count, $n) = unpack("a6 H64 V V", $entry);
+                die "invalid stub index entry" unless $magic eq "HBLD\x04\x01" && $key eq $ARGV[0]
+                    && $count == 1 && length($entry) == 121 + $n;
+                my ($name, $exec, $kind, $size, $algo, $id) =
+                    unpack("x46 a$n C C Q< C H64", $entry);
+                die "not a stub object" unless $name =~ /^c-stub-.*\.o$/ && !$exec && $kind == 1 && $algo == 1;
+                print "$name blob,$size,b3:$id";
+            ' "$key" < "$entry_root/entries/$(printf '%.2s' "$key")/$key")
+            printf '%s %s %s\n' "$label" "$action" "$ref"
+        done
+)
+
+awk '$1 == "executed" {print $2, $3, $4}' "$t/generation-2.report" | sort > "$t/baseline.keys"
+stub_outputs "$t/generation-2.report" "$t/I2" > "$t/baseline.stubs"
+test "$(wc -l < "$t/baseline.stubs")" -eq 3
+for stage in test-source manifest-comment interface header-comment header-semantic; do
+    start
+    mkdir "$t/$stage"
+    ws=$t/$stage/workspace
+    archive_into "$ws"
+    store=$t/$stage/store index=$t/$stage/index
+    cp -a --reflink=auto "$t/S2" "$store"
+    cp -a --reflink=auto "$t/I2" "$index"
+    header=foundation/content-addressed-store/include/hlab-cas.h
+    case "$stage" in
+        test-source)
+            changed=foundation/content-addressed-store/tests/unit.rs
+            sed -i 's/let expected = hash(\&data);/let expected = std::hint::black_box(hash(\&data));/' "$ws/$changed";;
+        manifest-comment)
+            changed=system/build-lang/build.sexp
+            printf '\n; Handoff replay: no declaration changes.\n' >> "$ws/$changed";;
+        interface)
+            # Expose an already implemented value, so only the MLI is edited.
+            changed=system/build-engine/src/files_rules.mli
+            printf '\nval schemas : Declaration.schema list\n' >> "$ws/$changed";;
+        header-comment)
+            changed=$header
+            printf '\n/* Handoff replay: unchanged C semantics. */\n' >> "$ws/$changed";;
+        header-semantic)
+            changed=$header
+            # Force generated code to perform a volatile read while retaining
+            # the version that the Rust library and the tests require.
+            sed -i 's/^#define HLAB_CAS_ABI_VERSION 3u$/#define HLAB_CAS_ABI_VERSION ((const volatile uint32_t){3u})/' \
+                "$ws/$changed";;
+    esac
+    ! cmp -s "$seed_workspace/$changed" "$ws/$changed" || die "$stage did not change $changed"
+    build content-addressed-store:header
+    expected_actions "$stage" | sort > "$t/$stage.expected"
+    for kind in expected executed; do
+        printf '%s %s (%s):\n' "$stage" "$kind" "$(wc -l < "$t/$stage.$kind")"
+        sed 's/^/  /' "$t/$stage.$kind"
+    done
+    diff -u "$t/$stage.expected" "$t/$stage.executed"
+    observed_processes
+    cmp "$t/generation-2.actions" "$t/$stage.actions"
+    test -z "$(comm -23 "$t/$stage.hit-keys" "$t/baseline.keys")" || die "$stage used unexpected hit keys"
+    case "$stage" in
+        interface)
+            name=build-engine/library/files_rules.cmi
+            ! cmp -s "$t/generation-2.out/$name" "$t/$stage.out/$name" || die 'interface output did not change';;
+        header-comment)
+            stub_outputs "$t/$stage.report" "$index" > "$t/$stage.stubs"
+            diff -u "$t/baseline.stubs" "$t/$stage.stubs"
+            compare_outputs "$t/generation-2.out" "$t/$stage.out" header-comment > "$t/$stage.comparison"
+            echo 'All three stub object refs unchanged; archive and native links hit';;
+        header-semantic)
+            stub_outputs "$t/$stage.report" "$index" > "$t/$stage.stubs"
+            for name in c-stub-ownership.o c-stub-platform_stubs.o; do
+                grep " $name " "$t/baseline.stubs" > "$t/baseline.$name"
+                grep " $name " "$t/$stage.stubs" > "$t/$stage.$name"
+                cmp "$t/baseline.$name" "$t/$stage.$name"
+            done
+            ! cmp -s "$t/baseline.stubs" "$t/$stage.stubs" || die 'store stub ref did not change'
+            echo 'Store stub ref changed; the other two stub refs stayed unchanged';;
+    esac
+    pass "$stage invalidation matches the expected subgraph"
+done
+
+status > "$t/after"
+cmp "$t/before" "$t/after"
+test "$(git -C "$repo" rev-parse HEAD)" = "$revision" || die 'HEAD changed during the replay'
+echo 'PASS handoff replay: three generations, restored suites, warm verification and four targeted changes (five variants)'
+}
