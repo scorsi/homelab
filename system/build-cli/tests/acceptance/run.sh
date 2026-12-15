@@ -1493,6 +1493,13 @@ case_exports() {
     old_header=$(ref_of original "$header_label" hlab-cas.h)
     check 'reported reference matches an independent hash' test "$old_header" = \
         "blob,$(wc -c < "$header"),$("$store_tool" hash-blob < "$header")"
+    # A store that cannot accept new files proves the warm restoration publishes nothing.
+    chmod -R a-w "$c/store/objects" "$c/store/tmp"
+    build readonly-store "$header_label"
+    chmod -R u+w "$c/store/objects" "$c/store/tmp"
+    check 'warm header restoration does not republish the export' status readonly-store 0
+    check 'warm header restoration is byte-identical' same \
+        "$header" "$c/readonly-store.outdir/content-addressed-store/header/hlab-cas.h"
 
     mv "$c/catalog" "$c/ws/toolchains.sexp"
     mv "$c/config-with-rust" "$c/config"

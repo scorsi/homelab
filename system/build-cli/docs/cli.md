@@ -112,7 +112,7 @@ are not.
    dependent targets; independent targets continue. Already validated action results remain reusable. An invalidated
    attempt (`inputs-changed`, `watch-coverage-lost`) stops the build at once and publishes nothing
    for that attempt.
-4. If every covered target succeeded, publish any requested source exports and materialize the
+4. If every covered target succeeded, publish any requested source export the store lacks, then materialize the
    requested targets' exported outputs into `--out`. Internal outputs, such as a Rust test
    executable, are not restored there.
 

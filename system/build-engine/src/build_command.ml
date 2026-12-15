@@ -9,9 +9,14 @@ let publish_source store ((input : Inputs.t), expected) =
 
 let restore ~check store out labels results =
   let requested = List.sort_uniq String.compare labels |> List.map (fun label -> label, Map.find label results) in
+  (* A source export is published only when the store lacks it: restoring a
+     warm result must not republish an input. *)
   List.iter (fun (_, exports) ->
       List.iter (fun ({artifact; source} : Plan.binding) ->
-          Option.iter (fun input -> publish_source store (input, Artifact.reference artifact)) source) exports)
+          let reference = Artifact.reference artifact in
+          Option.iter (fun input ->
+              if not (Store.call (fun () -> Store.contains store reference)) then
+                publish_source store (input, reference)) source) exports)
     requested;
   check ();
   Unix.mkdir out 0o700;
