@@ -17,6 +17,8 @@ let prospective p =
 let resolve code p =
   try prospective p with Unix.Unix_error (err, _, _) -> fail code "%s: %s" p (Unix.error_message err)
 
+let must_be_new p = if Option.is_some (stat_opt p) then fail "usage" "%s already exists" p
+
 let contains parent child =
   child = parent || String.starts_with ~prefix:(if parent = "/" then "/" else parent ^ "/") child
 

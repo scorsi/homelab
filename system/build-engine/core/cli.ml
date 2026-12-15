@@ -10,10 +10,14 @@ let run_configured args get =
   let root key = Discovery.graph_io (fun () -> Unix.realpath (get key)) in
   match args.command with
   | Store_create -> assert false
-  | Build -> Build_command.run registry backends args cfg (root "workspace") get
+  | Build ->
+      Build_command.run ?product:(Map.find_opt "product" args.options)
+        ~declarations:(Map.find_opt "declarations" args.options) ~labels:args.labels ~faults:args.faults
+        ~store:(get "store") ~index:(get "index") ~scratch:(get "scratch") ~trace:(get "trace") ~out:(get "out")
+        registry backends cfg (root "workspace")
   | Evaluate ->
       let dir = root "workspace" and emit = get "emit" in
-      must_be_new emit;
+      Build_paths.must_be_new emit;
       let declarations = Discovery.evaluate registry cfg dir (Discovery.scan ~discover_manifests:true dir) in
       ignore (Graph.index declarations);
       (match Declaration.encode_bundle declarations with
@@ -23,7 +27,7 @@ let run_configured args get =
   | Plan ->
       let dir = root "workspace" and emit = get "emit-actions" in
       let scratch_root = Build_paths.resolve "usage" (get "scratch") in
-      must_be_new emit;
+      Build_paths.must_be_new emit;
       Plan.with_inputs ?product:(Map.find_opt "product" args.options)
         registry backends cfg dir (Map.find_opt "declarations" args.options) args.labels
         (fun ~check ~labels:_ tools graph nodes ->

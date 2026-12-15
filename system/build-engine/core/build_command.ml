@@ -1,5 +1,6 @@
 open Common
-open Arguments
+
+type fault = Watch_loss of int | Index_kill of string * int
 
 let publish_source store ((input : Inputs.t), expected) =
   let published = Store.call (fun () -> Store.put_file store input.full) in
@@ -122,21 +123,19 @@ let run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~faults nodes =
   List.iter visit nodes;
   if !failed then None else (check (); Some !results)
 
-let run registry backends args cfg root get =
-  let external_path option = Build_paths.build_path root (get option) in
-  let store_dir = external_path "store" and index_dir = external_path "index" in
-  let scratch_dir = Build_paths.resolve "usage" (get "scratch") in
-  let trace = external_path "trace" and out = external_path "out" in
+let run ?product ~declarations ~labels ~faults ~store ~index ~scratch ~trace ~out registry backends cfg root =
+  let external_path = Build_paths.build_path root in
+  let store_dir = external_path store and index_dir = external_path index in
+  let scratch_dir = Build_paths.resolve "usage" scratch in
+  let trace = external_path trace and out = external_path out in
   let protected = ["--workspace", root; "--store", store_dir; "--index", index_dir; "--out", out] in
   let check_paths code () = Build_paths.check_scratch code scratch_dir protected trace in
   check_paths "usage" ();
-  must_be_new out;
-  let declarations = Map.find_opt "declarations" args.options in
-  let product = Map.find_opt "product" args.options in
+  Build_paths.must_be_new out;
   Scratch.with_directory ~check_paths:(check_paths "execution") scratch_dir (fun scratch ->
-      Plan.with_inputs ?product registry backends cfg root declarations args.labels (fun ~check ~labels tools _ nodes ->
+      Plan.with_inputs ?product registry backends cfg root declarations labels (fun ~check ~labels tools _ nodes ->
           Store.call (fun () -> Store.with_store store_dir (fun store ->
               let index = Index.open_index index_dir in
-              match run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~faults:args.faults nodes with
+              match run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~faults nodes with
               | None -> 1
               | Some results -> restore ~check store out labels results; 0))))

@@ -56,7 +56,7 @@ EOF
         c_rules.mli c_rules.ml ocaml_rules.mli ocaml_rules.ml \
         "$store_lib" -cclib -lunwind -cclib -lutil -cclib -lrt \
         -cclib -pthread -cclib -lm -cclib -ldl \
-        arguments.ml plan.ml build_command.ml cli.ml \
+        plan.ml build_command.ml arguments.ml cli.ml \
         -ccopt "$(shell_quote "-L$runtime")" -ccopt "$(shell_quote "-Wl,-rpath,$runtime")" \
         -ccopt "$(shell_quote "-Wl,--dynamic-linker,$runtime/${GLIBC_LOADER##*/}")"
     printf 'Build engine: %s/hlab-build\n' "$out"

@@ -1,18 +1,16 @@
 open Common
 
 type command = Build | Evaluate | Plan | Affected | Store_create
-type fault = Watch_loss of int | Index_kill of string * int
 type args = {
   command : command;
   options : string Map.t;
   labels : string list;
   assumptions : Action.file list Map.t;
   reports : Cas_ref.blob Map.t Map.t;
-  faults : fault list;
+  faults : Build_command.fault list;
 }
 
 let usage text = fail "usage" "%s" text
-let must_be_new p = if Option.is_some (stat_opt p) then usage (p ^ " already exists")
 
 let parse argv =
   let command, required, optional, args = match argv with
@@ -30,10 +28,10 @@ let parse argv =
   in
   let fault s =
     match String.split_on_char '=' s with
-    | ["watch-loss-after-request"; n] -> Watch_loss (count n)
+    | ["watch-loss-after-request"; n] -> Build_command.Watch_loss (count n)
     | ["index-kill"; spec] ->
         (match String.split_on_char ':' spec with
-         | [("written" | "synced" | "renamed") as step; n] -> Index_kill (step, count n)
+         | [("written" | "synced" | "renamed") as step; n] -> Build_command.Index_kill (step, count n)
          | _ -> usage "invalid index fault")
     | _ -> usage "unknown test fault"
   in

@@ -73,7 +73,7 @@ case "$mode" in
             config.ml toolchain_catalog.ml discovery.ml glob.ml inputs.ml \
             graph.ml index.mli index.ml watch.ml toolchain.ml build_paths.ml scratch.ml execution.mli execution.ml \
             c_rules.mli c_rules.ml ocaml_rules.mli ocaml_rules.ml \
-            arguments.ml plan.ml build_command.ml \
+            plan.ml build_command.ml \
             "$store_lib" -cclib -lunwind -cclib -lutil -cclib -lrt \
             -cclib -pthread -cclib -lm -cclib -ldl
         cp "$here/tests/boundary.ml" .
