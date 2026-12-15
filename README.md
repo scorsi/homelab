@@ -6,7 +6,9 @@ foundations up to the applications its owner uses every day. It succeeds the
 
 **Status: build and storage foundations.** The [build tool](./system/build-cli/README.md)
 interprets build declarations, executes actions and reuses validated results from the
-[content-addressed store](./foundation/content-addressed-store/README.md).
+[content-addressed store](./foundation/content-addressed-store/README.md). The first
+`hlab-build` from the bootstrap rebuilds both products, itself included, and the restored
+engine rebuilds them again ([handoff replay](./bootstrap/README.md#replay-the-engine-handoff)).
 Decisions live on `adr`, documentation on `docs`, and acceptance evidence on `milestones`.
 
 The [bootstrap](./bootstrap/README.md#build-the-bootstrap-chain) builds the first `hlab-build`.
