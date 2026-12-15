@@ -7,18 +7,23 @@ need() {
     done
 }
 
-setup() {
+setup_run() {
     need sh dirname realpath mkdir mktemp curl sha256sum mv rm cp cat chmod
-    base=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
     [ -n "$1" ] || die "work directory is required"
     work=$(realpath -m -- "$1")
-    case "$work/" in "${base%/*}/"*) die "work directory must be outside the checkout";; esac
+    case "$work/" in "$2/"*) die "work directory must be outside the checkout";; esac
     umask 077
     mkdir -p -- "$work"
     # Used by the entry points after sourcing this file.
     # shellcheck disable=SC2034
     run=$(mktemp -d -- "$work/run.XXXXXXXX")
     export LC_ALL=C
+}
+
+setup() {
+    need dirname
+    base=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
+    setup_run "$1" "${base%/*}"
 }
 
 select_pin() {
