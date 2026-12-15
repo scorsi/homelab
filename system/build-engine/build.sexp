@@ -13,7 +13,7 @@
   #:c-stubs (list (glob "src/*_stubs.c"))
   #:c-flags c-flags
   #:stdlib-libraries '("unix")
-  #:srcs (list (glob "src/*.ml*"))
+  #:srcs (list (glob "src/*.ml") (glob "src/*.mli"))
   #:flags '()
   #:links '("build-lang:library" "content-addressed-store:header"))
 

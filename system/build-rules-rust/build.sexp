@@ -8,7 +8,7 @@
   #:platform "x86_64-unknown-linux-gnu"
   #:archive "build_rules_rust"
   #:stdlib-libraries '()
-  #:srcs (list (glob "src/*.ml*"))
+  #:srcs (list (glob "src/*.ml") (glob "src/*.mli"))
   #:c-stubs '()
   #:c-flags '()
   #:flags '()

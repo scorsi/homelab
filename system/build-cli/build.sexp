@@ -7,7 +7,7 @@
   #:platform "x86_64-unknown-linux-gnu"
   #:output "hlab-build"
   #:distribution 'relocatable
-  #:srcs (list (glob "src/*.ml*"))
+  #:srcs (list (glob "src/*.ml") (glob "src/*.mli"))
   #:flags '()
   #:links '("build-lang:library" "build-engine:library" "build-rules-rust:library" "build-rules-ocaml:library"
             "build-rules-c:library" "content-addressed-store:archive")

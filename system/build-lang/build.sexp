@@ -10,7 +10,7 @@
   #:platform target-platform
   #:archive "build_lang"
   #:stdlib-libraries '()
-  #:srcs (list (glob "src/*.ml*"))
+  #:srcs (list (glob "src/*.ml") (glob "src/*.mli"))
   #:c-stubs '()
   #:c-flags '()
   #:flags '()
