@@ -52,8 +52,14 @@ caller against `libcontent_addressed_store.a`.
 
 ## Link a C or OCaml caller
 
-Compile the caller or OCaml stubs against `include/hlab-cas.h`. Link those objects first,
-then the store's archive and the system libraries. With an absolute `$caller_object`:
+`build.sexp` exports two public aliases for the C ABI: `content-addressed-store:archive`
+provides `libcontent_addressed_store.a`, a C ABI static archive, and
+`content-addressed-store:header` provides `hlab-cas.h`, a C header. Consumers built by
+`hlab-build` declare the aliases they need and use the mounted artifacts, not paths into
+this checkout. The header target needs no toolchain or action.
+
+For a manual build, compile the caller or OCaml stubs against `include/hlab-cas.h`. Link
+those objects first, then the store's archive and the system libraries. With an absolute `$caller_object`:
 
 ```sh
 GLIBC_RUNTIME_DIR=$run/glibc-runtime

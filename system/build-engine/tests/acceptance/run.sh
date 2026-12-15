@@ -1431,6 +1431,87 @@ case_language() {
     evaluation_fails b evaluation-invalid
 }
 
+case_exports() {
+    start exports store
+    header=$(store_dir)/include/hlab-cas.h
+    manifest=$(store_dir)/build.sexp
+    header_label=content-addressed-store:header
+    archive_label=content-addressed-store:build
+    mv "$c/ws/toolchains.sexp" "$c/catalog"
+    mv "$c/config" "$c/config-with-rust"
+    sed '/^toolchain-root /d' "$c/config-with-rust" > "$c/config"
+    engine header-plan plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --emit-actions "$c/header.actions" "$header_label"
+    check 'header plan needs neither catalog nor toolchain root' status header-plan 0
+    check 'header plan emits no actions' test -z "$(find "$c/header.actions" -mindepth 1 -print)"
+    check 'planning does not publish the header' test ! -e "$(input_object "$header")"
+    build original "$header_label"
+    check 'header builds without any toolchain' status original 0
+    check 'header builds without actions' nreq original 0
+    check 'header is restored byte-identically as data' same \
+        "$header" "$c/original.outdir/content-addressed-store/header/hlab-cas.h"
+    check 'header export is published under its blob reference' test -f "$(input_object "$header")"
+    old_header=$(ref_of original "$header_label" hlab-cas.h)
+    check 'reported reference matches an independent hash' test "$old_header" = \
+        "blob,$(wc -c < "$header"),$("$store_tool" hash-blob < "$header")"
+
+    mv "$c/catalog" "$c/ws/toolchains.sexp"
+    mv "$c/config-with-rust" "$c/config"
+    engine archive-before plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --emit-actions "$c/archive-before.actions" "$archive_label"
+    check 'archive plan succeeds before the header edit' status archive-before 0
+    # Change one byte, without changing its size.
+    sed -i 's/^#define HLAB_CAS_ABI_VERSION 3u$/#define HLAB_CAS_ABI_VERSION 4u/' "$header"
+    build edited "$header_label"
+    check 'edited header is restored without any request' status edited 0
+    check 'edited header makes no execution request' nreq edited 0
+    check 'edited header is restored byte-identically' same \
+        "$header" "$c/edited.outdir/content-addressed-store/header/hlab-cas.h"
+    new_header=$(ref_of edited "$header_label" hlab-cas.h)
+    check 'one changed byte changes the header reference' sh -c '[ -n "$1" ] && [ "$1" != "$2" ]' sh \
+        "$new_header" "$old_header"
+    engine archive-after plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --emit-actions "$c/archive-after.actions" "$archive_label"
+    check 'archive plan succeeds after the header edit' status archive-after 0
+    check 'header edit does not affect the archive key' test \
+        "$(key archive-before action "$archive_label")" = "$(key archive-after action "$archive_label")"
+    check 'header edit leaves the archive action bytes identical' same \
+        "$c/archive-before.actions/content-addressed-store/build/compile.action" \
+        "$c/archive-after.actions/content-addressed-store/build/compile.action"
+
+    consumer=$c/ws/system/header-consumer
+    mkdir -p "$consumer"
+    printf 'fn main() {}\n' > "$consumer/main.rs"
+    cat > "$consumer/build.sexp" <<'EOF'
+(build-language 2)
+(project "header-consumer" #:product "header-consumer")
+(rust-binary "main" #:visibility 'project #:toolchain 'rust #:platform "x86_64-unknown-linux-gnu"
+  #:edition "2024" #:features '() #:cfgs '() #:optimize "0" #:crate "header_consumer" #:flags '()
+  #:root "main.rs" #:srcs '("main.rs") #:links '("content-addressed-store:header") #:output "main")
+EOF
+    engine incompatible plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --emit-actions "$c/incompatible.actions" header-consumer:main
+    check 'Rust cannot consume a C header' status incompatible 1
+    check 'the alias reached the Rust kind check' grep -qxF \
+        'error graph header-consumer:main: (bin) cannot link content-addressed-store:header: incompatible artifact hlab-cas.h' \
+        "$c/incompatible.err"
+    sed -i '/^(alias "header" /d' "$manifest"
+    engine missing-alias plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --emit-actions "$c/missing-alias.actions" header-consumer:main
+    check 'a target name alone is not a cross-project export' status missing-alias 1
+    check 'a cross-project reference must use an explicit alias' grep -qxF \
+        'error graph header-consumer:main: cross-project reference content-addressed-store:header must use an exported alias' \
+        "$c/missing-alias.err"
+    printf '\n(alias "header" #:target ":header")\n' >> "$manifest"
+    sed -i "/^(files \"header\"/,+1 s/visibility 'public/visibility 'project/" "$manifest"
+    engine private-header plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --emit-actions "$c/private-header.actions" header-consumer:main
+    check 'an alias does not widen visibility' status private-header 1
+    check 'project visibility is checked before backend compatibility' grep -qxF \
+        'error graph header-consumer:main: dependency content-addressed-store:header has project visibility' \
+        "$c/private-header.err"
+}
+
 # ---------------------------------------------------------------- format vectors
 case_vectors() {
     case=vectors
@@ -1653,7 +1734,7 @@ case_catalog_errors() {
     done
 }
 
-all='vectors store store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors'
+all='vectors store exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in

@@ -1,6 +1,13 @@
 (build-language 2)
 (project "content-addressed-store" #:product "content-addressed-store")
 (alias "archive" #:target ":build")
+(alias "header" #:target ":header")
+
+(files "header"
+  #:visibility 'public
+  #:kind 'c-header
+  #:role "content_addressed_store"
+  #:srcs '("include/hlab-cas.h"))
 
 (rust-library "lib"
   #:visibility 'project
