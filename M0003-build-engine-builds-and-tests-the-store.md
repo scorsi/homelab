@@ -114,3 +114,35 @@ None identified against the applicable decisions.
 - Linux x86_64 only.
 
 ## Review
+
+## Later evidence (2026-12-15)
+
+Recorded after closure, at `main` revision `e1bca15`. It does not change the criteria, scope or
+evidence above, which apply to their own revisions. The decisions cited there as
+`BUILD-ENGINE-ADR-0001` to `-0003` are now `BUILD-ADR-0001` to `-0003` (see the register on the
+`adr` branch). Paths are those of `e1bca15`.
+
+- The known limitation "the build engine cannot rebuild itself" no longer holds at this
+  revision: the build product (`system/build-{lang,engine,rules-rust,rules-ocaml,rules-c,cli}`)
+  has OCaml, Rust and C rules, and the bootstrap's first `hlab-build` rebuilds it from the
+  repository's build files.
+- An independent reviewer replayed `bootstrap/tests/handoff-replay.sh` from a fresh clone, with
+  pinned toolchains fetched without a cache, on `shosai` (NixOS 26.05, Linux 6.18.66 x86_64).
+  Exit status 0 in 14 min 43 s:
+  - engine 0 built by the bootstrap on a restricted `PATH`;
+  - engine 0 built both products into a new store: 85 actions executed;
+  - the restored engine 1 rebuilt them into a second, empty store and an absent index:
+    85 actions executed, no hit;
+  - all 143 restored files, including the five-file relocatable `hlab-build` distribution,
+    were byte-identical between the two generations;
+  - with engine 1, the build verifier (rebuild and full acceptance suite) reported no failure,
+    the store verifier passed and the action vectors passed;
+  - a warm rebuild with engine 2 hit all 85 actions, with no publication attempt and the
+    store's object set unchanged;
+  - five targeted edits ran exactly the expected actions: a Rust test source (2), a build-file
+    comment (0), an OCaml interface (16), a C header comment (4) and a header change (9). An
+    extra edit chosen by the reviewer ran exactly the two predicted actions.
+- The reviewer also checked that the restored engine runs from another directory with the
+  bootstrap run hidden in a private mount namespace, and that its ELF has no `PT_INTERP`.
+- Limits: a process-level replay on one host with a fixed scratch path; a restricted `PATH`
+  and the engine are not filesystem sandboxes; no offline VM and no power-loss test.

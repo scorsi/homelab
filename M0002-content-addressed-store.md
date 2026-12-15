@@ -139,3 +139,29 @@ None identified against the applicable decisions.
 - Mutation fuzzing is bounded; no long-running coverage-guided fuzz campaign is claimed.
 
 ## Review
+
+## Later evidence (2026-12-15)
+
+Recorded after closure, at `main` revision `e1bca15`. It does not change the criteria, scope or
+evidence above, which apply to their own revisions. Paths are those of `e1bca15`.
+
+- The three coverage gaps listed under *Evidence* now have automated tests:
+  - faults injected separately at each write, file `fsync`, `link` and directory `fsync` of
+    every publication path, followed by reopening, verification and retry
+    (`foundation/content-addressed-store/tests/unit.rs`);
+  - decoder mutations, insertions and truncations against independently assembled bytes, and
+    seeded round trips (`tests/canonical.rs`);
+  - import identity under owner, group, mode, xattr, mtime and hard-link changes, special-file
+    and byte-name handling, partly in user namespaces (`tests/import.rs`, `tests/process.sh`).
+- Blob identities are checked against 35 official BLAKE3 vectors with varied streaming splits
+  (`tests/blake3-official.tsv`).
+- Opening refuses an instance without a mandatory namespace; buffer hashing at the C ABI is
+  fallible; the C ABI can create an instance (ABI version 3).
+- Platform: `shosai`, NixOS 26.05, Linux 6.18.66 x86_64, pinned toolchains fetched without a
+  cache from a fresh clone. An independent reviewer ran `bootstrap/tests/handoff-replay.sh`,
+  which runs `foundation/content-addressed-store/tests/verify.sh` with a build engine restored
+  from the store: 33 Rust tests passed, the C caller replay and an independent store
+  verification passed, and the process scenarios passed. Exit status 0.
+- Limits unchanged: injected faults and `SIGKILL` do not simulate power loss; the process,
+  documentation and source-replay scenarios are shell scripts rather than OCaml test programs
+  (HOMELAB-ADR-0005).
