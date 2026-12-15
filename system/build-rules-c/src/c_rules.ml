@@ -1,22 +1,19 @@
 open Common
 open Declaration
 
-let toolchain = field "toolchain" (Symbol Token)
+let toolchain = field "toolchain" (Symbol (Enum ["c"]))
 let platform = field "platform" (Text Token)
 let srcs = field "srcs" (Texts (Relative, Set))
 let flags = field "flags" (Texts (Enum C_abi.compile_flags, Sequence {unique = true}))
 let links = field "links" (Dependencies (Sequence {unique = true}))
 let link_flags = field "c-link-flags"
     (Texts (Enum C_abi.link_flags, Sequence {unique = true}))
-let schemas =
-  let common = [Field toolchain; Field platform; Field srcs; Field flags; Field links] in
-  [schema ~rule:"c-test" (Field link_flags :: common)]
+let schemas = [schema ~rule:"c-test" [Field toolchain; Field platform; Field srcs; Field flags; Field links; Field link_flags]]
 let get target field = Option.get (Declaration.get target field)
-let paths target = get target srcs
 
 let select target : Rule.selection =
   {toolchain = Some (get target toolchain, get target platform);
-   sources = ["c", List.map (fun path -> Path path) (paths target)]; dependencies = get target links}
+   sources = ["compile", List.map (fun path -> Path path) (get target srcs)]; dependencies = get target links}
 
 let valid_path path = Filename.extension path = ".c" && Lexical.leaf (Filename.basename (Filename.remove_extension path))
 let unique xs = List.length xs = Set.cardinal (Set.of_list xs)
@@ -30,7 +27,7 @@ let test_logs = List.map (fun name -> named name Log false) ["stderr"; "stdout"]
 let exports _ ~sources:_ = test_logs @ [test_executable]
 
 let check target ~sources ~dependencies : (unit, string) result =
-  let paths = List.assoc "c" sources in
+  let paths = List.assoc "compile" sources in
   if paths = [] then Error (rule target ^ " requires at least one source")
   else match List.find_opt (fun path -> not (valid_path path)) paths with
   | Some path -> Error ("expected a .c source with a non-empty basename: " ^ path)
@@ -59,9 +56,9 @@ let launch argv : Action.step =
 
 let file (spec : Artifact.spec) = spec, Action.File ("out" / spec.name)
 
-let test_recipe target dependencies =
+let recipe target ~libraries:_ ~sources ~dependencies ~exports:_ =
   let headers, archives = List.partition (fun (dep : Rule.dependency) -> C_abi.is_header dep.spec) dependencies in
-  let source_paths = paths target and exe = test_executable in
+  let source_paths = List.assoc "compile" sources and exe = test_executable in
   let sources = List.map (fun path -> [Action.Input_path ("work" / path)]) source_paths in
   let libraries = List.map (fun (dep : Rule.dependency) -> [Action.Input_path (Rule.mount_path dep.slot)]) archives in
   let argv = List.map literal (get target flags) @ include_arguments headers @ sources @ libraries @
@@ -79,8 +76,5 @@ let test_recipe target dependencies =
   Rule.static [compile; run]
     (List.map (fun (spec : Artifact.spec) -> Rule.Output (run.id, spec.name)) test_logs @
      [Rule.Output (compile.id, exe.name)])
-
-let recipe target ~libraries:_ ~sources:_ ~dependencies ~exports:_ =
-  test_recipe target dependencies
 
 let backend : Rule.t = {schemas; select; exports; check; recipe; forward = (fun _ _ -> false)}

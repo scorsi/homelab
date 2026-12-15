@@ -10,6 +10,6 @@
   #:srcs (list (glob "src/*.ml*"))
   #:flags '()
   #:links '("build-lang:library" "build-engine:library" "build-rules-rust:library" "build-rules-ocaml:library"
-            "content-addressed-store:archive")
+            "build-rules-c:library" "content-addressed-store:archive")
   #:stdlib-libraries '("unix")
   #:c-link-flags '("-lunwind" "-lutil" "-lrt" "-pthread" "-lm" "-ldl"))

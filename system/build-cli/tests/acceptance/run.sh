@@ -40,16 +40,17 @@ launches_word=$(shell_quote "$launches")
 printf '#!/bin/sh\necho launch >> %s\nexec %s "$@"\n' "$launches_word" "$toolchain" > "$root/launcher-a"
 printf '#!/bin/sh\n# runner b\necho launch >> %s\nexec %s "$@"\n' "$launches_word" "$toolchain" > "$root/launcher-b"
 # Observe the real launchers' calls to the base env utility without modifying
-# the installed closure. Count Zig as a separate launcher only for the C stub,
+# the installed closure. Count Zig as a separate launcher for C sources,
 # not when the Rust or OCaml compiler invokes it as a subordinate tool.
 mkdir "$root/observe"
 {
-    printf '#!/bin/sh\nzig=no stub=no\nfor arg do\n'
-    printf '    case "$arg" in %s|%s) echo launch >> %s; break;; %s) zig=yes;; work/stub.c) stub=yes;; esac\n' \
+    printf '#!/bin/sh\nzig=no stub=no caller=no\nfor arg do\n'
+    printf '    case "$arg" in %s|%s) echo launch >> %s; break;; %s) zig=yes;; work/stub.c) stub=yes;; work/tests/caller.c) caller=yes;; esac\n' \
         "$(shell_quote "$run/rust/distribution/bin/rustc")" \
         "$(shell_quote "$run/ocaml/distribution/ocamlopt.opt")" "$launches_word" \
         "$(shell_quote "$run/zig/distribution/zig")"
-    printf 'done\nif [ "$zig:$stub" = yes:yes ]; then\n    echo launch >> %s\n' "$launches_word"
+    printf 'done\nif [ "$zig:$caller" = yes:yes ]; then echo launch >> %s; fi\n' "$launches_word"
+    printf 'if [ "$zig:$stub" = yes:yes ]; then\n    echo launch >> %s\n' "$launches_word"
     if [ -n "${HLAB_ACCEPTANCE_STRACE:-}" ]; then
         case "$HLAB_ACCEPTANCE_STRACE" in /*) test -x "$HLAB_ACCEPTANCE_STRACE";; *) exit 2;; esac
         printf '    if [ ! -e %s ]; then exec %s -f -qq -e trace=%%file -s 4096 -o %s %s "$@"; fi\n' \
@@ -324,6 +325,30 @@ case_store() {
     check 'corrupt index entry: failure' status b7 1
     check 'corrupt index entry: reported as index corruption' error b7 index-corrupt
     check 'corrupt index entry: no request' nreq b7 0
+}
+
+case_c_abi() {
+    start c-abi store
+    printf 'toolchain-root c %s\n' "$run" >> "$c/config"
+    label=content-addressed-store:caller
+    build cold "$label"
+    check 'C ABI caller builds and runs without an OCaml toolchain' status cold 0
+    check 'cold: Rust archive, C compile/link and C test run' nreq cold 3
+    check 'C caller exports its executable' test -x "$c/cold.outdir/content-addressed-store/caller/test"
+    build warm "$label"
+    check 'warm: C caller reuses both actions' nreq warm 0
+
+    manifest=$(store_dir)/build.sexp
+    cp "$manifest" "$c/valid"
+    sed "/^(c-test /,\\$s/#:toolchain 'c/#:toolchain 'ocaml/" "$c/valid" > "$manifest"
+    build wrong_toolchain "$label"
+    check 'c-test rejects the OCaml toolchain during evaluation' error wrong_toolchain evaluation-invalid
+    check 'wrong toolchain: no requests' nreq wrong_toolchain 0
+
+    sed 's/^(c-test /(c-object /' "$c/valid" > "$manifest"
+    build obsolete_rule "$label"
+    check 'the old c-object rule is not registered' error obsolete_rule evaluation-prohibited
+    check 'obsolete rule: no requests' nreq obsolete_rule 0
 }
 
 case_store_create() {
@@ -2432,7 +2457,7 @@ case_read_only_toolchains() {
     check 'Rust link executed with the root mounted read-only' verb cold executed content-addressed-store:test-tool compile
 }
 
-all='vectors store exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains'
+all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in

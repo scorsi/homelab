@@ -27,7 +27,7 @@
   #:c-flags c-flags
   #:flags '()
   #:links '("build-lang:library" ":library" "build-rules-rust:library" "build-rules-ocaml:library"
-            "content-addressed-store:header" "content-addressed-store:archive")
+            "build-rules-c:library" "content-addressed-store:header" "content-addressed-store:archive")
   #:stdlib-libraries '("unix")
   #:c-link-flags '("-lunwind" "-lutil" "-lrt" "-pthread" "-lm" "-ldl")
   #:wrap-symbols '("hlab_cas_abi_version" "hlab_cas_store_create" "hlab_cas_store_open" "hlab_cas_store_close"

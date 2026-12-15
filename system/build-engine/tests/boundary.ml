@@ -878,6 +878,34 @@ let ocaml_graph manifest first edited =
           List.map (fun (id, src, files) -> id, src, List.sort String.compare files) expected);
   report "PASS OCaml compile stages select one source, interface closure and only directly referenced native CMXs"
 
+let c_abi_rule () =
+  let c = C_rules.backend in
+  let registry, _ = checked (Rule.register [c]) in
+  let target = interpret registry {|(build-language 2)
+(project "p" #:product "p")
+(c-test "caller" #:visibility 'project #:toolchain 'c #:platform "x86_64-unknown-linux-gnu"
+  #:srcs '("caller.c") #:flags '() #:links '(":header" ":archive") #:c-link-flags '())
+|} |> only_target in
+  let sources = ["compile", ["caller.c"]] in
+  assert ((c.select target).toolchain = Some ("c", "x86_64-unknown-linux-gnu"));
+  let dependency producer name kind : Rule.dependency =
+    let spec : Artifact.spec = {name; kind; role = "abi"; abi = Some "c"; executable = false} in
+    {producer; spec; relation = Direct;
+     slot = Rule.slot ~directory:"work/_outputs/abi" {producer; output = spec}} in
+  let dependencies = [
+    dependency "p:header" "api.h" Artifact.c_header;
+    dependency "p:archive" "libapi.a" Artifact.Static_archive;
+  ] in
+  assert (c.check target ~sources ~dependencies = Ok ());
+  assert (Result.is_error (c.check target ~sources
+      ~dependencies:[dependency "p:wrong" "libapi.cmxa" (Specific ("ocaml", "cmxa"))]));
+  let exports = c.exports target ~sources in
+  let actions, bindings = c.recipe target ~libraries:Map.empty ~sources ~dependencies ~exports |> static_recipe in
+  assert (List.map (fun (action : Rule.action) -> action.id, action.trace_name, action.source_paths) actions =
+          ["compile", "c-test-compile", ["caller.c"]; "run", "test-run", []]);
+  assert (bindings = [Rule.Output ("run", "stderr"); Rule.Output ("run", "stdout"); Rule.Output ("compile", "test")]);
+  report "PASS C backend selects the C toolchain and separates compile/link from test execution"
+
 let units vectors =
   List.iter (fun (glob, p, expected) ->
       assert (Glob.glob_matches (components glob) (components p) = expected))
@@ -889,6 +917,7 @@ let units vectors =
   action_key vectors;
   closed_action reference;
   catalog ();
+  c_abi_rule ();
   rust_artifacts reference;
   rust_link_order reference;
   let digest = Store.blake3 in

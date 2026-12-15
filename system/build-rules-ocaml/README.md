@@ -1,11 +1,11 @@
 # build-rules-ocaml
 
-Translates OCaml and C glue declarations into artifact specifications and action recipes.
+Translates OCaml declarations, including their C stubs, into artifact specifications and action recipes.
 
-The backends implement the [engine's rule contract](../build-engine/docs/rules.md) for
+The backend implements the [engine's rule contract](../build-engine/docs/rules.md) for
 [OCaml discovery, compilation](../build-engine/docs/rules.md#ocaml-discovery-and-compilation),
 [archives, linking and tests](../build-engine/docs/rules.md#ocaml-archives-links-and-tests),
-and [C glue compiled with `zig cc`](../build-engine/docs/rules.md#c-glue).
+and [C stubs compiled with `zig cc`](../build-engine/docs/rules.md#ocaml-c-stubs).
 
 An `ocaml-binary` must choose `#:distribution 'none` or `#:distribution 'relocatable`.
 The relocatable mode exports the named launcher, its ELF and the three pinned runtime files
