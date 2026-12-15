@@ -1,5 +1,5 @@
-(build-language 1)
-(project "staged")
+(build-language 2)
+(project "staged" #:product "staged")
 
 (rust-test "check"
   #:visibility 'project

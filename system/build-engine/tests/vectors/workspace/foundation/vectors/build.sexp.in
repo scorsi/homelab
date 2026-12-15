@@ -1,6 +1,6 @@
-(build-language 1)
+(build-language 2)
 ; Known-answer vectors for the action encoding. Keep in sync with expected.tsv.
-(project "vectors")
+(project "vectors" #:product "vectors")
 
 (rust-library "lib"
   #:visibility 'project

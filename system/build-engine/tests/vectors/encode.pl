@@ -86,7 +86,7 @@ sub disk { return tag(1) . str($_[0]); }
 
 my %source;
 for my $path ('lib.rs', 'main.rs', 'stat.rs', 'tool.sh', 'data/b.txt', 'data/deep/c.rs') {
-    $source{$path} = file("work/$path", $path eq 'tool.sh' ? 1 : 0, contents("$Bin/workspace/vectors/$path"));
+    $source{$path} = file("work/$path", $path eq 'tool.sh' ? 1 : 0, contents("$Bin/workspace/foundation/vectors/$path"));
 }
 my %dependency = (
     lib    => file('work/_outputs/vec_lib/libvec_lib.rlib', 0, 'abcd'),
@@ -130,7 +130,7 @@ for my $row (@targets) {
         action('permuted', $target, 'compile', \@steps, [reverse @env], [reverse @inputs], \@consumed, [$output]);
         action('producer', $target, 'compile', \@steps, \@env, \@inputs, \@consumed, [$output]);
     } elsif ($target eq 'lib') {
-        my $changed = contents("$Bin/workspace/vectors/lib.rs") . "// changed producer\n";
+        my $changed = contents("$Bin/workspace/foundation/vectors/lib.rs") . "// changed producer\n";
         action('producer', $target, 'compile', \@steps, \@env, [file('work/lib.rs', 0, $changed)], [], [$output]);
     }
 }

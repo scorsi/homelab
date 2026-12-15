@@ -1,5 +1,5 @@
-(build-language 1)
-(project "p")
+(build-language 2)
+(project "p" #:product "p")
 (rust-binary "app" #:visibility 'public #:toolchain 'rust
   #:platform "x86_64-unknown-linux-gnu" #:edition "2024" #:optimize "0" #:crate "app"
   #:flags null #:features null #:cfgs null #:root "main.rs" #:srcs (list "main.rs") #:links null #:output "app")

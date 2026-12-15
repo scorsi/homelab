@@ -1,5 +1,5 @@
-(build-language 1)
-(project "crate-chain")
+(build-language 2)
+(project "crate-chain" #:product "crate-chain")
 
 (rust-library "a"
   #:visibility 'project #:toolchain 'rust #:platform "x86_64-unknown-linux-gnu"

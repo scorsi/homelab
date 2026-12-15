@@ -1,8 +1,8 @@
 # Source with vectors (the fixture directory) and work (a fresh private directory) set.
 setup_vectors() {
     cp -R "$vectors/workspace" "$work/workspace"
-    mv "$work/workspace/vectors/build.sexp.in" "$work/workspace/vectors/build.sexp"
-    chmod 755 "$work/workspace/vectors/tool.sh"
+    mv "$work/workspace/foundation/vectors/build.sexp.in" "$work/workspace/foundation/vectors/build.sexp"
+    chmod 755 "$work/workspace/foundation/vectors/tool.sh"
     mkdir -p "$work/toolchain/payload/empty"
     cp "$vectors/launcher.sh" "$work/toolchain/launcher.sh"
     cp "$work/workspace/bootstrap/pins/vector/payload.sha256" "$work/toolchain/snapshot.sha256"

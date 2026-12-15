@@ -21,12 +21,12 @@ plan() {
 }
 plan base vectors:app vectors:check
 sed -i 's/(glob "stat\*\.rs") (glob "data\/\*\*")/(glob "data\/**") (glob "stat*.rs")/' \
-    "$work/workspace/vectors/build.sexp"
+    "$work/workspace/foundation/vectors/build.sexp"
 sed -i '/^environment PATH/{h;d;}; /^environment LC_ALL/G' "$work/config"
 plan permuted vectors:stat
-printf '// changed producer\n' >> "$work/workspace/vectors/lib.rs"
+printf '// changed producer\n' >> "$work/workspace/foundation/vectors/lib.rs"
 plan producer vectors:stat
-sed -i 's/"lib"/"renamed-lib"/; s/":lib"/":renamed-lib"/g' "$work/workspace/vectors/build.sexp"
+sed -i 's/"lib"/"renamed-lib"/; s/":lib"/":renamed-lib"/g' "$work/workspace/foundation/vectors/build.sexp"
 lib_target=renamed-lib plan renamed vectors:stat
 status=0
 while IFS="$(printf '\t')" read -r variant label id hex key; do

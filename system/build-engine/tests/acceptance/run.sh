@@ -377,8 +377,8 @@ case_neighbours() {
     start neighbours store
     engine e1 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/clean.bundle"
     mkdir -p "$(store_dir)/cache" "$(store_dir)/.git/build.sexp" "$c/outside" "$c/ws/mixed" "$c/ws/upper"
-    printf '(project "other")' > "$(store_dir)/build.sexp.orig"
-    printf '(project "other")' > "$(store_dir)/build.sexp~"
+    printf '(project "other" #:product "other")' > "$(store_dir)/build.sexp.orig"
+    printf '(project "other" #:product "other")' > "$(store_dir)/build.sexp~"
     printf 'not a build file' > "$(store_dir)/cache/build.sexp.bin"
     cp "$(store_dir)/build.sexp" "$(store_dir)/BUILD"
     cp "$(store_dir)/build.sexp" "$(store_dir)/Build.sexp"
@@ -399,17 +399,17 @@ case_neighbours() {
 case_manifest_name() {
     start manifest-name
     engine e1 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/empty.bundle"
-    mkdir "$c/ws/p"
+    mkdir -p "$c/ws/foundation/p"
     {
-        printf '(build-language 1)\n(project "p")\n'
+        printf '(build-language 2)\n(project "p" #:product "p")\n'
         link_target old rust-library BUILD ''
-    } > "$c/ws/p/BUILD"
+    } > "$c/ws/foundation/p/BUILD"
     engine e2 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/planted.bundle"
     check 'evaluate succeeds on an empty workspace' status e1 0
     check 'evaluate succeeds with BUILD only' status e2 0
     check 'BUILD alone adds no package' same "$c/empty.bundle" "$c/planted.bundle"
 
-    cp "$c/ws/p/BUILD" "$c/ws/p/build.sexp"
+    cp "$c/ws/foundation/p/BUILD" "$c/ws/foundation/p/build.sexp"
     engine p1 plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" --emit-actions "$c/p1.actions" p:old
     check 'BUILD can be selected as a regular input' status p1 0
     check 'target using BUILD as its source has an action' test -n "$(key p1 action p:old)"
@@ -418,8 +418,8 @@ case_manifest_name() {
 case_manifest_kind() {
     for kind in symlink directory fifo; do
         start "manifest-$kind" producer
-        mkdir "$c/ws/bad"
-        manifest=$c/ws/bad/build.sexp
+        mkdir "$c/ws/foundation/bad"
+        manifest=$c/ws/foundation/bad/build.sexp
         case "$kind" in
             symlink) ln -s ../chain/build.sexp "$manifest" ;;
             directory) mkdir "$manifest" ;;
@@ -449,13 +449,13 @@ case_producer() {
     check 'empty caches: success' status b1 0
     check 'empty caches: three requests' nreq b1 3
     check 'consumer runs' "$c/b1.outdir/chain/app/app"
-    reproduce "$c/ws/chain" gen.rs -- --edition=2024 --crate-name=chain_gen --crate-type=staticlib \
+    reproduce "$c/ws/foundation/chain" gen.rs -- --edition=2024 --crate-name=chain_gen --crate-type=staticlib \
         "--target=$target" -Copt-level=2 gen.rs -o ../out/libchain_gen.a
     check 'producer output matches an independent build' same "$c/scratch/action/out/libchain_gen.a" \
         "$c/b1.outdir/chain/gen/libchain_gen.a"
     gen_before=$(key b1 executed chain:gen)
 
-    printf '// comment\n' >> "$c/ws/chain/gen.rs"
+    printf '// comment\n' >> "$c/ws/foundation/chain/gen.rs"
     build b2 $labels
     check 'producer changed: success' status b2 0
     check 'producer changed: one request' nreq b2 1
@@ -467,19 +467,19 @@ case_producer() {
     check 'producer changed: independent target reused' verb b2 hit chain:other
 
     # A hit stores no input; the next miss stores it again before running.
-    source=$(input_object "$c/ws/chain/other.rs")
+    source=$(input_object "$c/ws/foundation/chain/other.rs")
     check 'input stored by its first execution' test -f "$source"
     rm -f "$source"
     build b2b $labels
     check 'input removed from the store: success' status b2b 0
     check 'input removed from the store: no request' nreq b2b 0
     check 'hit: no input stored' test ! -e "$source"
-    printf '// comment\n' >> "$c/ws/chain/other.rs"
+    printf '// comment\n' >> "$c/ws/foundation/chain/other.rs"
     build b2c $labels
     check 'miss after removal: success' status b2c 0
     check 'miss after removal: only the changed target runs' nreq b2c 1
     check 'miss after removal: executed' verb b2c executed chain:other
-    source=$(input_object "$c/ws/chain/other.rs")
+    source=$(input_object "$c/ws/foundation/chain/other.rs")
     check 'miss: input stored before running' test -f "$source"
 
     config "$c/config" "$root/launcher-b"
@@ -494,15 +494,15 @@ case_nested() {
     mkdir "$c/head"
     cp -R "$c/ws/." "$c/head/"
     cp -R "$here/fixtures/nested/head-overlay/." "$c/head/"
-    mv "$c/head/p/lib/sub/build.sexp.in" "$c/head/p/lib/sub/build.sexp"
+    mv "$c/head/foundation/p/lib/sub/build.sexp.in" "$c/head/foundation/p/lib/sub/build.sexp"
     engine a1 affected --config "$c/config" --base "$c/ws" --head "$c/head"
-    printf 'affected p:app\naffected p:lib\naffected sub:extra\n' > "$c/expected-affected"
-    check 'affected succeeds' status a1 0
-    check 'affected: parent target, its consumer and the new package only' same "$c/a1.out" "$c/expected-affected"
+    check 'affected rejects a nested project' status a1 1
+    check 'nested project: diagnostic names the misplaced manifest' \
+        grep -qxF 'error graph foundation/p/lib/sub/build.sexp: project sub must be at <layer>/sub' "$c/a1.err"
 
     engine e1 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/before.bundle"
     engine p1 plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" --emit-actions "$c/p1.actions" p:lib
-    printf 'pub const ADDED: u32 = 2;\n' > "$c/ws/p/lib/added.rs"
+    printf 'pub const ADDED: u32 = 2;\n' > "$c/ws/foundation/p/lib/added.rs"
     engine e2 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/after.bundle"
     engine p2 plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" --emit-actions "$c/p2.actions" p:lib
     check 'glob: same declared pattern after adding a match' same "$c/before.bundle" "$c/after.bundle"
@@ -522,14 +522,14 @@ link_target() { # NAME RULE ROOT LINKS
     printf ')\n'
 }
 link_build() { # DEP_RULE USER_RULE: a package "l" where l:user links l:dep
-    mkdir -p "$c/ws/l"
+    mkdir -p "$c/ws/foundation/l"
     {
-        printf '(build-language 1)\n(project "l")\n'
+        printf '(build-language 2)\n(project "l" #:product "l")\n'
         link_target dep "$1" dep.rs ''
         link_target user "$2" main.rs '":dep"'
-    } > "$c/ws/l/build.sexp"
-    printf 'pub fn dep() {}\n' > "$c/ws/l/dep.rs"
-    printf 'fn main() {}\n' > "$c/ws/l/main.rs"
+    } > "$c/ws/foundation/l/build.sexp"
+    printf 'pub fn dep() {}\n' > "$c/ws/foundation/l/dep.rs"
+    printf 'fn main() {}\n' > "$c/ws/foundation/l/main.rs"
 }
 case_links() {
     for pair in rust-binary:rust-binary rust-test:rust-binary rust-staticlib:rust-library \
@@ -561,7 +561,7 @@ case_crate_chain() {
     d=_outputs/c
     transitive=_outputs/_transitive
     mkdir -p "$oracle/$a" "$oracle/$b" "$oracle/$d" "$oracle/$transitive/a" "$oracle/$transitive/b"
-    cp "$c/ws/crate-chain/"*.rs "$oracle/"
+    cp "$c/ws/foundation/crate-chain/"*.rs "$oracle/"
 
     check 'independent a compiles with explicit features and cfgs' reproduce "$oracle" a.rs -- \
         --edition=2018 --crate-name=a --crate-type=rlib "--target=$target" -Copt-level=0 \
@@ -630,7 +630,7 @@ case_crate_chain() {
         line complete "action crate-chain:c compile $(key chain executed crate-chain:c)"
 
     # If a is also reached directly, the same producer/output is mounted only once.
-    sed -i 's/#:links '\''(":b"))/#:links '\''(":a" ":b"))/' "$c/ws/crate-chain/build.sexp"
+    sed -i 's/#:links '\''(":b"))/#:links '\''(":a" ":b"))/' "$c/ws/foundation/crate-chain/build.sexp"
     build shared crate-chain:c
     check 'a repeated reference to the same output is allowed' status shared 0
     check 'only c was rebuilt' nreq shared 1
@@ -638,8 +638,8 @@ case_crate_chain() {
     check 'inherited a was not mounted again' test ! -e "$c/scratch/action/work/$transitive/a/liba.rlib"
 
     start crate-chain-conflict crate-chain
-    sed -i 's/#:links '\''(":b"))/#:links '\''(":b" ":other-b"))/' "$c/ws/crate-chain/build.sexp"
-    cat "$c/ws/duplicate.sexp" >> "$c/ws/crate-chain/build.sexp"
+    sed -i 's/#:links '\''(":b"))/#:links '\''(":b" ":other-b"))/' "$c/ws/foundation/crate-chain/build.sexp"
+    cat "$c/ws/duplicate.sexp" >> "$c/ws/foundation/crate-chain/build.sexp"
     build conflict crate-chain:c
     check 'two transitive producers for a are rejected' status conflict 1
     check 'duplicate crate name is a graph error' \
@@ -649,7 +649,7 @@ case_crate_chain() {
 
 case_test_stages() {
     start test-stages test-stages
-    pkg=$c/ws/staged
+    pkg=$c/ws/foundation/staged
     build bad staged:check
     check 'runtime failure rejects the target' status bad 1
     check 'runtime failure requests compile and run' nreq bad 2
@@ -723,7 +723,7 @@ case_live() {
     marker=$root/live-mutated
     marker_word=$(shell_quote "$marker")
     printf '#!/bin/sh\necho launch >> %s\nif [ ! -e %s ]; then : > %s; printf "// changed\\n" >> %s; fi\nexec %s "$@"\n' \
-        "$launches_word" "$marker_word" "$marker_word" "$(shell_quote "$c/ws/chain/main.rs")" \
+        "$launches_word" "$marker_word" "$marker_word" "$(shell_quote "$c/ws/foundation/chain/main.rs")" \
         "$toolchain" > "$root/launcher-mutate"
     chmod 755 "$root/launcher-mutate"
     config "$c/config" "$root/launcher-mutate"
@@ -870,7 +870,7 @@ case_scratch() {
         grep -qxF "$c/scratch/action/work" "$c/scratch/action/work/held"
     ln -s "$c" "$c/alias"
     # The contender's new input is published only on a miss, just before requesting execution.
-    input=$(input_object "$c/ws/chain/main.rs")
+    input=$(input_object "$c/ws/foundation/chain/main.rs")
     check 'not-yet-built target starts with an absent input object' test ! -e "$input"
     timeout 90 "$engine" build --config "$c/config" --workspace "$c/ws" --store "$c/store" \
         --index "$c/index" --scratch "$c/alias/scratch" --trace "$shared" --out "$c/contender.outdir" \
@@ -911,7 +911,7 @@ case_scratch() {
     check 'both launchers ran exactly once' test "$(wc -l < "$launches")" -eq "$((before + 2))"
     check 'contender output is intact and runs' "$c/contender.outdir/chain/app/app"
     check 'first output reproduced independently' \
-        reproduce "$c/ws/chain" other.rs -- --edition=2024 --crate-name=chain_other --crate-type=staticlib \
+        reproduce "$c/ws/foundation/chain" other.rs -- --edition=2024 --crate-name=chain_other --crate-type=staticlib \
         "--target=$target" -Copt-level=0 other.rs -o ../out/libchain_other.a
     check 'first build restores the independently reproduced output' same "$c/owner.outdir/chain/other/libchain_other.a" \
         "$c/scratch/action/out/libchain_other.a"
@@ -981,7 +981,7 @@ case_crash() {
         check "killed after $step" test "$(cat "$c/b1.status")" -gt 128
         build b2 chain:other
         check "after $step: success" status b2 0
-        reproduce "$c/ws/chain" other.rs -- --edition=2024 --crate-name=chain_other \
+        reproduce "$c/ws/foundation/chain" other.rs -- --edition=2024 --crate-name=chain_other \
             --crate-type=staticlib "--target=$target" -Copt-level=2 other.rs -o ../out/libchain_other.a
         check "after $step: output matches an independent build" same \
             "$c/b2.outdir/chain/other/libchain_other.a" "$c/scratch/action/out/libchain_other.a"
@@ -995,16 +995,16 @@ case_crash() {
 
 # ---------------------------------------------------------------- evaluation limits and language
 bad_build() { # NAME BODY: a package "bad" declaring one target, then BODY
-    mkdir -p "$c/ws/bad"
+    mkdir -p "$c/ws/foundation/bad"
     {
-        printf '(build-language 1)\n(project "bad")\n'
+        printf '(build-language 2)\n(project "bad" #:product "bad")\n'
         printf '(rust-staticlib "x" #:visibility (quote project) #:toolchain (quote rust)'
         printf ' #:platform "%s" #:edition "2024" #:optimize "0" #:crate "bad_x" #:flags (quote ())' "$target"
         printf ' #:features (quote ()) #:cfgs (quote ())'
         printf ' #:root "x.rs" #:srcs (list "x.rs") #:links (quote ()))\n'
         printf '%s\n' "$1"
-    } > "$c/ws/bad/build.sexp"
-    printf 'pub fn x() {}\n' > "$c/ws/bad/x.rs"
+    } > "$c/ws/foundation/bad/build.sexp"
+    printf 'pub fn x() {}\n' > "$c/ws/foundation/bad/x.rs"
 }
 evaluation_fails() { # TAG CODE
     build "$1" bad:x
@@ -1032,7 +1032,7 @@ case_limits() {
     config "$c/config" "$root/launcher-a" none 1000 1073741824
     evaluation_fails time evaluation-time-limit
     check 'time limit names the build file without a position' \
-        grep -qxF "error evaluation-time-limit $c/ws/bad/build.sexp: evaluation exceeded its time limit" "$c/time.err"
+        grep -qxF "error evaluation-time-limit $c/ws/foundation/bad/build.sexp: evaluation exceeded its time limit" "$c/time.err"
 
     start limit-memory
     bad_build '(define (grow l) (grow (cons l l)))
@@ -1048,7 +1048,7 @@ case_limits() {
         printf '#|'
         dd if=/dev/zero bs=1048576 count=3 2>/dev/null | tr '\000' x
         printf '|#\n'
-    } >> "$c/ws/bad/build.sexp"
+    } >> "$c/ws/foundation/bad/build.sexp"
     config "$c/config" "$root/launcher-a" none 60000 1048576
     evaluation_fails oversized evaluation-memory-limit
 
@@ -1074,15 +1074,15 @@ case_language() {
     evaluation_fails b evaluation-syntax
     for attempt in b b-eval; do
         check "$attempt syntax diagnostic names the path, line and column" \
-            grep -qxF "error evaluation-syntax $c/ws/bad/build.sexp:4:1: unsupported reader notation" "$c/$attempt.err"
+            grep -qxF "error evaluation-syntax $c/ws/foundation/bad/build.sexp:4:1: unsupported reader notation" "$c/$attempt.err"
     done
     start other-language
     bad_build ''
-    sed -i '1s/.*/#lang other/' "$c/ws/bad/build.sexp"
+    sed -i '1s/.*/#lang other/' "$c/ws/foundation/bad/build.sexp"
     evaluation_fails b evaluation-syntax
     start missing-field
     bad_build ''
-    sed -i 's/ #:crate "bad_x"//' "$c/ws/bad/build.sexp"
+    sed -i 's/ #:crate "bad_x"//' "$c/ws/foundation/bad/build.sexp"
     evaluation_fails b evaluation-invalid
 }
 

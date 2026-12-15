@@ -1,5 +1,5 @@
-(build-language 1)
-(project "chain")
+(build-language 2)
+(project "chain" #:product "chain")
 
 (rust-staticlib "gen"
   #:visibility 'project

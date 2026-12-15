@@ -1,5 +1,5 @@
-(build-language 1)
-(project "f")
+(build-language 2)
+(project "f" #:product "f")
 
 (rust-staticlib "bad"
   #:visibility 'project
