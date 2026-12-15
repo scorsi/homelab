@@ -241,7 +241,7 @@ observed_processes() {
             if ($2 == "ocaml-archive" && label[$1] == "build-engine:library") print "ocaml";
             next
         }
-        $2 == "test-compile" || $2 == "rustc-lib" || $2 == "rustc-staticlib" || $2 == "rustc-bin" {
+        $2 == "test-compile" || $2 == "rlib" || $2 == "staticlib" || $2 == "bin" {
             print "rust"; next
         }
         {exit 1}
@@ -440,4 +440,3 @@ status > "$t/after"
 cmp "$t/before" "$t/after"
 test "$(git -C "$repo" rev-parse HEAD)" = "$revision" || die 'HEAD changed during the replay'
 echo 'PASS handoff replay: three generations, restored suites, warm verification and four targeted changes (five variants)'
-}
