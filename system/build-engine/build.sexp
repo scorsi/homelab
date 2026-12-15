@@ -21,7 +21,7 @@
   #:visibility 'product
   #:toolchain 'ocaml
   #:platform target-platform
-  #:srcs '("native/platform_stubs.c")
+  #:srcs '("src/platform_stubs.c")
   #:flags c-flags
   #:links '())
 
@@ -29,7 +29,7 @@
   #:visibility 'product
   #:toolchain 'ocaml
   #:platform target-platform
-  #:srcs '("native/store_stubs.c")
+  #:srcs '("src/store_stubs.c")
   #:flags c-flags
   #:links '("content-addressed-store:header"))
 

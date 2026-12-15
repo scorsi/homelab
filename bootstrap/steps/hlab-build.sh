@@ -23,7 +23,7 @@
     mkdir "$runtime"
     cp -a "$GLIBC_LOADER" "$GLIBC_LIBDIR/libc.so.6" "$GLIBC_LIBDIR/libm.so.6" "$runtime/"
     "$zig" cc -target "$GLIBC_TARGET" -O2 -Wall -Wextra -Werror \
-        "-I$ocaml_where" -c "$project/native/platform_stubs.c" -o platform_stubs.o
+        "-I$ocaml_where" -c "$project/src/platform_stubs.c" -o platform_stubs.o
 
     # Override only the link driver. The OCaml bootstrap's assembler already
     # invokes pinned Zig, but its link driver would embed its own library paths.
@@ -49,7 +49,7 @@ EOF
         "$cli/"*.ml .
     "$zig" cc -target "$GLIBC_TARGET" -O2 -Wall -Wextra -Werror \
         "-I$ocaml_where" "-I$repo/foundation/content-addressed-store/include" \
-        -c "$project/native/store_stubs.c" -o store_stubs.o
+        -c "$project/src/store_stubs.c" -o store_stubs.o
     # ocamlopt quotes a positional archive path, but treats -ccopt as shell text.
     "$ocamlopt" -I +unix -cc ./zig-link -o "$out/hlab-build" unix.cmxa \
         lexical.ml declaration.mli declaration.ml budget.ml number.ml reader.ml syntax.ml \
