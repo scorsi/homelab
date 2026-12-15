@@ -1,6 +1,6 @@
 (* A successful declaration after each limit failure must start with an empty
    environment and declaration set. *)
-let header = "(build-language 1)\n"
+let header = "(build-language 2)\n"
 let source text = header ^ text
 let time = Some 4000.
 let memory = Some (128. *. 1024. *. 1024.)
@@ -40,7 +40,7 @@ let expect ?message:expected_message ?position code text time memory =
 
 let project text expected =
   let project = interpret (source text) time memory in
-  assert (project.name = expected && project.targets = []);
+  assert (project.name = expected && project.product = "demo" && project.targets = [] && project.aliases = []);
   D.encode_declaration project
 
 let read_limits good =
@@ -50,7 +50,7 @@ let read_limits good =
   assert (tiny (source good) = bytes);
   assert (tiny (source ("\xe2\x80\x83" ^ good ^ " ; caf\xc3\xa9")) = bytes);
   (match tiny (source (good ^ " ; \xc3(")) with
-   | exception Budget.Error ("syntax", "the build file is not UTF-8", Some {line = 2; column = 18}) -> ()
+   | exception Budget.Error ("syntax", "the build file is not UTF-8", Some {line = 2; column = 35}) -> ()
    | _ -> failwith "expected a syntax error for invalid UTF-8 split between reads");
 
   let limit = 65_536 in
@@ -81,10 +81,10 @@ let read_limits good =
 let diagnostics () =
   let at line col code text = expect ~position:(Some (line, col)) code (source text) time memory in
   at 3 10 "syntax" "; comment before an unterminated string\n(project \"unfinished";
-  at 3 17 "prohibited" "(project \"p\")\n  (if #f (list (forbidden)) #t)";
-  at 4 3 "invalid" "(project \"p\")\n(widget \"x\"\n  #:unknown null)";
-  at 4 3 "invalid" "(project \"p\")\n(widget \"x\" #:mode \"fast\"\n  #:mode \"slow\")";
-  at 3 3 "runtime" "(project \"p\")\n  (length (glob \"*.rs\"))";
+  at 3 17 "prohibited" "(project \"p\" #:product \"demo\")\n  (if #f (list (forbidden)) #t)";
+  at 4 3 "invalid" "(project \"p\" #:product \"demo\")\n(widget \"x\"\n  #:unknown null)";
+  at 4 3 "invalid" "(project \"p\" #:product \"demo\")\n(widget \"x\" #:mode \"fast\"\n  #:mode \"slow\")";
+  at 3 3 "runtime" "(project \"p\" #:product \"demo\")\n  (length (glob \"*.rs\"))";
   at 2 15 "runtime" "(define (f x) (car x))\n(f null)";
   at 2 10 "prohibited" "\"é🙂\" forbidden";
   at 4 14 "prohibited" " ; line comment\n#| multi\n #| é |# |# forbidden";
@@ -93,6 +93,7 @@ let diagnostics () =
   at 3 1 "invalid" "; no project\n"
 
 let fields = let open D in [
+  "visibility", "'product", Scalar (Atom "product");
   "tags", {|'("a" "z")|}, Items [Str "a"; Str "z"];
   "steps", {|'("z" "a" "z")|}, Items [Str "z"; Str "a"; Str "z"];
   "root", {|"src/main.txt"|}, Scalar (Str "src/main.txt");
@@ -102,9 +103,11 @@ let fields = let open D in [
   "deps", {|'("widgets:z" ":a")|}, Items [Str "widgets:z"; Str ":a"];
 ]
 
-let widget fields =
+let widget_target fields =
   let keywords = List.map (fun (key, value, _) -> "#:" ^ key ^ " " ^ value) fields in
-  source ("(project \"widgets\")\n(widget \"one\" " ^ String.concat " " keywords ^ ")")
+  "(widget \"one\" " ^ String.concat " " keywords ^ ")"
+
+let widget fields = source ("(project \"widgets\" #:product \"demo\")\n" ^ widget_target fields)
 
 let schema_codec () =
   let ticks = ref 0 in
@@ -115,7 +118,8 @@ let schema_codec () =
       (List.map (fun (key, _, raw) -> key, raw) input)) in
   assert (!ticks > List.length fields);
   let project = interpret (widget input) time memory in
-  assert (project = ok (D.project ~tick ~name:"widgets" [target]));
+  assert (project = ok (D.project ~tick ~name:"widgets" ~product:"demo" ~aliases:[] [target]));
+  assert (D.visibility target = Product);
   assert (D.rule target = "widget" && D.name target = "one");
   assert (D.get target tags = Some ["a"; "z"]);
   assert (D.get target steps = Some ["z"; "a"; "z"]);
@@ -151,14 +155,16 @@ let wire_bundle fields =
     | Items xs -> Buffer.add_char b '\004'; list b scalar xs
   in
   let set = Buffer.create 256 in
-  Buffer.add_string set "HBLD\001\002";
+  Buffer.add_string set "HBLD\001\003";
   str set "widgets";
+  str set "demo";
   u32 set 1;
   str set "widget";
   str set "one";
   list set field fields;
+  u32 set 0;
   let bundle = Buffer.create 256 in
-  Buffer.add_string bundle "HBLD\002\002";
+  Buffer.add_string bundle "HBLD\002\003";
   u32 bundle 1;
   str bundle "";
   str bundle (Buffer.contents set);
@@ -170,6 +176,8 @@ let reject_both () =
   let with_field field dsl raw = (field, dsl, raw) :: without field in
   let canonical fields = List.stable_sort (fun (a, _, _) (b, _, _) -> String.compare a b) fields in
   let cases = [
+    "visibility", Missing_field, without "visibility";
+    "visibility", Invalid_value, with_field "visibility" "'unknown" (Scalar (Atom "unknown"));
     "mode", Missing_field, without "mode";
     "unknown", Unknown_field, ("unknown", {|"value"|}, Scalar (Str "value")) :: fields;
     "mode", Duplicate_field, ("mode", {|"slow"|}, Scalar (Str "slow")) :: fields;
@@ -204,13 +212,41 @@ let reject_both () =
   reject Non_canonical (wire_bundle (canonical (with_field "tags" "" (Items [Str "z"; Str "a"]))));
   reject Malformed_wire (bytes ^ "trailing");
   reject Malformed_wire (String.sub bytes 0 (String.length bytes - 1));
-  reject Malformed_wire ("HBLD\002\001" ^ String.sub bytes 6 (String.length bytes - 6));
+  reject Malformed_wire ("HBLD\002\002" ^ String.sub bytes 6 (String.length bytes - 6));
   print_endline "PASS declaration errors match DSL and bundle paths, including Unicode whitespace"
+
+let products_and_aliases () =
+  let project = {|(project "widgets" #:product "build")|} in
+  let expect code forms = expect code (source forms) time memory in
+  expect "invalid" {|(project "widgets")|};
+  expect "invalid" {|(project "widgets" #:product "Not-valid")|};
+  expect "invalid" {|(project "widgets" #:product 'build)|};
+  expect "invalid" {|(project "Uppercase" #:product "build")|};
+  expect "invalid" {|(project "widgets" #:product "build" #:product "build")|};
+  expect "invalid" {|(alias "early" #:target ":one") (project "widgets" #:product "build")|};
+  List.iter (fun alias -> expect "invalid" (project ^ alias))
+    [{|(alias "build")|}; {|(alias "Build" #:target ":one")|};
+     {|(alias "build" #:target "widgets:one")|}; {|(alias "build" #:target ":Invalid")|};
+     {|(alias "build" #:target ":one" #:target ":two")|}];
+  expect "graph" (project ^ {|(alias "build" #:target ":one") (alias "build" #:target ":two")|});
+  let build = widget fields in
+  let a = {|(alias "export-a" #:target ":one")|} and z = {|(alias "export-z" #:target ":one")|} in
+  let first = interpret (build ^ a ^ z) time memory in
+  let second = interpret (build ^ z ^ a) time memory in
+  assert (first.aliases = ["export-a", "one"; "export-z", "one"] && first = second);
+  let bytes = D.encode_declaration first in
+  assert (D.decode_declaration widget_registry bytes = Ok second);
+  let target_form = widget_target fields in
+  expect "graph" (project ^ target_form ^ {|(alias "one" #:target ":one")|});
+  expect "graph" (project ^ {|(alias "one" #:target ":one")|} ^ target_form);
+  expect "graph" (project ^ target_form ^ target_form);
+  print_endline "PASS explicit products and visibility, alias syntax, duplicate names and canonical round trip"
 
 let () =
   schema_codec ();
   reject_both ();
-  let good = {|(project "ok")|} in
+  products_and_aliases ();
+  let good = {|(project "ok" #:product "demo")|} in
   expect ~position:None "limit-missing" "not even read" None memory;
   expect ~position:None "limit-missing" "not even read" time None;
   expect ~position:None "invalid" (source good) (Some 0.) memory;
@@ -220,7 +256,7 @@ let () =
      headroom under load without changing the memory ceiling or the expected code. *)
   expect "memory-limit" (source (good ^ "\n(define (grow x) (grow (cons x x))) (grow null)"))
     (Some 600_000.) (Some (32. *. 1024. *. 1024.));
-  assert (project good "ok" = "HBLD\001\002\002\000\000\000ok\000\000\000\000");
+  assert (project good "ok" = "HBLD\001\003\002\000\000\000ok\004\000\000\000demo\000\000\000\000\000\000\000\000");
   read_limits good;
   diagnostics ();
   List.iter (fun text -> expect "prohibited" (source (good ^ "\n" ^ text)) time memory)
@@ -236,33 +272,33 @@ let () =
   List.iter (fun text ->
       expect ~message:"unexpected end of the build file" "syntax" (source text) time memory)
     ["'"; "\""];
-  expect "syntax" "(build-language 2)\n(project \"store\")" time memory;
-  expect "syntax" "(build-language 1) \n(project \"store\")" time memory;
+  expect "syntax" "(build-language 1)\n(project \"store\")" time memory;
+  expect "syntax" "(build-language 2) \n(project \"store\")" time memory;
   List.iter (fun text -> expect "runtime" (source text) time memory)
     [{|(length (glob "*.rs"))|}; {|(map (lambda (x) x) (glob "*.rs"))|};
      {|(equal? (list (glob "a")) (list (glob "b")))|}; {|(if (glob "*.rs") 1 2)|};
      {|(glob "*.rs")|}; {|(list (glob "*.rs"))|}; {|(project (glob "a"))|};
      "(car null)"];
   List.iter (fun text -> expect "invalid" (source text) time memory)
-    [""; {|(project "Uppercase")|}; {|(project "a") (project "b")|};
+    [""; {|(project "a" #:product "demo") (project "b" #:product "demo")|};
      {|(glob "a**")|}; {|(glob "a?[b]{c}")|}; {|(glob "a//b")|}; {|(glob "a/../b")|};
     ];
-  ignore (project {|(define (f n) (if (= n 0) "ok" (f (- n 1)))) (project (f 3))|} "ok");
-  ignore (project {|(project (cond ("o" => (lambda (x) (string-append x "k")))))|} "ok");
+  ignore (project {|(define (f n) (if (= n 0) "ok" (f (- n 1)))) (project (f 3) #:product "demo")|} "ok");
+  ignore (project {|(project #:product "demo" (cond ("o" => (lambda (x) (string-append x "k")))))|} "ok");
   ignore (project {|; line
     #| outer #| inner |# outer |#
     #;(prohibited-error)
     (let* ((tail (cons 'k 'z)) (f (lambda xs (car xs))))
-      (project (string-append "o" (symbol->string (f (car (cdr `(a ,(car tail)))))))))|} "ok");
+      (project #:product "demo" (string-append "o" (symbol->string (f (car (cdr `(a ,(car tail)))))))))|} "ok");
   ignore (project {|(define (id x) x)
     (define (plus a b) (+ a b))
     (letrec ((odd? (lambda (n) (if (= n 0) #f (even? (- n 1)))))
              (even? (lambda (n) (if (= n 0) #t (odd? (- n 1))))))
-      (project (string-append "p" (number->string
+      (project #:product "demo" (string-append "p" (number->string
         (foldl plus 0 (map id (filter even? '(1 2 3 4))))))))|} "p6");
-  ignore (project {|(project (let loop ((n 3)) (if (< 0 n) (loop (- n 1)) "ok")))|} "ok");
-  ignore (project {|(project (if (string=? "\"\\\n\t" (string-append "\"" "\\" "\n" "\t")) "ok" "bad"))|} "ok");
-  ignore (project {|(project (if (and (< 2/5 1/2) (not #f) (or #f #t)
+  ignore (project {|(project #:product "demo" (let loop ((n 3)) (if (< 0 n) (loop (- n 1)) "ok")))|} "ok");
+  ignore (project {|(project #:product "demo" (if (string=? "\"\\\n\t" (string-append "\"" "\\" "\n" "\t")) "ok" "bad"))|} "ok");
+  ignore (project {|(project #:product "demo" (if (and (< 2/5 1/2) (not #f) (or #f #t)
       (= (+ 99999999999999999999999 1) (* 1000000000000 100000000000))
       (string=? (number->string (+ 1/4 1/4)) "1/2")
       (string=? (number->string 31 16) "1f")

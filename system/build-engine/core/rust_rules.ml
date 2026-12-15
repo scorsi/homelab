@@ -4,7 +4,6 @@ type kind = Library | Staticlib | Binary | Test
 
 let command = function Library -> "rlib" | Staticlib -> "staticlib" | Binary -> "bin" | Test -> "test"
 
-let visibility = field "visibility" Visibility
 let toolchain = field "toolchain" (Symbol Token)
 let platform = field "platform" (Text Token)
 let edition = field "edition" (Text (Enum ["2015"; "2018"; "2021"; "2024"]))
@@ -37,7 +36,7 @@ let bindings =
    "rust-binary", Binary; "rust-test", Test]
 
 let schemas =
-  let fields = [Field visibility; Field toolchain; Field platform; Field edition; Field optimize;
+  let fields = [Field toolchain; Field platform; Field edition; Field optimize;
                 Field crate; Field flags; Field features; Field cfgs; Field root; Field srcs; Field links] in
   List.map (fun (rule, kind) ->
       schema ~rule (match kind with Binary -> Field output :: fields

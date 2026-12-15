@@ -22,8 +22,8 @@ let rust_source ?(edition = "2024") ?(optimize = {|"s"|}) ?(crate = "valid_crate
     ?(run_srcs = "#:run-srcs null")
     rule extra =
   let extra = (if rule = "rust-test" then run_srcs ^ " " else "") ^ extra in
-  Printf.sprintf {|(build-language 1)
-(project "p")
+  Printf.sprintf {|(build-language 2)
+(project "p" #:product "p")
 (%s "target" #:visibility 'project #:toolchain 'rust #:platform "x86_64-unknown-linux-gnu"
  #:edition "%s" #:optimize %s #:crate "%s" #:flags %s %s %s #:root "lib.rs"
  #:srcs (list "lib.rs") #:links null %s)|} rule edition optimize crate flags features cfgs extra
@@ -420,10 +420,10 @@ let synthetic_plan work =
   new_file launcher (Printf.sprintf "#!/bin/sh\n: > %s\nexit 42\n" (Filename.quote ran));
   Unix.chmod launcher 0o700;
   new_file (workspace / "source.txt") "source data\n";
-  new_file (workspace / "build.sexp") {|(build-language 1)
-(project "copy")
-(copy-file "make" #:files (list "source.txt") #:after null #:program 'fake)
-(copy-file "use" #:files null #:after '(":make") #:program 'fake)
+  new_file (workspace / "build.sexp") {|(build-language 2)
+(project "copy" #:product "copy")
+(copy-file "make" #:visibility 'project #:files (list "source.txt") #:after null #:program 'fake)
+(copy-file "use" #:visibility 'project #:files null #:after '(":make") #:program 'fake)
 |};
   let cfg = test_catalog workspace work launcher "fake" in
   let plan assumptions dir =
@@ -483,10 +483,10 @@ let synthetic_execution work =
   let workspace = work / "two-step-workspace" and launcher = work / "two-step-launcher" in
   let store_dir = work / "store" and scratch_dir = work / "two-step-scratch" in
   Unix.mkdir workspace 0o700;
-  new_file (workspace / "build.sexp") {|(build-language 1)
-(project "synthetic")
-(two-step "good" #:outcome "success")
-(two-step "bad" #:outcome "failure")
+  new_file (workspace / "build.sexp") {|(build-language 2)
+(project "synthetic" #:product "synthetic")
+(two-step "good" #:visibility 'project #:outcome "success")
+(two-step "bad" #:visibility 'project #:outcome "failure")
 |};
   new_file launcher {|#!/bin/sh
 set -eu

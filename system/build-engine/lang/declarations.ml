@@ -4,17 +4,29 @@ module D = Declaration
 
 type t = {
   registry : D.registry;
-  mutable project : string option;
+  mutable project : (string * string) option;
   targets : (string, D.t) Hashtbl.t;
+  aliases : (string, string) Hashtbl.t;
 }
 
-let create registry = {registry; project = None; targets = Hashtbl.create 32}
-let names registry = "project" :: "glob" :: D.rules registry
+let create registry =
+  {registry; project = None; targets = Hashtbl.create 32; aliases = Hashtbl.create 16}
+let names registry = "project" :: "alias" :: "glob" :: D.rules registry
 
 let invalid_form form = invalid ("invalid or duplicate " ^ form)
 let text budget form pred = function
   | String s when pred s -> s
   | value -> no_globs budget value; invalid_form form
+
+let require_field form field = function
+  | [((key : Syntax.keyword), value)] when key.name = field -> value
+  | [] -> invalid (form ^ ": missing keyword: #:" ^ field)
+  | _ -> invalid (form ^ ": expected exactly one #:" ^ field ^ " keyword")
+
+let unique_name state kind name =
+  let duplicate kind = fail "graph" ("duplicate " ^ kind ^ " " ^ name) in
+  if Hashtbl.mem state.aliases name then duplicate "alias";
+  if Hashtbl.mem state.targets name then duplicate kind
 
 let raw budget value =
   let scalar = function
@@ -56,7 +68,7 @@ let declare budget state rule keywords args =
       key.name, raw budget value) keywords in
   match D.validate ~tick:(fun () -> tick budget) state.registry ~rule ~name fields with
   | Ok target ->
-      if Hashtbl.mem state.targets name then invalid_form "target name";
+      unique_name state "target" name;
       Hashtbl.add state.targets name target;
       Void
   | Error error ->
@@ -66,16 +78,28 @@ let declare budget state rule keywords args =
 
 let apply budget state primitive keywords args =
   match primitive, keywords, args with
-  | "project", [], [v] when state.project = None ->
-      state.project <- Some (text budget "project" Lexical.name v);
+  | "project", keywords, [v] when state.project = None ->
+      let name = text budget "project name" Lexical.name v in
+      let product = require_field "project" "product" keywords |> text budget "product name" Lexical.name in
+      state.project <- Some (name, product);
+      Void
+  | "alias", keywords, [v] ->
+      if state.project = None then invalid "project must precede every alias";
+      let name = text budget "alias name" Lexical.name v in
+      let target = require_field "alias" "target" keywords |> text budget "alias target" (fun s ->
+          String.starts_with ~prefix:":" s && String.length s <= 65 &&
+          Lexical.name (String.sub s 1 (String.length s - 1))) in
+      unique_name state "alias" name;
+      Hashtbl.add state.aliases name (String.sub target 1 (String.length target - 1));
       Void
   | "glob", [], [v] -> Glob (text budget "glob pattern" Lexical.pattern v)
-  | ("glob" | "project"), _, _ -> invalid_form primitive
+  | ("glob" | "project" | "alias"), _, _ -> invalid_form primitive
   | _ -> declare budget state primitive keywords args
 
 let finish budget state =
-  let name = match state.project with Some p -> p | None -> invalid "missing project declaration" in
+  let name, product = match state.project with Some p -> p | None -> invalid "missing project declaration" in
   let targets = Hashtbl.fold (fun _ target acc -> tick budget; target :: acc) state.targets [] in
-  match D.project ~tick:(fun () -> tick budget) ~name targets with
+  let aliases = Hashtbl.fold (fun name target acc -> tick budget; (name, target) :: acc) state.aliases [] in
+  match D.project ~tick:(fun () -> tick budget) ~name ~product ~aliases targets with
   | Ok project -> project
   | Error error -> invalid error.message

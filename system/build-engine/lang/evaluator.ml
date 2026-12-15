@@ -198,7 +198,7 @@ let interpret registry ~now ~read time memory =
   let budget = Budget.start ~now time memory in
   try
     let declarations = Declarations.create registry in
-    let reader = R.start ~subject:"build file" ~header:"(build-language 1)" budget (R.load budget read) in
+    let reader = R.start ~subject:"build file" ~header:"(build-language 2)" budget (R.load budget read) in
     let env = List.fold_left (fun env name -> Map.add name (ref (Some (Primitive name))) env)
         (Map.singleton "null" (ref (Some Nil))) primitives in
     let env = List.fold_left (fun env name ->

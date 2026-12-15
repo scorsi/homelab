@@ -61,11 +61,12 @@ let evaluate_paths ?(before_read = fun _ -> ()) registry (config : Config.config
     | _ -> fail "evaluation-limit-missing" "configuration requires both evaluation limits"
   in
   let run file fn =
+    let code = function "graph" -> "graph" | code -> "evaluation-" ^ code in
     try fn () with
-    | Budget.Error (code, msg, Some pos) ->
-        fail ("evaluation-" ^ code) "%s:%d:%d: %s" file pos.line pos.column msg
-    | Budget.Error (code, msg, None) ->
-        fail ("evaluation-" ^ code) "%s: %s" file msg
+    | Budget.Error (kind, msg, Some pos) ->
+        fail (code kind) "%s:%d:%d: %s" file pos.line pos.column msg
+    | Budget.Error (kind, msg, None) ->
+        fail (code kind) "%s: %s" file msg
   in
   let evaluate package =
     let file = path root package / manifest_name in

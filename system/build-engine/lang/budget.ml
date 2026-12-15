@@ -17,7 +17,7 @@ let runtime ?position msg = fail ?position "runtime" msg
    attributing a resource exhaustion to an arbitrary datum. *)
 let at position fn =
   try fn () with
-  | Error (("syntax" | "prohibited" | "invalid" | "runtime") as code, msg, None) ->
+  | Error (("syntax" | "prohibited" | "invalid" | "runtime" | "graph") as code, msg, None) ->
       fail ~position code msg
 
 type t = {
