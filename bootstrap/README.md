@@ -44,6 +44,100 @@ repository's manifest targets and replay their restored test artifacts.
 `bootstrap/tests/build-replay.sh "$work"` replays the chain from a clean checkout on a restricted
 `PATH`, checks containment, and has the produced `hlab-build` evaluate the checkout's `build.sexp` files.
 
+## Replay the engine handoff
+
+From a clean checkout on x86_64 Linux, choose an absolute, private `work` directory outside
+the checkout and run:
+
+```sh
+bootstrap/tests/handoff-replay.sh "$work"
+```
+
+In addition to the bootstrap prerequisites, the replay uses Git, GNU file and text utilities
+(including `find`, `diff` and `cmp`), Perl, `strace` with tracing of child processes permitted,
+and `mount` and `unshare` with unprivileged user and mount namespaces available for the build
+acceptance suite. Allow several GiB for toolchains, stores, outputs and suite fixtures. The
+bootstrap may fetch pinned archives; it verifies them even when reusing `WORK/bootstrap/cache`.
+
+The script prints the evidence directory (`WORK/handoff-replay.*`), records the revision and
+platform, and archives `HEAD` into a fresh workspace. It uses `restrict-path.sh` to run the seed
+bootstrap with only the base tools and failing compiler tripwires on `PATH`. The following
+commands describe the build sequence. In them, `e` is the printed evidence directory, `run` is
+the printed bootstrap run, and `workspace` is the archive at `"$e/workspace"`. The script
+writes `"$e/config"` with `build-engine-config 2`, explicit evaluator limits, `toolchain-root`
+entries for `rust`, `ocaml` and `c` pointing to `run`, and the restricted action `PATH` and `LC_ALL=C`.
+
+```sh
+# These are the commands performed by the script; use new output/store paths
+# if repeating them by hand. Store parents must exist; index paths start absent.
+init_store() {
+    "$1" store-create --store "$2" --layout-version 1 --algorithm b3 --encoding none
+}
+build_products() {
+    env -i "$1" build --config "$e/config" --workspace "$workspace" \
+        --store "$2" --index "$3" --scratch "$e/scratch" \
+        --trace "$e/traces/$4" --out "$e/$4.out" --product build \
+        content-addressed-store:build content-addressed-store:caller content-addressed-store:header \
+        content-addressed-store:lib content-addressed-store:test content-addressed-store:test-tool
+}
+
+engine0=$run/build-engine/hlab-build
+init_store "$engine0" "$e/S1"
+build_products "$engine0" "$e/S1" "$e/I1" generation-1
+engine1=$e/generation-1.out/build-cli/hlab-build/hlab-build
+
+init_store "$engine1" "$e/S2"
+build_products "$engine1" "$e/S2" "$e/I2" generation-2
+engine2=$e/generation-2.out/build-cli/hlab-build/hlab-build
+
+"$e/verifier/system/build-cli/tests/verify.sh" "$engine1" "$run" "$e/suites"
+"$e/verifier/foundation/content-addressed-store/tests/verify.sh" "$engine1" "$run" "$e/suites"
+"$workspace/system/build-engine/tests/vectors/check.sh" "$engine1" "$e/suites"
+
+build_products "$engine2" "$e/S2" "$e/I2" warm
+```
+
+- The seed (`engine0`) builds the two products from manifests, including the tests and its own
+  replacement. `build` itself restores each requested output into the new `--out`; it is not an
+  installation step. The CLI currently accepts one `--product`, so the replay explicitly names
+  the six store targets. A subsequent `--product content-addressed-store` build checks that this
+  list covered the whole product.
+- The restored launcher and its four siblings (`hlab-build-real`, `ld-linux-x86-64.so.2`,
+  `libc.so.6`, `libm.so.6`) form `engine1`. It rebuilds the same targets with an independent, empty
+  store and absent index. The engine's reports and request/result trace must show that every
+  action ran, with no hits. The workspace, toolchain roots and absolute scratch path are held
+  fixed: action keys include the scratch path, and some non-distribution artifacts and boundary
+  test diagnostics depend on it. Each execution recreates its private action directory.
+- The replay compares all restored files from the two builds, including all five distribution
+  files, without rewriting artifact bytes. If `content-addressed-store/test/stdout` differs, it
+  compares a copy with only the final Rust libtest `finished in N.NNs` value normalized. The
+  Rust runner uses one test thread; no test lines are reordered. Original logs and an inventory
+  of comparison results remain in the evidence directory.
+- The verifiers run from a separate checkout of the archived revision (`verifier`). The build
+  verifier rebuilds from `engine1`, then runs its acceptance suite with the engine it rebuilt.
+  The store verifier runs its Rust and C suites and replays its restored C caller. The vector
+  checker exercises `engine1` directly.
+- The warm build uses `engine2` and the second store and index. No action may execute, restored
+  files must match exactly, and the set of object names must be unchanged. Counting objects
+  alone cannot detect a deduplicated write. The syscall trace distinguishes the current
+  exception: restoration attempts to publish the explicitly requested `hlab-cas.h` source
+  export again, which the store deduplicates. Requesting the same warm action graph without
+  explicitly restoring that header performs no publication attempt.
+- Each edit starts from a separate archive and copies of the warm store and index. The Rust test
+  edit recompiles and reruns that test; a manifest comment runs nothing; exposing an existing
+  name in an OCaml interface rebuilds the interface and its dependent compile, archive, link
+  and test actions. A header comment recompiles its C consumers; unchanged stub objects allow
+  archives, links and test runs to hit. A volatile read of the same ABI version changes the
+  relevant generated code without introducing an incompatible ABI; affected archives, links
+  and test runs execute again. For each edit, the replay compares the exact action set against
+  its expected set. It independently checks `strace` process launches of the pinned launchers
+  and top-level mounted test executables against the requests. A test does not invoke a
+  compiler launcher, and the engine library archive invokes the OCaml launcher twice.
+
+This demonstrates a process-level handoff on the running host, not the offline recovery VM or
+power-loss resilience. A restricted `PATH` is not a filesystem sandbox and the engine is not
+a sandbox. See the [Zig host metadata probes](../system/build-engine/docs/execution.md#known-limitation-zigs-embedded-clang-probes-the-host).
+
 ## Fetch one toolchain
 
 ```sh
@@ -192,6 +286,7 @@ candidate before adoption: authentication alone does not establish runtime compa
 | `tests/rust-replay.sh WORK` | Rust compiles, links and runs a program and a test on a restricted `PATH`. |
 | `tests/ocaml-replay.sh WORK` | OCaml compiles and runs a native program on a restricted `PATH`. |
 | `tests/build-replay.sh WORK` | The whole chain from a clean checkout, with containment checks. |
+| `tests/handoff-replay.sh WORK` | Three-generation handoff, restored suites, warm reuse and targeted invalidation. |
 | `tests/rust-update-replay.sh WORK GPGV` | The Rust pin reproduction and its refusals. |
 
 Restricted `PATH` holds only the prerequisites and failing `zig`, `rustc`, `ocamlopt`, `cc` and

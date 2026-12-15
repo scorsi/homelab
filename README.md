@@ -13,6 +13,8 @@ The [bootstrap](./bootstrap/README.md#build-the-bootstrap-chain) builds the firs
 Use it to build the manifests and replay the restored artifacts with the
 [store verifier](./foundation/content-addressed-store/README.md#build-and-check) and the
 [build product verifier](./system/build-cli/README.md#verification).
+The [handoff replay](./bootstrap/README.md#replay-the-engine-handoff) checks that the restored
+engine can build both products, including itself, on a fresh store and action index.
 
 ## Layout
 
