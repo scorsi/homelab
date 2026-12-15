@@ -62,7 +62,8 @@ case "$mode" in
         set -- "$@" interpreter.ml
         ;;
     boundary)
-        cp "$here/core/"*.ml "$here/core/"*.mli .
+        rust_rules=$repo/system/build-rules-rust/src
+        cp "$here/core/"*.ml "$here/core/"*.mli "$rust_rules/"*.ml "$rust_rules/"*.mli .
         "$zig" cc -target "$GLIBC_TARGET" -O2 -Wall -Wextra -Werror \
             "-I$ocaml_where" -c "$here/native/platform_stubs.c" -o platform_stubs.o
         "$zig" cc -target "$GLIBC_TARGET" -O2 -Wall -Wextra -Werror \

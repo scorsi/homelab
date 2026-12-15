@@ -41,7 +41,9 @@ EOF
     chmod 700 zig-link
 
     lang=$repo/system/build-lang/src
-    cp "$project/core/"*.ml "$project/core/"*.mli "$lang/"*.ml "$lang/"*.mli .
+    rust_rules=$repo/system/build-rules-rust/src
+    cp "$project/core/"*.ml "$project/core/"*.mli "$lang/"*.ml "$lang/"*.mli \
+        "$rust_rules/"*.ml "$rust_rules/"*.mli .
     "$zig" cc -target "$GLIBC_TARGET" -O2 -Wall -Wextra -Werror \
         "-I$ocaml_where" "-I$repo/foundation/content-addressed-store/include" \
         -c "$project/native/store_stubs.c" -o store_stubs.o
