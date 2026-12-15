@@ -100,7 +100,7 @@ build actions.
 - **Warm builds returning large outputs:** repository index lookup and restoration
   together consumed about 94% of the probe's warm wall time (median of per-run shares).
   The static archive alone was about 22 MB. The lookup is not primarily reading index
-  metadata: [`Index.lookup`](../core/index.ml) calls `Store.contains`, which
+  metadata: [`Index.lookup`](../src/index.ml) calls `Store.contains`, which
   [reads and verifies](../../../foundation/content-addressed-store/src/verify.rs) the
   cached object. [Materialization](../../../foundation/content-addressed-store/src/filesystem.rs)
   then reads and verifies the object again. Investigate a verified, staged restoration

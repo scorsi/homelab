@@ -44,7 +44,7 @@ EOF
     rust_rules=$repo/system/build-rules-rust/src
     ocaml_rules=$repo/system/build-rules-ocaml/src
     cli=$repo/system/build-cli/src
-    cp "$project/core/"*.ml "$project/core/"*.mli "$lang/"*.ml "$lang/"*.mli \
+    cp "$project/src/"*.ml "$project/src/"*.mli "$lang/"*.ml "$lang/"*.mli \
         "$rust_rules/"*.ml "$rust_rules/"*.mli "$ocaml_rules/"*.ml "$ocaml_rules/"*.mli \
         "$cli/"*.ml .
     "$zig" cc -target "$GLIBC_TARGET" -O2 -Wall -Wextra -Werror \

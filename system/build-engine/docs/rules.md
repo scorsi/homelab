@@ -4,8 +4,8 @@ The CLI explicitly registers the Rust, OCaml, C and `files` backends. The same l
 the declaration schemas for evaluation and bundle decoding, and the rule dispatch table for graph
 resolution. Backends are not discovered at runtime.
 
-A [backend](../core/rule.mli) identifies the sources, dependencies and any toolchain named in each
-declaration, and promises output [artifacts](../core/artifact.mli) with distinct leaf names. The
+A [backend](../src/rule.mli) identifies the sources, dependencies and any toolchain named in each
+declaration, and promises output [artifacts](../src/artifact.mli) with distinct leaf names. The
 engine resolves source paths and target labels. The consuming backend checks the selected sources
 and each dependency's promised artifacts, including inherited requirements, before any cache
 lookup or execution.
@@ -55,7 +55,7 @@ slots and supplies an operation: ordered steps
 with explicit programs, arguments, working directories and streams, plus specs and locations for
 its outputs. The backend supplies no encoder or content identities. The planner resolves slots
 from dependencies and from validated earlier actions of the same target before closing the
-[action](../core/action.mli) and computing its [v2 key](formats.md#action).
+[action](../src/action.mli) and computing its [v2 key](formats.md#action).
 
 A source export is hashed without writing to the store. A consumer keys its action on the
 declared mount and blob reference, just as for generated artifacts. On a miss the engine puts

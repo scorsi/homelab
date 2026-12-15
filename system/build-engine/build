@@ -64,7 +64,7 @@ case "$mode" in
     boundary)
         rust_rules=$repo/system/build-rules-rust/src
         ocaml_rules=$repo/system/build-rules-ocaml/src
-        cp "$here/core/"*.ml "$here/core/"*.mli "$rust_rules/"*.ml "$rust_rules/"*.mli \
+        cp "$here/src/"*.ml "$here/src/"*.mli "$rust_rules/"*.ml "$rust_rules/"*.mli \
             "$ocaml_rules/"*.ml "$ocaml_rules/"*.mli .
         "$zig" cc -target "$GLIBC_TARGET" -O2 -Wall -Wextra -Werror \
             "-I$ocaml_where" -c "$here/native/platform_stubs.c" -o platform_stubs.o
