@@ -813,7 +813,7 @@ let ocaml_graph fixture first edited =
   let sources = ["modules", ["a.ml"; "a.mli"; "b.ml"; "c.ml"; "internal/types.ml"]] in
   let producer = "ocaml-witness:peer" in
   let dependencies = List.map (fun spec ->
-      {Rule.slot = Rule.slot ~directory:"work/_outputs/Peer" {producer; output = spec};
+      {Rule.slot = Rule.slot ~directory:("work/_outputs" / spec.Artifact.role) {producer; output = spec};
        spec; producer; relation = Direct}) (ocaml.exports (target "peer")) in
   let graph = Ocaml_rules.dependency_graph library ~sources ~dependencies in
   let expected = ["internal/types.ml", []; "a.mli", ["internal/types.ml"];
@@ -843,6 +843,8 @@ let ocaml_graph fixture first edited =
                       local "Peer" "peer.cmx"; local "Types" "types.cmi"];
     "ml-c", ["c.ml"], [local "A" "a.cmi"; local "B" "b.cmi"; local "B" "b.cmx";
                       local "Peer" "peer.cmi"; local "Types" "types.cmi"];
+    "archive", [], ["work/_units/A/a.cmx"; "work/_units/A/a.o"; "work/_units/B/b.cmx"; "work/_units/B/b.o";
+                    "work/_units/C/c.cmx"; "work/_units/C/c.o"; "work/_units/Types/types.cmx"; "work/_units/Types/types.o"];
   ] in
   assert (List.map (fun (action : Rule.action) -> action.id, action.source_paths, mounts action) actions =
           List.map (fun (id, src, files) -> id, src, List.sort String.compare files) expected);

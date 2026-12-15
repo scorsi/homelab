@@ -1,22 +1,37 @@
 open Common
 open Declaration
 
+type kind = Library | Binary | Test
+let rules = ["ocaml-library", Library; "ocaml-binary", Binary; "ocaml-test", Test]
+let kind target = List.assoc (rule target) rules
+
+let ordered = Sequence {unique = true}
 let toolchain = field "toolchain" (Symbol Token)
 let platform = field "platform" (Text Token)
 let modules = field "modules" (Texts (Relative, Set))
-let links = field "links" (Dependencies (Sequence {unique = true}))
-let flags = field "flags" (Texts (Enum ["-g"; "-opaque"; "-no-keep-locs"], Sequence {unique = true}))
+let links = field "links" (Dependencies ordered)
+let flags = field "flags" (Texts (Enum ["-g"; "-opaque"; "-no-keep-locs"], ordered))
+let archive = field "archive" (Text Leaf)
+let output = field "output" (Text Leaf)
+let run_srcs = field "run-srcs" Sources
+let stdlib_libraries = field "stdlib-libraries" (Texts (Enum ["unix"], ordered))
+let c_link_flags = field "c-link-flags" (Texts (Enum ["-lunwind"; "-lutil"; "-lrt"; "-pthread"; "-lm"; "-ldl"], ordered))
 let upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 let letters = upper ^ "abcdefghijklmnopqrstuvwxyz"
 let tail = letters ^ "0123456789_'"
 let stdlib = field "stdlib" (Texts (Identifier {first = upper; rest = tail; max_length = 255}, Set))
-let schemas = [schema ~rule:"ocaml-library"
-    [Field toolchain; Field platform; Field modules; Field links; Field flags; Field stdlib]]
+let schemas =
+  let common = [Field toolchain; Field platform; Field modules; Field links; Field flags; Field stdlib] in
+  let linking = Field stdlib_libraries :: Field c_link_flags :: common in
+  List.map (fun (rule, kind) ->
+      schema ~rule (match kind with Library -> Field archive :: common
+        | Binary -> Field output :: linking | Test -> Field run_srcs :: linking)) rules
 let get target field = Option.get (Declaration.get target field)
 
 let select target : Rule.selection =
   {toolchain = Some (get target toolchain, get target platform);
-   sources = ["modules", List.map (fun path -> Path path) (get target modules)];
+   sources = ("modules", List.map (fun path -> Path path) (get target modules)) ::
+     (if kind target = Test then ["run", get target run_srcs] else []);
    dependencies = get target links}
 
 type unit_sources = { stem : string; impl : string option; intf : string option }
@@ -58,6 +73,11 @@ let cmi = Artifact.Specific ("ocaml", "cmi")
 let cmx = Artifact.Specific ("ocaml", "cmx")
 let opaque_cmx = Artifact.Specific ("ocaml", "opaque-cmx")
 let obj = Artifact.Specific ("ocaml", "object")
+let cmxa = Artifact.Specific ("ocaml", "cmxa")
+let native_archive = Artifact.Specific ("ocaml", "archive")
+let is_cmi (spec : Artifact.spec) = spec.kind = cmi
+let unit_artifact (spec : Artifact.spec) = List.mem spec.kind [cmi; cmx; opaque_cmx; obj]
+let forward target (spec : Artifact.spec) = kind target = Library && List.mem spec.kind [cmi; cmx; opaque_cmx]
 let opaque target = List.mem "-opaque" (get target flags)
 
 let spec unit role extension kind : Artifact.spec =
@@ -72,12 +92,29 @@ let artifacts target units =
        | Some impl -> [spec unit name ".cmx" native, impl; spec unit name ".o" obj, impl]))
   |> List.sort (fun ((a : Artifact.spec), _) (b, _) -> String.compare a.name b.name)
 
-let exports target =
-  match checked (fun () -> artifacts target (units (get target modules))) with
-  | Ok exports -> List.map fst exports
-  | Error _ -> [] (* [check] reports the source error with the target label. *)
+let named name kind role executable : Artifact.spec = {name; kind; role; abi = None; executable}
 
-type linked_unit = { producer : string; artifacts : Rule.dependency list }
+let archives target =
+  let stem = get target archive in
+  [named (stem ^ ".a") native_archive stem false; named (stem ^ ".cmxa") cmxa stem false]
+
+let executable target =
+  let name = match kind target with Binary -> get target output | Test -> "test" | Library -> assert false in
+  named name Executable name true
+
+let logs () = List.map (fun name -> named name Log name false) ["stderr"; "stdout"]
+
+let exports target =
+  match kind target with
+  | Binary -> [executable target]
+  | Test -> logs ()
+  | Library ->
+      match checked (fun () -> artifacts target (units (get target modules))) with
+      | Ok outputs -> List.sort (fun (a : Artifact.spec) b -> String.compare a.name b.name)
+                        (archives target @ List.map fst outputs)
+      | Error _ -> [] (* [check] reports the source error with the target label. *)
+
+type linked_unit = { producer : string; relation : Rule.relation; artifacts : Rule.dependency list }
 type environment = { units : unit_sources Map.t; stdlib : Set.t; linked : linked_unit Map.t }
 
 let environment target paths dependencies =
@@ -85,26 +122,46 @@ let environment target paths dependencies =
   let stdlib = Set.of_list (get target stdlib) in
   Map.iter (fun name _ ->
       if Set.mem name stdlib then reject "OCaml module %s collides with the declared standard library" name) units;
-  let linked = List.fold_left (fun names ({spec; producer; _} as dep : Rule.dependency) ->
-      if not (List.mem spec.kind [cmi; cmx; opaque_cmx; obj]) || not (valid_name upper spec.role) then
-        reject "cannot link %s: incompatible artifact %s" producer spec.name;
+  let linked = List.fold_left (fun names ({spec; producer; relation; _} as dep : Rule.dependency) ->
+      if not (valid_name upper spec.role) then reject "invalid OCaml module role %s from %s" spec.role producer;
       if Map.mem spec.role units || Set.mem spec.role stdlib then
         reject "OCaml module %s from %s collides with another module" spec.role producer;
       Map.update spec.role (function
-          | None -> Some {producer; artifacts = [dep]}
+          | None -> Some {producer; relation; artifacts = [dep]}
           | Some linked when linked.producer = producer &&
                              not (List.exists (fun (other : Rule.dependency) -> other.spec.kind = spec.kind)
                                     linked.artifacts) ->
               Some {linked with artifacts = dep :: linked.artifacts}
           | Some _ -> reject "OCaml module %s from %s collides with another linked module" spec.role producer) names)
-    Map.empty dependencies in
+    Map.empty (List.filter (fun (dep : Rule.dependency) -> unit_artifact dep.spec) dependencies) in
   Map.iter (fun name linked ->
       if not (List.exists (fun (dep : Rule.dependency) -> dep.spec.kind = cmi) linked.artifacts) then
         reject "OCaml module %s from %s has no interface artifact" name linked.producer) linked;
   {units; stdlib; linked}
 
+let c_input (spec : Artifact.spec) =
+  spec.abi = Some "c" && (spec.kind = Artifact.c_object || spec.kind = Artifact.Static_archive)
+
+let archive_key (dep : Rule.dependency) = dep.producer, dep.spec.role
+
 let check target ~sources ~dependencies =
-  checked (fun () -> ignore (environment target (List.assoc "modules" sources) dependencies))
+  checked (fun () ->
+      let env = environment target (List.assoc "modules" sources) dependencies in
+      if not (Map.exists (fun _ unit -> Option.is_some unit.impl) env.units) then
+        reject "OCaml target requires at least one .ml implementation";
+      List.iter (fun ({spec; producer; _} : Rule.dependency) ->
+          if not (unit_artifact spec || spec.kind = cmxa || spec.kind = native_archive ||
+                  (kind target <> Library && c_input spec)) then
+            reject "cannot link %s: incompatible artifact %s" producer spec.name) dependencies;
+      match kind target with
+      | Library ->
+          let names = List.map (fun (spec : Artifact.spec) -> spec.name) (exports target) in
+          if names <> List.sort_uniq String.compare names then reject "OCaml archive and unit output names collide"
+      | Binary | Test ->
+          List.iter (fun (dep : Rule.dependency) ->
+              if dep.spec.kind = cmxa && not (List.exists (fun (other : Rule.dependency) ->
+                  other.spec.kind = native_archive && archive_key other = archive_key dep) dependencies) then
+                reject "OCaml archive %s from %s has no native companion" dep.spec.name dep.producer) dependencies)
 
 let mount path = "work/" ^ path
 
@@ -180,7 +237,9 @@ let interface_edges env owners references =
       Set.fold (fun name deps ->
           match Map.find_opt name env.units with
           | Some unit -> Set.add (interface unit) deps
-          | None when Set.mem name env.stdlib || Map.mem name env.linked -> deps
+          | None when Set.mem name env.stdlib -> deps
+          | None when Option.fold ~none:false ~some:(fun linked -> linked.relation = Rule.Direct)
+                          (Map.find_opt name env.linked) -> deps
           | None -> reject "%s: unknown OCaml module %s" path name) names own) references
 
 let prepare target ~sources ~dependencies report =
@@ -223,7 +282,26 @@ let action_id ordinal unit path =
 
 let stdlib_dir = function "Unix" | "UnixLabels" -> Some "+unix" | _ -> None
 
-let compile target ~sources ~dependencies report =
+let literal text = [Action.Literal text]
+let dependency_mount (dep : Rule.dependency) = Rule.Dependency dep.slot
+
+let operation program argv cwd stdout stderr outputs : Action.operation =
+  {steps = [{program; argv; cwd; stdin = Null; stdout; stderr}]; outputs}
+
+let produces specs = List.map (fun (spec : Artifact.spec) -> spec, Action.File ("out" / spec.name)) specs
+
+let implementation_order units references =
+  Map.fold (fun _ unit order ->
+      match unit.impl with
+      | None -> order
+      | Some path ->
+          let deps = Set.fold (fun name deps ->
+              match Map.find_opt name units with
+              | Some {impl = Some impl; _} -> Set.add impl deps
+              | _ -> deps) (Map.find path references) Set.empty in
+          Map.add path deps order) units Map.empty |> order |> List.map fst
+
+let compile target ~sources ~dependencies ~exports report =
   let env, owners, references, edges, ordered = prepare target ~sources ~dependencies report in
   let imported = interface_imports references owners ordered in
   let schedule = order (native_edges target env owners references edges) in
@@ -232,7 +310,6 @@ let compile target ~sources ~dependencies report =
   let by_source = List.fold_left (fun by_source (spec, path) ->
       Map.update path (function None -> Some [spec] | Some specs -> Some (spec :: specs)) by_source)
     Map.empty outputs in
-  let literal text = [Action.Literal text] in
   let action (path, _) : Rule.action =
     let role, unit = Map.find path owners in
     let is_impl = unit.impl = Some path in
@@ -250,13 +327,23 @@ let compile target ~sources ~dependencies report =
                [mount_output dir (spec other name ".cmx" cmx, impl)]
            | _ -> [])
       | None, Some linked ->
-          List.filter_map (fun ({slot; spec; _} : Rule.dependency) ->
-              if spec.kind = cmi || (uses_cmx name && spec.kind = cmx) then
+          List.filter_map (fun ({slot; spec; relation; _} : Rule.dependency) ->
+              if uses_cmx name && spec.kind = cmx && relation = Rule.Direct then
                 Some (Rule.mount_directory slot, Rule.Dependency slot)
               else None) linked.artifacts
       | None, None -> [] in
     let names = Set.elements (Map.find path imported) in
-    let mounts = List.concat_map dependency names in
+    (* A signature can refer to a sibling unit of its producer, or to an
+       inherited interface. The report does not describe that external type
+       closure. Expose linked interfaces when compiling against it, but do
+       not make inherited modules directly nameable or inline their CMXs. *)
+    let linked_interfaces =
+      if List.exists (fun name -> Map.mem name env.linked) names then
+        List.filter_map (fun (dep : Rule.dependency) ->
+            if is_cmi dep.spec then Some (Rule.mount_directory dep.slot, dependency_mount dep) else None)
+          dependencies
+      else [] in
+    let mounts = List.concat_map dependency names @ linked_interfaces in
     let dirs = List.map fst mounts @ List.filter_map stdlib_dir names |> List.sort_uniq String.compare in
     let includes = List.concat_map (fun dir -> [literal "-I"; literal dir]) dirs in
     (* With an explicit interface, the neighbouring compiled CMI is also
@@ -267,16 +354,67 @@ let compile target ~sources ~dependencies report =
     let argv = List.map literal (["-c"] @ (if is_impl then ["-S"] else []) @ get target flags @ intf_suffix) @
                includes @ [literal "-o"; [Action.Output_name (Filename.basename unit.stem ^ primary)];
                            [Action.Input_path (mount path)]] in
-    let step : Action.step =
-      {program = Launcher; argv; cwd = "."; stdin = Null; stdout = "stdout"; stderr = "stderr"} in
-    let outputs = List.map (fun (spec : Artifact.spec) -> spec, Action.File ("out" / spec.name))
-        (Map.find path by_source) in
     {id = Map.find path ids; trace_name = (if is_impl then "ocaml-ml" else "ocaml-mli");
-     source_paths = [path]; consumed = List.map snd mounts; operation = {steps = [step]; outputs}} in
-  Rule.static (List.map action schedule)
-    (List.map (fun ((spec : Artifact.spec), path) -> Rule.Output (Map.find path ids, spec.name)) outputs)
+     source_paths = [path]; consumed = List.map snd mounts;
+     operation = operation Launcher argv "." "stdout" "stderr" (produces (Map.find path by_source))} in
+  let compilation = List.map action schedule in
+  let native_members = implementation_order env.units references in
+  let native_argv, native_mounts = List.map (fun path ->
+      let role, unit = Map.find path owners in
+      let member ext =
+        let name = Filename.basename unit.stem ^ ext in
+        let mount = "work/_units" / role / name in
+        mount, Rule.Produced (mount, (Map.find path ids, name)) in
+      let cmx, cmx_mount = member ".cmx" and _, obj_mount = member ".o" in
+      [Action.Input_path cmx], [cmx_mount; obj_mount]) native_members |> List.split in
+  let make id trace_name argv consumed outputs : Rule.action =
+    {id; trace_name; source_paths = []; consumed;
+     operation = operation Launcher argv "." "stdout" "stderr" (produces outputs)} in
+  let append tail finish = Rule.Emit (compilation @ tail, Rule.Finish finish) in
+  match kind target with
+  | Library ->
+      let archive_outputs = archives target in
+      let archive = make "archive" "ocaml-archive"
+          ([literal "-a"; literal "-o"; [Action.Output_name ((get target archive) ^ ".cmxa")]] @ native_argv)
+          (List.concat native_mounts) archive_outputs in
+      let finish = List.map (fun (spec : Artifact.spec) ->
+          let id = match List.find_opt (fun ((unit : Artifact.spec), _) -> unit.name = spec.name) outputs with
+            | Some (_, path) -> Map.find path ids
+            | None -> archive.id in
+          Rule.Output (id, spec.name)) exports in
+      append [archive] finish
+  | Binary | Test as kind ->
+      (* OCaml libraries have a positional CMXA and a sibling archive that
+         ocamlopt opens itself. C objects/archives are positional as well.
+         Preserve the declared order; inherited interfaces do not imply
+         a native archive position. *)
+      let external_argv, external_mounts = List.filter_map (fun ({slot; spec; relation; _} as dep : Rule.dependency) ->
+          if relation <> Rule.Direct then None
+          else if spec.kind = cmxa then
+            let companion = List.find (fun (other : Rule.dependency) ->
+                other.spec.kind = native_archive && archive_key other = archive_key dep) dependencies in
+            Some ([Action.Input_path (Rule.mount_path slot)], [dependency_mount dep; dependency_mount companion])
+          else if c_input spec then Some ([Action.Input_path (Rule.mount_path slot)], [dependency_mount dep])
+          else None) dependencies |> List.split in
+      let stdlib = List.concat_map (fun name -> [literal "-I"; literal ("+" ^ name); literal (name ^ ".cmxa")])
+          (get target stdlib_libraries) in
+      let c_flags = List.concat_map (fun flag -> [literal "-cclib"; literal flag]) (get target c_link_flags) in
+      let exe = executable target in
+      let link = make "link" "ocaml-link"
+          ([literal "-ccopt"; literal "-s"; literal "-o"; [Action.Output_name exe.name]] @
+           stdlib @ external_argv @ native_argv @ c_flags)
+          (List.concat external_mounts @ List.concat native_mounts) [exe] in
+      if kind = Binary then append [link] [Rule.Output (link.id, exe.name)]
+      else
+        let outputs = List.map (fun (spec : Artifact.spec) ->
+            spec, if spec.name = "stdout" then Action.Stdout 0 else Action.Stderr 0) exports in
+        let run : Rule.action =
+          {id = "run"; trace_name = "test-run"; source_paths = List.assoc "run" sources;
+           consumed = [Rule.Produced ("test", (link.id, exe.name))];
+           operation = operation (Mounted "test") [] "work" "out/stdout" "out/stderr" outputs} in
+        append [link; run] (List.map (fun (spec : Artifact.spec) -> Rule.Output (run.id, spec.name)) exports)
 
-let recipe target ~sources ~dependencies ~exports:_ =
+let recipe target ~sources ~dependencies ~exports =
   let paths = List.assoc "modules" sources in
   let spec : Artifact.spec =
     {name = "modules.dep"; kind = Specific ("ocaml", "dependency-report");
@@ -288,7 +426,7 @@ let recipe target ~sources ~dependencies ~exports:_ =
   let action : Rule.action =
     {id = "discover"; trace_name = "ocaml-depend"; source_paths = paths; consumed = [];
      operation = {steps = [step]; outputs = [spec, Action.Stdout 0]}} in
-  let expand report = checked (fun () -> compile target ~sources ~dependencies report) in
+  let expand report = checked (fun () -> compile target ~sources ~dependencies ~exports report) in
   Rule.Discover (action, spec.name, expand)
 
-let backend : Rule.t = {schemas; select; exports; forward = (fun _ _ -> false); check; recipe}
+let backend : Rule.t = {schemas; select; exports; forward; check; recipe}

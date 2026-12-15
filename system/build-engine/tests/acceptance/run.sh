@@ -39,15 +39,24 @@ launches_word=$(shell_quote "$launches")
 : > "$launches"
 printf '#!/bin/sh\necho launch >> %s\nexec %s "$@"\n' "$launches_word" "$toolchain" > "$root/launcher-a"
 printf '#!/bin/sh\n# runner b\necho launch >> %s\nexec %s "$@"\n' "$launches_word" "$toolchain" > "$root/launcher-b"
-# Observe the real launcher's call to the base env utility without modifying
-# the installed closure. Only the exact pinned compiler argument counts.
+# Observe the real launchers' calls to the base env utility without modifying
+# the installed closure. Count Zig as a separate launcher only for the C stub,
+# not when the Rust or OCaml compiler invokes it as a subordinate tool.
 mkdir "$root/observe"
 {
-    printf '#!/bin/sh\nfor arg do\n'
-    printf '    case "$arg" in %s|%s) echo launch >> %s; break;; esac\n' \
+    printf '#!/bin/sh\nzig=no stub=no\nfor arg do\n'
+    printf '    case "$arg" in %s|%s) echo launch >> %s; break;; %s) zig=yes;; work/stub.c) stub=yes;; esac\n' \
         "$(shell_quote "$run/rust/distribution/bin/rustc")" \
-        "$(shell_quote "$run/ocaml/distribution/ocamlopt.opt")" "$launches_word"
-    printf 'done\nexec %s "$@"\n' "$(shell_quote "$basepath/env")"
+        "$(shell_quote "$run/ocaml/distribution/ocamlopt.opt")" "$launches_word" \
+        "$(shell_quote "$run/zig/distribution/zig")"
+    printf 'done\nif [ "$zig:$stub" = yes:yes ]; then\n    echo launch >> %s\n' "$launches_word"
+    if [ -n "${HLAB_ACCEPTANCE_STRACE:-}" ]; then
+        case "$HLAB_ACCEPTANCE_STRACE" in /*) test -x "$HLAB_ACCEPTANCE_STRACE";; *) exit 2;; esac
+        printf '    if [ ! -e %s ]; then exec %s -f -qq -e trace=%%file -s 4096 -o %s %s "$@"; fi\n' \
+            "$(shell_quote "$root/c-stub.files")" "$(shell_quote "$HLAB_ACCEPTANCE_STRACE")" \
+            "$(shell_quote "$root/c-stub.files")" "$(shell_quote "$basepath/env")"
+    fi
+    printf 'fi\nexec %s "$@"\n' "$(shell_quote "$basepath/env")"
 } > "$root/observe/env"
 # Independent reproductions use the same toolchain without being counted.
 printf '#!/bin/sh\nexec %s "$@"\n' "$toolchain" > "$root/reproducer"
@@ -1915,10 +1924,10 @@ case_ocaml_compilation() {
     start_ocaml ocaml-compilation
     build cold "$label" "$peer"
     check 'cold native build succeeds' status cold 0
-    check 'cold: two scans and six compilations' nreq cold 8
-    check 'cold: independent launcher counter sees eight invocations' test "$(cat "$c/cold.launches")" = 8
+    check 'cold: two scans, six compilations and two archives' nreq cold 10
+    check 'cold: independent launcher counter sees ten invocations' test "$(cat "$c/cold.launches")" = 10
     check 'cold: declared implementation and interface prerequisites run first' \
-        ocaml_executed cold 'discover ml-types mli-a ml-a ml-b ml-c'
+        ocaml_executed cold 'discover ml-types mli-a ml-a ml-b ml-c archive'
     if ! status cold 0; then cat "$c/cold.err" >&2; return 0; fi
 
     ocaml_witness_oracle > "$c/oracle/stdout" 2> "$c/oracle/stderr"
@@ -1955,8 +1964,8 @@ case_ocaml_compilation() {
     sed -i 's/(2-1)/(2+1)/' "$package/a.ml"
     build inline "$label"
     check 'inlinable body edit succeeds' status inline 0
-    check 'inline: discovery and the native consumers execute' ocaml_executed inline 'discover ml-a ml-b ml-c'
-    check 'inline: independent launcher counter sees four invocations' test "$(cat "$c/inline.launches")" = 4
+    check 'inline: discovery and the native consumers execute' ocaml_executed inline 'discover ml-a ml-b ml-c archive'
+    check 'inline: independent launcher counter sees five invocations' test "$(cat "$c/inline.launches")" = 5
     check 'inline: explicit A interface hits' verb inline hit "$label" mli-a
     check 'inline: A CMX reference changes' test "$(ref_of inline "$label" a.cmx)" != "$(ref_of folded "$label" a.cmx)"
     check 'inline: A object reference changes' test "$(ref_of inline "$label" a.o)" != "$(ref_of folded "$label" a.o)"
@@ -1967,8 +1976,8 @@ case_ocaml_compilation() {
     build interface "$label"
     check 'interface edit succeeds' status interface 0
     check 'interface: discovery, the new interface and its consumers execute' \
-        ocaml_executed interface 'discover mli-a ml-a ml-b ml-c'
-    check 'interface: independent launcher counter sees five invocations' test "$(cat "$c/interface.launches")" = 5
+        ocaml_executed interface 'discover mli-a ml-a ml-b ml-c archive'
+    check 'interface: independent launcher counter sees six invocations' test "$(cat "$c/interface.launches")" = 6
     check 'interface: A CMI reference changes' test "$(ref_of interface "$label" a.cmi)" != "$(ref_of inline "$label" a.cmi)"
     check 'interface: unrelated inferred Types interface and implementation hit' verb interface hit "$label" ml-types
 
@@ -1985,17 +1994,17 @@ case_ocaml_compilation() {
     sed -i 's/(2+1)/(2+2)/' "$package/a.ml"
     build opaque_body "$label"
     check 'opaque body edit succeeds' status opaque_body 0
-    check 'opaque body: only discovery and A implementation execute' ocaml_executed opaque_body 'discover ml-a'
-    check 'opaque body: independent launcher counter sees two invocations' test "$(cat "$c/opaque_body.launches")" = 2
+    check 'opaque body: only discovery, A implementation and archive execute' ocaml_executed opaque_body 'discover ml-a archive'
+    check 'opaque body: independent launcher counter sees three invocations' test "$(cat "$c/opaque_body.launches")" = 3
     check 'opaque body: A object changes while B reuses its result' test \
         "$(ref_of opaque_body "$label" a.o)" != "$(ref_of opaque "$label" a.o)"
 
     sed -i 's/let x = 2/let x = 3/' "$package/peer.ml"
     build external_native "$label"
     check 'an opaque consumer still uses a linked native producer CMX' status external_native 0
-    check 'native link edit reexecutes B despite its own opaque flag' ocaml_executed external_native 'ml-b'
-    check 'native link edit: independent launcher counter sees three invocations' test \
-        "$(cat "$c/external_native.launches")" = 3
+    check 'native link edit reexecutes B despite its own opaque flag' ocaml_executed external_native 'ml-b archive'
+    check 'native link edit: independent launcher counter sees five invocations' test \
+        "$(cat "$c/external_native.launches")" = 5
     sed -i '/#:modules.*peer\.ml/s/#:flags .* #:stdlib/#:flags '\''("-opaque") #:stdlib/' "$package/build.sexp"
     build external_opaque "$label"
     check 'a linked opaque producer builds' status external_opaque 0
@@ -2003,8 +2012,8 @@ case_ocaml_compilation() {
     build external_opaque_body "$label"
     check 'an opaque linked body edit succeeds' status external_opaque_body 0
     check 'opaque linked body edit does not rerun dependent actions' ocaml_executed external_opaque_body ''
-    check 'opaque link edit: independent launcher counter sees two invocations' test \
-        "$(cat "$c/external_opaque_body.launches")" = 2
+    check 'opaque link edit: independent launcher counter sees three invocations' test \
+        "$(cat "$c/external_opaque_body.launches")" = 3
 
     sed -i 's/let marker = 7/let marker = false/' "$package/a.ml"
     build incompatible "$label"
@@ -2018,6 +2027,7 @@ case_ocaml_compilation() {
 (project "ocaml-witness" #:product "ocaml-witness")
 (ocaml-library "library" #:visibility 'project
   #:toolchain 'ocaml #:platform "x86_64-unknown-linux-gnu"
+  #:archive "library"
   #:modules '("b.ml" "b.mli" "c.ml" "c.mli") #:links '() #:flags '() #:stdlib '())
 EOF
     printf 'val x : unit -> int\n' > "$package/b.mli"
@@ -2032,7 +2042,196 @@ EOF
     check 'native cycle is found before any compiler action' ocaml_executed native_cycle 'discover'
 }
 
-all='vectors store exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation'
+# These oracles spell out the inputs and order independently of the engine's
+# plan. Reuse accepted unit outputs from the library targets, then reproduce
+# the archive, the C stub, each entry unit and both native links.
+ocaml_native_scratch() {
+    dest=$c/scratch/action
+    rm -rf -- "$dest"
+    mkdir -p "$dest/work" "$dest/out"
+}
+
+ocaml_native_mount() {
+    mkdir -p "$dest/$(dirname "$2")"
+    cp "$1" "$dest/$2"
+}
+
+ocaml_pack_oracle() (
+    target=$1 role=$2 stem=$3
+    ocaml_native_scratch
+    for ext in cmx o; do
+        ocaml_native_mount "$units/$target/$stem.$ext" "work/_units/$role/$stem.$ext"
+    done
+    cd "$dest"
+    "$run/ocaml/run.sh" -a -o "out/$target.cmxa" "work/_units/$role/$stem.cmx"
+    cp out/* "$c/oracle/"
+)
+
+ocaml_stub_oracle() (
+    ocaml_native_scratch
+    ocaml_native_mount "$package/stub.c" work/stub.c
+    ocaml_native_mount "$native_inputs/content-addressed-store/header/hlab-cas.h" \
+        work/_outputs/content_addressed_store/hlab-cas.h
+    cd "$dest"
+    GLIBC_RUNTIME_DIR=$run/glibc-runtime
+    . "$GLIBC_RUNTIME_DIR/env.sh"
+    "$run/zig/run.sh" cc -target "$GLIBC_TARGET" "-I$run/ocaml/distribution/lib" \
+        -c -O2 -g0 -Wall -Wextra -Werror -I work/_outputs/content_addressed_store \
+        -o out/stub.o work/stub.c
+    cp out/stub.o "$c/oracle/"
+)
+
+ocaml_link_oracle() (
+    stem=$1 role=$2 exe=$3
+    ocaml_native_scratch
+    ocaml_native_mount "$package/$stem.ml" "work/$stem.ml"
+    ocaml_native_mount "$units/bridge/bridge.cmi" work/_outputs/Bridge/bridge.cmi
+    ocaml_native_mount "$units/bridge/bridge.cmx" work/_outputs/Bridge/bridge.cmx
+    ocaml_native_mount "$units/clock/clock.cmi" work/_outputs/Clock/clock.cmi
+    ocaml_native_mount "$units/support/types.cmi" work/_outputs/Types/types.cmi
+    (
+        cd "$dest"
+        "$run/ocaml/run.sh" -c -S -I work/_outputs/Bridge -I work/_outputs/Clock \
+            -I work/_outputs/Types -o "out/$stem.cmx" "work/$stem.ml"
+        cp "out/$stem.cmx" "out/$stem.o" "$c/oracle/"
+    )
+    ocaml_native_scratch
+    for archive in support clock bridge; do
+        for ext in cmxa a; do
+            ocaml_native_mount "$c/oracle/$archive.$ext" "work/_outputs/$archive/$archive.$ext"
+        done
+    done
+    ocaml_native_mount "$c/oracle/stub.o" work/_outputs/stub/stub.o
+    ocaml_native_mount "$native_inputs/content-addressed-store/build/libcontent_addressed_store.a" \
+        work/_outputs/content_addressed_store/libcontent_addressed_store.a
+    ocaml_native_mount "$c/oracle/$stem.cmx" "work/_units/$role/$stem.cmx"
+    ocaml_native_mount "$c/oracle/$stem.o" "work/_units/$role/$stem.o"
+    cd "$dest"
+    "$run/ocaml/run.sh" -ccopt -s -o "out/$exe" -I +unix unix.cmxa \
+        work/_outputs/support/support.cmxa work/_outputs/clock/clock.cmxa work/_outputs/bridge/bridge.cmxa \
+        work/_outputs/stub/stub.o work/_outputs/content_addressed_store/libcontent_addressed_store.a \
+        "work/_units/$role/$stem.cmx" \
+        -cclib -lunwind -cclib -lutil -cclib -lrt -cclib -pthread -cclib -lm -cclib -ldl
+    cp "out/$exe" "$c/oracle/"
+)
+
+case_ocaml_native() {
+    # Install the fixture first so only its manifest template is renamed; the
+    # later git archive must not rename its own nested acceptance fixtures.
+    start ocaml-native ocaml-native store
+    printf 'toolchain-root ocaml %s\n' "$run" >> "$c/config"
+    package=$c/ws/system/ocaml-witness
+    app=ocaml-witness:program test_label=ocaml-witness:test stub=ocaml-witness:stub
+    header_label=content-addressed-store:header rust_archive=content-addressed-store:build
+    support=ocaml-witness:support clock=ocaml-witness:clock bridge=ocaml-witness:bridge
+    header=$c/ws/foundation/content-addressed-store/include/hlab-cas.h
+
+    started_ns=$(date +%s%N)
+    build cold "$app" "$test_label" "$stub" "$support" "$clock" "$bridge" "$header_label" "$rust_archive"
+    elapsed_ms=$(( ($(date +%s%N) - started_ns) / 1000000 ))
+    links=$(grep -c '^request .* ocaml-link$' "$c/traces/cold.trace" || true)
+    echo "MEASURE ocaml-native cold ${elapsed_ms}ms; OCaml executable links: $links"
+    check 'cold: native executables and archives build' status cold 0
+    check 'cold: one executable link per binary/test target' test "$links" = 2
+    check 'cold: three OCaml libraries archive separately' test \
+        "$(grep -c '^request .* ocaml-archive$' "$c/traces/cold.trace")" = 3
+    check 'cold: forwarded Types interface lets Bridge compile through Clock' verb cold executed "$bridge" ml-bridge
+    if ! status cold 0; then cat "$c/cold.err" >&2; return 0; fi
+
+    if [ -n "${HLAB_ACCEPTANCE_STRACE:-}" ]; then
+        file_trace=$root/c-stub.files
+        check 'trace: every successful store header open uses the declared mount' awk '
+            /(open|openat)\(.*hlab-cas\.h".* = [0-9]+$/ {
+                found = 1
+                if ($0 !~ /work\/_outputs\/content_addressed_store\/hlab-cas\.h"/) outside = 1
+            }
+            END { exit (!found || outside) }
+        ' "$file_trace"
+        check 'trace: OCaml header comes from the pinned toolchain' grep -Eq \
+            '(open|openat)\(.*ocaml/distribution/lib/caml/mlvalues\.h".* = [0-9]+' "$file_trace"
+        check 'trace: the stub compiler does not access the workspace or checkout' sh -c \
+            '! grep -F "$2/" "$1" && ! grep -F "$3/" "$1"' sh "$file_trace" "$c/ws" "$repo"
+        grep -E '(open|openat)\(.*(hlab-cas|caml/mlvalues)\.h".* = [0-9]+' "$file_trace"
+    fi
+
+    native_inputs=$c/cold.outdir
+    units=$native_inputs/ocaml-witness
+    mkdir "$c/oracle"
+    ocaml_pack_oracle support Types types
+    ocaml_pack_oracle clock Clock clock
+    ocaml_pack_oracle bridge Bridge bridge
+    for lib in support clock bridge; do
+        check "$lib.cmxa matches independent ocamlopt -a" same "$units/$lib/$lib.cmxa" "$c/oracle/$lib.cmxa"
+        check "$lib.a matches the independent Zig archive" same "$units/$lib/$lib.a" "$c/oracle/$lib.a"
+    done
+    ocaml_stub_oracle
+    check 'stub object matches Zig with only the exported header mounted' same "$units/stub/stub.o" "$c/oracle/stub.o"
+    ocaml_link_oracle program Program witness
+    check 'witness matches the independent native link byte for byte' same "$units/program/witness" "$c/oracle/witness"
+    check 'witness prints the C ABI value and the library result' test \
+        "$("$units/program/witness")" = 'ABI 3 (header 3); clock 42'
+
+    ocaml_link_oracle witness_test Witness_test test
+    test_ref=$(test_executable "$(key cold executed "$test_label" link)")
+    "$store_tool" read "$c/store" "$test_ref" > "$c/engine-test"
+    check 'internal test executable matches the independent native link' same "$c/engine-test" "$c/oracle/test"
+    mkdir "$c/oracle/run"
+    cp "$package/expected.txt" "$c/oracle/run/"
+    (
+        cd "$c/oracle/run"
+        action_env "$c/oracle/test" < /dev/null > "$c/oracle/stdout" 2> "$c/oracle/stderr"
+    )
+    check 'test stdout matches the independent run' same "$units/test/stdout" "$c/oracle/stdout"
+    check 'test stderr matches the independent run' same "$units/test/stderr" "$c/oracle/stderr"
+    check 'test executable is not exported' test ! -f "$units/test/test"
+
+    build warm "$app" "$test_label"
+    check 'warm: no requests' nreq warm 0
+    printf '03\n' > "$package/expected.txt"
+    build test_input "$test_label"
+    check 'test runtime input edit succeeds' status test_input 0
+    check 'test runtime input edit reuses native link' verb test_input hit "$test_label" link
+    check 'test runtime input edit requests only the run' nreq test_input 1
+    check 'test runtime input edit invokes no launcher' test "$(cat "$c/test_input.launches")" = 0
+
+    printf '\n/* This comment does not affect the native object. */\n' >> "$header"
+    build header_comment "$app" "$stub"
+    check 'header comment edit succeeds' status header_comment 0
+    check 'header comment edit recompiles only the stub' nreq header_comment 1
+    check 'header comment leaves stub reference unchanged' test \
+        "$(ref_of header_comment "$stub" stub.o)" = "$(ref_of cold "$stub" stub.o)"
+    check 'header comment reuses the link' verb header_comment hit "$app" link
+    sed -i 's/^#define HLAB_CAS_ABI_VERSION 3u$/#define HLAB_CAS_ABI_VERSION 4u/' "$header"
+    build header_byte "$app" "$stub"
+    check 'ABI macro edit succeeds' status header_byte 0
+    check 'ABI macro edit requests exactly the stub compile and native link' nreq header_byte 2
+    check 'ABI macro edit recompiles the stub' verb header_byte executed "$stub" compile-0
+    check 'ABI macro edit re-links the program' verb header_byte executed "$app" link
+    check 'new program still calls the same Rust archive but uses the new header byte' test \
+        "$("$c/header_byte.outdir/ocaml-witness/program/witness")" = 'ABI 3 (header 4); clock 42'
+
+    sed -i 's/":support" ":clock"/":clock" ":support"/' "$package/build.sexp"
+    build order "$app"
+    check 'archive order edit requests only a link' nreq order 1
+    check 'reversed OCaml archive order is rejected by the pinned linker' status order 1
+    check 'archive order alone changes the link key' sh -c '[ -n "$1" ] && [ "$1" != "$2" ]' sh \
+        "$(key order failed "$app" link)" "$(key header_byte executed "$app" link)"
+    check 'compiler identifies the Types implementation needed before Clock' \
+        grep -Fq '"Types" referenced from "Clock"' "$c/order.err"
+
+    sed -i 's/#:links '\''("content-addressed-store:header")/#:links '\''()/' "$package/build.sexp"
+    build undeclared_header "$stub"
+    check 'without its header declaration, the stub cannot fall back to the checkout' status undeclared_header 1
+    check 'compiler diagnosis identifies the absent hlab-cas.h' grep -Fq 'hlab-cas.h' "$c/undeclared_header.err"
+
+    printf '\nlet undeclared = Types.answer\n' >> "$package/bridge.ml"
+    build inherited_name "$bridge"
+    check 'an inherited CMI is available for signatures but not as a direct source name' status inherited_name 1
+    check 'discovery rejects an inherited reference without an explicit link' grep -Fq \
+        'bridge.ml: unknown OCaml module Types' "$c/inherited_name.err"
+}
+
+all='vectors store exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in

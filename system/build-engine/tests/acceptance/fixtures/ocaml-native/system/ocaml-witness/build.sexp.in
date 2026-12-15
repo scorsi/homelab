@@ -1,0 +1,24 @@
+(build-language 2)
+(project "ocaml-witness" #:product "ocaml-witness")
+
+(define target-platform "x86_64-unknown-linux-gnu")
+(define c-runtime-flags '("-lunwind" "-lutil" "-lrt" "-pthread" "-lm" "-ldl"))
+(define native-links '(":support" ":clock" ":bridge" ":stub" "content-addressed-store:archive"))
+
+(ocaml-library "support" #:visibility 'project #:toolchain 'ocaml #:platform target-platform
+  #:archive "support" #:modules '("types.ml") #:links '() #:flags '() #:stdlib '())
+(ocaml-library "clock" #:visibility 'project #:toolchain 'ocaml #:platform target-platform
+  #:archive "clock" #:modules '("clock.ml" "clock.mli") #:links '(":support") #:flags '() #:stdlib '("Unix"))
+(ocaml-library "bridge" #:visibility 'project #:toolchain 'ocaml #:platform target-platform
+  #:archive "bridge" #:modules '("bridge.ml") #:links '(":clock") #:flags '() #:stdlib '())
+
+(c-object "stub" #:visibility 'project #:toolchain 'ocaml #:platform target-platform
+  #:srcs '("stub.c") #:flags '("-O2" "-g0" "-Wall" "-Wextra" "-Werror")
+  #:links '("content-addressed-store:header"))
+
+(ocaml-binary "program" #:visibility 'project #:toolchain 'ocaml #:platform target-platform
+  #:output "witness" #:modules '("program.ml") #:links native-links #:flags '() #:stdlib '("Printf")
+  #:stdlib-libraries '("unix") #:c-link-flags c-runtime-flags)
+(ocaml-test "test" #:visibility 'project #:toolchain 'ocaml #:platform target-platform
+  #:run-srcs '("expected.txt") #:modules '("witness_test.ml") #:links native-links #:flags '() #:stdlib '("In_channel")
+  #:stdlib-libraries '("unix") #:c-link-flags c-runtime-flags)

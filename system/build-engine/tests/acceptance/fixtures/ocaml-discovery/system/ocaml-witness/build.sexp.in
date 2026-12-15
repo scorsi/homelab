@@ -4,8 +4,10 @@
 (define witness-stdlib '("List" "Unix"))
 (ocaml-library "library" #:visibility 'project
   #:toolchain 'ocaml #:platform "x86_64-unknown-linux-gnu"
+  #:archive "library"
   #:modules '("a.mli" "a.ml" "b.ml" "c.ml" "internal/types.ml")
   #:links '(":peer") #:flags '() #:stdlib witness-stdlib)
 (ocaml-library "peer" #:visibility 'project
   #:toolchain 'ocaml #:platform "x86_64-unknown-linux-gnu"
+  #:archive "peer"
   #:modules '("peer.ml") #:links '() #:flags '() #:stdlib witness-stdlib)
