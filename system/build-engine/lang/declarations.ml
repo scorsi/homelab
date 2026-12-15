@@ -23,10 +23,7 @@ let require_field form field = function
   | [] -> invalid (form ^ ": missing keyword: #:" ^ field)
   | _ -> invalid (form ^ ": expected exactly one #:" ^ field ^ " keyword")
 
-let unique_name state kind name =
-  let duplicate kind = fail "graph" ("duplicate " ^ kind ^ " " ^ name) in
-  if Hashtbl.mem state.aliases name then duplicate "alias";
-  if Hashtbl.mem state.targets name then duplicate kind
+let duplicate kind name = fail "graph" ("duplicate " ^ kind ^ " " ^ name)
 
 let raw budget value =
   let scalar = function
@@ -68,7 +65,10 @@ let declare budget state rule keywords args =
       key.name, raw budget value) keywords in
   match D.validate ~tick:(fun () -> tick budget) state.registry ~rule ~name fields with
   | Ok target ->
-      unique_name state "target" name;
+      (match Hashtbl.find_opt state.aliases name with
+       | Some target when target <> name -> duplicate "alias" name
+       | _ -> ());
+      if Hashtbl.mem state.targets name then duplicate "target" name;
       Hashtbl.add state.targets name target;
       Void
   | Error error ->
@@ -89,8 +89,10 @@ let apply budget state primitive keywords args =
       let target = require_field "alias" "target" keywords |> text budget "alias target" (fun s ->
           String.starts_with ~prefix:":" s && String.length s <= 65 &&
           Lexical.name (String.sub s 1 (String.length s - 1))) in
-      unique_name state "alias" name;
-      Hashtbl.add state.aliases name (String.sub target 1 (String.length target - 1));
+      let target = String.sub target 1 (String.length target - 1) in
+      if Hashtbl.mem state.aliases name || (name <> target && Hashtbl.mem state.targets name) then
+        duplicate "alias" name;
+      Hashtbl.add state.aliases name target;
       Void
   | "glob", [], [v] -> Glob (text budget "glob pattern" Lexical.pattern v)
   | ("glob" | "project" | "alias"), _, _ -> invalid_form primitive

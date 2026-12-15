@@ -15,8 +15,7 @@ type node = {
   owner : project;
   decl : Declaration.t;
   backend : Rule.t;
-  tool : string;
-  platform : string;
+  toolchain : (string * string) option;
   exports : Artifact.spec list;
   inputs : Inputs.t list;
   source_sets : (string * string list) list;
@@ -49,9 +48,9 @@ let index declarations =
       let targets = List.map (fun target -> Declaration.name target, target) decl.targets |> Map.of_list in
       let aliases = Map.of_list decl.aliases in
       Map.iter (fun alias target ->
-          if Map.mem target aliases then fail "graph" "%s:%s: alias points to alias :%s" name alias target;
-          if not (Map.mem target targets) then fail "graph" "%s:%s: alias points to unknown target :%s"
-              name alias target) aliases;
+          if not (Map.mem target targets) then
+            if Map.mem target aliases then fail "graph" "%s:%s: alias points to alias :%s" name alias target
+            else fail "graph" "%s:%s: alias points to unknown target :%s" name alias target) aliases;
       {name; product = decl.product; package; layer; targets; aliases}) declared in
   let products = Map.fold (fun _ project products ->
       let labels = List.map (fun (name, _) -> qualify project name) (Map.bindings project.targets) in
@@ -131,7 +130,7 @@ let resolve backends root tree declarations =
             fail "graph" "%s: invalid output names from rule %s" label rule;
           let deps = List.map (dependency projects project label)
               selection.dependencies |> first_occurrences Fun.id in
-          Map.add label {label; owner = project; decl; backend; tool = selection.toolchain; platform = selection.platform;
+          Map.add label {label; owner = project; decl; backend; toolchain = selection.toolchain;
                          exports; inputs; source_sets; deps; dependencies = []} nodes)
         project.targets nodes) projects Map.empty in
   {nodes; products}

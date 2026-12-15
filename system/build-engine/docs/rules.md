@@ -1,10 +1,10 @@
 # Rule backends
 
-The CLI explicitly registers backends. Rust is the only production backend. The same list supplies
+The CLI explicitly registers the Rust and `files` backends. The same list supplies
 the declaration schemas for evaluation and bundle decoding, and the rule dispatch table for graph
 resolution. Backends are not discovered at runtime.
 
-A [backend](../core/rule.mli) identifies the sources, dependencies and toolchain named in each
+A [backend](../core/rule.mli) identifies the sources, dependencies and any toolchain named in each
 declaration, and promises output [artifacts](../core/artifact.mli) with distinct leaf names. The
 engine resolves source paths and target labels. The consuming backend checks the selected sources
 and each dependency's promised artifacts, including inherited requirements, before any cache
@@ -15,6 +15,9 @@ In Rust, an rlib has the Rust-specific rlib kind and its crate name as its role;
 has the static-archive kind and C ABI. The backend checks that the crate root is selected, rejects
 incompatible kinds and ABIs, and rejects duplicate linked crate names. It never uses a file suffix
 to decide how to link an artifact.
+The `files` rule can export provider-owned C headers as `Specific ("c", "header")` (ABI `c`).
+That kind is independent of the compiler or language of either project and uses the existing
+encoding for named artifact kinds.
 
 In dependency order, the engine lets each producer forward selected artifact requirements from
 its own action. These references accompany its exports to the next consumer, but are still
@@ -30,8 +33,8 @@ Rust static archives do not forward them because they already include their link
 The core walks the resolved graph once in dependency order without knowing which artifact
 kinds any backend forwards.
 
-The planner binds artifacts to blob references from validated results or explicit plan assumptions
-by output name on the original producer. Inherited references are required just like direct
+The planner binds artifacts to blob references on the original producer: from selected source bytes,
+validated action results or explicit plan assumptions for action outputs. Inherited references are required just like direct
 references: the planner cannot emit an action with an unknown inherited output. The index format
 stores name, executable flag and reference; a build checks the recorded flag against the action's
 output specification.
@@ -44,12 +47,19 @@ artifact's role (a leaf component for consumed artifacts) and name, not the prod
 Backends can get the mount file and directory for command arguments but do not infer artifact
 semantics from them.
 
-It returns an ordered recipe of actions and an explicit mapping from target exports to action
-outputs. Each action selects sources and consumed slots and supplies an operation: ordered steps
+It returns an ordered recipe of actions and maps each promised export, in order, to an action
+output or a selected source path. An actionless recipe requires no toolchain; a recipe with
+actions requires one. Each action selects sources and consumed slots and supplies an operation: ordered steps
 with explicit programs, arguments, working directories and streams, plus specs and locations for
 its outputs. The backend supplies no encoder or content identities. The planner resolves slots
 from dependencies and from validated earlier actions of the same target before closing the
 [action](../core/action.mli) and computing its [v2 key](formats.md#action).
+
+A source export is hashed without writing to the store. A consumer keys its action on the
+declared mount and blob reference, just as for generated artifacts. On a miss the engine puts
+the source blob in the store and checks the published reference before execution, and validates
+it alongside the consumer's other sources. Requested source exports are also published when
+restoring `--out`; neither case creates an action or index entry for the source export itself.
 
 Lookup, execution, validation and index publication are separate for each action. Rust tests
 compile an internal executable then run it by its blob reference; only the run's logs are exported.

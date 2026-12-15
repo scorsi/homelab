@@ -1,0 +1,29 @@
+open Declaration
+
+let srcs = field "srcs" (Texts (Relative, Set))
+let kind = field "kind" (Symbol (Enum ["c-header"]))
+let role = field "role" (Text Leaf)
+let schemas = [schema ~rule:"files" [Field srcs; Field kind; Field role]]
+let get target field = Option.get (Declaration.get target field)
+
+let paths target =
+  List.sort (fun a b -> String.compare (Filename.basename a) (Filename.basename b)) (get target srcs)
+
+let select target : Rule.selection =
+  {toolchain = None; sources = ["files", List.map (fun p -> Path p) (paths target)]; dependencies = []}
+
+let exports target =
+  let kind, abi = match get target kind with
+    | "c-header" -> Artifact.c_header, Some "c"
+    | _ -> assert false in
+  let role = get target role in
+  List.map (fun path ->
+      {Artifact.name = Filename.basename path; kind; role; abi; executable = false}) (paths target)
+
+let check _ ~sources ~dependencies:_ =
+  if List.assoc "files" sources = [] then Error "files requires at least one source" else Ok ()
+
+let recipe target ~sources:_ ~dependencies:_ ~exports:_ : Rule.recipe =
+  {actions = []; exports = List.map (fun path -> Rule.Source path) (paths target)}
+
+let backend : Rule.t = {schemas; select; exports; forward = (fun _ _ -> false); check; recipe}

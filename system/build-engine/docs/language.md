@@ -32,6 +32,7 @@ Exactly: `define`, `lambda`, `let`, `let*`, `letrec`, `if`, `cond`, `else`, `whe
 ```
 (project NAME #:product PRODUCT)
 (alias NAME #:target ":TARGET")
+(files          NAME #:visibility V #:kind KIND #:role ROLE #:srcs PATHS)
 (rust-library   NAME #:visibility V #:toolchain T #:platform P #:edition E #:optimize O
                      #:crate C #:flags FLAGS #:features FEATURES #:cfgs CFGS
                      #:root PATH #:srcs SRCS #:links LINKS)
@@ -50,8 +51,8 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
 | `project` | Called exactly once per file, before any alias or target. The workspace-wide logical project name. |
 | `#:product` | A product name, explicitly declared even if the project is its only member. |
 | `alias` | An exported name for a target in the same project. An alias may precede the target. |
-| `NAME` | Alias or target name, unique across both kinds in the project. |
-| `#:target` | A local target reference of the form `":TARGET"`; never another alias. |
+| `NAME` | Alias or target name, unique across both kinds except for an alias that explicitly exports the target of the same name. |
+| `#:target` | A local target reference of the form `":TARGET"`. It resolves to a target, never through an alias. |
 | `#:visibility` | Required for every target: `'project`, `'product` or `'public`. Named policies are not supported. |
 | `#:toolchain` | A token symbol naming a toolchain of the [configuration](cli.md#configuration). No version. |
 | `#:platform` | A token string giving the Rust target triple, e.g. `"x86_64-unknown-linux-gnu"`. |
@@ -62,7 +63,9 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
 | `#:features` | Set of feature names, e.g. `'("std" "pure")`. Names match `[A-Za-z0-9_][A-Za-z0-9_.+-]{0,63}`. |
 | `#:cfgs` | Set of `NAME` or `NAME="VALUE"` strings, e.g. `'("blake3_sse2_rust" "mode=\"portable\"")`. Names match `[A-Za-z_][A-Za-z0-9_]{0,63}`; `_` and `feature` are reserved. Values are literal UTF-8, excluding NUL, CR, LF and double quote. |
 | `#:root` | Path of the crate root. Resolution requires it among the inputs. |
-| `#:srcs` | List of compile-time paths and `glob` values, without duplicates. |
+| `#:kind` | `files` only: artifact kind, currently `'c-header`. |
+| `#:role` | `files` only: a leaf name for the dependency mount directory. |
+| `#:srcs` | For Rust, compile-time paths and `glob` values, without duplicates. For `files`, a non-empty set of literal paths whose basenames must be distinct; glob values are not accepted. |
 | `#:run-srcs` | `rust-test` only: paths and `glob` values selected separately for runtime. Use `'()` if there is no runtime data. An input read by both actions must be in both sets. |
 | `#:links` | Ordered list of labels whose outputs this target consumes, without duplicate labels. The declared order sets native static archive link order. |
 | `#:output` | `rust-binary` only: the executable's file name, a single path component. |
@@ -88,6 +91,10 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
 A `glob` value is opaque. It is not a list: it cannot be iterated, measured, compared or
 converted. Consuming it except as a direct item of a sources list (`#:srcs` or `#:run-srcs` for Rust) is a
 `runtime` error.
+
+`files` exports each selected file under its basename as a non-executable artifact of the declared
+kind and role. It has no dependencies, actions, toolchain or platform. A consumer that accepts the
+artifact kind uses its resolved dependency mount, not the provider's source directory.
 
 ## Evaluation
 

@@ -1,5 +1,7 @@
 type kind = Executable | Static_archive | Log | Specific of string * string
 
+let c_header = Specific ("c", "header")
+
 type spec = {
   name : string;
   kind : kind;

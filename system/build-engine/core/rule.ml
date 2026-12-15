@@ -1,6 +1,5 @@
 type selection = {
-  toolchain : string;
-  platform : string;
+  toolchain : (string * string) option;
   sources : (string * Declaration.source list) list;
   dependencies : Declaration.target_ref list;
 }
@@ -22,6 +21,7 @@ type dependency = {
 
 type output_slot = string * string
 type input = Dependency of slot | Produced of string * output_slot
+type export = Output of output_slot | Source of string
 
 type action = {
   id : string;
@@ -33,7 +33,7 @@ type action = {
 
 type recipe = {
   actions : action list;
-  exports : output_slot list;
+  exports : export list;
 }
 
 type t = {

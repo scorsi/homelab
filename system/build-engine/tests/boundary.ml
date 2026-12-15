@@ -411,7 +411,8 @@ let rust_link_order reference =
     let recipe, _, _ = Plan.prepare node in
     let operation = (List.hd recipe.actions).operation in
     let consumed = List.map (fun (d : Rule.dependency) -> Rule.mount_path d.slot, false, reference) node.dependencies in
-    let action = Action.make ~toolchain:"rust" ~platform:node.platform ~scratch_root:"/argv-test"
+    let toolchain, platform = Option.get node.toolchain in
+    let action = Action.make ~toolchain ~platform ~scratch_root:"/argv-test"
         ~identity:(Store.blake3 "argv-test") ~runner:reference ~environment:[]
         ~inputs:["work/lib.rs", false, reference] ~consumed operation in
     let argv = Action.argv action (List.hd operation.steps) in
@@ -448,7 +449,7 @@ let synthetic_plan work =
     [{name = "payload"; kind = payload; role = "copy-input"; abi = None; executable = false}]
   in
   let select decl : Rule.selection =
-    {toolchain = Option.get (get decl program); platform = "test-platform"; sources = ["files", Option.get (get decl files)];
+    {toolchain = Some (Option.get (get decl program), "test-platform"); sources = ["files", Option.get (get decl files)];
      dependencies = Option.get (get decl after)}
   in
   let forward _ _ = false in
@@ -457,14 +458,15 @@ let synthetic_plan work =
     | ["source.txt"], [] -> Ok ()
     | [], [{Rule.producer = "copy:make"; relation = Direct; spec = {kind; role = "copy-input"; _}; _}]
       when kind = payload -> Ok ()
+    | [], [{Rule.producer = "provider:header"; relation = Direct;
+            spec = {kind; role = "api"; abi = Some "c"; _}; _}] when kind = Artifact.c_header -> Ok ()
     | _ -> Error "copy-file needs one file or one copy-input artifact"
   in
   let recipe _ ~sources ~dependencies ~exports : Rule.recipe =
     let paths = List.assoc "files" sources in
     let path, consumed = match paths, dependencies with
       | [file], [] -> "work/" ^ file, []
-      | [], [{Rule.slot; spec; relation = Direct; _}] ->
-          assert (spec.kind = payload && spec.role = "copy-input");
+      | [], [{Rule.slot; relation = Direct; _}] ->
           Rule.mount_path slot, [Rule.Dependency slot]
       | _ -> failwith "unexpected resolved copy inputs"
     in
@@ -474,15 +476,15 @@ let synthetic_plan work =
        stdin = Null; stdout = "stdout"; stderr = "stderr"} in
     {actions = [{id = "copy"; trace_name = "copy"; source_paths = paths; consumed;
                  operation = {steps = [step]; outputs = [spec, File ("out/" ^ spec.name)]}}];
-     exports = ["copy", spec.name]}
+     exports = [Rule.Output ("copy", spec.name)]}
   in
   let backend : Rule.t = {schemas; select; exports; forward; check; recipe} in
-  let registry, backends = checked (Rule.register [backend]) in
+  let registry, backends = checked (Rule.register [backend; Files_rules.backend]) in
   let workspace = work / "copy-workspace" and launcher = work / "copy-launcher" in
   let layer = workspace / "foundation" in
-  let package = layer / "copy" in
+  let package = layer / "copy" and provider = layer / "provider" in
   let ran = work / "copy-launcher-ran" in
-  List.iter (fun dir -> Unix.mkdir dir 0o700) [workspace; layer; package];
+  List.iter (fun dir -> Unix.mkdir dir 0o700) [workspace; layer; package; provider];
   new_file launcher (Printf.sprintf "#!/bin/sh\n: > %s\nexit 42\n" (Filename.quote ran));
   Unix.chmod launcher 0o700;
   new_file (package / "source.txt") "source data\n";
@@ -490,7 +492,15 @@ let synthetic_plan work =
 (project "copy" #:product "copy")
 (copy-file "make" #:visibility 'project #:files (list "source.txt") #:after null #:program 'fake)
 (copy-file "use" #:visibility 'project #:files null #:after '(":make") #:program 'fake)
+(copy-file "use-header" #:visibility 'project #:files null #:after '("provider:header") #:program 'fake)
 |};
+  new_file (provider / "build.sexp") {|(build-language 2)
+(project "provider" #:product "provider")
+(alias "header" #:target ":header")
+(files "header" #:visibility 'public #:kind 'c-header #:role "api" #:srcs '("public.h"))
+|};
+  let header = provider / "public.h" in
+  new_file header "#define API 1\n";
   let cfg = test_catalog workspace work launcher "fake" in
   let plan assumptions dir =
     Plan.with_inputs registry backends cfg workspace None ["copy:use"] (fun ~check ~labels:_ tools graph nodes ->
@@ -516,6 +526,40 @@ let synthetic_plan work =
    | exception Error ("graph", "copy:make: no declared output wrong") -> ()
    | _ -> failwith "an assumed output did not match the backend's promise");
   assert (not (Sys.file_exists invalid));
+  let plan_header assumptions dir =
+    Plan.with_inputs registry backends cfg workspace None ["copy:use-header"] (fun ~check ~labels:_ tools graph nodes ->
+        let producer, consumer = match nodes with [p; c] -> p, c | _ -> assert false in
+        let recipe, inputs, _ = Plan.prepare producer in
+        assert (recipe.actions = [] && producer.label = "provider:header");
+        let bindings = Plan.bind_exports Graph.hash producer recipe inputs (fun _ _ -> assert false) in
+        let recipe, inputs, mounts = Plan.prepare consumer in
+        let known = Map.singleton producer.label bindings in
+        let stage = List.hd recipe.actions in
+        let _, action, sources = Option.get (Plan.resolve cfg ~scratch_root:(work / "copy-scratch")
+            tools Graph.hash consumer inputs mounts known Map.empty stage) in
+        let reference = Store.hash_file header in
+        assert (action.inputs = []);
+        (match action.consumed with
+         | ["work/_outputs/api/public.h", false, consumed] -> assert (Cas_ref.equal consumed reference)
+         | _ -> assert false);
+        (match sources with
+         | [input, measured] -> assert (input.Inputs.full = header && Cas_ref.equal measured reference)
+         | _ -> assert false);
+        Plan.write ~check ~scratch_root:(work / "copy-scratch") cfg tools graph nodes assumptions dir)
+  in
+  let first = work / "copy-header-first" and second = work / "copy-header-second" in
+  plan_header Map.empty first;
+  assert (not (Sys.file_exists (first / "provider")));
+  let emitted dir = read (dir / "copy/use-header/copy.action") in
+  Sys.remove header;
+  new_file header "#define API 2\n";
+  plan_header Map.empty second;
+  assert (Action.key (emitted first) <> Action.key (emitted second));
+  let invalid = work / "copy-header-invalid" in
+  (match plan_header (Map.singleton "provider:header" ["public.h", false, ref_source]) invalid with
+   | exception Error ("graph", "provider:header: cannot assume source export public.h") -> ()
+   | _ -> failwith "an assumption overrode a source export");
+  assert (not (Sys.file_exists invalid));
   assert (not (Sys.file_exists ran));
   report "PASS synthetic backend supplies schemas, validated exports and one action without execution"
 
@@ -527,7 +571,7 @@ let synthetic_execution work =
     List.map (fun name -> {Artifact.name; kind = Log; role = name; abi = None; executable = false})
       ["first"; "second"]
   in
-  let select _ : Rule.selection = {toolchain = "script"; platform = "test-platform"; sources = []; dependencies = []} in
+  let select _ : Rule.selection = {toolchain = Some ("script", "test-platform"); sources = []; dependencies = []} in
   let forward _ _ = false in
   let check _ ~sources ~dependencies =
     if sources = [] && dependencies = [] then Ok () else Error "two-step takes no inputs"
@@ -542,7 +586,7 @@ let synthetic_execution work =
         stdout = "out/result"; stderr = "second-errors"};
      ]} in
     {actions = [{id = "two-step"; trace_name = "two-step"; source_paths = []; consumed = []; operation}];
-     exports = List.map (fun (spec : Artifact.spec) -> "two-step", spec.name) exports}
+     exports = List.map (fun (spec : Artifact.spec) -> Rule.Output ("two-step", spec.name)) exports}
   in
   let backend : Rule.t = {schemas; select; exports; forward; check; recipe} in
   let registry, backends = checked (Rule.register [backend]) in

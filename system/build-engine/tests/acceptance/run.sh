@@ -1442,6 +1442,44 @@ case_vectors() {
 }
 
 # -------------------------------------------------------------- toolchain identity and coverage
+case_toolchain_scope() {
+    start toolchain-scope producer
+    other=$c/ws/system/other-toolchain
+    mkdir -p "$other"
+    cat >> "$c/ws/toolchains.sexp" <<'EOF'
+(toolchain rust-other (host "x86_64-linux") (target "x86_64-unknown-linux-gnu")
+  (location bound) (launcher "launcher") (uses)
+  (members (file "launcher") (file "link")) (pins))
+EOF
+    printf 'pub fn value() -> u8 { 1 }\n' > "$other/lib.rs"
+    cat > "$other/build.sexp" <<'EOF'
+(build-language 2)
+(project "other-toolchain" #:product "other-toolchain")
+(rust-library "lib" #:visibility 'project #:toolchain 'rust-other #:platform "x86_64-unknown-linux-gnu"
+  #:edition "2024" #:features '() #:cfgs '() #:optimize "0" #:crate "other_lib" #:flags '()
+  #:root "lib.rs" #:srcs '("lib.rs") #:links '())
+EOF
+    build missing-root chain:other other-toolchain:lib
+    check 'a covered target with no root fails the build' status missing-root 1
+    check 'missing root is reported before either target requests execution' nreq missing-root 0
+    check 'build names the toolchain with the missing root' grep -qxF \
+        'error toolchain rust-other: missing toolchain-root configuration' "$c/missing-root.err"
+    engine missing-root-plan plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --emit-actions "$c/missing-root.actions" chain:other other-toolchain:lib
+    check 'a covered target with no root fails the plan' status missing-root-plan 1
+    check 'plan names the toolchain with the missing root' grep -qxF \
+        'error toolchain rust-other: missing toolchain-root configuration' "$c/missing-root-plan.err"
+    check 'no action files are emitted when a root is missing' test ! -e "$c/missing-root.actions"
+    engine one-tool-plan plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --emit-actions "$c/one-tool.actions" chain:other
+    check 'plan succeeds without the unrelated root' status one-tool-plan 0
+    build one-tool chain:other
+    check 'build succeeds without the unrelated root' status one-tool 0
+    check 'only the requested target executes' nreq one-tool 1
+    check 'plan and build agree on the covered action key' test \
+        "$(key one-tool-plan action chain:other)" = "$(key one-tool executed chain:other)"
+}
+
 case_toolchains() {
     start toolchains toolchains
     # Both entries use the real, identical compiler, stdlib, Zig and runtime.
@@ -1615,7 +1653,7 @@ case_catalog_errors() {
     done
 }
 
-all='vectors store store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchains catalog-errors'
+all='vectors store store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in

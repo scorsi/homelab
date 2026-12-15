@@ -1,6 +1,6 @@
 type selection = {
-  toolchain : string;
-  platform : string;
+  toolchain : (string * string) option;
+  (** Toolchain name and target platform. Absent exactly for actionless recipes. *)
   sources : (string * Declaration.source list) list;
   (** Named source sets, resolved separately within the package. *)
   dependencies : Declaration.target_ref list;
@@ -33,6 +33,9 @@ type input = Dependency of slot | Produced of string * output_slot
 (** A graph-assigned dependency mount or an explicitly mounted output of a
     strictly earlier action of this target. *)
 
+type export = Output of output_slot | Source of string
+(** A produced artifact or a selected package-relative source bound to its blob. *)
+
 type action = {
   id : string;
   trace_name : string;
@@ -44,7 +47,7 @@ type action = {
 
 type recipe = {
   actions : action list;
-  exports : output_slot list;
+  exports : export list;
   (** Slots for the promised exports, in their declared order. Unlisted outputs
       are internal but are still validated and cached independently. *)
 }

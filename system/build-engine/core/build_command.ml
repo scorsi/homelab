@@ -1,18 +1,29 @@
 open Common
 open Arguments
 
-let restore store out labels results =
+let publish_source store ((input : Inputs.t), expected) =
+  let published = Store.call (fun () -> Store.put_file store input.full) in
+  if not (Cas_ref.equal published expected) then
+    fail "inputs-changed" "%s changed between hashing and publication" input.full
+
+let restore ~check store out labels results =
+  let requested = List.sort_uniq String.compare labels |> List.map (fun label -> label, Map.find label results) in
+  List.iter (fun (_, exports) ->
+      List.iter (fun ({artifact; source} : Plan.binding) ->
+          Option.iter (fun input -> publish_source store (input, Artifact.reference artifact)) source) exports)
+    requested;
+  check ();
   Unix.mkdir out 0o700;
-  List.sort_uniq String.compare labels |> List.iter (fun label ->
+  List.iter (fun (label, exports) ->
       let project, target = split_label label in
       ignore (mkdir (out / project));
       let dir = out / project / target in
       Unix.mkdir dir 0o700;
-      List.iter (fun artifact ->
+      List.iter (fun ({artifact; _} : Plan.binding) ->
           let spec = Artifact.spec artifact and reference = Artifact.reference artifact in
           Store.materialize store reference (dir / spec.name) spec.executable;
           report "output %s %s %s" label spec.name (Cas_ref.text reference))
-        (Map.find label results))
+        exports) requested
 
 let run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~faults nodes =
   let results = ref Map.empty and failed = ref false and requests = ref 0 and publications = ref 0 in
@@ -49,11 +60,7 @@ let run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~faults nodes =
         Some outputs
     | None ->
         check ();
-        (try List.iter (fun ((input : Inputs.t), expected) ->
-             let published = Store.call (fun () -> Store.put_file store input.full) in
-             if not (Cas_ref.equal published expected) then
-               fail "inputs-changed" "%s changed between hashing and publication" input.full)
-             hashes
+        (try List.iter (publish_source store) hashes
          with Error _ as cause -> check (); raise cause);
         check ();
         incr requests;
@@ -81,7 +88,10 @@ let run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~faults nodes =
     else
       let recipe, inputs, mounts = Plan.prepare node in
       let rec run earlier = function
-        | [] -> results := Map.add label (List.map (fun slot -> Option.get (Plan.find_slot earlier slot)) recipe.exports) !results
+        | [] ->
+            let exports = Plan.bind_exports hash node recipe inputs (fun _ slot ->
+                Some (Plan.produced (Option.get (Plan.find_slot earlier slot)))) in
+            results := Map.add label exports !results
         | (stage : Rule.action) :: rest ->
             let launcher, action, hashes =
               match Plan.resolve cfg ~scratch_root:scratch.Scratch.path tools hash node inputs mounts !results earlier stage with
@@ -114,4 +124,4 @@ let run registry backends args cfg root get =
               let index = Index.open_index index_dir in
               match run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~faults:args.faults nodes with
               | None -> 1
-              | Some results -> restore store out labels results; 0))))
+              | Some results -> restore ~check store out labels results; 0))))

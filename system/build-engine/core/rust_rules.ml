@@ -48,7 +48,7 @@ let rlib = Artifact.Specific ("rust", "rlib")
 let c_abi = Some "c"
 
 let select target : Rule.selection =
-  {toolchain = get target toolchain; platform = get target platform;
+  {toolchain = Some (get target toolchain, get target platform);
    sources = ("compile", get target srcs) ::
      (if kind target = Test then ["run", get target run_srcs] else []);
    dependencies = get target links}
@@ -148,7 +148,7 @@ let recipe target ~sources ~dependencies ~exports : Rule.recipe =
         {id = "run"; trace_name = "test-run"; source_paths = List.assoc "run" sources;
          consumed = [Rule.Produced ("test", (compile.id, spec.name))];
          operation = {steps = [step]; outputs}} in
-      {actions = [compile; run]; exports = List.map (fun (spec : Artifact.spec) -> run.id, spec.name) exports}
-  | Library | Staticlib | Binary -> {actions = [compile]; exports = [compile.id, spec.name]}
+      {actions = [compile; run]; exports = List.map (fun (spec : Artifact.spec) -> Rule.Output (run.id, spec.name)) exports}
+  | Library | Staticlib | Binary -> {actions = [compile]; exports = [Rule.Output (compile.id, spec.name)]}
 
 let backend : Rule.t = {schemas; select; exports; forward; check; recipe}

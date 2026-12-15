@@ -237,8 +237,13 @@ let products_and_aliases () =
   let bytes = D.encode_declaration first in
   assert (D.decode_declaration widget_registry bytes = Ok second);
   let target_form = widget_target fields in
-  expect "graph" (project ^ target_form ^ {|(alias "one" #:target ":one")|});
-  expect "graph" (project ^ {|(alias "one" #:target ":one")|} ^ target_form);
+  let self = {|(alias "one" #:target ":one")|} in
+  let first = interpret (source (project ^ target_form ^ self)) time memory in
+  let second = interpret (source (project ^ self ^ target_form)) time memory in
+  assert (first.aliases = ["one", "one"] && first = second);
+  assert (D.decode_declaration widget_registry (D.encode_declaration first) = Ok second);
+  expect "graph" (project ^ target_form ^ {|(alias "one" #:target ":another")|});
+  expect "graph" (project ^ {|(alias "one" #:target ":another")|} ^ target_form);
   expect "graph" (project ^ target_form ^ target_form);
   print_endline "PASS explicit products and visibility, alias syntax, duplicate names and canonical round trip"
 

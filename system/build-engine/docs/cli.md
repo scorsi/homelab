@@ -44,7 +44,7 @@ hlab-build store-create --store DIR --layout-version VERSION --algorithm ALGORIT
   visibility. It can be combined with target labels; overlapping requests are deduplicated.
   An unknown product is a `graph` error. A declared product with no targets selects none.
   For example, `hlab-build build ... --product content-addressed-store` requests the store's
-  archive, Rust library, test tool and test (compile and run); it does not install anything.
+  archive, C header, Rust library, test tool and test (compile and run); it does not install anything.
 
 ## Configuration
 
@@ -65,14 +65,15 @@ environment NAME VALUE
 - `toolchain-root`: `NAME` as used in build files and in `WORKSPACE/toolchains.sexp`. The
   absolute root is the rest of the line and may contain spaces. A bootstrap run is itself the
   toolchain root. `build` and `plan` need a root for each toolchain used by the requested targets
-  or their dependencies. `evaluate` and `affected` do not open the catalog or toolchain roots.
+  or their dependencies. They do not read the catalog if none of those targets uses a toolchain.
+  `evaluate` and `affected` do not open the catalog or toolchain roots.
 - `environment`: `VALUE` is the rest of the line and may contain spaces. These are the only
   variables any action step receives.
 
 The [catalog](formats.md#toolchain-catalog) declares the launcher, pinned manifests and glue.
 The engine requires the declared host to match the running Linux host and the declared target
-to match the action platform. On every `build` or `plan`, it compares the declared manifests to
-the installed snapshots and hashes the glue files. The engine does not read the pinned payloads
+to match the action platform. For selected toolchains, `build` and `plan` compare the declared
+manifests to the installed snapshots and hash the glue files. The engine does not read the pinned payloads
 to establish their integrity; that is the installer's responsibility. Zig uses private local
 and global caches under each action's fresh working directory. Linux's base shell and utilities
 (such as `/bin/sh` and `env`) are trusted platform inputs outside the identity; host compilers
@@ -83,7 +84,8 @@ are not.
 1. Establish watch coverage over workspace directories, excluding `.git` entries. Without
    `--declarations`, directories named `build.sexp` are not watched: their parents are covered,
    and discovery will reject them. Then discover and evaluate packages, resolve inputs and build
-   the graph. Read the root toolchain catalog with watch coverage, establish and keep coverage over
+   the graph. If any covered target uses a toolchain, read the root catalog with watch coverage, then
+   establish and keep coverage over
    the selected glue and pin files, then measure the toolchain identities. Watch their containing
    directories for changes to the declared paths, not for changes to other installed files.
    Any error stops here and no action is requested.
@@ -91,7 +93,8 @@ are not.
    bytewise. An invalid store instance fails before any cache lookup or execution request.
    For each action of a target, in its backend-declared order: resolve the input references
    (including any output of a previous action), compute its key and look up the index.
-   Source inputs are hashed without storing them. A missing entry or missing output can
+   Source inputs, including sources exported by dependencies, are hashed without storing them.
+   A missing entry or missing output can
    cause a cache miss; a store error or detected corruption cannot.
    - **hit**: use the recorded outputs; nothing is executed, no input is stored and there is no
      second measurement.
@@ -106,8 +109,9 @@ are not.
    independent targets continue. Already validated action results remain reusable. An invalidated
    attempt (`inputs-changed`, `watch-coverage-lost`) stops the build at once and publishes nothing
    for that attempt.
-4. If every covered target succeeded, materialize the requested targets' exported outputs into
-   `--out`. Internal outputs, such as a Rust test executable, are not restored there.
+4. If every covered target succeeded, publish any requested source exports and materialize the
+   requested targets' exported outputs into `--out`. Internal outputs, such as a Rust test
+   executable, are not restored there.
 
 Report lines on standard output, in this order of events:
 
@@ -150,7 +154,8 @@ may leave an incomplete directory; `build` will not complete it.
 - `plan` discovers, measures and resolves watched inputs without executing tools or reading an
   index. For every action with known consumed references it prints `action LABEL ACTION-ID KEY`
   and writes the bytes to `DIR/PROJECT/TARGET/ACTION-ID.action`; otherwise it prints
-  `pending LABEL ACTION-ID`. `--assume-output` still supplies a target's declared export for use
+  `pending LABEL ACTION-ID`. Source exports supply their real blob reference to covered consumers
+  and do not emit action files. `--assume-output` supplies an action-produced export for use
   by consumers. There are no assumptions for internal outputs: an offline Rust test plan can
   emit `compile` (if its dependencies are known) but cannot emit `run`. `DIR` must not exist.
 - `affected` prints `affected LABEL`, sorted bytewise, for every target that exists in only one

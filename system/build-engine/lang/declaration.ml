@@ -227,7 +227,8 @@ let make_project ~tick ~name ~product targets aliases =
   List.iter (fun (alias, target) ->
       tick ();
       if not (Lexical.name alias && Lexical.name target) then reject Invalid_name "invalid alias name or target";
-      if Names.mem alias names then reject Duplicate_item ("alias and target share the name " ^ alias)) aliases;
+      if alias <> target && Names.mem alias names then
+        reject Duplicate_item ("alias and target share the name " ^ alias)) aliases;
   {name; product; targets; aliases}
 
 let project ~tick ~name ~product ~aliases targets = checked (fun () ->
