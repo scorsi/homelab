@@ -41,14 +41,16 @@ contract, and must never be widened or narrowed silently.
   services, system users) starts with `hlab-`. Each project declares short names (`hlab-build`).
   Test and development executables are never installed.
 - **Identity**: a project is identified by its logical name, not its path.
-  - A reference to another project goes through an alias that project exports. Inside a project,
-    targets are referenced directly.
+  - A reference to another project names a target that project exports, as `PROJECT:TARGET`.
+    Inside a project, targets are referenced directly.
   - Names resolve from an index built from the declarations in the snapshot. There is no registry
     service and no committed generated file.
-- **Visibility**: every target declares its visibility, or references a named policy. Without one,
-  the graph is invalid.
-  - Visibility is checked on the dependencies actually resolved, features included.
-  - An alias makes a target addressable; it does not authorise consuming it.
+- **Exports and visibility**: a target that other projects may consume is exported by its own
+  project, under its own name, with an explicit visibility: `product` (members of the same product)
+  or `public`. An export without a visibility is invalid.
+  - A target that is not exported is private to its project.
+  - Visibility is checked on the dependencies actually resolved, features and transitively
+    forwarded artifacts included.
 
 ## Rejected alternatives
 
@@ -59,6 +61,8 @@ contract, and must never be widened or narrowed silently.
 - Path as identity: every move breaks references.
 - A live registry: historical checkouts would need a running service.
 - Default visibility: it changes a contract silently.
+- A visibility on every target plus separate aliases: visibility only matters across projects, and
+  a second name for the same target confuses its consumers.
 - One project per product: the parts have different languages.
 
 ## Consequences
@@ -68,11 +72,11 @@ on every evaluation, including on historical snapshots.
 
 ## Open questions
 
-- What happens to an alias when its project is renamed.
+- What happens to consumers when an exporting project is renamed.
 - Platforms and variants.
 
 ## Verification
 
-The build engine rejects a graph with a missing visibility, a cross-project reference that bypasses an
-alias, an invalid name or a duplicate name. Tests cover dependencies resolved through features. The
-package manager refuses to install an unprefixed name.
+The build engine rejects an export without a visibility, a cross-project reference to a target that is
+not exported or not visible to the consumer, an invalid name or a duplicate name. Tests cover
+dependencies resolved through features. The package manager refuses to install an unprefixed name.
