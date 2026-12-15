@@ -6,8 +6,10 @@ GLIBC_RUNTIME_DIR=${tool_dir%/*}/glibc-runtime
 . "$GLIBC_RUNTIME_DIR/env.sh"
 # Debian's ocamlopt invokes its configured gcc, as, ld and ar by name.
 ocamlopt() {
+    work=$(pwd -P)/.ocaml-work
+    mkdir -p -- "$work/home" "$work/tmp"
     exec env -i PATH="$tool_dir/drivers" BOOTSTRAP_PATH="$PATH" \
-        HOME="$tool_dir/home" TMPDIR="$tool_dir/tmp" LC_ALL=C OCAMLLIB="$tool_dir/distribution/lib" \
+        HOME="$work/home" TMPDIR="$work/tmp" LC_ALL=C OCAMLLIB="$tool_dir/distribution/lib" \
         "$GLIBC_LOADER" --library-path "$GLIBC_LIBDIR" "$tool_dir/distribution/ocamlopt.opt" "$@"
 }
 case "${1-}" in

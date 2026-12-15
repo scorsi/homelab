@@ -38,6 +38,12 @@ test ! -e "$1/cas-test-tool"
 test ! -e "$1/zig/global-cache"
 test ! -e "$1/zig/local-cache"
 test ! -e "$1/zig/.zig-cache"
+test ! -e "$1/.zig-cache"
+test ! -e "$1/.rust-work"
+for launcher in zig rust ocaml; do
+    test ! -e "$1/$launcher/home"
+    test ! -e "$1/$launcher/tmp"
+done
 for ran in "$t"/path/host-*-ran; do test ! -e "$ran"; done
 test -z "$(find "$t/home" "$t/tmp" -mindepth 1 -print)"
 

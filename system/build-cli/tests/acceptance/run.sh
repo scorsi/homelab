@@ -2367,7 +2367,38 @@ case_distribution() {
     fi
 }
 
-all='vectors store exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution'
+case_read_only_toolchains() {
+    case=read-only-toolchains
+    if ! command -v unshare >/dev/null; then
+        fail 'unshare is required to check a read-only toolchain root'
+        return
+    fi
+    if ! unshare -Ur true; then
+        echo "SKIP $case: unprivileged user namespaces are unavailable"
+        return
+    fi
+    start "$case" store
+    printf 'toolchain-root ocaml %s\n' "$run" >> "$c/config"
+    if ! unshare -Urm --propagation private sh -eu -c '
+        run=$1
+        shift
+        mount --bind "$run" "$run"
+        mount -o remount,bind,ro "$run"
+        test ! -w "$run"
+        printf "read-only: %s\n" "$run" >&2
+        exec "$@"
+    ' sh "$run" "$engine" build --config "$c/config" --workspace "$c/ws" --store "$c/store" \
+        --index "$c/index" --scratch "$c/scratch" --trace "$c/traces/cold.trace" --out "$c/cold.outdir" \
+        build-lang:interpreter content-addressed-store:test-tool > "$c/cold.out" 2> "$c/cold.err"; then
+        cat "$c/cold.err" >&2
+        fail 'cold build under a read-only toolchain root'
+        return
+    fi
+    check 'OCaml link executed with the root mounted read-only' verb cold executed build-lang:interpreter link
+    check 'Rust link executed with the root mounted read-only' verb cold executed content-addressed-store:test-tool compile
+}
+
+all='vectors store exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in

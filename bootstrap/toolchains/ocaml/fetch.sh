@@ -14,7 +14,7 @@ fetch_ocaml_archives() {
 
 # Debian's ocamlopt needs the core glibc profile and libzstd from the C runtime.
 prepare_ocaml() {
-    mkdir ocaml ocaml/distribution ocaml/drivers ocaml/home ocaml/tmp
+    mkdir ocaml ocaml/distribution ocaml/drivers
     for package in archive libstdlib-ocaml libstdlib-ocaml-dev; do
         deb_data "$package.deb" "ocaml-$package.tar.xz"
         rm -- "$package.deb"

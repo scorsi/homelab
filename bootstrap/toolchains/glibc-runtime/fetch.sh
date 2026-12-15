@@ -18,11 +18,15 @@ fetch_zig_pin() (
 # archiver, then copy the verified package's payload. No package script is extracted.
 deb_data() (
     zig=$run/zig/run.sh
-    members=$("$zig" ar t "$1") || die "unreadable Debian package: $1"
+    archive=$PWD/$1 output=$PWD/$2
+    scratch=$(mktemp -d "$run/.deb-data.XXXXXXXX")
+    trap 'rm -rf -- "$scratch"' 0
+    cd "$scratch" || exit 1
+    members=$("$zig" ar t "$archive") || die "unreadable Debian package: $1"
     [ "$members" = "$(printf 'debian-binary\ncontrol.tar.xz\ndata.tar.xz')" ] ||
         die "unsupported Debian package: $1"
-    [ "$("$zig" ar p "$1" debian-binary)" = 2.0 ] || die "unsupported Debian package: $1"
-    "$zig" ar p "$1" data.tar.xz > "$2"
+    [ "$("$zig" ar p "$archive" debian-binary)" = 2.0 ] || die "unsupported Debian package: $1"
+    "$zig" ar p "$archive" data.tar.xz > "$output"
 )
 
 prepare_glibc_runtime() {

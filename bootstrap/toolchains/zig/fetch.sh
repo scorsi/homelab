@@ -7,7 +7,7 @@ fetch_zig() {
     [ "$(uname -sm)" = "Linux x86_64" ] || die "requires x86_64-linux"
     snapshot_pin archive
     fetch_archive archive.tar.xz archive
-    mkdir zig zig/distribution zig/home zig/tmp
+    mkdir zig zig/distribution
     env -i PATH="$PATH" tar -xJf archive.tar.xz --strip-components=1 -C zig/distribution
     rm -- archive.tar.xz
     cp "$base/toolchains/zig/run.sh" zig/run.sh

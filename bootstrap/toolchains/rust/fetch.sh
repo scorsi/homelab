@@ -14,7 +14,7 @@ fetch_rust_archives() {
 # The compiler and its standard library for the host target only. The compiler's shared
 # libraries need the compat glibc profile, zlib and libgcc_s from the C runtime.
 prepare_rust() {
-    mkdir rust rust/distribution rust/home rust/tmp rust/unpack
+    mkdir rust rust/distribution rust/unpack
     env -i PATH="$PATH" tar -xJf archive.tar.xz --strip-components=2 -C rust/unpack
     mv rust/unpack/bin rust/unpack/lib rust/distribution/
     sysroot_target=rust/distribution/lib/rustlib/x86_64-unknown-linux-gnu
