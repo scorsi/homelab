@@ -216,10 +216,11 @@ INDEX/tmp/                    in-progress publications
   renaming the file to `entries/HH/KEY` (step `renamed`). The rename is the commit point; failed
   validation leaves no new entry. After the rename, fsync `entries/HH` and, if it was created,
   `entries/`, then report `executed`. Replacing an existing entry for the same key is allowed.
-- **Lookup**: no entry is a miss. An entry that fails to decode, whose checksum differs or whose
-  key differs from its file name is an `index-corrupt` error naming the file, never a miss. The
-  output names and executable flags must match the action's specs, including internal outputs,
-  or lookup reports the same error.
+- **Lookup**: no entry is a miss. An entry must be a regular file, not a symlink, with the
+  exact length implied by the action's output names. An entry with a wrong length, that fails to
+  decode, whose checksum differs or whose key differs from its file name is an `index-corrupt`
+  error naming the file, never a miss. The output names and executable flags must match the
+  action's specs, including internal outputs, or lookup reports the same error.
   Otherwise each output must be present in the store instance: a missing object is a miss
   (the action runs again and its new entry replaces this one); a corrupt object is a
   `store-corrupt` error. A hit binds the recorded files to their [artifact specifications](rules.md).

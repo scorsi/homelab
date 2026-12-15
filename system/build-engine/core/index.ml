@@ -5,10 +5,28 @@ type t = string
 let format = "build-engine-action-index 1\n"
 let corrupt file msg = fail "index-corrupt" "%s: %s" file msg
 
-let read_regular file =
+let read_regular file expected =
   match stat_opt file with
   | None -> None
-  | Some st when st.st_kind = Unix.S_REG -> Some (read file)
+  | Some st when st.st_kind = Unix.S_REG ->
+      (match Platform.open_regular file with
+       | exception Unix.Unix_error (Unix.ENOENT, _, _) -> None
+       | exception Unix.Unix_error (Unix.ELOOP, _, _)
+       | exception Unix.Unix_error (Unix.EINVAL, "open regular file", _) ->
+           corrupt file "not a regular file"
+       | fd ->
+           Fun.protect ~finally:(fun () -> Unix.close fd) (fun () ->
+               let bytes = Bytes.create (expected + 1) in
+               let rec read offset =
+                 if offset > expected then corrupt file "file is longer than expected";
+                 match Unix.read fd bytes offset (Bytes.length bytes - offset) with
+                 | 0 when offset = expected -> Some (Bytes.sub_string bytes 0 expected)
+                 | 0 -> corrupt file "file is shorter than expected"
+                 | n -> read (offset + n)
+                 | exception Unix.Unix_error (Unix.EINTR, _, _) -> read offset
+                 | exception Unix.Unix_error (err, op, _) -> raise (Unix.Unix_error (err, op, file))
+               in
+               read 0))
   | Some _ -> corrupt file "not a regular file"
 
 let directory dir =
@@ -35,7 +53,7 @@ let open_index index : t =
            | Unix.Unix_error ((Unix.ENOTEMPTY | Unix.EEXIST), _, _) -> ());
         fsync_dir (Filename.dirname index))
   end;
-  if read_regular fmt <> Some format then corrupt fmt "missing or wrong index format";
+  if read_regular fmt (String.length format) <> Some format then corrupt fmt "missing or wrong index format";
   List.iter (fun dir -> ignore (directory dir); ignore (mkdir dir)) [index / "entries"; index / "tmp"];
   index
 
@@ -47,10 +65,14 @@ let location index key =
 let lookup index store key specs =
   let dir, file = location index key in
   if not (directory dir) then None else
-  match read_regular file with
+  let expected = List.map (fun (spec : Artifact.spec) -> spec.name) specs in
+  (* Index entry v1: header, key, output count, named references, checksum. *)
+  let length = List.fold_left (fun total name ->
+      total + 4 + String.length name + 1 + Cas_ref.wire_size)
+      (6 + Action_key.wire_size + 4 + Blake3_digest.wire_size) expected in
+  match read_regular file length with
   | None -> None
   | Some data ->
-      let expected = List.map (fun (spec : Artifact.spec) -> spec.name) specs in
       let outputs =
         try Formats.entry_outputs ~digest:Store.blake3 key expected data with
         | Formats.Invalid msg -> corrupt file msg

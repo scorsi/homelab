@@ -1204,6 +1204,36 @@ case_blocked_report() {
     done
 }
 
+case_index_size() {
+    start index-size producer
+    build seed chain:other
+    check 'seed build succeeds' status seed 0
+    k=$(key seed executed chain:other)
+    entry=$c/index/entries/$(echo "$k" | cut -c1-2)/$k
+    cp "$entry" "$c/valid"
+
+    truncate -s 268435456 "$entry"
+    (
+        # Allow OCaml 5's minor heap reservation (256 MiB), but not a
+        # further 256 MiB allocation to read the entire entry.
+        ulimit -v 393216
+        engine large build --config "$c/config" --workspace "$c/ws" --store "$c/store" \
+            --index "$c/index" --scratch "$c/scratch" --trace "$c/traces/large.trace" \
+            --out "$c/large.outdir" chain:other
+    )
+    check 'sparse oversized entry under a 384 MiB limit: build fails' status large 1
+    check 'sparse oversized entry: index-corrupt names the file' \
+        grep -qF "error index-corrupt $entry:" "$c/large.err"
+    check 'sparse oversized entry: no request' test ! -s "$c/traces/large.trace"
+
+    rm "$entry"
+    ln -s "$c/valid" "$entry"
+    build symlink chain:other
+    check 'entry symlink to valid bytes is refused' status symlink 1
+    check 'entry symlink: index-corrupt names the file' grep -qF "error index-corrupt $entry:" "$c/symlink.err"
+    check 'entry symlink: no request' nreq symlink 0
+}
+
 case_crash() {
     for step in written synced renamed; do
         start "crash-$step" producer
@@ -1482,7 +1512,7 @@ case_catalog_errors() {
     done
 }
 
-all='vectors store store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report crash limits language toolchains catalog-errors'
+all='vectors store store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchains catalog-errors'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in
