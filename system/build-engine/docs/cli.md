@@ -129,7 +129,9 @@ output LABEL OUTPUT REF
 
 `rejected` lists the provisional outputs of an invalidated attempt; they stay in the store.
 `ACTION-ID` is unique within a target. Rust uses `compile` for compilation and `run` for the
-test run. Neither the label nor the action ID participates in the key.
+test run. OCaml uses `discover`, per-source `mli-…` or `ml-…` IDs, `archive` for the library
+archive, `link` for the executable and `run` for the test run. Neither the label nor the action
+ID participates in the key.
 Each line is written and flushed when its event occurs. `executed` is written only after validation,
 the index commit rename and directory synchronisation. A blocked or interrupted report does not
 prevent a validated entry from being reused. A later watched edit can still fail the rest of the

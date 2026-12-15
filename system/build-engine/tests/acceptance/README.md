@@ -45,6 +45,14 @@ without using the engine or comparing a copy left behind in scratch.
 | `catalog-errors` | Bad fields, unsafe paths and symlinks, overlapping or missing members, a special file, a changed pin snapshot, a non-executable launcher and the wrong platform fail before any request. | [Toolchain catalog](../../docs/formats.md#toolchain-catalog) |
 | `ocaml-discovery` | Independently parse the pinned compiler's module report against hand-written names, and compare its bytes to the internal CAS artifact. Check offline pending/assumed stages, cold and warm execution, and a body edit with a different key but the same report. Refuse an incomplete report on a valid cache hit, oversized assumptions, unknown modules, cycles and name collisions. The boundary suite checks the backend graph and mounts against hand-written edges and uses a synthetic non-OCaml backend to exercise a follow-up action. | [OCaml discovery and compilation](../../docs/rules.md#ocaml-discovery-and-compilation) |
 | `ocaml-compilation` | Compare every exported artifact of the witness with the pinned compiler run independently in the same layout. Count real launcher invocations for an equivalent body edit, changed native approximation, changed interface, comment edit, and both local and linked opaque producers. Prove that a separately compiled interface is enforced and a cycle through native CMXs is refused. | [OCaml discovery and compilation](../../docs/rules.md#ocaml-discovery-and-compilation) |
+| `ocaml-native` | Build and measure a cold OCaml binary and test linked with `unix.cmxa`, three OCaml archives, a Zig C stub and the store's exported C archive. Independently compare native archives, the stub object, both executables and the test streams. Exercise a forwarded CMI, ordered archives, a runtime-only edit, a header comment leaving the object unchanged, a meaningful header byte edit that re-links, and refusing to compile without the header link. | [OCaml archives, links and tests](../../docs/rules.md#ocaml-archives-links-and-tests) |
 
 A failure prints `FAIL CASE: CHECK`. The evidence directory keeps each command's output, error,
 status, the engine's trace and the launcher log.
+
+To observe the `ocaml-native` case's first C stub compile with `strace`, set
+`HLAB_ACCEPTANCE_STRACE` to its absolute executable path before running the case. The test
+records file accesses, requires a successful open of the mounted `hlab-cas.h` and a pinned
+OCaml header, and refuses accesses to the checkout or fixture workspace. This observation is
+not a sandbox and is not required on hosts without `strace`. Use an untraced run for the cold
+timing; the test prints elapsed wall time and the number of executable link requests.

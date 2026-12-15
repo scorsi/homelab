@@ -33,14 +33,18 @@ Exactly: `define`, `lambda`, `let`, `let*`, `letrec`, `if`, `cond`, `else`, `whe
 (project NAME #:product PRODUCT)
 (alias NAME #:target ":TARGET")
 (files          NAME #:visibility V #:kind KIND #:role ROLE #:srcs PATHS)
+(c-object       NAME #:visibility V #:toolchain T #:platform P #:srcs PATHS #:flags C-FLAGS #:links LINKS)
 (rust-library   NAME #:visibility V #:toolchain T #:platform P #:edition E #:optimize O
                      #:crate C #:flags FLAGS #:features FEATURES #:cfgs CFGS
                      #:root PATH #:srcs SRCS #:links LINKS)
 (rust-staticlib NAME ... same keywords as rust-library ...)
 (rust-binary    NAME ... same keywords as rust-library ... #:output FILE)
 (rust-test      NAME ... same keywords as rust-library ... #:run-srcs SRCS)
-(ocaml-library  NAME #:visibility V #:toolchain T #:platform P #:modules MODULES
-                     #:links LINKS #:flags OCAML-FLAGS #:stdlib MODULE-NAMES)
+(ocaml-library  NAME #:visibility V #:toolchain T #:platform P #:modules MODULES #:links LINKS
+                     #:flags OCAML-FLAGS #:stdlib MODULE-NAMES #:archive STEM)
+(ocaml-binary   NAME ... same common keywords as ocaml-library, except #:archive ...
+                     #:stdlib-libraries LIBRARIES #:c-link-flags FLAGS #:output FILE)
+(ocaml-test     NAME ... same keywords as ocaml-binary, with #:run-srcs SRCS instead of #:output ...)
 (glob PATTERN)           ; value used in #:srcs or #:run-srcs
 ```
 
@@ -61,18 +65,21 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
 | `#:edition` | `"2015"`, `"2018"`, `"2021"` or `"2024"`. |
 | `#:optimize` | `"0"`, `"1"`, `"2"`, `"3"`, `"s"` or `"z"` (the optimisation level). |
 | `#:crate` | The crate name: `[a-z_][a-z0-9_]{0,63}`. |
-| `#:flags` | Ordered list without duplicates. Rust: `"-Cdebuginfo=0"`, `"-Cdebuginfo=1"`, `"-Cdebuginfo=2"`, `"-Cpanic=abort"`, `"-Cpanic=unwind"`, `"-Cdebug-assertions=on"`, `"-Cdebug-assertions=off"`, `"-Coverflow-checks=on"`, `"-Coverflow-checks=off"`, `"-Crelocation-model=pic"`, `"-Ccodegen-units=1"`. OCaml: `"-g"`, `"-opaque"`, `"-no-keep-locs"`; these compilation flags do not affect syntactic discovery. With an explicit empty list, OCaml uses native cross-module optimisation. `"-opaque"` prevents consumers from using this target's CMXs for optimisation. |
+| `#:flags` | Ordered list without duplicates. Rust: `"-Cdebuginfo=0"`, `"-Cdebuginfo=1"`, `"-Cdebuginfo=2"`, `"-Cpanic=abort"`, `"-Cpanic=unwind"`, `"-Cdebug-assertions=on"`, `"-Cdebug-assertions=off"`, `"-Coverflow-checks=on"`, `"-Coverflow-checks=off"`, `"-Crelocation-model=pic"`, `"-Ccodegen-units=1"`. OCaml: `"-g"`, `"-opaque"`, `"-no-keep-locs"`; these compilation flags do not affect syntactic discovery. With an explicit empty list, OCaml uses native cross-module optimisation. `"-opaque"` prevents consumers from using this target's CMXs for optimisation. C: `"-O0"`, `"-O2"`, `"-g0"`, `"-fPIC"`, `"-Wall"`, `"-Wextra"`, `"-Werror"`. |
 | `#:features` | Set of feature names, e.g. `'("std" "pure")`. Names match `[A-Za-z0-9_][A-Za-z0-9_.+-]{0,63}`. |
 | `#:cfgs` | Set of `NAME` or `NAME="VALUE"` strings, e.g. `'("blake3_sse2_rust" "mode=\"portable\"")`. Names match `[A-Za-z_][A-Za-z0-9_]{0,63}`; `_` and `feature` are reserved. Values are literal UTF-8, excluding NUL, CR, LF and double quote. |
 | `#:root` | Path of the crate root. Resolution requires it among the inputs. |
 | `#:kind` | `files` only: artifact kind, currently `'c-header`. |
 | `#:role` | `files` only: a leaf name for the dependency mount directory. |
-| `#:srcs` | For Rust, compile-time paths and `glob` values, without duplicates. For `files`, a non-empty set of literal paths whose basenames must be distinct; glob values are not accepted. |
-| `#:run-srcs` | `rust-test` only: paths and `glob` values selected separately for runtime. Use `'()` if there is no runtime data. An input read by both actions must be in both sets. |
-| `#:modules` | `ocaml-library` only: a non-empty set of literal `.ml` and `.mli` paths, without globs. Basenames before the extension start with an ASCII letter and use only ASCII letters, digits, underscores or apostrophes. Directory components may also use `.` and `-`. An implementation and interface for the same module have identical paths before the extension. |
-| `#:stdlib` | `ocaml-library` only: the names from the pinned standard library available to this target's discovery, written as a set of strings (e.g. `'("List" "Unix")`). Each starts with an ASCII capital letter and otherwise uses the same characters as module basenames. The backend does not infer a list from the installation. |
+| `#:srcs` | For Rust, compile-time paths and `glob` values, without duplicates. For `files` or `c-object`, a non-empty set of literal paths with distinct basenames; `c-object` sources must end in `.c`. |
+| `#:run-srcs` | Test rules only: paths and `glob` values selected separately for runtime. Use `'()` if there is no runtime data. An input read by both actions must be in both sets. |
+| `#:modules` | OCaml rules only: a set of literal `.ml` and `.mli` paths without globs, including at least one `.ml`. Basenames before the extension start with an ASCII letter and use only ASCII letters, digits, underscores or apostrophes. Directory components may also use `.` and `-`. An implementation and interface for the same module have identical paths before the extension. |
+| `#:stdlib` | OCaml rules only: the names from the pinned standard library available to this target's discovery, written as a set of strings (e.g. `'("List" "Unix")`). Each starts with an ASCII capital letter and otherwise uses the same characters as module basenames. The backend does not infer a list from the installation. |
+| `#:archive` | `ocaml-library` only: the leaf name shared by the `.cmxa` and `.a` outputs before their extensions. |
+| `#:stdlib-libraries` | `ocaml-binary` and `ocaml-test` only: ordered list of native OCaml libraries from the pinned toolchain, without duplicates. Currently the only permitted entry is `"unix"`. This is separate from the module names in `#:stdlib`. |
+| `#:c-link-flags` | `ocaml-binary` and `ocaml-test` only: explicit ordered list of C linker flags, without duplicates. Allowed: `"-lunwind"`, `"-lutil"`, `"-lrt"`, `"-pthread"`, `"-lm"`, `"-ldl"`. |
 | `#:links` | Ordered list of labels whose outputs this target consumes, without duplicate labels. The declared order sets native static archive link order. |
-| `#:output` | `rust-binary` only: the executable's file name, a single path component. |
+| `#:output` | Binary rules only: the executable's file name, a single path component. |
 
 - A **name** (project, product, target or alias) matches `[a-z][a-z0-9-]{0,63}`.
 - A **token** is non-empty UTF-8 without NUL or Unicode whitespace (the same whitespace as the
@@ -93,7 +100,7 @@ explicitly (`'()`). The same schema checks these fields when decoding a declarat
   longer component, `?`, `[` and `{` are `invalid`.
 
 A `glob` value is opaque. It is not a list: it cannot be iterated, measured, compared or
-converted. Consuming it except as a direct item of a sources list (`#:srcs` or `#:run-srcs` for Rust) is a
+converted. Consuming it except as a direct item of a sources list (`#:srcs` for Rust or `#:run-srcs` for tests) is a
 `runtime` error.
 
 `files` exports each selected file under its basename as a non-executable artifact of the declared
@@ -183,12 +190,16 @@ The build engine resolves the declarations against the workspace, outside the ev
   | `rust-library` | `rust-library` |
   | `rust-staticlib` | `rust-library` |
   | `rust-binary`, `rust-test` | `rust-library`, `rust-staticlib` |
+  | `c-object` | `files` exporting `c-header` |
   | `ocaml-library` | `ocaml-library` |
+  | `ocaml-binary`, `ocaml-test` | `ocaml-library`, `c-object`, `rust-staticlib` |
 
   A Rust library carries its Rust library dependencies transitively. Only a direct link makes
   a crate name available as an extern, using the producer's `#:crate` name without renaming.
   Reaching one output through multiple edges is allowed, but different outputs with the same
   linked crate name are a graph error, before any action runs.
-  OCaml library links supply compiled modules by artifact role; they do not supply undeclared
-  source paths to discovery. An OCaml library target exports individual `.cmi`, `.cmx`
-  and `.o` units, not an archive. See [OCaml discovery and compilation](rules.md#ocaml-discovery-and-compilation).
+  OCaml links supply compiled modules by artifact role; they do not supply undeclared
+  source paths to discovery. List the OCaml archives needed by a binary or test in
+  initialisation order in `#:links`, even when they are also dependencies of a linked
+  library. Interface forwarding does not position native archives on the link line.
+  See [OCaml discovery and compilation](rules.md#ocaml-discovery-and-compilation).

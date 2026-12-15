@@ -64,7 +64,7 @@ which must be outside both the checkout and `RUN`.
 
 `lang/` reads build file data, evaluates it with a supplied clock and retained-heap limit, and
 validates and encodes declarations. Its bundle decoder uses the same schemas as evaluation.
-The CLI registers the Rust, OCaml and `files` backends, which supply schemas, artifact specifications,
+The CLI registers the Rust, OCaml, C and `files` backends, which supply schemas, artifact specifications,
 rule checks and action recipes. The engine resolves the graph, encodes canonical actions and plans through the
 [backend contract](docs/rules.md). `execution.ml` runs actions on the
 engine's single thread using `Unix.create_process_env` and returns provisional

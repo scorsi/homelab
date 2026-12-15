@@ -1,6 +1,6 @@
 # Rule backends
 
-The CLI explicitly registers the Rust, OCaml and `files` backends. The same list supplies
+The CLI explicitly registers the Rust, OCaml, C and `files` backends. The same list supplies
 the declaration schemas for evaluation and bundle decoding, and the rule dispatch table for graph
 resolution. Backends are not discovered at runtime.
 
@@ -103,11 +103,11 @@ Artifacts carry the module name as their role, independent of the target's name 
 directory. A consumer reads the `.cmi` of each referenced module. It also gets the CMIs
 reachable through local interfaces: for example, a consumer of `A.t` may need to resolve its
 definition in `Types.cmi` without writing `Types` in its own source. This type closure is
-conservative for inferred interfaces; discovery does not inspect typed signatures. Across an
-explicit link, this rule resolves directly referenced modules, but does not infer extra interface
-imports from the linked target's signatures. Imported types that need such an interface
-must have it available through a resolved reference. No choice or lookup is delegated to a
-package manager.
+conservative for inferred interfaces; discovery does not inspect typed signatures. When using
+a directly linked module, a compile action mounts the available interface closure, including
+sibling CMIs and inherited CMIs forwarded by OCaml libraries. An inherited module's CMI can
+satisfy a lookup through a signature, but the module cannot be named by the source unless
+linked directly. CMXs are never added through this conservative interface closure.
 
 An implementation also consumes the `.cmx` of each module named in its own report, unless the
 **producer** uses `-opaque`. Interface actions do not consume CMXs. With the normal OCaml
@@ -130,4 +130,40 @@ random `camlasm` name. The `.s` is an intermediate, not a result. Identical inpu
 the same bytes at the same keyed scratch root, with or without `-g` on the pinned compiler.
 This does not promise relocation: the assembler may still embed the working directory. Comment
 edits can still change location metadata; consumers hit only if their inputs stay identical.
-This rule produces compilation units, not an archive, executable or native link order.
+
+## OCaml archives, links and tests
+
+An `ocaml-library` runs `ocamlopt -a` as a separate action. The action mounts its own CMXs and
+their paired objects in module directories. It passes the CMXs in the local implementation
+dependency order, including for opaque units: opacity does not remove initialisation dependencies.
+The installed OCaml archiver shim sends native archiving to the pinned `zig ar`. The library
+exports a `.cmxa` (`Specific ("ocaml", "cmxa")`) and its sibling `.a` (`Specific ("ocaml", "archive")`)
+under the declared `#:archive` stem and role, in addition to its units. Both are artifacts;
+the `.a` is not a standalone C ABI archive.
+
+An `ocaml-binary` or `ocaml-test` has a separate native link action. It mounts both files
+of each declared OCaml archive, passing only the `.cmxa` positionally; the compiler opens the
+sibling `.a`. It also passes declared C objects and C ABI static archives positionally.
+The backend preserves the declared direct dependency sequence in the compiler arguments.
+The explicitly listed toolchain libraries, such as `unix.cmxa` from `+unix`, precede them;
+the target's own CMXs follow in their implementation dependency order. Explicit C linker
+flags are passed as `-cclib` arguments in their declared order. An inherited CMX or CMI is not
+an archive position. The caller lists native dependencies in the order required by the
+compiler and linker, including libraries needed at initialisation by a linked archive.
+
+`ocamlopt` passes the final native link to the pinned Zig driver. These executables use
+the toolchain's pinned loader and shared libraries. The action uses `-ccopt -s` to strip the
+ELF, avoiding incidental startup assembly names in the output; it is not a relocatable distribution.
+An OCaml test caches the linked executable internally and runs it in a separate action
+with its declared runtime files. Only stdout and stderr are exported. A failed run leaves the
+successful link reusable.
+
+## C glue
+
+`c-object` requires a launcher that implements `--hlab-cc`; the pinned `ocaml` launcher
+implements it with `zig cc` and the C headers in its own pinned OCaml distribution. There
+is no runtime or planning probe for the OCaml include directory. Each source produces a
+separate `Specific ("c", "object")` artifact with C ABI. Each action selects just that source
+and the linked C headers, and passes the mounted header directories as `-I` arguments.
+It does not look in a provider's source directory. The linker keys on the resulting object
+bytes: a header change that leaves those bytes identical does not invalidate a link.
