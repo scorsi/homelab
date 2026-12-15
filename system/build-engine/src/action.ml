@@ -135,7 +135,7 @@ let argv a step =
       | Output_name name -> path (List.assoc name outputs)) atoms |> String.concat "") step.argv
 
 let encode a =
-  let open Write in
+  let open Formats.Write in
   let b = Buffer.create 512 in
   let tagged tag b s = u8 b tag; sized b s in
   let atom b = function Literal s -> tagged 1 b s | Input_path p -> tagged 2 b p | Output_name n -> tagged 3 b n in
