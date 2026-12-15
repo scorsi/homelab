@@ -10,3 +10,7 @@ and [C glue compiled with `zig cc`](../build-engine/docs/rules.md#c-glue).
 An `ocaml-binary` must choose `#:distribution 'none` or `#:distribution 'relocatable`.
 The relocatable mode exports the named launcher, its ELF and the three pinned runtime files
 from one target. Keep the five restored files together when moving or launching the binary.
+
+## Build and test
+
+Run `hlab-build build --product build` with the [required build options](../build-cli/docs/cli.md#build).
