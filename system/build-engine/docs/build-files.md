@@ -338,3 +338,84 @@ collected target, in definition order.
 | reference to a named target value that no marked definition of `build` binds | `NAME references the target value OTHER, which no deftarget of this build file binds` |
 
 Two targets with equal fields are two targets: their names differ.
+
+## Vocabulary
+
+The build vocabulary is library namespaces of the product `build`, each in the project that it
+describes. They are modules over `build.native`, read from source.
+
+| Namespace | File | Public names |
+|---|---|---|
+| `build.core` | `system/build-engine/modules/core.sexp` | `deftarget` (macro), `glob` |
+| `build.files` | `system/build-engine/modules/files.sexp` | `files` |
+| `build.rust` | `system/build-rules-rust/modules/rust.sexp` | `rust-library`, `rust-staticlib`, `rust-binary`, `rust-test` |
+| `build.ocaml` | `system/build-rules-ocaml/modules/ocaml.sexp` | `ocaml-library`, `ocaml-binary`, `ocaml-test` |
+| `build.c` | `system/build-rules-c/modules/c.sexp` | `c-test` |
+
+- Each states `{:export :public}` and requires `build.native` only.
+- `glob` and each rule function are the native of the same name, bound by a `def` whose metadata
+  gives `:doc` and `:arglists`: a call is a call of the native, and its errors are located at the
+  call in the build file.
+- A rule function keeps the name of its rule, so that no name of the vocabulary is a name that a
+  module refers implicitly, and a target may be named `library` or `test`.
+- Values shared by the targets of several build files are public definitions of the namespace of
+  what they describe, required and referenced explicitly: a field is never filled in by default.
+  The C link flags that a Rust static archive requires of what links it belong to `build.rust`.
+- The standard library namespaces `sexp-lang.string`, `sexp-lang.set`, `sexp-lang.walk` and
+  `sexp-lang.test` state `{:export :public}`. `sexp-lang.core` is referred implicitly and needs
+  no visibility.
+
+A build file requires what it uses:
+
+```
+(ns build
+  {:project "kit-lib" :product "kit"}
+  (:require [build.core :refer [deftarget glob]]
+            [build.rust :refer [rust-library]]))
+```
+
+### Rules and fields
+
+Rules select the toolchain: `rust-*` uses `rust`, `ocaml-*` uses `ocaml`, `c-test` uses `c` and
+`files` none. Build files name neither the toolchain nor the platform.
+
+| Rule | Fields |
+|---|---|
+| `files` | `:kind` `:role` `:srcs` |
+| `c-test` | `:srcs` `:flags` `:links` `:c-link-flags` |
+| `rust-library`, `rust-staticlib` | `:edition` `:optimize` `:crate` `:flags` `:features` `:cfgs` `:root` `:srcs` `:links` |
+| `rust-binary` | those of `rust-library`, and `:output` |
+| `rust-test` | those of `rust-library`, and `:run-srcs` |
+| `ocaml-library` | `:srcs` `:links` `:flags` `:stdlib-libraries` `:archive` `:c-stubs` `:c-flags` |
+| `ocaml-binary` | `:srcs` `:links` `:flags` `:stdlib-libraries` `:c-link-flags` `:output` `:distribution` |
+| `ocaml-test` | `:srcs` `:links` `:flags` `:stdlib-libraries` `:c-link-flags` `:c-stubs` `:c-flags` `:run-srcs` `:wrap-symbols` `:executable` |
+
+| Field | Value |
+|---|---|
+| `:kind` | Keyword: the artifact kind, currently `:c-header`. |
+| `:role` | String: a leaf name for the dependency mount directory. |
+| `:edition` | String: `"2015"`, `"2018"`, `"2021"` or `"2024"`. |
+| `:optimize` | String: `"0"`, `"1"`, `"2"`, `"3"`, `"s"` or `"z"`. |
+| `:crate` | String: the crate name, `[a-z_][a-z0-9_]{0,63}`. |
+| `:flags` | Sequence of strings without repetition. Rust: `"-Cdebuginfo=0"`, `"-Cdebuginfo=1"`, `"-Cdebuginfo=2"`, `"-Cpanic=abort"`, `"-Cpanic=unwind"`, `"-Cdebug-assertions=on"`, `"-Cdebug-assertions=off"`, `"-Coverflow-checks=on"`, `"-Coverflow-checks=off"`, `"-Crelocation-model=pic"`, `"-Ccodegen-units=1"`. OCaml: `"-g"`, `"-opaque"`, `"-no-keep-locs"`. C: `"-O0"`, `"-O2"`, `"-g0"`, `"-fPIC"`, `"-Wall"`, `"-Wextra"`, `"-Werror"`. |
+| `:features` | Set of strings: feature names, `[A-Za-z0-9_][A-Za-z0-9_.+-]{0,63}`. |
+| `:cfgs` | Set of strings `NAME` or `NAME="VALUE"`. Names match `[A-Za-z_][A-Za-z0-9_]{0,63}`; `_` and `feature` are reserved. Values are literal UTF-8 without NUL, CR, LF and double quote. |
+| `:root` | String: the path of the crate root, which resolution requires among the sources. |
+| `:srcs` | Rust and OCaml: set of paths and glob values. `files` and `c-test`: set of paths. |
+| `:run-srcs` | Set of paths and glob values selected for the test run. |
+| `:archive` | String: the leaf name shared by the `.cmxa` and `.a` outputs. |
+| `:c-stubs` | Set of paths and glob values selecting `.c` sources. |
+| `:c-flags` | Sequence of strings without repetition: the C flags of `c-test`'s `:flags`. |
+| `:stdlib-libraries` | Sequence of strings without repetition: currently only `"unix"`. |
+| `:c-link-flags` | Sequence of strings without repetition: `"-lunwind"`, `"-lutil"`, `"-lrt"`, `"-pthread"`, `"-lm"`, `"-ldl"`. |
+| `:wrap-symbols` | Sequence of strings without repetition: C function names, `[A-Za-z_][A-Za-z0-9_]{0,254}`. |
+| `:executable` | Keyword: `:internal` or `:restorable`. |
+| `:distribution` | Keyword: `:none` or `:relocatable`. |
+| `:links` | Sequence without repetition of the targets whose outputs this target consumes: target values and label strings. The order is the native link order. |
+| `:output` | String: the executable's file name, a single path component. |
+
+The schemas are those that the rule backends register; `hlab-build describe` prints them from the
+binary. What each rule does with its fields, what it may link and how the engine resolves
+inputs, edges and visibility are unchanged from version 3
+([resolution by the core](../../build-lang/docs/language.md#resolution-by-the-core),
+[rule backends](rules.md)).
