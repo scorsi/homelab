@@ -39,8 +39,9 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0010, SEXP-LANG-ADR-0001, BUILD-ADR-0001
 - **Kernel and standard library**: the kernel holds the special forms and a native namespace
   `sexp-lang.kernel` (values, equality, ordering, arithmetic, strings, `reduce`, `sort`, errors,
   metadata, macro expansion). `sexp-lang.core` is written in the language over the kernel alone,
-  each definition after those it uses and none redefined; syntax-quote expands to kernel
-  operations only. Every other namespace refers the kernel and `sexp-lang.core` implicitly, unless
+  each definition after those it uses and none redefined; syntax-quote is a special form of the
+  kernel and uses no name of `sexp-lang.core`. Every other namespace refers the kernel and
+  `sexp-lang.core` implicitly, unless
   its attribute map states `{:sexp-lang/core false}`: it then refers the kernel alone, as
   `sexp-lang.core` itself does. Other library namespaces are required explicitly.
   `sexp-lang.core` may later be split into internal namespaces without changing what other
