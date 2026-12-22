@@ -13,18 +13,31 @@ The library links only the OCaml standard library. What exists today:
 - `Sexp_eval`: the analyzer and evaluator over the special forms, which also expands macros.
 - `Sexp_module` (internal): `ns` forms and import graphs.
 - `Sexp_kernel`: the kernel's native namespace, `sexp-lang.kernel`.
+- `Sexp_describe`: descriptions of native interfaces and namespaces as data.
+- The standard library, written in the language under `modules/`: `sexp-lang.core`,
+  `sexp-lang.string`, `sexp-lang.set`, `sexp-lang.walk` and `sexp-lang.test`.
+- Two test hosts: `tests/lang_test.ml`, which runs the tests written in the language under
+  `tests/modules/`, and `tests/host_test.ml`, with its own native interface and capability.
 
-The [language reference](docs/language.md) describes what is read, how values compare and print,
-how forms are expanded and evaluated and how input is refused. The
-[kernel reference](docs/kernel.md) describes the natives of `sexp-lang.kernel`. The standard
-library and the test hosts are not there yet.
+## Documentation
+
+- [Language reference](docs/language.md): what is read, how values compare and print, how forms
+  are expanded and evaluated, modules and how input is refused.
+- [Kernel reference](docs/kernel.md): the natives of `sexp-lang.kernel`.
+- [Standard library reference](docs/library.md): the library namespaces and how tests are run.
+- [Host interface guide](docs/host-interface.md): writing a host in OCaml.
+- [Differences from Clojure](docs/differences-from-clojure.md): every deliberate difference.
 
 ## Build and test
 
 Run `hlab-build build --product sexp-lang` with the
 [required build options](../../system/build-cli/docs/cli.md#build).
 
-The test targets are `sexp-lang:numbers`, `sexp-lang:values`, `sexp-lang:reader`,
-`sexp-lang:eval`, `sexp-lang:modules` and `sexp-lang:kernel`. Each is an OCaml test whose runtime
-sources are its corpus under `tests/corpus/`. Their logs are
-`OUT/sexp-lang/<target>/stdout`.
+Each test target is an OCaml test. Their logs are `OUT/sexp-lang/<target>/stdout`.
+
+| Targets | What they test | Runtime sources |
+|---|---|---|
+| `sexp-lang:numbers`, `values`, `reader`, `eval`, `modules`, `kernel` | the OCaml library | their corpus under `tests/corpus/` |
+| `sexp-lang:core-order` | the order of `sexp-lang.core` | `modules/core.sexp` |
+| `sexp-lang:lang-kernel`, `lang-core`, `lang-test`, `lang-string`, `lang-set`, `lang-walk` | the tests written in the language | a test namespace and the modules it loads |
+| `sexp-lang:host` | the second host and the descriptions | `modules/core.sexp` |

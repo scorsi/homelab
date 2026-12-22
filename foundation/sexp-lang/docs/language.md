@@ -4,8 +4,10 @@ This covers source text, notations, numbers, values, equality and canonical orde
 printing, analysis and evaluation, special forms, macros, syntax-quote, generated symbols, the
 function shorthand, expansions, modules and the `ns` form, loading, native interfaces, host
 values and capabilities, calls, errors, limits and cancellation, and the refusals. The kernel's
-natives are described in the [kernel reference](kernel.md). The standard library and the full
-guide of the host interface are not written yet.
+natives are described in the [kernel reference](kernel.md), the library written in the language in
+the [standard library reference](library.md), and the OCaml side in the
+[host interface guide](host-interface.md). The
+[differences from Clojure](differences-from-clojure.md) are listed in one place.
 
 The language is the one of SEXP-LANG-ADR-0001 and SEXP-LANG-ADR-0002; this reference specifies
 details within them.
@@ -375,7 +377,10 @@ SPEC   = [NAMESPACE :as ALIAS? :refer [NAME*]?]   options in any order, each onc
 - The only clause is `:require`. `:refer :all` and other wildcards, unknown and repeated options,
   a namespace required twice, an alias used twice and a name referred twice (in one spec or
   across specs) are refused.
-- An alias may equal a namespace name; the alias wins.
+- In a qualified symbol, a prefix that is the full name of a namespace existing in the
+  evaluation names that namespace, whatever the aliases. An alias equal to the full name of
+  another known namespace is refused before evaluation; an alias equal to the name of the
+  namespace that it stands for is accepted.
 - `sexp-lang.kernel` and `sexp-lang.core` are referred implicitly and cannot be required.
 - A referred name is a public definition of that namespace.
 - Imports form an acyclic graph; a module that requires itself is a cyclic require.
@@ -390,9 +395,10 @@ In a module, a symbol resolves in this order:
 2. unqualified: a definition of the module; a name that it refers explicitly; a public name of
    `sexp-lang.core`, unless the module states `{:sexp-lang/core false}`; a public name of the
    kernel `sexp-lang.kernel`;
-3. qualified `X/name`: `X` is an alias of the module, else the module's own name, else the full
-   name of a namespace among those the module requires directly or through others, the kernel and
-   `sexp-lang.core` included, so that the qualified names of an expansion resolve where it lands.
+3. qualified `X/name`: `X` is the module's own name, else the full name of a namespace among
+   those the module requires directly or through others, the kernel and `sexp-lang.core`
+   included, so that the qualified names of an expansion resolve where it lands, else an alias
+   of the module. A full name always wins: no alias can take it over.
    The name is a definition of that namespace, public unless it is the module's own.
 
 A qualified symbol never resolves to a local.
@@ -509,7 +515,9 @@ code.
   error. The check walks collections at any depth and the data of error values, their causes
   included; it does not see metadata or what a function closes over.
 - The result of an expansion cannot contain one either.
-- Language code obtains one only as the argument of a function that the host calls.
+- Language code obtains one only from the host: as the argument of a function that the host
+  calls, as a name that it refers with `Sexp_eval.refer` or as the result of a native. No
+  definition and no expansion holds one.
 
 ## Special forms
 
@@ -1052,6 +1060,7 @@ text and the reason given by the host; `...` is literal.
 | value of `:refer` | `malformed ns: :refer needs a vector of symbols without namespace` | the option's value |
 | namespace required twice | `malformed ns: … is required twice` | the second spec |
 | alias used twice | `malformed ns: alias … is used twice` | the second spec |
+| alias equal to the full name of another known namespace | `alias A is the name of a namespace` | the alias |
 | name referred twice | `malformed ns: … is referred twice` | the second occurrence |
 | the kernel in a spec | `sexp-lang.kernel is referred implicitly and cannot be required` | the spec |
 | `sexp-lang.core` in a spec | `sexp-lang.core is referred implicitly and cannot be required` | the spec |
