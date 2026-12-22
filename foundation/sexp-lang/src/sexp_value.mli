@@ -1,9 +1,9 @@
 (** Values of the common language (SEXP-LANG-ADR-0001): data, structural
     equality and the canonical total order of maps and sets.
 
-    Functions and errors are values too; they are never orderable. Opaque host
-    values and capabilities join [t] with the host interface; an opaque value
-    whose host defines an order ranks after sets. *)
+    Functions and errors are values too; they are never orderable. A host may
+    add opaque values of its own types; one whose type has an order ranks
+    after sets. *)
 
 (** A place in a source. [source] is the name the host gave to the bytes.
     Lines and columns start at 1; a column counts Unicode scalar values. *)
@@ -28,6 +28,7 @@ type t =
   | Set of set * annotation
   | Function of func
   | Error of error
+  | Opaque of opaque
 
 (** What a symbol or collection carries besides its value. An annotation never
     takes part in equality, order or canonical printing.
@@ -42,6 +43,7 @@ and vector
 and map
 and set
 and func
+and opaque
 
 (** An error value. [category] is a keyword name; [location] is where it was
     raised; [trace] is the chain of calls and expansions that led there,
@@ -70,8 +72,8 @@ val annotation : t -> annotation
 val annotate : annotation -> t -> t
 
 (** Raised with the innermost offending value when a value that is not
-    orderable is compared, or used as a map key or set item: a NaN, a function
-    or an error. *)
+    orderable is compared, or used as a map key or set item: a NaN, a function,
+    an error or an opaque value whose type has no order. *)
 exception Not_orderable of t
 
 (** [equal], [compare] and [check_orderable] count one nesting level of the
@@ -86,7 +88,9 @@ exception Not_orderable of t
       they have equal items.
     - Any value that contains a NaN is equal to nothing, itself included.
     - A function is equal only to itself, and so is an error value: two
-      errors built separately are different even with equal fields. *)
+      errors built separately are different even with equal fields.
+    - Two opaque values are equal when they have the same type and that type's
+      equality says so. *)
 val equal : Sexp_budget.t -> t -> t -> bool
 
 (** The canonical total order. Raises {!Not_orderable} when either value is not
@@ -105,7 +109,9 @@ val equal : Sexp_budget.t -> t -> t -> bool
     + lists and vectors, one rank: item by item; a strict prefix comes first;
     + maps: entry by entry in canonical order, the key then the value; a strict
       prefix comes first;
-    + sets: item by item in canonical order; a strict prefix comes first. *)
+    + sets: item by item in canonical order; a strict prefix comes first;
+    + opaque values whose type has an order: by type name bytes, then by that
+      order. *)
 val compare : Sexp_budget.t -> t -> t -> int
 
 (** Raises {!Not_orderable} unless the value is orderable at every depth. *)
@@ -201,4 +207,41 @@ module Function : sig
 
   (** Identity: true for the same function only. *)
   val same : t -> t -> bool
+end
+
+(** Opaque values of a host (SEXP-LANG-ADR-0002). A host defines a type by its
+    name, printing, equality and optional order, and extends {!Opaque.payload}
+    with what its values hold. *)
+module Opaque : sig
+  type value := t
+  type t = opaque
+  type payload = ..
+
+  (** A type of opaque values. *)
+  type kind
+
+  (** [kind ~name ~print ~equal ~compare] defines a type. [name] is what
+      messages and printing show for the type. [print] gives the TEXT of
+      [#<NAME TEXT>]; an empty text prints [#<NAME>]. [equal] and [compare]
+      receive two payloads of values of this type; [compare], when given, makes
+      the values orderable and must be a total order that agrees with
+      [equal]. Each call defines a type different from every other, even with
+      an equal name. *)
+  val kind :
+    name:string ->
+    print:(payload -> string) ->
+    equal:(payload -> payload -> bool) ->
+    compare:(payload -> payload -> int) option ->
+    kind
+
+  val make : kind -> payload -> value
+  val kind_of : t -> kind
+  val name : kind -> string
+  val payload : t -> payload
+
+  (** The TEXT of the value's printed form. *)
+  val text : t -> string
+
+  (** Whether the value belongs to the type. *)
+  val is : kind -> t -> bool
 end

@@ -23,7 +23,8 @@
     - Values that are not data print in a form the reader refuses: a function
       as [#<fn NAME>], or [#<fn>] without a name; an error as
       [#<error CATEGORY: MESSAGE>], the category printed as a keyword without
-      its colon and the message as is. *)
+      its colon and the message as is; an opaque value as [#<NAME TEXT>],
+      or [#<NAME>] when its text is empty. *)
 
 val print : Sexp_budget.t -> Buffer.t -> Sexp_value.t -> unit
 val to_string : Sexp_budget.t -> Sexp_value.t -> string
