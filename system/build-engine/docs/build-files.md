@@ -771,3 +771,50 @@ conversion, not the current files.
                 "tests/vectors/driver.sh" "tests/vectors/expected.tsv"
                 "tests/vectors/launcher.sh" (glob "tests/vectors/workspace/**")]}))
 ```
+
+## Conformance tests
+
+The behaviour of `build.native` is defined by this reference and checked by conformance tests
+that are written from it, not from the implementation (SEXP-LANG-ADR-0002).
+
+- **Where**: the corpus `system/build-engine/tests/corpus/native/*.cases`, run by
+  `system/build-engine/tests/native_test.ml`, the OCaml test target `build-engine:native`. The
+  program registers the backends that `hlab-build` registers and creates the interface as the
+  engine does.
+- **Cases**: the format of the language's [kernel
+  corpus](../../../foundation/sexp-lang/tests/corpus/kernel/README.md). Each case is the body of
+  a module, after the line `(ns build {:project "case" :product "case"} (:require [build.native
+  :as n]))`, loaded as `build` with the kernel and `build.native` as the only interfaces. Its
+  value is that of its definition `result`. A case expects `value TEXT`,
+  `error :CATEGORY MESSAGE` with `at LINE:COLUMN`, or `refused LINE:COLUMN MESSAGE`.
+- **Coverage**: the program lists the natives of the interface from its description
+  (`Sexp_describe.interface`) and the fields of each registered schema, and fails when a native
+  or a field has no case. A case names what it covers in its identifier: `RULE`, `RULE/FIELD`,
+  `glob`, `target`.
+
+What the corpus checks:
+
+- the interface described: one native for each registered rule, under the rule's name, with the
+  arity 1; `glob` with 1 and `target` with 2; nothing else;
+- for each rule function: the `:arity` error for no argument and for two; an argument that is
+  not a map; a key that is not a keyword without namespace; an unknown field; each field
+  missing in turn; a complete call, which returns `#<build/target RULE>`;
+- for each field of each rule: a value of the wrong type and a `nil`; an invalid value for each
+  kind of text that the schema takes (an enumeration, a path, a leaf name, an identifier, a
+  setting); a glob where none is valid; for a set, a duplicate, and equal values from a vector
+  in another order and from a set; for a sequence, a duplicate when the schema refuses it, a set
+  given, and two orders giving values that are not `=`; for dependencies, a named target value,
+  an unnamed one, a label string, `":name"` and an invalid label;
+- the order of the checks, with two faults in one call;
+- lists: a vector, a list from `concat` and a nested vector;
+- `glob`: valid patterns, each invalid construct, an argument that is not a string, equality,
+  order and printing, and the kernel's refusal to count or iterate it;
+- `target`: naming, each refusal, the unnamed value left unchanged, equality of two values
+  named alike and inequality of two names, printing, and target values as set items in their
+  order;
+- purity: each case is evaluated twice, in fresh evaluations, with the same outcome.
+
+The other behaviours of the host (the index, the resolver, visibility and layers, collection,
+the declaration sets of converted files, diagnostics and their chain, provenance) are checked by
+`system/build-engine/tests/host_test.ml`, the target `build-engine:host`, on workspaces that it
+writes; the command line is checked by the acceptance suite of `build-cli`.
