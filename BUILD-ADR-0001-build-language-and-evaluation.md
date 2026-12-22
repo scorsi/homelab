@@ -31,8 +31,8 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0010, SEXP-LANG-ADR-00
   is read without evaluation. The `build` namespace of a project can never be required. Build
   files belong to the build system (HOMELAB-ADR-0010).
 - **Vocabulary**: `system/build-lang` holds the build vocabulary as library namespaces over a
-  versioned native interface of the engine, whose rule functions come from the schemas that rule
-  backends register.
+  native interface of the engine, whose rule functions come from the schemas that rule backends
+  register.
 - **Targets**: a rule function returns a target value checked against its schema, with no effect.
   `deftarget` binds such a value to a definition of the `build` namespace, marked as a target and
   naming it. The engine collects the marked definitions; nothing else declares. Two targets are

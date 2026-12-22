@@ -20,7 +20,7 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0010, SEXP-LANG-ADR-0001, BUILD-ADR-0001
 - An edit to a library must change only the results that depend on it, and every host must know
   which source bytes an evaluation read.
 - Hosts (the build engine, test runners, future tools) provide different native operations and
-  capabilities. A binary may meet a snapshot of another revision.
+  capabilities. A host and the library it reads come from one revision of the repository.
 - Identity is logical, and consumed contracts carry an explicit visibility (HOMELAB-ADR-0003).
 
 ## Decision
@@ -48,13 +48,9 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0010, SEXP-LANG-ADR-0001, BUILD-ADR-0001
   namespaces refer.
 - **Location**: the library lives as modules of `foundation/sexp-lang`, read from source; the host's
   configuration names where. No library code is embedded in a binary.
-- **Native interfaces**: the kernel and each host's native namespaces form interfaces, each with an
-  integer version. A library states the versions it requires, and a host refuses any other before
-  evaluating. A version changes when the contract does: the fingerprint of the public signatures,
-  or the conformance tests that define the behaviour. A change that keeps both keeps the version;
-  so does adding a conformance test that the implementations of that version already pass.
-  Changing or removing a conformance test changes the version. Repository checks tie each version
-  to its fingerprint and conformance tests.
+- **Native interfaces**: the kernel and each host's native namespaces form interfaces, without
+  versions. Conformance tests define the behaviour of each interface and run against its
+  implementation. A namespace requires a host's native namespace as it requires any other.
 - **Host values**: a host may define opaque values with a type, printing, equality and optionally
   an order, such as patterns or capabilities.
 - **Capabilities**: only hosts create them, never language code or macro expansion. They cannot be
@@ -73,23 +69,20 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0010, SEXP-LANG-ADR-0001, BUILD-ADR-0001
 - Most of the library in OCaml: each change would need a rebuild.
 - Paths in `require`, implicit search paths or `:refer :all`: undeclared or shadowed names change results.
 - A registration context while loading: declarations would depend on load order and on library code.
-- A new version for every source change: refactors would break compatibility for nothing.
-- A signature fingerprint alone: a change of behaviour with the same signatures passes unseen.
-- Accepting only hosts built from the snapshot: an installed binary could never evaluate a newer, compatible checkout.
+- Versioned native interfaces with fingerprints: bookkeeping for a mismatch that one revision never produces; an older revision is evaluated by the host built from it.
 - Effectful natives filtered per host: a module reaches whatever a host forgot to remove.
 
 ## Consequences
 
 - Each host supplies a resolver, its native interfaces with their conformance tests, and a library root.
-- Library namespaces are interpreted; hot paths may move into the kernel, checked against the library version.
+- Library namespaces are interpreted; hot paths may move into the kernel, checked against the library definition they replace.
 - Conformance tests bound behavioural compatibility; a finite suite cannot prove it.
 
 ## Verification
 
 - Edit a library function: no OCaml target is rebuilt, and only results that depend on it change.
-- Require a missing, cyclic or hidden module, or a version the host lacks: a refusal before evaluation.
-- Change a native signature or a conformance test without a new version: the repository check fails;
-  change only an implementation: it passes.
+- Require a missing, cyclic or hidden module, or a native namespace the host does not provide: a
+  refusal before evaluation.
 - Using a revoked capability is an error; no macro expansion and no loaded module holds a capability.
 - A test host built only on the core evaluates the standard library's own tests.
 - A namespace stating `{:sexp-lang/core false}` cannot use a name of `sexp-lang.core`.
