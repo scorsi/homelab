@@ -154,12 +154,14 @@
   (fn* destructure-arguments [xs]
     (if (nil? xs)
       nil
-      (if (= 0 (rem (count xs) 2))
-        (apply hash-map xs)
-        (throw (error :type
-                      (str "destructuring: expected a value for each keyword argument, got "
-                           (count xs) " items")
-                      nil))))))
+      (if (not (list? xs))
+        (throw (type-error "destructuring" "a list or nil" xs))
+        (if (= 0 (rem (count xs) 2))
+          (apply hash-map xs)
+          (throw (error :type
+                        (str "destructuring: expected a value for each keyword argument, got "
+                             (count xs) " items")
+                        nil)))))))
 
 ; A generated symbol has a namespace, and is the only symbol with a # inside its name.
 (def ^:private binding-symbol?
@@ -263,7 +265,7 @@
 
 (def ^:private check-defaults
   (fn* check-defaults [macro defaults]
-    (if (if (nil? defaults) true (map? defaults))
+    (if (map? defaults)
       (reduce (fn* [_ local]
                 (if (binding-symbol? local)
                   defaults
@@ -272,10 +274,17 @@
               (keys defaults))
       (throw (syntax-error macro ":or needs a map from symbols to defaults" defaults)))))
 
+; The map of the defaults of a map pattern, or nil without :or.
+(def ^:private defaults-of
+  (fn* defaults-of [macro pattern]
+    (if (contains? pattern :or)
+      (check-defaults macro (get pattern :or))
+      nil)))
+
 (def ^:private bind-map
   (fn* bind-map [bind macro acc pattern init]
     (let* [source (gensym "map")
-           defaults (check-defaults macro (get pattern :or))]
+           defaults (defaults-of macro pattern)]
       (reduce
         (fn* [acc entry]
           (let* [target (nth entry 0)
@@ -394,22 +403,23 @@
     (let* [plain (destructure bindings "loop")]
       (if (= plain bindings)
         `(loop* ~plain ~@body)
-        ; Each init sees the names of the patterns before it: they are bound outside the loop too.
-        (loop* [forms (seq bindings) outer [] targets [] inner []]
-          (if forms
-            (let* [pattern (first forms)
-                   init (second forms)
-                   more (next (next forms))]
-              (if (if (symbol? pattern) (not (= pattern '_)) false)
-                (recur more (conj outer pattern init) (conj targets pattern pattern) inner)
-                (let* [target (gensym "target")]
-                  (recur more
-                         (conj outer target init pattern target)
-                         (conj targets target target)
-                         (conj inner pattern target)))))
-            `(let* ~(destructure outer "loop")
-               (loop* ~targets
-                 (let* ~(destructure inner "loop") ~@body)))))))))
+        ; Each init sees the names of the patterns before it, so that the patterns are bound once to
+        ; compute the vector of the first values. The loop binds a target to each value, and its
+        ; body binds the patterns to the targets, in the same order.
+        (let* [values (gensym "values")]
+          (loop* [forms (seq bindings) index 0 outer [] targets [] loop-bindings [] inner []]
+            (if forms
+              (let* [target (gensym "target")
+                     pattern (first forms)]
+                (recur (next (next forms))
+                       (+ index 1)
+                       (conj outer target (second forms) pattern target)
+                       (conj targets target)
+                       (conj loop-bindings target `(nth ~values ~index))
+                       (conj inner pattern target)))
+              `(let* [~values (let* ~(destructure outer "loop") ~targets)]
+                 (loop* ~loop-bindings
+                   (let* ~(destructure inner "loop") ~@body))))))))))
 
 ; The def of a function: decl is name docstring? attributes? then arities, and flags are added to
 ; the metadata of the name.
@@ -630,6 +640,12 @@
     (seq form) (with-meta (concat form [value]) (meta form))
     :else (throw (syntax-error macro "() is not a call" form))))
 
+; The let* that binds name to value, then to that of each of steps but the last, which is its body:
+; the last step is in tail position.
+(defn- bind-steps [name value steps]
+  `(let* ~(reduce (fn [acc step] (conj acc name step)) [name value] (butlast steps))
+     ~(if (seq steps) (last steps) name)))
+
 (defmacro ->
   "Threads value through forms, as the first argument of each call."
   [value & forms]
@@ -644,16 +660,17 @@
   "Threads value through forms, each evaluated with name bound to the value of the one before."
   [value name & forms]
   (if (binding-symbol? name)
-    `(let* ~(reduce (fn [acc form] (conj acc name form)) [name value] forms) ~name)
+    (bind-steps name value forms)
     (throw (syntax-error "as->" "the name must be a symbol without namespace" name))))
 
 (defn- some-thread [macro thread value forms]
   (let [current (gensym "value")]
-    `(let* ~(reduce (fn [acc form]
-                      (conj acc current `(if (nil? ~current) nil ~(thread macro current form))))
-                    [current value]
-                    forms)
-       ~current)))
+    (bind-steps current
+                value
+                (reduce (fn [acc form]
+                          (conj acc `(if (nil? ~current) nil ~(thread macro current form))))
+                        []
+                        forms))))
 
 (defmacro some->
   "As ->, but stops at the first nil and returns it."
@@ -667,16 +684,14 @@
 
 (defn- cond-thread [macro thread value clauses]
   (let [current (gensym "value")]
-    (loop [clauses clauses bindings [current value]]
+    (loop [clauses clauses steps []]
       (cond
-        (nil? clauses) `(let* ~bindings ~current)
+        (nil? clauses) (bind-steps current value steps)
         (nil? (next clauses)) (throw (syntax-error macro "expected a form after each test" clauses))
         :else
         (let [[test form & clauses] clauses]
           (recur clauses
-                 (conj bindings
-                       current
-                       `(if ~test ~(thread macro current form) ~current))))))))
+                 (conj steps `(if ~test ~(thread macro current form) ~current))))))))
 
 (defmacro cond->
   "Threads value, as -> does, through the form of each clause whose test is true."
@@ -764,22 +779,15 @@
   "The greatest of the numbers; the last one of equals, and NaN when there is one."
   ([x] (+ x))
   ([x y]
-   (cond
-     (nan? x) x
-     (nan? y) y
-     (> x y) x
-     :else y))
+   ; The relation is false when there is a NaN.
+   (if (or (> x y) (nan? x)) x y))
   ([x y & more] (reduce max (max x y) more)))
 
 (defn min
   "The least of the numbers; the last one of equals, and NaN when there is one."
   ([x] (+ x))
   ([x y]
-   (cond
-     (nan? x) x
-     (nan? y) y
-     (< x y) x
-     :else y))
+   (if (or (< x y) (nan? x)) x y))
   ([x y & more] (reduce min (min x y) more)))
 
 (defn abs
@@ -839,7 +847,8 @@
      (apply f (if (nil? a) x a) (if (nil? b) y b) (if (nil? c) z c) more))))
 
 (defn every-pred
-  "The function that tells whether every predicate is true of every argument."
+  "The function that tells whether every predicate is true of every argument. It tries the
+  predicates in order, each over all the arguments, up to the first false result."
   [pred & preds]
   (let [preds (cons pred preds)]
     (fn [& args]
@@ -851,7 +860,8 @@
           :else false)))))
 
 (defn some-fn
-  "The function that returns the first true value of a predicate for an argument, else a false one."
+  "The function that returns the first true value of a predicate for an argument, else the last
+  false one. It tries the predicates in order, each over all the arguments."
   [pred & preds]
   (let [preds (cons pred preds)]
     (fn [& args]
@@ -946,10 +956,15 @@
   [f coll & colls]
   (apply concat (apply map f coll colls)))
 
+(defn- check-integer [function n]
+  (if (integer? n)
+    n
+    (throw (type-error function "an integer" n))))
+
 (defn take
   "The list of the first n items of coll, or of all when there are fewer."
   [n coll]
-  (loop [n n items (seq coll) acc ()]
+  (loop [n (check-integer "take" n) items (seq coll) acc ()]
     (if (and (pos? n) items)
       (recur (dec n) (next items) (conj acc (first items)))
       (reverse acc))))
@@ -957,7 +972,7 @@
 (defn drop
   "The list of the items of coll after the first n."
   [n coll]
-  (loop [n n items (seq coll)]
+  (loop [n (check-integer "drop" n) items (seq coll)]
     (if (and (pos? n) items)
       (recur (dec n) (next items))
       (or items ()))))
@@ -981,6 +996,7 @@
 (defn take-last
   "The list of the last n items of coll, or of all when there are fewer."
   [n coll]
+  (check-integer "take-last" n)
   (let [items (seq coll)]
     (drop (- (count items) n) items)))
 
@@ -988,6 +1004,7 @@
   "The list of the items of coll but the last n, one by default."
   ([coll] (drop-last 1 coll))
   ([n coll]
+   (check-integer "drop-last" n)
    (let [items (seq coll)]
      (take (- (count items) n) items))))
 
@@ -1008,11 +1025,12 @@
 (defn nthrest
   "The list of the items of coll after the first n."
   [coll n]
-  (drop n coll))
+  (drop (check-integer "nthrest" n) coll))
 
 (defn split-at
   "The vector of the list of the first n items of coll and the list of the others."
   [n coll]
+  (check-integer "split-at" n)
   [(take n coll) (drop n coll)])
 
 (defn split-with
@@ -1021,7 +1039,8 @@
   [(take-while pred coll) (drop-while pred coll)])
 
 (defn range
-  "The list of the numbers from start, 0 by default, to end excluded, by step, 1 by default."
+  "The list of the numbers from start, 0 by default, to end excluded, by step, 1 by default. A step
+  too small to change a double that it is added to is an :arithmetic error."
   ([end] (range 0 end 1))
   ([start end] (range start end 1))
   ([start end step]
@@ -1030,13 +1049,16 @@
    (let [before? (if (pos? step) < >)]
      (loop [x start acc ()]
        (if (before? x end)
-         (recur (+ x step) (conj acc x))
+         (let [following (+ x step)]
+           (when (== following x)
+             (throw (error :arithmetic (str "range: step " step " does not advance " x) nil)))
+           (recur following (conj acc x)))
          (reverse acc))))))
 
 (defn repeat
   "The list of n times x."
   [n x]
-  (loop [n n acc ()]
+  (loop [n (check-integer "repeat" n) acc ()]
     (if (pos? n)
       (recur (dec n) (conj acc x))
       acc)))
@@ -1079,7 +1101,8 @@
     ()))
 
 (defn group-by
-  "The map from each value of f to the vector of the items of coll that give it."
+  "The map from each value of f, which must be orderable, to the vector of the items of coll that
+  give it."
   [f coll]
   (reduce (fn [acc x]
             (let [k (f x)]
@@ -1088,12 +1111,14 @@
           coll))
 
 (defn frequencies
-  "The map from each different item of coll to the number of times it is there."
+  "The map from each different item of coll to the number of times it is there. The items must be
+  orderable."
   [coll]
   (reduce (fn [acc x] (assoc acc x (inc (get acc x 0)))) {} coll))
 
 (defn distinct
-  "The list of the items of coll without those equal to an earlier one."
+  "The list of the items of coll without those equal to an earlier one. The items must be
+  orderable."
   [coll]
   (loop [items (seq coll) seen #{} acc ()]
     (if items
@@ -1219,13 +1244,17 @@
   [entry]
   (nth (check-entry "val" entry) 1))
 
+(defn- check-keyed [function m]
+  (if (or (nil? m) (map? m) (vector? m))
+    m
+    (throw (type-error function "a map, a vector or nil" m))))
+
 (defn find
-  "The entry [k v] of the key k in m, a map or a vector, or nil."
+  "The entry [k v] of the key k in m, a map or a vector, or nil. Its key is k as given, not the
+  equal one that m has."
   [m k]
-  (cond
-    (set? m) (throw (type-error "find" "a map, a vector or nil" m))
-    (contains? m k) [k (get m k)]
-    :else nil))
+  (when (contains? (check-keyed "find" m) k)
+    [k (get m k)]))
 
 (defn get-in
   "The value at the path ks in nested collections, or not-found, nil by default."
@@ -1284,8 +1313,10 @@
             maps)))
 
 (defn select-keys
-  "The map of the entries of m whose key is in ks."
+  "The map of the entries of m, a map or a vector, whose key is in ks. Its keys are those of ks as
+  given, not the equal ones that m has."
   [m ks]
+  (check-keyed "select-keys" m)
   (reduce (fn [acc k]
             (if-let [entry (find m k)]
               (conj acc entry)

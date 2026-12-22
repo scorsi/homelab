@@ -25,7 +25,12 @@
 
 ; The function that replaces a key of the map replacements by its value. A value that is not
 ; orderable is not a key of any map.
-(defn- replacer [replacements]
+(defn- replacer [function replacements]
+  (when-not (or (nil? replacements) (map? replacements))
+    (throw (error :type
+                  (str function ": argument 1: expected a map or nil, got "
+                       (subs (pr-str (type replacements)) 1))
+                  nil)))
   (fn [x]
     (if (try (contains? replacements x) (catch :not-orderable _ false))
       (get replacements x)
@@ -35,13 +40,13 @@
   "The form with each form that is a key of the map replacements replaced by its value, the
   innermost first."
   [replacements form]
-  (postwalk (replacer replacements) form))
+  (postwalk (replacer "postwalk-replace" replacements) form))
 
 (defn prewalk-replace
   "The form with each form that is a key of the map replacements replaced by its value, the
   outermost first: what replaces a form is visited too."
   [replacements form]
-  (prewalk (replacer replacements) form))
+  (prewalk (replacer "prewalk-replace" replacements) form))
 
 (defn- walk-keys [f form]
   (postwalk (fn [x] (if (map? x) (update-keys x f) x)) form))

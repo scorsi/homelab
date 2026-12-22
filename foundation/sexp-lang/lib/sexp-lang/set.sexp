@@ -72,14 +72,14 @@
 (defn rename-keys
   "The map m with each key of the map renames that it has replaced by the value of that key there."
   [m renames]
-  (check-map "rename-keys" 1 m)
-  (check-map "rename-keys" 2 renames)
-  (reduce-kv (fn [acc old new]
-               (if (contains? m old)
-                 (assoc acc new (get m old))
-                 acc))
-             (apply dissoc m (keys renames))
-             renames))
+  (let [m (or (check-map "rename-keys" 1 m) {})]
+    (check-map "rename-keys" 2 renames)
+    (reduce-kv (fn [acc old new]
+                 (if (contains? m old)
+                   (assoc acc new (get m old))
+                   acc))
+               (apply dissoc m (keys renames))
+               renames)))
 
 (defn map-invert
   "The map from the values of m to their keys; of the keys of equal values, the last one."

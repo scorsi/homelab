@@ -25,8 +25,9 @@
 (defn- raise [error-form]
   (list 'throw error-form))
 
+; The head may be any form, and only a symbol can be looked up whatever it holds.
 (defn- call-of? [form symbols]
-  (and (list? form) (contains? symbols (first form))))
+  (and (list? form) (symbol? (first form)) (contains? symbols (first form))))
 
 (defn- is-equal [form message]
   (let [[equal expected actual] form

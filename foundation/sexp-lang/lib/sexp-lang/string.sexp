@@ -3,16 +3,23 @@
   reverse, a name of sexp-lang.core. For the same reason index-of is not here: it is a function of
   the kernel, which every module has.")
 
+(defn- type-error [function n what x]
+  (error :type
+         (str function ": argument " n ": expected " what ", got " (subs (pr-str (type x)) 1))
+         nil))
+
 (defn- check [function n wanted what x]
   (if (= (type x) wanted)
     x
-    (throw (error :type
-                  (str function ": argument " n ": expected " what ", got "
-                       (subs (pr-str (type x)) 1))
-                  nil))))
+    (throw (type-error function n what x))))
 
 (defn- check-string [function n x]
   (check function n :string "a string" x))
+
+(defn- check-sequence [function n x]
+  (if (or (nil? x) (coll? x))
+    x
+    (throw (type-error function n "a sequence" x))))
 
 ; The string of a list of scalar values in reverse order.
 (defn- reversed-text [items]
@@ -56,8 +63,8 @@
 
 (defn join
   "The string of the items of coll, as str writes them, with separator between them."
-  ([coll] (apply str coll))
-  ([separator coll] (apply str (interpose separator coll))))
+  ([coll] (apply str (check-sequence "join" 1 coll)))
+  ([separator coll] (apply str (interpose separator (check-sequence "join" 2 coll)))))
 
 (defn split
   "The vector of the parts of s between the occurrences of the string separator. Without limit, or
@@ -177,7 +184,7 @@
 (defn reverse-string
   "The string of the characters of s in reverse order."
   [s]
-  (reversed-text (codepoints s)))
+  (reversed-text (codepoints (check-string "reverse-string" 1 s))))
 
 (defn starts-with?
   "Whether the string s starts with the string part."
