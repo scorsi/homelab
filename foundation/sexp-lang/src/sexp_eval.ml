@@ -737,9 +737,10 @@ let referred space name =
 
 (* What a symbol names in the namespace being evaluated, locals apart. Without namespace: a
    definition of the namespace, a name it refers, a public name of those it refers implicitly.
-   Qualified: by an alias, by the namespace's own name, by the home of a name that the host
-   refers, or by the full name of a namespace within reach; the name is then a definition of
-   that namespace, public unless it is this one. *)
+   Qualified: by the namespace's own name, by the home of a name that the host refers, by the
+   full name of a namespace within reach, or by an alias; the name is then a definition of that
+   namespace, public unless it is this one. The full name of a namespace that exists, even out
+   of reach, is never an alias: no module can change what an expansion names. *)
 let global e ctx at { V.namespace; name } =
   let here = e.current in
   let defined space =
@@ -756,7 +757,9 @@ let global e ctx at { V.namespace; name } =
        | Some _ as referred -> referred
        | None -> List.find_map (public name) here.implicit)
   | Some qualifier ->
-    match Names.find_opt qualifier here.aliases with
+    let alias =
+      if Hashtbl.mem e.spaces qualifier then None else Names.find_opt qualifier here.aliases in
+    match alias with
     | Some space -> defined space
     | None ->
       if String.equal qualifier here.ns then defined here

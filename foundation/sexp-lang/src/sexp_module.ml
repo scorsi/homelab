@@ -47,7 +47,10 @@ let is_ns = function
 
 (* The ns form *)
 
-(* One spec of a require, alone: the checks across specs come after. *)
+(* An alias, where it is written, and the namespace it stands for. *)
+type aliasing = { alias : string; written : V.location; stands_for : string }
+
+(* One spec of a require, alone, and its alias: the checks across specs come after. *)
 let spec b within form =
   let at = place form within in
   let malformed () = refuse (Some at) "malformed ns: expected [namespace :as alias :refer [name...]]" in
@@ -65,7 +68,8 @@ let spec b within form =
       if given then refuse (Some at) "malformed ns: option %s given twice" (keyword key);
       (match option, more with
        | _, [] -> malformed ()
-       | "as", V.Symbol ({ V.namespace = None; name }, _) :: more -> options (Some name) referred more
+       | "as", (V.Symbol ({ V.namespace = None; name }, _) as symbol) :: more ->
+         options (Some (name, place symbol at)) referred more
        | "as", value :: _ ->
          refuse (Some (place value at)) "malformed ns: an alias must be a symbol without namespace"
        | _, V.Keyword _ :: _ -> refuse (Some at) ":refer :all is not supported: refer names explicitly"
@@ -81,16 +85,18 @@ let spec b within form =
     (match V.Vector.to_list b items with
      | V.Symbol ({ V.namespace = None; name = required }, _) :: more ->
        let alias, referred = options None None more in
-       { required; at; alias; referred = Option.value referred ~default:[] }
+       ( { required; at; alias = Option.map fst alias; referred = Option.value referred ~default:[] },
+         Option.map (fun (alias, written) -> { alias; written; stands_for = required }) alias )
      | _ -> malformed ())
   | _ -> malformed ()
 
-(* What the specs read so far use: a namespace, an alias and a referred name are used once. *)
-type used = { namespaces : Seen.t; aliases : Seen.t; names : Seen.t }
+(* What the specs read so far use: a namespace, an alias and a referred name are used once.
+   [aliasings] has the aliases, the latest first. *)
+type used = { namespaces : Seen.t; aliases : Seen.t; names : Seen.t; aliasings : aliasing list }
 
 let require b (used, specs) form within =
   B.tick b;
-  let spec = spec b within form in
+  let spec, aliasing = spec b within form in
   if String.equal spec.required kernel || String.equal spec.required core then
     refuse (Some spec.at) "%s is referred implicitly and cannot be required" spec.required;
   if Seen.mem spec.required used.namespaces then
@@ -109,9 +115,11 @@ let require b (used, specs) form within =
         if Seen.mem name names then refuse (Some at) "malformed ns: %s is referred twice" name;
         Seen.add name names)
       used.names spec.referred in
-  { namespaces = Seen.add spec.required used.namespaces; aliases; names }, spec :: specs
+  let aliasings = Option.fold aliasing ~none:used.aliasings ~some:(fun a -> a :: used.aliasings) in
+  { namespaces = Seen.add spec.required used.namespaces; aliases; names; aliasings }, spec :: specs
 
-let declaration b at form =
+(* A checked ns form, and its aliases in order. *)
+let declared b at form =
   let at = place form at in
   let malformed () =
     refuse (Some at) "malformed ns: expected (ns name docstring? attributes? (:require spec...)...)" in
@@ -154,10 +162,13 @@ let declaration b at form =
           name = "use" | "import" | "refer-clojure" | "gen-class" | "load" | "require-macros" } ->
         refuse (Some here) "%s is not supported: a namespace has only :require clauses" (keyword head)
       | _ -> refuse (Some here) "malformed ns: unknown clause %s" (keyword head) in
-    let none = { namespaces = Seen.empty; aliases = Seen.empty; names = Seen.empty } in
-    let _, specs = List.fold_left requires (none, []) clauses in
-    { name; at; attributes; implicit_core; specs = List.rev specs }
+    let none =
+      { namespaces = Seen.empty; aliases = Seen.empty; names = Seen.empty; aliasings = [] } in
+    let used, specs = List.fold_left requires (none, []) clauses in
+    { name; at; attributes; implicit_core; specs = List.rev specs }, List.rev used.aliasings
   | _ -> malformed ()
+
+let declaration b at form = fst (declared b at form)
 
 (* The import graph *)
 
@@ -174,7 +185,7 @@ let cycle b path name =
   String.concat " -> " (back [ name ] path)
 
 let plan b resolver ~known ~read name =
-  let planned = ref Names.empty and order = ref [] in
+  let planned = ref Names.empty and order = ref [] and aliases = ref [] in
   let lookup name =
     match Names.find_opt name !planned with
     | Some (info, implicit_core) -> Some (Loaded (info, implicit_core))
@@ -196,9 +207,9 @@ let plan b resolver ~known ~read name =
       | Ok found ->
         read found;
         let rest = Sexp_reader.start b Sexp_reader.Code ~source:found.source found.bytes in
-        let declared =
+        let declared, aliasings =
           match Sexp_reader.next rest with
-          | Some (here, form) when is_ns form -> declaration b here form
+          | Some (here, form) when is_ns form -> declared b here form
           | Some (here, _) -> refuse (Some here) "module %s does not start with an ns form" name
           | None -> refuse at "module %s does not start with an ns form" name in
         if not (String.equal declared.name name) then
@@ -225,7 +236,16 @@ let plan b resolver ~known ~read name =
          | () -> B.leave b
          | exception x -> B.leave b; raise x);
         planned := Names.add name (info, declared.implicit_core) !planned;
-        order := { declared; found; rest } :: !order in
+        order := { declared; found; rest } :: !order;
+        aliases := aliasings :: !aliases in
+  (* The full name of a namespace names it everywhere: an expansion relies on it. The whole graph
+     is resolved before, so that no namespace of it is missed. *)
+  let check { alias; written; stands_for } =
+    B.tick b;
+    let taken =
+      String.equal alias kernel || String.equal alias core || Option.is_some (lookup alias) in
+    if taken && not (String.equal alias stands_for) then
+      refuse (Some written) "alias %s is the name of a namespace" alias in
   match known name with
   | Some Root -> refuse None "%s is the root namespace" name
   | Some Native -> refuse None "%s is a native namespace of the host" name
@@ -235,4 +255,5 @@ let plan b resolver ~known ~read name =
      | Some Native -> ()
      | Some (Root | Loaded _) | None -> refuse None "the host does not provide %s" kernel);
     visit [] Seen.empty None name (fun _ _ -> ());
+    List.iter (List.iter check) (List.rev !aliases);
     List.rev !order
