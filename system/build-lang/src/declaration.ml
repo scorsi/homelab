@@ -324,11 +324,13 @@ let declared_fields (t : t) = raw_fields t.fields
 let unnamed_fields (unnamed : unnamed) = raw_fields unnamed.fields
 
 let encode_fields fields = checked (fun () ->
+    let text s = if not (String.is_valid_utf_8 s) then reject Malformed_wire "invalid UTF-8" in
     let scalar = function
-      | Str s | Atom s | Pattern s ->
-          if not (String.is_valid_utf_8 s) then reject Malformed_wire "invalid UTF-8"
+      | Str s | Atom s | Pattern s -> text s
       | Other _ -> reject Wrong_type "value outside the declaration vocabulary" in
-    List.iter (fun (_, value) -> match value with
+    List.iter (fun (name, value) ->
+        text name;
+        match value with
         | Scalar x -> scalar x
         | Items xs -> List.iter scalar xs) fields;
     let b = Buffer.create 256 in

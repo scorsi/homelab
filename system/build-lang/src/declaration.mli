@@ -88,7 +88,7 @@ val equal : t -> t -> bool
 val declared_fields : t -> (string * raw) list
 val unnamed_fields : unnamed -> (string * raw) list
 (** The [list<field>] of a declaration set, in the order given. Refuses [Other]
-    and invalid UTF-8. *)
+    and invalid UTF-8, in a name as in a value. *)
 val encode_fields : (string * raw) list -> (string, error) result
 (** Read such a list at a position without a schema: check the layout and the
     tags, not the order or the values. Also return the position after it. *)
