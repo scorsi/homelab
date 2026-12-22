@@ -44,6 +44,10 @@ type error = { category : category; field : string option; message : string }
 val field : string -> 'a sort -> 'a field
 val schema : rule:string -> packed list -> schema
 val schema_rule : schema -> string
+
+(** The names of the fields, in bytewise order. *)
+val schema_fields : schema -> string list
+
 val registry : schema list -> (registry, string) result
 val rules : registry -> string list
 val validate :
