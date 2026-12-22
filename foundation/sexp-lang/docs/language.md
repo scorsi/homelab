@@ -971,7 +971,7 @@ decimal; `TYPE` as in [Errors the core raises](#errors-the-core-raises)); `...` 
 | declaration and definition disagree on `:private` | `… is declared and defined with different :private values` | the name |
 | `ns` not the first form of a module | `ns is only allowed as the first form of a module` | the `ns` list |
 | private name of another namespace | `… is private to …` | the symbol |
-| `:refer` of a name the namespace does not define | `… does not define …` | the referred name |
+| `:refer` of a name the namespace does not define, or only declares | `… does not define …` | the referred name |
 | `:refer` of a private name | `… is private to …` | the referred name |
 | `:refer` of a name also referred implicitly | `… is already referred from … in this namespace` | the referred name |
 | qualified symbol that does not resolve in a template | `cannot resolve … in syntax-quote` | the symbol |

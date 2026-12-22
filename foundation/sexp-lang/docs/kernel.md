@@ -180,6 +180,7 @@ other native that builds a collection gives it none.
 | `pop` | 1 | `a list, a vector or nil` | a vector without its last item, a list without its first; `nil` for `nil`; an empty one is `:out-of-bounds` |
 | `subvec` | 2-3 | `a vector`, `an integer`, `an integer` | the vector from start (inclusive) to end (exclusive, by default the count); `:out-of-bounds` unless `0 ≤ start ≤ end ≤ count` |
 | `vec` | 1 | `a sequence` | the vector of the sequence view |
+| `reduce` | 2 | `a function`, `a sequence` | `(reduce f coll)`: the first item is the initial value and the others are folded; one item gives that item without calling `f`; an empty sequence gives `(f)` |
 | `reduce` | 3 | `a function`, any, `a sequence` | `(reduce f init coll)`: `f` applied to the accumulator and each item of the sequence view, left to right; `init` when it is empty |
 | `sort` | 1 | `a sequence` | the list of the items in canonical order; `:not-orderable` |
 | `sort` | 2 | `a function`, `a sequence` | `(sort f coll)`: the list of the items ordered by the comparator `f` |
@@ -211,7 +212,7 @@ other native that builds a collection gives it none.
 | `meta` | 1 | | the metadata map of a symbol or collection, or `nil`; `nil` for any other value |
 | `with-meta` | 2 | `a symbol or a collection`, `a map or nil` | the value with its metadata replaced by the map, or removed by `nil`; `nil` is not a collection here |
 | `macroexpand-1` | 1 | | for a list whose head resolves, in the namespace being evaluated and ignoring locals, to a macro: its expansion, once; otherwise the form itself |
-| `macroexpand` | 1 | | `macroexpand-1` repeated until the form no longer changes at its head |
+| `macroexpand` | 1 | | `macroexpand-1` repeated while the form is a macro call, whatever the expansion equals; an endless expansion ends as a limit |
 
 - `error` and `ex-info` build an error without raising it; `throw` raises it.
 - A frame of `ex-trace` is `{:kind KIND, :label "…", :site SITE}`, KIND being `:call` or
