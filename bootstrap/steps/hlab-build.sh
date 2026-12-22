@@ -61,6 +61,7 @@ EOF
         lexical.ml declaration.mli declaration.ml budget.ml number.ml reader.ml syntax.ml \
         value.ml declarations.ml evaluator.mli evaluator.ml \
         common.ml cas_ref.mli cas_ref.ml blake3_digest.mli blake3_digest.ml action_key.mli action_key.ml \
+        build_native.mli build_native.ml \
         artifact.mli artifact.ml c_abi.ml formats.ml platform.ml platform_stubs.o store.mli store.ml store_stubs.o \
         action.mli action.ml rule.mli rule.ml files_rules.mli files_rules.ml rust_rules.mli rust_rules.ml \
         config.ml toolchain_catalog.ml discovery.ml glob.ml inputs.ml \
