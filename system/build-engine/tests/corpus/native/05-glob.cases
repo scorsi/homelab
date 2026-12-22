@@ -101,11 +101,11 @@ at 2:13
 
 case glob.empty
 in (def result (try (n/glob "") (catch :build/invalid e [(ex-message e) (ex-location e)])))
-value ["glob: invalid pattern " ["native-test" 2 18]]
+value ["glob: invalid pattern " {:column 18 :line 2 :source "native-test"}]
 
 case glob.nul
 in (def result (try (n/glob "src/\\u0000.ml") (catch :build/invalid e [(ex-message e) (ex-location e)])))
-value ["glob: invalid pattern src/\u0000.ml" ["native-test" 2 18]]
+value ["glob: invalid pattern src/\u0000.ml" {:column 18 :line 2 :source "native-test"}]
 
 case glob.type
 in (def result (type (n/glob "**")))

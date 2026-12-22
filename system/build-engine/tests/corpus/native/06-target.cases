@@ -52,7 +52,7 @@ at 3:13
 case target.empty
 in (def unnamed (n/files {:kind :c-header :role "include" :srcs ["src/main.h"]}))\n
 in (def result (try (n/target "" unnamed) (catch :build/invalid e [(ex-message e) (ex-location e)])))
-value ["target: invalid target name " ["native-test" 3 18]]
+value ["target: invalid target name " {:column 18 :line 3 :source "native-test"}]
 
 case target.already-named
 in (def unnamed (n/files {:kind :c-header :role "include" :srcs ["src/main.h"]}))\n
