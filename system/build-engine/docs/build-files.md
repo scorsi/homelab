@@ -12,6 +12,7 @@ reading version 3. Until then it specifies the host that is built beside version
 Message texts, error categories and locations are the contract. In them, upper-case words stand
 for the offending text, name or path; values are printed with the
 [canonical printer](../../../foundation/sexp-lang/docs/language.md#canonical-printing-of-data).
+A string refused as a name or a pattern is such a text: it is written as it is, without quotes.
 A location is `SOURCE:LINE:COLUMN`, as the language counts them.
 
 - A **name** (project, product or target) matches `[a-z][a-z0-9-]{0,63}`.
@@ -270,7 +271,8 @@ holds the rule, the checked and normalized fields, and a name once `target` gave
 - **Printing**: `#<build/target RULE>` unnamed, `#<build/target RULE NAME>` named.
 - **Equality**: two target values are `=` when they have the same rule, equal normalized fields
   and the same name or none. Two calls of a rule function with equal fields give equal values;
-  naming one value twice gives two different values.
+  naming one value twice gives two different values. The fields hold the label `:NAME` of a target
+  value that they reference, so what that value holds takes no part in the equality.
 - **Order**: target values are orderable, so they can be map keys and set items: by rule, in
   bytes; then an unnamed value before a named one; then by name, in bytes; then by the bytes of
   the fields as a [declaration set](formats.md#declaration-set) encodes them.
