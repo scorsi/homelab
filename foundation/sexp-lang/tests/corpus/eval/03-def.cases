@@ -1,0 +1,410 @@
+# def: definitions, declarations, top level only, once per name (spec §2, §7, §8).
+# Metadata and Sexp_eval.definition are checked by eval_test.ml.
+# Format and test natives: README.md.
+
+# Definitions
+
+case def-returns-nil
+in (def a 1)
+value nil
+
+case def-declaration-returns-nil
+in (def a)
+value nil
+
+case def-then-use
+in (def a 1)\n
+in (def b (+ a 1))\n
+in [a b]
+value [1 2]
+
+case def-of-nil
+in (def a nil) [a]
+value [nil]
+
+case def-of-false
+in (def a false) (if a 1 2)
+value 2
+
+case def-evaluates-its-init-once
+in (def a (record! 1)) [a a]
+value [1 1]
+log 1
+
+case def-with-metadata
+in (def ^:private ^{:doc "d"} a 1) a
+value 1
+
+case def-metadata-values-are-evaluated
+in (def ^{:doc (record! "d")} a) 1
+value 1
+log "d"
+
+case def-metadata-is-analyzed
+in :ok\n
+in "é😀" (def ^{:doc nope} a 1)
+refused 2:18 unresolved symbol: nope
+
+case def-metadata-before-the-init
+in (def ^{:doc (record! :metadata)} a (record! :init)) a
+value :init
+log :metadata
+log :init
+
+# Metadata values run in the canonical order of their keys (H3).
+
+case def-metadata-order
+in (def ^{:b (record! 1) :a (record! 2) "s" (record! 3) :x/a (record! 4)} a (record! 5))
+value nil
+log 3
+log 2
+log 1
+log 4
+log 5
+
+case def-metadata-order-when-stacked
+in (def ^{:z (record! 1)} ^{:a (record! 2)} a)
+value nil
+log 2
+log 1
+
+case def-metadata-reads-its-name
+in :ok\n
+in "é😀" (def ^{:self a} a (record! 1))
+error :undefined a is declared but not defined yet
+at 2:19
+trace
+
+case def-metadata-of-a-declaration-reads-its-name
+in :ok\n
+in "é😀" (def ^{:self a} a)
+error :undefined a is declared but not defined yet
+at 2:19
+trace
+
+case def-metadata-of-a-declared-name-reads-it
+in :ok\n
+in "é😀" (def a) (def ^{:self a} a 1)
+error :undefined a is declared but not defined yet
+at 2:27
+trace
+
+case def-metadata-mentions-its-name
+in (def ^{:self (fn* [] a)} a 1) a
+value 1
+
+case def-metadata-raises-before-the-init
+in :ok\n
+in "é😀" (def ^{:doc (throw (ex-info "boom" {}))} a (record! :init))
+error :user boom
+at 2:18
+trace
+
+# The name exists in its own init (C2).
+
+case def-recursive-init
+in (def f (fn* [n] (if (= n 0) 1 (* n (f (- n 1))))))\n
+in (f 5)
+value 120
+
+case def-init-in-a-closure
+in (def f (fn* [] f)) (= f (f))
+value true
+
+case def-init-reads-itself
+in :ok\n
+in "é😀" (def a a)
+error :undefined a is declared but not defined yet
+at 2:13
+trace
+
+case def-init-reads-itself-in-a-call
+in :ok\n
+in "é😀" (def a (vector 1 a))
+error :undefined a is declared but not defined yet
+at 2:23
+trace
+
+case def-init-calls-itself-too-early
+in (def f\n
+in   ((fn* g [] (+ 1 (f 1)))))
+error :undefined f is declared but not defined yet
+at 2:20
+trace g@2:3
+
+case def-init-catches-its-own-undefined
+in (def a (try a (catch :undefined e 1))) a
+value 1
+
+case def-init-of-a-declared-name-reads-itself
+in :ok\n
+in "é😀" (def a) (def a a)
+error :undefined a is declared but not defined yet
+at 2:21
+
+# def does not name a function (C5).
+
+case def-does-not-name-a-function
+in (def f (fn* [] 1)) f
+value #<fn>
+
+case def-does-not-name-a-function-in-a-trace
+in (def f (fn* [] (throw (ex-info "boom" {}))))\n
+in (+ 1 (f))
+error :user boom
+at 1:16
+trace fn@2:6
+
+case def-does-not-name-a-function-in-a-message
+in :ok\n
+in "é😀" (def f (fn* [] 1)) (f 1)
+error :arity wrong number of arguments (1) passed to fn
+at 2:25
+trace
+
+# Declarations
+
+case declare-then-define
+in (def a)\n
+in (def f (fn* f [] a))\n
+in (def a 1)\n
+in (f)
+value 1
+
+case declare-for-mutual-recursion
+in (def odd)\n
+in (def even (fn* even [n] (if (= n 0) true (odd (- n 1)))))\n
+in (def odd (fn* odd [n] (if (= n 0) false (even (- n 1)))))\n
+in [(even 10) (even 7)]
+value [true false]
+
+case declared-and-used
+in :ok\n
+in "é😀" (def a) (vector 1 a)
+error :undefined a is declared but not defined yet
+at 2:24
+
+case declared-and-called
+in :ok\n
+in "é😀" (def f) (f 1)
+error :undefined f is declared but not defined yet
+at 2:15
+
+case declared-and-used-in-a-function
+in (def a)\n
+in (def f (fn* f [] (+ 1 a)))\n
+in (+ 1 (f))\n
+in (def a 1)
+error :undefined a is declared but not defined yet
+at 2:23
+trace f@3:6
+
+case undefined-is-caught-then-defined
+in (def a)\n
+in (def f (fn* f [] (try a (catch :undefined e (ex-message e)))))\n
+in (def b (f))\n
+in (def a 1)\n
+in [b (f)]
+value ["a is declared but not defined yet" 1]
+
+case declared-and-not-evaluated
+in (def a) (if false a 2)
+value 2
+
+# Shapes
+
+case def-without-a-name
+in :ok\n
+in "é😀" (def)
+refused 2:6 malformed def: expected (def name) or (def name init)
+
+case def-with-three-forms
+in :ok\n
+in "é😀" (def a 1 2)
+refused 2:6 malformed def: expected (def name) or (def name init)
+
+case def-with-a-docstring
+in :ok\n
+in "é😀" (def a "doc" 1)
+refused 2:6 malformed def: expected (def name) or (def name init)
+
+case def-qualified-name
+in :ok\n
+in "é😀" (def a/b 1)
+refused 2:11 malformed def: the name must be a symbol without namespace
+
+case def-list-as-a-name
+in :ok\n
+in "é😀" (def (a) 1)
+refused 2:11 malformed def: the name must be a symbol without namespace
+
+case def-vector-as-a-name
+in :ok\n
+in "é😀" (def [a])
+refused 2:11 malformed def: the name must be a symbol without namespace
+
+# An atom that is not a symbol carries no location: the refusal is at the def (A1).
+
+case def-number-as-a-name
+in :ok\n
+in "é😀" (do 1 (def 1 2))
+refused 2:12 malformed def: the name must be a symbol without namespace
+
+case def-string-as-a-name
+in :ok\n
+in "é😀" (def "a" 2)
+refused 2:6 malformed def: the name must be a symbol without namespace
+
+case def-keyword-as-a-name
+in :ok\n
+in "é😀" (def :a)
+refused 2:6 malformed def: the name must be a symbol without namespace
+
+case def-nil-as-a-name
+in :ok\n
+in "é😀" (def nil 1)
+refused 2:6 malformed def: the name must be a symbol without namespace
+
+# Once per name
+
+case def-twice
+in :ok\n
+in "é😀" (def a 1) (def a 2)
+refused 2:21 a is already defined in this namespace
+
+case def-twice-the-same-value
+in :ok\n
+in "é😀" (def a 1) (def a 1)
+refused 2:21 a is already defined in this namespace
+
+case def-twice-after-a-declaration
+in :ok\n
+in "é😀" (def a) (def a 1) (def a 2)
+refused 2:29 a is already defined in this namespace
+
+case def-twice-with-metadata
+in :ok\n
+in "é😀" (def a 1) (def ^:private a 2)
+refused 2:31 a is already defined in this namespace
+
+case def-of-a-referred-name
+in :ok\n
+in "é😀" (def conj 1)
+refused 2:11 conj is already defined in this namespace
+
+case declare-twice
+in :ok\n
+in "é😀" (def a) (def a)
+refused 2:19 a is already declared in this namespace
+
+case declare-twice-with-metadata
+in :ok\n
+in "é😀" (def a) (def ^:private a)
+refused 2:29 a is already declared in this namespace
+
+case declare-after-the-definition
+in :ok\n
+in "é😀" (def a 1) (def a)
+refused 2:21 a is already defined in this namespace
+
+case declare-after-declaration-and-definition
+in :ok\n
+in "é😀" (def a) (def a 1) (def a)
+refused 2:29 a is already defined in this namespace
+
+case declare-a-referred-name
+in :ok\n
+in "é😀" (def conj)
+refused 2:11 conj is already defined in this namespace
+
+case declare-twice-in-a-top-level-do
+in :ok\n
+in "é😀" (do (def a) (def a))
+refused 2:23 a is already declared in this namespace
+
+case def-twice-evaluates-nothing
+in (def a (record! 1))\n
+in (def a (record! 2))
+refused 2:6 a is already defined in this namespace
+log 1
+
+# Top level only: directly or inside a top-level do.
+
+case def-in-a-top-level-do
+in (do (def a 1) (def b (+ a 1)) [a b])
+value [1 2]
+
+case def-in-nested-top-level-dos
+in (do 1 (do (def a 1) (do (def b 2)))) [a b]
+value [1 2]
+
+case def-last-in-a-top-level-do
+in (do (def a 1))
+value nil
+
+case def-twice-in-a-top-level-do
+in :ok\n
+in "é😀" (do (def a 1) (def a 2))
+refused 2:25 a is already defined in this namespace
+
+case def-in-let
+in :ok\n
+in "é😀" (let* [] (def a 1))
+refused 2:15 def is only allowed at top level
+
+case def-in-let-init
+in :ok\n
+in "é😀" (let* [b (def a 1)] b)
+refused 2:15 def is only allowed at top level
+
+case def-in-if
+in :ok\n
+in "é😀" (if true (def a 1))
+refused 2:15 def is only allowed at top level
+
+case def-in-a-function
+in :ok\n
+in "é😀" (fn* [] (def a 1))
+refused 2:14 def is only allowed at top level
+
+case def-in-a-call
+in :ok\n
+in "é😀" (vector (def a 1))
+refused 2:14 def is only allowed at top level
+
+case def-in-a-literal
+in :ok\n
+in "é😀" [(def a)]
+refused 2:7 def is only allowed at top level
+
+case def-in-a-loop
+in :ok\n
+in "é😀" (loop* [] (def a 1))
+refused 2:16 def is only allowed at top level
+
+case def-in-a-try
+in :ok\n
+in "é😀" (try (def a 1))
+refused 2:11 def is only allowed at top level
+
+case def-in-a-def
+in :ok\n
+in "é😀" (def b (def a 1))
+refused 2:13 def is only allowed at top level
+
+case def-in-a-do-that-is-not-at-top-level
+in :ok\n
+in "é😀" (let* [] (do (def a 1)))
+refused 2:19 def is only allowed at top level
+
+case def-in-a-function-called-at-once
+in :ok\n
+in "é😀" ((fn* [] (def a 1)))
+refused 2:15 def is only allowed at top level
+
+case def-in-a-branch-in-a-top-level-do
+in :ok\n
+in "é😀" (do 1 (if true (def a 1)))
+refused 2:21 def is only allowed at top level
+
+# Definitions of deliberate differences: 09-differences.

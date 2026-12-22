@@ -1,0 +1,284 @@
+# One top-level form at a time, wholly analyzed before any of it runs (spec §1, §6; criterion 5).
+# Format and test natives: README.md.
+
+# A refusal anywhere in a form runs nothing of it; earlier forms did run.
+
+case refusal-runs-nothing-of-its-form
+in (record! 1)\n
+in (vector (record! 2) nope)\n
+in (record! 3)
+refused 2:21 unresolved symbol: nope
+log 1
+
+case refusal-in-a-literal
+in [(record! 1) nope]
+refused 1:14 unresolved symbol: nope
+
+case refusal-in-a-let-body
+in (let* [a (record! 1)] (record! a) nope)
+refused 1:35 unresolved symbol: nope
+
+case refusal-in-a-branch-never-taken
+in (record! 0) (if (record! true) 1 nope)
+refused 1:34 unresolved symbol: nope
+log 0
+
+case refusal-in-a-function-never-called
+in (def f (fn* f [] nope))
+refused 1:18 unresolved symbol: nope
+
+case refusal-in-a-second-arity
+in (record! 1) (fn* ([] (record! 2)) ([a] nope))
+refused 1:40 unresolved symbol: nope
+log 1
+
+case refusal-in-an-init
+in (def a (vector (record! 1) nope))
+refused 1:28 unresolved symbol: nope
+
+case refusal-malformed-form-in-a-branch
+in (if (record! true) (record! 1) (if))
+refused 1:32 malformed if: expected (if test then) or (if test then else)
+
+# No try catches it, and no finally runs.
+
+case refusal-in-a-try
+in (try (record! 1) nope (catch :default e (record! :caught)) (finally (record! :finally)))
+refused 1:18 unresolved symbol: nope
+
+case refusal-in-a-catch
+in (try (record! 1) (catch :default e nope) (finally (record! :finally)))
+refused 1:36 unresolved symbol: nope
+
+case refusal-in-a-finally
+in (try (record! 1) (finally (record! 2) nope))
+refused 1:39 unresolved symbol: nope
+
+# A name is used after its definition.
+
+case use-before-definition
+in (def f (fn* f [] (g)))\n
+in (def g (fn* g [] 1))\n
+in (f)
+refused 1:19 unresolved symbol: g
+
+case use-before-definition-in-one-do
+in (do (def f (fn* f [] (g)))\n
+in  (def g (fn* g [] 1)))
+refused 1:23 unresolved symbol: g
+
+# A top-level do is a sequence of top-level forms: a refusal in it stops there.
+
+case refusal-in-a-top-level-do
+in (do (record! 1)\n
+in  (def a (record! 2))\n
+in  (vector (record! 3) nope)\n
+in  (record! 4))
+refused 3:22 unresolved symbol: nope
+log 1
+log 2
+
+case refusal-in-a-nested-top-level-do
+in (do (record! 1) (do (record! 2) nope) (record! 3))
+refused 1:33 unresolved symbol: nope
+log 1
+log 2
+
+case refusal-in-a-do-that-is-not-at-top-level
+in (vector (do (record! 1) nope))
+refused 1:25 unresolved symbol: nope
+
+case error-in-a-top-level-do
+in (do (record! 1) (record! (/ 1 0)) (record! 2))\n
+in (record! 3)
+error :arithmetic division by zero
+at 1:26
+trace /@1:26
+log 1
+
+# Several refusals in one form: the first met depth-first, left to right (A3).
+
+case first-refusal-of-two-arguments
+in (vector nope later)
+refused 1:9 unresolved symbol: nope
+
+case first-refusal-is-the-head
+in (nope later)
+refused 1:2 unresolved symbol: nope
+
+case first-refusal-is-the-deepest-on-the-left
+in (vector [1 {:k nope}] later (if))
+refused 1:16 unresolved symbol: nope
+
+case first-refusal-malformed-form
+in (vector (if) nope)
+refused 1:9 malformed if: expected (if test then) or (if test then else)
+
+case first-refusal-in-a-map
+in {nope later}
+refused 1:2 unresolved symbol: nope
+
+case first-refusal-in-an-if
+in (if 1 nope later)
+refused 1:7 unresolved symbol: nope
+
+case first-refusal-in-bindings
+in (let* [a nope b later] later)
+refused 1:10 unresolved symbol: nope
+
+case first-refusal-a-name-before-its-init
+in (let* [if nope] 1)
+refused 1:8 if is a special form and cannot be defined or bound
+
+case first-refusal-a-def-name-before-its-init
+in (def a 1) (def a nope)
+refused 1:16 a is already defined in this namespace
+
+case first-refusal-in-arities
+in (fn* ([] nope) ([a] later))
+refused 1:10 unresolved symbol: nope
+
+case first-refusal-in-a-try
+in (try 1 (catch :user e nope) (finally later))
+refused 1:23 unresolved symbol: nope
+
+case first-refusal-is-not-the-shallowest
+in (do 1 (vector (list (list nope)) later))
+refused 1:27 unresolved symbol: nope
+
+# A special form checks its own shape before its parts are analyzed (H2): number and kind of its
+# direct parts, binding names, parameter lists, recur counts.
+
+case shape-if
+in (if nope 1 2 3)
+refused 1:1 malformed if: expected (if test then) or (if test then else)
+
+case shape-outer-before-inner
+in (if (if) 1 2 3)
+refused 1:1 malformed if: expected (if test then) or (if test then else)
+
+case shape-inner-in-its-place
+in (if 1 (if) nope)
+refused 1:7 malformed if: expected (if test then) or (if test then else)
+
+case shape-not-before-an-earlier-part-of-the-parent
+in (vector nope (if))
+refused 1:9 unresolved symbol: nope
+
+case shape-throw
+in (throw nope 1)
+refused 1:1 malformed throw: expected (throw error)
+
+case shape-def
+in (def a nope 1)
+refused 1:1 malformed def: expected (def name) or (def name init)
+
+case shape-def-before-its-metadata
+in (def ^{:doc nope} a 1 2)
+refused 1:1 malformed def: expected (def name) or (def name init)
+
+case shape-def-name
+in (def a/b nope)
+refused 1:6 malformed def: the name must be a symbol without namespace
+
+case shape-let-bindings
+in (let* nope later)
+refused 1:1 malformed let*: expected (let* [name init ...] body...)
+
+case shape-let-odd
+in (let* [a nope b] 1)
+refused 1:7 malformed let*: bindings need an even number of forms
+
+case shape-let-name
+in (let* [a nope b/c 2] later)
+refused 1:15 malformed let*: a binding name must be a symbol without namespace
+
+case shape-let-reserved-name
+in (let* [a nope if 2] later)
+refused 1:15 if is a special form and cannot be defined or bound
+
+case shape-let-generated-name
+in (let* [a nope b# 2] later)
+refused 1:15 b# is only valid inside syntax-quote
+
+case shape-loop-odd
+in (loop* [a nope b] 1)
+refused 1:8 malformed loop*: bindings need an even number of forms
+
+case shape-loop-name
+in (loop* [a nope [b] 2] 1)
+refused 1:16 malformed loop*: a binding name must be a symbol without namespace
+
+case shape-fn-parts
+in (fn* ([a] nope) 1)
+refused 1:1 malformed fn*: expected (fn* name? [param...] body...) or (fn* name? ([param...] body...)...)
+
+case shape-fn-later-parameters
+in (fn* ([] nope) ([a a] 1))
+refused 1:20 malformed fn*: duplicate parameter a
+
+case shape-fn-arities
+in (fn* ([a] nope) ([b] 1))
+refused 1:17 malformed fn*: two arities take 1 parameters
+
+case shape-try-order
+in (try nope (catch :user e later) (list 1))
+refused 1:33 malformed try: catch and finally clauses come last, and finally once, at the end
+
+case shape-try-clause
+in (try nope (catch :user))
+refused 1:11 malformed try: expected (catch :category name body...)
+
+case shape-try-clause-name
+in (try nope (catch :user if 1))
+refused 1:24 if is a special form and cannot be defined or bound
+
+case shape-recur-count
+in (loop* [a 1] (recur nope later))
+refused 1:14 recur takes 1 arguments here, not 2
+
+case shape-recur-count-in-a-function
+in (fn* [a b] (recur (if)))
+refused 1:12 recur takes 2 arguments here, not 1
+
+case shape-recur-right-count
+in (loop* [a 1 b 2] (recur 1 nope))
+refused 1:27 unresolved symbol: nope
+
+case shape-def-metadata-before-the-init
+in (def ^{:doc nope} a later)
+refused 1:13 unresolved symbol: nope
+
+# Reading, too, goes one form at a time.
+
+case reader-refusal-after-forms-that-ran
+in (record! 1)\n
+in (vector (record! 2) 007)
+reader 2:21 invalid number: 007: leading zeros and octal notation are not supported
+log 1
+
+case reader-refusal-of-an-unclosed-form
+in (record! 1)\n
+in (vector (record! 2)
+reader 2:1 unexpected end of input: unclosed ( opened here
+log 1
+
+case reader-refusal-before-an-error-of-a-later-form
+in ) (/ 1 0)
+reader 1:1 unexpected )
+
+case error-before-a-reader-refusal
+in (/ 1 0) )
+error :arithmetic division by zero
+at 1:1
+
+case analysis-refusal-before-a-reader-refusal
+in nope )
+refused 1:1 unresolved symbol: nope
+
+# Invalid UTF-8 is refused before any form is read.
+
+case invalid-utf-8
+in (record! 1)\n
+in "\xFF"
+reader 2:2 the source is not valid UTF-8

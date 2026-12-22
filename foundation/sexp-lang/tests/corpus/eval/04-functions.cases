@@ -1,0 +1,406 @@
+# fn*: arities, variadics, self name, closures, arity errors, malformed shapes (spec §2, §3, §8).
+# Format and test natives: README.md.
+
+# One arity
+
+case fn-call
+in ((fn* [a b] [b a]) 1 2)
+value [2 1]
+
+case fn-no-parameter
+in ((fn* [] 7))
+value 7
+
+case fn-empty-body
+in ((fn* [a]) 1)
+value nil
+
+case fn-empty-body-in-an-arity
+in ((fn* ([]) ([a] a)))
+value nil
+
+case fn-body-is-a-do
+in ((fn* [a] (record! 1) (record! a)) 2)
+value 2
+log 1
+log 2
+
+case fn-body-runs-at-each-call
+in (def f (fn* f [] (record! :run)))\n
+in (def unused (fn* [] (record! :never)))\n
+in (f)\n
+in (f)
+value :run
+log :run
+log :run
+
+case fn-single-arity-in-a-list
+in ((fn* f ([a] a)) 1)
+value 1
+
+case fn-body-starting-with-a-vector
+in ((fn* [a] [a]) 1)
+value [1]
+
+# Several arities
+
+case fn-arities
+in (def f (fn* f ([] :zero) ([a] [:one a]) ([a b] [:two a b]))) [(f) (f 1) (f 1 2)]
+value [:zero [:one 1] [:two 1 2]]
+
+case fn-arities-in-any-order
+in (def f (fn* ([a b] 2) ([] 0) ([a] 1))) [(f) (f 1) (f 1 2)]
+value [0 1 2]
+
+case fn-arities-call-one-another
+in (def f (fn* f ([a] (f a 10)) ([a b] (+ a b)))) (f 1)
+value 11
+
+# Variadics: the rest is a list, or nil when empty.
+
+case fn-rest
+in ((fn* [& r] r) 1 2 3)
+value (1 2 3)
+
+case fn-rest-empty
+in ((fn* [& r] r))
+value nil
+
+case fn-rest-after-parameters
+in ((fn* [a b & r] [a b r]) 1 2 3 4)
+value [1 2 (3 4)]
+
+case fn-rest-empty-after-parameters
+in ((fn* [a b & r] [a b r]) 1 2)
+value [1 2 nil]
+
+case fn-fixed-and-variadic
+in (def f (fn* f ([] 0) ([a] 1) ([a b & r] [a b r]))) [(f) (f 1) (f 1 2) (f 1 2 3)]
+value [0 1 [1 2 nil] [1 2 (3)]]
+
+case fn-variadic-first
+in (def f (fn* f ([a & r] r) ([] 0))) [(f) (f 1) (f 1 2)]
+value [0 nil (2)]
+
+case fn-fixed-with-as-many-parameters-as-the-variadic
+in ((fn* ([a] :fixed) ([a & r] r)) 1 2)
+value (2)
+
+# When a fixed arity and the variadic one both accept a count, the fixed one is called (D2).
+
+case fn-fixed-wins
+in ((fn* ([a] :fixed) ([a & r] :variadic)) 1)
+value :fixed
+
+case fn-fixed-wins-when-written-last
+in ((fn* ([a & r] :variadic) ([a] :fixed)) 1)
+value :fixed
+
+case fn-fixed-wins-with-no-argument
+in (def f (fn* ([& r] :variadic) ([] :fixed))) [(f) (f 1)]
+value [:fixed :variadic]
+
+# Self name
+
+case fn-self-name
+in ((fn* f [n] (if (= n 0) 1 (* n (f (- n 1))))) 20)
+value 2432902008176640000
+
+case fn-self-name-is-the-function
+in (let* [g (fn* f [] f)] (= g (g)))
+value true
+
+case fn-self-name-is-local
+in :ok\n
+in "é😀" (vector (fn* f [] 1) f)
+refused 2:27 unresolved symbol: f
+
+case fn-self-name-shadows-a-definition
+in (def f 1) [((fn* f [] (= f 1))) f]
+value [false 1]
+
+case fn-parameter-named-as-the-function
+in ((fn* f [f] f) 1)
+value 1
+
+case fn-rest-parameter-named-as-the-function
+in ((fn* f [a & f] f) 1 2)
+value (2)
+
+case fn-local-named-as-the-function
+in ((fn* f [a] (let* [f (+ a 1)] f)) 1)
+value 2
+
+case fn-parameter-named-as-the-function-in-one-arity
+in ((fn* f ([f] f) ([a b] (f (+ a b)))) 1 2)
+value 3
+
+# Closures and shadowing
+
+case fn-captures-locals
+in (let* [a 1 f (fn* [b] (+ a b))] (let* [a 100] (f 10)))
+value 11
+
+case fn-captures-parameters
+in (def adder (fn* adder [n] (fn* [x] (+ x n)))) (def a1 (adder 1)) (def a5 (adder 5)) [(a1 10) (a5 10)]
+value [11 15]
+
+case fn-captures-through-two-levels
+in ((((fn* [a] (fn* [b] (fn* [c] [a b c]))) 1) 2) 3)
+value [1 2 3]
+
+case fn-parameter-shadows-a-local
+in (let* [a 1] [((fn* [a] a) 2) a])
+value [2 1]
+
+case fn-parameter-shadows-a-definition
+in (def a 1) ((fn* [a] a) 2)
+value 2
+
+case fn-parameter-shadows-a-referred-name
+in ((fn* [list] list) 2)
+value 2
+
+case fn-name-of-a-difference-as-a-parameter
+in ((fn* [atom] atom) 2)
+value 2
+
+case fn-body-uses-the-scope-of-its-definition
+in (def a 1) (def f (fn* f [] a)) (let* [a 2] (f))
+value 1
+
+# Printing and equality
+
+case fn-prints-its-name
+in (fn* f [] 1)
+value #<fn f>
+
+case fn-prints-without-a-name
+in (fn* [] 1)
+value #<fn>
+
+case fn-equality
+in (let* [f (fn* [] 1)] [(= f f) (= f (fn* [] 1)) (= + +) (= + -)])
+value [true false true false]
+
+# Arity errors. NAME is the name of the fn* form, fn without one.
+
+case arity-too-few
+in :ok\n
+in "é😀" ((fn* [] 1)) (def f (fn* f [a] a)) (vector (f))
+error :arity wrong number of arguments (0) passed to f
+at 2:49
+trace
+
+case arity-too-many
+in :ok\n
+in "é😀" (def f (fn* f [a] a)) (vector (f 1 2))
+error :arity wrong number of arguments (2) passed to f
+at 2:36
+trace
+
+case arity-without-a-name
+in :ok\n
+in "é😀" (vector ((fn* [a] a) 1 2 3))
+error :arity wrong number of arguments (3) passed to fn
+at 2:14
+trace
+
+case arity-between-two
+in :ok\n
+in "é😀" (def f (fn* f ([] 0) ([a b] 2))) (vector (f 1))
+error :arity wrong number of arguments (1) passed to f
+at 2:47
+trace
+
+case arity-below-the-variadic
+in :ok\n
+in "é😀" (def f (fn* f [a b & r] r)) (vector (f 1))
+error :arity wrong number of arguments (1) passed to f
+at 2:42
+trace
+
+case arity-inside-a-function
+in (def f (fn* f [a] a))\n
+in (def g (fn* g []\n
+in   (+ 1 (f))))\n
+in (+ 1 (g))
+error :arity wrong number of arguments (0) passed to f
+at 3:8
+trace g@4:6
+
+case arity-is-caught
+in (try ((fn* [a] a)) (catch :arity e (ex-message e)))
+value "wrong number of arguments (0) passed to fn"
+
+# The arguments run before the count is checked (D1).
+
+case arity-after-the-arguments
+in :ok\n
+in "é😀" (def f (fn* f [a] (record! :body))) (f (record! 1) (record! 2))
+error :arity wrong number of arguments (2) passed to f
+at 2:42
+trace
+log 1
+log 2
+
+case arity-after-an-argument-that-raises
+in :ok\n
+in "é😀" ((fn* []) (throw (ex-info "boom" {})))
+error :user boom
+at 2:16
+
+# Malformed fn*
+
+case fn-with-nothing
+in :ok\n
+in "é😀" (vector (fn*))
+refused 2:14 malformed fn*: expected (fn* name? [param...] body...) or (fn* name? ([param...] body...)...)
+
+case fn-with-a-name-only
+in :ok\n
+in "é😀" (vector (fn* f))
+refused 2:14 malformed fn*: expected (fn* name? [param...] body...) or (fn* name? ([param...] body...)...)
+
+case fn-with-a-number
+in :ok\n
+in "é😀" (vector (fn* 1))
+refused 2:14 malformed fn*: expected (fn* name? [param...] body...) or (fn* name? ([param...] body...)...)
+
+case fn-with-parameters-in-a-list
+in :ok\n
+in "é😀" (vector (fn* f (a) a))
+refused 2:14 malformed fn*: expected (fn* name? [param...] body...) or (fn* name? ([param...] body...)...)
+
+case fn-with-an-empty-arity
+in :ok\n
+in "é😀" (vector (fn* ()))
+refused 2:14 malformed fn*: expected (fn* name? [param...] body...) or (fn* name? ([param...] body...)...)
+
+case fn-with-a-form-after-the-arities
+in :ok\n
+in "é😀" (vector (fn* ([a] a) 2))
+refused 2:14 malformed fn*: expected (fn* name? [param...] body...) or (fn* name? ([param...] body...)...)
+
+case fn-with-a-vector-after-the-arities
+in :ok\n
+in "é😀" (vector (fn* ([a] a) [b] b))
+refused 2:14 malformed fn*: expected (fn* name? [param...] body...) or (fn* name? ([param...] body...)...)
+
+case fn-with-a-map-of-parameters
+in :ok\n
+in "é😀" (vector (fn* {a b} a))
+refused 2:14 malformed fn*: expected (fn* name? [param...] body...) or (fn* name? ([param...] body...)...)
+
+case fn-with-two-names
+in :ok\n
+in "é😀" (vector (fn* f g [a] a))
+refused 2:14 malformed fn*: expected (fn* name? [param...] body...) or (fn* name? ([param...] body...)...)
+
+case fn-qualified-parameter
+in :ok\n
+in "é😀" (fn* [a b/c] a)
+refused 2:14 malformed fn*: a parameter must be a symbol without namespace
+
+case fn-vector-parameter
+in :ok\n
+in "é😀" (fn* f [a [b c]] a)
+refused 2:16 malformed fn*: a parameter must be a symbol without namespace
+
+case fn-map-parameter
+in :ok\n
+in "é😀" (fn* ([] 1) ([{:keys [a]}] 2))
+refused 2:20 malformed fn*: a parameter must be a symbol without namespace
+
+case fn-vector-as-the-rest-parameter
+in :ok\n
+in "é😀" (fn* [a & [b]] a)
+refused 2:16 malformed fn*: a parameter must be a symbol without namespace
+
+# An atom that is not a symbol carries no location: the refusal is at the fn* (A1).
+
+case fn-number-parameter
+in :ok\n
+in "é😀" (vector (fn* [a 1] a))
+refused 2:14 malformed fn*: a parameter must be a symbol without namespace
+
+case fn-keyword-parameter
+in :ok\n
+in "é😀" (vector (fn* f [:a] 1))
+refused 2:14 malformed fn*: a parameter must be a symbol without namespace
+
+case fn-string-rest-parameter
+in :ok\n
+in "é😀" (vector (fn* [a & "r"] 1))
+refused 2:14 malformed fn*: a parameter must be a symbol without namespace
+
+case fn-nil-parameter-in-an-arity
+in :ok\n
+in "é😀" (vector (fn* ([] 1) ([a nil] 2)))
+refused 2:14 malformed fn*: a parameter must be a symbol without namespace
+
+# The name
+
+case fn-qualified-name
+in :ok\n
+in "é😀" (vector (fn* a/b [x] x))
+refused 2:14 malformed fn*: expected (fn* name? [param...] body...) or (fn* name? ([param...] body...)...)
+
+case fn-ampersand-last
+in :ok\n
+in "é😀" (fn* [a &] a)
+refused 2:14 malformed fn*: & must be followed by exactly one parameter, the last
+
+case fn-ampersand-alone
+in :ok\n
+in "é😀" (fn* [&] 1)
+refused 2:12 malformed fn*: & must be followed by exactly one parameter, the last
+
+case fn-ampersand-before-two
+in :ok\n
+in "é😀" (fn* [a & b c] a)
+refused 2:14 malformed fn*: & must be followed by exactly one parameter, the last
+
+case fn-ampersand-in-a-second-arity
+in :ok\n
+in "é😀" (fn* ([] 1) ([& b c] 2))
+refused 2:20 malformed fn*: & must be followed by exactly one parameter, the last
+
+case fn-duplicate-parameter
+in :ok\n
+in "é😀" (fn* [a b a] b)
+refused 2:16 malformed fn*: duplicate parameter a
+
+case fn-duplicate-rest-parameter
+in :ok\n
+in "é😀" (fn* [a b & b] a)
+refused 2:18 malformed fn*: duplicate parameter b
+
+case fn-one-name-in-two-arities
+in ((fn* ([a] a) ([a b] b)) 1 2)
+value 2
+
+case fn-two-variadic-arities
+in :ok\n
+in "é😀" (fn* ([& r] 1) ([a & r] 2))
+refused 2:21 malformed fn*: more than one variadic arity
+
+case fn-two-arities-of-one
+in :ok\n
+in "é😀" (fn* f ([] 0) ([a] 1) ([b] 2))
+refused 2:28 malformed fn*: two arities take 1 parameters
+
+case fn-two-arities-of-none
+in :ok\n
+in "é😀" (fn* ([] 0) ([] 1))
+refused 2:18 malformed fn*: two arities take 0 parameters
+
+case fn-fixed-beyond-the-variadic
+in :ok\n
+in "é😀" (fn* ([a & r] 1) ([a b] 2))
+refused 2:23 malformed fn*: a fixed arity takes more parameters than the variadic arity
+
+case fn-fixed-beyond-a-later-variadic
+in :ok\n
+in "é😀" (fn* ([] 0) ([a] 1) ([& r] 2))
+refused 2:18 malformed fn*: a fixed arity takes more parameters than the variadic arity

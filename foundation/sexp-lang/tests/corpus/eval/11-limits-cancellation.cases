@@ -1,0 +1,84 @@
+# Limits and cancellation as outcomes (spec §5, §6; criterion 8).
+# eval_test.ml holds the systematic checks of both.
+# Format and test natives: README.md.
+
+# A limit failure: nothing catches it and no finally runs.
+
+case limit-depth
+max-depth 200
+in (record! 1)\n
+in (def f (fn* f [] (+ 1 (f))))\n
+in (try (f) (record! :after) (catch :default e (record! :caught)) (finally (record! :finally)))\n
+in (record! 2)
+limit depth
+log 1
+
+case limit-depth-of-a-nested-source
+max-depth 20
+in (record! 1)\n
+in [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+limit depth
+log 1
+
+case limit-time
+time-ms 1000
+clock-step-ms 10
+in (record! 1)\n
+in (try (loop* [] (recur)) (record! :after) (catch :default e (record! :caught)) (finally (record! :finally)))\n
+in (record! 2)
+limit time
+log 1
+
+case limit-time-after-a-jump
+time-ms 1000
+in (try (advance-clock! 1500) (spin 1000000) (record! :after) (catch :default e (record! :caught)) (finally (record! :finally)))
+limit time
+
+case limit-memory
+memory-bytes 16777216
+in (try (loop* [v []] (recur (conj v 1))) (record! :after) (catch :default e (record! :caught)) (finally (record! :finally)))
+limit memory
+
+# A cancellation: no catch matches, finally blocks run within the grace period.
+
+case cancel-without-try
+in (record! 1)\n
+in (cancel! 1000) (spin 1000000) (record! 2)
+cancelled
+log 1
+
+case cancel-runs-finally
+in (try (cancel! 1000) (spin 1000000) (record! :after) (catch :default e (record! :caught)) (finally (record! :finally)))\n
+in (record! :next)
+cancelled
+log :finally
+
+case cancel-past-the-grace-period
+in (try (try (cancel! 1000) (spin 1000000)\n
+in   (finally (record! :inner) (advance-clock! 2000) (spin 1000000) (record! :rest)))\n
+in   (finally (record! :outer)))
+limit grace
+log :inner
+
+case cancel-lets-a-finally-catch-its-own-errors
+in (try (cancel! 1000) (spin 1000000)\n
+in   (finally (try (/ 1 0) (catch :arithmetic e (record! :caught))) (record! :rest)))
+cancelled
+log :caught
+log :rest
+
+case cancel-noticed-in-a-finally
+in (try (try 1\n
+in   (finally (record! :inner) (cancel! 1000) (spin 1000000) (record! :rest)))\n
+in   (finally (record! :outer)))
+cancelled
+log :inner
+log :outer
+
+# An ordinary error, in contrast.
+
+case ordinary-error-is-caught
+in (try (/ 1 0) (record! :after) (catch :default e (record! :caught)) (finally (record! :finally)))
+value :caught
+log :caught
+log :finally

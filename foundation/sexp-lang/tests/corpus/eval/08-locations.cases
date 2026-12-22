@@ -1,0 +1,341 @@
+# Location and chain of calls of an error, innermost first (spec §4, §8; criterion 5).
+# A frame is LABEL or LABEL@LINE:COLUMN, its site being the call form.
+# Format and test natives: README.md.
+
+# One frame per function entered and not yet returned.
+
+case trace-at-top-level
+in (throw (ex-info "boom" {}))
+error :user boom
+at 1:1
+trace
+
+case trace-one-call
+in (def f (fn* f [x] (throw (ex-info "boom" {}))))\n
+in (f 1)
+error :user boom
+at 1:19
+trace f@2:1
+
+case trace-nested-calls
+in (def f (fn* f [x] (throw (ex-info "boom" {}))))\n
+in (def g (fn* g [x]\n
+in   (+ 1 (f x))))\n
+in (def h (fn* h [x] [(g x)]))\n
+in (+ 1\n
+in    (h 1))
+error :user boom
+at 1:19
+trace f@3:8 g@4:20 h@6:4
+
+case trace-anonymous
+in (+ 1 ((fn* [x] (throw (ex-info "boom" {}))) 1))
+error :user boom
+at 1:16
+trace fn@1:6
+
+case trace-recursion
+in (def f (fn* f [n] (if (= n 0) (throw (ex-info "boom" {})) (+ 1 (f (- n 1))))))\n
+in (f 2)
+error :user boom
+at 1:31
+trace f@1:64 f@1:64 f@2:1
+
+case trace-returned-calls-are-absent
+in (def id (fn* id [x] x))\n
+in (def f (fn* f [x] (throw (ex-info "boom" {}))))\n
+in (def g (fn* g [x] (id 1) (+ (id x) (f x))))\n
+in (+ 1 (g 1))
+error :user boom
+at 2:19
+trace f@3:36 g@4:6
+
+case trace-while-evaluating-an-argument
+in (def id (fn* id [x] x))\n
+in (def f (fn* f [x] (throw (ex-info "boom" {}))))\n
+in (vector (id (f 1)))
+error :user boom
+at 2:19
+trace f@3:13
+
+case trace-from-a-let-init
+in (def f (fn* f [x] (throw (ex-info "boom" {}))))\n
+in (def g (fn* g [x] (let* [y (f x)] y)))\n
+in (g 1)
+error :user boom
+at 1:19
+trace f@2:28 g@3:1
+
+case trace-from-a-try-body
+in (def f (fn* f [x] (throw (ex-info "boom" {}))))\n
+in (def g (fn* g [x] (try (f x) (catch :type e 1))))\n
+in (g 1)
+error :user boom
+at 1:19
+trace f@2:24 g@3:1
+
+case trace-from-a-catch
+in (def f (fn* f [x] (throw (ex-info "boom" {}))))\n
+in (def g (fn* g [x] (try (/ 1 0) (catch :arithmetic e (f x)))))\n
+in (g 1)
+error :user boom
+at 1:19
+trace f@2:53 g@3:1
+
+case trace-from-a-finally
+in (def f (fn* f [x] (throw (ex-info "boom" {}))))\n
+in (def g (fn* g [x] (try 1 (finally (f x)))))\n
+in (g 1)
+error :user boom
+at 1:19
+trace f@2:35 g@3:1
+
+# A tail call replaces the frame of its caller.
+
+case trace-tail-call
+in (def f (fn* f [x] (throw (ex-info "boom" {}))))\n
+in (def g (fn* g [x]\n
+in   (f x)))\n
+in (+ 1 (g 1))
+error :user boom
+at 1:19
+trace f@3:3
+
+case trace-tail-call-in-the-middle
+in (def f (fn* f [x] (throw (ex-info "boom" {}))))\n
+in (def g (fn* g [x] (f x)))\n
+in (def h (fn* h [x] (+ 1 (g x))))\n
+in (+ 1 (h 1))
+error :user boom
+at 1:19
+trace f@2:19 h@4:6
+
+case trace-tail-call-through-if-do-and-let
+in (def f (fn* f [x] (throw (ex-info "boom" {}))))\n
+in (def g (fn* g [x] (if x (do 1 (let* [y x] (f y))))))\n
+in (+ 1 (g 1))
+error :user boom
+at 1:19
+trace f@2:43
+
+case trace-tail-calls-in-a-chain
+in (def f (fn* f [x] (throw (ex-info "boom" {}))))\n
+in (def g (fn* g [x] (f x)))\n
+in (def h (fn* h [x] (g x)))\n
+in (def i (fn* i [x] (h x)))\n
+in (+ 1 (i 1))
+error :user boom
+at 1:19
+trace f@2:19
+
+case trace-self-tail-calls
+in (def f (fn* f [n] (if (= n 0) (throw (ex-info "boom" {})) (f (- n 1)))))\n
+in (+ 1 (f 5))
+error :user boom
+at 1:31
+trace f@1:59
+
+case trace-recur-keeps-the-frame
+in (def f (fn* f [n] (if (= n 0) (throw (ex-info "boom" {})) (recur (- n 1)))))\n
+in (+ 1 (f 5))
+error :user boom
+at 1:31
+trace f@2:6
+
+# Errors of the core: the function that was not entered has no frame.
+
+case trace-throw-of-a-non-error
+in (def f (fn* f []\n
+in   "é" (throw 1)))\n
+in (f)
+error :type throw expects an error, not a number
+at 2:7
+trace f@3:1
+
+case trace-duplicate-key
+in (def f (fn* f [a b] {a 1 b 2}))\n
+in (f 1 1)
+error :duplicate-key duplicate key in a map: 1
+at 1:21
+trace f@2:1
+
+case trace-not-orderable
+in (def f (fn* f [a] #{a}))\n
+in (f +)
+error :not-orderable not orderable: #<fn +> cannot be a map key or set item
+at 1:19
+trace f@2:1
+
+# A call that fails before entering its function has not replaced the frame of its caller (D3).
+
+case trace-arity-in-tail-position
+in (def f (fn* f [x] x))\n
+in (def g (fn* g [] (f)))\n
+in (+ 1 (g))
+error :arity wrong number of arguments (0) passed to f
+at 2:18
+trace g@3:6
+
+case trace-not-callable-in-tail-position
+in (def g (fn* g [x] (if x (x 1))))\n
+in (+ 1 (g :k))
+error :not-callable cannot call a keyword
+at 1:25
+trace g@2:6
+
+case trace-undefined-head-in-tail-position
+in (def f)\n
+in (def g (fn* g [] (f)))\n
+in (+ 1 (g))
+error :undefined f is declared but not defined yet
+at 2:19
+trace g@3:6
+
+# A native is entered too: its frame comes first. Its error without a location gets that of the call.
+
+case location-of-a-native-error
+in (def f (fn* f [x]\n
+in   "é😀" (+ 1 (/ x 0))))\n
+in (+ 1 (f 1))
+error :arithmetic division by zero
+at 2:13
+trace /@2:13 f@3:6
+
+case location-of-a-native-error-at-top-level
+in 1 (vector\n
+in \t(host-error :build/missing "no file"))
+error :build/missing no file
+at 2:2
+trace host-error@2:2
+
+case trace-native-in-tail-position
+in (def f (fn* f [x] (/ x 0)))\n
+in (+ 1 (f 1))
+error :arithmetic division by zero
+at 1:19
+trace /@1:19
+
+case ex-trace-of-a-native-error
+in (def f (fn* f [x] (+ 1 (/ x 0))))\n
+in (try (f 1) (catch :arithmetic e (ex-trace e)))
+value ["/" "f"]
+
+# Caught errors carry both.
+
+case ex-location-and-ex-trace
+in (def f (fn* f [x]\n
+in   (throw (ex-info "boom" {}))))\n
+in (def g (fn* g [x] (+ 1 (f x))))\n
+in (try (g 1) (catch :user e [(ex-location e) (ex-trace e)]))
+value [["eval-test" 2 3] ["f" "g"]]
+
+# An error thrown again keeps its location and its trace.
+
+case throw-again
+in (def f (fn* f [x] (throw (ex-info "boom" {}))))\n
+in (def g (fn* g [x] (try (f x) (catch :user e (throw e)))))\n
+in (+ 1 (g 1))
+error :user boom
+at 1:19
+trace f@2:24 g@3:6
+
+case throw-again-from-elsewhere
+in (def f (fn* f [x] (throw (ex-info "boom" {}))))\n
+in (def again (fn* again [e] (throw e)))\n
+in (try (f 1) (catch :user e\n
+in   (+ 1 (again e))))
+error :user boom
+at 1:19
+trace f@3:6
+
+case throw-again-a-core-error
+in (def f (fn* f [] (+ 1 (1))))\n
+in (try (f) (catch :default e (throw e)))
+error :not-callable cannot call a number
+at 1:23
+trace f@2:6
+
+case throw-new-error-has-its-own-location
+in (def f (fn* f [x] (throw (ex-info "boom" {}))))\n
+in (def g (fn* g [x] (try (f x) (catch :user e (throw (ex-info "second" {} e))))))\n
+in (g 1)
+error :user second
+at 2:45
+trace g@3:1
+
+# Columns count Unicode scalar values.
+
+case location-after-wide-characters
+in \n
+in \n
+in "é😀" ["漢字" (throw (ex-info "é😀" {}))]
+error :user é😀
+at 3:12
+
+# A collection with metadata is located at its own opening delimiter, not at its ^ (H5).
+
+case metadata-on-a-throw
+in :ok\n
+in "é😀" ^:k (throw (ex-info "boom" {}))
+error :user boom
+at 2:10
+trace
+
+case metadata-on-calls
+in (def f (fn* f [x] (+ 1 ^:k (/ x 0))))\n
+in ^{:n 1} ^:k (f 1)
+error :arithmetic division by zero
+at 1:28
+trace /@1:28 f@2:13
+
+case metadata-on-a-map
+in :ok\n
+in "é😀" (vector ^:k {(+ 1 1) :a 2 :b})
+error :duplicate-key duplicate key in a map: 2
+at 2:18
+
+case metadata-on-a-set
+in :ok\n
+in "é😀" ^:k #{(fn* [] 1)}
+error :not-orderable not orderable: #<fn> cannot be a map key or set item
+at 2:10
+
+case metadata-on-a-special-form
+in :ok\n
+in "é😀" (vector ^:k (if))
+refused 2:18 malformed if: expected (if test then) or (if test then else)
+
+case metadata-on-a-top-level-special-form
+in :ok\n
+in "é😀" ^:k (quote)
+refused 2:10 malformed quote: expected (quote form)
+
+case metadata-on-bindings
+in :ok\n
+in "é😀" (let* ^:k [a] a)
+refused 2:16 malformed let*: bindings need an even number of forms
+
+case metadata-on-a-destructured-name
+in :ok\n
+in "é😀" (let* [^:k [a] 1] 2)
+refused 2:17 malformed let*: a binding name must be a symbol without namespace
+
+case metadata-on-an-arity
+in :ok\n
+in "é😀" (fn* ([a] 1) ^:k ([b] 2))
+refused 2:23 malformed fn*: two arities take 1 parameters
+
+case metadata-on-a-clause
+in :ok\n
+in "é😀" (try 1 ^:k (catch :user))
+refused 2:17 malformed try: expected (catch :category name body...)
+
+case metadata-on-a-def-that-is-not-at-top-level
+in :ok\n
+in "é😀" (let* [] ^:k (def a 1))
+refused 2:19 def is only allowed at top level
+
+case metadata-on-a-recur
+in :ok\n
+in "é😀" ^:k (recur)
+refused 2:10 recur has no enclosing loop* or function

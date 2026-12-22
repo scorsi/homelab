@@ -1,0 +1,273 @@
+# Literals, truth, and source-order evaluation of collection literals (spec §1, §8).
+# Format and test natives: README.md.
+
+# Literals evaluate to themselves.
+
+case literal-nil
+in nil
+value nil
+
+case literal-true
+in true
+value true
+
+case literal-false
+in false
+value false
+
+case literal-integer
+in 42
+value 42
+
+case literal-big-integer
+in 123456789012345678901234567890
+value 123456789012345678901234567890
+
+case literal-ratio
+in 4/6
+value 2/3
+
+case literal-double
+in 1.50
+value 1.5
+
+case literal-nan
+in ##NaN
+value ##NaN
+
+case literal-string
+in "a \\"b\\" é"
+value "a \"b\" é"
+
+case literal-keyword
+in :a/b
+value :a/b
+
+case literal-empty-list
+in ()
+value ()
+
+case literal-empty-vector
+in []
+value []
+
+case literal-empty-map
+in {}
+value {}
+
+case literal-empty-set
+in #{}
+value #{}
+
+case last-form-is-the-value
+in 1 2\n
+in :three
+value :three
+
+case no-form
+in ; nothing
+value nil
+
+case empty-list-in-a-function
+in ((fn* [] ()))
+value ()
+
+# Vectors, maps and sets evaluate their forms.
+
+case vector-of-expressions
+in [1 (+ 1 1) [(+ 1 2)]]
+value [1 2 [3]]
+
+case map-of-expressions
+in {(+ 1 1) (+ 2 2) :k [(+ 0 1)]}
+value {2 4 :k [1]}
+
+case set-of-expressions
+in #{(+ 1 1) (+ 0 1)}
+value #{1 2}
+
+case nan-as-a-map-value
+in {:k ##NaN}
+value {:k ##NaN}
+
+case function-as-a-map-value
+in {:k +}
+value {:k #<fn +>}
+
+# Source order is kept whatever the order of the result.
+
+case order-vector
+in [(record! 3) (record! 1) (record! 2)]
+value [3 1 2]
+log 3
+log 1
+log 2
+
+case order-map
+in {(record! :z) (record! 1) (record! :a) (record! 2)}
+value {:a 2 :z 1}
+log :z
+log 1
+log :a
+log 2
+
+case order-set
+in #{(record! 3) (record! 1) (record! 2)}
+value #{1 2 3}
+log 3
+log 1
+log 2
+
+case order-nested
+in {(record! :b) [(record! 2) #{(record! 9) (record! 4)}] (record! :a) {(record! 1) (record! 0)}}
+value {:a {1 0} :b [2 #{4 9}]}
+log :b
+log 2
+log 9
+log 4
+log :a
+log 1
+log 0
+
+case order-literal-larger-than-a-few-items
+in #{(record! 9) (record! 8) (record! 7) (record! 6) (record! 5) (record! 4) (record! 3) (record! 2) (record! 1) (record! 0)}
+value #{0 1 2 3 4 5 6 7 8 9}
+log 9
+log 8
+log 7
+log 6
+log 5
+log 4
+log 3
+log 2
+log 1
+log 0
+
+case order-in-a-function-body
+in ((fn* [a b] {(record! b) (record! a)}) 1 2)
+value {2 1}
+log 2
+log 1
+
+# Keys and items that become equal are refused once every form is evaluated; the second one is printed.
+
+case duplicate-key
+in :ok\n
+in "é😀" (vector {(+ 1 1) :a 2 :b})
+error :duplicate-key duplicate key in a map: 2
+at 2:14
+
+case duplicate-item
+in :ok\n
+in "é😀" (vector #{(+ 1 1) 2})
+error :duplicate-key duplicate item in a set: 2
+at 2:14
+
+case duplicate-key-list-after-vector
+in :ok\n
+in "é😀" {[1 2] :a (list 1 2) :b}
+error :duplicate-key duplicate key in a map: (1 2)
+at 2:6
+
+case duplicate-item-vector-after-list
+in :ok\n
+in "é😀" #{(list 1 2) [1 2]}
+error :duplicate-key duplicate item in a set: [1 2]
+at 2:6
+
+case duplicate-key-locals
+in :ok\n
+in "é😀" (let* [a :k b :k] {a 1 b 2})
+error :duplicate-key duplicate key in a map: :k
+at 2:24
+
+case duplicate-key-after-every-form
+in :ok\n
+in "é😀" {(record! 1) (record! :a) (record! (+ 0 1)) (record! :b) (record! 3) (record! :c)}
+error :duplicate-key duplicate key in a map: 1
+at 2:6
+log 1
+log :a
+log 1
+log :b
+log 3
+log :c
+
+case duplicate-item-after-every-form
+in :ok\n
+in "é😀" #{(record! 1) (record! (+ 0 1)) (record! 3)}
+error :duplicate-key duplicate item in a set: 1
+at 2:6
+log 1
+log 1
+log 3
+
+case exact-and-double-are-two-keys
+in {(+ 0 1) :exact 1.0 :double}
+value {1 :exact 1.0 :double}
+
+case duplicate-key-is-caught
+in (try {(+ 1 1) :a 2 :b} (catch :duplicate-key e (ex-message e)))
+value "duplicate key in a map: 2"
+
+# Non-orderable keys and items, at any depth. The offending value is the innermost one.
+
+case nan-key
+in :ok\n
+in "é😀" (let* [n ##NaN] {n 1})
+error :not-orderable not orderable: ##NaN cannot be a map key or set item
+at 2:22
+
+case nan-item
+in :ok\n
+in "é😀" (let* [n ##NaN] #{1 n})
+error :not-orderable not orderable: ##NaN cannot be a map key or set item
+at 2:22
+
+case nan-key-nested
+in :ok\n
+in "é😀" (let* [n ##NaN] {[1 (list {:k n})] 1})
+error :not-orderable not orderable: ##NaN cannot be a map key or set item
+at 2:22
+
+case function-key
+in :ok\n
+in "é😀" (let* [f (fn* f [x] x)] {f 1})
+error :not-orderable not orderable: #<fn f> cannot be a map key or set item
+at 2:30
+
+case function-item
+in :ok\n
+in "é😀" #{(fn* [x] x)}
+error :not-orderable not orderable: #<fn> cannot be a map key or set item
+at 2:6
+
+case function-item-nested
+in :ok\n
+in "é😀" #{[1 [(fn* f [x] x)]]}
+error :not-orderable not orderable: #<fn f> cannot be a map key or set item
+at 2:6
+
+case error-key
+in :ok\n
+in "é😀" (vector 1 {(ex-info "m" {}) 1})
+error :not-orderable not orderable: #<error user: m> cannot be a map key or set item
+at 2:16
+
+case error-item-nested
+in :ok\n
+in "é😀" #{{:k (ex-info "m" {})}}
+error :not-orderable not orderable: #<error user: m> cannot be a map key or set item
+at 2:6
+
+case not-orderable-after-every-form
+in :ok\n
+in "é😀" (let* [n ##NaN] {n (record! 1) :k (record! 2)})
+error :not-orderable not orderable: ##NaN cannot be a map key or set item
+at 2:22
+log 1
+log 2
+
+case not-orderable-is-caught
+in (let* [n ##NaN] (try #{n} (catch :not-orderable e :caught)))
+value :caught

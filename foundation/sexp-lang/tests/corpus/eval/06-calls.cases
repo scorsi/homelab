@@ -1,0 +1,317 @@
+# Calls: order, callable values, natives that call back (spec §1, §3, §8).
+# Format and test natives: README.md.
+
+# The head, then the arguments, left to right.
+
+case call-order
+in ((do (record! :head) list) (record! 2) (record! 1))
+value (2 1)
+log :head
+log 2
+log 1
+
+case call-order-nested
+in (list (record! 1) (list (record! 2) (record! 3)) (record! 4))
+value (1 (2 3) 4)
+log 1
+log 2
+log 3
+log 4
+
+case call-computed-head
+in ((if true + -) 3 1)
+value 4
+
+case call-head-from-a-collection
+in ((get {:f +} :f) 3 1)
+value 4
+
+# Only functions are callable.
+
+case not-callable-nil
+in :ok\n
+in "é😀" (vector (nil))
+error :not-callable cannot call a nil
+at 2:14
+trace
+
+case not-callable-boolean
+in :ok\n
+in "é😀" (vector (true 1))
+error :not-callable cannot call a boolean
+at 2:14
+trace
+
+case not-callable-number
+in :ok\n
+in "é😀" (vector (1 2))
+error :not-callable cannot call a number
+at 2:14
+trace
+
+case not-callable-string
+in :ok\n
+in "é😀" (vector ("s" 0))
+error :not-callable cannot call a string
+at 2:14
+trace
+
+case not-callable-keyword
+in :ok\n
+in "é😀" (vector (:k {:k 1}))
+error :not-callable cannot call a keyword
+at 2:14
+trace
+
+case not-callable-symbol
+in :ok\n
+in "é😀" (vector ('k {}))
+error :not-callable cannot call a symbol
+at 2:14
+trace
+
+case not-callable-list
+in :ok\n
+in "é😀" (vector ('(1 2) 0))
+error :not-callable cannot call a list
+at 2:14
+trace
+
+case not-callable-vector
+in :ok\n
+in "é😀" (vector ([1 2] 0))
+error :not-callable cannot call a vector
+at 2:14
+trace
+
+case not-callable-map
+in :ok\n
+in "é😀" (vector ({:k 1} :k))
+error :not-callable cannot call a map
+at 2:14
+trace
+
+case not-callable-set
+in :ok\n
+in "é😀" (vector (#{:k} :k))
+error :not-callable cannot call a set
+at 2:14
+trace
+
+case not-callable-error
+in :ok\n
+in "é😀" (vector ((ex-info "m" {}) 1))
+error :not-callable cannot call a error
+at 2:14
+trace
+
+case not-callable-double
+in :ok\n
+in "é😀" (1.5)
+error :not-callable cannot call a number
+at 2:6
+
+case not-callable-empty-list
+in :ok\n
+in "é😀" (())
+error :not-callable cannot call a list
+at 2:6
+
+case not-callable-result-of-a-call
+in :ok\n
+in "é😀" ((+ 1 2) 3)
+error :not-callable cannot call a number
+at 2:6
+
+case not-callable-inside-a-function
+in (def f (fn* f [g] (+ 1 (g 1))))\n
+in (+ 1 (f :k))
+error :not-callable cannot call a keyword
+at 1:24
+trace f@2:6
+
+case not-callable-is-caught
+in (try (:k {:k 1}) (catch :not-callable e (ex-message e)))
+value "cannot call a keyword"
+
+# The arguments run before the head is checked (D1); evaluating the head comes first.
+
+case not-callable-after-the-arguments
+in :ok\n
+in "é😀" ((record! 1) (record! 2) (record! 3))
+error :not-callable cannot call a number
+at 2:6
+trace
+log 1
+log 2
+log 3
+
+case not-callable-after-an-argument-that-raises
+in :ok\n
+in "é😀" (1 (throw (ex-info "boom" {})))
+error :user boom
+at 2:9
+
+case undefined-head-before-the-arguments
+in :ok\n
+in "é😀" (def f) (f (record! 1))
+error :undefined f is declared but not defined yet
+at 2:15
+trace
+
+# OCaml exceptions that escape a native (D5). The others are checked by eval_test.ml.
+
+case native-lets-not-orderable-escape
+in (vector (escape-not-orderable ##NaN))
+error :not-orderable not orderable: ##NaN
+at 1:9
+trace escape-not-orderable@1:9
+
+case native-lets-not-orderable-escape-with-a-function
+in (def f (fn* f [x] (+ 1 (escape-not-orderable x))))\n
+in (f f)
+error :not-orderable not orderable: #<fn f>
+at 1:24
+trace escape-not-orderable@1:24 f@2:1
+
+case native-lets-division-by-zero-escape
+in (vector (escape-division-by-zero))
+error :arithmetic division by zero
+at 1:9
+trace escape-division-by-zero@1:9
+
+case escaped-not-orderable-is-caught
+in (try (escape-not-orderable ##NaN) (catch :not-orderable e (ex-message e)))
+value "not orderable: ##NaN"
+
+case escaped-division-by-zero-is-caught
+in (try (escape-division-by-zero) (catch :user e 1) (catch :arithmetic e (ex-message e)) (finally (record! :finally)))
+value "division by zero"
+log :finally
+
+# Natives are functions, and call back into the language.
+
+case native-is-a-value
+in [+ (= + +)]
+value [#<fn +> true]
+
+case native-in-a-local
+in (let* [f vector] (f 1 2))
+value [1 2]
+
+case apply-a-closure
+in (apply (fn* [a & r] [a r]) (list 1 2 3))
+value [1 (2 3)]
+
+case apply-a-native
+in (apply + [1 2])
+value 3
+
+case apply-a-closure-that-captures
+in (let* [n 10] (apply (fn* [x] (+ x n)) [1]))
+value 11
+
+case apply-nested
+in (apply apply (list (fn* [a b] (- a b)) (list 5 3)))
+value 2
+
+case apply-recursive
+in (def f (fn* f [n] (if (= n 0) 0 (+ 1 (apply f (list (- n 1))))))) (f 50)
+value 50
+
+case apply-with-a-loop-inside
+in (apply (fn* [n] (if (= n 0) :done (recur (- n 1)))) [1000])
+value :done
+
+# A call that fails before entering its function adds no frame: the native is the innermost one,
+# and its error without a location gets the location of its call.
+
+case apply-a-value-that-is-not-callable
+in (vector (apply 1 [2]))
+error :not-callable cannot call a number
+at 1:9
+trace apply@1:9
+
+case apply-with-a-wrong-count
+in (vector (apply (fn* f [a] a) []))
+error :arity wrong number of arguments (0) passed to f
+at 1:9
+trace apply@1:9
+
+# The frame of a function called by a native has no site (D4).
+
+case apply-a-closure-that-raises
+in (vector (apply (fn* [a] (throw (ex-info a {}))) ["boom"]))
+error :user boom
+at 1:25
+trace fn@- apply@1:9
+
+case apply-inside-a-function
+in (def f (fn* f [x] (throw (ex-info "boom" {}))))\n
+in (def g (fn* g [h] (+ 1 (apply h [1]))))\n
+in (+ 1 (g f))
+error :user boom
+at 1:19
+trace f@- apply@2:24 g@3:6
+
+case apply-in-tail-position
+in (def f (fn* f [x] (throw (ex-info "boom" {}))))\n
+in (def g (fn* g [h] (apply h [1])))\n
+in (+ 1 (g f))
+error :user boom
+at 1:19
+trace f@- apply@2:19
+
+case apply-a-closure-that-tail-calls
+in (def f (fn* f [x] (throw (ex-info "boom" {}))))\n
+in (+ 1 (apply (fn* g [x] (f x)) [1]))
+error :user boom
+at 1:19
+trace f@2:24 apply@2:6
+
+# An unlocated error of a native is located at the nearest call form in progress (H4).
+
+case apply-a-native-that-raises
+in (+ 1 (apply / [1 0]))
+error :arithmetic division by zero
+at 1:6
+trace /@- apply@1:6
+
+case apply-twice-a-native-that-raises
+in (+ 1 (apply apply (list / [1 0])))
+error :arithmetic division by zero
+at 1:6
+trace /@- apply@- apply@1:6
+
+case apply-a-closure-that-calls-a-native-that-raises
+in (+ 1 (apply (fn* f [x] (+ 1 (/ x 0))) [1]))
+error :arithmetic division by zero
+at 1:29
+trace /@1:29 f@- apply@1:6
+
+case apply-in-a-closure-called-by-apply
+in (+ 1 (apply (fn* f [x] (+ 1 (apply / [x 0]))) [1]))
+error :arithmetic division by zero
+at 1:29
+trace /@- apply@1:29 f@- apply@1:6
+
+case apply-a-native-that-raises-in-tail-position
+in (def g (fn* g [] (apply / [1 0])))\n
+in (+ 1 (g))
+error :arithmetic division by zero
+at 1:18
+trace /@- apply@1:18
+
+case apply-a-native-that-lets-an-exception-escape
+in (+ 1 (apply escape-not-orderable [##NaN]))
+error :not-orderable not orderable: ##NaN
+at 1:6
+trace escape-not-orderable@- apply@1:6
+
+case apply-a-closure-that-raises-is-caught
+in (try (apply (fn* [a] (throw (ex-info a {}))) ["boom"]) (catch :user e (ex-message e)))
+value "boom"
+
+case a-try-inside-a-callback
+in (apply (fn* [] (try (/ 1 0) (catch :arithmetic e :caught))) [])
+value :caught

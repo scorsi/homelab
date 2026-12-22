@@ -1,0 +1,707 @@
+# Deliberate differences named by their message, and unresolved symbols (spec §7; criterion 4).
+# Notations refused by the reader have their own corpus: tests/corpus/reader.
+# Format and test natives: README.md.
+
+# there are no mutable references
+
+case difference-atom
+in :ok\n
+in "é😀" (atom 1)
+refused 2:7 atom is not supported: there are no mutable references
+
+case difference-swap
+in :ok\n
+in "é😀" (swap! 1)
+refused 2:7 swap! is not supported: there are no mutable references
+
+case difference-reset
+in :ok\n
+in "é😀" (reset! 1)
+refused 2:7 reset! is not supported: there are no mutable references
+
+case difference-deref
+in :ok\n
+in "é😀" (deref 1)
+refused 2:7 deref is not supported: there are no mutable references
+
+case difference-ref
+in :ok\n
+in "é😀" (ref 1)
+refused 2:7 ref is not supported: there are no mutable references
+
+case difference-agent
+in :ok\n
+in "é😀" (agent 1)
+refused 2:7 agent is not supported: there are no mutable references
+
+case difference-volatile
+in :ok\n
+in "é😀" (volatile! 1)
+refused 2:7 volatile! is not supported: there are no mutable references
+
+case difference-alter-var-root
+in :ok\n
+in "é😀" (alter-var-root 1)
+refused 2:7 alter-var-root is not supported: there are no mutable references
+
+case difference-set
+in :ok\n
+in "é😀" (set! 1)
+refused 2:7 set! is not supported: there are no mutable references
+
+case difference-add-watch
+in :ok\n
+in "é😀" (add-watch 1)
+refused 2:7 add-watch is not supported: there are no mutable references
+
+# there are no dynamic variables
+
+case difference-binding
+in :ok\n
+in "é😀" (binding 1)
+refused 2:7 binding is not supported: there are no dynamic variables
+
+case difference-with-redefs
+in :ok\n
+in "é😀" (with-redefs 1)
+refused 2:7 with-redefs is not supported: there are no dynamic variables
+
+case difference-with-local-vars
+in :ok\n
+in "é😀" (with-local-vars 1)
+refused 2:7 with-local-vars is not supported: there are no dynamic variables
+
+case difference-var
+in :ok\n
+in "é😀" (var 1)
+refused 2:7 var is not supported: there are no dynamic variables
+
+case difference-var-get
+in :ok\n
+in "é😀" (var-get 1)
+refused 2:7 var-get is not supported: there are no dynamic variables
+
+case difference-intern
+in :ok\n
+in "é😀" (intern 1)
+refused 2:7 intern is not supported: there are no dynamic variables
+
+# code is loaded only by the ns form
+
+case difference-eval
+in :ok\n
+in "é😀" (eval 1)
+refused 2:7 eval is not supported: code is loaded only by the ns form
+
+case difference-load
+in :ok\n
+in "é😀" (load 1)
+refused 2:7 load is not supported: code is loaded only by the ns form
+
+case difference-load-file
+in :ok\n
+in "é😀" (load-file 1)
+refused 2:7 load-file is not supported: code is loaded only by the ns form
+
+case difference-load-string
+in :ok\n
+in "é😀" (load-string 1)
+refused 2:7 load-string is not supported: code is loaded only by the ns form
+
+case difference-read-string
+in :ok\n
+in "é😀" (read-string 1)
+refused 2:7 read-string is not supported: code is loaded only by the ns form
+
+case difference-resolve
+in :ok\n
+in "é😀" (resolve 1)
+refused 2:7 resolve is not supported: code is loaded only by the ns form
+
+case difference-ns-resolve
+in :ok\n
+in "é😀" (ns-resolve 1)
+refused 2:7 ns-resolve is not supported: code is loaded only by the ns form
+
+case difference-require
+in :ok\n
+in "é😀" (require 1)
+refused 2:7 require is not supported: code is loaded only by the ns form
+
+case difference-use
+in :ok\n
+in "é😀" (use 1)
+refused 2:7 use is not supported: code is loaded only by the ns form
+
+case difference-refer
+in :ok\n
+in "é😀" (refer 1)
+refused 2:7 refer is not supported: code is loaded only by the ns form
+
+case difference-in-ns
+in :ok\n
+in "é😀" (in-ns 1)
+refused 2:7 in-ns is not supported: code is loaded only by the ns form
+
+case difference-import
+in :ok\n
+in "é😀" (import 1)
+refused 2:7 import is not supported: code is loaded only by the ns form
+
+# evaluation is strict: there are no lazy or infinite sequences
+
+case difference-lazy-seq
+in :ok\n
+in "é😀" (lazy-seq 1)
+refused 2:7 lazy-seq is not supported: evaluation is strict: there are no lazy or infinite sequences
+
+case difference-lazy-cat
+in :ok\n
+in "é😀" (lazy-cat 1)
+refused 2:7 lazy-cat is not supported: evaluation is strict: there are no lazy or infinite sequences
+
+case difference-delay
+in :ok\n
+in "é😀" (delay 1)
+refused 2:7 delay is not supported: evaluation is strict: there are no lazy or infinite sequences
+
+case difference-force
+in :ok\n
+in "é😀" (force 1)
+refused 2:7 force is not supported: evaluation is strict: there are no lazy or infinite sequences
+
+case difference-iterate
+in :ok\n
+in "é😀" (iterate 1)
+refused 2:7 iterate is not supported: evaluation is strict: there are no lazy or infinite sequences
+
+case difference-repeat
+in :ok\n
+in "é😀" (repeat 1)
+refused 2:7 repeat is not supported: evaluation is strict: there are no lazy or infinite sequences
+
+case difference-cycle
+in :ok\n
+in "é😀" (cycle 1)
+refused 2:7 cycle is not supported: evaluation is strict: there are no lazy or infinite sequences
+
+case difference-repeatedly
+in :ok\n
+in "é😀" (repeatedly 1)
+refused 2:7 repeatedly is not supported: evaluation is strict: there are no lazy or infinite sequences
+
+case difference-line-seq
+in :ok\n
+in "é😀" (line-seq 1)
+refused 2:7 line-seq is not supported: evaluation is strict: there are no lazy or infinite sequences
+
+# there is no extension registry shared between modules
+
+case difference-defprotocol
+in :ok\n
+in "é😀" (defprotocol 1)
+refused 2:7 defprotocol is not supported: there is no extension registry shared between modules
+
+case difference-defmulti
+in :ok\n
+in "é😀" (defmulti 1)
+refused 2:7 defmulti is not supported: there is no extension registry shared between modules
+
+case difference-defmethod
+in :ok\n
+in "é😀" (defmethod 1)
+refused 2:7 defmethod is not supported: there is no extension registry shared between modules
+
+case difference-extend-type
+in :ok\n
+in "é😀" (extend-type 1)
+refused 2:7 extend-type is not supported: there is no extension registry shared between modules
+
+case difference-extend-protocol
+in :ok\n
+in "é😀" (extend-protocol 1)
+refused 2:7 extend-protocol is not supported: there is no extension registry shared between modules
+
+case difference-deftype
+in :ok\n
+in "é😀" (deftype 1)
+refused 2:7 deftype is not supported: there is no extension registry shared between modules
+
+case difference-defrecord
+in :ok\n
+in "é😀" (defrecord 1)
+refused 2:7 defrecord is not supported: there is no extension registry shared between modules
+
+case difference-reify
+in :ok\n
+in "é😀" (reify 1)
+refused 2:7 reify is not supported: there is no extension registry shared between modules
+
+case difference-proxy
+in :ok\n
+in "é😀" (proxy 1)
+refused 2:7 proxy is not supported: there is no extension registry shared between modules
+
+# there is no host interop
+
+case difference-new
+in :ok\n
+in "é😀" (new 1)
+refused 2:7 new is not supported: there is no host interop
+
+case difference-doto
+in :ok\n
+in "é😀" (doto 1)
+refused 2:7 doto is not supported: there is no host interop
+
+case difference-memfn
+in :ok\n
+in "é😀" (memfn 1)
+refused 2:7 memfn is not supported: there is no host interop
+
+case difference-bean
+in :ok\n
+in "é😀" (bean 1)
+refused 2:7 bean is not supported: there is no host interop
+
+# evaluation has no input or output
+
+case difference-println
+in :ok\n
+in "é😀" (println 1)
+refused 2:7 println is not supported: evaluation has no input or output
+
+case difference-print
+in :ok\n
+in "é😀" (print 1)
+refused 2:7 print is not supported: evaluation has no input or output
+
+case difference-prn
+in :ok\n
+in "é😀" (prn 1)
+refused 2:7 prn is not supported: evaluation has no input or output
+
+case difference-pr
+in :ok\n
+in "é😀" (pr 1)
+refused 2:7 pr is not supported: evaluation has no input or output
+
+case difference-printf
+in :ok\n
+in "é😀" (printf 1)
+refused 2:7 printf is not supported: evaluation has no input or output
+
+case difference-slurp
+in :ok\n
+in "é😀" (slurp 1)
+refused 2:7 slurp is not supported: evaluation has no input or output
+
+case difference-spit
+in :ok\n
+in "é😀" (spit 1)
+refused 2:7 spit is not supported: evaluation has no input or output
+
+case difference-read-line
+in :ok\n
+in "é😀" (read-line 1)
+refused 2:7 read-line is not supported: evaluation has no input or output
+
+case difference-flush
+in :ok\n
+in "é😀" (flush 1)
+refused 2:7 flush is not supported: evaluation has no input or output
+
+case difference-newline
+in :ok\n
+in "é😀" (newline 1)
+refused 2:7 newline is not supported: evaluation has no input or output
+
+# evaluation is deterministic
+
+case difference-rand
+in :ok\n
+in "é😀" (rand 1)
+refused 2:7 rand is not supported: evaluation is deterministic
+
+case difference-rand-int
+in :ok\n
+in "é😀" (rand-int 1)
+refused 2:7 rand-int is not supported: evaluation is deterministic
+
+case difference-rand-nth
+in :ok\n
+in "é😀" (rand-nth 1)
+refused 2:7 rand-nth is not supported: evaluation is deterministic
+
+case difference-shuffle
+in :ok\n
+in "é😀" (shuffle 1)
+refused 2:7 shuffle is not supported: evaluation is deterministic
+
+case difference-random-uuid
+in :ok\n
+in "é😀" (random-uuid 1)
+refused 2:7 random-uuid is not supported: evaluation is deterministic
+
+# evaluation has no clock, thread or process
+
+case difference-future
+in :ok\n
+in "é😀" (future 1)
+refused 2:7 future is not supported: evaluation has no clock, thread or process
+
+case difference-promise
+in :ok\n
+in "é😀" (promise 1)
+refused 2:7 promise is not supported: evaluation has no clock, thread or process
+
+case difference-pmap
+in :ok\n
+in "é😀" (pmap 1)
+refused 2:7 pmap is not supported: evaluation has no clock, thread or process
+
+case difference-pcalls
+in :ok\n
+in "é😀" (pcalls 1)
+refused 2:7 pcalls is not supported: evaluation has no clock, thread or process
+
+case difference-locking
+in :ok\n
+in "é😀" (locking 1)
+refused 2:7 locking is not supported: evaluation has no clock, thread or process
+
+case difference-time
+in :ok\n
+in "é😀" (time 1)
+refused 2:7 time is not supported: evaluation has no clock, thread or process
+
+case difference-system-currenttimemillis
+in :ok\n
+in "é😀" (System/currentTimeMillis 1)
+refused 2:7 System/currentTimeMillis is not supported: evaluation has no clock, thread or process
+
+case difference-thread-sleep
+in :ok\n
+in "é😀" (Thread/sleep 1)
+refused 2:7 Thread/sleep is not supported: evaluation has no clock, thread or process
+
+# integers are exact and of any size
+
+case difference-unchecked-add
+in :ok\n
+in "é😀" (unchecked-add 1)
+refused 2:7 unchecked-add is not supported: integers are exact and of any size
+
+case difference-unchecked-multiply
+in :ok\n
+in "é😀" (unchecked-multiply 1)
+refused 2:7 unchecked-multiply is not supported: integers are exact and of any size
+
+case difference-bigint
+in :ok\n
+in "é😀" (bigint 1)
+refused 2:7 bigint is not supported: integers are exact and of any size
+
+case difference-bigdec
+in :ok\n
+in "é😀" (bigdec 1)
+refused 2:7 bigdec is not supported: integers are exact and of any size
+
+case difference-long
+in :ok\n
+in "é😀" (long 1)
+refused 2:7 long is not supported: integers are exact and of any size
+
+case difference-int
+in :ok\n
+in "é😀" (int 1)
+refused 2:7 int is not supported: integers are exact and of any size
+
+case difference-short
+in :ok\n
+in "é😀" (short 1)
+refused 2:7 short is not supported: integers are exact and of any size
+
+case difference-byte
+in :ok\n
+in "é😀" (byte 1)
+refused 2:7 byte is not supported: integers are exact and of any size
+
+# Anywhere a symbol is evaluated, not only as a head.
+
+case difference-as-an-argument
+in :ok\n
+in "é😀" (vector 1 atom)
+refused 2:16 atom is not supported: there are no mutable references
+
+case difference-alone
+in :ok\n
+in "é😀" println
+refused 2:6 println is not supported: evaluation has no input or output
+
+case difference-in-a-function
+in :ok\n
+in "é😀" (fn* [x] (if x (vector rand)))
+refused 2:29 rand is not supported: evaluation is deterministic
+
+# . and .. never reach the analyzer: the reader refuses them (B5).
+
+case interop-dot
+in :ok\n
+in "é😀" (. a b)
+reader 2:7 invalid symbol: .: host interop is not supported
+
+case interop-dot-dot
+in :ok\n
+in "é😀" (.. a b)
+reader 2:7 invalid symbol: ..: host interop is not supported
+
+case interop-method
+in :ok\n
+in "é😀" (.method 1)
+reader 2:7 invalid symbol: .method: host interop is not supported
+
+case interop-constructor
+in :ok\n
+in "é😀" (Date. 1)
+reader 2:7 invalid symbol: Date.: host interop is not supported
+
+case interop-static-method
+in :ok\n
+in "é😀" (Math/abs 1)
+refused 2:7 unresolved symbol: Math/abs
+
+# The table is consulted only for unresolved symbols.
+
+case difference-as-a-local
+in (let* [atom 1 time 2] [atom time])
+value [1 2]
+
+case difference-as-a-parameter
+in ((fn* [ref & use] [ref use]) 1 2)
+value [1 (2)]
+
+case difference-as-a-loop-name
+in (loop* [int 2] (if (= int 0) int (recur (- int 1))))
+value 0
+
+case difference-as-a-function-name
+in ((fn* repeat [n] (if (= n 0) :done (repeat (- n 1)))) 2)
+value :done
+
+case difference-as-a-catch-name
+in (try (throw (ex-info "boom" {})) (catch :user agent (ex-message agent)))
+value "boom"
+
+case difference-as-a-definition
+in (def print (fn* print [x] [x]))\n
+in (print 1)
+value [1]
+
+case difference-quoted
+in '(atom println)
+value (atom println)
+
+case difference-declared
+in :ok\n
+in "é😀" (def future) (vector future)
+error :undefined future is declared but not defined yet
+at 2:27
+
+# Any other unresolved symbol
+
+case unresolved-alone
+in :ok\n
+in "é😀" nope
+refused 2:6 unresolved symbol: nope
+
+case unresolved-head
+in :ok\n
+in "é😀" (nope 1)
+refused 2:7 unresolved symbol: nope
+
+case unresolved-qualified
+in :ok\n
+in "é😀" (vector some.ns/nope)
+refused 2:14 unresolved symbol: some.ns/nope
+
+case unresolved-in-a-vector
+in :ok\n
+in "é😀" [1 [nope]]
+refused 2:10 unresolved symbol: nope
+
+case unresolved-map-key
+in :ok\n
+in "é😀" {nope 1}
+refused 2:7 unresolved symbol: nope
+
+case unresolved-map-value
+in :ok\n
+in "é😀" {:a nope}
+refused 2:10 unresolved symbol: nope
+
+case unresolved-in-a-set
+in :ok\n
+in "é😀" #{1 nope}
+refused 2:10 unresolved symbol: nope
+
+# A symbol with metadata is located at the symbol, not at its ^ (A2).
+
+case unresolved-with-metadata
+in :ok\n
+in "é😀" (vector ^:k nope)
+refused 2:18 unresolved symbol: nope
+
+case unresolved-with-stacked-metadata
+in :ok\n
+in "é😀" ^:k ^{:l 1} nope
+refused 2:18 unresolved symbol: nope
+
+case difference-with-metadata
+in :ok\n
+in "é😀" (^:k atom 1)
+refused 2:11 atom is not supported: there are no mutable references
+
+case unresolved-close-to-a-difference
+in :ok\n
+in "é😀" (atoms 1)
+refused 2:7 unresolved symbol: atoms
+
+# Macros of sexp-lang.core are not there yet: their names are only unresolved.
+
+case unresolved-let
+in :ok\n
+in "é😀" (let)
+refused 2:7 unresolved symbol: let
+
+case unresolved-fn
+in :ok\n
+in "é😀" (fn)
+refused 2:7 unresolved symbol: fn
+
+case unresolved-loop
+in :ok\n
+in "é😀" (loop)
+refused 2:7 unresolved symbol: loop
+
+case unresolved-defn
+in :ok\n
+in "é😀" (defn)
+refused 2:7 unresolved symbol: defn
+
+case unresolved-when
+in :ok\n
+in "é😀" (when)
+refused 2:7 unresolved symbol: when
+
+case unresolved-cond
+in :ok\n
+in "é😀" (cond)
+refused 2:7 unresolved symbol: cond
+
+case unresolved-and
+in :ok\n
+in "é😀" (and)
+refused 2:7 unresolved symbol: and
+
+case unresolved-or
+in :ok\n
+in "é😀" (or)
+refused 2:7 unresolved symbol: or
+
+case unresolved-declare
+in :ok\n
+in "é😀" (declare)
+refused 2:7 unresolved symbol: declare
+
+# syntax-quote, unquote, unquote-splicing and fn-shorthand are not special yet (B3).
+# The reader puts these heads where the prefix is.
+
+case not-yet-syntax-quote
+in :ok\n
+in "é😀" (vector `(a b))
+refused 2:14 unresolved symbol: syntax-quote
+
+case not-yet-unquote
+in :ok\n
+in "é😀" (vector ~a)
+refused 2:14 unresolved symbol: unquote
+
+case not-yet-unquote-splicing
+in :ok\n
+in "é😀" (vector ~@(1 2))
+refused 2:14 unresolved symbol: unquote-splicing
+
+case not-yet-fn-shorthand
+in :ok\n
+in "é😀" (vector #(+ % 1))
+refused 2:14 unresolved symbol: fn-shorthand
+
+case not-yet-syntax-quote-written-out
+in :ok\n
+in "é😀" (syntax-quote 1)
+refused 2:7 unresolved symbol: syntax-quote
+
+case not-yet-notations-quoted
+in '`(a ~b)
+value (syntax-quote (a (unquote b)))
+
+case not-yet-names-may-be-defined
+in (def unquote (fn* [x] [x])) ~1
+value [1]
+
+# x# outside syntax-quote, where it is resolved or bound. Under quote it is data (B4).
+
+case generated-symbol-quoted
+in ['x# '(a# {b# c#})]
+value [x# (a# {b# c#})]
+
+case generated-symbol
+in :ok\n
+in "é😀" (vector x#)
+refused 2:14 x# is only valid inside syntax-quote
+
+case generated-symbol-as-a-head
+in :ok\n
+in "é😀" (x# 1)
+refused 2:7 x# is only valid inside syntax-quote
+
+case generated-symbol-as-a-let-name
+in :ok\n
+in "é😀" (let* [x# 1] 2)
+refused 2:13 x# is only valid inside syntax-quote
+
+case generated-symbol-as-a-parameter
+in :ok\n
+in "é😀" (fn* [x#] 2)
+refused 2:12 x# is only valid inside syntax-quote
+
+case generated-symbol-as-a-definition
+in :ok\n
+in "é😀" (def x# 1)
+refused 2:11 x# is only valid inside syntax-quote
+
+case generated-symbol-as-a-declaration
+in :ok\n
+in "é😀" (def x#)
+refused 2:11 x# is only valid inside syntax-quote
+
+case generated-symbol-as-a-loop-name
+in :ok\n
+in "é😀" (loop* [a 1 x# 1] 2)
+refused 2:18 x# is only valid inside syntax-quote
+
+case generated-symbol-as-a-rest-parameter
+in :ok\n
+in "é😀" (fn* [a & x#] 2)
+refused 2:16 x# is only valid inside syntax-quote
+
+case generated-symbol-as-a-function-name
+in :ok\n
+in "é😀" (fn* f# [a] 2)
+refused 2:11 f# is only valid inside syntax-quote
+
+case generated-symbol-as-a-catch-name
+in :ok\n
+in "é😀" (try 1 (catch :user e# 2))
+refused 2:26 e# is only valid inside syntax-quote

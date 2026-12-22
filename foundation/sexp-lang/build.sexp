@@ -45,3 +45,15 @@
   #:c-link-flags '()
   #:wrap-symbols '()
   #:run-srcs (list (glob "tests/corpus/reader/*.cases")))
+
+(ocaml-test "eval"
+  #:executable 'internal
+  #:srcs '("tests/eval_test.ml")
+  #:c-stubs '()
+  #:c-flags '()
+  #:flags '()
+  #:links '(":library")
+  #:stdlib-libraries '()
+  #:c-link-flags '()
+  #:wrap-symbols '()
+  #:run-srcs (list (glob "tests/corpus/eval/*.cases")))

@@ -1,0 +1,578 @@
+# Error values, throw, try, catch, finally (spec §4, §8).
+# Format and test natives: README.md.
+
+# Error values. ex-info builds one without raising it.
+
+case ex-info-does-not-raise
+in (ex-info "m" {:k 1})
+value #<error user: m>
+
+case ex-info-fields
+in (let* [e (ex-info "m" {:k (+ 1 1)})] [(ex-message e) (ex-data e) (ex-category e) (ex-cause e) (ex-location e)])
+value ["m" {:k 2} :user nil nil]
+
+case ex-info-cause
+in (let* [c (ex-info "why" {:c 1}) e (ex-info "m" {} c)] [(= c (ex-cause e)) (ex-message (ex-cause e)) (ex-cause (ex-cause e))])
+value [true "why" nil]
+
+case error-equality
+in (let* [e (ex-info "m" {})] [(= e e) (= e (ex-info "m" {})) (= [e] [e])])
+value [true false true]
+
+# throw raises a located copy of an error without a location, and a located one as is (E1).
+
+case throw-copies-an-unlocated-error
+in (let* [e (ex-info "m" {:k 1} (ex-info "why" {}))]\n
+in   (try (throw e) (catch :user x [(= x e) (= x x) (ex-location e) (ex-location x) (ex-message x) (ex-data x) (= (ex-cause e) (ex-cause x))])))
+value [false true nil ["eval-test" 2 8] "m" {:k 1} true]
+
+case throw-again-raises-the-same-value
+in (let* [a (try (throw (ex-info "m" {})) (catch :user x x))]\n
+in   (try (throw a) (catch :user b [(= a b) (ex-location b)])))
+value [true ["eval-test" 1 15]]
+
+case throw-copies-at-each-throw
+in (let* [e (ex-info "m" {}) f (fn* [] (try (throw e) (catch :user x x)))] (= (f) (f)))
+value false
+
+case core-errors-are-located-and-thrown-as-is
+in (let* [a (try (1) (catch :not-callable x x))] (try (throw a) (catch :not-callable b (= a b))))
+value true
+
+# throw
+
+case throw-is-uncaught
+in :ok\n
+in "é😀" (throw (ex-info "boom" {:k 1}))
+error :user boom
+at 2:6
+trace
+
+case throw-evaluates-its-form
+in :ok\n
+in "é😀" (throw (do (record! 1) (ex-info "boom" {})))
+error :user boom
+at 2:6
+log 1
+
+case throw-a-nil
+in :ok\n
+in "é😀" (vector (throw nil))
+error :type throw expects an error, not a nil
+at 2:14
+trace
+
+case throw-a-boolean
+in :ok\n
+in "é😀" (vector (throw false))
+error :type throw expects an error, not a boolean
+at 2:14
+trace
+
+case throw-a-number
+in :ok\n
+in "é😀" (vector (throw 1/2))
+error :type throw expects an error, not a number
+at 2:14
+trace
+
+case throw-a-string
+in :ok\n
+in "é😀" (vector (throw "boom"))
+error :type throw expects an error, not a string
+at 2:14
+trace
+
+case throw-a-keyword
+in :ok\n
+in "é😀" (vector (throw :k))
+error :type throw expects an error, not a keyword
+at 2:14
+trace
+
+case throw-a-symbol
+in :ok\n
+in "é😀" (vector (throw 'k))
+error :type throw expects an error, not a symbol
+at 2:14
+trace
+
+case throw-a-list
+in :ok\n
+in "é😀" (vector (throw '(1)))
+error :type throw expects an error, not a list
+at 2:14
+trace
+
+case throw-a-vector
+in :ok\n
+in "é😀" (vector (throw [1]))
+error :type throw expects an error, not a vector
+at 2:14
+trace
+
+case throw-a-map
+in :ok\n
+in "é😀" (vector (throw {:message "boom"}))
+error :type throw expects an error, not a map
+at 2:14
+trace
+
+case throw-a-set
+in :ok\n
+in "é😀" (vector (throw #{1}))
+error :type throw expects an error, not a set
+at 2:14
+trace
+
+case throw-a-function
+in :ok\n
+in "é😀" (vector (throw +))
+error :type throw expects an error, not a function
+at 2:14
+trace
+
+case throw-a-non-error-is-caught
+in (try (throw 1) (catch :type e [(ex-category e) (ex-message e)]))
+value [:type "throw expects an error, not a number"]
+
+# try without an error
+
+case try-empty
+in (try)
+value nil
+
+case try-empty-nested
+in [(try)]
+value [nil]
+
+case try-body-is-a-do
+in (try (record! 1) (record! 2))
+value 2
+log 1
+log 2
+
+case try-value-of-the-body
+in (try 1 (catch :default e 2) (finally 3))
+value 1
+
+case try-clause-does-not-run
+in (try 1 (catch :default e (record! :caught)))
+value 1
+
+case try-nil-body
+in (try nil (catch :default e 2))
+value nil
+
+# catch
+
+case catch-by-category
+in (try (throw (ex-info "boom" {})) (catch :user e (ex-message e)))
+value "boom"
+
+case catch-default
+in (try (throw (ex-info "boom" {})) (catch :default e (ex-category e)))
+value :user
+
+case catch-stops-the-body
+in (try (record! 1) (throw (ex-info "boom" {})) (record! 2) (catch :user e (record! 3)))
+value 3
+log 1
+log 3
+
+case catch-body-is-a-do
+in (try (throw (ex-info "boom" {})) (catch :user e (record! 1) (record! 2)))
+value 2
+log 1
+log 2
+
+case catch-empty-body
+in [(try (throw (ex-info "boom" {})) (catch :user e))]
+value [nil]
+
+case catch-empty-body-not-run
+in (try 1 (catch :user e))
+value 1
+
+case catch-picks-the-category
+in (try (/ 1 0) (catch :user e :user) (catch :arithmetic e :arithmetic) (catch :default e :default))
+value :arithmetic
+
+case catch-falls-to-default
+in (try (/ 1 0) (catch :user e :user) (catch :default e :default))
+value :default
+
+case catch-default-first
+in (try (/ 1 0) (catch :default e :default) (catch :arithmetic e :arithmetic))
+value :default
+
+case catch-default-in-the-middle
+in (try (/ 1 0) (catch :user e :user) (catch :default e :default) (catch :arithmetic e :arithmetic))
+value :default
+
+case catch-namespaced-category
+in (try (host-error :build/missing "no file") (catch :missing e 1) (catch :other/missing e 2) (catch :build/missing e [(ex-category e) (ex-message e)]))
+value [:build/missing "no file"]
+
+case catch-default-takes-namespaced-categories
+in (try (host-error :build/missing "no file") (catch :default e (ex-category e)))
+value :build/missing
+
+case catch-in-a-caller
+in (def f (fn* f [] (throw (ex-info "boom" {})))) (def g (fn* g [] (+ 1 (f)))) (try (g) (catch :user e :caught))
+value :caught
+
+case catch-nearest-first
+in (try (try (throw (ex-info "boom" {})) (catch :user e :inner)) (catch :user e :outer))
+value :inner
+
+case catch-name-shadows
+in (let* [e 1] [(try (throw (ex-info "boom" {})) (catch :user e (ex-message e))) e])
+value ["boom" 1]
+
+case catch-name-of-a-definition
+in (def e 1) (try (throw (ex-info "boom" {})) (catch :user e (ex-message e)))
+value "boom"
+
+case catch-sees-outer-locals
+in (let* [a 1] (try (throw (ex-info "boom" {})) (catch :user e a) (finally (record! a))))
+value 1
+log 1
+
+case catch-then-continue
+in [(try (throw (ex-info "boom" {})) (catch :user e 1)) 2]
+value [1 2]
+
+case catch-out-of-bounds-of-a-native
+in (try (nth [1] 5) (catch :out-of-bounds e :caught))
+value :caught
+
+case catch-name-is-local-to-its-clause
+in :ok\n
+in "é😀" (try 1 (catch :user e 1) (catch :type f e))
+refused 2:46 unresolved symbol: e
+
+case catch-name-is-not-in-finally
+in :ok\n
+in "é😀" (try 1 (catch :user e 1) (finally e))
+refused 2:40 unresolved symbol: e
+
+case try-body-locals-do-not-leave-it
+in :ok\n
+in "é😀" (try (let* [a 1] a) (finally a))
+refused 2:35 unresolved symbol: a
+
+# No clause matches: the error goes on.
+
+case catch-no-match
+in :ok\n
+in "é😀" (try (throw (ex-info "boom" {})) (catch :type e 1) (catch :arithmetic e 2))
+error :user boom
+at 2:11
+
+case catch-no-match-then-an-outer-one
+in (try (try (throw (ex-info "boom" {})) (catch :type e 1)) (catch :user e :outer))
+value :outer
+
+case try-without-clause
+in :ok\n
+in "é😀" (try (throw (ex-info "boom" {})))
+error :user boom
+at 2:11
+
+# finally runs last, always; its value is discarded.
+
+case finally-after-a-value
+in (try (record! 1) (finally (record! 2) (record! 3)))
+value 1
+log 1
+log 2
+log 3
+
+case finally-after-a-catch
+in (try (record! 1) (throw (ex-info "boom" {})) (catch :user e (record! 2)) (finally (record! 3)))
+value 2
+log 1
+log 2
+log 3
+
+case finally-after-no-match
+in :ok\n
+in "é😀" (try (throw (ex-info "boom" {})) (catch :type e (record! 1)) (finally (record! 2)))
+error :user boom
+at 2:11
+log 2
+
+case finally-without-catch
+in :ok\n
+in "é😀" (try (throw (ex-info "boom" {})) (finally (record! 1)))
+error :user boom
+at 2:11
+log 1
+
+case finally-innermost-first
+in (try (try (try (throw (ex-info "boom" {})) (finally (record! 1))) (finally (record! 2))) (catch :user e (record! 3)) (finally (record! 4)))
+value 3
+log 1
+log 2
+log 3
+log 4
+
+case finally-in-a-function
+in (def f (fn* f [] (try (throw (ex-info "boom" {})) (finally (record! :f))))) (try (f) (catch :user e (record! :caught)))
+value :caught
+log :f
+log :caught
+
+case finally-may-hold-a-try
+in (try 1 (finally (try (/ 1 0) (catch :arithmetic e (record! :inner)))))
+value 1
+log :inner
+
+case finally-empty
+in (try 1 (finally))
+value 1
+
+case finally-alone-and-empty
+in [(try (finally))]
+value [nil]
+
+case finally-empty-after-an-error
+in :ok\n
+in "é😀" (try (throw (ex-info "boom" {})) (finally))
+error :user boom
+at 2:11
+
+# An error in a clause or in finally replaces the one in flight.
+
+case catch-raises
+in :ok\n
+in "é😀" (try (throw (ex-info "boom" {})) (catch :user e (throw (ex-info "second" {}))))
+error :user second
+at 2:54
+
+case catch-raises-and-no-sibling-clause-sees-it
+in :ok\n
+in "é😀" (try (throw (ex-info "boom" {})) (catch :user e (/ 1 0)) (catch :arithmetic e :sibling) (catch :default e :default))
+error :arithmetic division by zero
+at 2:54
+
+case catch-raises-and-finally-runs
+in :ok\n
+in "é😀" (try (throw (ex-info "boom" {})) (catch :user e (throw (ex-info "second" {}))) (finally (record! 1)))
+error :user second
+at 2:54
+log 1
+
+case finally-raises-after-a-value
+in :ok\n
+in "é😀" (try 1 (finally (throw (ex-info "last" {}))))
+error :user last
+at 2:22
+
+case finally-raises-over-an-error
+in :ok\n
+in "é😀" (try (throw (ex-info "boom" {})) (finally (throw (ex-info "last" {}))))
+error :user last
+at 2:48
+
+case finally-raises-over-an-error-of-a-catch
+in :ok\n
+in "é😀" (try (throw (ex-info "boom" {})) (catch :user e (throw (ex-info "second" {}))) (finally (throw (ex-info "last" {}))))
+error :user last
+at 2:94
+
+case finally-error-is-caught-outside
+in (try (try (throw (ex-info "boom" {})) (finally (/ 1 0))) (catch :user e :first) (catch :arithmetic e :second))
+value :second
+
+case wrap-with-a-cause
+in (try (try (/ 1 0) (catch :arithmetic e (throw (ex-info "wrapped" {} e)))) (catch :user e [(ex-message e) (ex-category (ex-cause e)) (ex-message (ex-cause e))]))
+value ["wrapped" :arithmetic "division by zero"]
+
+# Shapes
+
+case try-two-finally
+in :ok\n
+in "é😀" (try 1 (finally 2) (finally 3))
+refused 2:25 malformed try: catch and finally clauses come last, and finally once, at the end
+
+# The offending form is the first that breaks the order: body, catch clauses, one finally (F1).
+
+case try-body-after-a-catch
+in :ok\n
+in "é😀" (try (list 1) (catch :user e 2) (list 3))
+refused 2:38 malformed try: catch and finally clauses come last, and finally once, at the end
+
+case try-body-after-finally
+in :ok\n
+in "é😀" (try (list 1) (finally 2) (list 3))
+refused 2:32 malformed try: catch and finally clauses come last, and finally once, at the end
+
+case try-body-between-clauses
+in :ok\n
+in "é😀" (try (catch :user e 2) (list 3) (catch :type e 4) (list 5))
+refused 2:29 malformed try: catch and finally clauses come last, and finally once, at the end
+
+case try-symbol-after-a-catch
+in :ok\n
+in "é😀" (try 1 (catch :user e 2) list)
+refused 2:31 malformed try: catch and finally clauses come last, and finally once, at the end
+
+case try-catch-after-finally
+in :ok\n
+in "é😀" (try 1 (finally 2) (catch :user e 3))
+refused 2:25 malformed try: catch and finally clauses come last, and finally once, at the end
+
+case try-catch-after-finally-then-finally
+in :ok\n
+in "é😀" (try 1 (catch :type e 0) (finally 2) (catch :user e 3) (finally 4))
+refused 2:43 malformed try: catch and finally clauses come last, and finally once, at the end
+
+# An atom that is not a symbol carries no location: the refusal is at the try (A1).
+
+case try-number-after-a-catch
+in :ok\n
+in "é😀" (vector (try 1 (catch :user e 2) 3))
+refused 2:14 malformed try: catch and finally clauses come last, and finally once, at the end
+
+case try-nil-after-finally
+in :ok\n
+in "é😀" (vector (try 1 (finally 2) nil))
+refused 2:14 malformed try: catch and finally clauses come last, and finally once, at the end
+
+case catch-with-nothing
+in :ok\n
+in "é😀" (try 1 (catch))
+refused 2:13 malformed try: expected (catch :category name body...)
+
+case catch-with-a-category-only
+in :ok\n
+in "é😀" (try 1 (catch :user))
+refused 2:13 malformed try: expected (catch :category name body...)
+
+case catch-with-no-category
+in :ok\n
+in "é😀" (try 1 (catch e 1))
+refused 2:13 malformed try: expected (catch :category name body...)
+
+case catch-with-a-class-name
+in :ok\n
+in "é😀" (try 1 (catch Exception e 1))
+refused 2:13 malformed try: expected (catch :category name body...)
+
+case catch-with-a-string
+in :ok\n
+in "é😀" (try 1 (catch "user" e 1))
+refused 2:13 malformed try: expected (catch :category name body...)
+
+case catch-with-no-name
+in :ok\n
+in "é😀" (try 1 (catch :user 1))
+refused 2:13 malformed try: expected (catch :category name body...)
+
+case catch-with-a-keyword-name
+in :ok\n
+in "é😀" (try 1 (catch :user :e 1))
+refused 2:13 malformed try: expected (catch :category name body...)
+
+case catch-with-a-vector-of-categories
+in :ok\n
+in "é😀" (try 1 (catch [:user :type] e 1))
+refused 2:13 malformed try: expected (catch :category name body...)
+
+case catch-with-a-vector-name
+in :ok\n
+in "é😀" (try 1 (catch :user [e] 1))
+refused 2:13 malformed try: expected (catch :category name body...)
+
+case catch-malformed-second-clause
+in :ok\n
+in "é😀" (try 1 (catch :user e 1) (catch :type))
+refused 2:31 malformed try: expected (catch :category name body...)
+
+case catch-qualified-name
+in :ok\n
+in "é😀" (try 1 (catch :user a/b 1))
+refused 2:13 malformed try: expected (catch :category name body...)
+
+case catch-reserved-name-in-a-second-clause
+in :ok\n
+in "é😀" (try 1 (catch :user e 1) (catch :type if 2))
+refused 2:44 if is a special form and cannot be defined or bound
+
+case catch-one-category-twice
+in :ok\n
+in "é😀" (try 1 (catch :user e 1) (catch :type e 2) (catch :user f 3))
+refused 2:49 malformed try: two catch clauses for :user
+
+case catch-default-twice
+in :ok\n
+in "é😀" (try 1 (catch :default e 1) (catch :default e 2))
+refused 2:34 malformed try: two catch clauses for :default
+
+case catch-namespaced-category-twice
+in :ok\n
+in "é😀" (try 1 (catch :a/b e 1) (catch :a/b e 2))
+refused 2:30 malformed try: two catch clauses for :a/b
+
+case catch-one-name-in-two-namespaces
+in (try 1 (catch :a/b e 1) (catch :b e 2) (catch :c/b e 3))
+value 1
+
+case catch-at-top-level
+in :ok\n
+in "é😀" (catch :user e 1)
+refused 2:6 catch is only allowed inside try
+
+case finally-at-top-level
+in :ok\n
+in "é😀" (finally 1)
+refused 2:6 finally is only allowed inside try
+
+case catch-in-a-function
+in :ok\n
+in "é😀" (fn* [] 1 (catch :user e 1))
+refused 2:16 catch is only allowed inside try
+
+case finally-in-a-let
+in :ok\n
+in "é😀" (let* [] (finally 1))
+refused 2:15 finally is only allowed inside try
+
+# Inside a try, but not directly one of its clauses (B2).
+
+case catch-in-a-do-in-a-try
+in :ok\n
+in "é😀" (try (do 1 (catch :user e 1)))
+refused 2:17 catch is only allowed inside try
+
+case finally-in-a-call-in-a-try
+in :ok\n
+in "é😀" (try (vector (finally 1)))
+refused 2:19 finally is only allowed inside try
+
+case finally-in-a-let-in-a-try
+in :ok\n
+in "é😀" (try (let* [a 1] (finally a)) (finally 2))
+refused 2:23 finally is only allowed inside try
+
+case catch-in-a-catch
+in :ok\n
+in "é😀" (try 1 (catch :user e (catch :type f 2)))
+refused 2:28 catch is only allowed inside try
+
+case finally-in-a-catch
+in :ok\n
+in "é😀" (try 1 (catch :user e (finally 2)))
+refused 2:28 finally is only allowed inside try
+
+case finally-in-a-finally
+in :ok\n
+in "é😀" (try 1 (finally (finally 2)))
+refused 2:22 finally is only allowed inside try
+
+case catch-in-a-function-in-a-try
+in :ok\n
+in "é😀" (try (fn* [] (catch :user e 1)))
+refused 2:19 catch is only allowed inside try

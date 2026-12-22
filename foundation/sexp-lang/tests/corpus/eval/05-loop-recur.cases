@@ -1,0 +1,283 @@
+# loop* and recur (spec §2, §7, §8).
+# Format and test natives: README.md.
+
+# loop*
+
+case loop-without-recur
+in (loop* [a 1 b (+ a 1)] [a b])
+value [1 2]
+
+case loop-empty-body
+in (loop* [])
+value nil
+
+case loop-counts
+in (loop* [n 5 total 0] (if (= n 0) total (recur (- n 1) (+ total n))))
+value 15
+
+case loop-rebinds-all-at-once
+in (loop* [a 1 b 2 n 3] (if (= n 0) [a b] (recur b a (- n 1))))
+value [2 1]
+
+case loop-rebinds-one-name
+in (loop* [x 1 x (+ x 1)] x)
+value 2
+
+case loop-inits-run-once-and-arguments-in-order
+in (loop* [a (record! 1) b (record! 2)] (if (= a 9) [a b] (recur (record! 9) (record! 8))))
+value [9 8]
+log 1
+log 2
+log 9
+log 8
+
+case loop-nested
+in (loop* [i 0 total 0] (if (= i 3) total (recur (+ i 1) (loop* [j 0 t total] (if (= j 4) t (recur (+ j 1) (+ t 1)))))))
+value 12
+
+case loop-closures-keep-their-iteration
+in (loop* [i 0 fs []] (if (= i 3) [((nth fs 0)) ((nth fs 1)) ((nth fs 2))] (recur (+ i 1) (conj fs (fn* [] i)))))
+value [0 1 2]
+
+case recur-through-do-let-and-if
+in (loop* [n 3] (record! n) (if (= n 0) :done (do nil (let* [m (- n 1)] nil (if true (recur m))))))
+value :done
+log 3
+log 2
+log 1
+log 0
+
+case recur-in-the-else-branch-and-the-then-branch
+in (loop* [n 7] (if (< n 3) n (if (= n 5) (recur (- n 1)) (recur (- n 2)))))
+value 2
+
+case recur-without-argument
+in (loop* [] (if true 1 (recur)))
+value 1
+
+# recur to a function arity
+
+case recur-to-a-function
+in ((fn* [n total] (if (= n 0) total (recur (- n 1) (+ total n)))) 4 0)
+value 10
+
+case recur-to-the-arity-it-is-in
+in ((fn* f ([n] (f n 0)) ([n t] (if (= n 0) t (recur (- n 1) (+ t 2))))) 3)
+value 6
+
+case recur-to-a-variadic-arity
+in ((fn* [n & r] (if (= n 0) r (recur (- n 1) (list n r)))) 2)
+value (1 (2 nil))
+
+case recur-to-a-variadic-arity-with-nil
+in ((fn* [n & r] (if (= n 0) r (recur (- n 1) nil))) 2 :a :b)
+value nil
+
+case recur-to-the-nearest-target
+in ((fn* [n] (loop* [m n] (if (= m 0) [n m] (recur (- m 1))))) 3)
+value [3 0]
+
+# Tail position
+
+case recur-in-an-argument
+in :ok\n
+in "é😀" (loop* [n 1] (+ 1 (recur 2)))
+refused 2:24 recur must be in tail position
+
+case recur-in-a-head
+in :ok\n
+in "é😀" (loop* [n 1] ((recur 2) 1))
+refused 2:20 recur must be in tail position
+
+case recur-in-a-test
+in :ok\n
+in "é😀" (loop* [n 1] (if (recur 2) 1 2))
+refused 2:23 recur must be in tail position
+
+case recur-in-a-do-before-the-last
+in :ok\n
+in "é😀" (loop* [n 1] (do (recur 2) 1))
+refused 2:23 recur must be in tail position
+
+case recur-in-a-body-before-the-last
+in :ok\n
+in "é😀" (loop* [n 1] (recur 2) 1)
+refused 2:19 recur must be in tail position
+
+case recur-in-a-let-init
+in :ok\n
+in "é😀" (loop* [n 1] (let* [a (recur 2)] a))
+refused 2:28 recur must be in tail position
+
+case recur-in-a-let-body-before-the-last
+in :ok\n
+in "é😀" (loop* [n 1] (let* [] (recur 2) 1))
+refused 2:28 recur must be in tail position
+
+case recur-in-a-loop-init
+in :ok\n
+in "é😀" (loop* [n 1] (loop* [a (recur 2)] a))
+refused 2:29 recur must be in tail position
+
+case recur-in-a-vector
+in :ok\n
+in "é😀" (loop* [n 1] [(recur 2)])
+refused 2:20 recur must be in tail position
+
+case recur-in-a-map
+in :ok\n
+in "é😀" (loop* [n 1] {:a (recur 2)})
+refused 2:23 recur must be in tail position
+
+case recur-in-a-set
+in :ok\n
+in "é😀" (loop* [n 1] #{(recur 2)})
+refused 2:21 recur must be in tail position
+
+case recur-in-a-throw
+in :ok\n
+in "é😀" (loop* [n 1] (throw (recur 2)))
+refused 2:26 recur must be in tail position
+
+case recur-in-a-function-body-before-the-last
+in :ok\n
+in "é😀" (fn* [n] (recur 2) 1)
+refused 2:15 recur must be in tail position
+
+case recur-in-an-if-that-is-not-in-tail-position
+in :ok\n
+in "é😀" (loop* [n 1] (+ 1 (if true (recur 2))))
+refused 2:33 recur must be in tail position
+
+# Target
+
+case recur-at-top-level
+in :ok\n
+in "é😀" (recur)
+refused 2:6 recur has no enclosing loop* or function
+
+case recur-in-a-top-level-do
+in :ok\n
+in "é😀" (do 1 (recur 1))
+refused 2:12 recur has no enclosing loop* or function
+
+case recur-in-a-top-level-let
+in :ok\n
+in "é😀" (let* [a 1] (recur 1))
+refused 2:18 recur has no enclosing loop* or function
+
+case recur-in-a-top-level-if
+in :ok\n
+in "é😀" (if true (recur))
+refused 2:15 recur has no enclosing loop* or function
+
+# Count
+
+case recur-too-few
+in :ok\n
+in "é😀" (loop* [a 1 b 2] (recur 1))
+refused 2:23 recur takes 2 arguments here, not 1
+
+case recur-too-many
+in :ok\n
+in "é😀" (loop* [a 1] (if a (recur 1 2) 3))
+refused 2:25 recur takes 1 arguments here, not 2
+
+case recur-none-expected
+in :ok\n
+in "é😀" (loop* [] (recur 1))
+refused 2:16 recur takes 0 arguments here, not 1
+
+case recur-count-of-a-function
+in :ok\n
+in "é😀" (fn* f ([a] a) ([a b] (recur 1)))
+refused 2:28 recur takes 2 arguments here, not 1
+
+case recur-count-of-a-variadic-arity
+in :ok\n
+in "é😀" (fn* [a & r] (recur 1 2 3))
+refused 2:19 recur takes 2 arguments here, not 3
+
+case recur-count-of-a-variadic-arity-without-the-rest
+in :ok\n
+in "é😀" (fn* [a & r] (recur 1))
+refused 2:19 recur takes 2 arguments here, not 1
+
+case recur-count-of-one-name-bound-twice
+in :ok\n
+in "é😀" (loop* [x 1 x 2] (recur 1))
+refused 2:23 recur takes 2 arguments here, not 1
+
+# Across try
+
+case recur-in-a-try-body
+in :ok\n
+in "é😀" (loop* [n 1] (try (recur 2) (catch :default e 1)))
+refused 2:24 recur cannot cross try
+
+case recur-in-a-catch
+in :ok\n
+in "é😀" (loop* [n 1] (try 1 (catch :default e (recur 2))))
+refused 2:44 recur cannot cross try
+
+case recur-in-a-finally
+in :ok\n
+in "é😀" (loop* [n 1] (try 1 (finally (recur 2))))
+refused 2:35 recur cannot cross try
+
+case recur-in-a-try-in-a-function
+in :ok\n
+in "é😀" (fn* [n] (try (if n (recur 2) 1)))
+refused 2:26 recur cannot cross try
+
+case loop-inside-a-try
+in (try (loop* [n 3] (if (= n 0) :done (recur (- n 1)))) (finally 1))
+value :done
+
+case function-inside-a-try
+in (try ((fn* [n] (if (= n 0) :done (recur (- n 1)))) 3))
+value :done
+
+case loop-inside-a-catch-and-a-finally
+in (try (throw (ex-info "boom" {})) (catch :default e (loop* [n 3] (if (= n 0) :done (recur (- n 1))))) (finally (loop* [n 2] (if (= n 0) (record! :end) (recur (- n 1))))))
+value :done
+log :end
+
+case try-in-a-loop
+in (loop* [n 3] (let* [m (try (- n 1) (finally (record! n)))] (if (= m 0) :done (recur m))))
+value :done
+log 3
+log 2
+log 1
+
+# Malformed loop*
+
+case loop-without-bindings
+in :ok\n
+in "é😀" (vector (loop*))
+refused 2:14 malformed loop*: expected (loop* [name init ...] body...)
+
+case loop-bindings-in-a-list
+in :ok\n
+in "é😀" (vector (loop* (a 1) 2))
+refused 2:14 malformed loop*: expected (loop* [name init ...] body...)
+
+case loop-odd-bindings
+in :ok\n
+in "é😀" (loop* [a 1 b] a)
+refused 2:13 malformed loop*: bindings need an even number of forms
+
+case loop-qualified-name
+in :ok\n
+in "é😀" (loop* [a/b 1] 2)
+refused 2:14 malformed loop*: a binding name must be a symbol without namespace
+
+case loop-destructuring
+in :ok\n
+in "é😀" (loop* [a 1 [b c] a] 2)
+refused 2:18 malformed loop*: a binding name must be a symbol without namespace
+
+case loop-number-as-a-name
+in :ok\n
+in "é😀" (vector (loop* [1 2] 3))
+refused 2:14 malformed loop*: a binding name must be a symbol without namespace

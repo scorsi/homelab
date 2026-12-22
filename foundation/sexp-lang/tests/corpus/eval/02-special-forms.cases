@@ -1,0 +1,372 @@
+# quote, if, do, let*, throw: valid shapes, malformed shapes, reserved names (spec §2, §7, §8).
+# loop* and recur: 05-loop-recur. fn*: 04-functions. def: 03-def. try: 07-errors.
+# Format and test natives: README.md.
+
+# quote
+
+case quote-symbol
+in 'nope
+value nope
+
+case quote-long-form
+in (quote (a b/c [d]))
+value (a b/c [d])
+
+case quote-list-of-special-forms
+in '(if def)
+value (if def)
+
+case quote-collections
+in '{b (f x) a #{z y}}
+value {a #{y z} b (f x)}
+
+case quote-of-quote
+in ''x
+value (quote x)
+
+case quote-empty-list
+in '()
+value ()
+
+case quote-number
+in '1
+value 1
+
+case quote-evaluates-nothing
+in '[(record! 1)]
+value [(record! 1)]
+
+case quote-inside-a-literal
+in [1 'a]
+value [1 a]
+
+case quote-without-a-form
+in :ok\n
+in "é😀" (quote)
+refused 2:6 malformed quote: expected (quote form)
+
+case quote-with-two-forms
+in :ok\n
+in "é😀" (vector (quote a b))
+refused 2:14 malformed quote: expected (quote form)
+
+# if: nil and false are false, everything else is true.
+
+case if-true
+in (if true 1 2)
+value 1
+
+case if-false
+in (if false 1 2)
+value 2
+
+case if-nil
+in (if nil 1 2)
+value 2
+
+case if-false-without-else
+in (if false 1)
+value nil
+
+case if-nil-without-else
+in (if nil 1)
+value nil
+
+case if-true-without-else
+in (if true 1)
+value 1
+
+case if-true-values
+in [(if 0 :t :f) (if 0.0 :t :f) (if ##NaN :t :f) (if "" :t :f) (if () :t :f) (if [] :t :f) (if {} :t :f) (if #{} :t :f) (if :nil :t :f) (if 'nope :t :f) (if + :t :f) (if (ex-info "m" {}) :t :f)]
+value [:t :t :t :t :t :t :t :t :t :t :t :t]
+
+case if-evaluates-one-branch
+in [(if (record! true) (record! 1) (record! 2)) (if (record! nil) (record! 3) (record! 4))]
+value [1 4]
+log true
+log 1
+log nil
+log 4
+
+case if-with-nothing
+in :ok\n
+in "é😀" (vector (if))
+refused 2:14 malformed if: expected (if test then) or (if test then else)
+
+case if-with-a-test-only
+in :ok\n
+in "é😀" (vector (if true))
+refused 2:14 malformed if: expected (if test then) or (if test then else)
+
+case if-with-four-forms
+in :ok\n
+in "é😀" (vector (if true 1 2 3))
+refused 2:14 malformed if: expected (if test then) or (if test then else)
+
+# do. At top level it is a sequence of top-level forms: see 03-def and 10-analysis.
+
+case do-empty
+in (do)
+value nil
+
+case do-empty-nested
+in [(do)]
+value [nil]
+
+case do-value-of-the-last
+in [(do (record! 1) (record! 2) (record! 3))]
+value [3]
+log 1
+log 2
+log 3
+
+# let*
+
+case let-one-binding
+in (let* [a 1] a)
+value 1
+
+case let-no-binding
+in (let* [] 7)
+value 7
+
+case let-empty-body
+in (let* [])
+value nil
+
+case let-empty-body-evaluates-inits
+in (let* [a (record! 1)])
+value nil
+log 1
+
+case let-sequential
+in (let* [a 1 b (+ a 1) c (+ a b)] [a b c])
+value [1 2 3]
+
+case let-rebinds-one-name
+in (let* [a 1 a (+ a 1) a (* a 10)] a)
+value 20
+
+case let-nested-shadowing
+in (let* [a 1] [(let* [a 2] a) a])
+value [2 1]
+
+case let-init-sees-the-outer-binding
+in (let* [a 1] (let* [a (+ a 1)] a))
+value 2
+
+case let-body-is-a-do
+in (let* [a (record! 1)] (record! 2) (record! a))
+value 1
+log 1
+log 2
+log 1
+
+case let-shadows-a-definition
+in (def a 1) [(let* [a 2] a) a]
+value [2 1]
+
+case let-shadows-a-referred-name
+in (let* [+ -] (+ 3 1))
+value 2
+
+case let-out-of-scope
+in :ok\n
+in "é😀" (vector (let* [a 1] a) a)
+refused 2:29 unresolved symbol: a
+
+case let-init-does-not-see-itself
+in :ok\n
+in "é😀" (let* [a a] 1)
+refused 2:15 unresolved symbol: a
+
+case let-init-does-not-see-a-later-name
+in :ok\n
+in "é😀" (let* [a b b 1] 1)
+refused 2:15 unresolved symbol: b
+
+case let-without-bindings
+in :ok\n
+in "é😀" (vector (let*))
+refused 2:14 malformed let*: expected (let* [name init ...] body...)
+
+case let-bindings-in-a-list
+in :ok\n
+in "é😀" (vector (let* (a 1) 2))
+refused 2:14 malformed let*: expected (let* [name init ...] body...)
+
+case let-bindings-missing
+in :ok\n
+in "é😀" (let* 1 2)
+refused 2:6 malformed let*: expected (let* [name init ...] body...)
+
+case let-odd-bindings
+in :ok\n
+in "é😀" (let* [a 1 b] a)
+refused 2:12 malformed let*: bindings need an even number of forms
+
+case let-single-name
+in :ok\n
+in "é😀" (let* [a] a)
+refused 2:12 malformed let*: bindings need an even number of forms
+
+case let-qualified-name
+in :ok\n
+in "é😀" (let* [a 1 b/c 2] a)
+refused 2:17 malformed let*: a binding name must be a symbol without namespace
+
+case let-vector-destructuring
+in :ok\n
+in "é😀" (let* [[a b] [1 2]] 3)
+refused 2:13 malformed let*: a binding name must be a symbol without namespace
+
+case let-map-destructuring
+in :ok\n
+in "é😀" (let* [{:keys [a]} {:a 1}] 3)
+refused 2:13 malformed let*: a binding name must be a symbol without namespace
+
+case let-list-as-a-name
+in :ok\n
+in "é😀" (let* [(a) 1] 3)
+refused 2:13 malformed let*: a binding name must be a symbol without namespace
+
+# A number, string, keyword, boolean or nil carries no location: the refusal is at the special form (A1).
+
+case let-number-as-a-name
+in :ok\n
+in "é😀" (vector (let* [1 2] 3))
+refused 2:14 malformed let*: a binding name must be a symbol without namespace
+
+case let-string-as-a-name
+in :ok\n
+in "é😀" (vector (let* [a 1 "b" 2] 3))
+refused 2:14 malformed let*: a binding name must be a symbol without namespace
+
+case let-keyword-as-a-name
+in :ok\n
+in "é😀" (vector (let* [:a 2] 3))
+refused 2:14 malformed let*: a binding name must be a symbol without namespace
+
+case let-boolean-as-a-name
+in :ok\n
+in "é😀" (vector (let* [true 2] 3))
+refused 2:14 malformed let*: a binding name must be a symbol without namespace
+
+case let-nil-as-a-name
+in :ok\n
+in "é😀" (let* [a (let* [nil 2] 3)] a)
+refused 2:15 malformed let*: a binding name must be a symbol without namespace
+
+# Reserved names, one per binding position. eval_test.ml checks every name in every position.
+
+case reserved-def
+in :ok\n
+in "é😀" (def if 1)
+refused 2:11 if is a special form and cannot be defined or bound
+
+case reserved-declaration
+in :ok\n
+in "é😀" (def finally)
+refused 2:11 finally is a special form and cannot be defined or bound
+
+case reserved-let
+in :ok\n
+in "é😀" (let* [a 1 do 2] a)
+refused 2:17 do is a special form and cannot be defined or bound
+
+case reserved-loop
+in :ok\n
+in "é😀" (loop* [recur 2] 1)
+refused 2:14 recur is a special form and cannot be defined or bound
+
+case reserved-parameter
+in :ok\n
+in "é😀" (fn* [a def] a)
+refused 2:14 def is a special form and cannot be defined or bound
+
+case reserved-rest-parameter
+in :ok\n
+in "é😀" (fn* [a & quote] a)
+refused 2:16 quote is a special form and cannot be defined or bound
+
+case reserved-function-name
+in :ok\n
+in "é😀" (fn* try [a] a)
+refused 2:11 try is a special form and cannot be defined or bound
+
+case reserved-catch-name
+in :ok\n
+in "é😀" (try 1 (catch :user throw 2))
+refused 2:26 throw is a special form and cannot be defined or bound
+
+case reserved-ns
+in :ok\n
+in "é😀" (let* [ns 1] 2)
+refused 2:13 ns is a special form and cannot be defined or bound
+
+case names-close-to-special-forms
+in (let* [let 1 fn 2 loop 3 if* 4 default 5] [let fn loop if* default])
+value [1 2 3 4 5]
+
+# A special form name is not a value (B1). eval_test.ml checks every name.
+
+case special-name-alone
+in :ok\n
+in "é😀" if
+refused 2:6 if is a special form and cannot be used as a value
+
+case special-name-as-an-argument
+in :ok\n
+in "é😀" (vector 1 do)
+refused 2:16 do is a special form and cannot be used as a value
+
+case special-name-as-an-init
+in :ok\n
+in "é😀" (let* [a fn*] a)
+refused 2:15 fn* is a special form and cannot be used as a value
+
+case special-name-as-a-def-init
+in :ok\n
+in "é😀" (def a quote)
+refused 2:13 quote is a special form and cannot be used as a value
+
+case special-name-in-a-literal
+in :ok\n
+in "é😀" {:a [ns]}
+refused 2:11 ns is a special form and cannot be used as a value
+
+case special-name-as-a-test
+in :ok\n
+in "é😀" (if recur 1 2)
+refused 2:10 recur is a special form and cannot be used as a value
+
+case special-name-catch-in-a-try
+in :ok\n
+in "é😀" (try catch)
+refused 2:11 catch is a special form and cannot be used as a value
+
+case special-name-finally-in-a-try
+in :ok\n
+in "é😀" (try 1 finally)
+refused 2:13 finally is a special form and cannot be used as a value
+
+case special-name-as-the-head-of-a-head
+in :ok\n
+in "é😀" ((do let*) 1)
+refused 2:11 let* is a special form and cannot be used as a value
+
+case special-name-quoted
+in ['if 'ns '(catch finally)]
+value [if ns (catch finally)]
+
+# throw: other cases in 07-errors.
+
+case throw-without-an-error
+in :ok\n
+in "é😀" (vector (throw))
+refused 2:14 malformed throw: expected (throw error)
+
+case throw-with-two-forms
+in :ok\n
+in "é😀" (vector (throw (ex-info "boom" {}) 1))
+refused 2:14 malformed throw: expected (throw error)
