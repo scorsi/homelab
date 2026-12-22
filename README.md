@@ -12,17 +12,20 @@ service exists. Naming, ownership and lifecycle rules are set by
 |---|---|---|---|
 | [HOMELAB-ADR-0001](./HOMELAB-ADR-0001-architecture-decision-records.md) | Architecture decision records | accepted | structural |
 | [HOMELAB-ADR-0002](./HOMELAB-ADR-0002-vision-scope-and-non-goals.md) | Vision, scope and non-goals | accepted | structural |
-| [HOMELAB-ADR-0003](./HOMELAB-ADR-0003-project-model-identity-and-visibility.md) | Project model, naming, identity and visibility | accepted | structural |
-| [HOMELAB-ADR-0004](./HOMELAB-ADR-0004-repository-layout.md) | Repository layout — layer, project | accepted | structural |
-| [HOMELAB-ADR-0005](./HOMELAB-ADR-0005-languages-and-toolchains.md) | Languages, toolchains and cross-language interfaces | accepted | structural |
+| [HOMELAB-ADR-0003](./HOMELAB-ADR-0003-project-model-identity-and-visibility.md) | Project model, naming, identity and visibility (revised 2026-12-21, pending the owner's review) | accepted | structural |
+| [HOMELAB-ADR-0004](./HOMELAB-ADR-0004-repository-layout.md) | Repository layout — layer, project (revised 2026-12-21, pending the owner's review) | accepted | structural |
+| [HOMELAB-ADR-0005](./HOMELAB-ADR-0005-languages-and-toolchains.md) | Languages, toolchains and cross-language interfaces (revised 2026-12-21, pending the owner's review) | accepted | structural |
 | [HOMELAB-ADR-0006](./HOMELAB-ADR-0006-bootstrap.md) | Bootstrap of the repository and offline recovery | accepted | structural |
 | [HOMELAB-ADR-0007](./HOMELAB-ADR-0007-secrets-principles.md) | Secrets — principles | accepted | structural |
 | [HOMELAB-ADR-0008](./HOMELAB-ADR-0008-definition-of-done.md) | Definition of Done for milestones | accepted | structural |
 | [HOMELAB-ADR-0009](./HOMELAB-ADR-0009-third-party-source-dependencies.md) | Third-party source dependencies | accepted | structural |
+| [HOMELAB-ADR-0010](./HOMELAB-ADR-0010-imports-and-artifact-dependencies.md) | Imports, declaration files and artifact dependencies | accepted | structural |
 | [CONTENT-ADDRESSED-STORE-ADR-0001](./CONTENT-ADDRESSED-STORE-ADR-0001-object-model.md) | Object model, identity and canonical encoding | accepted | architectural |
 | [CONTENT-ADDRESSED-STORE-ADR-0002](./CONTENT-ADDRESSED-STORE-ADR-0002-durability-and-integrity.md) | On-disk instance, durability and integrity | accepted | architectural |
 | [CONTENT-ADDRESSED-STORE-ADR-0003](./CONTENT-ADDRESSED-STORE-ADR-0003-c-abi.md) | C ABI for non-Rust consumers | accepted | architectural |
-| [BUILD-ADR-0001](./BUILD-ADR-0001-build-language-and-evaluation.md) | Build declarations and restricted evaluation | accepted | architectural |
+| [SEXP-LANG-ADR-0001](./SEXP-LANG-ADR-0001-syntax-semantics-and-evaluation.md) | Common language: syntax, semantics and evaluation | accepted | architectural |
+| [SEXP-LANG-ADR-0002](./SEXP-LANG-ADR-0002-modules-libraries-and-host-interface.md) | Common language: modules, standard library and host interface | accepted | architectural |
+| [BUILD-ADR-0001](./BUILD-ADR-0001-build-language-and-evaluation.md) | Build files in the common language (revised 2026-12-21, pending the owner's review) | accepted | architectural |
 | [BUILD-ADR-0002](./BUILD-ADR-0002-planning-and-result-reuse.md) | Plan actions and validate result reuse | accepted | architectural |
 | [BUILD-ADR-0003](./BUILD-ADR-0003-action-execution.md) | Execute actions inside the build engine | accepted | architectural |
 
@@ -56,3 +59,5 @@ Decisions too small for an ADR. Each entry records its date, owner and source.
 | 2026-12-15 | BUILD | OCaml targets select their sources with paths or globs, like Rust targets. The module names of a toolchain's standard library are declared once with that toolchain, not in each target. | Owner, 2026-12-15 |
 | 2026-12-15 | HOMELAB | Until the build engine has an external source root, no third-party source enters the build: the upstream BLAKE3 crate and its dependencies, `rustix`, `proptest`, `qcheck-core`, `cmdliner`, Menhir and Zarith are deferred. Outcomes and reasons are recorded in `third-party/README.md` on `main`. | Owner, 2026-12-15 |
 | 2026-12-15 | BUILD | A rule determines the toolchain it uses, and the target platform comes from that toolchain's declaration: build files name neither. Platforms and variants get their own study. | Owner, 2026-12-15 |
+| 2026-12-21 | HOMELAB | While the project is at its foundations, accepted ADRs may be revised in place instead of superseded, as an exception to the immutability rule of [HOMELAB-ADR-0001](./HOMELAB-ADR-0001-architecture-decision-records.md). Each revision stays flagged in the index until the owner reviews it. | Owner, 2026-12-21 |
+| 2026-12-21 | BUILD | Build files start with `(ns build {…} (:require …))` and carry no version, which replaces the 2026-12-14 entry on a first form naming the dialect and its version. The reader and evaluator move from `build-lang` to `foundation/sexp-lang`; `build-lang` keeps the build vocabulary. See [BUILD-ADR-0001](./BUILD-ADR-0001-build-language-and-evaluation.md). | Owner, 2026-12-21 |

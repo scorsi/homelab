@@ -8,7 +8,7 @@ created: 2026-12-09
 accepted: 2026-12-09
 supersedes: []
 superseded-by:
-related: [HOMELAB-ADR-0004]
+related: [HOMELAB-ADR-0004, HOMELAB-ADR-0010, SEXP-LANG-ADR-0002]
 ---
 
 # HOMELAB-ADR-0003 — Project model, naming, identity and visibility
@@ -43,12 +43,16 @@ contract, and must never be widened or narrowed silently.
 - **Identity**: a project is identified by its logical name, not its path.
   - A reference to another project names a target that project exports, as `PROJECT:TARGET`.
     Inside a project, targets are referenced directly.
+  - A namespace of the common language starts with its project's name: `PROJECT.a.b` is the file
+    `a/b.sexp` in that project's directory, by convention, with nothing to declare.
   - Names resolve from an index built from the declarations in the snapshot. There is no registry
     service and no committed generated file.
 - **Exports and visibility**: a target that other projects may consume is exported by its own
   project, under its own name, with an explicit visibility: `product` (members of the same product)
   or `public`. An export without a visibility is invalid.
   - A target that is not exported is private to its project.
+  - A namespace that other projects may require states the same visibility in the attribute map of
+    its `ns` form; without one, it is private to its project.
   - Visibility is checked on the dependencies actually resolved, features and transitively
     forwarded artifacts included.
 

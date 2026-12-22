@@ -33,14 +33,14 @@ Layers, from lowest to highest:
 
 | Layer | Responsibility |
 |---|---|
-| `foundation/` | Base libraries everything builds on, design included. |
-| `system/` | What turns sources into a running host and rebuilds it, whoever invokes it: build language and engine, packages, images, generations, local stores, local workload runtime, sandboxing. |
+| `foundation/` | Base libraries everything builds on, design included, such as the store and the common language's core and standard library. |
+| `system/` | What turns sources into a running host and rebuilds it, whoever invokes it: build vocabulary and engine, packages, images, generations, local stores, local workload runtime, sandboxing. |
 | `infrastructure/` | The operational layer above the OS: network, certificates, secrets, backup, observability, orchestration, transfers. |
 | `applications/` | What people use directly: development tools (VCS, forge, editor) and personal applications (productivity, media). |
 
 - **Dependency rule**: a project depends only on projects of its own layer or of lower layers, both for
-  code and at run time. A few exceptions are expected. Each one is named and justified in the ADR of
-  the project that needs it.
+  code and at run time. Imports read while evaluating declarations follow HOMELAB-ADR-0010. A few
+  exceptions are expected. Each one is named and justified in the ADR of the project that needs it.
 - **Rebuild rule**: being built by a tool is not a dependency on it, but no project outside
   `foundation/` and `system/` is needed to rebuild them. No exception applies to this rule.
 - **Third-party packages**: `packages/<name>/` holds the recipes of software from outside the
