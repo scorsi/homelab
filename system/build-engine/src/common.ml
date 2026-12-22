@@ -33,7 +33,10 @@ let write fd data =
     end
   in loop 0
 let new_file name bytes =
-  with_fd name [Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL] 0o600 (fun fd -> write fd bytes)
+  with_fd name [Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL] 0o600 (fun fd ->
+      try write fd bytes with cause ->
+        (try Unix.unlink name with Unix.Unix_error _ -> ());
+        raise cause)
 let mkdir name =
   try Unix.mkdir name 0o700; true
   with Unix.Unix_error (Unix.EEXIST, _, _) when (Unix.lstat name).st_kind = Unix.S_DIR -> false
