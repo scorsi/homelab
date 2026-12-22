@@ -802,7 +802,9 @@ A host native may raise its own categories, namespaced by the host (`:build/…`
   that come from macro expansions.
 - A frame is labelled with the function's name, `fn` without one. Its site is the call form; it
   is absent for a call made by a native through `Sexp_eval.apply`.
-- A tail call replaces the frame of its caller. A call that fails before entering its function
+- A tail call to a function written in the language replaces the frame of its caller. A tail
+  call to a native keeps it: the native's frame goes above its caller's, so that the trace of an
+  error raised by a native tells who called it. A call that fails before entering its function
   (`:not-callable`, `:arity`) adds no frame and, in tail position, has not replaced its caller's
   frame.
 
@@ -835,7 +837,8 @@ A host native may raise its own categories, namespaced by the host (`:build/…`
   binding's init, a test, an item of a collection literal, a `try` body, clause or `finally`, or a
   body form that is not the last adds one level while it runs.
 - A form in tail position (the last form of a function body, of `do`, `let*` or `loop*`, and the
-  branches of an `if` in tail position) adds none, and a tail call replaces its caller.
+  branches of an `if` in tail position) adds none, and a tail call replaces its caller (a native in tail position returns before
+  its caller's level is given back, so it uses no more than a call elsewhere).
 - Analysis also counts one level per nested form, and each expansion in progress counts one.
   Building a syntax-quote template counts one level per nested collection of the template.
 - Building the trace of an error counts against the time and memory limits.

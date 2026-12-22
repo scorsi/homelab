@@ -213,7 +213,7 @@ in (def f (fn* f [x] (/ x 0)))\n
 in (+ 1 (f 1))
 error :arithmetic division by zero
 at 1:19
-trace /@1:19
+trace /@1:19 f@2:6
 
 case ex-trace-of-a-native-error
 in (def f (fn* f [x] (+ 1 (/ x 0))))\n
@@ -339,3 +339,11 @@ case metadata-on-a-recur
 in :ok\n
 in "é😀" ^:k (recur)
 refused 2:10 recur has no enclosing loop* or function
+
+case trace-native-in-tail-position-of-a-tail-called-function
+in (def f (fn* f [x] (/ x 0)))\n
+in (def g (fn* g [x] (f x)))\n
+in (+ 1 (g 1))
+error :arithmetic division by zero
+at 1:19
+trace /@1:19 f@2:19

@@ -260,7 +260,7 @@ in (def g (fn* g [h] (apply h [1])))\n
 in (+ 1 (g f))
 error :user boom
 at 1:19
-trace f@- apply@2:19
+trace f@- apply@2:19 g@3:6
 
 case apply-a-closure-that-tail-calls
 in (def f (fn* f [x] (throw (ex-info "boom" {}))))\n
@@ -300,7 +300,7 @@ in (def g (fn* g [] (apply / [1 0])))\n
 in (+ 1 (g))
 error :arithmetic division by zero
 at 1:18
-trace /@- apply@1:18
+trace /@- apply@1:18 g@2:6
 
 case apply-a-native-that-lets-an-exception-escape
 in (+ 1 (apply escape-not-orderable [##NaN]))
