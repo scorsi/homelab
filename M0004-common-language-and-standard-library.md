@@ -1,12 +1,12 @@
 ---
 id: M0004
 title: The common language and its standard library
-status: opened
+status: closed
 products: [SEXP-LANG]
 adrs: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0006, HOMELAB-ADR-0008, HOMELAB-ADR-0010, SEXP-LANG-ADR-0001, SEXP-LANG-ADR-0002]
 created: 2026-12-19
 opened: 2026-12-22
-closed:
+closed: 2026-12-22
 reference-revision:
 ---
 
