@@ -1,0 +1,3372 @@
+# Kernel: numbers
+# Format and conventions: README.md. Expectations are derived from the specification only.
+
+case plus-none
+in (def result (+))
+value 0
+
+case plus-one
+in (def result (+ 5))
+value 5
+
+case plus-many
+in (def result (+ 1 2 3 4))
+value 10
+
+case plus-ratios-integral
+in (def result (+ 1/3 2/3))
+value 1
+
+case plus-ratio-reduced
+in (def result (+ 1/6 1/3))
+value 1/2
+
+case plus-mixed
+in (def result (+ 1 2.0))
+value 3.0
+
+case plus-ratio-double
+in (def result (+ 1/2 0.25))
+value 0.75
+
+case plus-overflow-int63
+in (def result (+ 4611686018427387903 1))
+value 4611686018427387904
+
+case plus-overflow-int64
+in (def result (+ 9223372036854775807 1))
+value 9223372036854775808
+
+case plus-nearest-double-tie-down
+in (def result (+ 9007199254740993 0.0))
+value 9007199254740992.0
+
+case plus-nearest-double-tie-up
+in (def result (+ 9007199254740995 0.0))
+value 9007199254740996.0
+
+case plus-exact-beyond-doubles
+in (def result (+ 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 0.0))
+value ##Inf
+
+case plus-nan
+in (def result (+ 1 ##NaN))
+value ##NaN
+
+case plus-infinities
+in (def result (+ ##Inf ##-Inf))
+value ##NaN
+
+case times-none
+in (def result (*))
+value 1
+
+case times-one
+in (def result (* 5))
+value 5
+
+case times-many
+in (def result (* 2 3 4))
+value 24
+
+case times-ratio-integral
+in (def result (* 2/3 3/2))
+value 1
+
+case times-double
+in (def result (* 2 1.5))
+value 3.0
+
+case times-big
+in (def result (* 99999999999999999999 99999999999999999999))
+value 9999999999999999999800000000000000000001
+
+case times-zero-double
+in (def result (* 0 1.5))
+value 0.0
+
+case times-zero-inf
+in (def result (* 0 ##Inf))
+value ##NaN
+
+case plus-result-type
+in (def result (type (+ 1 1.0)))
+value :double
+
+case plus-arg1-nil
+in (def result (+ nil))
+error :type +: argument 1: expected a number, got nil
+at 2:13
+
+case plus-arg1-boolean
+in (def result (+ true))
+error :type +: argument 1: expected a number, got boolean
+at 2:13
+
+case plus-arg1-string
+in (def result (+ "s"))
+error :type +: argument 1: expected a number, got string
+at 2:13
+
+case plus-arg1-keyword
+in (def result (+ :k))
+error :type +: argument 1: expected a number, got keyword
+at 2:13
+
+case plus-arg1-symbol
+in (def result (+ (quote s)))
+error :type +: argument 1: expected a number, got symbol
+at 2:13
+
+case plus-arg1-list
+in (def result (+ (quote (1))))
+error :type +: argument 1: expected a number, got list
+at 2:13
+
+case plus-arg1-vector
+in (def result (+ [1]))
+error :type +: argument 1: expected a number, got vector
+at 2:13
+
+case plus-arg1-map
+in (def result (+ {}))
+error :type +: argument 1: expected a number, got map
+at 2:13
+
+case plus-arg1-set
+in (def result (+ #{}))
+error :type +: argument 1: expected a number, got set
+at 2:13
+
+case plus-arg1-function
+in (def result (+ (fn* [] 1)))
+error :type +: argument 1: expected a number, got function
+at 2:13
+
+case plus-arg1-error
+in (def result (+ (ex-info "m" {})))
+error :type +: argument 1: expected a number, got error
+at 2:13
+
+case plus-second-arg2-nil
+in (def result (+ 1 nil))
+error :type +: argument 2: expected a number, got nil
+at 2:13
+
+case plus-second-arg2-boolean
+in (def result (+ 1 true))
+error :type +: argument 2: expected a number, got boolean
+at 2:13
+
+case plus-second-arg2-string
+in (def result (+ 1 "s"))
+error :type +: argument 2: expected a number, got string
+at 2:13
+
+case plus-second-arg2-keyword
+in (def result (+ 1 :k))
+error :type +: argument 2: expected a number, got keyword
+at 2:13
+
+case plus-second-arg2-symbol
+in (def result (+ 1 (quote s)))
+error :type +: argument 2: expected a number, got symbol
+at 2:13
+
+case plus-second-arg2-list
+in (def result (+ 1 (quote (1))))
+error :type +: argument 2: expected a number, got list
+at 2:13
+
+case plus-second-arg2-vector
+in (def result (+ 1 [1]))
+error :type +: argument 2: expected a number, got vector
+at 2:13
+
+case plus-second-arg2-map
+in (def result (+ 1 {}))
+error :type +: argument 2: expected a number, got map
+at 2:13
+
+case plus-second-arg2-set
+in (def result (+ 1 #{}))
+error :type +: argument 2: expected a number, got set
+at 2:13
+
+case plus-second-arg2-function
+in (def result (+ 1 (fn* [] 1)))
+error :type +: argument 2: expected a number, got function
+at 2:13
+
+case plus-second-arg2-error
+in (def result (+ 1 (ex-info "m" {})))
+error :type +: argument 2: expected a number, got error
+at 2:13
+
+case times-arg1-nil
+in (def result (* nil))
+error :type *: argument 1: expected a number, got nil
+at 2:13
+
+case times-arg1-boolean
+in (def result (* true))
+error :type *: argument 1: expected a number, got boolean
+at 2:13
+
+case times-arg1-string
+in (def result (* "s"))
+error :type *: argument 1: expected a number, got string
+at 2:13
+
+case times-arg1-keyword
+in (def result (* :k))
+error :type *: argument 1: expected a number, got keyword
+at 2:13
+
+case times-arg1-symbol
+in (def result (* (quote s)))
+error :type *: argument 1: expected a number, got symbol
+at 2:13
+
+case times-arg1-list
+in (def result (* (quote (1))))
+error :type *: argument 1: expected a number, got list
+at 2:13
+
+case times-arg1-vector
+in (def result (* [1]))
+error :type *: argument 1: expected a number, got vector
+at 2:13
+
+case times-arg1-map
+in (def result (* {}))
+error :type *: argument 1: expected a number, got map
+at 2:13
+
+case times-arg1-set
+in (def result (* #{}))
+error :type *: argument 1: expected a number, got set
+at 2:13
+
+case times-arg1-function
+in (def result (* (fn* [] 1)))
+error :type *: argument 1: expected a number, got function
+at 2:13
+
+case times-arg1-error
+in (def result (* (ex-info "m" {})))
+error :type *: argument 1: expected a number, got error
+at 2:13
+
+case plus-first-offender
+in (def result (+ 1 "a" :k))
+error :type +: argument 2: expected a number, got string
+at 2:13
+
+case times-third-offender
+in (def result (* 1 2 nil))
+error :type *: argument 3: expected a number, got nil
+at 2:13
+
+case minus-arity-below
+in (def result (-))
+error :arity wrong number of arguments (0) passed to -
+at 2:13
+
+case divide-arity-below
+in (def result (/))
+error :arity wrong number of arguments (0) passed to /
+at 2:13
+
+case minus-negate
+in (def result (- 5))
+value -5
+
+case minus-negate-negative
+in (def result (- -5))
+value 5
+
+case minus-negate-zero
+in (def result (- 0))
+value 0
+
+case minus-negate-ratio
+in (def result (- 1/2))
+value -1/2
+
+case minus-negate-double-zero
+in (def result (- 0.0))
+value -0.0
+
+case minus-negate-neg-zero
+in (def result (- -0.0))
+value 0.0
+
+case minus-negate-int64-min
+in (def result (- -9223372036854775808))
+value 9223372036854775808
+
+case minus-two
+in (def result (- 10 3))
+value 7
+
+case minus-left-to-right
+in (def result (- 10 1 2))
+value 7
+
+case minus-double
+in (def result (- 3 0.5))
+value 2.5
+
+case minus-ratio-integral
+in (def result (- 3/2 1/2))
+value 1
+
+case divide-reciprocal
+in (def result (/ 4))
+value 1/4
+
+case divide-reciprocal-ratio
+in (def result (/ 1/4))
+value 4
+
+case divide-reciprocal-negative
+in (def result (/ -2))
+value -1/2
+
+case divide-reciprocal-double
+in (def result (/ 4.0))
+value 0.25
+
+case divide-reciprocal-zero-double
+in (def result (/ 0.0))
+value ##Inf
+
+case divide-reciprocal-neg-zero
+in (def result (/ -0.0))
+value ##-Inf
+
+case divide-integral
+in (def result (/ 6 3))
+value 2
+
+case divide-ratio
+in (def result (/ 6 4))
+value 3/2
+
+case divide-negative
+in (def result (/ 3 -6))
+value -1/2
+
+case divide-left-to-right
+in (def result (/ 12 2 3))
+value 2
+
+case divide-zero-dividend
+in (def result (/ 0 5))
+value 0
+
+case divide-double-by-exact-zero
+in (def result (/ 1.0 0))
+value ##Inf
+
+case divide-negative-double-by-exact-zero
+in (def result (/ -1.0 0))
+value ##-Inf
+
+case divide-exact-by-double-zero
+in (def result (/ 1 0.0))
+value ##Inf
+
+case divide-exact-by-neg-zero
+in (def result (/ 1 -0.0))
+value ##-Inf
+
+case divide-double-zeros
+in (def result (/ 0.0 0.0))
+value ##NaN
+
+case divide-reciprocal-zero
+in (def result (/ 0))
+error :arithmetic division by zero
+at 2:13
+
+case divide-by-zero
+in (def result (/ 1 0))
+error :arithmetic division by zero
+at 2:13
+
+case divide-zero-by-zero
+in (def result (/ 0 0))
+error :arithmetic division by zero
+at 2:13
+
+case divide-ratio-by-zero
+in (def result (/ 1/2 0))
+error :arithmetic division by zero
+at 2:13
+
+case divide-later-zero
+in (def result (/ 1 2 0))
+error :arithmetic division by zero
+at 2:13
+
+case divide-big-by-zero
+in (def result (/ 100000000000000000000 0))
+error :arithmetic division by zero
+at 2:13
+
+case minus-arg1-nil
+in (def result (- nil))
+error :type -: argument 1: expected a number, got nil
+at 2:13
+
+case minus-arg1-boolean
+in (def result (- true))
+error :type -: argument 1: expected a number, got boolean
+at 2:13
+
+case minus-arg1-string
+in (def result (- "s"))
+error :type -: argument 1: expected a number, got string
+at 2:13
+
+case minus-arg1-keyword
+in (def result (- :k))
+error :type -: argument 1: expected a number, got keyword
+at 2:13
+
+case minus-arg1-symbol
+in (def result (- (quote s)))
+error :type -: argument 1: expected a number, got symbol
+at 2:13
+
+case minus-arg1-list
+in (def result (- (quote (1))))
+error :type -: argument 1: expected a number, got list
+at 2:13
+
+case minus-arg1-vector
+in (def result (- [1]))
+error :type -: argument 1: expected a number, got vector
+at 2:13
+
+case minus-arg1-map
+in (def result (- {}))
+error :type -: argument 1: expected a number, got map
+at 2:13
+
+case minus-arg1-set
+in (def result (- #{}))
+error :type -: argument 1: expected a number, got set
+at 2:13
+
+case minus-arg1-function
+in (def result (- (fn* [] 1)))
+error :type -: argument 1: expected a number, got function
+at 2:13
+
+case minus-arg1-error
+in (def result (- (ex-info "m" {})))
+error :type -: argument 1: expected a number, got error
+at 2:13
+
+case minus-second-arg2-nil
+in (def result (- 1 nil))
+error :type -: argument 2: expected a number, got nil
+at 2:13
+
+case minus-second-arg2-boolean
+in (def result (- 1 true))
+error :type -: argument 2: expected a number, got boolean
+at 2:13
+
+case minus-second-arg2-string
+in (def result (- 1 "s"))
+error :type -: argument 2: expected a number, got string
+at 2:13
+
+case minus-second-arg2-keyword
+in (def result (- 1 :k))
+error :type -: argument 2: expected a number, got keyword
+at 2:13
+
+case minus-second-arg2-symbol
+in (def result (- 1 (quote s)))
+error :type -: argument 2: expected a number, got symbol
+at 2:13
+
+case minus-second-arg2-list
+in (def result (- 1 (quote (1))))
+error :type -: argument 2: expected a number, got list
+at 2:13
+
+case minus-second-arg2-vector
+in (def result (- 1 [1]))
+error :type -: argument 2: expected a number, got vector
+at 2:13
+
+case minus-second-arg2-map
+in (def result (- 1 {}))
+error :type -: argument 2: expected a number, got map
+at 2:13
+
+case minus-second-arg2-set
+in (def result (- 1 #{}))
+error :type -: argument 2: expected a number, got set
+at 2:13
+
+case minus-second-arg2-function
+in (def result (- 1 (fn* [] 1)))
+error :type -: argument 2: expected a number, got function
+at 2:13
+
+case minus-second-arg2-error
+in (def result (- 1 (ex-info "m" {})))
+error :type -: argument 2: expected a number, got error
+at 2:13
+
+case divide-arg1-nil
+in (def result (/ nil))
+error :type /: argument 1: expected a number, got nil
+at 2:13
+
+case divide-arg1-boolean
+in (def result (/ true))
+error :type /: argument 1: expected a number, got boolean
+at 2:13
+
+case divide-arg1-string
+in (def result (/ "s"))
+error :type /: argument 1: expected a number, got string
+at 2:13
+
+case divide-arg1-keyword
+in (def result (/ :k))
+error :type /: argument 1: expected a number, got keyword
+at 2:13
+
+case divide-arg1-symbol
+in (def result (/ (quote s)))
+error :type /: argument 1: expected a number, got symbol
+at 2:13
+
+case divide-arg1-list
+in (def result (/ (quote (1))))
+error :type /: argument 1: expected a number, got list
+at 2:13
+
+case divide-arg1-vector
+in (def result (/ [1]))
+error :type /: argument 1: expected a number, got vector
+at 2:13
+
+case divide-arg1-map
+in (def result (/ {}))
+error :type /: argument 1: expected a number, got map
+at 2:13
+
+case divide-arg1-set
+in (def result (/ #{}))
+error :type /: argument 1: expected a number, got set
+at 2:13
+
+case divide-arg1-function
+in (def result (/ (fn* [] 1)))
+error :type /: argument 1: expected a number, got function
+at 2:13
+
+case divide-arg1-error
+in (def result (/ (ex-info "m" {})))
+error :type /: argument 1: expected a number, got error
+at 2:13
+
+case divide-second-arg2-nil
+in (def result (/ 1 nil))
+error :type /: argument 2: expected a number, got nil
+at 2:13
+
+case divide-second-arg2-boolean
+in (def result (/ 1 true))
+error :type /: argument 2: expected a number, got boolean
+at 2:13
+
+case divide-second-arg2-string
+in (def result (/ 1 "s"))
+error :type /: argument 2: expected a number, got string
+at 2:13
+
+case divide-second-arg2-keyword
+in (def result (/ 1 :k))
+error :type /: argument 2: expected a number, got keyword
+at 2:13
+
+case divide-second-arg2-symbol
+in (def result (/ 1 (quote s)))
+error :type /: argument 2: expected a number, got symbol
+at 2:13
+
+case divide-second-arg2-list
+in (def result (/ 1 (quote (1))))
+error :type /: argument 2: expected a number, got list
+at 2:13
+
+case divide-second-arg2-vector
+in (def result (/ 1 [1]))
+error :type /: argument 2: expected a number, got vector
+at 2:13
+
+case divide-second-arg2-map
+in (def result (/ 1 {}))
+error :type /: argument 2: expected a number, got map
+at 2:13
+
+case divide-second-arg2-set
+in (def result (/ 1 #{}))
+error :type /: argument 2: expected a number, got set
+at 2:13
+
+case divide-second-arg2-function
+in (def result (/ 1 (fn* [] 1)))
+error :type /: argument 2: expected a number, got function
+at 2:13
+
+case divide-second-arg2-error
+in (def result (/ 1 (ex-info "m" {})))
+error :type /: argument 2: expected a number, got error
+at 2:13
+
+case quot-arity-below
+in (def result (quot nil))
+error :arity wrong number of arguments (1) passed to quot
+at 2:13
+
+case quot-arity-above
+in (def result (quot nil nil nil))
+error :arity wrong number of arguments (3) passed to quot
+at 2:13
+
+case quot-0
+in (def result (quot 7 2))
+value 3
+
+case quot-1
+in (def result (quot -7 2))
+value -3
+
+case quot-2
+in (def result (quot 7 -2))
+value -3
+
+case quot-3
+in (def result (quot -7 -2))
+value 3
+
+case quot-4
+in (def result (quot 6 3))
+value 2
+
+case quot-5
+in (def result (quot -6 3))
+value -2
+
+case quot-6
+in (def result (quot 0 5))
+value 0
+
+case quot-7
+in (def result (quot 1 7))
+value 0
+
+case quot-8
+in (def result (quot -1 7))
+value 0
+
+case quot-9
+in (def result (quot 100000000000000000000 7))
+value 14285714285714285714
+
+case quot-10
+in (def result (quot -100000000000000000000 7))
+value -14285714285714285714
+
+case quot-11
+in (def result (quot 100000000000000000000 -10000000000000000001))
+value -9
+
+case quot-12
+in (def result (quot -9223372036854775808 -1))
+value 9223372036854775808
+
+case quot-integral-ratio-argument
+in (def result (quot 8/2 3))
+value 1
+
+case quot-by-zero-positive
+in (def result (quot 1 0))
+error :arithmetic division by zero
+at 2:13
+
+case quot-by-zero-zero
+in (def result (quot 0 0))
+error :arithmetic division by zero
+at 2:13
+
+case quot-by-zero-big
+in (def result (quot 100000000000000000000 0))
+error :arithmetic division by zero
+at 2:13
+
+case quot-arg1-nil
+in (def result (quot nil 1))
+error :type quot: argument 1: expected an integer, got nil
+at 2:13
+
+case quot-arg1-boolean
+in (def result (quot true 1))
+error :type quot: argument 1: expected an integer, got boolean
+at 2:13
+
+case quot-arg1-ratio
+in (def result (quot 1/2 1))
+error :type quot: argument 1: expected an integer, got ratio
+at 2:13
+
+case quot-arg1-double
+in (def result (quot 1.5 1))
+error :type quot: argument 1: expected an integer, got double
+at 2:13
+
+case quot-arg1-string
+in (def result (quot "s" 1))
+error :type quot: argument 1: expected an integer, got string
+at 2:13
+
+case quot-arg1-keyword
+in (def result (quot :k 1))
+error :type quot: argument 1: expected an integer, got keyword
+at 2:13
+
+case quot-arg1-symbol
+in (def result (quot (quote s) 1))
+error :type quot: argument 1: expected an integer, got symbol
+at 2:13
+
+case quot-arg1-list
+in (def result (quot (quote (1)) 1))
+error :type quot: argument 1: expected an integer, got list
+at 2:13
+
+case quot-arg1-vector
+in (def result (quot [1] 1))
+error :type quot: argument 1: expected an integer, got vector
+at 2:13
+
+case quot-arg1-map
+in (def result (quot {} 1))
+error :type quot: argument 1: expected an integer, got map
+at 2:13
+
+case quot-arg1-set
+in (def result (quot #{} 1))
+error :type quot: argument 1: expected an integer, got set
+at 2:13
+
+case quot-arg1-function
+in (def result (quot (fn* [] 1) 1))
+error :type quot: argument 1: expected an integer, got function
+at 2:13
+
+case quot-arg1-error
+in (def result (quot (ex-info "m" {}) 1))
+error :type quot: argument 1: expected an integer, got error
+at 2:13
+
+case quot-second-arg2-nil
+in (def result (quot 1 nil))
+error :type quot: argument 2: expected an integer, got nil
+at 2:13
+
+case quot-second-arg2-boolean
+in (def result (quot 1 true))
+error :type quot: argument 2: expected an integer, got boolean
+at 2:13
+
+case quot-second-arg2-ratio
+in (def result (quot 1 1/2))
+error :type quot: argument 2: expected an integer, got ratio
+at 2:13
+
+case quot-second-arg2-double
+in (def result (quot 1 1.5))
+error :type quot: argument 2: expected an integer, got double
+at 2:13
+
+case quot-second-arg2-string
+in (def result (quot 1 "s"))
+error :type quot: argument 2: expected an integer, got string
+at 2:13
+
+case quot-second-arg2-keyword
+in (def result (quot 1 :k))
+error :type quot: argument 2: expected an integer, got keyword
+at 2:13
+
+case quot-second-arg2-symbol
+in (def result (quot 1 (quote s)))
+error :type quot: argument 2: expected an integer, got symbol
+at 2:13
+
+case quot-second-arg2-list
+in (def result (quot 1 (quote (1))))
+error :type quot: argument 2: expected an integer, got list
+at 2:13
+
+case quot-second-arg2-vector
+in (def result (quot 1 [1]))
+error :type quot: argument 2: expected an integer, got vector
+at 2:13
+
+case quot-second-arg2-map
+in (def result (quot 1 {}))
+error :type quot: argument 2: expected an integer, got map
+at 2:13
+
+case quot-second-arg2-set
+in (def result (quot 1 #{}))
+error :type quot: argument 2: expected an integer, got set
+at 2:13
+
+case quot-second-arg2-function
+in (def result (quot 1 (fn* [] 1)))
+error :type quot: argument 2: expected an integer, got function
+at 2:13
+
+case quot-second-arg2-error
+in (def result (quot 1 (ex-info "m" {})))
+error :type quot: argument 2: expected an integer, got error
+at 2:13
+
+case quot-both-wrong
+in (def result (quot 1.0 :k))
+error :type quot: argument 1: expected an integer, got double
+
+case quot-type-before-zero
+in (def result (quot 1.0 0))
+error :type quot: argument 1: expected an integer, got double
+
+case rem-arity-below
+in (def result (rem nil))
+error :arity wrong number of arguments (1) passed to rem
+at 2:13
+
+case rem-arity-above
+in (def result (rem nil nil nil))
+error :arity wrong number of arguments (3) passed to rem
+at 2:13
+
+case rem-0
+in (def result (rem 7 2))
+value 1
+
+case rem-1
+in (def result (rem -7 2))
+value -1
+
+case rem-2
+in (def result (rem 7 -2))
+value 1
+
+case rem-3
+in (def result (rem -7 -2))
+value -1
+
+case rem-4
+in (def result (rem 6 3))
+value 0
+
+case rem-5
+in (def result (rem -6 3))
+value 0
+
+case rem-6
+in (def result (rem 0 5))
+value 0
+
+case rem-7
+in (def result (rem 1 7))
+value 1
+
+case rem-8
+in (def result (rem -1 7))
+value -1
+
+case rem-9
+in (def result (rem 100000000000000000000 7))
+value 2
+
+case rem-10
+in (def result (rem -100000000000000000000 7))
+value -2
+
+case rem-11
+in (def result (rem 100000000000000000000 -10000000000000000001))
+value 9999999999999999991
+
+case rem-12
+in (def result (rem -9223372036854775808 -1))
+value 0
+
+case rem-integral-ratio-argument
+in (def result (rem 8/2 3))
+value 1
+
+case rem-by-zero-positive
+in (def result (rem 1 0))
+error :arithmetic division by zero
+at 2:13
+
+case rem-by-zero-zero
+in (def result (rem 0 0))
+error :arithmetic division by zero
+at 2:13
+
+case rem-by-zero-big
+in (def result (rem 100000000000000000000 0))
+error :arithmetic division by zero
+at 2:13
+
+case rem-arg1-nil
+in (def result (rem nil 1))
+error :type rem: argument 1: expected an integer, got nil
+at 2:13
+
+case rem-arg1-boolean
+in (def result (rem true 1))
+error :type rem: argument 1: expected an integer, got boolean
+at 2:13
+
+case rem-arg1-ratio
+in (def result (rem 1/2 1))
+error :type rem: argument 1: expected an integer, got ratio
+at 2:13
+
+case rem-arg1-double
+in (def result (rem 1.5 1))
+error :type rem: argument 1: expected an integer, got double
+at 2:13
+
+case rem-arg1-string
+in (def result (rem "s" 1))
+error :type rem: argument 1: expected an integer, got string
+at 2:13
+
+case rem-arg1-keyword
+in (def result (rem :k 1))
+error :type rem: argument 1: expected an integer, got keyword
+at 2:13
+
+case rem-arg1-symbol
+in (def result (rem (quote s) 1))
+error :type rem: argument 1: expected an integer, got symbol
+at 2:13
+
+case rem-arg1-list
+in (def result (rem (quote (1)) 1))
+error :type rem: argument 1: expected an integer, got list
+at 2:13
+
+case rem-arg1-vector
+in (def result (rem [1] 1))
+error :type rem: argument 1: expected an integer, got vector
+at 2:13
+
+case rem-arg1-map
+in (def result (rem {} 1))
+error :type rem: argument 1: expected an integer, got map
+at 2:13
+
+case rem-arg1-set
+in (def result (rem #{} 1))
+error :type rem: argument 1: expected an integer, got set
+at 2:13
+
+case rem-arg1-function
+in (def result (rem (fn* [] 1) 1))
+error :type rem: argument 1: expected an integer, got function
+at 2:13
+
+case rem-arg1-error
+in (def result (rem (ex-info "m" {}) 1))
+error :type rem: argument 1: expected an integer, got error
+at 2:13
+
+case rem-second-arg2-nil
+in (def result (rem 1 nil))
+error :type rem: argument 2: expected an integer, got nil
+at 2:13
+
+case rem-second-arg2-boolean
+in (def result (rem 1 true))
+error :type rem: argument 2: expected an integer, got boolean
+at 2:13
+
+case rem-second-arg2-ratio
+in (def result (rem 1 1/2))
+error :type rem: argument 2: expected an integer, got ratio
+at 2:13
+
+case rem-second-arg2-double
+in (def result (rem 1 1.5))
+error :type rem: argument 2: expected an integer, got double
+at 2:13
+
+case rem-second-arg2-string
+in (def result (rem 1 "s"))
+error :type rem: argument 2: expected an integer, got string
+at 2:13
+
+case rem-second-arg2-keyword
+in (def result (rem 1 :k))
+error :type rem: argument 2: expected an integer, got keyword
+at 2:13
+
+case rem-second-arg2-symbol
+in (def result (rem 1 (quote s)))
+error :type rem: argument 2: expected an integer, got symbol
+at 2:13
+
+case rem-second-arg2-list
+in (def result (rem 1 (quote (1))))
+error :type rem: argument 2: expected an integer, got list
+at 2:13
+
+case rem-second-arg2-vector
+in (def result (rem 1 [1]))
+error :type rem: argument 2: expected an integer, got vector
+at 2:13
+
+case rem-second-arg2-map
+in (def result (rem 1 {}))
+error :type rem: argument 2: expected an integer, got map
+at 2:13
+
+case rem-second-arg2-set
+in (def result (rem 1 #{}))
+error :type rem: argument 2: expected an integer, got set
+at 2:13
+
+case rem-second-arg2-function
+in (def result (rem 1 (fn* [] 1)))
+error :type rem: argument 2: expected an integer, got function
+at 2:13
+
+case rem-second-arg2-error
+in (def result (rem 1 (ex-info "m" {})))
+error :type rem: argument 2: expected an integer, got error
+at 2:13
+
+case rem-both-wrong
+in (def result (rem 1.0 :k))
+error :type rem: argument 1: expected an integer, got double
+
+case rem-type-before-zero
+in (def result (rem 1.0 0))
+error :type rem: argument 1: expected an integer, got double
+
+case mod-arity-below
+in (def result (mod nil))
+error :arity wrong number of arguments (1) passed to mod
+at 2:13
+
+case mod-arity-above
+in (def result (mod nil nil nil))
+error :arity wrong number of arguments (3) passed to mod
+at 2:13
+
+case mod-0
+in (def result (mod 7 2))
+value 1
+
+case mod-1
+in (def result (mod -7 2))
+value 1
+
+case mod-2
+in (def result (mod 7 -2))
+value -1
+
+case mod-3
+in (def result (mod -7 -2))
+value -1
+
+case mod-4
+in (def result (mod 6 3))
+value 0
+
+case mod-5
+in (def result (mod -6 3))
+value 0
+
+case mod-6
+in (def result (mod 0 5))
+value 0
+
+case mod-7
+in (def result (mod 1 7))
+value 1
+
+case mod-8
+in (def result (mod -1 7))
+value 6
+
+case mod-9
+in (def result (mod 100000000000000000000 7))
+value 2
+
+case mod-10
+in (def result (mod -100000000000000000000 7))
+value 5
+
+case mod-11
+in (def result (mod 100000000000000000000 -10000000000000000001))
+value -10
+
+case mod-12
+in (def result (mod -9223372036854775808 -1))
+value 0
+
+case mod-integral-ratio-argument
+in (def result (mod 8/2 3))
+value 1
+
+case mod-by-zero-positive
+in (def result (mod 1 0))
+error :arithmetic division by zero
+at 2:13
+
+case mod-by-zero-zero
+in (def result (mod 0 0))
+error :arithmetic division by zero
+at 2:13
+
+case mod-by-zero-big
+in (def result (mod 100000000000000000000 0))
+error :arithmetic division by zero
+at 2:13
+
+case mod-arg1-nil
+in (def result (mod nil 1))
+error :type mod: argument 1: expected an integer, got nil
+at 2:13
+
+case mod-arg1-boolean
+in (def result (mod true 1))
+error :type mod: argument 1: expected an integer, got boolean
+at 2:13
+
+case mod-arg1-ratio
+in (def result (mod 1/2 1))
+error :type mod: argument 1: expected an integer, got ratio
+at 2:13
+
+case mod-arg1-double
+in (def result (mod 1.5 1))
+error :type mod: argument 1: expected an integer, got double
+at 2:13
+
+case mod-arg1-string
+in (def result (mod "s" 1))
+error :type mod: argument 1: expected an integer, got string
+at 2:13
+
+case mod-arg1-keyword
+in (def result (mod :k 1))
+error :type mod: argument 1: expected an integer, got keyword
+at 2:13
+
+case mod-arg1-symbol
+in (def result (mod (quote s) 1))
+error :type mod: argument 1: expected an integer, got symbol
+at 2:13
+
+case mod-arg1-list
+in (def result (mod (quote (1)) 1))
+error :type mod: argument 1: expected an integer, got list
+at 2:13
+
+case mod-arg1-vector
+in (def result (mod [1] 1))
+error :type mod: argument 1: expected an integer, got vector
+at 2:13
+
+case mod-arg1-map
+in (def result (mod {} 1))
+error :type mod: argument 1: expected an integer, got map
+at 2:13
+
+case mod-arg1-set
+in (def result (mod #{} 1))
+error :type mod: argument 1: expected an integer, got set
+at 2:13
+
+case mod-arg1-function
+in (def result (mod (fn* [] 1) 1))
+error :type mod: argument 1: expected an integer, got function
+at 2:13
+
+case mod-arg1-error
+in (def result (mod (ex-info "m" {}) 1))
+error :type mod: argument 1: expected an integer, got error
+at 2:13
+
+case mod-second-arg2-nil
+in (def result (mod 1 nil))
+error :type mod: argument 2: expected an integer, got nil
+at 2:13
+
+case mod-second-arg2-boolean
+in (def result (mod 1 true))
+error :type mod: argument 2: expected an integer, got boolean
+at 2:13
+
+case mod-second-arg2-ratio
+in (def result (mod 1 1/2))
+error :type mod: argument 2: expected an integer, got ratio
+at 2:13
+
+case mod-second-arg2-double
+in (def result (mod 1 1.5))
+error :type mod: argument 2: expected an integer, got double
+at 2:13
+
+case mod-second-arg2-string
+in (def result (mod 1 "s"))
+error :type mod: argument 2: expected an integer, got string
+at 2:13
+
+case mod-second-arg2-keyword
+in (def result (mod 1 :k))
+error :type mod: argument 2: expected an integer, got keyword
+at 2:13
+
+case mod-second-arg2-symbol
+in (def result (mod 1 (quote s)))
+error :type mod: argument 2: expected an integer, got symbol
+at 2:13
+
+case mod-second-arg2-list
+in (def result (mod 1 (quote (1))))
+error :type mod: argument 2: expected an integer, got list
+at 2:13
+
+case mod-second-arg2-vector
+in (def result (mod 1 [1]))
+error :type mod: argument 2: expected an integer, got vector
+at 2:13
+
+case mod-second-arg2-map
+in (def result (mod 1 {}))
+error :type mod: argument 2: expected an integer, got map
+at 2:13
+
+case mod-second-arg2-set
+in (def result (mod 1 #{}))
+error :type mod: argument 2: expected an integer, got set
+at 2:13
+
+case mod-second-arg2-function
+in (def result (mod 1 (fn* [] 1)))
+error :type mod: argument 2: expected an integer, got function
+at 2:13
+
+case mod-second-arg2-error
+in (def result (mod 1 (ex-info "m" {})))
+error :type mod: argument 2: expected an integer, got error
+at 2:13
+
+case mod-both-wrong
+in (def result (mod 1.0 :k))
+error :type mod: argument 1: expected an integer, got double
+
+case mod-type-before-zero
+in (def result (mod 1.0 0))
+error :type mod: argument 1: expected an integer, got double
+
+case lt-arity-below
+in (def result (<))
+error :arity wrong number of arguments (0) passed to <
+at 2:13
+
+case lt-one
+in (def result (< 1))
+value true
+
+case lt-0
+in (def result (< 1 2))
+value true
+
+case lt-1
+in (def result (< 2 1))
+value false
+
+case lt-2
+in (def result (< 1 1))
+value false
+
+case lt-3
+in (def result (< 1 2 3))
+value true
+
+case lt-4
+in (def result (< 3 2 1))
+value false
+
+case lt-5
+in (def result (< 1 3 2))
+value false
+
+case lt-6
+in (def result (< 3 1 2))
+value false
+
+case lt-7
+in (def result (< 1 1 2))
+value false
+
+case lt-8
+in (def result (< 2 2 1))
+value false
+
+case lt-nan-left
+in (def result (< ##NaN 1))
+value false
+
+case lt-nan-right
+in (def result (< 1 ##NaN))
+value false
+
+case lt-nan-nan
+in (def result (< ##NaN ##NaN))
+value false
+
+case lt-nan-middle
+in (def result (< 1 ##NaN 2))
+value false
+
+case lt-arg1-nil
+in (def result (< nil))
+error :type <: argument 1: expected a number, got nil
+at 2:13
+
+case lt-arg1-boolean
+in (def result (< true))
+error :type <: argument 1: expected a number, got boolean
+at 2:13
+
+case lt-arg1-string
+in (def result (< "s"))
+error :type <: argument 1: expected a number, got string
+at 2:13
+
+case lt-arg1-keyword
+in (def result (< :k))
+error :type <: argument 1: expected a number, got keyword
+at 2:13
+
+case lt-arg1-symbol
+in (def result (< (quote s)))
+error :type <: argument 1: expected a number, got symbol
+at 2:13
+
+case lt-arg1-list
+in (def result (< (quote (1))))
+error :type <: argument 1: expected a number, got list
+at 2:13
+
+case lt-arg1-vector
+in (def result (< [1]))
+error :type <: argument 1: expected a number, got vector
+at 2:13
+
+case lt-arg1-map
+in (def result (< {}))
+error :type <: argument 1: expected a number, got map
+at 2:13
+
+case lt-arg1-set
+in (def result (< #{}))
+error :type <: argument 1: expected a number, got set
+at 2:13
+
+case lt-arg1-function
+in (def result (< (fn* [] 1)))
+error :type <: argument 1: expected a number, got function
+at 2:13
+
+case lt-arg1-error
+in (def result (< (ex-info "m" {})))
+error :type <: argument 1: expected a number, got error
+at 2:13
+
+case lt-second-arg2-nil
+in (def result (< 1 nil))
+error :type <: argument 2: expected a number, got nil
+at 2:13
+
+case lt-second-arg2-boolean
+in (def result (< 1 true))
+error :type <: argument 2: expected a number, got boolean
+at 2:13
+
+case lt-second-arg2-string
+in (def result (< 1 "s"))
+error :type <: argument 2: expected a number, got string
+at 2:13
+
+case lt-second-arg2-keyword
+in (def result (< 1 :k))
+error :type <: argument 2: expected a number, got keyword
+at 2:13
+
+case lt-second-arg2-symbol
+in (def result (< 1 (quote s)))
+error :type <: argument 2: expected a number, got symbol
+at 2:13
+
+case lt-second-arg2-list
+in (def result (< 1 (quote (1))))
+error :type <: argument 2: expected a number, got list
+at 2:13
+
+case lt-second-arg2-vector
+in (def result (< 1 [1]))
+error :type <: argument 2: expected a number, got vector
+at 2:13
+
+case lt-second-arg2-map
+in (def result (< 1 {}))
+error :type <: argument 2: expected a number, got map
+at 2:13
+
+case lt-second-arg2-set
+in (def result (< 1 #{}))
+error :type <: argument 2: expected a number, got set
+at 2:13
+
+case lt-second-arg2-function
+in (def result (< 1 (fn* [] 1)))
+error :type <: argument 2: expected a number, got function
+at 2:13
+
+case lt-second-arg2-error
+in (def result (< 1 (ex-info "m" {})))
+error :type <: argument 2: expected a number, got error
+at 2:13
+
+case le-arity-below
+in (def result (<=))
+error :arity wrong number of arguments (0) passed to <=
+at 2:13
+
+case le-one
+in (def result (<= 1))
+value true
+
+case le-0
+in (def result (<= 1 2))
+value true
+
+case le-1
+in (def result (<= 2 1))
+value false
+
+case le-2
+in (def result (<= 1 1))
+value true
+
+case le-3
+in (def result (<= 1 2 3))
+value true
+
+case le-4
+in (def result (<= 3 2 1))
+value false
+
+case le-5
+in (def result (<= 1 3 2))
+value false
+
+case le-6
+in (def result (<= 3 1 2))
+value false
+
+case le-7
+in (def result (<= 1 1 2))
+value true
+
+case le-8
+in (def result (<= 2 2 1))
+value false
+
+case le-nan-left
+in (def result (<= ##NaN 1))
+value false
+
+case le-nan-right
+in (def result (<= 1 ##NaN))
+value false
+
+case le-nan-nan
+in (def result (<= ##NaN ##NaN))
+value false
+
+case le-nan-middle
+in (def result (<= 1 ##NaN 2))
+value false
+
+case le-arg1-nil
+in (def result (<= nil))
+error :type <=: argument 1: expected a number, got nil
+at 2:13
+
+case le-arg1-boolean
+in (def result (<= true))
+error :type <=: argument 1: expected a number, got boolean
+at 2:13
+
+case le-arg1-string
+in (def result (<= "s"))
+error :type <=: argument 1: expected a number, got string
+at 2:13
+
+case le-arg1-keyword
+in (def result (<= :k))
+error :type <=: argument 1: expected a number, got keyword
+at 2:13
+
+case le-arg1-symbol
+in (def result (<= (quote s)))
+error :type <=: argument 1: expected a number, got symbol
+at 2:13
+
+case le-arg1-list
+in (def result (<= (quote (1))))
+error :type <=: argument 1: expected a number, got list
+at 2:13
+
+case le-arg1-vector
+in (def result (<= [1]))
+error :type <=: argument 1: expected a number, got vector
+at 2:13
+
+case le-arg1-map
+in (def result (<= {}))
+error :type <=: argument 1: expected a number, got map
+at 2:13
+
+case le-arg1-set
+in (def result (<= #{}))
+error :type <=: argument 1: expected a number, got set
+at 2:13
+
+case le-arg1-function
+in (def result (<= (fn* [] 1)))
+error :type <=: argument 1: expected a number, got function
+at 2:13
+
+case le-arg1-error
+in (def result (<= (ex-info "m" {})))
+error :type <=: argument 1: expected a number, got error
+at 2:13
+
+case le-second-arg2-nil
+in (def result (<= 1 nil))
+error :type <=: argument 2: expected a number, got nil
+at 2:13
+
+case le-second-arg2-boolean
+in (def result (<= 1 true))
+error :type <=: argument 2: expected a number, got boolean
+at 2:13
+
+case le-second-arg2-string
+in (def result (<= 1 "s"))
+error :type <=: argument 2: expected a number, got string
+at 2:13
+
+case le-second-arg2-keyword
+in (def result (<= 1 :k))
+error :type <=: argument 2: expected a number, got keyword
+at 2:13
+
+case le-second-arg2-symbol
+in (def result (<= 1 (quote s)))
+error :type <=: argument 2: expected a number, got symbol
+at 2:13
+
+case le-second-arg2-list
+in (def result (<= 1 (quote (1))))
+error :type <=: argument 2: expected a number, got list
+at 2:13
+
+case le-second-arg2-vector
+in (def result (<= 1 [1]))
+error :type <=: argument 2: expected a number, got vector
+at 2:13
+
+case le-second-arg2-map
+in (def result (<= 1 {}))
+error :type <=: argument 2: expected a number, got map
+at 2:13
+
+case le-second-arg2-set
+in (def result (<= 1 #{}))
+error :type <=: argument 2: expected a number, got set
+at 2:13
+
+case le-second-arg2-function
+in (def result (<= 1 (fn* [] 1)))
+error :type <=: argument 2: expected a number, got function
+at 2:13
+
+case le-second-arg2-error
+in (def result (<= 1 (ex-info "m" {})))
+error :type <=: argument 2: expected a number, got error
+at 2:13
+
+case gt-arity-below
+in (def result (>))
+error :arity wrong number of arguments (0) passed to >
+at 2:13
+
+case gt-one
+in (def result (> 1))
+value true
+
+case gt-0
+in (def result (> 1 2))
+value false
+
+case gt-1
+in (def result (> 2 1))
+value true
+
+case gt-2
+in (def result (> 1 1))
+value false
+
+case gt-3
+in (def result (> 1 2 3))
+value false
+
+case gt-4
+in (def result (> 3 2 1))
+value true
+
+case gt-5
+in (def result (> 1 3 2))
+value false
+
+case gt-6
+in (def result (> 3 1 2))
+value false
+
+case gt-7
+in (def result (> 1 1 2))
+value false
+
+case gt-8
+in (def result (> 2 2 1))
+value false
+
+case gt-nan-left
+in (def result (> ##NaN 1))
+value false
+
+case gt-nan-right
+in (def result (> 1 ##NaN))
+value false
+
+case gt-nan-nan
+in (def result (> ##NaN ##NaN))
+value false
+
+case gt-nan-middle
+in (def result (> 1 ##NaN 2))
+value false
+
+case gt-arg1-nil
+in (def result (> nil))
+error :type >: argument 1: expected a number, got nil
+at 2:13
+
+case gt-arg1-boolean
+in (def result (> true))
+error :type >: argument 1: expected a number, got boolean
+at 2:13
+
+case gt-arg1-string
+in (def result (> "s"))
+error :type >: argument 1: expected a number, got string
+at 2:13
+
+case gt-arg1-keyword
+in (def result (> :k))
+error :type >: argument 1: expected a number, got keyword
+at 2:13
+
+case gt-arg1-symbol
+in (def result (> (quote s)))
+error :type >: argument 1: expected a number, got symbol
+at 2:13
+
+case gt-arg1-list
+in (def result (> (quote (1))))
+error :type >: argument 1: expected a number, got list
+at 2:13
+
+case gt-arg1-vector
+in (def result (> [1]))
+error :type >: argument 1: expected a number, got vector
+at 2:13
+
+case gt-arg1-map
+in (def result (> {}))
+error :type >: argument 1: expected a number, got map
+at 2:13
+
+case gt-arg1-set
+in (def result (> #{}))
+error :type >: argument 1: expected a number, got set
+at 2:13
+
+case gt-arg1-function
+in (def result (> (fn* [] 1)))
+error :type >: argument 1: expected a number, got function
+at 2:13
+
+case gt-arg1-error
+in (def result (> (ex-info "m" {})))
+error :type >: argument 1: expected a number, got error
+at 2:13
+
+case gt-second-arg2-nil
+in (def result (> 1 nil))
+error :type >: argument 2: expected a number, got nil
+at 2:13
+
+case gt-second-arg2-boolean
+in (def result (> 1 true))
+error :type >: argument 2: expected a number, got boolean
+at 2:13
+
+case gt-second-arg2-string
+in (def result (> 1 "s"))
+error :type >: argument 2: expected a number, got string
+at 2:13
+
+case gt-second-arg2-keyword
+in (def result (> 1 :k))
+error :type >: argument 2: expected a number, got keyword
+at 2:13
+
+case gt-second-arg2-symbol
+in (def result (> 1 (quote s)))
+error :type >: argument 2: expected a number, got symbol
+at 2:13
+
+case gt-second-arg2-list
+in (def result (> 1 (quote (1))))
+error :type >: argument 2: expected a number, got list
+at 2:13
+
+case gt-second-arg2-vector
+in (def result (> 1 [1]))
+error :type >: argument 2: expected a number, got vector
+at 2:13
+
+case gt-second-arg2-map
+in (def result (> 1 {}))
+error :type >: argument 2: expected a number, got map
+at 2:13
+
+case gt-second-arg2-set
+in (def result (> 1 #{}))
+error :type >: argument 2: expected a number, got set
+at 2:13
+
+case gt-second-arg2-function
+in (def result (> 1 (fn* [] 1)))
+error :type >: argument 2: expected a number, got function
+at 2:13
+
+case gt-second-arg2-error
+in (def result (> 1 (ex-info "m" {})))
+error :type >: argument 2: expected a number, got error
+at 2:13
+
+case ge-arity-below
+in (def result (>=))
+error :arity wrong number of arguments (0) passed to >=
+at 2:13
+
+case ge-one
+in (def result (>= 1))
+value true
+
+case ge-0
+in (def result (>= 1 2))
+value false
+
+case ge-1
+in (def result (>= 2 1))
+value true
+
+case ge-2
+in (def result (>= 1 1))
+value true
+
+case ge-3
+in (def result (>= 1 2 3))
+value false
+
+case ge-4
+in (def result (>= 3 2 1))
+value true
+
+case ge-5
+in (def result (>= 1 3 2))
+value false
+
+case ge-6
+in (def result (>= 3 1 2))
+value false
+
+case ge-7
+in (def result (>= 1 1 2))
+value false
+
+case ge-8
+in (def result (>= 2 2 1))
+value true
+
+case ge-nan-left
+in (def result (>= ##NaN 1))
+value false
+
+case ge-nan-right
+in (def result (>= 1 ##NaN))
+value false
+
+case ge-nan-nan
+in (def result (>= ##NaN ##NaN))
+value false
+
+case ge-nan-middle
+in (def result (>= 1 ##NaN 2))
+value false
+
+case ge-arg1-nil
+in (def result (>= nil))
+error :type >=: argument 1: expected a number, got nil
+at 2:13
+
+case ge-arg1-boolean
+in (def result (>= true))
+error :type >=: argument 1: expected a number, got boolean
+at 2:13
+
+case ge-arg1-string
+in (def result (>= "s"))
+error :type >=: argument 1: expected a number, got string
+at 2:13
+
+case ge-arg1-keyword
+in (def result (>= :k))
+error :type >=: argument 1: expected a number, got keyword
+at 2:13
+
+case ge-arg1-symbol
+in (def result (>= (quote s)))
+error :type >=: argument 1: expected a number, got symbol
+at 2:13
+
+case ge-arg1-list
+in (def result (>= (quote (1))))
+error :type >=: argument 1: expected a number, got list
+at 2:13
+
+case ge-arg1-vector
+in (def result (>= [1]))
+error :type >=: argument 1: expected a number, got vector
+at 2:13
+
+case ge-arg1-map
+in (def result (>= {}))
+error :type >=: argument 1: expected a number, got map
+at 2:13
+
+case ge-arg1-set
+in (def result (>= #{}))
+error :type >=: argument 1: expected a number, got set
+at 2:13
+
+case ge-arg1-function
+in (def result (>= (fn* [] 1)))
+error :type >=: argument 1: expected a number, got function
+at 2:13
+
+case ge-arg1-error
+in (def result (>= (ex-info "m" {})))
+error :type >=: argument 1: expected a number, got error
+at 2:13
+
+case ge-second-arg2-nil
+in (def result (>= 1 nil))
+error :type >=: argument 2: expected a number, got nil
+at 2:13
+
+case ge-second-arg2-boolean
+in (def result (>= 1 true))
+error :type >=: argument 2: expected a number, got boolean
+at 2:13
+
+case ge-second-arg2-string
+in (def result (>= 1 "s"))
+error :type >=: argument 2: expected a number, got string
+at 2:13
+
+case ge-second-arg2-keyword
+in (def result (>= 1 :k))
+error :type >=: argument 2: expected a number, got keyword
+at 2:13
+
+case ge-second-arg2-symbol
+in (def result (>= 1 (quote s)))
+error :type >=: argument 2: expected a number, got symbol
+at 2:13
+
+case ge-second-arg2-list
+in (def result (>= 1 (quote (1))))
+error :type >=: argument 2: expected a number, got list
+at 2:13
+
+case ge-second-arg2-vector
+in (def result (>= 1 [1]))
+error :type >=: argument 2: expected a number, got vector
+at 2:13
+
+case ge-second-arg2-map
+in (def result (>= 1 {}))
+error :type >=: argument 2: expected a number, got map
+at 2:13
+
+case ge-second-arg2-set
+in (def result (>= 1 #{}))
+error :type >=: argument 2: expected a number, got set
+at 2:13
+
+case ge-second-arg2-function
+in (def result (>= 1 (fn* [] 1)))
+error :type >=: argument 2: expected a number, got function
+at 2:13
+
+case ge-second-arg2-error
+in (def result (>= 1 (ex-info "m" {})))
+error :type >=: argument 2: expected a number, got error
+at 2:13
+
+case numeq-arity-below
+in (def result (==))
+error :arity wrong number of arguments (0) passed to ==
+at 2:13
+
+case numeq-one
+in (def result (== 1))
+value true
+
+case numeq-0
+in (def result (== 1 2))
+value false
+
+case numeq-1
+in (def result (== 2 1))
+value false
+
+case numeq-2
+in (def result (== 1 1))
+value true
+
+case numeq-3
+in (def result (== 1 2 3))
+value false
+
+case numeq-4
+in (def result (== 3 2 1))
+value false
+
+case numeq-5
+in (def result (== 1 3 2))
+value false
+
+case numeq-6
+in (def result (== 3 1 2))
+value false
+
+case numeq-7
+in (def result (== 1 1 2))
+value false
+
+case numeq-8
+in (def result (== 2 2 1))
+value false
+
+case numeq-nan-left
+in (def result (== ##NaN 1))
+value false
+
+case numeq-nan-right
+in (def result (== 1 ##NaN))
+value false
+
+case numeq-nan-nan
+in (def result (== ##NaN ##NaN))
+value false
+
+case numeq-nan-middle
+in (def result (== 1 ##NaN 2))
+value false
+
+case numeq-arg1-nil
+in (def result (== nil))
+error :type ==: argument 1: expected a number, got nil
+at 2:13
+
+case numeq-arg1-boolean
+in (def result (== true))
+error :type ==: argument 1: expected a number, got boolean
+at 2:13
+
+case numeq-arg1-string
+in (def result (== "s"))
+error :type ==: argument 1: expected a number, got string
+at 2:13
+
+case numeq-arg1-keyword
+in (def result (== :k))
+error :type ==: argument 1: expected a number, got keyword
+at 2:13
+
+case numeq-arg1-symbol
+in (def result (== (quote s)))
+error :type ==: argument 1: expected a number, got symbol
+at 2:13
+
+case numeq-arg1-list
+in (def result (== (quote (1))))
+error :type ==: argument 1: expected a number, got list
+at 2:13
+
+case numeq-arg1-vector
+in (def result (== [1]))
+error :type ==: argument 1: expected a number, got vector
+at 2:13
+
+case numeq-arg1-map
+in (def result (== {}))
+error :type ==: argument 1: expected a number, got map
+at 2:13
+
+case numeq-arg1-set
+in (def result (== #{}))
+error :type ==: argument 1: expected a number, got set
+at 2:13
+
+case numeq-arg1-function
+in (def result (== (fn* [] 1)))
+error :type ==: argument 1: expected a number, got function
+at 2:13
+
+case numeq-arg1-error
+in (def result (== (ex-info "m" {})))
+error :type ==: argument 1: expected a number, got error
+at 2:13
+
+case numeq-second-arg2-nil
+in (def result (== 1 nil))
+error :type ==: argument 2: expected a number, got nil
+at 2:13
+
+case numeq-second-arg2-boolean
+in (def result (== 1 true))
+error :type ==: argument 2: expected a number, got boolean
+at 2:13
+
+case numeq-second-arg2-string
+in (def result (== 1 "s"))
+error :type ==: argument 2: expected a number, got string
+at 2:13
+
+case numeq-second-arg2-keyword
+in (def result (== 1 :k))
+error :type ==: argument 2: expected a number, got keyword
+at 2:13
+
+case numeq-second-arg2-symbol
+in (def result (== 1 (quote s)))
+error :type ==: argument 2: expected a number, got symbol
+at 2:13
+
+case numeq-second-arg2-list
+in (def result (== 1 (quote (1))))
+error :type ==: argument 2: expected a number, got list
+at 2:13
+
+case numeq-second-arg2-vector
+in (def result (== 1 [1]))
+error :type ==: argument 2: expected a number, got vector
+at 2:13
+
+case numeq-second-arg2-map
+in (def result (== 1 {}))
+error :type ==: argument 2: expected a number, got map
+at 2:13
+
+case numeq-second-arg2-set
+in (def result (== 1 #{}))
+error :type ==: argument 2: expected a number, got set
+at 2:13
+
+case numeq-second-arg2-function
+in (def result (== 1 (fn* [] 1)))
+error :type ==: argument 2: expected a number, got function
+at 2:13
+
+case numeq-second-arg2-error
+in (def result (== 1 (ex-info "m" {})))
+error :type ==: argument 2: expected a number, got error
+at 2:13
+
+case numeq-int-double
+in (def result (== 1 1.0))
+value true
+
+case numeq-three
+in (def result (== 1 1.0 2/2))
+value true
+
+case numeq-precision
+in (def result (== 9007199254740993 9007199254740992.0))
+value false
+
+case numeq-precision-exact
+in (def result (== 9007199254740992 9007199254740992.0))
+value true
+
+case lt-precision
+in (def result (< 9007199254740992.0 9007199254740993))
+value true
+
+case le-precision
+in (def result (<= 9007199254740993 9007199254740992.0))
+value false
+
+case numeq-zeros
+in (def result (== 0.0 -0.0))
+value true
+
+case numeq-int-neg-zero
+in (def result (== 0 -0.0))
+value true
+
+case lt-zeros
+in (def result (< -0.0 0.0))
+value false
+
+case le-zeros
+in (def result (<= 0.0 -0.0))
+value true
+
+case numeq-ratio-double
+in (def result (== 1/2 0.5))
+value true
+
+case numeq-third
+in (def result (== 1/3 0.3333333333333333))
+value false
+
+case lt-third
+in (def result (< 0.3333333333333333 1/3))
+value true
+
+case lt-infinities
+in (def result (< ##-Inf -100000000000000000000000 ##Inf))
+value true
+
+case numeq-inf
+in (def result (== ##Inf ##Inf))
+value true
+
+case numeq-beyond-doubles
+in (def result (== 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 ##Inf))
+value false
+
+case lt-beyond-doubles
+in (def result (< 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 ##Inf))
+value true
+
+case lt-big
+in (def result (< 100000000000000000000 100000000000000000001))
+value true
+
+case double-arity-below
+in (def result (double))
+error :arity wrong number of arguments (0) passed to double
+at 2:13
+
+case double-arity-above
+in (def result (double nil nil))
+error :arity wrong number of arguments (2) passed to double
+at 2:13
+
+case double-of-integer
+in (def result (double 1))
+value 1.0
+
+case double-of-ratio
+in (def result (double 1/2))
+value 0.5
+
+case double-of-third
+in (def result (double 1/3))
+value 0.3333333333333333
+
+case double-of-tenth
+in (def result (double 1/10))
+value 0.1
+
+case double-of-double
+in (def result (double 1.5))
+value 1.5
+
+case double-of-neg-zero
+in (def result (double -0.0))
+value -0.0
+
+case double-of-nan
+in (def result (double ##NaN))
+value ##NaN
+
+case double-of-inf
+in (def result (double ##-Inf))
+value ##-Inf
+
+case double-of-tie-even
+in (def result (double 9007199254740993))
+value 9007199254740992.0
+
+case double-of-tie-up
+in (def result (double 9007199254740995))
+value 9007199254740996.0
+
+case double-of-ratio-tie
+in (def result (double 9007199254740993/2))
+value 4503599627370496.0
+
+case double-of-positional-limit
+in (def result (double 100000000000000000000))
+value 100000000000000000000.0
+
+case double-of-exponent
+in (def result (double 1000000000000000000000))
+value 1.0e21
+
+case double-of-overflow
+in (def result (double 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000))
+value ##Inf
+
+case double-of-negative-overflow
+in (def result (double -10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000))
+value ##-Inf
+
+case double-of-tiny-ratio
+in (def result (double 1/10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000))
+value 0.0
+
+case double-arg1-nil
+in (def result (double nil))
+error :type double: argument 1: expected a number, got nil
+at 2:13
+
+case double-arg1-boolean
+in (def result (double true))
+error :type double: argument 1: expected a number, got boolean
+at 2:13
+
+case double-arg1-string
+in (def result (double "s"))
+error :type double: argument 1: expected a number, got string
+at 2:13
+
+case double-arg1-keyword
+in (def result (double :k))
+error :type double: argument 1: expected a number, got keyword
+at 2:13
+
+case double-arg1-symbol
+in (def result (double (quote s)))
+error :type double: argument 1: expected a number, got symbol
+at 2:13
+
+case double-arg1-list
+in (def result (double (quote (1))))
+error :type double: argument 1: expected a number, got list
+at 2:13
+
+case double-arg1-vector
+in (def result (double [1]))
+error :type double: argument 1: expected a number, got vector
+at 2:13
+
+case double-arg1-map
+in (def result (double {}))
+error :type double: argument 1: expected a number, got map
+at 2:13
+
+case double-arg1-set
+in (def result (double #{}))
+error :type double: argument 1: expected a number, got set
+at 2:13
+
+case double-arg1-function
+in (def result (double (fn* [] 1)))
+error :type double: argument 1: expected a number, got function
+at 2:13
+
+case double-arg1-error
+in (def result (double (ex-info "m" {})))
+error :type double: argument 1: expected a number, got error
+at 2:13
+
+case numerator-arity-below
+in (def result (numerator))
+error :arity wrong number of arguments (0) passed to numerator
+at 2:13
+
+case numerator-arity-above
+in (def result (numerator nil nil))
+error :arity wrong number of arguments (2) passed to numerator
+at 2:13
+
+case numerator-ratio
+in (def result (numerator 3/4))
+value 3
+
+case numerator-negative
+in (def result (numerator -3/4))
+value -3
+
+case numerator-reduced
+in (def result (numerator 6/8))
+value 3
+
+case numerator-integer
+in (def result (numerator 5))
+value 5
+
+case numerator-zero
+in (def result (numerator 0))
+value 0
+
+case numerator-negative-integer
+in (def result (numerator -5))
+value -5
+
+case numerator-integral-ratio
+in (def result (numerator 8/2))
+value 4
+
+case numerator-big
+in (def result (numerator 100000000000000000000/3))
+value 100000000000000000000
+
+case numerator-arg1-nil
+in (def result (numerator nil))
+error :type numerator: argument 1: expected an exact number, got nil
+at 2:13
+
+case numerator-arg1-boolean
+in (def result (numerator true))
+error :type numerator: argument 1: expected an exact number, got boolean
+at 2:13
+
+case numerator-arg1-double
+in (def result (numerator 1.5))
+error :type numerator: argument 1: expected an exact number, got double
+at 2:13
+
+case numerator-arg1-string
+in (def result (numerator "s"))
+error :type numerator: argument 1: expected an exact number, got string
+at 2:13
+
+case numerator-arg1-keyword
+in (def result (numerator :k))
+error :type numerator: argument 1: expected an exact number, got keyword
+at 2:13
+
+case numerator-arg1-symbol
+in (def result (numerator (quote s)))
+error :type numerator: argument 1: expected an exact number, got symbol
+at 2:13
+
+case numerator-arg1-list
+in (def result (numerator (quote (1))))
+error :type numerator: argument 1: expected an exact number, got list
+at 2:13
+
+case numerator-arg1-vector
+in (def result (numerator [1]))
+error :type numerator: argument 1: expected an exact number, got vector
+at 2:13
+
+case numerator-arg1-map
+in (def result (numerator {}))
+error :type numerator: argument 1: expected an exact number, got map
+at 2:13
+
+case numerator-arg1-set
+in (def result (numerator #{}))
+error :type numerator: argument 1: expected an exact number, got set
+at 2:13
+
+case numerator-arg1-function
+in (def result (numerator (fn* [] 1)))
+error :type numerator: argument 1: expected an exact number, got function
+at 2:13
+
+case numerator-arg1-error
+in (def result (numerator (ex-info "m" {})))
+error :type numerator: argument 1: expected an exact number, got error
+at 2:13
+
+case denominator-arity-below
+in (def result (denominator))
+error :arity wrong number of arguments (0) passed to denominator
+at 2:13
+
+case denominator-arity-above
+in (def result (denominator nil nil))
+error :arity wrong number of arguments (2) passed to denominator
+at 2:13
+
+case denominator-ratio
+in (def result (denominator 3/4))
+value 4
+
+case denominator-negative
+in (def result (denominator -3/4))
+value 4
+
+case denominator-reduced
+in (def result (denominator 6/8))
+value 4
+
+case denominator-integer
+in (def result (denominator 5))
+value 1
+
+case denominator-zero
+in (def result (denominator 0))
+value 1
+
+case denominator-negative-integer
+in (def result (denominator -5))
+value 1
+
+case denominator-integral-ratio
+in (def result (denominator 8/2))
+value 1
+
+case denominator-big
+in (def result (denominator 100000000000000000000/3))
+value 3
+
+case denominator-arg1-nil
+in (def result (denominator nil))
+error :type denominator: argument 1: expected an exact number, got nil
+at 2:13
+
+case denominator-arg1-boolean
+in (def result (denominator true))
+error :type denominator: argument 1: expected an exact number, got boolean
+at 2:13
+
+case denominator-arg1-double
+in (def result (denominator 1.5))
+error :type denominator: argument 1: expected an exact number, got double
+at 2:13
+
+case denominator-arg1-string
+in (def result (denominator "s"))
+error :type denominator: argument 1: expected an exact number, got string
+at 2:13
+
+case denominator-arg1-keyword
+in (def result (denominator :k))
+error :type denominator: argument 1: expected an exact number, got keyword
+at 2:13
+
+case denominator-arg1-symbol
+in (def result (denominator (quote s)))
+error :type denominator: argument 1: expected an exact number, got symbol
+at 2:13
+
+case denominator-arg1-list
+in (def result (denominator (quote (1))))
+error :type denominator: argument 1: expected an exact number, got list
+at 2:13
+
+case denominator-arg1-vector
+in (def result (denominator [1]))
+error :type denominator: argument 1: expected an exact number, got vector
+at 2:13
+
+case denominator-arg1-map
+in (def result (denominator {}))
+error :type denominator: argument 1: expected an exact number, got map
+at 2:13
+
+case denominator-arg1-set
+in (def result (denominator #{}))
+error :type denominator: argument 1: expected an exact number, got set
+at 2:13
+
+case denominator-arg1-function
+in (def result (denominator (fn* [] 1)))
+error :type denominator: argument 1: expected an exact number, got function
+at 2:13
+
+case denominator-arg1-error
+in (def result (denominator (ex-info "m" {})))
+error :type denominator: argument 1: expected an exact number, got error
+at 2:13
+
+case floor-arity-below
+in (def result (floor))
+error :arity wrong number of arguments (0) passed to floor
+at 2:13
+
+case floor-arity-above
+in (def result (floor nil nil))
+error :arity wrong number of arguments (2) passed to floor
+at 2:13
+
+case floor-integer
+in (def result (floor 5))
+value 5
+
+case floor-negative-integer
+in (def result (floor -5))
+value -5
+
+case floor-ratio
+in (def result (floor 7/2))
+value 3
+
+case floor-negative-ratio
+in (def result (floor -7/2))
+value -4
+
+case floor-small-negative-ratio
+in (def result (floor -1/3))
+value -1
+
+case floor-double
+in (def result (floor 1.5))
+value 1
+
+case floor-negative-double
+in (def result (floor -1.5))
+value -2
+
+case floor-integral-double
+in (def result (floor -2.0))
+value -2
+
+case floor-small-negative-double
+in (def result (floor -0.5))
+value -1
+
+case floor-neg-zero
+in (def result (floor -0.0))
+value 0
+
+case floor-big-double
+in (def result (floor 1.0e22))
+value 10000000000000000000000
+
+case floor-big-integer
+in (def result (floor 100000000000000000001))
+value 100000000000000000001
+
+case floor-rounded-literal
+in (def result (floor 9007199254740993.0))
+value 9007199254740992
+
+case floor-gives-integer
+in (def result (type (floor 2.5)))
+value :integer
+
+case floor-nan
+in (def result (floor ##NaN))
+error :arithmetic floor: not a finite number
+at 2:13
+
+case floor-inf
+in (def result (floor ##Inf))
+error :arithmetic floor: not a finite number
+at 2:13
+
+case floor-negative-inf
+in (def result (floor ##-Inf))
+error :arithmetic floor: not a finite number
+at 2:13
+
+case floor-arg1-nil
+in (def result (floor nil))
+error :type floor: argument 1: expected a number, got nil
+at 2:13
+
+case floor-arg1-boolean
+in (def result (floor true))
+error :type floor: argument 1: expected a number, got boolean
+at 2:13
+
+case floor-arg1-string
+in (def result (floor "s"))
+error :type floor: argument 1: expected a number, got string
+at 2:13
+
+case floor-arg1-keyword
+in (def result (floor :k))
+error :type floor: argument 1: expected a number, got keyword
+at 2:13
+
+case floor-arg1-symbol
+in (def result (floor (quote s)))
+error :type floor: argument 1: expected a number, got symbol
+at 2:13
+
+case floor-arg1-list
+in (def result (floor (quote (1))))
+error :type floor: argument 1: expected a number, got list
+at 2:13
+
+case floor-arg1-vector
+in (def result (floor [1]))
+error :type floor: argument 1: expected a number, got vector
+at 2:13
+
+case floor-arg1-map
+in (def result (floor {}))
+error :type floor: argument 1: expected a number, got map
+at 2:13
+
+case floor-arg1-set
+in (def result (floor #{}))
+error :type floor: argument 1: expected a number, got set
+at 2:13
+
+case floor-arg1-function
+in (def result (floor (fn* [] 1)))
+error :type floor: argument 1: expected a number, got function
+at 2:13
+
+case floor-arg1-error
+in (def result (floor (ex-info "m" {})))
+error :type floor: argument 1: expected a number, got error
+at 2:13
+
+case nan-arity-below
+in (def result (nan?))
+error :arity wrong number of arguments (0) passed to nan?
+at 2:13
+
+case nan-arity-above
+in (def result (nan? nil nil))
+error :arity wrong number of arguments (2) passed to nan?
+at 2:13
+
+case nan-0
+in (def result (nan? ##NaN))
+value true
+
+case nan-1
+in (def result (nan? ##Inf))
+value false
+
+case nan-2
+in (def result (nan? ##-Inf))
+value false
+
+case nan-3
+in (def result (nan? 0.0))
+value false
+
+case nan-4
+in (def result (nan? 1.5))
+value false
+
+case nan-5
+in (def result (nan? 0))
+value false
+
+case nan-6
+in (def result (nan? 1/2))
+value false
+
+case nan-7
+in (def result (nan? 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000))
+value false
+
+case nan-arg1-nil
+in (def result (nan? nil))
+error :type nan?: argument 1: expected a number, got nil
+at 2:13
+
+case nan-arg1-boolean
+in (def result (nan? true))
+error :type nan?: argument 1: expected a number, got boolean
+at 2:13
+
+case nan-arg1-string
+in (def result (nan? "s"))
+error :type nan?: argument 1: expected a number, got string
+at 2:13
+
+case nan-arg1-keyword
+in (def result (nan? :k))
+error :type nan?: argument 1: expected a number, got keyword
+at 2:13
+
+case nan-arg1-symbol
+in (def result (nan? (quote s)))
+error :type nan?: argument 1: expected a number, got symbol
+at 2:13
+
+case nan-arg1-list
+in (def result (nan? (quote (1))))
+error :type nan?: argument 1: expected a number, got list
+at 2:13
+
+case nan-arg1-vector
+in (def result (nan? [1]))
+error :type nan?: argument 1: expected a number, got vector
+at 2:13
+
+case nan-arg1-map
+in (def result (nan? {}))
+error :type nan?: argument 1: expected a number, got map
+at 2:13
+
+case nan-arg1-set
+in (def result (nan? #{}))
+error :type nan?: argument 1: expected a number, got set
+at 2:13
+
+case nan-arg1-function
+in (def result (nan? (fn* [] 1)))
+error :type nan?: argument 1: expected a number, got function
+at 2:13
+
+case nan-arg1-error
+in (def result (nan? (ex-info "m" {})))
+error :type nan?: argument 1: expected a number, got error
+at 2:13
+
+case infinite-arity-below
+in (def result (infinite?))
+error :arity wrong number of arguments (0) passed to infinite?
+at 2:13
+
+case infinite-arity-above
+in (def result (infinite? nil nil))
+error :arity wrong number of arguments (2) passed to infinite?
+at 2:13
+
+case infinite-0
+in (def result (infinite? ##NaN))
+value false
+
+case infinite-1
+in (def result (infinite? ##Inf))
+value true
+
+case infinite-2
+in (def result (infinite? ##-Inf))
+value true
+
+case infinite-3
+in (def result (infinite? 0.0))
+value false
+
+case infinite-4
+in (def result (infinite? 1.5))
+value false
+
+case infinite-5
+in (def result (infinite? 0))
+value false
+
+case infinite-6
+in (def result (infinite? 1/2))
+value false
+
+case infinite-7
+in (def result (infinite? 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000))
+value false
+
+case infinite-arg1-nil
+in (def result (infinite? nil))
+error :type infinite?: argument 1: expected a number, got nil
+at 2:13
+
+case infinite-arg1-boolean
+in (def result (infinite? true))
+error :type infinite?: argument 1: expected a number, got boolean
+at 2:13
+
+case infinite-arg1-string
+in (def result (infinite? "s"))
+error :type infinite?: argument 1: expected a number, got string
+at 2:13
+
+case infinite-arg1-keyword
+in (def result (infinite? :k))
+error :type infinite?: argument 1: expected a number, got keyword
+at 2:13
+
+case infinite-arg1-symbol
+in (def result (infinite? (quote s)))
+error :type infinite?: argument 1: expected a number, got symbol
+at 2:13
+
+case infinite-arg1-list
+in (def result (infinite? (quote (1))))
+error :type infinite?: argument 1: expected a number, got list
+at 2:13
+
+case infinite-arg1-vector
+in (def result (infinite? [1]))
+error :type infinite?: argument 1: expected a number, got vector
+at 2:13
+
+case infinite-arg1-map
+in (def result (infinite? {}))
+error :type infinite?: argument 1: expected a number, got map
+at 2:13
+
+case infinite-arg1-set
+in (def result (infinite? #{}))
+error :type infinite?: argument 1: expected a number, got set
+at 2:13
+
+case infinite-arg1-function
+in (def result (infinite? (fn* [] 1)))
+error :type infinite?: argument 1: expected a number, got function
+at 2:13
+
+case infinite-arg1-error
+in (def result (infinite? (ex-info "m" {})))
+error :type infinite?: argument 1: expected a number, got error
+at 2:13
+
+case parse-number-arity-below
+in (def result (parse-number))
+error :arity wrong number of arguments (0) passed to parse-number
+at 2:13
+
+case parse-number-arity-above
+in (def result (parse-number nil nil))
+error :arity wrong number of arguments (2) passed to parse-number
+at 2:13
+
+case parse-number-ok-0
+in (def result (parse-number "0"))
+value 0
+
+case parse-number-ok-1
+in (def result (parse-number "1"))
+value 1
+
+case parse-number-ok-2
+in (def result (parse-number "-0"))
+value 0
+
+case parse-number-ok-3
+in (def result (parse-number "+0"))
+value 0
+
+case parse-number-ok-4
+in (def result (parse-number "+5"))
+value 5
+
+case parse-number-ok-5
+in (def result (parse-number "-42"))
+value -42
+
+case parse-number-ok-6
+in (def result (parse-number "123456789012345678901234567890"))
+value 123456789012345678901234567890
+
+case parse-number-ok-7
+in (def result (parse-number "4/2"))
+value 2
+
+case parse-number-ok-8
+in (def result (parse-number "2/4"))
+value 1/2
+
+case parse-number-ok-9
+in (def result (parse-number "-3/6"))
+value -1/2
+
+case parse-number-ok-10
+in (def result (parse-number "+1/2"))
+value 1/2
+
+case parse-number-ok-11
+in (def result (parse-number "0/5"))
+value 0
+
+case parse-number-ok-12
+in (def result (parse-number "1.5"))
+value 1.5
+
+case parse-number-ok-13
+in (def result (parse-number "-0.0"))
+value -0.0
+
+case parse-number-ok-14
+in (def result (parse-number "-0e0"))
+value -0.0
+
+case parse-number-ok-15
+in (def result (parse-number "0.5"))
+value 0.5
+
+case parse-number-ok-16
+in (def result (parse-number "1e3"))
+value 1000.0
+
+case parse-number-ok-17
+in (def result (parse-number "1E+2"))
+value 100.0
+
+case parse-number-ok-18
+in (def result (parse-number "1.5e-8"))
+value 1.5e-8
+
+case parse-number-ok-19
+in (def result (parse-number "1e05"))
+value 100000.0
+
+case parse-number-ok-20
+in (def result (parse-number "1.00"))
+value 1.0
+
+case parse-number-ok-21
+in (def result (parse-number "9007199254740993.0"))
+value 9007199254740992.0
+
+case parse-number-ok-22
+in (def result (parse-number "1e-999"))
+value 0.0
+
+case parse-number-nil-0
+in (def result (parse-number ""))
+value nil
+
+case parse-number-nil-1
+in (def result (parse-number " "))
+value nil
+
+case parse-number-nil-2
+in (def result (parse-number " 1"))
+value nil
+
+case parse-number-nil-3
+in (def result (parse-number "1 "))
+value nil
+
+case parse-number-nil-4
+in (def result (parse-number "1\\n"))
+value nil
+
+case parse-number-nil-5
+in (def result (parse-number "\\t1"))
+value nil
+
+case parse-number-nil-6
+in (def result (parse-number "1,"))
+value nil
+
+case parse-number-nil-7
+in (def result (parse-number ",1"))
+value nil
+
+case parse-number-nil-8
+in (def result (parse-number "1 2"))
+value nil
+
+case parse-number-nil-9
+in (def result (parse-number "1;c"))
+value nil
+
+case parse-number-nil-10
+in (def result (parse-number "#_0 1"))
+value nil
+
+case parse-number-nil-11
+in (def result (parse-number "(1)"))
+value nil
+
+case parse-number-nil-12
+in (def result (parse-number "01"))
+value nil
+
+case parse-number-nil-13
+in (def result (parse-number "00"))
+value nil
+
+case parse-number-nil-14
+in (def result (parse-number "-01"))
+value nil
+
+case parse-number-nil-15
+in (def result (parse-number "00.5"))
+value nil
+
+case parse-number-nil-16
+in (def result (parse-number "01/2"))
+value nil
+
+case parse-number-nil-17
+in (def result (parse-number "1/02"))
+value nil
+
+case parse-number-nil-18
+in (def result (parse-number "1/00"))
+value nil
+
+case parse-number-nil-19
+in (def result (parse-number "1."))
+value nil
+
+case parse-number-nil-20
+in (def result (parse-number ".5"))
+value nil
+
+case parse-number-nil-21
+in (def result (parse-number "+.5"))
+value nil
+
+case parse-number-nil-22
+in (def result (parse-number "1.e5"))
+value nil
+
+case parse-number-nil-23
+in (def result (parse-number "1..2"))
+value nil
+
+case parse-number-nil-24
+in (def result (parse-number "0x10"))
+value nil
+
+case parse-number-nil-25
+in (def result (parse-number "0X1"))
+value nil
+
+case parse-number-nil-26
+in (def result (parse-number "2r1"))
+value nil
+
+case parse-number-nil-27
+in (def result (parse-number "1N"))
+value nil
+
+case parse-number-nil-28
+in (def result (parse-number "1M"))
+value nil
+
+case parse-number-nil-29
+in (def result (parse-number "1.5M"))
+value nil
+
+case parse-number-nil-30
+in (def result (parse-number "1/0"))
+value nil
+
+case parse-number-nil-31
+in (def result (parse-number "1/-2"))
+value nil
+
+case parse-number-nil-32
+in (def result (parse-number "1/+2"))
+value nil
+
+case parse-number-nil-33
+in (def result (parse-number "1/"))
+value nil
+
+case parse-number-nil-34
+in (def result (parse-number "/2"))
+value nil
+
+case parse-number-nil-35
+in (def result (parse-number "1/2/3"))
+value nil
+
+case parse-number-nil-36
+in (def result (parse-number "1.5/2"))
+value nil
+
+case parse-number-nil-37
+in (def result (parse-number "1.5.2"))
+value nil
+
+case parse-number-nil-38
+in (def result (parse-number "12abc"))
+value nil
+
+case parse-number-nil-39
+in (def result (parse-number "1e"))
+value nil
+
+case parse-number-nil-40
+in (def result (parse-number "1e+"))
+value nil
+
+case parse-number-nil-41
+in (def result (parse-number "0b1"))
+value nil
+
+case parse-number-nil-42
+in (def result (parse-number "1_000"))
+value nil
+
+case parse-number-nil-43
+in (def result (parse-number "abc"))
+value nil
+
+case parse-number-nil-44
+in (def result (parse-number "+"))
+value nil
+
+case parse-number-nil-45
+in (def result (parse-number "-"))
+value nil
+
+case parse-number-nil-46
+in (def result (parse-number "--1"))
+value nil
+
+case parse-number-nil-47
+in (def result (parse-number "+-1"))
+value nil
+
+case parse-number-nil-48
+in (def result (parse-number "nil"))
+value nil
+
+case parse-number-nil-49
+in (def result (parse-number "Inf"))
+value nil
+
+case parse-number-nil-50
+in (def result (parse-number "NaN"))
+value nil
+
+case parse-number-nil-51
+in (def result (parse-number "##Inf"))
+value nil
+
+case parse-number-nil-52
+in (def result (parse-number "##-Inf"))
+value nil
+
+case parse-number-nil-53
+in (def result (parse-number "##NaN"))
+value nil
+
+case parse-number-nil-54
+in (def result (parse-number "1e999"))
+value nil
+
+case parse-number-nil-55
+in (def result (parse-number "-1e999"))
+value nil
+
+case parse-number-arg1-nil
+in (def result (parse-number nil))
+error :type parse-number: argument 1: expected a string, got nil
+at 2:13
+
+case parse-number-arg1-boolean
+in (def result (parse-number true))
+error :type parse-number: argument 1: expected a string, got boolean
+at 2:13
+
+case parse-number-arg1-integer
+in (def result (parse-number 1))
+error :type parse-number: argument 1: expected a string, got integer
+at 2:13
+
+case parse-number-arg1-ratio
+in (def result (parse-number 1/2))
+error :type parse-number: argument 1: expected a string, got ratio
+at 2:13
+
+case parse-number-arg1-double
+in (def result (parse-number 1.5))
+error :type parse-number: argument 1: expected a string, got double
+at 2:13
+
+case parse-number-arg1-keyword
+in (def result (parse-number :k))
+error :type parse-number: argument 1: expected a string, got keyword
+at 2:13
+
+case parse-number-arg1-symbol
+in (def result (parse-number (quote s)))
+error :type parse-number: argument 1: expected a string, got symbol
+at 2:13
+
+case parse-number-arg1-list
+in (def result (parse-number (quote (1))))
+error :type parse-number: argument 1: expected a string, got list
+at 2:13
+
+case parse-number-arg1-vector
+in (def result (parse-number [1]))
+error :type parse-number: argument 1: expected a string, got vector
+at 2:13
+
+case parse-number-arg1-map
+in (def result (parse-number {}))
+error :type parse-number: argument 1: expected a string, got map
+at 2:13
+
+case parse-number-arg1-set
+in (def result (parse-number #{}))
+error :type parse-number: argument 1: expected a string, got set
+at 2:13
+
+case parse-number-arg1-function
+in (def result (parse-number (fn* [] 1)))
+error :type parse-number: argument 1: expected a string, got function
+at 2:13
+
+case parse-number-arg1-error
+in (def result (parse-number (ex-info "m" {})))
+error :type parse-number: argument 1: expected a string, got error
+at 2:13
+
+case plus-one-neg-zero
+in (def result (+ -0.0))
+value -0.0
+
+case times-one-neg-zero
+in (def result (* -0.0))
+value -0.0
+
+case plus-neg-zeros
+in (def result (+ -0.0 -0.0))
+value -0.0
+
+case plus-exact-zero-neg-zero
+in (def result (+ 0 -0.0))
+value 0.0
+
+case plus-fold-exact-first
+in (def result (+ 9007199254740993 2 0.0))
+value 9007199254740996.0
+
+case plus-fold-double-first
+in (def result (+ 0.0 9007199254740993 2))
+value 9007199254740994.0
+
+case plus-fold-overflow
+in (def result (+ 1.0e308 1.0e308 -1.0e308))
+value ##Inf
+
+case times-fold-overflow
+in (def result (* 1.0e200 1.0e200 1.0e-200))
+value ##Inf
+
+case lt-one-nan
+in (def result (< ##NaN))
+value true
+
+case lt-kinds-before-relation
+in (def result (< 2 1 "a"))
+error :type <: argument 3: expected a number, got string
+at 2:13
+
+case le-one-nan
+in (def result (<= ##NaN))
+value true
+
+case le-kinds-before-relation
+in (def result (<= 2 1 "a"))
+error :type <=: argument 3: expected a number, got string
+at 2:13
+
+case gt-one-nan
+in (def result (> ##NaN))
+value true
+
+case gt-kinds-before-relation
+in (def result (> 2 1 "a"))
+error :type >: argument 3: expected a number, got string
+at 2:13
+
+case ge-one-nan
+in (def result (>= ##NaN))
+value true
+
+case ge-kinds-before-relation
+in (def result (>= 2 1 "a"))
+error :type >=: argument 3: expected a number, got string
+at 2:13
+
+case numeq-one-nan
+in (def result (== ##NaN))
+value true
+
+case numeq-kinds-before-relation
+in (def result (== 2 1 "a"))
+error :type ==: argument 3: expected a number, got string
+at 2:13
+
+case divide-kinds-before-computing
+in (def result (/ 1 0 "a"))
+error :type /: argument 3: expected a number, got string
+at 2:13
+
+case minus-kinds-before-computing
+in (def result (- 1 2 "a"))
+error :type -: argument 3: expected a number, got string
+at 2:13
+
+case plus-kinds-before-computing
+in (def result (+ 1 2 "a"))
+error :type +: argument 3: expected a number, got string
+at 2:13
+
+case times-kinds-before-computing
+in (def result (* 1 2 "a"))
+error :type *: argument 3: expected a number, got string
+at 2:13

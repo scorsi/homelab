@@ -1,0 +1,3271 @@
+# Kernel: collections
+# Format and conventions: README.md. Expectations are derived from the specification only.
+
+case list-none
+in (def result (list))
+value ()
+
+case list-one
+in (def result (list nil))
+value (nil)
+
+case list-many
+in (def result (list 3 1 "a" 3))
+value (3 1 "a" 3)
+
+case list-type
+in (def result (type (list)))
+value :list
+
+case vector-none
+in (def result (vector))
+value []
+
+case vector-many
+in (def result (vector 3 1 nil 3))
+value [3 1 nil 3]
+
+case vector-type
+in (def result (type (vector)))
+value :vector
+
+case hash-set-none
+in (def result (hash-set))
+value #{}
+
+case hash-set-collapse
+in (def result (hash-set 2 1 2 1))
+value #{1 2}
+
+case hash-set-exact-and-double
+in (def result (hash-set 1.0 1))
+value #{1 1.0}
+
+case hash-set-zeros
+in (def result (hash-set 0.0 -0.0))
+value #{-0.0 0.0}
+
+case hash-set-equal-sequences
+in (def result (count (hash-set [1] (list 1))))
+value 1
+
+case hash-set-canonical-order
+in (def result (hash-set #{} {} [] (quote s) :k "s" 0 true nil))
+value #{nil true 0 "s" :k s [] {} #{}}
+
+case hash-map-none
+in (def result (hash-map))
+value {}
+
+case hash-map-pairs
+in (def result (hash-map :b 2 :a 1))
+value {:a 1 :b 2}
+
+case hash-map-later-wins
+in (def result (hash-map :a 1 :a 2))
+value {:a 2}
+
+case hash-map-exact-and-double
+in (def result (hash-map 1.0 :d 1 :e))
+value {1 :e 1.0 :d}
+
+case hash-map-equal-sequence-keys
+in (def result (vals (hash-map [1] :a (list 1) :b)))
+value (:b)
+
+case hash-map-nil-values
+in (def result (hash-map nil nil))
+value {nil nil}
+
+case hash-map-function-value
+in (def result (count (hash-map :f (fn* [] 1))))
+value 1
+
+case hash-map-odd-1
+in (def result (hash-map 0))
+error :type hash-map: expected an even number of arguments, got 1
+at 2:13
+
+case hash-map-odd-3
+in (def result (hash-map 0 1 2))
+error :type hash-map: expected an even number of arguments, got 3
+at 2:13
+
+case hash-map-odd-5
+in (def result (hash-map 0 1 2 3 4))
+error :type hash-map: expected an even number of arguments, got 5
+at 2:13
+
+case hash-set-nan
+in (def result (hash-set ##NaN))
+error :not-orderable not orderable: ##NaN
+at 2:13
+
+case hash-set-nested-nan
+in (def result (hash-set 1 [##NaN]))
+error :not-orderable not orderable: ##NaN
+at 2:13
+
+case hash-set-function
+in (def result (hash-set (fn* f [] 1)))
+error :not-orderable not orderable: #<fn f>
+at 2:13
+
+case hash-set-error
+in (def result (hash-set (ex-info "m" {})))
+error :not-orderable not orderable: #<error user: m>
+at 2:13
+
+case hash-map-nan-key
+in (def result (hash-map ##NaN 1))
+error :not-orderable not orderable: ##NaN
+at 2:13
+
+case hash-map-function-key
+in (def result (hash-map (fn* f [] 1) 1))
+error :not-orderable not orderable: #<fn f>
+at 2:13
+
+case seq-arity-below
+in (def result (seq))
+error :arity wrong number of arguments (0) passed to seq
+at 2:13
+
+case seq-arity-above
+in (def result (seq nil nil))
+error :arity wrong number of arguments (2) passed to seq
+at 2:13
+
+case seq-arg1-boolean
+in (def result (seq true))
+error :type seq: argument 1: expected a sequence, got boolean
+at 2:13
+
+case seq-arg1-integer
+in (def result (seq 1))
+error :type seq: argument 1: expected a sequence, got integer
+at 2:13
+
+case seq-arg1-ratio
+in (def result (seq 1/2))
+error :type seq: argument 1: expected a sequence, got ratio
+at 2:13
+
+case seq-arg1-double
+in (def result (seq 1.5))
+error :type seq: argument 1: expected a sequence, got double
+at 2:13
+
+case seq-arg1-string
+in (def result (seq "s"))
+error :type seq: argument 1: expected a sequence, got string
+at 2:13
+
+case seq-arg1-keyword
+in (def result (seq :k))
+error :type seq: argument 1: expected a sequence, got keyword
+at 2:13
+
+case seq-arg1-symbol
+in (def result (seq (quote s)))
+error :type seq: argument 1: expected a sequence, got symbol
+at 2:13
+
+case seq-arg1-function
+in (def result (seq (fn* [] 1)))
+error :type seq: argument 1: expected a sequence, got function
+at 2:13
+
+case seq-arg1-error
+in (def result (seq (ex-info "m" {})))
+error :type seq: argument 1: expected a sequence, got error
+at 2:13
+
+case first-arity-below
+in (def result (first))
+error :arity wrong number of arguments (0) passed to first
+at 2:13
+
+case first-arity-above
+in (def result (first nil nil))
+error :arity wrong number of arguments (2) passed to first
+at 2:13
+
+case first-arg1-boolean
+in (def result (first true))
+error :type first: argument 1: expected a sequence, got boolean
+at 2:13
+
+case first-arg1-integer
+in (def result (first 1))
+error :type first: argument 1: expected a sequence, got integer
+at 2:13
+
+case first-arg1-ratio
+in (def result (first 1/2))
+error :type first: argument 1: expected a sequence, got ratio
+at 2:13
+
+case first-arg1-double
+in (def result (first 1.5))
+error :type first: argument 1: expected a sequence, got double
+at 2:13
+
+case first-arg1-string
+in (def result (first "s"))
+error :type first: argument 1: expected a sequence, got string
+at 2:13
+
+case first-arg1-keyword
+in (def result (first :k))
+error :type first: argument 1: expected a sequence, got keyword
+at 2:13
+
+case first-arg1-symbol
+in (def result (first (quote s)))
+error :type first: argument 1: expected a sequence, got symbol
+at 2:13
+
+case first-arg1-function
+in (def result (first (fn* [] 1)))
+error :type first: argument 1: expected a sequence, got function
+at 2:13
+
+case first-arg1-error
+in (def result (first (ex-info "m" {})))
+error :type first: argument 1: expected a sequence, got error
+at 2:13
+
+case rest-arity-below
+in (def result (rest))
+error :arity wrong number of arguments (0) passed to rest
+at 2:13
+
+case rest-arity-above
+in (def result (rest nil nil))
+error :arity wrong number of arguments (2) passed to rest
+at 2:13
+
+case rest-arg1-boolean
+in (def result (rest true))
+error :type rest: argument 1: expected a sequence, got boolean
+at 2:13
+
+case rest-arg1-integer
+in (def result (rest 1))
+error :type rest: argument 1: expected a sequence, got integer
+at 2:13
+
+case rest-arg1-ratio
+in (def result (rest 1/2))
+error :type rest: argument 1: expected a sequence, got ratio
+at 2:13
+
+case rest-arg1-double
+in (def result (rest 1.5))
+error :type rest: argument 1: expected a sequence, got double
+at 2:13
+
+case rest-arg1-string
+in (def result (rest "s"))
+error :type rest: argument 1: expected a sequence, got string
+at 2:13
+
+case rest-arg1-keyword
+in (def result (rest :k))
+error :type rest: argument 1: expected a sequence, got keyword
+at 2:13
+
+case rest-arg1-symbol
+in (def result (rest (quote s)))
+error :type rest: argument 1: expected a sequence, got symbol
+at 2:13
+
+case rest-arg1-function
+in (def result (rest (fn* [] 1)))
+error :type rest: argument 1: expected a sequence, got function
+at 2:13
+
+case rest-arg1-error
+in (def result (rest (ex-info "m" {})))
+error :type rest: argument 1: expected a sequence, got error
+at 2:13
+
+case vec-arity-below
+in (def result (vec))
+error :arity wrong number of arguments (0) passed to vec
+at 2:13
+
+case vec-arity-above
+in (def result (vec nil nil))
+error :arity wrong number of arguments (2) passed to vec
+at 2:13
+
+case vec-arg1-boolean
+in (def result (vec true))
+error :type vec: argument 1: expected a sequence, got boolean
+at 2:13
+
+case vec-arg1-integer
+in (def result (vec 1))
+error :type vec: argument 1: expected a sequence, got integer
+at 2:13
+
+case vec-arg1-ratio
+in (def result (vec 1/2))
+error :type vec: argument 1: expected a sequence, got ratio
+at 2:13
+
+case vec-arg1-double
+in (def result (vec 1.5))
+error :type vec: argument 1: expected a sequence, got double
+at 2:13
+
+case vec-arg1-string
+in (def result (vec "s"))
+error :type vec: argument 1: expected a sequence, got string
+at 2:13
+
+case vec-arg1-keyword
+in (def result (vec :k))
+error :type vec: argument 1: expected a sequence, got keyword
+at 2:13
+
+case vec-arg1-symbol
+in (def result (vec (quote s)))
+error :type vec: argument 1: expected a sequence, got symbol
+at 2:13
+
+case vec-arg1-function
+in (def result (vec (fn* [] 1)))
+error :type vec: argument 1: expected a sequence, got function
+at 2:13
+
+case vec-arg1-error
+in (def result (vec (ex-info "m" {})))
+error :type vec: argument 1: expected a sequence, got error
+at 2:13
+
+case seq-0
+in (def result (seq nil))
+value nil
+
+case first-0
+in (def result (first nil))
+value nil
+
+case rest-0
+in (def result (rest nil))
+value ()
+
+case vec-0
+in (def result (vec nil))
+value []
+
+case seq-1
+in (def result (seq ()))
+value nil
+
+case first-1
+in (def result (first ()))
+value nil
+
+case rest-1
+in (def result (rest ()))
+value ()
+
+case vec-1
+in (def result (vec ()))
+value []
+
+case seq-2
+in (def result (seq []))
+value nil
+
+case first-2
+in (def result (first []))
+value nil
+
+case rest-2
+in (def result (rest []))
+value ()
+
+case vec-2
+in (def result (vec []))
+value []
+
+case seq-3
+in (def result (seq {}))
+value nil
+
+case first-3
+in (def result (first {}))
+value nil
+
+case rest-3
+in (def result (rest {}))
+value ()
+
+case vec-3
+in (def result (vec {}))
+value []
+
+case seq-4
+in (def result (seq #{}))
+value nil
+
+case first-4
+in (def result (first #{}))
+value nil
+
+case rest-4
+in (def result (rest #{}))
+value ()
+
+case vec-4
+in (def result (vec #{}))
+value []
+
+case seq-5
+in (def result (seq [1]))
+value (1)
+
+case first-5
+in (def result (first [1]))
+value 1
+
+case rest-5
+in (def result (rest [1]))
+value ()
+
+case vec-5
+in (def result (vec [1]))
+value [1]
+
+case seq-6
+in (def result (seq [3 1 2]))
+value (3 1 2)
+
+case first-6
+in (def result (first [3 1 2]))
+value 3
+
+case rest-6
+in (def result (rest [3 1 2]))
+value (1 2)
+
+case vec-6
+in (def result (vec [3 1 2]))
+value [3 1 2]
+
+case seq-7
+in (def result (seq (quote (3 1 2))))
+value (3 1 2)
+
+case first-7
+in (def result (first (quote (3 1 2))))
+value 3
+
+case rest-7
+in (def result (rest (quote (3 1 2))))
+value (1 2)
+
+case vec-7
+in (def result (vec (quote (3 1 2))))
+value [3 1 2]
+
+case seq-8
+in (def result (seq (hash-map :b 2 :a 1)))
+value ([:a 1] [:b 2])
+
+case first-8
+in (def result (first (hash-map :b 2 :a 1)))
+value [:a 1]
+
+case rest-8
+in (def result (rest (hash-map :b 2 :a 1)))
+value ([:b 2])
+
+case vec-8
+in (def result (vec (hash-map :b 2 :a 1)))
+value [[:a 1] [:b 2]]
+
+case seq-9
+in (def result (seq (hash-set 3 1 2)))
+value (1 2 3)
+
+case first-9
+in (def result (first (hash-set 3 1 2)))
+value 1
+
+case rest-9
+in (def result (rest (hash-set 3 1 2)))
+value (2 3)
+
+case vec-9
+in (def result (vec (hash-set 3 1 2)))
+value [1 2 3]
+
+case seq-10
+in (def result (seq [nil]))
+value (nil)
+
+case first-10
+in (def result (first [nil]))
+value nil
+
+case rest-10
+in (def result (rest [nil]))
+value ()
+
+case vec-10
+in (def result (vec [nil]))
+value [nil]
+
+case seq-of-vector-is-list
+in (def result (type (seq [1])))
+value :list
+
+case rest-is-list
+in (def result (type (rest [1 2])))
+value :list
+
+case cons-arity-below
+in (def result (cons nil))
+error :arity wrong number of arguments (1) passed to cons
+at 2:13
+
+case cons-arity-above
+in (def result (cons nil nil nil))
+error :arity wrong number of arguments (3) passed to cons
+at 2:13
+
+case cons-nil
+in (def result (cons 1 nil))
+value (1)
+
+case cons-vector
+in (def result (cons 0 [1 2]))
+value (0 1 2)
+
+case cons-list
+in (def result (cons 0 (list 1)))
+value (0 1)
+
+case cons-map
+in (def result (cons :x (hash-map :b 2 :a 1)))
+value (:x [:a 1] [:b 2])
+
+case cons-set
+in (def result (cons [1] (hash-set 3 1 2)))
+value ([1] 1 2 3)
+
+case cons-nil-item
+in (def result (cons nil []))
+value (nil)
+
+case cons-type
+in (def result (type (cons 1 [2])))
+value :list
+
+case cons-arg2-boolean
+in (def result (cons 1 true))
+error :type cons: argument 2: expected a sequence, got boolean
+at 2:13
+
+case cons-arg2-integer
+in (def result (cons 1 1))
+error :type cons: argument 2: expected a sequence, got integer
+at 2:13
+
+case cons-arg2-ratio
+in (def result (cons 1 1/2))
+error :type cons: argument 2: expected a sequence, got ratio
+at 2:13
+
+case cons-arg2-double
+in (def result (cons 1 1.5))
+error :type cons: argument 2: expected a sequence, got double
+at 2:13
+
+case cons-arg2-string
+in (def result (cons 1 "s"))
+error :type cons: argument 2: expected a sequence, got string
+at 2:13
+
+case cons-arg2-keyword
+in (def result (cons 1 :k))
+error :type cons: argument 2: expected a sequence, got keyword
+at 2:13
+
+case cons-arg2-symbol
+in (def result (cons 1 (quote s)))
+error :type cons: argument 2: expected a sequence, got symbol
+at 2:13
+
+case cons-arg2-function
+in (def result (cons 1 (fn* [] 1)))
+error :type cons: argument 2: expected a sequence, got function
+at 2:13
+
+case cons-arg2-error
+in (def result (cons 1 (ex-info "m" {})))
+error :type cons: argument 2: expected a sequence, got error
+at 2:13
+
+case count-arity-below
+in (def result (count))
+error :arity wrong number of arguments (0) passed to count
+at 2:13
+
+case count-arity-above
+in (def result (count nil nil))
+error :arity wrong number of arguments (2) passed to count
+at 2:13
+
+case count-nil
+in (def result (count nil))
+value 0
+
+case count-list
+in (def result (count (list 1 2 3)))
+value 3
+
+case count-empty-list
+in (def result (count ()))
+value 0
+
+case count-vector
+in (def result (count [1 2]))
+value 2
+
+case count-map
+in (def result (count (hash-map :b 2 :a 1)))
+value 2
+
+case count-empty-map
+in (def result (count {}))
+value 0
+
+case count-set
+in (def result (count (hash-set 3 1 2)))
+value 3
+
+case count-string
+in (def result (count "abc"))
+value 3
+
+case count-scalar-values
+in (def result (count "é😀"))
+value 2
+
+case count-empty-string
+in (def result (count ""))
+value 0
+
+case count-arg1-boolean
+in (def result (count true))
+error :type count: argument 1: expected a collection or a string, got boolean
+at 2:13
+
+case count-arg1-integer
+in (def result (count 1))
+error :type count: argument 1: expected a collection or a string, got integer
+at 2:13
+
+case count-arg1-ratio
+in (def result (count 1/2))
+error :type count: argument 1: expected a collection or a string, got ratio
+at 2:13
+
+case count-arg1-double
+in (def result (count 1.5))
+error :type count: argument 1: expected a collection or a string, got double
+at 2:13
+
+case count-arg1-keyword
+in (def result (count :k))
+error :type count: argument 1: expected a collection or a string, got keyword
+at 2:13
+
+case count-arg1-symbol
+in (def result (count (quote s)))
+error :type count: argument 1: expected a collection or a string, got symbol
+at 2:13
+
+case count-arg1-function
+in (def result (count (fn* [] 1)))
+error :type count: argument 1: expected a collection or a string, got function
+at 2:13
+
+case count-arg1-error
+in (def result (count (ex-info "m" {})))
+error :type count: argument 1: expected a collection or a string, got error
+at 2:13
+
+case nth-arity-below
+in (def result (nth nil))
+error :arity wrong number of arguments (1) passed to nth
+at 2:13
+
+case nth-arity-above
+in (def result (nth nil nil nil nil))
+error :arity wrong number of arguments (4) passed to nth
+at 2:13
+
+case nth-vector
+in (def result (nth [10 20] 0))
+value 10
+
+case nth-vector-last
+in (def result (nth [10 20] 1))
+value 20
+
+case nth-list
+in (def result (nth (list 10 20) 1))
+value 20
+
+case nth-default-unused
+in (def result (nth [10] 0 :d))
+value 10
+
+case nth-default-over
+in (def result (nth [10 20] 2 :d))
+value :d
+
+case nth-default-negative
+in (def result (nth [10 20] -1 :d))
+value :d
+
+case nth-default-nil
+in (def result (nth [] 0 nil))
+value nil
+
+case nth-default-list
+in (def result (nth (list) 0 :d))
+value :d
+
+case nth-default-big
+in (def result (nth [1 2] 100000000000000000000 :d))
+value :d
+
+case nth-over
+in (def result (nth [10 20] 2))
+error :out-of-bounds nth: index 2 is out of bounds for a vector of 2 items
+at 2:13
+
+case nth-negative
+in (def result (nth [10 20] -1))
+error :out-of-bounds nth: index -1 is out of bounds for a vector of 2 items
+at 2:13
+
+case nth-empty
+in (def result (nth [] 0))
+error :out-of-bounds nth: index 0 is out of bounds for a vector of 0 items
+at 2:13
+
+case nth-list-over
+in (def result (nth (list 1 2) 5))
+error :out-of-bounds nth: index 5 is out of bounds for a list of 2 items
+at 2:13
+
+case nth-list-empty
+in (def result (nth () 0))
+error :out-of-bounds nth: index 0 is out of bounds for a list of 0 items
+at 2:13
+
+case nth-big
+in (def result (nth [1 2] 100000000000000000000))
+error :out-of-bounds nth: index 100000000000000000000 is out of bounds for a vector of 2 items
+at 2:13
+
+case nth-arg1-nil
+in (def result (nth nil 0))
+error :type nth: argument 1: expected a list or a vector, got nil
+at 2:13
+
+case nth-arg1-boolean
+in (def result (nth true 0))
+error :type nth: argument 1: expected a list or a vector, got boolean
+at 2:13
+
+case nth-arg1-integer
+in (def result (nth 1 0))
+error :type nth: argument 1: expected a list or a vector, got integer
+at 2:13
+
+case nth-arg1-ratio
+in (def result (nth 1/2 0))
+error :type nth: argument 1: expected a list or a vector, got ratio
+at 2:13
+
+case nth-arg1-double
+in (def result (nth 1.5 0))
+error :type nth: argument 1: expected a list or a vector, got double
+at 2:13
+
+case nth-arg1-string
+in (def result (nth "s" 0))
+error :type nth: argument 1: expected a list or a vector, got string
+at 2:13
+
+case nth-arg1-keyword
+in (def result (nth :k 0))
+error :type nth: argument 1: expected a list or a vector, got keyword
+at 2:13
+
+case nth-arg1-symbol
+in (def result (nth (quote s) 0))
+error :type nth: argument 1: expected a list or a vector, got symbol
+at 2:13
+
+case nth-arg1-map
+in (def result (nth {} 0))
+error :type nth: argument 1: expected a list or a vector, got map
+at 2:13
+
+case nth-arg1-set
+in (def result (nth #{} 0))
+error :type nth: argument 1: expected a list or a vector, got set
+at 2:13
+
+case nth-arg1-function
+in (def result (nth (fn* [] 1) 0))
+error :type nth: argument 1: expected a list or a vector, got function
+at 2:13
+
+case nth-arg1-error
+in (def result (nth (ex-info "m" {}) 0))
+error :type nth: argument 1: expected a list or a vector, got error
+at 2:13
+
+case nth-index-arg2-nil
+in (def result (nth [1] nil))
+error :type nth: argument 2: expected an integer, got nil
+at 2:13
+
+case nth-index-arg2-boolean
+in (def result (nth [1] true))
+error :type nth: argument 2: expected an integer, got boolean
+at 2:13
+
+case nth-index-arg2-ratio
+in (def result (nth [1] 1/2))
+error :type nth: argument 2: expected an integer, got ratio
+at 2:13
+
+case nth-index-arg2-double
+in (def result (nth [1] 1.5))
+error :type nth: argument 2: expected an integer, got double
+at 2:13
+
+case nth-index-arg2-string
+in (def result (nth [1] "s"))
+error :type nth: argument 2: expected an integer, got string
+at 2:13
+
+case nth-index-arg2-keyword
+in (def result (nth [1] :k))
+error :type nth: argument 2: expected an integer, got keyword
+at 2:13
+
+case nth-index-arg2-symbol
+in (def result (nth [1] (quote s)))
+error :type nth: argument 2: expected an integer, got symbol
+at 2:13
+
+case nth-index-arg2-list
+in (def result (nth [1] (quote (1))))
+error :type nth: argument 2: expected an integer, got list
+at 2:13
+
+case nth-index-arg2-vector
+in (def result (nth [1] [1]))
+error :type nth: argument 2: expected an integer, got vector
+at 2:13
+
+case nth-index-arg2-map
+in (def result (nth [1] {}))
+error :type nth: argument 2: expected an integer, got map
+at 2:13
+
+case nth-index-arg2-set
+in (def result (nth [1] #{}))
+error :type nth: argument 2: expected an integer, got set
+at 2:13
+
+case nth-index-arg2-function
+in (def result (nth [1] (fn* [] 1)))
+error :type nth: argument 2: expected an integer, got function
+at 2:13
+
+case nth-index-arg2-error
+in (def result (nth [1] (ex-info "m" {})))
+error :type nth: argument 2: expected an integer, got error
+at 2:13
+
+case nth-index-with-default-arg2-nil
+in (def result (nth [1] nil :d))
+error :type nth: argument 2: expected an integer, got nil
+at 2:13
+
+case nth-index-with-default-arg2-boolean
+in (def result (nth [1] true :d))
+error :type nth: argument 2: expected an integer, got boolean
+at 2:13
+
+case nth-index-with-default-arg2-ratio
+in (def result (nth [1] 1/2 :d))
+error :type nth: argument 2: expected an integer, got ratio
+at 2:13
+
+case nth-index-with-default-arg2-double
+in (def result (nth [1] 1.5 :d))
+error :type nth: argument 2: expected an integer, got double
+at 2:13
+
+case nth-index-with-default-arg2-string
+in (def result (nth [1] "s" :d))
+error :type nth: argument 2: expected an integer, got string
+at 2:13
+
+case nth-index-with-default-arg2-keyword
+in (def result (nth [1] :k :d))
+error :type nth: argument 2: expected an integer, got keyword
+at 2:13
+
+case nth-index-with-default-arg2-symbol
+in (def result (nth [1] (quote s) :d))
+error :type nth: argument 2: expected an integer, got symbol
+at 2:13
+
+case nth-index-with-default-arg2-list
+in (def result (nth [1] (quote (1)) :d))
+error :type nth: argument 2: expected an integer, got list
+at 2:13
+
+case nth-index-with-default-arg2-vector
+in (def result (nth [1] [1] :d))
+error :type nth: argument 2: expected an integer, got vector
+at 2:13
+
+case nth-index-with-default-arg2-map
+in (def result (nth [1] {} :d))
+error :type nth: argument 2: expected an integer, got map
+at 2:13
+
+case nth-index-with-default-arg2-set
+in (def result (nth [1] #{} :d))
+error :type nth: argument 2: expected an integer, got set
+at 2:13
+
+case nth-index-with-default-arg2-function
+in (def result (nth [1] (fn* [] 1) :d))
+error :type nth: argument 2: expected an integer, got function
+at 2:13
+
+case nth-index-with-default-arg2-error
+in (def result (nth [1] (ex-info "m" {}) :d))
+error :type nth: argument 2: expected an integer, got error
+at 2:13
+
+case get-arity-below
+in (def result (get nil))
+error :arity wrong number of arguments (1) passed to get
+at 2:13
+
+case get-arity-above
+in (def result (get nil nil nil nil))
+error :arity wrong number of arguments (4) passed to get
+at 2:13
+
+case get-map
+in (def result (get {:a 1} :a))
+value 1
+
+case get-map-absent
+in (def result (get {:a 1} :b))
+value nil
+
+case get-map-default
+in (def result (get {:a 1} :b 2))
+value 2
+
+case get-map-nil-value
+in (def result (get {:a nil} :a 2))
+value nil
+
+case get-map-sequence-key
+in (def result (get (hash-map [1] :v) (list 1)))
+value :v
+
+case get-map-number-kinds
+in (def result (get {1 :x} 1.0))
+value nil
+
+case get-set
+in (def result (get #{1 2} 1))
+value 1
+
+case get-set-absent
+in (def result (get #{1} 3))
+value nil
+
+case get-set-default
+in (def result (get #{1} 3 :d))
+value :d
+
+case get-set-nil-item
+in (def result (get #{nil} nil :d))
+value nil
+
+case get-vector
+in (def result (get [10 20] 1))
+value 20
+
+case get-vector-over
+in (def result (get [10 20] 2))
+value nil
+
+case get-vector-negative
+in (def result (get [10 20] -1 :d))
+value :d
+
+case get-vector-big
+in (def result (get [10 20] 100000000000000000000 :d))
+value :d
+
+case get-vector-keyword
+in (def result (get [10 20] :a))
+value nil
+
+case get-vector-double
+in (def result (get [10 20] 1.0 :d))
+value :d
+
+case get-vector-ratio
+in (def result (get [10 20] 1/2))
+value nil
+
+case get-nil
+in (def result (get nil :a))
+value nil
+
+case get-nil-default
+in (def result (get nil :a :d))
+value :d
+
+case get-empty-map
+in (def result (get {} nil))
+value nil
+
+case contains-arity-below
+in (def result (contains? nil))
+error :arity wrong number of arguments (1) passed to contains?
+at 2:13
+
+case contains-arity-above
+in (def result (contains? nil nil nil))
+error :arity wrong number of arguments (3) passed to contains?
+at 2:13
+
+case contains-map
+in (def result (contains? {:a 1} :a))
+value true
+
+case contains-map-absent
+in (def result (contains? {:a 1} :b))
+value false
+
+case contains-map-nil-value
+in (def result (contains? {:a nil} :a))
+value true
+
+case contains-map-value-not-key
+in (def result (contains? {:a 1} 1))
+value false
+
+case contains-set
+in (def result (contains? #{1} 1))
+value true
+
+case contains-set-absent
+in (def result (contains? #{1} 2))
+value false
+
+case contains-set-nil
+in (def result (contains? #{nil} nil))
+value true
+
+case contains-vector-index
+in (def result (contains? [:a :b] 1))
+value true
+
+case contains-vector-count
+in (def result (contains? [:a :b] 2))
+value false
+
+case contains-vector-negative
+in (def result (contains? [:a] -1))
+value false
+
+case contains-vector-big
+in (def result (contains? [:a] 100000000000000000000))
+value false
+
+case contains-vector-item-not-index
+in (def result (contains? [5] 5))
+value false
+
+case contains-nil
+in (def result (contains? nil 0))
+value false
+
+case contains-empty
+in (def result (contains? {} nil))
+value false
+
+case get-arg1-boolean
+in (def result (get true 0))
+error :type get: argument 1: expected a map, a set, a vector or nil, got boolean
+at 2:13
+
+case get-arg1-integer
+in (def result (get 1 0))
+error :type get: argument 1: expected a map, a set, a vector or nil, got integer
+at 2:13
+
+case get-arg1-ratio
+in (def result (get 1/2 0))
+error :type get: argument 1: expected a map, a set, a vector or nil, got ratio
+at 2:13
+
+case get-arg1-double
+in (def result (get 1.5 0))
+error :type get: argument 1: expected a map, a set, a vector or nil, got double
+at 2:13
+
+case get-arg1-string
+in (def result (get "s" 0))
+error :type get: argument 1: expected a map, a set, a vector or nil, got string
+at 2:13
+
+case get-arg1-keyword
+in (def result (get :k 0))
+error :type get: argument 1: expected a map, a set, a vector or nil, got keyword
+at 2:13
+
+case get-arg1-symbol
+in (def result (get (quote s) 0))
+error :type get: argument 1: expected a map, a set, a vector or nil, got symbol
+at 2:13
+
+case get-arg1-list
+in (def result (get (quote (1)) 0))
+error :type get: argument 1: expected a map, a set, a vector or nil, got list
+at 2:13
+
+case get-arg1-function
+in (def result (get (fn* [] 1) 0))
+error :type get: argument 1: expected a map, a set, a vector or nil, got function
+at 2:13
+
+case get-arg1-error
+in (def result (get (ex-info "m" {}) 0))
+error :type get: argument 1: expected a map, a set, a vector or nil, got error
+at 2:13
+
+case get-nan-in-map
+in (def result (get {} ##NaN))
+error :not-orderable not orderable: ##NaN
+at 2:13
+
+case get-nan-in-set
+in (def result (get #{} ##NaN))
+error :not-orderable not orderable: ##NaN
+at 2:13
+
+case get-function-key
+in (def result (get {:a 1} (fn* f [] 1)))
+error :not-orderable not orderable: #<fn f>
+at 2:13
+
+case contains-arg1-boolean
+in (def result (contains? true 0))
+error :type contains?: argument 1: expected a map, a set, a vector or nil, got boolean
+at 2:13
+
+case contains-arg1-integer
+in (def result (contains? 1 0))
+error :type contains?: argument 1: expected a map, a set, a vector or nil, got integer
+at 2:13
+
+case contains-arg1-ratio
+in (def result (contains? 1/2 0))
+error :type contains?: argument 1: expected a map, a set, a vector or nil, got ratio
+at 2:13
+
+case contains-arg1-double
+in (def result (contains? 1.5 0))
+error :type contains?: argument 1: expected a map, a set, a vector or nil, got double
+at 2:13
+
+case contains-arg1-string
+in (def result (contains? "s" 0))
+error :type contains?: argument 1: expected a map, a set, a vector or nil, got string
+at 2:13
+
+case contains-arg1-keyword
+in (def result (contains? :k 0))
+error :type contains?: argument 1: expected a map, a set, a vector or nil, got keyword
+at 2:13
+
+case contains-arg1-symbol
+in (def result (contains? (quote s) 0))
+error :type contains?: argument 1: expected a map, a set, a vector or nil, got symbol
+at 2:13
+
+case contains-arg1-list
+in (def result (contains? (quote (1)) 0))
+error :type contains?: argument 1: expected a map, a set, a vector or nil, got list
+at 2:13
+
+case contains-arg1-function
+in (def result (contains? (fn* [] 1) 0))
+error :type contains?: argument 1: expected a map, a set, a vector or nil, got function
+at 2:13
+
+case contains-arg1-error
+in (def result (contains? (ex-info "m" {}) 0))
+error :type contains?: argument 1: expected a map, a set, a vector or nil, got error
+at 2:13
+
+case contains-nan-in-map
+in (def result (contains? {} ##NaN))
+error :not-orderable not orderable: ##NaN
+at 2:13
+
+case contains-nan-in-set
+in (def result (contains? #{} ##NaN))
+error :not-orderable not orderable: ##NaN
+at 2:13
+
+case contains-function-key
+in (def result (contains? {:a 1} (fn* f [] 1)))
+error :not-orderable not orderable: #<fn f>
+at 2:13
+
+case assoc-arity-below
+in (def result (assoc nil nil))
+error :arity wrong number of arguments (2) passed to assoc
+at 2:13
+
+case assoc-map
+in (def result (assoc {} :a 1))
+value {:a 1}
+
+case assoc-nil
+in (def result (assoc nil :a 1))
+value {:a 1}
+
+case assoc-replace
+in (def result (assoc {:a 1} :a 2 :b 3))
+value {:a 2 :b 3}
+
+case assoc-left-to-right
+in (def result (assoc {} :a 1 :a 2))
+value {:a 2}
+
+case assoc-canonical
+in (def result (assoc {:c 3} :b 2 :a 1))
+value {:a 1 :b 2 :c 3}
+
+case assoc-vector
+in (def result (assoc [1 2] 0 9))
+value [9 2]
+
+case assoc-vector-append
+in (def result (assoc [1 2] 2 3))
+value [1 2 3]
+
+case assoc-vector-append-twice
+in (def result (assoc [] 0 :a 1 :b))
+value [:a :b]
+
+case assoc-vector-pairs-order
+in (def result (assoc [1] 0 :x 0 :y))
+value [:y]
+
+case assoc-persistent
+in (def result (let* [m {:a 1} n (assoc m :a 2)] [m n]))
+value [{:a 1} {:a 2}]
+
+case assoc-incomplete-four
+in (def result (assoc {} :a 1 :b))
+error :type assoc: expected a value for each key
+at 2:13
+
+case assoc-incomplete-six
+in (def result (assoc [] 0 1 1 2 3))
+error :type assoc: expected a value for each key
+at 2:13
+
+case assoc-over
+in (def result (assoc [1 2] 3 :x))
+error :out-of-bounds assoc: index 3 is out of bounds for a vector of 2 items
+at 2:13
+
+case assoc-negative
+in (def result (assoc [1 2] -1 :x))
+error :out-of-bounds assoc: index -1 is out of bounds for a vector of 2 items
+at 2:13
+
+case assoc-empty
+in (def result (assoc [] 1 :x))
+error :out-of-bounds assoc: index 1 is out of bounds for a vector of 0 items
+at 2:13
+
+case assoc-second-pair
+in (def result (assoc [1 2] 2 3 4 5))
+error :out-of-bounds assoc: index 4 is out of bounds for a vector of 3 items
+at 2:13
+
+case assoc-not-yet-appended
+in (def result (assoc [] 1 :x 0 :y))
+error :out-of-bounds assoc: index 1 is out of bounds for a vector of 0 items
+at 2:13
+
+case assoc-big
+in (def result (assoc [1 2] 100000000000000000000 :x))
+error :out-of-bounds assoc: index 100000000000000000000 is out of bounds for a vector of 2 items
+at 2:13
+
+case assoc-arg1-boolean
+in (def result (assoc true 0 1))
+error :type assoc: argument 1: expected a map, a vector or nil, got boolean
+at 2:13
+
+case assoc-arg1-integer
+in (def result (assoc 1 0 1))
+error :type assoc: argument 1: expected a map, a vector or nil, got integer
+at 2:13
+
+case assoc-arg1-ratio
+in (def result (assoc 1/2 0 1))
+error :type assoc: argument 1: expected a map, a vector or nil, got ratio
+at 2:13
+
+case assoc-arg1-double
+in (def result (assoc 1.5 0 1))
+error :type assoc: argument 1: expected a map, a vector or nil, got double
+at 2:13
+
+case assoc-arg1-string
+in (def result (assoc "s" 0 1))
+error :type assoc: argument 1: expected a map, a vector or nil, got string
+at 2:13
+
+case assoc-arg1-keyword
+in (def result (assoc :k 0 1))
+error :type assoc: argument 1: expected a map, a vector or nil, got keyword
+at 2:13
+
+case assoc-arg1-symbol
+in (def result (assoc (quote s) 0 1))
+error :type assoc: argument 1: expected a map, a vector or nil, got symbol
+at 2:13
+
+case assoc-arg1-list
+in (def result (assoc (quote (1)) 0 1))
+error :type assoc: argument 1: expected a map, a vector or nil, got list
+at 2:13
+
+case assoc-arg1-set
+in (def result (assoc #{} 0 1))
+error :type assoc: argument 1: expected a map, a vector or nil, got set
+at 2:13
+
+case assoc-arg1-function
+in (def result (assoc (fn* [] 1) 0 1))
+error :type assoc: argument 1: expected a map, a vector or nil, got function
+at 2:13
+
+case assoc-arg1-error
+in (def result (assoc (ex-info "m" {}) 0 1))
+error :type assoc: argument 1: expected a map, a vector or nil, got error
+at 2:13
+
+case assoc-nan-key
+in (def result (assoc {} ##NaN 1))
+error :not-orderable not orderable: ##NaN
+at 2:13
+
+case assoc-function-key
+in (def result (assoc nil (fn* f [] 1) 1))
+error :not-orderable not orderable: #<fn f>
+at 2:13
+
+case dissoc-arity-below
+in (def result (dissoc))
+error :arity wrong number of arguments (0) passed to dissoc
+at 2:13
+
+case disj-arity-below
+in (def result (disj))
+error :arity wrong number of arguments (0) passed to disj
+at 2:13
+
+case dissoc-none
+in (def result (dissoc {:a 1}))
+value {:a 1}
+
+case dissoc-one
+in (def result (dissoc {:a 1} :a))
+value {}
+
+case dissoc-several
+in (def result (dissoc {:a 1 :b 2 :c 3} :a :c :z))
+value {:b 2}
+
+case dissoc-absent
+in (def result (dissoc {} :x))
+value {}
+
+case dissoc-nil
+in (def result (dissoc nil))
+value nil
+
+case dissoc-nil-keys
+in (def result (dissoc nil :a :b))
+value nil
+
+case dissoc-arg1-boolean
+in (def result (dissoc true :a))
+error :type dissoc: argument 1: expected a map or nil, got boolean
+at 2:13
+
+case dissoc-arg1-integer
+in (def result (dissoc 1 :a))
+error :type dissoc: argument 1: expected a map or nil, got integer
+at 2:13
+
+case dissoc-arg1-ratio
+in (def result (dissoc 1/2 :a))
+error :type dissoc: argument 1: expected a map or nil, got ratio
+at 2:13
+
+case dissoc-arg1-double
+in (def result (dissoc 1.5 :a))
+error :type dissoc: argument 1: expected a map or nil, got double
+at 2:13
+
+case dissoc-arg1-string
+in (def result (dissoc "s" :a))
+error :type dissoc: argument 1: expected a map or nil, got string
+at 2:13
+
+case dissoc-arg1-keyword
+in (def result (dissoc :k :a))
+error :type dissoc: argument 1: expected a map or nil, got keyword
+at 2:13
+
+case dissoc-arg1-symbol
+in (def result (dissoc (quote s) :a))
+error :type dissoc: argument 1: expected a map or nil, got symbol
+at 2:13
+
+case dissoc-arg1-list
+in (def result (dissoc (quote (1)) :a))
+error :type dissoc: argument 1: expected a map or nil, got list
+at 2:13
+
+case dissoc-arg1-vector
+in (def result (dissoc [1] :a))
+error :type dissoc: argument 1: expected a map or nil, got vector
+at 2:13
+
+case dissoc-arg1-set
+in (def result (dissoc #{} :a))
+error :type dissoc: argument 1: expected a map or nil, got set
+at 2:13
+
+case dissoc-arg1-function
+in (def result (dissoc (fn* [] 1) :a))
+error :type dissoc: argument 1: expected a map or nil, got function
+at 2:13
+
+case dissoc-arg1-error
+in (def result (dissoc (ex-info "m" {}) :a))
+error :type dissoc: argument 1: expected a map or nil, got error
+at 2:13
+
+case dissoc-nan
+in (def result (dissoc {} ##NaN))
+error :not-orderable not orderable: ##NaN
+at 2:13
+
+case disj-none
+in (def result (disj #{1 2}))
+value #{1 2}
+
+case disj-one
+in (def result (disj #{1 2} 1))
+value #{2}
+
+case disj-several
+in (def result (disj #{1 2 3} 1 3 5))
+value #{2}
+
+case disj-to-empty
+in (def result (disj #{1} 1))
+value #{}
+
+case disj-nil
+in (def result (disj nil))
+value nil
+
+case disj-nil-items
+in (def result (disj nil 1 2))
+value nil
+
+case disj-arg1-boolean
+in (def result (disj true 1))
+error :type disj: argument 1: expected a set or nil, got boolean
+at 2:13
+
+case disj-arg1-integer
+in (def result (disj 1 1))
+error :type disj: argument 1: expected a set or nil, got integer
+at 2:13
+
+case disj-arg1-ratio
+in (def result (disj 1/2 1))
+error :type disj: argument 1: expected a set or nil, got ratio
+at 2:13
+
+case disj-arg1-double
+in (def result (disj 1.5 1))
+error :type disj: argument 1: expected a set or nil, got double
+at 2:13
+
+case disj-arg1-string
+in (def result (disj "s" 1))
+error :type disj: argument 1: expected a set or nil, got string
+at 2:13
+
+case disj-arg1-keyword
+in (def result (disj :k 1))
+error :type disj: argument 1: expected a set or nil, got keyword
+at 2:13
+
+case disj-arg1-symbol
+in (def result (disj (quote s) 1))
+error :type disj: argument 1: expected a set or nil, got symbol
+at 2:13
+
+case disj-arg1-list
+in (def result (disj (quote (1)) 1))
+error :type disj: argument 1: expected a set or nil, got list
+at 2:13
+
+case disj-arg1-vector
+in (def result (disj [1] 1))
+error :type disj: argument 1: expected a set or nil, got vector
+at 2:13
+
+case disj-arg1-map
+in (def result (disj {} 1))
+error :type disj: argument 1: expected a set or nil, got map
+at 2:13
+
+case disj-arg1-function
+in (def result (disj (fn* [] 1) 1))
+error :type disj: argument 1: expected a set or nil, got function
+at 2:13
+
+case disj-arg1-error
+in (def result (disj (ex-info "m" {}) 1))
+error :type disj: argument 1: expected a set or nil, got error
+at 2:13
+
+case disj-nan
+in (def result (disj #{} ##NaN))
+error :not-orderable not orderable: ##NaN
+at 2:13
+
+case conj-arity-below
+in (def result (conj))
+error :arity wrong number of arguments (0) passed to conj
+at 2:13
+
+case conj-vector-none
+in (def result (conj [1]))
+value [1]
+
+case conj-vector
+in (def result (conj [1] 2 3))
+value [1 2 3]
+
+case conj-list
+in (def result (conj (list 1) 2 3))
+value (3 2 1)
+
+case conj-nil
+in (def result (conj nil 1 2))
+value (2 1)
+
+case conj-nil-one
+in (def result (conj nil nil))
+value (nil)
+
+case conj-set
+in (def result (conj #{2} 3 1 2))
+value #{1 2 3}
+
+case conj-map-entry
+in (def result (conj {} [:a 1]))
+value {:a 1}
+
+case conj-map-entries
+in (def result (conj {:a 1} [:b 2] [:a 3]))
+value {:a 3 :b 2}
+
+case conj-map-merge
+in (def result (conj {:a 1} {:b 2 :a 3}))
+value {:a 3 :b 2}
+
+case conj-map-empty-merge
+in (def result (conj {:a 1} {}))
+value {:a 1}
+
+case conj-map-left-to-right
+in (def result (conj {} [:a 1] {:a 2}))
+value {:a 2}
+
+case conj-map-none
+in (def result (conj {:a 1}))
+value {:a 1}
+
+case conj-arg1-boolean
+in (def result (conj true 1))
+error :type conj: argument 1: expected a collection, got boolean
+at 2:13
+
+case conj-arg1-integer
+in (def result (conj 1 1))
+error :type conj: argument 1: expected a collection, got integer
+at 2:13
+
+case conj-arg1-ratio
+in (def result (conj 1/2 1))
+error :type conj: argument 1: expected a collection, got ratio
+at 2:13
+
+case conj-arg1-double
+in (def result (conj 1.5 1))
+error :type conj: argument 1: expected a collection, got double
+at 2:13
+
+case conj-arg1-string
+in (def result (conj "s" 1))
+error :type conj: argument 1: expected a collection, got string
+at 2:13
+
+case conj-arg1-keyword
+in (def result (conj :k 1))
+error :type conj: argument 1: expected a collection, got keyword
+at 2:13
+
+case conj-arg1-symbol
+in (def result (conj (quote s) 1))
+error :type conj: argument 1: expected a collection, got symbol
+at 2:13
+
+case conj-arg1-function
+in (def result (conj (fn* [] 1) 1))
+error :type conj: argument 1: expected a collection, got function
+at 2:13
+
+case conj-arg1-error
+in (def result (conj (ex-info "m" {}) 1))
+error :type conj: argument 1: expected a collection, got error
+at 2:13
+
+case conj-map-entry-integer
+in (def result (conj {} 1))
+error :type conj: argument 2: expected a map entry, got integer
+at 2:13
+
+case conj-map-entry-short
+in (def result (conj {} [1]))
+error :type conj: argument 2: expected a map entry, got vector
+at 2:13
+
+case conj-map-entry-long
+in (def result (conj {} [1 2 3]))
+error :type conj: argument 2: expected a map entry, got vector
+at 2:13
+
+case conj-map-entry-empty
+in (def result (conj {} []))
+error :type conj: argument 2: expected a map entry, got vector
+at 2:13
+
+case conj-map-entry-list
+in (def result (conj {} (list 1 2)))
+error :type conj: argument 2: expected a map entry, got list
+at 2:13
+
+case conj-map-entry-keyword
+in (def result (conj {} :a))
+error :type conj: argument 2: expected a map entry, got keyword
+at 2:13
+
+case conj-map-entry-set
+in (def result (conj {} #{1 2}))
+error :type conj: argument 2: expected a map entry, got set
+at 2:13
+
+case conj-map-entry-later
+in (def result (conj {} [:a 1] 5))
+error :type conj: argument 3: expected a map entry, got integer
+at 2:13
+
+case conj-set-nan
+in (def result (conj #{} ##NaN))
+error :not-orderable not orderable: ##NaN
+at 2:13
+
+case conj-map-nan-key
+in (def result (conj {} [##NaN 1]))
+error :not-orderable not orderable: ##NaN
+at 2:13
+
+case keys-arity-below
+in (def result (keys))
+error :arity wrong number of arguments (0) passed to keys
+at 2:13
+
+case keys-arity-above
+in (def result (keys nil nil))
+error :arity wrong number of arguments (2) passed to keys
+at 2:13
+
+case keys-nil
+in (def result (keys nil))
+value nil
+
+case keys-empty
+in (def result (keys {}))
+value nil
+
+case keys-arg1-boolean
+in (def result (keys true))
+error :type keys: argument 1: expected a map or nil, got boolean
+at 2:13
+
+case keys-arg1-integer
+in (def result (keys 1))
+error :type keys: argument 1: expected a map or nil, got integer
+at 2:13
+
+case keys-arg1-ratio
+in (def result (keys 1/2))
+error :type keys: argument 1: expected a map or nil, got ratio
+at 2:13
+
+case keys-arg1-double
+in (def result (keys 1.5))
+error :type keys: argument 1: expected a map or nil, got double
+at 2:13
+
+case keys-arg1-string
+in (def result (keys "s"))
+error :type keys: argument 1: expected a map or nil, got string
+at 2:13
+
+case keys-arg1-keyword
+in (def result (keys :k))
+error :type keys: argument 1: expected a map or nil, got keyword
+at 2:13
+
+case keys-arg1-symbol
+in (def result (keys (quote s)))
+error :type keys: argument 1: expected a map or nil, got symbol
+at 2:13
+
+case keys-arg1-list
+in (def result (keys (quote (1))))
+error :type keys: argument 1: expected a map or nil, got list
+at 2:13
+
+case keys-arg1-vector
+in (def result (keys [1]))
+error :type keys: argument 1: expected a map or nil, got vector
+at 2:13
+
+case keys-arg1-set
+in (def result (keys #{}))
+error :type keys: argument 1: expected a map or nil, got set
+at 2:13
+
+case keys-arg1-function
+in (def result (keys (fn* [] 1)))
+error :type keys: argument 1: expected a map or nil, got function
+at 2:13
+
+case keys-arg1-error
+in (def result (keys (ex-info "m" {})))
+error :type keys: argument 1: expected a map or nil, got error
+at 2:13
+
+case keys-type
+in (def result (type (keys {:a 1})))
+value :list
+
+case vals-arity-below
+in (def result (vals))
+error :arity wrong number of arguments (0) passed to vals
+at 2:13
+
+case vals-arity-above
+in (def result (vals nil nil))
+error :arity wrong number of arguments (2) passed to vals
+at 2:13
+
+case vals-nil
+in (def result (vals nil))
+value nil
+
+case vals-empty
+in (def result (vals {}))
+value nil
+
+case vals-arg1-boolean
+in (def result (vals true))
+error :type vals: argument 1: expected a map or nil, got boolean
+at 2:13
+
+case vals-arg1-integer
+in (def result (vals 1))
+error :type vals: argument 1: expected a map or nil, got integer
+at 2:13
+
+case vals-arg1-ratio
+in (def result (vals 1/2))
+error :type vals: argument 1: expected a map or nil, got ratio
+at 2:13
+
+case vals-arg1-double
+in (def result (vals 1.5))
+error :type vals: argument 1: expected a map or nil, got double
+at 2:13
+
+case vals-arg1-string
+in (def result (vals "s"))
+error :type vals: argument 1: expected a map or nil, got string
+at 2:13
+
+case vals-arg1-keyword
+in (def result (vals :k))
+error :type vals: argument 1: expected a map or nil, got keyword
+at 2:13
+
+case vals-arg1-symbol
+in (def result (vals (quote s)))
+error :type vals: argument 1: expected a map or nil, got symbol
+at 2:13
+
+case vals-arg1-list
+in (def result (vals (quote (1))))
+error :type vals: argument 1: expected a map or nil, got list
+at 2:13
+
+case vals-arg1-vector
+in (def result (vals [1]))
+error :type vals: argument 1: expected a map or nil, got vector
+at 2:13
+
+case vals-arg1-set
+in (def result (vals #{}))
+error :type vals: argument 1: expected a map or nil, got set
+at 2:13
+
+case vals-arg1-function
+in (def result (vals (fn* [] 1)))
+error :type vals: argument 1: expected a map or nil, got function
+at 2:13
+
+case vals-arg1-error
+in (def result (vals (ex-info "m" {})))
+error :type vals: argument 1: expected a map or nil, got error
+at 2:13
+
+case vals-type
+in (def result (type (vals {:a 1})))
+value :list
+
+case keys-canonical-0
+in (def result (keys (hash-map [1] 7 (quote a) 6 10 5 true 4 nil 3 :k 2 "s" 1)))
+value (nil true 10 "s" :k a [1])
+
+case vals-canonical-0
+in (def result (vals (hash-map [1] 7 (quote a) 6 10 5 true 4 nil 3 :k 2 "s" 1)))
+value (3 4 5 1 2 6 7)
+
+case seq-map-canonical-0
+in (def result (seq (hash-map [1] 7 (quote a) 6 10 5 true 4 nil 3 :k 2 "s" 1)))
+value ([nil 3] [true 4] [10 5] ["s" 1] [:k 2] [a 6] [[1] 7])
+
+case keys-canonical-1
+in (def result (keys (assoc (assoc (assoc {} "s" 1 :k 2) nil 3 true 4) 10 5 (quote a) 6 [1] 7)))
+value (nil true 10 "s" :k a [1])
+
+case vals-canonical-1
+in (def result (vals (assoc (assoc (assoc {} "s" 1 :k 2) nil 3 true 4) 10 5 (quote a) 6 [1] 7)))
+value (3 4 5 1 2 6 7)
+
+case seq-map-canonical-1
+in (def result (seq (assoc (assoc (assoc {} "s" 1 :k 2) nil 3 true 4) 10 5 (quote a) 6 [1] 7)))
+value ([nil 3] [true 4] [10 5] ["s" 1] [:k 2] [a 6] [[1] 7])
+
+case seq-set-canonical-0
+in (def result (seq (hash-set 3 1 2 :a nil)))
+value (nil 1 2 3 :a)
+
+case seq-set-canonical-1
+in (def result (seq (hash-set nil :a 2 1 3)))
+value (nil 1 2 3 :a)
+
+case seq-set-canonical-2
+in (def result (seq (conj (conj (hash-set 2) :a 3) nil 1)))
+value (nil 1 2 3 :a)
+
+case keys-numbers-canonical
+in (def result (keys (hash-map 1.0 :a 1 :b 0.0 :c -0.0 :d 0 :e 1/2 :f)))
+value (0 -0.0 0.0 1/2 1 1.0)
+
+case peek-arity-below
+in (def result (peek))
+error :arity wrong number of arguments (0) passed to peek
+at 2:13
+
+case peek-arity-above
+in (def result (peek nil nil))
+error :arity wrong number of arguments (2) passed to peek
+at 2:13
+
+case peek-vector
+in (def result (peek [1 2 3]))
+value 3
+
+case peek-list
+in (def result (peek (list 1 2)))
+value 1
+
+case peek-empty-vector
+in (def result (peek []))
+value nil
+
+case peek-empty-list
+in (def result (peek ()))
+value nil
+
+case peek-nil
+in (def result (peek nil))
+value nil
+
+case peek-arg1-boolean
+in (def result (peek true))
+error :type peek: argument 1: expected a list, a vector or nil, got boolean
+at 2:13
+
+case peek-arg1-integer
+in (def result (peek 1))
+error :type peek: argument 1: expected a list, a vector or nil, got integer
+at 2:13
+
+case peek-arg1-ratio
+in (def result (peek 1/2))
+error :type peek: argument 1: expected a list, a vector or nil, got ratio
+at 2:13
+
+case peek-arg1-double
+in (def result (peek 1.5))
+error :type peek: argument 1: expected a list, a vector or nil, got double
+at 2:13
+
+case peek-arg1-string
+in (def result (peek "s"))
+error :type peek: argument 1: expected a list, a vector or nil, got string
+at 2:13
+
+case peek-arg1-keyword
+in (def result (peek :k))
+error :type peek: argument 1: expected a list, a vector or nil, got keyword
+at 2:13
+
+case peek-arg1-symbol
+in (def result (peek (quote s)))
+error :type peek: argument 1: expected a list, a vector or nil, got symbol
+at 2:13
+
+case peek-arg1-map
+in (def result (peek {}))
+error :type peek: argument 1: expected a list, a vector or nil, got map
+at 2:13
+
+case peek-arg1-set
+in (def result (peek #{}))
+error :type peek: argument 1: expected a list, a vector or nil, got set
+at 2:13
+
+case peek-arg1-function
+in (def result (peek (fn* [] 1)))
+error :type peek: argument 1: expected a list, a vector or nil, got function
+at 2:13
+
+case peek-arg1-error
+in (def result (peek (ex-info "m" {})))
+error :type peek: argument 1: expected a list, a vector or nil, got error
+at 2:13
+
+case pop-arity-below
+in (def result (pop))
+error :arity wrong number of arguments (0) passed to pop
+at 2:13
+
+case pop-arity-above
+in (def result (pop nil nil))
+error :arity wrong number of arguments (2) passed to pop
+at 2:13
+
+case pop-vector
+in (def result (pop [1 2 3]))
+value [1 2]
+
+case pop-list
+in (def result (pop (list 1 2 3)))
+value (2 3)
+
+case pop-one-vector
+in (def result (pop [1]))
+value []
+
+case pop-one-list
+in (def result (pop (list 1)))
+value ()
+
+case pop-nil
+in (def result (pop nil))
+value nil
+
+case pop-empty-vector
+in (def result (pop []))
+error :out-of-bounds pop: the vector is empty
+at 2:13
+
+case pop-empty-list
+in (def result (pop ()))
+error :out-of-bounds pop: the list is empty
+at 2:13
+
+case pop-arg1-boolean
+in (def result (pop true))
+error :type pop: argument 1: expected a list, a vector or nil, got boolean
+at 2:13
+
+case pop-arg1-integer
+in (def result (pop 1))
+error :type pop: argument 1: expected a list, a vector or nil, got integer
+at 2:13
+
+case pop-arg1-ratio
+in (def result (pop 1/2))
+error :type pop: argument 1: expected a list, a vector or nil, got ratio
+at 2:13
+
+case pop-arg1-double
+in (def result (pop 1.5))
+error :type pop: argument 1: expected a list, a vector or nil, got double
+at 2:13
+
+case pop-arg1-string
+in (def result (pop "s"))
+error :type pop: argument 1: expected a list, a vector or nil, got string
+at 2:13
+
+case pop-arg1-keyword
+in (def result (pop :k))
+error :type pop: argument 1: expected a list, a vector or nil, got keyword
+at 2:13
+
+case pop-arg1-symbol
+in (def result (pop (quote s)))
+error :type pop: argument 1: expected a list, a vector or nil, got symbol
+at 2:13
+
+case pop-arg1-map
+in (def result (pop {}))
+error :type pop: argument 1: expected a list, a vector or nil, got map
+at 2:13
+
+case pop-arg1-set
+in (def result (pop #{}))
+error :type pop: argument 1: expected a list, a vector or nil, got set
+at 2:13
+
+case pop-arg1-function
+in (def result (pop (fn* [] 1)))
+error :type pop: argument 1: expected a list, a vector or nil, got function
+at 2:13
+
+case pop-arg1-error
+in (def result (pop (ex-info "m" {})))
+error :type pop: argument 1: expected a list, a vector or nil, got error
+at 2:13
+
+case subvec-arity-below
+in (def result (subvec nil))
+error :arity wrong number of arguments (1) passed to subvec
+at 2:13
+
+case subvec-arity-above
+in (def result (subvec nil nil nil nil))
+error :arity wrong number of arguments (4) passed to subvec
+at 2:13
+
+case subvec-from
+in (def result (subvec [1 2 3] 1))
+value [2 3]
+
+case subvec-range
+in (def result (subvec [1 2 3] 0 2))
+value [1 2]
+
+case subvec-at-count
+in (def result (subvec [1 2 3] 3))
+value []
+
+case subvec-empty-range
+in (def result (subvec [1 2 3] 1 1))
+value []
+
+case subvec-whole
+in (def result (subvec [1 2 3] 0 3))
+value [1 2 3]
+
+case subvec-empty
+in (def result (subvec [] 0))
+value []
+
+case subvec-conj-after
+in (def result (conj (subvec [1 2 3] 0 1) 9))
+value [1 9]
+
+case subvec-start-over
+in (def result (subvec [1 2 3] 4))
+error :out-of-bounds subvec: range 4..3 is out of bounds for a vector of 3 items
+at 2:13
+
+case subvec-start-negative
+in (def result (subvec [1 2 3] -1))
+error :out-of-bounds subvec: range -1..3 is out of bounds for a vector of 3 items
+at 2:13
+
+case subvec-end-over
+in (def result (subvec [1 2 3] 0 4))
+error :out-of-bounds subvec: range 0..4 is out of bounds for a vector of 3 items
+at 2:13
+
+case subvec-big
+in (def result (subvec [1 2 3] 0 100000000000000000000))
+error :out-of-bounds subvec: range 0..100000000000000000000 is out of bounds for a vector of 3 items
+at 2:13
+
+case subvec-empty-over
+in (def result (subvec [] 1))
+error :out-of-bounds subvec: range 1..0 is out of bounds for a vector of 0 items
+at 2:13
+
+case subvec-start-after-end
+in (def result (subvec [1 2 3] 2 1))
+error :out-of-bounds subvec: range 2..1 is out of bounds for a vector of 3 items
+at 2:13
+
+case subvec-both-over
+in (def result (subvec [1 2 3] 4 5))
+error :out-of-bounds subvec: range 4..5 is out of bounds for a vector of 3 items
+at 2:13
+
+case subvec-one-item
+in (def result (subvec [1] 0 2))
+error :out-of-bounds subvec: range 0..2 is out of bounds for a vector of 1 items
+at 2:13
+
+case subvec-arg1-nil
+in (def result (subvec nil 0))
+error :type subvec: argument 1: expected a vector, got nil
+at 2:13
+
+case subvec-arg1-boolean
+in (def result (subvec true 0))
+error :type subvec: argument 1: expected a vector, got boolean
+at 2:13
+
+case subvec-arg1-integer
+in (def result (subvec 1 0))
+error :type subvec: argument 1: expected a vector, got integer
+at 2:13
+
+case subvec-arg1-ratio
+in (def result (subvec 1/2 0))
+error :type subvec: argument 1: expected a vector, got ratio
+at 2:13
+
+case subvec-arg1-double
+in (def result (subvec 1.5 0))
+error :type subvec: argument 1: expected a vector, got double
+at 2:13
+
+case subvec-arg1-string
+in (def result (subvec "s" 0))
+error :type subvec: argument 1: expected a vector, got string
+at 2:13
+
+case subvec-arg1-keyword
+in (def result (subvec :k 0))
+error :type subvec: argument 1: expected a vector, got keyword
+at 2:13
+
+case subvec-arg1-symbol
+in (def result (subvec (quote s) 0))
+error :type subvec: argument 1: expected a vector, got symbol
+at 2:13
+
+case subvec-arg1-list
+in (def result (subvec (quote (1)) 0))
+error :type subvec: argument 1: expected a vector, got list
+at 2:13
+
+case subvec-arg1-map
+in (def result (subvec {} 0))
+error :type subvec: argument 1: expected a vector, got map
+at 2:13
+
+case subvec-arg1-set
+in (def result (subvec #{} 0))
+error :type subvec: argument 1: expected a vector, got set
+at 2:13
+
+case subvec-arg1-function
+in (def result (subvec (fn* [] 1) 0))
+error :type subvec: argument 1: expected a vector, got function
+at 2:13
+
+case subvec-arg1-error
+in (def result (subvec (ex-info "m" {}) 0))
+error :type subvec: argument 1: expected a vector, got error
+at 2:13
+
+case subvec-start-arg2-nil
+in (def result (subvec [1] nil))
+error :type subvec: argument 2: expected an integer, got nil
+at 2:13
+
+case subvec-start-arg2-boolean
+in (def result (subvec [1] true))
+error :type subvec: argument 2: expected an integer, got boolean
+at 2:13
+
+case subvec-start-arg2-ratio
+in (def result (subvec [1] 1/2))
+error :type subvec: argument 2: expected an integer, got ratio
+at 2:13
+
+case subvec-start-arg2-double
+in (def result (subvec [1] 1.5))
+error :type subvec: argument 2: expected an integer, got double
+at 2:13
+
+case subvec-start-arg2-string
+in (def result (subvec [1] "s"))
+error :type subvec: argument 2: expected an integer, got string
+at 2:13
+
+case subvec-start-arg2-keyword
+in (def result (subvec [1] :k))
+error :type subvec: argument 2: expected an integer, got keyword
+at 2:13
+
+case subvec-start-arg2-symbol
+in (def result (subvec [1] (quote s)))
+error :type subvec: argument 2: expected an integer, got symbol
+at 2:13
+
+case subvec-start-arg2-list
+in (def result (subvec [1] (quote (1))))
+error :type subvec: argument 2: expected an integer, got list
+at 2:13
+
+case subvec-start-arg2-vector
+in (def result (subvec [1] [1]))
+error :type subvec: argument 2: expected an integer, got vector
+at 2:13
+
+case subvec-start-arg2-map
+in (def result (subvec [1] {}))
+error :type subvec: argument 2: expected an integer, got map
+at 2:13
+
+case subvec-start-arg2-set
+in (def result (subvec [1] #{}))
+error :type subvec: argument 2: expected an integer, got set
+at 2:13
+
+case subvec-start-arg2-function
+in (def result (subvec [1] (fn* [] 1)))
+error :type subvec: argument 2: expected an integer, got function
+at 2:13
+
+case subvec-start-arg2-error
+in (def result (subvec [1] (ex-info "m" {})))
+error :type subvec: argument 2: expected an integer, got error
+at 2:13
+
+case subvec-end-arg3-nil
+in (def result (subvec [1] 0 nil))
+error :type subvec: argument 3: expected an integer, got nil
+at 2:13
+
+case subvec-end-arg3-boolean
+in (def result (subvec [1] 0 true))
+error :type subvec: argument 3: expected an integer, got boolean
+at 2:13
+
+case subvec-end-arg3-ratio
+in (def result (subvec [1] 0 1/2))
+error :type subvec: argument 3: expected an integer, got ratio
+at 2:13
+
+case subvec-end-arg3-double
+in (def result (subvec [1] 0 1.5))
+error :type subvec: argument 3: expected an integer, got double
+at 2:13
+
+case subvec-end-arg3-string
+in (def result (subvec [1] 0 "s"))
+error :type subvec: argument 3: expected an integer, got string
+at 2:13
+
+case subvec-end-arg3-keyword
+in (def result (subvec [1] 0 :k))
+error :type subvec: argument 3: expected an integer, got keyword
+at 2:13
+
+case subvec-end-arg3-symbol
+in (def result (subvec [1] 0 (quote s)))
+error :type subvec: argument 3: expected an integer, got symbol
+at 2:13
+
+case subvec-end-arg3-list
+in (def result (subvec [1] 0 (quote (1))))
+error :type subvec: argument 3: expected an integer, got list
+at 2:13
+
+case subvec-end-arg3-vector
+in (def result (subvec [1] 0 [1]))
+error :type subvec: argument 3: expected an integer, got vector
+at 2:13
+
+case subvec-end-arg3-map
+in (def result (subvec [1] 0 {}))
+error :type subvec: argument 3: expected an integer, got map
+at 2:13
+
+case subvec-end-arg3-set
+in (def result (subvec [1] 0 #{}))
+error :type subvec: argument 3: expected an integer, got set
+at 2:13
+
+case subvec-end-arg3-function
+in (def result (subvec [1] 0 (fn* [] 1)))
+error :type subvec: argument 3: expected an integer, got function
+at 2:13
+
+case subvec-end-arg3-error
+in (def result (subvec [1] 0 (ex-info "m" {})))
+error :type subvec: argument 3: expected an integer, got error
+at 2:13
+
+case reduce-arity-below
+in (def result (reduce nil nil))
+error :arity wrong number of arguments (2) passed to reduce
+at 2:13
+
+case reduce-arity-above
+in (def result (reduce nil nil nil nil))
+error :arity wrong number of arguments (4) passed to reduce
+at 2:13
+
+case reduce-sum
+in (def result (reduce + 0 [1 2 3]))
+value 6
+
+case reduce-order
+in (def result (reduce - 10 [1 2]))
+value 7
+
+case reduce-list
+in (def result (reduce conj [] (list 1 2)))
+value [1 2]
+
+case reduce-set-canonical
+in (def result (reduce conj [] (hash-set 3 1 2)))
+value [1 2 3]
+
+case reduce-map-canonical
+in (def result (reduce (fn* [a x] (conj a x)) [] (hash-map :b 2 :a 1)))
+value [[:a 1] [:b 2]]
+
+case reduce-nil
+in (def result (reduce + :init nil))
+value :init
+
+case reduce-empty
+in (def result (reduce (fn* [] 1) :init []))
+value :init
+
+case reduce-one
+in (def result (reduce list :i [1]))
+value (:i 1)
+
+case reduce-argument-order
+in (def result (reduce list 0 [1 2]))
+value ((0 1) 2)
+
+case reduce-closure
+in (def result (let* [k 10] (reduce (fn* [a x] (+ a k x)) 0 [1 2])))
+value 23
+
+case reduce-nil-accumulator
+in (def result (reduce (fn* [a x] a) nil [1]))
+value nil
+
+case reduce-nested
+in (def result (reduce (fn* [a v] (+ a (reduce + 0 v))) 0 [[1 2] [3]]))
+value 6
+
+case reduce-caught
+in (def result (try (reduce (fn* [a x] (throw (ex-info "boom" {:x x}))) 0 [7 8]) (catch :user e (ex-data e))))
+value {:x 7}
+
+case reduce-callback-throws
+in (def result (reduce (fn* [a x] (throw (ex-info "boom" {}))) 0 [1]))
+error :user boom
+at 2:32
+
+case reduce-callback-native-error
+in (def result (reduce quot 1 [0]))
+error :arithmetic division by zero
+at 2:13
+
+case reduce-callback-arity
+in (def result (reduce (fn* g [a] a) 0 [1]))
+error :arity wrong number of arguments (2) passed to g
+
+case reduce-arg1-nil
+in (def result (reduce nil 0 [1]))
+error :type reduce: argument 1: expected a function, got nil
+at 2:13
+
+case reduce-arg1-boolean
+in (def result (reduce true 0 [1]))
+error :type reduce: argument 1: expected a function, got boolean
+at 2:13
+
+case reduce-arg1-integer
+in (def result (reduce 1 0 [1]))
+error :type reduce: argument 1: expected a function, got integer
+at 2:13
+
+case reduce-arg1-ratio
+in (def result (reduce 1/2 0 [1]))
+error :type reduce: argument 1: expected a function, got ratio
+at 2:13
+
+case reduce-arg1-double
+in (def result (reduce 1.5 0 [1]))
+error :type reduce: argument 1: expected a function, got double
+at 2:13
+
+case reduce-arg1-string
+in (def result (reduce "s" 0 [1]))
+error :type reduce: argument 1: expected a function, got string
+at 2:13
+
+case reduce-arg1-keyword
+in (def result (reduce :k 0 [1]))
+error :type reduce: argument 1: expected a function, got keyword
+at 2:13
+
+case reduce-arg1-symbol
+in (def result (reduce (quote s) 0 [1]))
+error :type reduce: argument 1: expected a function, got symbol
+at 2:13
+
+case reduce-arg1-list
+in (def result (reduce (quote (1)) 0 [1]))
+error :type reduce: argument 1: expected a function, got list
+at 2:13
+
+case reduce-arg1-vector
+in (def result (reduce [1] 0 [1]))
+error :type reduce: argument 1: expected a function, got vector
+at 2:13
+
+case reduce-arg1-map
+in (def result (reduce {} 0 [1]))
+error :type reduce: argument 1: expected a function, got map
+at 2:13
+
+case reduce-arg1-set
+in (def result (reduce #{} 0 [1]))
+error :type reduce: argument 1: expected a function, got set
+at 2:13
+
+case reduce-arg1-error
+in (def result (reduce (ex-info "m" {}) 0 [1]))
+error :type reduce: argument 1: expected a function, got error
+at 2:13
+
+case reduce-coll-arg3-boolean
+in (def result (reduce + 0 true))
+error :type reduce: argument 3: expected a sequence, got boolean
+at 2:13
+
+case reduce-coll-arg3-integer
+in (def result (reduce + 0 1))
+error :type reduce: argument 3: expected a sequence, got integer
+at 2:13
+
+case reduce-coll-arg3-ratio
+in (def result (reduce + 0 1/2))
+error :type reduce: argument 3: expected a sequence, got ratio
+at 2:13
+
+case reduce-coll-arg3-double
+in (def result (reduce + 0 1.5))
+error :type reduce: argument 3: expected a sequence, got double
+at 2:13
+
+case reduce-coll-arg3-string
+in (def result (reduce + 0 "s"))
+error :type reduce: argument 3: expected a sequence, got string
+at 2:13
+
+case reduce-coll-arg3-keyword
+in (def result (reduce + 0 :k))
+error :type reduce: argument 3: expected a sequence, got keyword
+at 2:13
+
+case reduce-coll-arg3-symbol
+in (def result (reduce + 0 (quote s)))
+error :type reduce: argument 3: expected a sequence, got symbol
+at 2:13
+
+case reduce-coll-arg3-function
+in (def result (reduce + 0 (fn* [] 1)))
+error :type reduce: argument 3: expected a sequence, got function
+at 2:13
+
+case reduce-coll-arg3-error
+in (def result (reduce + 0 (ex-info "m" {})))
+error :type reduce: argument 3: expected a sequence, got error
+at 2:13
+
+case sort-arity-below
+in (def result (sort))
+error :arity wrong number of arguments (0) passed to sort
+at 2:13
+
+case sort-arity-above
+in (def result (sort nil nil nil))
+error :arity wrong number of arguments (3) passed to sort
+at 2:13
+
+case sort-vector
+in (def result (sort [3 1 2]))
+value (1 2 3)
+
+case sort-list
+in (def result (sort (list 2 1)))
+value (1 2)
+
+case sort-nil
+in (def result (sort nil))
+value ()
+
+case sort-empty
+in (def result (sort []))
+value ()
+
+case sort-result-type
+in (def result (type (sort [2 1])))
+value :list
+
+case sort-duplicates
+in (def result (sort [2 1 2 1]))
+value (1 1 2 2)
+
+case sort-set
+in (def result (sort (hash-set 2 3 1)))
+value (1 2 3)
+
+case sort-map
+in (def result (sort {:b 1 :a 2}))
+value ([:a 2] [:b 1])
+
+case sort-ranks
+in (def result (sort [#{} {} [] (quote s) :k "s" 0 true nil]))
+value (nil true 0 "s" :k s [] {} #{})
+
+case sort-numbers
+in (def result (sort [1.0 1 0.0 -0.0 0 ##Inf -1/2 ##-Inf]))
+value (##-Inf -1/2 0 -0.0 0.0 1 1.0 ##Inf)
+
+case sort-strings
+in (def result (sort ["b" "é" "" "ab" "a"]))
+value ("" "a" "ab" "b" "é")
+
+case sort-compare-comparator
+in (def result (sort compare [2 3 1]))
+value (1 2 3)
+
+case sort-less
+in (def result (sort < [3 1 2]))
+value (1 2 3)
+
+case sort-greater
+in (def result (sort > [1 3 2]))
+value (3 2 1)
+
+case sort-number-comparator
+in (def result (sort (fn* [a b] (- b a)) [1 3 2]))
+value (3 2 1)
+
+case sort-ratio-comparator
+in (def result (sort (fn* [a b] (/ (- a b) 1000)) [3 1 2]))
+value (1 2 3)
+
+case sort-double-comparator
+in (def result (sort (fn* [a b] (* 0.5 (- a b))) [3 1 2]))
+value (1 2 3)
+
+case sort-big-comparator
+in (def result (sort (fn* [a b] (* 100000000000000000000 (- a b))) [3 1 2]))
+value (1 2 3)
+
+case sort-stable-zero
+in (def result (sort (fn* [a b] 0) [3 1 2]))
+value (3 1 2)
+
+case sort-stable-false
+in (def result (sort (fn* [a b] false) [3 1 2]))
+value (3 1 2)
+
+case sort-stable-number
+in (def result (sort (fn* [a b] (- (nth a 0) (nth b 0))) [[1 :b] [0 :z] [1 :a] [0 :y]]))
+value ([0 :z] [0 :y] [1 :b] [1 :a])
+
+case sort-stable-boolean
+in (def result (sort (fn* [a b] (< (nth a 0) (nth b 0))) [[1 :b] [0 :z] [1 :a] [0 :y]]))
+value ([0 :z] [0 :y] [1 :b] [1 :a])
+
+case sort-stable-equal-values
+in (def result (sort < [2 1.0 1 2.0]))
+value (1.0 1 2 2.0)
+
+case sort-comparator-unorderable-items
+in (def result (sort (fn* [a b] 0) [##NaN 1]))
+value (##NaN 1)
+
+case sort-comparator-empty
+in (def result (sort (fn* [] 1) []))
+value ()
+
+case sort-caught
+in (def result (try (sort (fn* [a b] (throw (ex-info "boom" {}))) [2 1]) (catch :user e (ex-message e))))
+value "boom"
+
+case sort-not-orderable-nan
+in (def result (sort [1 ##NaN]))
+error :not-orderable not orderable: ##NaN
+at 2:13
+
+case sort-not-orderable-lone-nan
+in (def result (sort [##NaN]))
+error :not-orderable not orderable: ##NaN
+at 2:13
+
+case sort-not-orderable-function
+in (def result (sort [(fn* f [] 1) 1]))
+error :not-orderable not orderable: #<fn f>
+at 2:13
+
+case sort-not-orderable-lone-function
+in (def result (sort [(fn* f [] 1)]))
+error :not-orderable not orderable: #<fn f>
+at 2:13
+
+case sort-not-orderable-nested
+in (def result (sort [[##NaN] [1]]))
+error :not-orderable not orderable: ##NaN
+at 2:13
+
+case sort-comparator-result-nil
+in (def result (sort (fn* [a b] nil) [2 1]))
+error :type sort: the comparator's result: expected a number or a boolean, got nil
+at 2:13
+
+case sort-comparator-result-keyword
+in (def result (sort (fn* [a b] :lt) [2 1]))
+error :type sort: the comparator's result: expected a number or a boolean, got keyword
+at 2:13
+
+case sort-comparator-result-string
+in (def result (sort (fn* [a b] "a") [2 1]))
+error :type sort: the comparator's result: expected a number or a boolean, got string
+at 2:13
+
+case sort-comparator-result-vector
+in (def result (sort (fn* [a b] []) [2 1]))
+error :type sort: the comparator's result: expected a number or a boolean, got vector
+at 2:13
+
+case sort-comparator-throws
+in (def result (sort (fn* [a b] (throw (ex-info "boom" {}))) [2 1]))
+error :user boom
+at 2:30
+
+case sort-comparator-arity
+in (def result (sort (fn* g [a] a) [2 1]))
+error :arity wrong number of arguments (2) passed to g
+
+case sort-one-arg1-boolean
+in (def result (sort true))
+error :type sort: argument 1: expected a sequence, got boolean
+at 2:13
+
+case sort-one-arg1-integer
+in (def result (sort 1))
+error :type sort: argument 1: expected a sequence, got integer
+at 2:13
+
+case sort-one-arg1-ratio
+in (def result (sort 1/2))
+error :type sort: argument 1: expected a sequence, got ratio
+at 2:13
+
+case sort-one-arg1-double
+in (def result (sort 1.5))
+error :type sort: argument 1: expected a sequence, got double
+at 2:13
+
+case sort-one-arg1-string
+in (def result (sort "s"))
+error :type sort: argument 1: expected a sequence, got string
+at 2:13
+
+case sort-one-arg1-keyword
+in (def result (sort :k))
+error :type sort: argument 1: expected a sequence, got keyword
+at 2:13
+
+case sort-one-arg1-symbol
+in (def result (sort (quote s)))
+error :type sort: argument 1: expected a sequence, got symbol
+at 2:13
+
+case sort-one-arg1-function
+in (def result (sort (fn* [] 1)))
+error :type sort: argument 1: expected a sequence, got function
+at 2:13
+
+case sort-one-arg1-error
+in (def result (sort (ex-info "m" {})))
+error :type sort: argument 1: expected a sequence, got error
+at 2:13
+
+case sort-comparator-arg1-nil
+in (def result (sort nil [2 1]))
+error :type sort: argument 1: expected a function, got nil
+at 2:13
+
+case sort-comparator-arg1-boolean
+in (def result (sort true [2 1]))
+error :type sort: argument 1: expected a function, got boolean
+at 2:13
+
+case sort-comparator-arg1-integer
+in (def result (sort 1 [2 1]))
+error :type sort: argument 1: expected a function, got integer
+at 2:13
+
+case sort-comparator-arg1-ratio
+in (def result (sort 1/2 [2 1]))
+error :type sort: argument 1: expected a function, got ratio
+at 2:13
+
+case sort-comparator-arg1-double
+in (def result (sort 1.5 [2 1]))
+error :type sort: argument 1: expected a function, got double
+at 2:13
+
+case sort-comparator-arg1-string
+in (def result (sort "s" [2 1]))
+error :type sort: argument 1: expected a function, got string
+at 2:13
+
+case sort-comparator-arg1-keyword
+in (def result (sort :k [2 1]))
+error :type sort: argument 1: expected a function, got keyword
+at 2:13
+
+case sort-comparator-arg1-symbol
+in (def result (sort (quote s) [2 1]))
+error :type sort: argument 1: expected a function, got symbol
+at 2:13
+
+case sort-comparator-arg1-list
+in (def result (sort (quote (1)) [2 1]))
+error :type sort: argument 1: expected a function, got list
+at 2:13
+
+case sort-comparator-arg1-vector
+in (def result (sort [1] [2 1]))
+error :type sort: argument 1: expected a function, got vector
+at 2:13
+
+case sort-comparator-arg1-map
+in (def result (sort {} [2 1]))
+error :type sort: argument 1: expected a function, got map
+at 2:13
+
+case sort-comparator-arg1-set
+in (def result (sort #{} [2 1]))
+error :type sort: argument 1: expected a function, got set
+at 2:13
+
+case sort-comparator-arg1-error
+in (def result (sort (ex-info "m" {}) [2 1]))
+error :type sort: argument 1: expected a function, got error
+at 2:13
+
+case sort-coll-arg2-boolean
+in (def result (sort compare true))
+error :type sort: argument 2: expected a sequence, got boolean
+at 2:13
+
+case sort-coll-arg2-integer
+in (def result (sort compare 1))
+error :type sort: argument 2: expected a sequence, got integer
+at 2:13
+
+case sort-coll-arg2-ratio
+in (def result (sort compare 1/2))
+error :type sort: argument 2: expected a sequence, got ratio
+at 2:13
+
+case sort-coll-arg2-double
+in (def result (sort compare 1.5))
+error :type sort: argument 2: expected a sequence, got double
+at 2:13
+
+case sort-coll-arg2-string
+in (def result (sort compare "s"))
+error :type sort: argument 2: expected a sequence, got string
+at 2:13
+
+case sort-coll-arg2-keyword
+in (def result (sort compare :k))
+error :type sort: argument 2: expected a sequence, got keyword
+at 2:13
+
+case sort-coll-arg2-symbol
+in (def result (sort compare (quote s)))
+error :type sort: argument 2: expected a sequence, got symbol
+at 2:13
+
+case sort-coll-arg2-function
+in (def result (sort compare (fn* [] 1)))
+error :type sort: argument 2: expected a sequence, got function
+at 2:13
+
+case sort-coll-arg2-error
+in (def result (sort compare (ex-info "m" {})))
+error :type sort: argument 2: expected a sequence, got error
+at 2:13
+
+case apply-arity-below
+in (def result (apply nil))
+error :arity wrong number of arguments (1) passed to apply
+at 2:13
+
+case apply-vector
+in (def result (apply + [1 2]))
+value 3
+
+case apply-leading
+in (def result (apply + 1 2 [3 4]))
+value 10
+
+case apply-nil
+in (def result (apply + nil))
+value 0
+
+case apply-leading-nil
+in (def result (apply + 1 nil))
+value 1
+
+case apply-empty
+in (def result (apply + []))
+value 0
+
+case apply-list
+in (def result (apply list (list 1 2)))
+value (1 2)
+
+case apply-set-canonical
+in (def result (apply vector 0 (hash-set 3 2)))
+value [0 2 3]
+
+case apply-map-canonical
+in (def result (apply list (hash-map :b 2 :a 1)))
+value ([:a 1] [:b 2])
+
+case apply-only-last-spread
+in (def result (apply list [1] [2]))
+value ([1] 2)
+
+case apply-closure
+in (def result (apply (fn* [a & r] [a r]) 1 [2 3]))
+value [1 (2 3)]
+
+case apply-variadic-empty
+in (def result (apply (fn* [a & r] [a r]) [1]))
+value [1 nil]
+
+case apply-of-apply
+in (def result (apply apply [+ [1 2]]))
+value 3
+
+case apply-caught
+in (def result (try (apply (fn* [] (throw (ex-info "boom" {}))) []) (catch :user e (ex-message e))))
+value "boom"
+
+case apply-recursion-shallow
+in (def f (fn* f [n] (if (== n 0) :done (apply f [(- n 1)]))))\n
+in (def result (f 10))
+value :done
+
+case apply-callback-throws
+in (def result (apply (fn* [] (throw (ex-info "boom" {}))) []))
+error :user boom
+at 2:28
+
+case apply-callback-native-error
+in (def result (apply quot [1 0]))
+error :arithmetic division by zero
+at 2:13
+
+case apply-callback-native-type
+in (def result (apply quot [1 :k]))
+error :type quot: argument 2: expected an integer, got keyword
+at 2:13
+
+case apply-callback-arity
+in (def result (apply (fn* [x] x) [1 2]))
+error :arity wrong number of arguments (2) passed to fn
+
+case apply-callback-native-arity
+in (def result (apply quot [7]))
+error :arity wrong number of arguments (1) passed to quot
+
+case apply-arg1-nil
+in (def result (apply nil []))
+error :type apply: argument 1: expected a function, got nil
+at 2:13
+
+case apply-arg1-boolean
+in (def result (apply true []))
+error :type apply: argument 1: expected a function, got boolean
+at 2:13
+
+case apply-arg1-integer
+in (def result (apply 1 []))
+error :type apply: argument 1: expected a function, got integer
+at 2:13
+
+case apply-arg1-ratio
+in (def result (apply 1/2 []))
+error :type apply: argument 1: expected a function, got ratio
+at 2:13
+
+case apply-arg1-double
+in (def result (apply 1.5 []))
+error :type apply: argument 1: expected a function, got double
+at 2:13
+
+case apply-arg1-string
+in (def result (apply "s" []))
+error :type apply: argument 1: expected a function, got string
+at 2:13
+
+case apply-arg1-keyword
+in (def result (apply :k []))
+error :type apply: argument 1: expected a function, got keyword
+at 2:13
+
+case apply-arg1-symbol
+in (def result (apply (quote s) []))
+error :type apply: argument 1: expected a function, got symbol
+at 2:13
+
+case apply-arg1-list
+in (def result (apply (quote (1)) []))
+error :type apply: argument 1: expected a function, got list
+at 2:13
+
+case apply-arg1-vector
+in (def result (apply [1] []))
+error :type apply: argument 1: expected a function, got vector
+at 2:13
+
+case apply-arg1-map
+in (def result (apply {} []))
+error :type apply: argument 1: expected a function, got map
+at 2:13
+
+case apply-arg1-set
+in (def result (apply #{} []))
+error :type apply: argument 1: expected a function, got set
+at 2:13
+
+case apply-arg1-error
+in (def result (apply (ex-info "m" {}) []))
+error :type apply: argument 1: expected a function, got error
+at 2:13
+
+case apply-last-arg2-boolean
+in (def result (apply + true))
+error :type apply: argument 2: expected a sequence, got boolean
+at 2:13
+
+case apply-last-arg2-integer
+in (def result (apply + 1))
+error :type apply: argument 2: expected a sequence, got integer
+at 2:13
+
+case apply-last-arg2-ratio
+in (def result (apply + 1/2))
+error :type apply: argument 2: expected a sequence, got ratio
+at 2:13
+
+case apply-last-arg2-double
+in (def result (apply + 1.5))
+error :type apply: argument 2: expected a sequence, got double
+at 2:13
+
+case apply-last-arg2-string
+in (def result (apply + "s"))
+error :type apply: argument 2: expected a sequence, got string
+at 2:13
+
+case apply-last-arg2-keyword
+in (def result (apply + :k))
+error :type apply: argument 2: expected a sequence, got keyword
+at 2:13
+
+case apply-last-arg2-symbol
+in (def result (apply + (quote s)))
+error :type apply: argument 2: expected a sequence, got symbol
+at 2:13
+
+case apply-last-arg2-function
+in (def result (apply + (fn* [] 1)))
+error :type apply: argument 2: expected a sequence, got function
+at 2:13
+
+case apply-last-arg2-error
+in (def result (apply + (ex-info "m" {})))
+error :type apply: argument 2: expected a sequence, got error
+at 2:13
+
+case apply-last-fourth
+in (def result (apply + 1 2 3))
+error :type apply: argument 4: expected a sequence, got integer
+at 2:13
+
+case hash-map-count-before-nan
+in (def result (hash-map ##NaN))
+error :type hash-map: expected an even number of arguments, got 1
+at 2:13
+
+case hash-map-count-before-function
+in (def result (hash-map (fn* [] 1) 2 3))
+error :type hash-map: expected an even number of arguments, got 3
+at 2:13
+
+case assoc-count-before-kinds
+in (def result (assoc "s" :a 1 :b))
+error :type assoc: expected a value for each key
+at 2:13
+
+case hash-set-first-not-orderable
+in (def result (hash-set (fn* f [] 1) ##NaN))
+error :not-orderable not orderable: #<fn f>
+at 2:13
+
+case hash-map-first-not-orderable
+in (def result (hash-map ##NaN 1 (fn* f [] 1) 2))
+error :not-orderable not orderable: ##NaN
+at 2:13
+
+case conj-first-not-orderable
+in (def result (conj #{} (fn* f [] 1) ##NaN))
+error :not-orderable not orderable: #<fn f>
+at 2:13
+
+case dissoc-first-not-orderable
+in (def result (dissoc {} ##NaN (fn* f [] 1)))
+error :not-orderable not orderable: ##NaN
+at 2:13
+
+case disj-first-not-orderable
+in (def result (disj #{} (fn* f [] 1) ##NaN))
+error :not-orderable not orderable: #<fn f>
+at 2:13
+
+case sort-first-not-orderable
+in (def result (sort [(fn* f [] 1) ##NaN]))
+error :not-orderable not orderable: #<fn f>
+at 2:13
+
+case conj-nothing-to-nil
+in (def result (conj nil))
+value nil
+
+case conj-nothing-to-list
+in (def result (conj (list 1 2)))
+value (1 2)
+
+case conj-nothing-to-set
+in (def result (conj #{1}))
+value #{1}
+
+case conj-nothing-to-empty-vector
+in (def result (conj []))
+value []
+
+case conj-map-entry-nil
+in (def result (conj {} nil))
+error :type conj: argument 2: expected a map entry, got nil
+at 2:13
+
+case get-nil-nan
+in (def result (get nil ##NaN))
+value nil
+
+case get-nil-function
+in (def result (get nil (fn* [] 1) :d))
+value :d
+
+case contains-nil-nan
+in (def result (contains? nil ##NaN))
+value false
+
+case contains-nil-function
+in (def result (contains? nil (fn* [] 1)))
+value false
+
+case dissoc-nil-nan
+in (def result (dissoc nil ##NaN))
+value nil
+
+case disj-nil-function
+in (def result (disj nil (fn* [] 1)))
+value nil
+
+case get-vector-nan
+in (def result (get [1] ##NaN))
+value nil
+
+case get-vector-function
+in (def result (get [1] (fn* [] 1) :d))
+value :d
+
+case contains-vector-keyword
+in (def result (contains? [1] :a))
+value false
+
+case contains-vector-double
+in (def result (contains? [1] 0.0))
+value false
+
+case contains-vector-ratio
+in (def result (contains? [1 2] 1/2))
+value false
+
+case contains-vector-nan
+in (def result (contains? [1] ##NaN))
+value false
+
+case assoc-vector-key-keyword
+in (def result (assoc [1 2] :a 1))
+error :type assoc: argument 2: expected an integer, got keyword
+at 2:13
+
+case assoc-vector-key-double
+in (def result (assoc [1 2] 0.0 1))
+error :type assoc: argument 2: expected an integer, got double
+at 2:13
+
+case assoc-vector-key-ratio
+in (def result (assoc [1 2] 1/2 1))
+error :type assoc: argument 2: expected an integer, got ratio
+at 2:13
+
+case assoc-vector-key-nil
+in (def result (assoc [1 2] nil 1))
+error :type assoc: argument 2: expected an integer, got nil
+at 2:13
+
+case assoc-vector-key-second-pair
+in (def result (assoc [1 2] 0 9 :k 1))
+error :type assoc: argument 4: expected an integer, got keyword
+at 2:13
+
+case tail-call-direct-is-constant-depth
+max-depth 100
+in (def f (fn* f [n] (if (== n 0) :done (f (- n 1)))))\n
+in (def result (f 10000))
+value :done
+
+case apply-recursion-is-not-a-tail-call
+max-depth 100
+in (def f (fn* f [n] (if (== n 0) :done (apply f [(- n 1)]))))\n
+in (def result (f 10000))
+limit depth
+
+case reduce-recursion-reaches-depth
+max-depth 100
+in (def f (fn* f [n] (if (== n 0) :done (reduce (fn* [a x] (f (- n 1))) nil [1]))))\n
+in (def result (f 10000))
+limit depth
+
+case sort-recursion-reaches-depth
+max-depth 100
+in (def f (fn* f [n] (if (== n 0) 0 (do (sort (fn* [a b] (f (- n 1))) [2 1]) 0))))\n
+in (def result (f 10000))
+limit depth

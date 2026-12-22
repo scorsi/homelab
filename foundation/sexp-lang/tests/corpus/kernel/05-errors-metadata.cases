@@ -1,0 +1,1580 @@
+# Kernel: errors, metadata, macroexpansion
+# Format and conventions: README.md. Expectations are derived from the specification only.
+
+case error-arity-below
+in (def result (error nil nil))
+error :arity wrong number of arguments (2) passed to error
+at 2:13
+
+case error-arity-above
+in (def result (error nil nil nil nil nil))
+error :arity wrong number of arguments (5) passed to error
+at 2:13
+
+case ex-info-arity-below
+in (def result (ex-info nil))
+error :arity wrong number of arguments (1) passed to ex-info
+at 2:13
+
+case ex-info-arity-above
+in (def result (ex-info nil nil nil nil))
+error :arity wrong number of arguments (4) passed to ex-info
+at 2:13
+
+case error-parts
+in (def result (let* [e (error :k "m" {:a 1})] [(ex-category e) (ex-message e) (ex-data e) (ex-cause e) (ex-location e) (ex-trace e)]))
+value [:k "m" {:a 1} nil nil []]
+
+case error-nil-data
+in (def result (let* [e (error :n/k "" nil)] [(ex-category e) (ex-message e) (ex-data e) (ex-cause e) (ex-location e) (ex-trace e)]))
+value [:n/k "" {} nil nil []]
+
+case error-nil-cause
+in (def result (ex-cause (error :k "m" {} nil)))
+value nil
+
+case error-cause
+in (def result (let* [c (error :c "why" nil) e (error :k "m" nil c)] [(= c (ex-cause e)) (ex-category (ex-cause e)) (ex-message (ex-cause e))]))
+value [true :c "why"]
+
+case error-not-raised
+in (def result (type (error :k "m" {})))
+value :error
+
+case error-printed
+in (def result (error :build/missing "no file" {}))
+value #<error build/missing: no file>
+
+case ex-info-parts
+in (def result (let* [e (ex-info "m" {:a 1})] [(ex-category e) (ex-message e) (ex-data e) (ex-cause e) (ex-location e) (ex-trace e)]))
+value [:user "m" {:a 1} nil nil []]
+
+case ex-info-nil-data
+in (def result (ex-data (ex-info "m" nil)))
+value {}
+
+case ex-info-cause
+in (def result (ex-message (ex-cause (ex-info "m" nil (ex-info "why" {})))))
+value "why"
+
+case ex-info-nil-cause
+in (def result (ex-cause (ex-info "m" nil nil)))
+value nil
+
+case data-canonical
+in (def result (ex-data (error :k "m" (hash-map :b 2 :a 1))))
+value {:a 1 :b 2}
+
+case catch-thrown-by-category
+in (def result (try (throw (error :n/k "m" {})) (catch :k e 1) (catch :n/k e (ex-category e))))
+value :n/k
+
+case catch-native-category
+in (def result (try (quot 1 0) (catch :arithmetic e [(ex-category e) (ex-message e) (ex-data e) (ex-cause e)])))
+value [:arithmetic "division by zero" {} nil]
+
+case catch-native-type
+in (def result (try (count 1) (catch :type e (ex-message e))))
+value "count: argument 1: expected a collection or a string, got integer"
+
+case error-thrown
+in (def result (throw (error :my/cat "bad" {})))
+error :my/cat bad
+at 2:13
+
+case ex-info-thrown
+in (def result (throw (ex-info "bad" {})))
+error :user bad
+at 2:13
+
+case error-category-arg1-nil
+in (def result (error nil "m" nil))
+error :type error: argument 1: expected a keyword, got nil
+at 2:13
+
+case error-category-arg1-boolean
+in (def result (error true "m" nil))
+error :type error: argument 1: expected a keyword, got boolean
+at 2:13
+
+case error-category-arg1-integer
+in (def result (error 1 "m" nil))
+error :type error: argument 1: expected a keyword, got integer
+at 2:13
+
+case error-category-arg1-ratio
+in (def result (error 1/2 "m" nil))
+error :type error: argument 1: expected a keyword, got ratio
+at 2:13
+
+case error-category-arg1-double
+in (def result (error 1.5 "m" nil))
+error :type error: argument 1: expected a keyword, got double
+at 2:13
+
+case error-category-arg1-string
+in (def result (error "s" "m" nil))
+error :type error: argument 1: expected a keyword, got string
+at 2:13
+
+case error-category-arg1-symbol
+in (def result (error (quote s) "m" nil))
+error :type error: argument 1: expected a keyword, got symbol
+at 2:13
+
+case error-category-arg1-list
+in (def result (error (quote (1)) "m" nil))
+error :type error: argument 1: expected a keyword, got list
+at 2:13
+
+case error-category-arg1-vector
+in (def result (error [1] "m" nil))
+error :type error: argument 1: expected a keyword, got vector
+at 2:13
+
+case error-category-arg1-map
+in (def result (error {} "m" nil))
+error :type error: argument 1: expected a keyword, got map
+at 2:13
+
+case error-category-arg1-set
+in (def result (error #{} "m" nil))
+error :type error: argument 1: expected a keyword, got set
+at 2:13
+
+case error-category-arg1-function
+in (def result (error (fn* [] 1) "m" nil))
+error :type error: argument 1: expected a keyword, got function
+at 2:13
+
+case error-category-arg1-error
+in (def result (error (ex-info "m" {}) "m" nil))
+error :type error: argument 1: expected a keyword, got error
+at 2:13
+
+case error-message-arg2-nil
+in (def result (error :k nil nil))
+error :type error: argument 2: expected a string, got nil
+at 2:13
+
+case error-message-arg2-boolean
+in (def result (error :k true nil))
+error :type error: argument 2: expected a string, got boolean
+at 2:13
+
+case error-message-arg2-integer
+in (def result (error :k 1 nil))
+error :type error: argument 2: expected a string, got integer
+at 2:13
+
+case error-message-arg2-ratio
+in (def result (error :k 1/2 nil))
+error :type error: argument 2: expected a string, got ratio
+at 2:13
+
+case error-message-arg2-double
+in (def result (error :k 1.5 nil))
+error :type error: argument 2: expected a string, got double
+at 2:13
+
+case error-message-arg2-keyword
+in (def result (error :k :k nil))
+error :type error: argument 2: expected a string, got keyword
+at 2:13
+
+case error-message-arg2-symbol
+in (def result (error :k (quote s) nil))
+error :type error: argument 2: expected a string, got symbol
+at 2:13
+
+case error-message-arg2-list
+in (def result (error :k (quote (1)) nil))
+error :type error: argument 2: expected a string, got list
+at 2:13
+
+case error-message-arg2-vector
+in (def result (error :k [1] nil))
+error :type error: argument 2: expected a string, got vector
+at 2:13
+
+case error-message-arg2-map
+in (def result (error :k {} nil))
+error :type error: argument 2: expected a string, got map
+at 2:13
+
+case error-message-arg2-set
+in (def result (error :k #{} nil))
+error :type error: argument 2: expected a string, got set
+at 2:13
+
+case error-message-arg2-function
+in (def result (error :k (fn* [] 1) nil))
+error :type error: argument 2: expected a string, got function
+at 2:13
+
+case error-message-arg2-error
+in (def result (error :k (ex-info "m" {}) nil))
+error :type error: argument 2: expected a string, got error
+at 2:13
+
+case error-data-arg3-boolean
+in (def result (error :k "m" true))
+error :type error: argument 3: expected a map or nil, got boolean
+at 2:13
+
+case error-data-arg3-integer
+in (def result (error :k "m" 1))
+error :type error: argument 3: expected a map or nil, got integer
+at 2:13
+
+case error-data-arg3-ratio
+in (def result (error :k "m" 1/2))
+error :type error: argument 3: expected a map or nil, got ratio
+at 2:13
+
+case error-data-arg3-double
+in (def result (error :k "m" 1.5))
+error :type error: argument 3: expected a map or nil, got double
+at 2:13
+
+case error-data-arg3-string
+in (def result (error :k "m" "s"))
+error :type error: argument 3: expected a map or nil, got string
+at 2:13
+
+case error-data-arg3-keyword
+in (def result (error :k "m" :k))
+error :type error: argument 3: expected a map or nil, got keyword
+at 2:13
+
+case error-data-arg3-symbol
+in (def result (error :k "m" (quote s)))
+error :type error: argument 3: expected a map or nil, got symbol
+at 2:13
+
+case error-data-arg3-list
+in (def result (error :k "m" (quote (1))))
+error :type error: argument 3: expected a map or nil, got list
+at 2:13
+
+case error-data-arg3-vector
+in (def result (error :k "m" [1]))
+error :type error: argument 3: expected a map or nil, got vector
+at 2:13
+
+case error-data-arg3-set
+in (def result (error :k "m" #{}))
+error :type error: argument 3: expected a map or nil, got set
+at 2:13
+
+case error-data-arg3-function
+in (def result (error :k "m" (fn* [] 1)))
+error :type error: argument 3: expected a map or nil, got function
+at 2:13
+
+case error-data-arg3-error
+in (def result (error :k "m" (ex-info "m" {})))
+error :type error: argument 3: expected a map or nil, got error
+at 2:13
+
+case error-cause-arg4-boolean
+in (def result (error :k "m" nil true))
+error :type error: argument 4: expected an error or nil, got boolean
+at 2:13
+
+case error-cause-arg4-integer
+in (def result (error :k "m" nil 1))
+error :type error: argument 4: expected an error or nil, got integer
+at 2:13
+
+case error-cause-arg4-ratio
+in (def result (error :k "m" nil 1/2))
+error :type error: argument 4: expected an error or nil, got ratio
+at 2:13
+
+case error-cause-arg4-double
+in (def result (error :k "m" nil 1.5))
+error :type error: argument 4: expected an error or nil, got double
+at 2:13
+
+case error-cause-arg4-string
+in (def result (error :k "m" nil "s"))
+error :type error: argument 4: expected an error or nil, got string
+at 2:13
+
+case error-cause-arg4-keyword
+in (def result (error :k "m" nil :k))
+error :type error: argument 4: expected an error or nil, got keyword
+at 2:13
+
+case error-cause-arg4-symbol
+in (def result (error :k "m" nil (quote s)))
+error :type error: argument 4: expected an error or nil, got symbol
+at 2:13
+
+case error-cause-arg4-list
+in (def result (error :k "m" nil (quote (1))))
+error :type error: argument 4: expected an error or nil, got list
+at 2:13
+
+case error-cause-arg4-vector
+in (def result (error :k "m" nil [1]))
+error :type error: argument 4: expected an error or nil, got vector
+at 2:13
+
+case error-cause-arg4-map
+in (def result (error :k "m" nil {}))
+error :type error: argument 4: expected an error or nil, got map
+at 2:13
+
+case error-cause-arg4-set
+in (def result (error :k "m" nil #{}))
+error :type error: argument 4: expected an error or nil, got set
+at 2:13
+
+case error-cause-arg4-function
+in (def result (error :k "m" nil (fn* [] 1)))
+error :type error: argument 4: expected an error or nil, got function
+at 2:13
+
+case ex-info-message-arg1-nil
+in (def result (ex-info nil nil))
+error :type ex-info: argument 1: expected a string, got nil
+at 2:13
+
+case ex-info-message-arg1-boolean
+in (def result (ex-info true nil))
+error :type ex-info: argument 1: expected a string, got boolean
+at 2:13
+
+case ex-info-message-arg1-integer
+in (def result (ex-info 1 nil))
+error :type ex-info: argument 1: expected a string, got integer
+at 2:13
+
+case ex-info-message-arg1-ratio
+in (def result (ex-info 1/2 nil))
+error :type ex-info: argument 1: expected a string, got ratio
+at 2:13
+
+case ex-info-message-arg1-double
+in (def result (ex-info 1.5 nil))
+error :type ex-info: argument 1: expected a string, got double
+at 2:13
+
+case ex-info-message-arg1-keyword
+in (def result (ex-info :k nil))
+error :type ex-info: argument 1: expected a string, got keyword
+at 2:13
+
+case ex-info-message-arg1-symbol
+in (def result (ex-info (quote s) nil))
+error :type ex-info: argument 1: expected a string, got symbol
+at 2:13
+
+case ex-info-message-arg1-list
+in (def result (ex-info (quote (1)) nil))
+error :type ex-info: argument 1: expected a string, got list
+at 2:13
+
+case ex-info-message-arg1-vector
+in (def result (ex-info [1] nil))
+error :type ex-info: argument 1: expected a string, got vector
+at 2:13
+
+case ex-info-message-arg1-map
+in (def result (ex-info {} nil))
+error :type ex-info: argument 1: expected a string, got map
+at 2:13
+
+case ex-info-message-arg1-set
+in (def result (ex-info #{} nil))
+error :type ex-info: argument 1: expected a string, got set
+at 2:13
+
+case ex-info-message-arg1-function
+in (def result (ex-info (fn* [] 1) nil))
+error :type ex-info: argument 1: expected a string, got function
+at 2:13
+
+case ex-info-message-arg1-error
+in (def result (ex-info (ex-info "m" {}) nil))
+error :type ex-info: argument 1: expected a string, got error
+at 2:13
+
+case ex-info-data-arg2-boolean
+in (def result (ex-info "m" true))
+error :type ex-info: argument 2: expected a map or nil, got boolean
+at 2:13
+
+case ex-info-data-arg2-integer
+in (def result (ex-info "m" 1))
+error :type ex-info: argument 2: expected a map or nil, got integer
+at 2:13
+
+case ex-info-data-arg2-ratio
+in (def result (ex-info "m" 1/2))
+error :type ex-info: argument 2: expected a map or nil, got ratio
+at 2:13
+
+case ex-info-data-arg2-double
+in (def result (ex-info "m" 1.5))
+error :type ex-info: argument 2: expected a map or nil, got double
+at 2:13
+
+case ex-info-data-arg2-string
+in (def result (ex-info "m" "s"))
+error :type ex-info: argument 2: expected a map or nil, got string
+at 2:13
+
+case ex-info-data-arg2-keyword
+in (def result (ex-info "m" :k))
+error :type ex-info: argument 2: expected a map or nil, got keyword
+at 2:13
+
+case ex-info-data-arg2-symbol
+in (def result (ex-info "m" (quote s)))
+error :type ex-info: argument 2: expected a map or nil, got symbol
+at 2:13
+
+case ex-info-data-arg2-list
+in (def result (ex-info "m" (quote (1))))
+error :type ex-info: argument 2: expected a map or nil, got list
+at 2:13
+
+case ex-info-data-arg2-vector
+in (def result (ex-info "m" [1]))
+error :type ex-info: argument 2: expected a map or nil, got vector
+at 2:13
+
+case ex-info-data-arg2-set
+in (def result (ex-info "m" #{}))
+error :type ex-info: argument 2: expected a map or nil, got set
+at 2:13
+
+case ex-info-data-arg2-function
+in (def result (ex-info "m" (fn* [] 1)))
+error :type ex-info: argument 2: expected a map or nil, got function
+at 2:13
+
+case ex-info-data-arg2-error
+in (def result (ex-info "m" (ex-info "m" {})))
+error :type ex-info: argument 2: expected a map or nil, got error
+at 2:13
+
+case ex-info-cause-arg3-boolean
+in (def result (ex-info "m" nil true))
+error :type ex-info: argument 3: expected an error or nil, got boolean
+at 2:13
+
+case ex-info-cause-arg3-integer
+in (def result (ex-info "m" nil 1))
+error :type ex-info: argument 3: expected an error or nil, got integer
+at 2:13
+
+case ex-info-cause-arg3-ratio
+in (def result (ex-info "m" nil 1/2))
+error :type ex-info: argument 3: expected an error or nil, got ratio
+at 2:13
+
+case ex-info-cause-arg3-double
+in (def result (ex-info "m" nil 1.5))
+error :type ex-info: argument 3: expected an error or nil, got double
+at 2:13
+
+case ex-info-cause-arg3-string
+in (def result (ex-info "m" nil "s"))
+error :type ex-info: argument 3: expected an error or nil, got string
+at 2:13
+
+case ex-info-cause-arg3-keyword
+in (def result (ex-info "m" nil :k))
+error :type ex-info: argument 3: expected an error or nil, got keyword
+at 2:13
+
+case ex-info-cause-arg3-symbol
+in (def result (ex-info "m" nil (quote s)))
+error :type ex-info: argument 3: expected an error or nil, got symbol
+at 2:13
+
+case ex-info-cause-arg3-list
+in (def result (ex-info "m" nil (quote (1))))
+error :type ex-info: argument 3: expected an error or nil, got list
+at 2:13
+
+case ex-info-cause-arg3-vector
+in (def result (ex-info "m" nil [1]))
+error :type ex-info: argument 3: expected an error or nil, got vector
+at 2:13
+
+case ex-info-cause-arg3-map
+in (def result (ex-info "m" nil {}))
+error :type ex-info: argument 3: expected an error or nil, got map
+at 2:13
+
+case ex-info-cause-arg3-set
+in (def result (ex-info "m" nil #{}))
+error :type ex-info: argument 3: expected an error or nil, got set
+at 2:13
+
+case ex-info-cause-arg3-function
+in (def result (ex-info "m" nil (fn* [] 1)))
+error :type ex-info: argument 3: expected an error or nil, got function
+at 2:13
+
+case error-first-offender
+in (def result (error "k" 1 2))
+error :type error: argument 1: expected a keyword, got string
+at 2:13
+
+case ex-message-arity-below
+in (def result (ex-message))
+error :arity wrong number of arguments (0) passed to ex-message
+at 2:13
+
+case ex-message-arity-above
+in (def result (ex-message nil nil))
+error :arity wrong number of arguments (2) passed to ex-message
+at 2:13
+
+case ex-message-arg1-nil
+in (def result (ex-message nil))
+error :type ex-message: argument 1: expected an error, got nil
+at 2:13
+
+case ex-message-arg1-boolean
+in (def result (ex-message true))
+error :type ex-message: argument 1: expected an error, got boolean
+at 2:13
+
+case ex-message-arg1-integer
+in (def result (ex-message 1))
+error :type ex-message: argument 1: expected an error, got integer
+at 2:13
+
+case ex-message-arg1-ratio
+in (def result (ex-message 1/2))
+error :type ex-message: argument 1: expected an error, got ratio
+at 2:13
+
+case ex-message-arg1-double
+in (def result (ex-message 1.5))
+error :type ex-message: argument 1: expected an error, got double
+at 2:13
+
+case ex-message-arg1-string
+in (def result (ex-message "s"))
+error :type ex-message: argument 1: expected an error, got string
+at 2:13
+
+case ex-message-arg1-keyword
+in (def result (ex-message :k))
+error :type ex-message: argument 1: expected an error, got keyword
+at 2:13
+
+case ex-message-arg1-symbol
+in (def result (ex-message (quote s)))
+error :type ex-message: argument 1: expected an error, got symbol
+at 2:13
+
+case ex-message-arg1-list
+in (def result (ex-message (quote (1))))
+error :type ex-message: argument 1: expected an error, got list
+at 2:13
+
+case ex-message-arg1-vector
+in (def result (ex-message [1]))
+error :type ex-message: argument 1: expected an error, got vector
+at 2:13
+
+case ex-message-arg1-map
+in (def result (ex-message {}))
+error :type ex-message: argument 1: expected an error, got map
+at 2:13
+
+case ex-message-arg1-set
+in (def result (ex-message #{}))
+error :type ex-message: argument 1: expected an error, got set
+at 2:13
+
+case ex-message-arg1-function
+in (def result (ex-message (fn* [] 1)))
+error :type ex-message: argument 1: expected an error, got function
+at 2:13
+
+case ex-data-arity-below
+in (def result (ex-data))
+error :arity wrong number of arguments (0) passed to ex-data
+at 2:13
+
+case ex-data-arity-above
+in (def result (ex-data nil nil))
+error :arity wrong number of arguments (2) passed to ex-data
+at 2:13
+
+case ex-data-arg1-nil
+in (def result (ex-data nil))
+error :type ex-data: argument 1: expected an error, got nil
+at 2:13
+
+case ex-data-arg1-boolean
+in (def result (ex-data true))
+error :type ex-data: argument 1: expected an error, got boolean
+at 2:13
+
+case ex-data-arg1-integer
+in (def result (ex-data 1))
+error :type ex-data: argument 1: expected an error, got integer
+at 2:13
+
+case ex-data-arg1-ratio
+in (def result (ex-data 1/2))
+error :type ex-data: argument 1: expected an error, got ratio
+at 2:13
+
+case ex-data-arg1-double
+in (def result (ex-data 1.5))
+error :type ex-data: argument 1: expected an error, got double
+at 2:13
+
+case ex-data-arg1-string
+in (def result (ex-data "s"))
+error :type ex-data: argument 1: expected an error, got string
+at 2:13
+
+case ex-data-arg1-keyword
+in (def result (ex-data :k))
+error :type ex-data: argument 1: expected an error, got keyword
+at 2:13
+
+case ex-data-arg1-symbol
+in (def result (ex-data (quote s)))
+error :type ex-data: argument 1: expected an error, got symbol
+at 2:13
+
+case ex-data-arg1-list
+in (def result (ex-data (quote (1))))
+error :type ex-data: argument 1: expected an error, got list
+at 2:13
+
+case ex-data-arg1-vector
+in (def result (ex-data [1]))
+error :type ex-data: argument 1: expected an error, got vector
+at 2:13
+
+case ex-data-arg1-map
+in (def result (ex-data {}))
+error :type ex-data: argument 1: expected an error, got map
+at 2:13
+
+case ex-data-arg1-set
+in (def result (ex-data #{}))
+error :type ex-data: argument 1: expected an error, got set
+at 2:13
+
+case ex-data-arg1-function
+in (def result (ex-data (fn* [] 1)))
+error :type ex-data: argument 1: expected an error, got function
+at 2:13
+
+case ex-category-arity-below
+in (def result (ex-category))
+error :arity wrong number of arguments (0) passed to ex-category
+at 2:13
+
+case ex-category-arity-above
+in (def result (ex-category nil nil))
+error :arity wrong number of arguments (2) passed to ex-category
+at 2:13
+
+case ex-category-arg1-nil
+in (def result (ex-category nil))
+error :type ex-category: argument 1: expected an error, got nil
+at 2:13
+
+case ex-category-arg1-boolean
+in (def result (ex-category true))
+error :type ex-category: argument 1: expected an error, got boolean
+at 2:13
+
+case ex-category-arg1-integer
+in (def result (ex-category 1))
+error :type ex-category: argument 1: expected an error, got integer
+at 2:13
+
+case ex-category-arg1-ratio
+in (def result (ex-category 1/2))
+error :type ex-category: argument 1: expected an error, got ratio
+at 2:13
+
+case ex-category-arg1-double
+in (def result (ex-category 1.5))
+error :type ex-category: argument 1: expected an error, got double
+at 2:13
+
+case ex-category-arg1-string
+in (def result (ex-category "s"))
+error :type ex-category: argument 1: expected an error, got string
+at 2:13
+
+case ex-category-arg1-keyword
+in (def result (ex-category :k))
+error :type ex-category: argument 1: expected an error, got keyword
+at 2:13
+
+case ex-category-arg1-symbol
+in (def result (ex-category (quote s)))
+error :type ex-category: argument 1: expected an error, got symbol
+at 2:13
+
+case ex-category-arg1-list
+in (def result (ex-category (quote (1))))
+error :type ex-category: argument 1: expected an error, got list
+at 2:13
+
+case ex-category-arg1-vector
+in (def result (ex-category [1]))
+error :type ex-category: argument 1: expected an error, got vector
+at 2:13
+
+case ex-category-arg1-map
+in (def result (ex-category {}))
+error :type ex-category: argument 1: expected an error, got map
+at 2:13
+
+case ex-category-arg1-set
+in (def result (ex-category #{}))
+error :type ex-category: argument 1: expected an error, got set
+at 2:13
+
+case ex-category-arg1-function
+in (def result (ex-category (fn* [] 1)))
+error :type ex-category: argument 1: expected an error, got function
+at 2:13
+
+case ex-cause-arity-below
+in (def result (ex-cause))
+error :arity wrong number of arguments (0) passed to ex-cause
+at 2:13
+
+case ex-cause-arity-above
+in (def result (ex-cause nil nil))
+error :arity wrong number of arguments (2) passed to ex-cause
+at 2:13
+
+case ex-cause-arg1-nil
+in (def result (ex-cause nil))
+error :type ex-cause: argument 1: expected an error, got nil
+at 2:13
+
+case ex-cause-arg1-boolean
+in (def result (ex-cause true))
+error :type ex-cause: argument 1: expected an error, got boolean
+at 2:13
+
+case ex-cause-arg1-integer
+in (def result (ex-cause 1))
+error :type ex-cause: argument 1: expected an error, got integer
+at 2:13
+
+case ex-cause-arg1-ratio
+in (def result (ex-cause 1/2))
+error :type ex-cause: argument 1: expected an error, got ratio
+at 2:13
+
+case ex-cause-arg1-double
+in (def result (ex-cause 1.5))
+error :type ex-cause: argument 1: expected an error, got double
+at 2:13
+
+case ex-cause-arg1-string
+in (def result (ex-cause "s"))
+error :type ex-cause: argument 1: expected an error, got string
+at 2:13
+
+case ex-cause-arg1-keyword
+in (def result (ex-cause :k))
+error :type ex-cause: argument 1: expected an error, got keyword
+at 2:13
+
+case ex-cause-arg1-symbol
+in (def result (ex-cause (quote s)))
+error :type ex-cause: argument 1: expected an error, got symbol
+at 2:13
+
+case ex-cause-arg1-list
+in (def result (ex-cause (quote (1))))
+error :type ex-cause: argument 1: expected an error, got list
+at 2:13
+
+case ex-cause-arg1-vector
+in (def result (ex-cause [1]))
+error :type ex-cause: argument 1: expected an error, got vector
+at 2:13
+
+case ex-cause-arg1-map
+in (def result (ex-cause {}))
+error :type ex-cause: argument 1: expected an error, got map
+at 2:13
+
+case ex-cause-arg1-set
+in (def result (ex-cause #{}))
+error :type ex-cause: argument 1: expected an error, got set
+at 2:13
+
+case ex-cause-arg1-function
+in (def result (ex-cause (fn* [] 1)))
+error :type ex-cause: argument 1: expected an error, got function
+at 2:13
+
+case ex-location-arity-below
+in (def result (ex-location))
+error :arity wrong number of arguments (0) passed to ex-location
+at 2:13
+
+case ex-location-arity-above
+in (def result (ex-location nil nil))
+error :arity wrong number of arguments (2) passed to ex-location
+at 2:13
+
+case ex-location-arg1-nil
+in (def result (ex-location nil))
+error :type ex-location: argument 1: expected an error, got nil
+at 2:13
+
+case ex-location-arg1-boolean
+in (def result (ex-location true))
+error :type ex-location: argument 1: expected an error, got boolean
+at 2:13
+
+case ex-location-arg1-integer
+in (def result (ex-location 1))
+error :type ex-location: argument 1: expected an error, got integer
+at 2:13
+
+case ex-location-arg1-ratio
+in (def result (ex-location 1/2))
+error :type ex-location: argument 1: expected an error, got ratio
+at 2:13
+
+case ex-location-arg1-double
+in (def result (ex-location 1.5))
+error :type ex-location: argument 1: expected an error, got double
+at 2:13
+
+case ex-location-arg1-string
+in (def result (ex-location "s"))
+error :type ex-location: argument 1: expected an error, got string
+at 2:13
+
+case ex-location-arg1-keyword
+in (def result (ex-location :k))
+error :type ex-location: argument 1: expected an error, got keyword
+at 2:13
+
+case ex-location-arg1-symbol
+in (def result (ex-location (quote s)))
+error :type ex-location: argument 1: expected an error, got symbol
+at 2:13
+
+case ex-location-arg1-list
+in (def result (ex-location (quote (1))))
+error :type ex-location: argument 1: expected an error, got list
+at 2:13
+
+case ex-location-arg1-vector
+in (def result (ex-location [1]))
+error :type ex-location: argument 1: expected an error, got vector
+at 2:13
+
+case ex-location-arg1-map
+in (def result (ex-location {}))
+error :type ex-location: argument 1: expected an error, got map
+at 2:13
+
+case ex-location-arg1-set
+in (def result (ex-location #{}))
+error :type ex-location: argument 1: expected an error, got set
+at 2:13
+
+case ex-location-arg1-function
+in (def result (ex-location (fn* [] 1)))
+error :type ex-location: argument 1: expected an error, got function
+at 2:13
+
+case ex-trace-arity-below
+in (def result (ex-trace))
+error :arity wrong number of arguments (0) passed to ex-trace
+at 2:13
+
+case ex-trace-arity-above
+in (def result (ex-trace nil nil))
+error :arity wrong number of arguments (2) passed to ex-trace
+at 2:13
+
+case ex-trace-arg1-nil
+in (def result (ex-trace nil))
+error :type ex-trace: argument 1: expected an error, got nil
+at 2:13
+
+case ex-trace-arg1-boolean
+in (def result (ex-trace true))
+error :type ex-trace: argument 1: expected an error, got boolean
+at 2:13
+
+case ex-trace-arg1-integer
+in (def result (ex-trace 1))
+error :type ex-trace: argument 1: expected an error, got integer
+at 2:13
+
+case ex-trace-arg1-ratio
+in (def result (ex-trace 1/2))
+error :type ex-trace: argument 1: expected an error, got ratio
+at 2:13
+
+case ex-trace-arg1-double
+in (def result (ex-trace 1.5))
+error :type ex-trace: argument 1: expected an error, got double
+at 2:13
+
+case ex-trace-arg1-string
+in (def result (ex-trace "s"))
+error :type ex-trace: argument 1: expected an error, got string
+at 2:13
+
+case ex-trace-arg1-keyword
+in (def result (ex-trace :k))
+error :type ex-trace: argument 1: expected an error, got keyword
+at 2:13
+
+case ex-trace-arg1-symbol
+in (def result (ex-trace (quote s)))
+error :type ex-trace: argument 1: expected an error, got symbol
+at 2:13
+
+case ex-trace-arg1-list
+in (def result (ex-trace (quote (1))))
+error :type ex-trace: argument 1: expected an error, got list
+at 2:13
+
+case ex-trace-arg1-vector
+in (def result (ex-trace [1]))
+error :type ex-trace: argument 1: expected an error, got vector
+at 2:13
+
+case ex-trace-arg1-map
+in (def result (ex-trace {}))
+error :type ex-trace: argument 1: expected an error, got map
+at 2:13
+
+case ex-trace-arg1-set
+in (def result (ex-trace #{}))
+error :type ex-trace: argument 1: expected an error, got set
+at 2:13
+
+case ex-trace-arg1-function
+in (def result (ex-trace (fn* [] 1)))
+error :type ex-trace: argument 1: expected an error, got function
+at 2:13
+
+case ex-location-throw
+in (def result (try (throw (ex-info "m" {})) (catch :user e (ex-location e))))
+value {:column 18 :line 2 :source "kernel-test"}
+
+case ex-location-native
+in (def result (try (quot 1 0) (catch :arithmetic e (ex-location e))))
+value {:column 18 :line 2 :source "kernel-test"}
+
+case ex-location-native-callback
+in (def result (try (apply quot [1 0]) (catch :arithmetic e (ex-location e))))
+value {:column 18 :line 2 :source "kernel-test"}
+
+case ex-location-scalar-columns
+in (def result (try (do "é😀" (quot 1 0)) (catch :arithmetic e (ex-location e))))
+value {:column 27 :line 2 :source "kernel-test"}
+
+case ex-trace-native
+in (def result (try (quot 1 0) (catch :arithmetic e (ex-trace e))))
+value [{:kind :call :label "quot" :site {:column 18 :line 2 :source "kernel-test"}}]
+
+case ex-trace-throw-top-level
+in (def result (try (throw (ex-info "m" {})) (catch :user e (ex-trace e))))
+value []
+
+case ex-trace-function
+in (def f (fn* f [] (do (quot 1 0) 1)))\n
+in (def result (try (f) (catch :arithmetic e (ex-trace e))))
+value [{:kind :call :label "quot" :site {:column 22 :line 2 :source "kernel-test"}} {:kind :call :label "f" :site {:column 18 :line 3 :source "kernel-test"}}]
+
+case ex-trace-callback
+in (def result (try (reduce (fn* g [a x] (do (quot x 0) 1)) 0 [1]) (catch :arithmetic e (ex-trace e))))
+value [{:kind :call :label "quot" :site {:column 43 :line 2 :source "kernel-test"}} {:kind :call :label "g" :site nil} {:kind :call :label "reduce" :site {:column 18 :line 2 :source "kernel-test"}}]
+
+case ex-trace-expansion
+in (def ^:macro m (fn* [] (quote (quot 1 0))))\n
+in (def result (try (m) (catch :arithmetic e (ex-trace e))))
+value [{:kind :call :label "quot" :site {:column 31 :line 2 :source "kernel-test"}} {:kind :expansion :label "m" :site {:column 18 :line 3 :source "kernel-test"}}]
+
+case meta-arity-below
+in (def result (meta))
+error :arity wrong number of arguments (0) passed to meta
+at 2:13
+
+case meta-arity-above
+in (def result (meta nil nil))
+error :arity wrong number of arguments (2) passed to meta
+at 2:13
+
+case with-meta-arity-below
+in (def result (with-meta nil))
+error :arity wrong number of arguments (1) passed to with-meta
+at 2:13
+
+case with-meta-arity-above
+in (def result (with-meta nil nil nil))
+error :arity wrong number of arguments (3) passed to with-meta
+at 2:13
+
+case meta-none-nil
+in (def result (meta nil))
+value nil
+
+case meta-none-boolean
+in (def result (meta true))
+value nil
+
+case meta-none-integer
+in (def result (meta 1))
+value nil
+
+case meta-none-ratio
+in (def result (meta 1/2))
+value nil
+
+case meta-none-double
+in (def result (meta 1.5))
+value nil
+
+case meta-none-string
+in (def result (meta "s"))
+value nil
+
+case meta-none-keyword
+in (def result (meta :k))
+value nil
+
+case meta-none-function
+in (def result (meta (fn* [] 1)))
+value nil
+
+case meta-none-error
+in (def result (meta (ex-info "m" {})))
+value nil
+
+case meta-none-symbol
+in (def result (meta (quote s)))
+value nil
+
+case meta-none-vector
+in (def result (meta (vector 1)))
+value nil
+
+case meta-none-list
+in (def result (meta (list 1)))
+value nil
+
+case meta-none-map
+in (def result (meta (hash-map)))
+value nil
+
+case meta-none-set
+in (def result (meta (hash-set)))
+value nil
+
+case meta-quoted-keyword
+in (def result (meta (quote ^:k x)))
+value {:k true}
+
+case meta-quoted-map
+in (def result (meta (quote ^{:a 1} [2])))
+value {:a 1}
+
+case meta-quoted-stacked
+in (def result (meta (quote ^:b ^{:a 1} (x))))
+value {:a 1 :b true}
+
+case with-meta-round-trip-symbol
+in (def result (meta (with-meta (quote s) (hash-map :b 2 :a 1))))
+value {:a 1 :b 2}
+
+case with-meta-value-symbol
+in (def result (with-meta (quote s) {:a 1}))
+value s
+
+case with-meta-equality-symbol
+in (def result (= (quote s) (with-meta (quote s) {:a 1})))
+value true
+
+case with-meta-remove-symbol
+in (def result (meta (with-meta (with-meta (quote s) {:a 1}) nil)))
+value nil
+
+case with-meta-replace-symbol
+in (def result (meta (with-meta (with-meta (quote s) {:a 1}) {:b 2})))
+value {:b 2}
+
+case with-meta-round-trip-list
+in (def result (meta (with-meta (list 1) (hash-map :b 2 :a 1))))
+value {:a 1 :b 2}
+
+case with-meta-value-list
+in (def result (with-meta (list 1) {:a 1}))
+value (1)
+
+case with-meta-equality-list
+in (def result (= (list 1) (with-meta (list 1) {:a 1})))
+value true
+
+case with-meta-remove-list
+in (def result (meta (with-meta (with-meta (list 1) {:a 1}) nil)))
+value nil
+
+case with-meta-replace-list
+in (def result (meta (with-meta (with-meta (list 1) {:a 1}) {:b 2})))
+value {:b 2}
+
+case with-meta-round-trip-vector
+in (def result (meta (with-meta [1] (hash-map :b 2 :a 1))))
+value {:a 1 :b 2}
+
+case with-meta-value-vector
+in (def result (with-meta [1] {:a 1}))
+value [1]
+
+case with-meta-equality-vector
+in (def result (= [1] (with-meta [1] {:a 1})))
+value true
+
+case with-meta-remove-vector
+in (def result (meta (with-meta (with-meta [1] {:a 1}) nil)))
+value nil
+
+case with-meta-replace-vector
+in (def result (meta (with-meta (with-meta [1] {:a 1}) {:b 2})))
+value {:b 2}
+
+case with-meta-round-trip-map
+in (def result (meta (with-meta {:x 1} (hash-map :b 2 :a 1))))
+value {:a 1 :b 2}
+
+case with-meta-value-map
+in (def result (with-meta {:x 1} {:a 1}))
+value {:x 1}
+
+case with-meta-equality-map
+in (def result (= {:x 1} (with-meta {:x 1} {:a 1})))
+value true
+
+case with-meta-remove-map
+in (def result (meta (with-meta (with-meta {:x 1} {:a 1}) nil)))
+value nil
+
+case with-meta-replace-map
+in (def result (meta (with-meta (with-meta {:x 1} {:a 1}) {:b 2})))
+value {:b 2}
+
+case with-meta-round-trip-set
+in (def result (meta (with-meta #{1} (hash-map :b 2 :a 1))))
+value {:a 1 :b 2}
+
+case with-meta-value-set
+in (def result (with-meta #{1} {:a 1}))
+value #{1}
+
+case with-meta-equality-set
+in (def result (= #{1} (with-meta #{1} {:a 1})))
+value true
+
+case with-meta-remove-set
+in (def result (meta (with-meta (with-meta #{1} {:a 1}) nil)))
+value nil
+
+case with-meta-replace-set
+in (def result (meta (with-meta (with-meta #{1} {:a 1}) {:b 2})))
+value {:b 2}
+
+case with-meta-persistent
+in (def result (let* [v [1] w (with-meta v {:a 1})] [(meta v) (meta w)]))
+value [nil {:a 1}]
+
+case with-meta-arg1-nil
+in (def result (with-meta nil nil))
+error :type with-meta: argument 1: expected a symbol or a collection, got nil
+at 2:13
+
+case with-meta-arg1-boolean
+in (def result (with-meta true nil))
+error :type with-meta: argument 1: expected a symbol or a collection, got boolean
+at 2:13
+
+case with-meta-arg1-integer
+in (def result (with-meta 1 nil))
+error :type with-meta: argument 1: expected a symbol or a collection, got integer
+at 2:13
+
+case with-meta-arg1-ratio
+in (def result (with-meta 1/2 nil))
+error :type with-meta: argument 1: expected a symbol or a collection, got ratio
+at 2:13
+
+case with-meta-arg1-double
+in (def result (with-meta 1.5 nil))
+error :type with-meta: argument 1: expected a symbol or a collection, got double
+at 2:13
+
+case with-meta-arg1-string
+in (def result (with-meta "s" nil))
+error :type with-meta: argument 1: expected a symbol or a collection, got string
+at 2:13
+
+case with-meta-arg1-keyword
+in (def result (with-meta :k nil))
+error :type with-meta: argument 1: expected a symbol or a collection, got keyword
+at 2:13
+
+case with-meta-arg1-function
+in (def result (with-meta (fn* [] 1) nil))
+error :type with-meta: argument 1: expected a symbol or a collection, got function
+at 2:13
+
+case with-meta-arg1-error
+in (def result (with-meta (ex-info "m" {}) nil))
+error :type with-meta: argument 1: expected a symbol or a collection, got error
+at 2:13
+
+case with-meta-map-arg2-boolean
+in (def result (with-meta [] true))
+error :type with-meta: argument 2: expected a map or nil, got boolean
+at 2:13
+
+case with-meta-map-arg2-integer
+in (def result (with-meta [] 1))
+error :type with-meta: argument 2: expected a map or nil, got integer
+at 2:13
+
+case with-meta-map-arg2-ratio
+in (def result (with-meta [] 1/2))
+error :type with-meta: argument 2: expected a map or nil, got ratio
+at 2:13
+
+case with-meta-map-arg2-double
+in (def result (with-meta [] 1.5))
+error :type with-meta: argument 2: expected a map or nil, got double
+at 2:13
+
+case with-meta-map-arg2-string
+in (def result (with-meta [] "s"))
+error :type with-meta: argument 2: expected a map or nil, got string
+at 2:13
+
+case with-meta-map-arg2-keyword
+in (def result (with-meta [] :k))
+error :type with-meta: argument 2: expected a map or nil, got keyword
+at 2:13
+
+case with-meta-map-arg2-symbol
+in (def result (with-meta [] (quote s)))
+error :type with-meta: argument 2: expected a map or nil, got symbol
+at 2:13
+
+case with-meta-map-arg2-list
+in (def result (with-meta [] (quote (1))))
+error :type with-meta: argument 2: expected a map or nil, got list
+at 2:13
+
+case with-meta-map-arg2-vector
+in (def result (with-meta [] [1]))
+error :type with-meta: argument 2: expected a map or nil, got vector
+at 2:13
+
+case with-meta-map-arg2-set
+in (def result (with-meta [] #{}))
+error :type with-meta: argument 2: expected a map or nil, got set
+at 2:13
+
+case with-meta-map-arg2-function
+in (def result (with-meta [] (fn* [] 1)))
+error :type with-meta: argument 2: expected a map or nil, got function
+at 2:13
+
+case with-meta-map-arg2-error
+in (def result (with-meta [] (ex-info "m" {})))
+error :type with-meta: argument 2: expected a map or nil, got error
+at 2:13
+
+case macroexpand-1-arity-below
+in (def result (macroexpand-1))
+error :arity wrong number of arguments (0) passed to macroexpand-1
+at 2:13
+
+case macroexpand-1-arity-above
+in (def result (macroexpand-1 nil nil))
+error :arity wrong number of arguments (2) passed to macroexpand-1
+at 2:13
+
+case macroexpand-1-not-a-macro-call-0
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand-1 1))
+value 1
+
+case macroexpand-1-not-a-macro-call-1
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand-1 nil))
+value nil
+
+case macroexpand-1-not-a-macro-call-2
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand-1 "s"))
+value "s"
+
+case macroexpand-1-not-a-macro-call-3
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand-1 :k))
+value :k
+
+case macroexpand-1-not-a-macro-call-4
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand-1 (quote m1)))
+value m1
+
+case macroexpand-1-not-a-macro-call-5
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand-1 (quote ())))
+value ()
+
+case macroexpand-1-not-a-macro-call-6
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand-1 (quote x)))
+value x
+
+case macroexpand-1-not-a-macro-call-7
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand-1 (quote [m1 1])))
+value [m1 1]
+
+case macroexpand-1-not-a-macro-call-8
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand-1 (quote (quot 1 2))))
+value (quot 1 2)
+
+case macroexpand-1-not-a-macro-call-9
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand-1 (quote (nope 1))))
+value (nope 1)
+
+case macroexpand-1-not-a-macro-call-10
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand-1 (quote (if true 1))))
+value (if true 1)
+
+case macroexpand-1-not-a-macro-call-11
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand-1 (quote (list (m1 1)))))
+value (list (m1 1))
+
+case macroexpand-1-not-a-macro-call-12
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand-1 (quote ((m1 1) 2))))
+value ((m1 1) 2)
+
+case macroexpand-1-once
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand-1 (quote (m1 true))))
+value (if true 1 2)
+
+case macroexpand-1-qualified-head
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand-1 (quote (kernel.case/m1 y))))
+value (if y 1 2)
+
+case macroexpand-1-arguments-unexpanded
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand-1 (quote (m1 (m1 y)))))
+value (if (m1 y) 1 2)
+
+case macroexpand-1-built-form
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand-1 (list (quote m1) false)))
+value (if false 1 2)
+
+case macroexpand-1-ignores-locals
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (let* [m1 nil] (macroexpand-1 (quote (m1 true)))))
+value (if true 1 2)
+
+case macroexpand-1-syntax-quote
+in (def ^:macro q (fn* [x] (syntax-quote (quot (unquote x) 1))))\n
+in (def result (macroexpand-1 (quote (q 5))))
+value (sexp-lang.kernel/quot 5 1)
+
+case macroexpand-1-macro-arity
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand-1 (quote (m1 1 2))))
+error :arity wrong number of arguments (2) passed to fn
+
+case macroexpand-1-macro-throws
+in (def ^:macro b (fn* [] (throw (ex-info "boom" {}))))\n
+in (def result (macroexpand-1 (quote (b))))
+error :user boom
+
+case macroexpand-arity-below
+in (def result (macroexpand))
+error :arity wrong number of arguments (0) passed to macroexpand
+at 2:13
+
+case macroexpand-arity-above
+in (def result (macroexpand nil nil))
+error :arity wrong number of arguments (2) passed to macroexpand
+at 2:13
+
+case macroexpand-not-a-macro-call-0
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand 1))
+value 1
+
+case macroexpand-not-a-macro-call-1
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand nil))
+value nil
+
+case macroexpand-not-a-macro-call-2
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand "s"))
+value "s"
+
+case macroexpand-not-a-macro-call-3
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand :k))
+value :k
+
+case macroexpand-not-a-macro-call-4
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand (quote m1)))
+value m1
+
+case macroexpand-not-a-macro-call-5
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand (quote ())))
+value ()
+
+case macroexpand-not-a-macro-call-6
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand (quote x)))
+value x
+
+case macroexpand-not-a-macro-call-7
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand (quote [m1 1])))
+value [m1 1]
+
+case macroexpand-not-a-macro-call-8
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand (quote (quot 1 2))))
+value (quot 1 2)
+
+case macroexpand-not-a-macro-call-9
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand (quote (nope 1))))
+value (nope 1)
+
+case macroexpand-not-a-macro-call-10
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand (quote (if true 1))))
+value (if true 1)
+
+case macroexpand-not-a-macro-call-11
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand (quote (list (m1 1)))))
+value (list (m1 1))
+
+case macroexpand-not-a-macro-call-12
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand (quote ((m1 1) 2))))
+value ((m1 1) 2)
+
+case macroexpand-once
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand (quote (m1 true))))
+value (if true 1 2)
+
+case macroexpand-qualified-head
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand (quote (kernel.case/m1 y))))
+value (if y 1 2)
+
+case macroexpand-arguments-unexpanded
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand (quote (m1 (m1 y)))))
+value (if (m1 y) 1 2)
+
+case macroexpand-built-form
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand (list (quote m1) false)))
+value (if false 1 2)
+
+case macroexpand-ignores-locals
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (let* [m1 nil] (macroexpand (quote (m1 true)))))
+value (if true 1 2)
+
+case macroexpand-syntax-quote
+in (def ^:macro q (fn* [x] (syntax-quote (quot (unquote x) 1))))\n
+in (def result (macroexpand (quote (q 5))))
+value (sexp-lang.kernel/quot 5 1)
+
+case macroexpand-macro-arity
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand (quote (m1 1 2))))
+error :arity wrong number of arguments (2) passed to fn
+
+case macroexpand-macro-throws
+in (def ^:macro b (fn* [] (throw (ex-info "boom" {}))))\n
+in (def result (macroexpand (quote (b))))
+error :user boom
+
+case macroexpand-1-one-step
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def ^:macro m2 (fn* [x] (list (quote m1) x)))\n
+in (def result (macroexpand-1 (quote (m2 z))))
+value (m1 z)
+
+case macroexpand-repeats
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def ^:macro m2 (fn* [x] (list (quote m1) x)))\n
+in (def result (macroexpand (quote (m2 z))))
+value (if z 1 2)
+
+case macroexpand-1-does-not-evaluate
+in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
+in (def result (macroexpand-1 (quote (m1 (quot 1 0)))))
+value (if (quot 1 0) 1 2)
+
+case with-meta-empty-map-symbol
+in (def result (meta (with-meta (quote s) {})))
+value {}
+
+case with-meta-empty-map-list
+in (def result (meta (with-meta (list 1) {})))
+value {}
+
+case with-meta-empty-map-vector
+in (def result (meta (with-meta [1] {})))
+value {}
+
+case with-meta-empty-map-map
+in (def result (meta (with-meta {:x 1} {})))
+value {}
+
+case with-meta-empty-map-set
+in (def result (meta (with-meta #{1} {})))
+value {}

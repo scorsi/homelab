@@ -1,0 +1,528 @@
+# Kernel: type, =, compare, identical?
+# Format and conventions: README.md. Expectations are derived from the specification only.
+
+case type-arity-below
+in (def result (type))
+error :arity wrong number of arguments (0) passed to type
+at 2:13
+
+case type-arity-above
+in (def result (type nil nil))
+error :arity wrong number of arguments (2) passed to type
+at 2:13
+
+case type-of-nil
+in (def result (type nil))
+value :nil
+
+case type-of-boolean
+in (def result (type true))
+value :boolean
+
+case type-of-integer
+in (def result (type 1))
+value :integer
+
+case type-of-ratio
+in (def result (type 1/2))
+value :ratio
+
+case type-of-double
+in (def result (type 1.5))
+value :double
+
+case type-of-string
+in (def result (type "s"))
+value :string
+
+case type-of-keyword
+in (def result (type :k))
+value :keyword
+
+case type-of-symbol
+in (def result (type (quote s)))
+value :symbol
+
+case type-of-list
+in (def result (type (quote (1))))
+value :list
+
+case type-of-vector
+in (def result (type [1]))
+value :vector
+
+case type-of-map
+in (def result (type {}))
+value :map
+
+case type-of-set
+in (def result (type #{}))
+value :set
+
+case type-of-function
+in (def result (type (fn* [] 1)))
+value :function
+
+case type-of-error
+in (def result (type (ex-info "m" {})))
+value :error
+
+case type-integral-ratio
+in (def result (type 4/2))
+value :integer
+
+case type-ratio-arithmetic-integral
+in (def result (type (+ 1/2 1/2)))
+value :integer
+
+case type-nan
+in (def result (type ##NaN))
+value :double
+
+case type-empty-list
+in (def result (type ()))
+value :list
+
+case type-native-function
+in (def result (type type))
+value :function
+
+case type-false
+in (def result (type false))
+value :boolean
+
+case type-big-integer
+in (def result (type 123456789012345678901234567890))
+value :integer
+
+case equal-arity-below
+in (def result (=))
+error :arity wrong number of arguments (0) passed to =
+at 2:13
+
+case equal-one-nil
+in (def result (= nil))
+value true
+
+case equal-one-boolean
+in (def result (= true))
+value true
+
+case equal-one-integer
+in (def result (= 1))
+value true
+
+case equal-one-ratio
+in (def result (= 1/2))
+value true
+
+case equal-one-double
+in (def result (= 1.5))
+value true
+
+case equal-one-string
+in (def result (= "s"))
+value true
+
+case equal-one-keyword
+in (def result (= :k))
+value true
+
+case equal-one-symbol
+in (def result (= (quote s)))
+value true
+
+case equal-one-list
+in (def result (= (quote (1))))
+value true
+
+case equal-one-vector
+in (def result (= [1]))
+value true
+
+case equal-one-map
+in (def result (= {}))
+value true
+
+case equal-one-set
+in (def result (= #{}))
+value true
+
+case equal-one-function
+in (def result (= (fn* [] 1)))
+value true
+
+case equal-one-error
+in (def result (= (ex-info "m" {})))
+value true
+
+case equal-nil
+in (def result (= nil nil))
+value true
+
+case equal-nil-false
+in (def result (= nil false))
+value false
+
+case equal-int-double
+in (def result (= 1 1.0))
+value false
+
+case equal-int-ratio
+in (def result (= 2 4/2))
+value true
+
+case equal-ratios
+in (def result (= 1/2 2/4))
+value true
+
+case equal-zeros
+in (def result (= 0.0 -0.0))
+value false
+
+case equal-int-neg-zero
+in (def result (= 0 -0.0))
+value false
+
+case equal-nan
+in (def result (= ##NaN ##NaN))
+value false
+
+case equal-nan-in-vector
+in (def result (= [##NaN] [##NaN]))
+value false
+
+case equal-inf
+in (def result (= ##Inf ##Inf))
+value true
+
+case equal-big
+in (def result (= 99999999999999999999 99999999999999999999))
+value true
+
+case equal-strings
+in (def result (= "ab" "ab"))
+value true
+
+case equal-keyword-symbol
+in (def result (= :a (quote a)))
+value false
+
+case equal-list-vector
+in (def result (= (quote (1 2)) [1 2]))
+value true
+
+case equal-nil-empty-list
+in (def result (= nil ()))
+value false
+
+case equal-empty-list-vector
+in (def result (= () []))
+value true
+
+case equal-maps
+in (def result (= (hash-map :a 1 :b 2) (hash-map :b 2 :a 1)))
+value true
+
+case equal-sets
+in (def result (= (hash-set 1 2 3) (hash-set 3 2 1)))
+value true
+
+case equal-set-vector
+in (def result (= #{1} [1]))
+value false
+
+case equal-three-true
+in (def result (= 1 1 1))
+value true
+
+case equal-three-last-differs
+in (def result (= 1 1 2))
+value false
+
+case equal-three-first-differs
+in (def result (= 2 1 1))
+value false
+
+case equal-mixed-kinds
+in (def result (= 1 "1"))
+value false
+
+case equal-same-function
+in (def f (fn* [] 1))\n
+in (def result (= f f))
+value true
+
+case equal-two-functions
+in (def result (= (fn* [] 1) (fn* [] 1)))
+value false
+
+case equal-same-error
+in (def result (let* [e (ex-info "m" {})] (= e e)))
+value true
+
+case equal-two-errors
+in (def result (= (ex-info "m" {}) (ex-info "m" {})))
+value false
+
+case compare-arity-below
+in (def result (compare nil))
+error :arity wrong number of arguments (1) passed to compare
+at 2:13
+
+case compare-arity-above
+in (def result (compare nil nil nil))
+error :arity wrong number of arguments (3) passed to compare
+at 2:13
+
+case compare-nil-nil
+in (def result (compare nil nil))
+value 0
+
+case compare-nil-false
+in (def result (compare nil false))
+value -1
+
+case compare-false-true
+in (def result (compare false true))
+value -1
+
+case compare-true-false
+in (def result (compare true false))
+value 1
+
+case compare-boolean-number
+in (def result (compare true 0))
+value -1
+
+case compare-number-string
+in (def result (compare 100 ""))
+value -1
+
+case compare-string-keyword
+in (def result (compare "z" :a))
+value -1
+
+case compare-keyword-symbol
+in (def result (compare :z (quote a)))
+value -1
+
+case compare-symbol-list
+in (def result (compare (quote z) ()))
+value -1
+
+case compare-vector-map
+in (def result (compare [9] {}))
+value -1
+
+case compare-map-set
+in (def result (compare {9 9} #{}))
+value -1
+
+case compare-set-nil
+in (def result (compare #{} nil))
+value 1
+
+case compare-int-int
+in (def result (compare 1 2))
+value -1
+
+case compare-int-int-greater
+in (def result (compare 2 1))
+value 1
+
+case compare-ratio-int
+in (def result (compare 1/2 1))
+value -1
+
+case compare-int-double-tie
+in (def result (compare 1 1.0))
+value -1
+
+case compare-double-int-tie
+in (def result (compare 1.0 1))
+value 1
+
+case compare-zeros
+in (def result (compare -0.0 0.0))
+value -1
+
+case compare-int-zero-neg-zero
+in (def result (compare 0 -0.0))
+value -1
+
+case compare-double-by-value
+in (def result (compare 1.5 1))
+value 1
+
+case compare-exact-beyond-double
+in (def result (compare 9007199254740993 9007199254740992.0))
+value 1
+
+case compare-infinities
+in (def result (compare ##-Inf -100000000000000000000000))
+value -1
+
+case compare-strings
+in (def result (compare "a" "ab"))
+value -1
+
+case compare-strings-code-points
+in (def result (compare "z" "é"))
+value -1
+
+case compare-strings-equal
+in (def result (compare "é" "é"))
+value 0
+
+case compare-keywords-unqualified-first
+in (def result (compare :z :a/a))
+value -1
+
+case compare-keywords-namespace
+in (def result (compare :a/z :b/a))
+value -1
+
+case compare-symbols-name
+in (def result (compare (quote n/a) (quote n/b)))
+value -1
+
+case compare-list-vector-equal
+in (def result (compare (quote (1 2)) [1 2]))
+value 0
+
+case compare-prefix-first
+in (def result (compare [1] [1 0]))
+value -1
+
+case compare-item-by-item
+in (def result (compare [2] [1 9]))
+value 1
+
+case compare-maps-value
+in (def result (compare {:a 1} {:a 2}))
+value -1
+
+case compare-maps-key
+in (def result (compare {:a 9} {:b 0}))
+value -1
+
+case compare-maps-prefix
+in (def result (compare {:a 1} {:a 1 :b 2}))
+value -1
+
+case compare-maps-equal
+in (def result (compare (hash-map :b 2 :a 1) {:a 1 :b 2}))
+value 0
+
+case compare-sets
+in (def result (compare #{1 3} #{2 1}))
+value 1
+
+case compare-sets-equal
+in (def result (compare (hash-set 2 1) #{1 2}))
+value 0
+
+case compare-not-orderable-nan-left
+in (def result (compare ##NaN 1))
+error :not-orderable not orderable: ##NaN
+at 2:13
+
+case compare-not-orderable-nan-right
+in (def result (compare 1 ##NaN))
+error :not-orderable not orderable: ##NaN
+at 2:13
+
+case compare-not-orderable-nan-nested
+in (def result (compare [1 ##NaN] 1))
+error :not-orderable not orderable: ##NaN
+at 2:13
+
+case compare-not-orderable-function
+in (def result (compare (fn* f [] 1) 1))
+error :not-orderable not orderable: #<fn f>
+at 2:13
+
+case compare-not-orderable-anonymous-function
+in (def result (compare 1 (fn* [] 1)))
+error :not-orderable not orderable: #<fn>
+at 2:13
+
+case compare-not-orderable-error
+in (def result (compare (ex-info "m" {}) 1))
+error :not-orderable not orderable: #<error user: m>
+at 2:13
+
+case compare-not-orderable-function-in-map
+in (def result (compare {:a (fn* g [] 1)} {}))
+error :not-orderable not orderable: #<fn g>
+at 2:13
+
+case identical-arity-below
+in (def result (identical? nil))
+error :arity wrong number of arguments (1) passed to identical?
+at 2:13
+
+case identical-arity-above
+in (def result (identical? nil nil nil))
+error :arity wrong number of arguments (3) passed to identical?
+at 2:13
+
+case identical-same-function
+in (def f (fn* [] 1))\n
+in (def result (identical? f f))
+value true
+
+case identical-two-functions
+in (def result (identical? (fn* [] 1) (fn* [] 1)))
+value false
+
+case identical-same-error
+in (def result (let* [e (ex-info "m" {})] (identical? e e)))
+value true
+
+case identical-two-errors
+in (def result (identical? (ex-info "m" {}) (ex-info "m" {})))
+value false
+
+case identical-data-equal
+in (def result (identical? [1 2] (quote (1 2))))
+value true
+
+case identical-data-maps
+in (def result (identical? (hash-map :a 1) {:a 1}))
+value true
+
+case identical-data-numbers
+in (def result (identical? 1 1.0))
+value false
+
+case identical-data-nan
+in (def result (identical? ##NaN ##NaN))
+value false
+
+case identical-data-zeros
+in (def result (identical? 0.0 -0.0))
+value false
+
+case identical-strings
+in (def result (identical? "a" (str "a")))
+value true
+
+case identical-nil
+in (def result (identical? nil nil))
+value true
+
+case identical-function-data
+in (def result (identical? (fn* [] 1) nil))
+value false
+
+case compare-not-orderable-first-is-nan
+in (def result (compare ##NaN (fn* f [] 1)))
+error :not-orderable not orderable: ##NaN
+at 2:13
+
+case compare-not-orderable-first-is-function
+in (def result (compare (fn* f [] 1) ##NaN))
+error :not-orderable not orderable: #<fn f>
+at 2:13

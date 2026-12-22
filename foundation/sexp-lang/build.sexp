@@ -70,3 +70,15 @@
   #:c-link-flags '()
   #:wrap-symbols '()
   #:run-srcs (list (glob "tests/corpus/modules/*.cases")))
+
+(ocaml-test "kernel"
+  #:executable 'internal
+  #:srcs '("tests/kernel_test.ml")
+  #:c-stubs '()
+  #:c-flags '()
+  #:flags '()
+  #:links '(":library")
+  #:stdlib-libraries '()
+  #:c-link-flags '()
+  #:wrap-symbols '()
+  #:run-srcs (list (glob "tests/corpus/kernel/*.cases")))

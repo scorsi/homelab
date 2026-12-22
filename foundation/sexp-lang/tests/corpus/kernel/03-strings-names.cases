@@ -1,0 +1,2134 @@
+# Kernel: strings and names
+# Format and conventions: README.md. Expectations are derived from the specification only.
+
+case str-none
+in (def result (str))
+value ""
+
+case str-nil
+in (def result (str nil))
+value ""
+
+case str-nils
+in (def result (str nil nil))
+value ""
+
+case str-string
+in (def result (str "a"))
+value "a"
+
+case str-strings
+in (def result (str "a" "" "b"))
+value "ab"
+
+case str-mixed
+in (def result (str 1 nil :k (quote s) true))
+value "1:kstrue"
+
+case str-numbers
+in (def result (str 1.0 " " 2/4 " " -0.0 " " ##NaN))
+value "1.0 1/2 -0.0 ##NaN"
+
+case str-qualified
+in (def result (str :a/b (quote c/d)))
+value ":a/bc/d"
+
+case str-collection-quotes-strings
+in (def result (str [1 "a" nil]))
+value "[1 \"a\" nil]"
+
+case str-canonical-map
+in (def result (str (hash-map :b 2 :a 1)))
+value "{:a 1 :b 2}"
+
+case str-canonical-set
+in (def result (str (hash-set 3 1 2)))
+value "#{1 2 3}"
+
+case str-list
+in (def result (str (quote (1 (2)))))
+value "(1 (2))"
+
+case str-function
+in (def result (str (fn* f [] 1)))
+value "#<fn f>"
+
+case str-anonymous
+in (def result (str (fn* [] 1)))
+value "#<fn>"
+
+case str-error
+in (def result (str (ex-info "m" {:a 1})))
+value "#<error user: m>"
+
+case str-unicode
+in (def result (str "é" "😀"))
+value "é😀"
+
+case pr-str-none
+in (def result (pr-str))
+value ""
+
+case pr-str-nil
+in (def result (pr-str nil))
+value "nil"
+
+case pr-str-nils
+in (def result (pr-str nil nil))
+value "nil nil"
+
+case pr-str-string
+in (def result (pr-str "a"))
+value "\"a\""
+
+case pr-str-several
+in (def result (pr-str "a" 1 :k))
+value "\"a\" 1 :k"
+
+case pr-str-escapes
+in (def result (pr-str "a\\n"))
+value "\"a\\n\""
+
+case pr-str-canonical-map
+in (def result (pr-str (hash-map 2 :b 1 :a)))
+value "{1 :a 2 :b}"
+
+case pr-str-function
+in (def result (pr-str (fn* f [] 1)))
+value "#<fn f>"
+
+case subs-arity-below
+in (def result (subs nil))
+error :arity wrong number of arguments (1) passed to subs
+at 2:13
+
+case subs-arity-above
+in (def result (subs nil nil nil nil))
+error :arity wrong number of arguments (4) passed to subs
+at 2:13
+
+case subs-from
+in (def result (subs "hello" 1))
+value "ello"
+
+case subs-range
+in (def result (subs "hello" 1 3))
+value "el"
+
+case subs-all
+in (def result (subs "hello" 0))
+value "hello"
+
+case subs-end-count
+in (def result (subs "hello" 0 5))
+value "hello"
+
+case subs-at-count
+in (def result (subs "abc" 3))
+value ""
+
+case subs-empty-range
+in (def result (subs "abc" 2 2))
+value ""
+
+case subs-empty-string
+in (def result (subs "" 0))
+value ""
+
+case subs-scalar-values
+in (def result (subs "é😀a" 1 2))
+value "😀"
+
+case subs-scalar-tail
+in (def result (subs "é😀a" 2))
+value "a"
+
+case subs-start-over
+in (def result (subs "abc" 4))
+error :out-of-bounds subs: range 4..3 is out of bounds for a string of 3 characters
+at 2:13
+
+case subs-start-negative
+in (def result (subs "abc" -1))
+error :out-of-bounds subs: range -1..3 is out of bounds for a string of 3 characters
+at 2:13
+
+case subs-start-negative-with-end
+in (def result (subs "abc" -1 2))
+error :out-of-bounds subs: range -1..2 is out of bounds for a string of 3 characters
+at 2:13
+
+case subs-end-over
+in (def result (subs "abc" 1 4))
+error :out-of-bounds subs: range 1..4 is out of bounds for a string of 3 characters
+at 2:13
+
+case subs-scalar-count
+in (def result (subs "é😀" 3))
+error :out-of-bounds subs: range 3..2 is out of bounds for a string of 2 characters
+at 2:13
+
+case subs-empty
+in (def result (subs "" 1))
+error :out-of-bounds subs: range 1..0 is out of bounds for a string of 0 characters
+at 2:13
+
+case subs-start-after-end
+in (def result (subs "abc" 2 1))
+error :out-of-bounds subs: range 2..1 is out of bounds for a string of 3 characters
+at 2:13
+
+case subs-both-over
+in (def result (subs "abc" 4 5))
+error :out-of-bounds subs: range 4..5 is out of bounds for a string of 3 characters
+at 2:13
+
+case subs-one-character
+in (def result (subs "a" 2))
+error :out-of-bounds subs: range 2..1 is out of bounds for a string of 1 characters
+at 2:13
+
+case subs-big-start
+in (def result (subs "abc" 100000000000000000000))
+error :out-of-bounds subs: range 100000000000000000000..3 is out of bounds for a string of 3 characters
+at 2:13
+
+case subs-big-end
+in (def result (subs "abc" 0 100000000000000000000))
+error :out-of-bounds subs: range 0..100000000000000000000 is out of bounds for a string of 3 characters
+at 2:13
+
+case index-of-one-character
+in (def result (index-of "a" "a" 2))
+error :out-of-bounds index-of: index 2 is out of bounds for a string of 1 characters
+at 2:13
+
+case subs-kinds-before-range
+in (def result (subs "abc" 9 :k))
+error :type subs: argument 3: expected an integer, got keyword
+at 2:13
+
+case subs-arg1-nil
+in (def result (subs nil 0))
+error :type subs: argument 1: expected a string, got nil
+at 2:13
+
+case subs-arg1-boolean
+in (def result (subs true 0))
+error :type subs: argument 1: expected a string, got boolean
+at 2:13
+
+case subs-arg1-integer
+in (def result (subs 1 0))
+error :type subs: argument 1: expected a string, got integer
+at 2:13
+
+case subs-arg1-ratio
+in (def result (subs 1/2 0))
+error :type subs: argument 1: expected a string, got ratio
+at 2:13
+
+case subs-arg1-double
+in (def result (subs 1.5 0))
+error :type subs: argument 1: expected a string, got double
+at 2:13
+
+case subs-arg1-keyword
+in (def result (subs :k 0))
+error :type subs: argument 1: expected a string, got keyword
+at 2:13
+
+case subs-arg1-symbol
+in (def result (subs (quote s) 0))
+error :type subs: argument 1: expected a string, got symbol
+at 2:13
+
+case subs-arg1-list
+in (def result (subs (quote (1)) 0))
+error :type subs: argument 1: expected a string, got list
+at 2:13
+
+case subs-arg1-vector
+in (def result (subs [1] 0))
+error :type subs: argument 1: expected a string, got vector
+at 2:13
+
+case subs-arg1-map
+in (def result (subs {} 0))
+error :type subs: argument 1: expected a string, got map
+at 2:13
+
+case subs-arg1-set
+in (def result (subs #{} 0))
+error :type subs: argument 1: expected a string, got set
+at 2:13
+
+case subs-arg1-function
+in (def result (subs (fn* [] 1) 0))
+error :type subs: argument 1: expected a string, got function
+at 2:13
+
+case subs-arg1-error
+in (def result (subs (ex-info "m" {}) 0))
+error :type subs: argument 1: expected a string, got error
+at 2:13
+
+case subs-start-arg2-nil
+in (def result (subs "abc" nil))
+error :type subs: argument 2: expected an integer, got nil
+at 2:13
+
+case subs-start-arg2-boolean
+in (def result (subs "abc" true))
+error :type subs: argument 2: expected an integer, got boolean
+at 2:13
+
+case subs-start-arg2-ratio
+in (def result (subs "abc" 1/2))
+error :type subs: argument 2: expected an integer, got ratio
+at 2:13
+
+case subs-start-arg2-double
+in (def result (subs "abc" 1.5))
+error :type subs: argument 2: expected an integer, got double
+at 2:13
+
+case subs-start-arg2-string
+in (def result (subs "abc" "s"))
+error :type subs: argument 2: expected an integer, got string
+at 2:13
+
+case subs-start-arg2-keyword
+in (def result (subs "abc" :k))
+error :type subs: argument 2: expected an integer, got keyword
+at 2:13
+
+case subs-start-arg2-symbol
+in (def result (subs "abc" (quote s)))
+error :type subs: argument 2: expected an integer, got symbol
+at 2:13
+
+case subs-start-arg2-list
+in (def result (subs "abc" (quote (1))))
+error :type subs: argument 2: expected an integer, got list
+at 2:13
+
+case subs-start-arg2-vector
+in (def result (subs "abc" [1]))
+error :type subs: argument 2: expected an integer, got vector
+at 2:13
+
+case subs-start-arg2-map
+in (def result (subs "abc" {}))
+error :type subs: argument 2: expected an integer, got map
+at 2:13
+
+case subs-start-arg2-set
+in (def result (subs "abc" #{}))
+error :type subs: argument 2: expected an integer, got set
+at 2:13
+
+case subs-start-arg2-function
+in (def result (subs "abc" (fn* [] 1)))
+error :type subs: argument 2: expected an integer, got function
+at 2:13
+
+case subs-start-arg2-error
+in (def result (subs "abc" (ex-info "m" {})))
+error :type subs: argument 2: expected an integer, got error
+at 2:13
+
+case subs-end-arg3-nil
+in (def result (subs "abc" 0 nil))
+error :type subs: argument 3: expected an integer, got nil
+at 2:13
+
+case subs-end-arg3-boolean
+in (def result (subs "abc" 0 true))
+error :type subs: argument 3: expected an integer, got boolean
+at 2:13
+
+case subs-end-arg3-ratio
+in (def result (subs "abc" 0 1/2))
+error :type subs: argument 3: expected an integer, got ratio
+at 2:13
+
+case subs-end-arg3-double
+in (def result (subs "abc" 0 1.5))
+error :type subs: argument 3: expected an integer, got double
+at 2:13
+
+case subs-end-arg3-string
+in (def result (subs "abc" 0 "s"))
+error :type subs: argument 3: expected an integer, got string
+at 2:13
+
+case subs-end-arg3-keyword
+in (def result (subs "abc" 0 :k))
+error :type subs: argument 3: expected an integer, got keyword
+at 2:13
+
+case subs-end-arg3-symbol
+in (def result (subs "abc" 0 (quote s)))
+error :type subs: argument 3: expected an integer, got symbol
+at 2:13
+
+case subs-end-arg3-list
+in (def result (subs "abc" 0 (quote (1))))
+error :type subs: argument 3: expected an integer, got list
+at 2:13
+
+case subs-end-arg3-vector
+in (def result (subs "abc" 0 [1]))
+error :type subs: argument 3: expected an integer, got vector
+at 2:13
+
+case subs-end-arg3-map
+in (def result (subs "abc" 0 {}))
+error :type subs: argument 3: expected an integer, got map
+at 2:13
+
+case subs-end-arg3-set
+in (def result (subs "abc" 0 #{}))
+error :type subs: argument 3: expected an integer, got set
+at 2:13
+
+case subs-end-arg3-function
+in (def result (subs "abc" 0 (fn* [] 1)))
+error :type subs: argument 3: expected an integer, got function
+at 2:13
+
+case subs-end-arg3-error
+in (def result (subs "abc" 0 (ex-info "m" {})))
+error :type subs: argument 3: expected an integer, got error
+at 2:13
+
+case index-of-arity-below
+in (def result (index-of nil))
+error :arity wrong number of arguments (1) passed to index-of
+at 2:13
+
+case index-of-arity-above
+in (def result (index-of nil nil nil nil))
+error :arity wrong number of arguments (4) passed to index-of
+at 2:13
+
+case index-of-first
+in (def result (index-of "hello" "l"))
+value 2
+
+case index-of-from-at
+in (def result (index-of "hello" "l" 3))
+value 3
+
+case index-of-from-past
+in (def result (index-of "hello" "l" 4))
+value nil
+
+case index-of-absent
+in (def result (index-of "hello" "z"))
+value nil
+
+case index-of-start
+in (def result (index-of "hello" "he"))
+value 0
+
+case index-of-whole
+in (def result (index-of "ab" "ab"))
+value 0
+
+case index-of-longer
+in (def result (index-of "ab" "abc"))
+value nil
+
+case index-of-scalar-values
+in (def result (index-of "é😀a" "a"))
+value 2
+
+case index-of-scalar-from
+in (def result (index-of "é😀é" "é" 1))
+value 2
+
+case index-of-overlap
+in (def result (index-of "aaaa" "aa" 1))
+value 1
+
+case index-of-empty-sub
+in (def result (index-of "abc" ""))
+value 0
+
+case index-of-empty-sub-count
+in (def result (index-of "abc" "" 3))
+value 3
+
+case index-of-empty-both
+in (def result (index-of "" ""))
+value 0
+
+case index-of-from-count
+in (def result (index-of "abc" "a" 3))
+value nil
+
+case index-of-from-over
+in (def result (index-of "abc" "a" 4))
+error :out-of-bounds index-of: index 4 is out of bounds for a string of 3 characters
+at 2:13
+
+case index-of-from-negative
+in (def result (index-of "abc" "a" -1))
+error :out-of-bounds index-of: index -1 is out of bounds for a string of 3 characters
+at 2:13
+
+case index-of-from-big
+in (def result (index-of "abc" "a" 100000000000000000000))
+error :out-of-bounds index-of: index 100000000000000000000 is out of bounds for a string of 3 characters
+at 2:13
+
+case index-of-from-scalar-count
+in (def result (index-of "é😀" "a" 3))
+error :out-of-bounds index-of: index 3 is out of bounds for a string of 2 characters
+at 2:13
+
+case index-of-arg1-nil
+in (def result (index-of nil "a"))
+error :type index-of: argument 1: expected a string, got nil
+at 2:13
+
+case index-of-arg1-boolean
+in (def result (index-of true "a"))
+error :type index-of: argument 1: expected a string, got boolean
+at 2:13
+
+case index-of-arg1-integer
+in (def result (index-of 1 "a"))
+error :type index-of: argument 1: expected a string, got integer
+at 2:13
+
+case index-of-arg1-ratio
+in (def result (index-of 1/2 "a"))
+error :type index-of: argument 1: expected a string, got ratio
+at 2:13
+
+case index-of-arg1-double
+in (def result (index-of 1.5 "a"))
+error :type index-of: argument 1: expected a string, got double
+at 2:13
+
+case index-of-arg1-keyword
+in (def result (index-of :k "a"))
+error :type index-of: argument 1: expected a string, got keyword
+at 2:13
+
+case index-of-arg1-symbol
+in (def result (index-of (quote s) "a"))
+error :type index-of: argument 1: expected a string, got symbol
+at 2:13
+
+case index-of-arg1-list
+in (def result (index-of (quote (1)) "a"))
+error :type index-of: argument 1: expected a string, got list
+at 2:13
+
+case index-of-arg1-vector
+in (def result (index-of [1] "a"))
+error :type index-of: argument 1: expected a string, got vector
+at 2:13
+
+case index-of-arg1-map
+in (def result (index-of {} "a"))
+error :type index-of: argument 1: expected a string, got map
+at 2:13
+
+case index-of-arg1-set
+in (def result (index-of #{} "a"))
+error :type index-of: argument 1: expected a string, got set
+at 2:13
+
+case index-of-arg1-function
+in (def result (index-of (fn* [] 1) "a"))
+error :type index-of: argument 1: expected a string, got function
+at 2:13
+
+case index-of-arg1-error
+in (def result (index-of (ex-info "m" {}) "a"))
+error :type index-of: argument 1: expected a string, got error
+at 2:13
+
+case index-of-sub-arg2-nil
+in (def result (index-of "a" nil))
+error :type index-of: argument 2: expected a string, got nil
+at 2:13
+
+case index-of-sub-arg2-boolean
+in (def result (index-of "a" true))
+error :type index-of: argument 2: expected a string, got boolean
+at 2:13
+
+case index-of-sub-arg2-integer
+in (def result (index-of "a" 1))
+error :type index-of: argument 2: expected a string, got integer
+at 2:13
+
+case index-of-sub-arg2-ratio
+in (def result (index-of "a" 1/2))
+error :type index-of: argument 2: expected a string, got ratio
+at 2:13
+
+case index-of-sub-arg2-double
+in (def result (index-of "a" 1.5))
+error :type index-of: argument 2: expected a string, got double
+at 2:13
+
+case index-of-sub-arg2-keyword
+in (def result (index-of "a" :k))
+error :type index-of: argument 2: expected a string, got keyword
+at 2:13
+
+case index-of-sub-arg2-symbol
+in (def result (index-of "a" (quote s)))
+error :type index-of: argument 2: expected a string, got symbol
+at 2:13
+
+case index-of-sub-arg2-list
+in (def result (index-of "a" (quote (1))))
+error :type index-of: argument 2: expected a string, got list
+at 2:13
+
+case index-of-sub-arg2-vector
+in (def result (index-of "a" [1]))
+error :type index-of: argument 2: expected a string, got vector
+at 2:13
+
+case index-of-sub-arg2-map
+in (def result (index-of "a" {}))
+error :type index-of: argument 2: expected a string, got map
+at 2:13
+
+case index-of-sub-arg2-set
+in (def result (index-of "a" #{}))
+error :type index-of: argument 2: expected a string, got set
+at 2:13
+
+case index-of-sub-arg2-function
+in (def result (index-of "a" (fn* [] 1)))
+error :type index-of: argument 2: expected a string, got function
+at 2:13
+
+case index-of-sub-arg2-error
+in (def result (index-of "a" (ex-info "m" {})))
+error :type index-of: argument 2: expected a string, got error
+at 2:13
+
+case index-of-from-arg3-nil
+in (def result (index-of "a" "a" nil))
+error :type index-of: argument 3: expected an integer, got nil
+at 2:13
+
+case index-of-from-arg3-boolean
+in (def result (index-of "a" "a" true))
+error :type index-of: argument 3: expected an integer, got boolean
+at 2:13
+
+case index-of-from-arg3-ratio
+in (def result (index-of "a" "a" 1/2))
+error :type index-of: argument 3: expected an integer, got ratio
+at 2:13
+
+case index-of-from-arg3-double
+in (def result (index-of "a" "a" 1.5))
+error :type index-of: argument 3: expected an integer, got double
+at 2:13
+
+case index-of-from-arg3-string
+in (def result (index-of "a" "a" "s"))
+error :type index-of: argument 3: expected an integer, got string
+at 2:13
+
+case index-of-from-arg3-keyword
+in (def result (index-of "a" "a" :k))
+error :type index-of: argument 3: expected an integer, got keyword
+at 2:13
+
+case index-of-from-arg3-symbol
+in (def result (index-of "a" "a" (quote s)))
+error :type index-of: argument 3: expected an integer, got symbol
+at 2:13
+
+case index-of-from-arg3-list
+in (def result (index-of "a" "a" (quote (1))))
+error :type index-of: argument 3: expected an integer, got list
+at 2:13
+
+case index-of-from-arg3-vector
+in (def result (index-of "a" "a" [1]))
+error :type index-of: argument 3: expected an integer, got vector
+at 2:13
+
+case index-of-from-arg3-map
+in (def result (index-of "a" "a" {}))
+error :type index-of: argument 3: expected an integer, got map
+at 2:13
+
+case index-of-from-arg3-set
+in (def result (index-of "a" "a" #{}))
+error :type index-of: argument 3: expected an integer, got set
+at 2:13
+
+case index-of-from-arg3-function
+in (def result (index-of "a" "a" (fn* [] 1)))
+error :type index-of: argument 3: expected an integer, got function
+at 2:13
+
+case index-of-from-arg3-error
+in (def result (index-of "a" "a" (ex-info "m" {})))
+error :type index-of: argument 3: expected an integer, got error
+at 2:13
+
+case codepoints-arity-below
+in (def result (codepoints))
+error :arity wrong number of arguments (0) passed to codepoints
+at 2:13
+
+case codepoints-arity-above
+in (def result (codepoints nil nil))
+error :arity wrong number of arguments (2) passed to codepoints
+at 2:13
+
+case codepoints-mixed
+in (def result (codepoints "aé😀"))
+value [97 233 128512]
+
+case codepoints-empty
+in (def result (codepoints ""))
+value []
+
+case codepoints-escape
+in (def result (codepoints "\\n\\u0000"))
+value [10 0]
+
+case codepoints-arg1-nil
+in (def result (codepoints nil))
+error :type codepoints: argument 1: expected a string, got nil
+at 2:13
+
+case codepoints-arg1-boolean
+in (def result (codepoints true))
+error :type codepoints: argument 1: expected a string, got boolean
+at 2:13
+
+case codepoints-arg1-integer
+in (def result (codepoints 1))
+error :type codepoints: argument 1: expected a string, got integer
+at 2:13
+
+case codepoints-arg1-ratio
+in (def result (codepoints 1/2))
+error :type codepoints: argument 1: expected a string, got ratio
+at 2:13
+
+case codepoints-arg1-double
+in (def result (codepoints 1.5))
+error :type codepoints: argument 1: expected a string, got double
+at 2:13
+
+case codepoints-arg1-keyword
+in (def result (codepoints :k))
+error :type codepoints: argument 1: expected a string, got keyword
+at 2:13
+
+case codepoints-arg1-symbol
+in (def result (codepoints (quote s)))
+error :type codepoints: argument 1: expected a string, got symbol
+at 2:13
+
+case codepoints-arg1-list
+in (def result (codepoints (quote (1))))
+error :type codepoints: argument 1: expected a string, got list
+at 2:13
+
+case codepoints-arg1-vector
+in (def result (codepoints [1]))
+error :type codepoints: argument 1: expected a string, got vector
+at 2:13
+
+case codepoints-arg1-map
+in (def result (codepoints {}))
+error :type codepoints: argument 1: expected a string, got map
+at 2:13
+
+case codepoints-arg1-set
+in (def result (codepoints #{}))
+error :type codepoints: argument 1: expected a string, got set
+at 2:13
+
+case codepoints-arg1-function
+in (def result (codepoints (fn* [] 1)))
+error :type codepoints: argument 1: expected a string, got function
+at 2:13
+
+case codepoints-arg1-error
+in (def result (codepoints (ex-info "m" {})))
+error :type codepoints: argument 1: expected a string, got error
+at 2:13
+
+case from-codepoints-arity-below
+in (def result (from-codepoints))
+error :arity wrong number of arguments (0) passed to from-codepoints
+at 2:13
+
+case from-codepoints-arity-above
+in (def result (from-codepoints nil nil))
+error :arity wrong number of arguments (2) passed to from-codepoints
+at 2:13
+
+case from-codepoints-vector
+in (def result (from-codepoints [97 233 128512]))
+value "aé😀"
+
+case from-codepoints-list
+in (def result (from-codepoints (quote (97 98))))
+value "ab"
+
+case from-codepoints-set
+in (def result (from-codepoints #{98 97}))
+value "ab"
+
+case from-codepoints-nil
+in (def result (from-codepoints nil))
+value ""
+
+case from-codepoints-empty-vector
+in (def result (from-codepoints []))
+value ""
+
+case from-codepoints-empty-map
+in (def result (from-codepoints {}))
+value ""
+
+case from-codepoints-nul
+in (def result (from-codepoints [0]))
+value "\u0000"
+
+case from-codepoints-boundaries
+in (def result (codepoints (from-codepoints [55295 57344 1114111])))
+value [55295 57344 1114111]
+
+case from-codepoints-round-trip
+in (def result (from-codepoints (codepoints "é😀")))
+value "é😀"
+
+case from-codepoints-surrogate-low
+in (def result (from-codepoints [55296]))
+error :type from-codepoints: argument 1: expected a sequence of Unicode scalar values, got vector
+at 2:13
+
+case from-codepoints-surrogate-high
+in (def result (from-codepoints [57343]))
+error :type from-codepoints: argument 1: expected a sequence of Unicode scalar values, got vector
+at 2:13
+
+case from-codepoints-over
+in (def result (from-codepoints [1114112]))
+error :type from-codepoints: argument 1: expected a sequence of Unicode scalar values, got vector
+at 2:13
+
+case from-codepoints-negative
+in (def result (from-codepoints [-1]))
+error :type from-codepoints: argument 1: expected a sequence of Unicode scalar values, got vector
+at 2:13
+
+case from-codepoints-big
+in (def result (from-codepoints [100000000000000000000]))
+error :type from-codepoints: argument 1: expected a sequence of Unicode scalar values, got vector
+at 2:13
+
+case from-codepoints-double-item
+in (def result (from-codepoints [97.0]))
+error :type from-codepoints: argument 1: expected a sequence of Unicode scalar values, got vector
+at 2:13
+
+case from-codepoints-ratio-item
+in (def result (from-codepoints [1/2]))
+error :type from-codepoints: argument 1: expected a sequence of Unicode scalar values, got vector
+at 2:13
+
+case from-codepoints-string-item
+in (def result (from-codepoints ["a"]))
+error :type from-codepoints: argument 1: expected a sequence of Unicode scalar values, got vector
+at 2:13
+
+case from-codepoints-nil-item
+in (def result (from-codepoints [nil]))
+error :type from-codepoints: argument 1: expected a sequence of Unicode scalar values, got vector
+at 2:13
+
+case from-codepoints-later-item
+in (def result (from-codepoints [97 -1]))
+error :type from-codepoints: argument 1: expected a sequence of Unicode scalar values, got vector
+at 2:13
+
+case from-codepoints-map-entries
+in (def result (from-codepoints {97 98}))
+error :type from-codepoints: argument 1: expected a sequence of Unicode scalar values, got map
+at 2:13
+
+case from-codepoints-invalid-in-list
+in (def result (from-codepoints (list -1)))
+error :type from-codepoints: argument 1: expected a sequence of Unicode scalar values, got list
+at 2:13
+
+case from-codepoints-invalid-in-set
+in (def result (from-codepoints #{-1}))
+error :type from-codepoints: argument 1: expected a sequence of Unicode scalar values, got set
+at 2:13
+
+case from-codepoints-arg1-boolean
+in (def result (from-codepoints true))
+error :type from-codepoints: argument 1: expected a sequence of Unicode scalar values, got boolean
+at 2:13
+
+case from-codepoints-arg1-integer
+in (def result (from-codepoints 1))
+error :type from-codepoints: argument 1: expected a sequence of Unicode scalar values, got integer
+at 2:13
+
+case from-codepoints-arg1-ratio
+in (def result (from-codepoints 1/2))
+error :type from-codepoints: argument 1: expected a sequence of Unicode scalar values, got ratio
+at 2:13
+
+case from-codepoints-arg1-double
+in (def result (from-codepoints 1.5))
+error :type from-codepoints: argument 1: expected a sequence of Unicode scalar values, got double
+at 2:13
+
+case from-codepoints-arg1-string
+in (def result (from-codepoints "s"))
+error :type from-codepoints: argument 1: expected a sequence of Unicode scalar values, got string
+at 2:13
+
+case from-codepoints-arg1-keyword
+in (def result (from-codepoints :k))
+error :type from-codepoints: argument 1: expected a sequence of Unicode scalar values, got keyword
+at 2:13
+
+case from-codepoints-arg1-symbol
+in (def result (from-codepoints (quote s)))
+error :type from-codepoints: argument 1: expected a sequence of Unicode scalar values, got symbol
+at 2:13
+
+case from-codepoints-arg1-function
+in (def result (from-codepoints (fn* [] 1)))
+error :type from-codepoints: argument 1: expected a sequence of Unicode scalar values, got function
+at 2:13
+
+case from-codepoints-arg1-error
+in (def result (from-codepoints (ex-info "m" {})))
+error :type from-codepoints: argument 1: expected a sequence of Unicode scalar values, got error
+at 2:13
+
+case symbol-arity-below
+in (def result (symbol))
+error :arity wrong number of arguments (0) passed to symbol
+at 2:13
+
+case symbol-arity-above
+in (def result (symbol nil nil nil))
+error :arity wrong number of arguments (3) passed to symbol
+at 2:13
+
+case keyword-arity-below
+in (def result (keyword))
+error :arity wrong number of arguments (0) passed to keyword
+at 2:13
+
+case keyword-arity-above
+in (def result (keyword nil nil nil))
+error :arity wrong number of arguments (3) passed to keyword
+at 2:13
+
+case symbol-string
+in (def result (symbol "a"))
+value a
+
+case symbol-qualified-string
+in (def result (symbol "x/y"))
+value x/y
+
+case symbol-slash
+in (def result (symbol "/"))
+value /
+
+case symbol-qualified-slash
+in (def result (symbol "n//"))
+value n//
+
+case symbol-dotted
+in (def result (symbol "a.b/c.d"))
+value a.b/c.d
+
+case symbol-percent
+in (def result (symbol "%"))
+value %
+
+case symbol-trailing-hash
+in (def result (symbol "x#"))
+value x#
+
+case symbol-quote-mark
+in (def result (symbol "a'"))
+value a'
+
+case symbol-plus-dot
+in (def result (symbol "+.x"))
+value +.x
+
+case symbol-qualified-nil
+in (def result (symbol "ns/nil"))
+value ns/nil
+
+case symbol-symbol
+in (def result (symbol (quote a/b)))
+value a/b
+
+case symbol-keyword
+in (def result (symbol :k))
+value k
+
+case symbol-qualified-keyword
+in (def result (symbol :n/k))
+value n/k
+
+case symbol-two
+in (def result (symbol "n" "x"))
+value n/x
+
+case symbol-two-nil
+in (def result (symbol nil "x"))
+value x
+
+case symbol-two-slash
+in (def result (symbol "n" "/"))
+value n//
+
+case symbol-type
+in (def result (type (symbol "a")))
+value :symbol
+
+case symbol-generated-itself
+in (def result (let* [g (gensym)] (= g (symbol g))))
+value true
+
+case symbol-invalid-0
+in (def result (symbol ""))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-1
+in (def result (symbol "nil"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-2
+in (def result (symbol "true"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-3
+in (def result (symbol "false"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-4
+in (def result (symbol "1a"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-5
+in (def result (symbol "1"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-6
+in (def result (symbol "-1"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-7
+in (def result (symbol "a b"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-8
+in (def result (symbol " a"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-9
+in (def result (symbol "a "))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-10
+in (def result (symbol "\\na"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-11
+in (def result (symbol "a\\t"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-12
+in (def result (symbol "a;b"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-13
+in (def result (symbol ":a"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-14
+in (def result (symbol "a/"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-15
+in (def result (symbol "/a"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-16
+in (def result (symbol "a/b/c"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-17
+in (def result (symbol "a/1"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-18
+in (def result (symbol ".a"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-19
+in (def result (symbol "a."))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-20
+in (def result (symbol ".."))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-21
+in (def result (symbol "."))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-22
+in (def result (symbol "a("))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-23
+in (def result (symbol "é"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-24
+in (def result (symbol "a#b"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-25
+in (def result (symbol "a##"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-26
+in (def result (symbol "ns/x#"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-27
+in (def result (symbol "x#1"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-28
+in (def result (symbol "ns/x#1"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-29
+in (def result (symbol "//"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-30
+in (def result (symbol "'a"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-invalid-31
+in (def result (symbol "\\"a\\""))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-two-name-space
+in (def result (symbol "n" "a b"))
+error :type symbol: argument 2: expected a valid symbol name, got string
+at 2:13
+
+case symbol-two-name-slash
+in (def result (symbol "a" "b/c"))
+error :type symbol: argument 2: expected a valid symbol name, got string
+at 2:13
+
+case symbol-two-name-slash-no-ns
+in (def result (symbol nil "x/y"))
+error :type symbol: argument 2: expected a valid symbol name, got string
+at 2:13
+
+case symbol-two-name-empty
+in (def result (symbol "n" ""))
+error :type symbol: argument 2: expected a valid symbol name, got string
+at 2:13
+
+case symbol-two-name-generated
+in (def result (symbol "n" "x#1"))
+error :type symbol: argument 2: expected a valid symbol name, got string
+at 2:13
+
+case symbol-two-name-qualified-hash
+in (def result (symbol "n" "x#"))
+error :type symbol: argument 2: expected a valid symbol name, got string
+at 2:13
+
+case symbol-two-ns-space
+in (def result (symbol "a b" "x"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-two-ns-empty
+in (def result (symbol "" "x"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-two-ns-slash
+in (def result (symbol "a/b" "x"))
+error :type symbol: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case symbol-arg1-nil
+in (def result (symbol nil))
+error :type symbol: argument 1: expected a name, got nil
+at 2:13
+
+case symbol-arg1-boolean
+in (def result (symbol true))
+error :type symbol: argument 1: expected a name, got boolean
+at 2:13
+
+case symbol-arg1-integer
+in (def result (symbol 1))
+error :type symbol: argument 1: expected a name, got integer
+at 2:13
+
+case symbol-arg1-ratio
+in (def result (symbol 1/2))
+error :type symbol: argument 1: expected a name, got ratio
+at 2:13
+
+case symbol-arg1-double
+in (def result (symbol 1.5))
+error :type symbol: argument 1: expected a name, got double
+at 2:13
+
+case symbol-arg1-list
+in (def result (symbol (quote (1))))
+error :type symbol: argument 1: expected a name, got list
+at 2:13
+
+case symbol-arg1-vector
+in (def result (symbol [1]))
+error :type symbol: argument 1: expected a name, got vector
+at 2:13
+
+case symbol-arg1-map
+in (def result (symbol {}))
+error :type symbol: argument 1: expected a name, got map
+at 2:13
+
+case symbol-arg1-set
+in (def result (symbol #{}))
+error :type symbol: argument 1: expected a name, got set
+at 2:13
+
+case symbol-arg1-function
+in (def result (symbol (fn* [] 1)))
+error :type symbol: argument 1: expected a name, got function
+at 2:13
+
+case symbol-arg1-error
+in (def result (symbol (ex-info "m" {})))
+error :type symbol: argument 1: expected a name, got error
+at 2:13
+
+case symbol-two-name-arg2-nil
+in (def result (symbol "n" nil))
+error :type symbol: argument 2: expected a string, got nil
+at 2:13
+
+case symbol-two-name-arg2-boolean
+in (def result (symbol "n" true))
+error :type symbol: argument 2: expected a string, got boolean
+at 2:13
+
+case symbol-two-name-arg2-integer
+in (def result (symbol "n" 1))
+error :type symbol: argument 2: expected a string, got integer
+at 2:13
+
+case symbol-two-name-arg2-ratio
+in (def result (symbol "n" 1/2))
+error :type symbol: argument 2: expected a string, got ratio
+at 2:13
+
+case symbol-two-name-arg2-double
+in (def result (symbol "n" 1.5))
+error :type symbol: argument 2: expected a string, got double
+at 2:13
+
+case symbol-two-name-arg2-keyword
+in (def result (symbol "n" :k))
+error :type symbol: argument 2: expected a string, got keyword
+at 2:13
+
+case symbol-two-name-arg2-symbol
+in (def result (symbol "n" (quote s)))
+error :type symbol: argument 2: expected a string, got symbol
+at 2:13
+
+case symbol-two-name-arg2-list
+in (def result (symbol "n" (quote (1))))
+error :type symbol: argument 2: expected a string, got list
+at 2:13
+
+case symbol-two-name-arg2-vector
+in (def result (symbol "n" [1]))
+error :type symbol: argument 2: expected a string, got vector
+at 2:13
+
+case symbol-two-name-arg2-map
+in (def result (symbol "n" {}))
+error :type symbol: argument 2: expected a string, got map
+at 2:13
+
+case symbol-two-name-arg2-set
+in (def result (symbol "n" #{}))
+error :type symbol: argument 2: expected a string, got set
+at 2:13
+
+case symbol-two-name-arg2-function
+in (def result (symbol "n" (fn* [] 1)))
+error :type symbol: argument 2: expected a string, got function
+at 2:13
+
+case symbol-two-name-arg2-error
+in (def result (symbol "n" (ex-info "m" {})))
+error :type symbol: argument 2: expected a string, got error
+at 2:13
+
+case symbol-two-ns-arg1-boolean
+in (def result (symbol true "x"))
+error :type symbol: argument 1: expected a string or nil, got boolean
+at 2:13
+
+case symbol-two-ns-arg1-integer
+in (def result (symbol 1 "x"))
+error :type symbol: argument 1: expected a string or nil, got integer
+at 2:13
+
+case symbol-two-ns-arg1-ratio
+in (def result (symbol 1/2 "x"))
+error :type symbol: argument 1: expected a string or nil, got ratio
+at 2:13
+
+case symbol-two-ns-arg1-double
+in (def result (symbol 1.5 "x"))
+error :type symbol: argument 1: expected a string or nil, got double
+at 2:13
+
+case symbol-two-ns-arg1-keyword
+in (def result (symbol :k "x"))
+error :type symbol: argument 1: expected a string or nil, got keyword
+at 2:13
+
+case symbol-two-ns-arg1-symbol
+in (def result (symbol (quote s) "x"))
+error :type symbol: argument 1: expected a string or nil, got symbol
+at 2:13
+
+case symbol-two-ns-arg1-list
+in (def result (symbol (quote (1)) "x"))
+error :type symbol: argument 1: expected a string or nil, got list
+at 2:13
+
+case symbol-two-ns-arg1-vector
+in (def result (symbol [1] "x"))
+error :type symbol: argument 1: expected a string or nil, got vector
+at 2:13
+
+case symbol-two-ns-arg1-map
+in (def result (symbol {} "x"))
+error :type symbol: argument 1: expected a string or nil, got map
+at 2:13
+
+case symbol-two-ns-arg1-set
+in (def result (symbol #{} "x"))
+error :type symbol: argument 1: expected a string or nil, got set
+at 2:13
+
+case symbol-two-ns-arg1-function
+in (def result (symbol (fn* [] 1) "x"))
+error :type symbol: argument 1: expected a string or nil, got function
+at 2:13
+
+case symbol-two-ns-arg1-error
+in (def result (symbol (ex-info "m" {}) "x"))
+error :type symbol: argument 1: expected a string or nil, got error
+at 2:13
+
+case symbol-two-both-wrong
+in (def result (symbol 1 2))
+error :type symbol: argument 1: expected a string or nil, got integer
+at 2:13
+
+case symbol-from-keyword-true
+in (def result (symbol :true))
+error :type symbol: argument 1: expected a valid symbol name, got keyword
+at 2:13
+
+case symbol-from-keyword-nil
+in (def result (symbol :nil))
+error :type symbol: argument 1: expected a valid symbol name, got keyword
+at 2:13
+
+case keyword-string
+in (def result (keyword "a"))
+value :a
+
+case keyword-qualified-string
+in (def result (keyword "n/a"))
+value :n/a
+
+case keyword-nil-text
+in (def result (keyword "nil"))
+value :nil
+
+case keyword-true-text
+in (def result (keyword "true"))
+value :true
+
+case keyword-keyword
+in (def result (keyword :a))
+value :a
+
+case keyword-symbol
+in (def result (keyword (quote x/y)))
+value :x/y
+
+case keyword-two
+in (def result (keyword "n" "x"))
+value :n/x
+
+case keyword-two-nil
+in (def result (keyword nil "x"))
+value :x
+
+case keyword-invalid-0
+in (def result (keyword ""))
+error :type keyword: argument 1: expected a valid keyword name, got string
+at 2:13
+
+case keyword-invalid-1
+in (def result (keyword ":a"))
+error :type keyword: argument 1: expected a valid keyword name, got string
+at 2:13
+
+case keyword-invalid-2
+in (def result (keyword "/"))
+error :type keyword: argument 1: expected a valid keyword name, got string
+at 2:13
+
+case keyword-invalid-3
+in (def result (keyword "n//"))
+error :type keyword: argument 1: expected a valid keyword name, got string
+at 2:13
+
+case keyword-invalid-4
+in (def result (keyword "1"))
+error :type keyword: argument 1: expected a valid keyword name, got string
+at 2:13
+
+case keyword-invalid-5
+in (def result (keyword "a b"))
+error :type keyword: argument 1: expected a valid keyword name, got string
+at 2:13
+
+case keyword-invalid-6
+in (def result (keyword " a"))
+error :type keyword: argument 1: expected a valid keyword name, got string
+at 2:13
+
+case keyword-invalid-7
+in (def result (keyword "a "))
+error :type keyword: argument 1: expected a valid keyword name, got string
+at 2:13
+
+case keyword-invalid-8
+in (def result (keyword "a#"))
+error :type keyword: argument 1: expected a valid keyword name, got string
+at 2:13
+
+case keyword-invalid-9
+in (def result (keyword "n/x#"))
+error :type keyword: argument 1: expected a valid keyword name, got string
+at 2:13
+
+case keyword-invalid-10
+in (def result (keyword "x#1"))
+error :type keyword: argument 1: expected a valid keyword name, got string
+at 2:13
+
+case keyword-invalid-11
+in (def result (keyword "a/"))
+error :type keyword: argument 1: expected a valid keyword name, got string
+at 2:13
+
+case keyword-invalid-12
+in (def result (keyword "/a"))
+error :type keyword: argument 1: expected a valid keyword name, got string
+at 2:13
+
+case keyword-invalid-13
+in (def result (keyword "a/b/c"))
+error :type keyword: argument 1: expected a valid keyword name, got string
+at 2:13
+
+case keyword-invalid-14
+in (def result (keyword ".a"))
+error :type keyword: argument 1: expected a valid keyword name, got string
+at 2:13
+
+case keyword-invalid-15
+in (def result (keyword "é"))
+error :type keyword: argument 1: expected a valid keyword name, got string
+at 2:13
+
+case keyword-two-name-space
+in (def result (keyword "n" "a b"))
+error :type keyword: argument 2: expected a valid keyword name, got string
+at 2:13
+
+case keyword-two-name-slash
+in (def result (keyword nil "x/y"))
+error :type keyword: argument 2: expected a valid keyword name, got string
+at 2:13
+
+case keyword-two-ns-space
+in (def result (keyword "a b" "x"))
+error :type keyword: argument 1: expected a valid keyword name, got string
+at 2:13
+
+case keyword-arg1-nil
+in (def result (keyword nil))
+error :type keyword: argument 1: expected a name, got nil
+at 2:13
+
+case keyword-arg1-boolean
+in (def result (keyword true))
+error :type keyword: argument 1: expected a name, got boolean
+at 2:13
+
+case keyword-arg1-integer
+in (def result (keyword 1))
+error :type keyword: argument 1: expected a name, got integer
+at 2:13
+
+case keyword-arg1-ratio
+in (def result (keyword 1/2))
+error :type keyword: argument 1: expected a name, got ratio
+at 2:13
+
+case keyword-arg1-double
+in (def result (keyword 1.5))
+error :type keyword: argument 1: expected a name, got double
+at 2:13
+
+case keyword-arg1-list
+in (def result (keyword (quote (1))))
+error :type keyword: argument 1: expected a name, got list
+at 2:13
+
+case keyword-arg1-vector
+in (def result (keyword [1]))
+error :type keyword: argument 1: expected a name, got vector
+at 2:13
+
+case keyword-arg1-map
+in (def result (keyword {}))
+error :type keyword: argument 1: expected a name, got map
+at 2:13
+
+case keyword-arg1-set
+in (def result (keyword #{}))
+error :type keyword: argument 1: expected a name, got set
+at 2:13
+
+case keyword-arg1-function
+in (def result (keyword (fn* [] 1)))
+error :type keyword: argument 1: expected a name, got function
+at 2:13
+
+case keyword-arg1-error
+in (def result (keyword (ex-info "m" {})))
+error :type keyword: argument 1: expected a name, got error
+at 2:13
+
+case keyword-two-name-arg2-nil
+in (def result (keyword "n" nil))
+error :type keyword: argument 2: expected a string, got nil
+at 2:13
+
+case keyword-two-name-arg2-boolean
+in (def result (keyword "n" true))
+error :type keyword: argument 2: expected a string, got boolean
+at 2:13
+
+case keyword-two-name-arg2-integer
+in (def result (keyword "n" 1))
+error :type keyword: argument 2: expected a string, got integer
+at 2:13
+
+case keyword-two-name-arg2-ratio
+in (def result (keyword "n" 1/2))
+error :type keyword: argument 2: expected a string, got ratio
+at 2:13
+
+case keyword-two-name-arg2-double
+in (def result (keyword "n" 1.5))
+error :type keyword: argument 2: expected a string, got double
+at 2:13
+
+case keyword-two-name-arg2-keyword
+in (def result (keyword "n" :k))
+error :type keyword: argument 2: expected a string, got keyword
+at 2:13
+
+case keyword-two-name-arg2-symbol
+in (def result (keyword "n" (quote s)))
+error :type keyword: argument 2: expected a string, got symbol
+at 2:13
+
+case keyword-two-name-arg2-list
+in (def result (keyword "n" (quote (1))))
+error :type keyword: argument 2: expected a string, got list
+at 2:13
+
+case keyword-two-name-arg2-vector
+in (def result (keyword "n" [1]))
+error :type keyword: argument 2: expected a string, got vector
+at 2:13
+
+case keyword-two-name-arg2-map
+in (def result (keyword "n" {}))
+error :type keyword: argument 2: expected a string, got map
+at 2:13
+
+case keyword-two-name-arg2-set
+in (def result (keyword "n" #{}))
+error :type keyword: argument 2: expected a string, got set
+at 2:13
+
+case keyword-two-name-arg2-function
+in (def result (keyword "n" (fn* [] 1)))
+error :type keyword: argument 2: expected a string, got function
+at 2:13
+
+case keyword-two-name-arg2-error
+in (def result (keyword "n" (ex-info "m" {})))
+error :type keyword: argument 2: expected a string, got error
+at 2:13
+
+case keyword-two-ns-arg1-boolean
+in (def result (keyword true "x"))
+error :type keyword: argument 1: expected a string or nil, got boolean
+at 2:13
+
+case keyword-two-ns-arg1-integer
+in (def result (keyword 1 "x"))
+error :type keyword: argument 1: expected a string or nil, got integer
+at 2:13
+
+case keyword-two-ns-arg1-ratio
+in (def result (keyword 1/2 "x"))
+error :type keyword: argument 1: expected a string or nil, got ratio
+at 2:13
+
+case keyword-two-ns-arg1-double
+in (def result (keyword 1.5 "x"))
+error :type keyword: argument 1: expected a string or nil, got double
+at 2:13
+
+case keyword-two-ns-arg1-keyword
+in (def result (keyword :k "x"))
+error :type keyword: argument 1: expected a string or nil, got keyword
+at 2:13
+
+case keyword-two-ns-arg1-symbol
+in (def result (keyword (quote s) "x"))
+error :type keyword: argument 1: expected a string or nil, got symbol
+at 2:13
+
+case keyword-two-ns-arg1-list
+in (def result (keyword (quote (1)) "x"))
+error :type keyword: argument 1: expected a string or nil, got list
+at 2:13
+
+case keyword-two-ns-arg1-vector
+in (def result (keyword [1] "x"))
+error :type keyword: argument 1: expected a string or nil, got vector
+at 2:13
+
+case keyword-two-ns-arg1-map
+in (def result (keyword {} "x"))
+error :type keyword: argument 1: expected a string or nil, got map
+at 2:13
+
+case keyword-two-ns-arg1-set
+in (def result (keyword #{} "x"))
+error :type keyword: argument 1: expected a string or nil, got set
+at 2:13
+
+case keyword-two-ns-arg1-function
+in (def result (keyword (fn* [] 1) "x"))
+error :type keyword: argument 1: expected a string or nil, got function
+at 2:13
+
+case keyword-two-ns-arg1-error
+in (def result (keyword (ex-info "m" {}) "x"))
+error :type keyword: argument 1: expected a string or nil, got error
+at 2:13
+
+case keyword-two-both-wrong
+in (def result (keyword 1 2))
+error :type keyword: argument 1: expected a string or nil, got integer
+at 2:13
+
+case keyword-from-slash-symbol
+in (def result (keyword (quote /)))
+error :type keyword: argument 1: expected a valid keyword name, got symbol
+at 2:13
+
+case keyword-from-hash-symbol
+in (def result (keyword (quote x#)))
+error :type keyword: argument 1: expected a valid keyword name, got symbol
+at 2:13
+
+case keyword-from-generated-symbol
+in (def result (keyword (gensym)))
+error :type keyword: argument 1: expected a valid keyword name, got symbol
+at 2:13
+
+case name-arity-below
+in (def result (name))
+error :arity wrong number of arguments (0) passed to name
+at 2:13
+
+case name-arity-above
+in (def result (name nil nil))
+error :arity wrong number of arguments (2) passed to name
+at 2:13
+
+case name-keyword
+in (def result (name :k))
+value "k"
+
+case name-qualified-keyword
+in (def result (name :n/k))
+value "k"
+
+case name-symbol
+in (def result (name (quote a)))
+value "a"
+
+case name-qualified-symbol
+in (def result (name (quote a/b)))
+value "b"
+
+case name-division
+in (def result (name (quote /)))
+value "/"
+
+case name-string
+in (def result (name "a/b"))
+value "a/b"
+
+case name-empty-string
+in (def result (name ""))
+value ""
+
+case name-arg1-nil
+in (def result (name nil))
+error :type name: argument 1: expected a name, got nil
+at 2:13
+
+case name-arg1-boolean
+in (def result (name true))
+error :type name: argument 1: expected a name, got boolean
+at 2:13
+
+case name-arg1-integer
+in (def result (name 1))
+error :type name: argument 1: expected a name, got integer
+at 2:13
+
+case name-arg1-ratio
+in (def result (name 1/2))
+error :type name: argument 1: expected a name, got ratio
+at 2:13
+
+case name-arg1-double
+in (def result (name 1.5))
+error :type name: argument 1: expected a name, got double
+at 2:13
+
+case name-arg1-list
+in (def result (name (quote (1))))
+error :type name: argument 1: expected a name, got list
+at 2:13
+
+case name-arg1-vector
+in (def result (name [1]))
+error :type name: argument 1: expected a name, got vector
+at 2:13
+
+case name-arg1-map
+in (def result (name {}))
+error :type name: argument 1: expected a name, got map
+at 2:13
+
+case name-arg1-set
+in (def result (name #{}))
+error :type name: argument 1: expected a name, got set
+at 2:13
+
+case name-arg1-function
+in (def result (name (fn* [] 1)))
+error :type name: argument 1: expected a name, got function
+at 2:13
+
+case name-arg1-error
+in (def result (name (ex-info "m" {})))
+error :type name: argument 1: expected a name, got error
+at 2:13
+
+case namespace-arity-below
+in (def result (namespace))
+error :arity wrong number of arguments (0) passed to namespace
+at 2:13
+
+case namespace-arity-above
+in (def result (namespace nil nil))
+error :arity wrong number of arguments (2) passed to namespace
+at 2:13
+
+case namespace-keyword
+in (def result (namespace :k))
+value nil
+
+case namespace-qualified-keyword
+in (def result (namespace :n.m/k))
+value "n.m"
+
+case namespace-symbol
+in (def result (namespace (quote a)))
+value nil
+
+case namespace-qualified-symbol
+in (def result (namespace (quote a/b)))
+value "a"
+
+case namespace-division
+in (def result (namespace (quote /)))
+value nil
+
+case namespace-qualified-division
+in (def result (namespace (quote n//)))
+value "n"
+
+case namespace-arg1-nil
+in (def result (namespace nil))
+error :type namespace: argument 1: expected a symbol or a keyword, got nil
+at 2:13
+
+case namespace-arg1-boolean
+in (def result (namespace true))
+error :type namespace: argument 1: expected a symbol or a keyword, got boolean
+at 2:13
+
+case namespace-arg1-integer
+in (def result (namespace 1))
+error :type namespace: argument 1: expected a symbol or a keyword, got integer
+at 2:13
+
+case namespace-arg1-ratio
+in (def result (namespace 1/2))
+error :type namespace: argument 1: expected a symbol or a keyword, got ratio
+at 2:13
+
+case namespace-arg1-double
+in (def result (namespace 1.5))
+error :type namespace: argument 1: expected a symbol or a keyword, got double
+at 2:13
+
+case namespace-arg1-string
+in (def result (namespace "s"))
+error :type namespace: argument 1: expected a symbol or a keyword, got string
+at 2:13
+
+case namespace-arg1-list
+in (def result (namespace (quote (1))))
+error :type namespace: argument 1: expected a symbol or a keyword, got list
+at 2:13
+
+case namespace-arg1-vector
+in (def result (namespace [1]))
+error :type namespace: argument 1: expected a symbol or a keyword, got vector
+at 2:13
+
+case namespace-arg1-map
+in (def result (namespace {}))
+error :type namespace: argument 1: expected a symbol or a keyword, got map
+at 2:13
+
+case namespace-arg1-set
+in (def result (namespace #{}))
+error :type namespace: argument 1: expected a symbol or a keyword, got set
+at 2:13
+
+case namespace-arg1-function
+in (def result (namespace (fn* [] 1)))
+error :type namespace: argument 1: expected a symbol or a keyword, got function
+at 2:13
+
+case namespace-arg1-error
+in (def result (namespace (ex-info "m" {})))
+error :type namespace: argument 1: expected a symbol or a keyword, got error
+at 2:13
+
+case gensym-arity-above
+in (def result (gensym nil nil))
+error :arity wrong number of arguments (2) passed to gensym
+at 2:13
+
+case gensym-default
+in (def result (gensym))
+value kernel.case/g#1
+
+case gensym-base
+in (def result (gensym "tmp"))
+value kernel.case/tmp#1
+
+case gensym-counter
+in (def result [(gensym) (gensym) (gensym)])
+value [kernel.case/g#1 kernel.case/g#2 kernel.case/g#3]
+
+case gensym-shared-counter
+in (def result [(gensym "a") (gensym "b") (gensym) (gensym "a")])
+value [kernel.case/a#1 kernel.case/b#2 kernel.case/g#3 kernel.case/a#4]
+
+case gensym-across-forms
+in (def a (gensym))\n
+in (def result [a (gensym)])
+value [kernel.case/g#1 kernel.case/g#2]
+
+case gensym-with-syntax-quote
+in (def result [(syntax-quote x#) (gensym) (syntax-quote y#)])
+value [kernel.case/x#1 kernel.case/g#2 kernel.case/y#3]
+
+case gensym-distinct
+in (def result (= (gensym) (gensym)))
+value false
+
+case gensym-name
+in (def result (name (gensym)))
+value "g#1"
+
+case gensym-namespace
+in (def result (namespace (gensym)))
+value "kernel.case"
+
+case gensym-type
+in (def result (type (gensym)))
+value :symbol
+
+case gensym-through-apply
+in (def result (apply gensym ["z"]))
+value kernel.case/z#1
+
+case gensym-invalid-0
+in (def result (gensym ""))
+error :type gensym: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case gensym-invalid-1
+in (def result (gensym "a/b"))
+error :type gensym: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case gensym-invalid-2
+in (def result (gensym "/"))
+error :type gensym: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case gensym-invalid-3
+in (def result (gensym "x#"))
+error :type gensym: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case gensym-invalid-4
+in (def result (gensym "a#b"))
+error :type gensym: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case gensym-invalid-5
+in (def result (gensym "1a"))
+error :type gensym: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case gensym-invalid-6
+in (def result (gensym "a b"))
+error :type gensym: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case gensym-invalid-7
+in (def result (gensym " a"))
+error :type gensym: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case gensym-invalid-8
+in (def result (gensym "a "))
+error :type gensym: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case gensym-invalid-9
+in (def result (gensym "nil"))
+error :type gensym: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case gensym-invalid-10
+in (def result (gensym "true"))
+error :type gensym: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case gensym-invalid-11
+in (def result (gensym "false"))
+error :type gensym: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case gensym-invalid-12
+in (def result (gensym "1"))
+error :type gensym: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case gensym-invalid-13
+in (def result (gensym "-1"))
+error :type gensym: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case gensym-invalid-14
+in (def result (gensym ":a"))
+error :type gensym: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case gensym-invalid-15
+in (def result (gensym ".a"))
+error :type gensym: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case gensym-invalid-16
+in (def result (gensym "é"))
+error :type gensym: argument 1: expected a valid symbol name, got string
+at 2:13
+
+case gensym-arg1-nil
+in (def result (gensym nil))
+error :type gensym: argument 1: expected a string, got nil
+at 2:13
+
+case gensym-arg1-boolean
+in (def result (gensym true))
+error :type gensym: argument 1: expected a string, got boolean
+at 2:13
+
+case gensym-arg1-integer
+in (def result (gensym 1))
+error :type gensym: argument 1: expected a string, got integer
+at 2:13
+
+case gensym-arg1-ratio
+in (def result (gensym 1/2))
+error :type gensym: argument 1: expected a string, got ratio
+at 2:13
+
+case gensym-arg1-double
+in (def result (gensym 1.5))
+error :type gensym: argument 1: expected a string, got double
+at 2:13
+
+case gensym-arg1-keyword
+in (def result (gensym :k))
+error :type gensym: argument 1: expected a string, got keyword
+at 2:13
+
+case gensym-arg1-symbol
+in (def result (gensym (quote s)))
+error :type gensym: argument 1: expected a string, got symbol
+at 2:13
+
+case gensym-arg1-list
+in (def result (gensym (quote (1))))
+error :type gensym: argument 1: expected a string, got list
+at 2:13
+
+case gensym-arg1-vector
+in (def result (gensym [1]))
+error :type gensym: argument 1: expected a string, got vector
+at 2:13
+
+case gensym-arg1-map
+in (def result (gensym {}))
+error :type gensym: argument 1: expected a string, got map
+at 2:13
+
+case gensym-arg1-set
+in (def result (gensym #{}))
+error :type gensym: argument 1: expected a string, got set
+at 2:13
+
+case gensym-arg1-function
+in (def result (gensym (fn* [] 1)))
+error :type gensym: argument 1: expected a string, got function
+at 2:13
+
+case gensym-arg1-error
+in (def result (gensym (ex-info "m" {})))
+error :type gensym: argument 1: expected a string, got error
+at 2:13
