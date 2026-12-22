@@ -1,0 +1,181 @@
+(* The test host of the tests written in the language (milestone M0004, step 6).
+
+   Run from the project directory: [lang_test [TESTS_ROOT [LIBRARY_ROOT]]],
+   the roots being [tests/lang] and [lib] unless given. The namespace [a.b.c]
+   is the file [a/b/c.sexp] under a root. Every [*.sexp] file under the tests
+   root is a test namespace: it is loaded in an evaluation of its own, then
+   each of its definitions marked [^:test] is called with no argument.
+
+   The host opens only the directories under the tests root and the files its
+   resolver returns. *)
+
+module B = Sexp_budget
+module V = Sexp_value
+module E = Sexp_eval
+
+(* The limits of the evaluation of one test namespace. *)
+let time_ms = 60_000.
+let memory_bytes = 1024. *. 1024. *. 1024.
+let max_depth = 10_000
+
+let root_namespace = "lang-test.host"
+let extension = ".sexp"
+
+let namespaces = ref 0
+let tests = ref 0
+let failures = ref 0
+
+(* ---- reporting *)
+
+let at (location : V.location option) =
+  match location with
+  | None -> ""
+  | Some l -> Printf.sprintf " at %s:%d:%d" l.V.source l.V.line l.V.column
+
+let print_frame indent (frame : V.frame) =
+  let verb = match frame.V.kind with V.Call -> "in" | V.Expansion -> "expanding" in
+  let site =
+    match frame.V.site with
+    | None -> ""
+    | Some l -> Printf.sprintf " (%s:%d:%d)" l.V.source l.V.line l.V.column in
+  Printf.printf "%s%s %s%s\n" indent verb frame.V.label site
+
+(* The errors that caused one another, the outermost first. *)
+let rec print_causes (cause : V.error option) =
+  match cause with
+  | None -> ()
+  | Some e ->
+    Printf.printf "  caused by: %s%s\n" e.V.message (at e.V.location);
+    List.iter (print_frame "    ") e.V.trace;
+    print_causes e.V.cause
+
+let failure ?location ?(trace = []) ?cause subject message =
+  incr failures;
+  Printf.printf "FAIL %s: %s%s\n" subject message (at location);
+  List.iter (print_frame "  ") trace;
+  print_causes cause;
+  flush stdout
+
+let limit_name = function B.Time -> "time" | B.Memory -> "memory" | B.Depth -> "depth" | B.Grace -> "grace"
+
+(* A load or a call that did not end as a value. *)
+let report subject (outcome : E.outcome) =
+  match outcome with
+  | E.Value _ -> ()
+  | E.Error e ->
+    failure ?location:e.V.location ~trace:e.V.trace ?cause:e.V.cause subject e.V.message
+  | E.Cancelled -> failure subject "cancelled"
+  | E.Limit kind -> failure subject (limit_name kind ^ " limit")
+  | E.Reader_refusal r ->
+    failure ~location:r.Sexp_reader.location subject ("reader refusal: " ^ r.Sexp_reader.message)
+  | E.Analysis_refusal r ->
+    failure ~location:r.E.location ~trace:r.E.expansions subject ("analysis refusal: " ^ r.E.message)
+  | E.Load_refusal r -> failure ?location:r.E.location subject ("load refusal: " ^ r.E.message)
+
+(* ---- files *)
+
+let is_directory path = try Sys.is_directory path with Sys_error _ -> false
+
+(* The namespaces of the test files under [root], sorted by name. A file whose
+   path cannot name a namespace is a failure, not a file to leave out. *)
+let test_namespaces root =
+  let rec walk prefix directory found =
+    match Sys.readdir directory with
+    | exception Sys_error reason ->
+      failure directory ("cannot be listed: " ^ reason);
+      found
+    | entries ->
+      Array.sort String.compare entries;
+      Array.fold_left
+        (fun found entry ->
+          let path = Filename.concat directory entry in
+          let directory = is_directory path in
+          if not (directory || Filename.check_suffix entry extension) then found
+          else
+            let part = if directory then entry else Filename.chop_suffix entry extension in
+            if part = "" || String.contains part '.' then (
+              failure path "does not name a namespace";
+              found)
+            else if directory then walk (prefix ^ part ^ ".") path found
+            else (prefix ^ part) :: found)
+        found entries in
+  if is_directory root then List.sort String.compare (walk "" root []) else []
+
+let resolver ~tests_root ~library_root : E.resolver =
+  let find name =
+    let relative = String.map (function '.' -> '/' | c -> c) name ^ extension in
+    let first = Filename.concat tests_root relative in
+    let second = Filename.concat library_root relative in
+    let present path = Sys.file_exists path && not (is_directory path) in
+    match List.find_opt present [ first; second ] with
+    | None -> Error (Printf.sprintf "no file %s nor %s" first second)
+    | Some path ->
+      (match In_channel.with_open_bin path In_channel.input_all with
+       | bytes -> Ok { E.source = path; bytes; exports = V.Map.empty }
+       | exception Sys_error reason -> Error reason) in
+  { E.find; visible = (fun ~requirer:_ ~required:_ -> Ok ()) }
+
+(* ---- one test namespace *)
+
+let is_test budget (definition : E.definition) =
+  match definition.E.metadata with
+  | None -> false
+  | Some metadata ->
+    let key = V.Keyword { V.namespace = None; name = "test" } in
+    (match V.Map.find budget key metadata with Some (V.Bool true) -> true | _ -> false)
+
+(* Call the tests in order. A limit or a cancellation ends the evaluation, so
+   no later test of the namespace can run. *)
+let rec run_tests evaluation namespace = function
+  | [] -> ()
+  | (definition : E.definition) :: more ->
+    let subject = namespace ^ "/" ^ definition.E.name in
+    incr tests;
+    let continue =
+      match definition.E.value with
+      | Some (V.Function _ as f) ->
+        (match E.apply evaluation f [] with
+         | _ -> true
+         | exception E.Raised e -> report subject (E.Error e); true
+         | exception B.Exhausted kind -> report subject (E.Limit kind); false
+         | exception B.Cancelled -> report subject E.Cancelled; false
+         (* A defect of a native. *)
+         | exception x -> failure subject ("defect: " ^ Printexc.to_string x); false)
+      | Some _ | None ->
+        failure ~location:definition.E.defined_at subject "the test is not a function";
+        true in
+    if continue then run_tests evaluation namespace more
+
+let run_namespace host namespace =
+  incr namespaces;
+  let budget = B.start ~now:Sys.time ~time_ms ~memory_bytes ~max_depth in
+  let evaluation = E.create budget ~namespace:root_namespace host in
+  match E.load evaluation namespace with
+  | E.Value _ ->
+    let found = List.filter (is_test budget) (E.definitions evaluation ~namespace) in
+    if found = [] then failure namespace "no test"
+    else begin
+      let before = !failures in
+      run_tests evaluation namespace found;
+      if !failures = before then Printf.printf "PASS %s (%d tests)\n%!" namespace (List.length found)
+    end
+  | outcome -> report namespace outcome
+  (* A defect of a native. *)
+  | exception x -> failure namespace ("defect: " ^ Printexc.to_string x)
+
+let () =
+  let tests_root, library_root =
+    match Sys.argv with
+    | [| _ |] -> "tests/lang", "lib"
+    | [| _; tests_root |] -> tests_root, "lib"
+    | [| _; tests_root; library_root |] -> tests_root, library_root
+    | _ ->
+      prerr_endline "usage: lang_test [TESTS_ROOT [LIBRARY_ROOT]]";
+      exit 2 in
+  let host =
+    { E.resolver = resolver ~tests_root ~library_root; interfaces = [ Sexp_kernel.interface ] } in
+  (match test_namespaces tests_root with
+   | [] -> failure tests_root "no test file"
+   | found -> List.iter (run_namespace host) found);
+  Printf.printf "%d namespaces, %d tests, %d failures\n" !namespaces !tests !failures;
+  exit (if !failures = 0 then 0 else 1)
