@@ -11,7 +11,7 @@
   #:stdlib-libraries '("unix")
   #:srcs (list (glob "src/*.ml") (glob "src/*.mli"))
   #:flags '()
-  #:links '("build-lang:library" "content-addressed-store:header"))
+  #:links '("sexp-lang:library" "build-lang:library" "content-addressed-store:header"))
 
 (ocaml-test "boundary"
   #:executable 'restorable
@@ -19,8 +19,9 @@
   #:c-stubs '("tests/ownership.c")
   #:c-flags c-flags
   #:flags '()
-  #:links '("build-lang:library" ":library" "build-rules-rust:library" "build-rules-ocaml:library"
-            "build-rules-c:library" "content-addressed-store:header" "content-addressed-store:archive")
+  #:links '("sexp-lang:library" "build-lang:library" ":library" "build-rules-rust:library"
+            "build-rules-ocaml:library" "build-rules-c:library" "content-addressed-store:header"
+            "content-addressed-store:archive")
   #:stdlib-libraries '("unix")
   #:c-link-flags '("-lunwind" "-lutil" "-lrt" "-pthread" "-lm" "-ldl")
   #:wrap-symbols '("hlab_cas_abi_version" "hlab_cas_store_create" "hlab_cas_store_open" "hlab_cas_store_close"
