@@ -1,0 +1,138 @@
+# Naming, opacity, equality and order of targets.
+
+case target.arity-one
+in (def result (n/target nil))
+error :arity wrong number of arguments (1) passed to target
+at 2:13
+
+case target.arity-three
+in (def result (n/target nil nil nil))
+error :arity wrong number of arguments (3) passed to target
+at 2:13
+
+case target.name-kind-first
+in (def result (n/target :x []))
+error :type target: argument 1: expected a string, got keyword
+at 2:13
+
+case target.value-kind-before-name-spelling
+in (def result (n/target "Bad" {}))
+error :type target: argument 2: expected a target value, got map
+at 2:13
+
+case target.glob-is-not-target
+in (def result (n/target "name" (n/glob "**")))
+error :type target: argument 2: expected a target value, got build/glob
+at 2:13
+
+case target.uppercase
+in (def unnamed (n/files {:kind :c-header :role "include" :srcs ["src/main.h"]}))\n
+in (def result (n/target "Bad" unnamed))
+error :build/invalid target: invalid target name Bad
+at 3:13
+
+case target.bad-initial
+in (def unnamed (n/files {:kind :c-header :role "include" :srcs ["src/main.h"]}))\n
+in (def result (n/target "1name" unnamed))
+error :build/invalid target: invalid target name 1name
+at 3:13
+
+case target.underscore
+in (def unnamed (n/files {:kind :c-header :role "include" :srcs ["src/main.h"]}))\n
+in (def result (n/target "bad_name" unnamed))
+error :build/invalid target: invalid target name bad_name
+at 3:13
+
+case target.overlong
+in (def unnamed (n/files {:kind :c-header :role "include" :srcs ["src/main.h"]}))\n
+in (def result (n/target "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" unnamed))
+error :build/invalid target: invalid target name aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+at 3:13
+
+case target.empty
+in (def unnamed (n/files {:kind :c-header :role "include" :srcs ["src/main.h"]}))\n
+in (def result (try (n/target "" unnamed) (catch :build/invalid e [(ex-message e) (ex-location e)])))
+value ["target: invalid target name " ["native-test" 3 18]]
+
+case target.already-named
+in (def unnamed (n/files {:kind :c-header :role "include" :srcs ["src/main.h"]}))\n
+in (def named (n/target "original" unnamed))\n
+in (def result (n/target "original" named))
+error :build/invalid target: the value is already named original
+at 4:13
+
+case target.bad-name-before-already-named
+in (def unnamed (n/files {:kind :c-header :role "include" :srcs ["src/main.h"]}))\n
+in (def named (n/target "original" unnamed))\n
+in (def result (n/target "Bad" named))
+error :build/invalid target: invalid target name Bad
+at 4:13
+
+case target.name-and-print
+in (def unnamed (n/files {:kind :c-header :role "include" :srcs ["src/main.h"]}))\n
+in (def result (n/target "a-1" unnamed))
+value #<build/target files a-1>
+
+case target.max-length
+in (def unnamed (n/files {:kind :c-header :role "include" :srcs ["src/main.h"]}))\n
+in (def result (n/target "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" unnamed))
+value #<build/target files aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa>
+
+case target.type
+in (def unnamed (n/files {:kind :c-header :role "include" :srcs ["src/main.h"]}))\n
+in (def named (n/target "original" unnamed))\n
+in (def result [(type unnamed) (type named)])
+value [:build/target :build/target]
+
+case target.unchanged
+in (def unnamed (n/files {:kind :c-header :role "include" :srcs ["src/main.h"]}))\n
+in (def named (n/target "original" unnamed))\n
+in (def result [unnamed named])
+value [#<build/target files> #<build/target files original>]
+
+case target.equal-names-and-fields
+in (def unnamed (n/files {:kind :c-header :role "include" :srcs ["src/main.h"]}))\n
+in (def named (n/target "original" unnamed))\n
+in (def result (= named (n/target "original" (n/files {:srcs ["src/main.h"] :role "include" :kind :c-header}))))
+value true
+
+case target.different-names
+in (def unnamed (n/files {:kind :c-header :role "include" :srcs ["src/main.h"]}))\n
+in (def named (n/target "original" unnamed))\n
+in (def result (= named (n/target "other" unnamed)))
+value false
+
+case target.unnamed-differs-from-named
+in (def unnamed (n/files {:kind :c-header :role "include" :srcs ["src/main.h"]}))\n
+in (def named (n/target "original" unnamed))\n
+in (def result (= unnamed named))
+value false
+
+case target.unequal-fields
+in (def unnamed (n/files {:kind :c-header :role "include" :srcs ["src/main.h"]}))\n
+in (def named (n/target "original" unnamed))\n
+in (def result (= named (n/target "original" (n/files {:kind :c-header :role "other" :srcs ["src/main.h"]}))))
+value false
+
+case target.set-order
+in (def unnamed (n/files {:kind :c-header :role "include" :srcs ["src/main.h"]}))\n
+in (def result (hash-set (n/target "zulu" unnamed) unnamed (n/target "alpha" unnamed) (n/target "zulu" (n/c-test {:flags [] :c-link-flags [] :links [] :srcs ["src/main.c"]}))))
+value #{#<build/target c-test zulu> #<build/target files> #<build/target files alpha> #<build/target files zulu>}
+
+case target.fields-byte-order
+in (def short (n/target "same" (n/files {:kind :c-header :role "z" :srcs []})))\n
+in (def long (n/target "same" (n/files {:kind :c-header :role "aa" :srcs []})))\n
+in (def result (= (vec (hash-set long short)) [short long]))
+value true
+
+case target.map-key
+in (def unnamed (n/files {:kind :c-header :role "include" :srcs ["src/main.h"]}))\n
+in (def named (n/target "original" unnamed))\n
+in (def result (get (hash-map named :found) (n/target "original" unnamed)))
+value :found
+
+case target.first
+in (def unnamed (n/files {:kind :c-header :role "include" :srcs ["src/main.h"]}))\n
+in (def result (first unnamed))
+error :type first: argument 1: expected a sequence, got build/target
+at 3:13

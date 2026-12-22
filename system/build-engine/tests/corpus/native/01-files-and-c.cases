@@ -1,0 +1,374 @@
+# Files and C rule functions.
+
+# files
+
+case files.arity-zero
+in (def result (n/files))
+error :arity wrong number of arguments (0) passed to files
+at 2:13
+
+case files.arity-two
+in (def result (n/files 42 nil))
+error :arity wrong number of arguments (2) passed to files
+at 2:13
+
+case files.not-map
+in (def result (n/files []))
+error :type files: argument 1: expected a map, got vector
+at 2:13
+
+case files.non-keyword-key
+in (def result (n/files {"srcs" []}))
+error :build/invalid files: a field name is a keyword without namespace, not "srcs"
+at 2:13
+
+case files.qualified-key
+in (def result (n/files {:other/srcs []}))
+error :build/invalid files: a field name is a keyword without namespace, not :other/srcs
+at 2:13
+
+case files.unknown-field
+in (def result (n/files {:kind :c-header :role "include" :srcs ["src/b.h"] :extra nil}))
+error :build/invalid files: unknown field :extra
+at 2:13
+
+case files.complete
+in (def result (n/files {:kind :c-header :role "include" :srcs ["src/b.h"]}))
+value #<build/target files>
+
+# files/kind
+
+case files/kind.missing
+in (def result (n/files {:role "include" :srcs ["src/b.h"]}))
+error :build/invalid files: missing field :kind
+at 2:13
+
+case files/kind.wrong-type
+in (def result (n/files {:kind "c-header" :role "include" :srcs ["src/b.h"]}))
+error :build/invalid files: field :kind: wrong type
+at 2:13
+
+case files/kind.nil
+in (def result (n/files {:kind nil :role "include" :srcs ["src/b.h"]}))
+error :build/invalid files: field :kind: wrong type
+at 2:13
+
+case files/kind.invalid-text
+in (def result (n/files {:kind :header :role "include" :srcs ["src/b.h"]}))
+error :build/invalid files: field :kind: invalid value
+at 2:13
+
+case files/kind.misplaced-glob
+in (def result (n/files {:kind (n/glob "src/*.txt") :role "include" :srcs ["src/b.h"]}))
+error :build/invalid files: field :kind: a glob is only valid in a list of sources
+at 2:13
+
+# files/role
+
+case files/role.missing
+in (def result (n/files {:kind :c-header :srcs ["src/b.h"]}))
+error :build/invalid files: missing field :role
+at 2:13
+
+case files/role.wrong-type
+in (def result (n/files {:kind :c-header :role :oops :srcs ["src/b.h"]}))
+error :build/invalid files: field :role: wrong type
+at 2:13
+
+case files/role.nil
+in (def result (n/files {:kind :c-header :role nil :srcs ["src/b.h"]}))
+error :build/invalid files: field :role: wrong type
+at 2:13
+
+case files/role.invalid-text
+in (def result (n/files {:kind :c-header :role "include/header" :srcs ["src/b.h"]}))
+error :build/invalid files: field :role: invalid value
+at 2:13
+
+case files/role.misplaced-glob
+in (def result (n/files {:kind :c-header :role (n/glob "src/*.txt") :srcs ["src/b.h"]}))
+error :build/invalid files: field :role: a glob is only valid in a list of sources
+at 2:13
+
+# files/srcs
+
+case files/srcs.missing
+in (def result (n/files {:kind :c-header :role "include"}))
+error :build/invalid files: missing field :srcs
+at 2:13
+
+case files/srcs.wrong-type
+in (def result (n/files {:kind :c-header :role "include" :srcs "src/b.h"}))
+error :build/invalid files: field :srcs: wrong type
+at 2:13
+
+case files/srcs.nil
+in (def result (n/files {:kind :c-header :role "include" :srcs nil}))
+error :build/invalid files: field :srcs: wrong type
+at 2:13
+
+case files/srcs.wrong-item
+in (def result (n/files {:kind :c-header :role "include" :srcs [false]}))
+error :build/invalid files: field :srcs: wrong type
+at 2:13
+
+case files/srcs.invalid-text
+in (def result (n/files {:kind :c-header :role "include" :srcs ["../header.h"]}))
+error :build/invalid files: field :srcs: invalid value
+at 2:13
+
+case files/srcs.misplaced-glob
+in (def result (n/files {:kind :c-header :role "include" :srcs [(n/glob "src/*.txt")]}))
+error :build/invalid files: field :srcs: a glob is only valid in a list of sources
+at 2:13
+
+case files/srcs.duplicate
+in (def result (n/files {:kind :c-header :role "include" :srcs ["src/b.h" "src/b.h"]}))
+error :build/invalid files: field :srcs: duplicate item
+at 2:13
+
+case files/srcs.normalized
+in (def result (= (n/files {:kind :c-header :role "include" :srcs ["src/b.h" "src/a.h"]})\n
+in   (n/files {:kind :c-header :role "include" :srcs ["src/a.h" "src/b.h"]})\n
+in   (n/files {:kind :c-header :role "include" :srcs #{"src/a.h" "src/b.h"}})))
+value true
+
+# c-test
+
+case c-test.arity-zero
+in (def result (n/c-test))
+error :arity wrong number of arguments (0) passed to c-test
+at 2:13
+
+case c-test.arity-two
+in (def result (n/c-test 42 nil))
+error :arity wrong number of arguments (2) passed to c-test
+at 2:13
+
+case c-test.not-map
+in (def result (n/c-test []))
+error :type c-test: argument 1: expected a map, got vector
+at 2:13
+
+case c-test.non-keyword-key
+in (def result (n/c-test {"srcs" []}))
+error :build/invalid c-test: a field name is a keyword without namespace, not "srcs"
+at 2:13
+
+case c-test.qualified-key
+in (def result (n/c-test {:other/srcs []}))
+error :build/invalid c-test: a field name is a keyword without namespace, not :other/srcs
+at 2:13
+
+case c-test.unknown-field
+in (def result (n/c-test {:c-link-flags [] :flags [] :links [] :srcs ["src/b.c"] :extra nil}))
+error :build/invalid c-test: unknown field :extra
+at 2:13
+
+case c-test.complete
+in (def result (n/c-test {:c-link-flags [] :flags [] :links [] :srcs ["src/b.c"]}))
+value #<build/target c-test>
+
+# c-test/c-link-flags
+
+case c-test/c-link-flags.missing
+in (def result (n/c-test {:flags [] :links [] :srcs ["src/b.c"]}))
+error :build/invalid c-test: missing field :c-link-flags
+at 2:13
+
+case c-test/c-link-flags.wrong-type
+in (def result (n/c-test {:c-link-flags "-lm" :flags [] :links [] :srcs ["src/b.c"]}))
+error :build/invalid c-test: field :c-link-flags: wrong type
+at 2:13
+
+case c-test/c-link-flags.nil
+in (def result (n/c-test {:c-link-flags nil :flags [] :links [] :srcs ["src/b.c"]}))
+error :build/invalid c-test: field :c-link-flags: wrong type
+at 2:13
+
+case c-test/c-link-flags.wrong-item
+in (def result (n/c-test {:c-link-flags [false] :flags [] :links [] :srcs ["src/b.c"]}))
+error :build/invalid c-test: field :c-link-flags: wrong type
+at 2:13
+
+case c-test/c-link-flags.invalid-text
+in (def result (n/c-test {:c-link-flags ["-lc"] :flags [] :links [] :srcs ["src/b.c"]}))
+error :build/invalid c-test: field :c-link-flags: invalid value
+at 2:13
+
+case c-test/c-link-flags.misplaced-glob
+in (def result (n/c-test {:c-link-flags [(n/glob "src/*.txt")] :flags [] :links [] :srcs ["src/b.c"]}))
+error :build/invalid c-test: field :c-link-flags: a glob is only valid in a list of sources
+at 2:13
+
+case c-test/c-link-flags.duplicate
+in (def result (n/c-test {:c-link-flags ["-lm" "-lm"] :flags [] :links [] :srcs ["src/b.c"]}))
+error :build/invalid c-test: field :c-link-flags: duplicate item
+at 2:13
+
+case c-test/c-link-flags.unordered
+in (def result (n/c-test {:c-link-flags #{"-lm"} :flags [] :links [] :srcs ["src/b.c"]}))
+error :build/invalid c-test: field :c-link-flags: a set has no order, write a vector
+at 2:13
+
+case c-test/c-link-flags.order
+in (def result (= (n/c-test {:c-link-flags ["-lm" "-ldl"] :flags [] :links [] :srcs ["src/b.c"]})\n
+in   (n/c-test {:c-link-flags ["-ldl" "-lm"] :flags [] :links [] :srcs ["src/b.c"]})))
+value false
+
+# c-test/flags
+
+case c-test/flags.missing
+in (def result (n/c-test {:c-link-flags [] :links [] :srcs ["src/b.c"]}))
+error :build/invalid c-test: missing field :flags
+at 2:13
+
+case c-test/flags.wrong-type
+in (def result (n/c-test {:c-link-flags [] :flags "-Wall" :links [] :srcs ["src/b.c"]}))
+error :build/invalid c-test: field :flags: wrong type
+at 2:13
+
+case c-test/flags.nil
+in (def result (n/c-test {:c-link-flags [] :flags nil :links [] :srcs ["src/b.c"]}))
+error :build/invalid c-test: field :flags: wrong type
+at 2:13
+
+case c-test/flags.wrong-item
+in (def result (n/c-test {:c-link-flags [] :flags [false] :links [] :srcs ["src/b.c"]}))
+error :build/invalid c-test: field :flags: wrong type
+at 2:13
+
+case c-test/flags.invalid-text
+in (def result (n/c-test {:c-link-flags [] :flags ["-O3"] :links [] :srcs ["src/b.c"]}))
+error :build/invalid c-test: field :flags: invalid value
+at 2:13
+
+case c-test/flags.misplaced-glob
+in (def result (n/c-test {:c-link-flags [] :flags [(n/glob "src/*.txt")] :links [] :srcs ["src/b.c"]}))
+error :build/invalid c-test: field :flags: a glob is only valid in a list of sources
+at 2:13
+
+case c-test/flags.duplicate
+in (def result (n/c-test {:c-link-flags [] :flags ["-Wall" "-Wall"] :links [] :srcs ["src/b.c"]}))
+error :build/invalid c-test: field :flags: duplicate item
+at 2:13
+
+case c-test/flags.unordered
+in (def result (n/c-test {:c-link-flags [] :flags #{"-Wall"} :links [] :srcs ["src/b.c"]}))
+error :build/invalid c-test: field :flags: a set has no order, write a vector
+at 2:13
+
+case c-test/flags.order
+in (def result (= (n/c-test {:c-link-flags [] :flags ["-Wall" "-O2"] :links [] :srcs ["src/b.c"]})\n
+in   (n/c-test {:c-link-flags [] :flags ["-O2" "-Wall"] :links [] :srcs ["src/b.c"]})))
+value false
+
+# c-test/links
+
+case c-test/links.missing
+in (def result (n/c-test {:c-link-flags [] :flags [] :srcs ["src/b.c"]}))
+error :build/invalid c-test: missing field :links
+at 2:13
+
+case c-test/links.wrong-type
+in (def result (n/c-test {:c-link-flags [] :flags [] :links "dep:lib" :srcs ["src/b.c"]}))
+error :build/invalid c-test: field :links: wrong type
+at 2:13
+
+case c-test/links.nil
+in (def result (n/c-test {:c-link-flags [] :flags [] :links nil :srcs ["src/b.c"]}))
+error :build/invalid c-test: field :links: wrong type
+at 2:13
+
+case c-test/links.wrong-item
+in (def result (n/c-test {:c-link-flags [] :flags [] :links [false] :srcs ["src/b.c"]}))
+error :build/invalid c-test: field :links: wrong type
+at 2:13
+
+case c-test/links.invalid-label
+in (def result (n/c-test {:c-link-flags [] :flags [] :links ["Dep:lib"] :srcs ["src/b.c"]}))
+error :build/invalid c-test: field :links: invalid value
+at 2:13
+
+case c-test/links.misplaced-glob
+in (def result (n/c-test {:c-link-flags [] :flags [] :links [(n/glob "src/*.txt")] :srcs ["src/b.c"]}))
+error :build/invalid c-test: field :links: a glob is only valid in a list of sources
+at 2:13
+
+case c-test/links.duplicate
+in (def result (n/c-test {:c-link-flags [] :flags [] :links ["dep:lib" "dep:lib"] :srcs ["src/b.c"]}))
+error :build/invalid c-test: field :links: duplicate item
+at 2:13
+
+case c-test/links.unordered
+in (def result (n/c-test {:c-link-flags [] :flags [] :links #{"dep:lib"} :srcs ["src/b.c"]}))
+error :build/invalid c-test: field :links: a set has no order, write a vector
+at 2:13
+
+case c-test/links.order
+in (def result (= (n/c-test {:c-link-flags [] :flags [] :links ["dep:lib" "case:lib"] :srcs ["src/b.c"]})\n
+in   (n/c-test {:c-link-flags [] :flags [] :links ["case:lib" "dep:lib"] :srcs ["src/b.c"]})))
+value false
+
+case c-test/links.named
+in (def header (n/files {:kind :c-header :role "lib" :srcs ["src/lib.h"]}))\n
+in (def result (n/c-test {:c-link-flags [] :flags [] :links [(n/target "lib" header)] :srcs ["src/b.c"]}))
+value #<build/target c-test>
+
+case c-test/links.unnamed
+in (def header (n/files {:kind :c-header :role "lib" :srcs ["src/lib.h"]}))\n
+in (def result (n/c-test {:c-link-flags [] :flags [] :links [header] :srcs ["src/b.c"]}))
+error :build/invalid c-test: field :links: a target value that deftarget has not named cannot be referenced
+at 3:13
+
+case c-test/links.label
+in (def result (n/c-test {:c-link-flags [] :flags [] :links ["dep:lib" "case:lib"] :srcs ["src/b.c"]}))
+value #<build/target c-test>
+
+case c-test/links.local-label
+in (def result (n/c-test {:c-link-flags [] :flags [] :links [":name"] :srcs ["src/b.c"]}))
+error :build/invalid c-test: field :links: a target of this build file is referenced by value
+at 2:13
+
+# c-test/srcs
+
+case c-test/srcs.missing
+in (def result (n/c-test {:c-link-flags [] :flags [] :links []}))
+error :build/invalid c-test: missing field :srcs
+at 2:13
+
+case c-test/srcs.wrong-type
+in (def result (n/c-test {:c-link-flags [] :flags [] :links [] :srcs "src/b.c"}))
+error :build/invalid c-test: field :srcs: wrong type
+at 2:13
+
+case c-test/srcs.nil
+in (def result (n/c-test {:c-link-flags [] :flags [] :links [] :srcs nil}))
+error :build/invalid c-test: field :srcs: wrong type
+at 2:13
+
+case c-test/srcs.wrong-item
+in (def result (n/c-test {:c-link-flags [] :flags [] :links [] :srcs [false]}))
+error :build/invalid c-test: field :srcs: wrong type
+at 2:13
+
+case c-test/srcs.invalid-text
+in (def result (n/c-test {:c-link-flags [] :flags [] :links [] :srcs ["/test.c"]}))
+error :build/invalid c-test: field :srcs: invalid value
+at 2:13
+
+case c-test/srcs.misplaced-glob
+in (def result (n/c-test {:c-link-flags [] :flags [] :links [] :srcs [(n/glob "src/*.txt")]}))
+error :build/invalid c-test: field :srcs: a glob is only valid in a list of sources
+at 2:13
+
+case c-test/srcs.duplicate
+in (def result (n/c-test {:c-link-flags [] :flags [] :links [] :srcs ["src/b.c" "src/b.c"]}))
+error :build/invalid c-test: field :srcs: duplicate item
+at 2:13
+
+case c-test/srcs.normalized
+in (def result (= (n/c-test {:c-link-flags [] :flags [] :links [] :srcs ["src/b.c" "src/a.c"]})\n
+in   (n/c-test {:c-link-flags [] :flags [] :links [] :srcs ["src/a.c" "src/b.c"]})\n
+in   (n/c-test {:c-link-flags [] :flags [] :links [] :srcs #{"src/a.c" "src/b.c"}})))
+value true

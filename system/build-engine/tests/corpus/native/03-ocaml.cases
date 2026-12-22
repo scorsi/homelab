@@ -1,0 +1,1208 @@
+# OCaml rule functions.
+
+# ocaml-library
+
+case ocaml-library.arity-zero
+in (def result (n/ocaml-library))
+error :arity wrong number of arguments (0) passed to ocaml-library
+at 2:13
+
+case ocaml-library.arity-two
+in (def result (n/ocaml-library 42 nil))
+error :arity wrong number of arguments (2) passed to ocaml-library
+at 2:13
+
+case ocaml-library.not-map
+in (def result (n/ocaml-library []))
+error :type ocaml-library: argument 1: expected a map, got vector
+at 2:13
+
+case ocaml-library.non-keyword-key
+in (def result (n/ocaml-library {"srcs" []}))
+error :build/invalid ocaml-library: a field name is a keyword without namespace, not "srcs"
+at 2:13
+
+case ocaml-library.qualified-key
+in (def result (n/ocaml-library {:other/srcs []}))
+error :build/invalid ocaml-library: a field name is a keyword without namespace, not :other/srcs
+at 2:13
+
+case ocaml-library.unknown-field
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :extra nil}))
+error :build/invalid ocaml-library: unknown field :extra
+at 2:13
+
+case ocaml-library.complete
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+value #<build/target ocaml-library>
+
+# ocaml-library/archive
+
+case ocaml-library/archive.missing
+in (def result (n/ocaml-library {:c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: missing field :archive
+at 2:13
+
+case ocaml-library/archive.wrong-type
+in (def result (n/ocaml-library {:archive :oops :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :archive: wrong type
+at 2:13
+
+case ocaml-library/archive.nil
+in (def result (n/ocaml-library {:archive nil :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :archive: wrong type
+at 2:13
+
+case ocaml-library/archive.invalid-text
+in (def result (n/ocaml-library {:archive "../library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :archive: invalid value
+at 2:13
+
+case ocaml-library/archive.misplaced-glob
+in (def result (n/ocaml-library {:archive (n/glob "src/*.txt") :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :archive: a glob is only valid in a list of sources
+at 2:13
+
+# ocaml-library/c-flags
+
+case ocaml-library/c-flags.missing
+in (def result (n/ocaml-library {:archive "library" :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: missing field :c-flags
+at 2:13
+
+case ocaml-library/c-flags.wrong-type
+in (def result (n/ocaml-library {:archive "library" :c-flags "-Wall" :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :c-flags: wrong type
+at 2:13
+
+case ocaml-library/c-flags.nil
+in (def result (n/ocaml-library {:archive "library" :c-flags nil :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :c-flags: wrong type
+at 2:13
+
+case ocaml-library/c-flags.wrong-item
+in (def result (n/ocaml-library {:archive "library" :c-flags [false] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :c-flags: wrong type
+at 2:13
+
+case ocaml-library/c-flags.invalid-text
+in (def result (n/ocaml-library {:archive "library" :c-flags ["-O3"] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :c-flags: invalid value
+at 2:13
+
+case ocaml-library/c-flags.misplaced-glob
+in (def result (n/ocaml-library {:archive "library" :c-flags [(n/glob "src/*.txt")] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :c-flags: a glob is only valid in a list of sources
+at 2:13
+
+case ocaml-library/c-flags.duplicate
+in (def result (n/ocaml-library {:archive "library" :c-flags ["-Wall" "-Wall"] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :c-flags: duplicate item
+at 2:13
+
+case ocaml-library/c-flags.unordered
+in (def result (n/ocaml-library {:archive "library" :c-flags #{"-Wall"} :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :c-flags: a set has no order, write a vector
+at 2:13
+
+case ocaml-library/c-flags.order
+in (def result (= (n/ocaml-library {:archive "library" :c-flags ["-Wall" "-O2"] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]})\n
+in   (n/ocaml-library {:archive "library" :c-flags ["-O2" "-Wall"] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]})))
+value false
+
+# ocaml-library/c-stubs
+
+case ocaml-library/c-stubs.missing
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: missing field :c-stubs
+at 2:13
+
+case ocaml-library/c-stubs.wrong-type
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs "src/entry.c" :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :c-stubs: wrong type
+at 2:13
+
+case ocaml-library/c-stubs.nil
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs nil :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :c-stubs: wrong type
+at 2:13
+
+case ocaml-library/c-stubs.wrong-item
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs [false] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :c-stubs: wrong type
+at 2:13
+
+case ocaml-library/c-stubs.invalid-text
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :c-stubs: invalid value
+at 2:13
+
+case ocaml-library/c-stubs.misplaced-glob
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs (n/glob "src/*.txt") :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :c-stubs: a glob is only valid in a list of sources
+at 2:13
+
+case ocaml-library/c-stubs.duplicate
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c" "src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :c-stubs: duplicate item
+at 2:13
+
+case ocaml-library/c-stubs.duplicate-glob
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs [(n/glob "src/*_stubs.c") (n/glob "src/*_stubs.c")] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :c-stubs: duplicate item
+at 2:13
+
+case ocaml-library/c-stubs.normalized
+in (def result (= (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c" (n/glob "src/*_stubs.c")] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]})\n
+in   (n/ocaml-library {:archive "library" :c-flags [] :c-stubs [(n/glob "src/*_stubs.c") "src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]})\n
+in   (n/ocaml-library {:archive "library" :c-flags [] :c-stubs #{(n/glob "src/*_stubs.c") "src/entry.c"} :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]})))
+value true
+
+# ocaml-library/flags
+
+case ocaml-library/flags.missing
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: missing field :flags
+at 2:13
+
+case ocaml-library/flags.wrong-type
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags "-opaque" :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :flags: wrong type
+at 2:13
+
+case ocaml-library/flags.nil
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags nil :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :flags: wrong type
+at 2:13
+
+case ocaml-library/flags.wrong-item
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [false] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :flags: wrong type
+at 2:13
+
+case ocaml-library/flags.invalid-text
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags ["-inline"] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :flags: invalid value
+at 2:13
+
+case ocaml-library/flags.misplaced-glob
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [(n/glob "src/*.txt")] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :flags: a glob is only valid in a list of sources
+at 2:13
+
+case ocaml-library/flags.duplicate
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags ["-opaque" "-opaque"] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :flags: duplicate item
+at 2:13
+
+case ocaml-library/flags.unordered
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags #{"-opaque"} :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :flags: a set has no order, write a vector
+at 2:13
+
+case ocaml-library/flags.order
+in (def result (= (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags ["-opaque" "-g"] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]})\n
+in   (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags ["-g" "-opaque"] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]})))
+value false
+
+# ocaml-library/links
+
+case ocaml-library/links.missing
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: missing field :links
+at 2:13
+
+case ocaml-library/links.wrong-type
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links "dep:lib" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :links: wrong type
+at 2:13
+
+case ocaml-library/links.nil
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links nil :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :links: wrong type
+at 2:13
+
+case ocaml-library/links.wrong-item
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [false] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :links: wrong type
+at 2:13
+
+case ocaml-library/links.invalid-label
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links ["Dep:lib"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :links: invalid value
+at 2:13
+
+case ocaml-library/links.misplaced-glob
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [(n/glob "src/*.txt")] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :links: a glob is only valid in a list of sources
+at 2:13
+
+case ocaml-library/links.duplicate
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links ["dep:lib" "dep:lib"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :links: duplicate item
+at 2:13
+
+case ocaml-library/links.unordered
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links #{"dep:lib"} :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :links: a set has no order, write a vector
+at 2:13
+
+case ocaml-library/links.order
+in (def result (= (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links ["dep:lib" "case:lib"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]})\n
+in   (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links ["case:lib" "dep:lib"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]})))
+value false
+
+case ocaml-library/links.named
+in (def header (n/files {:kind :c-header :role "lib" :srcs ["src/lib.h"]}))\n
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [(n/target "lib" header)] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+value #<build/target ocaml-library>
+
+case ocaml-library/links.unnamed
+in (def header (n/files {:kind :c-header :role "lib" :srcs ["src/lib.h"]}))\n
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [header] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :links: a target value that deftarget has not named cannot be referenced
+at 3:13
+
+case ocaml-library/links.label
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links ["dep:lib" "case:lib"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+value #<build/target ocaml-library>
+
+case ocaml-library/links.local-label
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [":name"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :links: a target of this build file is referenced by value
+at 2:13
+
+# ocaml-library/srcs
+
+case ocaml-library/srcs.missing
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: missing field :srcs
+at 2:13
+
+case ocaml-library/srcs.wrong-type
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs "src/main.ml" :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :srcs: wrong type
+at 2:13
+
+case ocaml-library/srcs.nil
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs nil :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :srcs: wrong type
+at 2:13
+
+case ocaml-library/srcs.wrong-item
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs [false] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :srcs: wrong type
+at 2:13
+
+case ocaml-library/srcs.invalid-text
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/../main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :srcs: invalid value
+at 2:13
+
+case ocaml-library/srcs.misplaced-glob
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs (n/glob "src/*.txt") :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :srcs: a glob is only valid in a list of sources
+at 2:13
+
+case ocaml-library/srcs.duplicate
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml" "src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :srcs: duplicate item
+at 2:13
+
+case ocaml-library/srcs.duplicate-glob
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs [(n/glob "src/*.mli") (n/glob "src/*.mli")] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-library: field :srcs: duplicate item
+at 2:13
+
+case ocaml-library/srcs.normalized
+in (def result (= (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml" (n/glob "src/*.mli")] :stdlib-libraries ["unix"]})\n
+in   (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs [(n/glob "src/*.mli") "src/main.ml"] :stdlib-libraries ["unix"]})\n
+in   (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs #{(n/glob "src/*.mli") "src/main.ml"} :stdlib-libraries ["unix"]})))
+value true
+
+# ocaml-library/stdlib-libraries
+
+case ocaml-library/stdlib-libraries.missing
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"]}))
+error :build/invalid ocaml-library: missing field :stdlib-libraries
+at 2:13
+
+case ocaml-library/stdlib-libraries.wrong-type
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries "unix"}))
+error :build/invalid ocaml-library: field :stdlib-libraries: wrong type
+at 2:13
+
+case ocaml-library/stdlib-libraries.nil
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries nil}))
+error :build/invalid ocaml-library: field :stdlib-libraries: wrong type
+at 2:13
+
+case ocaml-library/stdlib-libraries.wrong-item
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries [false]}))
+error :build/invalid ocaml-library: field :stdlib-libraries: wrong type
+at 2:13
+
+case ocaml-library/stdlib-libraries.invalid-text
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["threads"]}))
+error :build/invalid ocaml-library: field :stdlib-libraries: invalid value
+at 2:13
+
+case ocaml-library/stdlib-libraries.misplaced-glob
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries [(n/glob "src/*.txt")]}))
+error :build/invalid ocaml-library: field :stdlib-libraries: a glob is only valid in a list of sources
+at 2:13
+
+case ocaml-library/stdlib-libraries.duplicate
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix" "unix"]}))
+error :build/invalid ocaml-library: field :stdlib-libraries: duplicate item
+at 2:13
+
+case ocaml-library/stdlib-libraries.unordered
+in (def result (n/ocaml-library {:archive "library" :c-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries #{"unix"}}))
+error :build/invalid ocaml-library: field :stdlib-libraries: a set has no order, write a vector
+at 2:13
+
+# ocaml-binary
+
+case ocaml-binary.arity-zero
+in (def result (n/ocaml-binary))
+error :arity wrong number of arguments (0) passed to ocaml-binary
+at 2:13
+
+case ocaml-binary.arity-two
+in (def result (n/ocaml-binary 42 nil))
+error :arity wrong number of arguments (2) passed to ocaml-binary
+at 2:13
+
+case ocaml-binary.not-map
+in (def result (n/ocaml-binary []))
+error :type ocaml-binary: argument 1: expected a map, got vector
+at 2:13
+
+case ocaml-binary.non-keyword-key
+in (def result (n/ocaml-binary {"srcs" []}))
+error :build/invalid ocaml-binary: a field name is a keyword without namespace, not "srcs"
+at 2:13
+
+case ocaml-binary.qualified-key
+in (def result (n/ocaml-binary {:other/srcs []}))
+error :build/invalid ocaml-binary: a field name is a keyword without namespace, not :other/srcs
+at 2:13
+
+case ocaml-binary.unknown-field
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :extra nil}))
+error :build/invalid ocaml-binary: unknown field :extra
+at 2:13
+
+case ocaml-binary.complete
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+value #<build/target ocaml-binary>
+
+# ocaml-binary/c-link-flags
+
+case ocaml-binary/c-link-flags.missing
+in (def result (n/ocaml-binary {:distribution :relocatable :flags [] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: missing field :c-link-flags
+at 2:13
+
+case ocaml-binary/c-link-flags.wrong-type
+in (def result (n/ocaml-binary {:c-link-flags "-lm" :distribution :relocatable :flags [] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :c-link-flags: wrong type
+at 2:13
+
+case ocaml-binary/c-link-flags.nil
+in (def result (n/ocaml-binary {:c-link-flags nil :distribution :relocatable :flags [] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :c-link-flags: wrong type
+at 2:13
+
+case ocaml-binary/c-link-flags.wrong-item
+in (def result (n/ocaml-binary {:c-link-flags [false] :distribution :relocatable :flags [] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :c-link-flags: wrong type
+at 2:13
+
+case ocaml-binary/c-link-flags.invalid-text
+in (def result (n/ocaml-binary {:c-link-flags ["-lc"] :distribution :relocatable :flags [] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :c-link-flags: invalid value
+at 2:13
+
+case ocaml-binary/c-link-flags.misplaced-glob
+in (def result (n/ocaml-binary {:c-link-flags [(n/glob "src/*.txt")] :distribution :relocatable :flags [] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :c-link-flags: a glob is only valid in a list of sources
+at 2:13
+
+case ocaml-binary/c-link-flags.duplicate
+in (def result (n/ocaml-binary {:c-link-flags ["-lm" "-lm"] :distribution :relocatable :flags [] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :c-link-flags: duplicate item
+at 2:13
+
+case ocaml-binary/c-link-flags.unordered
+in (def result (n/ocaml-binary {:c-link-flags #{"-lm"} :distribution :relocatable :flags [] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :c-link-flags: a set has no order, write a vector
+at 2:13
+
+case ocaml-binary/c-link-flags.order
+in (def result (= (n/ocaml-binary {:c-link-flags ["-lm" "-ldl"] :distribution :relocatable :flags [] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]})\n
+in   (n/ocaml-binary {:c-link-flags ["-ldl" "-lm"] :distribution :relocatable :flags [] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]})))
+value false
+
+# ocaml-binary/distribution
+
+case ocaml-binary/distribution.missing
+in (def result (n/ocaml-binary {:c-link-flags [] :flags [] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: missing field :distribution
+at 2:13
+
+case ocaml-binary/distribution.wrong-type
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution "relocatable" :flags [] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :distribution: wrong type
+at 2:13
+
+case ocaml-binary/distribution.nil
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution nil :flags [] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :distribution: wrong type
+at 2:13
+
+case ocaml-binary/distribution.invalid-text
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :public :flags [] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :distribution: invalid value
+at 2:13
+
+case ocaml-binary/distribution.misplaced-glob
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution (n/glob "src/*.txt") :flags [] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :distribution: a glob is only valid in a list of sources
+at 2:13
+
+# ocaml-binary/flags
+
+case ocaml-binary/flags.missing
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: missing field :flags
+at 2:13
+
+case ocaml-binary/flags.wrong-type
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags "-opaque" :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :flags: wrong type
+at 2:13
+
+case ocaml-binary/flags.nil
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags nil :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :flags: wrong type
+at 2:13
+
+case ocaml-binary/flags.wrong-item
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [false] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :flags: wrong type
+at 2:13
+
+case ocaml-binary/flags.invalid-text
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags ["-inline"] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :flags: invalid value
+at 2:13
+
+case ocaml-binary/flags.misplaced-glob
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [(n/glob "src/*.txt")] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :flags: a glob is only valid in a list of sources
+at 2:13
+
+case ocaml-binary/flags.duplicate
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags ["-opaque" "-opaque"] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :flags: duplicate item
+at 2:13
+
+case ocaml-binary/flags.unordered
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags #{"-opaque"} :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :flags: a set has no order, write a vector
+at 2:13
+
+case ocaml-binary/flags.order
+in (def result (= (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags ["-opaque" "-g"] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]})\n
+in   (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags ["-g" "-opaque"] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]})))
+value false
+
+# ocaml-binary/links
+
+case ocaml-binary/links.missing
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: missing field :links
+at 2:13
+
+case ocaml-binary/links.wrong-type
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links "dep:lib" :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :links: wrong type
+at 2:13
+
+case ocaml-binary/links.nil
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links nil :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :links: wrong type
+at 2:13
+
+case ocaml-binary/links.wrong-item
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [false] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :links: wrong type
+at 2:13
+
+case ocaml-binary/links.invalid-label
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links ["Dep:lib"] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :links: invalid value
+at 2:13
+
+case ocaml-binary/links.misplaced-glob
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [(n/glob "src/*.txt")] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :links: a glob is only valid in a list of sources
+at 2:13
+
+case ocaml-binary/links.duplicate
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links ["dep:lib" "dep:lib"] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :links: duplicate item
+at 2:13
+
+case ocaml-binary/links.unordered
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links #{"dep:lib"} :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :links: a set has no order, write a vector
+at 2:13
+
+case ocaml-binary/links.order
+in (def result (= (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links ["dep:lib" "case:lib"] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]})\n
+in   (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links ["case:lib" "dep:lib"] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]})))
+value false
+
+case ocaml-binary/links.named
+in (def header (n/files {:kind :c-header :role "lib" :srcs ["src/lib.h"]}))\n
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [(n/target "lib" header)] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+value #<build/target ocaml-binary>
+
+case ocaml-binary/links.unnamed
+in (def header (n/files {:kind :c-header :role "lib" :srcs ["src/lib.h"]}))\n
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [header] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :links: a target value that deftarget has not named cannot be referenced
+at 3:13
+
+case ocaml-binary/links.label
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links ["dep:lib" "case:lib"] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+value #<build/target ocaml-binary>
+
+case ocaml-binary/links.local-label
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [":name"] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :links: a target of this build file is referenced by value
+at 2:13
+
+# ocaml-binary/output
+
+case ocaml-binary/output.missing
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: missing field :output
+at 2:13
+
+case ocaml-binary/output.wrong-type
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :output :oops :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :output: wrong type
+at 2:13
+
+case ocaml-binary/output.nil
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :output nil :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :output: wrong type
+at 2:13
+
+case ocaml-binary/output.invalid-text
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :output "bin/program" :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :output: invalid value
+at 2:13
+
+case ocaml-binary/output.misplaced-glob
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :output (n/glob "src/*.txt") :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :output: a glob is only valid in a list of sources
+at 2:13
+
+# ocaml-binary/srcs
+
+case ocaml-binary/srcs.missing
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :output "program" :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: missing field :srcs
+at 2:13
+
+case ocaml-binary/srcs.wrong-type
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :output "program" :srcs "src/main.ml" :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :srcs: wrong type
+at 2:13
+
+case ocaml-binary/srcs.nil
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :output "program" :srcs nil :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :srcs: wrong type
+at 2:13
+
+case ocaml-binary/srcs.wrong-item
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :output "program" :srcs [false] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :srcs: wrong type
+at 2:13
+
+case ocaml-binary/srcs.invalid-text
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :output "program" :srcs ["src/../main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :srcs: invalid value
+at 2:13
+
+case ocaml-binary/srcs.misplaced-glob
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :output "program" :srcs (n/glob "src/*.txt") :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :srcs: a glob is only valid in a list of sources
+at 2:13
+
+case ocaml-binary/srcs.duplicate
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :output "program" :srcs ["src/main.ml" "src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :srcs: duplicate item
+at 2:13
+
+case ocaml-binary/srcs.duplicate-glob
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :output "program" :srcs [(n/glob "src/*.mli") (n/glob "src/*.mli")] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-binary: field :srcs: duplicate item
+at 2:13
+
+case ocaml-binary/srcs.normalized
+in (def result (= (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :output "program" :srcs ["src/main.ml" (n/glob "src/*.mli")] :stdlib-libraries ["unix"]})\n
+in   (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :output "program" :srcs [(n/glob "src/*.mli") "src/main.ml"] :stdlib-libraries ["unix"]})\n
+in   (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :output "program" :srcs #{(n/glob "src/*.mli") "src/main.ml"} :stdlib-libraries ["unix"]})))
+value true
+
+# ocaml-binary/stdlib-libraries
+
+case ocaml-binary/stdlib-libraries.missing
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :output "program" :srcs ["src/main.ml"]}))
+error :build/invalid ocaml-binary: missing field :stdlib-libraries
+at 2:13
+
+case ocaml-binary/stdlib-libraries.wrong-type
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries "unix"}))
+error :build/invalid ocaml-binary: field :stdlib-libraries: wrong type
+at 2:13
+
+case ocaml-binary/stdlib-libraries.nil
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries nil}))
+error :build/invalid ocaml-binary: field :stdlib-libraries: wrong type
+at 2:13
+
+case ocaml-binary/stdlib-libraries.wrong-item
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries [false]}))
+error :build/invalid ocaml-binary: field :stdlib-libraries: wrong type
+at 2:13
+
+case ocaml-binary/stdlib-libraries.invalid-text
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["threads"]}))
+error :build/invalid ocaml-binary: field :stdlib-libraries: invalid value
+at 2:13
+
+case ocaml-binary/stdlib-libraries.misplaced-glob
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries [(n/glob "src/*.txt")]}))
+error :build/invalid ocaml-binary: field :stdlib-libraries: a glob is only valid in a list of sources
+at 2:13
+
+case ocaml-binary/stdlib-libraries.duplicate
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries ["unix" "unix"]}))
+error :build/invalid ocaml-binary: field :stdlib-libraries: duplicate item
+at 2:13
+
+case ocaml-binary/stdlib-libraries.unordered
+in (def result (n/ocaml-binary {:c-link-flags [] :distribution :relocatable :flags [] :links [] :output "program" :srcs ["src/main.ml"] :stdlib-libraries #{"unix"}}))
+error :build/invalid ocaml-binary: field :stdlib-libraries: a set has no order, write a vector
+at 2:13
+
+# ocaml-test
+
+case ocaml-test.arity-zero
+in (def result (n/ocaml-test))
+error :arity wrong number of arguments (0) passed to ocaml-test
+at 2:13
+
+case ocaml-test.arity-two
+in (def result (n/ocaml-test 42 nil))
+error :arity wrong number of arguments (2) passed to ocaml-test
+at 2:13
+
+case ocaml-test.not-map
+in (def result (n/ocaml-test []))
+error :type ocaml-test: argument 1: expected a map, got vector
+at 2:13
+
+case ocaml-test.non-keyword-key
+in (def result (n/ocaml-test {"srcs" []}))
+error :build/invalid ocaml-test: a field name is a keyword without namespace, not "srcs"
+at 2:13
+
+case ocaml-test.qualified-key
+in (def result (n/ocaml-test {:other/srcs []}))
+error :build/invalid ocaml-test: a field name is a keyword without namespace, not :other/srcs
+at 2:13
+
+case ocaml-test.unknown-field
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols [] :extra nil}))
+error :build/invalid ocaml-test: unknown field :extra
+at 2:13
+
+case ocaml-test.complete
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+value #<build/target ocaml-test>
+
+# ocaml-test/c-flags
+
+case ocaml-test/c-flags.missing
+in (def result (n/ocaml-test {:c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: missing field :c-flags
+at 2:13
+
+case ocaml-test/c-flags.wrong-type
+in (def result (n/ocaml-test {:c-flags "-Wall" :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :c-flags: wrong type
+at 2:13
+
+case ocaml-test/c-flags.nil
+in (def result (n/ocaml-test {:c-flags nil :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :c-flags: wrong type
+at 2:13
+
+case ocaml-test/c-flags.wrong-item
+in (def result (n/ocaml-test {:c-flags [false] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :c-flags: wrong type
+at 2:13
+
+case ocaml-test/c-flags.invalid-text
+in (def result (n/ocaml-test {:c-flags ["-O3"] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :c-flags: invalid value
+at 2:13
+
+case ocaml-test/c-flags.misplaced-glob
+in (def result (n/ocaml-test {:c-flags [(n/glob "src/*.txt")] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :c-flags: a glob is only valid in a list of sources
+at 2:13
+
+case ocaml-test/c-flags.duplicate
+in (def result (n/ocaml-test {:c-flags ["-Wall" "-Wall"] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :c-flags: duplicate item
+at 2:13
+
+case ocaml-test/c-flags.unordered
+in (def result (n/ocaml-test {:c-flags #{"-Wall"} :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :c-flags: a set has no order, write a vector
+at 2:13
+
+case ocaml-test/c-flags.order
+in (def result (= (n/ocaml-test {:c-flags ["-Wall" "-O2"] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []})\n
+in   (n/ocaml-test {:c-flags ["-O2" "-Wall"] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []})))
+value false
+
+# ocaml-test/c-link-flags
+
+case ocaml-test/c-link-flags.missing
+in (def result (n/ocaml-test {:c-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: missing field :c-link-flags
+at 2:13
+
+case ocaml-test/c-link-flags.wrong-type
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags "-lm" :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :c-link-flags: wrong type
+at 2:13
+
+case ocaml-test/c-link-flags.nil
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags nil :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :c-link-flags: wrong type
+at 2:13
+
+case ocaml-test/c-link-flags.wrong-item
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [false] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :c-link-flags: wrong type
+at 2:13
+
+case ocaml-test/c-link-flags.invalid-text
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags ["-lc"] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :c-link-flags: invalid value
+at 2:13
+
+case ocaml-test/c-link-flags.misplaced-glob
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [(n/glob "src/*.txt")] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :c-link-flags: a glob is only valid in a list of sources
+at 2:13
+
+case ocaml-test/c-link-flags.duplicate
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags ["-lm" "-lm"] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :c-link-flags: duplicate item
+at 2:13
+
+case ocaml-test/c-link-flags.unordered
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags #{"-lm"} :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :c-link-flags: a set has no order, write a vector
+at 2:13
+
+case ocaml-test/c-link-flags.order
+in (def result (= (n/ocaml-test {:c-flags [] :c-link-flags ["-lm" "-ldl"] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []})\n
+in   (n/ocaml-test {:c-flags [] :c-link-flags ["-ldl" "-lm"] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []})))
+value false
+
+# ocaml-test/c-stubs
+
+case ocaml-test/c-stubs.missing
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: missing field :c-stubs
+at 2:13
+
+case ocaml-test/c-stubs.wrong-type
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs "src/entry.c" :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :c-stubs: wrong type
+at 2:13
+
+case ocaml-test/c-stubs.nil
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs nil :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :c-stubs: wrong type
+at 2:13
+
+case ocaml-test/c-stubs.wrong-item
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs [false] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :c-stubs: wrong type
+at 2:13
+
+case ocaml-test/c-stubs.invalid-text
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :c-stubs: invalid value
+at 2:13
+
+case ocaml-test/c-stubs.misplaced-glob
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs (n/glob "src/*.txt") :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :c-stubs: a glob is only valid in a list of sources
+at 2:13
+
+case ocaml-test/c-stubs.duplicate
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c" "src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :c-stubs: duplicate item
+at 2:13
+
+case ocaml-test/c-stubs.duplicate-glob
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs [(n/glob "src/*_stubs.c") (n/glob "src/*_stubs.c")] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :c-stubs: duplicate item
+at 2:13
+
+case ocaml-test/c-stubs.normalized
+in (def result (= (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c" (n/glob "src/*_stubs.c")] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []})\n
+in   (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs [(n/glob "src/*_stubs.c") "src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []})\n
+in   (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs #{(n/glob "src/*_stubs.c") "src/entry.c"} :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []})))
+value true
+
+# ocaml-test/executable
+
+case ocaml-test/executable.missing
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: missing field :executable
+at 2:13
+
+case ocaml-test/executable.wrong-type
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable "internal" :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :executable: wrong type
+at 2:13
+
+case ocaml-test/executable.nil
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable nil :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :executable: wrong type
+at 2:13
+
+case ocaml-test/executable.invalid-text
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :default :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :executable: invalid value
+at 2:13
+
+case ocaml-test/executable.misplaced-glob
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable (n/glob "src/*.txt") :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :executable: a glob is only valid in a list of sources
+at 2:13
+
+# ocaml-test/flags
+
+case ocaml-test/flags.missing
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: missing field :flags
+at 2:13
+
+case ocaml-test/flags.wrong-type
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags "-opaque" :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :flags: wrong type
+at 2:13
+
+case ocaml-test/flags.nil
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags nil :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :flags: wrong type
+at 2:13
+
+case ocaml-test/flags.wrong-item
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [false] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :flags: wrong type
+at 2:13
+
+case ocaml-test/flags.invalid-text
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags ["-inline"] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :flags: invalid value
+at 2:13
+
+case ocaml-test/flags.misplaced-glob
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [(n/glob "src/*.txt")] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :flags: a glob is only valid in a list of sources
+at 2:13
+
+case ocaml-test/flags.duplicate
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags ["-opaque" "-opaque"] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :flags: duplicate item
+at 2:13
+
+case ocaml-test/flags.unordered
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags #{"-opaque"} :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :flags: a set has no order, write a vector
+at 2:13
+
+case ocaml-test/flags.order
+in (def result (= (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags ["-opaque" "-g"] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []})\n
+in   (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags ["-g" "-opaque"] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []})))
+value false
+
+# ocaml-test/links
+
+case ocaml-test/links.missing
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: missing field :links
+at 2:13
+
+case ocaml-test/links.wrong-type
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links "dep:lib" :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :links: wrong type
+at 2:13
+
+case ocaml-test/links.nil
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links nil :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :links: wrong type
+at 2:13
+
+case ocaml-test/links.wrong-item
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [false] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :links: wrong type
+at 2:13
+
+case ocaml-test/links.invalid-label
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links ["Dep:lib"] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :links: invalid value
+at 2:13
+
+case ocaml-test/links.misplaced-glob
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [(n/glob "src/*.txt")] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :links: a glob is only valid in a list of sources
+at 2:13
+
+case ocaml-test/links.duplicate
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links ["dep:lib" "dep:lib"] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :links: duplicate item
+at 2:13
+
+case ocaml-test/links.unordered
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links #{"dep:lib"} :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :links: a set has no order, write a vector
+at 2:13
+
+case ocaml-test/links.order
+in (def result (= (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links ["dep:lib" "case:lib"] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []})\n
+in   (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links ["case:lib" "dep:lib"] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []})))
+value false
+
+case ocaml-test/links.named
+in (def header (n/files {:kind :c-header :role "lib" :srcs ["src/lib.h"]}))\n
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [(n/target "lib" header)] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+value #<build/target ocaml-test>
+
+case ocaml-test/links.unnamed
+in (def header (n/files {:kind :c-header :role "lib" :srcs ["src/lib.h"]}))\n
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [header] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :links: a target value that deftarget has not named cannot be referenced
+at 3:13
+
+case ocaml-test/links.label
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links ["dep:lib" "case:lib"] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+value #<build/target ocaml-test>
+
+case ocaml-test/links.local-label
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [":name"] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :links: a target of this build file is referenced by value
+at 2:13
+
+# ocaml-test/run-srcs
+
+case ocaml-test/run-srcs.missing
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: missing field :run-srcs
+at 2:13
+
+case ocaml-test/run-srcs.wrong-type
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs "test/input" :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :run-srcs: wrong type
+at 2:13
+
+case ocaml-test/run-srcs.nil
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs nil :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :run-srcs: wrong type
+at 2:13
+
+case ocaml-test/run-srcs.wrong-item
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs [false] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :run-srcs: wrong type
+at 2:13
+
+case ocaml-test/run-srcs.invalid-text
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs [""] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :run-srcs: invalid value
+at 2:13
+
+case ocaml-test/run-srcs.misplaced-glob
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs (n/glob "src/*.txt") :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :run-srcs: a glob is only valid in a list of sources
+at 2:13
+
+case ocaml-test/run-srcs.duplicate
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input" "test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :run-srcs: duplicate item
+at 2:13
+
+case ocaml-test/run-srcs.duplicate-glob
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs [(n/glob "test/**") (n/glob "test/**")] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :run-srcs: duplicate item
+at 2:13
+
+case ocaml-test/run-srcs.normalized
+in (def result (= (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input" (n/glob "test/**")] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []})\n
+in   (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs [(n/glob "test/**") "test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []})\n
+in   (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs #{(n/glob "test/**") "test/input"} :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []})))
+value true
+
+# ocaml-test/srcs
+
+case ocaml-test/srcs.missing
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: missing field :srcs
+at 2:13
+
+case ocaml-test/srcs.wrong-type
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs "src/main.ml" :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :srcs: wrong type
+at 2:13
+
+case ocaml-test/srcs.nil
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs nil :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :srcs: wrong type
+at 2:13
+
+case ocaml-test/srcs.wrong-item
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs [false] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :srcs: wrong type
+at 2:13
+
+case ocaml-test/srcs.invalid-text
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/../main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :srcs: invalid value
+at 2:13
+
+case ocaml-test/srcs.misplaced-glob
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs (n/glob "src/*.txt") :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :srcs: a glob is only valid in a list of sources
+at 2:13
+
+case ocaml-test/srcs.duplicate
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml" "src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :srcs: duplicate item
+at 2:13
+
+case ocaml-test/srcs.duplicate-glob
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs [(n/glob "src/*.mli") (n/glob "src/*.mli")] :stdlib-libraries ["unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :srcs: duplicate item
+at 2:13
+
+case ocaml-test/srcs.normalized
+in (def result (= (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml" (n/glob "src/*.mli")] :stdlib-libraries ["unix"] :wrap-symbols []})\n
+in   (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs [(n/glob "src/*.mli") "src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols []})\n
+in   (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs #{(n/glob "src/*.mli") "src/main.ml"} :stdlib-libraries ["unix"] :wrap-symbols []})))
+value true
+
+# ocaml-test/stdlib-libraries
+
+case ocaml-test/stdlib-libraries.missing
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :wrap-symbols []}))
+error :build/invalid ocaml-test: missing field :stdlib-libraries
+at 2:13
+
+case ocaml-test/stdlib-libraries.wrong-type
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries "unix" :wrap-symbols []}))
+error :build/invalid ocaml-test: field :stdlib-libraries: wrong type
+at 2:13
+
+case ocaml-test/stdlib-libraries.nil
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries nil :wrap-symbols []}))
+error :build/invalid ocaml-test: field :stdlib-libraries: wrong type
+at 2:13
+
+case ocaml-test/stdlib-libraries.wrong-item
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries [false] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :stdlib-libraries: wrong type
+at 2:13
+
+case ocaml-test/stdlib-libraries.invalid-text
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["threads"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :stdlib-libraries: invalid value
+at 2:13
+
+case ocaml-test/stdlib-libraries.misplaced-glob
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries [(n/glob "src/*.txt")] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :stdlib-libraries: a glob is only valid in a list of sources
+at 2:13
+
+case ocaml-test/stdlib-libraries.duplicate
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix" "unix"] :wrap-symbols []}))
+error :build/invalid ocaml-test: field :stdlib-libraries: duplicate item
+at 2:13
+
+case ocaml-test/stdlib-libraries.unordered
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries #{"unix"} :wrap-symbols []}))
+error :build/invalid ocaml-test: field :stdlib-libraries: a set has no order, write a vector
+at 2:13
+
+# ocaml-test/wrap-symbols
+
+case ocaml-test/wrap-symbols.missing
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"]}))
+error :build/invalid ocaml-test: missing field :wrap-symbols
+at 2:13
+
+case ocaml-test/wrap-symbols.wrong-type
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols "_open"}))
+error :build/invalid ocaml-test: field :wrap-symbols: wrong type
+at 2:13
+
+case ocaml-test/wrap-symbols.nil
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols nil}))
+error :build/invalid ocaml-test: field :wrap-symbols: wrong type
+at 2:13
+
+case ocaml-test/wrap-symbols.wrong-item
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols [false]}))
+error :build/invalid ocaml-test: field :wrap-symbols: wrong type
+at 2:13
+
+case ocaml-test/wrap-symbols.invalid-text
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols ["not-a-symbol"]}))
+error :build/invalid ocaml-test: field :wrap-symbols: invalid value
+at 2:13
+
+case ocaml-test/wrap-symbols.misplaced-glob
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols [(n/glob "src/*.txt")]}))
+error :build/invalid ocaml-test: field :wrap-symbols: a glob is only valid in a list of sources
+at 2:13
+
+case ocaml-test/wrap-symbols.duplicate
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols ["_open" "_open"]}))
+error :build/invalid ocaml-test: field :wrap-symbols: duplicate item
+at 2:13
+
+case ocaml-test/wrap-symbols.unordered
+in (def result (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols #{"_open"}}))
+error :build/invalid ocaml-test: field :wrap-symbols: a set has no order, write a vector
+at 2:13
+
+case ocaml-test/wrap-symbols.order
+in (def result (= (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols ["_open" "read2"]})\n
+in   (n/ocaml-test {:c-flags [] :c-link-flags [] :c-stubs ["src/entry.c"] :executable :internal :flags [] :links [] :run-srcs ["test/input"] :srcs ["src/main.ml"] :stdlib-libraries ["unix"] :wrap-symbols ["read2" "_open"]})))
+value false

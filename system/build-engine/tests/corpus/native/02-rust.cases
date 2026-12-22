@@ -1,0 +1,1644 @@
+# Rust rule functions.
+
+# rust-library
+
+case rust-library.arity-zero
+in (def result (n/rust-library))
+error :arity wrong number of arguments (0) passed to rust-library
+at 2:13
+
+case rust-library.arity-two
+in (def result (n/rust-library 42 nil))
+error :arity wrong number of arguments (2) passed to rust-library
+at 2:13
+
+case rust-library.not-map
+in (def result (n/rust-library []))
+error :type rust-library: argument 1: expected a map, got vector
+at 2:13
+
+case rust-library.non-keyword-key
+in (def result (n/rust-library {"srcs" []}))
+error :build/invalid rust-library: a field name is a keyword without namespace, not "srcs"
+at 2:13
+
+case rust-library.qualified-key
+in (def result (n/rust-library {:other/srcs []}))
+error :build/invalid rust-library: a field name is a keyword without namespace, not :other/srcs
+at 2:13
+
+case rust-library.unknown-field
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"] :extra nil}))
+error :build/invalid rust-library: unknown field :extra
+at 2:13
+
+case rust-library.complete
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+value #<build/target rust-library>
+
+# rust-library/cfgs
+
+case rust-library/cfgs.missing
+in (def result (n/rust-library {:crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: missing field :cfgs
+at 2:13
+
+case rust-library/cfgs.wrong-type
+in (def result (n/rust-library {:cfgs "mode=\\"fast\\"" :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :cfgs: wrong type
+at 2:13
+
+case rust-library/cfgs.nil
+in (def result (n/rust-library {:cfgs nil :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :cfgs: wrong type
+at 2:13
+
+case rust-library/cfgs.wrong-item
+in (def result (n/rust-library {:cfgs [false] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :cfgs: wrong type
+at 2:13
+
+case rust-library/cfgs.invalid-text
+in (def result (n/rust-library {:cfgs ["mode=fast"] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :cfgs: invalid value
+at 2:13
+
+case rust-library/cfgs.misplaced-glob
+in (def result (n/rust-library {:cfgs [(n/glob "src/*.txt")] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :cfgs: a glob is only valid in a list of sources
+at 2:13
+
+case rust-library/cfgs.duplicate
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\"" "mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :cfgs: duplicate item
+at 2:13
+
+case rust-library/cfgs.normalized
+in (def result (= (n/rust-library {:cfgs ["mode=\\"fast\\"" "debug"] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]})\n
+in   (n/rust-library {:cfgs ["debug" "mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]})\n
+in   (n/rust-library {:cfgs #{"debug" "mode=\\"fast\\""} :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]})))
+value true
+
+# rust-library/crate
+
+case rust-library/crate.missing
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: missing field :crate
+at 2:13
+
+case rust-library/crate.wrong-type
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate :oops :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :crate: wrong type
+at 2:13
+
+case rust-library/crate.nil
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate nil :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :crate: wrong type
+at 2:13
+
+case rust-library/crate.invalid-text
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate-1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :crate: invalid value
+at 2:13
+
+case rust-library/crate.misplaced-glob
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate (n/glob "src/*.txt") :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :crate: a glob is only valid in a list of sources
+at 2:13
+
+# rust-library/edition
+
+case rust-library/edition.missing
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: missing field :edition
+at 2:13
+
+case rust-library/edition.wrong-type
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition :oops :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :edition: wrong type
+at 2:13
+
+case rust-library/edition.nil
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition nil :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :edition: wrong type
+at 2:13
+
+case rust-library/edition.invalid-text
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2030" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :edition: invalid value
+at 2:13
+
+case rust-library/edition.misplaced-glob
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition (n/glob "src/*.txt") :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :edition: a glob is only valid in a list of sources
+at 2:13
+
+# rust-library/features
+
+case rust-library/features.missing
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: missing field :features
+at 2:13
+
+case rust-library/features.wrong-type
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features "z+1" :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :features: wrong type
+at 2:13
+
+case rust-library/features.nil
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features nil :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :features: wrong type
+at 2:13
+
+case rust-library/features.wrong-item
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features [false] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :features: wrong type
+at 2:13
+
+case rust-library/features.invalid-text
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["bad feature"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :features: invalid value
+at 2:13
+
+case rust-library/features.misplaced-glob
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features [(n/glob "src/*.txt")] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :features: a glob is only valid in a list of sources
+at 2:13
+
+case rust-library/features.duplicate
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1" "z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :features: duplicate item
+at 2:13
+
+case rust-library/features.normalized
+in (def result (= (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1" "2.a"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]})\n
+in   (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["2.a" "z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]})\n
+in   (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features #{"2.a" "z+1"} :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]})))
+value true
+
+# rust-library/flags
+
+case rust-library/flags.missing
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: missing field :flags
+at 2:13
+
+case rust-library/flags.wrong-type
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags "-Cdebuginfo=1" :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :flags: wrong type
+at 2:13
+
+case rust-library/flags.nil
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags nil :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :flags: wrong type
+at 2:13
+
+case rust-library/flags.wrong-item
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [false] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :flags: wrong type
+at 2:13
+
+case rust-library/flags.invalid-text
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags ["-Cdebuginfo=3"] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :flags: invalid value
+at 2:13
+
+case rust-library/flags.misplaced-glob
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [(n/glob "src/*.txt")] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :flags: a glob is only valid in a list of sources
+at 2:13
+
+case rust-library/flags.duplicate
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags ["-Cdebuginfo=1" "-Cdebuginfo=1"] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :flags: duplicate item
+at 2:13
+
+case rust-library/flags.unordered
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags #{"-Cdebuginfo=1"} :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :flags: a set has no order, write a vector
+at 2:13
+
+case rust-library/flags.order
+in (def result (= (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags ["-Cdebuginfo=1" "-Cpanic=unwind"] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]})\n
+in   (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags ["-Cpanic=unwind" "-Cdebuginfo=1"] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]})))
+value false
+
+# rust-library/links
+
+case rust-library/links.missing
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: missing field :links
+at 2:13
+
+case rust-library/links.wrong-type
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links "dep:lib" :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :links: wrong type
+at 2:13
+
+case rust-library/links.nil
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links nil :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :links: wrong type
+at 2:13
+
+case rust-library/links.wrong-item
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [false] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :links: wrong type
+at 2:13
+
+case rust-library/links.invalid-label
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links ["Dep:lib"] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :links: invalid value
+at 2:13
+
+case rust-library/links.misplaced-glob
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [(n/glob "src/*.txt")] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :links: a glob is only valid in a list of sources
+at 2:13
+
+case rust-library/links.duplicate
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links ["dep:lib" "dep:lib"] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :links: duplicate item
+at 2:13
+
+case rust-library/links.unordered
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links #{"dep:lib"} :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :links: a set has no order, write a vector
+at 2:13
+
+case rust-library/links.order
+in (def result (= (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links ["dep:lib" "case:lib"] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]})\n
+in   (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links ["case:lib" "dep:lib"] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]})))
+value false
+
+case rust-library/links.named
+in (def header (n/files {:kind :c-header :role "lib" :srcs ["src/lib.h"]}))\n
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [(n/target "lib" header)] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+value #<build/target rust-library>
+
+case rust-library/links.unnamed
+in (def header (n/files {:kind :c-header :role "lib" :srcs ["src/lib.h"]}))\n
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [header] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :links: a target value that deftarget has not named cannot be referenced
+at 3:13
+
+case rust-library/links.label
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links ["dep:lib" "case:lib"] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+value #<build/target rust-library>
+
+case rust-library/links.local-label
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [":name"] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :links: a target of this build file is referenced by value
+at 2:13
+
+# rust-library/optimize
+
+case rust-library/optimize.missing
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: missing field :optimize
+at 2:13
+
+case rust-library/optimize.wrong-type
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize :oops :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :optimize: wrong type
+at 2:13
+
+case rust-library/optimize.nil
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize nil :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :optimize: wrong type
+at 2:13
+
+case rust-library/optimize.invalid-text
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "4" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :optimize: invalid value
+at 2:13
+
+case rust-library/optimize.misplaced-glob
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize (n/glob "src/*.txt") :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :optimize: a glob is only valid in a list of sources
+at 2:13
+
+# rust-library/root
+
+case rust-library/root.missing
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: missing field :root
+at 2:13
+
+case rust-library/root.wrong-type
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root :oops :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :root: wrong type
+at 2:13
+
+case rust-library/root.nil
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root nil :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :root: wrong type
+at 2:13
+
+case rust-library/root.invalid-text
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/./lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :root: invalid value
+at 2:13
+
+case rust-library/root.misplaced-glob
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root (n/glob "src/*.txt") :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :root: a glob is only valid in a list of sources
+at 2:13
+
+# rust-library/srcs
+
+case rust-library/srcs.missing
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs"}))
+error :build/invalid rust-library: missing field :srcs
+at 2:13
+
+case rust-library/srcs.wrong-type
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs "src/lib.rs"}))
+error :build/invalid rust-library: field :srcs: wrong type
+at 2:13
+
+case rust-library/srcs.nil
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs nil}))
+error :build/invalid rust-library: field :srcs: wrong type
+at 2:13
+
+case rust-library/srcs.wrong-item
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs [false]}))
+error :build/invalid rust-library: field :srcs: wrong type
+at 2:13
+
+case rust-library/srcs.invalid-text
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src//lib.rs"]}))
+error :build/invalid rust-library: field :srcs: invalid value
+at 2:13
+
+case rust-library/srcs.misplaced-glob
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs (n/glob "src/*.txt")}))
+error :build/invalid rust-library: field :srcs: a glob is only valid in a list of sources
+at 2:13
+
+case rust-library/srcs.duplicate
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs" "src/lib.rs"]}))
+error :build/invalid rust-library: field :srcs: duplicate item
+at 2:13
+
+case rust-library/srcs.duplicate-glob
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs [(n/glob "src/**/*.rs") (n/glob "src/**/*.rs")]}))
+error :build/invalid rust-library: field :srcs: duplicate item
+at 2:13
+
+case rust-library/srcs.normalized
+in (def result (= (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs" (n/glob "src/**/*.rs")]})\n
+in   (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs [(n/glob "src/**/*.rs") "src/lib.rs"]})\n
+in   (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs #{(n/glob "src/**/*.rs") "src/lib.rs"}})))
+value true
+
+# rust-staticlib
+
+case rust-staticlib.arity-zero
+in (def result (n/rust-staticlib))
+error :arity wrong number of arguments (0) passed to rust-staticlib
+at 2:13
+
+case rust-staticlib.arity-two
+in (def result (n/rust-staticlib 42 nil))
+error :arity wrong number of arguments (2) passed to rust-staticlib
+at 2:13
+
+case rust-staticlib.not-map
+in (def result (n/rust-staticlib []))
+error :type rust-staticlib: argument 1: expected a map, got vector
+at 2:13
+
+case rust-staticlib.non-keyword-key
+in (def result (n/rust-staticlib {"srcs" []}))
+error :build/invalid rust-staticlib: a field name is a keyword without namespace, not "srcs"
+at 2:13
+
+case rust-staticlib.qualified-key
+in (def result (n/rust-staticlib {:other/srcs []}))
+error :build/invalid rust-staticlib: a field name is a keyword without namespace, not :other/srcs
+at 2:13
+
+case rust-staticlib.unknown-field
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"] :extra nil}))
+error :build/invalid rust-staticlib: unknown field :extra
+at 2:13
+
+case rust-staticlib.complete
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+value #<build/target rust-staticlib>
+
+# rust-staticlib/cfgs
+
+case rust-staticlib/cfgs.missing
+in (def result (n/rust-staticlib {:crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: missing field :cfgs
+at 2:13
+
+case rust-staticlib/cfgs.wrong-type
+in (def result (n/rust-staticlib {:cfgs "mode=\\"fast\\"" :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :cfgs: wrong type
+at 2:13
+
+case rust-staticlib/cfgs.nil
+in (def result (n/rust-staticlib {:cfgs nil :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :cfgs: wrong type
+at 2:13
+
+case rust-staticlib/cfgs.wrong-item
+in (def result (n/rust-staticlib {:cfgs [false] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :cfgs: wrong type
+at 2:13
+
+case rust-staticlib/cfgs.invalid-text
+in (def result (n/rust-staticlib {:cfgs ["mode=fast"] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :cfgs: invalid value
+at 2:13
+
+case rust-staticlib/cfgs.misplaced-glob
+in (def result (n/rust-staticlib {:cfgs [(n/glob "src/*.txt")] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :cfgs: a glob is only valid in a list of sources
+at 2:13
+
+case rust-staticlib/cfgs.duplicate
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\"" "mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :cfgs: duplicate item
+at 2:13
+
+case rust-staticlib/cfgs.normalized
+in (def result (= (n/rust-staticlib {:cfgs ["mode=\\"fast\\"" "debug"] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]})\n
+in   (n/rust-staticlib {:cfgs ["debug" "mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]})\n
+in   (n/rust-staticlib {:cfgs #{"debug" "mode=\\"fast\\""} :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]})))
+value true
+
+# rust-staticlib/crate
+
+case rust-staticlib/crate.missing
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: missing field :crate
+at 2:13
+
+case rust-staticlib/crate.wrong-type
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate :oops :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :crate: wrong type
+at 2:13
+
+case rust-staticlib/crate.nil
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate nil :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :crate: wrong type
+at 2:13
+
+case rust-staticlib/crate.invalid-text
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate-1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :crate: invalid value
+at 2:13
+
+case rust-staticlib/crate.misplaced-glob
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate (n/glob "src/*.txt") :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :crate: a glob is only valid in a list of sources
+at 2:13
+
+# rust-staticlib/edition
+
+case rust-staticlib/edition.missing
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: missing field :edition
+at 2:13
+
+case rust-staticlib/edition.wrong-type
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition :oops :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :edition: wrong type
+at 2:13
+
+case rust-staticlib/edition.nil
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition nil :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :edition: wrong type
+at 2:13
+
+case rust-staticlib/edition.invalid-text
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2030" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :edition: invalid value
+at 2:13
+
+case rust-staticlib/edition.misplaced-glob
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition (n/glob "src/*.txt") :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :edition: a glob is only valid in a list of sources
+at 2:13
+
+# rust-staticlib/features
+
+case rust-staticlib/features.missing
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: missing field :features
+at 2:13
+
+case rust-staticlib/features.wrong-type
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features "z+1" :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :features: wrong type
+at 2:13
+
+case rust-staticlib/features.nil
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features nil :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :features: wrong type
+at 2:13
+
+case rust-staticlib/features.wrong-item
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features [false] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :features: wrong type
+at 2:13
+
+case rust-staticlib/features.invalid-text
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["bad feature"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :features: invalid value
+at 2:13
+
+case rust-staticlib/features.misplaced-glob
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features [(n/glob "src/*.txt")] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :features: a glob is only valid in a list of sources
+at 2:13
+
+case rust-staticlib/features.duplicate
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1" "z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :features: duplicate item
+at 2:13
+
+case rust-staticlib/features.normalized
+in (def result (= (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1" "2.a"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]})\n
+in   (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["2.a" "z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]})\n
+in   (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features #{"2.a" "z+1"} :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]})))
+value true
+
+# rust-staticlib/flags
+
+case rust-staticlib/flags.missing
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: missing field :flags
+at 2:13
+
+case rust-staticlib/flags.wrong-type
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags "-Cdebuginfo=1" :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :flags: wrong type
+at 2:13
+
+case rust-staticlib/flags.nil
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags nil :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :flags: wrong type
+at 2:13
+
+case rust-staticlib/flags.wrong-item
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [false] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :flags: wrong type
+at 2:13
+
+case rust-staticlib/flags.invalid-text
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags ["-Cdebuginfo=3"] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :flags: invalid value
+at 2:13
+
+case rust-staticlib/flags.misplaced-glob
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [(n/glob "src/*.txt")] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :flags: a glob is only valid in a list of sources
+at 2:13
+
+case rust-staticlib/flags.duplicate
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags ["-Cdebuginfo=1" "-Cdebuginfo=1"] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :flags: duplicate item
+at 2:13
+
+case rust-staticlib/flags.unordered
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags #{"-Cdebuginfo=1"} :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :flags: a set has no order, write a vector
+at 2:13
+
+case rust-staticlib/flags.order
+in (def result (= (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags ["-Cdebuginfo=1" "-Cpanic=unwind"] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]})\n
+in   (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags ["-Cpanic=unwind" "-Cdebuginfo=1"] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]})))
+value false
+
+# rust-staticlib/links
+
+case rust-staticlib/links.missing
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: missing field :links
+at 2:13
+
+case rust-staticlib/links.wrong-type
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links "dep:lib" :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :links: wrong type
+at 2:13
+
+case rust-staticlib/links.nil
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links nil :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :links: wrong type
+at 2:13
+
+case rust-staticlib/links.wrong-item
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [false] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :links: wrong type
+at 2:13
+
+case rust-staticlib/links.invalid-label
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links ["Dep:lib"] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :links: invalid value
+at 2:13
+
+case rust-staticlib/links.misplaced-glob
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [(n/glob "src/*.txt")] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :links: a glob is only valid in a list of sources
+at 2:13
+
+case rust-staticlib/links.duplicate
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links ["dep:lib" "dep:lib"] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :links: duplicate item
+at 2:13
+
+case rust-staticlib/links.unordered
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links #{"dep:lib"} :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :links: a set has no order, write a vector
+at 2:13
+
+case rust-staticlib/links.order
+in (def result (= (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links ["dep:lib" "case:lib"] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]})\n
+in   (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links ["case:lib" "dep:lib"] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]})))
+value false
+
+case rust-staticlib/links.named
+in (def header (n/files {:kind :c-header :role "lib" :srcs ["src/lib.h"]}))\n
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [(n/target "lib" header)] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+value #<build/target rust-staticlib>
+
+case rust-staticlib/links.unnamed
+in (def header (n/files {:kind :c-header :role "lib" :srcs ["src/lib.h"]}))\n
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [header] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :links: a target value that deftarget has not named cannot be referenced
+at 3:13
+
+case rust-staticlib/links.label
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links ["dep:lib" "case:lib"] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+value #<build/target rust-staticlib>
+
+case rust-staticlib/links.local-label
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [":name"] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :links: a target of this build file is referenced by value
+at 2:13
+
+# rust-staticlib/optimize
+
+case rust-staticlib/optimize.missing
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: missing field :optimize
+at 2:13
+
+case rust-staticlib/optimize.wrong-type
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize :oops :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :optimize: wrong type
+at 2:13
+
+case rust-staticlib/optimize.nil
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize nil :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :optimize: wrong type
+at 2:13
+
+case rust-staticlib/optimize.invalid-text
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "4" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :optimize: invalid value
+at 2:13
+
+case rust-staticlib/optimize.misplaced-glob
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize (n/glob "src/*.txt") :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :optimize: a glob is only valid in a list of sources
+at 2:13
+
+# rust-staticlib/root
+
+case rust-staticlib/root.missing
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: missing field :root
+at 2:13
+
+case rust-staticlib/root.wrong-type
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root :oops :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :root: wrong type
+at 2:13
+
+case rust-staticlib/root.nil
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root nil :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :root: wrong type
+at 2:13
+
+case rust-staticlib/root.invalid-text
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/./lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :root: invalid value
+at 2:13
+
+case rust-staticlib/root.misplaced-glob
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root (n/glob "src/*.txt") :srcs ["src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :root: a glob is only valid in a list of sources
+at 2:13
+
+# rust-staticlib/srcs
+
+case rust-staticlib/srcs.missing
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs"}))
+error :build/invalid rust-staticlib: missing field :srcs
+at 2:13
+
+case rust-staticlib/srcs.wrong-type
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs "src/lib.rs"}))
+error :build/invalid rust-staticlib: field :srcs: wrong type
+at 2:13
+
+case rust-staticlib/srcs.nil
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs nil}))
+error :build/invalid rust-staticlib: field :srcs: wrong type
+at 2:13
+
+case rust-staticlib/srcs.wrong-item
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs [false]}))
+error :build/invalid rust-staticlib: field :srcs: wrong type
+at 2:13
+
+case rust-staticlib/srcs.invalid-text
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src//lib.rs"]}))
+error :build/invalid rust-staticlib: field :srcs: invalid value
+at 2:13
+
+case rust-staticlib/srcs.misplaced-glob
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs (n/glob "src/*.txt")}))
+error :build/invalid rust-staticlib: field :srcs: a glob is only valid in a list of sources
+at 2:13
+
+case rust-staticlib/srcs.duplicate
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs" "src/lib.rs"]}))
+error :build/invalid rust-staticlib: field :srcs: duplicate item
+at 2:13
+
+case rust-staticlib/srcs.duplicate-glob
+in (def result (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs [(n/glob "src/**/*.rs") (n/glob "src/**/*.rs")]}))
+error :build/invalid rust-staticlib: field :srcs: duplicate item
+at 2:13
+
+case rust-staticlib/srcs.normalized
+in (def result (= (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs" (n/glob "src/**/*.rs")]})\n
+in   (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs [(n/glob "src/**/*.rs") "src/lib.rs"]})\n
+in   (n/rust-staticlib {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs #{(n/glob "src/**/*.rs") "src/lib.rs"}})))
+value true
+
+# rust-binary
+
+case rust-binary.arity-zero
+in (def result (n/rust-binary))
+error :arity wrong number of arguments (0) passed to rust-binary
+at 2:13
+
+case rust-binary.arity-two
+in (def result (n/rust-binary 42 nil))
+error :arity wrong number of arguments (2) passed to rust-binary
+at 2:13
+
+case rust-binary.not-map
+in (def result (n/rust-binary []))
+error :type rust-binary: argument 1: expected a map, got vector
+at 2:13
+
+case rust-binary.non-keyword-key
+in (def result (n/rust-binary {"srcs" []}))
+error :build/invalid rust-binary: a field name is a keyword without namespace, not "srcs"
+at 2:13
+
+case rust-binary.qualified-key
+in (def result (n/rust-binary {:other/srcs []}))
+error :build/invalid rust-binary: a field name is a keyword without namespace, not :other/srcs
+at 2:13
+
+case rust-binary.unknown-field
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"] :extra nil}))
+error :build/invalid rust-binary: unknown field :extra
+at 2:13
+
+case rust-binary.complete
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+value #<build/target rust-binary>
+
+# rust-binary/cfgs
+
+case rust-binary/cfgs.missing
+in (def result (n/rust-binary {:crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: missing field :cfgs
+at 2:13
+
+case rust-binary/cfgs.wrong-type
+in (def result (n/rust-binary {:cfgs "mode=\\"fast\\"" :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :cfgs: wrong type
+at 2:13
+
+case rust-binary/cfgs.nil
+in (def result (n/rust-binary {:cfgs nil :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :cfgs: wrong type
+at 2:13
+
+case rust-binary/cfgs.wrong-item
+in (def result (n/rust-binary {:cfgs [false] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :cfgs: wrong type
+at 2:13
+
+case rust-binary/cfgs.invalid-text
+in (def result (n/rust-binary {:cfgs ["mode=fast"] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :cfgs: invalid value
+at 2:13
+
+case rust-binary/cfgs.misplaced-glob
+in (def result (n/rust-binary {:cfgs [(n/glob "src/*.txt")] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :cfgs: a glob is only valid in a list of sources
+at 2:13
+
+case rust-binary/cfgs.duplicate
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\"" "mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :cfgs: duplicate item
+at 2:13
+
+case rust-binary/cfgs.normalized
+in (def result (= (n/rust-binary {:cfgs ["mode=\\"fast\\"" "debug"] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]})\n
+in   (n/rust-binary {:cfgs ["debug" "mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]})\n
+in   (n/rust-binary {:cfgs #{"debug" "mode=\\"fast\\""} :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]})))
+value true
+
+# rust-binary/crate
+
+case rust-binary/crate.missing
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: missing field :crate
+at 2:13
+
+case rust-binary/crate.wrong-type
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate :oops :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :crate: wrong type
+at 2:13
+
+case rust-binary/crate.nil
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate nil :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :crate: wrong type
+at 2:13
+
+case rust-binary/crate.invalid-text
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate-1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :crate: invalid value
+at 2:13
+
+case rust-binary/crate.misplaced-glob
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate (n/glob "src/*.txt") :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :crate: a glob is only valid in a list of sources
+at 2:13
+
+# rust-binary/edition
+
+case rust-binary/edition.missing
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: missing field :edition
+at 2:13
+
+case rust-binary/edition.wrong-type
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition :oops :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :edition: wrong type
+at 2:13
+
+case rust-binary/edition.nil
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition nil :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :edition: wrong type
+at 2:13
+
+case rust-binary/edition.invalid-text
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2030" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :edition: invalid value
+at 2:13
+
+case rust-binary/edition.misplaced-glob
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition (n/glob "src/*.txt") :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :edition: a glob is only valid in a list of sources
+at 2:13
+
+# rust-binary/features
+
+case rust-binary/features.missing
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: missing field :features
+at 2:13
+
+case rust-binary/features.wrong-type
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features "z+1" :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :features: wrong type
+at 2:13
+
+case rust-binary/features.nil
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features nil :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :features: wrong type
+at 2:13
+
+case rust-binary/features.wrong-item
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features [false] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :features: wrong type
+at 2:13
+
+case rust-binary/features.invalid-text
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["bad feature"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :features: invalid value
+at 2:13
+
+case rust-binary/features.misplaced-glob
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features [(n/glob "src/*.txt")] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :features: a glob is only valid in a list of sources
+at 2:13
+
+case rust-binary/features.duplicate
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1" "z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :features: duplicate item
+at 2:13
+
+case rust-binary/features.normalized
+in (def result (= (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1" "2.a"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]})\n
+in   (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["2.a" "z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]})\n
+in   (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features #{"2.a" "z+1"} :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]})))
+value true
+
+# rust-binary/flags
+
+case rust-binary/flags.missing
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: missing field :flags
+at 2:13
+
+case rust-binary/flags.wrong-type
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags "-Cdebuginfo=1" :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :flags: wrong type
+at 2:13
+
+case rust-binary/flags.nil
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags nil :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :flags: wrong type
+at 2:13
+
+case rust-binary/flags.wrong-item
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [false] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :flags: wrong type
+at 2:13
+
+case rust-binary/flags.invalid-text
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags ["-Cdebuginfo=3"] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :flags: invalid value
+at 2:13
+
+case rust-binary/flags.misplaced-glob
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [(n/glob "src/*.txt")] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :flags: a glob is only valid in a list of sources
+at 2:13
+
+case rust-binary/flags.duplicate
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags ["-Cdebuginfo=1" "-Cdebuginfo=1"] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :flags: duplicate item
+at 2:13
+
+case rust-binary/flags.unordered
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags #{"-Cdebuginfo=1"} :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :flags: a set has no order, write a vector
+at 2:13
+
+case rust-binary/flags.order
+in (def result (= (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags ["-Cdebuginfo=1" "-Cpanic=unwind"] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]})\n
+in   (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags ["-Cpanic=unwind" "-Cdebuginfo=1"] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]})))
+value false
+
+# rust-binary/links
+
+case rust-binary/links.missing
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: missing field :links
+at 2:13
+
+case rust-binary/links.wrong-type
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links "dep:lib" :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :links: wrong type
+at 2:13
+
+case rust-binary/links.nil
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links nil :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :links: wrong type
+at 2:13
+
+case rust-binary/links.wrong-item
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [false] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :links: wrong type
+at 2:13
+
+case rust-binary/links.invalid-label
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links ["Dep:lib"] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :links: invalid value
+at 2:13
+
+case rust-binary/links.misplaced-glob
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [(n/glob "src/*.txt")] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :links: a glob is only valid in a list of sources
+at 2:13
+
+case rust-binary/links.duplicate
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links ["dep:lib" "dep:lib"] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :links: duplicate item
+at 2:13
+
+case rust-binary/links.unordered
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links #{"dep:lib"} :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :links: a set has no order, write a vector
+at 2:13
+
+case rust-binary/links.order
+in (def result (= (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links ["dep:lib" "case:lib"] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]})\n
+in   (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links ["case:lib" "dep:lib"] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]})))
+value false
+
+case rust-binary/links.named
+in (def header (n/files {:kind :c-header :role "lib" :srcs ["src/lib.h"]}))\n
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [(n/target "lib" header)] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+value #<build/target rust-binary>
+
+case rust-binary/links.unnamed
+in (def header (n/files {:kind :c-header :role "lib" :srcs ["src/lib.h"]}))\n
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [header] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :links: a target value that deftarget has not named cannot be referenced
+at 3:13
+
+case rust-binary/links.label
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links ["dep:lib" "case:lib"] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+value #<build/target rust-binary>
+
+case rust-binary/links.local-label
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [":name"] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :links: a target of this build file is referenced by value
+at 2:13
+
+# rust-binary/optimize
+
+case rust-binary/optimize.missing
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: missing field :optimize
+at 2:13
+
+case rust-binary/optimize.wrong-type
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize :oops :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :optimize: wrong type
+at 2:13
+
+case rust-binary/optimize.nil
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize nil :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :optimize: wrong type
+at 2:13
+
+case rust-binary/optimize.invalid-text
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "4" :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :optimize: invalid value
+at 2:13
+
+case rust-binary/optimize.misplaced-glob
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize (n/glob "src/*.txt") :output "program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :optimize: a glob is only valid in a list of sources
+at 2:13
+
+# rust-binary/output
+
+case rust-binary/output.missing
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: missing field :output
+at 2:13
+
+case rust-binary/output.wrong-type
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output :oops :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :output: wrong type
+at 2:13
+
+case rust-binary/output.nil
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output nil :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :output: wrong type
+at 2:13
+
+case rust-binary/output.invalid-text
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "bin/program" :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :output: invalid value
+at 2:13
+
+case rust-binary/output.misplaced-glob
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output (n/glob "src/*.txt") :root "src/main.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :output: a glob is only valid in a list of sources
+at 2:13
+
+# rust-binary/root
+
+case rust-binary/root.missing
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: missing field :root
+at 2:13
+
+case rust-binary/root.wrong-type
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root :oops :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :root: wrong type
+at 2:13
+
+case rust-binary/root.nil
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root nil :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :root: wrong type
+at 2:13
+
+case rust-binary/root.invalid-text
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/./lib.rs" :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :root: invalid value
+at 2:13
+
+case rust-binary/root.misplaced-glob
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root (n/glob "src/*.txt") :srcs ["src/main.rs"]}))
+error :build/invalid rust-binary: field :root: a glob is only valid in a list of sources
+at 2:13
+
+# rust-binary/srcs
+
+case rust-binary/srcs.missing
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs"}))
+error :build/invalid rust-binary: missing field :srcs
+at 2:13
+
+case rust-binary/srcs.wrong-type
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs "src/lib.rs"}))
+error :build/invalid rust-binary: field :srcs: wrong type
+at 2:13
+
+case rust-binary/srcs.nil
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs nil}))
+error :build/invalid rust-binary: field :srcs: wrong type
+at 2:13
+
+case rust-binary/srcs.wrong-item
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs [false]}))
+error :build/invalid rust-binary: field :srcs: wrong type
+at 2:13
+
+case rust-binary/srcs.invalid-text
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src//lib.rs"]}))
+error :build/invalid rust-binary: field :srcs: invalid value
+at 2:13
+
+case rust-binary/srcs.misplaced-glob
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs (n/glob "src/*.txt")}))
+error :build/invalid rust-binary: field :srcs: a glob is only valid in a list of sources
+at 2:13
+
+case rust-binary/srcs.duplicate
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/lib.rs" "src/lib.rs"]}))
+error :build/invalid rust-binary: field :srcs: duplicate item
+at 2:13
+
+case rust-binary/srcs.duplicate-glob
+in (def result (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs [(n/glob "src/**/*.rs") (n/glob "src/**/*.rs")]}))
+error :build/invalid rust-binary: field :srcs: duplicate item
+at 2:13
+
+case rust-binary/srcs.normalized
+in (def result (= (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs ["src/lib.rs" (n/glob "src/**/*.rs")]})\n
+in   (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs [(n/glob "src/**/*.rs") "src/lib.rs"]})\n
+in   (n/rust-binary {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :output "program" :root "src/main.rs" :srcs #{(n/glob "src/**/*.rs") "src/lib.rs"}})))
+value true
+
+# rust-test
+
+case rust-test.arity-zero
+in (def result (n/rust-test))
+error :arity wrong number of arguments (0) passed to rust-test
+at 2:13
+
+case rust-test.arity-two
+in (def result (n/rust-test 42 nil))
+error :arity wrong number of arguments (2) passed to rust-test
+at 2:13
+
+case rust-test.not-map
+in (def result (n/rust-test []))
+error :type rust-test: argument 1: expected a map, got vector
+at 2:13
+
+case rust-test.non-keyword-key
+in (def result (n/rust-test {"srcs" []}))
+error :build/invalid rust-test: a field name is a keyword without namespace, not "srcs"
+at 2:13
+
+case rust-test.qualified-key
+in (def result (n/rust-test {:other/srcs []}))
+error :build/invalid rust-test: a field name is a keyword without namespace, not :other/srcs
+at 2:13
+
+case rust-test.unknown-field
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"] :extra nil}))
+error :build/invalid rust-test: unknown field :extra
+at 2:13
+
+case rust-test.complete
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+value #<build/target rust-test>
+
+# rust-test/cfgs
+
+case rust-test/cfgs.missing
+in (def result (n/rust-test {:crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: missing field :cfgs
+at 2:13
+
+case rust-test/cfgs.wrong-type
+in (def result (n/rust-test {:cfgs "mode=\\"fast\\"" :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :cfgs: wrong type
+at 2:13
+
+case rust-test/cfgs.nil
+in (def result (n/rust-test {:cfgs nil :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :cfgs: wrong type
+at 2:13
+
+case rust-test/cfgs.wrong-item
+in (def result (n/rust-test {:cfgs [false] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :cfgs: wrong type
+at 2:13
+
+case rust-test/cfgs.invalid-text
+in (def result (n/rust-test {:cfgs ["mode=fast"] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :cfgs: invalid value
+at 2:13
+
+case rust-test/cfgs.misplaced-glob
+in (def result (n/rust-test {:cfgs [(n/glob "src/*.txt")] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :cfgs: a glob is only valid in a list of sources
+at 2:13
+
+case rust-test/cfgs.duplicate
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\"" "mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :cfgs: duplicate item
+at 2:13
+
+case rust-test/cfgs.normalized
+in (def result (= (n/rust-test {:cfgs ["mode=\\"fast\\"" "debug"] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]})\n
+in   (n/rust-test {:cfgs ["debug" "mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]})\n
+in   (n/rust-test {:cfgs #{"debug" "mode=\\"fast\\""} :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]})))
+value true
+
+# rust-test/crate
+
+case rust-test/crate.missing
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: missing field :crate
+at 2:13
+
+case rust-test/crate.wrong-type
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate :oops :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :crate: wrong type
+at 2:13
+
+case rust-test/crate.nil
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate nil :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :crate: wrong type
+at 2:13
+
+case rust-test/crate.invalid-text
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate-1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :crate: invalid value
+at 2:13
+
+case rust-test/crate.misplaced-glob
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate (n/glob "src/*.txt") :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :crate: a glob is only valid in a list of sources
+at 2:13
+
+# rust-test/edition
+
+case rust-test/edition.missing
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: missing field :edition
+at 2:13
+
+case rust-test/edition.wrong-type
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition :oops :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :edition: wrong type
+at 2:13
+
+case rust-test/edition.nil
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition nil :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :edition: wrong type
+at 2:13
+
+case rust-test/edition.invalid-text
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2030" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :edition: invalid value
+at 2:13
+
+case rust-test/edition.misplaced-glob
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition (n/glob "src/*.txt") :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :edition: a glob is only valid in a list of sources
+at 2:13
+
+# rust-test/features
+
+case rust-test/features.missing
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: missing field :features
+at 2:13
+
+case rust-test/features.wrong-type
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features "z+1" :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :features: wrong type
+at 2:13
+
+case rust-test/features.nil
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features nil :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :features: wrong type
+at 2:13
+
+case rust-test/features.wrong-item
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features [false] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :features: wrong type
+at 2:13
+
+case rust-test/features.invalid-text
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["bad feature"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :features: invalid value
+at 2:13
+
+case rust-test/features.misplaced-glob
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features [(n/glob "src/*.txt")] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :features: a glob is only valid in a list of sources
+at 2:13
+
+case rust-test/features.duplicate
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1" "z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :features: duplicate item
+at 2:13
+
+case rust-test/features.normalized
+in (def result (= (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1" "2.a"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]})\n
+in   (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["2.a" "z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]})\n
+in   (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features #{"2.a" "z+1"} :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]})))
+value true
+
+# rust-test/flags
+
+case rust-test/flags.missing
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: missing field :flags
+at 2:13
+
+case rust-test/flags.wrong-type
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags "-Cdebuginfo=1" :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :flags: wrong type
+at 2:13
+
+case rust-test/flags.nil
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags nil :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :flags: wrong type
+at 2:13
+
+case rust-test/flags.wrong-item
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [false] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :flags: wrong type
+at 2:13
+
+case rust-test/flags.invalid-text
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags ["-Cdebuginfo=3"] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :flags: invalid value
+at 2:13
+
+case rust-test/flags.misplaced-glob
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [(n/glob "src/*.txt")] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :flags: a glob is only valid in a list of sources
+at 2:13
+
+case rust-test/flags.duplicate
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags ["-Cdebuginfo=1" "-Cdebuginfo=1"] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :flags: duplicate item
+at 2:13
+
+case rust-test/flags.unordered
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags #{"-Cdebuginfo=1"} :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :flags: a set has no order, write a vector
+at 2:13
+
+case rust-test/flags.order
+in (def result (= (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags ["-Cdebuginfo=1" "-Cpanic=unwind"] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]})\n
+in   (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags ["-Cpanic=unwind" "-Cdebuginfo=1"] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]})))
+value false
+
+# rust-test/links
+
+case rust-test/links.missing
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: missing field :links
+at 2:13
+
+case rust-test/links.wrong-type
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links "dep:lib" :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :links: wrong type
+at 2:13
+
+case rust-test/links.nil
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links nil :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :links: wrong type
+at 2:13
+
+case rust-test/links.wrong-item
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [false] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :links: wrong type
+at 2:13
+
+case rust-test/links.invalid-label
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links ["Dep:lib"] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :links: invalid value
+at 2:13
+
+case rust-test/links.misplaced-glob
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [(n/glob "src/*.txt")] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :links: a glob is only valid in a list of sources
+at 2:13
+
+case rust-test/links.duplicate
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links ["dep:lib" "dep:lib"] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :links: duplicate item
+at 2:13
+
+case rust-test/links.unordered
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links #{"dep:lib"} :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :links: a set has no order, write a vector
+at 2:13
+
+case rust-test/links.order
+in (def result (= (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links ["dep:lib" "case:lib"] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]})\n
+in   (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links ["case:lib" "dep:lib"] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]})))
+value false
+
+case rust-test/links.named
+in (def header (n/files {:kind :c-header :role "lib" :srcs ["src/lib.h"]}))\n
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [(n/target "lib" header)] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+value #<build/target rust-test>
+
+case rust-test/links.unnamed
+in (def header (n/files {:kind :c-header :role "lib" :srcs ["src/lib.h"]}))\n
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [header] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :links: a target value that deftarget has not named cannot be referenced
+at 3:13
+
+case rust-test/links.label
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links ["dep:lib" "case:lib"] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+value #<build/target rust-test>
+
+case rust-test/links.local-label
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [":name"] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :links: a target of this build file is referenced by value
+at 2:13
+
+# rust-test/optimize
+
+case rust-test/optimize.missing
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: missing field :optimize
+at 2:13
+
+case rust-test/optimize.wrong-type
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize :oops :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :optimize: wrong type
+at 2:13
+
+case rust-test/optimize.nil
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize nil :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :optimize: wrong type
+at 2:13
+
+case rust-test/optimize.invalid-text
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "4" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :optimize: invalid value
+at 2:13
+
+case rust-test/optimize.misplaced-glob
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize (n/glob "src/*.txt") :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :optimize: a glob is only valid in a list of sources
+at 2:13
+
+# rust-test/root
+
+case rust-test/root.missing
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: missing field :root
+at 2:13
+
+case rust-test/root.wrong-type
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root :oops :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :root: wrong type
+at 2:13
+
+case rust-test/root.nil
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root nil :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :root: wrong type
+at 2:13
+
+case rust-test/root.invalid-text
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/./lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :root: invalid value
+at 2:13
+
+case rust-test/root.misplaced-glob
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root (n/glob "src/*.txt") :run-srcs ["test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :root: a glob is only valid in a list of sources
+at 2:13
+
+# rust-test/run-srcs
+
+case rust-test/run-srcs.missing
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: missing field :run-srcs
+at 2:13
+
+case rust-test/run-srcs.wrong-type
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs "test/input" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :run-srcs: wrong type
+at 2:13
+
+case rust-test/run-srcs.nil
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs nil :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :run-srcs: wrong type
+at 2:13
+
+case rust-test/run-srcs.wrong-item
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs [false] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :run-srcs: wrong type
+at 2:13
+
+case rust-test/run-srcs.invalid-text
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs [""] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :run-srcs: invalid value
+at 2:13
+
+case rust-test/run-srcs.misplaced-glob
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs (n/glob "src/*.txt") :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :run-srcs: a glob is only valid in a list of sources
+at 2:13
+
+case rust-test/run-srcs.duplicate
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input" "test/input"] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :run-srcs: duplicate item
+at 2:13
+
+case rust-test/run-srcs.duplicate-glob
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs [(n/glob "test/**") (n/glob "test/**")] :srcs ["src/lib.rs"]}))
+error :build/invalid rust-test: field :run-srcs: duplicate item
+at 2:13
+
+case rust-test/run-srcs.normalized
+in (def result (= (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input" (n/glob "test/**")] :srcs ["src/lib.rs"]})\n
+in   (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs [(n/glob "test/**") "test/input"] :srcs ["src/lib.rs"]})\n
+in   (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs #{(n/glob "test/**") "test/input"} :srcs ["src/lib.rs"]})))
+value true
+
+# rust-test/srcs
+
+case rust-test/srcs.missing
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"]}))
+error :build/invalid rust-test: missing field :srcs
+at 2:13
+
+case rust-test/srcs.wrong-type
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs "src/lib.rs"}))
+error :build/invalid rust-test: field :srcs: wrong type
+at 2:13
+
+case rust-test/srcs.nil
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs nil}))
+error :build/invalid rust-test: field :srcs: wrong type
+at 2:13
+
+case rust-test/srcs.wrong-item
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs [false]}))
+error :build/invalid rust-test: field :srcs: wrong type
+at 2:13
+
+case rust-test/srcs.invalid-text
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src//lib.rs"]}))
+error :build/invalid rust-test: field :srcs: invalid value
+at 2:13
+
+case rust-test/srcs.misplaced-glob
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs (n/glob "src/*.txt")}))
+error :build/invalid rust-test: field :srcs: a glob is only valid in a list of sources
+at 2:13
+
+case rust-test/srcs.duplicate
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs" "src/lib.rs"]}))
+error :build/invalid rust-test: field :srcs: duplicate item
+at 2:13
+
+case rust-test/srcs.duplicate-glob
+in (def result (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs [(n/glob "src/**/*.rs") (n/glob "src/**/*.rs")]}))
+error :build/invalid rust-test: field :srcs: duplicate item
+at 2:13
+
+case rust-test/srcs.normalized
+in (def result (= (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs ["src/lib.rs" (n/glob "src/**/*.rs")]})\n
+in   (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs [(n/glob "src/**/*.rs") "src/lib.rs"]})\n
+in   (n/rust-test {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :run-srcs ["test/input"] :srcs #{(n/glob "src/**/*.rs") "src/lib.rs"}})))
+value true

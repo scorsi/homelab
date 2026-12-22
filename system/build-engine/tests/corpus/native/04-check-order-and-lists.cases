@@ -1,0 +1,231 @@
+# Check precedence and the flat list vocabulary.
+
+# Map keys in canonical order, and entry checks before schema checks.
+
+case files.canonical-key-kind
+in (def result (n/files {:unknown 0 "srcs" []}))
+error :build/invalid files: a field name is a keyword without namespace, not "srcs"
+at 2:13
+
+case files.canonical-key-name
+in (def result (n/files {:z 0 :a 0}))
+error :build/invalid files: unknown field :a
+at 2:13
+
+case files.unqualified-key-first
+in (def result (n/files {:x/a 0 :z 0}))
+error :build/invalid files: unknown field :z
+at 2:13
+
+case files.unknown-before-schema
+in (def result (n/files {:kind nil :unknown 0}))
+error :build/invalid files: unknown field :unknown
+at 2:13
+
+case c-test/c-link-flags.earlier-entry-before-later-key
+in (def result (n/c-test {:z false :c-link-flags #{"-lm"}}))
+error :build/invalid c-test: field :c-link-flags: a set has no order, write a vector
+at 2:13
+
+case c-test/flags.entry-before-schema
+in (def result (n/c-test {:flags #{"-Wall"}}))
+error :build/invalid c-test: field :flags: a set has no order, write a vector
+at 2:13
+
+# Dependency checks in item order, before checking declaration types and spelling.
+
+case c-test/links.unnamed-before-local-label
+in (def header (n/files {:kind :c-header :role "lib" :srcs ["src/lib.h"]}))\n
+in (def result (n/c-test {:links [header ":name"]}))
+error :build/invalid c-test: field :links: a target value that deftarget has not named cannot be referenced
+at 3:13
+
+case c-test/links.local-label-before-unnamed
+in (def header (n/files {:kind :c-header :role "lib" :srcs ["src/lib.h"]}))\n
+in (def result (n/c-test {:links [":name" header]}))
+error :build/invalid c-test: field :links: a target of this build file is referenced by value
+at 3:13
+
+case c-test/links.set-before-dependency-items
+in (def header (n/files {:kind :c-header :role "lib" :srcs ["src/lib.h"]}))\n
+in (def result (n/c-test {:links #{":name" header}}))
+error :build/invalid c-test: field :links: a set has no order, write a vector
+at 3:13
+
+case c-test/links.entry-before-item-schema
+in (def result (n/c-test {:links [false ":name"]}))
+error :build/invalid c-test: field :links: a target of this build file is referenced by value
+at 2:13
+
+# Schema presence and validation interleaved by field, then items before duplicates.
+
+case files/kind.earlier-missing-before-invalid
+in (def result (n/files {:role "" :srcs []}))
+error :build/invalid files: missing field :kind
+at 2:13
+
+case files/kind.earlier-invalid-before-missing
+in (def result (n/files {:kind :header :srcs []}))
+error :build/invalid files: field :kind: invalid value
+at 2:13
+
+case files/srcs.earlier-invalid-item-before-later-wrong-type
+in (def result (n/files {:kind :c-header :role "headers" :srcs ["../src.h" false]}))
+error :build/invalid files: field :srcs: invalid value
+at 2:13
+
+case files/srcs.earlier-wrong-type-item-before-later-invalid
+in (def result (n/files {:kind :c-header :role "headers" :srcs [false "../src.h"]}))
+error :build/invalid files: field :srcs: wrong type
+at 2:13
+
+case files/srcs.invalid-item-before-duplicate
+in (def result (n/files {:kind :c-header :role "headers" :srcs ["a.h" "a.h" "../src.h"]}))
+error :build/invalid files: field :srcs: invalid value
+at 2:13
+
+case c-test/flags.invalid-item-before-duplicate
+in (def result (n/c-test {:c-link-flags [] :flags ["-Wall" "-Wall" "-invalid"] :links [] :srcs []}))
+error :build/invalid c-test: field :flags: invalid value
+at 2:13
+
+# Vectors, lists from concat, and flat items.
+
+case c-test/flags.vector-and-concat
+in (def result (= (n/c-test {:c-link-flags [] :flags ["-Wall" "-O2"] :links [] :srcs ["src/b.c"]})\n
+in   (n/c-test {:c-link-flags [] :flags (concat ["-Wall"] ["-O2"]) :links [] :srcs ["src/b.c"]})))
+value true
+
+case c-test/flags.nested
+in (def result (n/c-test {:c-link-flags [] :flags [["-Wall"]] :links [] :srcs ["src/b.c"]}))
+error :build/invalid c-test: field :flags: wrong type
+at 2:13
+
+case files/srcs.empty-list-and-vector
+in (def result (= (n/files {:kind :c-header :role "include" :srcs []})\n
+in   (n/files {:kind :c-header :role "include" :srcs ()})))
+value true
+
+# Other non-declaration kinds are refused as items.
+
+case files/srcs.nil-item
+in (def result (n/files {:kind :c-header :role "include" :srcs [nil]}))
+error :build/invalid files: field :srcs: wrong type
+at 2:13
+
+case files/srcs.integer-item
+in (def result (n/files {:kind :c-header :role "include" :srcs [1]}))
+error :build/invalid files: field :srcs: wrong type
+at 2:13
+
+case files/srcs.ratio-item
+in (def result (n/files {:kind :c-header :role "include" :srcs [1/2]}))
+error :build/invalid files: field :srcs: wrong type
+at 2:13
+
+case files/srcs.double-item
+in (def result (n/files {:kind :c-header :role "include" :srcs [1.5]}))
+error :build/invalid files: field :srcs: wrong type
+at 2:13
+
+case files/srcs.symbol-item
+in (def result (n/files {:kind :c-header :role "include" :srcs ['hello]}))
+error :build/invalid files: field :srcs: wrong type
+at 2:13
+
+case files/srcs.qualified-keyword-item
+in (def result (n/files {:kind :c-header :role "include" :srcs [:other/path]}))
+error :build/invalid files: field :srcs: wrong type
+at 2:13
+
+case files/srcs.keyword-item
+in (def result (n/files {:kind :c-header :role "include" :srcs [:path]}))
+error :build/invalid files: field :srcs: wrong type
+at 2:13
+
+case files/srcs.map-item
+in (def result (n/files {:kind :c-header :role "include" :srcs [{}]}))
+error :build/invalid files: field :srcs: wrong type
+at 2:13
+
+case files/srcs.function-item
+in (def result (n/files {:kind :c-header :role "include" :srcs [(fn* [] nil)]}))
+error :build/invalid files: field :srcs: wrong type
+at 2:13
+
+case files/srcs.error-item
+in (def result (n/files {:kind :c-header :role "include" :srcs [(ex-info "boom" {})]}))
+error :build/invalid files: field :srcs: wrong type
+at 2:13
+
+case files/srcs.list-item
+in (def result (n/files {:kind :c-header :role "include" :srcs [(list "src.h")]}))
+error :build/invalid files: field :srcs: wrong type
+at 2:13
+
+case files/srcs.set-item
+in (def result (n/files {:kind :c-header :role "include" :srcs [#{"src.h"}]}))
+error :build/invalid files: field :srcs: wrong type
+at 2:13
+
+case files/srcs.target-item
+in (def header (n/files {:kind :c-header :role "lib" :srcs ["src/lib.h"]}))\n
+in (def result (n/files {:kind :c-header :role "include" :srcs [(n/target "lib" header)]}))
+error :build/invalid files: field :srcs: wrong type
+at 3:13
+
+case files/kind.symbol-instead-of-keyword
+in (def result (n/files {:kind 'c-header :role "include" :srcs ["src/b.h"]}))
+error :build/invalid files: field :kind: wrong type
+at 2:13
+
+case files/kind.qualified-keyword
+in (def result (n/files {:kind :other/c-header :role "include" :srcs ["src/b.h"]}))
+error :build/invalid files: field :kind: wrong type
+at 2:13
+
+case files/role.glob-as-item
+in (def result (n/files {:kind :c-header :role [(n/glob "*.h")] :srcs ["src/b.h"]}))
+error :build/invalid files: field :role: a glob is only valid in a list of sources
+at 2:13
+
+# Normalized labels and sources.
+
+case c-test/links.normalized-target-label
+in (def header (n/files {:kind :c-header :role "lib" :srcs ["src/lib.h"]}))\n
+in (def other-header (n/files {:kind :c-header :role "other" :srcs []}))\n
+in (def result (= (n/c-test {:c-link-flags [] :flags [] :links [(n/target "lib" header)] :srcs ["src/b.c"]})\n
+in   (n/c-test {:c-link-flags [] :flags [] :links [(n/target "lib" other-header)] :srcs ["src/b.c"]})))
+value true
+
+case c-test/links.qualified-label-distinct
+in (def header (n/files {:kind :c-header :role "lib" :srcs ["src/lib.h"]}))\n
+in (def result (= (n/c-test {:c-link-flags [] :flags [] :links [(n/target "lib" header)] :srcs ["src/b.c"]})\n
+in   (n/c-test {:c-link-flags [] :flags [] :links ["case:lib"] :srcs ["src/b.c"]})))
+value false
+
+case c-test/links.distinct-target-names
+in (def header (n/files {:kind :c-header :role "lib" :srcs ["src/lib.h"]}))\n
+in (def result (= (n/c-test {:c-link-flags [] :flags [] :links [(n/target "one" header)] :srcs ["src/b.c"]})\n
+in   (n/c-test {:c-link-flags [] :flags [] :links [(n/target "two" header)] :srcs ["src/b.c"]})))
+value false
+
+case c-test/links.duplicate-target-label
+in (def header (n/files {:kind :c-header :role "lib" :srcs ["src/lib.h"]}))\n
+in (def other-header (n/files {:kind :c-header :role "other" :srcs []}))\n
+in (def result (n/c-test {:c-link-flags [] :flags [] :links [(n/target "lib" header) (n/target "lib" other-header)] :srcs ["src/b.c"]}))
+error :build/invalid c-test: field :links: duplicate item
+at 4:13
+
+case rust-library/srcs.path-and-glob-distinct
+in (def result (n/rust-library {:cfgs ["mode=\\"fast\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/*.rs" (n/glob "src/*.rs")]}))
+value #<build/target rust-library>
+
+case rust-library/cfgs.reserved-setting
+in (def result (n/rust-library {:cfgs ["feature=\\"test\\""] :crate "crate_1" :edition "2024" :features ["z+1"] :flags [] :links [] :optimize "2" :root "src/lib.rs" :srcs ["src/lib.rs"]}))
+error :build/invalid rust-library: field :cfgs: invalid value
+at 2:13
+
+case files.unregistered-native
+in (def result (n/not-registered))
+refused 2:14 unresolved symbol: n/not-registered

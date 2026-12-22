@@ -1,0 +1,130 @@
+# Pattern grammar and the opaque glob value.
+
+case glob.arity-zero
+in (def result (n/glob))
+error :arity wrong number of arguments (0) passed to glob
+at 2:13
+
+case glob.arity-two
+in (def result (n/glob nil false))
+error :arity wrong number of arguments (2) passed to glob
+at 2:13
+
+case glob.not-string
+in (def result (n/glob :src))
+error :type glob: argument 1: expected a string, got keyword
+at 2:13
+
+case glob.path
+in (def result (n/glob "src/main.ml"))
+value #<build/glob src/main.ml>
+
+case glob.star
+in (def result (n/glob "src/test*.ml"))
+value #<build/glob src/test*.ml>
+
+case glob.star-component
+in (def result (n/glob "src/*/main.ml"))
+value #<build/glob src/*/main.ml>
+
+case glob.double-star
+in (def result (n/glob "src/**/main.ml"))
+value #<build/glob src/**/main.ml>
+
+case glob.bare-double-star
+in (def result (n/glob "**"))
+value #<build/glob **>
+
+case glob.utf8
+in (def result (n/glob "données/*.ml"))
+value #<build/glob données/*.ml>
+
+case glob.absolute
+in (def result (n/glob "/src/*.ml"))
+error :build/invalid glob: invalid pattern /src/*.ml
+at 2:13
+
+case glob.empty-component
+in (def result (n/glob "src//*.ml"))
+error :build/invalid glob: invalid pattern src//*.ml
+at 2:13
+
+case glob.trailing-slash
+in (def result (n/glob "src/"))
+error :build/invalid glob: invalid pattern src/
+at 2:13
+
+case glob.dot
+in (def result (n/glob "src/./*.ml"))
+error :build/invalid glob: invalid pattern src/./*.ml
+at 2:13
+
+case glob.dot-dot
+in (def result (n/glob "src/../*.ml"))
+error :build/invalid glob: invalid pattern src/../*.ml
+at 2:13
+
+case glob.question-mark
+in (def result (n/glob "src/?.ml"))
+error :build/invalid glob: invalid pattern src/?.ml
+at 2:13
+
+case glob.bracket
+in (def result (n/glob "src/[ab].ml"))
+error :build/invalid glob: invalid pattern src/[ab].ml
+at 2:13
+
+case glob.brace
+in (def result (n/glob "src/{a,b}.ml"))
+error :build/invalid glob: invalid pattern src/{a,b}.ml
+at 2:13
+
+case glob.double-star-prefix
+in (def result (n/glob "src/**x"))
+error :build/invalid glob: invalid pattern src/**x
+at 2:13
+
+case glob.double-star-suffix
+in (def result (n/glob "src/x**"))
+error :build/invalid glob: invalid pattern src/x**
+at 2:13
+
+case glob.double-star-middle
+in (def result (n/glob "src/x**y"))
+error :build/invalid glob: invalid pattern src/x**y
+at 2:13
+
+case glob.triple-star
+in (def result (n/glob "src/***"))
+error :build/invalid glob: invalid pattern src/***
+at 2:13
+
+case glob.empty
+in (def result (try (n/glob "") (catch :build/invalid e [(ex-message e) (ex-location e)])))
+value ["glob: invalid pattern " ["native-test" 2 18]]
+
+case glob.nul
+in (def result (try (n/glob "src/\\u0000.ml") (catch :build/invalid e [(ex-message e) (ex-location e)])))
+value ["glob: invalid pattern src/\u0000.ml" ["native-test" 2 18]]
+
+case glob.type
+in (def result (type (n/glob "**")))
+value :build/glob
+
+case glob.equality
+in (def result [(= (n/glob "**") (n/glob "**")) (= (n/glob "**") (n/glob "*")) (= (n/glob "**") "**")])
+value [true false false]
+
+case glob.order
+in (def result (hash-set (n/glob "é*") (n/glob "z*") (n/glob "a/**/b") (n/glob "*")))
+value #{#<build/glob *> #<build/glob a/**/b> #<build/glob z*> #<build/glob é*>}
+
+case glob.count
+in (def result (count (n/glob "**")))
+error :type count: argument 1: expected a collection or a string, got build/glob
+at 2:13
+
+case glob.first
+in (def result (first (n/glob "**")))
+error :type first: argument 1: expected a sequence, got build/glob
+at 2:13
