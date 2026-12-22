@@ -271,6 +271,52 @@ yet, so no criterion is complete. Interface versions were dropped by the owner (
   cold build exited 0 (42 executed): `sexp-lang:kernel` 2,525 cases, `sexp-lang:modules` 416,
   `sexp-lang:eval` 1,782, no failure; the three other targets unchanged.
 
+### Steps 6 and 7 — standard library, test hosts, description and second host (`main` `a2fe404`)
+
+Evidence gathered by the orchestrating agent on `shosai` (NixOS 26.05, Linux 6.18.66 x86_64), with
+the engine and OCaml launcher of the bootstrap. The owner has not reviewed it.
+
+- Code that exists: `modules/{core,test,string,set,walk}.sexp` (the library, written in the
+  language; `sexp-lang.core` over the kernel alone), `src/sexp_describe`.
+- Tests that exist: `tests/modules/*-test.sexp` (six namespaces, written from the specification
+  by a model of another vendor than the library's author, without reading it), the test host
+  `tests/lang_test.ml`, `tests/core_order_test.ml`, and the second host `tests/host_test.ml`
+  (written from `sexp_describe.mli` alone).
+- Criterion 1: from `git archive a2fe404` in an empty directory, with a new store and an absent
+  index, `hlab-build build … --product sexp-lang` exited 0 with 61 actions executed and 15 hits;
+  a second run made 76 hits and identical outputs. Fourteen test targets, no failure:
+  `lang-core` 138 tests, `lang-kernel` 40, `lang-string` 18, `lang-test` 10, `lang-set` 8,
+  `lang-walk` 7, `core-order` 12 checks, `host` 32 checks, `kernel` 2,525 cases, `modules` 418,
+  `eval` 1,783, and `numbers`, `values`, `reader` unchanged.
+- Criterion 2, in that workspace: editing the docstring of `union` in `modules/set.sexp`
+  executed one action, the run of `lang-set` (75 hits); editing the docstring of the macro `when`
+  in `modules/core.sexp` executed seven runs (`core-order`, `host`, `lang-core`, `lang-set`,
+  `lang-string`, `lang-test`, `lang-walk`) and no compilation, `lang-kernel` hit; appending a
+  comment to `src/sexp_printer.ml` executed the library's `discover` and the compilation of that
+  file, and everything after it hit, its outputs being unchanged.
+- Criterion 3: `lang-kernel` passes with only its own file among its run sources;
+  `core-order` refuses, on in-memory sources, a `def` without a value in a source form and in an
+  expansion, a name used before its definition, a second definition and the definition of a
+  kernel name, and passes on `modules/core.sexp`.
+- Criterion 9: `strace -f -e trace=%file,%process,%network` of the test host built from
+  `a2fe404`, run in the project directory (221 tests, exit 0): one `execve`, its own; no socket;
+  besides the dynamic loader's lookups, the files opened are `tests/modules`, its six test files
+  and the library modules each evaluation loads.
+- Criterion 11: `host` registers `host-test.journal` and a capability; 13 checks cover its use,
+  its revocation (`capability NAME is revoked`, caught as `:capability`) and that neither a
+  definition nor an expansion can hold it.
+- Criterion 14: `host` compares the descriptions of `sexp-lang.kernel`, `host-test.journal`,
+  `sexp-lang.core` and an in-memory module with the registered interfaces and
+  `Sexp_eval.definitions` (18 checks). Time to load `sexp-lang.core`, median of 101 loads in
+  fresh evaluations, read from the `host` run of the cold build: 4.8 ms.
+- Review: a model of another vendor, which wrote none of it, reproduced defects at `d89d930`.
+  Fixed with cases: an alias equal to a namespace name redirected the qualified names of
+  expansions (`main` `a9bfcb5`: full names win, such an alias is refused); the
+  order check missed a declaration made by a macro; `loop` bound patterns out of order; the
+  threading macros kept their last step out of tail position; a `range` whose step does not
+  advance; `is` on a non-orderable head; wrong kinds accepted. A native called in tail position
+  now keeps its caller's frame in traces.
+
 ## Divergences
 
 - 2026-12-22, decided by the owner: native interfaces carry no version. SEXP-LANG-ADR-0002 and
@@ -281,11 +327,24 @@ yet, so no criterion is complete. Interface versions were dropped by the owner (
 - 2026-12-22, decided by the owner: syntax-quote is a special form of the kernel, where
   SEXP-LANG-ADR-0002 said it expands to kernel operations; the ADR was revised in place (`adr`
   `bc13b82`).
+- 2026-12-22, decided by the owner: a namespace starts with its product's name and lives under
+  `modules/` (`sexp-lang.core` is `modules/core.sexp`), where HOMELAB-ADR-0003 said the project's
+  name and directory; the ADR was revised in place. Step 6 had first placed the library under
+  `lib/sexp-lang/`, which followed neither.
+- 2026-12-22, decided by the owner: `sexp-lang.string` names its reversal `reverse-string` and
+  has no `index-of`, since a module never defines a name it refers implicitly.
 
 ## Known limitations
 
 - Two interpreters coexist until M0005: version 3 for build files, the new language for its tests.
 - Library code is interpreted on each evaluation; no analysis cache yet.
+- `find` and `select-keys` return the key as given, not the one stored; `distinct`, `frequencies`
+  and `group-by` need orderable items; several library functions name the underlying native in
+  their `:type` errors.
+- `sexp-lang.walk` and wide macro forms use depth in proportion to nesting or operand count;
+  `sexp-lang.string/split` and the kernel's `index-of` are quadratic on long repeated prefixes.
+- Near the memory limit the budget forces a full collection at each check, which slows large
+  constructions.
 
 ## Unblocks
 
