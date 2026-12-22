@@ -15,7 +15,8 @@ reference-revision:
 ## Goal
 
 The build engine is the first real host of the common language. Every build file declares its
-targets with `deftarget` and the conventions of `system/build-lang`; the version 3 interpreter is
+targets with `deftarget` and the build vocabulary of the `build.*` namespaces;
+the version 3 interpreter is
 gone. From a clean checkout, the bootstrap seed evaluates the new files and the engine rebuilds
 itself. Independent comparisons show that the migration changed no normalized declaration and only
 the action keys whose inputs changed, and `affected` compares a revision with its predecessor
@@ -36,12 +37,14 @@ In:
 - `system/build-engine`, the build host: a versioned native interface whose rule functions come
   from registered schemas, with conformance tests; target values, `deftarget` collection, export
   metadata and references by value; the monorepo resolver (projects from each `(ns build …)`
-  attribute map, `PROJECT.a.b` mapped to `a/b.sexp`, visibility, HOMELAB-ADR-0010 checks);
+  attribute map, `PRODUCT.a.b` mapped to `modules/a/b.sexp` in one project of the product,
+  visibility, HOMELAB-ADR-0010 checks);
   namespace files under watch coverage; the declaration schema and bundle codec, moved from
   `build-lang`; the resolved-graph summary and its comparison.
-- `system/build-lang`, refocused on the build vocabulary as library namespaces:
-  `build-lang.core` (`deftarget`, policies), `build-lang.rust`, `build-lang.ocaml`, `build-lang.c`,
-  `build-lang.files`.
+- The build vocabulary as library namespaces, each under `modules/` of the project it describes:
+  `build.core` (`deftarget`, policies) and `build.files` in `system/build-engine`; `build.rust`,
+  `build.ocaml` and `build.c` in `system/build-rules-rust`, `-ocaml` and `-c`.
+  `system/build-lang` is deleted with the version 3 interpreter.
 - `hlab-build` links `foundation/sexp-lang`; the version 3 reader, evaluator and tests are deleted;
   the bootstrap seed step lists the new modules.
 - Conversion of the 7 build files, the 16 `*.sexp.in` fixtures, `duplicate.sexp` and the build
@@ -74,11 +77,12 @@ Details within BUILD-ADR-0001 and HOMELAB-ADR-0010.
 1. Record the baseline with existing commands: the bundle from `hlab-build evaluate`, the plans from
    `hlab-build plan --emit-actions` for `--product build` and the store's targets at a fixed
    scratch path, and the affected sets of the handoff replay's edits.
-2. Implement the build host, `deftarget`, the resolver and `build-lang` beside version 3.
+2. Implement the build host, `deftarget`, the resolver and the `build.*` namespaces beside
+   version 3.
 3. Switch in one change: convert every file without factoring, delete the version 3 code, read the
    catalog through the data profile, update the seed step.
 4. Compare with the baseline (criteria 2 and 3).
-5. Factor the build files through `build-lang`; compare again (criterion 4).
+5. Factor the build files through the `build.*` namespaces; compare again (criterion 4).
 6. Add the summary, its comparison, `describe` and the remaining cases.
 
 ## Acceptance criteria
@@ -93,7 +97,7 @@ Details within BUILD-ADR-0001 and HOMELAB-ADR-0010.
    the new revision, a decoder independent of the engine shows that every key that differs belongs
    to an action with a changed input or consumed output; the store's keys are all unchanged.
 4. **Factoring**, at unchanged engine sources: summaries and every action key equal those of step 3.
-   Values shared by targets of different build files are written once, in `build-lang`.
+   Values shared by targets of different build files are written once, in a `build.*` namespace.
 5. **Targets**: two targets with equal fields keep distinct labels; referencing a target value not
    named by `deftarget` is refused; an `:export` value other than `:product` or `:public` is refused.
 6. **Transitive change**: editing a field of a convention reached through two requires changes
@@ -102,7 +106,7 @@ Details within BUILD-ADR-0001 and HOMELAB-ADR-0010.
 7. **Host recompilation**: editing a Rust convention executes no action of `build-cli:hlab-build`;
    editing an OCaml convention used by the engine's libraries executes exactly their dependent
    subgraph, `build-cli:hlab-build` included.
-8. **Declaration files**: `foundation/content-addressed-store/build.sexp` requires `build-lang.rust`;
+8. **Declaration files**: `foundation/content-addressed-store/build.sexp` requires `build.rust`;
    a system build file that requires an infrastructure namespace, a hidden namespace or an
    unexported name is refused before any action; an import cycle and an artifact cycle are each
    refused by their own check.

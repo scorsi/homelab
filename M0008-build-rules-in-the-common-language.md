@@ -23,7 +23,7 @@ then run; they build and test the static launcher that M0009 puts into relocatab
 
 - **The language makes possible**: rule definitions (schema as data, toolchain name, input
   selection, promised exports, checks and a recipe that returns stages of actions) in
-  `build-lang` namespaces.
+  `build.*` namespaces.
 - **The product verifies**: actions from a language rule are closed, keyed and validated like any
   other; a change to a rule's code reruns exactly the actions it changes.
 - **Still deferred**: porting the existing Rust, OCaml and C backends, which stay in OCaml.
@@ -36,8 +36,9 @@ In:
   recipe and discovery continuations with resolved sources, dependency artifacts and the platform as
   values, under limits and with no capability, and turns the returned stages into actions through
   the existing validation.
-- `build-lang.zig`: `zig-executable` and `zig-test`, with the `zig` toolchain added to the catalog
-  as data, using the already pinned Zig and private caches in each action.
+- `build.zig`, in a new rules project made of modules only (proposed
+  `system/build-rules-zig`): `zig-executable` and `zig-test`, with the `zig` toolchain added to
+  the catalog as data, using the already pinned Zig and private caches in each action.
 - The launcher (proposed `system/build-launcher`): static and libc-free; it resolves its own file
   without `/bin/sh` or `/proc`, through symbolic links, clears the loader's variables and starts the
   bundled loader with today's arguments. Built and tested here, used in M0009.
@@ -68,7 +69,7 @@ Proposals for that BUILD ADR.
 
 ## Acceptance criteria
 
-1. The launcher and its Zig tests build through `build-lang.zig` with no OCaml change to any rule
+1. The launcher and its Zig tests build through `build.zig` with no OCaml change to any rule
    backend after the rule host exists; the test runs as an action separate from its compilation, and
    a failing run leaves the compilation reusable.
 2. A recipe that returns an unknown program, an undeclared output, an unresolved mount or a step
