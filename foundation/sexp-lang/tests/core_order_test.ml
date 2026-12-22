@@ -4,8 +4,8 @@
 
    The language itself refuses a second definition of a name, and the use of a
    name before its definition unless the name was declared ahead. So the module
-   must declare no name, state [{:sexp-lang/core false}] and load over the
-   kernel alone.
+   must declare no name, in its source or in its expansions, state
+   [{:sexp-lang/core false}] and load over the kernel alone.
 
    Run from the project directory: [core_order_test [CORE_FILE]], the file
    being [lib/sexp-lang/core.sexp] unless given. Each rule is also checked
@@ -97,6 +97,80 @@ let load ~source bytes =
   | E.Analysis_refusal r -> Error (r.E.message ^ " at " ^ place r.E.location)
   | E.Load_refusal r -> Error (r.E.message ^ at r.E.location)
 
+(* ---- the declarations that expansions make *)
+
+(* A macro may declare a name, which the source does not show. So the forms of
+   the module are also evaluated one by one, and their expansions examined.
+
+   [Sexp_eval.load] gives no expansion. The forms are evaluated in the root
+   namespace of an evaluation, named [sexp-lang.core], into which every native
+   of the kernel is referred: they see the names that they see as a module
+   without [sexp-lang.core]. The [ns] form, which the root namespace refuses and
+   which evaluates nothing, is left out.
+
+   Two nets: a [def] without a value in an expansion, at the top level or in
+   nested [do]; and, after each top-level form, a definition of the namespace
+   that has no value. *)
+
+let module_evaluation () =
+  let resolver =
+    { E.find = (fun _ -> Error "no module is known");
+      visible = (fun ~requirer:_ ~required:_ -> Ok ()) } in
+  let host = { E.resolver; interfaces = [ Sexp_kernel.interface ] } in
+  let evaluation = E.create (budget ()) ~namespace:core_name host in
+  let kernel = Sexp_kernel.interface.E.namespace in
+  let nowhere = { V.source = kernel; line = 1; column = 1 } in
+  List.iter
+    (fun (native : E.native_definition) ->
+      let symbol = { V.namespace = Some kernel; name = native.E.name } in
+      let value = E.eval evaluation (nowhere, V.Symbol (symbol, V.no_annotation)) in
+      E.refer evaluation ~namespace:kernel native.E.name value)
+    Sexp_kernel.interface.E.natives;
+  evaluation
+
+(* What the expansions of [top] declare, each a message and the place of the
+   top-level form, then why the evaluation stopped before the end, if it did. *)
+let expanded_declarations top =
+  let body =
+    match top with
+    | (_, V.List (V.Symbol ({ V.namespace = None; name = "ns" }, _) :: _, _)) :: rest -> rest
+    | _ -> top in
+  let evaluation = module_evaluation () in
+  (* The names already found without a value after a form. *)
+  let undefined = Hashtbl.create 8 in
+  let rec go found = function
+    | [] -> List.rev found, None
+    | (location, form) :: rest ->
+      let stopped reason = List.rev found, Some (reason, location) in
+      (match E.eval_expanded evaluation (location, form) with
+       | exception E.Refused r -> stopped r.E.message
+       | exception E.Raised e -> stopped e.V.message
+       | exception x -> stopped (Printexc.to_string x)
+       | expansion, _ ->
+         let found =
+           List.fold_left
+             (fun found (message, _) -> ("expansion: " ^ message, location) :: found)
+             found (declarations [ location, expansion ]) in
+         let found =
+           List.fold_left
+             (fun found (d : E.definition) ->
+               if Option.is_some d.E.value || Hashtbl.mem undefined d.E.name then found
+               else begin
+                 Hashtbl.add undefined d.E.name ();
+                 (d.E.name ^ " has no value after the form", location) :: found
+               end)
+             found (E.definitions evaluation ~namespace:core_name) in
+         go found rest) in
+  go [] body
+
+let expansion_findings top =
+  let found, stopped = expanded_declarations top in
+  let line (message, location) = message ^ " at " ^ place location in
+  List.map line found
+  @ match stopped with
+    | None -> []
+    | Some (reason, location) -> [ line ("evaluation stopped: " ^ reason, location) ]
+
 (* ---- reporting *)
 
 let checks = ref 0
@@ -133,6 +207,14 @@ let flags name body expected =
     else Error [ Printf.sprintf "expected [%s], found [%s]"
                    (String.concat "; " expected) (String.concat "; " found) ])
 
+(* The expansions of [body] give exactly the findings [expected]. *)
+let flags_expanded name body expected =
+  check name (fun () ->
+    let found = expansion_findings (forms ~source:memory_source (header_line ^ body)) in
+    if found = expected then Ok (String.concat "; " found)
+    else Error [ Printf.sprintf "expected [%s], found [%s]"
+                   (String.concat "; " expected) (String.concat "; " found) ])
+
 (* The load of [body] is refused with [expected]. *)
 let refuses name body expected =
   check name (fun () ->
@@ -149,6 +231,13 @@ let self_checks () =
   flags "flags a call of declare" "(declare x y)\n"
     [ "declare declares x without a value at memory:2:1";
       "declare declares y without a value at memory:2:1" ];
+  flags_expanded "flags a declaration made by a macro"
+    "(def ^:macro ahead (fn* [] '(def x)))\n(ahead)\n(def f (fn* [] x))\n(def x 1)\n"
+    [ "expansion: def declares x without a value at memory:3:1";
+      "x has no value after the form at memory:3:1" ];
+  flags_expanded "flags a declaration that a macro defines within one form"
+    "(def ^:macro whole (fn* [] '(do (def x) (def f (fn* [] x)) (def x 1))))\n(whole)\n"
+    [ "expansion: def declares x without a value at memory:3:1" ];
   refuses "refuses a name used before its definition"
     "(def f (fn* [] (later)))\n(def later (fn* [] nil))\n"
     "unresolved symbol: later at memory:2:17";
@@ -174,6 +263,10 @@ let () =
        match declarations (forms ~source:path bytes) with
        | [] -> Ok ""
        | found -> Error (List.map (fun (message, l) -> message ^ " at " ^ place l) found));
+     check "declares no name in its expansions" (fun () ->
+       match expansion_findings (forms ~source:path bytes) with
+       | [] -> Ok ""
+       | found -> Error found);
      check "states that it does not use itself" (fun () ->
        match header (forms ~source:path bytes) with Ok () -> Ok "" | Error reason -> Error [ reason ]);
      check "loads over the kernel alone" (fun () ->
