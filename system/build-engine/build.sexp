@@ -59,3 +59,19 @@
                   "hlab_cas_hash_file" "hlab_cas_put_file" "hlab_cas_contains"
                   "hlab_cas_materialize_blob" "hlab_cas_error_free" "hlab_cas_blake3")
   #:run-srcs '())
+
+(ocaml-test "host"
+  #:executable 'restorable
+  #:srcs '("tests/host_test.ml")
+  #:c-stubs '()
+  #:c-flags '()
+  #:flags '()
+  #:links '("sexp-lang:library" "build-lang:library" ":library" "build-rules-rust:library"
+            "build-rules-ocaml:library" "build-rules-c:library" "content-addressed-store:archive")
+  #:stdlib-libraries '("unix")
+  #:c-link-flags '("-lunwind" "-lutil" "-lrt" "-pthread" "-lm" "-ldl")
+  #:wrap-symbols '()
+  #:run-srcs (list "build.sexp" "tests/fixtures/ocaml-discovery.sexp.in"
+                   "tests/vectors/workspace/foundation/vectors/build.sexp.in"
+                   (glob "modules/*.sexp") (glob "tests/converted/**")
+                   (glob "tests/repository-inputs/**")))
