@@ -1,0 +1,14 @@
+(build-language 3)
+(project "staged" #:product "staged")
+
+(rust-test "check"
+  #:edition "2024"
+  #:features '()
+  #:cfgs '()
+  #:optimize "0"
+  #:crate "staged"
+  #:flags '()
+  #:root "test.rs"
+  #:srcs (list "test.rs" "compile-only.txt")
+  #:run-srcs (list "runtime.txt")
+  #:links '())

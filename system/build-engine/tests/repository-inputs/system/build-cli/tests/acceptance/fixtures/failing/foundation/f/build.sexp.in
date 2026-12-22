@@ -1,0 +1,36 @@
+(build-language 3)
+(project "f" #:product "f")
+
+(rust-staticlib "bad"
+  #:edition "2024"
+  #:features '()
+  #:cfgs '()
+  #:optimize "2"
+  #:crate "f_bad"
+  #:flags '()
+  #:root "bad.rs"
+  #:srcs (list "bad.rs")
+  #:links '())
+
+(rust-binary "app"
+  #:edition "2024"
+  #:features '()
+  #:cfgs '()
+  #:optimize "2"
+  #:crate "f_app"
+  #:flags '()
+  #:root "main.rs"
+  #:srcs (list "main.rs")
+  #:links '(":bad")
+  #:output "app")
+
+(rust-staticlib "good"
+  #:edition "2024"
+  #:features '()
+  #:cfgs '()
+  #:optimize "2"
+  #:crate "f_good"
+  #:flags '()
+  #:root "good.rs"
+  #:srcs (list "good.rs")
+  #:links '())

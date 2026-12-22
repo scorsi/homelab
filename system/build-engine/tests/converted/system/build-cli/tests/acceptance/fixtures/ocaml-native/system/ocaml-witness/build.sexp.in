@@ -1,0 +1,37 @@
+(ns build
+  {:project "ocaml-witness" :product "ocaml-witness"}
+  (:require [build.core :refer [deftarget glob]]
+            [build.ocaml :refer [ocaml-library ocaml-binary ocaml-test]]))
+
+(def c-runtime-flags ["-lunwind" "-lutil" "-lrt" "-pthread" "-lm" "-ldl"])
+
+(deftarget support
+  (ocaml-library
+    {:c-stubs [] :c-flags []
+     :archive "support" :srcs ["types.ml"] :links [] :flags [] :stdlib-libraries []}))
+(deftarget clock
+  (ocaml-library
+    {:c-stubs [] :c-flags []
+     :archive "clock" :srcs [(glob "clock.ml") (glob "clock.mli")] :links [support] :flags []
+     :stdlib-libraries ["unix"]}))
+(deftarget bridge
+  (ocaml-library
+    {:archive "bridge" :srcs ["bridge.ml"] :flags [] :stdlib-libraries []
+     :c-stubs [(glob "stub*.c")] :c-flags ["-O2" "-g0" "-Wall" "-Wextra" "-Werror"]
+     :links [clock "content-addressed-store:header"]}))
+
+; A vector of target values is defined after them.
+(def native-links [support clock bridge "content-addressed-store:archive"])
+
+(deftarget program
+  (ocaml-binary
+    {:output "witness" :distribution :none
+     :srcs ["program.ml"] :links native-links :flags []
+     :stdlib-libraries ["unix"] :c-link-flags c-runtime-flags}))
+(deftarget test
+  (ocaml-test
+    {:c-stubs [] :c-flags []
+     :executable :internal
+     :wrap-symbols ["hlab_cas_abi_version"]
+     :run-srcs ["expected.txt"] :srcs ["witness_test.ml"] :links native-links :flags []
+     :stdlib-libraries ["unix"] :c-link-flags c-runtime-flags}))

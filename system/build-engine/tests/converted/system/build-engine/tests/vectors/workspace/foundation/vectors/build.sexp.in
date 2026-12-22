@@ -1,0 +1,67 @@
+(ns build
+  {:project "vectors" :product "vectors"}
+  (:require [build.core :refer [deftarget glob]]
+            [build.rust :refer [rust-library rust-staticlib rust-binary rust-test]]))
+; Known-answer vectors for the action encoding. Keep in sync with expected.tsv.
+
+(deftarget lib
+  (rust-library
+    {:edition "2024"
+     :features []
+     :cfgs []
+     :optimize "2"
+     :crate "vec_lib"
+     :flags ["-Cdebuginfo=0"]
+     :root "lib.rs"
+     :srcs ["lib.rs"]
+     :links []}))
+
+(deftarget stat
+  (rust-staticlib
+    {:edition "2024"
+     :features []
+     :cfgs []
+     :optimize "s"
+     :crate "vec_stat"
+     :flags ["-Cpanic=abort" "-Ccodegen-units=1"]
+     :root "stat.rs"
+     :srcs [(glob "stat*.rs") (glob "data/**")]
+     :links [lib]}))
+
+(deftarget native
+  (rust-staticlib
+    {:edition "2024"
+     :features []
+     :cfgs []
+     :optimize "0"
+     :crate "vec_z_native"
+     :flags []
+     :root "stat.rs"
+     :srcs ["stat.rs"]
+     :links []}))
+
+(deftarget app
+  (rust-binary
+    {:edition "2024"
+     :features []
+     :cfgs []
+     :optimize "0"
+     :crate "vec_app"
+     :flags []
+     :root "main.rs"
+     :srcs [(glob "*.rs") "tool.sh"]
+     :links ["vectors:stat" lib native]
+     :output "app"}))
+
+(deftarget check
+  (rust-test
+    {:edition "2021"
+     :features []
+     :cfgs []
+     :optimize "1"
+     :crate "vec_check"
+     :flags ["-Cdebug-assertions=on"]
+     :root "main.rs"
+     :srcs [(glob "**/*.rs")]
+     :run-srcs ["data/b.txt"]
+     :links [lib]}))

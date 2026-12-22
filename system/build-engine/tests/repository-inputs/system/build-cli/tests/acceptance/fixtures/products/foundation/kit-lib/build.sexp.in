@@ -1,0 +1,14 @@
+(build-language 3)
+(project "kit-lib" #:product "kit")
+(export #:target ":core" #:visibility 'public)
+(export #:target ":sibling" #:visibility 'product)
+
+(define (library name crate src links)
+  (rust-library name #:edition "2024" #:optimize "0"
+    #:crate crate #:flags '() #:features '() #:cfgs '()
+    #:root src #:srcs (list src) #:links links))
+
+(library "core" "kit_api" "core.rs" '())
+(library "alternate" "kit_api" "alternate.rs" '())
+(library "sibling" "kit_shared" "sibling.rs" '())
+(library "secret" "kit_secret" "secret.rs" '())

@@ -1,0 +1,22 @@
+(build-language 3)
+(project "ocaml-witness" #:product "ocaml-witness")
+
+(define c-runtime-flags '("-lunwind" "-lutil" "-lrt" "-pthread" "-lm" "-ldl"))
+(define native-links '(":support" ":clock" ":bridge" "content-addressed-store:archive"))
+
+(ocaml-library "support" #:c-stubs '() #:c-flags '()
+  #:archive "support" #:srcs '("types.ml") #:links '() #:flags '() #:stdlib-libraries '())
+(ocaml-library "clock" #:c-stubs '() #:c-flags '()
+  #:archive "clock" #:srcs (list (glob "clock.ml") (glob "clock.mli")) #:links '(":support") #:flags '() #:stdlib-libraries '("unix"))
+(ocaml-library "bridge" #:archive "bridge" #:srcs '("bridge.ml") #:flags '() #:stdlib-libraries '()
+  #:c-stubs (list (glob "stub*.c")) #:c-flags '("-O2" "-g0" "-Wall" "-Wextra" "-Werror")
+  #:links '(":clock" "content-addressed-store:header"))
+
+(ocaml-binary "program" #:output "witness" #:distribution 'none
+  #:srcs '("program.ml") #:links native-links #:flags '()
+  #:stdlib-libraries '("unix") #:c-link-flags c-runtime-flags)
+(ocaml-test "test" #:c-stubs '() #:c-flags '()
+  #:executable 'internal
+  #:wrap-symbols '("hlab_cas_abi_version")
+  #:run-srcs '("expected.txt") #:srcs '("witness_test.ml") #:links native-links #:flags '()
+  #:stdlib-libraries '("unix") #:c-link-flags c-runtime-flags)

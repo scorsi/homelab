@@ -1,0 +1,11 @@
+(ns build
+  {:project "consumer" :product "consumer"}
+  (:require [build.core :refer [deftarget]]
+            [build.rust :refer [rust-binary]]))
+
+(deftarget app
+  (rust-binary
+    {:edition "2024" :optimize "0" :crate "app"
+     :flags [] :features [] :cfgs []
+     :root "main.rs" :srcs ["main.rs"] :links ["peer:archive" "native:archive"]
+     :output "app"}))

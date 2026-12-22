@@ -1,0 +1,7 @@
+(build-language 3)
+(project "peer" #:product "peer")
+(export #:target ":archive" #:visibility 'public)
+(rust-staticlib "archive"
+  #:edition "2024" #:optimize "0" #:crate "archive_peer"
+  #:flags '() #:features '() #:cfgs '()
+  #:root "lib.rs" #:srcs '("lib.rs") #:links '())

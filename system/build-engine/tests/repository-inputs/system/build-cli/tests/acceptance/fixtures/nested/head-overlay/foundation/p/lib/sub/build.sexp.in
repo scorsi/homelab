@@ -1,0 +1,13 @@
+(build-language 3)
+(project "sub" #:product "sub")
+
+(rust-staticlib "extra"
+  #:edition "2024"
+  #:features '()
+  #:cfgs '()
+  #:optimize "2"
+  #:crate "sub_extra"
+  #:flags '()
+  #:root "extra.rs"
+  #:srcs (list "extra.rs")
+  #:links '())

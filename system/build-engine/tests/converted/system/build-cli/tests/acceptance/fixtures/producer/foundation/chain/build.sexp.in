@@ -1,0 +1,41 @@
+(ns build
+  {:project "chain" :product "chain"}
+  (:require [build.core :refer [deftarget]]
+            [build.rust :refer [rust-staticlib rust-binary]]))
+
+(deftarget gen
+  (rust-staticlib
+    {:edition "2024"
+     :features []
+     :cfgs []
+     :optimize "2"
+     :crate "chain_gen"
+     :flags []
+     :root "gen.rs"
+     :srcs ["gen.rs"]
+     :links []}))
+
+(deftarget app
+  (rust-binary
+    {:edition "2024"
+     :features []
+     :cfgs []
+     :optimize "2"
+     :crate "chain_app"
+     :flags []
+     :root "main.rs"
+     :srcs ["main.rs"]
+     :links [gen]
+     :output "app"}))
+
+(deftarget other
+  (rust-staticlib
+    {:edition "2024"
+     :features []
+     :cfgs []
+     :optimize "2"
+     :crate "chain_other"
+     :flags []
+     :root "other.rs"
+     :srcs ["other.rs"]
+     :links []}))

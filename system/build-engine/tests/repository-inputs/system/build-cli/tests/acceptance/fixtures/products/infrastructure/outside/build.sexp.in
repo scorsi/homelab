@@ -1,0 +1,6 @@
+(build-language 3)
+(project "outside" #:product "outside")
+
+(rust-binary "main" #:edition "2024" #:optimize "0"
+  #:crate "outside" #:flags '() #:features '() #:cfgs '()
+  #:root "main.rs" #:srcs '("main.rs") #:links '("kit-lib:core") #:output "outside")
