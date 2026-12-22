@@ -210,3 +210,164 @@ position: `error evaluation-limit-missing configuration requires both evaluation
   coverage had been lost.
 - `index-kill=STEP:N`: at publication `N`, immediately after `STEP` (`written`, `synced` or
   `renamed`), terminate the process with `SIGKILL`.
+
+## Build files in the common language
+
+This section specifies what the command line gains and changes when the engine evaluates build
+files in the [common language](../../build-engine/docs/build-files.md). The sections above
+describe the binary as it is; where this section differs from them, it replaces them from the
+revision in which the engine stops reading version 3.
+
+| Part | In the binary |
+|---|---|
+| `summarize` | with the version 3 engine, under configuration version 2 |
+| configuration version 3, evaluation diagnostics | from the revision that stops reading version 3 |
+| `affected` on summaries, `describe` | after that revision |
+
+```
+hlab-build summarize --config FILE --workspace DIR [--declarations FILE] --emit FILE
+hlab-build affected  --base-summary FILE --head-summary FILE [--product PRODUCT]
+hlab-build describe  --config FILE --workspace DIR
+```
+
+### Configuration version 3
+
+```
+build-engine-config 3
+eval-time-limit-ms MILLISECONDS
+eval-memory-limit-bytes BYTES
+eval-depth-limit DEPTH
+language-library PATH
+namespace-project ABSOLUTE_PATH
+toolchain-root NAME ABSOLUTE_PATH
+environment NAME VALUE
+```
+
+The line format, `toolchain-root` and `environment` are those of version 2. Every `config` error
+of a line is `FILE: malformed or duplicate line N`, as today.
+
+- `build-engine-config 3` appears exactly once. `build-engine-config 2` is a malformed line: a
+  version 2 file is refused.
+- `eval-depth-limit`: the nesting depth that an evaluation may reach, a decimal number from `1`
+  to `10000`, at most once. The bound is the depth up to which the language guarantees that the
+  host does not fail.
+- The three limits are required by every command that evaluates or reads a first form:
+  `evaluate`, `summarize`, `plan` and `build` without `--declarations`, `affected` on workspaces
+  and `describe`. One that is missing fails the command before any file is read:
+  `error evaluation-limit-missing configuration requires every evaluation limit`. A command that
+  evaluates nothing needs none.
+- `language-library PATH` appears exactly once; `PATH` is the rest of the line. A relative `PATH`
+  is a package path, resolved in each workspace that the command evaluates; an absolute one
+  names a directory outside them. Its absence is the `config` error
+  `FILE: missing language-library`, for every command that reads the configuration. A `PATH`
+  that is neither absolute nor a path is a malformed line.
+- `namespace-project ABSOLUTE_PATH` may appear any number of times; the path is the rest of the
+  line. The same path twice is a duplicate line; a relative path is a malformed line.
+- The engine checks what the two kinds of lines name when it builds the
+  [index](../../build-engine/docs/build-files.md#projects-and-the-index), not when it reads the
+  configuration. A directory inside the workspace named by an absolute path is a project found
+  twice: `duplicate project …`.
+- No line selects a language version, a vocabulary or a rule: the binary registers its rules,
+  and the vocabulary is read from the projects that hold it.
+
+### Evaluation diagnostics
+
+The evaluation codes and their texts are those of the
+[build file reference](../../build-engine/docs/build-files.md#diagnostics). The first line keeps
+the form `error evaluation-CODE PATH:LINE:COLUMN: message` or `error evaluation-CODE PATH:
+message`; lines indented by two spaces follow it and give the chain through calls, expansions
+and requires. `PATH` is absolute and may name a module. A column counts Unicode scalar values, as
+the language counts them, where version 3 counted bytes.
+
+| Code | Change |
+|---|---|
+| `evaluation-analysis`, `evaluation-load`, `evaluation-depth-limit` | new |
+| `evaluation-prohibited` | removed |
+| `evaluation-syntax`, `evaluation-invalid`, `evaluation-runtime`, `evaluation-time-limit`, `evaluation-memory-limit`, `evaluation-limit-missing` | kept |
+
+### `summarize`
+
+`summarize` writes the [graph summary](../../build-engine/docs/formats.md#graph-summary) of the
+workspace to `--emit`, a new file outside the workspace.
+
+- It discovers and evaluates the packages, or reads `--declarations`, resolves inputs and edges
+  and orders the graph as `build` does, then hashes every resolved input without storing it.
+- It reads neither the catalog nor a toolchain root, and uses neither store, index nor scratch.
+  Like `evaluate` and `affected`, it establishes no watch coverage: it describes the files as it
+  read them.
+- Any error leaves no file. A file that exists at `--emit` is a `usage` error.
+
+### `affected` on summaries
+
+`affected --base-summary FILE --head-summary FILE` compares two summaries instead of two
+workspaces. It reads the two files and nothing else, and takes no `--config`.
+
+- `--base-summary` and `--head-summary` come together and exclude `--base`, `--head` and
+  `--config`: any other combination is a `usage` error.
+- The [comparison](../../build-engine/docs/formats.md#graph-summary) gives the report of
+  `affected` on the two workspaces: `affected LABEL`, sorted bytewise.
+- `--product PRODUCT` filters the report to the targets of that product in either summary. A
+  product that neither `projects` list declares is the `graph` error `unknown product PRODUCT`.
+- When either summary has another version than the one this engine writes, the first line of
+  the report is `reason summary-format BASE HEAD`, the two versions in decimal, and every target
+  of both summaries is reported affected, under the same `--product` filter. The exit status is
+  `0`.
+- A file that is not a summary, or a summary of the engine's version that does not decode, is
+  the `graph` error `FILE: MESSAGE`.
+
+`affected --base DIR --head DIR` is unchanged: it evaluates both workspaces under the
+configuration, each with the language library and the modules of its own tree.
+
+### `describe`
+
+`describe` prints what the binary registers and the build vocabulary of the workspace, as
+canonical data of the language, one map on each line of standard output:
+
+1. the description of the native interface, as the language describes an interface
+   (`Sexp_describe.interface`): `{:namespace "build.native" :natives [{:arities [1] :name
+   "c-test"} …]}`;
+2. one map for each registered rule, in bytewise order of rule names;
+3. one map for each namespace of the product `build`, in bytewise order of namespace names, as
+   the language describes a namespace (`Sexp_describe.namespace`): its public definitions with
+   `:name`, `:macro`, `:doc`, `:arglists` and where they are defined.
+
+A rule map:
+
+```
+{:fields [FIELD …] :implementation "rust 1" :rule "rust-library" :toolchain "rust"}
+```
+
+- `:toolchain` is the name of the rule's toolchain, or `nil` for a rule without one.
+- `:implementation` is the identity that [summaries](../../build-engine/docs/formats.md#graph-summary) record.
+- `:fields` holds one map for each field, in bytewise order of names. All are required.
+
+| Field of the schema | Field map |
+|---|---|
+| a string | `{:name "crate" :text TEXT :type :string}` |
+| a keyword | `{:name "kind" :text TEXT :type :keyword}` |
+| a list of strings | `{:name "flags" :order ORDER :text TEXT :type :strings}` |
+| a list of sources | `{:name "srcs" :order :set :type :sources}` |
+| a list of dependencies | `{:name "links" :order ORDER :type :dependencies}` |
+
+`ORDER` is `:set`, `:sequence` (items may repeat) or `:unique-sequence`. `TEXT` says which
+strings or keyword names are valid:
+
+| `TEXT` | Valid |
+|---|---|
+| `{:kind :token}` | non-empty UTF-8 without NUL and whitespace |
+| `{:kind :path}` | a path |
+| `{:kind :leaf}` | a single path component |
+| `{:kind :enum :values ["a" "b"]}` | one of the values, in the order of the schema |
+| `{:kind :identifier :first "CHARS" :max N :rest "CHARS"}` | a first byte among `:first`, then bytes among `:rest`, at most `N` bytes |
+| `{:kind :setting :first "CHARS" :max N :reserved ["a"] :rest "CHARS"}` | such an identifier that is not reserved, alone or followed by `="VALUE"` |
+
+- The namespaces of step 3 are the regular files under `modules/` of the projects of the
+  product `build` in the index, the external ones included. Each is loaded by an evaluation of
+  its own, under the configured limits, as the engine's request. A failure is reported as an
+  evaluation [diagnostic](../../build-engine/docs/build-files.md#diagnostics), whose last line
+  names the module file instead of a build file, and nothing is printed.
+- `describe` evaluates no build file beyond the first forms of the index, reads no catalog and
+  uses no store.
+- The output is checked against the
+  [tables of the reference](../../build-engine/docs/build-files.md#rules-and-fields): every rule
+  and field of one is in the other.
