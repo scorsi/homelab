@@ -182,3 +182,16 @@
                "lib/sexp-lang/core.sexp"
                "lib/sexp-lang/test.sexp"
                "lib/sexp-lang/walk.sexp"))
+
+; The second host: its own native interface and capability, and the descriptions.
+(ocaml-test "host"
+  #:executable 'internal
+  #:srcs '("tests/host_test.ml")
+  #:c-stubs '()
+  #:c-flags '()
+  #:flags '()
+  #:links '(":library")
+  #:stdlib-libraries '()
+  #:c-link-flags '()
+  #:wrap-symbols '()
+  #:run-srcs '("lib/sexp-lang/core.sexp"))
