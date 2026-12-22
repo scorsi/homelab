@@ -235,6 +235,35 @@ no criterion is complete; the evaluation still has a single namespace, named by 
   unchanged. The same executable also passed with the OCaml stack limited to 8 MiB
   (`OCAMLRUNPARAM=l=1M`), outside the build.
 
+
+### Steps 4 and 5 — modules, host interface and the kernel (`main` `2275ced`)
+
+Partial evidence: `sexp-lang.core`, the other library namespaces and the test hosts do not exist
+yet, so no criterion is complete. Interface versions were dropped by the owner (*Divergences*).
+
+- Code that exists: `src/sexp_module` (`ns` forms, import graphs), modules, resolver, native
+  interfaces, opaque values and capabilities in `src/sexp_eval` and `src/sexp_value`,
+  `src/sexp_kernel` (71 natives).
+- Tests that exist: `tests/module_test.ml` with `tests/corpus/modules/`, and
+  `tests/kernel_test.ml` with `tests/corpus/kernel/`, each written from the specification by
+  another model than the implementation's, without reading or running it.
+- Tests that ran: from `git archive 94920f0` (the code and tests of `2275ced`, before its
+  documentation commit) in an empty directory, with a new store and an absent index, the same
+  `hlab-build build … --product sexp-lang` command exited 0 with 42 actions executed; a second
+  run with a new `--out` exited 0 with 42 hits and identical restored files.
+  - `sexp-lang:modules`: 14 groups, 414 cases, no failure. With an in-memory resolver and a
+    stand-in kernel, it covers: a missing, cyclic or hidden module and an absent native namespace
+    refused before anything is evaluated (criterion 10, without a test host); errors located
+    through two modules (part of criterion 5); generated symbols across namespaces (part of
+    criterion 6); a capability used, revoked and never held by a definition (criterion 11,
+    without the second host); provenance of the sources read.
+  - `sexp-lang:kernel`: 9 groups, 2,466 cases, no failure; each corpus case is a module stating
+    `{:sexp-lang/core false}` over the real kernel. It covers the numbers of criterion 12.
+  - `sexp-lang:eval`: 26 groups, 1,782 cases, no failure; `sexp-lang:numbers`,
+    `sexp-lang:values` and `sexp-lang:reader` as in step 1.
+- Specification settled for the steps: `foundation/sexp-lang/docs/language.md` and
+  `foundation/sexp-lang/docs/kernel.md` at `2275ced`.
+
 ## Divergences
 
 - 2026-12-22, decided by the owner: native interfaces carry no version. SEXP-LANG-ADR-0002 and
