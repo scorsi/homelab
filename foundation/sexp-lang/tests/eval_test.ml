@@ -1038,6 +1038,138 @@ let budget_checks () =
           done));
   finish g
 
+(* ---- limits under nesting *)
+
+(* A recursion that is not made of tail calls, inside [depth] nested forms: it
+   must end as a depth limit failure however deep the source is, without
+   exhausting the host's stack. The reader and the analyzer need [depth] plus a
+   few levels, which every case leaves under the maximum of 10,000. *)
+let nested_loops depth =
+  "(def f (fn* f [] " ^ repeat depth "(loop* [] " ^ "(do (f) 1)" ^ repeat depth ")" ^ ")) (f)"
+
+(* The self call is unquoted below [depth] list templates: it is not a tail
+   call, so the recursion has no end. *)
+let nested_templates depth = "(def f (fn* f [] `" ^ repeat depth "(" ^ "~(f)" ^ repeat depth ")" ^ ")) (f)"
+
+(* The macro [m] expands once per item of its first argument, then once more
+   into its second one, so the recursive call carries a chain of 3,001
+   expansions. The error raised 3,000 calls down therefore has a trace of
+   3,000 x (1 call + 3,001 expansions), about 9,000,000 frames. A list cell
+   alone is 3 words, 24 bytes: the trace takes at least 200 MiB, more than
+   three times the limit of 64 MiB, so it cannot be reported as an error. An
+   implementation that checks the limit while it builds the trace stops
+   there. *)
+let long_trace =
+  "(def ^:macro m (fn* [l x] (if (= (count l) 0) x (list 'm (rest l) x))))\n\
+   (def f (fn* f [l] (if (= (count l) 0) (throw (ex-info \"boom\" {})) (do (m ("
+  ^ repeat 3_000 "1 " ^ ") (f (rest l))) 1))))\n(f '(" ^ repeat 3_000 "1 " ^ "))"
+
+(* Read under the driver's budget, so that what a case observes of its own
+   clock comes from analysis and evaluation, never from the reader. *)
+let many_clauses =
+  lazy (form ("(try 1 " ^ String.concat " " (List.init 20_000 (Printf.sprintf "(catch :c%d e)")) ^ ")"))
+
+(* [g] recurses once per item without a tail call, then records [:ran]. *)
+let countdown = lazy (form "(def g (fn* g [l] (if (= (count l) 0) (record! :ran) (do (g (rest l)) 1))))")
+let call_countdown = "(g '(" ^ repeat 20 "1 " ^ "))"
+let calibration_try = lazy (form ("(try 1 (finally " ^ call_countdown ^ "))"))
+
+let endless_try =
+  lazy (form ("(try (do (record! :in) (loop* [] (do 1 1 1 (recur)))) (finally " ^ call_countdown ^ "))"))
+
+(* The unit of depth is not specified, so the maximum depth of the cancellation
+   cases is measured: the smallest one at which a [try] at top level completes
+   the same [finally] body without a cancellation. In the cancelled form the
+   [finally] is that of a [try] at top level too, and when it runs nothing of
+   the body is in progress any more, so it needs no more depth. No margin is
+   added: one would hide levels that unwinding failed to leave. *)
+let countdown_depth =
+  lazy
+    (let rec search max_depth =
+       if max_depth > 1_000 then fail "calibration" ~expected:"a maximum depth up to 1000" ~received:"none";
+       let w = world { defaults with max_depth } in
+       match
+         ignore (E.eval w.eval (Lazy.force countdown));
+         E.eval w.eval (Lazy.force calibration_try)
+       with
+       | v ->
+         expect_text "calibration value" ~expected:"1" ~received:(show v);
+         check_log [ ":ran" ] w;
+         max_depth
+       | exception B.Exhausted B.Depth -> search (max_depth + 1)
+     in
+     search 1)
+
+let nesting_checks () =
+  let g = new_group "limits under nesting" in
+  List.iter
+    (fun depth ->
+       ends g (Printf.sprintf "recursion inside %d nested loop*" depth) (nested_loops depth) "limit depth")
+    [ 10; 4_000; 9_000 ];
+  (* The memory limit is ample, so that depth is what ends these. *)
+  List.iter
+    (fun depth ->
+       ends g ~settings:{ defaults with memory_bytes = 8. *. gibibyte }
+         (Printf.sprintf "recursion inside %d nested templates" depth) (nested_templates depth) "limit depth")
+    [ 10; 4_000 ];
+  ends g ~settings:{ defaults with memory_bytes = 64. *. mebibyte }
+    "the trace of an error counts against the memory limit" long_trace "limit memory";
+  (* Analysis of a long form must consult its budget. Evaluating [(try 1 ...)]
+     does nothing with the clauses, and the form is read beforehand, so the
+     readings of the clock come from analysis. Two observations, neither of
+     which depends on real time: the clock is read at all, and a clock moved
+     past the time limit once the evaluation is set up ends the form. *)
+  check g "analysis of 20,000 catch clauses reads the clock" (fun () ->
+      let clauses = Lazy.force many_clauses in
+      let w = world { defaults with time_ms = 1e12; clock_step_ms = 1. } in
+      let before = !(w.clock) in
+      expect_text "value" ~expected:"1" ~received:(show (E.eval w.eval clauses));
+      expect_bool "the clock was read" true (!(w.clock) > before));
+  check g "the time limit ends the analysis of 20,000 catch clauses" (fun () ->
+      let clauses = Lazy.force many_clauses in
+      let w = world { defaults with time_ms = 1_000. } in
+      w.clock := !(w.clock) +. 2.;
+      check_raises "eval" "Sexp_budget.Exhausted (time)" (fun () -> ignore (E.eval w.eval clauses)));
+  (* A cancellation asked for while the clock is being read, as a signal
+     handler could, at each of the first 40 readings of the endless form. It is
+     noticed either before the body of the [try] is entered, and nothing is
+     recorded, or once the [try] is entered, and then the [finally] runs to its
+     end, whether or not [:in] was reached. *)
+  let in_body = ref 0 in
+  for position = 1 to 40 do
+    check g (Printf.sprintf "cancellation asked for at clock reading %d" position) (fun () ->
+        let max_depth = Lazy.force countdown_depth in
+        let budget = ref None and readings = ref 0 in
+        let now () =
+          incr readings;
+          if !readings = position then Option.iter (fun b -> B.cancel b ~grace_ms:1000.) !budget;
+          if !readings > 10_000_000 then raise Watchdog;
+          0.
+        in
+        let b = B.start ~now ~time_ms:60_000. ~memory_bytes:gibibyte ~max_depth in
+        let log = ref [] in
+        let e = E.create b ~namespace in
+        install_natives (ref 0.) log e;
+        ignore (E.eval e (Lazy.force countdown));
+        (* Only the readings made from here on count. *)
+        readings := 0;
+        budget := Some b;
+        let ended =
+          match E.eval e (Lazy.force endless_try) with
+          | v -> "value " ^ show v
+          | exception B.Cancelled -> "cancelled"
+          | exception B.Exhausted k -> "limit " ^ kind_name k
+        in
+        expect_text (Printf.sprintf "outcome at max_depth %d" max_depth) ~expected:"cancelled" ~received:ended;
+        match List.rev !log with
+        | [] | [ ":ran" ] -> ()
+        | [ ":in"; ":ran" ] -> incr in_body
+        | l -> fail "log of record!" ~expected:":in | :ran, or :ran, or (empty)" ~received:(show_log l))
+  done;
+  check g "some of those cancellations are noticed inside the body" (fun () ->
+      expect_bool "a finally ran after its body had started" true (!in_body > 0));
+  finish g
+
 (* ---- function and error values *)
 
 let value_of w source =
@@ -1598,7 +1730,7 @@ let run dirs =
   let seen = Hashtbl.create 2048 in
   let corpora = List.fold_left (fun ok dir -> run_corpus seen dir && ok) true dirs in
   let checks =
-    [ limit_checks; cancellation_checks; budget_checks; value_checks; reserved_checks; host_checks; macro_checks ]
+    [ limit_checks; cancellation_checks; budget_checks; nesting_checks; value_checks; reserved_checks; host_checks; macro_checks ]
   in
   List.fold_left (fun ok f -> f () && ok) corpora checks
 

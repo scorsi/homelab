@@ -134,7 +134,9 @@ count after `cancel!` or `advance-clock!` to reach one.
 ten million tail calls in a maximum depth of 100, time, memory), cancellation, the budget
 interface, function and error values, every special form name in every binding position and as a
 value, and the host interface (`refer`, `eval`, `apply`, `definitions`, metadata, namespaces,
-defects of natives, determinism). A last group covers macros: see the README of that corpus.
+defects of natives, determinism). The group `limits under nesting` holds limits reached inside
+deeply nested forms, long traces and long forms, and cancellations asked for by the host's clock.
+A last group covers macros: see the README of that corpus.
 
 Whether a cancellation requested at the very end is noticed is free (G3): the driver checks that
 the outcome agrees with `Sexp_budget.cancelled`.
