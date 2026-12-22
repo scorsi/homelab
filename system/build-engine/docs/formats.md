@@ -12,7 +12,8 @@ rejects unknown tags and versions, wrong order, duplicates, truncation and unuse
   the named field, which therefore has no duplicates.
 - Every structure starts with a header: the four ASCII bytes `HBLD`, `kind:u8`, `version:u8`.
   The current (kind, version) pairs are `(1, 4)` declaration set, `(2, 4)` declaration bundle,
-  `(3, 2)` action, `(4, 1)` index entry and `(5, 3)` toolchain identity payload.
+  `(3, 2)` action, `(4, 1)` index entry, `(5, 3)` toolchain identity payload and `(6, 1)`
+  graph summary.
   Earlier declaration sets and bundles are not accepted.
 
 ## Declaration set
@@ -235,6 +236,53 @@ INDEX/tmp/                    in-progress publications
   (the action runs again and its new entry replaces this one); a corrupt object is a
   `store-corrupt` error. A hit binds the recorded files to their [artifact specifications](rules.md).
 - Files in `tmp/` are never read as entries.
+
+## Graph summary
+
+The resolved graph of one workspace, as the engine built from that revision sees it
+(BUILD-ADR-0001). `hlab-build summarize` writes it and `hlab-build affected` compares two of
+them ([command line](../../build-cli/docs/cli.md#build-files-in-the-common-language)).
+
+```
+header(6, 1) | projects:list<project> | targets:list<target>
+project  := name:str | product:str | targets:list<str>   sorted by name; target names sorted
+target   := label:str | implementation:str | rule:str | fields:list<field>
+          | dependencies:list<str> | inputs:list<input>   sorted by label
+input    := path:str | executable:u8 | ref               sorted by path; ref kind is blob
+```
+
+- `projects` holds every project of the graph, one without target included, and the names of
+  its targets. **It follows the header in every version of the summary, with this layout**: a
+  reader lists the labels `PROJECT:TARGET` and their products from a summary of any version.
+- `targets` holds exactly one entry for each label of `projects`.
+- `implementation` is the identity of the implementation of the target's rule: the string that
+  the backend registering the rule declares, `NAME SP VERSION`, where `NAME` is a name and
+  `VERSION` a decimal number without leading zero. The backends declare `files 1`, `rust 1`,
+  `ocaml 1` and `c 1`. A backend's version is raised by the change that alters what it derives
+  from a declaration: the sources and dependencies it selects, its exports, its checks, its
+  actions or its discovery.
+- `rule` and `fields` are the target's normalized declaration, `fields` as in a
+  [declaration set](#declaration-set): sorted by name, sets sorted, labels as written. The name
+  of the target is in its label.
+- `dependencies` are the resolved labels `PROJECT:TARGET` of the targets that the rule selects
+  as dependencies, in declared order, each once, at its first occurrence. Each is a label of the
+  summary.
+- `inputs` are the resolved source files of the target: the path relative to the package
+  directory, the executable flag (`0` or `1`) and the reference of the file's bytes.
+
+A summary is written only for a graph that the engine accepts: the checks of names, layout,
+exports, edges, inputs and cycles are those made before a build. Its reader checks the layout
+above and not the schemas: the engine that compares two summaries need not know their rules. A
+reader that meets another version than the one it writes reads the header and `projects`, and
+nothing after them.
+
+The summary holds no toolchain identity, action, key or build-file text, and nothing of the
+workspace's location: two checkouts of one revision have the same summary bytes.
+
+**Comparison.** When both summaries have the version that the engine writes, a target is
+affected when its label is in one summary only, when the bytes of its `target` entry differ, or
+when it has an affected target among its dependencies in either summary. When either version is
+another one, every label of both `projects` lists is affected, and the reason is reported.
 
 ## Known-answer vectors
 
