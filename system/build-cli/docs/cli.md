@@ -274,8 +274,9 @@ of a line is `FILE: malformed or duplicate line N`, as today.
   line. The same path twice is a duplicate line; a relative path is a malformed line.
 - The engine checks what the two kinds of lines name when it builds the
   [index](../../build-engine/docs/build-files.md#projects-and-the-index), not when it reads the
-  configuration. A directory inside the workspace named by an absolute path is a project found
-  twice: `duplicate project …`.
+  configuration. A package of the workspace named by an absolute path is a project found twice,
+  `duplicate project …`, and its build file is read once; any other directory inside the
+  workspace is refused: `PATH: external project inside the workspace`.
 - No line selects a language version, a vocabulary or a rule: the binary registers its rules,
   and the vocabulary is read from the projects that hold it.
 

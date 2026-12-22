@@ -232,18 +232,27 @@ let within root directory =
 let create ~before_read ~limits ~root ~packages ~language_library ~namespace_projects =
   let workspace package = read ~before_read limits Workspace ~where:package (path root package) in
   let resolved_root = lazy (resolved root) in
-  let external_ directory =
-    (* A link outside the workspace may lead into it: the places are compared resolved. A
-       package named again is a project found twice. *)
-    (match within (Lazy.force resolved_root) (resolved directory) with
-     | Some package when not (List.mem package packages) ->
-         graph "%s: external project inside the workspace" directory
-     | Some _ | None -> ());
-    check_external directory;
-    read ~before_read limits External ~where:directory directory in
   let packages = List.map workspace (List.sort String.compare packages) in
+  (* A file is read once: a directory whose build file was read is a project found twice, before
+     the file is opened again. *)
+  let twice (first : indexed) directory =
+    graph "duplicate project %s at %s and %s" first.stated_name first.where directory in
+  (* [seen] has the external projects read so far, each with its resolved directory. *)
+  let external_ seen directory =
+    (* A link outside the workspace may lead into it: the places are compared resolved. *)
+    let real = resolved directory in
+    (match within (Lazy.force resolved_root) real with
+     | Some package ->
+         (match List.find_opt (fun (indexed : indexed) -> String.equal indexed.where package) packages with
+          | Some first -> twice first directory
+          | None -> graph "%s: external project inside the workspace" directory)
+     | None -> ());
+    (match List.assoc_opt real seen with Some first -> twice first directory | None -> ());
+    check_external directory;
+    (real, read ~before_read limits External ~where:directory directory) :: seen in
   let externals = if absolute language_library then [language_library] else [] in
-  let externals = List.map external_ (externals @ namespace_projects) in
+  let externals =
+    List.rev_map snd (List.fold_left external_ [] (externals @ namespace_projects)) in
   let projects = List.map place (packages @ externals) in
   let names = by_name projects in
   check_products projects;

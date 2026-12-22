@@ -97,6 +97,9 @@ name, product, layer and directory. Three kinds of projects enter it:
   workspace root and the directory, each with its symbolic links followed, so that a link
   outside the workspace that leads into it is a directory of the workspace. Such a directory is
   refused, unless it is a package of the workspace, which is a project found twice.
+- A build file is read once: an external path that resolves to a package of the workspace, or to
+  an external directory that was already read, is a project found twice before its build file
+  is opened again.
 - The layer and directory rules of HOMELAB-ADR-0004 apply to every project: the directory is
   named after the project and its parent directory after a layer, which is the project's layer.
   For a workspace project the package path is exactly `LAYER/NAME`.
@@ -107,9 +110,11 @@ A `--declarations` run evaluates nothing: it builds no index of first forms and 
 the language library nor a namespace project.
 
 Refusals, all `graph` errors. The last three are found while the first forms are read, in index
-order, and end the reading as a refused first form does. For one external directory the checks
-are, in order: it is resolved; it lies outside the workspace; its `build.sexp` is a regular
-file; the file is read. A directory that cannot be resolved is a directory that cannot be read.
+order, and end the reading as a refused first form does, and so is a directory named twice.
+For one external directory the checks are, in order: it is resolved; it is not a package of the
+workspace, which is a duplicate project; it lies outside the workspace; it is not an external
+directory already read, which is a duplicate project; its `build.sexp` is a regular file; the
+file is read. A directory that cannot be resolved is a directory that cannot be read.
 The others are checked after every first form is read, in the order of the table, each in index
 order. `WHERE` is the package
 path of a workspace project and the absolute directory of an external one; the index order is
@@ -119,7 +124,7 @@ projects in configuration order.
 | Case | Message |
 |---|---|
 | project outside `LAYER/NAME` | `WHERE/build.sexp: project NAME must be at <layer>/NAME` |
-| two projects of one name, an external one and a workspace one included | `duplicate project NAME at WHERE and WHERE`, in index order |
+| two projects of one name, an external one and a workspace one included; one directory named twice, `NAME` being the project that its build file stated when it was read | `duplicate project NAME at WHERE and WHERE`, in index order |
 | product in two layers | `product PRODUCT spans layers: WHERE and WHERE`, the first project of the product and the first in another layer, in index order |
 | relative `language-library` that is not a package of the workspace | `language-library PATH: not a project of the workspace` |
 | language library of another product | `language-library PATH: project NAME is of product PRODUCT, not sexp-lang` |
