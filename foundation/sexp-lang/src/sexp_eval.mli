@@ -61,6 +61,12 @@ type interface = { namespace : string; natives : native_definition list }
 
 type host = { resolver : resolver; interfaces : interface list }
 
+(** [native_name budget name] tells whether a native of an interface may bear [name]: a symbol
+    name without namespace that is no special form name and does not end in [#]. [nil], [true]
+    and [false] are no symbol names. The name is read under [budget]. A host whose natives are
+    named by others checks their names with it before it creates an evaluation. *)
+val native_name : Sexp_budget.t -> string -> bool
+
 (** [create budget ~namespace host] starts an evaluation whose root namespace
     is [namespace]. The root namespace has no [ns] form and no implicit name:
     it uses what the host refers into it and the loaded namespaces under

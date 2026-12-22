@@ -55,6 +55,10 @@ An evaluation is used by one thread, for one evaluation. `namespace` names its
 invalid root namespace name, for an interface with an invalid or repeated namespace or native
 name or an empty or invalid arity list, and when the root namespace is the name of an interface.
 
+`Sexp_eval.native_name budget name` tells whether a native may bear a name: a symbol name without
+namespace that is no special form name and does not end in `#`. A host whose natives are named
+by others checks their names with it before `create`.
+
 A host that loads modules provides `Sexp_kernel.interface`
 ([native interfaces](language.md#native-interfaces)).
 

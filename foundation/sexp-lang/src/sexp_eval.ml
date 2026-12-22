@@ -1483,6 +1483,9 @@ let rec distinct = function
 let valid arities =
   arities <> [] && List.for_all (function Exactly n | At_least n -> n >= 0) arities && distinct arities
 
+(* A native is resolved as a symbol without namespace of its interface. *)
+let native_name budget name = symbol_name budget name && not (reserved name || pending name)
+
 let create budget ~namespace (host : host) =
   if not (simple_name budget namespace) then invalid_arg ("Sexp_eval.create: " ^ namespace);
   let space ns ~native =
@@ -1499,7 +1502,7 @@ let create budget ~namespace (host : host) =
     let natives = space home ~native:true in
     let add (native : native_definition) =
       let name = native.name in
-      if (not (symbol_name budget name)) || reserved name || pending name || Hashtbl.mem natives.names name
+      if (not (native_name budget name)) || Hashtbl.mem natives.names name
          || not (valid native.arities)
       then invalid_arg (Printf.sprintf "Sexp_eval.create: %s/%s" home name);
       let call = V.Function.make ~name:(Some name) (Native (Some native.arities, native.call)) in
