@@ -224,6 +224,16 @@ no criterion is complete; the evaluation still has a single namespace, named by 
 - Specification settled for the step: `foundation/sexp-lang/docs/language.md` at `a48d7f8`.
 - SEXP-LANG-ADR-0002 was revised in place by the owner's decision (`adr` `bc13b82`, reviewed at
   `45c83d4`): syntax-quote is a special form of the kernel.
+- Review: a model that wrote neither the code nor the tests read `src/sexp_eval.ml` at `a48d7f8`
+  and reproduced five defects, all in limits and cancellation (native stack overflow under
+  thousands of nested `loop*` forms or templates; a trace built past the memory limit; a
+  quadratic check that never consulted the budget; one level of depth leaked by a cancellation).
+  They are fixed at `main` `ac8308e`, with 49 regression cases at `ae6dd4c` written by a third
+  model from the contract; linked against the code of `a48d7f8`, 30 of them fail. From
+  `git archive 2f8f5e0`, the same cold and warm builds exited 0 (30 executed, then 30 hits,
+  identical files): `sexp-lang:eval` 26 groups, 1,772 cases, no failure; the three other targets
+  unchanged. The same executable also passed with the OCaml stack limited to 8 MiB
+  (`OCAMLRUNPARAM=l=1M`), outside the build.
 
 ## Divergences
 
