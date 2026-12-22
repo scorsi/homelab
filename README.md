@@ -12,7 +12,7 @@ service exists. Naming, ownership and lifecycle rules are set by
 |---|---|---|---|
 | [HOMELAB-ADR-0001](./HOMELAB-ADR-0001-architecture-decision-records.md) | Architecture decision records | accepted | structural |
 | [HOMELAB-ADR-0002](./HOMELAB-ADR-0002-vision-scope-and-non-goals.md) | Vision, scope and non-goals | accepted | structural |
-| [HOMELAB-ADR-0003](./HOMELAB-ADR-0003-project-model-identity-and-visibility.md) | Project model, naming, identity and visibility | accepted | structural |
+| [HOMELAB-ADR-0003](./HOMELAB-ADR-0003-project-model-identity-and-visibility.md) | Project model, naming, identity and visibility (revised 2026-12-22, pending the owner's review) | accepted | structural |
 | [HOMELAB-ADR-0004](./HOMELAB-ADR-0004-repository-layout.md) | Repository layout — layer, project | accepted | structural |
 | [HOMELAB-ADR-0005](./HOMELAB-ADR-0005-languages-and-toolchains.md) | Languages, toolchains and cross-language interfaces | accepted | structural |
 | [HOMELAB-ADR-0006](./HOMELAB-ADR-0006-bootstrap.md) | Bootstrap of the repository and offline recovery | accepted | structural |
@@ -24,8 +24,8 @@ service exists. Naming, ownership and lifecycle rules are set by
 | [CONTENT-ADDRESSED-STORE-ADR-0002](./CONTENT-ADDRESSED-STORE-ADR-0002-durability-and-integrity.md) | On-disk instance, durability and integrity | accepted | architectural |
 | [CONTENT-ADDRESSED-STORE-ADR-0003](./CONTENT-ADDRESSED-STORE-ADR-0003-c-abi.md) | C ABI for non-Rust consumers | accepted | architectural |
 | [SEXP-LANG-ADR-0001](./SEXP-LANG-ADR-0001-syntax-semantics-and-evaluation.md) | Common language: syntax, semantics and evaluation | accepted | architectural |
-| [SEXP-LANG-ADR-0002](./SEXP-LANG-ADR-0002-modules-libraries-and-host-interface.md) | Common language: modules, standard library and host interface | accepted | architectural |
-| [BUILD-ADR-0001](./BUILD-ADR-0001-build-language-and-evaluation.md) | Build files in the common language | accepted | architectural |
+| [SEXP-LANG-ADR-0002](./SEXP-LANG-ADR-0002-modules-libraries-and-host-interface.md) | Common language: modules, standard library and host interface (revised 2026-12-22, pending the owner's review) | accepted | architectural |
+| [BUILD-ADR-0001](./BUILD-ADR-0001-build-language-and-evaluation.md) | Build files in the common language (revised 2026-12-22, pending the owner's review) | accepted | architectural |
 | [BUILD-ADR-0002](./BUILD-ADR-0002-planning-and-result-reuse.md) | Plan actions and validate result reuse | accepted | architectural |
 | [BUILD-ADR-0003](./BUILD-ADR-0003-action-execution.md) | Execute actions inside the build engine | accepted | architectural |
 
@@ -61,3 +61,5 @@ Decisions too small for an ADR. Each entry records its date, owner and source.
 | 2026-12-15 | BUILD | A rule determines the toolchain it uses, and the target platform comes from that toolchain's declaration: build files name neither. Platforms and variants get their own study. | Owner, 2026-12-15 |
 | 2026-12-21 | HOMELAB | While the project is at its foundations, accepted ADRs may be revised in place instead of superseded, as an exception to the immutability rule of [HOMELAB-ADR-0001](./HOMELAB-ADR-0001-architecture-decision-records.md). Each revision stays flagged in the index until the owner reviews it. | Owner, 2026-12-21 |
 | 2026-12-21 | BUILD | Build files start with `(ns build {…} (:require …))` and carry no version, which replaces the 2026-12-14 entry on a first form naming the dialect and its version. The reader and evaluator move from `build-lang` to `foundation/sexp-lang`; `build-lang` keeps the build vocabulary. See [BUILD-ADR-0001](./BUILD-ADR-0001-build-language-and-evaluation.md). | Owner, 2026-12-21 |
+| 2026-12-22 | HOMELAB | A namespace of the common language starts with its product's name, and its file lives under `modules/` in one project of that product (`PRODUCT.a.b` is `modules/a/b.sexp`); tests written in the language live under `tests/modules/`. This replaces the project-name prefix and the project-directory root. See [HOMELAB-ADR-0003](./HOMELAB-ADR-0003-project-model-identity-and-visibility.md). | Owner, 2026-12-22 |
+| 2026-12-22 | BUILD | The build vocabulary lives with what it describes: `build.core` in `build-engine`, and each rules project holds the namespace of its rules (`build.rust`, `build.ocaml`, `build.c`). `build-lang` disappears once the version 3 interpreter is deleted, which replaces its role in the 2026-12-14 and 2026-12-21 entries. See [BUILD-ADR-0001](./BUILD-ADR-0001-build-language-and-evaluation.md). | Owner, 2026-12-22 |

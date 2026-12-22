@@ -74,7 +74,8 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0010, SEXP-LANG-ADR-0001, BUILD-ADR-0001
 
 ## Consequences
 
-- Each host supplies a resolver, its native interfaces with their conformance tests, and a library root.
+- Each host supplies a resolver, its native interfaces with their conformance tests, and the module
+  roots it resolves namespaces under (HOMELAB-ADR-0003).
 - Library namespaces are interpreted; hot paths may move into the kernel, checked against the library definition they replace.
 - Conformance tests bound behavioural compatibility; a finite suite cannot prove it.
 

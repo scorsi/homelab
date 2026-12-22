@@ -43,8 +43,9 @@ contract, and must never be widened or narrowed silently.
 - **Identity**: a project is identified by its logical name, not its path.
   - A reference to another project names a target that project exports, as `PROJECT:TARGET`.
     Inside a project, targets are referenced directly.
-  - A namespace of the common language starts with its project's name: `PROJECT.a.b` is the file
-    `a/b.sexp` in that project's directory, by convention, with nothing to declare.
+  - A namespace of the common language starts with its product's name: `PRODUCT.a.b` is the file
+    `modules/a/b.sexp` of exactly one project of that product, by convention, with nothing to
+    declare. The same file in two projects of a product is refused.
   - Names resolve from an index built from the declarations in the snapshot. There is no registry
     service and no committed generated file.
 - **Exports and visibility**: a target that other projects may consume is exported by its own

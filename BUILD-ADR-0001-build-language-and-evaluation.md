@@ -30,9 +30,11 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0010, SEXP-LANG-ADR-00
   form is `(ns build {…} (:require …))`; the attribute map names the project and its product and
   is read without evaluation. The `build` namespace of a project can never be required. Build
   files belong to the build system (HOMELAB-ADR-0010).
-- **Vocabulary**: `system/build-lang` holds the build vocabulary as library namespaces over a
-  native interface of the engine, whose rule functions come from the schemas that rule backends
-  register.
+- **Vocabulary**: the build vocabulary is the library namespaces `build.*` (HOMELAB-ADR-0003),
+  over a native interface of the engine whose rule functions come from the schemas that rule
+  backends register. `system/build-engine` holds what every rule shares (`build.core`); each
+  rules project holds the namespace of its rules (`build.rust` in `system/build-rules-rust`).
+  No project exists for the vocabulary alone.
 - **Targets**: a rule function returns a target value checked against its schema, with no effect.
   `deftarget` binds such a value to a definition of the `build` namespace, marked as a target and
   naming it. The engine collects the marked definitions; nothing else declares. Two targets are
