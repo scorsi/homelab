@@ -101,7 +101,9 @@ name, product, layer and directory. Three kinds of projects enter it:
 A `--declarations` run evaluates nothing: it builds no index of first forms and reads neither
 the language library nor a namespace project.
 
-Refusals, all `graph` errors, checked after every first form is read. `WHERE` is the package
+Refusals, all `graph` errors. The last two are found while the first forms are read, in index
+order, and end the reading as a refused first form does. The others are checked after every first
+form is read, in the order of the table, each in index order. `WHERE` is the package
 path of a workspace project and the absolute directory of an external one; the index order is
 the workspace packages in bytewise order, then the external language library, then the namespace
 projects in configuration order.
@@ -110,7 +112,7 @@ projects in configuration order.
 |---|---|
 | project outside `LAYER/NAME` | `WHERE/build.sexp: project NAME must be at <layer>/NAME` |
 | two projects of one name, an external one and a workspace one included | `duplicate project NAME at WHERE and WHERE`, in index order |
-| product in two layers | `product PRODUCT spans layers: WHERE and WHERE` |
+| product in two layers | `product PRODUCT spans layers: WHERE and WHERE`, the first project of the product and the first in another layer, in index order |
 | relative `language-library` that is not a package of the workspace | `language-library PATH: not a project of the workspace` |
 | language library of another product | `language-library PATH: project NAME is of product PRODUCT, not sexp-lang` |
 | language library without the file | `language-library PATH: no regular file modules/core.sexp` |
@@ -446,6 +448,8 @@ that applies:
 | two projects hold it | `modules/a/b.sexp is in projects P and Q of product PRODUCT`, the first two in bytewise order |
 | the file cannot be read | `PATH: ` and the system's message |
 
+- A component that cannot be looked at is a file that cannot be read, `PATH` being the component.
+  This case comes before `no project of product PRODUCT has …`: that project may hold the file.
 - The toolchain catalog, a build file and any file outside a `modules/` directory are never
   modules: no namespace name maps to them.
 - A module file whose namespace is a native namespace of the engine, `modules/native.sexp` of a
