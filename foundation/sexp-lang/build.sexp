@@ -21,3 +21,15 @@
   #:c-link-flags '()
   #:wrap-symbols '()
   #:run-srcs (list (glob "tests/corpus/numbers/*.tsv")))
+
+(ocaml-test "values"
+  #:executable 'internal
+  #:srcs '("tests/value_test.ml")
+  #:c-stubs '()
+  #:c-flags '()
+  #:flags '()
+  #:links '(":library")
+  #:stdlib-libraries '()
+  #:c-link-flags '()
+  #:wrap-symbols '()
+  #:run-srcs (list (glob "tests/corpus/values/*.tsv")))
