@@ -333,6 +333,9 @@ the engine and OCaml launcher of the bootstrap. The owner has not reviewed it.
   `lib/sexp-lang/`, which followed neither.
 - 2026-12-22, decided by the owner: `sexp-lang.string` names its reversal `reverse-string` and
   has no `index-of`, since a module never defines a name it refers implicitly.
+- 2026-12-22, accepted by the owner: the kernel differs from Clojure in that strings are not
+  sequences, natives refuse wrong kinds with `:type` errors, `error` builds an error of a chosen
+  category, and there is no `reduced`.
 
 ## Known limitations
 
