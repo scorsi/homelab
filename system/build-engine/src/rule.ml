@@ -63,9 +63,21 @@ let register backends =
     | Some backend -> Error (Printf.sprintf "invalid implementation identity %S" backend.implementation)
     | None -> Ok () in
   let schemas = List.concat_map (fun backend -> backend.schemas) backends in
-  Result.map (fun registry ->
+  let* registry = Declaration.registry schemas in
+  (* A rule is a native of build.native, and the language tells which names a native may bear.
+     A rule name has at most 64 bytes: the names are read under a budget that such texts cannot
+     exhaust, on a clock that does not advance. *)
+  let* () =
+    let budget =
+      Sexp_budget.start ~now:(fun () -> 0.) ~time_ms:1. ~memory_bytes:1048576. ~max_depth:16 in
+    match List.find_opt (fun rule -> not (Sexp_eval.native_name budget rule))
+            (Declaration.rules registry) with
+    | Some rule ->
+        Error (Printf.sprintf "reserved rule name %s: the language accepts no native of that name" rule)
+    | None -> Ok () in
+  Ok (
       let rules = List.fold_left (fun rules backend ->
           List.fold_left (fun rules schema ->
               Common.Map.add (Declaration.schema_rule schema) backend rules)
             rules backend.schemas) Common.Map.empty backends in
-      registry, rules) (Declaration.registry schemas)
+      registry, rules)

@@ -95,5 +95,7 @@ val valid_implementation : string -> bool
 
 (** Validate the implementation identities and the schemas, and build both the
     evaluator registry and the rule dispatch table from the same explicit list
-    of backends. *)
+    of backends. A rule is a native of [build.native]: a rule whose name the
+    language accepts for no native ([Sexp_eval.native_name]) is refused, as one
+    named [glob] or [target] is. *)
 val register : t list -> (Declaration.registry * t Common.Map.t, string) result

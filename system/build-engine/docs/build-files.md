@@ -167,7 +167,10 @@ native namespace, so any namespace may require it. Build files use it through th
 | `target` | 2 | a named target value |
 
 - A rule function has exactly the name of its rule: `rust-library` for the rule `rust-library`.
-  A schema whose rule is named `glob` or `target` is refused when the rules are registered.
+  A schema whose rule is named `glob` or `target` is refused when the rules are registered, and
+  so is one whose rule bears a name that the language accepts for no native
+  (`Sexp_eval.native_name`): a special form name, `nil`, `true` or `false`. The refusal is
+  `reserved rule name RULE: the language accepts no native of that name`.
 - The binary `hlab-build` registers `files`, `c-test`, `rust-library`, `rust-staticlib`,
   `rust-binary`, `rust-test`, `ocaml-library`, `ocaml-binary` and `ocaml-test`.
 - A rule function or a native namespace that the binary does not register does not exist: its
