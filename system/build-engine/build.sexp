@@ -30,3 +30,16 @@
   #:run-srcs (list "tests/fixtures/ocaml-discovery.sexp.in" "tests/vectors/config.in"
                    "tests/vectors/driver.sh" "tests/vectors/expected.tsv" "tests/vectors/launcher.sh"
                    (glob "tests/vectors/workspace/**")))
+
+(ocaml-test "native"
+  #:executable 'internal
+  #:srcs '("tests/native_test.ml")
+  #:c-stubs '()
+  #:c-flags '()
+  #:flags '()
+  #:links '("sexp-lang:library" "build-lang:library" ":library" "build-rules-rust:library"
+            "build-rules-ocaml:library" "build-rules-c:library" "content-addressed-store:archive")
+  #:stdlib-libraries '("unix")
+  #:c-link-flags '("-lunwind" "-lutil" "-lrt" "-pthread" "-lm" "-ldl")
+  #:wrap-symbols '()
+  #:run-srcs (list (glob "tests/corpus/native/*.cases")))
