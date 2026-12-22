@@ -671,6 +671,8 @@ A host native may raise its own categories, namespaced by the host (`:build/…`
 - A form in tail position (the last form of a function body, of `do`, `let*` or `loop*`, and the
   branches of an `if` in tail position) adds none, and a tail call replaces its caller.
 - Analysis also counts one level per nested form, and each expansion in progress counts one.
+  Building a syntax-quote template counts one level per nested collection of the template.
+- Building the trace of an error counts against the time and memory limits.
 - Unbounded recursion that is not made of tail calls ends as a depth limit failure. Depth never
   crashes the host, for any maximum depth up to 10,000.
 
