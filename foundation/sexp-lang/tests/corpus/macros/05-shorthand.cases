@@ -1,0 +1,239 @@
+# Function shorthand (§5).
+# Format and test natives: README.md.
+
+case shorthand-one
+in (#(+ % 1) 2)
+value 3
+
+case shorthand-percent-is-percent-one
+in (#(list % %1) 2)
+value (2 2)
+
+case shorthand-numbered
+in (#(list %2 %1) 1 2)
+value (2 1)
+
+case shorthand-no-parameter
+in (#(list 1))
+value (1)
+
+case shorthand-rest
+in [(#(list % %&) 1 2 3) (#(list % %&) 1)]
+value [(1 (2 3)) (1 nil)]
+
+case shorthand-rest-only
+in [(#(list %&)) (#(list %&) 1 2)]
+value [(nil) ((1 2))]
+
+case shorthand-gap
+in (#(+ %3 1) :a :b 3)
+value 4
+
+case shorthand-highest-parameter
+in (#(list %20 %1) 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20)
+value (20 1)
+
+case shorthand-at-depth
+in (#(vector [% {:k %2}] #{%2}) 1 2)
+value [[1 {:k 2}] #{2}]
+
+case shorthand-is-a-function
+in [#(+ % 1) (apply #(+ %1 %2) [1 2])]
+value [#<fn> 3]
+
+case shorthand-body-is-evaluated-at-each-call
+in (let* [f #(record! %)] (f 1) (f 2))
+value 2
+log 1
+log 2
+
+case shorthand-of-a-special-form
+in [(#(if % :t :f) nil) (#(do 1 %) 2) (#(let* [a %] [a a]) 3)]
+value [:f 2 [3 3]]
+
+case shorthand-empty-list
+in (#())
+value ()
+
+case shorthand-written-out
+in [((fn-shorthand (+ % 1)) 2) ((fn-shorthand %) 7)]
+value [3 7]
+
+case shorthand-captures-locals
+in (let* [a 10] (#(+ a %) 1))
+value 11
+
+case shorthand-parameter-in-an-inner-function
+in ((#(fn* [x] (+ x %)) 10) 1)
+value 11
+
+case shorthand-parameter-shadowed
+in (#(let* [%1 (+ %1 1)] %1) 2)
+value 3
+
+case shorthand-recur
+in (#(if (= % 0) :done (recur (- % 1))) 3)
+value :done
+
+case shorthand-recur-count
+in :ok\n
+in #(if %2 % (recur 1))
+refused 2:11 recur takes 2 arguments here, not 1
+
+case shorthand-arity-too-few
+in (vector (#(+ %3 1) 1))
+error :arity wrong number of arguments (1) passed to fn
+at 1:9
+trace
+
+case shorthand-arity-too-many
+in (vector (#(+ % 1) 1 2))
+error :arity wrong number of arguments (2) passed to fn
+at 1:9
+trace
+
+case shorthand-arity-none
+in (vector (#(list 1) 1))
+error :arity wrong number of arguments (1) passed to fn
+at 1:9
+trace
+
+case shorthand-arity-below-the-rest
+in (vector (#(list %2 %&) 1))
+error :arity wrong number of arguments (1) passed to fn
+at 1:9
+trace
+
+case shorthand-trace
+in [(#(+ 1 (throw (ex-info "boom" {})) %) 1)]
+error :user boom
+at 1:9
+trace fn@1:2
+
+case shorthand-unresolved
+in :ok\n
+in #(list % nope)
+refused 2:10 unresolved symbol: nope
+
+case shorthand-percent-outside
+in :ok\n
+in (vector %)
+refused 2:9 unresolved symbol: %
+
+case shorthand-percent-ends-with-the-shorthand
+in :ok\n
+in (vector #(list %) %)
+refused 2:19 unresolved symbol: %
+
+case shorthand-in-a-template
+in (def ^:macro adder (fn* [n] `#(+ % ~n)))\n
+in ((adder 2) 3)
+value 5
+expansion ((fn-shorthand (test.natives/+ % 2)) 3)
+
+case shorthand-in-a-macro-argument
+in (def ^:macro m (fn* [f] `(~f 1 2)))\n
+in (m #(- %2 %1))
+value 1
+
+# Parameters are found in the body before any expansion, quoted parts included (E1, E3).
+
+case shorthand-quoted-parameter-counts
+in (#(list '%2 %) 1 2)
+value (%2 1)
+
+case shorthand-quoted-parameter-arity
+in (vector (#(list '%2 %) 1))
+error :arity wrong number of arguments (1) passed to fn
+at 1:9
+trace
+
+case shorthand-quoted-percent-counts
+in (#(list '%) 1)
+value (%)
+
+case shorthand-quoted-rest-counts
+in [(#(list '%&) 1 2) (#(list '%&))]
+value [(%&) (%&)]
+
+case shorthand-parameter-dropped-by-a-macro
+in (def ^:macro ignore (fn* [x] 1))\n
+in (#(ignore %2) 5 6)
+value 1
+
+case shorthand-parameter-dropped-by-a-macro-arity
+in (def ^:macro ignore (fn* [x] 1))\n
+in (vector (#(ignore %2)))
+error :arity wrong number of arguments (0) passed to fn
+at 2:9
+trace
+
+case shorthand-parameter-bound-in-the-body-counts
+in (#(let* [%2 1] %2) 5 6)
+value 1
+
+case shorthand-parameter-in-an-unquote
+in (#(do `[~% ~@%2]) 1 [2])
+value [1 2]
+
+case shorthand-parameter-from-a-macro
+in (def ^:macro m (fn* [] '%))\n
+in #(list (m))
+refused 1:25 unresolved symbol: %
+trace ^m@2:8
+
+case shorthand-parameter-from-a-macro-with-a-rest-only
+in (def ^:macro m (fn* [] '%))\n
+in #(list %& (m))
+refused 1:25 unresolved symbol: %
+trace ^m@2:11
+
+case shorthand-parameter-beyond-the-highest-from-a-macro
+in (def ^:macro m (fn* [] '%3))\n
+in #(list %2 (m))
+refused 1:25 unresolved symbol: %3
+trace ^m@2:11
+
+case shorthand-both-names-of-the-first-parameter
+in (def ^:macro m (fn* [] '[% %1]))\n
+in [(#(do %2 (m)) 1 2) (#(do % (m)) 3) (#(do %1 (m)) 4)]
+value [[1 1] [3 3] [4 4]]
+
+case shorthand-other-percent-symbols-are-ordinary
+in ((fn-shorthand ['%0 '%01 '%21 '%a '%/x %2]) 1 2)
+value [%0 %01 %21 %a %/x 2]
+
+case shorthand-other-percent-symbol-unresolved
+in :ok\n
+in (fn-shorthand (list % %21))
+refused 2:23 unresolved symbol: %21
+
+case shorthand-in-a-shorthand-written-out
+in (((fn-shorthand (fn-shorthand (list % %2))) 1 2) 3 4)
+value (3 4)
+
+# % and %1 are two locals (E2).
+
+case shorthand-rebinding-percent
+in (#(let* [% 5] [% %1]) 1)
+value [5 1]
+
+case shorthand-rebinding-percent-one
+in (#(let* [%1 5] [% %1]) 1)
+value [1 5]
+
+case shorthand-recur-rebinds-both
+in (#(if (= % 0) [% %1 %2] (recur (- %1 1) (+ %2 %))) 3 0)
+value [0 0 6]
+
+# Shape (A2).
+
+case shorthand-shape-empty
+in :ok\n
+in [(fn-shorthand)]
+refused 2:2 malformed fn-shorthand: expected (fn-shorthand form)
+
+case shorthand-shape-two
+in :ok\n
+in [(fn-shorthand nope %)]
+refused 2:2 malformed fn-shorthand: expected (fn-shorthand form)

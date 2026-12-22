@@ -1,0 +1,617 @@
+# Macros: definition, expansion, order of use, refusals, limits (§2).
+# Format and test natives: README.md.
+# A macro receives its argument forms, unevaluated.
+
+case macro-receives-forms
+in (def ^:macro q (fn* [x] (list 'quote x)))\n
+in (q (a (b) [c]))
+value (a (b) [c])
+
+case macro-receives-reader-notations
+in (def ^:macro q (fn* [x] (list 'quote x)))\n
+in [(q 'a) (q `(a ~b ~@c)) (q #(f % 1))]
+value [(quote a) (syntax-quote (a (unquote b) (unquote-splicing c))) (fn-shorthand (f % 1))]
+
+case macro-argument-is-not-evaluated
+in (def ^:macro ignore (fn* [x] 1))\n
+in [(ignore (record! 2)) (ignore nope) (ignore (if)) (ignore (recur))]
+value [1 1 1 1]
+
+case macro-argument-evaluated-where-it-lands
+in (def ^:macro twice (fn* [x] (list 'do x x)))\n
+in [(twice (record! 1))]
+value [1]
+log 1
+log 1
+
+case macro-metadata-map
+in (def ^{:macro true :doc "d"} m (fn* [x] (list 'quote x)))\n
+in (m nope)
+value nope
+
+case macro-false-is-a-function
+in (def ^{:macro false} m (fn* [x] [x]))\n
+in [(m (+ 1 1)) (apply m [3])]
+value [[2] [3]]
+
+case macro-variadic
+in (def ^:macro when1 (fn* [c & body] `(if ~c (do ~@body))))\n
+in [(when1 true (record! 1) (record! 2)) (when1 false (record! 3)) (when1 true)]
+value [2 nil nil]
+log 1
+log 2
+
+case macro-arities
+in (def ^:macro m (fn* ([] :none) ([a] [:one a]) ([a & r] [:more a])))\n
+in [(m) (m 1) (m 1 2 3)]
+value [:none [:one 1] [:more 1]]
+
+case macro-that-is-a-native
+in (def ^:macro call list)\n
+in (call + 1 2)
+value 3
+
+case macro-that-is-a-shorthand
+in (def ^:macro q #(list 'quote %))\n
+in (q nope)
+value nope
+
+case macro-uses-definitions-and-closures
+in (def base 10)\n
+in (def add (fn* add [x] (+ base x)))\n
+in (def ^:macro m (let* [n 5] (fn* [] (add n))))\n
+in (m)
+value 15
+
+case macro-expansion-to-each-scalar
+in (def ^:macro m (fn* [x] x))\n
+in [(m nil) (m true) (m 1/2) (m "s") (m :k) (m [1 (+ 1 1)]) (m {:a (+ 1 2)}) (m #{(+ 1 3)}) (m ())]
+value [nil true 1/2 "s" :k [1 2] {:a 3} #{4} ()]
+
+case macro-expands-to-a-local
+in (def ^:macro m (fn* [x] x))\n
+in (let* [a 1] (m a))
+value 1
+
+case macro-expands-to-a-macro-call
+in (def ^:macro inner (fn* [x] (list 'quote x)))\n
+in (def ^:macro outer (fn* [x] `(inner ~x)))\n
+in (outer nope)
+value nope
+
+case macro-in-every-position
+in (def ^:macro m (fn* [x] x))\n
+in [((m +) (m 1) 2) (if (m true) (m 1) (m 2)) (let* [a (m 1)] (m a)) ((fn* [a] (m a)) 3) (loop* [n (m 2)] (if (= n 0) :done (m (recur (- n 1))))) (try (m (throw (ex-info "e" {}))) (catch :user e (m 4)) (finally (m 5)))]
+value [3 1 1 3 :done 4]
+
+case macro-as-a-shorthand-body
+in (def ^:macro m (fn* [x] `(+ ~x 1)))\n
+in (#(m %) 2)
+value 3
+
+case macro-in-a-def
+in (def ^:macro m (fn* [x] `(+ ~x 1)))\n
+in (def a (m 1))\n
+in a
+value 2
+
+# All expansions of a form happen before any of it runs.
+
+case macro-expands-before-the-form-runs
+in (def ^:macro m (fn* [x] (record! :expand) x))\n
+in [(record! 1) (m (record! 2))]
+value [1 2]
+log :expand
+log 1
+log 2
+
+case macro-expands-once-per-call-form
+in (def ^:macro m (fn* [x] (record! :expand) x))\n
+in (def f (fn* f [] (m 1)))\n
+in [(f) (f)]
+value [1 1]
+log :expand
+
+case macro-expansions-run-left-to-right-and-outside-in
+in (def ^:macro m (fn* [n x] (record! n) x))\n
+in [(m 1 (m 2 :a)) (m 3 :b)]
+value [:a :b]
+log 1
+log 2
+log 3
+
+case macro-expands-in-code-that-never-runs
+in (def ^:macro m (fn* [] (record! :expand) 1))\n
+in (if false (m) 2)
+value 2
+log :expand
+
+case macro-then-a-refusal
+in (def ^:macro m (fn* [] (record! :expand) 1))\n
+in [(record! 1) (m) nope]
+refused 2:18 unresolved symbol: nope
+log :expand
+
+case refusal-then-a-macro
+in (def ^:macro m (fn* [] (record! :expand) 1))\n
+in [nope (m)]
+refused 2:2 unresolved symbol: nope
+
+case shape-is-checked-before-expansion
+in (def ^:macro m (fn* [] (record! :expand) 1))\n
+in (if (m) 1 2 3)
+refused 2:1 malformed if: expected (if test then) or (if test then else)
+
+case bindings-are-not-expanded
+in (def ^:macro m (fn* [] (record! :expand) ['a 1]))\n
+in (let* (m) 2)
+refused 2:1 malformed let*: expected (let* [name init ...] body...)
+
+case a-quoted-macro-call-is-not-expanded
+in (def ^:macro m (fn* [] (record! :expand) 1))\n
+in '(m)
+value (m)
+
+# A local shadows a macro; a qualified symbol does not see locals.
+
+case local-shadows-a-macro
+in (def ^:macro m (fn* [x] (list 'quote x)))\n
+in (let* [m (fn* [x] [x])] (m (+ 1 1)))
+value [2]
+
+case parameter-shadows-a-macro
+in (def ^:macro m (fn* [x] (list 'quote x)))\n
+in ((fn* [m] (m 1 2)) +)
+value 3
+
+case function-name-shadows-a-macro
+in (def ^:macro m (fn* [x] (list 'quote x)))\n
+in ((fn* m [n] (if (= n 0) :done (m (- n 1)))) 2)
+value :done
+
+case loop-and-catch-names-shadow-a-macro
+in (def ^:macro m (fn* [x] (list 'quote x)))\n
+in [(loop* [m 1] m) (try (throw (ex-info "e" {})) (catch :user m (ex-message m)))]
+value [1 "e"]
+
+case a-shadowed-macro-is-back-after-the-local
+in (def ^:macro m (fn* [x] (list 'quote x)))\n
+in [(let* [m 1] m) (m nope)]
+value [1 nope]
+
+case qualified-macro-under-a-local
+in (def ^:macro m (fn* [x] (list 'quote x)))\n
+in (let* [m 1] (test.user/m nope))
+value nope
+
+# Top level: a do that an expansion produces is a sequence of top-level forms.
+
+case macro-defines
+in (def ^:macro defone (fn* [name] `(def ~name 1)))\n
+in (defone x)\n
+in x
+value 1
+
+case macro-defines-several-names
+in (def ^:macro defs (fn* [a b] `(do (def ~a 1) (def ~b (+ ~a 1)))))\n
+in (defs x y)\n
+in [x y]
+value [1 2]
+
+case macro-defines-through-another-macro
+in (def ^:macro defone (fn* [name v] `(def ~name ~v)))\n
+in (def ^:macro defs (fn* [a b] `(do (defone ~a 1) (defone ~b 2))))\n
+in (defs x y)\n
+in [x y]
+value [1 2]
+
+case macro-in-a-top-level-do
+in (do (def ^:macro m (fn* [x] (list 'quote x))) (m nope))
+value nope
+
+case macro-defines-a-macro
+in (def ^:macro defconst (fn* [name v] (list 'def (with-meta name {:macro true}) (list 'fn* [] v))))\n
+in (defconst five 5)\n
+in [(five)]
+value [5]
+
+case macro-defines-a-macro-used-in-the-same-do
+in (def ^:macro m (fn* [] `(do (def ~(with-meta 'k {:macro true}) (fn* [x#] [x# x#])) (~'k 7))))\n
+in (m)
+value [7 7]
+
+case top-level-expansion-stops-at-its-first-failure
+in (def ^:macro m (fn* [] '(do (record! 1) (def x 2) (record! x) (nope) (record! 3))))\n
+in (m)
+refused 1:64 unresolved symbol: nope
+trace ^m@2:1
+log 1
+log 2
+
+case macro-defines-below-top-level
+in (def ^:macro defone (fn* [name] `(def ~name 1)))\n
+in (let* [] (defone y))
+refused 1:34 def is only allowed at top level
+trace ^defone@2:10
+
+# A macro is usable once its def has completed.
+
+case macro-used-before-its-definition
+in (def f (fn* [] (m 1)))\n
+in (def ^:macro m (fn* [x] x))
+refused 1:17 unresolved symbol: m
+
+case macro-used-in-its-own-init
+in :ok\n
+in (def ^:macro m (fn* [x] (m x)))
+refused 2:26 macro m is used before its definition
+
+case macro-used-after-its-declaration
+in (def ^:macro m)\n
+in (vector (m 1))
+refused 2:10 macro m is used before its definition
+
+case macro-used-in-a-function-after-its-declaration
+in (def ^:macro m)\n
+in (def f (fn* [] (m 1)))\n
+in (def ^:macro m (fn* [x] x))
+refused 2:17 macro m is used before its definition
+
+case macro-declared-then-defined
+in (def ^:macro m)\n
+in (def ^:macro m (fn* [x] (list 'quote x)))\n
+in (m nope)
+value nope
+
+case macro-used-in-its-own-metadata
+in :ok\n
+in (def ^{:macro true :k (m 1)} m (fn* [x] x))
+refused 2:24 macro m is used before its definition
+
+# A declaration and its definition agree on :macro; absent is false (D1).
+
+case macro-declared-then-defined-as-a-function
+in (def ^:macro m)\n
+in (def m (fn* [x] x))
+refused 2:6 m is declared and defined with different :macro values
+
+case macro-declared-then-defined-as-false
+in (def ^:macro m)\n
+in (def ^{:macro false} m (fn* [x] x))
+refused 2:22 m is declared and defined with different :macro values
+
+case function-declared-then-defined-as-a-macro
+in (def m)\n
+in (def ^:macro m (fn* [x] x))
+refused 2:14 m is declared and defined with different :macro values
+
+case false-declared-then-defined-as-a-macro
+in (def ^{:macro false} m)\n
+in (def ^:macro m (fn* [x] x))
+refused 2:14 m is declared and defined with different :macro values
+
+case false-declared-then-defined-without-a-flag
+in (def ^{:macro false} a)\n
+in (def a (fn* [x] [x]))\n
+in (def b)\n
+in (def ^{:macro false} b (fn* [x] [x]))\n
+in [(a 1) (b 2)]
+value [[1] [2]]
+
+case macro-names-itself-in-a-template
+in (def ^:macro down (fn* [n] (if (= n 0) :done `(down ~(- n 1)))))\n
+in (down 5)
+value :done
+
+case macro-defined-twice
+in (def ^:macro m (fn* [x] x))\n
+in (def ^:macro m (fn* [x] x))
+refused 2:14 m is already defined in this namespace
+
+# A macro is not a value.
+
+case macro-as-a-value
+in (def ^:macro m (fn* [x] x))\n
+in m
+refused 2:1 m is a macro and cannot be used as a value
+
+case macro-as-an-argument
+in (def ^:macro m (fn* [x] x))\n
+in (apply m [1])
+refused 2:8 m is a macro and cannot be used as a value
+
+case macro-as-an-init
+in (def ^:macro m (fn* [x] x))\n
+in (def f m)
+refused 2:8 m is a macro and cannot be used as a value
+
+case macro-in-a-literal
+in (def ^:macro m (fn* [x] x))\n
+in {:k [m]}
+refused 2:6 m is a macro and cannot be used as a value
+
+case macro-as-the-head-of-a-head
+in (def ^:macro m (fn* [x] x))\n
+in ((do m) 1)
+refused 2:6 m is a macro and cannot be used as a value
+
+case macro-name-quoted
+in (def ^:macro m (fn* [x] x))\n
+in 'm
+value m
+
+# :macro is the literal true or false.
+
+case macro-flag-number
+in :ok\n
+in (def ^{:macro 1} m (fn* [x] x))
+refused 2:18 malformed def: :macro must be true or false
+
+case macro-flag-nil
+in :ok\n
+in (def ^{:macro nil} m (fn* [x] x))
+refused 2:20 malformed def: :macro must be true or false
+
+case macro-flag-expression
+in :ok\n
+in (def ^{:macro (do true)} m (fn* [x] x))
+refused 2:26 malformed def: :macro must be true or false
+
+case macro-flag-of-a-declaration
+in :ok\n
+in (def ^{:macro "yes"} m)
+refused 2:22 malformed def: :macro must be true or false
+
+# The value of a macro is a function.
+
+case macro-value-number
+in :ok\n
+in (do 1 (def ^:macro m 1))
+error :type a macro must be a function, not a number
+at 2:7
+trace
+
+case macro-value-nil
+in (def ^:macro m nil)
+error :type a macro must be a function, not a nil
+at 1:1
+trace
+
+case macro-value-list
+in (def ^:macro m '(fn* [x] x))
+error :type a macro must be a function, not a list
+at 1:1
+trace
+
+case macro-value-error
+in (def ^:macro m (ex-info "e" {}))
+error :type a macro must be a function, not a error
+at 1:1
+trace
+
+case macro-false-value-is-free
+in (def ^{:macro false} m 1)\n
+in m
+value 1
+
+# Errors raised by the macro's function. No try of the form sees them. The call of that function has
+# the macro call as its site (B2).
+
+case expansion-error
+in (def ^:macro m (fn* [x] (throw (ex-info "boom" {}))))\n
+in (record! 1)\n
+in (vector (record! 2) (m 1))
+error :user boom
+at 1:25
+trace fn@3:21 ^m@3:21
+log 1
+
+case expansion-error-label-of-a-named-function
+in (def ^:macro m (fn* helper [x] (throw (ex-info "boom" {}))))\n
+in (m 1)
+error :user boom
+at 1:32
+trace helper@2:1 ^m@2:1
+
+case expansion-error-is-not-caught-by-the-form
+in (def ^:macro m (fn* [] (throw (ex-info "boom" {}))))\n
+in (try (record! 1) (m) (catch :default e (record! :caught)) (finally (record! :finally)))
+error :user boom
+at 1:24
+trace fn@2:18 ^m@2:18
+
+case expansion-error-in-a-function-never-called
+in (def ^:macro m (fn* [] (throw (ex-info "boom" {}))))\n
+in (def f (fn* f []\n
+in   (m)))
+error :user boom
+at 1:24
+trace fn@3:3 ^m@3:3
+
+case expansion-error-in-a-called-function
+in (def helper (fn* helper [x] (throw (ex-info "boom" {}))))\n
+in (def ^:macro m (fn* [x] (list 'quote (helper x))))\n
+in [(m 1)]
+error :user boom
+at 1:29
+trace helper@2:38 fn@3:2 ^m@3:2
+
+case expansion-error-in-a-tail-call
+in (def helper (fn* helper [x] (throw (ex-info "boom" {}))))\n
+in (def ^:macro m (fn* [x] (helper x)))\n
+in [(m 1)]
+error :user boom
+at 1:29
+trace helper@2:25 ^m@3:2
+
+case expansion-error-of-a-native
+in (def ^:macro m (fn* [x] (list 'quote (/ x 0))))\n
+in (m 1)
+error :arithmetic division by zero
+at 1:38
+trace /@1:38 fn@2:1 ^m@2:1
+
+case expansion-error-in-a-nested-expansion
+in (def ^:macro inner (fn* [] (throw (ex-info "boom" {}))))\n
+in (def ^:macro outer (fn* [] `[1 (inner)]))\n
+in (outer)
+error :user boom
+at 1:28
+trace fn@2:32 ^inner@2:32 ^outer@3:1
+
+case expansion-error-of-a-native-macro
+in (def ^:macro m /)\n
+in (vector (m 1 0))
+error :arithmetic division by zero
+at 2:9
+trace /@2:9 ^m@2:9
+
+case expansion-arity
+in (def ^:macro m (fn* [x] x))\n
+in (vector (record! 1) (m))
+error :arity wrong number of arguments (0) passed to fn
+at 2:21
+trace ^m@2:21
+
+case expansion-arity-of-a-named-function
+in (def ^:macro m (fn* helper ([] 1) ([a b] 2)))\n
+in (m a)
+error :arity wrong number of arguments (1) passed to helper
+at 2:1
+trace ^m@2:1
+
+case macro-catches-its-own-errors
+in (def ^:macro m (fn* [] (try (/ 1 0) (catch :arithmetic e :caught) (finally (record! 1)))))\n
+in (m)
+value :caught
+log 1
+
+case error-of-the-expansion-is-an-ordinary-error
+in (def ^:macro m (fn* [] '(/ 1 0)))\n
+in (try (m) (catch :arithmetic e :caught))
+value :caught
+
+# An expansion is code. The chain of the refusal is that of the macro call: the enclosing expansions (B3).
+
+case expansion-to-a-function
+in (def ^:macro m (fn* [] +))\n
+in (vector (record! 1) (m))
+refused 2:21 the expansion of m contains a value that is not code: function
+
+case expansion-with-a-function-inside
+in (def ^:macro m (fn* [] [1 (list 2 {:k (fn* [] 1)})]))\n
+in (m)
+refused 2:1 the expansion of m contains a value that is not code: function
+
+case expansion-with-a-quoted-function
+in (def ^:macro m (fn* [] `(quote ~+)))\n
+in (m)
+refused 2:1 the expansion of m contains a value that is not code: function
+
+case expansion-to-an-error
+in (def ^:macro m (fn* [] (ex-info "e" {})))\n
+in (m)
+refused 2:1 the expansion of m contains a value that is not code: error
+
+case expansion-with-an-error-inside
+in (def ^:macro m (fn* [] [(ex-info "e" {})]))\n
+in (m)
+refused 2:1 the expansion of m contains a value that is not code: error
+
+case expansion-with-a-function-in-metadata
+in (def ^:macro m (fn* [] (with-meta [1] {:k [+]})))\n
+in (m)
+refused 2:1 the expansion of m contains a value that is not code: function
+
+case expansion-with-an-error-in-metadata-inside
+in (def ^:macro m (fn* [] (list 'quote (with-meta 'a {:k (ex-info "e" {})}))))\n
+in (m)
+refused 2:1 the expansion of m contains a value that is not code: error
+
+case expansion-with-plain-metadata
+in (def ^:macro m (fn* [] (with-meta [1] {:k "s"})))\n
+in (m)
+value [1]
+
+case expansion-to-a-function-in-another-expansion
+in (def ^:macro inner (fn* [] +))\n
+in (def ^:macro outer (fn* [] `[1 (inner)]))\n
+in [(outer)]
+refused 2:32 the expansion of inner contains a value that is not code: function
+trace ^outer@3:2
+
+# Messages and frames use the unqualified name of the macro (B4).
+
+case qualified-macro-error
+in (def ^:macro m (fn* [] (throw (ex-info "boom" {}))))\n
+in [(test.user/m)]
+error :user boom
+at 1:24
+trace fn@2:2 ^m@2:2
+
+case qualified-macro-used-before-its-definition
+in (def ^:macro m)\n
+in (test.user/m 1)
+refused 2:2 macro m is used before its definition
+
+case qualified-macro-as-a-value
+in (def ^:macro m (fn* [x] x))\n
+in [test.user/m]
+refused 2:2 m is a macro and cannot be used as a value
+
+case qualified-macro-to-a-function
+in (def ^:macro m (fn* [] +))\n
+in (test.user/m)
+refused 2:1 the expansion of m contains a value that is not code: function
+
+# A macro call in a try is a body form, whatever it expands to (A3).
+
+case macro-expands-to-a-catch
+in (def ^:macro m (fn* [] '(catch :default e 1)))\n
+in (try 1 (m))
+refused 1:25 catch is only allowed inside try
+trace ^m@2:8
+
+case macro-expands-to-a-finally
+in (def ^:macro m (fn* [] '(finally 1)))\n
+in (try 1 (m))
+refused 1:25 finally is only allowed inside try
+trace ^m@2:8
+
+case macro-after-a-catch
+in (def ^:macro m (fn* [] (record! :expand) '(catch :default e 1)))\n
+in (try 1 (catch :user e 2) (m))
+refused 2:26 malformed try: catch and finally clauses come last, and finally once, at the end
+
+case try-shape-is-checked-before-expansion
+in (def ^:macro m (fn* [] (record! :expand) 1))\n
+in (try (m) (catch 1))
+refused 2:10 malformed try: expected (catch :category name body...)
+
+# &form and &env do not exist.
+
+case form-is-a-difference
+in :ok\n
+in (def ^:macro m (fn* [x] &form))
+refused 2:25 &form is not supported: a macro receives only its argument forms
+
+case env-is-a-difference
+in :ok\n
+in (vector &env)
+refused 2:9 &env is not supported: a macro receives only its argument forms
+
+# Limits, which nothing catches. Endless expansions are in eval_test.ml: which limit ends them is
+# not specified.
+
+case endless-macro-function
+time-ms 1000
+clock-step-ms 10
+in (def ^:macro m (fn* [] (loop* [] (recur))))\n
+in (try (m) (catch :default e (record! :caught)) (finally (record! :finally)))
+limit time
+
+case cancellation-during-an-expansion
+in (def ^:macro m (fn* [] (try (cancel! 1000) (spin 1000000) (catch :default e (record! :no)) (finally (record! :macro)))))\n
+in (try (record! 1) (m) (catch :default e (record! :caught)) (finally (record! :finally)))
+cancelled
+log :macro

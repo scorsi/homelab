@@ -1,14 +1,15 @@
 (* Evaluator corpus driver and programmatic evaluator checks (milestone M0004,
-   step 2).
+   steps 2 and 3).
 
-   The corpus under [tests/corpus/eval] states how the evaluation of each
-   source must end; its format and the test natives below are described in the
-   README of that directory. Every expected result comes from the
-   specification, never from the output of an implementation.
+   The corpora under [tests/corpus/eval] and [tests/corpus/macros] state how
+   the evaluation of each source must end; their format and the test natives
+   below are described in the README of the first directory. Every expected
+   result comes from the specification, never from the output of an
+   implementation.
 
-   [run dir] runs every corpus file of [dir], then the checks that do not fit
-   a text corpus: limits, cancellation, the budget, function and error values,
-   and the host interface. It prints one line per group and every failure, and
+   [run dirs] runs every corpus file of [dirs], then the checks that do not
+   fit a text corpus: limits, cancellation, the budget, function and error
+   values, the host interface and macros. It prints one line per group and every failure, and
    never stops at the first failure. *)
 
 module B = Sexp_budget
@@ -19,6 +20,10 @@ module R = Sexp_reader
 module E = Sexp_eval
 
 let source_name = "eval-test"
+
+(* The namespace being evaluated, and the home of the test natives. *)
+let namespace = "test.user"
+let natives_namespace = "test.natives"
 let mebibyte = 1024. *. 1024.
 let gibibyte = 1024. *. mebibyte
 
@@ -136,8 +141,15 @@ let error_of name = function V.Error e -> e | _ -> misuse name
 let orderable f =
   try f () with V.Not_orderable v -> raise_error "not-orderable" ("test native: not orderable: " ^ show v)
 
+(* A symbol that source code can write, from its text. *)
+let symbol_of_text s =
+  match R.all (ample ()) R.Data ~source:"" s with
+  | [ (_, V.Symbol (n, _)) ] when show_name n = s && not (String.contains s '#') -> V.Symbol (n, no_note)
+  | _ -> misuse "symbol"
+  | exception R.Error _ -> misuse "symbol"
+
 let install_natives clock log eval =
-  let define name f = E.refer eval name (E.native ~name f) in
+  let define name f = E.refer eval ~namespace:natives_namespace name (E.native ~name f) in
   let arithmetic name operation =
     define name (fun e args ->
         match args with
@@ -213,6 +225,20 @@ let install_natives clock log eval =
       match args with
       | [ V.Keyword k; V.String m ] -> raise (E.Raised (E.error ~category:(show_name k) m))
       | _ -> misuse "host-error");
+  define "symbol" (fun _ args -> match args with [ V.String s ] -> symbol_of_text s | _ -> misuse "symbol");
+  define "symbol?" (fun _ args -> match args with [ x ] -> of_bool (match x with V.Symbol _ -> true | _ -> false) | _ -> misuse "symbol?");
+  define "gensym" (fun e args ->
+      let make base = try E.gensym e base with Invalid_argument _ -> misuse "gensym" in
+      match args with [] -> make "g" | [ V.String base ] -> make base | _ -> misuse "gensym");
+  define "meta" (fun _ args ->
+      match args with
+      | [ x ] -> (match (V.annotation x).V.metadata with None -> V.Nil | Some m -> V.Map (m, no_note))
+      | _ -> misuse "meta");
+  define "with-meta" (fun _ args ->
+      match args with
+      | [ ((V.Symbol _ | V.List _ | V.Vector _ | V.Map _ | V.Set _) as x); V.Map (m, _) ] ->
+        V.annotate { (V.annotation x) with V.metadata = Some m } x
+      | _ -> misuse "with-meta");
   (* OCaml exceptions that a native lets escape. *)
   define "escape-not-orderable" (fun _ args ->
       match args with [ x ] -> raise (V.Not_orderable x) | _ -> misuse "escape-not-orderable");
@@ -260,7 +286,7 @@ let world ?(natives = true) settings =
   let budget =
     B.start ~now ~time_ms:settings.time_ms ~memory_bytes:settings.memory_bytes ~max_depth:settings.max_depth
   in
-  let eval = E.create budget in
+  let eval = E.create budget ~namespace in
   if natives then install_natives clock log eval;
   { clock; log; budget; eval }
 
@@ -286,16 +312,25 @@ let outcome_location = function
   | E.Value _ | E.Cancelled | E.Limit _ -> None
 
 let show_location = function None -> "no location" | Some l -> show_place l
+
+(* A frame of an expansion is written with a [^] before its label. *)
 let show_frame ~sites (f : V.frame) =
-  if sites then f.V.label ^ "@" ^ (match f.V.site with None -> "-" | Some l -> show_place l) else f.V.label
+  let label = match f.V.kind with V.Call -> f.V.label | V.Expansion -> "^" ^ f.V.label in
+  if sites then label ^ "@" ^ (match f.V.site with None -> "-" | Some l -> show_place l) else label
+
+let trace_of_outcome = function
+  | E.Error e -> e.V.trace
+  | E.Analysis_refusal r -> r.E.expansions
+  | E.Value _ | E.Cancelled | E.Limit _ | E.Reader_refusal _ -> []
 
 let show_words = function [] -> "(none)" | words -> String.concat " " words
 
 let full_outcome o =
   let place = match outcome_location o with None -> "" | Some l -> " at " ^ show_place l in
   let trace =
-    match o with
-    | E.Error e -> " trace " ^ show_words (List.map (show_frame ~sites:true) e.V.trace)
+    match (o, trace_of_outcome o) with
+    | E.Error _, trace | E.Analysis_refusal _, (_ :: _ as trace) ->
+      " trace " ^ show_words (List.map (show_frame ~sites:true) trace)
     | _ -> ""
   in
   headline o ^ place ^ trace
@@ -318,6 +353,9 @@ type place = Unchecked | At of int * int
 (* The site of a trace frame: not stated, stated as absent, or a place. *)
 type site = Any | Absent | Site of int * int
 
+(* The trace of an error or the expansions of a refusal: free, or stated. *)
+type trace = Free | Frames of (string * site) list
+
 type case = {
   where : string;  (** file:line of the [case] line *)
   id : string;
@@ -325,8 +363,9 @@ type case = {
   input : string;
   expected : string;  (** the headline *)
   place : place;
-  trace : (string * site) list option;
+  trace : trace;
   log : string list;
+  expansions : string list;  (** of the last top-level forms *)
 }
 
 exception Corpus of string * string
@@ -398,22 +437,29 @@ type draft = {
   mutable d_input : string list;  (* reversed *)
   mutable d_expected : (string * place) option;
   mutable d_at : bool;
-  mutable d_trace : (string * site) list option;
+  mutable d_trace : trace option;
   mutable d_log : string list;  (* reversed *)
+  mutable d_expansions : string list;  (* reversed *)
 }
 
 let valid_id id =
   id <> "" && String.for_all (function 'a' .. 'z' | '0' .. '9' | '-' -> true | _ -> false) id
 
-let is_error expected = String.length expected >= 6 && String.sub expected 0 6 = "error "
+let is_error expected = String.starts_with ~prefix:"error " expected
+let is_refusal expected = String.starts_with ~prefix:"refused " expected
 
 let close_draft d =
   if d.d_input = [] then corpus_error d.d_where "a case needs an in line";
   match d.d_expected with
   | None -> corpus_error d.d_where "a case needs an expectation"
   | Some (expected, place) ->
+    (* Without a trace line, an error is not checked, and a refusal comes
+       from no expansion. *)
+    let trace =
+      match d.d_trace with Some t -> t | None -> if is_refusal expected then Frames [] else Free
+    in
     { where = d.d_where; id = d.d_id; settings = d.d_settings; input = String.concat "" (List.rev d.d_input);
-      expected; place; trace = d.d_trace; log = List.rev d.d_log }
+      expected; place; trace; log = List.rev d.d_log; expansions = List.rev d.d_expansions }
 
 let read_file path =
   let ic = open_in_bin path in
@@ -431,10 +477,10 @@ let parse_line ~where d word rest =
     if d.d_expected <> None then corpus_error where "a case has one expectation";
     d.d_expected <- Some (text, place)
   in
-  let of_error () =
+  let follows what accepted =
     match d.d_expected with
-    | Some (e, _) when is_error e -> ()
-    | _ -> corpus_error where (word ^ " follows an error expectation")
+    | Some (e, _) when accepted e -> ()
+    | _ -> corpus_error where (word ^ " follows " ^ what)
   in
   match word with
   | "max-depth" ->
@@ -468,19 +514,27 @@ let parse_line ~where d word rest =
       corpus_error where "limit needs time, memory, depth or grace";
     expectation ("limit " ^ rest) Unchecked
   | "at" ->
-    of_error ();
+    follows "an error expectation" is_error;
     if d.d_at then corpus_error where "a case has one at line";
     d.d_at <- true;
     let l, c = parse_place ~where rest in
     d.d_expected <- Option.map (fun (e, _) -> (e, At (l, c))) d.d_expected
   | "trace" ->
-    of_error ();
+    follows "an error or refused expectation" (fun e -> is_error e || is_refusal e);
     if d.d_trace <> None then corpus_error where "a case has one trace line";
-    d.d_trace <- Some (if rest = "" then [] else List.map (parse_frame ~where) (String.split_on_char ' ' rest))
+    d.d_trace <-
+      Some
+        (match rest with
+         | "" -> Frames []
+         | _ -> Frames (List.map (parse_frame ~where) (String.split_on_char ' ' rest)))
   | "log" ->
     if d.d_expected = None then corpus_error where "log lines come after the expectation";
     if rest = "" then corpus_error where "log needs a printed value";
     d.d_log <- rest :: d.d_log
+  | "expansion" ->
+    follows "a value expectation" (String.starts_with ~prefix:"value ");
+    if rest = "" then corpus_error where "expansion needs a printed form";
+    d.d_expansions <- rest :: d.d_expansions
   | _ -> corpus_error where ("unknown line kind: " ^ word)
 
 let parse_corpus_file path =
@@ -505,7 +559,7 @@ let parse_corpus_file path =
            current :=
              Some
                { d_where = where; d_id = rest; d_settings = defaults; d_input = []; d_expected = None;
-                 d_at = false; d_trace = None; d_log = [] }
+                 d_at = false; d_trace = None; d_log = []; d_expansions = [] }
          end
          else
            match !current with
@@ -536,11 +590,33 @@ let check_trace expected (trace : V.frame list) =
   in
   expect_text "trace, innermost first" ~expected:(show_words (List.map shown expected))
     ~received:(show_words (received expected trace));
-  List.iter
-    (fun (f : V.frame) ->
-       if f.V.kind <> V.Call then fail "kind of a trace frame" ~expected:"Call" ~received:"Expansion";
-       check_source_name "a call site" f.V.site)
-    trace
+  List.iter (fun (f : V.frame) -> check_source_name "the site of a frame" f.V.site) trace
+
+(* As [E.run], through [E.eval_expanded]: the outcome, and the printed
+   expansion of each top-level form that was evaluated. *)
+let run_expanded w source =
+  let expansions = ref [] in
+  let rec go reader last =
+    match R.next reader with
+    | None -> last
+    | Some f ->
+      let expansion, value = E.eval_expanded w.eval f in
+      expansions := show expansion :: !expansions;
+      go reader value
+  in
+  let outcome =
+    match go (R.start w.budget R.Code ~source:source_name source) V.Nil with
+    | v -> E.Value v
+    | exception E.Raised e -> E.Error e
+    | exception E.Refused r -> E.Analysis_refusal r
+    | exception R.Error e -> E.Reader_refusal e
+    | exception B.Cancelled -> E.Cancelled
+    | exception B.Exhausted k -> E.Limit k
+  in
+  (outcome, List.rev !expansions)
+
+let rec last n l = if List.length l <= n then l else last n (List.tl l)
+let show_lines = function [] -> "(none)" | lines -> String.concat "\n            " lines
 
 let run_case group seen c =
   in_case group ~where:c.where ~id:c.id (fun () ->
@@ -557,12 +633,20 @@ let run_case group seen c =
        | At (l, column) ->
          expect_text ("location of: " ^ c.expected) ~expected:(Printf.sprintf "%d:%d" l column)
            ~received:(show_location (outcome_location o)));
-      match (c.trace, o) with
-      | Some expected, E.Error e -> check_trace expected e.V.trace
-      | _ -> ())
+      (match c.trace with Free -> () | Frames expected -> check_trace expected (trace_of_outcome o));
+      (* The same source in a fresh evaluation, one form at a time. *)
+      let w' = world c.settings in
+      let o', expansions = run_expanded w' c.input in
+      expect_text "outcome through eval_expanded, as through run" ~expected:(full_outcome o) ~received:(full_outcome o');
+      check_log c.log w';
+      if c.expansions <> [] then
+        expect_text "expansions of the last top-level forms" ~expected:(show_lines c.expansions)
+          ~received:(show_lines (last (List.length c.expansions) expansions)))
 
 let run_corpus_file seen dir file =
-  let group = { name = "eval corpus " ^ Filename.remove_extension file; cases = 0; failed = 0 } in
+  let group =
+    { name = Filename.basename dir ^ " corpus " ^ Filename.remove_extension file; cases = 0; failed = 0 }
+  in
   let malformed where message =
     in_case group ~where ~id:"corpus" (fun () ->
         fail "corpus format" ~expected:"a readable, well-formed corpus file" ~received:message)
@@ -846,7 +930,7 @@ let cancellation_checks () =
       let b = B.start ~now ~time_ms:60_000. ~memory_bytes:gibibyte ~max_depth:10_000 in
       budget := Some b;
       let log = ref [] in
-      let e = E.create b in
+      let e = E.create b ~namespace in
       install_natives (ref 0.) log e;
       expect_headline "cancelled"
         (E.run e ~source:source_name
@@ -1057,7 +1141,8 @@ let value_checks () =
 (* ---- reserved names: every special form name in every binding position *)
 
 let special_forms =
-  [ "quote"; "if"; "do"; "def"; "let*"; "fn*"; "loop*"; "recur"; "throw"; "try"; "catch"; "finally"; "ns" ]
+  [ "quote"; "if"; "do"; "def"; "let*"; "fn*"; "loop*"; "recur"; "throw"; "try"; "catch"; "finally"; "ns";
+    "syntax-quote"; "unquote"; "unquote-splicing"; "fn-shorthand" ]
 
 let reserved_checks () =
   let g = new_group "reserved names" in
@@ -1110,28 +1195,55 @@ let host_checks () =
   let g = new_group "host interface" in
   check g "refer makes a name resolve to its value" (fun () ->
       let w = world ~natives:false defaults in
-      E.refer w.eval "x" (of_int 7);
-      E.refer w.eval "a-b?" (V.String "s");
+      E.refer w.eval ~namespace:natives_namespace "x" (of_int 7);
+      E.refer w.eval ~namespace:natives_namespace "a-b?" (V.String "s");
       expect_headline "value [7 \"s\"]" (run_in w "[x a-b?]"));
   check g "refer refuses a name already referred" (fun () ->
       let w = world ~natives:false defaults in
-      E.refer w.eval "x" (of_int 7);
-      check_invalid "refer" (fun () -> E.refer w.eval "x" (of_int 8)));
+      E.refer w.eval ~namespace:natives_namespace "x" (of_int 7);
+      check_invalid "refer" (fun () -> E.refer w.eval ~namespace:natives_namespace "x" (of_int 8)));
   check g "refer refuses a name already defined" (fun () ->
       let w = world ~natives:false defaults in
       ignore (E.eval w.eval (form "(def x 1)"));
-      check_invalid "refer" (fun () -> E.refer w.eval "x" (of_int 8)));
+      check_invalid "refer" (fun () -> E.refer w.eval ~namespace:natives_namespace "x" (of_int 8)));
   List.iter
     (fun name ->
        check g (Printf.sprintf "refer refuses the name %S" name) (fun () ->
            let w = world ~natives:false defaults in
-           check_invalid "refer" (fun () -> E.refer w.eval name V.Nil)))
+           check_invalid "refer" (fun () -> E.refer w.eval ~namespace:natives_namespace name V.Nil)))
     ([ ""; "a/b"; "a/"; "//"; "1a"; "a b"; ":k"; "(a)"; "\xc3\xa9"; "'a"; "a."; "."; ".."; "a\n"; "nil"; "true"; "false"; "x#"; "a-b#" ]
      @ special_forms);
   check g "refer accepts any symbol name without namespace" (fun () ->
       let w = world ~natives:false defaults in
-      List.iter (fun name -> E.refer w.eval name (V.String name)) [ "/"; "+"; "a.b"; "a'"; "atom"; "let"; "->x!?" ];
+      List.iter (fun name -> E.refer w.eval ~namespace:natives_namespace name (V.String name)) [ "/"; "+"; "a.b"; "a'"; "atom"; "let"; "->x!?" ];
       expect_headline "value [\"/\" \"+\" \"a.b\" \"a'\" \"atom\" \"let\" \"->x!?\"]" (run_in w "[/ + a.b a' atom let ->x!?]"));
+  check g "create and refer refuse an invalid namespace name" (fun () ->
+      List.iter
+        (fun name ->
+           check_invalid (Printf.sprintf "create %S" name) (fun () -> ignore (E.create (ample ()) ~namespace:name));
+           let w = world ~natives:false defaults in
+           check_invalid (Printf.sprintf "refer from %S" name) (fun () -> E.refer w.eval ~namespace:name "x" V.Nil))
+        [ ""; "a/b"; "a#"; "a#b"; "1a"; "a b"; "/"; ".a"; "a."; ":a"; "\xc3\xa9" ]);
+  check g "namespace returns the name of the namespace" (fun () ->
+      List.iter
+        (fun name -> expect_text "namespace" ~expected:name ~received:(E.namespace (E.create (ample ()) ~namespace:name)))
+        [ "test.user"; "a"; "my-app.core" ]);
+  check g "a qualified symbol resolves in the home of each referred name" (fun () ->
+      let w = world ~natives:false defaults in
+      E.refer w.eval ~namespace:"one" "x" (of_int 1);
+      E.refer w.eval ~namespace:"two.b" "y" (of_int 2);
+      expect_headline "value [1 1 2 2 (one/x two.b/y)]" (run_in w "[x one/x y two.b/y `(x y)]");
+      let w = world ~natives:false defaults in
+      E.refer w.eval ~namespace:"one" "x" (of_int 1);
+      E.refer w.eval ~namespace:"two.b" "y" (of_int 2);
+      expect_headline "refused unresolved symbol: one/y" (run_in w "one/y"));
+  check g "refer refuses the namespace of the evaluation as a home" (fun () ->
+      let w = world ~natives:false defaults in
+      check_invalid "refer from test.user" (fun () -> E.refer w.eval ~namespace "x" (of_int 1));
+      expect_headline "refused unresolved symbol: x" (run_in w "x");
+      let w = world ~natives:false defaults in
+      E.refer w.eval ~namespace:"test.user.x" "x" (of_int 1);
+      expect_headline "value 1" (run_in w "x"));
   check g "budget returns the budget of the evaluation" (fun () ->
       let w = world ~natives:false defaults in
       expect_bool "same budget" true (E.budget w.eval == w.budget));
@@ -1322,25 +1434,178 @@ let host_checks () =
       ("a depth limit", "(def f (fn* f [] (+ 1 (f)))) (f)") ];
   finish g
 
+(* ---- macros, generated symbols and expansions *)
+
+let expansions_of ?(settings = defaults) source =
+  let w = world settings in
+  match run_expanded w source with
+  | E.Value _, expansions -> String.concat "" (List.map (fun e -> e ^ "\n") expansions)
+  | o, _ -> fail "evaluating the source" ~expected:"a value" ~received:(full_outcome o)
+
+(* A source of several forms that uses every part of step 3. *)
+let library =
+  String.concat "\n"
+    [ "(def ^:macro or2 (fn* [a b] `(let* [v# ~a] (if v# v# ~b))))";
+      "(def ^:macro when1 (fn* [c & body] `(if ~c (do ~@body))))";
+      "(def defone (fn* [n] `(def ~n (or2 nil '~n))))";
+      "(def ^:macro defs (fn* [& names] `(do ~@(loop* [l names all []] (if (= (count l) 0) all (recur (rest l) (conj all (defone (first l)))))))))" ]
+
+let program =
+  String.concat "\n"
+    [ library; "(defs p q)"; "(def f (fn* f [x] (when1 x (record! x) (or2 (first x) #(or2 % p)))))"; "[(f [nil]) (f nil) `(p x# ~(gensym) ~(or2 nil 3) {z# ~(gensym) :k ~`x#})]";
+      "(do (or2 1 2) {(or2 nil :k) #{(or2 false 3) (gensym \"s\")}})" ]
+
+let macro_checks () =
+  let g = new_group "macros" in
+  let symbol_parts what v =
+    match v with
+    | V.Symbol (n, _) -> n
+    | v -> fail what ~expected:"a symbol" ~received:(show v)
+  in
+  check g "a template keeps special form names and &" (fun () ->
+      List.iter
+        (fun name -> expect_text ("`" ^ name) ~expected:name ~received:(show (value_of (world defaults) ("`" ^ name))))
+        ("&" :: special_forms));
+  (* Which limit, depth or time, ends an endless expansion is not specified.
+     The clock moves, so that the time limit ends one that no depth stops. *)
+  List.iter
+    (fun max_depth ->
+       List.iter
+         (fun (name, source) ->
+            check g (Printf.sprintf "max_depth %d: endless expansion, %s" max_depth name) (fun () ->
+                let w = world { defaults with max_depth; clock_step_ms = 10. } in
+                (match run_in w source with
+                 | E.Limit (B.Depth | B.Time) -> ()
+                 | o -> fail "outcome" ~expected:"limit depth, or limit time" ~received:(full_outcome o));
+                check_log [] w))
+         [ ("in a vector", "(def ^:macro m (fn* [] `[(m)])) " ^ guarded "(m)");
+           ("in a let*", "(def ^:macro m (fn* [x] `(let* [v# ~x] (m v#)))) " ^ guarded "(m 1)");
+           ("in a function body", "(def ^:macro m (fn* [] `(fn* [] (m)))) " ^ guarded "(m)");
+           ("between two macros", "(def ^:macro b) (def ^:macro a (fn* [] `[(b)])) (def ^:macro b (fn* [] `[(a)])) " ^ guarded "(a)");
+           ("directly, at top level", "(def ^:macro m (fn* [] `(m))) (m)");
+           ("directly, inside a form", "(def ^:macro m (fn* [] `(m))) " ^ guarded "(m)") ])
+    [ 50; 1_000; 10_000 ];
+  check g "a defect of a native in a macro reaches the host" (fun () ->
+      let w = world defaults in
+      (match run_in w ("(def ^:macro m (fn* [] (escape-defect))) " ^ guarded "(m)") with
+       | o -> fail "run" ~expected:"Failure \"defect\"" ~received:(full_outcome o)
+       | exception Failure m -> expect_text "Failure" ~expected:"defect" ~received:m);
+      check_log [] w);
+  check g "the definition of a macro keeps its metadata and function" (fun () ->
+      let w = world defaults in
+      expect_headline "value nil" (run_in w "(def ^{:macro true :doc \"d\"} m (fn* m [x] x))");
+      let d = definition_of w "m" in
+      expect_text "metadata" ~expected:"{:doc \"d\" :macro true}" ~received:(show_metadata d.E.metadata);
+      expect_text "value" ~expected:"#<fn m>" ~received:(show_value d.E.value));
+  check g "defined_at of a definition made by a macro" (fun () ->
+      let w = world defaults in
+      expect_headline "value nil"
+        (run_in w "(def ^:macro one (fn* [n] `(def ~n 1)))\n(def ^:macro two (fn* [] (list 'def (symbol \"b\") 2)))\n(one a)\n (two)");
+      (* a: the argument, in the call; b: no location, so the macro call. *)
+      expect_text "a" ~expected:"3:6" ~received:(show_place (definition_of w "a").E.defined_at);
+      expect_text "b" ~expected:"4:2" ~received:(show_place (definition_of w "b").E.defined_at));
+  (* Generated symbols from the host. *)
+  check g "gensym names and counts" (fun () ->
+      let w = world defaults in
+      let expect base name =
+        let n = symbol_parts "gensym" (E.gensym w.eval base) in
+        expect_text "namespace" ~expected:namespace ~received:(Option.value n.V.namespace ~default:"(none)");
+        expect_text "name" ~expected:name ~received:n.V.name
+      in
+      expect "x" "x#1";
+      expect "g" "g#2";
+      expect "x" "x#3";
+      expect_headline "value [test.user/x#4 test.user/g#5]" (run_in w "[`x# (gensym)]");
+      expect "a-b?" "a-b?#6");
+  check g "gensym refuses an invalid base and does not count" (fun () ->
+      let w = world defaults in
+      List.iter
+        (fun base -> check_invalid (Printf.sprintf "gensym %S" base) (fun () -> ignore (E.gensym w.eval base)))
+        [ ""; "a/b"; "/"; "a#"; "a#1"; "#"; "1a"; "a b"; ":a"; "a."; "(a)"; "\xc3\xa9" ];
+      expect_text "the next symbol" ~expected:"test.user/x#1" ~received:(show (E.gensym w.eval "x")));
+  check g "each evaluation has its own counter and its own namespace" (fun () ->
+      let make namespace = E.create (ample ()) ~namespace in
+      let a = make "a" and b = make "b.c" and a' = make "a" in
+      expect_text "a, 1" ~expected:"a/x#1" ~received:(show (E.gensym a "x"));
+      expect_text "b.c, 1" ~expected:"b.c/x#1" ~received:(show (E.gensym b "x"));
+      expect_text "a, 2" ~expected:"a/x#2" ~received:(show (E.gensym a "x"));
+      expect_text "another a" ~expected:"a/x#1" ~received:(show (E.gensym a' "x")));
+  check g "the reader refuses a printed generated symbol" (fun () ->
+      let printed = show (E.gensym (world defaults).eval "x") in
+      List.iter
+        (fun profile ->
+           match R.all (ample ()) profile ~source:source_name printed with
+           | _ -> fail "reading it" ~expected:("invalid symbol: " ^ printed) ~received:"values"
+           | exception R.Error e -> expect_text "reading it" ~expected:("invalid symbol: " ^ printed) ~received:e.R.message)
+        [ R.Code; R.Data ]);
+  (* eval_expanded *)
+  check g "eval_expanded returns the expansion, then the value" (fun () ->
+      let w = world defaults in
+      ignore (E.eval w.eval (form "(def ^:macro m (fn* [x] `(+ 1 ~x)))"));
+      let expansion, value = E.eval_expanded w.eval (form "(m 2)") in
+      expect_text "expansion" ~expected:"(test.natives/+ 1 2)" ~received:(show expansion);
+      expect_text "value" ~expected:"3" ~received:(show value));
+  check g "eval_expanded raises Refused with the chain of expansions" (fun () ->
+      let w = world defaults in
+      ignore (E.eval w.eval (form "(def ^:macro m (fn* []\n `[(if)]))"));
+      match E.eval_expanded w.eval (form "\n  (m)") with
+      | expansion, _ -> fail "eval_expanded" ~expected:"Refused" ~received:(show expansion)
+      | exception E.Refused r ->
+        expect_text "refusal"
+          ~expected:"refused malformed if: expected (if test then) or (if test then else) at 2:4 trace ^m@2:3"
+          ~received:(full_outcome (E.Analysis_refusal r)));
+  (* Criterion 6. *)
+  check g "printing the expansion of a file twice gives identical bytes" (fun () ->
+      let first = expansions_of program in
+      expect_text "the second evaluation" ~expected:first ~received:(expansions_of program);
+      expect_text "number of lines" ~expected:"8" ~received:(string_of_int (List.length (String.split_on_char '\n' first) - 1)));
+  check g "what another evaluation did before changes no byte" (fun () ->
+      let first = expansions_of program in
+      ignore (expansions_of "(def ^:macro z (fn* [] `(quote [x# y#]))) (def noise [(gensym) `a# (z)]) (def or2 1) (def f 2)");
+      expect_text "after unrelated evaluations" ~expected:first ~received:(expansions_of program);
+      (* Two evaluations in progress at once. *)
+      let other = world defaults in
+      ignore (run_in other "[(gensym) (gensym) (gensym)]");
+      let between = expansions_of program in
+      ignore (run_in other "(gensym)");
+      expect_text "while another evaluation is open" ~expected:first ~received:between);
+  check g "the last lines of that expansion" (fun () ->
+      let lines = List.filter (( <> ) "") (String.split_on_char '\n' (expansions_of (library ^ "\n(defs p q)\n(or2 p 1)"))) in
+      expect_text "expansions"
+        ~expected:
+          (show_lines
+             [ "(do (def p (let* [test.user/v#1 nil] (if test.user/v#1 test.user/v#1 (quote p)))) (def q (let* [test.user/v#2 nil] (if test.user/v#2 test.user/v#2 (quote q)))))";
+               "(let* [test.user/v#3 p] (if test.user/v#3 test.user/v#3 1))" ])
+        ~received:(show_lines (last 2 lines)));
+  finish g
+
 (* ---- entry point *)
 
-let run dir =
+let run_corpus seen dir =
   let files =
     match Sys.readdir dir with
     | entries -> List.sort compare (List.filter (fun f -> Filename.check_suffix f ".cases") (Array.to_list entries))
     | exception Sys_error _ -> []
   in
-  let seen = Hashtbl.create 1024 in
-  let corpus =
-    if files = [] then begin
-      Printf.printf "FAIL eval corpus: no .cases file in %s\n%!" dir;
-      false
-    end
-    else List.fold_left (fun ok file -> run_corpus_file seen dir file && ok) true files
-  in
-  let checks =
-    [ limit_checks; cancellation_checks; budget_checks; value_checks; reserved_checks; host_checks ]
-  in
-  List.fold_left (fun ok f -> f () && ok) corpus checks
+  if files = [] then begin
+    Printf.printf "FAIL %s corpus: no .cases file in %s\n%!" (Filename.basename dir) dir;
+    false
+  end
+  else List.fold_left (fun ok file -> run_corpus_file seen dir file && ok) true files
 
-let () = if not (run (if Array.length Sys.argv > 1 then Sys.argv.(1) else "tests/corpus/eval")) then exit 1
+(* The case ids are unique across the directories. *)
+let run dirs =
+  let seen = Hashtbl.create 2048 in
+  let corpora = List.fold_left (fun ok dir -> run_corpus seen dir && ok) true dirs in
+  let checks =
+    [ limit_checks; cancellation_checks; budget_checks; value_checks; reserved_checks; host_checks; macro_checks ]
+  in
+  List.fold_left (fun ok f -> f () && ok) corpora checks
+
+let () =
+  let dirs =
+    match List.tl (Array.to_list Sys.argv) with
+    | [] -> [ "tests/corpus/eval"; "tests/corpus/macros" ]
+    | dirs -> dirs
+  in
+  if not (run dirs) then exit 1

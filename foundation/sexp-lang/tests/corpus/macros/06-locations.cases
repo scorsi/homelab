@@ -1,0 +1,321 @@
+# Locations and traces through expansions (§2). A frame ^NAME@SITE is an expansion.
+# Format and test natives: README.md.
+# A form built by syntax-quote is located at its template, in the macro.
+
+case template-error
+in (def ^:macro boom (fn* [] `(throw (ex-info "boom" {}))))\n
+in (vector (boom))
+error :user boom
+at 1:28
+trace ^boom@2:9
+
+case template-error-at-top-level
+in (def ^:macro boom (fn* [] `(throw (ex-info "boom" {}))))\n
+in (boom)
+error :user boom
+at 1:28
+trace ^boom@2:1
+
+case template-error-in-a-function
+in (def ^:macro boom (fn* [] `(throw (ex-info "boom" {}))))\n
+in (def f (fn* f [] (+ 1 (boom))))\n
+in (+ 1 (f))
+error :user boom
+at 1:28
+trace ^boom@2:23 f@3:6
+
+case template-error-below-another-call
+in (def ^:macro boom (fn* [] `(throw (ex-info "boom" {}))))\n
+in (def f (fn* f [] (+ 1 (boom))))\n
+in (def g (fn* g [] (+ 1 (f))))\n
+in (+ 1 (g))
+error :user boom
+at 1:28
+trace ^boom@2:23 f@3:23 g@4:6
+
+case template-call
+in (def f (fn* f [] (throw (ex-info "boom" {}))))\n
+in (def ^:macro callf (fn* [] `(+ 1 (f))))\n
+in (callf)
+error :user boom
+at 1:18
+trace f@2:34 ^callf@3:1
+
+case template-calls-and-errors-interleave
+in (def ^:macro boom (fn* [] `(throw (ex-info "boom" {}))))\n
+in (def f (fn* f [] (+ 1 (boom))))\n
+in (def ^:macro callf (fn* [] `(+ 1 (f))))\n
+in (def g (fn* g [] (+ 1 (callf))))\n
+in (+ 1 (g))
+error :user boom
+at 1:28
+trace ^boom@2:23 f@3:34 ^callf@4:23 g@5:6
+
+case template-native-error
+in (def ^:macro divz (fn* [] `(+ 1 (/ 1 0))))\n
+in (def g (fn* g [] (+ 1 (divz))))\n
+in (+ 1 (g))
+error :arithmetic division by zero
+at 1:33
+trace /@1:33 ^divz@2:23 g@3:6
+
+case template-tail-call
+in (def f (fn* f [] (throw (ex-info "boom" {}))))\n
+in (def ^:macro callf (fn* [] `(f)))\n
+in (def g (fn* g [] (callf)))\n
+in (+ 1 (g))
+error :user boom
+at 1:18
+trace f@2:29 ^callf@3:18
+
+case template-arity
+in (def f (fn* f [a] a))\n
+in (def ^:macro m (fn* [] `(vector (f))))\n
+in (m)
+error :arity wrong number of arguments (0) passed to f
+at 2:33
+trace ^m@3:1
+
+case template-not-callable
+in (def ^:macro m (fn* [] `(1 2)))\n
+in (vector (m))
+error :not-callable cannot call a number
+at 1:25
+trace ^m@2:9
+
+case template-throw-of-a-non-error
+in (def ^:macro m (fn* [] `(throw 1)))\n
+in (m)
+error :type throw expects an error, not a number
+at 1:25
+trace ^m@2:1
+
+case template-set-with-equal-items
+in (def ^:macro pair (fn* [a b] `#{~a ~b}))\n
+in (pair (+ 1 1) 2)
+error :duplicate-key duplicate item in a set: 2
+at 1:31
+trace ^pair@2:1
+
+case template-labels
+in (def ^:macro boom (fn* [] `(throw (ex-info "boom" {}))))\n
+in (def f (fn* f [] (+ 1 (boom))))\n
+in (try (f) (catch :user e (ex-trace e)))
+value ["boom" "f"]
+
+case template-with-metadata
+in (def ^:macro boom (fn* [] `(+ 1 ^:k (throw (ex-info "boom" {})))))\n
+in (boom)
+error :user boom
+at 1:37
+trace ^boom@2:1
+
+# Quoted code of the macro keeps its location too.
+
+case quoted-code-error
+in (def ^:macro m (fn* [] '(+ 1\n
+in   (throw (ex-info "boom" {})))))\n
+in (m)
+error :user boom
+at 2:3
+trace ^m@3:1
+
+# An argument form keeps the location of the caller, and carries the expansion it lands in (B1).
+
+case argument-error
+in (def ^:macro m (fn* [x] `(+ 1 ~x)))\n
+in (m\n
+in   (throw (ex-info "boom" {})))
+error :user boom
+at 3:3
+trace ^m@2:1
+
+case argument-native-error
+in (def ^:macro m (fn* [x] `(+ 1 ~x)))\n
+in (m (/ 1 0))
+error :arithmetic division by zero
+at 2:4
+trace /@2:4 ^m@2:1
+
+case argument-refusal
+in (def ^:macro m (fn* [x] `(+ 1 ~x)))\n
+in (m nope)
+refused 2:4 unresolved symbol: nope
+trace ^m@2:1
+
+case argument-through-two-macros
+in (def ^:macro inner (fn* [x] `[~x]))\n
+in (def ^:macro outer (fn* [x] `(inner ~x)))\n
+in (outer [1 (if)])
+refused 3:11 malformed if: expected (if test then) or (if test then else)
+trace ^inner@2:30 ^outer@3:1
+
+case argument-of-an-identity-macro
+in (def ^:macro m (fn* [x] x))\n
+in (+ 1 (m (throw (ex-info "boom" {}))))
+error :user boom
+at 2:9
+trace ^m@2:6
+
+case argument-call
+in (def f (fn* f [] (throw (ex-info "boom" {}))))\n
+in (def ^:macro m (fn* [x] `(+ 1 ~x)))\n
+in (m (f))
+error :user boom
+at 1:18
+trace f@3:4 ^m@3:1
+
+case argument-that-is-a-macro-call
+in (def ^:macro inner (fn* [] `[1 (if)]))\n
+in (def ^:macro outer (fn* [x] `[~x]))\n
+in (outer (inner))
+refused 1:32 malformed if: expected (if test then) or (if test then else)
+trace ^inner@3:8 ^outer@3:1
+
+case argument-that-is-a-function-called-later
+in (def ^:macro m (fn* [x] x))\n
+in (def g (m (fn* g [] (throw (ex-info "boom" {})))))\n
+in (+ 1 (g))
+error :user boom
+at 2:21
+trace ^m@2:8 g@3:6
+
+case argument-in-an-unquote
+in (def ^:macro m (fn* [x] x))\n
+in `[~(m (throw (ex-info "boom" {})))]
+error :user boom
+at 2:7
+trace ^m@2:4
+
+# A form without a location is located at the macro call.
+
+case built-form-error
+in (def ^:macro m (fn* [] (list 'throw (list 'ex-info "boom" {}))))\n
+in (vector (m))
+error :user boom
+at 2:9
+trace ^m@2:9
+
+case built-form-native-error
+in (def ^:macro m (fn* [] (list '+ 1 (list '/ 1 0))))\n
+in (vector (m))
+error :arithmetic division by zero
+at 2:9
+trace /@2:9 ^m@2:9
+
+case built-form-call
+in (def f (fn* f [] (throw (ex-info "boom" {}))))\n
+in (def ^:macro m (fn* [] (list '+ 1 (list 'f))))\n
+in (m)
+error :user boom
+at 1:18
+trace f@3:1 ^m@3:1
+
+case built-form-refusal
+in (def ^:macro m (fn* [] (list 'vector (list 'if))))\n
+in (vector (m))
+refused 2:9 malformed if: expected (if test then) or (if test then else)
+trace ^m@2:9
+
+case built-symbol-refusal
+in (def ^:macro m (fn* [] [1 (symbol "nope")]))\n
+in (vector (m))
+refused 2:9 unresolved symbol: nope
+trace ^m@2:9
+
+# Inside a located template too: the macro call, not the form around it.
+
+case built-form-inside-a-template-refusal
+in (def ^:macro m (fn* [] `[1 ~(list 'if)]))\n
+in (vector (m))
+refused 2:9 malformed if: expected (if test then) or (if test then else)
+trace ^m@2:9
+
+case built-form-inside-a-template-error
+in (def ^:macro m (fn* [] `(do [1 ~(list 'throw (list 'ex-info "boom" {}))])))\n
+in (vector (m))
+error :user boom
+at 2:9
+trace ^m@2:9
+
+case built-symbol-inside-a-template-refusal
+in (def ^:macro m (fn* [] `(list 1 ~(symbol "nope"))))\n
+in (m)
+refused 2:1 unresolved symbol: nope
+trace ^m@2:1
+
+case built-form-of-an-inner-macro
+in (def ^:macro inner (fn* [] (list 'if)))\n
+in (def ^:macro outer (fn* [] `[1 (inner)]))\n
+in (outer)
+refused 2:32 malformed if: expected (if test then) or (if test then else)
+trace ^inner@2:32 ^outer@3:1
+
+case built-call-of-an-inner-macro
+in (def ^:macro inner (fn* [] (list 'if)))\n
+in (def ^:macro outer (fn* [] (list 'vector (list 'inner))))\n
+in [(outer)]
+refused 3:2 malformed if: expected (if test then) or (if test then else)
+trace ^inner@3:2 ^outer@3:2
+
+# Refusals inside an expansion carry the chain.
+
+case template-refusal
+in (def ^:macro m (fn* [] `[1 (if)]))\n
+in (m)
+refused 1:28 malformed if: expected (if test then) or (if test then else)
+trace ^m@2:1
+
+case template-refusal-in-a-function
+in (def ^:macro m (fn* [] `[1 (recur 1)]))\n
+in (def f (fn* f [x] (m)))
+refused 1:28 recur must be in tail position
+trace ^m@2:19
+
+case template-refusal-of-a-bare-symbol
+in (def ^:macro m (fn* [] `[1 ~'nope]))\n
+in (m)
+refused 1:30 unresolved symbol: nope
+trace ^m@2:1
+
+case template-refusal-of-a-macro-as-a-value
+in (def ^:macro inner (fn* [] 1))\n
+in (def ^:macro m (fn* [] `[1 ~'inner]))\n
+in (m)
+refused 2:30 inner is a macro and cannot be used as a value
+trace ^m@3:1
+
+case refusal-through-two-macros
+in (def ^:macro inner (fn* [] `[1 (if)]))\n
+in (def ^:macro outer (fn* [] `[1 (inner)]))\n
+in [1 (outer)]
+refused 1:32 malformed if: expected (if test then) or (if test then else)
+trace ^inner@2:32 ^outer@3:4
+
+case refusal-through-a-direct-expansion
+in (def ^:macro inner (fn* [] `[1 (if)]))\n
+in (def ^:macro outer (fn* [] `(inner)))\n
+in (outer)
+refused 1:32 malformed if: expected (if test then) or (if test then else)
+trace ^inner@2:29 ^outer@3:1
+
+case error-through-two-macros
+in (def ^:macro inner (fn* [] `(throw (ex-info "boom" {}))))\n
+in (def ^:macro outer (fn* [] `(+ 1 (inner))))\n
+in (def f (fn* f [] (+ 1 (outer))))\n
+in [(f)]
+error :user boom
+at 1:29
+trace ^inner@2:34 ^outer@3:23 f@4:2
+
+case error-after-an-expansion-has-no-chain
+in (def ^:macro m (fn* [x] x))\n
+in [(m 1) (throw (ex-info "boom" {}))]
+error :user boom
+at 2:8
+trace
+
+case refusal-after-an-expansion-has-no-chain
+in (def ^:macro m (fn* [x] x))\n
+in [(m 1) (if)]
+refused 2:8 malformed if: expected (if test then) or (if test then else)

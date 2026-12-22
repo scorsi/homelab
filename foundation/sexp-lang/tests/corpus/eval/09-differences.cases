@@ -614,41 +614,40 @@ in :ok\n
 in "é😀" (declare)
 refused 2:7 unresolved symbol: declare
 
-# syntax-quote, unquote, unquote-splicing and fn-shorthand are not special yet (B3).
-# The reader puts these heads where the prefix is.
+# syntax-quote, unquote, unquote-splicing and fn-shorthand are special forms (step 3): the corpus
+# of macros covers them. The reader puts these heads where the prefix is.
 
-case not-yet-syntax-quote
+case notation-syntax-quote
 in :ok\n
 in "é😀" (vector `(a b))
-refused 2:14 unresolved symbol: syntax-quote
+refused 2:16 cannot resolve a in syntax-quote: use a# for a generated local, ~'a for the bare symbol
 
-case not-yet-unquote
+case notation-unquote
 in :ok\n
 in "é😀" (vector ~a)
-refused 2:14 unresolved symbol: unquote
+refused 2:14 unquote is only valid inside syntax-quote
 
-case not-yet-unquote-splicing
+case notation-unquote-splicing
 in :ok\n
 in "é😀" (vector ~@(1 2))
-refused 2:14 unresolved symbol: unquote-splicing
+refused 2:14 unquote-splicing is only valid inside syntax-quote
 
-case not-yet-fn-shorthand
-in :ok\n
-in "é😀" (vector #(+ % 1))
-refused 2:14 unresolved symbol: fn-shorthand
+case notation-fn-shorthand
+in (vector #(+ % 1))
+value [#<fn>]
 
-case not-yet-syntax-quote-written-out
-in :ok\n
-in "é😀" (syntax-quote 1)
-refused 2:7 unresolved symbol: syntax-quote
+case notation-syntax-quote-written-out
+in (syntax-quote 1)
+value 1
 
-case not-yet-notations-quoted
+case notations-quoted
 in '`(a ~b)
 value (syntax-quote (a (unquote b)))
 
-case not-yet-names-may-be-defined
-in (def unquote (fn* [x] [x])) ~1
-value [1]
+case notation-names-are-reserved
+in :ok\n
+in "é😀" (def unquote (fn* [x] [x]))
+refused 2:11 unquote is a special form and cannot be defined or bound
 
 # x# outside syntax-quote, where it is resolved or bound. Under quote it is data (B4).
 

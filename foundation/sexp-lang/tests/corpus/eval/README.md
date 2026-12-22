@@ -22,7 +22,8 @@ implementation. `§` refers to the specification.
 | `10-analysis.cases` | analysis before evaluation, one top-level form at a time |
 | `11-limits-cancellation.cases` | limits and cancellation as outcomes |
 
-The driver reads every `*.cases` file of the directory, in name order.
+The driver reads every `*.cases` file of this directory and of [`macros`](../macros/README.md), in
+name order. The format and the test natives below serve both.
 
 ## Format
 
@@ -65,14 +66,24 @@ A case is, in this order:
    | `cancelled` | the evaluation was cancelled |
    | `limit KIND` | a limit failure: `time`, `memory`, `depth` or `grace` |
 
-5. After an `error` only: `at LINE:COLUMN`, its location; and `trace FRAME…`, its whole trace,
-   innermost first. A frame is `LABEL`, `LABEL@LINE:COLUMN` to check the site of the call too, or
-   `LABEL@-` for a call without a site (made by a native, D4). `trace` alone is an empty
-   trace. Without `at` or `trace`, the driver checks nothing about it.
-6. `log TEXT`, once per value recorded by `record!`, in order. The log is always checked: a case
+5. After an `error` only: `at LINE:COLUMN`, its location.
+6. After an `error` or a `refused`: `trace FRAME…`, the whole trace of the error, or the chain of
+   expansions the refused form comes from, innermost first. A frame is `LABEL`,
+   `LABEL@LINE:COLUMN` to check the site of the call too, or `LABEL@-` for a call without a site
+   (made by a native, D4). A `^` before the label marks the frame of a macro expansion:
+   `^LABEL@LINE:COLUMN`. `trace` alone is an empty trace. Without `at` or `trace`, the driver
+   checks nothing about it for an error; a `refused` without `trace` comes from no expansion.
+7. `log TEXT`, once per value recorded by `record!`, in order. The log is always checked: a case
    without a `log` line records nothing.
+8. After a `value` only: `expansion TEXT`, the canonical printing of what
+   `Sexp_eval.eval_expanded` returns for a top-level form. The lines are those of the **last**
+   top-level forms of the source, in order.
 
-Every location is in the source `eval-test`, and every frame of a trace is a call.
+The driver evaluates each case twice, in fresh evaluations: with `Sexp_eval.run`, then one form at a
+time with `Sexp_eval.eval_expanded`. Both must give the same outcome, location, trace and log.
+
+Every location is in the source `eval-test`, the namespace is `test.user`, and the test natives are
+referred from `test.natives`.
 
 Most refusals sit on line 2, after `:ok` on line 1 and the string `"é😀"`: a column counts Unicode
 scalar values, so the form starts at column 6.
@@ -100,6 +111,11 @@ number or kind of arguments is a `:type` error that no case relies on.
 | `(ex-location e)` | `[source line column]`, or `nil` |
 | `(ex-trace e)` | the labels of the trace, a vector of strings |
 | `(host-error category message)` | raises an error of that category, without a location |
+| `(symbol text)` | the symbol that source code writes `text`, without a location; refuses a `#` |
+| `(symbol? x)` | whether `x` is a symbol |
+| `(gensym)` `(gensym base)` | `Sexp_eval.gensym` with the base `g`, or `base` |
+| `(meta x)` | the metadata of `x`, a map, or `nil` |
+| `(with-meta x m)` | `x` with the metadata `m`; its location is kept |
 | `(escape-not-orderable x)` | lets `Sexp_value.Not_orderable x` escape (D5) |
 | `(escape-division-by-zero)` | lets `Division_by_zero` escape (D5) |
 | `(escape-defect)` | lets `Failure` escape: a defect, which ends the evaluation (D5, H6) |
@@ -117,8 +133,8 @@ count after `cancel!` or `advance-clock!` to reach one.
 `tests/eval_test.ml` holds, as groups of their own: limits (endless recursion in every position,
 ten million tail calls in a maximum depth of 100, time, memory), cancellation, the budget
 interface, function and error values, every special form name in every binding position and as a
-value, and the host interface (`refer`, `eval`, `apply`, `definitions`, metadata, defects of
-natives, determinism).
+value, and the host interface (`refer`, `eval`, `apply`, `definitions`, metadata, namespaces,
+defects of natives, determinism). A last group covers macros: see the README of that corpus.
 
 Whether a cancellation requested at the very end is noticed is free (G3): the driver checks that
 the outcome agrees with `Sexp_budget.cancelled`.

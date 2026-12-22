@@ -1,0 +1,92 @@
+# Qualified symbols and the name of the namespace (§1).
+# Format and test natives: README.md.
+
+case qualified-definition
+in (def x 5)\n
+in test.user/x
+value 5
+
+case qualified-definition-as-a-head
+in (def f (fn* f [a] [a]))\n
+in (test.user/f 1)
+value [1]
+
+case qualified-definition-in-its-own-init
+in (def down (fn* [n] (if (= n 0) :done (test.user/down (- n 1)))))\n
+in (down 3)
+value :done
+
+case qualified-symbol-ignores-locals
+in (def x 5)\n
+in (let* [x 1] [x test.user/x])
+value [1 5]
+
+case qualified-symbol-is-never-a-local
+in :ok\n
+in (let* [x 1] test.user/x)
+refused 2:13 unresolved symbol: test.user/x
+
+case qualified-referred-name
+in [(test.natives/+ 1 2) (test.natives/list 3)]
+value [3 (3)]
+
+case qualified-division
+in (test.natives// 6 3)
+value 2
+
+case qualified-referred-name-under-a-local
+in (let* [list 1] (test.natives/list list))
+value (1)
+
+case qualified-referred-name-is-the-same-value
+in (= test.natives/+ +)
+value true
+
+case qualified-definition-that-does-not-exist
+in :ok\n
+in (vector test.user/nope)
+refused 2:9 unresolved symbol: test.user/nope
+
+case qualified-definition-that-comes-later
+in (def f (fn* [] test.user/g))\n
+in (def g 1)
+refused 1:16 unresolved symbol: test.user/g
+
+case qualified-referred-name-is-not-of-this-namespace
+in :ok\n
+in (test.user/list 1)
+refused 2:2 unresolved symbol: test.user/list
+
+case qualified-definition-is-not-of-another-namespace
+in (def x 5)\n
+in test.natives/x
+refused 2:1 unresolved symbol: test.natives/x
+
+case qualified-with-an-unknown-namespace
+in (def x 5)\n
+in other/x
+refused 2:1 unresolved symbol: other/x
+
+case qualified-special-form-name
+in :ok\n
+in (test.user/if true 1 2)
+refused 2:2 unresolved symbol: test.user/if
+
+case qualified-deliberate-difference
+in :ok\n
+in (test.user/atom 1)
+refused 2:2 unresolved symbol: test.user/atom
+
+case qualified-def-name
+in :ok\n
+in (def test.user/x 1)
+refused 2:6 malformed def: the name must be a symbol without namespace
+
+case qualified-binding-name
+in :ok\n
+in (let* [test.user/x 1] 2)
+refused 2:8 malformed let*: a binding name must be a symbol without namespace
+
+case qualified-symbol-quoted
+in 'test.user/nope
+value test.user/nope

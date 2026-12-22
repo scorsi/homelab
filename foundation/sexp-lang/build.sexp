@@ -56,4 +56,5 @@
   #:stdlib-libraries '()
   #:c-link-flags '()
   #:wrap-symbols '()
-  #:run-srcs (list (glob "tests/corpus/eval/*.cases")))
+  #:run-srcs (list (glob "tests/corpus/eval/*.cases")
+                   (glob "tests/corpus/macros/*.cases")))

@@ -1,0 +1,510 @@
+# syntax-quote: templates, unquote, splicing, resolution of symbols, metadata (§3).
+# Format and test natives: README.md.
+# Scalars are themselves.
+
+case template-scalars
+in [`nil `true `false `1 `1/2 `1.5 `"s" `:k `:a/b]
+value [nil true false 1 1/2 1.5 "s" :k :a/b]
+
+case template-nan
+in `##NaN
+value ##NaN
+
+case template-written-out
+in (def a 1)\n
+in (syntax-quote (a (unquote (+ 1 1)) (unquote-splicing [3 4])))
+value (test.user/a 2 3 4)
+
+# Collections keep their kind.
+
+case template-empty-collections
+in [`() `[] `{} `#{}]
+value [() [] {} #{}]
+
+case template-list
+in `(1 "a" :k)
+value (1 "a" :k)
+
+case template-vector
+in `[1 [2 []]]
+value [1 [2 []]]
+
+case template-map
+in `{:b 1 :a {:c 2}}
+value {:a {:c 2} :b 1}
+
+case template-set
+in `#{3 1 2}
+value #{1 2 3}
+
+case template-nested-collections
+in (def a 1)\n
+in `(a [a {a #{a}}])
+value (test.user/a [test.user/a {test.user/a #{test.user/a}}])
+
+case template-is-not-evaluated
+in (def f 1)\n
+in `(f (record! 1))
+value (test.user/f (test.natives/record! 1))
+
+case template-as-a-value-in-code
+in (def f (fn* f [x] `[~x]))\n
+in [(f 1) (count `(1 2 3)) (= `(1 2) (list 1 2))]
+value [[1] 3 true]
+
+# unquote
+
+case unquote-directly
+in (let* [x 1] `~x)
+value 1
+
+case unquote-of-an-expression
+in (let* [x 1] `(~x ~(+ x 1) ~[x x] ~{:k x} ~nil ~"s"))
+value (1 2 [1 1] {:k 1} nil "s")
+
+case unquote-at-depth
+in (let* [x 1] `(1 [2 {:k (3 ~x)} #{~x 4}]))
+value (1 [2 {:k (3 1)} #{1 4}])
+
+case unquote-in-a-map
+in (let* [k :a v 1] `{~k ~v :b [~v]})
+value {:a 1 :b [1]}
+
+case unquote-of-a-function
+in (count `[~+ ~list])
+value 2
+
+case unquote-sees-the-scope
+in (def x :definition)\n
+in (let* [x 1] [`[x ~x] ((fn* [x] `[x ~x]) 2)])
+value [[test.user/x 1] [test.user/x 2]]
+
+case unquote-of-a-quoted-symbol
+in `[~'x ~'a/b ~'(f x)]
+value [x a/b (f x)]
+
+case unquote-of-an-unresolved-symbol
+in :ok\n
+in `[1 ~nope]
+refused 2:6 unresolved symbol: nope
+
+# unquote-splicing
+
+case splice-list-vector-and-nil
+in `(0 ~@(list 1 2) ~@[3 4] ~@nil ~@() ~@[] 5)
+value (0 1 2 3 4 5)
+
+case splice-into-a-vector
+in (let* [x [1 2]] `[~@x [~@x] ~@x])
+value [1 2 [1 2] 1 2]
+
+case splice-into-a-set
+in `#{~@[3 1] 2}
+value #{1 2 3}
+
+case splice-alone
+in [`(~@[1 2]) `[~@nil] `(~@nil)]
+value [(1 2) [] ()]
+
+case splice-a-rest-parameter
+in (def f (fn* [& r] `(1 ~@r)))\n
+in [(f) (f 2 3)]
+value [(1) (1 2 3)]
+
+case splice-does-not-flatten
+in `(~@[[1 2] (list 3)])
+value ([1 2] (3))
+
+case splice-inside-a-map-value
+in `{:k [~@[1 2]]}
+value {:k [1 2]}
+
+case splice-a-number
+in :ok\n
+in (let* [x 1] `(1 [2 ~@x]))
+error :type unquote-splicing needs a list or a vector, not a number
+at 2:20
+trace
+
+case splice-a-map
+in `[~@{:a 1}]
+error :type unquote-splicing needs a list or a vector, not a map
+at 1:3
+trace
+
+case splice-a-set
+in `#{~@#{1}}
+error :type unquote-splicing needs a list or a vector, not a set
+at 1:4
+trace
+
+case splice-a-string
+in `(~@"ab")
+error :type unquote-splicing needs a list or a vector, not a string
+at 1:3
+trace
+
+case splice-a-symbol
+in `(~@'ab)
+error :type unquote-splicing needs a list or a vector, not a symbol
+at 1:3
+trace
+
+case splice-error-in-a-function
+in (def f (fn* f [x] `(~@x)))\n
+in [(f :k)]
+error :type unquote-splicing needs a list or a vector, not a keyword
+at 1:21
+trace f@2:2
+
+case splice-error-is-caught
+in (try `[~@1] (catch :type e (ex-message e)))
+value "unquote-splicing needs a list or a vector, not a number"
+
+case splice-directly
+in :ok\n
+in `~@[1]
+refused 2:2 unquote-splicing is only valid inside a list, vector or set
+
+case splice-as-a-map-key
+in :ok\n
+in `{~@[1] 2}
+refused 2:3 unquote-splicing is only valid inside a list, vector or set
+
+case splice-as-a-map-value
+in :ok\n
+in `[{:a ~@[1]}]
+refused 2:7 unquote-splicing is only valid inside a list, vector or set
+
+# Items are evaluated in source order, whatever the order of the result.
+
+case template-order
+in `(~(record! 3) [~(record! 1)] ~@(record! [2]))
+value (3 [1] 2)
+log 3
+log 1
+log [2]
+
+case template-order-in-a-map
+in `{~(record! :z) ~(record! 1) ~(record! :a) ~(record! 2)}
+value {:a 2 :z 1}
+log :z
+log 1
+log :a
+log 2
+
+case template-order-in-a-set
+in `#{~(record! 3) ~@(record! [9 0]) ~(record! 1)}
+value #{0 1 3 9}
+log 3
+log [9 0]
+log 1
+
+# Keys and items are compared after evaluation.
+
+case template-duplicate-item
+in :ok\n
+in (let* [x 1] (vector `#{1 ~x}))
+error :duplicate-key duplicate item in a set: 1
+at 2:22
+trace
+
+case template-duplicate-item-from-a-splice
+in [`#{~@[1 2 1]}]
+error :duplicate-key duplicate item in a set: 1
+at 1:3
+trace
+
+case template-duplicate-key
+in (let* [k :a] [`{~k 1 :a 2}])
+error :duplicate-key duplicate key in a map: :a
+at 1:16
+trace
+
+case template-duplicate-after-every-form
+in `#{~(record! 1) ~(record! (+ 0 1)) ~(record! 2)}
+error :duplicate-key duplicate item in a set: 1
+at 1:2
+log 1
+log 1
+log 2
+
+case template-not-orderable-item
+in [`#{~+}]
+error :not-orderable not orderable: #<fn +> cannot be a map key or set item
+at 1:3
+trace
+
+case template-not-orderable-key
+in (let* [n ##NaN] `[{[~n] 1}])
+error :not-orderable not orderable: ##NaN cannot be a map key or set item
+at 1:19
+trace
+
+# Symbols. 1: special form names, & catch and finally are themselves.
+
+case symbol-special-forms
+in `(if do [quote let* fn* & catch finally ns] recur)
+value (if do [quote let* fn* & catch finally ns] recur)
+
+case symbol-quote-in-a-template
+in (def x 1)\n
+in `'x
+value (quote test.user/x)
+
+case symbol-special-form-as-a-template
+in [`if `& `try]
+value [if & try]
+
+# 2: x#, see 04-generated. 3: a qualified symbol is itself.
+
+case symbol-qualified
+in `(a/b test.user/nope test.natives/list other.ns/if)
+value (a/b test.user/nope test.natives/list other.ns/if)
+
+# 4: a definition or a referred name is qualified by its namespace.
+
+case symbol-definition
+in (def x 1)\n
+in [`x `(x [x])]
+value [test.user/x (test.user/x [test.user/x])]
+
+case symbol-referred
+in `(+ list /)
+value (test.natives/+ test.natives/list test.natives//)
+
+case symbol-macro
+in (def ^:macro m (fn* [] 1))\n
+in `(m m)
+value (test.user/m test.user/m)
+
+case symbol-declared
+in (def later)\n
+in `later
+value test.user/later
+
+case symbol-in-its-own-init
+in (def f (fn* [] `(f)))\n
+in (f)
+value (test.user/f)
+
+case symbol-ignores-locals
+in (def x 1)\n
+in (let* [x 2 list 3] `[x list])
+value [test.user/x test.natives/list]
+
+case symbol-defined-later
+in (def f (fn* [] `x))\n
+in (def x 1)
+refused 1:17 cannot resolve x in syntax-quote: use x# for a generated local, ~'x for the bare symbol
+
+# 5: any other symbol is refused.
+
+case symbol-unresolved
+in :ok\n
+in `(1 nope)
+refused 2:5 cannot resolve nope in syntax-quote: use nope# for a generated local, ~'nope for the bare symbol
+
+case symbol-only-a-local
+in :ok\n
+in (let* [y 1] `[y])
+refused 2:15 cannot resolve y in syntax-quote: use y# for a generated local, ~'y for the bare symbol
+
+case symbol-binding-in-a-template
+in :ok\n
+in `(let* [y 1] y)
+refused 2:9 cannot resolve y in syntax-quote: use y# for a generated local, ~'y for the bare symbol
+
+case symbol-deliberate-difference
+in :ok\n
+in `(atom 1)
+refused 2:3 cannot resolve atom in syntax-quote: use atom# for a generated local, ~'atom for the bare symbol
+
+case symbol-unresolved-runs-nothing
+in (vector (record! 1) `[~(record! 2) nope])
+refused 1:36 cannot resolve nope in syntax-quote: use nope# for a generated local, ~'nope for the bare symbol
+
+case symbol-unresolved-in-a-function-never-called
+in (def f (fn* [] `nope))
+refused 1:17 cannot resolve nope in syntax-quote: use nope# for a generated local, ~'nope for the bare symbol
+
+case symbol-unresolved-with-metadata
+in :ok\n
+in `[^:k nope]
+refused 2:7 cannot resolve nope in syntax-quote: use nope# for a generated local, ~'nope for the bare symbol
+
+# Metadata is templated and attached to the result.
+
+case metadata-on-collections
+in [(meta `^:k [1]) (meta `^:k (1)) (meta `^{:n 1} {}) (meta `^:k #{})]
+value [{:k true} {:k true} {:n 1} {:k true}]
+
+case metadata-on-a-symbol
+in (def x 1)\n
+in [`^:k x (meta `^:k x) (meta `^:k x#)]
+value [test.user/x {:k true} {:k true}]
+
+case metadata-values-are-templated
+in (let* [v 1] (meta `^{:a ~v :b [~v list] :c (~@[1 2])} [1]))
+value {:a 1 :b [1 test.natives/list] :c (1 2)}
+
+case metadata-below-the-top
+in (def x 1)\n
+in [(meta (first `(^:k x))) (meta (first `[^{:a ~(+ 1 1)} [1]]))]
+value [{:k true} {:a 2}]
+
+case metadata-absent
+in [(meta `[1]) (meta `(1))]
+value [nil nil]
+
+case metadata-with-an-unresolved-symbol
+in :ok\n
+in `^{:a nope} [1]
+refused 2:7 cannot resolve nope in syntax-quote: use nope# for a generated local, ~'nope for the bare symbol
+
+case metadata-on-an-unquote
+in :ok\n
+in (let* [x [1]] `(1 ^:k ~x))
+refused 2:23 metadata on an unquote is not supported
+
+# % names inside a shorthand of a template are themselves.
+
+case template-shorthand
+in `#(list % %2 %&)
+value (fn-shorthand (test.natives/list % %2 %&))
+
+case template-shorthand-with-an-unquote
+in (let* [n 5] `#(+ % ~n))
+value (fn-shorthand (test.natives/+ % 5))
+
+# Refusals of the notations themselves.
+
+case nested-syntax-quote
+in :ok\n
+in `(1 `(2))
+refused 2:5 nested syntax-quote is not supported
+
+case nested-syntax-quote-directly
+in :ok\n
+in ``1
+refused 2:2 nested syntax-quote is not supported
+
+case unquote-outside
+in :ok\n
+in (vector ~(+ 1 1))
+refused 2:9 unquote is only valid inside syntax-quote
+
+case unquote-splicing-outside
+in :ok\n
+in (vector ~@[1 2])
+refused 2:9 unquote-splicing is only valid inside syntax-quote
+
+case unquote-outside-written-out
+in :ok\n
+in (vector (unquote 1) (unquote-splicing [1]))
+refused 2:9 unquote is only valid inside syntax-quote
+
+# The expression of an unquote is ordinary code (C1).
+
+case unquote-inside-an-unquote
+in :ok\n
+in (let* [x 1] `[~(list ~x)])
+refused 2:22 unquote is only valid inside syntax-quote
+
+case unquote-splicing-inside-an-unquote
+in :ok\n
+in (let* [x [1]] `[~(list ~@x)])
+refused 2:24 unquote-splicing is only valid inside syntax-quote
+
+case unquote-inside-an-unquote-splicing
+in :ok\n
+in (let* [x [1]] `[~@~x])
+refused 2:19 unquote is only valid inside syntax-quote
+
+case syntax-quote-inside-an-unquote
+in (def y 1)\n
+in (let* [a 1] `[y ~`(y ~a) ~@`[2 ~(+ a 2)]])
+value [test.user/y (test.user/y 1) 2 3]
+
+case syntax-quote-inside-an-unquote-sees-the-scope
+in `[~(let* [b 2] `[~b ~(let* [b 3] `(~b))])]
+value [[2 (3)]]
+
+case nested-syntax-quote-inside-an-inner-one
+in :ok\n
+in `[~`[1 `2]]
+refused 2:8 nested syntax-quote is not supported
+
+case nested-syntax-quote-with-an-unquote
+in :ok\n
+in `[1 `[~2]]
+refused 2:5 nested syntax-quote is not supported
+
+case nested-syntax-quote-in-metadata
+in :ok\n
+in `^{:a `1} [1]
+refused 2:7 nested syntax-quote is not supported
+
+case unquote-is-not-a-tail-position
+in :ok\n
+in (loop* [] `[~(recur)])
+refused 2:14 recur must be in tail position
+
+case unquote-expands-macros
+in (def ^:macro m (fn* [x] (record! :expand) x))\n
+in (def f (fn* [y] `[(m 1) ~(m y) ~@(m [y])]))\n
+in [(f 1) (f 2)]
+value [[(test.user/m 1) 1 1] [(test.user/m 1) 2 2]]
+log :expand
+log :expand
+
+# Shape (A2), checked before the parts.
+
+case syntax-quote-shape-empty
+in :ok\n
+in [(syntax-quote)]
+refused 2:2 malformed syntax-quote: expected (syntax-quote form)
+
+case syntax-quote-shape-two
+in :ok\n
+in [(syntax-quote nope (unquote))]
+refused 2:2 malformed syntax-quote: expected (syntax-quote form)
+
+case unquote-shape-empty
+in :ok\n
+in `(1 (unquote))
+refused 2:5 malformed unquote: expected (unquote form)
+
+case unquote-shape-two
+in :ok\n
+in `{:a (unquote nope 2)}
+refused 2:6 malformed unquote: expected (unquote form)
+
+case unquote-shape-directly
+in :ok\n
+in `(unquote 1 2)
+refused 2:2 malformed unquote: expected (unquote form)
+
+case unquote-splicing-shape-empty
+in :ok\n
+in `(1 (unquote-splicing))
+refused 2:5 malformed unquote-splicing: expected (unquote-splicing form)
+
+case unquote-splicing-shape-two
+in :ok\n
+in `#{(unquote-splicing nope [2])}
+refused 2:4 malformed unquote-splicing: expected (unquote-splicing form)
+
+case template-has-no-shape
+in [`(if) `(quote) `(fn-shorthand) `(let* 1)]
+value [(if) (quote) (fn-shorthand) (let* 1)]
+
+case unquote-outside-in-a-macro-argument-is-data
+in (def ^:macro q (fn* [x] (list 'quote x)))\n
+in (q (~a ~@b))
+value ((unquote a) (unquote-splicing b))
+
+case unquote-as-a-value
+in :ok\n
+in (vector unquote)
+refused 2:9 unquote is a special form and cannot be used as a value
