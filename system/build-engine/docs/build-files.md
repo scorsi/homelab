@@ -419,3 +419,154 @@ binary. What each rule does with its fields, what it may link and how the engine
 inputs, edges and visibility are unchanged from version 3
 ([resolution by the core](../../build-lang/docs/language.md#resolution-by-the-core),
 [rule backends](rules.md)).
+
+## Resolver
+
+The resolver maps a namespace name to a module file through the index (HOMELAB-ADR-0003). The
+language asks it for every namespace that is not native.
+
+### Finding a module
+
+`PRODUCT.a.b` is the file `modules/a/b.sexp` of exactly one project of the product `PRODUCT`,
+among all the projects of the index. `PRODUCT` is the name before the first `.`; each `.` after
+it separates a directory. Nothing is declared: a project provides a namespace by holding the
+file. Each component of the path under the project directory is a real directory, and the file a
+regular file: a symbolic link is refused.
+
+A namespace that cannot be found is the language's refusal
+`namespace N cannot be found: REASON`, located at the requiring spec. `REASON`, by the first case
+that applies:
+
+| Case | `REASON` |
+|---|---|
+| `N` has no `.` | `a namespace is PRODUCT.NAME` |
+| no project of the index has the product | `no project of product PRODUCT` |
+| a component that exists is not a directory, or the file is not a regular file, in a project of the product, the first in bytewise order of project names | `PATH is not a directory`, `PATH is not a regular file`, `PATH` absolute |
+| no project of the product holds the file | `no project of product PRODUCT has modules/a/b.sexp` |
+| two projects hold it | `modules/a/b.sexp is in projects P and Q of product PRODUCT`, the first two in bytewise order |
+| the file cannot be read | `PATH: ` and the system's message |
+
+- The toolchain catalog, a build file and any file outside a `modules/` directory are never
+  modules: no namespace name maps to them.
+- A module file whose namespace is a native namespace of the engine, `modules/native.sexp` of a
+  project of the product `build`, is never read: the native namespace wins.
+- The language then refuses a file whose `ns` form declares another name:
+  `the source resolved for … declares namespace …`.
+
+### Visibility and layers
+
+A namespace belongs to the project that holds its file; `build` belongs to the project of the
+build file. The language asks the resolver about every `:require` written in a module, the
+build file included, once both `ns` forms are read and before anything is evaluated. It does not
+ask about the implicit `sexp-lang.core` nor about a native namespace.
+
+A namespace states who may require it under `:export` in the attribute map of its `ns` form,
+with the values of targets: `{:export :product}` or `{:export :public}`. Without `:export` it is
+private to its project. The other attributes are not the engine's and are ignored.
+
+A refused require is the language's refusal
+`namespace N cannot be required from R: REASON`, located at the requiring spec. With `P` the
+project of the required namespace `N` and `Q` that of the requirer `R`, the checks are, in order:
+
+| Check | `REASON` when it fails |
+|---|---|
+| the `:export` of `N`, when stated, is `:product` or `:public` | `N states an :export that is neither :product nor :public` |
+| the layer of `P` is `foundation`, `system`, or the layer of `Q` or a lower one | `N is in layer LAYER, above what project Q in LAYER may require` |
+| `P` is `Q`, or `N` states an `:export` | `N is private to project P` |
+| `P` is `Q`, or `N` is `:public`, or both projects have one product | `N has product visibility (PRODUCT, not PRODUCT)`, the product of `P` then that of `Q` |
+
+- The layer rule is that of declaration files (HOMELAB-ADR-0010): a build file and every
+  namespace loaded for it belong to the build system, so a `foundation` build file may require a
+  `system` namespace, and nothing reaches above `system` but the files of a higher layer
+  themselves. The rule is checked on each require, for the two projects it links.
+- A definition that is private to its namespace is the language's refusal `… is private to …`,
+  on a use as on a `:refer`.
+
+### Imports and artifact edges
+
+The two graphs of HOMELAB-ADR-0010 are checked apart, each by its owner:
+
+- An import cycle is the language's load refusal `cyclic require: a -> b -> a`, reported as
+  `evaluation-load` before anything is evaluated.
+- An artifact cycle is the graph's `graph` error `cycle in target graph`, found when the graph is
+  ordered. Within one build file references by value cannot form a cycle; label strings can.
+- A require creates no artifact edge, and an artifact edge needs no require. The layer and
+  visibility rules of artifact edges are those of the graph, unchanged.
+
+## Diagnostics
+
+An evaluation that does not end with a value fails the command with exit status 1 and one
+diagnostic on standard error ([CLI errors](../../build-cli/docs/cli.md#errors-and-exit-status)).
+`BUILD-FILE` is the absolute path of the build file being indexed or evaluated.
+
+| Outcome | Code | First line after `error CODE ` |
+|---|---|---|
+| reader refusal | `evaluation-syntax` | `LOCATION: MESSAGE` |
+| analysis refusal | `evaluation-analysis` | `LOCATION: MESSAGE` |
+| load refusal | `evaluation-load` | `LOCATION: MESSAGE` |
+| uncaught error of category `:build/invalid` | `evaluation-invalid` | `LOCATION: MESSAGE` |
+| any other uncaught error | `evaluation-runtime` | `LOCATION: MESSAGE` |
+| refusal of the index or of the collection | `evaluation-invalid` | `LOCATION: MESSAGE` |
+| time limit | `evaluation-time-limit` | `BUILD-FILE: evaluation exceeded its time limit` |
+| memory limit | `evaluation-memory-limit` | `BUILD-FILE: evaluation exceeded its memory limit` |
+| depth limit | `evaluation-depth-limit` | `BUILD-FILE: evaluation exceeded its depth limit` |
+| a limit missing from the configuration | `evaluation-limit-missing` | `configuration requires every evaluation limit` |
+
+- `MESSAGE` is the language's or the engine's text, on one line: a line feed in it is written
+  `\n`.
+- `LOCATION` is where the refusal or the error is, which may be in a module. A refusal or an
+  error without location is written `BUILD-FILE: MESSAGE`.
+- The version 3 code `evaluation-prohibited` no longer exists: a name outside the language is an
+  analysis refusal. `evaluation-analysis`, `evaluation-load` and `evaluation-depth-limit` are
+  new.
+- The engine asks for no cancellation, so no evaluation ends cancelled or on a grace period.
+- A defect of a native is a defect of the engine, not a diagnostic of the build file.
+
+### The chain
+
+A diagnostic with a `LOCATION` is followed by its chain, one line each, indented by two spaces,
+in this order:
+
+1. The frames of the error's trace or of the refusal's expansions, innermost first:
+   `in LABEL (LOCATION)` for a call, `in LABEL` when the call has no site, and
+   `expanding LABEL (LOCATION)` for an expansion.
+2. Each cause of the error, outermost first: `caused by LOCATION: MESSAGE`, or
+   `caused by MESSAGE` without location.
+3. The requires that lead to the failing module, from it back to `build`:
+   `required by NAMESPACE (LOCATION)`, the location being the spec that requires it, or
+   `required implicitly by NAMESPACE (LOCATION)`, the location being the `ns` form, for
+   `sexp-lang.core`. The path is the one by which the load first reached the module: depth
+   first, `sexp-lang.core` before the specs, the specs in order.
+4. `evaluating BUILD-FILE`, always.
+
+The failing module is the one being evaluated for an analysis refusal or an error; for a load
+refusal and a reader refusal, the module whose source holds the location. When it is `build`,
+step 3 gives no line.
+
+```
+error evaluation-runtime /w/system/build-rules-rust/modules/rust.sexp:14:5: first: argument 1: expected a sequence, got string
+  in first (/w/system/build-rules-rust/modules/rust.sexp:14:5)
+  expanding defn (/w/system/build-rules-rust/modules/rust.sexp:13:1)
+  in release-flags (/w/foundation/p/build.sexp:9:12)
+  evaluating /w/foundation/p/build.sexp
+```
+
+## Provenance, watch coverage and effects
+
+- **Files read**: evaluating a workspace opens the directories that discovery lists, the build
+  files of the workspace and of the external projects, and the module files that the resolver
+  finds. It looks for a module file in the projects of its product without opening anything
+  else, and starts no process. The catalog is read only by the commands that plan actions.
+- **Provenance**: the sources of an evaluation are those that the language reports
+  (`Sexp_eval.sources`): the build file and every module read for it, those of a refused load
+  included.
+- **Watch coverage**: `build` and `plan` cover every source before reading it, until the
+  results that depend on it are validated (BUILD-ADR-0002). A covered change is
+  `inputs-changed`, and lost coverage `watch-coverage-lost`. Covered are:
+  - the bytes of each build file and module read, in the workspace or in an external project;
+  - for each namespace resolved, the candidate file `modules/a/b.sexp` and its directories in
+    every project of the product, so that a module that appears, disappears or moves is seen;
+  - the `build.sexp` and the `modules/` tree of each external project.
+- **Keys**: the bytes of a build file or module never enter an action key, and a module is an
+  input of an action only when a target selects it as a source. Reuse follows the normalized
+  declarations: an edit that leaves them equal executes nothing.
