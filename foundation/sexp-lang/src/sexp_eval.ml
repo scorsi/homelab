@@ -1,21 +1,29 @@
 module B = Sexp_budget
 module V = Sexp_value
 
-type refusal = { location : V.location; message : string }
+type refusal = { location : V.location; message : string; expansions : V.frame list }
 
 exception Refused of refusal
 exception Raised of V.error
 
-(* A name of the namespace. [origin] is the name symbol of the [def] that describes it, absent
-   for a referred name. [settled] is true once a [def] with an init has been accepted for it,
-   and for a referred name: nothing may define it again. *)
+(* A name of the namespace. [home] is the namespace that qualifies it: the evaluation's for a
+   definition, its own for a referred name. [origin] is the name symbol of the [def] that
+   describes it, absent for a referred name. [settled] is true once a [def] with an init has
+   been accepted for it, and for a referred name: nothing may define it again. A macro is
+   usable once it has its [content]. *)
 type global = {
   symbol : string;
+  home : string;
   mutable origin : V.location option;
   mutable settled : bool;
+  mutable macro : bool;
   mutable content : V.t option;
   mutable meta : V.map option;
 }
+
+(* Where a resolved form stands: its location and the expansions it comes from, innermost
+   first. Every form of one expansion shares one list. *)
+type where = { at : V.location option; chain : V.frame list }
 
 (* The resolved tree that analysis produces and evaluation runs. A local lives in a slot of
    the frame of its function arity, or of its top-level form; a closure copies the locals it
@@ -24,7 +32,7 @@ type node =
   | Const of V.t
   | Local of int
   | Captured of int
-  | Global of global * V.location option
+  | Global of global * where
   | If of node * node * node
   | Do of node array  (** never empty *)
   | Let of int * node array * node  (** the first slot, the inits, the body *)
@@ -32,14 +40,15 @@ type node =
   | Recur of int * node array
   | Fn of template * node array  (** the locals to capture *)
   | Call of call
-  | Throw of V.location option * node
+  | Throw of where * node
   | Try of node * clause array * node option
-  | Def of global * V.location * (V.t * node) list * node option
+  | Def of defining
   | Vector_of of node array
-  | Map_of of V.location option * node array
-  | Set_of of V.location option * node array
+  | Map_of of where * node array
+  | Set_of of where * node array
+  | Quasi of string array * pattern  (** the bases of its generated symbols, the template *)
 
-and call = { at : V.location option; head : node; arguments : node array; tail : bool }
+and call = { site : where; head : node; arguments : node array; tail : bool }
 and template = { named : string option; fixed : arity array; variadic : arity option }
 
 (* Parameters take the slots from 0; [self] is the slot of the function's own name, or -1. *)
@@ -48,18 +57,53 @@ and arity = { count : int; rest : bool; self : int; size : int; body : node }
 (* [only] is the category caught, absent for [:default]. *)
 and clause = { only : V.name option; slot : int; handler : node }
 
+(* [named_at] is the name symbol, [form] the [def] list. *)
+and defining = {
+  target : global;
+  named_at : V.location;
+  form : where;
+  about : (V.t * node) list;
+  init : node option;
+  expands : bool;
+}
+
+(* A syntax-quote template. *)
+and pattern =
+  | Same of V.t
+  | Hole of node  (** an unquote *)
+  | Named of V.name * shell
+  | Fresh of int * shell  (** the generated symbol of that base *)
+  | Items of kind * piece array * shell
+  | Pairs of pattern array * shell  (** a map: key, value, key, value, … *)
+
+and kind = As_list | As_vector | As_set
+and piece = One of pattern | Splice of where * node
+
+(* What a templated symbol or collection carries: the location of its template and its
+   templated metadata, as the keys and values of a map. *)
+and shell = { place : V.location option; notes : pattern array; spot : where }
+
+(* The functions entered and not yet returned, the innermost first, and the expansions around
+   a macro whose function runs: a tail call of that function does not replace them. [frames]
+   is the trace of an error raised there, built by the first error that needs it and shared by
+   the next ones: a stack entered never has an empty one. *)
+type stack = Bottom | Entered of entered | Expanding of V.frame list * stack
+and entered = { fn : V.func; from : where; under : stack; mutable frames : V.frame list }
+
 type t = {
   budget : B.t;
+  namespace : string;
   names : (string, global) Hashtbl.t;  (** looked up, never iterated *)
   mutable defined : global list;  (** by language code, the latest first *)
-  mutable trace : V.frame list;  (** the calls in progress *)
+  mutable stack : stack;
+  mutable generated : int;  (** the counter of generated symbols *)
 }
 
 type V.Function.implementation +=
   | Closure of template * V.t array
   | Native of (t -> V.t list -> V.t)
 
-let create budget = { budget; names = Hashtbl.create 64; defined = []; trace = [] }
+let namespace e = e.namespace
 let budget e = e.budget
 
 let nested e f =
@@ -71,6 +115,17 @@ let nested e f =
 let text { V.namespace; name } =
   match namespace with Some namespace -> namespace ^ "/" ^ name | None -> name
 
+(* [BASE#N] in a namespace: what only [fresh] makes. *)
+let is_generated { V.namespace; name } =
+  let n = String.length name in
+  let rec digits i = i = n || (name.[i] >= '0' && name.[i] <= '9' && digits (i + 1)) in
+  Option.is_some namespace
+  && match String.rindex_opt name '#' with Some i -> i > 0 && i < n - 1 && digits (i + 1) | None -> false
+
+let fresh e base =
+  e.generated <- e.generated + 1;
+  { V.namespace = Some e.namespace; name = base ^ "#" ^ string_of_int e.generated }
+
 (* Evaluation *)
 
 (* What evaluating a form in tail position gives: a value, a jump to the enclosing [loop*] or
@@ -79,9 +134,10 @@ let text { V.namespace; name } =
 type result =
   | Done of V.t
   | Again
-  | Enter of V.func * V.t array * arity * V.t array * V.location option
-  | Invoke of V.func * (t -> V.t list -> V.t) * V.t list * V.location option
+  | Enter of V.func * V.t array * arity * V.t array * where
+  | Invoke of V.func * (t -> V.t list -> V.t) * V.t list * where
 
+let nowhere = { at = None; chain = [] }
 let truthy = function V.Nil | V.Bool false -> false | _ -> true
 
 let type_name = function
@@ -98,25 +154,63 @@ let type_name = function
   | V.Function _ -> "function"
   | V.Error _ -> "error"
 
-(* The nearest call form in progress: where an error that has no place of its own is located. *)
+let called fn = match V.Function.name fn with Some name -> name | None -> "fn"
+
+(* The trace is only built when an error is raised: a call costs one entry of the stack. Each
+   entry is a [Call] frame, then the expansions its call form comes from. *)
+let rec frames stack =
+  let rec missing acc = function
+    | Entered ({ frames = []; _ } as entered) -> missing (entered :: acc) entered.under
+    | Entered { frames; _ } -> acc, frames
+    | Expanding (chain, under) -> acc, chain @ frames under
+    | Bottom -> acc, [] in
+  let entries, known = missing [] stack in
+  List.fold_left
+    (fun under entered ->
+      let call = { V.kind = V.Call; label = called entered.fn; site = entered.from.at } in
+      entered.frames <- call :: (entered.from.chain @ under);
+      entered.frames)
+    known entries
+
+let trace e w = w.chain @ frames e.stack
+
+(* The nearest form in progress: where an error that has no place of its own is located. *)
 let nearest trace = List.find_map (fun (frame : V.frame) -> frame.site) trace
 
-let fail e location category fmt =
+let fail e w category fmt =
   Printf.ksprintf
     (fun message ->
-      let category = { V.namespace = None; name = category } in
-      let location = if Option.is_some location then location else nearest e.trace in
-      raise (Raised { V.message; data = V.Map.empty; category; location; trace = e.trace; cause = None }))
+      let category = { V.namespace = None; name = category } and trace = trace e w in
+      let location = if Option.is_some w.at then w.at else nearest trace in
+      raise (Raised { V.message; data = V.Map.empty; category; location; trace; cause = None }))
     fmt
 
-let orderable e at f =
+let orderable e w f =
   try f ()
   with V.Not_orderable x ->
-    fail e at "not-orderable" "not orderable: %s cannot be a map key or set item"
+    fail e w "not-orderable" "not orderable: %s cannot be a map key or set item"
       (Sexp_printer.to_string e.budget x)
 
-let called fn = match V.Function.name fn with Some name -> name | None -> "fn"
-let entered fn site trace = { V.kind = V.Call; label = called fn; site } :: trace
+(* The map of keys and values given in order, the set of items given in order. *)
+let map_of e w items =
+  let b = e.budget in
+  let rec build m = function
+    | k :: v :: more ->
+      if orderable e w (fun () -> V.Map.mem b k m) then
+        fail e w "duplicate-key" "duplicate key in a map: %s" (Sexp_printer.to_string b k);
+      build (V.Map.add b k v m) more
+    | _ -> m in
+  build V.Map.empty items
+
+let set_of e w items =
+  let b = e.budget in
+  let rec build s = function
+    | x :: more ->
+      if orderable e w (fun () -> V.Set.mem b x s) then
+        fail e w "duplicate-key" "duplicate item in a set: %s" (Sexp_printer.to_string b x);
+      build (V.Set.add b x s) more
+    | [] -> s in
+  build V.Set.empty items
 
 let arity t n =
   let rec go i =
@@ -125,13 +219,13 @@ let arity t n =
   go 0
 
 (* Check that [f] can be called with the [n] values of [args], and bind them. *)
-let ready e at f n args =
+let ready e w f n args =
   match f with
   | V.Function fn ->
     (match V.Function.implementation fn with
      | Closure (t, captured) ->
        (match arity t n with
-        | None -> fail e at "arity" "wrong number of arguments (%d) passed to %s" n (called fn)
+        | None -> fail e w "arity" "wrong number of arguments (%d) passed to %s" n (called fn)
         | Some a ->
           if a.size > 64 then B.reserve e.budget (float_of_int (8 * a.size));
           let frame = Array.make a.size V.Nil in
@@ -141,10 +235,10 @@ let ready e at f n args =
               frame.(i) <- (match args with [] -> V.Nil | _ -> V.List (args, V.no_annotation)) in
           bind 0 args;
           if a.self >= 0 then frame.(a.self) <- f;
-          Enter (fn, captured, a, frame, at))
-     | Native g -> Invoke (fn, g, args, at)
-     | _ -> fail e at "not-callable" "cannot call a %s" (type_name f))
-  | _ -> fail e at "not-callable" "cannot call a %s" (type_name f)
+          Enter (fn, captured, a, frame, w))
+     | Native g -> Invoke (fn, g, args, w)
+     | _ -> fail e w "not-callable" "cannot call a %s" (type_name f))
+  | _ -> fail e w "not-callable" "cannot call a %s" (type_name f)
 
 type ending = Returned of V.t | Failed of exn
 
@@ -157,57 +251,47 @@ let rec exec e fr env node =
   | Const v -> v
   | Local i -> fr.(i)
   | Captured i -> env.(i)
-  | Global (g, at) ->
+  | Global (g, w) ->
     (match g.content with
      | Some v -> v
-     | None -> fail e at "undefined" "%s is declared but not defined yet" g.symbol)
+     | None -> fail e w "undefined" "%s is declared but not defined yet" g.symbol)
   | If _ | Do _ | Let _ | Loop _ | Recur _ -> finish e (step e fr env node)
   | Call c -> finish e (call e fr env c)
   | Fn (t, sources) ->
     let captured = Array.map (exec e fr env) sources in
     V.Function (V.Function.make ~name:t.named (Closure (t, captured)))
-  | Throw (at, x) ->
+  | Throw (w, x) ->
     (match sub e fr env x with
      | V.Error ({ V.location = None; _ } as err) ->
-       raise (Raised { err with V.location = at; trace = e.trace })
+       raise (Raised { err with V.location = w.at; trace = trace e w })
      | V.Error err -> raise (Raised err)
-     | v -> fail e at "type" "throw expects an error, not a %s" (type_name v))
+     | v -> fail e w "type" "throw expects an error, not a %s" (type_name v))
   | Try (body, clauses, finally) -> attempt e fr env body clauses finally
-  | Def (g, at, meta, init) ->
-    let b = e.budget in
+  | Def d ->
+    let b = e.budget and g = d.target in
     let add m (k, node) =
       let v = sub e fr env node in
       V.Map.add b k v m in
-    let metadata = match meta with [] -> None | _ -> Some (List.fold_left add V.Map.empty meta) in
-    (match init with
+    let metadata = match d.about with [] -> None | l -> Some (List.fold_left add V.Map.empty l) in
+    (match d.init with
      | None -> ()
      | Some init ->
        let v = sub e fr env init in
+       (match v with
+        | V.Function _ -> ()
+        | _ -> if d.expands then fail e d.form "type" "a macro must be a function, not a %s" (type_name v));
        g.content <- Some v);
     g.meta <- metadata;
-    g.origin <- Some at;
+    g.origin <- Some d.named_at;
     V.Nil
   | Vector_of items ->
     let items = values e fr env items in
     V.Vector (V.Vector.of_list e.budget items, V.no_annotation)
-  | Map_of (at, items) ->
-    let b = e.budget in
-    let rec build m = function
-      | k :: v :: more ->
-        if orderable e at (fun () -> V.Map.mem b k m) then
-          fail e at "duplicate-key" "duplicate key in a map: %s" (Sexp_printer.to_string b k);
-        build (V.Map.add b k v m) more
-      | _ -> m in
-    V.Map (build V.Map.empty (values e fr env items), V.no_annotation)
-  | Set_of (at, items) ->
-    let b = e.budget in
-    let rec build s = function
-      | x :: more ->
-        if orderable e at (fun () -> V.Set.mem b x s) then
-          fail e at "duplicate-key" "duplicate item in a set: %s" (Sexp_printer.to_string b x);
-        build (V.Set.add b x s) more
-      | [] -> s in
-    V.Set (build V.Set.empty (values e fr env items), V.no_annotation)
+  | Map_of (w, items) -> V.Map (map_of e w (values e fr env items), V.no_annotation)
+  | Set_of (w, items) -> V.Set (set_of e w (values e fr env items), V.no_annotation)
+  | Quasi (bases, pattern) ->
+    let names = if bases = [||] then [||] else Array.make (Array.length bases) None in
+    build e fr env bases names pattern
 
 (* One level deeper. A leaf cannot fail: it needs no handler. *)
 and sub e fr env node =
@@ -233,7 +317,7 @@ and values e fr env nodes =
 and call e fr env c =
   let f = sub e fr env c.head in
   let args = values e fr env c.arguments in
-  ready e c.at f (Array.length c.arguments) args
+  ready e c.site f (Array.length c.arguments) args
 
 and step e fr env node =
   B.tick e.budget;
@@ -269,42 +353,43 @@ and finish e r =
   | Done v -> v
   | Again -> invalid_arg "Sexp_eval: recur without a target"
   | Enter _ | Invoke _ ->
-    let saved = e.trace in
+    let saved = e.stack in
     let v = bounce e saved r in
-    e.trace <- saved;
+    e.stack <- saved;
     v
 
-(* Run a call, then the tail calls it ends with: each replaces the frame of its caller. *)
+(* Run a call, then the tail calls it ends with: each replaces the entry of its caller. *)
 and bounce e saved r =
   match r with
   | Done v -> v
   | Again -> invalid_arg "Sexp_eval: recur without a target"
-  | Enter (fn, captured, a, frame, at) ->
-    e.trace <- entered fn at saved;
+  | Enter (fn, captured, a, frame, w) ->
+    e.stack <- Entered { fn; from = w; under = saved; frames = [] };
     bounce e saved (repeat e frame captured a.body)
-  | Invoke (fn, g, args, at) ->
-    let trace = entered fn at saved in
-    e.trace <- trace;
+  | Invoke (fn, g, args, w) ->
+    let stack = Entered { fn; from = w; under = saved; frames = [] } in
+    e.stack <- stack;
     (try g e args with
      | Raised ({ V.location = None; trace = []; _ } as err) ->
+       let trace = frames stack in
        raise (Raised { err with V.location = nearest trace; trace })
      | V.Not_orderable x ->
-       e.trace <- trace;
-       fail e at "not-orderable" "not orderable: %s" (Sexp_printer.to_string e.budget x)
+       e.stack <- stack;
+       fail e nowhere "not-orderable" "not orderable: %s" (Sexp_printer.to_string e.budget x)
      | Division_by_zero ->
-       e.trace <- trace;
-       fail e at "arithmetic" "division by zero")
+       e.stack <- stack;
+       fail e nowhere "arithmetic" "division by zero")
 
 (* A cancellation is never caught: each [finally] it crosses runs, an error escaping one is
    dropped, and it goes on. A limit failure is not handled here at all. *)
 and attempt e fr env body clauses finally =
-  let saved = e.trace in
+  let saved = e.stack in
   let ending =
     match sub e fr env body with
     | v -> Returned v
     | exception B.Cancelled -> Failed B.Cancelled
     | exception (Raised err as x) ->
-      e.trace <- saved;
+      e.stack <- saved;
       let catches c =
         match c.only with
         | None -> true
@@ -326,11 +411,67 @@ and attempt e fr env body clauses finally =
   | None, Failed x -> raise x
   | Some f, Returned v -> ignore (sub e fr env f); v
   | Some f, Failed x ->
-    e.trace <- saved;
+    e.stack <- saved;
     (match x with
      | B.Cancelled -> (try ignore (sub e fr env f) with Raised _ -> ())
      | _ -> ignore (sub e fr env f));
     raise x
+
+(* A new value from a template, in source order. [names] holds the generated symbols made so
+   far by this evaluation of the syntax-quote. *)
+and build e fr env bases names pattern =
+  B.tick e.budget;
+  match pattern with
+  | Same v -> v
+  | Hole node -> sub e fr env node
+  | Named (name, shell) -> V.Symbol (name, dress e fr env bases names shell)
+  | Fresh (i, shell) ->
+    let annotation = dress e fr env bases names shell in
+    let name =
+      match names.(i) with
+      | Some name -> name
+      | None ->
+        let name = fresh e bases.(i) in
+        names.(i) <- Some name;
+        name in
+    V.Symbol (name, annotation)
+  | Items (kind, pieces, shell) ->
+    let b = e.budget in
+    let annotation = dress e fr env bases names shell in
+    let acc = ref [] in
+    let add x = B.tick b; acc := x :: !acc in
+    for i = 0 to Array.length pieces - 1 do
+      match pieces.(i) with
+      | One p -> add (build e fr env bases names p)
+      | Splice (w, node) ->
+        (match sub e fr env node with
+         | V.Nil -> ()
+         | V.List (l, _) -> List.iter add l
+         | V.Vector (v, _) -> V.Vector.fold b (fun () x -> add x) () v
+         | v -> fail e w "type" "unquote-splicing needs a list or a vector, not a %s" (type_name v))
+    done;
+    let items = List.rev !acc in
+    (match kind with
+     | As_list -> V.List (items, annotation)
+     | As_vector -> V.Vector (V.Vector.of_list b items, annotation)
+     | As_set -> V.Set (set_of e shell.spot items, { annotation with V.literal = Some items }))
+  | Pairs (parts, shell) ->
+    let annotation = dress e fr env bases names shell in
+    let items = in_turn e fr env bases names parts in
+    V.Map (map_of e shell.spot items, { annotation with V.literal = Some items })
+
+and in_turn e fr env bases names parts =
+  let acc = ref [] in
+  for i = 0 to Array.length parts - 1 do
+    acc := build e fr env bases names parts.(i) :: !acc
+  done;
+  List.rev !acc
+
+and dress e fr env bases names shell =
+  let metadata =
+    if shell.notes = [||] then None
+    else Some (map_of e shell.spot (in_turn e fr env bases names shell.notes)) in
+  { V.location = shell.place; metadata; literal = None }
 
 (* Analysis *)
 
@@ -354,16 +495,35 @@ type target = Nowhere | Across_try | Slots of int * int
 
 (* [tail]: in tail position of the function, where a call replaces its caller. [last]: in
    tail position of [target], the nearest [loop*] or function arity. [top]: the top-level
-   form itself. *)
-type context = { frame : frame; tail : bool; last : bool; target : target; top : bool }
+   form itself. [chain]: the expansions the form comes from. *)
+type context = {
+  frame : frame;
+  tail : bool;
+  last : bool;
+  target : target;
+  top : bool;
+  chain : V.frame list;
+}
 
-let refuse at fmt = Printf.ksprintf (fun message -> raise (Refused { location = at; message })) fmt
-let place (a : V.annotation) at = match a.location with Some at -> at | None -> at
+let refuse ctx at fmt =
+  Printf.ksprintf
+    (fun message -> raise (Refused { location = at; message; expansions = ctx.chain }))
+    fmt
+
+(* Where a form is: a form without location is at the macro call whose expansion it is in,
+   else where the form around it is. *)
+let place ctx (a : V.annotation) at =
+  match a.location, ctx.chain with
+  | Some at, _ | None, { V.site = Some at; _ } :: _ -> at
+  | None, _ -> at
+
+let spot ctx at = { at = Some at; chain = ctx.chain }
 let in_order f l = List.rev (List.rev_map f l)
+let unchanged forms forms' = List.for_all2 (fun form form' -> form == form') forms forms'
 
 let reserved = function
   | "quote" | "if" | "do" | "def" | "let*" | "fn*" | "loop*" | "recur" | "throw" | "try" | "catch"
-  | "finally" | "ns" -> true
+  | "finally" | "ns" | "syntax-quote" | "unquote" | "unquote-splicing" | "fn-shorthand" -> true
   | _ -> false
 
 let difference = function
@@ -385,14 +545,24 @@ let difference = function
   | "Thread/sleep" -> Some "evaluation has no clock, thread or process"
   | "unchecked-add" | "unchecked-multiply" | "bigint" | "bigdec" | "long" | "int" | "short"
   | "byte" -> Some "integers are exact and of any size"
+  | "&form" | "&env" -> Some "a macro receives only its argument forms"
   | _ -> None
 
-let generated name = String.ends_with ~suffix:"#" name
+(* [x#], the notation of a generated symbol inside syntax-quote. *)
+let pending name = String.ends_with ~suffix:"#" name
 
-(* A name about to be defined or bound. *)
-let bindable at name =
-  if generated name then refuse at "%s is only valid inside syntax-quote" name;
-  if reserved name then refuse at "%s is a special form and cannot be defined or bound" name
+(* A name without namespace about to be defined or bound. *)
+let bindable ctx at name =
+  if pending name then refuse ctx at "%s is only valid inside syntax-quote" name;
+  if reserved name then refuse ctx at "%s is a special form and cannot be defined or bound" name
+
+(* What a binding form binds: a symbol without namespace or a generated symbol. Locals are
+   known by the text of their symbol. *)
+let binder ctx at form =
+  match form with
+  | V.Symbol ({ V.namespace = None; name }, a) -> bindable ctx (place ctx a at) name; Some name
+  | V.Symbol (name, _) when is_generated name -> Some (text name)
+  | _ -> None
 
 let slot frame name =
   let s = frame.next in
@@ -420,6 +590,12 @@ let rec local frame name =
           c.sources <- source :: c.sources;
           Some (Captured i)
 
+(* The definition or referred name that a symbol names: a qualified one, by its home. *)
+let find e { V.namespace; name } =
+  match Hashtbl.find_opt e.names name, namespace with
+  | Some g, Some home when not (String.equal g.home home) -> None
+  | found, _ -> found
+
 let ampersand = function V.Symbol ({ V.namespace = None; name = "&" }, _) -> true | _ -> false
 
 (* How many parameters come before the [&], and whether there is one. *)
@@ -430,166 +606,328 @@ let shape params =
   go 0 params
 
 (* The fixed parameters and the rest parameter of the [fn*] at [at]. *)
-let parameters e at params =
+let parameters e ctx at params =
   let parameter seen form =
-    match form with
-    | V.Symbol ({ V.namespace = None; name }, a) ->
-      let at = place a at in
-      bindable at name;
-      if List.mem name seen then refuse at "malformed fn*: duplicate parameter %s" name;
+    match binder ctx at form with
+    | Some name ->
+      if List.mem name seen then
+        refuse ctx (place ctx (V.annotation form) at) "malformed fn*: duplicate parameter %s" name;
       name
-    | _ ->
-      refuse (place (V.annotation form) at) "malformed fn*: a parameter must be a symbol without namespace"
-  in
+    | None ->
+      refuse ctx (place ctx (V.annotation form) at)
+        "malformed fn*: a parameter must be a symbol without namespace" in
   let rec go seen = function
     | [] -> List.rev seen, None
     | V.Symbol ({ V.namespace = None; name = "&" }, a) :: more ->
       (match more with
        | [ last ] when not (ampersand last) -> List.rev seen, Some (parameter seen last)
        | _ ->
-         refuse (place a at) "malformed fn*: & must be followed by exactly one parameter, the last")
+         refuse ctx (place ctx a at) "malformed fn*: & must be followed by exactly one parameter, the last")
     | form :: more -> B.tick e.budget; go (parameter seen form :: seen) more in
   go [] params
 
+(* [%] and [%1] to [%20]: the position of a parameter of a function shorthand. *)
+let positional name =
+  let n = String.length name in
+  let digit i = name.[i] >= '0' && name.[i] <= '9' in
+  if name = "%" then Some 1
+  else if n < 2 || n > 3 || name.[0] <> '%' || name.[1] = '0' || not (digit 1 && digit (n - 1)) then None
+  else
+    let i = int_of_string (String.sub name 1 (n - 1)) in
+    if i <= 20 then Some i else None
+
+(* The forms of a map or set literal: in source order when it was read. *)
+let pairs e m (a : V.annotation) =
+  match a.literal with
+  | Some forms -> forms
+  | None -> List.rev (V.Map.fold e.budget (fun acc k v -> v :: k :: acc) [] m)
+
+let members e s (a : V.annotation) =
+  match a.literal with Some forms -> forms | None -> V.Set.elements e.budget s
+
+(* The highest [%N] written in the body of a function shorthand, at any depth, and whether [%&]
+   is. *)
+let rec positions e ((highest, rest) as found) form =
+  B.tick e.budget;
+  let all forms = nested e (fun () -> List.fold_left (positions e) found forms) in
+  match form with
+  | V.Symbol ({ V.namespace = None; name = "%&" }, _) -> highest, true
+  | V.Symbol ({ V.namespace = None; name }, _) ->
+    (match positional name with Some i -> Int.max highest i, rest | None -> found)
+  | V.List (l, _) -> all l
+  | V.Vector (v, _) -> all (V.Vector.to_list e.budget v)
+  | V.Map (m, a) -> all (pairs e m a)
+  | V.Set (s, a) -> all (members e s a)
+  | _ -> found
+
+(* An expansion is code: no function or error value at any depth, metadata included. *)
+let rec code e complain form =
+  B.tick e.budget;
+  let all forms = nested e (fun () -> List.iter (code e complain) forms) in
+  (match (V.annotation form).V.metadata with
+   | Some m -> all (pairs e m V.no_annotation)
+   | None -> ());
+  match form with
+  | V.Function _ | V.Error _ -> complain (type_name form)
+  | V.List (l, _) -> all l
+  | V.Vector (v, _) -> all (V.Vector.to_list e.budget v)
+  | V.Map (m, a) -> all (pairs e m a)
+  | V.Set (s, a) -> all (members e s a)
+  | _ -> ()
+
 let block = function [] -> Const V.Nil | [ node ] -> node | nodes -> Do (Array.of_list nodes)
 
-(* Of several refusals, the one reported is that of the first form met depth-first, from left
-   to right: a form is checked for what is refused at it, then its forms are analyzed in
-   order. *)
+(* The macro that the head of a list names, with its function: a local hides it. *)
+let expander e ctx at name =
+  let hidden = Option.is_none name.V.namespace && Option.is_some (local ctx.frame name.V.name) in
+  match if hidden then None else find e name with
+  | Some ({ macro = true; _ } as g) ->
+    (match g.content with
+     | Some f -> Some (g, f)
+     | None -> refuse ctx at "macro %s is used before its definition" g.symbol)
+  | Some _ | None -> None
+
+(* Call the function of a macro on the argument forms of the call at [at]. The context of
+   the result has one more expansion. *)
+let expand e ctx at (g, f) args =
+  let chain = { V.kind = V.Expansion; label = g.symbol; site = Some at } :: ctx.chain in
+  let saved = e.stack in
+  e.stack <- Expanding (chain, saved);
+  let n = List.fold_left (fun n _ -> B.tick e.budget; n + 1) 0 args in
+  let result = finish e (ready e { at = Some at; chain = [] } f n args) in
+  e.stack <- saved;
+  code e (fun kind -> refuse ctx at "the expansion of %s contains a value that is not code: %s" g.symbol kind) result;
+  { ctx with chain }, result
+
+(* Analysis gives the resolved tree of a form and its expansion: the form in which every macro
+   call is replaced by what was analyzed in its place. Of several refusals, the one reported
+   is that of the first form met depth-first, from left to right: a special form checks its
+   own shape, then its parts are analyzed in order. *)
 let rec analyze e ctx at form =
   B.tick e.budget;
   let inner = { ctx with tail = false; last = false; top = false } in
   match form with
-  | V.Symbol (name, a) -> resolve e ctx (place a at) name
-  | V.List ([], _) -> Const form
+  | V.Symbol (name, a) -> resolve e ctx (place ctx a at) name, form
+  | V.List ([], _) -> Const form, form
   | V.List (head :: args, a) ->
-    let at = place a at in
+    let at = place ctx a at in
+    let relist forms = if unchanged args forms then form else V.List (head :: forms, a) in
     nested e (fun () ->
       match head with
       | V.Symbol ({ V.namespace = None; name }, a) when reserved name ->
         (match name, args with
-         | "quote", [ x ] -> Const x
-         | "quote", _ -> refuse at "malformed quote: expected (quote form)"
-         | "if", ([ _; _ ] | [ _; _; _ ]) ->
+         | "quote", [ x ] -> Const x, form
+         | "quote", _ -> refuse ctx at "malformed quote: expected (quote form)"
+         | "if", test :: yes :: ([] | [ _ ] as no) ->
            let branch = { ctx with top = false } in
-           let test = analyze e inner at (List.hd args) in
-           let yes = analyze e branch at (List.nth args 1) in
-           let no = match args with [ _; _; no ] -> analyze e branch at no | _ -> Const V.Nil in
-           If (test, yes, no)
-         | "if", _ -> refuse at "malformed if: expected (if test then) or (if test then else)"
-         | "do", _ -> sequence e ctx at args
-         | "def", _ -> define e ctx at args
-         | ("let*" | "loop*"), _ -> binding e ctx at name args
-         | "fn*", _ -> closure e ctx at args
+           let test, test' = analyze e inner at test in
+           let yes, yes' = analyze e branch at yes in
+           let no, no' =
+             match no with
+             | [ no ] ->
+               let no, no' = analyze e branch at no in
+               no, [ no' ]
+             | _ -> Const V.Nil, [] in
+           If (test, yes, no), relist (test' :: yes' :: no')
+         | "if", _ -> refuse ctx at "malformed if: expected (if test then) or (if test then else)"
+         | "do", _ ->
+           let node, forms = sequence e ctx at args in
+           node, relist forms
+         | "def", _ ->
+           let node, forms = define e ctx at args in
+           node, relist forms
+         | ("let*" | "loop*"), _ ->
+           let node, forms = binding e ctx at name args in
+           node, relist forms
+         | "fn*", _ ->
+           let node, forms = closure e ctx at args in
+           node, relist forms
          | "recur", _ ->
            (match ctx.target with
-            | Nowhere -> refuse at "recur has no enclosing loop* or function"
-            | Across_try -> refuse at "recur cannot cross try"
+            | Nowhere -> refuse ctx at "recur has no enclosing loop* or function"
+            | Across_try -> refuse ctx at "recur cannot cross try"
             | Slots (base, n) ->
-              if not ctx.last then refuse at "recur must be in tail position";
+              if not ctx.last then refuse ctx at "recur must be in tail position";
               let m = List.length args in
-              if m <> n then refuse at "recur takes %d arguments here, not %d" n m;
-              Recur (base, nodes e inner at args))
-         | "throw", [ x ] -> Throw (Some at, analyze e inner at x)
-         | "throw", _ -> refuse at "malformed throw: expected (throw error)"
-         | "try", _ -> protect e ctx at args
-         | ("catch" | "finally"), _ -> refuse at "%s is only allowed inside try" name
+              if m <> n then refuse ctx at "recur takes %d arguments here, not %d" n m;
+              let nodes, forms = several e inner at args in
+              Recur (base, nodes), relist forms)
+         | "throw", [ x ] ->
+           let node, x' = analyze e inner at x in
+           Throw (spot ctx at, node), relist [ x' ]
+         | "throw", _ -> refuse ctx at "malformed throw: expected (throw error)"
+         | "try", _ ->
+           let node, forms = protect e ctx at args in
+           node, relist forms
+         | ("catch" | "finally"), _ -> refuse ctx at "%s is only allowed inside try" name
+         | "syntax-quote", [ template ] ->
+           let bases = ref [] in
+           let pattern, template' = pattern e ctx bases ~shorthand:false at template in
+           Quasi (Array.of_list (List.rev !bases), pattern), relist [ template' ]
+         | "fn-shorthand", [ body ] ->
+           let node, body' = shorthand e ctx at body in
+           node, relist [ body' ]
+         | ("syntax-quote" | "fn-shorthand"), _ ->
+           refuse ctx at "malformed %s: expected (%s form)" name name
+         | ("unquote" | "unquote-splicing"), _ -> refuse ctx at "%s is only valid inside syntax-quote" name
          (* [ns] is reserved, and means nothing yet. *)
-         | _ -> refuse (place a at) "unresolved symbol: %s" name)
+         | _ -> refuse ctx (place ctx a at) "unresolved symbol: %s" name)
       | _ ->
-        let head = analyze e inner at head in
-        let arguments = nodes e inner at args in
-        Call { at = Some at; head; arguments; tail = ctx.tail })
+        let macro =
+          match head with V.Symbol (name, a) -> expander e ctx (place ctx a at) name | _ -> None in
+        match macro with
+        | Some macro ->
+          let ctx, result = expand e ctx at macro args in
+          analyze e ctx at result
+        | None ->
+          let node, head' = analyze e inner at head in
+          let arguments, forms = several e inner at args in
+          let form = if head' == head && unchanged args forms then form else V.List (head' :: forms, a) in
+          Call { site = spot ctx at; head = node; arguments; tail = ctx.tail }, form)
   | V.Vector (v, a) ->
-    let at = place a at in
-    nested e (fun () -> Vector_of (nodes e inner at (V.Vector.to_list e.budget v)))
+    let at = place ctx a at and items = V.Vector.to_list e.budget v in
+    let nodes, forms = nested e (fun () -> several e inner at items) in
+    let form = if unchanged items forms then form else V.Vector (V.Vector.of_list e.budget forms, a) in
+    Vector_of nodes, form
   | V.Map (m, a) ->
-    let at = place a at in
-    let forms =
-      match a.V.literal with
-      | Some forms -> forms
-      | None -> List.rev (V.Map.fold e.budget (fun acc k v -> v :: k :: acc) [] m) in
-    nested e (fun () -> Map_of (Some at, nodes e inner at forms))
+    let at = place ctx a at in
+    let items = pairs e m a in
+    let nodes, forms = nested e (fun () -> several e inner at items) in
+    Map_of (spot ctx at, nodes), remap e form a items forms
   | V.Set (s, a) ->
-    let at = place a at in
-    let forms = match a.V.literal with Some forms -> forms | None -> V.Set.elements e.budget s in
-    nested e (fun () -> Set_of (Some at, nodes e inner at forms))
-  | V.Nil | V.Bool _ | V.Number _ | V.String _ | V.Keyword _ | V.Function _ | V.Error _ -> Const form
+    let at = place ctx a at and items = members e s a in
+    let nodes, forms = nested e (fun () -> several e inner at items) in
+    Set_of (spot ctx at, nodes), reset e form a items forms
+  | V.Nil | V.Bool _ | V.Number _ | V.String _ | V.Keyword _ | V.Function _ | V.Error _ -> Const form, form
 
-and nodes e ctx at forms = Array.of_list (in_order (analyze e ctx at) forms)
+(* The expansion of a map or set literal. When its expanded forms cannot be the keys or items
+   of one (two are equal, or one is not orderable), the literal is left as written. *)
+and remap e form a items forms =
+  if unchanged items forms then form
+  else
+    let b = e.budget in
+    let rec build m = function
+      | k :: v :: more ->
+        let m' = V.Map.add b k v m in
+        if V.Map.cardinal m' = V.Map.cardinal m then None else build m' more
+      | _ -> Some m in
+    match build V.Map.empty forms with
+    | Some m -> V.Map (m, { a with V.literal = Some forms })
+    | None | (exception V.Not_orderable _) -> form
 
-(* A local, else a definition or a referred name. A value already there is final: a name is
-   defined once. *)
+and reset e form a items forms =
+  if unchanged items forms then form
+  else
+    let b = e.budget in
+    let rec build s = function
+      | x :: more ->
+        let s' = V.Set.add b x s in
+        if V.Set.cardinal s' = V.Set.cardinal s then None else build s' more
+      | [] -> Some s in
+    match build V.Set.empty forms with
+    | Some s -> V.Set (s, { a with V.literal = Some forms })
+    | None | (exception V.Not_orderable _) -> form
+
+(* Forms in order: their nodes and their expansions. *)
+and several e ctx at forms =
+  let pairs = in_order (analyze e ctx at) forms in
+  Array.of_list (List.map fst pairs), List.map snd pairs
+
+(* A local, else a definition or a referred name; a generated symbol, a local only. A value
+   already there is final: a name is defined once. *)
 and resolve e ctx at name =
   let symbol = text name in
-  if generated name.V.name then refuse at "%s is only valid inside syntax-quote" symbol;
-  let known =
-    match name.V.namespace with
-    | Some _ -> None
-    | None ->
-      if reserved symbol then refuse at "%s is a special form and cannot be used as a value" symbol;
-      match local ctx.frame symbol with
+  if is_generated name then
+    match local ctx.frame symbol with
+    | Some node -> node
+    | None -> refuse ctx at "unresolved symbol: %s" symbol
+  else begin
+    if pending name.V.name then refuse ctx at "%s is only valid inside syntax-quote" symbol;
+    let plain = Option.is_none name.V.namespace in
+    if plain && reserved symbol then
+      refuse ctx at "%s is a special form and cannot be used as a value" symbol;
+    let known =
+      match if plain then local ctx.frame symbol else None with
       | Some _ as node -> node
       | None ->
-        match Hashtbl.find_opt e.names symbol with
+        match find e name with
+        | Some { macro = true; symbol = macro; _ } ->
+          refuse ctx at "%s is a macro and cannot be used as a value" macro
         | Some { content = Some v; _ } -> Some (Const v)
-        | Some g -> Some (Global (g, Some at))
+        | Some g -> Some (Global (g, spot ctx at))
         | None -> None in
-  match known, difference symbol with
-  | Some node, _ -> node
-  | None, Some reason -> refuse at "%s is not supported: %s" symbol reason
-  | None, None -> refuse at "unresolved symbol: %s" symbol
+    match known, difference symbol with
+    | Some node, _ -> node
+    | None, Some reason -> refuse ctx at "%s is not supported: %s" symbol reason
+    | None, None -> refuse ctx at "unresolved symbol: %s" symbol
+  end
 
 (* The forms of a body: only the last one stays in tail position. *)
 and sequence e ctx at forms =
   let ctx = { ctx with top = false } in
-  let rec go acc = function
-    | [] -> List.rev acc
-    | [ last ] -> List.rev (analyze e ctx at last :: acc)
+  let rec go nodes forms' = function
+    | [] -> block (List.rev nodes), List.rev forms'
     | form :: more ->
-      let node = analyze e { ctx with tail = false; last = false } at form in
-      go (node :: acc) more in
-  block (go [] forms)
+      let ctx = match more with [] -> ctx | _ :: _ -> { ctx with tail = false; last = false } in
+      let node, form' = analyze e ctx at form in
+      go (node :: nodes) (form' :: forms') more in
+  go [] [] forms
 
 (* The name exists from here on, so that its init may refer to it; a refused form leaves
    the namespace as it found it. *)
 and define e ctx at args =
-  if not ctx.top then refuse at "def is only allowed at top level";
+  if not ctx.top then refuse ctx at "def is only allowed at top level";
   let name, init =
     match args with
     | [ name ] -> name, None
     | [ name; init ] -> name, Some init
-    | _ -> refuse at "malformed def: expected (def name) or (def name init)" in
+    | _ -> refuse ctx at "malformed def: expected (def name) or (def name init)" in
   let symbol, origin, metadata =
     match name with
-    | V.Symbol ({ V.namespace = None; name = symbol }, a) -> symbol, place a at, a.V.metadata
+    | V.Symbol ({ V.namespace = None; name = symbol }, a) -> symbol, place ctx a at, a.V.metadata
+    | V.Symbol (generated, a) when is_generated generated ->
+      refuse ctx (place ctx a at) "a generated symbol cannot be defined"
     | _ ->
-      refuse (place (V.annotation name) at) "malformed def: the name must be a symbol without namespace"
+      refuse ctx (place ctx (V.annotation name) at)
+        "malformed def: the name must be a symbol without namespace"
   in
-  bindable origin symbol;
+  bindable ctx origin symbol;
+  let expands =
+    let key = V.Keyword { V.namespace = None; name = "macro" } in
+    match Option.bind metadata (V.Map.find e.budget key) with
+    | None -> false
+    | Some (V.Bool macro) -> macro
+    | Some _ -> refuse ctx origin "malformed def: :macro must be true or false" in
   let declared = Hashtbl.find_opt e.names symbol in
   (match declared with
    | Some { settled = false; _ } when Option.is_none init ->
-     refuse origin "%s is already declared in this namespace" symbol
-   | Some { settled = true; _ } -> refuse origin "%s is already defined in this namespace" symbol
+     refuse ctx origin "%s is already declared in this namespace" symbol
+   | Some { settled = true; _ } -> refuse ctx origin "%s is already defined in this namespace" symbol
+   | Some { macro; _ } when macro <> expands ->
+     refuse ctx origin "%s is declared and defined with different :macro values" symbol
    | Some _ | None -> ());
   let g =
     match declared with
     | Some g -> g
     | None ->
-      let g = { symbol; origin = Some origin; settled = false; content = None; meta = None } in
+      let g =
+        { symbol; home = e.namespace; origin = Some origin; settled = false; macro = false;
+          content = None; meta = None } in
       Hashtbl.replace e.names symbol g;
       e.defined <- g :: e.defined;
       g in
   g.settled <- Option.is_some init;
+  g.macro <- expands;
   let inner = { ctx with tail = false; last = false; top = false } in
   match
     let entries = match metadata with Some m -> V.Map.bindings e.budget m | None -> [] in
-    let meta = in_order (fun (k, v) -> k, analyze e inner at v) entries in
+    let about = in_order (fun (k, v) -> k, fst (analyze e inner at v)) entries in
     let init = Option.map (analyze e inner at) init in
-    Def (g, origin, meta, init)
+    let form = spot ctx at and node = Option.map fst init in
+    ( Def { target = g; named_at = origin; form; about; init = node; expands },
+      name :: Option.to_list (Option.map snd init) )
   with
-  | node -> node
+  | result -> result
   | exception x ->
     g.settled <- false;
     if Option.is_none declared then begin
@@ -601,79 +939,92 @@ and define e ctx at args =
 and binding e ctx at form args =
   match args with
   | V.Vector (v, a) :: body ->
-    let within = place a at and frame = ctx.frame in
+    let within = place ctx a at and frame = ctx.frame in
     let pairs = V.Vector.to_list e.budget v in
     if List.length pairs land 1 = 1 then
-      refuse within "malformed %s: bindings need an even number of forms" form;
+      refuse ctx within "malformed %s: bindings need an even number of forms" form;
     let rec names acc = function
-      | V.Symbol ({ V.namespace = None; name }, a) :: init :: more ->
-        bindable (place a at) name;
-        names ((name, init) :: acc) more
-      | name :: _ :: _ ->
-        refuse (place (V.annotation name) at)
-          "malformed %s: a binding name must be a symbol without namespace" form
+      | name :: init :: more ->
+        (match binder ctx at name with
+         | Some key -> names ((name, key, init) :: acc) more
+         | None ->
+           refuse ctx (place ctx (V.annotation name) at)
+             "malformed %s: a binding name must be a symbol without namespace" form)
       | _ -> List.rev acc in
     let pairs = names [] pairs in
     let vars = frame.vars and base = frame.next in
     let inner = { ctx with tail = false; last = false; top = false } in
-    let init (name, form) =
-      let node = analyze e inner within form in
-      ignore (slot frame name);
-      node in
-    let inits = nested e (fun () -> Array.of_list (in_order init pairs)) in
-    let node =
+    let init (name, key, form) =
+      let node, form' = analyze e inner within form in
+      ignore (slot frame key);
+      node, [ name; form' ] in
+    let inits = nested e (fun () -> in_order init pairs) in
+    let nodes = Array.of_list (List.map fst inits) in
+    let bindings = V.Vector (V.Vector.of_list e.budget (List.concat_map snd inits), a) in
+    let node, forms =
       if form = "loop*" then
-        let target = Slots (base, Array.length inits) in
-        Loop (base, inits, sequence e { ctx with last = true; target } at body)
-      else Let (base, inits, sequence e ctx at body) in
+        let target = Slots (base, Array.length nodes) in
+        let body, forms = sequence e { ctx with last = true; target } at body in
+        Loop (base, nodes, body), forms
+      else
+        let body, forms = sequence e ctx at body in
+        Let (base, nodes, body), forms in
     frame.vars <- vars;
     frame.next <- base;
-    node
-  | _ -> refuse at "malformed %s: expected (%s [name init ...] body...)" form form
+    node, bindings :: forms
+  | _ -> refuse ctx at "malformed %s: expected (%s [name init ...] body...)" form form
 
 and closure e ctx at forms =
   let malformed () =
-    refuse at
+    refuse ctx at
       "malformed fn*: expected (fn* name? [param...] body...) or (fn* name? ([param...] body...)...)" in
   let name, forms =
     match forms with
-    | V.Symbol ({ V.namespace = Some _; _ }, _) :: _ -> malformed ()
-    | V.Symbol ({ V.name; _ }, a) :: more -> Some (name, place a at), more
+    | (V.Symbol (self, a) as form) :: more ->
+      if Option.is_some self.V.namespace && not (is_generated self) then malformed ();
+      Some (form, self, place ctx a at), more
     | _ -> None, forms in
-  (* Each arity: its own list when it has one, its parameters, their shape and its body. *)
-  let arity own params body =
+  (* Each arity: how to write it again, its own place, its parameters, their shape, its body. *)
+  let arity again own params body =
     let params = V.Vector.to_list e.budget params in
-    own, params, shape params, body in
+    again, own, params, shape params, body in
   let arities =
     match forms with
-    | V.Vector (params, _) :: body -> [ arity None params body ]
+    | (V.Vector (params, _) as vector) :: body -> [ arity (fun body -> vector :: body) None params body ]
     | V.List (V.Vector _ :: _, _) :: _ ->
       in_order
         (function
-          | V.List (V.Vector (params, _) :: body, a) -> arity (Some (place a at)) params body
+          | V.List ((V.Vector (params, _) as vector) :: body, a) ->
+            arity (fun body -> [ V.List (vector :: body, a) ]) (Some (place ctx a at)) params body
           | _ -> malformed ())
         forms
     | _ -> malformed () in
-  let named = Option.map (fun (name, at) -> bindable at name; name) name in
+  let named =
+    Option.map
+      (fun (_, self, at) ->
+        if Option.is_none self.V.namespace then bindable ctx at self.V.name;
+        text self)
+      name in
   let most =
     List.fold_left
-      (fun most (_, _, (n, variadic), _) -> if variadic && most = max_int then n else most)
+      (fun most (_, _, _, (n, variadic), _) -> if variadic && most = max_int then n else most)
       max_int arities in
   (* Every arity is checked, from left to right, before any body is analyzed. *)
   let rec check counts variadic acc = function
     | [] -> List.rev acc
-    | (own, params, (n, rest), body) :: more ->
+    | (again, own, params, (n, rest), body) :: more ->
       let here = Option.value own ~default:at in
-      if rest && variadic then refuse here "malformed fn*: more than one variadic arity";
-      if (not rest) && List.mem n counts then refuse here "malformed fn*: two arities take %d parameters" n;
+      if rest && variadic then refuse ctx here "malformed fn*: more than one variadic arity";
+      if (not rest) && List.mem n counts then
+        refuse ctx here "malformed fn*: two arities take %d parameters" n;
       if (not rest) && n > most then
-        refuse here "malformed fn*: a fixed arity takes more parameters than the variadic arity";
-      let fixed, last = parameters e at params in
+        refuse ctx here "malformed fn*: a fixed arity takes more parameters than the variadic arity";
+      let fixed, last = parameters e ctx at params in
       let counts = if rest then counts else n :: counts in
-      check counts (variadic || rest) ((own, here, fixed, last, body) :: acc) more in
+      check counts (variadic || rest) ((again, own, here, fixed, last, body) :: acc) more in
   let arities = check [] false [] arities in
   let capture = { outer = ctx.frame; seen = []; sources = []; captured = 0 } in
-  let build (own, here, fixed, last, body) =
+  let build (again, own, here, fixed, last, body) =
     let frame = { vars = []; next = 0; size = 0; closure = Some capture } in
     List.iter (fun name -> ignore (slot frame name)) fixed;
     Option.iter (fun name -> ignore (slot frame name)) last;
@@ -687,58 +1038,201 @@ and closure e ctx at forms =
         let s = slot frame name in
         frame.vars <- vars @ [ name, s ];
         s in
-    let ctx = { frame; tail = true; last = true; target = Slots (0, total); top = false } in
-    let body =
+    let ctx = { ctx with frame; tail = true; last = true; target = Slots (0, total); top = false } in
+    let body, forms =
       if Option.is_some own then nested e (fun () -> sequence e ctx here body)
       else sequence e ctx here body in
-    { count = List.length fixed; rest = Option.is_some last; self; size = frame.size; body } in
+    { count = List.length fixed; rest = Option.is_some last; self; size = frame.size; body }, again forms in
   let arities = in_order build arities in
+  let forms = List.concat_map snd arities and arities = List.map fst arities in
   let fixed = Array.of_list (List.filter (fun a -> not a.rest) arities) in
   let variadic = List.find_opt (fun a -> a.rest) arities in
-  Fn ({ named; fixed; variadic }, Array.of_list (List.rev capture.sources))
+  let node = Fn ({ named; fixed; variadic }, Array.of_list (List.rev capture.sources)) in
+  node, (match name with Some (form, _, _) -> form :: forms | None -> forms)
+
+(* A function of the parameters [%1] to [%N], N the highest written, and of the rest
+   parameter [%&] when it is written; [%] is [%1]. *)
+and shorthand e ctx at body =
+  let count, rest = positions e (0, false) body in
+  let capture = { outer = ctx.frame; seen = []; sources = []; captured = 0 } in
+  let frame = { vars = []; next = 0; size = 0; closure = Some capture } in
+  for i = 1 to count do
+    ignore (slot frame ("%" ^ string_of_int i))
+  done;
+  if count > 0 then frame.vars <- ("%", 0) :: frame.vars;
+  if rest then ignore (slot frame "%&");
+  let target = Slots (0, frame.next) in
+  let node, body' = analyze e { ctx with frame; tail = true; last = true; target; top = false } at body in
+  let arity = { count; rest; self = -1; size = frame.size; body = node } in
+  let fixed = if rest then [||] else [| arity |] and variadic = if rest then Some arity else None in
+  Fn ({ named = None; fixed; variadic }, Array.of_list (List.rev capture.sources)), body'
 
 (* Body forms, then [catch] clauses, then at most one [finally], the last form: the whole
    shape is checked, from left to right, before any part is analyzed. *)
 and protect e ctx at forms =
   let frame = ctx.frame in
   let target = match ctx.target with Nowhere -> Nowhere | Across_try | Slots _ -> Across_try in
-  let inside = { frame; tail = false; last = false; target; top = false } in
+  let inside = { ctx with tail = false; last = false; target; top = false } in
   let misplaced form =
-    refuse (place (V.annotation form) at)
+    refuse ctx (place ctx (V.annotation form) at)
       "malformed try: catch and finally clauses come last, and finally once, at the end" in
   let rec split body catches = function
     | [] -> List.rev body, List.rev catches, None
-    | V.List (V.Symbol ({ V.namespace = None; name = "finally" }, _) :: forms, a) :: more ->
+    | V.List ((V.Symbol ({ V.namespace = None; name = "finally" }, _) as head) :: forms, a) :: more ->
       (match more with
-       | [] -> List.rev body, List.rev catches, Some (place a at, forms)
+       | [] -> List.rev body, List.rev catches, Some (head, a, forms)
        | form :: _ -> misplaced form)
-    | V.List (V.Symbol ({ V.namespace = None; name = "catch" }, _) :: clause, a) :: more ->
-      let here = place a at in
+    | (V.List (V.Symbol ({ V.namespace = None; name = "catch" }, _) :: clause, a) as form) :: more ->
+      let here = place ctx a at in
+      let malformed () = refuse ctx here "malformed try: expected (catch :category name body...)" in
       (match clause with
-       | V.Keyword category :: V.Symbol ({ V.namespace = None; name }, a) :: forms ->
+       | V.Keyword category :: (V.Symbol (bound, _) as name) :: forms
+         when Option.is_none bound.V.namespace || is_generated bound ->
          let only = if category = { V.namespace = None; name = "default" } then None else Some category in
          if List.exists (fun (other, _, _, _) -> other = only) catches then
-           refuse here "malformed try: two catch clauses for :%s" (text category);
-         bindable (place a at) name;
-         split body ((only, name, here, forms) :: catches) more
-       | _ -> refuse here "malformed try: expected (catch :category name body...)")
+           refuse ctx here "malformed try: two catch clauses for :%s" (text category);
+         (match binder ctx at name with
+          | Some key -> split body ((only, key, form, forms) :: catches) more
+          | None -> malformed ())
+       | _ -> malformed ())
     | form :: more ->
       (match catches with [] -> split (form :: body) catches more | _ :: _ -> misplaced form) in
   let body, catches, finally = split [] [] forms in
-  let body = block (in_order (analyze e inside at) body) in
-  let clause (only, name, here, forms) =
-    let vars = frame.vars and next = frame.next in
-    let slot = slot frame name in
-    let handler = nested e (fun () -> sequence e inside here forms) in
-    frame.vars <- vars;
-    frame.next <- next;
-    { only; slot; handler } in
-  let clauses = Array.of_list (in_order clause catches) in
+  let body, body' = several e inside at body in
+  let clause (only, key, form, forms) =
+    match form with
+    | V.List (head :: category :: name :: _, a) ->
+      let vars = frame.vars and next = frame.next in
+      let slot = slot frame key in
+      let handler, forms = nested e (fun () -> sequence e inside (place ctx a at) forms) in
+      frame.vars <- vars;
+      frame.next <- next;
+      { only; slot; handler }, V.List (head :: category :: name :: forms, a)
+    | _ -> invalid_arg "Sexp_eval: catch clause" in
+  let clauses = in_order clause catches in
   let finally =
-    Option.map (fun (here, forms) -> nested e (fun () -> sequence e inside here forms)) finally in
-  Try (body, clauses, finally)
+    Option.map
+      (fun (head, a, forms) ->
+        let node, forms = nested e (fun () -> sequence e inside (place ctx a at) forms) in
+        node, V.List (head :: forms, a))
+      finally in
+  let handlers = Array.of_list (List.map fst clauses) in
+  let node = Try (block (Array.to_list body), handlers, Option.map fst finally) in
+  node, body' @ List.map snd clauses @ Option.to_list (Option.map snd finally)
+
+(* A template of syntax-quote and its expansion. [bases] collects the bases of the [x#]
+   symbols of the syntax-quote, the latest first; inside a function shorthand, its parameters
+   are themselves. *)
+and pattern e ctx bases ~shorthand at form =
+  B.tick e.budget;
+  let inner = { ctx with tail = false; last = false; top = false } in
+  let unquote form head name args a =
+    let at = place ctx a at in
+    if Option.is_some a.V.metadata then refuse ctx at "metadata on an unquote is not supported";
+    match args with
+    | [ x ] ->
+      let node, x' = nested e (fun () -> analyze e inner at x) in
+      node, at, if x' == x then form else V.List ([ head; x' ], a)
+    | _ -> refuse ctx at "malformed %s: expected (%s form)" name name in
+  (* An item of a list, vector or set, which may be spliced. *)
+  let piece ~shorthand form =
+    match form with
+    | V.List ((V.Symbol ({ V.namespace = None; name = "unquote-splicing" as name }, _) as head) :: args, a)
+      ->
+      let node, at, form' = unquote form head name args a in
+      Splice (spot ctx at, node), form'
+    | _ ->
+      let pattern, form' = pattern e ctx bases ~shorthand at form in
+      One pattern, form' in
+  let shell a at =
+    let entries = match a.V.metadata with Some m -> V.Map.bindings e.budget m | None -> [] in
+    let note (k, v) =
+      let k = fst (pattern e ctx bases ~shorthand at k) in
+      let v = fst (pattern e ctx bases ~shorthand at v) in
+      [ k; v ] in
+    let notes = Array.of_list (List.concat (in_order note entries)) in
+    { place = a.V.location; notes; spot = spot ctx at } in
+  let items kind a forms rebuild =
+    let at = place ctx a at in
+    let shell = shell a at in
+    let shorthand =
+      shorthand
+      || match kind, forms with
+         | As_list, V.Symbol ({ V.namespace = None; name = "fn-shorthand" }, _) :: _ -> true
+         | _ -> false in
+    let pieces = nested e (fun () -> in_order (piece ~shorthand) forms) in
+    let forms' = List.map snd pieces in
+    ( Items (kind, Array.of_list (List.map fst pieces), shell),
+      if unchanged forms forms' then form else rebuild forms' ) in
+  match form with
+  | V.Symbol (name, a) ->
+    let at = place ctx a at in
+    let plain = Option.is_none name.V.namespace and symbol = name.V.name in
+    let bare = { a with V.metadata = None } in
+    let whole result =
+      if Option.is_none a.V.metadata then Same (V.Symbol (result, bare)), form
+      else Named (result, shell a at), form in
+    if not plain then whole name
+    else if reserved symbol || symbol = "&" then whole name
+    else if shorthand && (symbol = "%&" || Option.is_some (positional symbol)) then whole name
+    else if pending symbol then begin
+      let base = String.sub symbol 0 (String.length symbol - 1) in
+      let rec index = function
+        | [] ->
+          let i = List.length !bases in
+          bases := base :: !bases;
+          i
+        | other :: more -> if String.equal other base then List.length more else index more in
+      Fresh (index !bases, shell a at), form
+    end
+    else begin
+      match Hashtbl.find_opt e.names symbol with
+      | Some g -> whole { V.namespace = Some g.home; name = symbol }
+      | None ->
+        refuse ctx at
+          "cannot resolve %s in syntax-quote: use %s# for a generated local, ~'%s for the bare symbol"
+          symbol symbol symbol
+    end
+  | V.List ((V.Symbol ({ V.namespace = None; name = "unquote" as name }, _) as head) :: args, a) ->
+    let node, _, form' = unquote form head name args a in
+    Hole node, form'
+  | V.List (V.Symbol ({ V.namespace = None; name = "unquote-splicing" }, _) :: _, a) ->
+    refuse ctx (place ctx a at) "unquote-splicing is only valid inside a list, vector or set"
+  | V.List (V.Symbol ({ V.namespace = None; name = "syntax-quote" }, _) :: _, a) ->
+    refuse ctx (place ctx a at) "nested syntax-quote is not supported"
+  | V.List (forms, a) -> items As_list a forms (fun forms -> V.List (forms, a))
+  | V.Vector (v, a) ->
+    let rebuild forms = V.Vector (V.Vector.of_list e.budget forms, a) in
+    items As_vector a (V.Vector.to_list e.budget v) rebuild
+  | V.Set (s, a) ->
+    let forms = members e s a in
+    items As_set a forms (fun forms' -> reset e form a forms forms')
+  | V.Map (m, a) ->
+    let at = place ctx a at in
+    let shell = shell a at in
+    let forms = pairs e m a in
+    let parts = nested e (fun () -> in_order (pattern e ctx bases ~shorthand at) forms) in
+    Pairs (Array.of_list (List.map fst parts), shell), remap e form a forms (List.map snd parts)
+  | V.Nil | V.Bool _ | V.Number _ | V.String _ | V.Keyword _ | V.Function _ | V.Error _ -> Same form, form
 
 (* The interface *)
+
+(* A valid name is one that the reader gives back as a symbol without namespace. *)
+let symbol_name e name =
+  match Sexp_reader.all e.budget Sexp_reader.Data ~source:"" name with
+  | [ _, V.Symbol ({ V.namespace = None; name = read }, _) ] -> String.equal read name
+  | _ -> false
+  | exception Sexp_reader.Error _ -> false
+
+(* What may qualify a symbol, and what a generated symbol may start with. *)
+let simple_name e name =
+  symbol_name e name && not (String.contains name '/' || String.contains name '#')
+
+let create budget ~namespace =
+  let e =
+    { budget; namespace; names = Hashtbl.create 64; defined = []; stack = Bottom; generated = 0 } in
+  if not (simple_name e namespace) then invalid_arg ("Sexp_eval.create: " ^ namespace);
+  e
 
 let error ~category ?(data = V.Map.empty) ?cause message =
   let n = String.length category in
@@ -751,45 +1245,72 @@ let error ~category ?(data = V.Map.empty) ?cause message =
 
 let native ~name f = V.Function (V.Function.make ~name:(Some name) (Native f))
 
-(* A valid name is one that the reader gives back as a symbol without namespace. *)
-let refer e name value =
-  let valid =
-    match Sexp_reader.all e.budget Sexp_reader.Data ~source:"" name with
-    | [ _, V.Symbol ({ V.namespace = None; name = read }, _) ] -> String.equal read name
-    | _ -> false
-    | exception Sexp_reader.Error _ -> false in
-  if (not valid) || reserved name || generated name || Hashtbl.mem e.names name then
+let refer e ~namespace name value =
+  if (not (simple_name e namespace)) || String.equal namespace e.namespace then
+    invalid_arg ("Sexp_eval.refer: " ^ namespace);
+  if (not (symbol_name e name)) || reserved name || pending name || Hashtbl.mem e.names name then
     invalid_arg ("Sexp_eval.refer: " ^ name);
   Hashtbl.replace e.names name
-    { symbol = name; origin = None; settled = true; content = Some value; meta = None }
+    { symbol = name; home = namespace; origin = None; settled = true; macro = false;
+      content = Some value; meta = None }
+
+let gensym e base =
+  if not (simple_name e base) then invalid_arg ("Sexp_eval.gensym: " ^ base);
+  V.Symbol (fresh e base, V.no_annotation)
 
 (* A native that calls back is one more evaluation in progress. *)
 let apply e f args =
-  let b = e.budget and saved = e.trace in
+  let b = e.budget and saved = e.stack in
   B.enter b;
   match
     let n = List.fold_left (fun n _ -> B.tick b; n + 1) 0 args in
-    finish e (ready e None f n args)
+    finish e (ready e nowhere f n args)
   with
   | v -> B.leave b; v
   | exception x ->
     B.leave b;
-    e.trace <- saved;
+    e.stack <- saved;
     raise x
 
-(* A top-level [do] is a sequence of top-level forms: each is analyzed once those before it
-   have run. *)
-let rec eval_top e at form =
+(* A top-level form is expanded until it is not an expansion. Each expansion in progress
+   counts one level, given back before the form runs. *)
+let rec settle e ctx at form =
   match form with
-  | V.List (V.Symbol ({ V.namespace = None; name = "do" }, _) :: forms, a) ->
-    let at = place a at in
-    nested e (fun () -> List.fold_left (fun _ form -> eval_top e at form) V.Nil forms)
-  | _ ->
-    let frame = { vars = []; next = 0; size = 0; closure = None } in
-    let node = analyze e { frame; tail = false; last = false; target = Nowhere; top = true } at form in
-    exec e (Array.make frame.size V.Nil) [||] node
+  | V.List (V.Symbol (name, sa) :: args, a)
+    when not (Option.is_none name.V.namespace && reserved name.V.name) ->
+    let here = place ctx a at in
+    (match expander e ctx (place ctx sa here) name with
+     | None -> ctx, at, form
+     | Some macro ->
+       nested e (fun () ->
+         let ctx, result = expand e ctx here macro args in
+         settle e ctx here result))
+  | _ -> ctx, at, form
 
-let eval e (at, form) = eval_top e at form
+(* A top-level [do] is a sequence of top-level forms: each is expanded and analyzed once those
+   before it have run. *)
+let rec top e chain at form =
+  let frame = { vars = []; next = 0; size = 0; closure = None } in
+  let ctx = { frame; tail = false; last = false; target = Nowhere; top = true; chain } in
+  let ctx, at, form = settle e ctx at form in
+  match form with
+  | V.List ((V.Symbol ({ V.namespace = None; name = "do" }, _) as head) :: forms, a) ->
+    let at = place ctx a at in
+    nested e (fun () ->
+      let forms', value =
+        List.fold_left
+          (fun (forms', _) form ->
+            let form', value = top e ctx.chain at form in
+            form' :: forms', value)
+          ([], V.Nil) forms in
+      V.List (head :: List.rev forms', a), value)
+  | _ ->
+    let node, form' = analyze e ctx at form in
+    let value = exec e (Array.make frame.size V.Nil) [||] node in
+    form', value
+
+let eval_expanded e (at, form) = top e [] at form
+let eval e form = snd (eval_expanded e form)
 
 type definition = {
   name : string;
