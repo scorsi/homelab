@@ -557,6 +557,11 @@ A refusal of the index or of the collection has no frame, no cause and no requir
 the line `evaluating BUILD-FILE` alone, also for the build file of an external project, which is
 indexed and never evaluated. A limit failure and a `graph` refusal have no location and no chain.
 
+The chain is built once the evaluation has ended, under a budget of its own with the limits of the
+evaluation, which covers its frames, its causes and the `ns` forms read again for its requires.
+Exceeding one of these limits is that limit failure, reported instead of the diagnostic. The
+number of lines has no other bound, and the command line writes them one at a time.
+
 ```
 error evaluation-runtime /w/system/build-rules-rust/modules/rust.sexp:14:5: first: argument 1: expected a sequence, got string
   in first (/w/system/build-rules-rust/modules/rust.sexp:14:5)

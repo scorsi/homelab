@@ -51,7 +51,8 @@ type diagnostic = {
     two characters [\n]. *)
 val render : diagnostic -> string
 
-(** Writes {!render} to standard error. *)
+(** Writes the lines of {!render} to standard error, one at a time: a chain may be long, and
+    the whole text is not built. *)
 val report : diagnostic -> unit
 
 (** [evaluation-limit-missing]: [configuration requires every evaluation limit]. The host takes

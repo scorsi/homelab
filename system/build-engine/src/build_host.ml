@@ -37,18 +37,24 @@ let line = function
       Printf.sprintf "required implicitly by %s (%s)" namespace (place at)
   | Evaluating build_file -> "evaluating " ^ build_file
 
-let render diagnostic =
+(* The lines of a diagnostic, one at a time and each with its line feed: a chain may be long. *)
+let lines diagnostic write =
   let first = match diagnostic.location, diagnostic.build_file with
     | Some at, _ -> place at ^ ": " ^ diagnostic.message
     | None, Some build_file -> build_file ^ ": " ^ diagnostic.message
     | None, None -> diagnostic.message in
   let one_line text = String.concat "\\n" (String.split_on_char '\n' text) in
-  let lines =
-    ("error " ^ diagnostic.code ^ " " ^ one_line first)
-    :: List.map (fun link -> "  " ^ one_line (line link)) diagnostic.chain in
-  String.concat "" (List.map (fun line -> line ^ "\n") lines)
+  write ("error " ^ diagnostic.code ^ " " ^ one_line first ^ "\n");
+  List.iter (fun link -> write ("  " ^ one_line (line link) ^ "\n")) diagnostic.chain
 
-let report diagnostic = Printf.eprintf "%s%!" (render diagnostic)
+let render diagnostic =
+  let text = Buffer.create 256 in
+  lines diagnostic (Buffer.add_string text);
+  Buffer.contents text
+
+let report diagnostic =
+  lines diagnostic prerr_string;
+  flush stderr
 
 let limit_missing =
   {code = "evaluation-limit-missing"; build_file = None; location = None;
@@ -77,13 +83,21 @@ let of_index (refusal : Build_index.refusal) =
 
 (* The chain *)
 
-let frame (frame : V.frame) = match frame.kind with
-  | V.Call -> Call (frame.label, frame.site)
-  | V.Expansion -> Expansion (frame.label, frame.site)
+let frames budget trace =
+  List.map (fun (frame : V.frame) ->
+      B.tick budget;
+      match frame.kind with
+      | V.Call -> Call (frame.label, frame.site)
+      | V.Expansion -> Expansion (frame.label, frame.site)) trace
 
-let rec causes (error : V.error) = match error.cause with
-  | Some cause -> Cause (cause.location, cause.message) :: causes cause
-  | None -> []
+(* An error may have any number of causes: they are walked without nesting. *)
+let causes budget (error : V.error) =
+  let rec go links (error : V.error) =
+    B.tick budget;
+    match error.cause with
+    | Some cause -> go (Cause (cause.location, cause.message) :: links) cause
+    | None -> List.rev links in
+  go [] error
 
 (* The requires by which the load first reached [failing], from it back to [build]. The resolver
    keeps no location of a require: the [ns] forms are read again, in the order of the load. *)
@@ -133,10 +147,9 @@ let current e =
 let failure (limits : Build_index.limits) e serving build_file (outcome : E.outcome) =
   let found = Build_resolver.found serving in
   (* The budget of the evaluation may be spent: the chain is built under one of its own. *)
-  let requires failing =
-    let budget = B.start ~now:Platform.monotonic_time ~time_ms:limits.time_ms
-        ~memory_bytes:limits.memory_bytes ~max_depth:limits.max_depth in
-    requires budget found failing in
+  let budget = B.start ~now:Platform.monotonic_time ~time_ms:limits.time_ms
+      ~memory_bytes:limits.memory_bytes ~max_depth:limits.max_depth in
+  let requires = requires budget found in
   let held location = match location with Some at -> requires (holding found at) | None -> [] in
   match outcome with
   | E.Reader_refusal {location; message} ->
@@ -145,13 +158,13 @@ let failure (limits : Build_index.limits) e serving build_file (outcome : E.outc
       located "evaluation-load" build_file location message (held location)
   | E.Analysis_refusal {location; message; expansions} ->
       located "evaluation-analysis" build_file (Some location) message
-        (List.map frame expansions @ requires (current e))
+        (frames budget expansions @ requires (current e))
   | E.Error error ->
       let code = match error.category with
         | {namespace = Some "build"; name = "invalid"} -> "evaluation-invalid"
         | _ -> "evaluation-runtime" in
       located code build_file error.location error.message
-        (List.map frame error.trace @ causes error @ requires (current e))
+        (frames budget error.trace @ causes budget error @ requires (current e))
   | E.Limit kind -> limit build_file kind
   | E.Cancelled -> invalid_arg "Build_host: the engine asks for no cancellation"
   | E.Value _ -> invalid_arg "Build_host: a value is no failure"
