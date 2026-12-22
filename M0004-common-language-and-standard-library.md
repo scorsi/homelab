@@ -1,0 +1,167 @@
+---
+id: M0004
+title: The common language and its standard library
+status: opened
+products: [SEXP-LANG]
+adrs: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0006, HOMELAB-ADR-0008, HOMELAB-ADR-0010, SEXP-LANG-ADR-0001, SEXP-LANG-ADR-0002]
+created: 2026-12-19
+opened: 2026-12-22
+closed:
+reference-revision:
+---
+
+# M0004 — The common language and its standard library
+
+## Goal
+
+`foundation/sexp-lang` provides the common language as an autonomous, usable and tested OCaml
+library that knows no host, with its standard library written in the language itself. Its tests,
+in OCaml and in the language, run as cached build targets. Editing a library function or macro
+reruns exactly the tests that read it and recompiles nothing. A minimal second host, with a
+native interface and a capability of its own, shows that the host interface is not shaped by the
+build system.
+
+The build engine keeps reading version 3 build files until M0005, which follows directly and
+removes the version 3 interpreter.
+
+## Language, product and deferrals
+
+- **The language makes possible**: Clojure-like data and code, namespaces, macros, destructuring,
+  arities and variadics, `loop`/`recur`, strict `for`, structured errors and cancellation,
+  definition metadata, exact integers and ratios, doubles, a data profile for data files.
+- **The product verifies**: purity and limits through expansion and loading; deterministic
+  expansions; located diagnostics through calls and expansions; named differences from Clojure;
+  native interface versions tied to signatures and conformance tests.
+- **Still deferred**: regular expressions, characters, records, dispatch, an analysis cache, any
+  host other than the test hosts (the build host comes in M0005).
+
+## Scope
+
+In:
+
+- `foundation/sexp-lang` (product `sexp-lang`), OCaml: reader with code and data profiles; values,
+  canonical order and numbers; analyzer for the special forms, one top-level form at a time;
+  macros as marked definitions, syntax-quote and generated symbols; evaluator with closures, tail
+  calls, `loop`/`recur`, `try`/`catch`/`finally`, cancellation with grace and uncatchable limits;
+  namespaces and a resolver interface; native interfaces with versions, signature fingerprints
+  and conformance tests; opaque host values and capabilities with revocation; provenance;
+  description of namespaces and interfaces.
+- The kernel's native namespace `sexp-lang.kernel` and its conformance tests.
+- The standard library as `.sexp` modules: `sexp-lang.core` (`core.sexp`, written over the kernel
+  in definition order: definition macros, destructuring, binding and control macros, threading,
+  `for`, sequence and collection functions), `sexp-lang.string`, `sexp-lang.set`,
+  `sexp-lang.walk`, and `sexp-lang.test` (pure assertions for the library's own tests).
+- Its build file (still version 3): an `ocaml-library` linking only the OCaml standard library,
+  and an `ocaml-test` whose runtime sources are the library modules and the language-level tests.
+- `docs/`: language reference, kernel, host interface, differences from Clojure.
+
+Out: the build host and the conversion of build files (M0005); scenario capabilities (M0007);
+product-specific vocabulary.
+
+## Prerequisites
+
+- SEXP-LANG-ADR-0001, SEXP-LANG-ADR-0002 and HOMELAB-ADR-0010 accepted; the revisions of
+  HOMELAB-ADR-0003, HOMELAB-ADR-0004 and HOMELAB-ADR-0005 confirmed by the owner.
+
+## Contracts to settle
+
+Specification within the two SEXP-LANG ADRs; anything beyond them is recorded under *Divergences*.
+
+- The special forms, the kernel's natives and the refusal table, each with its message.
+- The ranks and rules of the canonical order, including nested collections and host values.
+- The naming of generated symbols: qualified by the expanding namespace, unique across the forms
+  and namespaces of an evaluation, distinct from user symbols.
+- The bootstrap order of `sexp-lang.core`. Since no name is redefined, each macro is written once
+  with its final behaviour: destructuring is defined as functions over the kernel before the
+  definition and binding macros (`defn`, `let`, `fn`, `loop`) that use it.
+- Doubles: `-0.0`, infinities and `NaN` in `=`, `==`, order and printing.
+- The OCaml host interface: resolver, native interfaces, opaque values, capabilities, limits,
+  cancellation, provenance and diagnostics.
+- The data profile (which literal values it accepts) and the canonical printing of data values.
+- The format of interface versions, fingerprints and the repository check.
+
+## Steps
+
+1. Reader (both profiles), values, canonical order and numbers, with their corpus.
+2. Analyzer, evaluator, errors, limits and cancellation.
+3. Macros, syntax-quote, generated symbols and printable expansions.
+4. Namespaces, resolver interface, visibility, native interfaces, host values and capabilities.
+5. Kernel conformance tests and the interface check.
+6. `sexp-lang.core` in definition order, then the other library namespaces, each with tests in
+   the language; kernel-only tests in namespaces stating `{:sexp-lang/core false}`.
+7. Test host and second host; description, documentation and measurements.
+
+## Acceptance criteria
+
+1. The library and its tests build from a clean checkout with the bootstrap's engine; the library
+   links nothing but the OCaml standard library.
+2. Editing a function or macro of a library module reruns only the test run that reads it; the
+   test executable's compilation hits. Editing an OCaml file of the core recompiles it.
+3. Kernel-only tests, in namespaces stating `{:sexp-lang/core false}`, pass without
+   `sexp-lang.core` and cannot use its names; a check refuses any definition of `sexp-lang.core`
+   that uses a name defined after it, or redefines one.
+4. Each unsupported notation and deliberate difference gives its documented message and location.
+5. An error inside an expansion, a required module, or a call through two modules is reported with
+   its location and the chain of calls and expansions.
+6. Equal sources evaluate to equal values, alone or after unrelated modules; printing the expansion
+   of a file twice gives identical bytes. Generated symbols never collide or capture a user symbol,
+   across forms or across namespaces, even when macros of two namespaces expand into one form; they
+   stay identical when unrelated modules are loaded before.
+7. A non-orderable map key or set item, at any depth, is refused; maps built in different orders
+   iterate identically; source order of evaluation is kept in literals.
+8. Exhausting a limit cannot be caught; a cancellation runs `finally` blocks within the grace
+   period and no further; an ordinary error is caught by `try`.
+9. Under `strace -f -e trace=%file,%process,%network`, the test host reads only the sources its
+   resolver returns and starts no process.
+10. Requiring a missing, cyclic or hidden module or an unprovided interface version is refused
+    before evaluation. Changing a kernel signature, or changing or removing a conformance test,
+    without a new version fails the interface check; changing only an implementation, or adding a
+    conformance test that it passes, does not.
+11. The second host registers a native interface and a capability; a function given the capability
+    uses it, fails after the host revokes it, and nothing obtains it otherwise.
+12. Numbers follow the documented rules, including reduced ratios, exact-to-double conversion to the
+    nearest double, `(= 1 1.0)` false, `(== 1 1.0)` true, `(== 9007199254740993 9007199254740992.0)`
+    false, `-0.0` and `0.0` as documented, and division of an exact by zero.
+13. The data profile, without `sexp-lang.core`, reads every data value of the corpus and prints it
+    back in canonical form, byte-identical on a second round trip; it refuses code notations and an
+    invalid last form, located, within its limits, and evaluates nothing.
+14. The description of each namespace and interface matches its definitions and registration, and
+    shows language code only what it could refer; the time to load `sexp-lang.core` is recorded.
+
+## Invariants
+
+| Invariant | Source | Check |
+|---|---|---|
+| The core knows no host | SEXP-LANG-ADR-0001 | Criteria 1 and 11 |
+| No effect without a capability | SEXP-LANG-ADR-0001 | Criteria 9 and 11 |
+| Library changes rebuild no binary | SEXP-LANG-ADR-0002 | Criterion 2 |
+| Deterministic evaluation and expansion | SEXP-LANG-ADR-0001 | Criterion 6 |
+| Versions follow contracts, not implementations | SEXP-LANG-ADR-0002 | Criterion 10 |
+
+## Bootstrap
+
+Unchanged: the seed does not link `foundation/sexp-lang` yet. Its reader is hand-written and no
+file is generated.
+
+## Demonstration
+
+Existing commands: `hlab-build build` on `sexp-lang:` targets. No new command.
+
+## Evidence
+
+None yet.
+
+## Divergences
+
+None identified, provided the listed ADRs are accepted.
+
+## Known limitations
+
+- Two interpreters coexist until M0005: version 3 for build files, the new language for its tests.
+- Library code is interpreted on each evaluation; no analysis cache yet.
+
+## Unblocks
+
+Build files in the common language (M0005), and every later host.
+
+## Review

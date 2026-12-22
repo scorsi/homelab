@@ -1,0 +1,166 @@
+---
+id: M0005
+title: Native build integration and migration to the common language
+status: proposed
+products: [BUILD, SEXP-LANG]
+adrs: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0006, HOMELAB-ADR-0007, HOMELAB-ADR-0008, HOMELAB-ADR-0010, SEXP-LANG-ADR-0001, SEXP-LANG-ADR-0002, BUILD-ADR-0001, BUILD-ADR-0002, BUILD-ADR-0003]
+created: 2026-12-19
+opened:
+closed:
+reference-revision:
+---
+
+# M0005 — Native build integration and migration to the common language
+
+## Goal
+
+The build engine is the first real host of the common language. Every build file declares its
+targets with `deftarget` and the conventions of `system/build-lang`; the version 3 interpreter is
+gone. From a clean checkout, the bootstrap seed evaluates the new files and the engine rebuilds
+itself. Independent comparisons show that the migration changed no normalized declaration and only
+the action keys whose inputs changed, and `affected` compares a revision with its predecessor
+written in version 3.
+
+## Language, product and deferrals
+
+- **The language makes possible**: build conventions as library values, functions and macros,
+  shared across projects; targets referenced by value within a file.
+- **The product verifies**: a convention change affects exactly the targets whose declarations
+  change; declaration files respect HOMELAB-ADR-0010; signatures come from the schemas.
+- **Still deferred**: rules written in the language (M0008), package vocabulary (M0006).
+
+## Scope
+
+In:
+
+- `system/build-engine`, the build host: a versioned native interface whose rule functions come
+  from registered schemas, with conformance tests; target values, `deftarget` collection, export
+  metadata and references by value; the monorepo resolver (projects from each `(ns build …)`
+  attribute map, `PROJECT.a.b` mapped to `a/b.sexp`, visibility, HOMELAB-ADR-0010 checks);
+  namespace files under watch coverage; the declaration schema and bundle codec, moved from
+  `build-lang`; the resolved-graph summary and its comparison.
+- `system/build-lang`, refocused on the build vocabulary as library namespaces:
+  `build-lang.core` (`deftarget`, policies), `build-lang.rust`, `build-lang.ocaml`, `build-lang.c`,
+  `build-lang.files`.
+- `hlab-build` links `foundation/sexp-lang`; the version 3 reader, evaluator and tests are deleted;
+  the bootstrap seed step lists the new modules.
+- Conversion of the 7 build files, the 16 `*.sexp.in` fixtures, `duplicate.sexp` and the build
+  files written inline by the acceptance suite, the boundary test and the interpreter tests.
+- `toolchains.sexp` read through the data profile, unchanged and with unchanged toolchain
+  identities; it stays interim until M0011.
+- A configuration line naming where `foundation/sexp-lang` is read from, explicit per workspace.
+- Proposed commands: `hlab-build describe`, a command that emits the resolved-graph summary, and
+  `affected` options that compare two summaries.
+
+Out: rules written in the language; package, test and image vocabularies.
+
+## Prerequisites
+
+- M0004 closed; the revision of BUILD-ADR-0001 confirmed by the owner.
+- `bootstrap/tests/handoff-replay.sh` passes at the starting revision; its evidence is the baseline.
+
+## Contracts to settle
+
+Details within BUILD-ADR-0001 and HOMELAB-ADR-0010.
+
+- Mapping from target values to declaration fields (strings, keywords as atoms, vectors and sets as
+  items, glob values as patterns, references by value as labels), so that a converted file yields a
+  byte-identical declaration set.
+- The resolved-graph summary format and its version.
+- How the library location is named for the repository and for fixture workspaces.
+
+## Steps
+
+1. Record the baseline with existing commands: the bundle from `hlab-build evaluate`, the plans from
+   `hlab-build plan --emit-actions` for `--product build` and the store's targets at a fixed
+   scratch path, and the affected sets of the handoff replay's edits.
+2. Implement the build host, `deftarget`, the resolver and `build-lang` beside version 3.
+3. Switch in one change: convert every file without factoring, delete the version 3 code, read the
+   catalog through the data profile, update the seed step.
+4. Compare with the baseline (criteria 2 and 3).
+5. Factor the build files through `build-lang`; compare again (criterion 4).
+6. Add the summary, its comparison, `describe` and the remaining cases.
+
+## Acceptance criteria
+
+1. From a clean checkout on x86_64 Linux, `bootstrap/tests/handoff-replay.sh` passes: engine 0
+   evaluates the converted files, engine 1 rebuilds both products, every restored file is
+   byte-identical between generations and the warm build hits every action.
+2. **Declarations**: the bundle the new engine evaluates from the converted, unfactored files is
+   byte-identical to the baseline bundle evaluated by the previous engine from version 3 files.
+3. **Keys**: the previous engine, planning the new workspace from the new bundle
+   (`plan --declarations`), emits the same action keys as the new engine. Between the baseline and
+   the new revision, a decoder independent of the engine shows that every key that differs belongs
+   to an action with a changed input or consumed output; the store's keys are all unchanged.
+4. **Factoring**, at unchanged engine sources: summaries and every action key equal those of step 3.
+   Values shared by targets of different build files are written once, in `build-lang`.
+5. **Targets**: two targets with equal fields keep distinct labels; referencing a target value not
+   named by `deftarget` is refused; an `:export` value other than `:product` or `:public` is refused.
+6. **Transitive change**: editing a field of a convention reached through two requires changes
+   exactly the declarations of the targets using it; `affected` lists those targets and their
+   dependents only; the next build executes exactly an independently written list of actions.
+7. **Host recompilation**: editing a Rust convention executes no action of `build-cli:hlab-build`;
+   editing an OCaml convention used by the engine's libraries executes exactly their dependent
+   subgraph, `build-cli:hlab-build` included.
+8. **Declaration files**: `foundation/content-addressed-store/build.sexp` requires `build-lang.rust`;
+   a system build file that requires an infrastructure namespace, a hidden namespace or an
+   unexported name is refused before any action; an import cycle and an artifact cycle are each
+   refused by their own check.
+9. **Errors in modules**: an error written in a library is reported with its location and the chain
+   through requires, calls and expansions; the build file contributes nothing.
+10. **Effects**: under `strace`, evaluating the repository opens only build files, library modules
+    and the catalog, and starts no process.
+11. **Data file**: `toolchains.sexp`, comments and symbols included, reads as data and its
+    toolchain identities equal the baseline's. A catalog that contains code, whose first form is
+    not `(toolchain-catalog 2)` or whose last form is invalid is refused, located; a build file
+    cannot require the catalog as a namespace.
+12. **Comparing revisions**: `affected` between the baseline (summary emitted by the previous
+    engine) and the conversion revision lists no target; on the handoff replay's edits, comparing
+    summaries gives the same affected sets as one engine comparing both workspaces; summaries of
+    different formats report every target affected, with the reason.
+13. **Interfaces**: a binary whose build interface version differs from the one `build-lang`
+    requires refuses the workspace before evaluating it; changing a rule schema without a new
+    version fails the interface check.
+14. **Description and measurements**: `describe` prints every rule schema and the build vocabulary,
+    checked against the language reference; evaluation times of the repository and of the
+    1,000-package synthetic workload of `system/build-engine/docs/measurements.md` are recorded.
+
+## Invariants
+
+| Invariant | Source | Check |
+|---|---|---|
+| A failed evaluation contributes no declaration | BUILD-ADR-0001 | Criterion 9 |
+| Library bytes never enter an action key | BUILD-ADR-0001, BUILD-ADR-0002 | Criteria 3, 4 and 7 |
+| Only `deftarget` declares | BUILD-ADR-0001 | Criterion 5 and a library defining marked values outside `build` |
+| Imports and artifact edges are checked apart | HOMELAB-ADR-0010 | Criterion 8 |
+| One schema validates files, libraries and bundles | BUILD-ADR-0001 | The same invalid field through each path |
+
+## Bootstrap
+
+The seed step compiles `foundation/sexp-lang` and the engine with the pinned `ocamlopt`, and
+evaluates build files with the library of the workspace it builds. No file is generated.
+
+## Demonstration
+
+Existing: `evaluate`, `plan`, `affected`, `build` and the handoff replay. Proposed: `describe`, the
+summary command and the summary options of `affected`.
+
+## Evidence
+
+None yet.
+
+## Divergences
+
+None identified.
+
+## Known limitations
+
+- The link flags a Rust static archive requires stay a named convention value; carrying them on the
+  artifact is an engine change for later.
+- A change to the language converts all build files in the same change.
+
+## Unblocks
+
+Package management (M0006), scenario tests (M0007) and rules in the language (M0008).
+
+## Review

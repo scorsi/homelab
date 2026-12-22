@@ -1,0 +1,153 @@
+---
+id: M0006
+title: The package manager installs hlab-build from the store
+status: proposed
+products: [BUILD, CONTENT-ADDRESSED-STORE, PACKAGE]
+adrs: [HOMELAB-ADR-0002, HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0006, HOMELAB-ADR-0007, HOMELAB-ADR-0008, HOMELAB-ADR-0005, HOMELAB-ADR-0010, CONTENT-ADDRESSED-STORE-ADR-0001, CONTENT-ADDRESSED-STORE-ADR-0002, CONTENT-ADDRESSED-STORE-ADR-0003, SEXP-LANG-ADR-0002, BUILD-ADR-0002, BUILD-ADR-0003, BUILD-ADR-0001]
+created: 2026-12-19
+opened:
+closed:
+reference-revision:
+---
+
+# M0006 — The package manager installs hlab-build from the store
+
+## Goal
+
+From a clean checkout, the owner prepares a candidate that contains the `hlab-build` package and
+installs it into an empty target root from a store alone. The installed `hlab-build` runs with the
+workspace, the bootstrap run and the building store hidden. A candidate whose requirements are
+unmet, or whose closure misses an object, is refused before anything is installed.
+
+Product and project names below are proposals, settled when each project is created.
+
+## Language, product and deferrals
+
+- **The language makes possible**: packages and profiles declared with `deftarget` and the package
+  vocabulary of `system/package-lang`, a library of the language.
+- **The product verifies**: requirement satisfaction and closure completeness before installation;
+  an independent import of the installed root reproduces the package tree.
+- **Still deferred**: generations, boot, images, third-party recipes, collection, the store daemon,
+  delivery and any version solver.
+
+## Scope
+
+In:
+
+- A package backend (proposed `system/package-manager`, product `package`) whose schemas the build
+  engine registers: package targets, in the build file of the project that builds the software,
+  reference the targets they contain (by value in the same file, by label elsewhere), lay out their
+  outputs and name installed commands, which start with `hlab-`; profile targets select packages,
+  name the platform and state which platform capabilities the target provides.
+- `system/package-lang`: the package vocabulary as library namespaces over the backend's forms.
+- Runtime requirements promised by rule backends with their artifacts. The OCaml backend states that
+  a relocatable distribution needs its five files side by side and a POSIX shell at `/bin/sh`.
+  Requirements belong to resolved specifications, never to action keys.
+- Store C ABI additions: publish a tree, publish and read a node, compute a closure, materialize a
+  tree, with the C caller and OCaml binding tests.
+- Versioned package and candidate node formats, with known-answer vectors.
+- Proposed commands: `hlab-build candidate` (evaluate, build missing outputs through the normal
+  build path, write package and candidate nodes) and `hlab-package install` (check a candidate in a
+  store and materialize it into a new root, without the build engine).
+
+Out: generations, activation, rollback, boot entries; images; recipes under `packages/`; store
+roots and collection; any resident manager; version solving.
+
+## Prerequisites
+
+- M0005 closed.
+- A PACKAGE ADR, accepted at opening, that formalizes the backlog decisions on packages and
+  candidates and the contracts below.
+
+## Contracts to settle
+
+Proposals for the PACKAGE ADR, which decides them.
+
+- Package declarations live with the software they package; `packages/` stays for software from
+  outside the repository (HOMELAB-ADR-0004).
+- A package references targets, never workspace paths; the engine resolves and builds them once,
+  and the package manager never resolves the graph.
+- A runtime requirement has one source: the backend that produced the artifact. A profile states
+  its platform and the capabilities its target provides explicitly. A profile's platform selects
+  toolchains; it is not a rule field, which build files never name (register, 2026-12-15).
+- A package node carries name, platform, requirements and layout in its payload and references its
+  tree and required packages; a candidate node carries the profile, the platform, an explicit source
+  revision and the resolution of every requirement, and references its packages. No reference hides
+  in a payload (CONTENT-ADDRESSED-STORE-ADR-0001).
+- The store's closure does not open blobs (`bc096e5:foundation/content-addressed-store/src/verify.rs:82`):
+  installation verifies every blob it materializes before it publishes the new root.
+- `hlab-build` and `hlab-package` register the same backends; a test compares their bundles.
+
+## Steps
+
+1. Store ABI and binding tests.
+2. Requirements on artifacts, and the OCaml relocatable requirement.
+3. Package and profile schemas, `package-lang`, node formats with vectors.
+4. `hlab-build candidate`, then `hlab-package install`.
+5. Acceptance cases and the demonstration.
+
+## Acceptance criteria
+
+1. `hlab-build candidate` for a profile that contains `hlab-build` and declares a POSIX shell writes a
+   candidate whose closure holds exactly the candidate, the package node, its tree and the five
+   distribution files; their references equal those `hlab-build build` restores for
+   `build-cli:hlab-build`.
+2. Repeating `candidate` with unchanged inputs executes no action and yields the same reference.
+3. `hlab-package install` into a new directory, from a store holding only the closure, produces a
+   root whose import into a fresh store yields the package tree's reference. In a private mount
+   namespace hiding the checkout, the run and the building store, the installed `hlab-build`
+   evaluates a fixture workspace into a bundle byte-identical to the building engine's.
+4. A profile without the POSIX shell capability is refused by `candidate`, naming the requirement,
+   the package and the artifact that needs it; no candidate is written.
+5. Without one blob of the package tree in the store, `install` fails before the root exists and
+   names the object and the path that needs it; a missing tree or node fails the same way.
+6. An unprefixed command, a reference to another project's unexported target, a corrupted node and
+   an unknown node format version are refused before any installation.
+7. The store's C caller exercises every new ABI function, error path and release; the OCaml binding
+   tests check ownership on error paths.
+8. Package and candidate encodings match known-answer vectors from an independent encoder.
+9. Editing a `package-lang` function that leaves declarations equal executes no action; one that
+   changes a package's layout changes only that candidate.
+10. `bootstrap/tests/handoff-replay.sh` passes with the package backend registered.
+
+## Invariants
+
+| Invariant | Source | Check |
+|---|---|---|
+| A runtime requirement has one source | PACKAGE ADR | Criterion 4 names the producing artifact |
+| No reference hides in a payload | CONTENT-ADDRESSED-STORE-ADR-0001 | Criteria 1 and 8 |
+| The graph is resolved once, by the engine | BUILD-ADR-0002 | Criterion 1 |
+| Nothing is installed from an incomplete closure | CONTENT-ADDRESSED-STORE-ADR-0002 | Criterion 5 |
+| Installed names carry the prefix | HOMELAB-ADR-0003 | Criterion 6 |
+| No secret in packages, candidates or logs | HOMELAB-ADR-0007 | Review and a scan of produced objects |
+
+## Bootstrap
+
+The seed lists the package backend's modules, as `hlab-build` registers it. `hlab-package` is built
+by the engine.
+
+## Demonstration
+
+Proposed commands: `hlab-build candidate`, `hlab-package install`. Existing: `hlab-build build`,
+`store-create` and the store's `cas-test-tool`.
+
+## Evidence
+
+None yet.
+
+## Divergences
+
+None identified.
+
+## Known limitations
+
+- The relocatable launcher is a shell script that finds its siblings through `$0`
+  (`bc096e5:system/build-rules-ocaml/src/ocaml_rules.ml:349-365`): it needs `/bin/sh` and fails
+  through a symbolic link.
+- Installation writes a directory; it creates no generation.
+
+## Unblocks
+
+Scenario tests against an installed package (M0007), and images built from candidates (M0012).
+
+## Review
