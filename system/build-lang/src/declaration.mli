@@ -28,6 +28,10 @@ type packed = Field : 'a field -> packed
 type schema
 type registry
 type t
+
+(** A rule and its checked, normalized fields, without the name of a target. *)
+type unnamed
+
 type project = private {
   name : string;
   product : string;
@@ -52,9 +56,29 @@ val schema_fields : schema -> string list
     the native interface of build files has functions of these names. *)
 val registry : schema list -> (registry, string) result
 val rules : registry -> string list
+
+(** The fields of a registered rule under their names, in bytewise order. Raises
+    [Invalid_argument] for an unknown rule. *)
+val rule_fields : registry -> string -> (string * packed) list
+
+val sort : 'a field -> 'a sort
+
+(** The one checker of declarations. It reports the first fault: the rule, the name, the unknown
+    and duplicate fields in the order given, then for each field of the schema in bytewise order
+    its absence, the type of its value, each item in order (type, then validity) and a duplicate
+    item. *)
 val validate :
   tick:(unit -> unit) -> registry -> rule:string -> name:string ->
   (string * raw) list -> (t, error) result
+
+(** {!validate} for a declaration that gets its name later, by {!with_name}. *)
+val validate_unnamed :
+  tick:(unit -> unit) -> registry -> rule:string ->
+  (string * raw) list -> (unnamed, error) result
+
+(** Fails for an invalid target name only. *)
+val with_name : unnamed -> string -> (t, error) result
+
 val rule : t -> string
 val name : t -> string
 val get : t -> 'a field -> 'a option
@@ -62,6 +86,7 @@ val equal : t -> t -> bool
 
 (** The normalized fields, sorted by name. *)
 val declared_fields : t -> (string * raw) list
+val unnamed_fields : unnamed -> (string * raw) list
 (** The [list<field>] of a declaration set, in the order given. Refuses [Other]
     and invalid UTF-8. *)
 val encode_fields : (string * raw) list -> (string, error) result

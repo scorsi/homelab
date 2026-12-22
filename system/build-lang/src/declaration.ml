@@ -25,6 +25,7 @@ type packed = Field : 'a field -> packed
 type schema = { rule : string; required : packed list }
 type registry = packed Names.t Names.t
 type binding = Binding : 'a field * 'a -> binding
+type unnamed = { rule : string; fields : binding Names.t }
 type t = { rule : string; name : string; fields : binding Names.t }
 type project = { name : string; product : string; targets : t list; exports : (string * visibility) list }
 
@@ -63,6 +64,10 @@ let registry schemas =
   | Error error -> Error error.message
 
 let rules registry = List.map fst (Names.bindings registry)
+let rule_fields registry rule = match Names.find_opt rule registry with
+  | Some fields -> Names.bindings fields
+  | None -> invalid_arg ("Declaration.rule_fields: unknown rule " ^ rule)
+let sort field = field.sort
 
 let token s =
   let rec loop i =
@@ -159,24 +164,39 @@ let decode_field : type a. (unit -> unit) -> a field -> raw -> a = fun tick f ra
   | Texts (sort, order) ->
       items (function Str s -> check (text sort) s | x -> wrong_scalar x) raw |> normalize tick invalid order
 
+let find_rule registry rule = match Names.find_opt rule registry with
+  | Some required -> required
+  | None -> reject Unknown_rule ("unknown rule " ^ rule)
+
+let check_name name =
+  if not (Lexical.name name) then reject Invalid_name "invalid target name"
+
+let check_fields tick required fields =
+  let raw = List.fold_left (fun seen (key, value) ->
+      tick ();
+      if not (Names.mem key required) then reject ~field:key Unknown_field ("unknown keyword: #:" ^ key);
+      if Names.mem key seen then reject ~field:key Duplicate_field ("duplicate keyword: #:" ^ key);
+      Names.add key value seen) Names.empty fields in
+  Names.mapi (fun key (Field f) ->
+      tick ();
+      match Names.find_opt key raw with
+      | None -> reject ~field:key Missing_field ("missing keyword: #:" ^ key)
+      | Some raw -> Binding (f, decode_field tick f raw)) required
+
 let validate ~tick registry ~rule ~name fields = checked (fun () ->
     tick ();
-    let required = match Names.find_opt rule registry with
-      | Some fields -> fields
-      | None -> reject Unknown_rule ("unknown rule " ^ rule)
-    in
-    if not (Lexical.name name) then reject Invalid_name "invalid target name";
-    let raw = List.fold_left (fun seen (key, value) ->
-        tick ();
-        if not (Names.mem key required) then reject ~field:key Unknown_field ("unknown keyword: #:" ^ key);
-        if Names.mem key seen then reject ~field:key Duplicate_field ("duplicate keyword: #:" ^ key);
-        Names.add key value seen) Names.empty fields in
-    let fields = Names.mapi (fun key (Field f) ->
-        tick ();
-        match Names.find_opt key raw with
-        | None -> reject ~field:key Missing_field ("missing keyword: #:" ^ key)
-        | Some raw -> Binding (f, decode_field tick f raw)) required in
-    {rule; name; fields})
+    let required = find_rule registry rule in
+    check_name name;
+    {rule; name; fields = check_fields tick required fields})
+
+let validate_unnamed ~tick registry ~rule fields = checked (fun () ->
+    tick ();
+    let required = find_rule registry rule in
+    ({rule; fields = check_fields tick required fields} : unnamed))
+
+let with_name (unnamed : unnamed) name = checked (fun () ->
+    check_name name;
+    {rule = unnamed.rule; name; fields = unnamed.fields})
 
 let rule (t : t) = t.rule
 let name (t : t) = t.name
@@ -299,7 +319,9 @@ end
 
 let get_ok = function Ok x -> x | Error error -> raise (Invalid error)
 
-let declared_fields (t : t) = Names.bindings t.fields |> List.map (fun (key, value) -> key, raw_value value)
+let raw_fields fields = List.map (fun (key, value) -> key, raw_value value) (Names.bindings fields)
+let declared_fields (t : t) = raw_fields t.fields
+let unnamed_fields (unnamed : unnamed) = raw_fields unnamed.fields
 
 let encode_fields fields = checked (fun () ->
     let scalar = function
