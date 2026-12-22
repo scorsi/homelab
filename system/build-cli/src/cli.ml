@@ -26,6 +26,13 @@ let run_configured args get =
        | Ok bundle -> new_file emit bundle
        | Error error -> fail "graph" "%s: %s" emit error.message);
       0
+  | Summarize ->
+      let dir = root "workspace" and emit = get "emit" in
+      Build_paths.must_be_new emit;
+      let emit = Build_paths.build_path dir emit in
+      let graph = Graph.load registry backends cfg dir (Map.find_opt "declarations" args.options) in
+      new_file emit (Summary.encode (Summary.of_graph graph));
+      0
   | Plan ->
       let dir = root "workspace" and emit = get "emit-actions" in
       let scratch_root = Build_paths.resolve "usage" (get "scratch") in

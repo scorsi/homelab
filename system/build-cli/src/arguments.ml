@@ -1,6 +1,6 @@
 open Common
 
-type command = Build | Evaluate | Plan | Affected | Store_create
+type command = Build | Evaluate | Summarize | Plan | Affected | Store_create
 type args = {
   command : command;
   options : string Map.t;
@@ -16,10 +16,11 @@ let parse argv =
   let command, required, optional, args = match argv with
     | "build" :: rest -> Build, ["workspace"; "store"; "index"; "scratch"; "trace"; "out"], ["declarations"; "product"], rest
     | "evaluate" :: rest -> Evaluate, ["workspace"; "emit"], [], rest
+    | "summarize" :: rest -> Summarize, ["workspace"; "emit"], ["declarations"], rest
     | "plan" :: rest -> Plan, ["workspace"; "scratch"; "emit-actions"], ["declarations"; "product"; "store"], rest
     | "affected" :: rest -> Affected, ["base"; "head"], ["product"], rest
     | "store-create" :: rest -> Store_create, ["store"; "layout-version"; "algorithm"; "encoding"], [], rest
-    | _ -> usage "expected build, evaluate, plan, affected or store-create"
+    | _ -> usage "expected build, evaluate, summarize, plan, affected or store-create"
   in
   let required = if command = Store_create then required else "config" :: required in
   let path_option key = not (List.mem key ["layout-version"; "algorithm"; "encoding"; "product"]) in

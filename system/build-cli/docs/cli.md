@@ -9,6 +9,7 @@ hlab-build build    --config FILE --workspace DIR --store DIR --index DIR --scra
                     --trace FILE --out DIR [--declarations FILE] [--test-fault FAULT]...
                     [--product PRODUCT] [LABEL...]
 hlab-build evaluate --config FILE --workspace DIR --emit FILE
+hlab-build summarize --config FILE --workspace DIR [--declarations FILE] --emit FILE
 hlab-build plan     --config FILE --workspace DIR --scratch DIR [--declarations FILE] --emit-actions DIR
                     [--store DIR --assume-report LABEL ACTION-ID REF ...]
                     [--assume-output LABEL NAME EXECUTABLE REF]... [--product PRODUCT] [LABEL...]
@@ -67,7 +68,7 @@ environment NAME VALUE
   absolute root is the rest of the line and may contain spaces. A bootstrap run is itself the
   toolchain root. `build` and `plan` need a root for each toolchain used by the requested targets
   or their dependencies. They do not read the catalog if none of those targets uses a toolchain.
-  `evaluate` and `affected` do not open the catalog or toolchain roots.
+  `evaluate`, `summarize` and `affected` do not open the catalog or toolchain roots.
 - `environment`: `VALUE` is the rest of the line and may contain spaces. These are the only
   variables any action step receives.
 
@@ -156,6 +157,14 @@ may leave an incomplete directory; `build` will not complete it.
 
 - `evaluate` writes the workspace's declaration bundle to `--emit` (a new file). It checks
   the declarations' name index, exports and layout; it does not resolve dependency edges or inputs.
+- `summarize` writes the [graph summary](../../build-engine/docs/formats.md#graph-summary) of the
+  workspace to `--emit`, a new file outside the workspace.
+  It discovers and evaluates the packages, or reads `--declarations`, resolves inputs and edges
+  and orders the graph as `build` does, then hashes every resolved input without storing it.
+  It reads neither the catalog nor a toolchain root, and uses neither store, index nor scratch.
+  Like `evaluate` and `affected`, it establishes no watch coverage: it describes the files as it
+  read them.
+  Any error leaves no file. A file that exists at `--emit` is a `usage` error.
 - `plan` discovers, measures and resolves watched inputs without executing tools or reading an
   index. For every action with known consumed references it prints `action LABEL ACTION-ID KEY`
   and writes the bytes to `DIR/PROJECT/TARGET/ACTION-ID.action`; otherwise it prints
@@ -220,12 +229,10 @@ revision in which the engine stops reading version 3.
 
 | Part | In the binary |
 |---|---|
-| `summarize` | with the version 3 engine, under configuration version 2 |
 | configuration version 3, evaluation diagnostics | from the revision that stops reading version 3 |
 | `affected` on summaries, `describe` | after that revision |
 
 ```
-hlab-build summarize --config FILE --workspace DIR [--declarations FILE] --emit FILE
 hlab-build affected  --base-summary FILE --head-summary FILE [--product PRODUCT]
 hlab-build describe  --config FILE --workspace DIR
 ```
@@ -284,18 +291,6 @@ the language counts them, where version 3 counted bytes.
 | `evaluation-analysis`, `evaluation-load`, `evaluation-depth-limit` | new |
 | `evaluation-prohibited` | removed |
 | `evaluation-syntax`, `evaluation-invalid`, `evaluation-runtime`, `evaluation-time-limit`, `evaluation-memory-limit`, `evaluation-limit-missing` | kept |
-
-### `summarize`
-
-`summarize` writes the [graph summary](../../build-engine/docs/formats.md#graph-summary) of the
-workspace to `--emit`, a new file outside the workspace.
-
-- It discovers and evaluates the packages, or reads `--declarations`, resolves inputs and edges
-  and orders the graph as `build` does, then hashes every resolved input without storing it.
-- It reads neither the catalog nor a toolchain root, and uses neither store, index nor scratch.
-  Like `evaluate` and `affected`, it establishes no watch coverage: it describes the files as it
-  read them.
-- Any error leaves no file. A file that exists at `--emit` is a `usage` error.
 
 ### `affected` on summaries
 

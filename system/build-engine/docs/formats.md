@@ -240,8 +240,8 @@ INDEX/tmp/                    in-progress publications
 ## Graph summary
 
 The resolved graph of one workspace, as the engine built from that revision sees it
-(BUILD-ADR-0001). `hlab-build summarize` writes it and `hlab-build affected` compares two of
-them ([command line](../../build-cli/docs/cli.md#build-files-in-the-common-language)).
+(BUILD-ADR-0001). [`hlab-build summarize`](../../build-cli/docs/cli.md#other-commands) writes it;
+[`hlab-build affected`](../../build-cli/docs/cli.md#affected-on-summaries) will compare two of them.
 
 ```
 header(6, 1) | projects:list<project> | targets:list<target>
