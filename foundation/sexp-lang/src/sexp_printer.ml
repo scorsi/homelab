@@ -80,6 +80,13 @@ let rec print b buf x =
     Buffer.add_string buf ": ";
     Buffer.add_string buf message;
     Buffer.add_char buf '>'
+  | V.Opaque o ->
+    Buffer.add_string buf "#<";
+    Buffer.add_string buf (V.Opaque.name (V.Opaque.kind_of o));
+    (match V.Opaque.text o with
+     | "" -> ()
+     | text -> Buffer.add_char buf ' '; Buffer.add_string buf text);
+    Buffer.add_char buf '>'
 
 and group b buf opener closer each =
   Sexp_budget.enter b;

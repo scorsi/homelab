@@ -157,6 +157,7 @@ let rec describe v =
   | V.Set (s, _) -> "#{" ^ items (V.Set.elements b s) ^ "}"
   | V.Function _ -> "<function>"
   | V.Error e -> "<error " ^ e.V.message ^ ">"
+  | V.Opaque o -> "<opaque " ^ V.Opaque.text o ^ ">"
 
 let describe v =
   let d = try describe v with e -> "<undescribable: " ^ exn_text e ^ ">" in

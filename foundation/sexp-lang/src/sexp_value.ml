@@ -2,6 +2,17 @@ type location = { source : string; line : int; column : int }
 type name = { namespace : string option; name : string }
 
 type implementation = ..
+type payload = ..
+
+(* A type of opaque values. [mark] is a mutable block, never shared: it alone tells two types
+   apart. *)
+type kind = {
+  title : string;
+  print : payload -> string;
+  same : payload -> payload -> bool;
+  order : (payload -> payload -> int) option;
+  mark : unit ref;
+}
 
 (* The interface gives [annotation] and [error] a label of the same name in one definition:
    the warning about it is off for that definition only. *)
@@ -20,6 +31,7 @@ type t =
   | Set of set * annotation
   | Function of func
   | Error of error
+  | Opaque of opaque
 
 and annotation = { location : location option; metadata : map option; literal : t list option }
 
@@ -46,6 +58,7 @@ and error = {
 
 and frame = { kind : frame_kind; label : string; site : location option }
 and frame_kind = Call | Expansion
+and opaque = { of_kind : kind; holds : payload }
 
 [@@@ocaml.warning "+30"]
 
@@ -55,7 +68,7 @@ let no_annotation = { location = None; metadata = None; literal = None }
 
 let annotation = function
   | Symbol (_, a) | List (_, a) | Vector (_, a) | Map (_, a) | Set (_, a) -> a
-  | Nil | Bool _ | Number _ | String _ | Keyword _ | Function _ | Error _ -> no_annotation
+  | Nil | Bool _ | Number _ | String _ | Keyword _ | Function _ | Error _ | Opaque _ -> no_annotation
 
 let annotate a = function
   | Symbol (x, _) -> Symbol (x, a)
@@ -63,7 +76,7 @@ let annotate a = function
   | Vector (x, _) -> Vector (x, a)
   | Map (x, _) -> Map (x, a)
   | Set (x, _) -> Set (x, a)
-  | (Nil | Bool _ | Number _ | String _ | Keyword _ | Function _ | Error _) as x -> x
+  | (Nil | Bool _ | Number _ | String _ | Keyword _ | Function _ | Error _ | Opaque _) as x -> x
 
 let tick = Sexp_budget.tick
 
@@ -210,6 +223,7 @@ let rec equal b x y =
     cardinal x = cardinal y && nested b (fun () -> equal_entries b (entries x End) (entries y End))
   | Function x, Function y -> x.identity == y.identity
   | Error x, Error y -> x == y
+  | Opaque x, Opaque y -> x.of_kind.mark == y.of_kind.mark && x.of_kind.same x.holds y.holds
   | _ -> false
 
 and equal_items b x y =
@@ -231,7 +245,7 @@ let rec check_orderable b x =
   tick b;
   match x with
   | Number n when is_nan n -> raise (Not_orderable x)
-  | Function _ | Error _ -> raise (Not_orderable x)
+  | Function _ | Error _ | Opaque { of_kind = { order = None; _ }; _ } -> raise (Not_orderable x)
   | List (l, _) -> nested b (fun () -> List.iter (check_orderable b) l)
   | Vector (v, _) -> nested b (fun () -> vfold b (fun () x -> check_orderable b x) () v)
   | Map (m, _) -> nested b (fun () -> check_values b m)
@@ -251,7 +265,8 @@ let rank = function
   | List _ | Vector _ -> 6
   | Map _ -> 7
   | Set _ -> 8
-  | (Function _ | Error _) as x -> raise (Not_orderable x)
+  | Opaque { of_kind = { order = Some _; _ }; _ } -> 9
+  | (Function _ | Error _ | Opaque _) as x -> raise (Not_orderable x)
 
 let name_compare x y =
   let c =
@@ -283,6 +298,12 @@ let rec cmp b x y =
     nested b (fun () -> cmp_items b (cursor x) (cursor y))
   | Map (x, _), Map (y, _) | Set (x, _), Set (y, _) ->
     nested b (fun () -> cmp_entries b (entries x End) (entries y End))
+  | ( Opaque ({ of_kind = { order = Some order; _ }; _ } as x),
+      Opaque ({ of_kind = { order = Some _; _ }; _ } as y) ) ->
+    let c = String.compare x.of_kind.title y.of_kind.title in
+    if c <> 0 then c
+    else if x.of_kind.mark == y.of_kind.mark then order x.holds y.holds
+    else invalid_arg ("Sexp_value.compare: two ordered opaque types are named " ^ x.of_kind.title)
   | _ -> Int.compare (rank x) (rank y)
 
 and cmp_items b x y =
@@ -429,4 +450,20 @@ module Function = struct
   let name f = f.called
   let implementation f = f.made_of
   let same f g = f.identity == g.identity
+end
+
+module Opaque = struct
+  type t = opaque
+  type nonrec payload = payload = ..
+  type nonrec kind = kind
+
+  let kind ~name ~print ~equal ~compare =
+    { title = name; print; same = equal; order = compare; mark = ref () }
+
+  let make of_kind holds = Opaque { of_kind; holds }
+  let kind_of o = o.of_kind
+  let name kind = kind.title
+  let payload o = o.holds
+  let text o = o.of_kind.print o.holds
+  let is kind o = kind.mark == o.of_kind.mark
 end

@@ -1,5 +1,6 @@
 module B = Sexp_budget
 module V = Sexp_value
+module M = Sexp_module
 module Names = Map.Make (String)
 module Counts = Set.Make (Int)
 
@@ -14,17 +15,21 @@ type refusal = { location : V.location; message : string; expansions : V.frame l
 exception Refused of refusal
 exception Raised of V.error
 
-(* A name of the namespace. [home] is the namespace that qualifies it: the evaluation's for a
-   definition, its own for a referred name. [origin] is the name symbol of the [def] that
-   describes it, absent for a referred name. [settled] is true once a [def] with an init has
-   been accepted for it, and for a referred name: nothing may define it again. A macro is
-   usable once it has its [content]. *)
+(* An argument count that a native accepts. *)
+type arity = Exactly of int | At_least of int
+
+(* A name of a namespace. [home] is the namespace that qualifies it: the one that defines it,
+   and for a name that the host refers into the root namespace or for a native, its own.
+   [origin] is the name symbol of the [def] that describes it, absent for those. [settled] is
+   true once a [def] with an init has been accepted for it, and for those: nothing may define
+   it again. A macro is usable once it has its [content]. [hidden]: private to its namespace. *)
 type global = {
   symbol : string;
   home : string;
   mutable origin : V.location option;
   mutable settled : bool;
   mutable macro : bool;
+  mutable hidden : bool;
   mutable content : V.t option;
   mutable meta : V.map option;
 }
@@ -59,10 +64,10 @@ type node =
 and call = { site : where; head : node; arguments : node array; tail : bool }
 
 (* [fixed] is indexed by the number of parameters. *)
-and template = { named : string option; fixed : arity option array; variadic : arity option }
+and template = { named : string option; fixed : overload option array; variadic : overload option }
 
 (* Parameters take the slots from 0; [self] is the slot of the function's own name, or -1. *)
-and arity = { count : int; rest : bool; self : int; size : int; body : node }
+and overload = { count : int; rest : bool; self : int; size : int; body : node }
 
 (* [only] is the category caught, absent for [:default]. *)
 and clause = { only : V.name option; slot : int; handler : node }
@@ -100,20 +105,55 @@ and shell = { place : V.location option; notes : pattern array; spot : where }
 type stack = Bottom | Entered of entered | Expanding of V.frame list * stack
 and entered = { fn : V.func; from : where; under : stack; mutable frames : V.frame list }
 
-type t = {
-  budget : B.t;
-  namespace : string;
+(* A namespace: the root one, a module, or a native namespace of the host. [names] has its
+   definitions and, in the root namespace, what the host refers into it. [refers] has the names
+   it refers explicitly, and [implicit] the namespaces whose public names it refers without
+   saying: sexp-lang.core, then the kernel. [reach] has the namespaces usable under their full
+   names: those it requires, directly or through others; the root namespace has none, and
+   uses every other namespace. [described]: what a module declares, and whether it refers
+   sexp-lang.core. *)
+type space = {
+  ns : string;
+  native : bool;
   names : (string, global) Hashtbl.t;  (** looked up, never iterated *)
   mutable defined : global list;  (** by language code, the latest first *)
-  mutable stack : stack;
   mutable generated : int;  (** the counter of generated symbols *)
+  aliases : space Names.t;
+  mutable refers : global Names.t;
+  implicit : space list;
+  reach : space Names.t option;
+  described : (M.info * bool) option;
 }
 
+type t = {
+  budget : B.t;
+  host : M.resolver;
+  root : space;
+  spaces : (string, space) Hashtbl.t;  (** every namespace; looked up, never iterated *)
+  mutable loaded : space list;  (** the modules, the latest first *)
+  mutable current : space;  (** the namespace being evaluated *)
+  mutable read : M.found list;  (** the sources, the latest first *)
+  mutable loading : bool;
+  mutable stack : stack;
+}
+
+(* [Native]: the counts it accepts, when it belongs to an interface. *)
 type V.Function.implementation +=
   | Closure of template * V.t array
-  | Native of (t -> V.t list -> V.t)
+  | Native of arity list option * (t -> V.t list -> V.t)
 
-let namespace e = e.namespace
+(* A capability is an opaque value of one type, which only this module makes. *)
+type resource = ..
+type capability = { title : string; resource : resource; mutable revoked : bool }
+type V.Opaque.payload += Held of capability
+
+let capabilities =
+  V.Opaque.kind ~name:"capability"
+    ~print:(function Held c -> c.title | _ -> "")
+    ~equal:(fun x y -> match x, y with Held x, Held y -> x == y | _ -> false)
+    ~compare:None
+
+let namespace e = e.root.ns
 let budget e = e.budget
 
 let nested e f =
@@ -154,17 +194,19 @@ let is_generated b { V.namespace; name } =
   Option.is_some namespace
   && match String.rindex_opt name '#' with Some i -> i > 0 && i < n - 1 && digits (i + 1) | None -> false
 
+(* A generated symbol belongs to the namespace being evaluated. *)
 let fresh e base =
-  e.generated <- e.generated + 1;
-  { V.namespace = Some e.namespace; name = base ^ "#" ^ string_of_int e.generated }
+  let space = e.current in
+  space.generated <- space.generated + 1;
+  { V.namespace = Some space.ns; name = base ^ "#" ^ string_of_int space.generated }
 
 (* Evaluation *)
 
 (* What evaluating a form in tail position gives: a value, or a call left to the caller's caller
    to run, so that a tail call uses neither the native stack nor the nesting depth. *)
-type result =
+type progress =
   | Done of V.t
-  | Enter of V.func * V.t array * arity * V.t array * where
+  | Enter of V.func * V.t array * overload * V.t array * where
   | Invoke of V.func * (t -> V.t list -> V.t) * V.t list * where
 
 let nowhere = { at = None; chain = [] }
@@ -183,6 +225,7 @@ let type_name = function
   | V.Set _ -> "set"
   | V.Function _ -> "function"
   | V.Error _ -> "error"
+  | V.Opaque o -> V.Opaque.name (V.Opaque.kind_of o)
 
 let called fn = match V.Function.name fn with Some name -> name | None -> "fn"
 
@@ -253,7 +296,7 @@ let set_of e w items =
     | [] -> s in
   build V.Set.empty items
 
-let arity t n =
+let overload t n =
   match if n < Array.length t.fixed then t.fixed.(n) else None with
   | Some _ as fixed -> fixed
   | None -> match t.variadic with Some a when n >= a.count -> t.variadic | _ -> None
@@ -264,7 +307,7 @@ let ready e w f n args =
   | V.Function fn ->
     (match V.Function.implementation fn with
      | Closure (t, captured) ->
-       (match arity t n with
+       (match overload t n with
         | None -> fail e w "arity" "wrong number of arguments (%d) passed to %s" n (called fn)
         | Some a ->
           if a.size > 64 then B.reserve e.budget (float_of_int (8 * a.size));
@@ -276,11 +319,40 @@ let ready e w f n args =
           bind 0 args;
           if a.self >= 0 then frame.(a.self) <- f;
           Enter (fn, captured, a, frame, w))
-     | Native g -> Invoke (fn, g, args, w)
+     | Native (accepts, g) ->
+       let accepted = function Exactly m -> n = m | At_least m -> n >= m in
+       (match accepts with
+        | Some arities when not (List.exists accepted arities) ->
+          fail e w "arity" "wrong number of arguments (%d) passed to %s" n (called fn)
+        | Some _ | None -> Invoke (fn, g, args, w))
      | _ -> fail e w "not-callable" "cannot call a %s" (type_name f))
   | _ -> fail e w "not-callable" "cannot call a %s" (type_name f)
 
 type ending = Returned of V.t | Failed of exn
+
+(* Whether a value holds a capability: in its collections at any depth, and in the data and
+   the causes of its errors. Map keys and set items are orderable: they hold none. The values
+   still to visit are kept in lists, so that no depth of a value uses the native stack. *)
+let holds e v =
+  let b = e.budget in
+  let keep acc v =
+    match v with V.List _ | V.Vector _ | V.Map _ | V.Error _ | V.Opaque _ -> v :: acc | _ -> acc in
+  let values acc m = V.Map.fold b (fun acc _ v -> keep acc v) acc m in
+  let rec visit items more =
+    match items with
+    | [] -> (match more with [] -> false | items :: more -> B.tick b; visit items more)
+    | v :: rest ->
+      B.tick b;
+      match v with
+      | V.Opaque o -> V.Opaque.is capabilities o || visit rest more
+      | V.List (l, _) -> visit l (rest :: more)
+      | V.Vector (items, _) -> visit (V.Vector.fold b keep [] items) (rest :: more)
+      | V.Map (m, _) -> visit (values [] m) (rest :: more)
+      | V.Error { V.data; cause; _ } ->
+        let causes = match cause with Some cause -> [ V.Error cause ] | None -> [] in
+        visit (values causes data) (rest :: more)
+      | _ -> visit rest more in
+  visit [ v ] []
 
 (* [exec] evaluates a form for its value; [step] evaluates a form in tail position. The native
    stack that a level of depth may use is bounded, whatever the tree: every native recursion
@@ -322,6 +394,7 @@ let rec exec e fr env node =
        (match v with
         | V.Function _ -> ()
         | _ -> if d.expands then fail e d.form "type" "a macro must be a function, not a %s" (type_name v));
+       if holds e v then fail e d.form "capability" "a definition cannot hold a capability";
        g.content <- Some v);
     g.meta <- metadata;
     g.origin <- Some d.named_at;
@@ -645,11 +718,55 @@ let local e frame name =
         | None -> look (c :: crossed) c.outer in
   look [] frame
 
-(* The definition or referred name that a symbol names: a qualified one, by its home. *)
-let find e { V.namespace; name } =
-  match Hashtbl.find_opt e.names name, namespace with
-  | Some g, Some home when not (String.equal g.home home) -> None
-  | found, _ -> found
+(* A public definition of a namespace. *)
+let public name space =
+  match Hashtbl.find_opt space.names name with
+  | Some { hidden = false; _ } as found -> found
+  | Some _ | None -> None
+
+(* The home of a name that a namespace refers: explicitly, implicitly, or from the host. *)
+let referred space name =
+  match Hashtbl.find_opt space.names name with
+  | Some g -> if String.equal g.home space.ns then None else Some g.home
+  | None ->
+    match Names.find_opt name space.refers with
+    | Some g -> Some g.home
+    | None -> Option.map (fun g -> g.home) (List.find_map (public name) space.implicit)
+
+(* What a symbol names in the namespace being evaluated, locals apart. Without namespace: a
+   definition of the namespace, a name it refers, a public name of those it refers implicitly.
+   Qualified: by an alias, by the namespace's own name, by the home of a name that the host
+   refers, or by the full name of a namespace within reach; the name is then a definition of
+   that namespace, public unless it is this one. *)
+let global e ctx at { V.namespace; name } =
+  let here = e.current in
+  let defined space =
+    match Hashtbl.find_opt space.names name with
+    | Some { hidden = true; _ } when space != here -> refuse ctx at "%s is private to %s" name space.ns
+    | Some g when String.equal g.home space.ns -> Some g
+    | Some _ | None -> None in
+  match namespace with
+  | None ->
+    (match Hashtbl.find_opt here.names name with
+     | Some _ as own -> own
+     | None ->
+       match Names.find_opt name here.refers with
+       | Some _ as referred -> referred
+       | None -> List.find_map (public name) here.implicit)
+  | Some qualifier ->
+    match Names.find_opt qualifier here.aliases with
+    | Some space -> defined space
+    | None ->
+      if String.equal qualifier here.ns then defined here
+      else
+        match Hashtbl.find_opt here.names name with
+        | Some g when String.equal g.home qualifier -> Some g
+        | Some _ | None ->
+          let space =
+            match here.reach with
+            | Some reach -> Names.find_opt qualifier reach
+            | None -> Hashtbl.find_opt e.spaces qualifier in
+          Option.bind space defined
 
 let ampersand = function V.Symbol ({ V.namespace = None; name = "&" }, _) -> true | _ -> false
 
@@ -719,7 +836,7 @@ let rec positions e ((highest, rest) as found) form =
   | V.Set (s, a) -> all (members e s a)
   | _ -> found
 
-(* An expansion is code: no function or error value at any depth, metadata included. *)
+(* An expansion is code: no function, error or opaque value at any depth, metadata included. *)
 let rec code e complain form =
   B.tick e.budget;
   let all forms = nested e (fun () -> List.iter (code e complain) forms) in
@@ -727,7 +844,7 @@ let rec code e complain form =
    | Some m -> all (pairs e m V.no_annotation)
    | None -> ());
   match form with
-  | V.Function _ | V.Error _ -> complain (type_name form)
+  | V.Function _ | V.Error _ | V.Opaque _ -> complain (type_name form)
   | V.List (l, _) -> all l
   | V.Vector (v, _) -> all (V.Vector.to_list e.budget v)
   | V.Map (m, a) -> all (pairs e m a)
@@ -739,7 +856,7 @@ let block = function [] -> Const V.Nil | [ node ] -> node | nodes -> Do (Array.o
 (* The macro that the head of a list names, with its function: a local hides it. *)
 let expander e ctx at name =
   let hidden = Option.is_none name.V.namespace && Option.is_some (local e ctx.frame name.V.name) in
-  match if hidden then None else find e name with
+  match if hidden then None else global e ctx at name with
   | Some ({ macro = true; _ } as g) ->
     (match g.content with
      | Some f -> Some (g, f)
@@ -829,7 +946,7 @@ let rec analyze e ctx at form =
          | ("syntax-quote" | "fn-shorthand"), _ ->
            refuse ctx at "malformed %s: expected (%s form)" name name
          | ("unquote" | "unquote-splicing"), _ -> refuse ctx at "%s is only valid inside syntax-quote" name
-         (* [ns] is reserved, and means nothing yet. *)
+         | "ns", _ -> refuse ctx at "ns is only allowed as the first form of a module"
          | _ -> refuse ctx (place ctx a at) "unresolved symbol: %s" name)
       | _ ->
         let macro =
@@ -857,7 +974,8 @@ let rec analyze e ctx at form =
     let at = place ctx a at and items = members e s a in
     let nodes, forms = nested e (fun () -> several e inner at items) in
     Set_of (spot ctx at, nodes), reset e form a items forms
-  | V.Nil | V.Bool _ | V.Number _ | V.String _ | V.Keyword _ | V.Function _ | V.Error _ -> Const form, form
+  | V.Nil | V.Bool _ | V.Number _ | V.String _ | V.Keyword _ | V.Function _ | V.Error _ | V.Opaque _ ->
+    Const form, form
 
 (* The expansion of a map or set literal. When its expanded forms cannot be the keys or items
    of one (two are equal, or one is not orderable), the literal is left as written. *)
@@ -892,8 +1010,8 @@ and several e ctx at forms =
   let nodes, forms = in_order2 e.budget (analyze e ctx at) forms in
   Array.of_list nodes, forms
 
-(* A local, else a definition or a referred name; a generated symbol, a local only. A value
-   already there is final: a name is defined once. *)
+(* A local, else what the symbol names in the namespace; a generated symbol, a local only. A
+   value already there is final: a name is defined once. *)
 and resolve e ctx at name =
   let symbol = text name in
   if is_generated e.budget name then
@@ -909,7 +1027,7 @@ and resolve e ctx at name =
       match if plain then local e ctx.frame symbol else None with
       | Some _ as node -> node
       | None ->
-        match find e name with
+        match global e ctx at name with
         | Some { macro = true; symbol = macro; _ } ->
           refuse ctx at "%s is a macro and cannot be used as a value" macro
         | Some { content = Some v; _ } -> Some (Const v)
@@ -951,32 +1069,41 @@ and define e ctx at args =
         "malformed def: the name must be a symbol without namespace"
   in
   bindable ctx origin symbol;
-  let expands =
-    let key = V.Keyword { V.namespace = None; name = "macro" } in
-    match Option.bind metadata (V.Map.find e.budget key) with
+  (* What the name states about itself, as it was read. *)
+  let states key =
+    match Option.bind metadata (V.Map.find e.budget (V.Keyword { V.namespace = None; name = key })) with
     | None -> false
-    | Some (V.Bool macro) -> macro
-    | Some _ -> refuse ctx origin "malformed def: :macro must be true or false" in
-  let declared = Hashtbl.find_opt e.names symbol in
+    | Some (V.Bool stated) -> stated
+    | Some _ -> refuse ctx origin "malformed def: :%s must be true or false" key in
+  let expands = states "macro" in
+  let hidden = states "private" in
+  let space = e.current in
+  (match referred space symbol with
+   | Some home -> refuse ctx origin "%s is already referred from %s in this namespace" symbol home
+   | None -> ());
+  let declared = Hashtbl.find_opt space.names symbol in
   (match declared with
    | Some { settled = false; _ } when Option.is_none init ->
      refuse ctx origin "%s is already declared in this namespace" symbol
    | Some { settled = true; _ } -> refuse ctx origin "%s is already defined in this namespace" symbol
    | Some { macro; _ } when macro <> expands ->
      refuse ctx origin "%s is declared and defined with different :macro values" symbol
+   | Some g when g.hidden <> hidden ->
+     refuse ctx origin "%s is declared and defined with different :private values" symbol
    | Some _ | None -> ());
   let g =
     match declared with
     | Some g -> g
     | None ->
       let g =
-        { symbol; home = e.namespace; origin = Some origin; settled = false; macro = false;
+        { symbol; home = space.ns; origin = Some origin; settled = false; macro = false; hidden = false;
           content = None; meta = None } in
-      Hashtbl.replace e.names symbol g;
-      e.defined <- g :: e.defined;
+      Hashtbl.replace space.names symbol g;
+      space.defined <- g :: space.defined;
       g in
   g.settled <- Option.is_some init;
   g.macro <- expands;
+  g.hidden <- hidden;
   let inner = { ctx with tail = false; last = false; top = false } in
   match
     let entries = match metadata with Some m -> V.Map.bindings e.budget m | None -> [] in
@@ -990,12 +1117,12 @@ and define e ctx at args =
   | exception x ->
     g.settled <- false;
     if Option.is_none declared then begin
-      Hashtbl.remove e.names symbol;
+      Hashtbl.remove space.names symbol;
       (* It is the latest one, unless the host defined others meanwhile. *)
       let rec without = function
         | [] -> []
         | other :: more -> if other == g then more else other :: without more in
-      e.defined <- without e.defined
+      space.defined <- without space.defined
     end;
     raise x
 
@@ -1257,7 +1384,14 @@ and pattern e ctx bases ~shorthand at form =
     let whole result =
       if Option.is_none a.V.metadata then Same (V.Symbol (result, bare)), form
       else Named (result, shell a at), form in
-    if not plain then whole name
+    if not plain then begin
+      (* A generated symbol is itself; any other one names what it would in code. *)
+      if is_generated e.budget name then whole name
+      else
+        match global e ctx at name with
+        | Some g -> whole { V.namespace = Some g.home; name = g.symbol }
+        | None -> refuse ctx at "cannot resolve %s in syntax-quote" (text name)
+    end
     else if reserved symbol || symbol = "&" then whole name
     else if shorthand && (symbol = "%&" || Option.is_some (positional symbol)) then whole name
     else if pending symbol then begin
@@ -1274,7 +1408,7 @@ and pattern e ctx bases ~shorthand at form =
       Fresh (index, shell a at), form
     end
     else begin
-      match Hashtbl.find_opt e.names symbol with
+      match global e ctx at name with
       | Some g -> whole { V.namespace = Some g.home; name = symbol }
       | None ->
         refuse ctx at
@@ -1302,26 +1436,76 @@ and pattern e ctx bases ~shorthand at form =
     let parts, forms' =
       nested e (fun () -> in_order2 e.budget (pattern e ctx bases ~shorthand at) forms) in
     Pairs (Array.of_list parts, shell), remap e form a forms forms'
-  | V.Nil | V.Bool _ | V.Number _ | V.String _ | V.Keyword _ | V.Function _ | V.Error _ -> Same form, form
+  | V.Nil | V.Bool _ | V.Number _ | V.String _ | V.Keyword _ | V.Function _ | V.Error _ | V.Opaque _ ->
+    Same form, form
 
 (* The interface *)
 
 (* A valid name is one that the reader gives back as a symbol without namespace. *)
-let symbol_name e name =
-  match Sexp_reader.all e.budget Sexp_reader.Data ~source:"" name with
+let symbol_name b name =
+  match Sexp_reader.all b Sexp_reader.Data ~source:"" name with
   | [ _, V.Symbol ({ V.namespace = None; name = read }, _) ] -> String.equal read name
   | _ -> false
   | exception Sexp_reader.Error _ -> false
 
 (* What may qualify a symbol, and what a generated symbol may start with. *)
-let simple_name e name =
-  symbol_name e name && not (String.contains name '/' || String.contains name '#')
+let simple_name b name =
+  symbol_name b name && not (String.contains name '/' || String.contains name '#')
 
-let create budget ~namespace =
-  let e =
-    { budget; namespace; names = Hashtbl.create 64; defined = []; stack = Bottom; generated = 0 } in
-  if not (simple_name e namespace) then invalid_arg ("Sexp_eval.create: " ^ namespace);
-  e
+type found = M.found = { source : string; bytes : string; exports : V.map }
+type module_info = M.info = { name : string; attributes : V.map; exports : V.map }
+
+type resolver = M.resolver = {
+  find : string -> (found, string) result;
+  visible : requirer:module_info -> required:module_info -> (unit, string) result;
+}
+
+type native_definition = { name : string; arities : arity list; call : t -> V.t list -> V.t }
+type interface = { namespace : string; natives : native_definition list }
+type host = { resolver : resolver; interfaces : interface list }
+
+(* At least one arity, and no count that two of them accept. *)
+let rec distinct = function
+  | [] -> true
+  | arity :: more ->
+    let apart other =
+      match arity, other with
+      | Exactly n, Exactly m -> n <> m
+      | Exactly n, At_least m | At_least m, Exactly n -> n < m
+      | At_least _, At_least _ -> false in
+    List.for_all apart more && distinct more
+
+let valid arities =
+  arities <> [] && List.for_all (function Exactly n | At_least n -> n >= 0) arities && distinct arities
+
+let create budget ~namespace (host : host) =
+  if not (simple_name budget namespace) then invalid_arg ("Sexp_eval.create: " ^ namespace);
+  let space ns ~native =
+    { ns; native; names = Hashtbl.create 64; defined = []; generated = 0; aliases = Names.empty;
+      refers = Names.empty; implicit = []; reach = (if native then Some Names.empty else None);
+      described = None } in
+  let root = space namespace ~native:false in
+  let spaces = Hashtbl.create 16 in
+  Hashtbl.replace spaces namespace root;
+  let provide (interface : interface) =
+    let home = interface.namespace in
+    if (not (simple_name budget home)) || Hashtbl.mem spaces home then
+      invalid_arg ("Sexp_eval.create: " ^ home);
+    let natives = space home ~native:true in
+    let add (native : native_definition) =
+      let name = native.name in
+      if (not (symbol_name budget name)) || reserved name || pending name || Hashtbl.mem natives.names name
+         || not (valid native.arities)
+      then invalid_arg (Printf.sprintf "Sexp_eval.create: %s/%s" home name);
+      let call = V.Function.make ~name:(Some name) (Native (Some native.arities, native.call)) in
+      Hashtbl.replace natives.names name
+        { symbol = name; home; origin = None; settled = true; macro = false; hidden = false;
+          content = Some (V.Function call); meta = None } in
+    List.iter add interface.natives;
+    Hashtbl.replace spaces home natives in
+  List.iter provide host.interfaces;
+  { budget; host = host.resolver; root; spaces; loaded = []; current = root; read = []; loading = false;
+    stack = Bottom }
 
 let error ~category ?(data = V.Map.empty) ?cause message =
   let n = String.length category in
@@ -1332,19 +1516,20 @@ let error ~category ?(data = V.Map.empty) ?cause message =
     | Some _ | None -> { V.namespace = None; name = category } in
   { V.message; data; category; location = None; trace = []; cause }
 
-let native ~name f = V.Function (V.Function.make ~name:(Some name) (Native f))
+let native ~name f = V.Function (V.Function.make ~name:(Some name) (Native (None, f)))
 
 let refer e ~namespace name value =
-  if (not (simple_name e namespace)) || String.equal namespace e.namespace then
+  let root = e.root in
+  if (not (simple_name e.budget namespace)) || String.equal namespace root.ns then
     invalid_arg ("Sexp_eval.refer: " ^ namespace);
-  if (not (symbol_name e name)) || reserved name || pending name || Hashtbl.mem e.names name then
-    invalid_arg ("Sexp_eval.refer: " ^ name);
-  Hashtbl.replace e.names name
-    { symbol = name; home = namespace; origin = None; settled = true; macro = false;
+  if (not (symbol_name e.budget name)) || reserved name || pending name || Hashtbl.mem root.names name
+  then invalid_arg ("Sexp_eval.refer: " ^ name);
+  Hashtbl.replace root.names name
+    { symbol = name; home = namespace; origin = None; settled = true; macro = false; hidden = false;
       content = Some value; meta = None }
 
 let gensym e base =
-  if not (simple_name e base) then invalid_arg ("Sexp_eval.gensym: " ^ base);
+  if not (simple_name e.budget base) then invalid_arg ("Sexp_eval.gensym: " ^ base);
   V.Symbol (fresh e base, V.no_annotation)
 
 (* A native that calls back is one more evaluation in progress. *)
@@ -1360,6 +1545,11 @@ let apply e f args =
     B.leave b;
     e.stack <- saved;
     raise x
+
+(* A form analyzed outside any function. *)
+let outside chain =
+  let frame = { vars = Names.empty; next = 0; size = 0; closure = None } in
+  frame, { frame; tail = false; last = false; target = Nowhere; top = true; chain }
 
 (* A top-level form is expanded until it is not an expansion. Each expansion in progress
    counts one level, given back before the form runs. *)
@@ -1380,8 +1570,7 @@ let rec settle e ctx at form =
    before it have run. *)
 let rec top e chain at form =
   B.tick e.budget;
-  let frame = { vars = Names.empty; next = 0; size = 0; closure = None } in
-  let ctx = { frame; tail = false; last = false; target = Nowhere; top = true; chain } in
+  let frame, ctx = outside chain in
   let ctx, at, form = settle e ctx at form in
   match form with
   | V.List ((V.Symbol ({ V.namespace = None; name = "do" }, _) as head) :: forms, a) ->
@@ -1402,19 +1591,65 @@ let rec top e chain at form =
 let eval_expanded e (at, form) = top e [] at form
 let eval e form = snd (eval_expanded e form)
 
+(* One expansion of a macro call, which counts one level. A form without location is where the
+   nearest call in progress is. *)
+let macroexpand_1 e form =
+  match form with
+  | V.List (V.Symbol (name, sa) :: args, a)
+    when not (Option.is_none name.V.namespace && reserved name.V.name) ->
+    let b = e.budget and saved = e.stack in
+    let _, ctx = outside [] in
+    let here =
+      match a.V.location, sa.V.location with
+      | Some at, _ | None, Some at -> at
+      | None, None ->
+        match nearest b (frames b saved) with
+        | Some at -> at
+        | None -> { V.source = ""; line = 1; column = 1 } in
+    (match expander e ctx (Option.value sa.V.location ~default:here) name with
+     | None -> form
+     | Some macro ->
+       B.enter b;
+       match expand e ctx here macro args with
+       | _, result -> B.leave b; result
+       | exception x ->
+         B.leave b;
+         e.stack <- saved;
+         raise x)
+  | _ -> form
+
 type definition = {
   name : string;
   metadata : V.map option;
   value : V.t option;
   defined_at : V.location;
+  macro : bool;
+  private_ : bool;
 }
 
 let describe g =
-  Option.map (fun defined_at -> { name = g.symbol; metadata = g.meta; value = g.content; defined_at })
+  Option.map
+    (fun defined_at ->
+      { name = g.symbol; metadata = g.meta; value = g.content; defined_at; macro = g.macro;
+        private_ = g.hidden })
     g.origin
 
-let definitions e = List.rev (List.filter_map describe e.defined)
-let definition e name = Option.bind (Hashtbl.find_opt e.names name) describe
+let namespaces e = e.root.ns :: List.rev_map (fun space -> space.ns) e.loaded
+
+(* A namespace that language code defines. *)
+let defining e namespace =
+  match Hashtbl.find_opt e.spaces namespace with
+  | Some ({ native = false; _ } as space) -> space
+  | Some _ | None -> invalid_arg ("Sexp_eval.definitions: " ^ namespace)
+
+let definitions e ~namespace = List.rev (List.filter_map describe (defining e namespace).defined)
+
+let definition e ~namespace name =
+  Option.bind (Hashtbl.find_opt (defining e namespace).names name) describe
+
+let sources e = List.rev e.read
+
+type load_refusal = { location : V.location option; message : string }
 
 type outcome =
   | Value of V.t
@@ -1423,16 +1658,121 @@ type outcome =
   | Limit of B.kind
   | Reader_refusal of Sexp_reader.error
   | Analysis_refusal of refusal
+  | Load_refusal of load_refusal
 
-let run e ~source bytes =
-  match
-    let reader = Sexp_reader.start e.budget Sexp_reader.Code ~source bytes in
-    let rec go last = match Sexp_reader.next reader with None -> last | Some form -> go (eval e form) in
-    go V.Nil
-  with
+(* How what [f] does ends. *)
+let ending f =
+  match f () with
   | v -> Value v
   | exception Raised err -> Error err
   | exception B.Cancelled -> Cancelled
   | exception B.Exhausted kind -> Limit kind
   | exception Sexp_reader.Error refusal -> Reader_refusal refusal
   | exception Refused refusal -> Analysis_refusal refusal
+  | exception M.Refused { M.location; message } -> Load_refusal { location; message }
+
+let run e ~source bytes =
+  ending (fun () ->
+    let reader = Sexp_reader.start e.budget Sexp_reader.Code ~source bytes in
+    let rec go last = match Sexp_reader.next reader with None -> last | Some form -> go (eval e form) in
+    go V.Nil)
+
+(* What the evaluation has under a name. *)
+let known e name =
+  match Hashtbl.find_opt e.spaces name with
+  | Some { native = true; _ } -> Some M.Native
+  | Some { described = Some (info, implicit_core); _ } -> Some (M.Loaded (info, implicit_core))
+  | Some _ -> Some M.Root
+  | None -> None
+
+(* A module starts: its namespace exists from here on, with what it requires, which was
+   evaluated before it or is native. The names it refers are checked now. *)
+let start e (pending : M.pending) =
+  let b = e.budget and declared = pending.declared in
+  let required name = Hashtbl.find e.spaces name in
+  let kernel = required M.kernel in
+  let implicit = if declared.implicit_core then [ required M.core; kernel ] else [ kernel ] in
+  (* What is within reach of a namespace is within reach of those that require it: the first one
+     is taken whole. *)
+  let within reach space =
+    match space.reach with
+    | Some more when Names.is_empty reach -> Names.add space.ns space more
+    | Some more ->
+      Names.fold (fun name space reach -> B.tick b; Names.add name space reach) more
+        (Names.add space.ns space reach)
+    | None -> Names.add space.ns space reach in
+  let reach, aliases =
+    List.fold_left
+      (fun (reach, aliases) (spec : M.spec) ->
+        B.tick b;
+        let space = required spec.required in
+        ( within reach space,
+          match spec.alias with Some alias -> Names.add alias space aliases | None -> aliases ))
+      (Names.empty, Names.empty) declared.specs in
+  let reach = List.fold_left within reach implicit in
+  let info =
+    { M.name = declared.name; attributes = declared.attributes; exports = pending.found.exports } in
+  let space =
+    { ns = declared.name; native = false; names = Hashtbl.create 64; defined = []; generated = 0; aliases;
+      refers = Names.empty; implicit; reach = Some reach;
+      described = Some (info, declared.implicit_core) } in
+  Hashtbl.replace e.spaces space.ns space;
+  e.loaded <- space :: e.loaded;
+  e.current <- space;
+  let refer from (name, at) =
+    B.tick b;
+    let refuse fmt =
+      Printf.ksprintf (fun message -> raise (Refused { location = at; message; expansions = [] })) fmt in
+    match Hashtbl.find_opt from.names name with
+    | None -> refuse "%s does not define %s" from.ns name
+    | Some { hidden = true; _ } -> refuse "%s is private to %s" name from.ns
+    | Some g ->
+      (match List.find_map (public name) implicit with
+       | Some other -> refuse "%s is already referred from %s in this namespace" name other.home
+       | None -> space.refers <- Names.add name g space.refers) in
+  List.iter (fun (spec : M.spec) -> List.iter (refer (required spec.required)) spec.referred) declared.specs
+
+let load e name =
+  if e.loading then invalid_arg "Sexp_eval.load: a load is in progress";
+  let current = e.current in
+  e.loading <- true;
+  Fun.protect
+    ~finally:(fun () ->
+      e.current <- current;
+      e.loading <- false)
+    (fun () ->
+      ending (fun () ->
+        let read found = e.read <- found :: e.read in
+        let evaluate (pending : M.pending) =
+          B.tick e.budget;
+          start e pending;
+          let rec forms () =
+            match Sexp_reader.next pending.rest with
+            | None -> ()
+            | Some (at, form) ->
+              ignore (top e [] at form);
+              forms () in
+          forms () in
+        List.iter evaluate (M.plan e.budget e.host ~known:(known e) ~read name);
+        V.Nil))
+
+module Capability = struct
+  type t = capability
+  type nonrec resource = resource = ..
+
+  let create ~name resource = { title = name; resource; revoked = false }
+  let value capability = V.Opaque.make capabilities (Held capability)
+  let revoke capability = capability.revoked <- true
+  let revoked capability = capability.revoked
+  let raise_error category fmt =
+    Printf.ksprintf (fun message -> raise (Raised (error ~category message))) fmt
+
+  let check _ v =
+    match v with
+    | V.Opaque o ->
+      (match V.Opaque.payload o with
+       | Held { revoked = true; title; _ } -> raise_error "capability" "capability %s is revoked" title
+       | Held capability -> capability.resource
+       | _ -> raise_error "type" "expected a capability, not a %s" (type_name v))
+    | _ -> raise_error "type" "expected a capability, not a %s" (type_name v)
+end
