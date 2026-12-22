@@ -106,6 +106,7 @@
   (is (= :whole (walk/postwalk-replace {:old :new [:new] :whole} [:old])))
   (is (= :replacement (walk/postwalk-replace {nil :replacement} nil)))
   (is (= nil (walk/postwalk-replace {} nil)))
+  (is (thrown? :type (walk/postwalk-replace #{1} 1)))
   (let [result (walk/postwalk-replace {} '([{} #{}]))]
     (is (list? result))
     (is (vector? (first result)))
@@ -120,6 +121,7 @@
   (is (= :whole (walk/prewalk-replace {[:old] :whole :old :new} [:old])))
   (is (= :replacement (walk/prewalk-replace {nil :replacement} nil)))
   (is (= nil (walk/prewalk-replace {} nil)))
+  (is (thrown? :type (walk/prewalk-replace [:x] 0)))
   (let [result (walk/prewalk-replace {} '[({} #{})])]
     (is (vector? result))
     (is (list? (first result)))

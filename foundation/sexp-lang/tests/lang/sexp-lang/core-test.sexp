@@ -239,11 +239,15 @@
   (is (thrown? :type (let [[x] "abc"] x)))
   (is (thrown? :type (let [[x] {:a 1}] x)))
   (is (thrown? :type (let [{:keys [x]} "abc"] x)))
+  (is (thrown? :syntax (macroexpand-1 '(sexp-lang.core/let [{:or nil} nil] 1))))
+  (is (thrown? :syntax (macroexpand-1 '(sexp-lang.core/let [{:keys :a} {}] 1))))
   (is (thrown? :syntax (macroexpand-1 '(sexp-lang.core/let [[x &] []] x)))))
 
 (deftest loop-test
   (is (= :done (loop [] :done)))
   (is (= 10 (loop [n 4 sum 0] (if (zero? n) sum (recur (dec n) (+ sum n))))))
+  (is (= 2 (loop [[x] [1] x 2] x)))
+  (is (= 2 (loop [[x] [1] x 1] (if (= x 1) (recur [3] 2) x))))
   (is (= '[3 (4) [3 4]]
          (loop [[n & more :as all] [1 2] limit (+ n 2)]
            (if (= n limit) [n more all] (recur [(inc n) (+ n 2)] limit)))))
@@ -396,44 +400,57 @@
   (is (= :unchanged (-> :unchanged)))
   (is (= 7 (-> 2 inc (* 3) (- 2))))
   (is (= 2 (-> {:a [1 2]} (get :a) (nth 1))))
-  (is (= [nil] (-> nil vector))))
+  (is (= [nil] (-> nil vector)))
+  (is (= ["left" :right]
+         (loop [left :start right nil]
+           (if (= left :start) (-> :left name (recur :right)) [left right])))))
 
 (deftest ->>-test
   (is (= :unchanged (->> :unchanged)))
   (is (= 16 (->> 3 inc (- 20))))
   (is (= 9 (->> [1 2 3] (map inc) (reduce + 0))))
-  (is (= [nil] (->> nil vector))))
+  (is (= [nil] (->> nil vector)))
+  (is (= [:left "right"]
+         (loop [left :start right nil]
+           (if (= left :start) (->> :right name (recur :left)) [left right])))))
 
 (deftest as->-test
   (is (= 4 (as-> 4 value)))
   (is (= [:ok 3] (as-> {:a 2} value (get value :a) (inc value) [:ok value])))
-  (is (= [nil] (as-> nil value [value]))))
+  (is (= [nil] (as-> nil value [value])))
+  (is (= nil (loop [x 0] (as-> x y (if y (recur nil) y))))))
 
 (deftest some->-test
   (is (= :unchanged (some-> :unchanged)))
   (is (= 3 (some-> {:a 2} (get :a) inc)))
   (is (= [false] (some-> false vector)))
   (is (= nil (some-> {} (get :missing) (+ (throw (ex-info "untaken" {}))))))
-  (is (= nil (some-> nil inc))))
+  (is (= nil (some-> nil inc)))
+  (is (= nil (loop [x 0] (some-> (when-not x 0) recur))))
+  (is (= nil (loop [x nil] (some-> (when-not x 0) recur)))))
 
 (deftest some->>-test
   (is (= :unchanged (some->> :unchanged)))
   (is (= 8 (some->> [2] first (- 10))))
   (is (= [false] (some->> false vector)))
   (is (= nil (some->> [] first (- (throw (ex-info "untaken" {}))))))
-  (is (= nil (some->> nil inc))))
+  (is (= nil (some->> nil inc)))
+  (is (= nil (loop [x 0] (some->> (when-not x 0) recur))))
+  (is (= nil (loop [x nil] (some->> (when-not x 0) recur)))))
 
 (deftest cond->-test
   (is (= :unchanged (cond-> :unchanged)))
   (is (= 5 (cond-> 1 true inc false (quot 0) true (+ 3))))
   (is (= [nil] (cond-> nil true vector)))
-  (is (= 2 (let [value 1] (cond-> value true inc (= value 2) inc)))))
+  (is (= 2 (let [value 1] (cond-> value true inc (= value 2) inc))))
+  (is (= nil (loop [x 0] (cond-> nil x recur)))))
 
 (deftest cond->>-test
   (is (= :unchanged (cond->> :unchanged)))
   (is (= 7 (cond->> 2 true inc false (/ 0 0) true (- 10))))
   (is (= [nil] (cond->> nil true vector)))
-  (is (= 2 (let [value 1] (cond->> value true inc (= value 2) inc)))))
+  (is (= 2 (let [value 1] (cond->> value true inc (= value 2) inc))))
+  (is (= nil (loop [x 0] (cond->> nil x recur)))))
 
 ; Truth, numbers and higher-order functions
 
@@ -542,14 +559,16 @@
   (is (= 2.5 (max 1 2.5)))
   (is (= 7/2 (max -9 7/2 0 3)))
   (is (thrown? :arity (max)))
-  (is (thrown? :type (max 1 nil))))
+  (is (thrown? :type (max 1 nil)))
+  (is (thrown? :type (max ##NaN nil))))
 
 (deftest min-test
   (is (= -1/2 (min -1/2)))
   (is (= -2.5 (min 1 -2.5)))
   (is (= -7/2 (min 9 -7/2 0 -3)))
   (is (thrown? :arity (min)))
-  (is (thrown? :type (min 1 nil))))
+  (is (thrown? :type (min 1 nil)))
+  (is (thrown? :type (min ##NaN nil))))
 
 (deftest abs-test
   (is (= 3 (abs 3)))
@@ -657,6 +676,7 @@
   (is (= '(1111) (map + '(1 2) [10] #{200 100} [1000 2000])))
   (is (= '() (map inc nil)))
   (is (= '() (map inc [])))
+  (is (= '() (map 1 [])))
   (is (= '() (map + [1 2] nil)))
   (is (list? (map inc [1])))
   (is (thrown? :arity (map inc)))
@@ -757,6 +777,7 @@
   (is (= '() (take 2 [])))
   (is (= '() (take 2 nil)))
   (is (list? (take 2 [1 2 3])))
+  (is (thrown? :type (take 1/2 [1])))
   (is (thrown? :arity (take 2))))
 
 (deftest drop-test
@@ -769,6 +790,7 @@
   (is (= '() (drop 1 [])))
   (is (= '() (drop 1 nil)))
   (is (list? (drop 0 [1])))
+  (is (thrown? :type (drop 1.0 [1])))
   (is (thrown? :arity (drop 1))))
 
 (deftest take-while-test
@@ -800,7 +822,8 @@
   (is (= 0 (count (take-last -1 [1 2]))))
   (is (= 0 (count (take-last 2 []))))
   (is (= 0 (count (take-last 2 nil))))
-  (is (list? (take-last 2 [1 2 3]))))
+  (is (list? (take-last 2 [1 2 3])))
+  (is (thrown? :type (take-last 1/2 [1]))))
 
 (deftest drop-last-test
   (is (= '(1 2) (drop-last '(1 2 3))))
@@ -812,7 +835,8 @@
   (is (= '() (drop-last 4 [1 2])))
   (is (= '() (drop-last [])))
   (is (= '() (drop-last nil)))
-  (is (list? (drop-last [1 2]))))
+  (is (list? (drop-last [1 2])))
+  (is (thrown? :type (drop-last 1.0 [1]))))
 
 (deftest take-nth-test
   (is (= '(1 3 5) (take-nth 2 '(1 2 3 4 5))))
@@ -822,6 +846,7 @@
   (is (= '() (take-nth 2 [])))
   (is (= '() (take-nth 2 nil)))
   (is (list? (take-nth 5 [1 2])))
+  (is (thrown? :type (take-nth 1.0 [1])))
   (is (thrown? :arity (take-nth 2))))
 
 (deftest nthrest-test
@@ -833,7 +858,8 @@
   (is (= '() (nthrest [1 2] 3)))
   (is (= '() (nthrest [] 1)))
   (is (= 0 (count (nthrest nil 1))))
-  (is (list? (nthrest [1 2 3] 1))))
+  (is (list? (nthrest [1 2 3] 1)))
+  (is (thrown? :type (nthrest [1] 1/2))))
 
 (deftest split-at-test
   (let [result (split-at 2 [1 2 3])]
@@ -845,7 +871,8 @@
   (is (= '[(1 2) ()] (split-at 3 #{2 1})))
   (is (= '[([:a 1]) ([:b 2])] (split-at 1 {:b 2 :a 1})))
   (is (= '[() ()] (split-at 2 [])))
-  (is (= '[() ()] (split-at 2 nil))))
+  (is (= '[() ()] (split-at 2 nil)))
+  (is (thrown? :type (split-at 1.0 [1]))))
 
 (deftest split-with-test
   (let [result (split-with even? [2 4 1 6])]
@@ -871,6 +898,8 @@
   (is (= '() (range 4 2)))
   (is (= '() (range 0 4 -1)))
   (is (list? (range 4)))
+  (is (thrown? :arithmetic (range 1.0 1.0000000000000002 1.0e-16)))
+  (is (thrown? :arithmetic (range 9007199254740992.0 9007199254740994.0 1.0)))
   (is (thrown? :arity (range)))
   (is (thrown? :type (range nil))))
 
@@ -881,6 +910,7 @@
   (is (= '() (repeat 0 :a)))
   (is (= '() (repeat -1 :a)))
   (is (list? (repeat 0 :a)))
+  (is (thrown? :type (repeat 1/2 :x)))
   (is (thrown? :arity (repeat :a))))
 
 (deftest partition-test
@@ -894,6 +924,9 @@
   (is (= '() (partition 2 [1])))
   (is (= '() (partition 2 [])))
   (is (= '() (partition 2 nil)))
+  (is (thrown? :type (partition 1/2 [1])))
+  (is (thrown? :type (partition 1.0 1 [1])))
+  (is (thrown? :type (partition 1 1/2 [1])))
   (is (thrown? :arity (partition 2 2 [0] [1 2 3]))))
 
 (deftest partition-all-test
@@ -906,6 +939,9 @@
   (is (= '(([:a 1] [:b 2]) ([:c 3])) (partition-all 2 {:c 3 :b 2 :a 1})))
   (is (= '() (partition-all 2 [])))
   (is (= '() (partition-all 2 nil)))
+  (is (thrown? :type (partition-all 1.0 [1])))
+  (is (thrown? :type (partition-all 1/2 1 [1])))
+  (is (thrown? :type (partition-all 1 1.0 [1])))
   (is (thrown? :arity (partition-all 2))))
 
 (deftest partition-by-test
@@ -948,6 +984,7 @@
   (is (= '() (distinct [])))
   (is (= '() (distinct nil)))
   (is (list? (distinct [1])))
+  (is (thrown? :not-orderable (distinct [inc])))
   (is (thrown? :arity (distinct))))
 
 (deftest dedupe-test
@@ -1198,7 +1235,8 @@
   (is (= {} (select-keys {} [:a])))
   (is (= {} (select-keys nil [:a])))
   (is (= {} (select-keys {:a 1} [])))
-  (is (= {} (select-keys {:a 1} nil))))
+  (is (= {} (select-keys {:a 1} nil)))
+  (is (thrown? :type (select-keys 0 nil))))
 
 (deftest update-vals-test
   (is (= {:a 2 :b 3} (update-vals {:b 2 :a 1} inc)))

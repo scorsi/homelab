@@ -8,7 +8,8 @@
   (is (= false (str/blank? " , ")))
   (is (= false (str/blank? "\u00a0")))
   (is (= false (str/blank? " é ")))
-  (is (thrown? :type (str/blank? 1))))
+  (let [failure (is (thrown? :type (str/blank? 1)))]
+    (is (str/starts-with? (ex-message failure) "blank?:"))))
 
 (deftest join-test
   (is (= "aé🙂" (str/join ["a" "é" "🙂"])))
@@ -57,7 +58,8 @@
   (is (= "\u00a0é\u00a0" (str/trim " \u00a0é\u00a0 ")))
   (is (= "" (str/trim " \t\n\r\u000c\u000b")))
   (is (= "" (str/trim "")))
-  (is (thrown? :type (str/trim :text))))
+  (let [failure (is (thrown? :type (str/trim :text)))]
+    (is (str/starts-with? (ex-message failure) "trim:"))))
 
 (deftest triml-test
   (is (= "é \t" (str/triml " \t\n\r\u000c\u000bé \t")))
@@ -137,7 +139,8 @@
   (is (= "bc" (str/replace "abaca" "a" "")))
   (is (= "unchanged" (str/replace "unchanged" "z" "X")))
   (is (= "" (str/replace "" "a" "X")))
-  (is (thrown? :type (str/replace [] "a" "b")))
+  (let [failure (is (thrown? :type (str/replace [] "a" "b")))]
+    (is (str/starts-with? (ex-message failure) "replace:")))
   (is (thrown? :type (str/replace "abc" :a "b")))
   (is (thrown? :type (str/replace "abc" "a" 1))))
 
@@ -157,7 +160,8 @@
   (is (= "\u0301e" (str/reverse-string "e\u0301")))
   (is (= "a a" (str/reverse-string "a a")))
   (is (= "" (str/reverse-string "")))
-  (is (thrown? :type (str/reverse-string ["a"]))))
+  (let [failure (is (thrown? :type (str/reverse-string ["a"])))]
+    (is (str/starts-with? (ex-message failure) "reverse-string:"))))
 
 (deftest last-index-of-test
   (is (= 3 (str/last-index-of "a🙂é🙂é" "🙂é")))

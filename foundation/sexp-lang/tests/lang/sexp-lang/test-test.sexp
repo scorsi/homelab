@@ -6,6 +6,7 @@
   (is (= [] (is [] "an empty vector is truthy")))
   (is (vector? (is [])))
   (is (= 0 (is 0)))
+  (is (nan? (is ((constantly ##NaN)))))
   (is (= true (is (= 1 (+ 0 1))))))
 
 (deftest is-failure-test

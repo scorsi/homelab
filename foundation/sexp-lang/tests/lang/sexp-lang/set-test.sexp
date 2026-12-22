@@ -89,6 +89,7 @@
   (is (= {:same 1} (set/rename-keys {:same 1} {:same :same})))
   (is (= {:a 1} (set/rename-keys {:a 1} {})))
   (is (= {} (set/rename-keys {} {:a :b})))
+  (is (= {} (set/rename-keys nil {:a :b})))
   (is (map? (set/rename-keys {:old 1} {:old :new})))
   (is (thrown? :type (set/rename-keys 7 {:a :b})))
   (is (thrown? :type (set/rename-keys {:a 1} 7))))
