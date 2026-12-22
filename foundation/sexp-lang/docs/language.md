@@ -1,11 +1,12 @@
 # Language reference
 
 This covers source text, notations, numbers, values, equality and canonical order, canonical
-printing, analysis and evaluation, special forms, calls, errors, limits and cancellation, and the
-refusals. Macros and syntax-quote, namespaces, the kernel's natives and the standard library are
-not described yet.
+printing, analysis and evaluation, special forms, macros, syntax-quote, generated symbols, the
+function shorthand, expansions, calls, errors, limits and cancellation, and the refusals. Modules
+and the `ns` form, the kernel's natives and the standard library are not described yet.
 
-The language is the one of SEXP-LANG-ADR-0001; this reference specifies details within it.
+The language is the one of SEXP-LANG-ADR-0001 and SEXP-LANG-ADR-0002; this reference specifies
+details within them.
 
 ## Source text and locations
 
@@ -69,7 +70,7 @@ A refused token yields nothing: the reader never returns part of a token.
 | `^:k x` `^{…} x` | metadata | yes | refused |
 | `#(…)` with `%` `%N` `%&` | `(fn-shorthand (…))` | yes | refused |
 
-`quote` is a [special form](#special-forms). What the other four heads mean is not described yet.
+These five heads are [special forms](#special-forms).
 
 A prefix (`'`, `` ` ``, `~`, `~@`, `^`, `#_`) may be separated from its form by whitespace and
 comments.
@@ -87,7 +88,7 @@ comments.
 - `'` may appear inside or at the end of a name (`a'b`, `a'`).
 - `#` is allowed only as the last character of a symbol without namespace (`x#`); `a#b`, `a##`
   and `ns/x#` are invalid. The reader accepts `x#` anywhere, in both profiles. It is meant for
-  syntax-quote; where it is valid in code is not a reader rule.
+  [syntax-quote](#syntax-quote); where it is valid in code is not a reader rule.
 - `//` alone is an invalid symbol, and `+.x` is a valid one.
 - A token is checked namespace first, then name; the first rule broken gives the message, so
   `.a/1` is the interop refusal.
@@ -157,7 +158,8 @@ comments.
 - Nested `#(…)` is refused.
 - The wrapping `(fn-shorthand …)` list and its head symbol are located at `#`; the body list at
   its `(`.
-- The lowering to a function is not described yet.
+- What `fn-shorthand` evaluates to is described in
+  [Function shorthand evaluation](#function-shorthand-evaluation).
 
 ## Dispatch
 
@@ -230,9 +232,9 @@ refusal:
 - Functions and error values are values too, but not data. Neither is ever orderable.
 - Collections are persistent, and maps and sets iterate in canonical order whatever the order of
   construction.
-- A name is made of an optional namespace and a name. Only the names the reader accepts are
-  values: a `/` in the name part other than the division symbol, or an empty namespace, is
-  outside the value type.
+- A name is made of an optional namespace and a name. Only the names the reader accepts and the
+  names of [generated symbols](#generated-symbols) are values: a `/` in the name part other than
+  the division symbol, or an empty namespace, is outside the value type.
 - Equality, comparison, the orderability check and printing count one level of nesting depth per
   collection they enter, an empty one included, and fail on the depth limit beyond the maximum.
   Printing enters every collection; equality and the ordering part of comparison enter what they
@@ -297,7 +299,8 @@ For orderable values, comparison returns 0 exactly when `=` is true.
   hexadecimal digits, for the other control characters (U+0000–U+001F, U+007F); everything else
   as UTF-8.
 - Reading a printed data value with the data profile gives an `=` value (a value that holds
-  `##NaN` equals nothing), and printing it again gives the same bytes.
+  `##NaN` equals nothing), and printing it again gives the same bytes. A value that holds a
+  [generated symbol](#generated-symbols) is the exception: the reader refuses its name.
 - Values that are not data print in a form the reader refuses. A function prints as `#<fn NAME>`,
   or `#<fn>` without a name. An error value prints as `#<error CATEGORY: MESSAGE>`, the category
   written as a keyword without its colon and the message as is.
@@ -307,11 +310,18 @@ For orderable values, comparison returns 0 exactly when `=` is true.
 - One top-level form at a time is read, analyzed (expanded, resolved and checked) and evaluated
   before the next is read (SEXP-LANG-ADR-0001). A top-level `(do a b …)` is a sequence of
   top-level forms.
+- A top-level form is expanded until it is not a macro call. If the result is a `do`, its
+  subforms are top-level forms in turn, so a macro may produce several definitions.
 - Analysis checks the whole form before any of it runs: after an analysis error nothing of the
   form has been evaluated, and no `try` inside the form can catch it.
-- Forms belong to one unnamed namespace. A host supplies the names it refers.
-- A symbol resolves to a local binding, else to a definition of the namespace or a referred name.
-  Anything else is an analysis error.
+- An evaluation has one namespace. The host names it at `Sexp_eval.create`, with no default: a
+  symbol name without `/` or `#`. The host also supplies the names it refers, each with a home
+  namespace.
+- A symbol without namespace resolves to a local binding, else to a definition of the namespace or
+  a referred name.
+- A qualified symbol `ns/x` resolves to the definition `x` when `ns` is the evaluation's
+  namespace, and to the referred name `x` when `ns` is its home. It never resolves to a local.
+- Any other symbol is unresolved, which is an analysis error.
 - Evaluation is strict, left to right, in source order. A vector, map or set literal evaluates its
   forms in source order (a map: key, value, key, value, …), then builds the value. Two keys or
   items that are equal after evaluation are a `:duplicate-key` error; one that is not orderable is
@@ -321,23 +331,23 @@ For orderable values, comparison returns 0 exactly when `=` is true.
   list `()`.
 - Left unspecified: the exact unit of depth; the meaning of `ns` at the head of a list; what the
   definitions hold for a `def` whose form was refused or whose init raised, beyond the name having
-  no value.
+  no value; which limit (depth or time) ends an endless expansion.
 
 ### Reserved names and bindings
 
 - The special form names are reserved: `quote` `if` `do` `def` `let*` `fn*` `loop*` `recur`
-  `throw` `try` `catch` `finally`, and `ns`. They cannot be defined, bound as locals, parameters
-  or `catch` names, or shadowed.
+  `throw` `try` `catch` `finally` `syntax-quote` `unquote` `unquote-splicing` `fn-shorthand`, and
+  `ns`. They cannot be defined, bound as locals, parameters or `catch` names, or shadowed.
 - A special form name used anywhere but at the head of a list is refused.
-- `syntax-quote`, `unquote`, `unquote-splicing` and `fn-shorthand` are not special forms: at the
-  head of a list they are unresolved symbols.
 - A symbol that ends in `#` is refused where it is resolved or bound: a reference, a binding name,
-  a parameter or a `def` name. Under `quote` it is data.
+  a parameter or a `def` name. Under `quote` it is data, and in a
+  [syntax-quote](#syntax-quote) template it stands for a generated symbol.
 - A local may shadow a definition or a referred name. A parameter or local may take the name of
   the enclosing function, which it then shadows.
-- A host refers a name with `Sexp_eval.refer`. It accepts any valid symbol name without
-  namespace, `/` included, and raises `Invalid_argument` for a special form name, a name ending
-  in `#`, or a name already referred or defined.
+- A host refers a name with `Sexp_eval.refer`, giving its home namespace. It accepts any valid
+  symbol name without namespace, `/` included, and raises `Invalid_argument` for a special form
+  name, a name ending in `#`, a name already referred or defined, or a home that is not a valid
+  namespace name or is the evaluation's own.
 
 ## Special forms
 
@@ -353,6 +363,9 @@ For orderable values, comparison returns 0 exactly when `=` is true.
 | `(recur arg…)` | rebinds the nearest `loop*` or function arity and jumps to it |
 | `(throw error)` | raises an error value |
 | `(try body… (catch …)… (finally body…)?)` | see [`try`](#try-catch-and-finally) |
+| `(syntax-quote form)` | builds a value from a [template](#syntax-quote) |
+| `(unquote form)` `(unquote-splicing form)` | only inside [syntax-quote](#syntax-quote) |
+| `(fn-shorthand form)` | an [anonymous function](#function-shorthand-evaluation) |
 
 - The body of `let*`, `loop*` and each function arity is an implicit `do`. An empty body gives
   `nil`.
@@ -394,6 +407,148 @@ For orderable values, comparison returns 0 exactly when `=` is true.
   binds. For a variadic arity, the rest parameter is one argument.
 - `recur` cannot cross a `try`: inside the body, a `catch` or the `finally` of a `try`, its target
   cannot be outside that `try`. A `loop*` or `fn*` inside the `try` is a valid target.
+
+## Macros
+
+- A macro is a definition whose name carries `:macro true` in its metadata as read (`^:macro` or
+  `^{:macro true}`): `(def ^:macro m (fn* [x] …))`. A `:macro` value other than the literal `true`
+  or `false` is refused.
+- The value of a macro must be a function, else it is a `:type` error.
+- When a name is declared then defined, both `def`s agree on `:macro` (absent counts as `false`),
+  else the definition is refused.
+- During analysis, a list whose head is a symbol that resolves, not as a local, to a macro is
+  expanded: the macro's function is called with the argument forms, unevaluated, and its result
+  replaces the list and is analyzed in turn. A local shadows a macro.
+- A macro is usable once its `def` has completed. A use before that (in its own init or the
+  metadata of its own `def`, or after a declaration) is refused.
+- A macro's name anywhere but at the head of a list is refused.
+- A macro receives only its argument forms: `&form` and `&env` do not exist.
+- A special form checks its own shape before any macro call among its parts is expanded. So a
+  macro call in a `try` is a body form: a `(catch …)` or `(finally …)` that it expands to is not a
+  clause, and is refused.
+- The result of an expansion is code: `nil`, booleans, numbers, strings, keywords, symbols and
+  collections of them. A function or an error value anywhere in it, metadata included, is
+  refused.
+
+### Expansion limits and errors
+
+- Expansion has the purity and limits of evaluation, under the same budget. Each expansion in
+  progress counts one level of depth. An endless expansion ends as a limit failure.
+- A wrong argument count is the `:arity` error of the macro's function.
+- An ordinary error raised by a macro's function ends the evaluation with that error. No `try` of
+  the form catches it: nothing of the form has run.
+
+### Locations and traces through expansions
+
+- A form of an expansion keeps the location it carries: an argument form keeps the caller's, and a
+  form built by syntax-quote has the location of its template, in the macro's source. A form
+  without location (built by a native) is located at the macro call. So is the name in
+  `defined_at` when a macro defines a name that has no location. Refusals about such a form
+  follow the rule under [Analysis refusals](#analysis-refusals).
+- The expansion chain of a form is that of the place where it is analyzed: every form analyzed
+  inside the result of an expansion carries that expansion, argument forms included.
+- An error raised at a form has in its trace the `Expansion` frames of that form, innermost first,
+  then the enclosing `Call` frame, then the `Expansion` frames of that call's form, and so on. An
+  `Expansion` frame is labelled with the macro's name and its site is the macro call.
+- The trace of an error raised by a macro's function starts with the frames of the function, then
+  the `Expansion` frame of the macro. The `Call` frame of the macro function has the macro call as
+  its site too.
+- An unlocated error raised by a native used directly as a macro is located at the macro call.
+- An analysis refusal inside an expansion carries the same expansion chain as an error would
+  (`Sexp_eval.refusal.expansions`). The refusal of a result that is not code carries the chain of
+  the macro call form: the enclosing expansions, not the offending macro.
+- Frame labels and the names in macro messages are the unqualified names of the definitions, even
+  when the source writes `ns/x`.
+
+## Syntax-quote
+
+`(syntax-quote form)`, written `` `form ``, is a special form of the kernel that uses no name of
+`sexp-lang.core` (SEXP-LANG-ADR-0002). Each evaluation builds a new value from the template
+`form`:
+
+- `nil`, booleans, numbers, strings and keywords are themselves.
+- `~x`, that is `(unquote x)`, is the value of the expression `x`.
+- `~@x`, that is `(unquote-splicing x)`, as an item of a list, vector or set template, is the
+  items of the value of `x`, which must be a list, a vector or `nil`, else it is a `:type` error.
+  Anywhere else (directly under syntax-quote, as a map key or value) it is refused.
+- A list, vector, map or set gives the same kind of collection, built from its templated items. A
+  set or map with equal items or keys after evaluation is a `:duplicate-key` error; a
+  non-orderable one is a `:not-orderable` error.
+- A symbol gives, by the first rule that applies:
+  1. a special form name (`catch` and `finally` among them) or `&`: itself;
+  2. ending in `#` (`x#`): a [generated symbol](#generated-symbols), the same one for every `x#`
+     of this syntax-quote in this evaluation of it;
+  3. qualified: itself;
+  4. resolving, where the syntax-quote stands and ignoring locals, to a definition or a referred
+     name: that name qualified by its namespace, so that it means the same wherever the expansion
+     lands (a referred `inc` of home `sexp-lang.kernel` gives `sexp-lang.kernel/inc`);
+  5. otherwise it is refused.
+- In a `(fn-shorthand …)` template, `%`, `%N` and `%&` are themselves.
+- Metadata on a templated symbol or collection is templated as the map it is and attached to the
+  result. Metadata on an unquote (`^:a ~x`) is refused.
+- A templated symbol or collection has the location of its template.
+
+The template is evaluated in source order, map and set templates included (a map: key, value, key,
+value, …). The metadata of a template is evaluated before its items, its values in the canonical
+order of their keys. A generated symbol takes its number when it is created: an `x#` at its first
+occurrence in that order, a `gensym` call when it runs.
+
+The expression of an unquote is ordinary code, analyzed in the scope where the syntax-quote
+stands; macro calls in it are expanded. Templates themselves are data: nothing in them is
+expanded. A syntax-quote inside an unquote is not nested: it is a new, independent one, with its
+own `x#` symbols. A syntax-quote met while walking a template, outside any unquote, is nested and
+refused. `unquote` and `unquote-splicing` outside syntax-quote are refused, including in the
+expression of an unquote unless an inner syntax-quote encloses them.
+
+## Generated symbols
+
+- A generated symbol is a symbol qualified by the namespace being evaluated, whose name is a
+  base, `#` and a decimal counter: `my.ns/x#3`, which is also how it prints. Source code cannot
+  write it (SEXP-LANG-ADR-0001): the reader refuses `#` inside a name and at the end of a
+  qualified one. Natives that build symbols from strings refuse such names.
+- Each namespace has its own counter, which starts at 1 when its evaluation starts and grows by
+  one per generated symbol: one per distinct `x#` name per evaluation of a syntax-quote, and one
+  per call of the kernel's `gensym`.
+- Hence generated symbols are unique within an evaluation, equal sources give equal symbols, and
+  nothing depends on what other modules did before.
+- Unlike in Clojure, `x#` is new at each evaluation of the syntax-quote, not once per reading: two
+  expansions of one macro never share a symbol.
+- A generated symbol may be bound (`let*`, `loop*`, a parameter, a `catch` name, the self name of
+  a `fn*`) and resolves only as a local; unbound, it is an unresolved symbol. It cannot be
+  defined with `def`.
+- A host makes one with `Sexp_eval.gensym`, whose base is a valid symbol name without `/` or `#`;
+  it raises `Invalid_argument` otherwise.
+
+## Function shorthand evaluation
+
+- `(fn-shorthand body)`, written [`#(…)`](#function-shorthand), is an anonymous function whose
+  single body form is `body`.
+- Its parameters are found by scanning `body` as it stands before any expansion, at any depth,
+  quoted parts included. N is the highest N of the symbols `%` (which counts as 1) and `%N` (1 to
+  20, without a leading zero); N is 0 when there is none. The parameters are `%1` to `%N`, and
+  there is a rest parameter `%&` when `%&` occurs. `%` symbols inside metadata do not count.
+  Other symbols that start with `%` are ordinary symbols.
+- When N ≥ 1 the first argument is bound under both names `%` and `%1`: two locals with the same
+  value, so rebinding one does not affect the other.
+- Under `quote`, `%` symbols are data, though they count for the parameters.
+- No generated symbol is involved: the reader refuses nested shorthands, and the `%` names follow
+  ordinary shadowing.
+
+## Expansions
+
+- The expansion of a top-level form is the form with every macro call replaced, at any depth, by
+  its final expansion. Special forms, `syntax-quote` and `fn-shorthand` included, stay as
+  written. Macro calls in the expression of an unquote are replaced; templates are not.
+- It is printed with the [canonical printer](#canonical-printing-of-data), one line per top-level
+  form. A `def` keeps its name and metadata as written.
+- The canonical printer does not print metadata, so the metadata of a definition's name
+  (`^:macro`, `^:private`) does not appear in a printed expansion.
+- A map or set literal whose expanded keys or items are equal or not orderable is left as
+  written. Evaluating it is the `:duplicate-key` or `:not-orderable` error.
+- `Sexp_eval.eval_expanded` returns the expansion that was evaluated together with the value. It
+  is one analysis: the generated symbols in the expansion are those that ran. For a top-level
+  `do`, the expansion is the `do` of its subforms' expansions.
+- Printing the expansion of a file twice gives identical bytes.
 
 ## Calls
 
@@ -477,6 +632,8 @@ A host native may raise its own categories, namespaced by the host (`:build/…`
 - The trace lists the calls in progress when the error was raised, innermost first: one `Call`
   frame for each function entered and not yet returned, natives included. An error raised by a
   native therefore has that native's frame first.
+- The trace also holds [`Expansion` frames](#locations-and-traces-through-expansions) for forms
+  that come from macro expansions.
 - A frame is labelled with the function's name, `fn` without one. Its site is the call form; it
   is absent for a call made by a native through `Sexp_eval.apply`.
 - A tail call replaces the frame of its caller. A call that fails before entering its function
@@ -513,7 +670,7 @@ A host native may raise its own categories, namespaced by the host (`:build/…`
   body form that is not the last adds one level while it runs.
 - A form in tail position (the last form of a function body, of `do`, `let*` or `loop*`, and the
   branches of an `if` in tail position) adds none, and a tail call replaces its caller.
-- Analysis also counts one level per nested form.
+- Analysis also counts one level per nested form, and each expansion in progress counts one.
 - Unbounded recursion that is not made of tail calls ends as a depth limit failure. Depth never
   crashes the host, for any maximum depth up to 10,000.
 
@@ -548,7 +705,8 @@ An evaluation ends with exactly one of:
 - an uncaught error value;
 - cancelled;
 - a limit failure, with its kind;
-- a reader refusal or an analysis error, both located.
+- a reader refusal or an analysis error, both located; an analysis error also carries the
+  [expansions](#locations-and-traces-through-expansions) it comes from.
 
 Definitions made by earlier top-level forms stay visible to the host for diagnostics, but the host
 must treat a failed evaluation as failed. A [defect of a native](#failures-of-natives) is not one
@@ -614,12 +772,12 @@ or notation.
 ### Analysis refusals
 
 Message texts are the contract. Every analysis refusal is located. `…`, `NAME`, `N`, `M`, `FORM`,
-`REASON` and `CATEGORY` stand for the offending text or count (`N` and `M` in decimal); `...` is
-literal.
+`REASON`, `CATEGORY` and `TYPE` stand for the offending text, count or type (`N` and `M` in
+decimal; `TYPE` as in [Errors the core raises](#errors-the-core-raises)); `...` is literal.
 
-- A refusal "at" a name, parameter or clause is located at that form when it carries a location
-  (a symbol or a collection), and at the enclosing special form's list when it does not (a number,
-  string, keyword, boolean or `nil`).
+- A refusal about a form is located at that form when it carries a location. When it carries none
+  (a number, string, keyword, boolean or `nil`, or a form built by a native), the refusal is
+  located at the enclosing special form's list, or, inside an expansion, at the macro call.
 - A symbol with metadata is located at the symbol itself, and a collection with metadata at its
   own opening delimiter, not at the `^`.
 - A special form checks its own shape (the number and kind of its direct parts, binding names,
@@ -666,6 +824,22 @@ literal.
 | order of the parts of `try` | `malformed try: catch and finally clauses come last, and finally once, at the end` | the first form that breaks the order |
 | shape of a `catch` clause | `malformed try: expected (catch :category name body...)` | the clause |
 | two clauses for one category | `malformed try: two catch clauses for :CATEGORY` | the second clause |
+| `:macro` neither `true` nor `false` | `malformed def: :macro must be true or false` | the name |
+| declaration and definition disagree on `:macro` | `… is declared and defined with different :macro values` | the name |
+| generated symbol as `def` name | `a generated symbol cannot be defined` | the name |
+| macro used before its definition | `macro … is used before its definition` | the head symbol |
+| macro name not at the head of a list | `… is a macro and cannot be used as a value` | the symbol |
+| function or error value in an expansion | `the expansion of … contains a value that is not code: TYPE` | the macro call |
+| shape of `syntax-quote` | `malformed syntax-quote: expected (syntax-quote form)` | the special form's list |
+| shape of `unquote` | `malformed unquote: expected (unquote form)` | the special form's list |
+| shape of `unquote-splicing` | `malformed unquote-splicing: expected (unquote-splicing form)` | the special form's list |
+| shape of `fn-shorthand` | `malformed fn-shorthand: expected (fn-shorthand form)` | the special form's list |
+| `unquote` outside syntax-quote | `unquote is only valid inside syntax-quote` | the `(unquote …)` list |
+| `unquote-splicing` outside syntax-quote | `unquote-splicing is only valid inside syntax-quote` | the `(unquote-splicing …)` list |
+| `~@` not an item of a list, vector or set | `unquote-splicing is only valid inside a list, vector or set` | the `(unquote-splicing …)` list |
+| unresolved symbol in a template | `cannot resolve … in syntax-quote: use …# for a generated local, ~'… for the bare symbol` | the symbol |
+| nested syntax-quote | `nested syntax-quote is not supported` | the inner `(syntax-quote …)` |
+| metadata on an unquote | `metadata on an unquote is not supported` | the `(unquote …)` or `(unquote-splicing …)` list |
 
 A `catch` clause is malformed when its category is not a keyword or its name is missing or is not
 a symbol without namespace. A special form name as that name is the reserved-name refusal.
@@ -686,6 +860,7 @@ When one of these symbols is otherwise unresolved, the refusal names the differe
 | `lazy-seq` `lazy-cat` `delay` `force` `iterate` `repeat` `cycle` `repeatedly` `line-seq` | `evaluation is strict: there are no lazy or infinite sequences` |
 | `defprotocol` `defmulti` `defmethod` `extend-type` `extend-protocol` `deftype` `defrecord` `reify` `proxy` | `there is no extension registry shared between modules` |
 | `new` `doto` `memfn` `bean` | `there is no host interop` |
+| `&form` `&env` | `a macro receives only its argument forms` |
 | `println` `print` `prn` `pr` `printf` `slurp` `spit` `read-line` `flush` `newline` | `evaluation has no input or output` |
 | `rand` `rand-int` `rand-nth` `shuffle` `random-uuid` | `evaluation is deterministic` |
 | `future` `promise` `pmap` `pcalls` `locking` `time` `System/currentTimeMillis` `Thread/sleep` | `evaluation has no clock, thread or process` |
@@ -705,8 +880,10 @@ a duplicate, the second one; for a value that is not orderable, the innermost of
 | `:not-callable` | `cannot call a TYPE` | the call |
 | `:type` | `throw expects an error, not a TYPE` | the `throw` |
 | `:undefined` | `NAME is declared but not defined yet` | the symbol |
-| `:duplicate-key` | `duplicate key in a map: …` | the literal |
-| `:duplicate-key` | `duplicate item in a set: …` | the literal |
-| `:not-orderable` | `not orderable: … cannot be a map key or set item` | the literal |
+| `:type` | `a macro must be a function, not a TYPE` | the `def` |
+| `:type` | `unquote-splicing needs a list or a vector, not a TYPE` | the `~@` |
+| `:duplicate-key` | `duplicate key in a map: …` | the literal or template |
+| `:duplicate-key` | `duplicate item in a set: …` | the literal or template |
+| `:not-orderable` | `not orderable: … cannot be a map key or set item` | the literal or template |
 | `:not-orderable` | `not orderable: …` (raised inside a native) | the call |
 | `:arithmetic` | `division by zero` (raised inside a native) | the call |

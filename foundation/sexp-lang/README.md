@@ -10,11 +10,11 @@ The library links only the OCaml standard library. What exists today:
 - `Sexp_value`: values, structural equality, canonical order and persistent collections.
 - `Sexp_printer`: canonical printing of values.
 - `Sexp_reader`: the reader, with its code and data profiles.
-- `Sexp_eval`: the analyzer and evaluator over the special forms.
+- `Sexp_eval`: the analyzer and evaluator over the special forms, which also expands macros.
 
 The [language reference](docs/language.md) describes what is read, how values compare and print,
-how forms are evaluated and how input is refused. Macros, namespaces, the kernel and the standard
-library are not there yet.
+how forms are expanded and evaluated and how input is refused. Modules, the kernel and the
+standard library are not there yet.
 
 ## Build and test
 
