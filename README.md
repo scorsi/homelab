@@ -12,9 +12,9 @@ service exists. Naming, ownership and lifecycle rules are set by
 |---|---|---|---|
 | [HOMELAB-ADR-0001](./HOMELAB-ADR-0001-architecture-decision-records.md) | Architecture decision records | accepted | structural |
 | [HOMELAB-ADR-0002](./HOMELAB-ADR-0002-vision-scope-and-non-goals.md) | Vision, scope and non-goals | accepted | structural |
-| [HOMELAB-ADR-0003](./HOMELAB-ADR-0003-project-model-identity-and-visibility.md) | Project model, naming, identity and visibility (revised 2026-12-21, pending the owner's review) | accepted | structural |
-| [HOMELAB-ADR-0004](./HOMELAB-ADR-0004-repository-layout.md) | Repository layout — layer, project (revised 2026-12-21, pending the owner's review) | accepted | structural |
-| [HOMELAB-ADR-0005](./HOMELAB-ADR-0005-languages-and-toolchains.md) | Languages, toolchains and cross-language interfaces (revised 2026-12-21, pending the owner's review) | accepted | structural |
+| [HOMELAB-ADR-0003](./HOMELAB-ADR-0003-project-model-identity-and-visibility.md) | Project model, naming, identity and visibility | accepted | structural |
+| [HOMELAB-ADR-0004](./HOMELAB-ADR-0004-repository-layout.md) | Repository layout — layer, project | accepted | structural |
+| [HOMELAB-ADR-0005](./HOMELAB-ADR-0005-languages-and-toolchains.md) | Languages, toolchains and cross-language interfaces | accepted | structural |
 | [HOMELAB-ADR-0006](./HOMELAB-ADR-0006-bootstrap.md) | Bootstrap of the repository and offline recovery | accepted | structural |
 | [HOMELAB-ADR-0007](./HOMELAB-ADR-0007-secrets-principles.md) | Secrets — principles | accepted | structural |
 | [HOMELAB-ADR-0008](./HOMELAB-ADR-0008-definition-of-done.md) | Definition of Done for milestones | accepted | structural |
@@ -25,7 +25,7 @@ service exists. Naming, ownership and lifecycle rules are set by
 | [CONTENT-ADDRESSED-STORE-ADR-0003](./CONTENT-ADDRESSED-STORE-ADR-0003-c-abi.md) | C ABI for non-Rust consumers | accepted | architectural |
 | [SEXP-LANG-ADR-0001](./SEXP-LANG-ADR-0001-syntax-semantics-and-evaluation.md) | Common language: syntax, semantics and evaluation | accepted | architectural |
 | [SEXP-LANG-ADR-0002](./SEXP-LANG-ADR-0002-modules-libraries-and-host-interface.md) | Common language: modules, standard library and host interface | accepted | architectural |
-| [BUILD-ADR-0001](./BUILD-ADR-0001-build-language-and-evaluation.md) | Build files in the common language (revised 2026-12-21, pending the owner's review) | accepted | architectural |
+| [BUILD-ADR-0001](./BUILD-ADR-0001-build-language-and-evaluation.md) | Build files in the common language | accepted | architectural |
 | [BUILD-ADR-0002](./BUILD-ADR-0002-planning-and-result-reuse.md) | Plan actions and validate result reuse | accepted | architectural |
 | [BUILD-ADR-0003](./BUILD-ADR-0003-action-execution.md) | Execute actions inside the build engine | accepted | architectural |
 
