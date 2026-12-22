@@ -1,0 +1,233 @@
+open Common
+module V = Sexp_value
+
+type limits = { time_ms : float; memory_bytes : float; max_depth : int }
+type kind = Workspace | External
+
+type project = {
+  name : string;
+  product : string;
+  layer : Graph.layer;
+  kind : kind;
+  where : string;
+  directory : string;
+  source : string;
+  bytes : string;
+}
+
+type refusal = {
+  code : string;
+  build_file : string option;
+  location : V.location option;
+  message : string;
+}
+
+exception Refused of refusal
+
+let describe r =
+  match r.location, r.build_file with
+  | Some at, _ -> Printf.sprintf "%s:%d:%d: %s" at.source at.line at.column r.message
+  | None, Some file -> file ^ ": " ^ r.message
+  | None, None -> r.message
+
+let graph fmt =
+  Printf.ksprintf (fun message ->
+      raise (Refused {code = "graph"; build_file = None; location = None; message})) fmt
+
+let system file code = graph "%s: %s" file (Unix.error_message code)
+
+(* Files *)
+
+type unreadable = Too_long | System of string
+
+let read_file limits file : (string, unreadable) result =
+  (* The bound is one byte beyond the limit; a limit that no string reaches is no bound. *)
+  let bound =
+    if limits.memory_bytes >= float_of_int Sys.max_string_length then Sys.max_string_length
+    else int_of_float limits.memory_bytes + 1 in
+  let read fd : (string, unreadable) result =
+    let data = Buffer.create 4096 and chunk = Bytes.create 65536 in
+    let rec go () =
+      let wanted = min (Bytes.length chunk) (bound - Buffer.length data) in
+      let n = if wanted = 0 then 0 else Unix.read fd chunk 0 wanted in
+      if n > 0 then (Buffer.add_subbytes data chunk 0 n; go ()) in
+    go ();
+    if float_of_int (Buffer.length data) > limits.memory_bytes then Error Too_long
+    else Ok (Buffer.contents data) in
+  try
+    let fd = Platform.open_regular file in
+    Fun.protect ~finally:(fun () -> Unix.close fd) (fun () -> read fd)
+  with Unix.Unix_error (code, _, _) -> Error (System (Unix.error_message code))
+
+(* The first form *)
+
+let expected = {|a build file starts with (ns build {:project "NAME" :product "NAME"} ...)|}
+let keyword ?namespace name = V.Keyword {namespace; name}
+let project_key = keyword "project"
+let product_key = keyword "product"
+let known = [project_key; product_key; keyword "doc"; keyword ~namespace:"sexp-lang" "core"]
+
+(* The project and the product that the first form states. *)
+let identity budget ~source bytes =
+  let invalid at fmt =
+    Printf.ksprintf (fun message ->
+        raise (Refused {code = "evaluation-invalid"; build_file = Some source;
+                        location = Some at; message})) fmt in
+  let place form within = Option.value (V.annotation form).location ~default:within in
+  match Sexp_reader.next (Sexp_reader.start budget Sexp_reader.Code ~source bytes) with
+  | None -> invalid {source; line = 1; column = 1} "%s" expected
+  | Some (at, (V.List (V.Symbol ({namespace = None; name = "ns"}, _) ::
+                       V.Symbol ({namespace = None; name = "build"}, _) :: parts, _) as form)) ->
+      let at = place form at in
+      let parts = match parts with V.String _ :: parts -> parts | parts -> parts in
+      let attributes, at = match parts with
+        | (V.Map (attributes, _) as map) :: _ -> attributes, place map at
+        | _ -> V.Map.empty, at in
+      let is_known (key, _) = List.exists (V.equal budget key) known in
+      (match List.find_opt (fun entry -> not (is_known entry)) (V.Map.bindings budget attributes) with
+       | Some (key, _) ->
+           invalid at "unknown attribute %s of a build file" (Sexp_printer.to_string budget key)
+       | None -> ());
+      let name key =
+        let text = Sexp_printer.to_string budget key in
+        match V.Map.find budget key attributes with
+        | None -> invalid at "missing attribute %s" text
+        | Some (V.String name) when Lexical.name name -> name
+        | Some _ -> invalid at "attribute %s must be a name" text in
+      let project = name project_key in
+      project, name product_key
+  | Some (at, _) -> invalid at "%s" expected
+
+let first_form limits source =
+  let refuse code location message =
+    raise (Refused {code; build_file = Some source; location; message}) in
+  let limit kind = refuse ("evaluation-" ^ kind ^ "-limit") None
+      (Printf.sprintf "evaluation exceeded its %s limit" kind) in
+  try
+    let budget = Sexp_budget.start ~now:Platform.monotonic_time ~time_ms:limits.time_ms
+        ~memory_bytes:limits.memory_bytes ~max_depth:limits.max_depth in
+    match read_file limits source with
+    | Error Too_long -> limit "memory"
+    | Error (System message) -> graph "%s: %s" source message
+    | Ok bytes ->
+        Sexp_budget.check budget;
+        let identity = identity budget ~source bytes in
+        Sexp_budget.check budget;
+        identity, bytes
+  with
+  | Sexp_reader.Error {location; message} -> refuse "evaluation-syntax" (Some location) message
+  | Sexp_budget.Exhausted Time -> limit "time"
+  | Sexp_budget.Exhausted Memory -> limit "memory"
+  | Sexp_budget.Exhausted Depth -> limit "depth"
+
+(* The index *)
+
+type t = {
+  limits : limits;
+  projects : project list;
+  names : project Map.t;
+  products : project list Map.t;  (* each by name *)
+}
+
+let limits index = index.limits
+let projects index = index.projects
+let project index name = Map.find_opt name index.names
+let of_product index product = Option.value (Map.find_opt product index.products) ~default:[]
+
+let layer_name = function
+  | Graph.Foundation -> "foundation"
+  | System -> "system"
+  | Infrastructure -> "infrastructure"
+  | Applications -> "applications"
+
+(* A build file whose first form was read; its layer is not checked yet. *)
+type indexed = {
+  stated_name : string;
+  stated_product : string;
+  kind : kind;
+  where : string;
+  directory : string;
+  source : string;
+  bytes : string;
+}
+
+let read ~before_read limits kind ~where directory =
+  let source = directory / Discovery.manifest_name in
+  before_read source;
+  let (stated_name, stated_product), bytes = first_form limits source in
+  {stated_name; stated_product; kind; where; directory; source; bytes}
+
+(* The directory itself may be reached through a link, as the workspace may. *)
+let check_external directory =
+  (match Unix.stat directory with
+   | {st_kind = Unix.S_DIR; _} -> ()
+   | _ -> system directory Unix.ENOTDIR
+   | exception Unix.Unix_error (code, _, _) -> system directory code);
+  let file = directory / Discovery.manifest_name in
+  match Unix.lstat file with
+  | {st_kind = Unix.S_REG; _} -> ()
+  | _ -> graph "%s: build file is not a regular file" file
+  | exception Unix.Unix_error (code, _, _) -> system file code
+
+let place {stated_name = name; stated_product = product; kind; where; directory; source; bytes} =
+  let layer = match kind with
+    | Workspace ->
+        (match components where with
+         | [layer; dir] when dir = name -> Graph.layer layer
+         | _ -> None)
+    | External ->
+        if Filename.basename directory = name then
+          Graph.layer (Filename.basename (Filename.dirname directory))
+        else None in
+  match layer with
+  | Some layer -> {name; product; layer; kind; where; directory; source; bytes}
+  | None -> graph "%s: project %s must be at <layer>/%s" (path where Discovery.manifest_name) name name
+
+let by_name projects =
+  List.fold_left (fun names (project : project) ->
+      match Map.find_opt project.name names with
+      | Some (first : project) ->
+          graph "duplicate project %s at %s and %s" project.name first.where project.where
+      | None -> Map.add project.name project names) Map.empty projects
+
+let check_products projects =
+  ignore (List.fold_left (fun products (project : project) ->
+      match Map.find_opt project.product products with
+      | Some (first : project) ->
+          if first.layer <> project.layer then
+            graph "product %s spans layers: %s and %s" project.product first.where project.where;
+          products
+      | None -> Map.add project.product project products) Map.empty projects)
+
+let check_language_library projects path =
+  let library = match List.find_opt (fun (project : project) -> project.where = path) projects with
+    | Some library -> library
+    | None -> graph "language-library %s: not a project of the workspace" path in
+  if library.product <> "sexp-lang" then
+    graph "language-library %s: project %s is of product %s, not sexp-lang"
+      path library.name library.product;
+  let is kind file =
+    match Unix.lstat file with
+    | st -> st.st_kind = kind
+    | exception Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) -> false
+    | exception Unix.Unix_error (code, _, _) -> system file code in
+  let modules = library.directory / "modules" in
+  if not (is Unix.S_DIR modules && is Unix.S_REG (modules / "core.sexp")) then
+    graph "language-library %s: no regular file modules/core.sexp" path
+
+let create ~before_read ~limits ~root ~packages ~language_library ~namespace_projects =
+  let workspace package = read ~before_read limits Workspace ~where:package (path root package) in
+  let external_ directory =
+    check_external directory;
+    read ~before_read limits External ~where:directory directory in
+  let packages = List.map workspace (List.sort String.compare packages) in
+  let externals = if absolute language_library then [language_library] else [] in
+  let externals = List.map external_ (externals @ namespace_projects) in
+  let projects = List.map place (packages @ externals) in
+  let names = by_name projects in
+  check_products projects;
+  check_language_library projects language_library;
+  let products = Map.fold (fun _ (project : project) products ->
+      Map.update project.product (fun members ->
+          Some (project :: Option.value members ~default:[])) products) names Map.empty in
+  {limits; projects; names; products = Map.map List.rev products}
