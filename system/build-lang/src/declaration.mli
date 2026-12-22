@@ -54,6 +54,15 @@ val name : t -> string
 val get : t -> 'a field -> 'a option
 val equal : t -> t -> bool
 
+(** The normalized fields, sorted by name. *)
+val declared_fields : t -> (string * raw) list
+(** The [list<field>] of a declaration set, in the order given. Refuses [Other]
+    and invalid UTF-8. *)
+val encode_fields : (string * raw) list -> (string, error) result
+(** Read such a list at a position without a schema: check the layout and the
+    tags, not the order or the values. Also return the position after it. *)
+val decode_fields : string -> int -> ((string * raw) list * int, error) result
+
 val project :
   tick:(unit -> unit) -> name:string -> product:string -> exports:(string * visibility) list ->
   t list -> (project, error) result

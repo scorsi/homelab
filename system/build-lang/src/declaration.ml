@@ -284,20 +284,41 @@ module Wire = struct
   let put_raw b = function
     | Scalar x -> put_scalar b x
     | Items xs -> put_u8 b 4; put_list b put_scalar xs
+
+  let fields r = list r (fun r -> let key = str r in key, raw r)
+  let put_fields b = put_list b (fun b (key, value) -> put_str b key; put_raw b value)
 end
 
 let get_ok = function Ok x -> x | Error error -> raise (Invalid error)
+
+let declared_fields (t : t) = Names.bindings t.fields |> List.map (fun (key, value) -> key, raw_value value)
+
+let encode_fields fields = checked (fun () ->
+    let scalar = function
+      | Str s | Atom s | Pattern s ->
+          if not (String.is_valid_utf_8 s) then reject Malformed_wire "invalid UTF-8"
+      | Other _ -> reject Wrong_type "value outside the declaration vocabulary" in
+    List.iter (fun (_, value) -> match value with
+        | Scalar x -> scalar x
+        | Items xs -> List.iter scalar xs) fields;
+    let b = Buffer.create 256 in
+    Wire.put_fields b fields;
+    Buffer.contents b)
+
+let decode_fields data pos = checked (fun () ->
+    let r = {Wire.data; pos} in
+    let fields = Wire.fields r in
+    fields, r.pos)
 
 let read_target registry r =
   let open Wire in
   let rule = str r in
   let name = str r in
-  let fields = list r (fun r -> let key = str r in key, raw r) in
-  let target = get_ok (validate ~tick:ignore registry ~rule ~name fields) in
+  let raw = fields r in
+  let target = get_ok (validate ~tick:ignore registry ~rule ~name raw) in
   (* Validate before checking canonical ordering, so e.g. a repeated field
      is a declaration error, not merely a wire ordering error. *)
-  let canonical = Names.bindings target.fields |> List.map (fun (key, value) -> key, raw_value value) in
-  if fields <> canonical then reject Non_canonical "unordered fields or set items";
+  if raw <> declared_fields target then reject Non_canonical "unordered fields or set items";
   target
 
 let encode_declaration project =
@@ -309,8 +330,7 @@ let encode_declaration project =
   put_list b (fun b t ->
       put_str b (rule t);
       put_str b (name t);
-      put_list b (fun b (key, value) -> put_str b key; put_raw b (raw_value value))
-        (Names.bindings t.fields)) project.targets;
+      put_fields b (declared_fields t)) project.targets;
   put_list b (fun b (target, visibility) ->
       put_str b target;
       put_u8 b (match visibility with Product -> 1 | Public -> 2)) project.exports;
