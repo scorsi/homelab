@@ -136,6 +136,12 @@ files but source bytes.
   build file and every namespace loaded for it: reading, expansion, evaluation and the natives.
   The time limit is counted on the monotonic clock from the start of the evaluation. The first
   form read for the index has a budget of its own with the same limits.
+- **Natives and the end of an evaluation**: a native asks the budget before it handles a text, a
+  path, a pattern or a label, for 40 bytes for each byte of the text, so that a text too long
+  for what the limits leave is a limit failure and not an error that a `catch` could see. The
+  collection runs under the budget of the evaluation. The limits are checked once more when the
+  load of `build` ends with a value and when the collection ends: an evaluation that is then over
+  its time or memory limit is that limit failure and declares nothing.
 - **File size**: the engine reads at most the memory limit plus one byte of a build file or a
   module. A longer file is a memory limit failure of the evaluation that reads it.
 - **Sources**: a file is read once per command and workspace. The bytes that the index read are

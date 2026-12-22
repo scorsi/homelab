@@ -248,9 +248,16 @@ let evaluate_file native modules (limits : Build_index.limits) (project : Build_
       sources := List.map (fun (source : E.found) -> source.source) (E.sources e);
       match outcome with
       | E.Value _ ->
-          (try Ok (collect budget e project) with
-           | Refused (at, message) ->
-               Error (located "evaluation-invalid" build_file (Some at) message []))
+          (* What a native did is seen by the next check only, and a load may end before it: an
+             evaluation that ends over its time or memory limit has failed, and so has its
+             collection. *)
+          B.check budget;
+          (try
+             let declared = collect budget e project in
+             B.check budget;
+             Ok declared
+           with Refused (at, message) ->
+             Error (located "evaluation-invalid" build_file (Some at) message []))
       | outcome -> Error (failure limits e serving build_file outcome)
     with B.Exhausted kind -> Error (limit build_file kind) in
   result, !sources

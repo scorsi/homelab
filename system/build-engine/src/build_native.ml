@@ -90,10 +90,17 @@ let is_dependencies (D.Field field) = match D.sort field with
   | D.Dependencies _ -> true
   | D.Texts _ | D.Sources | D.Text _ | D.Symbol _ -> false
 
-let scalar value = match value, glob value with
-  | _, Some pattern -> D.Pattern pattern
-  | V.String s, None -> D.Str s
-  | V.Keyword {namespace = None; name}, None -> D.Atom name
+(* Checking a text splits it, a path into its components and a label into its names, and a
+   component of no character takes 40 bytes: a string and a list cell. The budget is asked before
+   the text is handled, so that the work of a native is within the limits of the evaluation. *)
+let charge budget text = B.reserve budget (40. *. float_of_int (String.length text))
+
+let scalar budget value =
+  let text make s = charge budget s; make s in
+  match value, glob value with
+  | _, Some pattern -> text (fun s -> D.Pattern s) pattern
+  | V.String s, None -> text (fun s -> D.Str s) s
+  | V.Keyword {namespace = None; name}, None -> text (fun s -> D.Atom s) name
   | _ -> D.Other false
 
 let items budget = function
@@ -153,15 +160,15 @@ let rule_function registry rule =
           (match item with
            | V.String s when String.starts_with ~prefix:":" s ->
              invalid "%s: field :%s: a target of this build file is referenced by value" rule key
-           | _ -> scalar item :: raw, references)
+           | _ -> scalar budget item :: raw, references)
       in
       match items budget value with
-      | None -> (key, D.Scalar (scalar value)) :: given, references
+      | None -> (key, D.Scalar (scalar budget value)) :: given, references
       | Some items when is_dependencies field ->
         let raw, references = List.fold_left dependency ([], references) items in
         (key, D.Items (List.rev raw)) :: given, references
       | Some items ->
-        (key, D.Items (List.map (fun item -> tick (); scalar item) items)) :: given, references
+        (key, D.Items (List.map (fun item -> tick (); scalar budget item) items)) :: given, references
     in
     let given, references =
       List.fold_left field ([], []) (V.Map.bindings budget fields) in
@@ -192,8 +199,7 @@ let rule_function registry rule =
 let glob_function =
   let call e = function
     | [V.String pattern] ->
-      (* A component of one character takes 40 bytes once the pattern is split. *)
-      B.reserve (E.budget e) (20. *. float_of_int (String.length pattern));
+      charge (E.budget e) pattern;
       if not (Lexical.pattern pattern) then invalid "glob: invalid pattern %s" pattern;
       V.Opaque.make globs (Glob pattern)
     | [value] -> expected e "glob" 1 "a string" value
