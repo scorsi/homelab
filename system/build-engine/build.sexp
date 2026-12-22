@@ -43,3 +43,19 @@
   #:c-link-flags '("-lunwind" "-lutil" "-lrt" "-pthread" "-lm" "-ldl")
   #:wrap-symbols '()
   #:run-srcs (list (glob "tests/corpus/native/*.cases")))
+
+(ocaml-test "summary"
+  #:executable 'internal
+  #:srcs '("tests/summary_test.ml")
+  #:c-stubs '("tests/ownership.c")
+  #:c-flags c-flags
+  #:flags '()
+  #:links '("sexp-lang:library" "build-lang:library" ":library" "build-rules-rust:library"
+            "build-rules-ocaml:library" "build-rules-c:library" "content-addressed-store:header"
+            "content-addressed-store:archive")
+  #:stdlib-libraries '("unix")
+  #:c-link-flags '("-lunwind" "-lutil" "-lrt" "-pthread" "-lm" "-ldl")
+  #:wrap-symbols '("hlab_cas_abi_version" "hlab_cas_store_create" "hlab_cas_store_open" "hlab_cas_store_close"
+                  "hlab_cas_hash_file" "hlab_cas_put_file" "hlab_cas_contains"
+                  "hlab_cas_materialize_blob" "hlab_cas_error_free" "hlab_cas_blake3")
+  #:run-srcs '())
