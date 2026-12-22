@@ -58,3 +58,15 @@
   #:wrap-symbols '()
   #:run-srcs (list (glob "tests/corpus/eval/*.cases")
                    (glob "tests/corpus/macros/*.cases")))
+
+(ocaml-test "modules"
+  #:executable 'internal
+  #:srcs '("tests/module_test.ml")
+  #:c-stubs '()
+  #:c-flags '()
+  #:flags '()
+  #:links '(":library")
+  #:stdlib-libraries '()
+  #:c-link-flags '()
+  #:wrap-symbols '()
+  #:run-srcs (list (glob "tests/corpus/modules/*.cases")))

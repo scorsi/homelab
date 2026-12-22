@@ -1,0 +1,198 @@
+# Locations, traces and chains through modules (criterion 5).
+# Format, natives and the small core: README.md.
+
+case error-while-loading-a-dependency
+module b
+in (ns b {:sexp-lang/core false})\n
+in (record! :b)\n
+in   (throw (ex-info "boom" {}))
+module a
+in (ns a {:sexp-lang/core false} (:require [b]))\n
+in (record! :a)
+load a
+error :user boom
+at b:3:3
+trace
+log :b
+
+case error-in-a-function-of-another-module
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def f (fn* f [] (throw (ex-info "boom" {}))))
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as b]))\n
+in (record! :a)\n
+in [(b/f)]
+load a
+error :user boom
+at b:2:18
+trace f@a:3:2
+log :a
+
+case error-through-three-sources
+module c
+in (ns c {:sexp-lang/core false})\n
+in (def f (fn* f [x] (+ 1 (/ x 0))))
+module b
+in (ns b {:sexp-lang/core false} (:require [c :refer [f]]))\n
+in \n
+in (def g (fn* g [x] (+ 1 (f x))))
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as b]))\n
+in (def h (fn* h [] [(b/g 1)]))
+load a
+run
+in \n
+in [(a/h)]
+error :arithmetic division by zero
+at c:2:24
+trace /@c:2:24 f@b:3:24 g@a:2:19 h@root:2:2
+
+case error-in-a-template-of-another-module
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def ^:macro boom (fn* [] `(+ 1 (throw (ex-info "boom" {})))))
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as b]))\n
+in (def f (fn* f [] (+ 1 (b/boom))))
+load a
+run
+in [(a/f)]
+error :user boom
+at b:2:33
+trace ^boom@a:2:23 f@root:1:2
+
+case error-in-an-argument-of-a-macro-of-another-module
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def ^:macro m (fn* [x] `(+ 1 ~x)))
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer [m]]))\n
+in (m (throw (ex-info "boom" {})))
+load a
+error :user boom
+at a:2:4
+trace ^m@a:2:1
+
+case error-through-macros-of-two-modules
+module c
+in (ns c {:sexp-lang/core false})\n
+in (def ^:macro inner (fn* [] `(+ 1 (throw (ex-info "boom" {})))))
+module b
+in (ns b {:sexp-lang/core false} (:require [c :refer [inner]]))\n
+in (def ^:macro outer (fn* [] `(+ 1 (inner))))
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer [outer]]))\n
+in (outer)
+load a
+error :user boom
+at c:2:34
+trace ^inner@b:2:34 ^outer@a:2:1
+
+case error-in-a-macro-function-of-another-module
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def ^:macro m (fn* helper [x] (throw (ex-info "boom" {}))))
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as b]))\n
+in (record! 1)\n
+in (try [(b/m 1)] (catch :default e (record! :caught)))
+load a
+error :user boom
+at b:2:32
+trace helper@a:3:7 ^m@a:3:7
+log 1
+
+case error-of-a-function-called-by-a-template
+module c
+in (ns c {:sexp-lang/core false})\n
+in (def f (fn* f [] (throw (ex-info "boom" {}))))
+module b
+in (ns b {:sexp-lang/core false} (:require [c :refer [f]]))\n
+in (def ^:macro m (fn* [] `(+ 1 (f))))
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer [m]]))\n
+in (m)
+load a
+error :user boom
+at c:2:18
+trace f@b:2:30 ^m@a:2:1
+
+case error-of-an-argument-count-in-another-module
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def f (fn* f [x] x))
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as b]))\n
+in [(b/f)]
+load a
+error :arity wrong number of arguments (0) passed to f
+at a:2:2
+trace
+
+case error-caught-by-another-module
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def f (fn* f []\n
+in   (throw (ex-info "boom" {}))))
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as b]))\n
+in (def r (try [(b/f)] (catch :user e [(ex-location e) (ex-trace e) (ex-message e)])))
+load a
+run
+in a/r
+value [["b.src" 3 3] ["f"] "boom"]
+
+case error-through-a-callback
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def call (fn* call [f] [(f)]))
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as b]))\n
+in (def f (fn* f [] (throw (ex-info "boom" {}))))\n
+in [(b/call f)]
+load a
+error :user boom
+at a:2:18
+trace f@b:2:26 call@a:3:2
+
+# Refusals.
+
+case refusal-in-a-dependency
+module b
+in (ns b {:sexp-lang/core false})\n
+in (record! 1)\n
+in (def f (fn* [] (if)))
+module a
+in (ns a {:sexp-lang/core false} (:require [b]))\n
+in (record! :a)
+load a
+refused b:3:16 malformed if: expected (if test then) or (if test then else)
+log 1
+namespaces b
+
+case refusal-in-a-template-of-another-module
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def ^:macro m (fn* [] `[1 (if)]))
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as b]))\n
+in (b/m)
+load a
+refused b:2:28 malformed if: expected (if test then) or (if test then else)
+trace ^m@a:2:1
+
+case refusal-through-macros-of-two-modules
+module c
+in (ns c {:sexp-lang/core false})\n
+in (def ^:macro inner (fn* [] `[1 (if)]))
+module b
+in (ns b {:sexp-lang/core false} (:require [c :refer [inner]]))\n
+in (def ^:macro outer (fn* [] `[1 (inner)]))
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer [outer]]))
+load a
+run
+in (b/outer)
+refused c:2:32 malformed if: expected (if test then) or (if test then else)
+trace ^inner@b:2:32 ^outer@root:1:1

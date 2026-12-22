@@ -1,0 +1,553 @@
+# Refusals of the ns form and of its place (A1, A2, B1 to B14). Nothing of any module has run.
+# Format, natives and the small core: README.md.
+
+case ns-malformed-in-a-dependency
+module c
+in (ns c {:sexp-lang/core false})\n
+in (record! :c)
+module b
+in (ns b {:sexp-lang/core false} [c])\n
+in (record! :b)
+module a
+in (ns a {:sexp-lang/core false} (:require [c] [b]))\n
+in (record! :a)
+load a
+load-refused b:1:1 malformed ns: expected (ns name docstring? attributes? (:require spec...)...)
+sources a c b
+namespaces
+
+# The direct parts, in their order.
+
+case ns-without-a-name
+module a
+in (ns)\n
+in (record! 1)
+load a
+load-refused a:1:1 malformed ns: expected (ns name docstring? attributes? (:require spec...)...)
+sources a
+
+case ns-attributes-before-docstring
+module a
+in ; a comment\n
+in  (ns a {:sexp-lang/core false} "doc")
+load a
+load-refused a:2:2 malformed ns: expected (ns name docstring? attributes? (:require spec...)...)
+
+case ns-two-docstrings
+module a
+in (ns a "one" "two" {:sexp-lang/core false})
+load a
+load-refused a:1:1 malformed ns: expected (ns name docstring? attributes? (:require spec...)...)
+
+case ns-two-attribute-maps
+module a
+in (ns a {:sexp-lang/core false} {:k 1})
+load a
+load-refused a:1:1 malformed ns: expected (ns name docstring? attributes? (:require spec...)...)
+
+case ns-attributes-after-a-clause
+module b
+in (ns b {:sexp-lang/core false})
+module a
+in (ns a (:require [b]) {:sexp-lang/core false})
+load a
+load-refused a:1:1 malformed ns: expected (ns name docstring? attributes? (:require spec...)...)
+
+case ns-symbol-part
+module a
+in (ns a {:sexp-lang/core false} b)
+load a
+load-refused a:1:1 malformed ns: expected (ns name docstring? attributes? (:require spec...)...)
+
+case ns-empty-clause
+module a
+in (ns a {:sexp-lang/core false} ())
+load a
+load-refused a:1:1 malformed ns: expected (ns name docstring? attributes? (:require spec...)...)
+
+case ns-clause-headed-by-a-symbol
+module b
+in (ns b {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (require [b]))
+load a
+load-refused a:1:1 malformed ns: expected (ns name docstring? attributes? (:require spec...)...)
+
+case ns-qualified-name
+module a
+in (ns x/a {:sexp-lang/core false})
+load a
+load-refused a:1:5 malformed ns: the name must be a symbol without namespace
+
+case ns-vector-name
+module a
+in (ns [a] {:sexp-lang/core false})
+load a
+load-refused a:1:5 malformed ns: the name must be a symbol without namespace
+
+case ns-string-name
+module a
+in (ns "a" {:sexp-lang/core false})
+load a
+load-refused a:1:1 malformed ns: the name must be a symbol without namespace
+
+# Attributes.
+
+case ns-core-attribute-number
+module a
+in (ns a {:sexp-lang/core 0})
+load a
+load-refused a:1:7 malformed ns: :sexp-lang/core must be true or false
+
+case ns-core-attribute-nil
+module a
+in (ns a "doc" {:k 1 :sexp-lang/core nil})
+load a
+load-refused a:1:13 malformed ns: :sexp-lang/core must be true or false
+
+case ns-docstring-twice
+module a
+in (ns a "doc" {:sexp-lang/core false :doc "doc"})
+load a
+load-refused a:1:13 malformed ns: both a docstring and a :doc attribute
+
+case ns-doc-attribute-alone
+module a
+in (ns a {:sexp-lang/core false :doc "doc"})
+load a
+value nil
+
+# Clauses.
+
+case ns-use
+module b
+in (ns b {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (:use [b]))
+load a
+load-refused a:1:31 :use is not supported: a namespace has only :require clauses
+
+case ns-import
+module b
+in (ns b {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (:require [b]) (:import java.util.Date))
+load a
+load-refused a:1:46 :import is not supported: a namespace has only :require clauses
+
+case ns-refer-clojure
+module a
+in (ns a {:sexp-lang/core false} (:refer-clojure :exclude [inc]))
+load a
+load-refused a:1:31 :refer-clojure is not supported: a namespace has only :require clauses
+
+case ns-gen-class
+module a
+in (ns a {:sexp-lang/core false} (:gen-class))
+load a
+load-refused a:1:31 :gen-class is not supported: a namespace has only :require clauses
+
+case ns-load
+module a
+in (ns a {:sexp-lang/core false} (:load "b"))
+load a
+load-refused a:1:31 :load is not supported: a namespace has only :require clauses
+
+case ns-require-macros
+module a
+in (ns a {:sexp-lang/core false} (:require-macros [b]))
+load a
+load-refused a:1:31 :require-macros is not supported: a namespace has only :require clauses
+
+case ns-unknown-clause
+module a
+in (ns a {:sexp-lang/core false} (:requires [b]))
+load a
+load-refused a:1:31 malformed ns: unknown clause :requires
+
+case ns-unknown-qualified-clause
+module a
+in (ns a {:sexp-lang/core false} (:my/require [b]))
+load a
+load-refused a:1:31 malformed ns: unknown clause :my/require
+
+# Specs.
+
+case spec-bare-symbol
+module b
+in (ns b {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (:require b))
+load a
+load-refused a:1:41 malformed ns: expected [namespace :as alias :refer [name...]]
+
+case spec-list
+module b
+in (ns b {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (:require (b :as c)))
+load a
+load-refused a:1:41 malformed ns: expected [namespace :as alias :refer [name...]]
+
+case spec-string
+module b
+in (ns b {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (:require "b"))
+load a
+load-refused a:1:31 malformed ns: expected [namespace :as alias :refer [name...]]
+
+case spec-keyword
+module b
+in (ns b {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (:require [b] :reload))
+load a
+load-refused a:1:31 malformed ns: expected [namespace :as alias :refer [name...]]
+
+case spec-empty
+module a
+in (ns a {:sexp-lang/core false} (:require []))
+load a
+load-refused a:1:41 malformed ns: expected [namespace :as alias :refer [name...]]
+
+case spec-string-namespace
+module b
+in (ns b {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (:require ["b" :as b]))
+load a
+load-refused a:1:41 malformed ns: expected [namespace :as alias :refer [name...]]
+
+case spec-qualified-namespace
+module b
+in (ns b {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (:require [x/b]))
+load a
+load-refused a:1:41 malformed ns: expected [namespace :as alias :refer [name...]]
+
+case spec-as-without-a-value
+module b
+in (ns b {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as]))
+load a
+load-refused a:1:41 malformed ns: expected [namespace :as alias :refer [name...]]
+
+case spec-refer-without-a-value
+module b
+in (ns b {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as c :refer]))
+load a
+load-refused a:1:41 malformed ns: expected [namespace :as alias :refer [name...]]
+
+case spec-refer-all
+module b
+in (ns b {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as b :refer :all]))
+load a
+load-refused a:1:41 :refer :all is not supported: refer names explicitly
+
+case spec-unknown-option
+module b
+in (ns b {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (:require [b :only [x]]))
+load a
+load-refused a:1:41 malformed ns: unknown option :only in a require
+
+case spec-rename
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer [x] :rename {x y}]))
+load a
+load-refused a:1:41 malformed ns: unknown option :rename in a require
+
+case spec-as-twice
+module b
+in (ns b {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as c :as d]))
+load a
+load-refused a:1:41 malformed ns: option :as given twice
+
+case spec-refer-twice
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x 1)\n
+in (def y 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer [x] :as b :refer [y]]))
+load a
+load-refused a:1:41 malformed ns: option :refer given twice
+
+case spec-qualified-alias
+module b
+in (ns b {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as x/c]))
+load a
+load-refused a:1:48 malformed ns: an alias must be a symbol without namespace
+
+case spec-vector-alias
+module b
+in (ns b {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as [c]]))
+load a
+load-refused a:1:48 malformed ns: an alias must be a symbol without namespace
+
+case spec-string-alias
+module b
+in (ns b {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as "c"]))
+load a
+load-refused a:1:41 malformed ns: an alias must be a symbol without namespace
+
+case spec-refer-symbol
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer x]))
+load a
+load-refused a:1:51 malformed ns: :refer needs a vector of symbols without namespace
+
+case spec-refer-list
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer (x)]))
+load a
+load-refused a:1:51 malformed ns: :refer needs a vector of symbols without namespace
+
+case spec-refer-qualified
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer [x b/x]]))
+load a
+load-refused a:1:51 malformed ns: :refer needs a vector of symbols without namespace
+
+case spec-refer-keyword-in-the-vector
+module b
+in (ns b {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer [:all]]))
+load a
+load-refused a:1:51 malformed ns: :refer needs a vector of symbols without namespace
+
+case spec-refer-string
+module b
+in (ns b {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer "x"]))
+load a
+load-refused a:1:41 malformed ns: :refer needs a vector of symbols without namespace
+
+# Repetitions.
+
+case required-twice
+module b
+in (ns b {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as c] [b :as d]))
+load a
+load-refused a:1:51 malformed ns: b is required twice
+
+case required-twice-in-two-clauses
+module b
+in (ns b {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (:require [b]) (:require [b]))
+load a
+load-refused a:1:56 malformed ns: b is required twice
+
+case alias-twice
+module b
+in (ns b {:sexp-lang/core false})
+module c
+in (ns c {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as x] [c :as x]))
+load a
+load-refused a:1:51 malformed ns: alias x is used twice
+
+case alias-named-as-a-required-namespace
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x :b)
+module c
+in (ns c {:sexp-lang/core false})\n
+in (def x :c)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as c] [c :as d]))\n
+in (def r [c/x d/x b/x])
+load a
+run
+in a/r
+value [:b :c :b]
+
+case alias-named-as-the-module
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x :b)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as a]))\n
+in (def x :a)\n
+in (def r [x a/x])
+load a
+run
+in a/r
+value [:a :b]
+
+case referred-twice-in-one-spec
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer [x x]]))
+load a
+load-refused a:1:54 malformed ns: x is referred twice
+
+case referred-twice-in-two-specs
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x 1)
+module c
+in (ns c {:sexp-lang/core false})\n
+in (def x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer [x]] [c :refer [x]]))
+load a
+load-refused a:1:67 malformed ns: x is referred twice
+
+# Namespaces that cannot be required.
+
+case require-the-kernel
+module a
+in (ns a {:sexp-lang/core false} (:require [sexp-lang.kernel :as k]))\n
+in (record! 1)
+load a
+load-refused a:1:41 sexp-lang.kernel is referred implicitly and cannot be required
+
+case require-core
+core
+module a
+in (ns a (:require [sexp-lang.core :refer [inc]]))\n
+in (record! 1)
+load a
+load-refused a:1:17 sexp-lang.core is referred implicitly and cannot be required
+
+case require-core-without-implicit-core
+core
+module a
+in (ns a {:sexp-lang/core false} (:require [sexp-lang.core :as c]))
+load a
+load-refused a:1:41 sexp-lang.core is referred implicitly and cannot be required
+
+case require-the-root-namespace
+module a
+in (ns a {:sexp-lang/core false} (:require [test.user]))\n
+in (record! 1)
+load a
+load-refused a:1:41 test.user is the root namespace
+sources a
+
+case load-the-root-namespace
+load test.user
+load-refused - test.user is the root namespace
+
+# The first form.
+
+case first-form-is-not-ns
+module a
+in ; a comment\n
+in   (def x (record! 1))\n
+in (ns a {:sexp-lang/core false})
+load a
+load-refused a:2:3 module a does not start with an ns form
+sources a
+
+case first-form-is-a-do
+module a
+in (do (ns a {:sexp-lang/core false}))
+load a
+load-refused a:1:1 module a does not start with an ns form
+
+case first-form-is-a-scalar
+module b
+in 42\n
+in (ns b {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (:require [b]))\n
+in (record! 1)
+load a
+load-refused b:1:1 module b does not start with an ns form
+sources a b
+
+case empty-source
+module a
+in ; nothing here
+load a
+load-refused - module a does not start with an ns form
+sources a
+
+case empty-source-required
+module b
+in #_(ns b {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (:require [b]))\n
+in (record! 1)
+load a
+load-refused a:1:41 module b does not start with an ns form
+sources a b
+
+# ns anywhere else.
+
+case ns-second-form
+module a
+in (ns a {:sexp-lang/core false})\n
+in (record! 1)\n
+in (ns a {:sexp-lang/core false})
+load a
+refused a:3:1 ns is only allowed as the first form of a module
+log 1
+
+case ns-in-the-root-namespace
+run
+in 1\n
+in (ns a {:sexp-lang/core false})
+refused root:2:1 ns is only allowed as the first form of a module
+
+case ns-in-a-top-level-do
+module a
+in (ns a {:sexp-lang/core false})\n
+in (do (record! 1) (ns b))
+load a
+refused a:2:17 ns is only allowed as the first form of a module
+log 1
+
+case ns-in-a-function
+run
+in (def f (fn* [] [(ns)]))
+refused root:1:17 ns is only allowed as the first form of a module
+
+case ns-from-a-macro
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def ^:macro m (fn* [] '(ns c)))
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer [m]]))\n
+in (m)
+load a
+refused b:2:25 ns is only allowed as the first form of a module
+trace ^m@a:2:1

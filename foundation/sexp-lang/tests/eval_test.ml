@@ -272,6 +272,12 @@ let install_natives clock log eval =
         V.Nil
       | _ -> misuse "spin")
 
+(* Only the root namespace is used here: the resolver finds nothing, and no
+   native interface is provided. Modules are tested by [module_test.ml]. *)
+let no_host =
+  let find _ = Error "eval_test has no module" and visible ~requirer:_ ~required:_ = Ok () in
+  { E.resolver = { E.find; visible }; interfaces = [] }
+
 let world ?(natives = true) settings =
   let clock = ref 0. and log = ref [] in
   let started = Sys.time () in
@@ -286,7 +292,7 @@ let world ?(natives = true) settings =
   let budget =
     B.start ~now ~time_ms:settings.time_ms ~memory_bytes:settings.memory_bytes ~max_depth:settings.max_depth
   in
-  let eval = E.create budget ~namespace in
+  let eval = E.create budget ~namespace no_host in
   if natives then install_natives clock log eval;
   { clock; log; budget; eval }
 
@@ -304,11 +310,13 @@ let headline = function
   | E.Limit k -> "limit " ^ kind_name k
   | E.Reader_refusal r -> "reader " ^ r.R.message
   | E.Analysis_refusal r -> "refused " ^ r.E.message
+  | E.Load_refusal r -> "load-refused " ^ r.E.message
 
 let outcome_location = function
   | E.Error e -> e.V.location
   | E.Reader_refusal r -> Some r.R.location
   | E.Analysis_refusal r -> Some r.E.location
+  | E.Load_refusal r -> r.E.location
   | E.Value _ | E.Cancelled | E.Limit _ -> None
 
 let show_location = function None -> "no location" | Some l -> show_place l
@@ -321,7 +329,7 @@ let show_frame ~sites (f : V.frame) =
 let trace_of_outcome = function
   | E.Error e -> e.V.trace
   | E.Analysis_refusal r -> r.E.expansions
-  | E.Value _ | E.Cancelled | E.Limit _ | E.Reader_refusal _ -> []
+  | E.Value _ | E.Cancelled | E.Limit _ | E.Reader_refusal _ | E.Load_refusal _ -> []
 
 let show_words = function [] -> "(none)" | words -> String.concat " " words
 
@@ -930,7 +938,7 @@ let cancellation_checks () =
       let b = B.start ~now ~time_ms:60_000. ~memory_bytes:gibibyte ~max_depth:10_000 in
       budget := Some b;
       let log = ref [] in
-      let e = E.create b ~namespace in
+      let e = E.create b ~namespace no_host in
       install_natives (ref 0.) log e;
       expect_headline "cancelled"
         (E.run e ~source:source_name
@@ -1148,7 +1156,7 @@ let nesting_checks () =
         in
         let b = B.start ~now ~time_ms:60_000. ~memory_bytes:gibibyte ~max_depth in
         let log = ref [] in
-        let e = E.create b ~namespace in
+        let e = E.create b ~namespace no_host in
         install_natives (ref 0.) log e;
         ignore (E.eval e (Lazy.force countdown));
         (* Only the readings made from here on count. *)
@@ -1319,7 +1327,7 @@ let show_metadata = function None -> "None" | Some m -> show (V.Map (m, no_note)
 let show_value = function None -> "None" | Some v -> show v
 
 let definition_of w name =
-  match E.definition w.eval name with
+  match E.definition w.eval ~namespace name with
   | Some d -> d
   | None -> fail ("definition " ^ name) ~expected:"Some definition" ~received:"None"
 
@@ -1352,13 +1360,13 @@ let host_checks () =
   check g "create and refer refuse an invalid namespace name" (fun () ->
       List.iter
         (fun name ->
-           check_invalid (Printf.sprintf "create %S" name) (fun () -> ignore (E.create (ample ()) ~namespace:name));
+           check_invalid (Printf.sprintf "create %S" name) (fun () -> ignore (E.create (ample ()) ~namespace:name no_host));
            let w = world ~natives:false defaults in
            check_invalid (Printf.sprintf "refer from %S" name) (fun () -> E.refer w.eval ~namespace:name "x" V.Nil))
         [ ""; "a/b"; "a#"; "a#b"; "1a"; "a b"; "/"; ".a"; "a."; ":a"; "\xc3\xa9" ]);
   check g "namespace returns the name of the namespace" (fun () ->
       List.iter
-        (fun name -> expect_text "namespace" ~expected:name ~received:(E.namespace (E.create (ample ()) ~namespace:name)))
+        (fun name -> expect_text "namespace" ~expected:name ~received:(E.namespace (E.create (ample ()) ~namespace:name no_host)))
         [ "test.user"; "a"; "my-app.core" ]);
   check g "a qualified symbol resolves in the home of each referred name" (fun () ->
       let w = world ~natives:false defaults in
@@ -1381,20 +1389,20 @@ let host_checks () =
       expect_bool "same budget" true (E.budget w.eval == w.budget));
   check g "definitions are in definition order, without referred names" (fun () ->
       let w = world defaults in
-      expect_text "before any form" ~expected:"" ~received:(String.concat " " (List.map (fun (d : E.definition) -> d.E.name) (E.definitions w.eval)));
+      expect_text "before any form" ~expected:"" ~received:(String.concat " " (List.map (fun (d : E.definition) -> d.E.name) (E.definitions w.eval ~namespace)));
       expect_headline "value nil" (run_in w "(def zebra 1)\n(do (def apple 2)\n (def mango [zebra apple]))");
       let shown (d : E.definition) = d.E.name ^ "=" ^ show_value d.E.value in
       expect_text "definitions" ~expected:"zebra=1 apple=2 mango=[1 2]"
-        ~received:(String.concat " " (List.map shown (E.definitions w.eval)));
+        ~received:(String.concat " " (List.map shown (E.definitions w.eval ~namespace)));
       expect_text "definition apple" ~expected:"apple=2" ~received:(shown (definition_of w "apple"));
       List.iter
         (fun (d : E.definition) ->
            expect_text ("source of " ^ d.E.name) ~expected:source_name ~received:d.E.defined_at.V.source)
-        (E.definitions w.eval);
+        (E.definitions w.eval ~namespace);
       expect_text "defined_at: the names" ~expected:"1:6 2:10 3:7"
-        ~received:(String.concat " " (List.map (fun (d : E.definition) -> show_place d.E.defined_at) (E.definitions w.eval)));
-      expect_bool "a referred name is not a definition" true (E.definition w.eval "+" = None);
-      expect_bool "an unknown name has no definition" true (E.definition w.eval "missing" = None));
+        ~received:(String.concat " " (List.map (fun (d : E.definition) -> show_place d.E.defined_at) (E.definitions w.eval ~namespace)));
+      expect_bool "a referred name is not a definition" true (E.definition w.eval ~namespace "+" = None);
+      expect_bool "an unknown name has no definition" true (E.definition w.eval ~namespace "missing" = None));
   check g "metadata is kept and its values are evaluated" (fun () ->
       let w = world defaults in
       expect_headline "value nil"
@@ -1413,7 +1421,7 @@ let host_checks () =
           (List.map
              (fun (d : E.definition) ->
                 Printf.sprintf "%s=%s %s %s" d.E.name (show_value d.E.value) (show_metadata d.E.metadata) (show_place d.E.defined_at))
-             (E.definitions w.eval))
+             (E.definitions w.eval ~namespace))
       in
       let w = world defaults in
       expect_headline "value nil" (run_in w "(def ^:private a)\n(def ^{:doc \"d\"} b)\n(def c 3)\n");
@@ -1421,7 +1429,7 @@ let host_checks () =
         ~received:(shown w);
       let w = world defaults in
       expect_headline "value nil"
-        (run_in w "(def ^:private a)\n(def ^{:doc \"d\"} b)\n(def c 3)\n(def ^{:n 1} b 2)\n(def\n  a 1)");
+        (run_in w "(def ^:old a)\n(def ^{:doc \"d\"} b)\n(def c 3)\n(def ^{:n 1} b 2)\n(def\n  a 1)");
       expect_text "after the definitions" ~expected:"a=1 None 6:3; b=2 {:n 1} 4:14; c=3 None 3:6" ~received:(shown w));
   check g "a name only declared has no value" (fun () ->
       let w = world ~natives:false defaults in
@@ -1434,10 +1442,10 @@ let host_checks () =
       let w = world defaults in
       expect_headline "error :arithmetic division by zero" (run_in w "(def a 1) (def b (/ 1 0)) (def c 2)");
       expect_text "value of a" ~expected:"1" ~received:(show_value (definition_of w "a").E.value);
-      (match E.definition w.eval "b" with
+      (match E.definition w.eval ~namespace "b" with
        | Some { E.value = Some v; _ } -> fail "value of b, whose init raised" ~expected:"no value" ~received:(show v)
        | _ -> ());
-      expect_bool "c was not reached" true (E.definition w.eval "c" = None));
+      expect_bool "c was not reached" true (E.definition w.eval ~namespace "c" = None));
   check g "eval returns the value of one form" (fun () ->
       let w = world defaults in
       expect_text "(+ 1 2)" ~expected:"3" ~received:(show (E.eval w.eval (form "(+ 1 2)")));
@@ -1556,7 +1564,7 @@ let host_checks () =
              let definition (d : E.definition) =
                Printf.sprintf "%s %s %s %s" d.E.name (show_metadata d.E.metadata) (show_value d.E.value) (show_place d.E.defined_at)
              in
-             String.concat "\n" ((full_outcome o :: logged w) @ List.map definition (E.definitions w.eval))
+             String.concat "\n" ((full_outcome o :: logged w) @ List.map definition (E.definitions w.eval ~namespace))
            in
            expect_text "the second run" ~expected:(once ()) ~received:(once ())))
     [ ("a value", "(def ^{:doc \"d\"} f (fn* f [x] #{x (record! (+ x 1)) :k \"s\"})) {:b (f 1) :a [f (f 2)]}");
@@ -1656,7 +1664,7 @@ let macro_checks () =
         [ ""; "a/b"; "/"; "a#"; "a#1"; "#"; "1a"; "a b"; ":a"; "a."; "(a)"; "\xc3\xa9" ];
       expect_text "the next symbol" ~expected:"test.user/x#1" ~received:(show (E.gensym w.eval "x")));
   check g "each evaluation has its own counter and its own namespace" (fun () ->
-      let make namespace = E.create (ample ()) ~namespace in
+      let make namespace = E.create (ample ()) ~namespace no_host in
       let a = make "a" and b = make "b.c" and a' = make "a" in
       expect_text "a, 1" ~expected:"a/x#1" ~received:(show (E.gensym a "x"));
       expect_text "b.c, 1" ~expected:"b.c/x#1" ~received:(show (E.gensym b "x"));

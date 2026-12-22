@@ -1,0 +1,339 @@
+# Opaque values and capabilities seen from the language (§6, §7). See the natives of test.host.
+# Format, natives and the small core: README.md.
+
+case opaque-prints
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (def r [(h/point 1) (h/token)])
+load a
+run
+in a/r
+value [#<test.host/point 1> #<test.host/token>]
+
+case opaque-equality
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (def r [(= (h/point 1) (h/point 1)) (= (h/point 1) (h/point 2)) (= (h/token) (h/token)) (= (h/point 1) (h/token)) (= (h/point 1) 1) (= [(h/token)] (list (h/token)))])
+load a
+run
+in a/r
+value [true false true false false true]
+
+case opaque-with-an-order-as-a-key
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (def r [#{(h/point 2) #{} :k (h/point 1)} (get {(h/point 1) :one} (h/point 1))])
+load a
+run
+in a/r
+value [#{:k #{} #<test.host/point 1> #<test.host/point 2>} :one]
+
+case opaque-equal-keys
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in [#{(h/point 1) (h/point (+ 0 1))}]
+load a
+error :duplicate-key duplicate item in a set: #<test.host/point 1>
+at a:2:2
+
+case opaque-without-an-order-as-a-key
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in [{[(h/token)] 1}]
+load a
+error :not-orderable not orderable: #<test.host/token> cannot be a map key or set item
+at a:2:2
+
+case opaque-is-true
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (def r (if (h/token) 1 2))
+load a
+run
+in a/r
+value 1
+
+case opaque-is-not-callable
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in [((h/point 1) 2)]
+load a
+error :not-callable cannot call a test.host/point
+at a:2:2
+
+case opaque-thrown
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in [(throw (h/point 1))]
+load a
+error :type throw expects an error, not a test.host/point
+at a:2:2
+
+case opaque-spliced
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in `[~@(h/token)]
+load a
+error :type unquote-splicing needs a list or a vector, not a test.host/token
+at a:2:3
+
+case opaque-as-a-macro
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (def ^:macro m (h/point 1))
+load a
+error :type a macro must be a function, not a test.host/point
+at a:2:1
+
+case opaque-in-an-expansion
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (def ^:macro m (fn* [] [1 (list 'quote (h/point 1))]))\n
+in [(m)]
+load a
+refused a:3:2 the expansion of m contains a value that is not code: test.host/point
+
+case opaque-in-the-metadata-of-an-expansion
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (def ^:macro m (fn* [] (with-meta [1] {:k (h/token)})))\n
+in [(m)]
+load a
+refused a:3:2 the expansion of m contains a value that is not code: test.host/token
+
+case opaque-held-by-a-definition
+native test.host
+module b
+in (ns b {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (def p {:p [(h/point 1)]})
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as b] [test.host :as h]))\n
+in (def r (= b/p {:p [(h/point 1)]}))
+load a
+run
+in a/r
+value true
+
+# door gives a capability, as no host should: a module still cannot hold it.
+
+case capability-used
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (def r (h/open (h/door)))
+load a
+run
+in a/r
+value "door"
+
+case capability-compared
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (def r (let* [d (h/door)] [(= d d) (= d (h/door)) (= d "door") (if d 1 2)]))
+load a
+run
+in a/r
+value [true true false 1]
+
+case capability-is-not-callable
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in [((h/door) 1)]
+load a
+error :not-callable cannot call a capability
+at a:2:2
+
+case capability-as-a-key
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in [#{(h/door)}]
+load a
+error :not-orderable not orderable: #<capability door> cannot be a map key or set item
+at a:2:2
+
+case capability-check-of-something-else
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in [(h/open "door")]
+load a
+error :type expected a capability, not a string
+at a:2:2
+trace open@a:2:2
+
+case capability-check-of-an-opaque-value
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in [(h/open (h/point 1))]
+load a
+error :type expected a capability, not a test.host/point
+at a:2:2
+trace open@a:2:2
+
+case capability-defined
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (record! 1)\n
+in (def d (h/door))\n
+in (record! 2)
+load a
+error :capability a definition cannot hold a capability
+at a:3:1
+trace
+log 1
+
+case capability-defined-in-a-vector
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (def d [1 [(h/door)]])
+load a
+error :capability a definition cannot hold a capability
+at a:2:1
+trace
+
+case capability-defined-in-a-list
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (def d (list (h/door)))
+load a
+error :capability a definition cannot hold a capability
+at a:2:1
+trace
+
+case capability-defined-in-a-map
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (def d {:k {:deep (list 1 [(h/door)])}})
+load a
+error :capability a definition cannot hold a capability
+at a:2:1
+trace
+
+case capability-defined-privately
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (def ^:private d [(h/door)])
+load a
+error :capability a definition cannot hold a capability
+at a:2:1
+trace
+
+case capability-defined-in-the-root-namespace
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (def get-door (fn* [] (h/door)))
+load a
+run
+in (def d [(a/get-door)])
+error :capability a definition cannot hold a capability
+at root:1:1
+trace
+
+case capability-defined-in-the-data-of-an-error
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (def d (ex-info "m" {:k [(h/door)]}))
+load a
+error :capability a definition cannot hold a capability
+at a:2:1
+trace
+
+case capability-defined-in-the-cause-of-an-error
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (def d [(ex-info "m" {} (ex-info "n" {} (ex-info "o" {:k (h/door)})))])
+load a
+error :capability a definition cannot hold a capability
+at a:2:1
+trace
+
+case capability-in-a-closure-is-not-seen
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (def d (let* [c (h/door)] (fn* [] (h/open c))))
+load a
+run
+in (a/d)
+value "door"
+
+case capability-in-metadata-is-not-seen
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (def d (with-meta [1] {:k (h/door)}))
+load a
+run
+in a/d
+value [1]
+
+# Nor can an expansion contain one.
+
+case capability-in-an-expansion
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (def ^:macro m (fn* [] (h/door)))\n
+in [(record! 1) (m)]
+load a
+refused a:3:14 the expansion of m contains a value that is not code: capability
+
+case capability-in-an-expansion-in-a-vector
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (def ^:macro m (fn* [] [1 [(h/door)]]))\n
+in [(record! 1) (m)]
+load a
+refused a:3:14 the expansion of m contains a value that is not code: capability
+
+case capability-in-an-expansion-quoted
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (def ^:macro m (fn* [] (list 'quote (h/door))))\n
+in [(record! 1) (m)]
+load a
+refused a:3:14 the expansion of m contains a value that is not code: capability
+
+case capability-in-an-expansion-in-a-map
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (def ^:macro m (fn* [] {:k (h/door)}))\n
+in [(record! 1) (m)]
+load a
+refused a:3:14 the expansion of m contains a value that is not code: capability
+
+case capability-in-an-expansion-in-metadata
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (def ^:macro m (fn* [] (with-meta [1] {:k (h/door)})))\n
+in [(record! 1) (m)]
+load a
+refused a:3:14 the expansion of m contains a value that is not code: capability

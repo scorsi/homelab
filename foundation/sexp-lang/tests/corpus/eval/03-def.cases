@@ -290,7 +290,7 @@ refused 2:31 a is already defined in this namespace
 case def-of-a-referred-name
 in :ok\n
 in "é😀" (def conj 1)
-refused 2:11 conj is already defined in this namespace
+refused 2:11 conj is already referred from test.natives in this namespace
 
 case declare-twice
 in :ok\n
@@ -315,7 +315,7 @@ refused 2:29 a is already defined in this namespace
 case declare-a-referred-name
 in :ok\n
 in "é😀" (def conj)
-refused 2:11 conj is already defined in this namespace
+refused 2:11 conj is already referred from test.natives in this namespace
 
 case declare-twice-in-a-top-level-do
 in :ok\n

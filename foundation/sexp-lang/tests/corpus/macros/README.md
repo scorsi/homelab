@@ -3,7 +3,8 @@
 Cases for macros, syntax-quote, generated symbols, the function shorthand and printable expansions,
 run by `tests/eval_test.ml` with the [evaluator corpus](../eval/README.md), whose format and test
 natives they share. Every expectation is derived from the specification of milestone M0004, step 3,
-its clarifications, the language reference and SEXP-LANG-ADR-0001 and 0002, never from the output of
+its clarifications, the language reference, the rules of step 4 for qualified symbols in
+syntax-quote (C1, F2 of its clarifications), and SEXP-LANG-ADR-0001 and 0002, never from the output of
 an implementation. `§` refers to that specification, and `A1` to `E3` to its clarifications, which win
 over it.
 

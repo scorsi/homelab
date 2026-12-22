@@ -256,11 +256,64 @@ case symbol-special-form-as-a-template
 in [`if `& `try]
 value [if & try]
 
-# 2: x#, see 04-generated. 3: a qualified symbol is itself.
+# 2: x#, see 04-generated. 3: a qualified symbol resolves as in code, to its full name (step 4, C1).
 
 case symbol-qualified
-in `(a/b test.user/nope test.natives/list other.ns/if)
-value (a/b test.user/nope test.natives/list other.ns/if)
+in (def x 1)\n
+in `(test.user/x [test.natives/list] test.natives//)
+value (test.user/x [test.natives/list] test.natives//)
+
+case symbol-qualified-macro-and-declaration
+in (def ^:macro m (fn* [] 1))\n
+in (def later)\n
+in `(test.user/m test.user/later)
+value (test.user/m test.user/later)
+
+case symbol-qualified-ignores-locals
+in (def x 1)\n
+in (let* [x 2] `[test.user/x])
+value [test.user/x]
+
+# One that does not resolve is refused, with a text of its own (step 4, F2).
+
+case symbol-qualified-unknown-namespace
+in :ok\n
+in `(1 a/b)
+refused 2:5 cannot resolve a/b in syntax-quote
+
+case symbol-qualified-special-form-name
+in :ok\n
+in `(other.ns/if 1)
+refused 2:3 cannot resolve other.ns/if in syntax-quote
+
+case symbol-qualified-undefined
+in :ok\n
+in `[test.user/nope]
+refused 2:3 cannot resolve test.user/nope in syntax-quote
+
+case symbol-qualified-undefined-referred-name
+in :ok\n
+in `[test.natives/nope]
+refused 2:3 cannot resolve test.natives/nope in syntax-quote
+
+case symbol-qualified-referred-name-is-not-of-this-namespace
+in :ok\n
+in `[test.user/list]
+refused 2:3 cannot resolve test.user/list in syntax-quote
+
+case symbol-qualified-definition-is-not-of-another-namespace
+in (def x 1)\n
+in `[test.natives/x]
+refused 2:3 cannot resolve test.natives/x in syntax-quote
+
+case symbol-qualified-is-never-a-local
+in :ok\n
+in (let* [y 1] `[test.user/y])
+refused 2:15 cannot resolve test.user/y in syntax-quote
+
+case symbol-qualified-unresolved-runs-nothing
+in (vector (record! 1) `[~(record! 2) a/b])
+refused 1:36 cannot resolve a/b in syntax-quote
 
 # 4: a definition or a referred name is qualified by its namespace.
 

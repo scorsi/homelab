@@ -1,0 +1,244 @@
+# The ns form (§1): every accepted shape. Nothing in it is evaluated.
+# Format, natives and the small core: README.md.
+
+case ns-attributes
+module a
+in (ns a {:sexp-lang/core false})\n
+in (def x 1)
+load a
+run
+in a/x
+value 1
+sources a
+namespaces a
+defs a x
+
+case ns-name-only
+core
+module a
+in (ns a)\n
+in (def x (inc 1))
+load a
+run
+in a/x
+value 2
+
+case ns-docstring
+core
+module a
+in (ns a "What it is for.")\n
+in (def x (inc 1))
+load a
+run
+in a/x
+value 2
+
+case ns-docstring-and-attributes
+module a
+in (ns a "What it is for." {:sexp-lang/core false})\n
+in (def x 1)
+load a
+run
+in a/x
+value 1
+
+case ns-core-true
+core
+module a
+in (ns a {:sexp-lang/core true})\n
+in (def x (inc 1))
+load a
+run
+in a/x
+value 2
+
+case ns-attributes-are-data
+module a
+in (ns a {:sexp-lang/core false :k [(record! 1) nope {:deep #{1/2 "s"}}]})\n
+in (def x 1)
+load a
+run
+in a/x
+value 1
+
+case ns-alone
+module a
+in (ns a {:sexp-lang/core false})
+load a
+value nil
+namespaces a
+defs a
+
+case ns-after-comments
+module a
+in ; a comment\n
+in #_(def ignored 1)\n
+in \n
+in   (ns a {:sexp-lang/core false})\n
+in (def x 1)
+load a
+run
+in a/x
+value 1
+
+case ns-dotted-name
+module my-app.core.v2
+in (ns my-app.core.v2 {:sexp-lang/core false})\n
+in (def x 1)
+load my-app.core.v2
+run
+in my-app.core.v2/x
+value 1
+
+case load-value-is-nil
+module a
+in (ns a {:sexp-lang/core false})\n
+in 42
+load a
+value nil
+
+# Requires. A spec without option still gives the full name.
+
+case require-nothing
+module a
+in (ns a {:sexp-lang/core false} (:require))\n
+in (def x 1)
+load a
+run
+in a/x
+value 1
+
+case require-without-option
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [b]))\n
+in (def y [b/x])
+load a
+run
+in a/y
+value [1]
+
+case require-as
+module lib.b
+in (ns lib.b {:sexp-lang/core false})\n
+in (def x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [lib.b :as b]))\n
+in (def y [b/x lib.b/x])
+load a
+run
+in a/y
+value [1 1]
+
+case require-refer
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x 1)\n
+in (def y 2)\n
+in (def z 3)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer [z x]]))\n
+in (def r [x b/y z])
+load a
+run
+in a/r
+value [1 2 3]
+
+case require-as-then-refer
+module lib.b
+in (ns lib.b {:sexp-lang/core false})\n
+in (def x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [lib.b :as b :refer [x]]))\n
+in (def r [x b/x lib.b/x])
+load a
+run
+in a/r
+value [1 1 1]
+
+case require-refer-then-as
+module lib.b
+in (ns lib.b {:sexp-lang/core false})\n
+in (def x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [lib.b :refer [x] :as b]))\n
+in (def r [x b/x lib.b/x])
+load a
+run
+in a/r
+value [1 1 1]
+
+case require-refer-nothing
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer []]))\n
+in (def r b/x)
+load a
+run
+in a/r
+value 1
+
+case require-several-specs
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x 1)
+module c
+in (ns c {:sexp-lang/core false})\n
+in (def x 2)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as one] [c :as two]))\n
+in (def r [one/x two/x])
+load a
+run
+in a/r
+value [1 2]
+
+case require-several-clauses
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x 1)
+module c
+in (ns c {:sexp-lang/core false})\n
+in (def x 2)
+module a
+in (ns a "doc" {:sexp-lang/core false} (:require [b :as one]) (:require [c :refer [x]]))\n
+in (def r [one/x x])
+load a
+run
+in a/r
+value [1 2]
+
+case ns-symbol-quoted-is-data
+module a
+in (ns a {:sexp-lang/core false})\n
+in (def x '[ns (ns b)])
+load a
+run
+in a/x
+value [ns (ns b)]
+
+# The name of the ns form is the name the module was resolved for.
+
+case ns-other-name
+module a
+in (ns b {:sexp-lang/core false})\n
+in (record! 1)
+load a
+load-refused - the source resolved for a declares namespace b
+sources a
+
+case ns-other-name-required
+module b
+in (ns c {:sexp-lang/core false})\n
+in (record! 1)
+module a
+in (ns a {:sexp-lang/core false}\n
+in   (:require [b :as b]))\n
+in (record! 2)
+load a
+load-refused a:2:13 the source resolved for b declares namespace c
+sources a b

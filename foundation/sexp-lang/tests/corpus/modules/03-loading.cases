@@ -1,0 +1,523 @@
+# Loading (§3): the graph first, then each namespace once, after those it requires.
+# Format, natives and the small core: README.md.
+
+case load-order-chain
+module c
+in (ns c {:sexp-lang/core false})\n
+in (record! :c)
+module b
+in (ns b {:sexp-lang/core false} (:require [c]))\n
+in (record! :b)
+module a
+in (ns a {:sexp-lang/core false} (:require [b]))\n
+in (record! :a)
+load a
+value nil
+log :c
+log :b
+log :a
+sources a b c
+namespaces c b a
+
+case load-order-of-the-specs
+module b
+in (ns b {:sexp-lang/core false})\n
+in (record! :b)
+module c
+in (ns c {:sexp-lang/core false})\n
+in (record! :c)
+module d
+in (ns d {:sexp-lang/core false})\n
+in (record! :d)
+module a
+in (ns a {:sexp-lang/core false} (:require [c] [b]) (:require [d]))\n
+in (record! :a)
+load a
+value nil
+log :c
+log :b
+log :d
+log :a
+sources a c b d
+namespaces c b d a
+
+case load-diamond-once
+module d
+in (ns d {:sexp-lang/core false})\n
+in (record! :d)\n
+in (def x (list 1))
+module b
+in (ns b {:sexp-lang/core false} (:require [d]))\n
+in (record! :b)\n
+in (def x d/x)
+module c
+in (ns c {:sexp-lang/core false} (:require [d]))\n
+in (record! :c)\n
+in (def f (fn* [] d/x))
+module a
+in (ns a {:sexp-lang/core false} (:require [b] [c]))\n
+in (record! :a)\n
+in (def r [b/x (c/f)])
+load a
+run
+in a/r
+value [(1) (1)]
+log :d
+log :b
+log :c
+log :a
+sources a b d c
+namespaces d b c a
+
+case load-dependency-already-evaluated
+module c
+in (ns c {:sexp-lang/core false})\n
+in (record! :c)
+module b
+in (ns b {:sexp-lang/core false} (:require [c]))\n
+in (record! :b)
+module a
+in (ns a {:sexp-lang/core false} (:require [c] [b]))\n
+in (record! :a)
+load a
+value nil
+log :c
+log :b
+log :a
+sources a c b
+
+case load-core-first
+module sexp-lang.core
+in (ns sexp-lang.core {:sexp-lang/core false})\n
+in (record! :core)
+module b
+in (ns b)\n
+in (record! :b)
+module a
+in (ns a (:require [b]))\n
+in (record! :a)
+load a
+value nil
+log :core
+log :b
+log :a
+sources a sexp-lang.core b
+namespaces sexp-lang.core b a
+
+case load-sources-depth-first
+core
+module d
+in (ns d {:sexp-lang/core false})
+module c
+in (ns c (:require [d]))
+module e
+in (ns e {:sexp-lang/core false})
+module b
+in (ns b (:require [e] [c]))
+module a
+in (ns a (:require [b] [d]))
+load a
+value nil
+sources a sexp-lang.core b e c d
+namespaces sexp-lang.core e d c b a
+
+case load-implicit-core-is-read
+core
+module a
+in (ns a)
+load a
+value nil
+sources a sexp-lang.core
+namespaces sexp-lang.core a
+
+case load-core-is-not-read-when-refused
+core
+module b
+in (ns b {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (:require [b]))
+load a
+value nil
+sources a b
+namespaces b a
+
+case load-core-itself
+core
+load sexp-lang.core
+run
+in (sexp-lang.core/inc 1)
+value 2
+sources sexp-lang.core
+namespaces sexp-lang.core
+
+case load-twice
+module a
+in (ns a {:sexp-lang/core false})\n
+in (record! :a)
+load a
+load a
+value nil
+log :a
+sources a
+namespaces a
+
+case load-two-that-share
+module b
+in (ns b {:sexp-lang/core false})\n
+in (record! :b)\n
+in (def f (fn* [] 1))
+module a
+in (ns a {:sexp-lang/core false} (:require [b]))\n
+in (record! :a)\n
+in (def f b/f)
+module c
+in (ns c {:sexp-lang/core false} (:require [b]))\n
+in (record! :c)\n
+in (def r (= b/f b/f))
+load a
+load c
+run
+in c/r
+value true
+log :b
+log :a
+log :c
+sources a b c
+namespaces b a c
+
+case load-a-dependency-later
+module b
+in (ns b {:sexp-lang/core false})\n
+in (record! :b)
+module a
+in (ns a {:sexp-lang/core false} (:require [b]))\n
+in (record! :a)
+load a
+load b
+value nil
+log :b
+log :a
+sources a b
+
+case load-between-root-forms
+module a
+in (ns a {:sexp-lang/core false})\n
+in (def x 1)
+module b
+in (ns b {:sexp-lang/core false} (:require [a]))\n
+in (def x [a/x])
+load a
+run
+in (def y a/x)
+load b
+run
+in [y b/x]
+value [1 [1]]
+
+case load-forms-one-at-a-time
+module a
+in (ns a {:sexp-lang/core false})\n
+in (def ^:macro m (fn* [x] [x x]))\n
+in (do (def y 1) (record! (m y)))\n
+in (record! (m 2))
+load a
+value nil
+log [1 1]
+log [2 2]
+
+# Refused before evaluation (criterion 10): nothing of any module ran.
+
+case missing-host-request
+missing a no file for it
+load a
+load-refused - namespace a cannot be found: no file for it
+sources
+namespaces
+
+case missing-required
+missing b no file for it
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as b]))\n
+in (record! :a)
+load a
+load-refused a:1:41 namespace b cannot be found: no file for it
+sources a
+namespaces
+
+case missing-after-another
+missing c gone: see the notes
+module b
+in (ns b {:sexp-lang/core false})\n
+in (record! :b)
+module a
+in (ns a {:sexp-lang/core false}\n
+in   (:require [b :as b]\n
+in             [c :refer [x]]))\n
+in (record! :a)
+load a
+load-refused a:3:13 namespace c cannot be found: gone: see the notes
+sources a b
+namespaces
+
+case missing-in-a-dependency
+missing c no file for it
+module b
+in (ns b {:sexp-lang/core false} (:require [c]))\n
+in (record! :b)
+module a
+in (ns a {:sexp-lang/core false} (:require [b]))\n
+in (record! :a)
+load a
+load-refused b:1:41 namespace c cannot be found: no file for it
+sources a b
+
+case missing-after-a-first-load
+missing c no file for it
+module b
+in (ns b {:sexp-lang/core false})\n
+in (record! :b)
+module a
+in (ns a {:sexp-lang/core false} (:require [b] [c]))\n
+in (record! :a)
+load b
+load a
+load-refused a:1:45 namespace c cannot be found: no file for it
+log :b
+sources b a
+namespaces b
+
+case missing-native-namespace
+missing test.host not a module
+module b
+in (ns b {:sexp-lang/core false})\n
+in (record! :b)
+module a
+in (ns a {:sexp-lang/core false} (:require [b] [test.host :as h]))\n
+in (record! :a)
+load a
+load-refused a:1:45 namespace test.host cannot be found: not a module
+sources a b
+
+case missing-implicit-core
+missing sexp-lang.core no library here
+module a
+in ; a comment\n
+in (ns a)\n
+in (record! :a)
+load a
+load-refused a:2:1 namespace sexp-lang.core cannot be found: no library here
+sources a
+
+case missing-implicit-core-of-a-dependency
+missing sexp-lang.core no library here
+module b
+in (ns b {:sexp-lang/core false})\n
+in (record! :b)
+module c
+in (ns c (:require [b]))\n
+in (record! :c)
+load b
+load c
+load-refused c:1:1 namespace sexp-lang.core cannot be found: no library here
+log :b
+sources b c
+
+case cyclic-two
+module b
+in (ns b {:sexp-lang/core false} (:require [a]))\n
+in (record! :b)
+module a
+in (ns a {:sexp-lang/core false} (:require [b]))\n
+in (record! :a)
+load a
+load-refused b:1:41 cyclic require: a -> b -> a
+sources a b
+namespaces
+
+case cyclic-three
+module c
+in (ns c {:sexp-lang/core false} (:require [a :as a]))\n
+in (record! :c)
+module b
+in (ns b {:sexp-lang/core false} (:require [c]))\n
+in (record! :b)
+module a
+in (ns a {:sexp-lang/core false} (:require [b]))\n
+in (record! :a)
+load a
+load-refused c:1:41 cyclic require: a -> b -> c -> a
+sources a b c
+
+case cyclic-below-the-request
+module c
+in (ns c {:sexp-lang/core false} (:require [b]))\n
+in (record! :c)
+module b
+in (ns b {:sexp-lang/core false} (:require [c]))\n
+in (record! :b)
+module a
+in (ns a {:sexp-lang/core false} (:require [b]))\n
+in (record! :a)
+load a
+load-refused c:1:41 cyclic require: b -> c -> b
+sources a b c
+
+case cyclic-with-itself
+module a
+in (ns a {:sexp-lang/core false} (:require [a :as self]))\n
+in (record! :a)
+load a
+load-refused a:1:41 cyclic require: a -> a
+sources a
+
+case hidden-required
+hidden b from a only for its friends
+module b
+in (ns b {:sexp-lang/core false})\n
+in (record! :b)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as b]))\n
+in (record! :a)
+load a
+load-refused a:1:41 namespace b cannot be required from a: only for its friends
+sources a b
+namespaces
+
+case hidden-from-a-dependency
+hidden c from b only for its friends
+module c
+in (ns c {:sexp-lang/core false})\n
+in (record! :c)
+module b
+in (ns b {:sexp-lang/core false} (:require [c]))\n
+in (record! :b)
+module a
+in (ns a {:sexp-lang/core false} (:require [b]))\n
+in (record! :a)
+load a
+load-refused b:1:41 namespace c cannot be required from b: only for its friends
+sources a b c
+
+case hidden-from-another
+hidden c from a only for its friends
+module c
+in (ns c {:sexp-lang/core false})\n
+in (def x 1)
+module b
+in (ns b {:sexp-lang/core false} (:require [c]))\n
+in (def x [c/x])
+module a
+in (ns a {:sexp-lang/core false} (:require [b]))\n
+in (def x [b/x])
+load a
+run
+in a/x
+value [[1]]
+
+case hidden-is-not-asked-for-the-host-request
+hidden a from a nobody
+hidden a from test.user nobody
+module a
+in (ns a {:sexp-lang/core false})\n
+in (def x 1)
+load a
+run
+in a/x
+value 1
+
+case hidden-is-not-asked-for-implicit-core
+core
+hidden sexp-lang.core from a nobody
+module a
+in (ns a)\n
+in (def x (inc 1))
+load a
+run
+in a/x
+value 2
+
+# A reader refusal in the ns form comes before evaluation; a later one when its form is reached.
+
+case reader-refusal-in-the-ns-form
+module b
+in (ns b {:sexp-lang/core false} (:require #"re"))\n
+in (record! :b)
+module c
+in (ns c {:sexp-lang/core false})\n
+in (record! :c)
+module a
+in (ns a {:sexp-lang/core false} (:require [c] [b]))\n
+in (record! :a)
+load a
+reader b:1:41 regular expressions are not supported
+
+case reader-refusal-in-the-ns-form-of-the-request
+module a
+in (ns a {:sexp-lang/core false}
+load a
+reader a:1:1 unexpected end of input: unclosed ( opened here
+sources a
+
+case reader-refusal-later
+module b
+in (ns b {:sexp-lang/core false})\n
+in (record! :b)\n
+in (def x @y)
+module a
+in (ns a {:sexp-lang/core false} (:require [b]))\n
+in (record! :a)
+load a
+reader b:3:8 deref (@) is not supported: there are no mutable references
+log :b
+sources a b
+namespaces b
+
+# A failed load stops there. What was defined before stays visible.
+
+case failure-in-a-dependency
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x 1)\n
+in (def y (/ 1 0))\n
+in (def z 1)\n
+in (record! :b)
+module a
+in (ns a {:sexp-lang/core false} (:require [b]))\n
+in (record! :a)
+load a
+error :arithmetic division by zero
+at b:3:8
+trace /@b:3:8
+sources a b
+namespaces b
+
+case failure-after-a-dependency
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x (record! 1))
+module a
+in (ns a {:sexp-lang/core false} (:require [b]))\n
+in (def y (record! 2))\n
+in nope\n
+in (record! 3)
+load a
+refused a:3:1 unresolved symbol: nope
+log 1
+log 2
+namespaces b a
+defs b x
+defs a y
+
+case definitions-of-a-module
+module a
+in (ns a {:sexp-lang/core false})\n
+in (def x 1)\n
+in (def later)\n
+in (def ^:macro m (fn* [] 1))\n
+in (def ^{:private true :doc "d"} p 2)\n
+in (def later 3)\n
+in (def never)
+load a
+value nil
+defs a x later m:macro p:private never:declared
+defs test.user

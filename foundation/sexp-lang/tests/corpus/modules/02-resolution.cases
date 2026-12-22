@@ -1,0 +1,894 @@
+# Resolution of symbols in a module (§2).
+# Format, natives and the small core: README.md.
+# 1: a local wins, whatever the name.
+
+case resolve-local-first
+core
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x :b)
+module a
+in (ns a (:require [b :refer [x]]))\n
+in (def own :own)\n
+in (def r (let* [x 1 inc 2 + 3 own 4] [x inc + own]))\n
+in (def f (fn* [x inc +] [x inc +]))\n
+in (def after [x own (inc 1) (+ 1 2)])
+load a
+run
+in [a/r (a/f 5 6 7) a/after]
+value [[1 2 3 4] [5 6 7] [:b :own 2 3]]
+
+# 2: unqualified names.
+
+case resolve-unqualified
+core
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x :b)
+module a
+in (ns a (:require [b :refer [x]]))\n
+in (def own :own)\n
+in (def r [own x (inc 1) (+ 1 1)])
+load a
+run
+in a/r
+value [:own :b 2 2]
+
+case refer-a-core-name
+core
+module b
+in (ns b {:sexp-lang/core false})\n
+in (record! :b)\n
+in (def inc (fn* [x] [:b x]))
+module a
+in (ns a (:require [b :as b :refer [inc]]))\n
+in (record! :a)
+load a
+refused a:1:34 inc is already referred from sexp-lang.core in this namespace
+log :b
+
+case refer-a-kernel-name
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :as h :refer [list]]))\n
+in (record! :a)
+load a
+refused a:1:66 list is already referred from sexp-lang.kernel in this namespace
+
+case use-a-kernel-or-core-name-of-another-by-its-alias
+core
+native test.host
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def inc (fn* [x] [:b x]))
+module a
+in (ns a (:require [b :as b] [test.host :as h]))\n
+in (def r [(b/inc 1) (inc 1) (h/list 1) (list 1)])
+load a
+run
+in a/r
+value [[:b 1] 2 [1] (1)]
+
+# A name is referred when the module starts, after the modules it requires (A4, B15).
+
+case refer-an-undefined-name
+module b
+in (ns b {:sexp-lang/core false})\n
+in (record! :b)\n
+in (def x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer [x y]]))\n
+in (record! :a)
+load a
+refused a:1:54 b does not define y
+log :b
+
+case refer-a-name-that-the-module-refers-itself
+module c
+in (ns c {:sexp-lang/core false})\n
+in (def x 1)
+module b
+in (ns b {:sexp-lang/core false} (:require [c :refer [x]]))
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer [x]]))
+load a
+refused a:1:52 b does not define x
+
+case refer-an-undefined-native
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :refer [double nope]]))\n
+in (record! :a)
+load a
+refused a:1:67 test.host does not define nope
+
+case refer-a-private-name
+module b
+in (ns b {:sexp-lang/core false})\n
+in (record! :b)\n
+in (def ^:private x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer [x]]))\n
+in (record! :a)
+load a
+refused a:1:52 x is private to b
+log :b
+
+case resolve-core-macro
+core
+module a
+in (ns a)\n
+in (def r [(when1 true 1 2) (when1 nil 1)])
+load a
+run
+in a/r
+value [2 nil]
+
+case resolve-core-is-absent-when-refused
+core
+module a
+in (ns a {:sexp-lang/core false})\n
+in (record! 1)\n
+in (def r (inc 1))
+load a
+refused a:3:9 unresolved symbol: inc
+log 1
+
+case require-a-module-with-core-without-core
+core
+module b
+in (ns b)\n
+in (record! :b)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as b]))\n
+in (record! :a)
+load a
+load-refused a:1:41 a states {:sexp-lang/core false} but requires b, which uses sexp-lang.core
+namespaces
+
+case require-a-module-with-core-through-another-without-core
+core
+module c
+in (ns c)\n
+in (record! :c)
+module b
+in (ns b {:sexp-lang/core false} (:require [c]))\n
+in (record! :b)
+module a
+in (ns a {:sexp-lang/core false} (:require [b]))\n
+in (record! :a)
+load a
+load-refused b:1:41 b states {:sexp-lang/core false} but requires c, which uses sexp-lang.core
+
+case require-a-module-without-core-with-core
+core
+module c
+in (ns c {:sexp-lang/core false})\n
+in (def inc (fn* [x] [:c x]))
+module b
+in (ns b {:sexp-lang/core false} (:require [c :as c]))\n
+in (def x (c/inc 1))
+module a
+in (ns a (:require [b :as b]))\n
+in (def r [b/x (inc 1)])
+load a
+run
+in a/r
+value [[:c 1] 2]
+
+case resolve-core-qualified-without-core
+core
+module b
+in (ns b)\n
+in (def x (inc 1))
+module a
+in (ns a {:sexp-lang/core false})\n
+in (def r sexp-lang.core/inc)
+load b
+load a
+refused a:2:8 unresolved symbol: sexp-lang.core/inc
+
+case resolve-difference
+module a
+in (ns a {:sexp-lang/core false})\n
+in (atom 1)
+load a
+refused a:2:2 atom is not supported: there are no mutable references
+
+case resolve-difference-that-core-defines
+module sexp-lang.core
+in (ns sexp-lang.core {:sexp-lang/core false})\n
+in (def atom (fn* [x] [:atom x]))
+module a
+in (ns a)\n
+in (def r (atom 1))
+load a
+run
+in a/r
+value [:atom 1]
+
+case resolve-required-is-not-referred
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as b]))\n
+in [b/x x]
+load a
+refused a:2:6 unresolved symbol: x
+
+case resolve-defined-later
+module a
+in (ns a {:sexp-lang/core false})\n
+in (def f (fn* [] later))\n
+in (def later 1)
+load a
+refused a:2:16 unresolved symbol: later
+
+# 3: qualified names: an alias, the module itself, or the full name of a namespace it reaches.
+
+case resolve-own-qualified
+module a
+in (ns a {:sexp-lang/core false})\n
+in (def x 1)\n
+in (def down (fn* [n] (if (= n 0) :done (a/down (- n 1)))))\n
+in (def r [a/x (down 2)])
+load a
+run
+in a/r
+value [1 :done]
+
+case resolve-kernel-and-core-qualified
+core
+module a
+in (ns a)\n
+in (def r (let* [+ 1 inc 2] [(sexp-lang.kernel/+ 1 2) (sexp-lang.core/inc 1)]))
+load a
+run
+in a/r
+value [3 2]
+
+case resolve-kernel-qualified-without-core
+module a
+in (ns a {:sexp-lang/core false})\n
+in (def r (sexp-lang.kernel/+ 1 2))
+load a
+run
+in a/r
+value 3
+
+case resolve-qualified-through-another
+module c
+in (ns c {:sexp-lang/core false})\n
+in (def x 1)
+module b
+in (ns b {:sexp-lang/core false} (:require [c :as c]))
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as b]))\n
+in (def r c/x)
+load a
+run
+in a/r
+value 1
+
+case resolve-qualified-through-two-others
+module d
+in (ns d {:sexp-lang/core false})\n
+in (def x 1)
+module c
+in (ns c {:sexp-lang/core false} (:require [d]))
+module b
+in (ns b {:sexp-lang/core false} (:require [c]))
+module a
+in (ns a {:sexp-lang/core false} (:require [b]))\n
+in (def r d/x)
+load a
+run
+in a/r
+value 1
+
+case resolve-qualified-is-never-a-local
+module lib.b
+in (ns lib.b {:sexp-lang/core false})\n
+in (def x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [lib.b :as b]))\n
+in (def r (let* [x 2 b 3] [x b/x lib.b/x b]))
+load a
+run
+in a/r
+value [2 1 1 3]
+
+case resolve-loaded-but-not-required
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x 1)
+module a
+in (ns a {:sexp-lang/core false})\n
+in (def r b/x)
+load b
+load a
+refused a:2:8 unresolved symbol: b/x
+
+case resolve-a-module-that-requires-it
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def r a/x)
+module a
+in (ns a {:sexp-lang/core false} (:require [b]))\n
+in (def x 1)
+load a
+refused b:2:8 unresolved symbol: a/x
+
+case resolve-unknown-namespace
+module a
+in (ns a {:sexp-lang/core false})\n
+in (def r nope/x)
+load a
+refused a:2:8 unresolved symbol: nope/x
+
+case resolve-undefined-in-a-required-module
+module lib.b
+in (ns lib.b {:sexp-lang/core false})\n
+in (def x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [lib.b :as b]))\n
+in [b/x b/nope]
+load a
+refused a:2:6 unresolved symbol: b/nope
+
+case resolve-undefined-in-itself
+module a
+in (ns a {:sexp-lang/core false})\n
+in a/nope
+load a
+refused a:2:1 unresolved symbol: a/nope
+
+case resolve-alias-belongs-to-its-module
+module lib.c
+in (ns lib.c {:sexp-lang/core false})\n
+in (def x 1)
+module b
+in (ns b {:sexp-lang/core false} (:require [lib.c :as c]))\n
+in (def y c/x)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as b]))\n
+in [b/y lib.c/x c/x]
+load a
+refused a:2:14 unresolved symbol: c/x
+
+case resolve-referred-is-not-exported
+module c
+in (ns c {:sexp-lang/core false})\n
+in (def x 1)
+module b
+in (ns b {:sexp-lang/core false} (:require [c :refer [x]]))\n
+in (def y x)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as b]))\n
+in [b/y b/x]
+load a
+refused a:2:6 unresolved symbol: b/x
+
+case resolve-referred-is-not-its-own
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer [x]]))\n
+in [x a/x]
+load a
+refused a:2:4 unresolved symbol: a/x
+
+case resolve-core-name-is-not-of-the-kernel
+core
+module a
+in (ns a)\n
+in sexp-lang.kernel/inc
+load a
+refused a:2:1 unresolved symbol: sexp-lang.kernel/inc
+
+case resolve-same-value-by-every-name
+module lib.b
+in (ns lib.b {:sexp-lang/core false})\n
+in (def f (fn* [] 1))
+module a
+in (ns a {:sexp-lang/core false} (:require [lib.b :as b :refer [f]]))\n
+in (def r [(= f b/f) (= f lib.b/f)])
+load a
+run
+in [a/r]
+value [[true true]]
+
+# The root namespace: no implicit name; the loaded namespaces under their full names.
+
+case root-has-no-kernel-name
+module a
+in (ns a {:sexp-lang/core false})
+load a
+run
+in (+ 1 2)
+refused root:1:2 unresolved symbol: +
+
+case root-has-no-core-name
+core
+module a
+in (ns a)
+load a
+run
+in (inc 1)
+refused root:1:2 unresolved symbol: inc
+
+case root-uses-the-native-namespaces-by-their-full-names
+native test.host
+run
+in [(sexp-lang.kernel/+ 1 2) (test.host/double 4)]
+value [3 8]
+
+case root-uses-core-by-its-full-name
+core
+module a
+in (ns a)
+load a
+run
+in [(sexp-lang.core/inc 1) (sexp-lang.core/when1 true 5)]
+value [2 5]
+
+case root-does-not-see-core-before-it-is-loaded
+core
+module a
+in (ns a {:sexp-lang/core false})
+load a
+run
+in sexp-lang.core/inc
+refused root:1:1 unresolved symbol: sexp-lang.core/inc
+
+case root-undefined-native-name
+native test.host
+run
+in test.host/nope
+refused root:1:1 unresolved symbol: test.host/nope
+
+case root-expands-a-macro-that-uses-the-kernel
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def ^:macro m (fn* [x] `(+ ~x 1)))
+load b
+run
+in (b/m 1)
+value 2
+expansion (sexp-lang.kernel/+ 1 1)
+
+case root-may-define-any-name
+core
+module a
+in (ns a)\n
+in (def x (inc 1))
+load a
+run
+in (def inc a/x)\n
+in (def + [inc])\n
+in (def x :root)\n
+in [inc + x a/x test.user/x]
+value [2 [2] :root 2 :root]
+
+case root-uses-every-loaded-namespace
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as b]))\n
+in (def f (fn* [y] [b/x y]))
+load a
+run
+in [b/x (a/f 2)]
+value [1 [1 2]]
+
+case root-does-not-see-a-module-not-loaded
+module a
+in (ns a {:sexp-lang/core false})
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x 1)
+load a
+run
+in b/x
+refused root:1:1 unresolved symbol: b/x
+
+case root-is-not-seen-by-modules
+module a
+in (ns a {:sexp-lang/core false})\n
+in (def r test.user/x)
+run
+in (def x 1)
+load a
+refused a:2:8 unresolved symbol: test.user/x
+
+# Private names.
+
+case private-in-its-namespace
+module a
+in (ns a {:sexp-lang/core false})\n
+in (def ^:private secret 1)\n
+in (def ^:private ^:macro pm (fn* [x] `[secret ~x]))\n
+in (def ^{:private false} open 2)\n
+in (def r [secret a/secret (pm open)])
+load a
+run
+in [a/r a/open]
+value [[1 1 [1 2]] 2]
+defs a secret:private pm:macro:private open r
+
+case private-is-usable-through-a-public-function
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def ^:private secret 1)\n
+in (def reveal (fn* [] secret))
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as b]))\n
+in (def r (b/reveal))
+load a
+run
+in a/r
+value 1
+
+case private-false-is-public
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def ^{:private false} x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer [x]]))\n
+in (def r x)
+load a
+run
+in a/r
+value 1
+
+case private-by-the-full-name
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def ^:private x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [b]))\n
+in [b/x]
+load a
+refused a:2:2 x is private to b
+
+case private-by-an-alias
+module lib.b
+in (ns lib.b {:sexp-lang/core false})\n
+in (def ^:private x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [lib.b :as b]))\n
+in (def f (fn* [] b/x))
+load a
+refused a:2:16 x is private to lib.b
+
+case private-in-the-root-namespace
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def ^:private x 1)
+load b
+run
+in b/x
+refused root:1:1 x is private to b
+
+case private-macro
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def ^:private ^:macro m (fn* [] (record! 1)))
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as b]))\n
+in (b/m)
+load a
+refused a:2:2 m is private to b
+
+case private-in-an-expansion
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def ^:private helper (fn* [x] x))\n
+in (def ^:macro m (fn* [x] `(helper ~x)))\n
+in (def inside (m 1))
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer [m]]))\n
+in (m 1)
+load a
+refused b:3:27 helper is private to b
+trace ^m@a:2:1
+
+case private-core-name
+core
+module a
+in (ns a)\n
+in sexp-lang.core/core-secret
+load a
+refused a:2:1 core-secret is private to sexp-lang.core
+
+case private-core-name-is-not-implicit
+core
+module a
+in (ns a)\n
+in core-secret
+load a
+refused a:2:1 unresolved symbol: core-secret
+
+case private-flag-number
+module a
+in (ns a {:sexp-lang/core false})\n
+in (def ^{:private 1} x 1)
+load a
+refused a:2:20 malformed def: :private must be true or false
+
+case private-flag-nil-in-the-root-namespace
+run
+in (def ^{:private nil} x)
+refused root:1:22 malformed def: :private must be true or false
+
+case private-declared-then-public
+module a
+in (ns a {:sexp-lang/core false})\n
+in (def ^:private x)\n
+in (def x 1)
+load a
+refused a:3:6 x is declared and defined with different :private values
+
+case public-declared-then-private
+module a
+in (ns a {:sexp-lang/core false})\n
+in (def x)\n
+in (def ^:private x 1)
+load a
+refused a:3:16 x is declared and defined with different :private values
+
+case private-declared-then-private
+module a
+in (ns a {:sexp-lang/core false})\n
+in (def ^:private x)\n
+in (def ^:private x 1)\n
+in (def y)\n
+in (def ^{:private false} y 2)\n
+in (def ^{:private false} z)\n
+in (def z 3)
+load a
+value nil
+defs a x:private y z
+
+# A module cannot define what it refers, explicitly or implicitly.
+
+case define-a-referred-name
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer [x]]))\n
+in (record! 1)\n
+in (def x (record! 2))
+load a
+refused a:3:6 x is already referred from b in this namespace
+log 1
+
+case declare-a-referred-name
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer [x]]))\n
+in (def x)
+load a
+refused a:2:6 x is already referred from b in this namespace
+
+case define-a-referred-name-with-an-alias
+module lib.b
+in (ns lib.b {:sexp-lang/core false})\n
+in (def x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [lib.b :as b :refer [x]]))\n
+in (def ^:private x 2)
+load a
+refused a:2:16 x is already referred from lib.b in this namespace
+
+case define-a-kernel-name
+module a
+in (ns a {:sexp-lang/core false})\n
+in (def list 1)
+load a
+refused a:2:6 list is already referred from sexp-lang.kernel in this namespace
+
+case define-a-kernel-name-with-core
+core
+module a
+in (ns a)\n
+in (def + 1)
+load a
+refused a:2:6 + is already referred from sexp-lang.kernel in this namespace
+
+case define-a-core-name
+core
+module a
+in (ns a)\n
+in (def inc 1)
+load a
+refused a:2:6 inc is already referred from sexp-lang.core in this namespace
+
+case define-a-core-macro-name
+core
+module a
+in (ns a)\n
+in (def ^:macro when1 (fn* [x] x))
+load a
+refused a:2:14 when1 is already referred from sexp-lang.core in this namespace
+
+case define-a-core-name-without-core
+core
+module b
+in (ns b)\n
+in (def two (inc 1))
+module a
+in (ns a {:sexp-lang/core false})\n
+in (def inc (fn* [x] [x]))\n
+in (def r (inc 1))
+load b
+load a
+run
+in [a/r b/two]
+value [[1] 2]
+
+case define-a-private-core-name
+core
+module a
+in (ns a)\n
+in (def core-secret 1)\n
+in (def r [core-secret (core-reveal)])
+load a
+run
+in a/r
+value [1 :core-secret]
+
+case define-a-kernel-name-in-core
+module sexp-lang.core
+in (ns sexp-lang.core {:sexp-lang/core false})\n
+in (def + 1)
+load sexp-lang.core
+refused sexp-lang.core:2:6 + is already referred from sexp-lang.kernel in this namespace
+
+case define-a-native-name
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :refer [double]]))\n
+in (def double 1)
+load a
+refused a:2:6 double is already referred from test.host in this namespace
+
+case define-a-required-name-that-is-not-referred
+native test.host
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as b] [test.host :as h]))\n
+in (def x 2)\n
+in (def double 3)\n
+in (def r [x b/x double (h/double 4)])
+load a
+run
+in a/r
+value [2 1 3 8]
+
+case define-one-name-in-two-modules
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [b]))\n
+in (def x [b/x])
+load a
+run
+in [b/x a/x]
+value [1 [1]]
+
+case define-twice
+module a
+in (ns a {:sexp-lang/core false})\n
+in (def x 1)\n
+in (def x 2)
+load a
+refused a:3:6 x is already defined in this namespace
+
+# Syntax-quote qualifies a resolved name by the namespace that defines it.
+
+case template-qualifies-by-the-defining-namespace
+core
+module lib.b
+in (ns lib.b {:sexp-lang/core false})\n
+in (def x 1)
+module a
+in (ns a (:require [lib.b :as b :refer [x]]))\n
+in (def own 1)\n
+in (def r `[own x inc + when1 own#])
+load a
+run
+in a/r
+value [a/own lib.b/x sexp-lang.core/inc sexp-lang.kernel/+ sexp-lang.core/when1 a/own#1]
+
+case template-native-name
+native test.host
+module a
+in (ns a {:sexp-lang/core false} (:require [test.host :refer [double]]))\n
+in (def r `(double 1))
+load a
+run
+in a/r
+value (test.host/double 1)
+
+case template-qualified-names
+core
+native test.host
+module lib.b
+in (ns lib.b {:sexp-lang/core false})\n
+in (def x 1)
+module a
+in (ns a (:require [lib.b :as b] [test.host :as h]))\n
+in (def own 1)\n
+in (def r `[b/x lib.b/x a/own h/double test.host/double sexp-lang.kernel/+ sexp-lang.core/inc])
+load a
+run
+in a/r
+value [lib.b/x lib.b/x a/own test.host/double test.host/double sexp-lang.kernel/+ sexp-lang.core/inc]
+
+case template-alias-that-names-another-namespace
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x 1)
+module c
+in (ns c {:sexp-lang/core false})\n
+in (def x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as c] [c :as d]))\n
+in (def r `[c/x d/x])
+load a
+run
+in a/r
+value [b/x c/x]
+
+case template-qualified-in-the-root-namespace
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x 1)
+load b
+run
+in (def y 1)\n
+in `[b/x test.user/y y sexp-lang.kernel/+]
+value [b/x test.user/y test.user/y sexp-lang.kernel/+]
+
+case template-unknown-namespace
+module a
+in (ns a {:sexp-lang/core false})\n
+in `[nope/x]
+load a
+refused a:2:3 cannot resolve nope/x in syntax-quote
+
+case template-undefined-qualified-name
+module lib.b
+in (ns lib.b {:sexp-lang/core false})
+module a
+in (ns a {:sexp-lang/core false} (:require [lib.b :as b]))\n
+in `(b/nope 1)
+load a
+refused a:2:3 cannot resolve b/nope in syntax-quote
+
+case template-qualified-bare-symbol
+module a
+in (ns a {:sexp-lang/core false})\n
+in (def r `[~'nope/x])
+load a
+run
+in a/r
+value [nope/x]
+
+case template-core-name-without-core
+core
+module a
+in (ns a {:sexp-lang/core false})\n
+in `inc
+load a
+refused a:2:2 cannot resolve inc in syntax-quote: use inc# for a generated local, ~'inc for the bare symbol
