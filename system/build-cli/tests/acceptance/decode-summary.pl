@@ -1,0 +1,138 @@
+#!/usr/bin/env perl
+use strict;
+use warnings;
+
+# Read graph summary v1 records as specified in build-engine/docs/formats.md.
+# Keep each complete target entry as bytes, and its resolved edges separately.
+sub invalid {
+    my ($reader, $message) = @_;
+    die "$reader->{file}: offset $reader->{offset}: $message\n";
+}
+
+sub take {
+    my ($reader, $length) = @_;
+    my $offset = $reader->{offset};
+    $length <= length($reader->{bytes}) - $offset or invalid($reader, 'truncated record');
+    $reader->{offset} += $length;
+    return substr($reader->{bytes}, $offset, $length);
+}
+
+sub u8 { return unpack('C', take($_[0], 1)); }
+sub u32 { return unpack('V', take($_[0], 4)); }
+
+sub str {
+    my ($reader) = @_;
+    my $bytes = take($reader, u32($reader));
+    my $text = $bytes;
+    utf8::decode($text) && $text !~ /[^\x{0}-\x{d7ff}\x{e000}-\x{10ffff}]/
+        or invalid($reader, 'invalid UTF-8');
+    return $bytes;
+}
+
+sub list {
+    my ($reader, $read_item) = @_;
+    my $count = u32($reader);
+    my @items;
+    for (my $i = 0; $i < $count; ++$i) {
+        push @items, $read_item->($reader);
+    }
+    return @items;
+}
+
+sub decode_scalar {
+    my ($reader, $tag, $last_tag) = @_;
+    $tag >= 1 && $tag <= $last_tag or invalid($reader, "unknown scalar tag $tag");
+    str($reader);
+    return;
+}
+
+sub field {
+    my ($reader) = @_;
+    str($reader);
+    my $tag = u8($reader);
+    if ($tag == 4) {
+        list($reader, sub { decode_scalar($_[0], u8($_[0]), 3) });
+    } else {
+        decode_scalar($reader, $tag, 2);
+    }
+    return;
+}
+
+sub input {
+    my ($reader) = @_;
+    str($reader);
+    u8($reader) <= 1 or invalid($reader, 'invalid executable flag');
+    u8($reader) == 1 or invalid($reader, 'expected blob reference');
+    take($reader, 8); # u64 size
+    u8($reader) == 1 or invalid($reader, 'unknown reference algorithm');
+    take($reader, 32); # digest
+    return;
+}
+
+sub decode {
+    my ($file) = @_;
+    open my $in, '<:raw', $file or die "$file: $!\n";
+    my $bytes = do { local $/; <$in> } // '';
+    close $in or die "$file: $!\n";
+    my $reader = {file => $file, bytes => $bytes, offset => 0};
+    take($reader, 6) eq "HBLD\x06\x01" or invalid($reader, 'expected graph summary v1');
+
+    my %labels;
+    list($reader, sub {
+        my $project = str($reader);
+        str($reader); # product
+        for my $name (list($reader, \&str)) {
+            my $label = "$project:$name";
+            !exists $labels{$label} or invalid($reader, "duplicate project target $label");
+            $labels{$label} = 1;
+        }
+        return;
+    });
+
+    my %targets;
+    list($reader, sub {
+        my $start = $reader->{offset};
+        my $label = str($reader);
+        delete $labels{$label} or invalid($reader, "unexpected target entry $label");
+        str($reader); # implementation
+        str($reader); # rule
+        list($reader, \&field);
+        my @dependencies = list($reader, \&str);
+        list($reader, \&input);
+        $targets{$label} = {
+            bytes => substr($bytes, $start, $reader->{offset} - $start),
+            dependencies => \@dependencies,
+        };
+        return;
+    });
+    !keys %labels or invalid($reader, 'missing target entries');
+    $reader->{offset} == length($bytes) or invalid($reader, 'trailing bytes');
+    return \%targets;
+}
+
+@ARGV == 2 or die "usage: perl decode-summary.pl BASE_SUMMARY HEAD_SUMMARY\n";
+my ($base, $head) = map { decode($_) } @ARGV;
+my %labels = (%$base, %$head);
+my @changed = grep {
+    !exists $base->{$_} || !exists $head->{$_} || $base->{$_}{bytes} ne $head->{$_}{bytes}
+} sort keys %labels;
+print "changed $_\n" for @changed;
+
+# Close the set of byte changes over reverse edges from either summary.
+my %dependents;
+for my $summary ($base, $head) {
+    while (my ($label, $entry) = each %$summary) {
+        push @{$dependents{$_}}, $label for @{$entry->{dependencies}};
+    }
+}
+my %affected = map { $_ => 1 } @changed;
+my @pending = @changed;
+while (@pending) {
+    my $label = pop @pending;
+    for my $consumer (@{$dependents{$label} // []}) {
+        next if exists $affected{$consumer};
+        $affected{$consumer} = 1;
+        push @pending, $consumer;
+    }
+}
+print "affected $_\n" for sort keys %affected;

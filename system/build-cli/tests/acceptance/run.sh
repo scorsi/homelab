@@ -2461,7 +2461,112 @@ case_read_only_toolchains() {
     check 'Rust link executed with the root mounted read-only' verb cold executed content-addressed-store:test-tool compile
 }
 
-all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains'
+# ---------------------------------------------------------------- graph summaries
+summarize_workspace() {
+    summary_tag=$1 summary_workspace=$2
+    shift 2
+    engine "$summary_tag" summarize --config "$c/config" --workspace "$summary_workspace" \
+        --emit "$c/$summary_tag.summary" "$@"
+}
+
+summary_refusal() { # TAG WORKSPACE EXIT CODE
+    summarize_workspace "$1" "$2"
+    check "$1: exit status $3" status "$1" "$3"
+    check "$1: $4 error" error "$1" "$4"
+    check "$1: no summary emitted" test ! -e "$c/$1.summary"
+}
+
+case_summarize() {
+    start_without_store summarize crate-chain
+    package=$c/ws/foundation/crate-chain
+    mkdir "$package/extras"
+    printf '// original glob match\n' > "$package/extras/first.rs"
+    sed -i "s@#:srcs '(\"b.rs\")@#:srcs (list \"b.rs\" (glob \"extras/*.rs\"))@" "$package/build.sexp"
+    # Keep length and mode the same in the bytes-only edit below.
+    printf '\n// base\n' >> "$package/b.rs"
+    chmod 644 "$package/b.rs"
+    printf 'unreadable as a toolchain catalog\n' > "$c/ws/toolchains.sexp"
+
+    summarize_workspace base "$c/ws"
+    check 'build files summarize without a valid toolchain catalog' status base 0
+    cp -pR "$c/ws" "$c/second workspace"
+    summarize_workspace relocated "$c/second workspace"
+    check 'second workspace summarizes' status relocated 0
+    check 'summary bytes do not depend on workspace path' same "$c/base.summary" "$c/relocated.summary"
+
+    engine declarations evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/declarations.bundle"
+    check 'evaluate emits a declaration bundle' status declarations 0
+    printf 'not a build file\n' > "$c/second workspace/foundation/crate-chain/build.sexp"
+    summarize_workspace from-bundle "$c/second workspace" --declarations "$c/declarations.bundle"
+    check 'bundle summarizes without evaluating build files' status from-bundle 0
+    check 'summaries from declarations and from build files match' same "$c/base.summary" "$c/from-bundle.summary"
+
+    # b has direct consumers c and test, and app depends indirectly through c.
+    for edit in bytes executable glob declaration; do
+        head=$c/ws-$edit
+        cp -pR "$c/ws" "$head"
+        head_package=$head/foundation/crate-chain
+        changed=b
+        set -- app b c test
+        case "$edit" in
+            bytes) sed -i 's@// base@// head@' "$head_package/b.rs" ;;
+            executable) chmod u+x "$head_package/b.rs" ;;
+            glob) printf '// added glob match\n' > "$head_package/extras/second.rs" ;;
+            declaration)
+                sed -i '/^(rust-library "c"/,/^$/s/#:optimize "0"/#:optimize "1"/' \
+                    "$head_package/build.sexp"
+                changed=c
+                set -- app c
+                ;;
+        esac
+        summarize_workspace "$edit" "$head"
+        check "$edit: edited workspace summarizes" status "$edit" 0
+        if perl "$here/decode-summary.pl" "$c/base.summary" "$c/$edit.summary" > "$c/$edit.comparison"; then
+            pass "$edit: independently decode and compare summaries"
+        else
+            fail "$edit: independently decode and compare summaries"
+        fi
+        sed -n '/^changed /p' "$c/$edit.comparison" > "$c/$edit.changed"
+        sed -n '/^affected /p' "$c/$edit.comparison" > "$c/$edit.closure"
+        printf 'changed crate-chain:%s\n' "$changed" > "$c/$edit.expected-changed"
+        printf 'affected crate-chain:%s\n' "$@" > "$c/$edit.expected-closure"
+        check "$edit: only crate-chain:$changed has different entry bytes" \
+            same "$c/$edit.expected-changed" "$c/$edit.changed"
+        check "$edit: summary edges give the expected dependent closure" \
+            same "$c/$edit.expected-closure" "$c/$edit.closure"
+        engine "affected-$edit" affected --config "$c/config" --base "$c/ws" --head "$head"
+        check "$edit: workspace affected succeeds" status "affected-$edit" 0
+        check "$edit: dependent closure equals affected on the workspaces" \
+            same "$c/$edit.closure" "$c/affected-$edit.out"
+    done
+
+    printf 'existing data\n' > "$c/existing.expected"
+    cp "$c/existing.expected" "$c/existing.summary"
+    summarize_workspace existing "$c/ws"
+    check 'existing emit file: exit status 2' status existing 2
+    check 'existing emit file: usage error' error existing usage
+    check 'existing emit file is preserved' same "$c/existing.expected" "$c/existing.summary"
+
+    for invalid in unknown-dependency cycle missing-input; do
+        head=$c/ws-$invalid
+        cp -pR "$c/ws" "$head"
+        head_package=$head/foundation/crate-chain
+        case "$invalid" in
+            unknown-dependency) sed -i "s/#:links '()/#:links '(\":unknown\")/" "$head_package/build.sexp" ;;
+            cycle) sed -i "s/#:links '()/#:links '(\":b\")/" "$head_package/build.sexp" ;;
+            missing-input) mv "$head_package/b.rs" "$c/missing-input.rs" ;;
+        esac
+        summary_refusal "$invalid" "$head" 1 graph
+    done
+    for limit in time memory; do
+        config "$c/config" "$root/launcher-a" "omit-$limit"
+        summary_refusal "no-$limit" "$c/ws" 1 evaluation-limit-missing
+        check "no-$limit: diagnostic names the missing limits" \
+            grep -qxF 'error evaluation-limit-missing configuration requires both evaluation limits' "$c/no-$limit.err"
+    done
+}
+
+all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains summarize'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in
