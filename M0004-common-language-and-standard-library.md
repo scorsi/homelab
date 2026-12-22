@@ -263,6 +263,13 @@ yet, so no criterion is complete. Interface versions were dropped by the owner (
     `sexp-lang:values` and `sexp-lang:reader` as in step 1.
 - Specification settled for the steps: `foundation/sexp-lang/docs/language.md` and
   `foundation/sexp-lang/docs/kernel.md` at `2275ced`.
+- Review: a model of another vendor, which wrote neither the code nor the tests, reproduced
+  three gaps at `2275ced`. Two were fixed at `main` `9e0e51a` with cases at `b0610dc`
+  (`macroexpand` stopped on an expansion equal to its form; `:refer` accepted a name only
+  declared); the third was settled in the specification (a cyclic require is refused before
+  `visible` is asked). `reduce` also gained its two-argument form. From `git archive 6980674`, a
+  cold build exited 0 (42 executed): `sexp-lang:kernel` 2,525 cases, `sexp-lang:modules` 416,
+  `sexp-lang:eval` 1,782, no failure; the three other targets unchanged.
 
 ## Divergences
 
