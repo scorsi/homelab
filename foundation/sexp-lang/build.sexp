@@ -1,0 +1,23 @@
+(build-language 3)
+(project "sexp-lang" #:product "sexp-lang")
+
+(ocaml-library "library"
+  #:archive "sexp_lang"
+  #:stdlib-libraries '()
+  #:srcs (list (glob "src/*.ml") (glob "src/*.mli"))
+  #:c-stubs '()
+  #:c-flags '()
+  #:flags '()
+  #:links '())
+
+(ocaml-test "numbers"
+  #:executable 'internal
+  #:srcs '("tests/number_test.ml")
+  #:c-stubs '()
+  #:c-flags '()
+  #:flags '()
+  #:links '(":library")
+  #:stdlib-libraries '()
+  #:c-link-flags '()
+  #:wrap-symbols '()
+  #:run-srcs (list (glob "tests/corpus/numbers/*.tsv")))
