@@ -48,6 +48,8 @@ val schema_rule : schema -> string
 (** The names of the fields, in bytewise order. *)
 val schema_fields : schema -> string list
 
+(** Refuses an invalid or repeated name of a rule or field, and a rule named [glob] or [target]:
+    the native interface of build files has functions of these names. *)
 val registry : schema list -> (registry, string) result
 val rules : registry -> string list
 val validate :

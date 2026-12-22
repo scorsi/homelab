@@ -42,6 +42,10 @@ let schema ~rule required = {rule; required}
 let schema_rule (schema : schema) = schema.rule
 let schema_fields (schema : schema) =
   List.sort String.compare (List.map (fun (Field f) -> f.key) schema.required)
+
+(* The native interface of build files has these functions beside one for each rule. *)
+let reserved_rules = ["glob"; "target"]
+
 let registry schemas =
   let add kind key value map =
     if not (Lexical.name key) || Names.mem key map then
@@ -50,6 +54,8 @@ let registry schemas =
   in
   match checked (fun () ->
       List.fold_left (fun registry (schema : schema) ->
+          if List.mem schema.rule reserved_rules then
+            reject Invalid_name ("reserved rule name " ^ schema.rule ^ ": build.native has a function of that name");
           let fields = List.fold_left (fun fields (Field f as packed) ->
               add "field" f.key packed fields) Names.empty schema.required in
           add "rule" schema.rule fields registry) Names.empty schemas) with
