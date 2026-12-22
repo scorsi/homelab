@@ -1,0 +1,167 @@
+open Common
+module V = Sexp_value
+
+type candidate = {
+  namespace : string;
+  project : Build_index.project;
+  directories : string list;
+  file : string;
+}
+
+type answer =
+  | Module of Build_index.project * string * string  (* the file and its bytes *)
+  | Missing of string
+  | Too_long
+
+type t = {
+  index : Build_index.t;
+  before_look : string -> unit;
+  answers : (string, answer) Hashtbl.t;
+  mutable looked : candidate list;  (* the latest first *)
+}
+
+let create ~before_look index = {index; before_look; answers = Hashtbl.create 64; looked = []}
+let candidates modules = List.rev modules.looked
+
+(* What a project has at the place of a candidate. *)
+type state = Held | Absent | Not_a_directory of string | Not_a_file of string | Failed of string
+
+let look modules candidate =
+  let kind file : (Unix.file_kind option, string) result =
+    modules.before_look file;
+    match Unix.lstat file with
+    | st -> Ok (Some st.st_kind)
+    | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Ok None
+    | exception Unix.Unix_error (code, _, _) -> Error (file ^ ": " ^ Unix.error_message code) in
+  let rec go = function
+    | dir :: rest ->
+        (match kind dir with
+         | Ok (Some Unix.S_DIR) -> go rest
+         | Ok (Some _) -> Not_a_directory dir
+         | Ok None -> Absent
+         | Error message -> Failed message)
+    | [] ->
+        match kind candidate.file with
+        | Ok (Some Unix.S_REG) -> Held
+        | Ok (Some _) -> Not_a_file candidate.file
+        | Ok None -> Absent
+        | Error message -> Failed message in
+  go candidate.directories
+
+let candidate namespace parts (project : Build_index.project) =
+  let rec split dir directories = function
+    | [] | [_] as last -> List.rev directories, dir / String.concat "" last ^ ".sexp"
+    | part :: rest -> let dir = dir / part in split dir (dir :: directories) rest in
+  let modules = project.directory / "modules" in
+  let directories, file = split modules [modules] parts in
+  {namespace; project; directories; file}
+
+let search modules namespace =
+  match String.split_on_char '.' namespace with
+  | [] | [_] -> Missing "a namespace is PRODUCT.NAME"
+  | product :: parts ->
+      match Build_index.of_product modules.index product with
+      | [] -> Missing ("no project of product " ^ product)
+      | projects ->
+          let candidates = List.map (candidate namespace parts) projects in
+          modules.looked <- List.rev_append candidates modules.looked;
+          let states = List.map (fun candidate -> candidate, look modules candidate) candidates in
+          let refused = List.find_map (function
+              | _, Not_a_directory file -> Some (file ^ " is not a directory")
+              | _, Not_a_file file -> Some (file ^ " is not a regular file")
+              | _ -> None) states in
+          let failed = List.find_map (function _, Failed message -> Some message | _ -> None) states in
+          let holders = List.filter (fun (_, state) -> state = Held) states in
+          let relative = "modules/" ^ String.concat "/" parts ^ ".sexp" in
+          match refused, holders, failed with
+          | Some reason, _, _ -> Missing reason
+          | None, (p, _) :: (q, _) :: _, _ ->
+              Missing (Printf.sprintf "%s is in projects %s and %s of product %s"
+                         relative p.project.name q.project.name product)
+          (* A project that cannot be looked at may hold the file. *)
+          | None, _, Some message -> Missing message
+          | None, [], None -> Missing (Printf.sprintf "no project of product %s has %s" product relative)
+          | None, [{project; file; _}, _], None ->
+              match Build_index.read_file (Build_index.limits modules.index) file with
+              | Ok bytes -> Module (project, file, bytes)
+              | Error Too_long -> Too_long
+              | Error (System message) -> Missing (file ^ ": " ^ message)
+
+let answer modules namespace =
+  match Hashtbl.find_opt modules.answers namespace with
+  | Some answer -> answer
+  | None ->
+      let answer = search modules namespace in
+      Hashtbl.add modules.answers namespace answer;
+      answer
+
+(* Visibility *)
+
+let key name = V.Keyword {V.namespace = None; name}
+
+let exports budget (project : Build_index.project) =
+  List.fold_left (fun map (name, value) -> V.Map.add budget (key name) (V.String value) map) V.Map.empty
+    ["project", project.name; "product", project.product;
+     "layer", Build_index.layer_name project.layer]
+
+type owner = { name : string; product : string; layer : Graph.layer }
+
+let owner budget (info : Sexp_eval.module_info) =
+  let field name = match V.Map.find budget (key name) info.exports with
+    | Some (V.String value) -> value
+    | _ -> invalid_arg "Build_resolver.visible: exports of another resolver" in
+  let layer = match Graph.layer (field "layer") with
+    | Some layer -> layer
+    | None -> invalid_arg "Build_resolver.visible: exports of another resolver" in
+  {name = field "project"; product = field "product"; layer}
+
+type export = Private | Product | Public | Invalid
+
+let visible budget ~(requirer : Sexp_eval.module_info) ~(required : Sexp_eval.module_info) =
+  let refuse fmt = Printf.ksprintf Result.error fmt in
+  let p = owner budget required and q = owner budget requirer in
+  let export = match V.Map.find budget (key "export") required.attributes with
+    | None -> Private
+    | Some (V.Keyword {namespace = None; name = "product"}) -> Product
+    | Some (V.Keyword {namespace = None; name = "public"}) -> Public
+    | Some _ -> Invalid in
+  let own = p.name = q.name in
+  if export = Invalid then
+    refuse "%s states an :export that is neither :product nor :public" required.name
+  (* A declaration file is part of system wherever it lies (HOMELAB-ADR-0010). *)
+  else if p.layer > max Graph.System q.layer then
+    refuse "%s is in layer %s, above what project %s in %s may require" required.name
+      (Build_index.layer_name p.layer) q.name (Build_index.layer_name q.layer)
+  else if not own && export = Private then
+    refuse "%s is private to project %s" required.name p.name
+  else if not own && export = Product && p.product <> q.product then
+    refuse "%s has product visibility (%s, not %s)" required.name p.product q.product
+  else Ok ()
+
+(* Evaluations *)
+
+type evaluation = {
+  modules : t;
+  budget : Sexp_budget.t;
+  project : Build_index.project;
+  mutable found : (string * Sexp_eval.found) list;  (* the latest first *)
+}
+
+let evaluation modules budget project = {modules; budget; project; found = []}
+let found evaluation = List.rev evaluation.found
+
+let find evaluation namespace =
+  let serve (project : Build_index.project) source bytes =
+    let found = {Sexp_eval.source; bytes; exports = exports evaluation.budget project} in
+    if not (List.mem_assoc namespace evaluation.found) then
+      evaluation.found <- (namespace, found) :: evaluation.found;
+    Ok found in
+  if namespace = "build" then
+    serve evaluation.project evaluation.project.source evaluation.project.bytes
+  else match answer evaluation.modules namespace with
+    | Module (project, file, bytes) -> serve project file bytes
+    | Missing reason -> Error reason
+    | Too_long -> raise (Sexp_budget.Exhausted Memory)
+
+let resolver evaluation =
+  {Sexp_eval.find = find evaluation; visible = visible evaluation.budget}

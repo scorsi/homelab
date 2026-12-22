@@ -64,7 +64,7 @@ EOF
         artifact.mli artifact.ml c_abi.ml formats.ml platform.ml platform_stubs.o store.mli store.ml store_stubs.o \
         action.mli action.ml rule.mli rule.ml files_rules.mli files_rules.ml rust_rules.mli rust_rules.ml \
         config.ml toolchain_catalog.ml discovery.ml glob.ml inputs.ml \
-        graph.ml summary.mli summary.ml build_index.mli build_index.ml \
+        graph.ml summary.mli summary.ml build_index.mli build_index.ml build_resolver.mli build_resolver.ml \
         index.mli index.ml watch.ml toolchain.ml build_paths.ml scratch.ml execution.mli execution.ml \
         c_rules.mli c_rules.ml ocaml_rules.mli ocaml_rules.ml \
         "$store_lib" -cclib -lunwind -cclib -lutil -cclib -lrt \
