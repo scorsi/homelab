@@ -357,7 +357,11 @@ nothing.
 - A definition without the mark declares nothing, whatever its value: a target value bound by a
   plain `def`, named or not, is only a value. A named one may be referenced: it stands for the
   target that `deftarget` declared.
-- Marked definitions of other namespaces are not read: a library declares nothing.
+- The mark and the value are what is read, not the macro that wrote them: the definition
+  `(def ^{:build/target true} x (build.native/target "x" …))` written by hand declares the same
+  target as `(deftarget x …)`, and is checked as it is.
+- Only the namespace `build` is collected. Marked definitions of other namespaces are not read:
+  a library declares nothing.
 - A reference by value is valid when a marked definition of `build` binds, under the referenced
   value's name, a value `=` to it.
 
