@@ -40,7 +40,10 @@ val evaluation : t -> Sexp_budget.t -> Build_index.project -> evaluation
     [find "PRODUCT.a.b"] the file [modules/a/b.sexp] of the one project of the
     product that holds it, or the reason of the reference. A module longer than
     the memory limit raises [Sexp_budget.Exhausted Memory], which ends the
-    evaluation. The exports of what it finds are
+    evaluation. The paths of the candidates of a namespace are asked of the
+    budget before they are built, the first time the namespace is looked for:
+    a namespace of more names than the memory limit leaves room for raises it
+    too, and nothing is kept. The exports of what it finds are
     [{:project NAME, :product NAME, :layer NAME}], strings, the project that
     owns the namespace.
 

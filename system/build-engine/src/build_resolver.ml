@@ -56,13 +56,24 @@ let candidate namespace parts (project : Build_index.project) =
   let directories, file = split modules [modules] parts in
   {namespace; project; directories; file}
 
-let search modules namespace =
+let search modules budget namespace =
+  let length = float_of_int (String.length namespace) in
+  (* A name of no character takes 40 bytes once the namespace is split: a string and a cell. *)
+  Sexp_budget.reserve budget (40. *. length);
   match String.split_on_char '.' namespace with
   | [] | [_] -> Missing "a namespace is PRODUCT.NAME"
   | product :: parts ->
       match Build_index.of_product modules.index product with
       | [] -> Missing ("no project of product " ^ product)
       | projects ->
+          (* A candidate holds the path of each directory down to its file: as many paths as the
+             namespace has names, each no longer than the directory and the namespace, with its
+             header and its cell. The budget is asked before they are built, and kept. *)
+          let paths = float_of_int (List.length parts) in
+          Sexp_budget.reserve budget
+            (List.fold_left (fun bytes (project : Build_index.project) ->
+                 bytes +. paths *. (float_of_int (String.length project.directory) +. length +. 64.))
+                0. projects);
           let candidates = List.map (candidate namespace parts) projects in
           modules.looked <- List.rev_append candidates modules.looked;
           let states = List.map (fun candidate -> candidate, look modules candidate) candidates in
@@ -87,11 +98,11 @@ let search modules namespace =
               | Error Too_long -> Too_long
               | Error (System message) -> Missing (file ^ ": " ^ message)
 
-let answer modules namespace =
+let answer modules budget namespace =
   match Hashtbl.find_opt modules.answers namespace with
   | Some answer -> answer
   | None ->
-      let answer = search modules namespace in
+      let answer = search modules budget namespace in
       Hashtbl.add modules.answers namespace answer;
       answer
 
@@ -158,7 +169,7 @@ let find evaluation namespace =
     Ok found in
   if namespace = "build" then
     serve evaluation.project evaluation.project.source evaluation.project.bytes
-  else match answer evaluation.modules namespace with
+  else match answer evaluation.modules evaluation.budget namespace with
     | Module (project, file, bytes) -> serve project file bytes
     | Missing reason -> Error reason
     | Too_long -> raise (Sexp_budget.Exhausted Memory)

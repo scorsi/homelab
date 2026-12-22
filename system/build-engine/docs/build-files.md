@@ -462,6 +462,10 @@ that applies:
 
 - A component that cannot be looked at is a file that cannot be read, `PATH` being the component.
   This case comes before `no project of product PRODUCT has …`: that project may hold the file.
+- The engine keeps, for each namespace looked for, the paths of its candidates: in each project
+  of the product, the file and every directory down to it. It asks the budget of the evaluation
+  for them before it builds them. A namespace of so many names that these paths exceed what the
+  memory limit leaves is a memory limit failure of that evaluation, and nothing is kept.
 - The toolchain catalog, a build file and any file outside a `modules/` directory are never
   modules: no namespace name maps to them.
 - A module file whose namespace is a native namespace of the engine, `modules/native.sexp` of a
