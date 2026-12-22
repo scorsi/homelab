@@ -595,3 +595,179 @@ identities](formats.md#toolchain-identity) are unchanged.
     offending form, or at the enclosing list when the form is a string or a number.
 - A build file cannot require the catalog: no namespace name maps to a file at the workspace
   root.
+
+## Converting from version 3
+
+A build file is converted form by form. The converted file declares the same project: its
+declaration set is byte for byte the one of the version 3 file.
+
+| Version 3 | Common language |
+|---|---|
+| `(build-language 3)` and `(project "P" #:product "Q")` | `(ns build {:project "P" :product "Q"} (:require …))` |
+| `(RULE "name" #:key value …)` | `(deftarget name (RULE {:key value …}))`, with `RULE` referred from its namespace |
+| `(export #:target ":name" #:visibility 'product)` | `^{:export :product}` on the name of that `deftarget`; `'public` is `:public` |
+| `#:key` | `:key` |
+| `'()`, `null`, `(list)` | `[]` |
+| `'("a" "b")`, `(list "a" "b")` | `["a" "b"]` |
+| `(glob "p")` | `(glob "p")`, with `glob` referred from `build.core` |
+| quoted symbol as a field value: `'c-header`, `'internal`, `'none` | keyword: `:c-header`, `:internal`, `:none` |
+| `":name"` in `#:links` | `name`, the target value |
+| `"project:name"` in `#:links` | `"project:name"`, unchanged, the build file's own project included |
+| `(define x value)` | `(def x value)` |
+| `(define (f a b) body)` | `(defn f [a b] body)` |
+| `(lambda (a) body)` | `(fn [a] body)` |
+| `let`, `let*`, `letrec` | `let`, which binds in order; a recursive function is a `defn` |
+| `(cond (t e) … (else e))` | `(cond t e … :else e)` |
+| `when`, `unless`, `begin` | `when`, `when-not`, `do` |
+| `and`, `or`, `not`, `if`, `map`, `filter`, `reverse`, `cons` | the same names |
+| `car`, `cdr`, `null?`, `pair?`, `length`, `append` | `first`, `rest`, `empty?`, `seq`, `count`, `concat` |
+| `(foldl f init l)` | `(reduce (fn [acc x] (f x acc)) init l)` |
+| `string-append`, `string=?`, `equal?` | `str`, `=`, `=` |
+| `symbol->string`, `number->string` | `name`, `str` |
+| `#t`, `#f` | `true`, `false` |
+| `;` comment, `#;` before a datum, `#\| \|#` | `;` comment, `#_` before a form, `;` on each line |
+
+What to watch:
+
+- **Order**: a name is used after its definition. A target comes after the targets that it
+  references by value, and a `def` after the targets it lists: the forms of a file may have to
+  be reordered. The declaration set does not depend on the order of the file.
+- **Labels**: `":name"` becomes the value, which the engine encodes as the label `:name`: the
+  bytes are those of version 3. A label that names the build file's own project in full
+  (`"vectors:stat"`) stays the string it was: `:stat` and `vectors:stat` are different bytes.
+- **Sequences**: the items of `:links`, `:flags` and the other sequences keep their written
+  order, the value that replaces `":name"` at the place of the string.
+- **Empty lists**: every field stays required. `[]` is the empty list; `nil` and a missing field
+  are refused.
+- **Atoms**: a quoted symbol is no longer an atom; a keyword is. A string is not a keyword.
+- **Exports**: the export moves to the `deftarget` of its target. The exports of the encoded
+  project are sorted by target, whatever the order of the file.
+- **Fields**: a field written twice is the reader's refusal
+  `duplicate key in a map literal: …`. Field order is free.
+- **Names**: a target takes its name from a symbol, so a name is never computed. A helper that
+  took the name as an argument returns the unnamed value, and each use gets its `deftarget`.
+- **Collisions**: a definition cannot take a name that the namespace refers. No target of the
+  repository, of its fixtures and of its tests has the name of a public definition of the kernel
+  or of `sexp-lang.core`, or of a special form. A target named as a referred rule function or as
+  `glob` needs that name required through an alias instead.
+- **Helpers**: a `define`d list becomes a vector; a vector of target values is defined after
+  them.
+
+The two examples are the build files of `main` at `e7c8dad`, converted. They are examples of the
+conversion, not the current files.
+
+`foundation/content-addressed-store/build.sexp`:
+
+```
+(ns build
+  {:project "content-addressed-store" :product "content-addressed-store"}
+  (:require [build.core :refer [deftarget glob]]
+            [build.files :refer [files]]
+            [build.rust :refer [rust-library rust-staticlib rust-binary rust-test]]
+            [build.c :refer [c-test]]))
+
+(deftarget ^{:export :public} header
+  (files
+    {:kind :c-header
+     :role "content_addressed_store"
+     :srcs ["include/hlab-cas.h"]}))
+
+(deftarget lib
+  (rust-library
+    {:edition "2024"
+     :features []
+     :cfgs []
+     :optimize "2"
+     :crate "content_addressed_store"
+     :flags ["-Cpanic=unwind"]
+     :root "src/lib.rs"
+     :srcs [(glob "src/*.rs")]
+     :links []}))
+
+(deftarget ^{:export :public} archive
+  (rust-staticlib
+    {:edition "2024"
+     :features []
+     :cfgs []
+     :optimize "2"
+     :crate "content_addressed_store"
+     :flags ["-Cpanic=unwind" "-Crelocation-model=pic"]
+     :root "src/lib.rs"
+     :srcs [(glob "src/*.rs")]
+     :links []}))
+
+(deftarget ^{:export :public} test-tool
+  (rust-binary
+    {:edition "2024"
+     :features []
+     :cfgs []
+     :optimize "2"
+     :crate "cas_test_tool"
+     :flags ["-Cpanic=abort"]
+     :root "tests/tool.rs"
+     :srcs ["tests/tool.rs"]
+     :links [lib]
+     :output "cas-test-tool"}))
+
+(deftarget test
+  (rust-test
+    {:edition "2024"
+     :features []
+     :cfgs []
+     :optimize "0"
+     :crate "content_addressed_store"
+     :flags []
+     :root "src/lib.rs"
+     :srcs [(glob "src/*.rs") "tests/unit.rs" "tests/canonical.rs" "tests/import.rs"
+            "tests/canonical.tsv" "tests/blake3-official.tsv"]
+     :run-srcs []
+     :links []}))
+
+(deftarget caller
+  (c-test
+    {:srcs ["tests/caller.c"]
+     :flags ["-O2" "-Wall" "-Wextra" "-Werror"]
+     :links [header archive]
+     :c-link-flags ["-lunwind" "-lutil" "-lrt" "-pthread" "-lm" "-ldl"]}))
+```
+
+`system/build-engine/build.sexp`:
+
+```
+(ns build
+  {:project "build-engine" :product "build"}
+  (:require [build.core :refer [deftarget glob]]
+            [build.ocaml :refer [ocaml-library ocaml-test]]))
+
+(def c-flags ["-O2" "-Wall" "-Wextra" "-Werror"])
+
+(deftarget ^{:export :product} library
+  (ocaml-library
+    {:archive "build_engine"
+     :c-stubs [(glob "src/*_stubs.c")]
+     :c-flags c-flags
+     :stdlib-libraries ["unix"]
+     :srcs [(glob "src/*.ml") (glob "src/*.mli")]
+     :flags []
+     :links ["build-lang:library" "content-addressed-store:header"]}))
+
+(deftarget boundary
+  (ocaml-test
+    {:executable :restorable
+     :srcs ["tests/boundary.ml"]
+     :c-stubs ["tests/ownership.c"]
+     :c-flags c-flags
+     :flags []
+     :links ["build-lang:library" library "build-rules-rust:library" "build-rules-ocaml:library"
+             "build-rules-c:library" "content-addressed-store:header"
+             "content-addressed-store:archive"]
+     :stdlib-libraries ["unix"]
+     :c-link-flags ["-lunwind" "-lutil" "-lrt" "-pthread" "-lm" "-ldl"]
+     :wrap-symbols ["hlab_cas_abi_version" "hlab_cas_store_create" "hlab_cas_store_open"
+                    "hlab_cas_store_close" "hlab_cas_hash_file" "hlab_cas_put_file"
+                    "hlab_cas_contains" "hlab_cas_materialize_blob" "hlab_cas_error_free"
+                    "hlab_cas_blake3"]
+     :run-srcs ["tests/fixtures/ocaml-discovery.sexp.in" "tests/vectors/config.in"
+                "tests/vectors/driver.sh" "tests/vectors/expected.tsv"
+                "tests/vectors/launcher.sh" (glob "tests/vectors/workspace/**")]}))
+```
