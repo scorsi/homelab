@@ -1,5 +1,13 @@
 module B = Sexp_budget
 module V = Sexp_value
+module Names = Map.Make (String)
+module Counts = Set.Make (Int)
+
+module Categories = Set.Make (struct
+  type t = V.name option
+
+  let compare = compare
+end)
 
 type refusal = { location : V.location; message : string; expansions : V.frame list }
 
@@ -49,7 +57,9 @@ type node =
   | Quasi of string array * pattern  (** the bases of its generated symbols, the template *)
 
 and call = { site : where; head : node; arguments : node array; tail : bool }
-and template = { named : string option; fixed : arity array; variadic : arity option }
+
+(* [fixed] is indexed by the number of parameters. *)
+and template = { named : string option; fixed : arity option array; variadic : arity option }
 
 (* Parameters take the slots from 0; [self] is the slot of the function's own name, or -1. *)
 and arity = { count : int; rest : bool; self : int; size : int; body : node }
@@ -112,13 +122,35 @@ let nested e f =
   | r -> B.leave e.budget; r
   | exception x -> B.leave e.budget; raise x
 
+(* Loops over lists whose length depends on the input: each step ticks. *)
+
+let length b l = List.fold_left (fun n _ -> B.tick b; n + 1) 0 l
+let in_order b f l = List.rev (List.fold_left (fun acc x -> B.tick b; f x :: acc) [] l)
+
+(* The images of the items by [f], a pair, as two lists. *)
+let in_order2 b f l =
+  let xs, ys =
+    List.fold_left
+      (fun (xs, ys) item -> B.tick b; let x, y = f item in x :: xs, y :: ys)
+      ([], []) l in
+  List.rev xs, List.rev ys
+
+(* [l] before [under], which is shared. A long copy is reserved: three words for each item. *)
+let prepend b l under =
+  match l with
+  | [] -> under
+  | _ ->
+    let n, reversed = List.fold_left (fun (n, acc) x -> B.tick b; n + 1, x :: acc) (0, []) l in
+    if n > 64 then B.reserve b (float_of_int (24 * n));
+    List.fold_left (fun acc x -> B.tick b; x :: acc) under reversed
+
 let text { V.namespace; name } =
   match namespace with Some namespace -> namespace ^ "/" ^ name | None -> name
 
 (* [BASE#N] in a namespace: what only [fresh] makes. *)
-let is_generated { V.namespace; name } =
+let is_generated b { V.namespace; name } =
   let n = String.length name in
-  let rec digits i = i = n || (name.[i] >= '0' && name.[i] <= '9' && digits (i + 1)) in
+  let rec digits i = B.tick b; i = n || (name.[i] >= '0' && name.[i] <= '9' && digits (i + 1)) in
   Option.is_some namespace
   && match String.rindex_opt name '#' with Some i -> i > 0 && i < n - 1 && digits (i + 1) | None -> false
 
@@ -128,12 +160,10 @@ let fresh e base =
 
 (* Evaluation *)
 
-(* What evaluating a form in tail position gives: a value, a jump to the enclosing [loop*] or
-   function arity whose slots were rebound, or a call left to the caller's caller to run, so
-   that a tail call uses neither the native stack nor the nesting depth. *)
+(* What evaluating a form in tail position gives: a value, or a call left to the caller's caller
+   to run, so that a tail call uses neither the native stack nor the nesting depth. *)
 type result =
   | Done of V.t
-  | Again
   | Enter of V.func * V.t array * arity * V.t array * where
   | Invoke of V.func * (t -> V.t list -> V.t) * V.t list * where
 
@@ -157,31 +187,42 @@ let type_name = function
 let called fn = match V.Function.name fn with Some name -> name | None -> "fn"
 
 (* The trace is only built when an error is raised: a call costs one entry of the stack. Each
-   entry is a [Call] frame, then the expansions its call form comes from. *)
-let rec frames stack =
-  let rec missing acc = function
-    | Entered ({ frames = []; _ } as entered) -> missing (entered :: acc) entered.under
-    | Entered { frames; _ } -> acc, frames
-    | Expanding (chain, under) -> acc, chain @ frames under
-    | Bottom -> acc, [] in
+   entry is a [Call] frame, then the expansions its call form comes from. A trace may be far
+   larger than the stack, since each call has its own copy of its expansions: building it is
+   charged to the budget. *)
+let frames b stack =
+  let rec missing acc stack =
+    B.tick b;
+    match stack with
+    | Bottom -> acc, []
+    | Entered { frames = _ :: _ as frames; _ } -> acc, frames
+    | Entered { under; _ } | Expanding (_, under) -> missing (stack :: acc) under in
   let entries, known = missing [] stack in
   List.fold_left
-    (fun under entered ->
-      let call = { V.kind = V.Call; label = called entered.fn; site = entered.from.at } in
-      entered.frames <- call :: (entered.from.chain @ under);
-      entered.frames)
+    (fun under entry ->
+      B.tick b;
+      match entry with
+      | Entered entered ->
+        let call = { V.kind = V.Call; label = called entered.fn; site = entered.from.at } in
+        entered.frames <- call :: prepend b entered.from.chain under;
+        entered.frames
+      | Expanding (chain, _) -> prepend b chain under
+      | Bottom -> under)
     known entries
 
-let trace e w = w.chain @ frames e.stack
+let trace e w = prepend e.budget w.chain (frames e.budget e.stack)
 
 (* The nearest form in progress: where an error that has no place of its own is located. *)
-let nearest trace = List.find_map (fun (frame : V.frame) -> frame.site) trace
+let rec nearest b = function
+  | [] -> None
+  | { V.site = Some _ as site; _ } :: _ -> site
+  | _ :: more -> B.tick b; nearest b more
 
 let fail e w category fmt =
   Printf.ksprintf
     (fun message ->
       let category = { V.namespace = None; name = category } and trace = trace e w in
-      let location = if Option.is_some w.at then w.at else nearest trace in
+      let location = if Option.is_some w.at then w.at else nearest e.budget trace in
       raise (Raised { V.message; data = V.Map.empty; category; location; trace; cause = None }))
     fmt
 
@@ -213,10 +254,9 @@ let set_of e w items =
   build V.Set.empty items
 
 let arity t n =
-  let rec go i =
-    if i < Array.length t.fixed then if t.fixed.(i).count = n then Some t.fixed.(i) else go (i + 1)
-    else match t.variadic with Some a when n >= a.count -> t.variadic | _ -> None in
-  go 0
+  match if n < Array.length t.fixed then t.fixed.(n) else None with
+  | Some _ as fixed -> fixed
+  | None -> match t.variadic with Some a when n >= a.count -> t.variadic | _ -> None
 
 (* Check that [f] can be called with the [n] values of [args], and bind them. *)
 let ready e w f n args =
@@ -242,9 +282,10 @@ let ready e w f n args =
 
 type ending = Returned of V.t | Failed of exn
 
-(* [exec] evaluates a form for its value; [step] evaluates a form in tail position. Every
-   native recursion of one into the other goes through [sub], which counts a nesting level,
-   or follows the nesting of the tree, which analysis counted. *)
+(* [exec] evaluates a form for its value; [step] evaluates a form in tail position. The native
+   stack that a level of depth may use is bounded, whatever the tree: every native recursion
+   goes through [sub], [nested] or [apply], which count a level, and [step] calls itself in
+   tail position only. *)
 let rec exec e fr env node =
   B.tick e.budget;
   match node with
@@ -255,7 +296,8 @@ let rec exec e fr env node =
     (match g.content with
      | Some v -> v
      | None -> fail e w "undefined" "%s is declared but not defined yet" g.symbol)
-  | If _ | Do _ | Let _ | Loop _ | Recur _ -> finish e (step e fr env node)
+  | If _ | Do _ | Let _ | Loop _ -> finish e (step e fr env node node)
+  | Recur _ -> invalid_arg "Sexp_eval: recur without a target"
   | Call c -> finish e (call e fr env c)
   | Fn (t, sources) ->
     let captured = Array.map (exec e fr env) sources in
@@ -293,14 +335,15 @@ let rec exec e fr env node =
     let names = if bases = [||] then [||] else Array.make (Array.length bases) None in
     build e fr env bases names pattern
 
-(* One level deeper. A leaf cannot fail: it needs no handler. *)
+(* One level deeper. A leaf needs no handler: its level is left before the tick, which may
+   raise a cancellation that evaluation goes on from. *)
 and sub e fr env node =
   let b = e.budget in
   B.enter b;
   match node with
-  | Const v -> B.tick b; B.leave b; v
-  | Local i -> B.tick b; B.leave b; fr.(i)
-  | Captured i -> B.tick b; B.leave b; env.(i)
+  | Const v -> B.leave b; B.tick b; v
+  | Local i -> B.leave b; B.tick b; fr.(i)
+  | Captured i -> B.leave b; B.tick b; env.(i)
   | _ ->
     match exec e fr env node with
     | v -> B.leave b; v
@@ -319,23 +362,26 @@ and call e fr env c =
   let args = values e fr env c.arguments in
   ready e c.site f (Array.length c.arguments) args
 
-and step e fr env node =
+(* [again] is the body of the nearest [loop*] or function arity, which [recur] runs again once
+   the slots are rebound. A [loop*] in tail position replaces the one around it: nothing can
+   come back to that one. *)
+and step e fr env again node =
   B.tick e.budget;
   match node with
-  | If (test, yes, no) -> step e fr env (if truthy (sub e fr env test) then yes else no)
+  | If (test, yes, no) -> step e fr env again (if truthy (sub e fr env test) then yes else no)
   | Do nodes ->
     let last = Array.length nodes - 1 in
     for i = 0 to last - 1 do
       ignore (sub e fr env nodes.(i))
     done;
-    step e fr env nodes.(last)
-  | Let (base, inits, body) -> bind e fr env base inits; step e fr env body
-  | Loop (base, inits, body) -> bind e fr env base inits; repeat e fr env body
-  | Recur (base, [| x |]) -> fr.(base) <- sub e fr env x; Again
+    step e fr env again nodes.(last)
+  | Let (base, inits, body) -> bind e fr env base inits; step e fr env again body
+  | Loop (base, inits, body) -> bind e fr env base inits; step e fr env body body
+  | Recur (base, [| x |]) -> fr.(base) <- sub e fr env x; step e fr env again again
   | Recur (base, args) ->
     (* Every argument is evaluated before any slot is rebound. *)
     List.iteri (fun i v -> fr.(base + i) <- v) (values e fr env args);
-    Again
+    step e fr env again again
   | Call c when c.tail -> call e fr env c
   | _ -> Done (exec e fr env node)
 
@@ -344,14 +390,9 @@ and bind e fr env base inits =
     fr.(base + i) <- sub e fr env inits.(i)
   done
 
-(* The body of a [loop*] or of a function arity, run again after each [recur]. *)
-and repeat e fr env body =
-  match step e fr env body with Again -> repeat e fr env body | r -> r
-
 and finish e r =
   match r with
   | Done v -> v
-  | Again -> invalid_arg "Sexp_eval: recur without a target"
   | Enter _ | Invoke _ ->
     let saved = e.stack in
     let v = bounce e saved r in
@@ -362,17 +403,16 @@ and finish e r =
 and bounce e saved r =
   match r with
   | Done v -> v
-  | Again -> invalid_arg "Sexp_eval: recur without a target"
   | Enter (fn, captured, a, frame, w) ->
     e.stack <- Entered { fn; from = w; under = saved; frames = [] };
-    bounce e saved (repeat e frame captured a.body)
+    bounce e saved (step e frame captured a.body a.body)
   | Invoke (fn, g, args, w) ->
     let stack = Entered { fn; from = w; under = saved; frames = [] } in
     e.stack <- stack;
     (try g e args with
      | Raised ({ V.location = None; trace = []; _ } as err) ->
-       let trace = frames stack in
-       raise (Raised { err with V.location = nearest trace; trace })
+       let trace = frames e.budget stack in
+       raise (Raised { err with V.location = nearest e.budget trace; trace })
      | V.Not_orderable x ->
        e.stack <- stack;
        fail e nowhere "not-orderable" "not orderable: %s" (Sexp_printer.to_string e.budget x)
@@ -400,12 +440,13 @@ and attempt e fr env body clauses finally =
         if i = Array.length clauses then Failed x
         else if catches clauses.(i) then begin
           fr.(clauses.(i).slot) <- V.Error err;
-          match sub e fr env clauses.(i).handler with
-          | v -> Returned v
-          | exception ((Raised _ | B.Cancelled) as x) -> Failed x
+          Returned (sub e fr env clauses.(i).handler)
         end
-        else find (i + 1) in
-      find 0 in
+        else begin
+          B.tick e.budget;
+          find (i + 1)
+        end in
+      (try find 0 with (Raised _ | B.Cancelled) as x -> Failed x) in
   match finally, ending with
   | None, Returned v -> v
   | None, Failed x -> raise x
@@ -417,8 +458,9 @@ and attempt e fr env body clauses finally =
      | _ -> ignore (sub e fr env f));
     raise x
 
-(* A new value from a template, in source order. [names] holds the generated symbols made so
-   far by this evaluation of the syntax-quote. *)
+(* A new value from a template, in source order; a collection and a metadata map each count one
+   level. [names] holds the generated symbols made so far by this evaluation of the
+   syntax-quote. *)
 and build e fr env bases names pattern =
   B.tick e.budget;
   match pattern with
@@ -436,29 +478,33 @@ and build e fr env bases names pattern =
         name in
     V.Symbol (name, annotation)
   | Items (kind, pieces, shell) ->
-    let b = e.budget in
-    let annotation = dress e fr env bases names shell in
-    let acc = ref [] in
-    let add x = B.tick b; acc := x :: !acc in
-    for i = 0 to Array.length pieces - 1 do
-      match pieces.(i) with
-      | One p -> add (build e fr env bases names p)
-      | Splice (w, node) ->
-        (match sub e fr env node with
-         | V.Nil -> ()
-         | V.List (l, _) -> List.iter add l
-         | V.Vector (v, _) -> V.Vector.fold b (fun () x -> add x) () v
-         | v -> fail e w "type" "unquote-splicing needs a list or a vector, not a %s" (type_name v))
-    done;
-    let items = List.rev !acc in
-    (match kind with
-     | As_list -> V.List (items, annotation)
-     | As_vector -> V.Vector (V.Vector.of_list b items, annotation)
-     | As_set -> V.Set (set_of e shell.spot items, { annotation with V.literal = Some items }))
+    nested e (fun () -> build_items e fr env bases names kind pieces shell)
   | Pairs (parts, shell) ->
-    let annotation = dress e fr env bases names shell in
-    let items = in_turn e fr env bases names parts in
-    V.Map (map_of e shell.spot items, { annotation with V.literal = Some items })
+    nested e (fun () ->
+      let annotation = dress e fr env bases names shell in
+      let items = in_turn e fr env bases names parts in
+      V.Map (map_of e shell.spot items, { annotation with V.literal = Some items }))
+
+and build_items e fr env bases names kind pieces shell =
+  let b = e.budget in
+  let annotation = dress e fr env bases names shell in
+  let acc = ref [] in
+  let add x = B.tick b; acc := x :: !acc in
+  for i = 0 to Array.length pieces - 1 do
+    match pieces.(i) with
+    | One p -> add (build e fr env bases names p)
+    | Splice (w, node) ->
+      (match sub e fr env node with
+       | V.Nil -> ()
+       | V.List (l, _) -> List.iter add l
+       | V.Vector (v, _) -> V.Vector.fold b (fun () x -> add x) () v
+       | v -> fail e w "type" "unquote-splicing needs a list or a vector, not a %s" (type_name v))
+  done;
+  let items = List.rev !acc in
+  match kind with
+  | As_list -> V.List (items, annotation)
+  | As_vector -> V.Vector (V.Vector.of_list b items, annotation)
+  | As_set -> V.Set (set_of e shell.spot items, { annotation with V.literal = Some items })
 
 and in_turn e fr env bases names parts =
   let acc = ref [] in
@@ -470,7 +516,8 @@ and in_turn e fr env bases names parts =
 and dress e fr env bases names shell =
   let metadata =
     if shell.notes = [||] then None
-    else Some (map_of e shell.spot (in_turn e fr env bases names shell.notes)) in
+    else
+      Some (nested e (fun () -> map_of e shell.spot (in_turn e fr env bases names shell.notes))) in
   { V.location = shell.place; metadata; literal = None }
 
 (* Analysis *)
@@ -478,7 +525,7 @@ and dress e fr env bases names shell =
 (* The slots of one function arity or top-level form. [closure] is the function the frame
    belongs to: it records what that function captures from the frame around it. *)
 type frame = {
-  mutable vars : (string * int) list;  (** the innermost first *)
+  mutable vars : int Names.t;  (** the slot of each visible name *)
   mutable next : int;
   mutable size : int;
   closure : capture option;
@@ -486,10 +533,13 @@ type frame = {
 
 and capture = {
   outer : frame;
-  mutable seen : (string * int) list;
+  mutable seen : int Names.t;
   mutable sources : node list;  (** the latest first *)
   mutable captured : int;
 }
+
+(* The bases of the [x#] symbols of one syntax-quote, each with its index. *)
+type bases = { mutable indices : int Names.t; mutable latest : string list; mutable number : int }
 
 type target = Nowhere | Across_try | Slots of int * int
 
@@ -518,8 +568,9 @@ let place ctx (a : V.annotation) at =
   | None, _ -> at
 
 let spot ctx at = { at = Some at; chain = ctx.chain }
-let in_order f l = List.rev (List.rev_map f l)
-let unchanged forms forms' = List.for_all2 (fun form form' -> form == form') forms forms'
+
+let unchanged e forms forms' =
+  List.for_all2 (fun form form' -> B.tick e.budget; form == form') forms forms'
 
 let reserved = function
   | "quote" | "if" | "do" | "def" | "let*" | "fn*" | "loop*" | "recur" | "throw" | "try" | "catch"
@@ -558,37 +609,41 @@ let bindable ctx at name =
 
 (* What a binding form binds: a symbol without namespace or a generated symbol. Locals are
    known by the text of their symbol. *)
-let binder ctx at form =
+let binder e ctx at form =
   match form with
   | V.Symbol ({ V.namespace = None; name }, a) -> bindable ctx (place ctx a at) name; Some name
-  | V.Symbol (name, _) when is_generated name -> Some (text name)
+  | V.Symbol (name, _) when is_generated e.budget name -> Some (text name)
   | _ -> None
 
 let slot frame name =
   let s = frame.next in
   frame.next <- s + 1;
   if frame.next > frame.size then frame.size <- frame.next;
-  frame.vars <- (name, s) :: frame.vars;
+  frame.vars <- Names.add name s frame.vars;
   s
 
-let rec local frame name =
-  match List.assoc_opt name frame.vars with
-  | Some s -> Some (Local s)
-  | None ->
-    match frame.closure with
-    | None -> None
-    | Some c ->
-      match List.assoc_opt name c.seen with
-      | Some i -> Some (Captured i)
-      | None ->
-        match local c.outer name with
-        | None -> None
-        | Some source ->
-          let i = c.captured in
-          c.captured <- i + 1;
-          c.seen <- (name, i) :: c.seen;
-          c.sources <- source :: c.sources;
-          Some (Captured i)
+(* Where a name is read in a frame. Each function between that frame and the one that binds the
+   name captures it, the outermost first. *)
+let local e frame name =
+  let capture source c =
+    B.tick e.budget;
+    let i = c.captured in
+    c.captured <- i + 1;
+    c.seen <- Names.add name i c.seen;
+    c.sources <- source :: c.sources;
+    Captured i in
+  let rec look crossed frame =
+    B.tick e.budget;
+    match Names.find_opt name frame.vars with
+    | Some s -> Some (List.fold_left capture (Local s) crossed)
+    | None ->
+      match frame.closure with
+      | None -> None
+      | Some c ->
+        match Names.find_opt name c.seen with
+        | Some i -> Some (List.fold_left capture (Captured i) crossed)
+        | None -> look (c :: crossed) c.outer in
+  look [] frame
 
 (* The definition or referred name that a symbol names: a qualified one, by its home. *)
 let find e { V.namespace; name } =
@@ -599,32 +654,36 @@ let find e { V.namespace; name } =
 let ampersand = function V.Symbol ({ V.namespace = None; name = "&" }, _) -> true | _ -> false
 
 (* How many parameters come before the [&], and whether there is one. *)
-let shape params =
+let shape e params =
   let rec go n = function
     | [] -> n, false
-    | form :: more -> if ampersand form then n, true else go (n + 1) more in
+    | form :: more -> B.tick e.budget; if ampersand form then n, true else go (n + 1) more in
   go 0 params
 
 (* The fixed parameters and the rest parameter of the [fn*] at [at]. *)
 let parameters e ctx at params =
   let parameter seen form =
-    match binder ctx at form with
+    match binder e ctx at form with
     | Some name ->
-      if List.mem name seen then
+      if Names.mem name seen then
         refuse ctx (place ctx (V.annotation form) at) "malformed fn*: duplicate parameter %s" name;
       name
     | None ->
       refuse ctx (place ctx (V.annotation form) at)
         "malformed fn*: a parameter must be a symbol without namespace" in
-  let rec go seen = function
-    | [] -> List.rev seen, None
+  (* [seen] has the names of [acc], the latest first. *)
+  let rec go seen acc = function
+    | [] -> List.rev acc, None
     | V.Symbol ({ V.namespace = None; name = "&" }, a) :: more ->
       (match more with
-       | [ last ] when not (ampersand last) -> List.rev seen, Some (parameter seen last)
+       | [ last ] when not (ampersand last) -> List.rev acc, Some (parameter seen last)
        | _ ->
          refuse ctx (place ctx a at) "malformed fn*: & must be followed by exactly one parameter, the last")
-    | form :: more -> B.tick e.budget; go (parameter seen form :: seen) more in
-  go [] params
+    | form :: more ->
+      B.tick e.budget;
+      let name = parameter seen form in
+      go (Names.add name () seen) (name :: acc) more in
+  go Names.empty [] params
 
 (* [%] and [%1] to [%20]: the position of a parameter of a function shorthand. *)
 let positional name =
@@ -679,7 +738,7 @@ let block = function [] -> Const V.Nil | [ node ] -> node | nodes -> Do (Array.o
 
 (* The macro that the head of a list names, with its function: a local hides it. *)
 let expander e ctx at name =
-  let hidden = Option.is_none name.V.namespace && Option.is_some (local ctx.frame name.V.name) in
+  let hidden = Option.is_none name.V.namespace && Option.is_some (local e ctx.frame name.V.name) in
   match if hidden then None else find e name with
   | Some ({ macro = true; _ } as g) ->
     (match g.content with
@@ -693,7 +752,7 @@ let expand e ctx at (g, f) args =
   let chain = { V.kind = V.Expansion; label = g.symbol; site = Some at } :: ctx.chain in
   let saved = e.stack in
   e.stack <- Expanding (chain, saved);
-  let n = List.fold_left (fun n _ -> B.tick e.budget; n + 1) 0 args in
+  let n = length e.budget args in
   let result = finish e (ready e { at = Some at; chain = [] } f n args) in
   e.stack <- saved;
   code e (fun kind -> refuse ctx at "the expansion of %s contains a value that is not code: %s" g.symbol kind) result;
@@ -711,7 +770,7 @@ let rec analyze e ctx at form =
   | V.List ([], _) -> Const form, form
   | V.List (head :: args, a) ->
     let at = place ctx a at in
-    let relist forms = if unchanged args forms then form else V.List (head :: forms, a) in
+    let relist forms = if unchanged e args forms then form else V.List (head :: forms, a) in
     nested e (fun () ->
       match head with
       | V.Symbol ({ V.namespace = None; name }, a) when reserved name ->
@@ -748,7 +807,7 @@ let rec analyze e ctx at form =
             | Across_try -> refuse ctx at "recur cannot cross try"
             | Slots (base, n) ->
               if not ctx.last then refuse ctx at "recur must be in tail position";
-              let m = List.length args in
+              let m = length e.budget args in
               if m <> n then refuse ctx at "recur takes %d arguments here, not %d" n m;
               let nodes, forms = several e inner at args in
               Recur (base, nodes), relist forms)
@@ -761,9 +820,9 @@ let rec analyze e ctx at form =
            node, relist forms
          | ("catch" | "finally"), _ -> refuse ctx at "%s is only allowed inside try" name
          | "syntax-quote", [ template ] ->
-           let bases = ref [] in
+           let bases = { indices = Names.empty; latest = []; number = 0 } in
            let pattern, template' = pattern e ctx bases ~shorthand:false at template in
-           Quasi (Array.of_list (List.rev !bases), pattern), relist [ template' ]
+           Quasi (Array.of_list (List.rev bases.latest), pattern), relist [ template' ]
          | "fn-shorthand", [ body ] ->
            let node, body' = shorthand e ctx at body in
            node, relist [ body' ]
@@ -782,12 +841,12 @@ let rec analyze e ctx at form =
         | None ->
           let node, head' = analyze e inner at head in
           let arguments, forms = several e inner at args in
-          let form = if head' == head && unchanged args forms then form else V.List (head' :: forms, a) in
+          let form = if head' == head && unchanged e args forms then form else V.List (head' :: forms, a) in
           Call { site = spot ctx at; head = node; arguments; tail = ctx.tail }, form)
   | V.Vector (v, a) ->
     let at = place ctx a at and items = V.Vector.to_list e.budget v in
     let nodes, forms = nested e (fun () -> several e inner at items) in
-    let form = if unchanged items forms then form else V.Vector (V.Vector.of_list e.budget forms, a) in
+    let form = if unchanged e items forms then form else V.Vector (V.Vector.of_list e.budget forms, a) in
     Vector_of nodes, form
   | V.Map (m, a) ->
     let at = place ctx a at in
@@ -803,7 +862,7 @@ let rec analyze e ctx at form =
 (* The expansion of a map or set literal. When its expanded forms cannot be the keys or items
    of one (two are equal, or one is not orderable), the literal is left as written. *)
 and remap e form a items forms =
-  if unchanged items forms then form
+  if unchanged e items forms then form
   else
     let b = e.budget in
     let rec build m = function
@@ -816,7 +875,7 @@ and remap e form a items forms =
     | None | (exception V.Not_orderable _) -> form
 
 and reset e form a items forms =
-  if unchanged items forms then form
+  if unchanged e items forms then form
   else
     let b = e.budget in
     let rec build s = function
@@ -830,15 +889,15 @@ and reset e form a items forms =
 
 (* Forms in order: their nodes and their expansions. *)
 and several e ctx at forms =
-  let pairs = in_order (analyze e ctx at) forms in
-  Array.of_list (List.map fst pairs), List.map snd pairs
+  let nodes, forms = in_order2 e.budget (analyze e ctx at) forms in
+  Array.of_list nodes, forms
 
 (* A local, else a definition or a referred name; a generated symbol, a local only. A value
    already there is final: a name is defined once. *)
 and resolve e ctx at name =
   let symbol = text name in
-  if is_generated name then
-    match local ctx.frame symbol with
+  if is_generated e.budget name then
+    match local e ctx.frame symbol with
     | Some node -> node
     | None -> refuse ctx at "unresolved symbol: %s" symbol
   else begin
@@ -847,7 +906,7 @@ and resolve e ctx at name =
     if plain && reserved symbol then
       refuse ctx at "%s is a special form and cannot be used as a value" symbol;
     let known =
-      match if plain then local ctx.frame symbol else None with
+      match if plain then local e ctx.frame symbol else None with
       | Some _ as node -> node
       | None ->
         match find e name with
@@ -885,7 +944,7 @@ and define e ctx at args =
   let symbol, origin, metadata =
     match name with
     | V.Symbol ({ V.namespace = None; name = symbol }, a) -> symbol, place ctx a at, a.V.metadata
-    | V.Symbol (generated, a) when is_generated generated ->
+    | V.Symbol (generated, a) when is_generated e.budget generated ->
       refuse ctx (place ctx a at) "a generated symbol cannot be defined"
     | _ ->
       refuse ctx (place ctx (V.annotation name) at)
@@ -921,7 +980,7 @@ and define e ctx at args =
   let inner = { ctx with tail = false; last = false; top = false } in
   match
     let entries = match metadata with Some m -> V.Map.bindings e.budget m | None -> [] in
-    let about = in_order (fun (k, v) -> k, fst (analyze e inner at v)) entries in
+    let about = in_order e.budget (fun (k, v) -> k, fst (analyze e inner at v)) entries in
     let init = Option.map (analyze e inner at) init in
     let form = spot ctx at and node = Option.map fst init in
     ( Def { target = g; named_at = origin; form; about; init = node; expands },
@@ -932,7 +991,11 @@ and define e ctx at args =
     g.settled <- false;
     if Option.is_none declared then begin
       Hashtbl.remove e.names symbol;
-      e.defined <- List.filter (fun other -> other != g) e.defined
+      (* It is the latest one, unless the host defined others meanwhile. *)
+      let rec without = function
+        | [] -> []
+        | other :: more -> if other == g then more else other :: without more in
+      e.defined <- without e.defined
     end;
     raise x
 
@@ -941,11 +1004,12 @@ and binding e ctx at form args =
   | V.Vector (v, a) :: body ->
     let within = place ctx a at and frame = ctx.frame in
     let pairs = V.Vector.to_list e.budget v in
-    if List.length pairs land 1 = 1 then
+    if length e.budget pairs land 1 = 1 then
       refuse ctx within "malformed %s: bindings need an even number of forms" form;
     let rec names acc = function
       | name :: init :: more ->
-        (match binder ctx at name with
+        B.tick e.budget;
+        (match binder e ctx at name with
          | Some key -> names ((name, key, init) :: acc) more
          | None ->
            refuse ctx (place ctx (V.annotation name) at)
@@ -957,10 +1021,12 @@ and binding e ctx at form args =
     let init (name, key, form) =
       let node, form' = analyze e inner within form in
       ignore (slot frame key);
-      node, [ name; form' ] in
-    let inits = nested e (fun () -> in_order init pairs) in
-    let nodes = Array.of_list (List.map fst inits) in
-    let bindings = V.Vector (V.Vector.of_list e.budget (List.concat_map snd inits), a) in
+      node, (name, form') in
+    let nodes, forms' = nested e (fun () -> in_order2 e.budget init pairs) in
+    let nodes = Array.of_list nodes in
+    let forms' =
+      List.fold_left (fun acc (name, form') -> B.tick e.budget; form' :: name :: acc) [] forms' in
+    let bindings = V.Vector (V.Vector.of_list e.budget (List.rev forms'), a) in
     let node, forms =
       if form = "loop*" then
         let target = Slots (base, Array.length nodes) in
@@ -981,18 +1047,18 @@ and closure e ctx at forms =
   let name, forms =
     match forms with
     | (V.Symbol (self, a) as form) :: more ->
-      if Option.is_some self.V.namespace && not (is_generated self) then malformed ();
+      if Option.is_some self.V.namespace && not (is_generated e.budget self) then malformed ();
       Some (form, self, place ctx a at), more
     | _ -> None, forms in
   (* Each arity: how to write it again, its own place, its parameters, their shape, its body. *)
   let arity again own params body =
     let params = V.Vector.to_list e.budget params in
-    again, own, params, shape params, body in
+    again, own, params, shape e params, body in
   let arities =
     match forms with
     | (V.Vector (params, _) as vector) :: body -> [ arity (fun body -> vector :: body) None params body ]
     | V.List (V.Vector _ :: _, _) :: _ ->
-      in_order
+      in_order e.budget
         (function
           | V.List ((V.Vector (params, _) as vector) :: body, a) ->
             arity (fun body -> [ V.List (vector :: body, a) ]) (Some (place ctx a at)) params body
@@ -1007,26 +1073,30 @@ and closure e ctx at forms =
       name in
   let most =
     List.fold_left
-      (fun most (_, _, _, (n, variadic), _) -> if variadic && most = max_int then n else most)
+      (fun most (_, _, _, (n, variadic), _) ->
+        B.tick e.budget;
+        if variadic && most = max_int then n else most)
       max_int arities in
   (* Every arity is checked, from left to right, before any body is analyzed. *)
   let rec check counts variadic acc = function
     | [] -> List.rev acc
     | (again, own, params, (n, rest), body) :: more ->
+      B.tick e.budget;
       let here = Option.value own ~default:at in
       if rest && variadic then refuse ctx here "malformed fn*: more than one variadic arity";
-      if (not rest) && List.mem n counts then
+      if (not rest) && Counts.mem n counts then
         refuse ctx here "malformed fn*: two arities take %d parameters" n;
       if (not rest) && n > most then
         refuse ctx here "malformed fn*: a fixed arity takes more parameters than the variadic arity";
       let fixed, last = parameters e ctx at params in
-      let counts = if rest then counts else n :: counts in
+      let counts = if rest then counts else Counts.add n counts in
       check counts (variadic || rest) ((again, own, here, fixed, last, body) :: acc) more in
-  let arities = check [] false [] arities in
-  let capture = { outer = ctx.frame; seen = []; sources = []; captured = 0 } in
+  let arities = check Counts.empty false [] arities in
+  let capture = { outer = ctx.frame; seen = Names.empty; sources = []; captured = 0 } in
   let build (again, own, here, fixed, last, body) =
-    let frame = { vars = []; next = 0; size = 0; closure = Some capture } in
-    List.iter (fun name -> ignore (slot frame name)) fixed;
+    let frame = { vars = Names.empty; next = 0; size = 0; closure = Some capture } in
+    List.iter (fun name -> B.tick e.budget; ignore (slot frame name)) fixed;
+    let count = frame.next in
     Option.iter (fun name -> ignore (slot frame name)) last;
     let total = frame.next in
     (* The function's own name is looked up last: a parameter of that name hides it. *)
@@ -1036,17 +1106,25 @@ and closure e ctx at forms =
       | Some name ->
         let vars = frame.vars in
         let s = slot frame name in
-        frame.vars <- vars @ [ name, s ];
+        if Names.mem name vars then frame.vars <- vars;
         s in
     let ctx = { ctx with frame; tail = true; last = true; target = Slots (0, total); top = false } in
     let body, forms =
       if Option.is_some own then nested e (fun () -> sequence e ctx here body)
       else sequence e ctx here body in
-    { count = List.length fixed; rest = Option.is_some last; self; size = frame.size; body }, again forms in
-  let arities = in_order build arities in
-  let forms = List.concat_map snd arities and arities = List.map fst arities in
-  let fixed = Array.of_list (List.filter (fun a -> not a.rest) arities) in
-  let variadic = List.find_opt (fun a -> a.rest) arities in
+    { count; rest = Option.is_some last; self; size = frame.size; body }, again forms in
+  let arities, forms = in_order2 e.budget build arities in
+  let forms = List.fold_left (fun under l -> prepend e.budget l under) [] (List.rev forms) in
+  let widest =
+    List.fold_left
+      (fun most a -> B.tick e.budget; if a.rest then most else Int.max most a.count) (-1) arities in
+  let fixed = Array.make (widest + 1) None in
+  let variadic =
+    List.fold_left
+      (fun variadic a ->
+        B.tick e.budget;
+        if a.rest then Some a else (fixed.(a.count) <- Some a; variadic))
+      None arities in
   let node = Fn ({ named; fixed; variadic }, Array.of_list (List.rev capture.sources)) in
   node, (match name with Some (form, _, _) -> form :: forms | None -> forms)
 
@@ -1054,17 +1132,19 @@ and closure e ctx at forms =
    parameter [%&] when it is written; [%] is [%1]. *)
 and shorthand e ctx at body =
   let count, rest = positions e (0, false) body in
-  let capture = { outer = ctx.frame; seen = []; sources = []; captured = 0 } in
-  let frame = { vars = []; next = 0; size = 0; closure = Some capture } in
+  let capture = { outer = ctx.frame; seen = Names.empty; sources = []; captured = 0 } in
+  let frame = { vars = Names.empty; next = 0; size = 0; closure = Some capture } in
   for i = 1 to count do
     ignore (slot frame ("%" ^ string_of_int i))
   done;
-  if count > 0 then frame.vars <- ("%", 0) :: frame.vars;
+  if count > 0 then frame.vars <- Names.add "%" 0 frame.vars;
   if rest then ignore (slot frame "%&");
   let target = Slots (0, frame.next) in
   let node, body' = analyze e { ctx with frame; tail = true; last = true; target; top = false } at body in
   let arity = { count; rest; self = -1; size = frame.size; body = node } in
-  let fixed = if rest then [||] else [| arity |] and variadic = if rest then Some arity else None in
+  let fixed = if rest then [||] else Array.make (count + 1) None in
+  if not rest then fixed.(count) <- Some arity;
+  let variadic = if rest then Some arity else None in
   Fn ({ named = None; fixed; variadic }, Array.of_list (List.rev capture.sources)), body'
 
 (* Body forms, then [catch] clauses, then at most one [finally], the last form: the whole
@@ -1076,7 +1156,10 @@ and protect e ctx at forms =
   let misplaced form =
     refuse ctx (place ctx (V.annotation form) at)
       "malformed try: catch and finally clauses come last, and finally once, at the end" in
-  let rec split body catches = function
+  (* [caught] has the categories of [catches]. *)
+  let rec split caught body catches forms =
+    B.tick e.budget;
+    match forms with
     | [] -> List.rev body, List.rev catches, None
     | V.List ((V.Symbol ({ V.namespace = None; name = "finally" }, _) as head) :: forms, a) :: more ->
       (match more with
@@ -1087,17 +1170,17 @@ and protect e ctx at forms =
       let malformed () = refuse ctx here "malformed try: expected (catch :category name body...)" in
       (match clause with
        | V.Keyword category :: (V.Symbol (bound, _) as name) :: forms
-         when Option.is_none bound.V.namespace || is_generated bound ->
+         when Option.is_none bound.V.namespace || is_generated e.budget bound ->
          let only = if category = { V.namespace = None; name = "default" } then None else Some category in
-         if List.exists (fun (other, _, _, _) -> other = only) catches then
+         if Categories.mem only caught then
            refuse ctx here "malformed try: two catch clauses for :%s" (text category);
-         (match binder ctx at name with
-          | Some key -> split body ((only, key, form, forms) :: catches) more
+         (match binder e ctx at name with
+          | Some key -> split (Categories.add only caught) body ((only, key, form, forms) :: catches) more
           | None -> malformed ())
        | _ -> malformed ())
     | form :: more ->
-      (match catches with [] -> split (form :: body) catches more | _ :: _ -> misplaced form) in
-  let body, catches, finally = split [] [] forms in
+      (match catches with [] -> split caught (form :: body) catches more | _ :: _ -> misplaced form) in
+  let body, catches, finally = split Categories.empty [] [] forms in
   let body, body' = several e inside at body in
   let clause (only, key, form, forms) =
     match form with
@@ -1109,20 +1192,20 @@ and protect e ctx at forms =
       frame.next <- next;
       { only; slot; handler }, V.List (head :: category :: name :: forms, a)
     | _ -> invalid_arg "Sexp_eval: catch clause" in
-  let clauses = in_order clause catches in
+  let handlers, clauses = in_order2 e.budget clause catches in
   let finally =
     Option.map
       (fun (head, a, forms) ->
         let node, forms = nested e (fun () -> sequence e inside (place ctx a at) forms) in
         node, V.List (head :: forms, a))
       finally in
-  let handlers = Array.of_list (List.map fst clauses) in
-  let node = Try (block (Array.to_list body), handlers, Option.map fst finally) in
-  node, body' @ List.map snd clauses @ Option.to_list (Option.map snd finally)
+  let body = match body with [||] -> Const V.Nil | [| node |] -> node | nodes -> Do nodes in
+  let node = Try (body, Array.of_list handlers, Option.map fst finally) in
+  let last = Option.to_list (Option.map snd finally) in
+  node, prepend e.budget body' (prepend e.budget clauses last)
 
 (* A template of syntax-quote and its expansion. [bases] collects the bases of the [x#]
-   symbols of the syntax-quote, the latest first; inside a function shorthand, its parameters
-   are themselves. *)
+   symbols of the syntax-quote; inside a function shorthand, its parameters are themselves. *)
 and pattern e ctx bases ~shorthand at form =
   B.tick e.budget;
   let inner = { ctx with tail = false; last = false; top = false } in
@@ -1146,11 +1229,14 @@ and pattern e ctx bases ~shorthand at form =
       One pattern, form' in
   let shell a at =
     let entries = match a.V.metadata with Some m -> V.Map.bindings e.budget m | None -> [] in
-    let note (k, v) =
+    let note acc (k, v) =
       let k = fst (pattern e ctx bases ~shorthand at k) in
       let v = fst (pattern e ctx bases ~shorthand at v) in
-      [ k; v ] in
-    let notes = Array.of_list (List.concat (in_order note entries)) in
+      v :: k :: acc in
+    let notes =
+      match entries with
+      | [] -> [||]
+      | _ -> Array.of_list (List.rev (nested e (fun () -> List.fold_left note [] entries))) in
     { place = a.V.location; notes; spot = spot ctx at } in
   let items kind a forms rebuild =
     let at = place ctx a at in
@@ -1160,10 +1246,9 @@ and pattern e ctx bases ~shorthand at form =
       || match kind, forms with
          | As_list, V.Symbol ({ V.namespace = None; name = "fn-shorthand" }, _) :: _ -> true
          | _ -> false in
-    let pieces = nested e (fun () -> in_order (piece ~shorthand) forms) in
-    let forms' = List.map snd pieces in
-    ( Items (kind, Array.of_list (List.map fst pieces), shell),
-      if unchanged forms forms' then form else rebuild forms' ) in
+    let pieces, forms' = nested e (fun () -> in_order2 e.budget (piece ~shorthand) forms) in
+    ( Items (kind, Array.of_list pieces, shell),
+      if unchanged e forms forms' then form else rebuild forms' ) in
   match form with
   | V.Symbol (name, a) ->
     let at = place ctx a at in
@@ -1177,13 +1262,16 @@ and pattern e ctx bases ~shorthand at form =
     else if shorthand && (symbol = "%&" || Option.is_some (positional symbol)) then whole name
     else if pending symbol then begin
       let base = String.sub symbol 0 (String.length symbol - 1) in
-      let rec index = function
-        | [] ->
-          let i = List.length !bases in
-          bases := base :: !bases;
-          i
-        | other :: more -> if String.equal other base then List.length more else index more in
-      Fresh (index !bases, shell a at), form
+      let index =
+        match Names.find_opt base bases.indices with
+        | Some i -> i
+        | None ->
+          let i = bases.number in
+          bases.indices <- Names.add base i bases.indices;
+          bases.latest <- base :: bases.latest;
+          bases.number <- i + 1;
+          i in
+      Fresh (index, shell a at), form
     end
     else begin
       match Hashtbl.find_opt e.names symbol with
@@ -1211,8 +1299,9 @@ and pattern e ctx bases ~shorthand at form =
     let at = place ctx a at in
     let shell = shell a at in
     let forms = pairs e m a in
-    let parts = nested e (fun () -> in_order (pattern e ctx bases ~shorthand at) forms) in
-    Pairs (Array.of_list (List.map fst parts), shell), remap e form a forms (List.map snd parts)
+    let parts, forms' =
+      nested e (fun () -> in_order2 e.budget (pattern e ctx bases ~shorthand at) forms) in
+    Pairs (Array.of_list parts, shell), remap e form a forms forms'
   | V.Nil | V.Bool _ | V.Number _ | V.String _ | V.Keyword _ | V.Function _ | V.Error _ -> Same form, form
 
 (* The interface *)
@@ -1263,7 +1352,7 @@ let apply e f args =
   let b = e.budget and saved = e.stack in
   B.enter b;
   match
-    let n = List.fold_left (fun n _ -> B.tick b; n + 1) 0 args in
+    let n = length b args in
     finish e (ready e nowhere f n args)
   with
   | v -> B.leave b; v
@@ -1290,7 +1379,8 @@ let rec settle e ctx at form =
 (* A top-level [do] is a sequence of top-level forms: each is expanded and analyzed once those
    before it have run. *)
 let rec top e chain at form =
-  let frame = { vars = []; next = 0; size = 0; closure = None } in
+  B.tick e.budget;
+  let frame = { vars = Names.empty; next = 0; size = 0; closure = None } in
   let ctx = { frame; tail = false; last = false; target = Nowhere; top = true; chain } in
   let ctx, at, form = settle e ctx at form in
   match form with
