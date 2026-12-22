@@ -139,7 +139,8 @@ files but source bytes.
 - **File size**: the engine reads at most the memory limit plus one byte of a build file or a
   module. A longer file is a memory limit failure of the evaluation that reads it.
 - **Sources**: a file is read once per command and workspace. The bytes that the index read are
-  the bytes evaluated, and a module required by several build files is read once. A source is
+  the bytes evaluated, and a module required by several build files is read once. A file that
+  was read and cannot be closed is a file that cannot be read, with the system's message. A source is
   named in locations by its absolute path.
 - **Determinism**: a build file yields the same declarations whatever files sit beside it,
   given the same modules.

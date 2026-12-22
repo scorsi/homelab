@@ -164,7 +164,9 @@ may leave an incomplete directory; `build` will not complete it.
   It reads neither the catalog nor a toolchain root, and uses neither store, index nor scratch.
   Like `evaluate` and `affected`, it establishes no watch coverage: it describes the files as it
   read them.
-  Any error leaves no file. A file that exists at `--emit` is a `usage` error.
+  Any error leaves no file: a file that cannot be written whole or closed is removed, and a
+  failing close is the `execution` error `close FILE: ` and the system's message. A file that
+  exists at `--emit` is a `usage` error.
 - `plan` discovers, measures and resolves watched inputs without executing tools or reading an
   index. For every action with known consumed references it prints `action LABEL ACTION-ID KEY`
   and writes the bytes to `DIR/PROJECT/TARGET/ACTION-ID.action`; otherwise it prints

@@ -32,11 +32,18 @@ let write fd data =
       loop (pos + n)
     end
   in loop 0
+(* A file that could not be written whole or closed is removed: any error leaves no file. The
+   failure of the close is reported under the name of the file. *)
 let new_file name bytes =
-  with_fd name [Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL] 0o600 (fun fd ->
-      try write fd bytes with cause ->
-        (try Unix.unlink name with Unix.Unix_error _ -> ());
-        raise cause)
+  let fd = Unix.openfile name [Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL] 0o600 in
+  let remove () = try Unix.unlink name with Unix.Unix_error _ -> () in
+  (try write fd bytes with cause ->
+     (try Unix.close fd with Unix.Unix_error _ -> ());
+     remove ();
+     raise cause);
+  try Unix.close fd with Unix.Unix_error (code, operation, _) ->
+    remove ();
+    raise (Unix.Unix_error (code, operation, name))
 let mkdir name =
   try Unix.mkdir name 0o700; true
   with Unix.Unix_error (Unix.EEXIST, _, _) when (Unix.lstat name).st_kind = Unix.S_DIR -> false

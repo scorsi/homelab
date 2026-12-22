@@ -54,9 +54,12 @@ let read_file limits file : (string, unreadable) result =
     go ();
     if float_of_int (Buffer.length data) > limits.memory_bytes then Error Too_long
     else Ok (Buffer.contents data) in
+  (* A file that cannot be closed could not be read. *)
   try
     let fd = Platform.open_regular file in
-    Fun.protect ~finally:(fun () -> Unix.close fd) (fun () -> read fd)
+    match read fd with
+    | result -> Unix.close fd; result
+    | exception cause -> (try Unix.close fd with Unix.Unix_error _ -> ()); raise cause
   with Unix.Unix_error (code, _, _) -> Error (System (Unix.error_message code))
 
 (* The first form *)
