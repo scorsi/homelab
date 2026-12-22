@@ -34,7 +34,7 @@ written in version 3.
 
 In:
 
-- `system/build-engine`, the build host: a versioned native interface whose rule functions come
+- `system/build-engine`, the build host: a native interface whose rule functions come
   from registered schemas, with conformance tests; target values, `deftarget` collection, export
   metadata and references by value; the monorepo resolver (projects from each `(ns build …)`
   attribute map, `PRODUCT.a.b` mapped to `modules/a/b.sexp` in one project of the product,
@@ -122,9 +122,9 @@ Details within BUILD-ADR-0001 and HOMELAB-ADR-0010.
     engine) and the conversion revision lists no target; on the handoff replay's edits, comparing
     summaries gives the same affected sets as one engine comparing both workspaces; summaries of
     different formats report every target affected, with the reason.
-13. **Interfaces**: a binary whose build interface version differs from the one `build-lang`
-    requires refuses the workspace before evaluating it; changing a rule schema without a new
-    version fails the interface check.
+13. **Interfaces**: the native interface carries no version; a build file that requires a native
+    namespace or names a rule function the binary does not register is refused before any
+    action, located; the conformance tests of the interface cover every registered rule function.
 14. **Description and measurements**: `describe` prints every rule schema and the build vocabulary,
     checked against the language reference; evaluation times of the repository and of the
     1,000-package synthetic workload of `system/build-engine/docs/measurements.md` are recorded.
