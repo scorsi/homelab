@@ -1,8 +1,9 @@
 # Language reference
 
 This covers source text, notations, numbers, values, equality and canonical order, canonical
-printing of data, reader limits and the reader's refusals. Evaluation, macros, namespaces and the
-standard library are not described yet.
+printing, analysis and evaluation, special forms, calls, errors, limits and cancellation, and the
+refusals. Macros and syntax-quote, namespaces, the kernel's natives and the standard library are
+not described yet.
 
 The language is the one of SEXP-LANG-ADR-0001; this reference specifies details within it.
 
@@ -68,7 +69,7 @@ A refused token yields nothing: the reader never returns part of a token.
 | `^:k x` `^{…} x` | metadata | yes | refused |
 | `#(…)` with `%` `%N` `%&` | `(fn-shorthand (…))` | yes | refused |
 
-What these five heads mean is not described yet.
+`quote` is a [special form](#special-forms). What the other four heads mean is not described yet.
 
 A prefix (`'`, `` ` ``, `~`, `~@`, `^`, `#_`) may be separated from its form by whitespace and
 comments.
@@ -226,6 +227,7 @@ refusal:
 
 - Data values are `nil`, booleans, numbers, strings, keywords, symbols, lists, vectors, maps and
   sets.
+- Functions and error values are values too, but not data. Neither is ever orderable.
 - Collections are persistent, and maps and sets iterate in canonical order whatever the order of
   construction.
 - A name is made of an optional namespace and a name. Only the names the reader accepts are
@@ -248,13 +250,14 @@ refusal:
   keys.
 - A list and a vector with equal items in the same order are `=`, so they are one map key. They
   still print differently.
-- `NaN` equals nothing, itself included. A function equals only itself.
+- `NaN` equals nothing, itself included. A function equals only itself, and so does an error
+  value: two errors built separately are not `=`, even with equal fields.
 
 ## Canonical order
 
 A value is orderable when it contains, at any depth, no function, capability, `NaN` or opaque
-value without a host order (SEXP-LANG-ADR-0001). A `NaN` inside metadata or literal forms does
-not count.
+value without a host order (SEXP-LANG-ADR-0001), and no error value. A `NaN` inside metadata or
+literal forms does not count.
 
 Comparing or sorting a value that is not orderable, or using it as a map key or set item, is an
 error that names the offending value. This includes looking up or removing such a key or item.
@@ -295,14 +298,207 @@ For orderable values, comparison returns 0 exactly when `=` is true.
   as UTF-8.
 - Reading a printed data value with the data profile gives an `=` value (a value that holds
   `##NaN` equals nothing), and printing it again gives the same bytes.
+- Values that are not data print in a form the reader refuses. A function prints as `#<fn NAME>`,
+  or `#<fn>` without a name. An error value prints as `#<error CATEGORY: MESSAGE>`, the category
+  written as a keyword without its colon and the message as is.
+
+## Analysis and evaluation
+
+- One top-level form at a time is read, analyzed (expanded, resolved and checked) and evaluated
+  before the next is read (SEXP-LANG-ADR-0001). A top-level `(do a b …)` is a sequence of
+  top-level forms.
+- Analysis checks the whole form before any of it runs: after an analysis error nothing of the
+  form has been evaluated, and no `try` inside the form can catch it.
+- Forms belong to one unnamed namespace. A host supplies the names it refers.
+- A symbol resolves to a local binding, else to a definition of the namespace or a referred name.
+  Anything else is an analysis error.
+- Evaluation is strict, left to right, in source order. A vector, map or set literal evaluates its
+  forms in source order (a map: key, value, key, value, …), then builds the value. Two keys or
+  items that are equal after evaluation are a `:duplicate-key` error; one that is not orderable is
+  a `:not-orderable` error.
+- `nil` and `false` are false; every other value is true (SEXP-LANG-ADR-0001).
+- `nil`, booleans, numbers, strings and keywords evaluate to themselves, and so does the empty
+  list `()`.
+- Left unspecified: the exact unit of depth; the meaning of `ns` at the head of a list; what the
+  definitions hold for a `def` whose form was refused or whose init raised, beyond the name having
+  no value.
+
+### Reserved names and bindings
+
+- The special form names are reserved: `quote` `if` `do` `def` `let*` `fn*` `loop*` `recur`
+  `throw` `try` `catch` `finally`, and `ns`. They cannot be defined, bound as locals, parameters
+  or `catch` names, or shadowed.
+- A special form name used anywhere but at the head of a list is refused.
+- `syntax-quote`, `unquote`, `unquote-splicing` and `fn-shorthand` are not special forms: at the
+  head of a list they are unresolved symbols.
+- A symbol that ends in `#` is refused where it is resolved or bound: a reference, a binding name,
+  a parameter or a `def` name. Under `quote` it is data.
+- A local may shadow a definition or a referred name. A parameter or local may take the name of
+  the enclosing function, which it then shadows.
+- A host refers a name with `Sexp_eval.refer`. It accepts any valid symbol name without
+  namespace, `/` included, and raises `Invalid_argument` for a special form name, a name ending
+  in `#`, or a name already referred or defined.
+
+## Special forms
+
+| Form | Meaning |
+|---|---|
+| `(quote x)` | `x` as data, unevaluated |
+| `(if test then)` `(if test then else)` | without `else`, a false test gives `nil` |
+| `(do form…)` | evaluates in order, value of the last; `(do)` is `nil` |
+| `(def name)` `(def name init)` | defines `name` in the namespace; without `init` only declares it |
+| `(let* [name init …] body…)` | sequential local bindings |
+| `(fn* name? [param…] body…)` `(fn* name? ([param…] body…)…)` | a closure with one or more arities |
+| `(loop* [name init …] body…)` | as `let*`, and a target for `recur` |
+| `(recur arg…)` | rebinds the nearest `loop*` or function arity and jumps to it |
+| `(throw error)` | raises an error value |
+| `(try body… (catch …)… (finally body…)?)` | see [`try`](#try-catch-and-finally) |
+
+- The body of `let*`, `loop*` and each function arity is an implicit `do`. An empty body gives
+  `nil`.
+- `let*`, `fn*` and `loop*` bind plain symbols only: symbols without namespace. There is no
+  destructuring in these forms.
+- `let*` and `loop*` may bind one name twice: the later binding shadows the earlier one.
+
+### `fn*`
+
+- Parameters are symbols without namespace. `& rest`, last, makes the arity variadic; `rest` is a
+  list, or `nil` when empty.
+- A function has at most one variadic arity. Fixed arities have distinct counts, and the variadic
+  arity takes at least as many fixed parameters as any other arity.
+- The optional `name` is bound inside the function to the function itself.
+
+### `def`
+
+- `def` is allowed at top level only, directly or inside a top-level `do`. It returns `nil`.
+- A name is defined once per namespace. Defining a defined or referred name is refused.
+- `(def name)` declares a name whose definition comes later in the same namespace. Declaring a
+  name that is already declared, defined or referred is refused. A declared name is defined at
+  most once.
+- The name exists from the analysis of its `def`, so its init may refer to it (recursion).
+  Reading its value before the definition completes is an `:undefined` error.
+- When the init raises, the name stays undefined and the evaluation has failed.
+- Metadata on the name (`^:private`, `^{:doc "…"}`, …) is kept on the definition. Its values are
+  evaluated, before the init, in the canonical order of their keys. They may mention the name
+  being defined; reading it there is an `:undefined` error.
+- A name has one definition entry, at the position of its first `def` (the declaration when there
+  is one). The entry's location (`defined_at`) and metadata are those of the `def` that currently
+  describes it: the declaration while the name is only declared, then the definition. The
+  location is that of the name symbol.
+- `def` does not name a function: `(def f (fn* [] …))` is an anonymous function, `fn` in messages
+  and traces.
+
+### `recur`
+
+- `recur` must be in tail position of its target, with exactly as many arguments as the target
+  binds. For a variadic arity, the rest parameter is one argument.
+- `recur` cannot cross a `try`: inside the body, a `catch` or the `finally` of a `try`, its target
+  cannot be outside that `try`. A `loop*` or `fn*` inside the `try` is a valid target.
+
+## Calls
+
+- A call evaluates its head, then its arguments, then checks that the head is a function and has
+  an arity for the count. `:not-callable` and `:arity` errors are therefore raised after the
+  arguments ran.
+- Only functions, closures and natives, are callable. Calling a keyword, a map, a set, a vector
+  or any other value is a `:not-callable` error.
+- A count no arity accepts is an `:arity` error naming the function and the count. When a fixed
+  arity and the variadic arity both accept a count, the fixed one is called.
+- A call in tail position of a function body is a tail call: it consumes no nesting depth,
+  whatever it calls. `recur` is the explicit, checked form of it.
+- A call that a native makes back into language code (`Sexp_eval.apply`) is not a tail call: it
+  counts one level of depth.
+
+## Errors
+
+An error value carries:
+
+- a message (a string);
+- data (a map);
+- a category (a keyword);
+- the location where it was raised;
+- the trace: the chain of calls and expansions that led there;
+- optionally, a cause (another error value).
+
+An error value is immutable. It is equal only to itself, is not orderable and prints as
+`#<error CATEGORY: MESSAGE>`.
+
+`ex-info`, `ex-message`, `ex-data`, `ex-cause`, `ex-category` and `ex-location` are kernel natives,
+described with the kernel (not yet).
+
+### Categories
+
+| Category | Raised when |
+|---|---|
+| `:type` | an argument has the wrong kind |
+| `:arity` | a function is called with a count it has no arity for |
+| `:not-callable` | the head of a call is not callable |
+| `:arithmetic` | an exact number is divided by zero |
+| `:not-orderable` | a non-orderable value is compared, sorted, or used as a key or item |
+| `:duplicate-key` | a map or set literal has two equal keys or items after evaluation |
+| `:out-of-bounds` | an index is outside a vector, list or string |
+| `:undefined` | a declared name is used before its definition |
+| `:capability` | a revoked capability is used |
+| `:user` | the error is built by `ex-info` |
+
+A host native may raise its own categories, namespaced by the host (`:build/…`).
+
+### `throw`
+
+- `throw` accepts an error value only; anything else is a `:type` error.
+- Throwing an error that has no location raises a copy that carries the location of the `throw`
+  and the trace at that point. The copy is a different value: it is not `=` to the original.
+- An error that already has a location is raised as is. A caught error thrown again is the same
+  value, with the same location and trace.
+
+### `try`, `catch` and `finally`
+
+`(try body… (catch CATEGORY name body…)… (finally body…)?)`
+
+- The body forms come first, then the `catch` clauses, then at most one `finally`, last.
+- `CATEGORY` is a keyword, with or without namespace. `(catch :category name body…)` catches the
+  errors of that category; `(catch :default name body…)` catches every ordinary error.
+- Clauses are tried in order. The first that matches runs with `name` bound to the error value.
+  Two clauses for one category are refused.
+- `finally` runs after the body and any clause, whether they returned or raised; its value is
+  discarded.
+- An error raised in a `catch` or `finally` replaces the one in flight.
+- `(try)` is valid and gives `nil`, as does an empty `catch` or `finally` body.
+- `try` catches ordinary errors only: never an analysis error of its own form, a
+  [limit failure](#limits) or a [cancellation](#cancellation).
+- An error that no `try` catches ends the evaluation; the host receives the error value.
+
+### Locations and traces
+
+- An error that a native raises without a location is located at the nearest call form in
+  language code that is in progress, even when another native called that native.
+- An error raised by a function that the host calls directly through `Sexp_eval.apply` has no
+  location unless the function gives one.
+- The trace lists the calls in progress when the error was raised, innermost first: one `Call`
+  frame for each function entered and not yet returned, natives included. An error raised by a
+  native therefore has that native's frame first.
+- A frame is labelled with the function's name, `fn` without one. Its site is the call form; it
+  is absent for a call made by a native through `Sexp_eval.apply`.
+- A tail call replaces the frame of its caller. A call that fails before entering its function
+  (`:not-callable`, `:arity`) adds no frame and, in tail position, has not replaced its caller's
+  frame.
+
+### Failures of natives
+
+- A native's comparison of a non-orderable value becomes a `:not-orderable` error, and its
+  division by zero an `:arithmetic` error, both located at the call. Ordinary errors, limit
+  failures and cancellation raised through a native pass unchanged.
+- Any other exception is a defect of the native. It ends the evaluation at once, like a limit: no
+  `catch` sees it, no `finally` runs, and it reaches the host unchanged.
 
 ## Limits
 
-- Every read is given explicit limits: time (against a clock the host supplies), memory and
-  nesting depth. None has a default; a missing limit is an error before reading.
+- Every read and every evaluation is given explicit limits by its host: time (against a clock the
+  host supplies), memory and nesting depth. None has a default; a missing limit is an error before
+  reading.
 - Exceeding one is a limit failure, never a syntax error, and reports no value.
-- A limit failure is not a refusal. It has a kind (time, memory or depth), no location and no
-  message.
+- A limit failure is not a refusal. It has a kind (time, memory, depth, or grace for an expired
+  [grace period](#cancellation)), no location and no message.
 - The reader counts one level of depth per collection and per prefix (`'`, `` ` ``, `~`, `~@`,
   `^`, `#_`, `#(`). A form nested N levels deep needs a maximum depth of at least N.
 - Each prefix counts one level for the form it applies to, stacked ones included: `^:a ^:b x`
@@ -310,7 +506,57 @@ For orderable values, comparison returns 0 exactly when `=` is true.
   first.
 - A limit failure wins over a syntax error found deeper than the limit.
 
+### Evaluation depth
+
+- Depth counts the evaluations in progress. Evaluating an argument, the head of a call, a
+  binding's init, a test, an item of a collection literal, a `try` body, clause or `finally`, or a
+  body form that is not the last adds one level while it runs.
+- A form in tail position (the last form of a function body, of `do`, `let*` or `loop*`, and the
+  branches of an `if` in tail position) adds none, and a tail call replaces its caller.
+- Analysis also counts one level per nested form.
+- Unbounded recursion that is not made of tail calls ends as a depth limit failure. Depth never
+  crashes the host, for any maximum depth up to 10,000.
+
+### Limit failures during evaluation
+
+A limit failure (time, memory, depth or grace) ends the evaluation at once: no `catch` sees it
+and no `finally` runs (SEXP-LANG-ADR-0001). The host receives the kind of the limit, never another
+result.
+
+## Cancellation
+
+- The host may ask for the cancellation of an evaluation at any time, with a grace period
+  (`Sexp_budget.cancel ~grace_ms`). The first request wins.
+- The evaluation notices the request at its next step. The code in which it is noticed stops
+  there, a `finally` body included. From then on no `catch` matches the cancellation; every
+  enclosing `finally` runs, innermost first, and the evaluation ends as cancelled.
+- Only the cancellation itself is uncatchable. An ordinary error raised inside a `finally` that
+  runs during a cancellation is caught normally by a `try` inside that `finally`. If it escapes
+  the `finally`, it is discarded: the remaining `finally` blocks still run.
+- The grace period starts when the evaluation notices the request. When it expires, the
+  evaluation ends at once as a limit failure of kind grace.
+- The time limit keeps running during the grace period; the earlier of the two ends the
+  evaluation.
+- A request that no check notices before the evaluation ends changes nothing: the evaluation ends
+  with its value or error.
+
+## Outcome of an evaluation
+
+An evaluation ends with exactly one of:
+
+- a value: that of the last top-level form, `nil` when there is none;
+- an uncaught error value;
+- cancelled;
+- a limit failure, with its kind;
+- a reader refusal or an analysis error, both located.
+
+Definitions made by earlier top-level forms stay visible to the host for diagnostics, but the host
+must treat a failed evaluation as failed. A [defect of a native](#failures-of-natives) is not one
+of these outcomes: its exception reaches the host.
+
 ## Refusals
+
+### Reader refusals
 
 Message texts are the contract. Every refusal is located. `…` is replaced
 by the offending text, except in `nested #( … ) is not supported`, which is literal. When several
@@ -364,3 +610,103 @@ or notation.
 | `%0`, `%21`, … | `invalid function shorthand argument: …` | the `%…` symbol |
 | code notation in the data profile | `not a data value: quote` (resp. `syntax-quote`, `unquote`, `unquote-splicing`, `metadata`, `function shorthand`) | the prefix, before looking at what follows, end of input included |
 | `NaN` as key or item | `not orderable: ##NaN cannot be a map key or set item` | the start of the key or item form, however deep the `##NaN` |
+
+### Analysis refusals
+
+Message texts are the contract. Every analysis refusal is located. `…`, `NAME`, `N`, `M`, `FORM`,
+`REASON` and `CATEGORY` stand for the offending text or count (`N` and `M` in decimal); `...` is
+literal.
+
+- A refusal "at" a name, parameter or clause is located at that form when it carries a location
+  (a symbol or a collection), and at the enclosing special form's list when it does not (a number,
+  string, keyword, boolean or `nil`).
+- A symbol with metadata is located at the symbol itself, and a collection with metadata at its
+  own opening delimiter, not at the `^`.
+- A special form checks its own shape (the number and kind of its direct parts, binding names,
+  parameter lists and `recur` counts) before its parts are analyzed: `(if nope 1 2 3)` is the
+  malformed `if`, `(let* [a nope b] 1)` the odd bindings, and a `recur` with a wrong count is
+  refused for the count whatever its arguments contain.
+- When a top-level form has several refusals, the first one met depth-first, left to right, is
+  reported.
+
+| Case | Message | Located at |
+|---|---|---|
+| unresolved symbol | `unresolved symbol: …` | the symbol |
+| unresolved symbol naming a [deliberate difference](#deliberate-differences) | `… is not supported: REASON` | the symbol |
+| special form name not at the head of a list | `… is a special form and cannot be used as a value` | the symbol |
+| reserved name defined or bound | `… is a special form and cannot be defined or bound` | the symbol |
+| symbol ending in `#` outside syntax-quote | `… is only valid inside syntax-quote` | the symbol |
+| declared name declared again | `… is already declared in this namespace` | the name |
+| other second definition or declaration | `… is already defined in this namespace` | the name |
+| `def` not at top level | `def is only allowed at top level` | the `def` list |
+| `recur` outside tail position | `recur must be in tail position` | the `recur` list |
+| `recur` without a target | `recur has no enclosing loop* or function` | the `recur` list |
+| `recur` with a wrong count | `recur takes N arguments here, not M` | the `recur` list |
+| `recur` across `try` | `recur cannot cross try` | the `recur` list |
+| `catch` not a clause of a `try` | `catch is only allowed inside try` | the `catch` list |
+| `finally` not a clause of a `try` | `finally is only allowed inside try` | the `finally` list |
+| shape of `quote` | `malformed quote: expected (quote form)` | the special form's list |
+| shape of `if` | `malformed if: expected (if test then) or (if test then else)` | the special form's list |
+| shape of `def` | `malformed def: expected (def name) or (def name init)` | the special form's list |
+| `def` name | `malformed def: the name must be a symbol without namespace` | the name form |
+| shape of `let*` | `malformed let*: expected (let* [name init ...] body...)` | the special form's list |
+| shape of `loop*` | `malformed loop*: expected (loop* [name init ...] body...)` | the special form's list |
+| odd `let*` bindings | `malformed let*: bindings need an even number of forms` | the vector |
+| odd `loop*` bindings | `malformed loop*: bindings need an even number of forms` | the vector |
+| `let*` binding name | `malformed let*: a binding name must be a symbol without namespace` | the name form |
+| `loop*` binding name | `malformed loop*: a binding name must be a symbol without namespace` | the name form |
+| shape of `fn*` | `malformed fn*: expected (fn* name? [param...] body...) or (fn* name? ([param...] body...)...)` | the special form's list |
+| parameter | `malformed fn*: a parameter must be a symbol without namespace` | the parameter |
+| misplaced `&` | `malformed fn*: & must be followed by exactly one parameter, the last` | the `&` |
+| duplicate parameter | `malformed fn*: duplicate parameter NAME` | the second occurrence |
+| two variadic arities | `malformed fn*: more than one variadic arity` | the second variadic arity |
+| two arities of one count | `malformed fn*: two arities take N parameters` | the second such arity |
+| fixed arity over the variadic one | `malformed fn*: a fixed arity takes more parameters than the variadic arity` | that fixed arity |
+| shape of `throw` | `malformed throw: expected (throw error)` | the special form's list |
+| order of the parts of `try` | `malformed try: catch and finally clauses come last, and finally once, at the end` | the first form that breaks the order |
+| shape of a `catch` clause | `malformed try: expected (catch :category name body...)` | the clause |
+| two clauses for one category | `malformed try: two catch clauses for :CATEGORY` | the second clause |
+
+A `catch` clause is malformed when its category is not a keyword or its name is missing or is not
+a symbol without namespace. A special form name as that name is the reserved-name refusal.
+
+Host interop such as `(.method x)`, `(Class/static x)` or `(Class. x)` gets a reader refusal or
+`unresolved symbol: …`. `()` in code is not an empty call: it evaluates to itself.
+
+### Deliberate differences
+
+When one of these symbols is otherwise unresolved, the refusal names the difference
+(SEXP-LANG-ADR-0001). A library that defines one of these names takes it out of the table.
+
+| Symbols | Reason |
+|---|---|
+| `atom` `swap!` `reset!` `deref` `ref` `agent` `volatile!` `alter-var-root` `set!` `add-watch` | `there are no mutable references` |
+| `binding` `with-redefs` `with-local-vars` `var` `var-get` `intern` | `there are no dynamic variables` |
+| `eval` `load` `load-file` `load-string` `read-string` `resolve` `ns-resolve` `require` `use` `refer` `in-ns` `import` | `code is loaded only by the ns form` |
+| `lazy-seq` `lazy-cat` `delay` `force` `iterate` `repeat` `cycle` `repeatedly` `line-seq` | `evaluation is strict: there are no lazy or infinite sequences` |
+| `defprotocol` `defmulti` `defmethod` `extend-type` `extend-protocol` `deftype` `defrecord` `reify` `proxy` | `there is no extension registry shared between modules` |
+| `new` `doto` `memfn` `bean` | `there is no host interop` |
+| `println` `print` `prn` `pr` `printf` `slurp` `spit` `read-line` `flush` `newline` | `evaluation has no input or output` |
+| `rand` `rand-int` `rand-nth` `shuffle` `random-uuid` | `evaluation is deterministic` |
+| `future` `promise` `pmap` `pcalls` `locking` `time` `System/currentTimeMillis` `Thread/sleep` | `evaluation has no clock, thread or process` |
+| `unchecked-add` `unchecked-multiply` `bigint` `bigdec` `long` `int` `short` `byte` | `integers are exact and of any size` |
+
+### Errors the core raises
+
+These are ordinary errors, raised during evaluation. `TYPE` is one of `nil`, `boolean`, `number`,
+`string`, `keyword`, `symbol`, `list`, `vector`, `map`, `set`, `function`, `error`. `NAME` is the
+function's name, or `fn` when it has none. `N` is a decimal count. `…` is the value, printed: for
+a duplicate, the second one; for a value that is not orderable, the innermost offending one (the
+`##NaN`, function or error itself).
+
+| Category | Message | Located at |
+|---|---|---|
+| `:arity` | `wrong number of arguments (N) passed to NAME` | the call |
+| `:not-callable` | `cannot call a TYPE` | the call |
+| `:type` | `throw expects an error, not a TYPE` | the `throw` |
+| `:undefined` | `NAME is declared but not defined yet` | the symbol |
+| `:duplicate-key` | `duplicate key in a map: …` | the literal |
+| `:duplicate-key` | `duplicate item in a set: …` | the literal |
+| `:not-orderable` | `not orderable: … cannot be a map key or set item` | the literal |
+| `:not-orderable` | `not orderable: …` (raised inside a native) | the call |
+| `:arithmetic` | `division by zero` (raised inside a native) | the call |
