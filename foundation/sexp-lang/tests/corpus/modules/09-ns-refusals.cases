@@ -392,9 +392,7 @@ module a
 in (ns a {:sexp-lang/core false} (:require [b :as c] [c :as d]))\n
 in (def r [c/x d/x b/x])
 load a
-run
-in a/r
-value [:b :c :b]
+load-refused a:1:48 alias c is the name of a namespace
 
 case alias-named-as-the-module
 module b
@@ -405,9 +403,28 @@ in (ns a {:sexp-lang/core false} (:require [b :as a]))\n
 in (def x :a)\n
 in (def r [x a/x])
 load a
+load-refused a:1:48 alias a is the name of a namespace
+
+case alias-named-as-the-core
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def nil? 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :as sexp-lang.core]))
+load a
+load-refused a:1:48 alias sexp-lang.core is the name of a namespace
+
+case alias-named-as-the-namespace-it-aliases
+module lib.b
+in (ns lib.b {:sexp-lang/core false})\n
+in (def x :b)
+module a
+in (ns a {:sexp-lang/core false} (:require [lib.b :as lib.b]))\n
+in (def r lib.b/x)
+load a
 run
 in a/r
-value [:a :b]
+value :b
 
 case referred-twice-in-one-spec
 module b

@@ -873,9 +873,7 @@ module a
 in (ns a {:sexp-lang/core false} (:require [b :as c] [c :as d]))\n
 in (def r `[c/x d/x])
 load a
-run
-in a/r
-value [b/x c/x]
+load-refused a:1:48 alias c is the name of a namespace
 
 case template-qualified-in-the-root-namespace
 module b
