@@ -512,6 +512,18 @@ project of the required namespace `N` and `Q` that of the requirer `R`, the chec
   namespace loaded for it belong to the build system, so a `foundation` build file may require a
   `system` namespace, and nothing reaches above `system` but the files of a higher layer
   themselves. The rule is checked on each require, for the two projects it links.
+- The implicit require of `sexp-lang.core` is checked for its layer as a written require is, and
+  for nothing else: the language library needs no visibility. The language does not ask the
+  resolver about it, so the engine applies the layer rule itself, with the language library as
+  `P` and, as `Q`, the project of the namespace that implies the core. `REASON` is
+  `sexp-lang.core is in layer LAYER, above what project Q in LAYER may require`:
+  - for `build`, the core is not served: the language's refusal
+    `namespace sexp-lang.core cannot be found: REASON`, located at the `ns` list of the build
+    file;
+  - for a module `N` that implies the core, the require of `N` is refused, after the four checks
+    of the table: `namespace N cannot be required from R: REASON`, located at the requiring
+    spec, `Q` being the project of `N`. A namespace that states `{:sexp-lang/core false}`
+    implies no core and is not concerned.
 - A definition that is private to its namespace is the language's refusal `… is private to …`,
   on a use as on a `:refer`.
 

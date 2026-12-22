@@ -128,8 +128,25 @@ let owner budget (info : Sexp_eval.module_info) =
 
 type export = Private | Product | Public | Invalid
 
-let visible budget ~(requirer : Sexp_eval.module_info) ~(required : Sexp_eval.module_info) =
-  let refuse fmt = Printf.ksprintf Result.error fmt in
+(* The layer rule of a require: a declaration file is part of system wherever it lies
+   (HOMELAB-ADR-0010). [name] and [within] are the requiring project and its layer. *)
+let layered namespace layer ~name ~within =
+  if layer > max Graph.System within then
+    Result.Error (Printf.sprintf "%s is in layer %s, above what project %s in %s may require" namespace
+                    (Build_index.layer_name layer) name (Build_index.layer_name within))
+  else Ok ()
+
+(* The language asks about no implicit require: the layer of the language library is checked
+   here for each namespace that implies sexp-lang.core, and in [find] for the build file. *)
+let implies_core budget (info : Sexp_eval.module_info) =
+  match V.Map.find budget (V.Keyword {V.namespace = Some "sexp-lang"; name = "core"}) info.attributes with
+  | Some (V.Bool false) -> false
+  | Some _ | None -> true
+
+let visible ~core budget ~(requirer : Sexp_eval.module_info) ~(required : Sexp_eval.module_info) =
+  let ( let* ) = Result.bind in
+  let unless refused fmt =
+    Printf.ksprintf (fun reason -> if refused then Result.Error reason else Ok ()) fmt in
   let p = owner budget required and q = owner budget requirer in
   let export = match V.Map.find budget (key "export") required.attributes with
     | None -> Private
@@ -137,17 +154,17 @@ let visible budget ~(requirer : Sexp_eval.module_info) ~(required : Sexp_eval.mo
     | Some (V.Keyword {namespace = None; name = "public"}) -> Public
     | Some _ -> Invalid in
   let own = p.name = q.name in
-  if export = Invalid then
-    refuse "%s states an :export that is neither :product nor :public" required.name
-  (* A declaration file is part of system wherever it lies (HOMELAB-ADR-0010). *)
-  else if p.layer > max Graph.System q.layer then
-    refuse "%s is in layer %s, above what project %s in %s may require" required.name
-      (Build_index.layer_name p.layer) q.name (Build_index.layer_name q.layer)
-  else if not own && export = Private then
-    refuse "%s is private to project %s" required.name p.name
-  else if not own && export = Product && p.product <> q.product then
-    refuse "%s has product visibility (%s, not %s)" required.name p.product q.product
-  else Ok ()
+  let* () = unless (export = Invalid)
+      "%s states an :export that is neither :product nor :public" required.name in
+  let* () = layered required.name p.layer ~name:q.name ~within:q.layer in
+  let* () = unless (not own && export = Private) "%s is private to project %s" required.name p.name in
+  let* () = unless (not own && export = Product && p.product <> q.product)
+      "%s has product visibility (%s, not %s)" required.name p.product q.product in
+  (* The implicit require of the core by the required namespace. *)
+  match if implies_core budget required then core () else None with
+  | Some (library : Build_index.project) ->
+      layered Sexp_module.core library.layer ~name:p.name ~within:p.layer
+  | None -> Ok ()
 
 (* Evaluations *)
 
@@ -170,9 +187,22 @@ let find evaluation namespace =
   if namespace = "build" then
     serve evaluation.project evaluation.project.source evaluation.project.bytes
   else match answer evaluation.modules evaluation.budget namespace with
-    | Module (project, file, bytes) -> serve project file bytes
+    | Module (project, file, bytes) ->
+        (* The core is first found for the build file, which implies it. *)
+        Result.bind
+          (if String.equal namespace Sexp_module.core then
+             layered namespace project.layer ~name:evaluation.project.name
+               ~within:evaluation.project.layer
+           else Ok ())
+          (fun () -> serve project file bytes)
     | Missing reason -> Error reason
     | Too_long -> raise (Sexp_budget.Exhausted Memory)
 
+(* The project of the language library, when it holds the core. *)
+let core evaluation () =
+  match answer evaluation.modules evaluation.budget Sexp_module.core with
+  | Module (project, _, _) -> Some project
+  | Missing _ | Too_long -> None
+
 let resolver evaluation =
-  {Sexp_eval.find = find evaluation; visible = visible evaluation.budget}
+  {Sexp_eval.find = find evaluation; visible = visible ~core:(core evaluation) evaluation.budget}

@@ -48,7 +48,14 @@ val evaluation : t -> Sexp_budget.t -> Build_index.project -> evaluation
     owns the namespace.
 
     [visible] reads these exports and the [:export] attribute of the required
-    namespace. It raises [Invalid_argument] for exports that [find] did not
+    namespace.
+
+    The language asks about no implicit require, so the layer of the language
+    library is checked here: [find "sexp-lang.core"], which the language first
+    asks for the build file that implies the core, gives the reason of the
+    layer rule when the project of the build file may not require it; and
+    [visible] refuses, after its own checks, a required namespace that implies
+    the core when its project may not require it. It raises [Invalid_argument] for exports that [find] did not
     make. *)
 val resolver : evaluation -> Sexp_eval.resolver
 
