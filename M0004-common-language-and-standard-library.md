@@ -31,7 +31,7 @@ removes the version 3 interpreter.
   definition metadata, exact integers and ratios, doubles, a data profile for data files.
 - **The product verifies**: purity and limits through expansion and loading; deterministic
   expansions; located diagnostics through calls and expansions; named differences from Clojure;
-  native interface versions tied to signatures and conformance tests.
+  native interfaces defined by conformance tests.
 - **Still deferred**: regular expressions, characters, records, dispatch, an analysis cache, any
   host other than the test hosts (the build host comes in M0005).
 
@@ -43,9 +43,9 @@ In:
   canonical order and numbers; analyzer for the special forms, one top-level form at a time;
   macros as marked definitions, syntax-quote and generated symbols; evaluator with closures, tail
   calls, `loop`/`recur`, `try`/`catch`/`finally`, cancellation with grace and uncatchable limits;
-  namespaces and a resolver interface; native interfaces with versions, signature fingerprints
-  and conformance tests; opaque host values and capabilities with revocation; provenance;
-  description of namespaces and interfaces.
+  namespaces and a resolver interface; native interfaces with conformance tests; opaque
+  host values and capabilities with revocation; provenance; description of namespaces and
+  interfaces.
 - The kernel's native namespace `sexp-lang.kernel` and its conformance tests.
 - The standard library as `.sexp` modules: `sexp-lang.core` (`core.sexp`, written over the kernel
   in definition order: definition macros, destructuring, binding and control macros, threading,
@@ -78,7 +78,6 @@ Specification within the two SEXP-LANG ADRs; anything beyond them is recorded un
 - The OCaml host interface: resolver, native interfaces, opaque values, capabilities, limits,
   cancellation, provenance and diagnostics.
 - The data profile (which literal values it accepts) and the canonical printing of data values.
-- The format of interface versions, fingerprints and the repository check.
 
 ## Steps
 
@@ -86,7 +85,7 @@ Specification within the two SEXP-LANG ADRs; anything beyond them is recorded un
 2. Analyzer, evaluator, errors, limits and cancellation.
 3. Macros, syntax-quote, generated symbols and printable expansions.
 4. Namespaces, resolver interface, visibility, native interfaces, host values and capabilities.
-5. Kernel conformance tests and the interface check.
+5. Kernel conformance tests.
 6. `sexp-lang.core` in definition order, then the other library namespaces, each with tests in
    the language; kernel-only tests in namespaces stating `{:sexp-lang/core false}`.
 7. Test host and second host; description, documentation and measurements.
@@ -113,10 +112,8 @@ Specification within the two SEXP-LANG ADRs; anything beyond them is recorded un
    period and no further; an ordinary error is caught by `try`.
 9. Under `strace -f -e trace=%file,%process,%network`, the test host reads only the sources its
    resolver returns and starts no process.
-10. Requiring a missing, cyclic or hidden module or an unprovided interface version is refused
-    before evaluation. Changing a kernel signature, or changing or removing a conformance test,
-    without a new version fails the interface check; changing only an implementation, or adding a
-    conformance test that it passes, does not.
+10. Requiring a missing, cyclic or hidden module, or a native namespace the host does not provide,
+    is refused before evaluation.
 11. The second host registers a native interface and a capability; a function given the capability
     uses it, fails after the host revokes it, and nothing obtains it otherwise.
 12. Numbers follow the documented rules, including reduced ratios, exact-to-double conversion to the
@@ -136,7 +133,6 @@ Specification within the two SEXP-LANG ADRs; anything beyond them is recorded un
 | No effect without a capability | SEXP-LANG-ADR-0001 | Criteria 9 and 11 |
 | Library changes rebuild no binary | SEXP-LANG-ADR-0002 | Criterion 2 |
 | Deterministic evaluation and expansion | SEXP-LANG-ADR-0001 | Criterion 6 |
-| Versions follow contracts, not implementations | SEXP-LANG-ADR-0002 | Criterion 10 |
 
 ## Bootstrap
 
@@ -231,7 +227,14 @@ no criterion is complete; the evaluation still has a single namespace, named by 
 
 ## Divergences
 
-None identified, provided the listed ADRs are accepted.
+- 2026-12-22, decided by the owner: native interfaces carry no version. SEXP-LANG-ADR-0002 and
+  BUILD-ADR-0001 were revised in place (`adr` `df54084`), and this entry's scope, contracts,
+  step 5, criterion 10 and invariants were reduced accordingly: the interface versions, the
+  signature fingerprints and the repository check are gone. A host and the library it reads come
+  from one revision; an older revision is evaluated by the host built from it.
+- 2026-12-22, decided by the owner: syntax-quote is a special form of the kernel, where
+  SEXP-LANG-ADR-0002 said it expands to kernel operations; the ADR was revised in place (`adr`
+  `bc13b82`).
 
 ## Known limitations
 
