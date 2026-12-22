@@ -519,7 +519,7 @@ diagnostic on standard error ([CLI errors](../../build-cli/docs/cli.md#errors-an
 | a limit missing from the configuration | `evaluation-limit-missing` | `configuration requires every evaluation limit` |
 
 - `MESSAGE` is the language's or the engine's text, on one line: a line feed in it is written
-  `\n`.
+  `\n`, in the first line as in a line of the chain.
 - `LOCATION` is where the refusal or the error is, which may be in a module. A refusal or an
   error without location is written `BUILD-FILE: MESSAGE`.
 - The version 3 code `evaluation-prohibited` no longer exists: a name outside the language is an
@@ -548,6 +548,10 @@ in this order:
 The failing module is the one being evaluated for an analysis refusal or an error; for a load
 refusal and a reader refusal, the module whose source holds the location. When it is `build`,
 step 3 gives no line.
+
+A refusal of the index or of the collection has no frame, no cause and no require: its chain is
+the line `evaluating BUILD-FILE` alone, also for the build file of an external project, which is
+indexed and never evaluated. A limit failure and a `graph` refusal have no location and no chain.
 
 ```
 error evaluation-runtime /w/system/build-rules-rust/modules/rust.sexp:14:5: first: argument 1: expected a sequence, got string
