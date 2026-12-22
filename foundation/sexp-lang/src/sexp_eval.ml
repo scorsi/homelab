@@ -1724,7 +1724,7 @@ let start e (pending : M.pending) =
     let refuse fmt =
       Printf.ksprintf (fun message -> raise (Refused { location = at; message; expansions = [] })) fmt in
     match Hashtbl.find_opt from.names name with
-    | None -> refuse "%s does not define %s" from.ns name
+    | None | Some { content = None; _ } -> refuse "%s does not define %s" from.ns name
     | Some { hidden = true; _ } -> refuse "%s is private to %s" name from.ns
     | Some g ->
       (match List.find_map (public name) implicit with

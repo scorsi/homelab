@@ -169,9 +169,9 @@ module Map : sig
   val fold : Sexp_budget.t -> ('a -> value -> value -> 'a) -> 'a -> t -> 'a
 end
 
-(** Persistent sets of orderable values, kept in canonical order. [add], [mem]
-    and [remove] raise {!Not_orderable} when the item is not orderable. Stored
-    items keep their annotations. *)
+(** Persistent sets of orderable values, kept in canonical order. [add], [find],
+    [mem] and [remove] cost O(log n) comparisons and raise {!Not_orderable} when
+    the item is not orderable. Stored items keep their annotations. *)
 module Set : sig
   type value := t
   type t = set
@@ -182,6 +182,10 @@ module Set : sig
   (** Raises {!Not_orderable} when the item is not orderable. The item kept is
       the one already present, if any. *)
   val add : Sexp_budget.t -> value -> t -> t
+
+  (** The stored item equal to the value, [None] when absent. It may differ from
+      the value in its annotation, or as a list differs from a vector. *)
+  val find : Sexp_budget.t -> value -> t -> value option
 
   val mem : Sexp_budget.t -> value -> t -> bool
   val remove : Sexp_budget.t -> value -> t -> t

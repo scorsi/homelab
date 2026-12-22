@@ -494,24 +494,11 @@ let nth name b args =
      | None, [] -> out_of_bounds name b kind (count ()) i)
   | _ -> undeclared name
 
-(* The item of a set equal to [x]. Sets only tell whether there is one: where two equal values can
-   be told apart, by their kind or metadata, it is looked for. *)
-let set_item b x s =
-  let exception Found of V.t in
-  if not (V.Set.mem b x s) then None
-  else
-    match x with
-    | V.Nil | V.Bool _ | V.Number _ | V.String _ | V.Keyword _ -> Some x
-    | _ ->
-      match V.Set.fold b (fun () y -> if V.equal b x y then raise (Found y)) () s with
-      | () -> None
-      | exception Found y -> Some y
-
 let lookup name b x k =
   match x, k with
   | V.Nil, _ -> None
   | V.Map (m, _), _ -> V.Map.find b k m
-  | V.Set (s, _), _ -> set_item b k s
+  | V.Set (s, _), _ -> V.Set.find b k s
   | V.Vector (v, _), V.Number (N.Integer i) -> vector_item v i
   | V.Vector _, _ -> None
   | _ -> expected name 1 "a map, a set, a vector or nil" x
@@ -628,6 +615,12 @@ let subvec name b args =
 
 let reduce name e args =
   match args with
+  | [ f; x ] ->
+    let b = E.budget e in
+    let f = func name 1 f in
+    (match view name b 2 x with
+     | [] -> E.apply e f []
+     | first :: rest -> each b (fun acc x -> E.apply e f [ acc; x ]) first rest)
   | [ f; init; x ] ->
     let b = E.budget e in
     let f = func name 1 f in
@@ -713,7 +706,7 @@ let collections =
       match x with
       | V.Vector (v, _) -> vector v
       | _ -> vector (V.Vector.of_list b (view name b 1 x)));
-    native "reduce" [ E.Exactly 3 ] reduce;
+    native "reduce" two_or_three reduce;
     native "sort" one_or_two sort;
     native "apply" [ E.At_least 2 ] apply ]
 
@@ -760,13 +753,17 @@ let with_meta name _ x metadata =
     V.annotate { (V.annotation x) with V.metadata } x
   | _ -> expected name 1 "a symbol or a collection" x
 
-(* The evaluator returns a form that it does not expand as it is; an expansion equal to its form
-   would expand to itself for ever. *)
+(* The evaluator returns the form itself when it is not a macro call. A macro may return the very
+   form that calls it, a constant of its own, so a copy is expanded: a macro receives the
+   arguments of the list, never the list, and cannot return that copy. *)
 let rec macroexpand e form =
-  let b = E.budget e in
-  B.tick b;
-  let expansion = E.macroexpand_1 e form in
-  if expansion == form || V.equal b expansion form then expansion else macroexpand e expansion
+  B.tick (E.budget e);
+  match form with
+  | V.List (_ :: _, _) ->
+    let copy = V.annotate (V.annotation form) form in
+    let expansion = E.macroexpand_1 e copy in
+    if expansion == copy then form else macroexpand e expansion
+  | _ -> form
 
 let one_form f = fun name e args -> match args with [ form ] -> f e form | _ -> undeclared name
 

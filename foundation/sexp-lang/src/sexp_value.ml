@@ -369,6 +369,13 @@ let rec tree_find b k = function
     let c = cmp b k k' in
     if c = 0 then Some v else tree_find b k (if c < 0 then l else r)
 
+(* The key of [m] equal to [k], as it is stored. *)
+let rec tree_key b k = function
+  | E -> None
+  | N (l, k', _, r, _, _) ->
+    let c = cmp b k k' in
+    if c = 0 then Some k' else tree_key b k (if c < 0 then l else r)
+
 let rec remove_first = function
   | E -> invalid_arg "Sexp_value.remove_first"
   | N (E, k, v, r, _, _) -> k, v, r
@@ -435,7 +442,8 @@ module Set = struct
 
   let empty = E
   let cardinal = cardinal
-  let mem b x s = check_orderable b x; Option.is_some (tree_find b x s)
+  let find b x s = check_orderable b x; tree_key b x s
+  let mem b x s = Option.is_some (find b x s)
   let add b x s = if mem b x s then s else tree_add b x Nil s
   let remove b x s = check_orderable b x; tree_remove b x s
   let elements b s = tree_fold_back b (fun x _ acc -> x :: acc) s []
