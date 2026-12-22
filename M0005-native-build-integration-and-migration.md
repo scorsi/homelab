@@ -151,11 +151,73 @@ summary command and the summary options of `affected`.
 
 ## Evidence
 
-None yet.
+Platform: `shosai`, NixOS, Linux 6.18.66 x86_64, pinned toolchains only. Worktrees: `adr`
+`297535c`, `docs` `20f071f`. `W` is the workspace of `git archive a2fe404`, `C` the configuration
+the handoff replay writes, and `X` one fixed scratch path, the same for every command below.
+
+### Prerequisite and step 1 — baseline at `main` `a2fe404`
+
+Partial evidence: it records the baseline; no criterion is complete.
+
+- Prerequisite, ran: from the clean checkout at `a2fe404`, `bootstrap/tests/handoff-replay.sh WORK`
+  exited 0. Engine 0 was built on the restricted `PATH`; generations 1 and 2 executed 85 actions
+  each with no hit and restored byte-identical files (one libtest duration normalised); the build
+  suite, the store suite and the action vectors passed with the restored engine 1; the warm build
+  hit every action and published nothing; the five edits executed exactly their expected lists.
+- Baseline, ran with the restored engine 1 and existing commands:
+  - `hlab-build evaluate --config C --workspace W --emit bundle`: exit 0; 9,484 bytes, SHA-256
+    `a47d0fad483ad8e15cc46f2611568db2ae75279f66b8c68319cbfaa60fbaef3f`.
+  - `hlab-build plan --config C --workspace W --scratch X --emit-actions D --product build`: 9
+    `action` and 8 `pending` lines; for the six targets of the store: 3 `action`, 4 `pending`.
+    With every assumption the command accepts (the 8 discovery reports and 142 exported outputs,
+    read from the index of the build below): 30 `action`, 55 `pending`.
+  - `hlab-build build --config C --workspace W --store S --index I --scratch X --trace T --out O
+    --product build` and the six labels of the store, on a new store and an absent index: exit 0,
+    85 actions executed; their keys are the baseline keys.
+  - `hlab-build affected --config C --base W --head W'`, `W'` being the workspace of each edit of
+    the replay: `test-source` lists `content-addressed-store:test`; `manifest-comment` lists
+    nothing; `interface` lists `build-cli:hlab-build`, `build-engine:boundary`,
+    `build-engine:library` and the three `build-rules-*:library`; `header-comment` and
+    `header-semantic` list those six, `content-addressed-store:caller` and
+    `content-addressed-store:header`.
+- Action bytes of the 85 actions, ran: a probe, the engine of `a2fe404` with twelve more lines of
+  `build_command.ml` that write the encoded bytes of each action it keys, was built by engine 1 and
+  run warm on `W` with `S`, `I` and `X`: 85 hits, the same keys as the stock engine. The decoder
+  below recomputed every key from the written bytes and found the stock engine's keys, so the
+  bytes are the preimages of those keys whatever the probe does; the 30 files that `plan` emits
+  are byte-identical to the probe's.
+- Code that exists (`main` `e7c8dad`): `system/build-engine/tests/actions/decode.pl`, a decoder
+  and comparer of actions written from `system/build-engine/docs/formats.md` by a model that did
+  not read the engine's sources, and its self-test `check.sh`.
+- Tests that ran: `system/build-engine/tests/actions/check.sh TOOL WORK` exited 0 with 27 `PASS`
+  lines: the nine known-answer vectors decoded, their keys recomputed and their bytes rebuilt
+  exactly; nine malformed actions refused; every comparison status, with and without
+  `--require-input-change`. `TOOL` is the `cas-test-tool` restored by the replay.
 
 ## Divergences
 
-None identified.
+- **Criteria 2 and 12 against the switch**: the switch deletes `system/build-lang` and replaces
+  its links, and it changes the engine's sources. The bundle of the switch revision therefore
+  cannot equal the bundle before it, and `affected` between both cannot be empty; criterion 3
+  expects those changes. Owner's decision, 2026-12-22: criteria 2 and 12 are checked on a
+  pure-conversion workspace, the tree of the last version 3 revision in which only the build
+  files are converted one for one; the remaining differences of the switch revision are shown
+  apart, with the independent decoder. The reference is produced by the engine of that last
+  version 3 revision, which must emit the summary: the summary format and its emission move from
+  step 6 to step 2.
+- **Step 3, "in one change"**: owner's decision, 2026-12-22: the switch is a series of small
+  attributed commits, advanced on `main` together; the bootstrap is checked at its tip. The part
+  that cannot be split (the engine reads the common language and the repository's build files
+  are converted) is one commit.
+- **Scope, "a configuration line"**: test workspaces hold neither `foundation/sexp-lang` nor the
+  projects of the `build.*` namespaces. Owner's decision, 2026-12-22: the configuration has one
+  required line naming the project of the language library, relative to each workspace or
+  absolute, and repeatable lines naming external projects that only provide namespaces.
+- **Step 1 and criterion 3, action bytes**: with every assumption it accepts,
+  `plan --emit-actions` emits 30 of the 85 actions, because an action that consumes an internal
+  output of its own target stays pending. The bytes of all 85 come from a probe built from the
+  same revision; the decoder checks them against the keys of the stock engine. Chosen by the
+  agent; not yet reviewed by the owner.
 
 ## Known limitations
 
