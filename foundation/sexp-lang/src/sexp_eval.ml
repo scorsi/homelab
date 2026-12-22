@@ -472,7 +472,9 @@ and finish e r =
     e.stack <- saved;
     v
 
-(* Run a call, then the tail calls it ends with: each replaces the entry of its caller. *)
+(* Run a call, then the tail calls it ends with. A closure replaces the entry of its caller, so
+   that a loop of tail calls keeps one entry. A native ends the loop: it goes above the entry of
+   its caller, still the latest one, so that a trace tells who called it. *)
 and bounce e saved r =
   match r with
   | Done v -> v
@@ -480,7 +482,7 @@ and bounce e saved r =
     e.stack <- Entered { fn; from = w; under = saved; frames = [] };
     bounce e saved (step e frame captured a.body a.body)
   | Invoke (fn, g, args, w) ->
-    let stack = Entered { fn; from = w; under = saved; frames = [] } in
+    let stack = Entered { fn; from = w; under = e.stack; frames = [] } in
     e.stack <- stack;
     (try g e args with
      | Raised ({ V.location = None; trace = []; _ } as err) ->
