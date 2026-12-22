@@ -629,8 +629,9 @@ error evaluation-runtime /w/system/build-rules-rust/modules/rust.sexp:14:5: firs
   - for each namespace resolved, the candidate file `modules/a/b.sexp` and its directories in
     every project of the product, so that a module that appears, disappears or moves is seen;
   - the `build.sexp` and the `modules/` tree of each external project.
-- **Keys**: the bytes of a build file or module never enter an action key, and a module is an
-  input of an action only when a target selects it as a source. Reuse follows the normalized
+- **Keys**: the bytes of a build file or module never enter an action key as what was
+  evaluated. A build file or a module is an input of an action only when a target selects it as
+  a source, as any other file of its package: its bytes are then hashed as a source is. Reuse follows the normalized
   declarations: an edit that leaves them equal executes nothing.
 
 ## Toolchain catalog
