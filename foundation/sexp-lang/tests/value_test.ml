@@ -155,6 +155,8 @@ let rec describe v =
   | V.Map (m, _) ->
       "{" ^ String.concat " " (List.map (fun (k, x) -> describe k ^ " " ^ describe x) (V.Map.bindings b m)) ^ "}"
   | V.Set (s, _) -> "#{" ^ items (V.Set.elements b s) ^ "}"
+  | V.Function _ -> "<function>"
+  | V.Error e -> "<error " ^ e.V.message ^ ">"
 
 let describe v =
   let d = try describe v with e -> "<undescribable: " ^ exn_text e ^ ">" in

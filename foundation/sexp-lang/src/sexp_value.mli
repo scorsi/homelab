@@ -1,9 +1,9 @@
 (** Values of the common language (SEXP-LANG-ADR-0001): data, structural
     equality and the canonical total order of maps and sets.
 
-    Functions, opaque host values and capabilities join [t] with the evaluator
-    and the host interface. They are never orderable, except an opaque value
-    whose host defines an order, which ranks after sets. *)
+    Functions and errors are values too; they are never orderable. Opaque host
+    values and capabilities join [t] with the host interface; an opaque value
+    whose host defines an order ranks after sets. *)
 
 (** A place in a source. [source] is the name the host gave to the bytes.
     Lines and columns start at 1; a column counts Unicode scalar values. *)
@@ -11,6 +11,9 @@ type location = { source : string; line : int; column : int }
 
 (** The name of a symbol or keyword, with its optional namespace. *)
 type name = { namespace : string option; name : string }
+
+(* [location] is a field of both [annotation] and [error]. *)
+[@@@ocaml.warning "-30"]
 
 type t =
   | Nil
@@ -23,6 +26,8 @@ type t =
   | Vector of vector * annotation
   | Map of map * annotation
   | Set of set * annotation
+  | Function of func
+  | Error of error
 
 (** What a symbol or collection carries besides its value. An annotation never
     takes part in equality, order or canonical printing.
@@ -36,6 +41,24 @@ and annotation = { location : location option; metadata : map option; literal : 
 and vector
 and map
 and set
+and func
+
+(** An error value. [category] is a keyword name; [location] is where it was
+    raised; [trace] is the chain of calls and expansions that led there,
+    innermost first. *)
+and error = {
+  message : string;
+  data : map;
+  category : name;
+  location : location option;
+  trace : frame list;
+  cause : error option;
+}
+
+and frame = { kind : frame_kind; label : string; site : location option }
+and frame_kind = Call | Expansion
+
+[@@@ocaml.warning "+30"]
 
 val no_annotation : annotation
 
@@ -47,8 +70,8 @@ val annotation : t -> annotation
 val annotate : annotation -> t -> t
 
 (** Raised with the innermost offending value when a value that is not
-    orderable is compared, or used as a map key or set item. In this version
-    of [t], only a NaN is not orderable. *)
+    orderable is compared, or used as a map key or set item: a NaN, a function
+    or an error. *)
 exception Not_orderable of t
 
 (** [equal], [compare] and [check_orderable] count one nesting level of the
@@ -61,7 +84,9 @@ exception Not_orderable of t
     - A list and a vector with equal items in the same order are equal.
     - Maps are equal when they have equal keys with equal values; sets when
       they have equal items.
-    - Any value that contains a NaN is equal to nothing, itself included. *)
+    - Any value that contains a NaN is equal to nothing, itself included.
+    - A function is equal only to itself, and so is an error value: two
+      errors built separately are different even with equal fields. *)
 val equal : Sexp_budget.t -> t -> t -> bool
 
 (** The canonical total order. Raises {!Not_orderable} when either value is not
@@ -159,4 +184,21 @@ module Set : sig
   val elements : Sexp_budget.t -> t -> value list
 
   val fold : Sexp_budget.t -> ('a -> value -> 'a) -> 'a -> t -> 'a
+end
+
+(** Functions. A function has an identity, an optional name and an
+    implementation that only its maker understands: the evaluator adds its
+    closures and natives to {!Function.implementation}. *)
+module Function : sig
+  type t = func
+  type implementation = ..
+
+  (** Each call makes a function different from every other. *)
+  val make : name:string option -> implementation -> t
+
+  val name : t -> string option
+  val implementation : t -> implementation
+
+  (** Identity: true for the same function only. *)
+  val same : t -> t -> bool
 end

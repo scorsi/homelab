@@ -1,6 +1,12 @@
 type location = { source : string; line : int; column : int }
 type name = { namespace : string option; name : string }
 
+type implementation = ..
+
+(* The interface gives [annotation] and [error] a label of the same name in one definition:
+   the warning about it is off for that definition only. *)
+[@@@ocaml.warning "-30"]
+
 type t =
   | Nil
   | Bool of bool
@@ -12,6 +18,8 @@ type t =
   | Vector of vector * annotation
   | Map of map * annotation
   | Set of set * annotation
+  | Function of func
+  | Error of error
 
 and annotation = { location : location option; metadata : map option; literal : t list option }
 
@@ -24,13 +32,30 @@ and node = Leaf of t array | Branch of node array
 and map = E | N of map * t * t * map * int * int
 and set = map
 
+(* [identity] is a mutable block, never shared: it alone tells two functions apart. *)
+and func = { called : string option; made_of : implementation; identity : unit ref }
+
+and error = {
+  message : string;
+  data : map;
+  category : name;
+  location : location option;
+  trace : frame list;
+  cause : error option;
+}
+
+and frame = { kind : frame_kind; label : string; site : location option }
+and frame_kind = Call | Expansion
+
+[@@@ocaml.warning "+30"]
+
 exception Not_orderable of t
 
 let no_annotation = { location = None; metadata = None; literal = None }
 
 let annotation = function
   | Symbol (_, a) | List (_, a) | Vector (_, a) | Map (_, a) | Set (_, a) -> a
-  | Nil | Bool _ | Number _ | String _ | Keyword _ -> no_annotation
+  | Nil | Bool _ | Number _ | String _ | Keyword _ | Function _ | Error _ -> no_annotation
 
 let annotate a = function
   | Symbol (x, _) -> Symbol (x, a)
@@ -38,7 +63,7 @@ let annotate a = function
   | Vector (x, _) -> Vector (x, a)
   | Map (x, _) -> Map (x, a)
   | Set (x, _) -> Set (x, a)
-  | (Nil | Bool _ | Number _ | String _ | Keyword _) as x -> x
+  | (Nil | Bool _ | Number _ | String _ | Keyword _ | Function _ | Error _) as x -> x
 
 let tick = Sexp_budget.tick
 
@@ -183,6 +208,8 @@ let rec equal b x y =
     nested b (fun () -> equal_items b (cursor x) (cursor y))
   | Map (x, _), Map (y, _) | Set (x, _), Set (y, _) ->
     cardinal x = cardinal y && nested b (fun () -> equal_entries b (entries x End) (entries y End))
+  | Function x, Function y -> x.identity == y.identity
+  | Error x, Error y -> x == y
   | _ -> false
 
 and equal_items b x y =
@@ -204,6 +231,7 @@ let rec check_orderable b x =
   tick b;
   match x with
   | Number n when is_nan n -> raise (Not_orderable x)
+  | Function _ | Error _ -> raise (Not_orderable x)
   | List (l, _) -> nested b (fun () -> List.iter (check_orderable b) l)
   | Vector (v, _) -> nested b (fun () -> vfold b (fun () x -> check_orderable b x) () v)
   | Map (m, _) -> nested b (fun () -> check_values b m)
@@ -223,6 +251,7 @@ let rank = function
   | List _ | Vector _ -> 6
   | Map _ -> 7
   | Set _ -> 8
+  | (Function _ | Error _) as x -> raise (Not_orderable x)
 
 let name_compare x y =
   let c =
@@ -390,4 +419,14 @@ module Set = struct
   let remove b x s = check_orderable b x; tree_remove b x s
   let elements b s = tree_fold_back b (fun x _ acc -> x :: acc) s []
   let fold b f acc s = tree_fold b (fun acc x _ -> f acc x) acc s
+end
+
+module Function = struct
+  type t = func
+  type nonrec implementation = implementation = ..
+
+  let make ~name made_of = { called = name; made_of; identity = ref () }
+  let name f = f.called
+  let implementation f = f.made_of
+  let same f g = f.identity == g.identity
 end

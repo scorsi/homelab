@@ -70,6 +70,16 @@ let rec print b buf x =
   | V.Vector (v, _) -> group b buf "[" "]" (fun item -> V.Vector.fold b (fun () x -> item x) () v)
   | V.Map (m, _) -> group b buf "{" "}" (fun item -> V.Map.fold b (fun () k v -> item k; item v) () m)
   | V.Set (s, _) -> group b buf "#{" "}" (fun item -> V.Set.fold b (fun () x -> item x) () s)
+  | V.Function f ->
+    Buffer.add_string buf "#<fn";
+    Option.iter (fun name -> Buffer.add_char buf ' '; Buffer.add_string buf name) (V.Function.name f);
+    Buffer.add_char buf '>'
+  | V.Error { V.category; message; _ } ->
+    Buffer.add_string buf "#<error ";
+    add_name buf category;
+    Buffer.add_string buf ": ";
+    Buffer.add_string buf message;
+    Buffer.add_char buf '>'
 
 and group b buf opener closer each =
   Sexp_budget.enter b;

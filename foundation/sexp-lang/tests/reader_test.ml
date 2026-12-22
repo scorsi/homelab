@@ -825,6 +825,7 @@ let kind_name = function
   | Sexp_budget.Time -> "Time"
   | Sexp_budget.Memory -> "Memory"
   | Sexp_budget.Depth -> "Depth"
+  | Sexp_budget.Grace -> "Grace"
 
 let expect_exhausted kind f =
   let expected = "Sexp_budget.Exhausted " ^ kind_name kind in

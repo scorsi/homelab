@@ -60,7 +60,7 @@ let fail g where operation expected received =
   Printf.printf "FAIL %s: %s\n  expected: %s\n  received: %s\n" where operation
     (abbreviate expected) (abbreviate received)
 
-let kind_name = function B.Time -> "Time" | B.Memory -> "Memory" | B.Depth -> "Depth"
+let kind_name = function B.Time -> "Time" | B.Memory -> "Memory" | B.Depth -> "Depth" | B.Grace -> "Grace"
 
 (* The rendering of a computation: its result, or the name of what it raised. *)
 let outcome f =
