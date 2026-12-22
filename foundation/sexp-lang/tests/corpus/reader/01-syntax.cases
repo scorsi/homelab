@@ -1,0 +1,357 @@
+# Constants, whitespace, comma, comments, #_ and token termination (specification §1, §2).
+
+case nil
+in nil
+both 1:1 nil
+
+case true
+in true
+both 1:1 true
+
+case false
+in false
+both 1:1 false
+
+case constants-on-one-line
+in nil true false
+both 1:1 nil
+both 1:5 true
+both 1:10 false
+
+case empty-input
+in
+both -
+
+case whitespace-only
+in \s\t\n\r\x0c\x0b,\n,,\s
+both -
+
+case comma-is-whitespace
+in a,b,,c
+both 1:1 a
+both 1:3 b
+both 1:6 c
+
+case comma-alone
+in ,
+both -
+
+case form-feed-and-vertical-tab-are-whitespace
+in a\x0cb\x0bc
+both 1:1 a
+both 1:3 b
+both 1:5 c
+
+case comment-only
+in ; just a comment
+both -
+
+case comment-only-with-line-feed
+in ; just a comment\n
+both -
+
+case comment-then-form
+in ; c\na
+both 2:1 a
+
+case comment-after-form
+in a ; trailing b\nc
+both 1:1 a
+both 2:1 c
+
+case comment-ends-a-token
+in a;b
+both 1:1 a
+
+case double-semicolon
+in ;; heading\n:k ;;; more
+both 2:1 :k
+
+case comment-may-contain-anything
+in ; é 😀 \x01 \x7f \xc2\xa0 ' ( [ { " \\ #" @ ~ ^ ::k 007\n:a
+both 2:1 :a
+
+case comment-is-not-ended-by-cr
+in ; c\r:a\n:b
+both 2:1 :b
+
+case comment-inside-collection
+in [1 ; one\n 2 ; two\n]
+both 1:1 [1 2]
+
+case discard-form
+in #_a b
+both 1:5 b
+
+case discard-with-space
+in #_ a b
+both 1:6 b
+
+case discard-only
+in #_a
+both -
+
+case discard-stacked
+in #_#_a b c
+both 1:9 c
+
+case discard-collection
+in #_(1 2 [3]) :k
+both 1:13 :k
+
+case discard-after-comment-and-newline
+in #_ ; why\n a b
+both 2:4 b
+
+case discard-in-vector
+in [1 #_2 3]
+both 1:1 [1 3]
+
+case discard-last-in-vector
+in [1 #_2]
+both 1:1 [1]
+
+case discard-in-list
+in (#_a)
+both 1:1 ()
+
+case discard-in-map
+in {:a #_:b 1}
+both 1:1 {:a 1}
+
+case discard-in-set
+in #{1 #_1 2}
+both 1:1 #{1 2}
+
+case discard-twice
+in #_a #_b c
+both 1:9 c
+
+case discarded-form-must-be-valid-number
+in #_007 a
+both ! 1:3 invalid number: 007: leading zeros and octal notation are not supported
+
+case discarded-form-must-be-valid-delimiters
+in #_(a] b
+both ! 1:5 expected ) to close ( but found ]
+
+case discarded-form-must-be-valid-for-the-profile
+in #_'x a
+code 1:6 a
+data ! 1:3 not a data value: quote
+
+case discarded-forms-of-each-kind
+in #_nil #_"s" #_:k #_1.5 ok
+both 1:24 ok
+
+case token-ends-before-open-paren
+in a(b)
+both 1:1 a
+both 1:2 (b)
+
+case token-ends-before-open-bracket
+in a[b]
+both 1:1 a
+both 1:2 [b]
+
+case token-ends-before-open-brace
+in a{b c}
+both 1:1 a
+both 1:2 {b c}
+
+case token-ends-before-string
+in a"s"
+both 1:1 a
+both 1:2 "s"
+
+case token-ends-before-closing-delimiters
+in (a)[b]{c d}
+both 1:1 (a)
+both 1:4 [b]
+both 1:7 {c d}
+
+case token-after-closing-delimiter
+in (a)b
+both 1:1 (a)
+both 1:4 b
+
+case token-after-string
+in "s"a
+both 1:1 "s"
+both 1:4 a
+
+case strings-back-to-back
+in "a""b"
+both 1:1 "a"
+both 1:4 "b"
+
+case number-ends-before-delimiter
+in 1(2)3[4]
+both 1:1 1
+both 1:2 (2)
+both 1:5 3
+both 1:6 [4]
+
+case keyword-ends-before-delimiter
+in :k[1]:j"s"
+both 1:1 :k
+both 1:3 [1]
+both 1:6 :j
+both 1:8 "s"
+
+case constant-ends-before-delimiter
+in nil()true[]false{}
+both 1:1 nil
+both 1:4 ()
+both 1:6 true
+both 1:10 []
+both 1:12 false
+both 1:17 {}
+
+case token-ends-before-unexpected-closing
+in a)
+both 1:1 a
+both ! 1:2 unexpected )
+
+case token-ends-before-at
+in a@b
+both 1:1 a
+both ! 1:2 deref (@) is not supported: there are no mutable references
+
+case token-ends-before-backslash
+in a\\b
+both 1:1 a
+both ! 1:2 character literals are not supported
+
+case token-ends-before-caret
+in a^:k b
+code 1:1 a
+code 1:2 b
+data 1:1 a
+data ! 1:2 not a data value: metadata
+
+case token-ends-before-backquote
+in a`b
+code 1:1 a
+code 1:2 (syntax-quote b)
+data 1:1 a
+data ! 1:2 not a data value: syntax-quote
+
+case token-ends-before-tilde
+in a~b
+code 1:1 a
+code 1:2 (unquote b)
+data 1:1 a
+data ! 1:2 not a data value: unquote
+
+case token-ends-before-tilde-at
+in a~@b
+code 1:1 a
+code 1:2 (unquote-splicing b)
+data 1:1 a
+data ! 1:2 not a data value: unquote-splicing
+
+case apostrophe-does-not-end-a-token
+in a'b c'
+both 1:1 a'b
+both 1:5 c'
+
+case hash-does-not-end-a-token
+in a#b
+both ! 1:1 invalid symbol: a#b
+
+case constants-are-whole-tokens
+in nilx truex falsey nil? true.x
+both 1:1 nilx
+both 1:6 truex
+both 1:12 falsey
+both 1:19 nil?
+both 1:24 true.x
+
+# ---- a prefix and its form (clarification L6); constants (S5)
+case prefix-separated-by-space
+in ' x
+code 1:1 (quote x)
+data ! 1:1 not a data value: quote
+
+case prefixes-separated-by-spaces
+in ' a ` b ~ c ~@ d
+code 1:1 (quote a)
+code 1:5 (syntax-quote b)
+code 1:9 (unquote c)
+code 1:13 (unquote-splicing d)
+
+case prefix-separated-by-comment-and-lines
+in :a\n  '\n ; why\n,\tx y
+code 1:1 :a
+code 2:3 (quote x)
+code 4:5 y
+
+case metadata-prefix-separated-from-its-forms
+in ^ :k x ^:j ; c\n y
+code 1:1 x
+code 1:8 y
+
+case unquote-then-deref-is-not-unquote-splicing
+in ~ @x
+code ! 1:3 deref (@) is not supported: there are no mutable references
+data ! 1:1 not a data value: unquote
+
+case prefix-before-closing-paren
+in :ok\n"é😀"\s
+in (')
+code 1:1 :ok
+code 2:1 "é😀"
+code ! 2:8 unexpected )
+data 1:1 :ok
+data 2:1 "é😀"
+data ! 2:7 not a data value: quote
+
+case prefix-before-closing-bracket
+in :ok\n"é😀"\s
+in ['x `]
+code 1:1 :ok
+code 2:1 "é😀"
+code ! 2:11 unexpected ]
+
+case unquote-splicing-before-another-closing-delimiter
+in :ok\n"é😀"\s
+in (~@]
+code 1:1 :ok
+code 2:1 "é😀"
+code ! 2:9 unexpected ]
+
+case discard-before-closing-bracket
+in :ok\n"é😀"\s
+in [1 #_]
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:11 unexpected ]
+
+case metadata-target-missing-before-closing-brace
+in :ok\n"é😀"\s
+in {:a ^:k}
+code 1:1 :ok
+code 2:1 "é😀"
+code ! 2:13 unexpected }
+
+case metadata-form-missing-before-closing-paren
+in :ok\n"é😀"\s
+in (^)
+code 1:1 :ok
+code 2:1 "é😀"
+code ! 2:8 unexpected )
+
+case prefix-before-closing-delimiter-at-top-level
+in :ok\n"é😀"\s
+in ')
+code 1:1 :ok
+code 2:1 "é😀"
+code ! 2:7 unexpected )
+
+case constants-inside-longer-names-are-symbols
+in nil/x true/y a/false nil.x
+both 1:1 nil/x
+both 1:7 true/y
+both 1:14 a/false
+both 1:22 nil.x

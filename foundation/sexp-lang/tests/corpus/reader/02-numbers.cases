@@ -1,0 +1,616 @@
+# Numbers (specification §3): literals, refusals and canonical printing.
+
+# ---- integers
+case integer-zero
+in 0
+both 1:1 0
+
+case integer-signed-zero
+in -0 +0
+both 1:1 0
+both 1:4 0
+
+case integer-small
+in 1 42 -17 +5
+both 1:1 1
+both 1:3 42
+both 1:6 -17
+both 1:10 5
+
+case integer-max-int63-and-beyond
+in 4611686018427387903 4611686018427387904 -4611686018427387905
+both 1:1 4611686018427387903
+both 1:21 4611686018427387904
+both 1:41 -4611686018427387905
+
+case integer-two-to-the-64
+in 18446744073709551616
+both 1:1 18446744073709551616
+
+case integer-two-to-the-200
+in 1606938044258990275541962092341162602522202993782792835301376
+both 1:1 1606938044258990275541962092341162602522202993782792835301376
+
+case integer-big-negative
+in -123456789012345678901234567890
+both 1:1 -123456789012345678901234567890
+
+case integer-big-plus-sign
+in +123456789012345678901234567890
+both 1:1 123456789012345678901234567890
+
+case integer-above-two-to-the-53-stays-exact
+in 9007199254740993
+both 1:1 9007199254740993
+
+case integer-beyond-the-range-of-doubles
+in 1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+both 1:1 1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+
+# ---- ratios
+case ratio-plain
+in 1/2 -3/4 +5/7
+both 1:1 1/2
+both 1:5 -3/4
+both 1:10 5/7
+
+case ratio-reduced
+in 2/4 -6/4 +3/9 10/4
+both 1:1 1/2
+both 1:5 -3/2
+both 1:10 1/3
+both 1:15 5/2
+
+case ratio-integral
+in 4/2 3/1 -4/2 1/1 0/5 0/1
+both 1:1 2
+both 1:5 3
+both 1:9 -2
+both 1:14 1
+both 1:18 0
+both 1:22 0
+
+case ratio-big
+in 123456789012345678901234567890/987654321098765432109876543210
+both 1:1 13717421/109739369
+
+case ratio-big-irreducible
+in 18446744073709551616/3
+both 1:1 18446744073709551616/3
+
+case ratio-big-integral
+in 36893488147419103232/18446744073709551616
+both 1:1 2
+
+# ---- doubles: accepted forms
+case double-plain
+in 1.0 1.5 -1.5 +1.5 0.5
+both 1:1 1.0
+both 1:5 1.5
+both 1:9 -1.5
+both 1:14 1.5
+both 1:19 0.5
+
+case double-zeros
+in 0.0 -0.0 +0.0
+both 1:1 0.0
+both 1:5 -0.0
+both 1:10 0.0
+
+case double-zero-with-exponent
+in 0.0e0 -0.0e5 -0e0 0e10
+both 1:1 0.0
+both 1:7 -0.0
+both 1:14 -0.0
+both 1:19 0.0
+
+case double-exponent-without-point
+in 1e3 1E3 1e+3 1e-3 -1e3 +1E-2
+both 1:1 1000.0
+both 1:5 1000.0
+both 1:9 1000.0
+both 1:14 0.001
+both 1:19 -1000.0
+both 1:24 0.01
+
+case double-point-and-exponent
+in 1.5e2 12.5e-1 1.50E+02 0.1e1 123456.789e3
+both 1:1 150.0
+both 1:7 1.25
+both 1:15 150.0
+both 1:24 1.0
+both 1:30 123456789.0
+
+case double-trailing-zeros-are-dropped
+in 1.500 100.0 2.50e0
+both 1:1 1.5
+both 1:7 100.0
+both 1:13 2.5
+
+# ---- doubles: canonical printing thresholds
+case double-print-examples-of-the-specification
+in 1.0 0.001 123456789.0 1e21 1.5e-8
+both 1:1 1.0
+both 1:5 0.001
+both 1:11 123456789.0
+both 1:23 1.0e21
+both 1:28 1.5e-8
+
+case double-print-exponent-20-is-positional
+in 1e20 123456789012345678901.0
+both 1:1 100000000000000000000.0
+both 1:6 123456789012345680000.0
+
+case double-print-exponent-21-is-scientific
+in 1000000000000000000000.0 1.2345e21 -8.41e21
+both 1:1 1.0e21
+both 1:26 1.2345e21
+both 1:36 -8.41e21
+
+case double-print-exponent-minus-7-is-positional
+in 1e-7 0.0000001 1.5e-7 0.00000012345
+both 1:1 0.0000001
+both 1:6 0.0000001
+both 1:16 0.00000015
+both 1:23 0.00000012345
+
+case double-print-exponent-minus-8-is-scientific
+in 1e-8 0.00000001 0.000000015 -1.2345e-10
+both 1:1 1.0e-8
+both 1:6 1.0e-8
+both 1:17 1.5e-8
+both 1:29 -1.2345e-10
+
+case double-print-large-exponents
+in 1e22 1e23 6.02214076e23 1e100 1.5E300
+both 1:1 1.0e22
+both 1:6 1.0e23
+both 1:11 6.02214076e23
+both 1:25 1.0e100
+both 1:31 1.5e300
+
+case double-print-small-fractions
+in 0.1 0.000001 0.25 4.35
+both 1:1 0.1
+both 1:5 0.000001
+both 1:14 0.25
+both 1:19 4.35
+
+case double-print-shortest-digits
+in 0.30000000000000004 1.0000000000000002 0.1000000000000000055511151231257827021181583404541015625
+both 1:1 0.30000000000000004
+both 1:21 1.0000000000000002
+both 1:40 0.1
+
+# ---- doubles: rounding
+case double-tie-rounds-to-even-down
+in 9007199254740993.0
+both 1:1 9007199254740992.0
+
+case double-tie-rounds-to-even-up
+in 9007199254740995.0
+both 1:1 9007199254740996.0
+
+case double-exact-tie-near-one-rounds-to-even
+in 1.00000000000000011102230246251565404236316680908203125
+both 1:1 1.0
+
+case double-just-above-a-tie-rounds-up
+in 1.00000000000000011102230246251565404236316680908203126
+both 1:1 1.0000000000000002
+
+case double-two-to-the-56-plus-nine
+in 72057594037927945.0
+both 1:1 72057594037927950.0
+
+case double-largest-finite
+in 1.7976931348623157e308 -1.7976931348623157e308
+both 1:1 1.7976931348623157e308
+both 1:24 -1.7976931348623157e308
+
+case double-rounds-down-to-the-largest-finite
+in 1.7976931348623158e308
+both 1:1 1.7976931348623157e308
+
+case double-just-below-the-overflow-tie
+in 179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497791.0
+both 1:1 1.7976931348623157e308
+
+case double-smallest-normal
+in 2.2250738585072014e-308
+both 1:1 2.2250738585072014e-308
+
+case double-largest-subnormal
+in 2.2250738585072011e-308
+both 1:1 2.225073858507201e-308
+
+case double-twice-the-smallest-normal
+in 4.4501477170144023e-308
+both 1:1 4.4501477170144023e-308
+
+case double-smallest-subnormal
+in 5e-324 4.9e-324 -5e-324
+both 1:1 5.0e-324
+both 1:8 5.0e-324
+both 1:17 -5.0e-324
+
+case double-two-smallest-subnormals
+in 1e-323
+both 1:1 1.0e-323
+
+case double-just-above-half-the-smallest-subnormal
+in 2.4703282292062328e-324
+both 1:1 5.0e-324
+
+case double-just-below-half-the-smallest-subnormal-is-zero
+in 2.4703282292062327e-324 -2.4703282292062327e-324
+both 1:1 0.0
+both 1:25 -0.0
+
+case double-underflow-to-zero
+in 1e-400 -1e-400 0.1e-999
+both 1:1 0.0
+both 1:8 -0.0
+both 1:16 0.0
+
+# ---- symbolic values
+case symbolic-values
+in ##Inf ##-Inf ##NaN
+both 1:1 ##Inf
+both 1:7 ##-Inf
+both 1:14 ##NaN
+
+case symbolic-other
+in ##Foo
+both ! 1:1 unsupported symbolic value ##Foo
+
+case symbolic-wrong-case
+in ##inf
+both ! 1:1 unsupported symbolic value ##inf
+
+case symbolic-lower-case-nan
+in ##nan
+both ! 1:1 unsupported symbolic value ##nan
+
+case symbolic-plus-inf
+in ##+Inf
+both ! 1:1 unsupported symbolic value ##+Inf
+
+# ---- refusals: out of range
+case double-out-of-range
+in 1e309
+both ! 1:1 invalid number: 1e309: out of the range of doubles; write ##Inf or ##-Inf
+
+case double-out-of-range-negative
+in -1e309
+both ! 1:1 invalid number: -1e309: out of the range of doubles; write ##Inf or ##-Inf
+
+case double-out-of-range-far
+in 1.0e400
+both ! 1:1 invalid number: 1.0e400: out of the range of doubles; write ##Inf or ##-Inf
+
+case double-out-of-range-just-above-the-tie
+in 1.7976931348623159e308
+both ! 1:1 invalid number: 1.7976931348623159e308: out of the range of doubles; write ##Inf or ##-Inf
+
+case double-out-of-range-at-the-tie
+in 179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792.0
+both ! 1:1 invalid number: 179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792.0: out of the range of doubles; write ##Inf or ##-Inf
+
+# ---- refusals: leading zeros
+case leading-zero-octal
+in 007
+both ! 1:1 invalid number: 007: leading zeros and octal notation are not supported
+
+case leading-zero-double-zero
+in 00
+both ! 1:1 invalid number: 00: leading zeros and octal notation are not supported
+
+case leading-zero-negative
+in -01
+both ! 1:1 invalid number: -01: leading zeros and octal notation are not supported
+
+case leading-zero-plus
+in +0123
+both ! 1:1 invalid number: +0123: leading zeros and octal notation are not supported
+
+case leading-zero-after-comma
+in 1,000
+both 1:1 1
+both ! 1:3 invalid number: 000: leading zeros and octal notation are not supported
+
+# ---- refusals: hexadecimal, radix, suffixes
+case hexadecimal
+in 0x1F
+both ! 1:1 invalid number: 0x1F: hexadecimal notation is not supported
+
+case hexadecimal-upper-x
+in 0XFF
+both ! 1:1 invalid number: 0XFF: hexadecimal notation is not supported
+
+case hexadecimal-negative
+in -0x1f
+both ! 1:1 invalid number: -0x1f: hexadecimal notation is not supported
+
+case radix-binary
+in 2r101
+both ! 1:1 invalid number: 2r101: radix notation is not supported
+
+case radix-36
+in 36rZZ
+both ! 1:1 invalid number: 36rZZ: radix notation is not supported
+
+case radix-negative
+in -16rff
+both ! 1:1 invalid number: -16rff: radix notation is not supported
+
+case suffix-n
+in 1N
+both ! 1:1 invalid number: 1N: integers are always exact and of any size; the N and M suffixes are not supported
+
+case suffix-m
+in 42M
+both ! 1:1 invalid number: 42M: integers are always exact and of any size; the N and M suffixes are not supported
+
+case suffix-m-on-decimal
+in 1.5M
+both ! 1:1 invalid number: 1.5M: integers are always exact and of any size; the N and M suffixes are not supported
+
+case suffix-n-negative
+in -7N
+both ! 1:1 invalid number: -7N: integers are always exact and of any size; the N and M suffixes are not supported
+
+# ---- refusals: decimal point
+case point-without-fraction
+in 1.
+both ! 1:1 invalid number: 1.: a decimal point needs digits on both sides
+
+case point-without-fraction-signed
+in -1.
+both ! 1:1 invalid number: -1.: a decimal point needs digits on both sides
+
+case point-without-integer-part
+in .5
+both ! 1:1 invalid number: .5: a decimal point needs digits on both sides
+
+# ---- refusals: ratios
+case ratio-zero-denominator
+in 1/0
+both ! 1:1 invalid number: 1/0: a ratio cannot have a zero denominator
+
+case ratio-zero-denominator-negative
+in -3/0
+both ! 1:1 invalid number: -3/0: a ratio cannot have a zero denominator
+
+case ratio-zero-over-zero
+in 0/0
+both ! 1:1 invalid number: 0/0: a ratio cannot have a zero denominator
+
+case ratio-signed-denominator
+in 1/-2
+both ! 1:1 invalid number: 1/-2
+
+case ratio-twice
+in 1/2/3
+both ! 1:1 invalid number: 1/2/3
+
+case ratio-of-double
+in 1.5/2
+both ! 1:1 invalid number: 1.5/2
+
+case ratio-with-double-denominator
+in 1/2.5
+both ! 1:1 invalid number: 1/2.5
+
+case ratio-without-denominator
+in 1/
+both ! 1:1 invalid number: 1/
+
+# ---- refusals: tokens that start like a number
+case number-then-letters
+in 12abc
+both ! 1:1 invalid number: 12abc
+
+case number-then-letter
+in 1a
+both ! 1:1 invalid number: 1a
+
+case number-signed-then-letter
+in +1x
+both ! 1:1 invalid number: +1x
+
+case number-negative-then-letter
+in -1a
+both ! 1:1 invalid number: -1a
+
+case number-exponent-without-digits
+in 1e
+both ! 1:1 invalid number: 1e
+
+case number-exponent-sign-without-digits
+in 1e+
+both ! 1:1 invalid number: 1e+
+
+case number-point-exponent-without-digits
+in 1.5e
+both ! 1:1 invalid number: 1.5e
+
+case number-two-points
+in 1.5.2
+both ! 1:1 invalid number: 1.5.2
+
+case number-underscore
+in 1_000
+both ! 1:1 invalid number: 1_000
+
+case number-fractional-exponent
+in 1e5.5
+both ! 1:1 invalid number: 1e5.5
+
+case number-binary-prefix
+in 0b101
+both ! 1:1 invalid number: 0b101
+
+case number-trailing-sign
+in 1+2
+both ! 1:1 invalid number: 1+2
+
+# ---- signs alone are symbols
+case sign-alone-is-a-symbol
+in + - 1
+both 1:1 +
+both 1:3 -
+both 1:5 1
+
+case sign-then-letter-is-a-symbol
+in +a -a -> +-
+both 1:1 +a
+both 1:4 -a
+both 1:7 ->
+both 1:10 +-
+
+# ---- number attempts, precedence and leading zeros (clarifications N1 to N6)
+case sign-point-digit-is-a-number-attempt
+in +.5
+both ! 1:1 invalid number: +.5: a decimal point needs digits on both sides
+
+case negative-sign-point-digit-is-a-number-attempt
+in -.5
+both ! 1:1 invalid number: -.5: a decimal point needs digits on both sides
+
+case point-without-integer-part-with-exponent
+in .5e3
+both ! 1:1 invalid number: .5e3: a decimal point needs digits on both sides
+
+case point-without-fraction-with-exponent
+in 1.e5
+both ! 1:1 invalid number: 1.e5: a decimal point needs digits on both sides
+
+case point-refusal-comes-before-leading-zero
+in 01.
+both ! 1:1 invalid number: 01.: a decimal point needs digits on both sides
+
+case leading-zero-in-double
+in 01.5
+both ! 1:1 invalid number: 01.5: leading zeros and octal notation are not supported
+
+case leading-zero-in-double-below-one
+in 00.5
+both ! 1:1 invalid number: 00.5: leading zeros and octal notation are not supported
+
+case leading-zero-in-negative-double
+in -01.5
+both ! 1:1 invalid number: -01.5: leading zeros and octal notation are not supported
+
+case leading-zero-in-double-without-point
+in 01e5
+both ! 1:1 invalid number: 01e5: leading zeros and octal notation are not supported
+
+case leading-zero-in-numerator
+in 01/2
+both ! 1:1 invalid number: 01/2: leading zeros and octal notation are not supported
+
+case leading-zero-in-denominator
+in 1/02
+both ! 1:1 invalid number: 1/02: leading zeros and octal notation are not supported
+
+case leading-zero-comes-before-zero-denominator
+in 1/00
+both ! 1:1 invalid number: 1/00: leading zeros and octal notation are not supported
+
+case zeros-that-are-not-leading-zeros
+in 0.5 0e0 0.0 0.05 1.05 -0.5
+both 1:1 0.5
+both 1:5 0.0
+both 1:9 0.0
+both 1:13 0.05
+both 1:18 1.05
+both 1:23 -0.5
+
+case zeros-may-lead-an-exponent
+in 1e05 1E+05 1e-007 2.5e00
+both 1:1 100000.0
+both 1:6 100000.0
+both 1:12 0.0000001
+both 1:19 2.5
+
+case hexadecimal-prefix-alone
+in 0x
+both ! 1:1 invalid number: 0x: hexadecimal notation is not supported
+
+case hexadecimal-with-bad-digits
+in 0xZZ
+both ! 1:1 invalid number: 0xZZ: hexadecimal notation is not supported
+
+case hexadecimal-comes-before-suffix
+in 0x1N
+both ! 1:1 invalid number: 0x1N: hexadecimal notation is not supported
+
+case hexadecimal-comes-before-leading-zero
+in +0x01
+both ! 1:1 invalid number: +0x01: hexadecimal notation is not supported
+
+case radix-without-digits
+in 1r
+both ! 1:1 invalid number: 1r: radix notation is not supported
+
+case radix-comes-before-leading-zero
+in 08r7
+both ! 1:1 invalid number: 08r7: radix notation is not supported
+
+case suffix-on-ratio
+in 1/2M
+both ! 1:1 invalid number: 1/2M: integers are always exact and of any size; the N and M suffixes are not supported
+
+case suffix-on-double-with-exponent
+in 1e5N
+both ! 1:1 invalid number: 1e5N: integers are always exact and of any size; the N and M suffixes are not supported
+
+case suffix-on-signed-zero
+in -0N
+both ! 1:1 invalid number: -0N: integers are always exact and of any size; the N and M suffixes are not supported
+
+case message-keeps-the-plus-sign
+in +1/0
+both ! 1:1 invalid number: +1/0: a ratio cannot have a zero denominator
+
+# ---- precedence with exact conditions (second round, N7)
+case point-next-to-a-letter
+in 1.x
+both ! 1:1 invalid number: 1.x: a decimal point needs digits on both sides
+
+case two-adjacent-points
+in 1..2
+both ! 1:1 invalid number: 1..2: a decimal point needs digits on both sides
+
+case point-comes-before-an-invalid-suffix
+in 1.N
+both ! 1:1 invalid number: 1.N: a decimal point needs digits on both sides
+
+case leading-zero-with-suffix
+in 007N
+both ! 1:1 invalid number: 007N: leading zeros and octal notation are not supported
+
+case leading-zero-with-suffix-two-digits
+in -01M
+both ! 1:1 invalid number: -01M: leading zeros and octal notation are not supported
+
+case leading-zero-then-letters
+in 007abc
+both ! 1:1 invalid number: 007abc: leading zeros and octal notation are not supported
+
+case leading-zero-before-x
+in 00x1
+both ! 1:1 invalid number: 00x1: leading zeros and octal notation are not supported
+
+case leading-zero-after-a-second-slash
+in 1/2/03
+both ! 1:1 invalid number: 1/2/03: leading zeros and octal notation are not supported
+
+case zero-denominator-needs-an-integer-numerator
+in 1.5/0
+both ! 1:1 invalid number: 1.5/0
+
+case zero-denominator-after-a-ratio
+in 1/2/0
+both ! 1:1 invalid number: 1/2/0

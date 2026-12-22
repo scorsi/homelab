@@ -1,0 +1,540 @@
+# Lists, vectors, maps and sets (specification §2), canonical order (§4) and
+# canonical printing (§5), duplicates, ##NaN and delimiters.
+
+# ---- shapes
+case empty-collections
+in () [] {} #{}
+both 1:1 ()
+both 1:4 []
+both 1:7 {}
+both 1:10 #{}
+
+case empty-collections-with-whitespace-inside
+in ( ) [ , ] {\n} #{\t}
+both 1:1 ()
+both 1:5 []
+both 1:11 {}
+both 2:3 #{}
+
+case list-of-items
+in (a 1 "s" :k)
+both 1:1 (a 1 "s" :k)
+
+case vector-of-items
+in [a 1 "s" :k nil true false 1.5 1/2]
+both 1:1 [a 1 "s" :k nil true false 1.5 1/2]
+
+case printing-uses-single-spaces-and-no-comma
+in [1,2 ,3,,   4]
+both 1:1 [1 2 3 4]
+
+case printing-collapses-inner-whitespace
+in (  a\n\tb   )
+both 1:1 (a b)
+
+case nesting-same-kind
+in [[[]]] ((())) #{#{#{}}} {{} {}}
+both 1:1 [[[]]]
+both 1:8 ((()))
+both 1:15 #{#{#{}}}
+both 1:25 {{} {}}
+
+case nesting-mixed
+in (a [b {c #{d}}])
+both 1:1 (a [b {c #{d}}])
+
+case nesting-in-map-values
+in {:a {:b {:c [1 (2)]}}}
+both 1:1 {:a {:b {:c [1 (2)]}}}
+
+case collection-over-several-lines
+in {:name "x"\n :items [1\n         2]}\n[3]
+both 1:1 {:items [1 2] :name "x"}
+both 4:1 [3]
+
+case several-top-level-collections
+in [1] (2) {3 4} #{5}
+both 1:1 [1]
+both 1:5 (2)
+both 1:9 {3 4}
+both 1:15 #{5}
+
+case list-and-vector-print-differently
+in (1 2) [1 2]
+both 1:1 (1 2)
+both 1:7 [1 2]
+
+case list-keeps-item-order
+in (3 1 2) [3 1 2]
+both 1:1 (3 1 2)
+both 1:9 [3 1 2]
+
+case map-values-may-repeat
+in {:a 1 :b 1}
+both 1:1 {:a 1 :b 1}
+
+# ---- canonical order
+case map-prints-in-canonical-order
+in {:b 1 :a 2}
+both 1:1 {:a 2 :b 1}
+
+case set-prints-in-canonical-order
+in #{3 1 2}
+both 1:1 #{1 2 3}
+
+case order-by-rank
+in #{#{} {} [1] (0) sym :k "s" 1.5 1 true false nil}
+both 1:1 #{nil false true 1 1.5 "s" :k sym (0) [1] {} #{}}
+
+case order-of-numbers
+in #{2 1/2 -1 0.5 1.0 1 -0.0 0 0.0 ##Inf ##-Inf -1/2 -0.5}
+both 1:1 #{##-Inf -1 -1/2 -0.5 0 -0.0 0.0 1/2 0.5 1 1.0 2 ##Inf}
+
+case order-of-numbers-exact-against-double-near-two-to-the-53
+in #{9007199254740993 9007199254740992.0 9007199254740992}
+both 1:1 #{9007199254740992 9007199254740992.0 9007199254740993}
+
+case order-of-numbers-beyond-doubles
+in #{1.7976931348623157e308 1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 ##Inf}
+both 1:1 #{1.7976931348623157e308 1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 ##Inf}
+
+case order-of-numbers-ratio-against-double
+in #{0.1 1/10 0.3333333333333333 1/3}
+both 1:1 #{1/10 0.1 0.3333333333333333 1/3}
+
+case order-of-strings-by-bytes
+in #{"b" "B" "a" "" "é" "z" "ab" "😀" "€"}
+both 1:1 #{"" "B" "a" "ab" "b" "z" "é" "€" "😀"}
+
+case order-of-keywords
+in #{:b/a :z :a/z :a :a/a :b}
+both 1:1 #{:a :b :z :a/a :a/z :b/a}
+
+case order-of-symbols
+in #{b/a z a/z a a/a b}
+both 1:1 #{a b z a/a a/z b/a}
+
+case order-keywords-before-symbols
+in #{a :z z/z :a/a}
+both 1:1 #{:z :a/a a z/z}
+
+case order-of-names-by-bytes
+in #{:a :B :a-b :a1 :aa :_}
+both 1:1 #{:B :_ :a :a-b :a1 :aa}
+
+case order-of-lists-and-vectors
+in #{[1 2] [1] [] [1 1] (1 3) (0 9 9) [2]}
+both 1:1 #{[] (0 9 9) [1] [1 1] [1 2] (1 3) [2]}
+
+case order-of-maps
+in #{{:a 2} {:a 1} {} {:a 1 :b 0} {:b 0}}
+both 1:1 #{{} {:a 1} {:a 1 :b 0} {:a 2} {:b 0}}
+
+case order-of-sets
+in #{#{2} #{1 3} #{} #{1} #{1 2}}
+both 1:1 #{#{} #{1} #{1 2} #{1 3} #{2}}
+
+case order-of-map-keys-of-every-rank
+in {#{1} :set {:a 1} :map (3) :list [1 2] :vec s :sym :k :kw "s" :str 1 :num true :bool nil :nil}
+both 1:1 {nil :nil true :bool 1 :num "s" :str :k :kw s :sym [1 2] :vec (3) :list {:a 1} :map #{1} :set}
+
+case order-inside-nested-collections
+in [{:z 1 :a #{2 1}} #{[2] [1]}]
+both 1:1 [{:a #{1 2} :z 1} #{[1] [2]}]
+
+# ---- odd maps
+case map-with-one-form
+in {:a}
+both ! 1:1 a map literal needs an even number of forms
+
+case map-with-three-forms
+in {:a 1 :b}
+both ! 1:1 a map literal needs an even number of forms
+
+case map-odd-nested
+in [1 {:a {:b}}]
+both ! 1:8 a map literal needs an even number of forms
+
+case map-odd-after-discard
+in {:a #_1}
+both ! 1:1 a map literal needs an even number of forms
+
+# ---- duplicates
+case duplicate-key
+in {:a 1 :a 2}
+both ! 1:7 duplicate key in a map literal: :a
+
+case duplicate-key-same-value
+in {:a 1 :a 1}
+both ! 1:7 duplicate key in a map literal: :a
+
+case duplicate-key-third-entry
+in {:a 1 :b 2 :a 3}
+both ! 1:12 duplicate key in a map literal: :a
+
+case duplicate-key-on-a-later-line
+in {"k" 1\n "j" 2\n "k" 3}
+both ! 3:2 duplicate key in a map literal: "k"
+
+case duplicate-key-integer
+in {1 :a 1 :b}
+both ! 1:7 duplicate key in a map literal: 1
+
+case duplicate-key-list-equals-vector
+in {[1 2] :a (1 2) :b}
+both ! 1:11 duplicate key in a map literal: (1 2)
+
+case duplicate-key-nested-map-with-list-and-vector
+in {{:a [1]} 1 {:a (1)} 2}
+both ! 1:13 duplicate key in a map literal: {:a (1)}
+
+case duplicate-key-nil
+in {nil 1 nil 2}
+both ! 1:8 duplicate key in a map literal: nil
+
+case duplicate-key-symbol
+in {a 1 a 2}
+both ! 1:6 duplicate key in a map literal: a
+
+case duplicate-item
+in #{1 2 1}
+both ! 1:7 duplicate item in a set literal: 1
+
+case duplicate-item-adjacent
+in #{1 1}
+both ! 1:5 duplicate item in a set literal: 1
+
+case duplicate-item-reduced-ratio-then-integer
+in #{4/2 2}
+both ! 1:7 duplicate item in a set literal: 2
+
+case duplicate-item-double
+in #{1.5 1.5}
+both ! 1:7 duplicate item in a set literal: 1.5
+
+case duplicate-item-infinity
+in #{##Inf ##Inf}
+both ! 1:9 duplicate item in a set literal: ##Inf
+
+case duplicate-item-big-integer
+in #{18446744073709551616 18446744073709551616}
+both ! 1:24 duplicate item in a set literal: 18446744073709551616
+
+case duplicate-item-string
+in #{"a" "a"}
+both ! 1:7 duplicate item in a set literal: "a"
+
+case duplicate-item-keyword
+in #{:a :b :a}
+both ! 1:9 duplicate item in a set literal: :a
+
+case duplicate-item-symbol
+in #{a b a}
+both ! 1:7 duplicate item in a set literal: a
+
+case duplicate-item-nil
+in #{nil nil}
+both ! 1:7 duplicate item in a set literal: nil
+
+case duplicate-item-boolean
+in #{true false true}
+both ! 1:14 duplicate item in a set literal: true
+
+case duplicate-item-list-equals-vector
+in #{[1 2] (1 2)}
+both ! 1:9 duplicate item in a set literal: (1 2)
+
+case duplicate-item-empty-list-equals-empty-vector
+in #{[] ()}
+both ! 1:6 duplicate item in a set literal: ()
+
+case duplicate-item-nested-list-equals-nested-vector
+in #{[1 [2]] (1 (2))}
+both ! 1:11 duplicate item in a set literal: (1 (2))
+
+case duplicate-item-empty-maps
+in #{{} {}}
+both ! 1:6 duplicate item in a set literal: {}
+
+case duplicate-item-empty-sets
+in #{#{} #{}}
+both ! 1:7 duplicate item in a set literal: #{}
+
+case duplicate-item-maps
+in #{{:a 1} {:a 1}}
+both ! 1:10 duplicate item in a set literal: {:a 1}
+
+case duplicate-item-in-inner-set
+in [#{1} #{2 2}]
+both ! 1:11 duplicate item in a set literal: 2
+
+# ---- equal-looking values that are not duplicates
+case not-duplicate-integer-and-double
+in #{1 1.0}
+both 1:1 #{1 1.0}
+
+case not-duplicate-integer-and-double-as-keys
+in {1.0 :double 1 :integer}
+both 1:1 {1 :integer 1.0 :double}
+
+case not-duplicate-positive-and-negative-zero
+in #{0.0 -0.0}
+both 1:1 #{-0.0 0.0}
+
+case not-duplicate-zeros-as-keys
+in {0.0 :pos -0.0 :neg 0 :int}
+both 1:1 {0 :int -0.0 :neg 0.0 :pos}
+
+case not-duplicate-ratio-and-double
+in #{0.5 1/2}
+both 1:1 #{1/2 0.5}
+
+case not-duplicate-vectors-of-integer-and-double
+in #{[1 1.0] [1 1]}
+both 1:1 #{[1 1] [1 1.0]}
+
+case not-duplicate-list-prefix
+in #{[1 2] (1 2 3)}
+both 1:1 #{[1 2] (1 2 3)}
+
+case not-duplicate-string-keyword-symbol
+in #{"a" a :a}
+both 1:1 #{"a" :a a}
+
+case not-duplicate-empty-collections-of-different-ranks
+in #{() {} #{} nil ""}
+both 1:1 #{nil "" () {} #{}}
+
+case not-duplicate-false-nil-zero-empty-string
+in #{0 false nil ""}
+both 1:1 #{nil false 0 ""}
+
+case not-duplicate-namespaced-and-plain
+in #{:a :x/a a x/a}
+both 1:1 #{:a :x/a a x/a}
+
+# ---- ##NaN is not orderable
+case nan-as-set-item
+in #{##NaN}
+both ! 1:3 not orderable: ##NaN cannot be a map key or set item
+
+case nan-as-later-set-item
+in #{1 ##NaN}
+both ! 1:5 not orderable: ##NaN cannot be a map key or set item
+
+case nan-as-map-key
+in {##NaN 1}
+both ! 1:2 not orderable: ##NaN cannot be a map key or set item
+
+case nan-as-map-key-on-a-later-line
+in {:a 1\n  ##NaN 2}
+both ! 2:3 not orderable: ##NaN cannot be a map key or set item
+
+case nan-nested-in-a-key
+in {[1 ##NaN] :a}
+both ! 1:2 not orderable: ##NaN cannot be a map key or set item
+
+case nan-nested-in-a-set-item
+in #{(##NaN)}
+both ! 1:3 not orderable: ##NaN cannot be a map key or set item
+
+case nan-as-a-value-inside-a-key
+in #{{:a ##NaN}}
+both ! 1:3 not orderable: ##NaN cannot be a map key or set item
+
+case nan-as-map-value
+in {:a ##NaN}
+both 1:1 {:a ##NaN}
+
+case nan-in-vector-and-list
+in [##NaN ##NaN] (##NaN)
+both 1:1 [##NaN ##NaN]
+both 1:15 (##NaN)
+
+case nan-in-map-value-nested
+in {:a [1 {:b ##NaN}]}
+both 1:1 {:a [1 {:b ##NaN}]}
+
+# ---- delimiters
+case unexpected-closing-paren
+in )
+both ! 1:1 unexpected )
+
+case unexpected-closing-bracket
+in a ]
+both 1:1 a
+both ! 1:3 unexpected ]
+
+case unexpected-closing-brace
+in [1]\n }
+both 1:1 [1]
+both ! 2:2 unexpected }
+
+case unexpected-closing-after-balanced
+in (a))
+both 1:1 (a)
+both ! 1:4 unexpected )
+
+case mismatch-list-closed-by-bracket
+in (a]
+both ! 1:3 expected ) to close ( but found ]
+
+case mismatch-list-closed-by-brace
+in (a}
+both ! 1:3 expected ) to close ( but found }
+
+case mismatch-vector-closed-by-paren
+in [a)
+both ! 1:3 expected ] to close [ but found )
+
+case mismatch-vector-closed-by-brace
+in [a}
+both ! 1:3 expected ] to close [ but found }
+
+case mismatch-map-closed-by-paren
+in {a 1)
+both ! 1:5 expected } to close { but found )
+
+case mismatch-map-closed-by-bracket
+in {a 1]
+both ! 1:5 expected } to close { but found ]
+
+case mismatch-set-closed-by-paren
+in #{a)
+both ! 1:4 expected } to close #{ but found )
+
+case mismatch-set-closed-by-bracket
+in #{a]
+both ! 1:4 expected } to close #{ but found ]
+
+case mismatch-in-inner-collection
+in (a [b c) d]
+both ! 1:8 expected ] to close [ but found )
+
+case mismatch-on-a-later-line
+in [1\n 2\n  )
+both ! 3:3 expected ] to close [ but found )
+
+case unclosed-list
+in (
+both ! 1:1 unexpected end of input: unclosed ( opened here
+
+case unclosed-list-with-items
+in (a b
+both ! 1:1 unexpected end of input: unclosed ( opened here
+
+case unclosed-vector
+in [1 2
+both ! 1:1 unexpected end of input: unclosed [ opened here
+
+case unclosed-map
+in {:a 1
+both ! 1:1 unexpected end of input: unclosed { opened here
+
+case unclosed-set
+in #{1
+both ! 1:1 unexpected end of input: unclosed #{ opened here
+
+case unclosed-innermost-is-reported
+in (a [b {c
+both ! 1:7 unexpected end of input: unclosed { opened here
+
+case unclosed-inner-vector
+in (a [b
+both ! 1:4 unexpected end of input: unclosed [ opened here
+
+case unclosed-outer-after-closed-inner
+in (a [b]
+both ! 1:1 unexpected end of input: unclosed ( opened here
+
+case unclosed-after-comment
+in [1 ; ]
+both ! 1:1 unexpected end of input: unclosed [ opened here
+
+case unclosed-on-a-later-line
+in [1]\n\n  (a\n b
+both 1:1 [1]
+both ! 3:3 unexpected end of input: unclosed ( opened here
+
+# ---- precedence in a literal (clarification K1)
+case map-unclosed-comes-before-odd-and-duplicate
+in {:a 1 :a
+both ! 1:1 unexpected end of input: unclosed { opened here
+
+case map-odd-comes-before-duplicate
+in {:a 1 :a}
+both ! 1:1 a map literal needs an even number of forms
+
+case map-odd-comes-before-nan
+in {##NaN 1 :a}
+both ! 1:1 a map literal needs an even number of forms
+
+case map-first-offending-key-is-the-nan
+in {##NaN 1 :a 2 :a 3}
+both ! 1:2 not orderable: ##NaN cannot be a map key or set item
+
+case map-first-offending-key-is-the-duplicate
+in {:a 1 :a 2 ##NaN 3}
+both ! 1:7 duplicate key in a map literal: :a
+
+case set-first-offending-item-is-the-duplicate
+in #{1 1 ##NaN}
+both ! 1:5 duplicate item in a set literal: 1
+
+case set-first-offending-item-is-the-nan
+in #{##NaN 1 1}
+both ! 1:3 not orderable: ##NaN cannot be a map key or set item
+
+# ---- duplicates are printed in canonical form (K2)
+case duplicate-item-ratio-printed-reduced
+in #{2 4/2}
+both ! 1:5 duplicate item in a set literal: 2
+
+case duplicate-key-plus-sign-printed-without
+in {1 :a +1 :b}
+both ! 1:7 duplicate key in a map literal: 1
+
+case duplicate-item-double-printed-shortest
+in #{1.0 1.00}
+both ! 1:7 duplicate item in a set literal: 1.0
+
+case duplicate-item-double-with-exponent
+in #{1000.0 1e3}
+both ! 1:10 duplicate item in a set literal: 1000.0
+
+case duplicate-key-map-printed-in-canonical-order
+in {{:a 1 :b 2} 1 {:b 2 :a 1} 2}
+both ! 1:16 duplicate key in a map literal: {:a 1 :b 2}
+
+case duplicate-item-set-printed-in-canonical-order
+in #{#{1 2} #{2 1}}
+both ! 1:10 duplicate item in a set literal: #{1 2}
+
+case duplicate-item-string-escape-printed-raw
+in #{"é" "\\u00e9"}
+both ! 1:7 duplicate item in a set literal: "é"
+
+case duplicate-item-vector-after-list-printed-as-vector
+in #{(1 2) [1 2]}
+both ! 1:9 duplicate item in a set literal: [1 2]
+
+case duplicate-item-quoted-forms
+in #{'a 'a}
+code ! 1:6 duplicate item in a set literal: (quote a)
+
+case duplicate-item-located-at-its-metadata
+in #{x ^:a x}
+code ! 1:5 duplicate item in a set literal: x
+
+# ---- a non-orderable key or item is located at its own start (L4)
+case nan-deep-in-a-set-item-on-a-later-line
+in #{1\n  [2 [3 {:k ##NaN}]]}
+both ! 2:3 not orderable: ##NaN cannot be a map key or set item
+
+case nan-deep-in-a-later-key
+in {:a 1 (b (##NaN)) 2}
+both ! 1:7 not orderable: ##NaN cannot be a map key or set item
+
+case nan-in-metadata-does-not-count
+in #{^{:v ##NaN} x}
+code 1:1 #{x}

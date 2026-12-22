@@ -33,3 +33,15 @@
   #:c-link-flags '()
   #:wrap-symbols '()
   #:run-srcs (list (glob "tests/corpus/values/*.tsv")))
+
+(ocaml-test "reader"
+  #:executable 'internal
+  #:srcs '("tests/reader_test.ml")
+  #:c-stubs '()
+  #:c-flags '()
+  #:flags '()
+  #:links '(":library")
+  #:stdlib-libraries '()
+  #:c-link-flags '()
+  #:wrap-symbols '()
+  #:run-srcs (list (glob "tests/corpus/reader/*.cases")))

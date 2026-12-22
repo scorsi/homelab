@@ -1,0 +1,859 @@
+# Every row of the refusal table (specification §7), each at a location that
+# pins both the line count and the count of Unicode scalar values in a column.
+#
+# Every input starts with the same two lines (written as the first `in` line):
+#
+#   :ok
+#   "é😀" <the offending text>
+#
+# The string on line 2 holds one 2-byte and one 4-byte character, so the
+# offending text starts at line 2, column 6: `"`=1 `é`=2 `😀`=3 `"`=4 space=5.
+# A reader that counts bytes would say column 10, one that counts UTF-16 code
+# units column 7.
+#
+# A limit failure is not a refusal (it raises Sexp_budget.Exhausted, without
+# location or message): the driver checks it. The
+# rows added by the clarifications of the specification come last.
+
+# ---- source text
+case refusal-invalid-utf8
+in :ok\n"é😀"\s
+in \xff
+both ! 2:6 the source is not valid UTF-8
+
+case refusal-no-break-space
+in :ok\n"é😀"\s
+in \xc2\xa0
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unsupported character U+00A0 outside a string or comment
+
+case refusal-line-separator
+in :ok\n"é😀"\s
+in \xe2\x80\xa8
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unsupported character U+2028 outside a string or comment
+
+case refusal-ideographic-space
+in :ok\n"é😀"\s
+in \xe3\x80\x80
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unsupported character U+3000 outside a string or comment
+
+case refusal-next-line-control
+in :ok\n"é😀"\s
+in \xc2\x85
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unsupported character U+0085 outside a string or comment
+
+case refusal-control-u0001
+in :ok\n"é😀"\s
+in \x01
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unsupported character U+0001 outside a string or comment
+
+case refusal-control-nul
+in :ok\n"é😀"\s
+in \x00
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unsupported character U+0000 outside a string or comment
+
+case refusal-control-escape
+in :ok\n"é😀"\s
+in \x1b
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unsupported character U+001B outside a string or comment
+
+case refusal-control-delete
+in :ok\n"é😀"\s
+in \x7f
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unsupported character U+007F outside a string or comment
+
+case refusal-non-ascii-symbol
+in :ok\n"é😀"\s
+in café
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 symbols and keywords are ASCII only: U+00E9
+
+case refusal-non-ascii-keyword
+in :ok\n"é😀"\s
+in :naïve
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 symbols and keywords are ASCII only: U+00EF
+
+# ---- delimiters
+case refusal-unclosed-list
+in :ok\n"é😀"\s
+in (a
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unexpected end of input: unclosed ( opened here
+
+case refusal-unclosed-vector
+in :ok\n"é😀"\s
+in [a
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unexpected end of input: unclosed [ opened here
+
+case refusal-unclosed-map
+in :ok\n"é😀"\s
+in {a 1
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unexpected end of input: unclosed { opened here
+
+case refusal-unclosed-set
+in :ok\n"é😀"\s
+in #{a
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unexpected end of input: unclosed #{ opened here
+
+case refusal-unclosed-string
+in :ok\n"é😀"\s
+in "abc
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unexpected end of input: unclosed " opened here
+
+case refusal-unexpected-paren
+in :ok\n"é😀"\s
+in )
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unexpected )
+
+case refusal-unexpected-bracket
+in :ok\n"é😀"\s
+in ]
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unexpected ]
+
+case refusal-unexpected-brace
+in :ok\n"é😀"\s
+in }
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unexpected }
+
+case refusal-mismatch-list-bracket
+in :ok\n"é😀"\s
+in (a]
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:8 expected ) to close ( but found ]
+
+case refusal-mismatch-list-brace
+in :ok\n"é😀"\s
+in (a}
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:8 expected ) to close ( but found }
+
+case refusal-mismatch-vector-paren
+in :ok\n"é😀"\s
+in [a)
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:8 expected ] to close [ but found )
+
+case refusal-mismatch-vector-brace
+in :ok\n"é😀"\s
+in [a}
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:8 expected ] to close [ but found }
+
+case refusal-mismatch-map-paren
+in :ok\n"é😀"\s
+in {a)
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:8 expected } to close { but found )
+
+case refusal-mismatch-map-bracket
+in :ok\n"é😀"\s
+in {a]
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:8 expected } to close { but found ]
+
+case refusal-mismatch-set-paren
+in :ok\n"é😀"\s
+in #{a)
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:9 expected } to close #{ but found )
+
+case refusal-mismatch-set-bracket
+in :ok\n"é😀"\s
+in #{a]
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:9 expected } to close #{ but found ]
+
+# ---- prefix without a form
+case refusal-end-after-quote
+in :ok\n"é😀"\s
+in '
+code 1:1 :ok
+code 2:1 "é😀"
+code ! 2:6 unexpected end of input after '
+
+case refusal-end-after-syntax-quote
+in :ok\n"é😀"\s
+in `
+code 1:1 :ok
+code 2:1 "é😀"
+code ! 2:6 unexpected end of input after `
+
+case refusal-end-after-unquote
+in :ok\n"é😀"\s
+in ~
+code 1:1 :ok
+code 2:1 "é😀"
+code ! 2:6 unexpected end of input after ~
+
+case refusal-end-after-unquote-splicing
+in :ok\n"é😀"\s
+in ~@
+code 1:1 :ok
+code 2:1 "é😀"
+code ! 2:6 unexpected end of input after ~@
+
+case refusal-end-after-metadata
+in :ok\n"é😀"\s
+in ^
+code 1:1 :ok
+code 2:1 "é😀"
+code ! 2:6 unexpected end of input after ^
+
+case refusal-end-after-discard
+in :ok\n"é😀"\s
+in #_
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unexpected end of input after #_
+
+# ---- maps and sets
+case refusal-odd-map
+in :ok\n"é😀"\s
+in {:a 1 :b}
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 a map literal needs an even number of forms
+
+case refusal-duplicate-key
+in :ok\n"é😀"\s
+in {:a 1 :a 2}
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:12 duplicate key in a map literal: :a
+
+case refusal-duplicate-item
+in :ok\n"é😀"\s
+in #{1 2 1}
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:12 duplicate item in a set literal: 1
+
+case refusal-duplicate-item-after-wide-items
+in :ok\n"é😀"\s
+in #{"😀" "é" "😀"}
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:16 duplicate item in a set literal: "😀"
+
+case refusal-nan-as-item
+in :ok\n"é😀"\s
+in #{##NaN}
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:8 not orderable: ##NaN cannot be a map key or set item
+
+case refusal-nan-as-key
+in :ok\n"é😀"\s
+in {##NaN 1}
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:7 not orderable: ##NaN cannot be a map key or set item
+
+# ---- numbers
+case refusal-invalid-number
+in :ok\n"é😀"\s
+in 12abc
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 invalid number: 12abc
+
+case refusal-leading-zero
+in :ok\n"é😀"\s
+in 007
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 invalid number: 007: leading zeros and octal notation are not supported
+
+case refusal-hexadecimal
+in :ok\n"é😀"\s
+in 0x1F
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 invalid number: 0x1F: hexadecimal notation is not supported
+
+case refusal-radix
+in :ok\n"é😀"\s
+in 2r101
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 invalid number: 2r101: radix notation is not supported
+
+case refusal-suffix-n
+in :ok\n"é😀"\s
+in 1N
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 invalid number: 1N: integers are always exact and of any size; the N and M suffixes are not supported
+
+case refusal-suffix-m
+in :ok\n"é😀"\s
+in 1.5M
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 invalid number: 1.5M: integers are always exact and of any size; the N and M suffixes are not supported
+
+case refusal-point-without-fraction
+in :ok\n"é😀"\s
+in 1.
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 invalid number: 1.: a decimal point needs digits on both sides
+
+case refusal-point-without-integer-part
+in :ok\n"é😀"\s
+in .5
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 invalid number: .5: a decimal point needs digits on both sides
+
+case refusal-zero-denominator
+in :ok\n"é😀"\s
+in 1/0
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 invalid number: 1/0: a ratio cannot have a zero denominator
+
+case refusal-double-out-of-range
+in :ok\n"é😀"\s
+in -1e999
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 invalid number: -1e999: out of the range of doubles; write ##Inf or ##-Inf
+
+case refusal-symbolic-value
+in :ok\n"é😀"\s
+in ##Foo
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unsupported symbolic value ##Foo
+
+# ---- symbols and keywords
+case refusal-invalid-symbol
+in :ok\n"é😀"\s
+in a/b/c
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 invalid symbol: a/b/c
+
+case refusal-invalid-keyword
+in :ok\n"é😀"\s
+in :a:b
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 invalid keyword: :a:b
+
+case refusal-interop-leading-dot
+in :ok\n"é😀"\s
+in .method
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 invalid symbol: .method: host interop is not supported
+
+case refusal-interop-trailing-dot
+in :ok\n"é😀"\s
+in Foo.
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 invalid symbol: Foo.: host interop is not supported
+
+case refusal-interop-double-dot
+in :ok\n"é😀"\s
+in a..b
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 invalid symbol: a..b: host interop is not supported
+
+case refusal-auto-resolved-keyword
+in :ok\n"é😀"\s
+in ::name
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 auto-resolved keywords (::) are not supported
+
+# ---- unsupported Clojure notations
+case refusal-character-literal
+in :ok\n"é😀"\s
+in \\c
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 character literals are not supported
+
+case refusal-character-literal-named
+in :ok\n"é😀"\s
+in \\newline
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 character literals are not supported
+
+case refusal-deref
+in :ok\n"é😀"\s
+in @x
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 deref (@) is not supported: there are no mutable references
+
+case refusal-regular-expression
+in :ok\n"é😀"\s
+in #"a+"
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 regular expressions are not supported
+
+case refusal-var-quote
+in :ok\n"é😀"\s
+in #'x
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 var quote (#') is not supported
+
+case refusal-reader-conditional
+in :ok\n"é😀"\s
+in #?(:clj 1 :default 2)
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 reader conditionals are not supported
+
+case refusal-reader-conditional-splicing
+in :ok\n"é😀"\s
+in #?@(:clj [1 2])
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 reader conditionals are not supported
+
+case refusal-namespaced-map
+in :ok\n"é😀"\s
+in #:ns{:a 1}
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 namespaced map literals are not supported
+
+case refusal-read-time-evaluation
+in :ok\n"é😀"\s
+in #=(+ 1 2)
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 read-time evaluation (#=) is not supported
+
+case refusal-tagged-literal
+in :ok\n"é😀"\s
+in #inst "2026-12-22"
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 tagged literals are not supported: #inst
+
+case refusal-tagged-literal-namespaced
+in :ok\n"é😀"\s
+in #my.app/tag [1 2]
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 tagged literals are not supported: #my.app/tag
+
+case refusal-shebang
+in :ok\n"é😀"\s
+in #!/usr/bin/env sexp
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 #! comments are not supported
+
+case refusal-unreadable-form
+in :ok\n"é😀"\s
+in #< x
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unsupported reader notation #<
+
+# ---- metadata and function shorthand (code profile)
+case refusal-type-hint-symbol
+in :ok\n"é😀"\s
+in ^String x
+code 1:1 :ok
+code 2:1 "é😀"
+code ! 2:6 type hints are not supported; metadata is ^:keyword or ^{map}
+
+case refusal-type-hint-string
+in :ok\n"é😀"\s
+in ^"String" x
+code 1:1 :ok
+code 2:1 "é😀"
+code ! 2:6 type hints are not supported; metadata is ^:keyword or ^{map}
+
+case refusal-metadata-target
+in :ok\n"é😀"\s
+in ^:k 1
+code 1:1 :ok
+code 2:1 "é😀"
+code ! 2:6 metadata applies to a symbol or a collection
+
+case refusal-metadata-key-twice
+in :ok\n"é😀"\s
+in ^:a ^:a x
+code 1:1 :ok
+code 2:1 "é😀"
+code ! 2:10 duplicate metadata key: :a
+
+case refusal-nested-fn-shorthand
+in :ok\n"é😀"\s
+in #(a #(b))
+code 1:1 :ok
+code 2:1 "é😀"
+code ! 2:10 nested #( … ) is not supported
+
+case refusal-fn-shorthand-argument-zero
+in :ok\n"é😀"\s
+in #(%0)
+code 1:1 :ok
+code 2:1 "é😀"
+code ! 2:8 invalid function shorthand argument: %0
+
+case refusal-fn-shorthand-argument-21
+in :ok\n"é😀"\s
+in #(%21)
+code 1:1 :ok
+code 2:1 "é😀"
+code ! 2:8 invalid function shorthand argument: %21
+
+# ---- code notations in the data profile
+case refusal-data-quote
+in :ok\n"é😀"\s
+in 'x
+data 1:1 :ok
+data 2:1 "é😀"
+data ! 2:6 not a data value: quote
+
+case refusal-data-syntax-quote
+in :ok\n"é😀"\s
+in `x
+data 1:1 :ok
+data 2:1 "é😀"
+data ! 2:6 not a data value: syntax-quote
+
+case refusal-data-unquote
+in :ok\n"é😀"\s
+in ~x
+data 1:1 :ok
+data 2:1 "é😀"
+data ! 2:6 not a data value: unquote
+
+case refusal-data-unquote-splicing
+in :ok\n"é😀"\s
+in ~@x
+data 1:1 :ok
+data 2:1 "é😀"
+data ! 2:6 not a data value: unquote-splicing
+
+case refusal-data-metadata-keyword
+in :ok\n"é😀"\s
+in ^:k x
+data 1:1 :ok
+data 2:1 "é😀"
+data ! 2:6 not a data value: metadata
+
+case refusal-data-metadata-map
+in :ok\n"é😀"\s
+in ^{:a 1} x
+data 1:1 :ok
+data 2:1 "é😀"
+data ! 2:6 not a data value: metadata
+
+case refusal-data-function-shorthand
+in :ok\n"é😀"\s
+in #(+ % 1)
+data 1:1 :ok
+data 2:1 "é😀"
+data ! 2:6 not a data value: function shorthand
+
+# ---- inside a string: located at the backslash or the control character
+case refusal-string-escape
+in :ok\n"é😀"\s
+in "a\\qb"
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:8 unsupported string escape \q
+
+case refusal-string-unicode-escape
+in :ok\n"é😀"\s
+in "a\\ud800"
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:8 \u needs four hexadecimal digits naming a Unicode scalar value
+
+case refusal-string-raw-control-character
+in :ok\n"é😀"\s
+in "a\x01b"
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:8 unescaped control character U+0001 in a string
+
+# ---- rows and locations settled by the clarifications
+case refusal-invalid-metadata
+in :ok\n"é😀"\s
+in ^1 x
+code 1:1 :ok
+code 2:1 "é😀"
+code ! 2:6 invalid metadata: metadata is ^:keyword or ^{map}
+
+case refusal-end-after-last-metadata
+in :ok\n"é😀"\s
+in ^:a ^
+code 1:1 :ok
+code 2:1 "é😀"
+code ! 2:10 unexpected end of input after ^
+
+case refusal-dispatch-at-end-of-input
+in :ok\n"é😀"\s
+in #
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unsupported reader notation #
+
+case refusal-dispatch-before-whitespace
+in :ok\n"é😀"\s
+in # {}
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unsupported reader notation #
+
+case refusal-dispatch-digit
+in :ok\n"é😀"\s
+in #1
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unsupported reader notation #1
+
+case refusal-dispatch-percent
+in :ok\n"é😀"\s
+in #%x
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unsupported reader notation #%
+
+case refusal-dispatch-bracket
+in :ok\n"é😀"\s
+in #[1]
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unsupported reader notation #[
+
+case refusal-dispatch-caret
+in :ok\n"é😀"\s
+in #^{:a 1} x
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unsupported reader notation #^
+
+case refusal-dispatch-unreadable-object
+in :ok\n"é😀"\s
+in #<Object 0x1f>
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unsupported reader notation #<
+
+case refusal-tagged-single-letter
+in :ok\n"é😀"\s
+in #a(1)
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 tagged literals are not supported: #a
+
+case refusal-tagged-before-map
+in :ok\n"é😀"\s
+in #Foo{:a 1}
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 tagged literals are not supported: #Foo
+
+case refusal-symbolic-without-token
+in :ok\n"é😀"\s
+in ##
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unsupported symbolic value ##
+
+case refusal-symbolic-before-whitespace
+in :ok\n"é😀"\s
+in ## Inf
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unsupported symbolic value ##
+
+case refusal-number-sign-point
+in :ok\n"é😀"\s
+in -.5
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 invalid number: -.5: a decimal point needs digits on both sides
+
+case refusal-leading-zero-in-double
+in :ok\n"é😀"\s
+in 01.5
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 invalid number: 01.5: leading zeros and octal notation are not supported
+
+case refusal-unclosed-fn-shorthand
+in :ok\n"é😀"\s
+in #(a
+code 1:1 :ok
+code 2:1 "é😀"
+code ! 2:7 unexpected end of input: unclosed ( opened here
+
+case refusal-mismatch-fn-shorthand
+in :ok\n"é😀"\s
+in #(a}
+code 1:1 :ok
+code 2:1 "é😀"
+code ! 2:9 expected ) to close ( but found }
+
+case refusal-fn-shorthand-argument-letter
+in :ok\n"é😀"\s
+in #(%a)
+code 1:1 :ok
+code 2:1 "é😀"
+code ! 2:8 invalid function shorthand argument: %a
+
+case refusal-nan-nested-in-item
+in :ok\n"é😀"\s
+in #{[1 [2 ##NaN]]}
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:8 not orderable: ##NaN cannot be a map key or set item
+
+case refusal-duplicate-printed-in-canonical-form
+in :ok\n"é😀"\s
+in #{2 4/2}
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:10 duplicate item in a set literal: 2
+
+case refusal-keyword-with-dot
+in :ok\n"é😀"\s
+in :.a
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 invalid keyword: :.a
+
+case refusal-interop-in-namespace
+in :ok\n"é😀"\s
+in .a/b
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 invalid symbol: .a/b: host interop is not supported
+
+case refusal-string-raw-delete
+in :ok\n"é😀"\s
+in "a\x7f"
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:8 unescaped control character U+007F in a string
+
+case refusal-string-backslash-at-end-of-input
+in :ok\n"é😀"\s
+in "a\\
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 unexpected end of input: unclosed " opened here
+
+case refusal-unsupported-character-inside-token
+in :ok\n"é😀"\s
+in [a\xc2\xa0b]
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:8 unsupported character U+00A0 outside a string or comment
+
+case refusal-non-ascii-beyond-the-bmp
+in :ok\n"é😀"\s
+in x😀
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 symbols and keywords are ASCII only: U+1F600
+
+# ---- second round (D3, M5, C6, C7)
+case refusal-namespaced-map-at-end-of-input
+in :ok\n"é😀"\s
+in #:
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 namespaced map literals are not supported
+
+case refusal-namespaced-map-auto-resolved
+in :ok\n"é😀"\s
+in #::a{:b 1}
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:6 namespaced map literals are not supported
+
+case refusal-metadata-target-at-the-first-caret
+in :ok\n"é😀"\s
+in ^:a ^:b "s"
+code 1:1 :ok
+code 2:1 "é😀"
+code ! 2:6 metadata applies to a symbol or a collection
+
+case refusal-string-escape-non-ascii
+in :ok\n"é😀"\s
+in "a\\é"
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:8 unsupported string escape \é
+
+case refusal-string-escape-beyond-the-bmp
+in :ok\n"é😀"\s
+in "\\😀"
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:7 unsupported string escape \😀
+
+case refusal-string-unicode-escape-cut-by-end-of-input
+in :ok\n"é😀"\s
+in "a\\u12
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:8 \u needs four hexadecimal digits naming a Unicode scalar value
+
+case refusal-string-unicode-escape-alone-at-end-of-input
+in :ok\n"é😀"\s
+in "\\u
+both 1:1 :ok
+both 2:1 "é😀"
+both ! 2:7 \u needs four hexadecimal digits naming a Unicode scalar value

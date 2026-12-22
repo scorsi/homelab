@@ -1,0 +1,250 @@
+# The data profile (criterion 13): literal values only, symbols included; the
+# whole source is validated, so an invalid last form refuses it all; printing
+# is canonical and stable. The driver round-trips every accepted data case of
+# the whole corpus (print, read, print: same bytes, twice).
+
+# ---- symbols are data values
+case data-symbols
+in foo ns/foo + / defn
+data 1:1 foo
+data 1:5 ns/foo
+data 1:12 +
+data 1:14 /
+data 1:16 defn
+
+case data-list-that-looks-like-code
+in (defn f [x] (+ x 1))
+data 1:1 (defn f [x] (+ x 1))
+
+case data-evaluates-nothing
+in (/ 1 0) (undefined-function) {:k (exit 1)}
+data 1:1 (/ 1 0)
+data 1:9 (undefined-function)
+data 1:30 {:k (exit 1)}
+
+# ---- an invalid last form refuses the whole input
+case data-invalid-last-unclosed
+in 1 2 (
+both 1:1 1
+both 1:3 2
+both ! 1:5 unexpected end of input: unclosed ( opened here
+
+case data-invalid-last-number
+in {:a 1}\n[1 2]\n007
+both 1:1 {:a 1}
+both 2:1 [1 2]
+both ! 3:1 invalid number: 007: leading zeros and octal notation are not supported
+
+case data-invalid-last-code-notation
+in a b 'c
+code 1:1 a
+code 1:3 b
+code 1:5 (quote c)
+data 1:1 a
+data 1:3 b
+data ! 1:5 not a data value: quote
+
+case data-invalid-last-string
+in :a\n:b\n"unterminated
+both 1:1 :a
+both 2:1 :b
+both ! 3:1 unexpected end of input: unclosed " opened here
+
+case data-invalid-last-closing-delimiter
+in 1 2 )
+both 1:1 1
+both 1:3 2
+both ! 1:5 unexpected )
+
+case data-invalid-last-duplicate
+in [1] {:a 1} #{1 1}
+both 1:1 [1]
+both 1:5 {:a 1}
+both ! 1:16 duplicate item in a set literal: 1
+
+case data-invalid-last-metadata
+in [1] ^:k x
+code 1:1 [1]
+code 1:5 x
+data 1:1 [1]
+data ! 1:5 not a data value: metadata
+
+case data-invalid-last-function-shorthand
+in {:on-click nil}\n#(f %)
+code 1:1 {:on-click nil}
+code 2:1 (fn-shorthand (f %))
+data 1:1 {:on-click nil}
+data ! 2:1 not a data value: function shorthand
+
+case data-invalid-last-deref
+in :a :b @c
+both 1:1 :a
+both 1:4 :b
+both ! 1:7 deref (@) is not supported: there are no mutable references
+
+case data-invalid-last-after-many-lines
+in ; configuration\n{:name "x"}\n\n; trailing garbage\n  ]\n
+both 2:1 {:name "x"}
+both ! 5:3 unexpected ]
+
+case data-invalid-middle-form
+in 1 :: 3
+both 1:1 1
+both ! 1:3 auto-resolved keywords (::) are not supported
+
+case data-invalid-utf8-after-valid-forms
+in {:a 1}\n[2]\n"\xff"
+both ! 3:2 the source is not valid UTF-8
+
+case data-invalid-form-nested-deep-in-the-last-form
+in [1] [2 {:a [3 #{4 (5 'x)}]}]
+code 1:1 [1]
+code 1:5 [2 {:a [3 #{4 (5 (quote x))}]}]
+data 1:1 [1]
+data ! 1:22 not a data value: quote
+
+# ---- varied values for the canonical round trip
+case data-mixed-number-keys
+in {1 :int 1.0 :dbl 1/2 :ratio}
+both 1:1 {1/2 :ratio 1 :int 1.0 :dbl}
+
+case data-collections-as-keys
+in {[1 2] :vec {:a 1} :map #{1} :set (3) :list nil :nil}
+both 1:1 {nil :nil [1 2] :vec (3) :list {:a 1} :map #{1} :set}
+
+case data-list-and-vector-values-keep-their-kind
+in {:l (1 2) :v [1 2]}
+both 1:1 {:l (1 2) :v [1 2]}
+
+case data-list-key-and-vector-value
+in {(1 2) [1 2] [3] (3)}
+both 1:1 {(1 2) [1 2] [3] (3)}
+
+case data-set-in-non-canonical-order
+in #{:z "m" 10 2 nil b 1.5 [0] a}
+both 1:1 #{nil 1.5 2 10 "m" :z a b [0]}
+
+case data-map-in-non-canonical-order
+in {"b" 2, "a" 1, :b 4, :a 3, b 6, a 5, 2 8, 1 7}
+both 1:1 {1 7 2 8 "a" 1 "b" 2 :a 3 :b 4 a 5 b 6}
+
+case data-doubles-of-every-print-form
+in #{1e21 1e-8 0.1 -0.0 0.0 ##Inf ##-Inf 5e-324 1e20 1e-7 -1.5e300}
+both 1:1 #{##-Inf -1.5e300 -0.0 0.0 5.0e-324 1.0e-8 0.0000001 0.1 100000000000000000000.0 1.0e21 ##Inf}
+
+case data-numbers-of-every-kind-in-a-vector
+in [0 -0 +7 4/2 2/4 -6/4 1.0 1e3 1E-3 -0.0 18446744073709551616 ##Inf ##-Inf ##NaN]
+both 1:1 [0 0 7 2 1/2 -3/2 1.0 1000.0 0.001 -0.0 18446744073709551616 ##Inf ##-Inf ##NaN]
+
+case data-nan-as-value-prints-back
+in {:nan ##NaN :list (##NaN 1)}
+both 1:1 {:list (##NaN 1) :nan ##NaN}
+
+case data-strings-with-escapes
+in ["tab\\there" "\\u0001" "é😀" "q\\"b\\\\" "line\nfeed" "\\u007f" ""]
+both 1:1 ["tab\there" "\u0001" "é😀" "q\"b\\" "line\nfeed" "\u007f" ""]
+
+case data-strings-as-keys-in-byte-order
+in {"é" 1 "z" 2 "\\"" 3 "\\\\" 4 "\\n" 5 " " 6}
+both 1:1 {"\n" 5 " " 6 "\"" 3 "\\" 4 "z" 2 "é" 1}
+
+case data-keywords-and-symbols-in-a-set
+in #{b a/b :b :a/b a :a}
+both 1:1 #{:a :b :a/b a b a/b}
+
+case data-nested-sets-and-maps-as-items
+in #{#{3 2} #{1} {:b 1 :a 2} {:a 1} [#{2 1}]}
+both 1:1 #{[#{1 2}] {:a 1} {:a 2 :b 1} #{1} #{2 3}}
+
+case data-deep-nesting
+in {:a [{:b #{(1 [2 {:c "d"}])}}]}
+both 1:1 {:a [{:b #{(1 [2 {:c "d"}])}}]}
+
+case data-map-with-map-keys
+in {{:b 2 :a 1} :second {:a 1} :first {} :empty}
+both 1:1 {{} :empty {:a 1} :first {:a 1 :b 2} :second}
+
+case data-constants-as-keys
+in {true 1 false 2 nil 3}
+both 1:1 {nil 3 false 2 true 1}
+
+case data-configuration-file
+in ; service declaration\n{:name    "store"\n :port    8080\n :ratio   3/4\n :timeout 2.5e3\n :tags    #{:b :a}\n :hosts   ["shosai" "kura"]\n :command (run --verbose)}\n
+both 2:1 {:command (run --verbose) :hosts ["shosai" "kura"] :name "store" :port 8080 :ratio 3/4 :tags #{:a :b} :timeout 2500.0}
+
+case data-several-values
+in 1 "two" :three four [5] (6) {7 8} #{9} nil true false 1.5 1/2
+both 1:1 1
+both 1:3 "two"
+both 1:9 :three
+both 1:16 four
+both 1:21 [5]
+both 1:25 (6)
+both 1:29 {7 8}
+both 1:35 #{9}
+both 1:40 nil
+both 1:44 true
+both 1:49 false
+both 1:55 1.5
+both 1:59 1/2
+
+# ---- a code prefix is refused before looking at what follows (clarification L6)
+case data-quote-at-end-of-input
+in :ok\n"é😀"\s
+in '
+data 1:1 :ok
+data 2:1 "é😀"
+data ! 2:6 not a data value: quote
+
+case data-syntax-quote-at-end-of-input
+in :ok\n"é😀"\s
+in `
+data 1:1 :ok
+data 2:1 "é😀"
+data ! 2:6 not a data value: syntax-quote
+
+case data-unquote-at-end-of-input
+in :ok\n"é😀"\s
+in ~
+data 1:1 :ok
+data 2:1 "é😀"
+data ! 2:6 not a data value: unquote
+
+case data-unquote-splicing-at-end-of-input
+in :ok\n"é😀"\s
+in ~@
+data 1:1 :ok
+data 2:1 "é😀"
+data ! 2:6 not a data value: unquote-splicing
+
+case data-metadata-at-end-of-input
+in :ok\n"é😀"\s
+in ^
+data 1:1 :ok
+data 2:1 "é😀"
+data ! 2:6 not a data value: metadata
+
+case data-type-hint-is-refused-as-metadata
+in [1 ^String x]
+data ! 1:4 not a data value: metadata
+
+case data-invalid-metadata-is-refused-as-metadata
+in [1 ^2 x]
+data ! 1:4 not a data value: metadata
+
+case data-prefix-before-closing-delimiter
+in [1 ']
+data ! 1:4 not a data value: quote
+
+case data-prefix-before-an-invalid-form
+in [1 '007]
+code ! 1:5 invalid number: 007: leading zeros and octal notation are not supported
+data ! 1:4 not a data value: quote
+
+case data-unclosed-function-shorthand
+in [1 #(a
+data ! 1:4 not a data value: function shorthand
+
+case data-symbols-with-hash-and-percent
+in {x# %1 % y#}
+data 1:1 {% y# x# %1}
