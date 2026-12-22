@@ -1578,3 +1578,37 @@ value {}
 case with-meta-empty-map-set
 in (def result (meta (with-meta #{1} {})))
 value {}
+
+# K14: macroexpand repeats while the form is a macro call, whatever the expansion equals.
+
+case macroexpand-expands-again
+in (def ^:macro m (fn* [x] (if (= (type x) :list) :ok (quote (m ())))))\n
+in (def result (macroexpand (quote (m []))))
+value :ok
+
+case macroexpand-1-expands-once
+in (def ^:macro m (fn* [x] (if (= (type x) :list) :ok (quote (m ())))))\n
+in (def result (macroexpand-1 (quote (m []))))
+value (m ())
+
+case macroexpand-to-another-macro
+in (def ^:macro n (fn* [] (quote (o))))\n
+in (def ^:macro o (fn* [] (quote (quot 7 2))))\n
+in (def result (macroexpand (quote (n))))
+value (quot 7 2)
+
+case macroexpand-1-to-another-macro
+in (def ^:macro n (fn* [] (quote (o))))\n
+in (def ^:macro o (fn* [] (quote (quot 7 2))))\n
+in (def result (macroexpand-1 (quote (n))))
+value (o)
+
+case macroexpand-equal-expansion
+in (def ^:macro e (fn* [] (if (= (name (gensym)) "g#3") :done (quote (e)))))\n
+in (def result (macroexpand (quote (e))))
+value :done
+
+case macroexpand-non-macro-unchanged
+in (def ^:macro m (fn* [x] (if (= (type x) :list) :ok (quote (m ())))))\n
+in (def result (macroexpand (quote (quot (m []) 1))))
+value (quot (m []) 1)

@@ -2,7 +2,7 @@
 
 Cases for modules, native interfaces, opaque values and capabilities, run by `tests/module_test.ml`.
 Every expectation is derived from the specification of milestone M0004, step 4, and its clarifications
-(`§` refers to the first, `A1` to `F2` to the second, which win), the
+(`§` refers to the first, `A1` to `F5` to the second, which win), the
 language reference, SEXP-LANG-ADR-0001 and SEXP-LANG-ADR-0002, never from the output of an
 implementation.
 

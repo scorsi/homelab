@@ -83,6 +83,33 @@ load a
 refused a:1:54 b does not define y
 log :b
 
+# A name that its namespace only declared is refused like an absent one (F4).
+
+case refer-a-declared-name
+module b
+in (ns b {:sexp-lang/core false})\n
+in (record! :b)\n
+in (def x)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer [x]]))\n
+in (record! :a)
+load a
+refused a:1:52 b does not define x
+log :b
+
+case refer-a-name-declared-then-defined
+module b
+in (ns b {:sexp-lang/core false})\n
+in (def x)\n
+in (def x 1)
+module a
+in (ns a {:sexp-lang/core false} (:require [b :refer [x]]))\n
+in (def y x)
+load a
+run
+in a/y
+value 1
+
 case refer-a-name-that-the-module-refers-itself
 module c
 in (ns c {:sexp-lang/core false})\n

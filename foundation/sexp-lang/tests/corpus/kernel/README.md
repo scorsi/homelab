@@ -2,7 +2,7 @@
 
 Conformance cases for the namespace `sexp-lang.kernel` (`Sexp_kernel.interface`), run by
 `tests/kernel_test.ml`. Every expectation is derived from the specification of the kernel
-(milestone M0004, step 5) and its clarifications (K1 to K12, which win over it), the
+(milestone M0004, step 5) and its clarifications (K1 to K15, which win over it), the
 specification of modules (step 4) and the language reference, never
 from the output of an implementation.
 

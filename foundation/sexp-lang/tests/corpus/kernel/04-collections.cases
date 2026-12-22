@@ -2399,8 +2399,8 @@ error :type subvec: argument 3: expected an integer, got error
 at 2:13
 
 case reduce-arity-below
-in (def result (reduce nil nil))
-error :arity wrong number of arguments (2) passed to reduce
+in (def result (reduce nil))
+error :arity wrong number of arguments (1) passed to reduce
 at 2:13
 
 case reduce-arity-above
@@ -3269,3 +3269,235 @@ max-depth 100
 in (def f (fn* f [n] (if (== n 0) 0 (do (sort (fn* [a b] (f (- n 1))) [2 1]) 0))))\n
 in (def result (f 10000))
 limit depth
+
+# K13: (reduce f coll).
+
+case reduce-two-empty-nil
+in (def result (reduce (fn* ([] :none) ([a b] a)) nil))
+value :none
+
+case reduce-two-empty-list
+in (def result (reduce (fn* ([] :none) ([a b] a)) ()))
+value :none
+
+case reduce-two-empty-vector
+in (def result (reduce (fn* ([] :none) ([a b] a)) []))
+value :none
+
+case reduce-two-empty-map
+in (def result (reduce (fn* ([] :none) ([a b] a)) {}))
+value :none
+
+case reduce-two-empty-set
+in (def result (reduce (fn* ([] :none) ([a b] a)) #{}))
+value :none
+
+case reduce-two-empty-plus
+in (def result (reduce + []))
+value 0
+
+case reduce-two-empty-times
+in (def result (reduce * nil))
+value 1
+
+case reduce-two-empty-native-list
+in (def result (reduce list []))
+value ()
+
+case reduce-two-empty-without-zero-arity
+in (def result (reduce (fn* [a b] a) []))
+error :arity wrong number of arguments (0) passed to fn
+
+case reduce-two-one-list
+in (def result (reduce (fn* [a b] (throw (ex-info "called" {}))) (list 7)))
+value 7
+
+case reduce-two-one-vector
+in (def result (reduce (fn* [a b] (throw (ex-info "called" {}))) [7]))
+value 7
+
+case reduce-two-one-set
+in (def result (reduce (fn* [a b] (throw (ex-info "called" {}))) #{7}))
+value 7
+
+case reduce-two-one-map
+in (def result (reduce (fn* [a b] (throw (ex-info "called" {}))) {:a 1}))
+value [:a 1]
+
+case reduce-two-one-nil-item
+in (def result (reduce (fn* [a b] (throw (ex-info "called" {}))) [nil]))
+value nil
+
+case reduce-two-vector
+in (def result (reduce - [10 1 2]))
+value 7
+
+case reduce-two-order
+in (def result (reduce list [1 2 3]))
+value ((1 2) 3)
+
+case reduce-two-list
+in (def result (reduce list (list 1 2 3)))
+value ((1 2) 3)
+
+case reduce-two-set-canonical
+in (def result (reduce list (hash-set 3 1 2)))
+value ((1 2) 3)
+
+case reduce-two-map-canonical
+in (def result (reduce (fn* [a x] (conj a x)) (hash-map :b 2 :a 1)))
+value [:a 1 [:b 2]]
+
+case reduce-two-native
+in (def result (reduce + [1 2 3]))
+value 6
+
+case reduce-two-callback-throws
+in (def result (reduce (fn* [a b] (throw (ex-info "called" {}))) [1 2]))
+error :user called
+at 2:32
+
+case reduce-two-arg1-nil
+in (def result (reduce nil [1 2]))
+error :type reduce: argument 1: expected a function, got nil
+at 2:13
+
+case reduce-two-arg1-boolean
+in (def result (reduce true [1 2]))
+error :type reduce: argument 1: expected a function, got boolean
+at 2:13
+
+case reduce-two-arg1-integer
+in (def result (reduce 1 [1 2]))
+error :type reduce: argument 1: expected a function, got integer
+at 2:13
+
+case reduce-two-arg1-ratio
+in (def result (reduce 1/2 [1 2]))
+error :type reduce: argument 1: expected a function, got ratio
+at 2:13
+
+case reduce-two-arg1-double
+in (def result (reduce 1.5 [1 2]))
+error :type reduce: argument 1: expected a function, got double
+at 2:13
+
+case reduce-two-arg1-string
+in (def result (reduce "s" [1 2]))
+error :type reduce: argument 1: expected a function, got string
+at 2:13
+
+case reduce-two-arg1-keyword
+in (def result (reduce :k [1 2]))
+error :type reduce: argument 1: expected a function, got keyword
+at 2:13
+
+case reduce-two-arg1-symbol
+in (def result (reduce (quote s) [1 2]))
+error :type reduce: argument 1: expected a function, got symbol
+at 2:13
+
+case reduce-two-arg1-list
+in (def result (reduce (quote (1)) [1 2]))
+error :type reduce: argument 1: expected a function, got list
+at 2:13
+
+case reduce-two-arg1-vector
+in (def result (reduce [1] [1 2]))
+error :type reduce: argument 1: expected a function, got vector
+at 2:13
+
+case reduce-two-arg1-map
+in (def result (reduce {} [1 2]))
+error :type reduce: argument 1: expected a function, got map
+at 2:13
+
+case reduce-two-arg1-set
+in (def result (reduce #{} [1 2]))
+error :type reduce: argument 1: expected a function, got set
+at 2:13
+
+case reduce-two-arg1-error
+in (def result (reduce (ex-info "m" {}) [1 2]))
+error :type reduce: argument 1: expected a function, got error
+at 2:13
+
+case reduce-two-arg1-before-one-item
+in (def result (reduce :k [7]))
+error :type reduce: argument 1: expected a function, got keyword
+at 2:13
+
+case reduce-two-arg2-boolean
+in (def result (reduce + true))
+error :type reduce: argument 2: expected a sequence, got boolean
+at 2:13
+
+case reduce-two-arg2-integer
+in (def result (reduce + 1))
+error :type reduce: argument 2: expected a sequence, got integer
+at 2:13
+
+case reduce-two-arg2-ratio
+in (def result (reduce + 1/2))
+error :type reduce: argument 2: expected a sequence, got ratio
+at 2:13
+
+case reduce-two-arg2-double
+in (def result (reduce + 1.5))
+error :type reduce: argument 2: expected a sequence, got double
+at 2:13
+
+case reduce-two-arg2-string
+in (def result (reduce + "s"))
+error :type reduce: argument 2: expected a sequence, got string
+at 2:13
+
+case reduce-two-arg2-keyword
+in (def result (reduce + :k))
+error :type reduce: argument 2: expected a sequence, got keyword
+at 2:13
+
+case reduce-two-arg2-symbol
+in (def result (reduce + (quote s)))
+error :type reduce: argument 2: expected a sequence, got symbol
+at 2:13
+
+case reduce-two-arg2-function
+in (def result (reduce + (fn* [] 1)))
+error :type reduce: argument 2: expected a sequence, got function
+at 2:13
+
+case reduce-two-arg2-error
+in (def result (reduce + (ex-info "m" {})))
+error :type reduce: argument 2: expected a sequence, got error
+at 2:13
+
+# K15: get on a set returns the stored item.
+
+case get-set-stored-metadata
+in (def result (meta (get (hash-set (with-meta [1] {:a 1})) [1])))
+value {:a 1}
+
+case get-set-key-metadata-not-returned
+in (def result (meta (get (hash-set [1]) (with-meta [1] {:a 1}))))
+value nil
+
+case get-set-stored-metadata-over-key
+in (def result (meta (get (hash-set (with-meta [1] {:a 1})) (with-meta [1] {:b 2}))))
+value {:a 1}
+
+case get-set-stored-symbol
+in (def result (meta (get (hash-set (with-meta (quote s) {:a 1})) (quote s))))
+value {:a 1}
+
+case get-set-symbol-key-metadata-not-returned
+in (def result (meta (get (hash-set (quote s)) (with-meta (quote s) {:a 1}))))
+value nil
+
+case get-set-stored-vector
+in (def result (type (get (hash-set [1]) (list 1))))
+value :vector
+
+case get-set-stored-list
+in (def result (type (get (hash-set (list 1)) [1])))
+value :list

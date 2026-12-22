@@ -402,7 +402,7 @@ let natives =
     ("nth", Range (2, 3)); ("get", Range (2, 3)); ("contains?", Just 2); ("assoc", From 3);
     ("dissoc", From 1); ("conj", From 1); ("disj", From 1); ("keys", Just 1); ("vals", Just 1);
     ("peek", Just 1); ("pop", Just 1); ("subvec", Range (2, 3)); ("vec", Just 1);
-    ("reduce", Just 3); ("sort", Range (1, 2)); ("apply", From 2);
+    ("reduce", Range (2, 3)); ("sort", Range (1, 2)); ("apply", From 2);
     (* errors and metadata *)
     ("error", Range (3, 4)); ("ex-info", Range (2, 3)); ("ex-message", Just 1); ("ex-data", Just 1);
     ("ex-category", Just 1); ("ex-cause", Just 1); ("ex-location", Just 1); ("ex-trace", Just 1);
@@ -511,11 +511,20 @@ let limit_checks () =
   List.iter
     (fun (id, expression) -> limit_check g id timed ~control expression "limit time")
     [ ("time in reduce", "(reduce + 0 (big))");
+      ("time in reduce without an initial value", "(reduce + (big))");
       ("time in reduce with a closure", "(reduce (fn* [a x] x) 0 (big))");
       ("time in sort", "(sort (big))");
       ("time in sort with a comparator", "(sort (fn* [a b] (- a b)) (big))");
       ("time in str", "(str (big))");
       ("time in apply", "(apply + (big))") ];
+  check g "an endless macroexpand" (fun () ->
+      let r =
+        evaluate ~settings:timed
+          "(def ^:macro e (fn* [] (quote (e))))\n(def result (macroexpand (quote (e))))"
+      in
+      (* Which limit ends an endless expansion is unspecified. *)
+      if not (String.starts_with ~prefix:"limit " r.headline) then
+        fail "outcome" ~expected:"a limit" ~received:(full r));
   let small mib = { defaults with memory_bytes = mib *. mebibyte } in
   limit_check g "memory in reduce" (small 4.) ~control "(reduce conj [] (big))" "limit memory";
   limit_check g "memory in sort" (small 4.) ~control "(sort (big))" "limit memory";
