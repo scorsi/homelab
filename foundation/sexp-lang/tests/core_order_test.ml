@@ -8,7 +8,7 @@
    [{:sexp-lang/core false}] and load over the kernel alone.
 
    Run from the project directory: [core_order_test [CORE_FILE]], the file
-   being [lib/sexp-lang/core.sexp] unless given. Each rule is also checked
+   being [modules/core.sexp] unless given. Each rule is also checked
    against small sources that it must refuse. *)
 
 module B = Sexp_budget
@@ -251,7 +251,7 @@ let self_checks () =
 let () =
   let path =
     match Sys.argv with
-    | [| _ |] -> "lib/sexp-lang/core.sexp"
+    | [| _ |] -> "modules/core.sexp"
     | [| _; path |] -> path
     | _ ->
       prerr_endline "usage: core_order_test [CORE_FILE]";

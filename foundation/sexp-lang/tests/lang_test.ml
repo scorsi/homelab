@@ -1,8 +1,9 @@
 (* The test host of the tests written in the language (milestone M0004, step 6).
 
    Run from the project directory: [lang_test [TESTS_ROOT [LIBRARY_ROOT]]],
-   the roots being [tests/lang] and [lib] unless given. The namespace [a.b.c]
-   is the file [a/b/c.sexp] under a root. Every [*.sexp] file under the tests
+   the roots being [tests/modules] and [modules] unless given. A namespace starts
+   with the name of its product, which the paths do not repeat: [sexp-lang.a.b]
+   is the file [a/b.sexp] under a root. Every [*.sexp] file under the tests
    root is a test namespace: it is loaded in an evaluation of its own, then
    each of its definitions marked [^:test] is called with no argument.
 
@@ -20,6 +21,8 @@ let max_depth = 10_000
 
 let root_namespace = "lang-test.host"
 let extension = ".sexp"
+(* The product of the namespaces whose files are under the roots. *)
+let product = "sexp-lang"
 
 let namespaces = ref 0
 let tests = ref 0
@@ -99,11 +102,11 @@ let test_namespaces root =
             else if directory then walk (prefix ^ part ^ ".") path found
             else (prefix ^ part) :: found)
         found entries in
-  if is_directory root then List.sort String.compare (walk "" root []) else []
+  if is_directory root then List.sort String.compare (walk (product ^ ".") root []) else []
 
 let resolver ~tests_root ~library_root : E.resolver =
-  let find name =
-    let relative = String.map (function '.' -> '/' | c -> c) name ^ extension in
+  let prefix = product ^ "." in
+  let find_file relative =
     let first = Filename.concat tests_root relative in
     let second = Filename.concat library_root relative in
     let present path = Sys.file_exists path && not (is_directory path) in
@@ -113,6 +116,13 @@ let resolver ~tests_root ~library_root : E.resolver =
       (match In_channel.with_open_bin path In_channel.input_all with
        | bytes -> Ok { E.source = path; bytes; exports = V.Map.empty }
        | exception Sys_error reason -> Error reason) in
+  let find name =
+    if not (String.starts_with ~prefix name) then
+      Error (Printf.sprintf "namespace %s is not of the product %s" name product)
+    else
+      let skip = String.length prefix in
+      let rest = String.sub name skip (String.length name - skip) in
+      find_file (String.map (function '.' -> '/' | c -> c) rest ^ extension) in
   { E.find; visible = (fun ~requirer:_ ~required:_ -> Ok ()) }
 
 (* ---- one test namespace *)
@@ -166,8 +176,8 @@ let run_namespace host namespace =
 let () =
   let tests_root, library_root =
     match Sys.argv with
-    | [| _ |] -> "tests/lang", "lib"
-    | [| _; tests_root |] -> tests_root, "lib"
+    | [| _ |] -> "tests/modules", "modules"
+    | [| _; tests_root |] -> tests_root, "modules"
     | [| _; tests_root; library_root |] -> tests_root, library_root
     | _ ->
       prerr_endline "usage: lang_test [TESTS_ROOT [LIBRARY_ROOT]]";

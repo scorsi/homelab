@@ -30,7 +30,7 @@ let root = "host-test.user"
 let journal_name = "host-test.journal"
 let core_name = "sexp-lang.core"
 let kernel_name = "sexp-lang.kernel"
-let core_path = "lib/sexp-lang/core.sexp"
+let core_path = "modules/core.sexp"
 
 let budget () =
   B.start ~now:Sys.time ~time_ms:time_limit_ms ~memory_bytes:memory_limit_bytes ~max_depth:depth_limit

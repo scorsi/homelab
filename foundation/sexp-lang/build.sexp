@@ -94,7 +94,7 @@
   #:stdlib-libraries '()
   #:c-link-flags '()
   #:wrap-symbols '()
-  #:run-srcs '("lib/sexp-lang/core.sexp"))
+  #:run-srcs '("modules/core.sexp"))
 
 ; The tests written in the language: one run per library namespace, whose run sources are its
 ; test namespace and the library modules it loads.
@@ -108,7 +108,7 @@
   #:stdlib-libraries '()
   #:c-link-flags '()
   #:wrap-symbols '()
-  #:run-srcs '("tests/lang/sexp-lang/kernel-test.sexp"))
+  #:run-srcs '("tests/modules/kernel-test.sexp"))
 
 (ocaml-test "lang-core"
   #:executable 'internal
@@ -120,9 +120,9 @@
   #:stdlib-libraries '()
   #:c-link-flags '()
   #:wrap-symbols '()
-  #:run-srcs '("tests/lang/sexp-lang/core-test.sexp"
-               "lib/sexp-lang/core.sexp"
-               "lib/sexp-lang/test.sexp"))
+  #:run-srcs '("tests/modules/core-test.sexp"
+               "modules/core.sexp"
+               "modules/test.sexp"))
 
 (ocaml-test "lang-test"
   #:executable 'internal
@@ -134,9 +134,9 @@
   #:stdlib-libraries '()
   #:c-link-flags '()
   #:wrap-symbols '()
-  #:run-srcs '("tests/lang/sexp-lang/test-test.sexp"
-               "lib/sexp-lang/core.sexp"
-               "lib/sexp-lang/test.sexp"))
+  #:run-srcs '("tests/modules/test-test.sexp"
+               "modules/core.sexp"
+               "modules/test.sexp"))
 
 (ocaml-test "lang-string"
   #:executable 'internal
@@ -148,10 +148,10 @@
   #:stdlib-libraries '()
   #:c-link-flags '()
   #:wrap-symbols '()
-  #:run-srcs '("tests/lang/sexp-lang/string-test.sexp"
-               "lib/sexp-lang/core.sexp"
-               "lib/sexp-lang/test.sexp"
-               "lib/sexp-lang/string.sexp"))
+  #:run-srcs '("tests/modules/string-test.sexp"
+               "modules/core.sexp"
+               "modules/test.sexp"
+               "modules/string.sexp"))
 
 (ocaml-test "lang-set"
   #:executable 'internal
@@ -163,10 +163,10 @@
   #:stdlib-libraries '()
   #:c-link-flags '()
   #:wrap-symbols '()
-  #:run-srcs '("tests/lang/sexp-lang/set-test.sexp"
-               "lib/sexp-lang/core.sexp"
-               "lib/sexp-lang/test.sexp"
-               "lib/sexp-lang/set.sexp"))
+  #:run-srcs '("tests/modules/set-test.sexp"
+               "modules/core.sexp"
+               "modules/test.sexp"
+               "modules/set.sexp"))
 
 (ocaml-test "lang-walk"
   #:executable 'internal
@@ -178,10 +178,10 @@
   #:stdlib-libraries '()
   #:c-link-flags '()
   #:wrap-symbols '()
-  #:run-srcs '("tests/lang/sexp-lang/walk-test.sexp"
-               "lib/sexp-lang/core.sexp"
-               "lib/sexp-lang/test.sexp"
-               "lib/sexp-lang/walk.sexp"))
+  #:run-srcs '("tests/modules/walk-test.sexp"
+               "modules/core.sexp"
+               "modules/test.sexp"
+               "modules/walk.sexp"))
 
 ; The second host: its own native interface and capability, and the descriptions.
 (ocaml-test "host"
@@ -194,4 +194,4 @@
   #:stdlib-libraries '()
   #:c-link-flags '()
   #:wrap-symbols '()
-  #:run-srcs '("lib/sexp-lang/core.sexp"))
+  #:run-srcs '("modules/core.sexp"))
