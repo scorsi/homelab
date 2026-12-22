@@ -205,6 +205,30 @@ is complete.
     step 1 and no failure.
 - Specification settled for the step: `foundation/sexp-lang/docs/language.md` at `465691a`.
 
+### Step 3 — macros, syntax-quote, generated symbols and printable expansions (`main` `a48d7f8`)
+
+Partial evidence: it covers the step. Namespaces, the kernel and the library do not exist yet, so
+no criterion is complete; the evaluation still has a single namespace, named by its caller.
+
+- Code that exists: macro expansion, syntax-quote, generated symbols, the function shorthand and
+  `eval_expanded` in `src/sexp_eval`.
+- Tests that exist: `tests/corpus/macros/` and the macro groups of `tests/eval_test.ml`, written
+  from the specification by another model than the implementation's, without reading or running it.
+- Tests that ran: from `git archive a48d7f8` in an empty directory, with a new store and an absent
+  index, the same `hlab-build build … --product sexp-lang` command exited 0 with 30 actions
+  executed; a second run with a new `--out` exited 0 with 30 hits and identical restored files.
+  - `sexp-lang:eval`: 25 groups, 1,723 cases (736 evaluator corpus cases, 380 macro corpus cases,
+    607 programmatic checks), no failure. For macros it covers: expansion errors and refusals with
+    their location and chain of calls and expansions (part of criterion 5); printed expansions
+    byte-identical between two evaluations and unaffected by other evaluations, generated symbols
+    that never equal a readable symbol nor one another across expansions (part of criterion 6,
+    within one namespace); an endless expansion ending as a limit that nothing catches.
+  - `sexp-lang:numbers`, `sexp-lang:values` and `sexp-lang:reader` ran again with the counts of
+    step 1 and no failure.
+- Specification settled for the step: `foundation/sexp-lang/docs/language.md` at `a48d7f8`.
+- SEXP-LANG-ADR-0002 was revised in place by the owner's decision (`adr` `bc13b82`, reviewed at
+  `45c83d4`): syntax-quote is a special form of the kernel.
+
 ## Divergences
 
 None identified, provided the listed ADRs are accepted.
