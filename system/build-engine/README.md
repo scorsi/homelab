@@ -10,7 +10,7 @@ The engine resolves [v3 build declarations](../build-lang/docs/language.md), che
 resolved edges and takes the action platform from the rule's toolchain catalog entry.
 
 - [`docs/rules.md`](docs/rules.md): the contract between rule backends and the engine.
-- [`docs/formats.md`](docs/formats.md): declarations, actions, action keys and the action index.
+- [`docs/formats.md`](docs/formats.md): declarations, actions, action keys, the action index and graph summaries.
 - [`docs/execution.md`](docs/execution.md): how an action runs.
 - [`docs/measurements.md`](docs/measurements.md): cold/warm timing baseline and measurement method.
 - [`tests/vectors/`](tests/vectors/): known-answer action bytes and keys.

@@ -21,7 +21,7 @@ type node = {
   deps : string list;
   dependencies : Rule.dependency list;
 }
-type graph = { nodes : node Map.t; products : string list Map.t }
+type graph = { projects : project Map.t; nodes : node Map.t; products : string list Map.t }
 
 let qualify project name = project.name ^ ":" ^ name
 
@@ -121,7 +121,7 @@ let resolve backends root tree declarations =
           Map.add label {label; owner = project; decl; backend;
                          exports; inputs; source_sets; deps; dependencies = []} nodes)
         project.targets nodes) projects Map.empty in
-  {nodes; products}
+  {projects; nodes; products}
 
 let dependents graph =
   Map.fold (fun label node acc ->
