@@ -327,7 +327,10 @@ canonical data of the language, one map on each line of standard output:
 2. one map for each registered rule, in bytewise order of rule names;
 3. one map for each namespace of the product `build`, in bytewise order of namespace names, as
    the language describes a namespace (`Sexp_describe.namespace`): its public definitions with
-   `:name`, `:macro`, `:doc`, `:arglists` and where they are defined.
+   `:name`, `:macro`, `:doc`, `:arglists` and where they are defined. The `:source` of a
+   definition is the [source name](../../build-engine/docs/build-files.md#evaluation) of its
+   module, `LAYER/PROJECT/modules/…`, not a path: the output does not depend on where the
+   workspace or an external project lies.
 
 A rule map:
 

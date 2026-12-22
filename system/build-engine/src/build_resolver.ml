@@ -9,7 +9,7 @@ type candidate = {
 }
 
 type answer =
-  | Module of Build_index.project * string * string  (* the file and its bytes *)
+  | Module of Build_index.project * string * string  (* the name of the source and its bytes *)
   | Missing of string
   | Too_long
 
@@ -94,7 +94,7 @@ let search modules budget namespace =
           | None, [], None -> Missing (Printf.sprintf "no project of product %s has %s" product relative)
           | None, [{project; file; _}, _], None ->
               match Build_index.read_file (Build_index.limits modules.index) file with
-              | Ok bytes -> Module (project, file, bytes)
+              | Ok bytes -> Module (project, Build_index.source project relative, bytes)
               | Error Too_long -> Too_long
               | Error (System message) -> Missing (file ^ ": " ^ message)
 
@@ -187,14 +187,14 @@ let find evaluation namespace =
   if namespace = "build" then
     serve evaluation.project evaluation.project.source evaluation.project.bytes
   else match answer evaluation.modules evaluation.budget namespace with
-    | Module (project, file, bytes) ->
+    | Module (project, source, bytes) ->
         (* The core is first found for the build file, which implies it. *)
         Result.bind
           (if String.equal namespace Sexp_module.core then
              layered namespace project.layer ~name:evaluation.project.name
                ~within:evaluation.project.layer
            else Ok ())
-          (fun () -> serve project file bytes)
+          (fun () -> serve project source bytes)
     | Missing reason -> Error reason
     | Too_long -> raise (Sexp_budget.Exhausted Memory)
 

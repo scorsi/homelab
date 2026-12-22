@@ -21,7 +21,9 @@ type project = private {
       (** the package path of a workspace project, the directory of an external
           one as the configuration writes it *)
   directory : string;  (** absolute when the workspace root is *)
-  source : string;  (** the path of the build file, its name in locations *)
+  file : string;  (** the path of the build file *)
+  source : string;
+      (** the name of the build file in the language, [LAYER/NAME/build.sexp]: see {!source} *)
   bytes : string;  (** the whole build file *)
 }
 
@@ -87,6 +89,19 @@ val of_product : t -> string -> project list
 
 (** The name of a layer, as its directory is named. *)
 val layer_name : Graph.layer -> string
+
+(** [source project relative] is the name in the language of the file [relative] of the
+    project: [LAYER/NAME/RELATIVE], with the layer and the name of the project. It is the
+    source of the locations that the language makes, which a program may read: it does not
+    depend on where the workspace or an external project lies, so that what a build file
+    declares does not either. The names of the projects of an index are distinct, and so are
+    the names of their files. *)
+val source : project -> string -> string
+
+(** [file index source] is the path of the file that {!source} named, in the directory of its
+    project; none when the name is not one of a project of the index. A diagnostic names the
+    files by these paths. *)
+val file : t -> string -> string option
 
 (** Why a file could not be read: longer than the memory limit, or the
     system's message. *)

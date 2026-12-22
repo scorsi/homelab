@@ -32,7 +32,9 @@ type link =
     - [build_file] is the absolute path of the build file being indexed or evaluated; it is
       absent for [graph] and [evaluation-limit-missing].
     - [location] is where the refusal or the error is; a limit, a [graph] refusal and
-      [evaluation-limit-missing] have none.
+      [evaluation-limit-missing] have none. Its source, as that of every location of the chain,
+      is the absolute path of the file, not the name that the language has for it
+      ([Build_index.source]).
     - [message] is the text of the language or of the engine, with its line feeds.
     - [chain] is in the order of the reference: frames innermost first, causes outermost first,
       requires from the failing module back to [build], then [Evaluating]. It is empty exactly
@@ -70,7 +72,7 @@ exception Failed of diagnostic
 
     - [sources] has, for each build file whose evaluation started, in the order of the
       evaluations, its package path and the absolute paths of the sources that the language
-      read for it ([Sexp_eval.sources]): the build file first, then each module in the order of
+      read for it ([Sexp_eval.sources], each name given back its path by [Build_index.file]): the build file first, then each module in the order of
       first reading, those of a refused load included. After a failure the failed evaluation is
       the last. A build file whose first form the index refused has no evaluation.
     - [candidates] is {!Build_resolver.candidates}: for each namespace looked for, the file

@@ -38,7 +38,8 @@ val evaluation : t -> Sexp_budget.t -> Build_index.project -> evaluation
 
     [find "build"] is the build file, with the bytes that the index read;
     [find "PRODUCT.a.b"] the file [modules/a/b.sexp] of the one project of the
-    product that holds it, or the reason of the reference. A module longer than
+    product that holds it, or the reason of the reference. A source is named
+    as {!Build_index.source} names it, not by its path. A module longer than
     the memory limit raises [Sexp_budget.Exhausted Memory], which ends the
     evaluation. The paths of the candidates of a namespace are asked of the
     budget before they are built, the first time the namespace is looked for:

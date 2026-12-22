@@ -13,7 +13,8 @@ Message texts, error categories and locations are the contract. In them, upper-c
 for the offending text, name or path; values are printed with the
 [canonical printer](../../../foundation/sexp-lang/docs/language.md#canonical-printing-of-data).
 A string refused as a name or a pattern is such a text: it is written as it is, without quotes.
-A location is `SOURCE:LINE:COLUMN`, as the language counts them.
+A location is `SOURCE:LINE:COLUMN`, as the language counts them; in a diagnostic, `SOURCE` is the
+absolute path of the file ([source names](#evaluation)).
 
 - A **name** (project, product or target) matches `[a-z][a-z0-9-]{0,63}`.
 - A **label** is `PROJECT:TARGET`, two names.
@@ -159,10 +160,17 @@ files but source bytes.
   module. A longer file is a memory limit failure of the evaluation that reads it.
 - **Sources**: a file is read once per command and workspace. The bytes that the index read are
   the bytes evaluated, and a module required by several build files is read once. A file that
-  was read and cannot be closed is a file that cannot be read, with the system's message. A source is
-  named in locations by its absolute path.
+  was read and cannot be closed is a file that cannot be read, with the system's message.
+- **Source names**: the language knows a source by a name that does not say where its project
+  lies: `LAYER/PROJECT/build.sexp` for a build file and `LAYER/PROJECT/modules/a/b.sexp` for a
+  module, with the layer and the name of its project, in the workspace or external. For a
+  workspace project this is the path from the workspace root. Project names are distinct, and so
+  are these names. It is the `:source` that a program reads in a location (`ex-location`).
+  A diagnostic names the file instead: in every location that the engine prints, on the first
+  line and in the chain, `SOURCE` is the absolute path of the file. A text that a program made
+  from a location is its own.
 - **Determinism**: a build file yields the same declarations whatever files sit beside it,
-  given the same modules.
+  given the same modules, and wherever the workspace and the external projects lie.
 
 ### The build namespace
 

@@ -11,6 +11,7 @@ type project = {
   kind : kind;
   where : string;
   directory : string;
+  file : string;
   source : string;
   bytes : string;
 }
@@ -150,15 +151,34 @@ type indexed = {
   kind : kind;
   where : string;
   directory : string;
-  source : string;
+  file : string;
   bytes : string;
 }
 
+(* The first form is read under the path of the file: nothing of it is evaluated, and a refusal
+   names the file. *)
 let read ~before_read limits kind ~where directory =
-  let source = directory / Discovery.manifest_name in
-  before_read source;
-  let (stated_name, stated_product), bytes = first_form limits source in
-  {stated_name; stated_product; kind; where; directory; source; bytes}
+  let file = directory / Discovery.manifest_name in
+  before_read file;
+  let (stated_name, stated_product), bytes = first_form limits file in
+  {stated_name; stated_product; kind; where; directory; file; bytes}
+
+(* The name of a file of a project in the language. It says nothing of where the project lies:
+   what a build file declares must not depend on it, and a program sees the names of its sources
+   (ex-location). Project names are distinct, so the names of two files are. *)
+let source_name layer name relative = String.concat "/" [layer_name layer; name; relative]
+
+let source (project : project) relative = source_name project.layer project.name relative
+
+(* A source name is LAYER/NAME/RELATIVE: only its first two names are taken apart. *)
+let file index source =
+  let ( let* ) = Option.bind in
+  let* i = String.index_opt source '/' in
+  let* j = String.index_from_opt source (i + 1) '/' in
+  let* (project : project) = Map.find_opt (String.sub source (i + 1) (j - i - 1)) index.names in
+  if String.equal (String.sub source 0 i) (layer_name project.layer) then
+    Some (project.directory / String.sub source (j + 1) (String.length source - j - 1))
+  else None
 
 (* The directory itself may be reached through a link, as the workspace may. *)
 let check_external directory =
@@ -172,7 +192,7 @@ let check_external directory =
   | _ -> graph "%s: build file is not a regular file" file
   | exception Unix.Unix_error (code, _, _) -> system file code
 
-let place {stated_name = name; stated_product = product; kind; where; directory; source; bytes} =
+let place {stated_name = name; stated_product = product; kind; where; directory; file; bytes} =
   let layer = match kind with
     | Workspace ->
         (match components where with
@@ -183,7 +203,9 @@ let place {stated_name = name; stated_product = product; kind; where; directory;
           Graph.layer (Filename.basename (Filename.dirname directory))
         else None in
   match layer with
-  | Some layer -> {name; product; layer; kind; where; directory; source; bytes}
+  | Some layer ->
+      let source = source_name layer name Discovery.manifest_name in
+      {name; product; layer; kind; where; directory; file; source; bytes}
   | None -> graph "%s: project %s must be at <layer>/%s" (path where Discovery.manifest_name) name name
 
 let by_name projects =

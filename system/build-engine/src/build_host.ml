@@ -81,27 +81,44 @@ let of_index (refusal : Build_index.refusal) =
       {code = refusal.code; build_file = None; location = refusal.location;
        message = refusal.message; chain = []}
 
+(* The language names a source without saying where its project lies (Build_index.source); a
+   diagnostic names the file. [paths index] gives the path of a source, and keeps it: the
+   locations of one source share it. A name that is not of a project stays as it is. *)
+let paths index =
+  let known = Hashtbl.create 16 in
+  fun source ->
+    match Hashtbl.find_opt known source with
+    | Some file -> file
+    | None ->
+        let file = Option.value (Build_index.file index source) ~default:source in
+        Hashtbl.add known source file;
+        file
+
+let here path (at : V.location) = {at with V.source = path at.source}
+
 (* The chain *)
 
-let frames budget trace =
+let frames budget path trace =
   List.map (fun (frame : V.frame) ->
       B.tick budget;
+      let site = Option.map (here path) frame.site in
       match frame.kind with
-      | V.Call -> Call (frame.label, frame.site)
-      | V.Expansion -> Expansion (frame.label, frame.site)) trace
+      | V.Call -> Call (frame.label, site)
+      | V.Expansion -> Expansion (frame.label, site)) trace
 
 (* An error may have any number of causes: they are walked without nesting. *)
-let causes budget (error : V.error) =
+let causes budget path (error : V.error) =
   let rec go links (error : V.error) =
     B.tick budget;
     match error.cause with
-    | Some cause -> go (Cause (cause.location, cause.message) :: links) cause
+    | Some cause ->
+        go (Cause (Option.map (here path) cause.location, cause.message) :: links) cause
     | None -> List.rev links in
   go [] error
 
 (* The requires by which the load first reached [failing], from it back to [build]. The resolver
    keeps no location of a require: the [ns] forms are read again, in the order of the load. *)
-let requires budget found failing =
+let requires budget path found failing =
   let seen = Hashtbl.create 16 in
   let declared namespace =
     match List.assoc_opt namespace found with
@@ -121,10 +138,11 @@ let requires budget found failing =
       | None -> None
       | Some (declared : M.declaration) ->
           let implicit =
-            if declared.implicit_core then [M.core, Required_implicitly_by (namespace, declared.at)]
+            if declared.implicit_core then
+              [M.core, Required_implicitly_by (namespace, here path declared.at)]
             else [] in
           let specs = List.map (fun (spec : M.spec) ->
-              spec.required, Required_by (namespace, spec.at)) declared.specs in
+              spec.required, Required_by (namespace, here path spec.at)) declared.specs in
           List.find_map (fun (required, link) ->
               if String.equal required failing then Some [link]
               else Option.map (fun links -> links @ [link]) (visit required))
@@ -144,27 +162,30 @@ let current e =
   | namespace :: _ :: _ -> namespace
   | [_] | [] -> "build"
 
-let failure (limits : Build_index.limits) e serving build_file (outcome : E.outcome) =
+let failure (limits : Build_index.limits) path e serving build_file (outcome : E.outcome) =
   let found = Build_resolver.found serving in
   (* The budget of the evaluation may be spent: the chain is built under one of its own. *)
   let budget = B.start ~now:Platform.monotonic_time ~time_ms:limits.time_ms
       ~memory_bytes:limits.memory_bytes ~max_depth:limits.max_depth in
-  let requires = requires budget found in
+  let requires = requires budget path found in
+  (* The module that holds a location is found by the name of its source. *)
   let held location = match location with Some at -> requires (holding found at) | None -> [] in
+  let located code location message chain =
+    located code build_file (Option.map (here path) location) message chain in
   match outcome with
   | E.Reader_refusal {location; message} ->
-      located "evaluation-syntax" build_file (Some location) message (held (Some location))
+      located "evaluation-syntax" (Some location) message (held (Some location))
   | E.Load_refusal {location; message} ->
-      located "evaluation-load" build_file location message (held location)
+      located "evaluation-load" location message (held location)
   | E.Analysis_refusal {location; message; expansions} ->
-      located "evaluation-analysis" build_file (Some location) message
-        (frames budget expansions @ requires (current e))
+      located "evaluation-analysis" (Some location) message
+        (frames budget path expansions @ requires (current e))
   | E.Error error ->
       let code = match error.category with
         | {namespace = Some "build"; name = "invalid"} -> "evaluation-invalid"
         | _ -> "evaluation-runtime" in
-      located code build_file error.location error.message
-        (frames budget error.trace @ causes budget error @ requires (current e))
+      located code error.location error.message
+        (frames budget path error.trace @ causes budget path error @ requires (current e))
   | E.Limit kind -> limit build_file kind
   | E.Cancelled -> invalid_arg "Build_host: the engine asks for no cancellation"
   | E.Value _ -> invalid_arg "Build_host: a value is no failure"
@@ -234,8 +255,8 @@ type provenance = {
 type declarations = (string * Declaration.project) list
 
 (* The project of one build file, or its diagnostic, with the sources read. *)
-let evaluate_file native modules (limits : Build_index.limits) (project : Build_index.project) =
-  let build_file = project.source in
+let evaluate_file native modules path (limits : Build_index.limits) (project : Build_index.project) =
+  let build_file = project.file in
   let sources = ref [build_file] in
   let result =
     try
@@ -245,7 +266,7 @@ let evaluate_file native modules (limits : Build_index.limits) (project : Build_
       let e = E.create budget ~namespace:"hlab-build"
           {resolver = Build_resolver.resolver serving; interfaces = [Sexp_kernel.interface; native]} in
       let outcome = E.load e "build" in
-      sources := List.map (fun (source : E.found) -> source.source) (E.sources e);
+      sources := List.map (fun (source : E.found) -> path source.source) (E.sources e);
       match outcome with
       | E.Value _ ->
           (* What a native did is seen by the next check only, and a load may end before it: an
@@ -257,8 +278,8 @@ let evaluate_file native modules (limits : Build_index.limits) (project : Build_
              B.check budget;
              Ok declared
            with Refused (at, message) ->
-             Error (located "evaluation-invalid" build_file (Some at) message []))
-      | outcome -> Error (failure limits e serving build_file outcome)
+             Error (located "evaluation-invalid" build_file (Some (here path at)) message []))
+      | outcome -> Error (failure limits path e serving build_file outcome)
     with B.Exhausted kind -> Error (limit build_file kind) in
   result, !sources
 
@@ -270,11 +291,12 @@ let evaluate ~before_read ~before_look registry ~limits ~root ~packages ~languag
   | index ->
       let native = Build_native.interface registry in
       let modules = Build_resolver.create ~before_look index in
+      let path = paths index in
       let provenance sources = {sources = List.rev sources; candidates = Build_resolver.candidates modules} in
       let rec go declarations sources = function
         | [] -> Ok (List.rev declarations, provenance sources)
         | (project : Build_index.project) :: rest ->
-            let result, read = evaluate_file native modules limits project in
+            let result, read = evaluate_file native modules path limits project in
             let sources = (project.where, read) :: sources in
             match result with
             | Ok declared -> go ((project.where, declared) :: declarations) sources rest
