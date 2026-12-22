@@ -149,7 +149,35 @@ Existing commands: `hlab-build build` on `sexp-lang:` targets. No new command.
 
 ## Evidence
 
-None yet.
+Platform: `shosai`, NixOS 26.05, Linux 6.18.66 x86_64, pinned toolchains only. `run` is the run
+directory of `bootstrap/tools/build.sh` at `main` `bc096e5`; the engine is the bootstrap's
+`$run/build-engine/hlab-build`. Worktrees: `adr` `2f406cf`, `docs` `20f071f`.
+
+### Step 1 — reader, values, canonical order and numbers (`main` `b849ce4`)
+
+Partial evidence: it covers the step, not a whole criterion. No criterion is complete yet.
+
+- Code that exists: `foundation/sexp-lang/src` (`Sexp_budget`, `Sexp_number`, `Sexp_value`,
+  `Sexp_printer`, `Sexp_reader`) and the version 3 `build.sexp` (an `ocaml-library` with no link and
+  no `#:stdlib-libraries`, three `ocaml-test` targets). No evaluator, namespace or library module.
+- Tests that exist: `tests/number_test.ml`, `tests/value_test.ml`, `tests/reader_test.ml` and their
+  corpora under `tests/corpus/`. Each suite and corpus was written from the specification by an
+  agent that never read or ran the implementation it checks; oracles for numbers were derived
+  with Node `BigInt` and re-derived with Perl `Math::BigInt`.
+- Tests that ran: from `git archive b849ce4` in an empty directory, with a new store and an absent
+  index, `env -i $run/build-engine/hlab-build build --config C --workspace W --store S --index I
+  --scratch X --trace T --out O --product sexp-lang` exited 0 with 24 actions executed. A second
+  run with a new `--out` exited 0 with 24 hits and identical restored files.
+  - `sexp-lang:numbers`: 45 groups, 190,255 cases, no failure (parts of criterion 12: reduced
+    ratios, nearest double, `==` without rounding an exact, division of an exact by zero).
+  - `sexp-lang:values`: 9 groups, 216,050 cases, no failure (parts of criteria 7 and 12: equality,
+    canonical order, non-orderable keys and items refused at any depth, maps built in different
+    orders iterate identically, canonical printing).
+  - `sexp-lang:reader`: 12 groups, 989 cases (803 corpus cases and 186 programmatic checks), no
+    failure (reader parts of criteria 4 and 13: each refusal with its message and location, the
+    data profile refusing code notations and an invalid last form, byte-identical second round
+    trip, limits).
+- Specification settled for the step: `foundation/sexp-lang/docs/language.md` at `b849ce4`.
 
 ## Divergences
 
