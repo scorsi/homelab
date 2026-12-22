@@ -179,6 +179,32 @@ Partial evidence: it covers the step, not a whole criterion. No criterion is com
     trip, limits).
 - Specification settled for the step: `foundation/sexp-lang/docs/language.md` at `b849ce4`.
 
+### Step 2 — analyzer, evaluator, errors, limits and cancellation (`main` `465691a`)
+
+Partial evidence: it covers the step. The evaluator runs the special forms over natives supplied
+by its caller; macros, namespaces, the kernel and the library do not exist yet, so no criterion
+is complete.
+
+- Code that exists: `src/sexp_eval` (analyzer and evaluator), cancellation in `src/sexp_budget`,
+  functions and error values in `src/sexp_value` and `src/sexp_printer`.
+- Tests that exist: `tests/eval_test.ml` and `tests/corpus/eval/`, written from the specification
+  by another model than the implementation's, without reading or running it, over test natives
+  that stand in for the kernel.
+- Tests that ran: from `git archive dad81e4` (the code and tests of `465691a`, before its
+  documentation commit) in an empty directory, with a new store and an absent index, the same
+  `hlab-build build … --product sexp-lang` command exited 0 with 30 actions executed; a second
+  run with a new `--out` exited 0 with 30 hits and identical restored files.
+  - `sexp-lang:eval`: 17 groups, 1,236 cases (736 corpus cases, 500 programmatic checks), no
+    failure. It covers, for the evaluator alone: the analysis refusals and deliberate differences
+    with message and location (part of criterion 4); error location and chain of calls (part of
+    criterion 5); source-order evaluation of literals and refusal of non-orderable or duplicate
+    keys after evaluation (part of criterion 7); limits that no `catch` sees and that run no
+    `finally`, cancellation running `finally` blocks within the grace period and no further, and
+    ordinary errors caught by `try` (criterion 8, with test natives instead of the kernel).
+  - `sexp-lang:numbers`, `sexp-lang:values` and `sexp-lang:reader` ran again with the counts of
+    step 1 and no failure.
+- Specification settled for the step: `foundation/sexp-lang/docs/language.md` at `465691a`.
+
 ## Divergences
 
 None identified, provided the listed ADRs are accepted.
