@@ -11,17 +11,20 @@ The library links only the OCaml standard library. What exists today:
 - `Sexp_printer`: canonical printing of values.
 - `Sexp_reader`: the reader, with its code and data profiles.
 - `Sexp_eval`: the analyzer and evaluator over the special forms, which also expands macros.
+- `Sexp_module` (internal): `ns` forms and import graphs.
+- `Sexp_kernel`: the kernel's native namespace, `sexp-lang.kernel`.
 
 The [language reference](docs/language.md) describes what is read, how values compare and print,
-how forms are expanded and evaluated and how input is refused. Modules, the kernel and the
-standard library are not there yet.
+how forms are expanded and evaluated and how input is refused. The
+[kernel reference](docs/kernel.md) describes the natives of `sexp-lang.kernel`. The standard
+library and the test hosts are not there yet.
 
 ## Build and test
 
 Run `hlab-build build --product sexp-lang` with the
 [required build options](../../system/build-cli/docs/cli.md#build).
 
-The test targets are `sexp-lang:numbers`, `sexp-lang:values`, `sexp-lang:reader` and
-`sexp-lang:eval`. Each is an OCaml test whose runtime sources are its corpus under
-`tests/corpus/`. Their logs are
+The test targets are `sexp-lang:numbers`, `sexp-lang:values`, `sexp-lang:reader`,
+`sexp-lang:eval`, `sexp-lang:modules` and `sexp-lang:kernel`. Each is an OCaml test whose runtime
+sources are its corpus under `tests/corpus/`. Their logs are
 `OUT/sexp-lang/<target>/stdout`.

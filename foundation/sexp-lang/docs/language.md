@@ -2,8 +2,10 @@
 
 This covers source text, notations, numbers, values, equality and canonical order, canonical
 printing, analysis and evaluation, special forms, macros, syntax-quote, generated symbols, the
-function shorthand, expansions, calls, errors, limits and cancellation, and the refusals. Modules
-and the `ns` form, the kernel's natives and the standard library are not described yet.
+function shorthand, expansions, modules and the `ns` form, loading, native interfaces, host
+values and capabilities, calls, errors, limits and cancellation, and the refusals. The kernel's
+natives are described in the [kernel reference](kernel.md). The standard library and the full
+guide of the host interface are not written yet.
 
 The language is the one of SEXP-LANG-ADR-0001 and SEXP-LANG-ADR-0002; this reference specifies
 details within them.
@@ -229,7 +231,8 @@ refusal:
 
 - Data values are `nil`, booleans, numbers, strings, keywords, symbols, lists, vectors, maps and
   sets.
-- Functions and error values are values too, but not data. Neither is ever orderable.
+- Functions, error values and [opaque host values](#host-values), capabilities included, are
+  values too, but not data. Functions and error values are never orderable.
 - Collections are persistent, and maps and sets iterate in canonical order whatever the order of
   construction.
 - A name is made of an optional namespace and a name. Only the names the reader accepts and the
@@ -254,6 +257,8 @@ refusal:
   still print differently.
 - `NaN` equals nothing, itself included. A function equals only itself, and so does an error
   value: two errors built separately are not `=`, even with equal fields.
+- Two opaque values of one type are `=` when the host's equality says so; any other pair with an
+  opaque value is not. A capability is equal only to itself.
 
 ## Canonical order
 
@@ -279,7 +284,9 @@ Values are ordered by rank, then inside their rank:
 | 9 | sets | item by item in canonical order; a strict prefix comes first |
 | 10 | opaque host values with an order | type name bytes, then the host's order |
 
-For orderable values, comparison returns 0 exactly when `=` is true.
+For orderable values, comparison returns 0 exactly when `=` is true. Ordered opaque types have
+distinct names: comparing two values of different ordered types with one name raises
+`Invalid_argument`.
 
 ## Canonical printing of data
 
@@ -303,7 +310,9 @@ For orderable values, comparison returns 0 exactly when `=` is true.
   [generated symbol](#generated-symbols) is the exception: the reader refuses its name.
 - Values that are not data print in a form the reader refuses. A function prints as `#<fn NAME>`,
   or `#<fn>` without a name. An error value prints as `#<error CATEGORY: MESSAGE>`, the category
-  written as a keyword without its colon and the message as is.
+  written as a keyword without its colon and the message as is. An opaque value prints as
+  `#<TYPE TEXT>`, TYPE being its type name and TEXT what `Sexp_value.Opaque.text` gives, or as
+  `#<TYPE>` when the text is empty. A capability prints as `#<capability NAME>`.
 
 ## Analysis and evaluation
 
@@ -314,14 +323,9 @@ For orderable values, comparison returns 0 exactly when `=` is true.
   subforms are top-level forms in turn, so a macro may produce several definitions.
 - Analysis checks the whole form before any of it runs: after an analysis error nothing of the
   form has been evaluated, and no `try` inside the form can catch it.
-- An evaluation has one namespace. The host names it at `Sexp_eval.create`, with no default: a
-  symbol name without `/` or `#`. The host also supplies the names it refers, each with a home
-  namespace.
-- A symbol without namespace resolves to a local binding, else to a definition of the namespace or
-  a referred name.
-- A qualified symbol `ns/x` resolves to the definition `x` when `ns` is the evaluation's
-  namespace, and to the referred name `x` when `ns` is its home. It never resolves to a local.
-- Any other symbol is unresolved, which is an analysis error.
+- An evaluation has a root namespace, made by the host, and the [modules](#modules-and-the-ns-form)
+  it loads. [Resolution of symbols](#resolution-of-symbols) says what a symbol names.
+- A symbol that does not resolve is an analysis error.
 - Evaluation is strict, left to right, in source order. A vector, map or set literal evaluates its
   forms in source order (a map: key, value, key, value, …), then builds the value. Two keys or
   items that are equal after evaluation are a `:duplicate-key` error; one that is not orderable is
@@ -329,9 +333,9 @@ For orderable values, comparison returns 0 exactly when `=` is true.
 - `nil` and `false` are false; every other value is true (SEXP-LANG-ADR-0001).
 - `nil`, booleans, numbers, strings and keywords evaluate to themselves, and so does the empty
   list `()`.
-- Left unspecified: the exact unit of depth; the meaning of `ns` at the head of a list; what the
-  definitions hold for a `def` whose form was refused or whose init raised, beyond the name having
-  no value; which limit (depth or time) ends an endless expansion.
+- Left unspecified: the exact unit of depth; what the definitions hold for a `def` whose form was
+  refused or whose init raised, beyond the name having no value; which limit (depth or time) ends
+  an endless expansion.
 
 ### Reserved names and bindings
 
@@ -344,10 +348,168 @@ For orderable values, comparison returns 0 exactly when `=` is true.
   [syntax-quote](#syntax-quote) template it stands for a generated symbol.
 - A local may shadow a definition or a referred name. A parameter or local may take the name of
   the enclosing function, which it then shadows.
-- A host refers a name with `Sexp_eval.refer`, giving its home namespace. It accepts any valid
+- A host refers a name into the root namespace with `Sexp_eval.refer`, giving its home
+  namespace. It accepts any valid
   symbol name without namespace, `/` included, and raises `Invalid_argument` for a special form
   name, a name ending in `#`, a name already referred or defined, or a home that is not a valid
   namespace name or is the evaluation's own.
+
+## Modules and the `ns` form
+
+A module is a source whose first form is a literal `ns` form (SEXP-LANG-ADR-0002). Nothing in it
+is evaluated. `ns` anywhere else, the root namespace included, is refused.
+
+```
+(ns NAME DOCSTRING? ATTRIBUTES? CLAUSE*)
+CLAUSE = (:require SPEC*)
+SPEC   = [NAMESPACE :as ALIAS? :refer [NAME*]?]   options in any order, each once
+```
+
+- `NAME` is a symbol without namespace: the name for which the module was resolved.
+- `DOCSTRING` is a string. `ATTRIBUTES` is a map of data values. A docstring is the attribute
+  `:doc`, and a module does not give both. The core reads `:sexp-lang/core`, which is `true` or
+  `false` when present, and gives the whole map to the host.
+- A spec makes the namespace usable under its full name (`other.ns/x`), under `ALIAS`
+  (`alias/x`) and each referred `NAME` unqualified. `[b]` alone is a valid spec; a bare symbol
+  is not.
+- The only clause is `:require`. `:refer :all` and other wildcards, unknown and repeated options,
+  a namespace required twice, an alias used twice and a name referred twice (in one spec or
+  across specs) are refused.
+- An alias may equal a namespace name; the alias wins.
+- `sexp-lang.kernel` and `sexp-lang.core` are referred implicitly and cannot be required.
+- A referred name is a public definition of that namespace.
+- Imports form an acyclic graph; a module that requires itself is a cyclic require.
+
+The refusals are in [Load refusals](#load-refusals).
+
+## Resolution of symbols
+
+In a module, a symbol resolves in this order:
+
+1. a local;
+2. unqualified: a definition of the module; a name that it refers explicitly; a public name of
+   `sexp-lang.core`, unless the module states `{:sexp-lang/core false}`; a public name of the
+   kernel `sexp-lang.kernel`;
+3. qualified `X/name`: `X` is an alias of the module, else the module's own name, else the full
+   name of a namespace among those the module requires directly or through others, the kernel and
+   `sexp-lang.core` included, so that the qualified names of an expansion resolve where it lands.
+   The name is a definition of that namespace, public unless it is the module's own.
+
+A qualified symbol never resolves to a local.
+
+### Privacy and referred names
+
+- A definition is private when its name carries `:private true` as read (`^:private`), a literal
+  like `:macro`. A `:private` value other than the literal `true` or `false` is refused, and a
+  declaration and its definition agree on it.
+- A private name is refused outside its namespace, however it is written, including in the
+  expansion of a macro of that namespace: the helpers of macros are public.
+- A module cannot define or declare a name that it refers, explicitly or implicitly (a public
+  name of the kernel, or of `sexp-lang.core` unless it states `{:sexp-lang/core false}`). A local
+  may shadow any of them.
+- A module cannot refer explicitly a name that it also gets implicitly.
+
+### Modules without `sexp-lang.core`
+
+A module that states `{:sexp-lang/core false}` refers the kernel alone. It may only require
+modules that state it too, directly or through others, so that no name of `sexp-lang.core` is
+reachable from it.
+
+### The root namespace
+
+The host makes the root namespace (`Sexp_eval.create ~namespace`), to evaluate forms outside a
+module. Its name is a symbol name without `/` or `#`. It has no `ns` form and no implicit name.
+It uses:
+
+- its own definitions;
+- what the host refers into it, also under `HOME/name`;
+- under their full names, the public names of every namespace loaded in the evaluation and of
+  every native interface of the host, the kernel included.
+
+A host cannot load or require a namespace with the root namespace's name.
+
+## Loading
+
+A host loads a namespace by name (`Sexp_eval.load`). Before anything is evaluated, the core
+resolves the whole import graph: for each namespace, the resolver gives a source, the core reads
+its first form, checks the `ns` form and goes on with its requires, `sexp-lang.core` included when
+implicit. Every refusal found then is a [load refusal](#load-refusals), and nothing of any module
+of that load has been evaluated. A reader refusal in the first form of a module is reported as
+the reader refusal it is.
+
+- Sources are first read depth-first: the requested module, then `sexp-lang.core` when the module
+  implies it, then its specs in order, each with what it needs in the same way.
+- Each namespace is then evaluated once, after everything it needs, one top-level form at a time.
+  A namespace is shared by all that require it. Loading a loaded module does nothing.
+- Whether a referred name exists, is public and is not also implicit is checked when the
+  requiring module starts, after the modules it requires were evaluated. These are analysis
+  refusals.
+- A failed load ends the evaluation.
+- A [generated symbol](#generated-symbols) is qualified by the namespace being evaluated, with
+  that namespace's counter, whichever namespace defines the macro that generates it. Outside any
+  load, that is the root namespace.
+
+### Resolver
+
+The host maps names to sources with a resolver; the core sees no file layout
+(SEXP-LANG-ADR-0002).
+
+- `find` gives for a name either a source, with the name of its bytes used in locations, the
+  bytes and the host's own metadata about the module (its exports), or the reason why there is no
+  such module.
+- `visible` is asked for each require written in a module, after both `ns` forms are read, with
+  each side's name, attributes and exports. It accepts or gives a reason. The core gives
+  visibility no meaning of its own. It is not asked for the host's own request, the implicit
+  require of `sexp-lang.core` or native namespaces.
+
+### Provenance and definitions
+
+- `Sexp_eval.sources` gives every source read, in the order of first reading, those of a refused
+  load included.
+- `Sexp_eval.definitions` and `Sexp_eval.definition` take a namespace name. A definition tells
+  whether it is private and whether it is a macro.
+
+## Native interfaces
+
+A native interface is a namespace of natives that the host gives when it creates the evaluation:
+its name and, for each native, its name, arities and implementation. It has no version
+(SEXP-LANG-ADR-0002).
+
+- The arities are fixed counts and at most one variadic minimum, and no two accept one count.
+  The core checks the count of arguments against them before it calls a native; another count is
+  an `:arity` error.
+- Every native of an interface is public.
+- A module requires a host's native namespace like any other: `[host.ns :as h :refer [f]]`.
+- A provided native namespace wins: the resolver is not asked for its name, and loading it by
+  name is refused.
+- The [kernel](kernel.md) is the interface `sexp-lang.kernel`, referred implicitly. Every module
+  needs it: a host that does not provide it cannot load a module.
+
+## Host values
+
+A host defines types of opaque values: a type name (`host.ns/type`), a printer for the text of
+`#<TYPE TEXT>`, an equality and optionally an order. The payload type is extended by the host,
+without casts.
+
+- A value of a type with an order is orderable and ranks after sets, by type name, then by the
+  host's order, which agrees with its equality. Without an order, it is not orderable.
+- Opaque values are not code: one in an expansion is refused like a function.
+- The reader never produces one, and `#<` is not readable.
+
+## Capabilities
+
+A capability is a value that only a host creates (`Sexp_eval.Capability.create ~name`) and that
+it may revoke at any time (`revoke`) (SEXP-LANG-ADR-0002). It is equal only to itself, is not
+orderable, prints as `#<capability NAME>` and is never produced by the reader or by language
+code.
+
+- A native that needs one checks it with `Capability.check`, which raises a `:capability` error
+  once it is revoked, and a `:type` error for a value that is not a capability.
+- A loaded module never holds one: a `def` whose value contains a capability is a `:capability`
+  error. The check walks collections at any depth and the data of error values, their causes
+  included; it does not see metadata or what a function closes over.
+- The result of an expansion cannot contain one either.
+- Language code obtains one only as the argument of a function that the host calls.
 
 ## Special forms
 
@@ -384,7 +546,8 @@ For orderable values, comparison returns 0 exactly when `=` is true.
 ### `def`
 
 - `def` is allowed at top level only, directly or inside a top-level `do`. It returns `nil`.
-- A name is defined once per namespace. Defining a defined or referred name is refused.
+- A name is defined once per namespace. Defining a defined or referred name is refused; a
+  referred name has its own message, which names its home.
 - `(def name)` declares a name whose definition comes later in the same namespace. Declaring a
   name that is already declared, defined or referred is refused. A declared name is defined at
   most once.
@@ -478,10 +641,12 @@ For orderable values, comparison returns 0 exactly when `=` is true.
   1. a special form name (`catch` and `finally` among them) or `&`: itself;
   2. ending in `#` (`x#`): a [generated symbol](#generated-symbols), the same one for every `x#`
      of this syntax-quote in this evaluation of it;
-  3. qualified: itself;
+  3. qualified: a generated symbol is itself; any other one is resolved as in code, an alias
+     or a full name becoming the full name of the definition's namespace, and is refused when it
+     does not resolve;
   4. resolving, where the syntax-quote stands and ignoring locals, to a definition or a referred
-     name: that name qualified by its namespace, so that it means the same wherever the expansion
-     lands (a referred `inc` of home `sexp-lang.kernel` gives `sexp-lang.kernel/inc`);
+     name: that name qualified by the namespace that defines it, so that it means the same
+     wherever the expansion lands (`count` gives `sexp-lang.kernel/count`);
   5. otherwise it is refused.
 - In a `(fn-shorthand …)` template, `%`, `%N` and `%&` are themselves.
 - Metadata on a templated symbol or collection is templated as the map it is and attached to the
@@ -508,7 +673,7 @@ expression of an unquote unless an inner syntax-quote encloses them.
   qualified one. Natives that build symbols from strings refuse such names.
 - Each namespace has its own counter, which starts at 1 when its evaluation starts and grows by
   one per generated symbol: one per distinct `x#` name per evaluation of a syntax-quote, and one
-  per call of the kernel's `gensym`.
+  per call of the kernel's [`gensym`](kernel.md#strings-and-names).
 - Hence generated symbols are unique within an evaluation, equal sources give equal symbols, and
   nothing depends on what other modules did before.
 - Unlike in Clojure, `x#` is new at each evaluation of the syntax-quote, not once per reading: two
@@ -557,8 +722,9 @@ expression of an unquote unless an inner syntax-quote encloses them.
   arguments ran.
 - Only functions, closures and natives, are callable. Calling a keyword, a map, a set, a vector
   or any other value is a `:not-callable` error.
-- A count no arity accepts is an `:arity` error naming the function and the count. When a fixed
-  arity and the variadic arity both accept a count, the fixed one is called.
+- A count no arity accepts is an `:arity` error naming the function and the count. For a native of
+  an interface, the core checks its declared arities before calling it. When a fixed arity and the
+  variadic arity both accept a count, the fixed one is called.
 - A call in tail position of a function body is a tail call: it consumes no nesting depth,
   whatever it calls. `recur` is the explicit, checked form of it.
 - A call that a native makes back into language code (`Sexp_eval.apply`) is not a tail call: it
@@ -578,8 +744,8 @@ An error value carries:
 An error value is immutable. It is equal only to itself, is not orderable and prints as
 `#<error CATEGORY: MESSAGE>`.
 
-`ex-info`, `ex-message`, `ex-data`, `ex-cause`, `ex-category` and `ex-location` are kernel natives,
-described with the kernel (not yet).
+`ex-info`, `ex-message`, `ex-data`, `ex-cause`, `ex-category` and `ex-location` are
+[kernel natives](kernel.md#errors-and-metadata).
 
 ### Categories
 
@@ -593,7 +759,7 @@ described with the kernel (not yet).
 | `:duplicate-key` | a map or set literal has two equal keys or items after evaluation |
 | `:out-of-bounds` | an index is outside a vector, list or string |
 | `:undefined` | a declared name is used before its definition |
-| `:capability` | a revoked capability is used |
+| `:capability` | a revoked capability is used, or a definition would hold a capability |
 | `:user` | the error is built by `ex-info` |
 
 A host native may raise its own categories, namespaced by the host (`:build/…`).
@@ -708,7 +874,9 @@ An evaluation ends with exactly one of:
 - cancelled;
 - a limit failure, with its kind;
 - a reader refusal or an analysis error, both located; an analysis error also carries the
-  [expansions](#locations-and-traces-through-expansions) it comes from.
+  [expansions](#locations-and-traces-through-expansions) it comes from;
+- a load refusal (`Load_refusal`), for a [refusal while loading](#load-refusals), without location
+  for the host's own request.
 
 Definitions made by earlier top-level forms stay visible to the host for diagnostics, but the host
 must treat a failed evaluation as failed. A [defect of a native](#failures-of-natives) is not one
@@ -798,6 +966,15 @@ decimal; `TYPE` as in [Errors the core raises](#errors-the-core-raises)); `...` 
 | symbol ending in `#` outside syntax-quote | `… is only valid inside syntax-quote` | the symbol |
 | declared name declared again | `… is already declared in this namespace` | the name |
 | other second definition or declaration | `… is already defined in this namespace` | the name |
+| definition or declaration of a referred name | `… is already referred from … in this namespace` | the name |
+| `:private` neither `true` nor `false` | `malformed def: :private must be true or false` | the name |
+| declaration and definition disagree on `:private` | `… is declared and defined with different :private values` | the name |
+| `ns` not the first form of a module | `ns is only allowed as the first form of a module` | the `ns` list |
+| private name of another namespace | `… is private to …` | the symbol |
+| `:refer` of a name the namespace does not define | `… does not define …` | the referred name |
+| `:refer` of a private name | `… is private to …` | the referred name |
+| `:refer` of a name also referred implicitly | `… is already referred from … in this namespace` | the referred name |
+| qualified symbol that does not resolve in a template | `cannot resolve … in syntax-quote` | the symbol |
 | `def` not at top level | `def is only allowed at top level` | the `def` list |
 | `recur` outside tail position | `recur must be in tail position` | the `recur` list |
 | `recur` without a target | `recur has no enclosing loop* or function` | the `recur` list |
@@ -839,7 +1016,7 @@ decimal; `TYPE` as in [Errors the core raises](#errors-the-core-raises)); `...` 
 | `unquote` outside syntax-quote | `unquote is only valid inside syntax-quote` | the `(unquote …)` list |
 | `unquote-splicing` outside syntax-quote | `unquote-splicing is only valid inside syntax-quote` | the `(unquote-splicing …)` list |
 | `~@` not an item of a list, vector or set | `unquote-splicing is only valid inside a list, vector or set` | the `(unquote-splicing …)` list |
-| unresolved symbol in a template | `cannot resolve … in syntax-quote: use …# for a generated local, ~'… for the bare symbol` | the symbol |
+| unresolved bare symbol in a template | `cannot resolve … in syntax-quote: use …# for a generated local, ~'… for the bare symbol` | the symbol |
 | nested syntax-quote | `nested syntax-quote is not supported` | the inner `(syntax-quote …)` |
 | metadata on an unquote | `metadata on an unquote is not supported` | the `(unquote …)` or `(unquote-splicing …)` list |
 
@@ -848,6 +1025,42 @@ a symbol without namespace. A special form name as that name is the reserved-nam
 
 Host interop such as `(.method x)`, `(Class/static x)` or `(Class. x)` gets a reader refusal or
 `unresolved symbol: …`. `()` in code is not an empty call: it evaluates to itself.
+
+### Load refusals
+
+Message texts are the contract. A load refusal is located at the offending form; a form without
+location (a keyword, for one) is located at the enclosing spec, clause or `ns` list. Only the
+refusals of the host's own request have no location. `…` and `REASON` stand for the offending
+text and the reason given by the host; `...` is literal.
+
+| Case | Message | Located at |
+|---|---|---|
+| wrong order or kind of the direct parts, or a clause that is not a list headed by a keyword | `malformed ns: expected (ns name docstring? attributes? (:require spec...)...)` | the `ns` list |
+| name of the module | `malformed ns: the name must be a symbol without namespace` | the name |
+| `:sexp-lang/core` neither `true` nor `false` | `malformed ns: :sexp-lang/core must be true or false` | the attribute map |
+| docstring and `:doc` | `malformed ns: both a docstring and a :doc attribute` | the attribute map |
+| `:use` `:import` `:refer-clojure` `:gen-class` `:load` `:require-macros` | `… is not supported: a namespace has only :require clauses` | the clause |
+| any other clause keyword | `malformed ns: unknown clause …` | the clause |
+| spec that is not a vector starting with a symbol without namespace, or option without value | `malformed ns: expected [namespace :as alias :refer [name...]]` | the spec |
+| keyword as the value of `:refer` | `:refer :all is not supported: refer names explicitly` | the spec |
+| unknown option | `malformed ns: unknown option … in a require` | the spec |
+| repeated option | `malformed ns: option … given twice` | the spec |
+| alias | `malformed ns: an alias must be a symbol without namespace` | the option's value |
+| value of `:refer` | `malformed ns: :refer needs a vector of symbols without namespace` | the option's value |
+| namespace required twice | `malformed ns: … is required twice` | the second spec |
+| alias used twice | `malformed ns: alias … is used twice` | the second spec |
+| name referred twice | `malformed ns: … is referred twice` | the second occurrence |
+| the kernel in a spec | `sexp-lang.kernel is referred implicitly and cannot be required` | the spec |
+| `sexp-lang.core` in a spec | `sexp-lang.core is referred implicitly and cannot be required` | the spec |
+| first form that is not `ns` | `module … does not start with an ns form` | that first form; the requiring spec for an empty source |
+| resolver failure | `namespace … cannot be found: REASON` | the requiring spec; the `ns` list for the implicit `sexp-lang.core` |
+| another name declared | `the source resolved for … declares namespace …` | the requiring spec |
+| cycle, named from its first module back to it | `cyclic require: a -> b -> a` | the requiring spec |
+| require refused by the host | `namespace … cannot be required from …: REASON` | the requiring spec |
+| implicit `sexp-lang.core` required by a module without it | `… states {:sexp-lang/core false} but requires …, which uses sexp-lang.core` | the spec |
+| load or require of the root namespace | `… is the root namespace` | the requiring spec |
+| load of a native namespace | `… is a native namespace of the host` | no location |
+| no kernel interface | `the host does not provide sexp-lang.kernel` | no location |
 
 ### Deliberate differences
 
@@ -871,7 +1084,9 @@ When one of these symbols is otherwise unresolved, the refusal names the differe
 ### Errors the core raises
 
 These are ordinary errors, raised during evaluation. `TYPE` is one of `nil`, `boolean`, `number`,
-`string`, `keyword`, `symbol`, `list`, `vector`, `map`, `set`, `function`, `error`. `NAME` is the
+`string`, `keyword`, `symbol`, `list`, `vector`, `map`, `set`, `function`, `error`, or the type
+name of an opaque value (`capability` for a capability). The [kernel reference](kernel.md) lists
+the errors of its natives. `NAME` is the
 function's name, or `fn` when it has none. `N` is a decimal count. `…` is the value, printed: for
 a duplicate, the second one; for a value that is not orderable, the innermost offending one (the
 `##NaN`, function or error itself).
@@ -889,3 +1104,6 @@ a duplicate, the second one; for a value that is not orderable, the innermost of
 | `:not-orderable` | `not orderable: … cannot be a map key or set item` | the literal or template |
 | `:not-orderable` | `not orderable: …` (raised inside a native) | the call |
 | `:arithmetic` | `division by zero` (raised inside a native) | the call |
+| `:capability` | `a definition cannot hold a capability` | the `def` list |
+| `:capability` | `capability … is revoked` (raised by `Capability.check`) | the call |
+| `:type` | `expected a capability, not a TYPE` (raised by `Capability.check`) | the call |
