@@ -148,3 +148,193 @@ a build file or in a module, is always the language's refusal `cyclic require: b
 build`. No file is ever resolved for `build` but the build file being evaluated.
 
 A `:require` of `hlab-build` is the language's refusal `hlab-build is the root namespace`.
+
+## The native interface
+
+`build.native` is the native namespace of the engine. It has no version (SEXP-LANG-ADR-0002):
+its behaviour is this section, checked by the [conformance tests](#conformance-tests). A module
+requires it as any namespace, `[build.native :as native]`; the language asks no visibility for a
+native namespace, so any namespace may require it. Build files use it through the
+[`build.*` namespaces](#vocabulary).
+
+| Native | Arity | Returns |
+|---|---|---|
+| `RULE`, one for each rule of the schemas that the binary registers | 1 | an unnamed [target value](#target-values) |
+| `glob` | 1 | a [glob value](#glob-values) |
+| `target` | 2 | a named target value |
+
+- A rule function has exactly the name of its rule: `rust-library` for the rule `rust-library`.
+  A schema whose rule is named `glob` or `target` is refused when the rules are registered.
+- The binary `hlab-build` registers `files`, `c-test`, `rust-library`, `rust-staticlib`,
+  `rust-binary`, `rust-test`, `ocaml-library`, `ocaml-binary` and `ocaml-test`.
+- A rule function or a native namespace that the binary does not register does not exist: its
+  use is the language's refusal, located, before anything of the file is evaluated:
+  `unresolved symbol: …` for a name, `namespace … cannot be found: REASON` for a namespace.
+- A wrong count of arguments is the language's `:arity` error.
+- An argument of the wrong kind is a `:type` error `NAME: argument N: expected WHAT, got TYPE`,
+  as for the [kernel](../../../foundation/sexp-lang/docs/kernel.md#argument-errors). Every other
+  refusal of the interface is an error of category `:build/invalid`.
+- The natives are pure. An error they raise is located at the call, as the language locates the
+  errors of natives.
+
+### Rule functions
+
+`(RULE FIELDS)` checks `FIELDS` against the schema of the rule and returns an unnamed target
+value. It declares nothing. `FIELDS` is a map whose keys are the field names as keywords without
+namespace (`:run-srcs`) and whose values map to declaration values:
+
+| Language value | Declaration value |
+|---|---|
+| string | a string |
+| keyword without namespace | an atom, the keyword's name (`:c-header` is `c-header`) |
+| [glob value](#glob-values) | a pattern, as an item of a list of sources only |
+| named [target value](#target-values) | the label `:NAME`, as an item of a list of dependencies only |
+| vector or list | the items, in order |
+| set | the items, for a field whose schema is a set only |
+
+- A label string `"PROJECT:TARGET"` names a target of a project, the build file's own included.
+  A target of the build file itself is referenced by value: the string `":NAME"` is refused.
+- Every field of the schema is required. An empty list is written `[]`.
+- Lists are not nested: an item is a single value. `concat` joins lists.
+- `nil`, booleans, numbers, symbols, keywords with a namespace, maps, functions, errors and
+  collections as items are values of the wrong type.
+- The schema says whether a list is a set or a sequence, and whether a sequence may repeat an
+  item. A set ignores the written order and is sorted; a sequence keeps it.
+
+Checks, in this order; the first that fails is reported:
+
+1. `FIELDS` is a map, else the `:type` error `RULE: argument 1: expected a map, got TYPE`.
+2. For each entry in the canonical order of the keys:
+   1. the key is a keyword without namespace;
+   2. it names a field of the rule;
+   3. the checks of the language value: a set given for a sequence; then, in a list of
+      dependencies, each item in order (a target value without a name, a string that starts
+      with `:`).
+3. For each field of the schema, in bytewise order of names:
+   1. the field is given;
+   2. the schema's checks of its value: the type of the value, then each item in order (its
+      type, then its validity), then duplicates.
+
+| Check | Message |
+|---|---|
+| 2.1 | `RULE: a field name is a keyword without namespace, not KEY` |
+| 2.2 | `RULE: unknown field :KEY` |
+| 2.3, a set given for a sequence | `RULE: field :KEY: a set has no order, write a vector` |
+| 2.3, an unnamed target value | `RULE: field :KEY: a target value that deftarget has not named cannot be referenced` |
+| 2.3, a string that starts with `:` | `RULE: field :KEY: a target of this build file is referenced by value` |
+| 3.1 | `RULE: missing field :KEY` |
+| 3.2, a glob value where the schema takes none, alone or as an item | `RULE: field :KEY: a glob is only valid in a list of sources` |
+| 3.2, any other value or item of the wrong type | `RULE: field :KEY: wrong type` |
+| 3.2, a string or keyword name that the schema refuses, an invalid label included | `RULE: field :KEY: invalid value` |
+| 3.2, an item twice in a set or in a sequence without repetition | `RULE: field :KEY: duplicate item` |
+
+The checks of step 3 are the schema's own, made by the one checker that also checks the fields
+of a declaration [bundle](formats.md#declaration-bundle): a fault of step 3 is refused through a
+build file, through a library and through a bundle, each in its own words. A bundle has no
+language value, so the checks of step 2.3 have no counterpart there, and a label `:NAME` is
+valid in it.
+
+### `glob`
+
+`(glob PATTERN)` returns a glob value. The engine core resolves it within the package after
+evaluation; it is never a list of paths.
+
+| Case | Category | Message |
+|---|---|---|
+| `PATTERN` is not a string | `:type` | `glob: argument 1: expected a string, got TYPE` |
+| invalid pattern | `:build/invalid` | `glob: invalid pattern PATTERN` |
+
+### `target`
+
+`(target NAME VALUE)` returns the target value `VALUE` named `NAME`. `VALUE` itself is unchanged
+and stays unnamed. Build files do not call it: [`deftarget`](#deftarget) expands to it.
+
+| Case | Category | Message |
+|---|---|---|
+| `NAME` is not a string | `:type` | `target: argument 1: expected a string, got TYPE` |
+| `VALUE` is not a target value | `:type` | `target: argument 2: expected a target value, got TYPE` |
+| `NAME` is not a name | `:build/invalid` | `target: invalid target name NAME` |
+| `VALUE` is already named | `:build/invalid` | `target: the value is already named OTHER` |
+
+The kinds of both arguments are checked first, left to right.
+
+## Host values
+
+### Target values
+
+A target value is an opaque value of the type `build/target`: `(type x)` is `:build/target`. It
+holds the rule, the checked and normalized fields, and a name once `target` gave it one.
+
+- **Printing**: `#<build/target RULE>` unnamed, `#<build/target RULE NAME>` named.
+- **Equality**: two target values are `=` when they have the same rule, equal normalized fields
+  and the same name or none. Two calls of a rule function with equal fields give equal values;
+  naming one value twice gives two different values.
+- **Order**: target values are orderable, so they can be map keys and set items: by rule, in
+  bytes; then an unnamed value before a named one; then by name, in bytes; then by the bytes of
+  the fields as a [declaration set](formats.md#declaration-set) encodes them.
+- A target value is not data: it cannot be read, iterated or taken apart, and no native returns
+  its fields.
+
+### Glob values
+
+A glob value is an opaque value of the type `build/glob`, printed `#<build/glob PATTERN>`. Two
+are `=` when their patterns are equal; they are ordered by the bytes of the pattern. It is not a
+list: `count`, `first` and the other natives of the language refuse it with their own `:type`
+error.
+
+## `deftarget`
+
+`deftarget` is a macro of `build.core`:
+
+```
+(deftarget NAME VALUE)
+(deftarget ^{:export :product} NAME VALUE)
+```
+
+It expands to `(def NAME (build.native/target "NAME" VALUE))`, in which `NAME` keeps its
+metadata and gains `:build/target true`, the mark of a target.
+
+- `:export` on the name exports the target: `:product` to the projects of its product, `:public`
+  to every project that may depend on its layer (HOMELAB-ADR-0003). Without it the target is
+  private to its project. As any metadata of a definition, the value is evaluated.
+- The forms of the expansion carry no location of `build.core`: an error of `target` is located
+  at the `deftarget` call, and a name that `def` refuses at the name when it is a symbol, at the
+  `deftarget` call otherwise.
+- `deftarget` sets the mark last: a `:build/target` written on the name is replaced.
+- The name is the target's name. A name that is not a symbol without namespace, a special form
+  name, a second definition of a name and a name that the namespace refers (a name of the kernel
+  or of `sexp-lang.core`, or one that the build file refers explicitly) are the language's
+  refusals of `def`: `malformed def: the name must be a symbol without namespace`,
+  `… is a special form and cannot be defined or bound`,
+  `… is already defined in this namespace`, `… is already referred from … in this namespace`.
+- `deftarget` is a `def`: it is allowed at top level only, and a target is defined after the
+  targets that it references by value.
+- A wrong count of arguments is the `:arity` error of the macro.
+
+### Collection
+
+After a successful evaluation the engine reads the definitions of the namespace `build`, in
+definition order (`Sexp_eval.definitions`), and nothing else: loading a namespace registers
+nothing.
+
+- A definition is **marked** when its metadata has the key `:build/target`. Each marked
+  definition declares one target, named by the definition.
+- A definition without the mark declares nothing, whatever its value: a target value bound by a
+  plain `def`, named or not, is only a value. A named one may be referenced: it stands for the
+  target that `deftarget` declared.
+- Marked definitions of other namespaces are not read: a library declares nothing.
+- A reference by value is valid when a marked definition of `build` binds, under the referenced
+  value's name, a value `=` to it.
+
+Refusals, `evaluation-invalid`, located at the name of the definition. The definitions are
+checked in definition order, each for the first three cases; then the references of each
+collected target, in definition order.
+
+| Case | Message |
+|---|---|
+| `:build/target` other than `true` | `NAME: :build/target must be true` |
+| value absent, not a target value, unnamed or named otherwise | `NAME is marked as a target but its value is not a target value named NAME` |
+| `:export` other than `:product` or `:public` | `NAME: :export must be :product or :public` |
+| reference to a named target value that no marked definition of `build` binds | `NAME references the target value OTHER, which no deftarget of this build file binds` |
+
+Two targets with equal fields are two targets: their names differ.
