@@ -570,3 +570,28 @@ error evaluation-runtime /w/system/build-rules-rust/modules/rust.sexp:14:5: firs
 - **Keys**: the bytes of a build file or module never enter an action key, and a module is an
   input of an action only when a target selects it as a source. Reuse follows the normalized
   declarations: an edit that leaves them equal executes nothing.
+
+## Toolchain catalog
+
+`toolchains.sexp` is a data file (SEXP-LANG-ADR-0001): the engine reads it with the reader's
+data profile, all forms at once, and evaluates nothing. Its text, its
+[forms](formats.md#toolchain-catalog) and the [toolchain
+identities](formats.md#toolchain-identity) are unchanged.
+
+- **Limits**: fixed by this contract, independent of the evaluation limits: 16 MiB of retained
+  memory, a nesting depth of 64 and no time limit. Exceeding one is a `toolchain` error
+  `PATH: catalog exceeds reader capacity`.
+- The first form is the list `(toolchain-catalog 2)`; names, component references and location
+  tags are symbols; hosts, targets and paths are strings. Comments are `;` to the end of the
+  line and `#_`.
+- **Refusals**, `toolchain` errors `PATH:LINE:COLUMN: MESSAGE`:
+  - any reader refusal of the data profile, a code notation among them
+    (`not a data value: quote`): the whole file is validated first, so an invalid last form
+    refuses the catalog even when the forms before it are valid;
+  - a first form that is not `(toolchain-catalog 2)`, or no form:
+    `expected (toolchain-catalog 2) as the first form`, located at the first form, or at line 1,
+    column 1 of an empty file;
+  - the refusals of the catalog's own forms, with their version 3 texts, located at the
+    offending form, or at the enclosing list when the form is a string or a number.
+- A build file cannot require the catalog: no namespace name maps to a file at the workspace
+  root.
