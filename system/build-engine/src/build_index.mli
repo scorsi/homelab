@@ -57,7 +57,9 @@ type t
       through.
 
     The build files are read in index order: the packages in bytewise order,
-    the external language library, the namespace projects in order. The first
+    the external language library, the namespace projects in order. An external
+    directory is resolved first ([Unix.realpath], as [root] is): one that lies
+    inside the workspace without being one of [packages] is refused. The first
     that cannot be read, or whose first form is refused, ends the reading; the
     other [graph] refusals come after, in the order of the reference.
     Raises {!Refused}. *)

@@ -93,6 +93,10 @@ name, product, layer and directory. Three kinds of projects enter it:
   reads its first form, under the same [refusals](#build-file), and serves the modules under its
   `modules/`. Its build file is never evaluated, none of its targets exists in the graph and no
   label may name it.
+- Whether an external project lies outside the workspace is decided on resolved paths: the
+  workspace root and the directory, each with its symbolic links followed, so that a link
+  outside the workspace that leads into it is a directory of the workspace. Such a directory is
+  refused, unless it is a package of the workspace, which is a project found twice.
 - The layer and directory rules of HOMELAB-ADR-0004 apply to every project: the directory is
   named after the project and its parent directory after a layer, which is the project's layer.
   For a workspace project the package path is exactly `LAYER/NAME`.
@@ -102,9 +106,12 @@ name, product, layer and directory. Three kinds of projects enter it:
 A `--declarations` run evaluates nothing: it builds no index of first forms and reads neither
 the language library nor a namespace project.
 
-Refusals, all `graph` errors. The last two are found while the first forms are read, in index
-order, and end the reading as a refused first form does. The others are checked after every first
-form is read, in the order of the table, each in index order. `WHERE` is the package
+Refusals, all `graph` errors. The last three are found while the first forms are read, in index
+order, and end the reading as a refused first form does. For one external directory the checks
+are, in order: it is resolved; it lies outside the workspace; its `build.sexp` is a regular
+file; the file is read. A directory that cannot be resolved is a directory that cannot be read.
+The others are checked after every first form is read, in the order of the table, each in index
+order. `WHERE` is the package
 path of a workspace project and the absolute directory of an external one; the index order is
 the workspace packages in bytewise order, then the external language library, then the namespace
 projects in configuration order.
@@ -117,6 +124,7 @@ projects in configuration order.
 | relative `language-library` that is not a package of the workspace | `language-library PATH: not a project of the workspace` |
 | language library of another product | `language-library PATH: project NAME is of product PRODUCT, not sexp-lang` |
 | language library without the file | `language-library PATH: no regular file modules/core.sexp` |
+| external directory inside the workspace that is not one of its packages | `PATH: external project inside the workspace` |
 | external directory whose `build.sexp` is not a regular file | `PATH/build.sexp: build file is not a regular file` |
 | external directory or `build.sexp` that cannot be read | `PATH: ` or `PATH/build.sexp: `, and the system's message |
 

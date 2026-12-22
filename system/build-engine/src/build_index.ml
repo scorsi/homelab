@@ -218,9 +218,27 @@ let check_language_library projects path =
   if not (is Unix.S_DIR modules && is Unix.S_REG (modules / "core.sexp")) then
     graph "language-library %s: no regular file modules/core.sexp" path
 
+(* Where a directory is once the links that lead to it are followed. *)
+let resolved directory =
+  try Unix.realpath directory with Unix.Unix_error (code, _, _) -> system directory code
+
+(* The path of a directory under the root, both resolved; none when it lies outside. *)
+let within root directory =
+  if String.equal directory root then Some ""
+  else if String.starts_with ~prefix:(root ^ "/") directory then
+    Some (String.sub directory (String.length root + 1) (String.length directory - String.length root - 1))
+  else None
+
 let create ~before_read ~limits ~root ~packages ~language_library ~namespace_projects =
   let workspace package = read ~before_read limits Workspace ~where:package (path root package) in
+  let resolved_root = lazy (resolved root) in
   let external_ directory =
+    (* A link outside the workspace may lead into it: the places are compared resolved. A
+       package named again is a project found twice. *)
+    (match within (Lazy.force resolved_root) (resolved directory) with
+     | Some package when not (List.mem package packages) ->
+         graph "%s: external project inside the workspace" directory
+     | Some _ | None -> ());
     check_external directory;
     read ~before_read limits External ~where:directory directory in
   let packages = List.map workspace (List.sort String.compare packages) in
