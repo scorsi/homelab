@@ -93,7 +93,8 @@ name, product, layer and directory. Three kinds of projects enter it:
   project**: a directory outside the workspace that holds a regular file `build.sexp`. The engine
   reads its first form, under the same [refusals](#build-file), and serves the modules under its
   `modules/`. Its build file is never evaluated, none of its targets exists in the graph and no
-  label may name it.
+  label may name it. The directory itself may be reached through symbolic links; its
+  `build.sexp` may not be one, and is opened without following a link.
 - Whether an external project lies outside the workspace is decided on resolved paths: the
   workspace root and the directory, each with its symbolic links followed, so that a link
   outside the workspace that leads into it is a directory of the workspace. Such a directory is
@@ -470,7 +471,10 @@ language asks it for every namespace that is not native.
 among all the projects of the index. `PRODUCT` is the name before the first `.`; each `.` after
 it separates a directory. Nothing is declared: a project provides a namespace by holding the
 file. Each component of the path under the project directory is a real directory, and the file a
-regular file: a symbolic link is refused.
+regular file: a symbolic link is refused. The refusal holds for a tree that does not change
+during the command: the directories are looked at by name, one after the other, before the file
+is opened, and a directory that becomes a link in between is followed. The file itself is
+opened without following a link, as a build file is.
 
 A namespace that cannot be found is the language's refusal
 `namespace N cannot be found: REASON`, located at the requiring spec. `REASON`, by the first case
