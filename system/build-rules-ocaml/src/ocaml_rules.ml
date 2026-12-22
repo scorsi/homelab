@@ -545,4 +545,5 @@ let recipe target ~platform:_ ~libraries ~sources ~dependencies ~exports =
   let expand report = checked (fun () -> compile target ~libraries ~sources ~dependencies ~exports report) in
   Rule.Discover (action, spec.name, expand)
 
-let backend : Rule.t = {schemas; toolchain = Some "ocaml"; select; exports; forward; check; recipe}
+let backend : Rule.t =
+  {implementation = "ocaml 1"; schemas; toolchain = Some "ocaml"; select; exports; forward; check; recipe}

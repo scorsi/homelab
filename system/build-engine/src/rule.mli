@@ -56,6 +56,11 @@ type stage =
 val static : action list -> export list -> stage
 
 type t = {
+  implementation : string;
+  (** Identity of the implementation of the backend's rules, [NAME VERSION].
+      Graph summaries record it; action keys do not. Raise the version with
+      any change to what the backend derives from a declaration: selected
+      sources and dependencies, exports, checks, actions or discovery. *)
   schemas : Declaration.schema list;
   toolchain : string option;
   (** Fixed toolchain of the backend's rules. Absent exactly for actionless recipes. *)
@@ -84,6 +89,11 @@ type t = {
       The planner resolves slots before encoding each action. *)
 }
 
-(** Validate the schemas and build both the evaluator registry and the rule
-    dispatch table from the same explicit list of backends. *)
+(** Whether the text is a name, one space and a positive decimal number
+    without leading zero. *)
+val valid_implementation : string -> bool
+
+(** Validate the implementation identities and the schemas, and build both the
+    evaluator registry and the rule dispatch table from the same explicit list
+    of backends. *)
 val register : t list -> (Declaration.registry * t Common.Map.t, string) result

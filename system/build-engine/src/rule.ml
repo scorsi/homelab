@@ -36,6 +36,7 @@ type stage =
   | Finish of export list
 
 type t = {
+  implementation : string;
   schemas : Declaration.schema list;
   toolchain : string option;
   select : Declaration.t -> selection;
@@ -50,7 +51,17 @@ type t = {
 
 let static actions exports = Emit (actions, Finish exports)
 
+let valid_implementation text =
+  match String.split_on_char ' ' text with
+  | [name; version] -> Lexical.name name && Common.decimal version && version.[0] <> '0'
+  | _ -> false
+
 let register backends =
+  let ( let* ) = Result.bind in
+  let* () =
+    match List.find_opt (fun backend -> not (valid_implementation backend.implementation)) backends with
+    | Some backend -> Error (Printf.sprintf "invalid implementation identity %S" backend.implementation)
+    | None -> Ok () in
   let schemas = List.concat_map (fun backend -> backend.schemas) backends in
   Result.map (fun registry ->
       let rules = List.fold_left (fun rules backend ->

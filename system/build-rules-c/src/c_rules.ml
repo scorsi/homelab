@@ -74,4 +74,5 @@ let recipe target ~platform:_ ~libraries:_ ~sources ~dependencies ~exports:_ =
     (List.map (fun (spec : Artifact.spec) -> Rule.Output (run.id, spec.name)) test_logs @
      [Rule.Output (compile.id, exe.name)])
 
-let backend : Rule.t = {schemas; toolchain = Some "c"; select; exports; check; recipe; forward = (fun _ _ -> false)}
+let backend : Rule.t =
+  {implementation = "c 1"; schemas; toolchain = Some "c"; select; exports; check; recipe; forward = (fun _ _ -> false)}

@@ -4,6 +4,10 @@ The CLI explicitly registers the Rust, OCaml, C and `files` backends. The same l
 the declaration schemas for evaluation and bundle decoding, and the rule dispatch table for graph
 resolution. Backends are not discovered at runtime.
 
+Each backend declares the identity of its implementation, such as `rust 1`. Registration refuses
+a malformed one. [Graph summaries](formats.md#graph-summary) record it for each target, and that
+section says when to raise its version. It enters no action key.
+
 A [backend](../src/rule.mli) identifies the sources and dependencies in each declaration and
 promises output [artifacts](../src/artifact.mli) with distinct leaf names. The
 engine resolves source paths and target labels. The consuming backend checks the selected sources

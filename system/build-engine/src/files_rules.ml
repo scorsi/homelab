@@ -26,4 +26,5 @@ let check _ ~sources ~dependencies:_ =
 let recipe target ~platform:_ ~libraries:_ ~sources:_ ~dependencies:_ ~exports:_ =
   Rule.static [] (List.map (fun path -> Rule.Source path) (paths target))
 
-let backend : Rule.t = {schemas; toolchain = None; select; exports; forward = (fun _ _ -> false); check; recipe}
+let backend : Rule.t =
+  {implementation = "files 1"; schemas; toolchain = None; select; exports; forward = (fun _ _ -> false); check; recipe}

@@ -497,7 +497,7 @@ let synthetic_plan work =
                   operation = {steps = [step]; outputs = [spec, File ("out/" ^ spec.name)]}}]
       [Rule.Output ("copy", spec.name)]
   in
-  let backend : Rule.t = {schemas; toolchain = Some "fake"; select; exports; forward; check; recipe} in
+  let backend : Rule.t = {implementation = "fake 1"; schemas; toolchain = Some "fake"; select; exports; forward; check; recipe} in
   let registry, backends = checked (Rule.register [backend; Files_rules.backend]) in
   let workspace = work / "copy-workspace" and launcher = work / "copy-launcher" in
   let layer = workspace / "foundation" in
@@ -607,7 +607,7 @@ let synthetic_execution work =
     Rule.static [{id = "two-step"; trace_name = "two-step"; source_paths = []; consumed = []; operation}]
       (List.map (fun (spec : Artifact.spec) -> Rule.Output ("two-step", spec.name)) exports)
   in
-  let backend : Rule.t = {schemas; toolchain = Some "script"; select; exports; forward; check; recipe} in
+  let backend : Rule.t = {implementation = "script 1"; schemas; toolchain = Some "script"; select; exports; forward; check; recipe} in
   let registry, backends = checked (Rule.register [backend]) in
   let workspace = work / "two-step-workspace" and launcher = work / "two-step-launcher" in
   let layer = workspace / "foundation" in
@@ -751,7 +751,7 @@ let synthetic_discovery work =
       | _ -> Error "unexpected synthetic report")
   in
   let backend : Rule.t =
-    {schemas; toolchain = Some "discovery-script"; select; exports; check; recipe; forward = (fun _ _ -> false)} in
+    {implementation = "discovery-script 1"; schemas; toolchain = Some "discovery-script"; select; exports; check; recipe; forward = (fun _ _ -> false)} in
   let registry, backends = checked (Rule.register [backend]) in
   let workspace = work / "discover-workspace" and launcher = work / "discover-launcher" in
   let layer = workspace / "foundation" in

@@ -148,4 +148,5 @@ let recipe target ~platform ~libraries:_ ~sources ~dependencies ~exports =
       Rule.static [compile; run] (List.map (fun (spec : Artifact.spec) -> Rule.Output (run.id, spec.name)) exports)
   | Library | Staticlib | Binary -> Rule.static [compile] [Rule.Output (compile.id, spec.name)]
 
-let backend : Rule.t = {schemas; toolchain = Some "rust"; select; exports; forward; check; recipe}
+let backend : Rule.t =
+  {implementation = "rust 1"; schemas; toolchain = Some "rust"; select; exports; forward; check; recipe}
