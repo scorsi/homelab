@@ -40,12 +40,13 @@ exec "$zig" cc -target "$target" "$@"
 EOF
     chmod 700 zig-link
 
+    sexp=$repo/foundation/sexp-lang/src
     lang=$repo/system/build-lang/src
     rust_rules=$repo/system/build-rules-rust/src
     c_rules=$repo/system/build-rules-c/src
     ocaml_rules=$repo/system/build-rules-ocaml/src
     cli=$repo/system/build-cli/src
-    cp "$project/src/"*.ml "$project/src/"*.mli "$lang/"*.ml "$lang/"*.mli \
+    cp "$sexp/"*.ml "$sexp/"*.mli "$project/src/"*.ml "$project/src/"*.mli "$lang/"*.ml "$lang/"*.mli \
         "$rust_rules/"*.ml "$rust_rules/"*.mli "$ocaml_rules/"*.ml "$ocaml_rules/"*.mli \
         "$c_rules/"*.ml "$c_rules/"*.mli \
         "$cli/"*.ml .
@@ -54,6 +55,9 @@ EOF
         -c "$project/src/store_stubs.c" -o store_stubs.o
     # ocamlopt quotes a positional archive path, but treats -ccopt as shell text.
     "$ocamlopt" -I +unix -cc ./zig-link -o "$out/hlab-build" unix.cmxa \
+        sexp_budget.mli sexp_budget.ml sexp_number.mli sexp_number.ml sexp_value.mli sexp_value.ml \
+        sexp_printer.mli sexp_printer.ml sexp_reader.mli sexp_reader.ml sexp_module.mli sexp_module.ml \
+        sexp_eval.mli sexp_eval.ml sexp_kernel.mli sexp_kernel.ml sexp_describe.mli sexp_describe.ml \
         lexical.ml declaration.mli declaration.ml budget.ml number.ml reader.ml syntax.ml \
         value.ml declarations.ml evaluator.mli evaluator.ml \
         common.ml cas_ref.mli cas_ref.ml blake3_digest.mli blake3_digest.ml action_key.mli action_key.ml \
