@@ -1,5 +1,6 @@
 (build-language 3)
 (project "sexp-lang" #:product "sexp-lang")
+(export #:target ":library" #:visibility 'public)
 
 (ocaml-library "library"
   #:archive "sexp_lang"

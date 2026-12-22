@@ -1,5 +1,6 @@
 (ns sexp-lang.walk
-  "Functions that rebuild nested collections. An entry of a map is visited as a vector [k v].")
+  "Functions that rebuild nested collections. An entry of a map is visited as a vector [k v]."
+  {:export :public})
 
 (defn walk
   "What outer returns for form with each of its items, when it is a collection, replaced by the

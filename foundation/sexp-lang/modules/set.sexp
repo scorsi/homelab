@@ -1,5 +1,6 @@
 (ns sexp-lang.set
-  "Functions on sets, and two on maps. nil is an empty set and an empty map.")
+  "Functions on sets, and two on maps. nil is an empty set and an empty map."
+  {:export :public})
 
 (defn- type-error [function n what x]
   (error :type

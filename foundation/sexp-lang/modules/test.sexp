@@ -1,6 +1,7 @@
 (ns sexp-lang.test
   "Tests in the language. A test is a definition with :test true in its metadata, whose value is a
-  function of no argument: it passes when the call returns and fails when it raises.")
+  function of no argument: it passes when the call returns and fails when it raises."
+  {:export :public})
 
 (defn failure
   "The :test/failure error of the assertion form, for the expansions of is."

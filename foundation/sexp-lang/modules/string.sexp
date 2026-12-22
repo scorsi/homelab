@@ -1,7 +1,8 @@
 (ns sexp-lang.string
   "Functions on strings. The reverse of a string is reverse-string, because a module cannot define
   reverse, a name of sexp-lang.core. For the same reason index-of is not here: it is a function of
-  the kernel, which every module has.")
+  the kernel, which every module has."
+  {:export :public})
 
 (defn- type-error [function n what x]
   (error :type
