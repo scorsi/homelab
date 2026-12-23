@@ -3113,6 +3113,43 @@ case_common_watch() {
     check 'comment-only edit: retry executes under the original key' line stable "executed chain:other compile $planned"
 }
 
+case_common_external_candidate() {
+    start common-external-candidate producer
+    provider=$c/external/system/provider
+    alternate=$c/external/system/alternate
+    mkdir -p "$provider/modules"
+    printf '(ns build {:project "provider" :product "conventions"})\n' > "$provider/build.sexp"
+    printf '(ns conventions.options {:export :public})\n(def flags [])\n' > "$provider/modules/options.sexp"
+    manifest=$c/ws/foundation/chain/build.sexp
+    sed -i -e '/\[build\.rust /s/))$/\n            [conventions.options :as options]))/' \
+        -e '/^(deftarget other$/,$s/:flags \[\]/:flags options\/flags/' "$manifest"
+    candidate=$alternate/modules/options.sexp
+    mutating_launcher "$candidate" '(ns conventions.options {:export :public}) (def flags [])'
+    printf 'namespace-project %s\n' "$provider" "$alternate" >> "$c/config"
+
+    # The launcher can synchronize an edit during the first action, not an edit before indexing.
+    # Check the absent directory's refusal, then create the directory before the second command.
+    refused_build missing-project chain:other
+    check 'missing directory is refused by the index' diagnostic missing-project \
+        "error graph $alternate: No such file or directory"
+
+    mkdir -p "$alternate/modules"
+    printf '(ns build {:project "alternate" :product "conventions"})\n' > "$alternate/build.sexp"
+    engine before plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --emit-actions "$c/before.actions" chain:other
+    check 'the sole existing namespace provider can be used' status before 0
+    planned=$(key before action chain:other)
+    check 'the fixture has a known action key' test -n "$planned"
+    build appeared chain:other
+    check 'second external candidate was created during the action' test -s "$candidate"
+    check 'candidate appearance reports inputs-changed' error appeared inputs-changed
+    check_rejected_attempt appeared chain:other "$planned"
+    engine after plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --emit-actions "$c/after.actions" chain:other
+    check 'the new candidate makes the require ambiguous' diagnostic after \
+        "error evaluation-load $manifest:5:13: namespace conventions.options cannot be found: modules/options.sexp is in projects alternate and provider of product conventions"
+}
+
 case_common_language() {
     case_common_config
     case_common_imports
@@ -3121,6 +3158,7 @@ case_common_language() {
     case_common_native
     case_common_targets
     case_common_watch
+    case_common_external_candidate
 }
 
 all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains summarize common-language'
