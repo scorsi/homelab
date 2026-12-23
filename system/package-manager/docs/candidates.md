@@ -119,6 +119,7 @@ standard error.
 | it is ended by a signal | `hlab-build artifacts for project PROJECT was killed by signal N` |
 | the report cannot be read | `artifact report for project PROJECT: ` and the system's message |
 | the report does not decode | `artifact report for project PROJECT: MESSAGE`, the [decoder's](../src/artifact_report.mli) |
+| the report has no target | `artifact report for project PROJECT: no target` |
 | the report names another consumer | `artifact report for project PROJECT: consumer is OTHER` |
 | the report does not hold exactly the labels asked | `artifact report for project PROJECT: targets differ from those asked` |
 

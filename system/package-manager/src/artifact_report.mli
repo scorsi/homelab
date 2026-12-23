@@ -42,6 +42,8 @@ type t = { consumer : string; targets : target list }
       bytes that remain can hold;
     - [invalid UTF-8]: a [str] that is not valid UTF-8;
     - [invalid consumer]: not a name;
+    - [no target]: an empty list of targets, once its count is read. The engine is asked for one
+      label at least;
     - [invalid label]: a target label that is not [PROJECT:TARGET];
     - [targets are not in canonical order];
     - [unknown producer tag N]; [invalid toolchain name], for a toolchain that is not a name;
