@@ -16,7 +16,7 @@ programs that contain the engine link.
 - [`docs/build-files.md`](docs/build-files.md): build files, the build host, the build vocabulary
   and how the engine resolves declarations.
 - [`docs/rules.md`](docs/rules.md): the contract between rule backends and the engine.
-- [`docs/formats.md`](docs/formats.md): declarations, actions, action keys, the action index and graph summaries.
+- [`docs/formats.md`](docs/formats.md): declarations, actions, action keys, the action index, graph summaries and artifact reports.
 - [`docs/execution.md`](docs/execution.md): how an action runs.
 - [`docs/measurements.md`](docs/measurements.md): cold/warm timing baseline and measurement method.
 - [`tests/vectors/`](tests/vectors/): known-answer action bytes and keys.
