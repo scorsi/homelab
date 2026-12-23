@@ -122,6 +122,12 @@ let checks () =
     let packages = List.map (fun name -> package ~name [placement "app"]) ["z"; "b"; "a"] in
     refuses "packages kit:a and kit:b both provide runtime"
       (plan packages [target "kit:app" [companion]]));
+  test "two packages collide also when the first package has no part in it" (fun () ->
+    let packages = [package ~name:"a" [placement "app" ~outputs:["x"]];
+                    package ~name:"b" [placement "app" ~outputs:["runtime"]];
+                    package ~name:"c" [placement "app" ~outputs:["runtime"]]] in
+    refuses "packages kit:b and kit:c both provide runtime"
+      (plan packages [target "kit:app" [companion; output "x"]]));
   test "shared directories alone do not collide" (fun () ->
     let packages = [package ~name:"b" [placement "app" ~directory:"bin" ~outputs:["runtime"]];
                     package [placement "app" ~directory:"bin" ~outputs:["x"]]] in

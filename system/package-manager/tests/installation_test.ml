@@ -510,6 +510,13 @@ let () =
       let node = Store.put_node store ~refs:[tree_ref tree] ~payload:(package ~name:other []) in
       node_failure store (with_packages f store [package_0, f.app; other, node])
         "packages kit:app and kit:other both provide bin"));
+  test "two packages collide also when the first package has no part in it" (fun () ->
+    sample (fun f store ->
+      let tree = Store.put_tree store ["shared", Store.File f.data] in
+      let node name = Store.put_node store ~refs:[tree_ref tree] ~payload:(package ~name []) in
+      let packages = [package_0, f.app; "kit:other", node "kit:other"; "kit:third", node "kit:third"] in
+      node_failure store (with_packages f store packages)
+        "packages kit:other and kit:third both provide shared"));
   test "files are returned in tree-walk order, with flags and blobs from the tree" (fun () ->
     sample (fun f store ->
       let nested = Store.put_tree store ["x", Store.Executable f.data] in
