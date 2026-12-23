@@ -72,7 +72,7 @@ let module_projects = [
   language_package, ["core"; "set"; "string"; "test"; "walk"];
   "system/build-engine", ["core"; "engine"; "files"];
   "system/build-rules-c", ["c"];
-  "system/build-rules-ocaml", ["ocaml"];
+  "system/build-rules-ocaml", ["ocaml"; "ocaml/backend"];
   "system/build-rules-rust", ["rust"];
 ]
 
@@ -1208,52 +1208,54 @@ let describe_cases () =
       let budget = budget () in
       let names = List.map (fun line -> parse budget line |> lookup budget "namespace" |> string) lines in
       require "unexpected vocabulary namespace order"
-        (names = ["build.c"; "build.core"; "build.engine"; "build.files"; "build.ocaml"; "build.rust"]))
+         (names = ["build.c"; "build.core"; "build.engine"; "build.files";
+                   "build.ocaml"; "build.ocaml.backend"; "build.rust"]))
 
-let engine_vocabulary_cases () =
-  workspace "vocabulary" "build.engine provides Rust archive flags through a transitive require" (fun dir ->
+let vocabulary_cases () =
+  workspace "vocabulary" "build.engine loads without requiring other vocabulary" (fun dir ->
       let lang, vocabulary = external_projects dir in
       let root = dir / "work" and package = "system/check" in
-      let requires = "[build.core :refer [deftarget]] [build.engine :refer [program-fields]] \
-                      [build.ocaml :refer [ocaml-binary]]" in
-      let body = {|(deftarget app
-  (ocaml-binary (merge program-fields
-    {:srcs ["main.ml"] :links [] :flags [] :output "app" :distribution :none})))
+      member ~requires:"[build.engine]" root "system" "check" "build";
+      let _, provenance = evaluate root [package] lang vocabulary |> result in
+      require_sources [package, [build_file root package; lang / "modules/core.sexp";
+                                   dir / "external/system/build-engine/modules/engine.sexp"]] provenance);
+  workspace "vocabulary" "build.ocaml.backend adds the engine link to transitive pure-library-fields" (fun dir ->
+      let lang, vocabulary = external_projects dir in
+      let root = dir / "work" and package = "system/check" in
+      let requires = "[build.ocaml.backend :refer [backend-library-fields]]" in
+      let body = {|(if (= backend-library-fields
+                    (assoc build.ocaml/pure-library-fields :links ["build-engine:library"]))
+  nil
+  (throw (ex-info "expected pure library fields and the engine link" nil)))
 |} in
       member ~requires ~body root "system" "check" "build";
-      let declarations, provenance = evaluate root [package] lang vocabulary |> result in
-      let project : Declaration.project = List.assoc package declarations in
-      let target = List.hd project.targets in
-      let flags = ["-lunwind"; "-lutil"; "-lrt"; "-pthread"; "-lm"; "-ldl"] in
-      require "expected the archive's C link flags in program-fields"
-        (List.assoc "c-link-flags" (Declaration.declared_fields target)
-         = Declaration.Items (List.map (fun flag -> Declaration.Str flag) flags));
-      let external_root = dir / "external/system" in
-      let engine_module = external_root / "build-engine/modules/engine.sexp" in
-      let rust_module = external_root / "build-rules-rust/modules/rust.sexp" in
-      let sources = List.assoc package provenance.sources in
-      require "expected engine before its transitive Rust module in the read order"
-        (List.filter (fun file -> file = engine_module || file = rust_module) sources
-         = [engine_module; rust_module]);
-      let rust = read rust_module in
-      let failing_line = List.length (String.split_on_char '\n' rust) in
-      write rust_module (rust ^ "(first 42)\n");
-      let failure_site = where rust_module failing_line 1 in
+      let modules = dir / "external/system/build-rules-ocaml/modules" in
+      let backend = modules / "ocaml/backend.sexp" and ocaml = modules / "ocaml.sexp" in
       let file = build_file root package in
-      let build_site = where file 2 (String.length "  (:require [build.core :refer [deftarget]] " + 1) in
+      let sources = [package, [file; lang / "modules/core.sexp"; backend; ocaml]] in
+      let _, provenance = evaluate root [package] lang vocabulary |> result in
+      require_sources sources provenance;
+      let contents = read ocaml in
+      let failing_line = List.length (String.split_on_char '\n' contents) in
+      write ocaml (contents ^ "(first 42)\n");
+      let failure_site = where ocaml failing_line 1 in
       evaluate root [package] lang vocabulary
       |> failure (located "evaluation-runtime" failure_site "first: argument 1: expected a sequence, got integer"
-          [call "first" failure_site; required_by "build.engine" (where engine_module 7 13);
-           required_by "build" build_site; evaluation file])
-      |> ignore);
-  workspace "vocabulary" "build.engine cannot be required outside product build" (fun dir ->
-      let lang, vocabulary = external_projects dir in
-      let root = dir / "work" and package = "system/check" in
-      member ~requires:"[build.engine]" root "system" "check" "other";
-      evaluate root [package] lang vocabulary
-      |> failure (in_build "evaluation-load" (build_file root package) 2 13
-          "namespace build.engine cannot be required from build: build.engine has product visibility (build, not other)")
-      |> ignore)
+          [call "first" failure_site; required_by "build.ocaml.backend" (where backend 4 13);
+           required_by "build" (where file 2 13); evaluation file])
+      |> require_sources sources);
+  List.iter (fun namespace ->
+      workspace "vocabulary" (namespace ^ " cannot be required outside product build") (fun dir ->
+          let lang, vocabulary = external_projects dir in
+          let root = dir / "work" and package = "system/check" in
+          member ~requires:("[" ^ namespace ^ "]") root "system" "check" "other";
+          let message = Printf.sprintf
+              "namespace %s cannot be required from build: %s has product visibility (build, not other)"
+              namespace namespace in
+          evaluate root [package] lang vocabulary
+          |> failure (in_build "evaluation-load" (build_file root package) 2 13 message)
+          |> ignore))
+    ["build.engine"; "build.ocaml.backend"]
 
 let input_cases () =
   Option.iter (fun _ ->
@@ -1277,7 +1279,7 @@ let () =
   schema_cases ();
   review_regressions ();
   describe_cases ();
-  engine_vocabulary_cases ();
+  vocabulary_cases ();
   input_cases ();
   Printf.printf "%d checks, %d failures\n%!" !count !failures;
   if !failures <> 0 then exit 1
