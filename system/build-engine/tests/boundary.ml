@@ -1055,11 +1055,11 @@ let action_requirements work =
       {program = Launcher; cwd = "work"; stdin = Null; stdout = "stdout"; stderr = "stderr"; argv = []} in
     {id; trace_name = id; source_paths = []; consumed = [];
      operation = {steps = [step]; outputs = [spec, Stdout 0]}} in
-  let emit spec =
-    let result = write "write" spec in
+  let emit ?(id = "write") ?(sibling = sibling) spec =
+    let result = write id spec in
     {result with operation = {result.operation with outputs = [spec, Stdout 0; sibling, Stderr 0]}} in
   let finish actions = Rule.static actions [Rule.Output ("write", "result"); Rule.Output ("write", "sibling")] in
-  let backend implementation requirements make_stage : Rule.t =
+  let backend ?(sibling = sibling) implementation requirements make_stage : Rule.t =
     {implementation; schemas = [Declaration.schema ~rule:"runtime-action" []]; toolchain = Some "runtime";
      select = (fun _ -> {sources = []; dependencies = []});
      exports = (fun _ ~sources:_ -> [requirement_artifact "result" requirements; sibling]);
@@ -1071,6 +1071,36 @@ let action_requirements work =
   let with_inputs backend =
     let registry, backends = checked (Rule.register [backend]) in
     Plan.with_inputs registry backends cfg workspace None [label] in
+  let finish_refusals refuses =
+    let duplicate = backend "action-test 1" shell (fun promise ->
+        let original = emit promise in
+        let invalid = {promise with role = "different"} in
+        let outputs = original.operation.outputs @ [invalid, Stdout 0] in
+        finish [{original with operation = {original.operation with outputs}}]) in
+    refuses "action validation reports a duplicate before its unpromised specification" duplicate
+      "runtime:emit: write: duplicate output result";
+    refuses "Finish rejects an unlisted slot even when its specification equals a promise"
+      (backend "action-test 1" shell (fun promise ->
+           finish [emit promise; write "private" promise]))
+      "runtime:emit: private: internal output result states requirements";
+    let required_sibling =
+      {sibling with requirements = [Capability {name = "posix-shell"; path = "/bin/sh"}]} in
+    refuses "Finish reports internal requirements by action ID then output name"
+      (backend ~sibling:required_sibling "action-test 1" shell (fun promise ->
+           let first = emit ~id:"a-private" ~sibling:required_sibling promise in
+           let first = {first with operation = {first.operation with outputs = List.rev first.operation.outputs}} in
+           finish [write "z-private" promise; first; emit ~sibling:required_sibling promise]))
+      "runtime:emit: a-private: internal output result states requirements";
+    refuses "Finish reports an unknown exported slot before internal requirements"
+      (backend "action-test 1" shell (fun promise ->
+           Rule.static [emit promise; write "private" promise]
+             [Rule.Output ("missing", "result"); Rule.Output ("write", "sibling")]))
+      "runtime:emit: unknown exported slot missing/result";
+    refuses "Finish reports a mismatch of an earlier export before an unknown later slot or internal requirements"
+      (backend "action-test 1" shell (fun promise ->
+           Rule.static [emit {promise with requirements = []}; write "private" promise]
+             [Rule.Output ("write", "result"); Rule.Output ("missing", "sibling")]))
+      "runtime:emit: action outputs differ from promised exports" in
   Scratch.with_directory ~check_paths scratch_dir (fun scratch ->
       Store.with_store store_dir (fun store ->
           let index_dir = work / "runtime-action-index" in
@@ -1109,11 +1139,12 @@ let action_requirements work =
             (backend "action-test 1" shell (fun promise ->
                  finish [emit promise; write "private" (requirement_artifact "hidden" shell)]))
             "runtime:emit: private: output hidden states requirements that the target does not promise";
-          refuses "action validation rejects requirements on an internal discovery report"
+           refuses "action validation rejects requirements on an internal discovery report"
             (backend "action-test 1" shell (fun promise ->
                  Rule.Discover (write "scan" (requirement_artifact "report" shell), "report",
                    fun _ -> Ok (finish [emit promise]))))
-            "runtime:emit: scan: output report states requirements that the target does not promise";
+             "runtime:emit: scan: output report states requirements that the target does not promise";
+           finish_refusals refuses;
           let bound implementation requirements =
             let result = build (backend implementation requirements (fun promise ->
                 let rebuilt = {promise with role = String.concat "" [""; promise.role]} in
@@ -1140,7 +1171,62 @@ let action_requirements work =
           if (Artifact.spec restored).requirements <>
              [Beside "sibling"; Capability {name = "posix-shell"; path = "/usr/bin/sh"}] then
             failwith "index hit must keep both stated requirement forms from the current promise";
-          report "PASS index hit binds the current requirements rather than those of the executed action"))
+           report "PASS index hit binds the current requirements rather than those of the executed action"));
+  let discovery = backend "action-test 1" shell (fun promise ->
+      let report = requirement_artifact "report" [] in
+      Rule.Emit ([write "private" promise],
+        Rule.Discover (write "scan" report, "report", fun bytes ->
+            if bytes <> "artifact bytes\n" then Error "unexpected discovery report"
+            else Ok (finish [emit promise])))) in
+  let plan = work / "runtime-pending-plan" and reports = work / "runtime-pending-reports" in
+  Unix.mkdir reports 0o700;
+  with_inputs discovery (fun ~check ~remeasure:_ ~labels:_ tools graph nodes ->
+      capture_reports reports (fun () ->
+          Plan.write ~check ~scratch_root:scratch_dir cfg tools graph nodes Map.empty plan));
+  let planned_key action = read (plan / "runtime/emit" / (action ^ ".action")) |> Action.key |> Action_key.hex in
+  let private_key = planned_key "private" and scan_key = planned_key "scan" in
+  assert (read (reports / "nested-reports") =
+          "action runtime:emit private " ^ private_key ^
+          "\naction runtime:emit scan " ^ scan_key ^ "\npending runtime:emit scan\n");
+  assert (not (Sys.file_exists (plan / "runtime/emit/write.action")));
+  let registry, backends = checked (Rule.register [discovery]) in
+  let trace = traces / "discovery" and index = work / "runtime-discovery-index" in
+  let out = work / "runtime-discovery-out" in
+  let diagnostic = "runtime:emit: private: internal output result states requirements" in
+  let attempt attempt_reports =
+    Unix.mkdir attempt_reports 0o700;
+    expect_graph diagnostic (fun () ->
+        capture_reports attempt_reports (fun () ->
+            Build_command.run ~declarations:None ~labels:[label] ~faults:[]
+              ~store:store_dir ~index ~scratch:scratch_dir ~trace ~out registry backends cfg workspace));
+    assert (not (Sys.file_exists out));
+    read (attempt_reports / "nested-reports") in
+  let cold = attempt (work / "runtime-cold-reports") in
+  let expected_trace = Printf.sprintf "request %s private\nresult %s ok\nrequest %s scan\nresult %s ok\n"
+      private_key private_key scan_key scan_key in
+  assert (read trace = expected_trace);
+  let expected_report verb =
+    Printf.sprintf "%s runtime:emit private %s\n%s runtime:emit scan %s\n"
+      verb private_key verb scan_key in
+  assert (cold = expected_report "executed");
+  let warm = attempt (work / "runtime-warm-reports") in
+  assert (warm = expected_report "hit");
+  assert (read trace = expected_trace);
+  report "PASS Finish refuses an earlier internal discovery output after execution and after an index hit";
+  let assumed = work / "runtime-assumed-report" in
+  let bytes = "artifact bytes\n" in
+  new_file assumed bytes;
+  let reference = Store.hash_file assumed in
+  let reports = Map.singleton label (Map.singleton "scan" reference) in
+  let read_report actual size =
+    assert (Cas_ref.equal actual reference && size = String.length bytes);
+    bytes in
+  let dest = work / "runtime-assumed-plan" in
+  expect_graph diagnostic (fun () ->
+      with_inputs discovery (fun ~check ~remeasure:_ ~labels:_ tools graph nodes ->
+          Plan.write ~reports ~read_report ~check ~scratch_root:scratch_dir cfg tools graph nodes Map.empty dest));
+  assert (not (Sys.file_exists dest));
+  report "PASS planning with an assumed discovery report applies the same Finish check"
 
 let synthetic_plan work =
   let open Declaration in
