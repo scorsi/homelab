@@ -3258,6 +3258,100 @@ compare_summaries() ( # TAG BASE HEAD [OPTIONS...]
     printf '%s\n' "$comparison_status" > "$c/$comparison_tag.status"
 )
 
+affected_transitive_convention() {
+    start affected-transitive-convention
+    library=foundation/convention-library
+    mkdir -p "$c/empty" "$c/ws/$library/modules" "$c/ws/foundation/convention-user"
+    cat > "$c/ws/$library/build.sexp" <<'EOF'
+(ns build {:project "convention-library" :product "convention"})
+EOF
+    cat > "$c/ws/$library/modules/shared.sexp" <<'EOF'
+(ns convention.shared {:export :product}
+  (:require [convention.options :refer [settings]]))
+(def shared-fields settings)
+EOF
+    cat > "$c/ws/$library/modules/options.sexp" <<'EOF'
+(ns convention.options)
+(def settings {:cfgs []})
+EOF
+    user=$c/ws/foundation/convention-user
+    cat > "$user/build.sexp" <<'EOF'
+(ns build {:project "convention-user" :product "convention"}
+  (:require [build.core :refer [deftarget]]
+            [build.rust :refer [rust-library]]
+            [convention.shared :refer [shared-fields]]))
+(def library-fields
+  {:edition "2024" :optimize "0" :flags [] :features [] :links []
+   :root "value.rs" :srcs ["value.rs"]})
+(deftarget alpha
+  (rust-library (merge library-fields shared-fields {:crate "alpha"})))
+(deftarget beta
+  (rust-library (merge library-fields shared-fields {:crate "beta"})))
+(deftarget dependent
+  (rust-library (merge library-fields
+    {:crate "dependent" :cfgs [] :root "dependent.rs" :srcs ["dependent.rs"] :links [alpha]})))
+(deftarget unrelated
+  (rust-library (merge library-fields {:crate "unrelated" :cfgs []})))
+EOF
+    cat > "$user/value.rs" <<'EOF'
+pub const VALUE: u8 = if cfg!(changed) { 2 } else { 1 };
+EOF
+    printf 'pub const VALUE: u8 = alpha::VALUE;\n' > "$user/dependent.rs"
+
+    cat > "$c/field.expected-diff" <<'EOF'
+changed convention-user:alpha
+changed convention-user:beta
+declared convention-user:alpha
+declared convention-user:beta
+affected convention-user:alpha
+affected convention-user:beta
+affected convention-user:dependent
+EOF
+    # Each rust-library has one compile. The changed cfg alters both users'
+    # rlibs; dependent consumes the new alpha rlib. Unrelated has the old key.
+    printf 'convention-user:%s compile\n' alpha beta dependent > "$c/field.expected-actions"
+    printf 'convention-user:%s compile\n' alpha beta dependent unrelated > "$c/base.expected-actions"
+    : > "$c/comment.expected-diff"
+    : > "$c/comment.expected-actions"
+
+    for version in base field comment; do
+        module=$c/ws/$library/modules/options.sexp
+        case "$version" in
+            field) sed -i 's/:cfgs \[\]/:cfgs ["changed"]/' "$module" ;;
+            comment) printf '; unchanged convention\n' >> "$module" ;;
+        esac
+        cp -pR "$c/ws" "$c/ws-$version"
+        engine "bundle-$version" evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/$version.bundle"
+        check "$version: evaluate emits a declaration bundle" status "bundle-$version" 0
+        summarize_workspace "$version" "$c/ws" --declarations "$c/$version.bundle"
+        check "$version: summarize resolves the declaration bundle" status "$version" 0
+        summarize_workspace "workspace-$version" "$c/ws"
+        check "$version: summarize evaluates the workspace" status "workspace-$version" 0
+        check "$version: bundle and workspace summaries match" same "$c/$version.summary" "$c/workspace-$version.summary"
+        if [ "$version" != base ]; then
+            record_command "decoded-$version" perl "$here/decode-summary.pl" \
+                "$c/$previous.summary" "$c/$version.summary"
+            check "$version: independently decode and compare summaries" status "decoded-$version" 0
+            check "$version: exact declaration changes and dependent closure" \
+                same "$c/$version.expected-diff" "$c/decoded-$version.out"
+            sed -n '/^affected /p' "$c/$version.expected-diff" > "$c/$version.expected-affected"
+            engine "affected-$version" affected --config "$c/config" --base "$c/ws-$previous" --head "$c/ws-$version"
+            compare_summaries "summary-$version" "$c/$previous.summary" "$c/$version.summary"
+            check "$version: workspace affected succeeds" status "affected-$version" 0
+            check "$version: summary affected succeeds" status "summary-$version" 0
+            check "$version: workspace affected is exact" same "$c/$version.expected-affected" "$c/affected-$version.out"
+            check "$version: summary affected is exact" same "$c/$version.expected-affected" "$c/summary-$version.out"
+        fi
+        build "build-$version" --product convention
+        check "$version: build succeeds" status "build-$version" 0
+        awk '$1 == "executed" { print $2, $3 }' "$c/build-$version.out" | sort > "$c/$version.executed"
+        check "$version: build executes the exact expected actions" same "$c/$version.expected-actions" "$c/$version.executed"
+        previous=$version
+    done
+    check 'comment: declaration bundle is byte-identical' same "$c/field.bundle" "$c/comment.bundle"
+    check 'comment: graph summary is byte-identical' same "$c/field.summary" "$c/comment.summary"
+}
+
 case_affected_summary() {
     start_without_store affected-summary crate-chain producer
     mkdir "$c/empty"
@@ -3395,6 +3489,7 @@ case_affected_summary() {
         check "relative $side path: usage status" status "relative-$side" 2
         check "relative $side path: usage code" error "relative-$side" usage
     done
+    affected_transitive_convention
 }
 
 reader_memory_cases() {
