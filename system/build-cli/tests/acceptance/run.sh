@@ -68,7 +68,15 @@ pass() { echo "PASS $case: $1"; }
 fail() { echo "FAIL $case: $1"; failures=$((failures + 1)); }
 check() { desc=$1; shift; if "$@"; then pass "$desc"; else fail "$desc"; fi; }
 
-# config FILE LAUNCHER [omit-time|omit-memory] [TIME_MS MEMORY_BYTES]
+# Fixture workspaces read the library and vocabulary from the checkout under test.
+fixture_namespaces() {
+    printf 'language-library %s/foundation/sexp-lang\n' "$repo"
+    for vocabulary_project in build-engine build-rules-c build-rules-ocaml build-rules-rust; do
+        printf 'namespace-project %s/system/%s\n' "$repo" "$vocabulary_project"
+    done
+}
+
+# config FILE LAUNCHER [omit-time|omit-memory|omit-depth] [TIME_MS MEMORY_BYTES]
 # LAUNCHER is a fixture source, or RUN for an unmodified bootstrap toolchain.
 config() {
     file=$1 launcher=$2 omit=${3:-none} time=${4:-60000} memory=${5:-1073741824} toolroot=$2
@@ -82,9 +90,15 @@ config() {
         cp "$root/link" "$toolroot/link"
     fi
     {
-        echo 'build-engine-config 2'
+        echo 'build-engine-config 3'
         [ "$omit" = omit-time ] || echo "eval-time-limit-ms $time"
         [ "$omit" = omit-memory ] || echo "eval-memory-limit-bytes $memory"
+        [ "$omit" = omit-depth ] || echo 'eval-depth-limit 10000'
+        if [ "$namespace_location" = workspace ]; then
+            echo 'language-library foundation/sexp-lang'
+        else
+            fixture_namespaces
+        fi
         echo "toolchain-root rust $toolroot"
         echo "environment PATH $action_path"
         echo 'environment LC_ALL C'
@@ -106,10 +120,12 @@ start_without_store() {
     c=$root/$case
     mkdir -p "$c/ws" "$c/scratch" "$c/traces"
     launcher_source=$root/launcher-a
+    namespace_location=external
     for fixture do
         if [ "$fixture" = store ]; then
             tar -xf "$root/checkout.tar" -C "$c/ws"
             launcher_source=$run
+            namespace_location=workspace
         else
             cp -R "$here/fixtures/$fixture/." "$c/ws/"
             find "$c/ws" -name build.sexp.in -exec sh -c 'for f do mv "$f" "${f%.in}"; done' sh {} +
@@ -149,6 +165,7 @@ requests() { grep -c '^request ' "$c/traces/$1.trace" || true; }
 nreq() { [ "$(requests "$1")" = "$2" ]; }
 line() { grep -qxF -- "$2" "$c/$1.out"; }
 error() { grep -q "^error $2\( \|\$\)" "$c/$1.err"; }
+diagnostic() { [ "$(sed -n '1p' "$c/$1.err")" = "$2" ]; }
 key() { awk -v v="$2" -v l="$3" -v a="${4:-compile}" '$1 == v && $2 == l && $3 == a { print $4 }' "$c/$1.out"; }
 verb() { [ -n "$(key "$@")" ]; }
 requested() { grep -q "^request $2 " "$c/traces/$1.trace"; }
@@ -341,15 +358,17 @@ case_c_abi() {
 
     manifest=$(store_dir)/build.sexp
     cp "$manifest" "$c/valid"
-    sed "/^(c-test /s/\$/ #:toolchain 'ocaml/" "$c/valid" > "$manifest"
+    call_line=$(grep -n '^  (c-test$' "$c/valid" | cut -d: -f1)
+    sed "/^  (c-test$/{n;s/{/{:toolchain :ocaml /;}" "$c/valid" > "$manifest"
     build wrong_toolchain "$label"
-    check 'c-test refuses any per-target toolchain selection' grep -q \
-        '^error evaluation-invalid .*unknown keyword: #:toolchain' "$c/wrong_toolchain.err"
+    check 'c-test refuses any per-target toolchain selection' diagnostic wrong_toolchain \
+        "error evaluation-invalid $manifest:$call_line:3: c-test: unknown field :toolchain"
     check 'wrong toolchain: no requests' nreq wrong_toolchain 0
 
-    sed 's/^(c-test /(c-object /' "$c/valid" > "$manifest"
+    sed 's/^  (c-test$/  (c-object/' "$c/valid" > "$manifest"
     build obsolete_rule "$label"
-    check 'the old c-object rule is not registered' error obsolete_rule evaluation-prohibited
+    check 'the old c-object rule is not registered' diagnostic obsolete_rule \
+        "error evaluation-analysis $manifest:$call_line:4: unresolved symbol: c-object"
     check 'obsolete rule: no requests' nreq obsolete_rule 0
 }
 
@@ -417,8 +436,8 @@ case_neighbours() {
     start neighbours store
     engine e1 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/clean.bundle"
     mkdir -p "$(store_dir)/cache" "$(store_dir)/.git/build.sexp" "$c/outside" "$c/ws/mixed" "$c/ws/upper"
-    printf '(project "other" #:product "other")' > "$(store_dir)/build.sexp.orig"
-    printf '(project "other" #:product "other")' > "$(store_dir)/build.sexp~"
+    printf '(ns build {:project "other" :product "other"})\n' > "$(store_dir)/build.sexp.orig"
+    printf '(ns build {:project "other" :product "other"})\n' > "$(store_dir)/build.sexp~"
     printf 'not a build file' > "$(store_dir)/cache/build.sexp.bin"
     cp "$(store_dir)/build.sexp" "$(store_dir)/BUILD"
     cp "$(store_dir)/build.sexp" "$(store_dir)/Build.sexp"
@@ -430,7 +449,7 @@ case_neighbours() {
     check 'evaluate succeeds' status e1 0
     check 'planted neighbour files ignored' status e2 0
     check 'identical declarations' same "$c/clean.bundle" "$c/planted.bundle"
-    sed -i '2i#| a comment shifts the source locations |#' "$(store_dir)/build.sexp"
+    sed -i '2i; a comment shifts the source locations' "$(store_dir)/build.sexp"
     engine e3 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/comment.bundle"
     check 'comment change evaluates' status e3 0
     check 'comment change preserves identical bundle bytes' same "$c/clean.bundle" "$c/comment.bundle"
@@ -441,7 +460,7 @@ case_manifest_name() {
     engine e1 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/empty.bundle"
     mkdir -p "$c/ws/foundation/p"
     {
-        printf '(build-language 3)\n(project "p" #:product "p")\n'
+        rust_manifest_header p rust-library
         link_target old rust-library BUILD ''
     } > "$c/ws/foundation/p/BUILD"
     engine e2 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/planted.bundle"
@@ -552,21 +571,28 @@ case_nested() {
 
 # ---------------------------------------------------------------- tool failure in one process
 # ---------------------------------------------------------------- linkable rules
+rust_manifest_header() { # PROJECT RULES
+    printf '(ns build {:project "%s" :product "%s"}\n' "$1" "$1"
+    printf '  (:require [build.core :refer [deftarget]] [build.rust :refer [%s]]))\n' "$2"
+}
+
 link_target() { # NAME RULE ROOT LINKS
-    printf '(%s "%s"' "$2" "$1"
-    printf ' #:edition "2024" #:optimize "0" #:crate "l_%s" #:flags (quote ())' "$1"
-    printf ' #:features (quote ()) #:cfgs (quote ())'
-    printf ' #:root "%s" #:srcs (list "%s") #:links (quote (%s))' "$3" "$3" "$4"
-    [ "$2" != rust-binary ] || printf ' #:output "%s"' "$1"
-    [ "$2" != rust-test ] || printf ' #:run-srcs null'
-    printf ')\n'
+    printf '(deftarget %s\n  (%s' "$1" "$2"
+    printf ' {:edition "2024" :optimize "0" :crate "l_%s" :flags []' "$1"
+    printf ' :features [] :cfgs []'
+    printf ' :root "%s" :srcs ["%s"] :links [%s]' "$3" "$3" "$4"
+    [ "$2" != rust-binary ] || printf ' :output "%s"' "$1"
+    [ "$2" != rust-test ] || printf ' :run-srcs []'
+    printf '}))\n'
 }
 link_build() { # DEP_RULE USER_RULE: a package "l" where l:user links l:dep
     mkdir -p "$c/ws/foundation/l"
     {
-        printf '(build-language 3)\n(project "l" #:product "l")\n'
+        rules=$1
+        [ "$1" = "$2" ] || rules="$rules $2"
+        rust_manifest_header l "$rules"
         link_target dep "$1" dep.rs ''
-        link_target user "$2" main.rs '":dep"'
+        link_target user "$2" main.rs dep
     } > "$c/ws/foundation/l/build.sexp"
     printf 'pub fn dep() {}\n' > "$c/ws/foundation/l/dep.rs"
     printf 'fn main() {}\n' > "$c/ws/foundation/l/main.rs"
@@ -635,7 +661,7 @@ case_products() {
 
     # Each consumer names its new producer directly; the extra export does
     # not change the newly exported target's own build.
-    printf '\n(export #:target ":alternate" #:visibility (quote public))\n' >> "$c/ws/system/kit-lib/build.sexp"
+    sed -i 's/^(deftarget alternate /(deftarget ^{:export :public} alternate /' "$c/ws/system/kit-lib/build.sexp"
     sed -i 's/kit-lib:core/kit-lib:alternate/' \
         "$c/ws/system/kit-tool/build.sexp" "$c/ws/infrastructure/outside/build.sexp"
     engine export-affected affected --config "$c/config" --base "$c/base" --head "$c/ws"
@@ -663,9 +689,11 @@ case_products() {
         lib=$c/ws/foundation/kit-lib/build.sexp
         consumer=$c/ws/foundation/kit-tool/build.sexp
         outside=$c/ws/infrastructure/outside/build.sexp
+        expected_code=graph
+        expected_location=
         case "$problem" in
             unexported)
-                sed -i '/^(export #:target ":core" /d' "$lib"
+                sed -i 's/^(deftarget \^{:export :public} core /(deftarget core /' "$lib"
                 expected='dependency kit-lib:core is not exported' ;;
             private)
                 sed -i 's/kit-lib:core/kit-lib:secret/' "$consumer"
@@ -680,24 +708,32 @@ case_products() {
                 sed -i 's/kit-lib:core/kit-lib:missing/' "$consumer"
                 expected='unknown target kit-lib:missing' ;;
             unknown-export-target)
-                sed -i 's/#:target ":core"/#:target ":missing"/' "$lib"
-                expected='export of unknown target :missing' ;;
+                # Export metadata can only sit on a definition. Mark one that has no target value.
+                printf '(def ^{:build/target true :export :public} missing nil)\n' >> "$lib"
+                expected_code=evaluation-invalid
+                expected_location="$lib:$(wc -l < "$lib"):44"
+                expected='missing is marked as a target but its value is not a target value named missing' ;;
             duplicate-project)
                 mkdir "$c/ws/system"
                 cp -R "$c/ws/foundation/kit-lib" "$c/ws/system/"
                 expected='duplicate project kit-lib' ;;
             duplicate-export)
-                printf '(export #:target ":core" #:visibility (quote product))\n' >> "$lib"
-                expected='duplicate export core' ;;
+                core_line=$(grep -n '^(deftarget \^{:export :public} core ' "$lib" | cut -d: -f1)
+                sed -i 's/^(deftarget \^{:export :public} core /(deftarget ^{:export :public} ^{:export :product} core /' "$lib"
+                expected_code=evaluation-syntax
+                expected_location="$lib:$core_line:31"
+                expected='duplicate metadata key: :export' ;;
             duplicate-target)
-                grep '^(library "core"' "$lib" > "$c/repeated"
+                grep '^(deftarget \^{:export :public} core ' "$lib" > "$c/repeated"
                 cat "$c/repeated" >> "$lib"
-                expected='duplicate target core' ;;
+                expected_code=evaluation-analysis
+                expected_location="$lib:$(wc -l < "$lib"):31"
+                expected='core is already defined in this namespace' ;;
             transitive-private)
-                sed -i "/^(library \"core\"/s/'()/'(\":secret\")/" "$lib"
+                sed -i '/^(deftarget .* core /s/\[\]/["kit-lib:secret"]/' "$lib"
                 expected='dependency kit-lib:secret is not exported' ;;
             transitive-product)
-                sed -i "/^(library \"core\"/s/'()/'(\":sibling\")/" "$lib"
+                sed -i '/^(deftarget .* core /s/\[\]/["kit-lib:sibling"]/' "$lib"
                 expected='outside:main: dependency kit-lib:sibling has product visibility' ;;
             split-product)
                 mv "$c/ws/foundation/kit-lib" "$c/ws/infrastructure/"
@@ -718,9 +754,14 @@ case_products() {
                 expected='packages/kit-lib/build.sexp: project kit-lib must be at <layer>/kit-lib' ;;
         esac
         build rejected --product kit
-        check "$problem: rejects the graph" status rejected 1
-        check "$problem: graph diagnostic" error rejected graph
-        check "$problem: diagnostic describes the failed invariant" grep -qF "$expected" "$c/rejected.err"
+        check "$problem: build is refused" status rejected 1
+        check "$problem: $expected_code diagnostic" error rejected "$expected_code"
+        if [ -n "$expected_location" ]; then
+            check "$problem: located diagnostic describes the failed invariant" diagnostic rejected \
+                "error $expected_code $expected_location: $expected"
+        else
+            check "$problem: diagnostic describes the failed invariant" grep -qF "$expected" "$c/rejected.err"
+        fi
         check "$problem: no request" nreq rejected 0
     done
 }
@@ -768,7 +809,7 @@ native_archive_order() {
     peer_ref=$(ref_of linked peer:archive libarchive_peer.a)
     archive_plan before native
     mv "$c/ws/foundation/native" "$c/ws/foundation/z-native"
-    sed -i 's/(project "native"/(project "z-native"/' "$c/ws/foundation/z-native/build.sexp"
+    sed -i 's/:project "native"/:project "z-native"/' "$c/ws/foundation/z-native/build.sexp"
     sed -i 's/"native:archive"/"z-native:archive"/' "$c/ws/system/consumer/build.sexp"
     archive_plan renamed z-native
     check 'a producer project rename preserves every consumer action byte' \
@@ -869,7 +910,7 @@ case_crate_chain() {
         line complete "action crate-chain:c compile $(key chain executed crate-chain:c)"
 
     # If a is also reached directly, the same producer/output is mounted only once.
-    sed -i 's/#:links '\''(":b"))/#:links '\''(":a" ":b"))/' "$c/ws/foundation/crate-chain/build.sexp"
+    sed -i '/^(deftarget c$/,/^$/s/:links \[b\]/:links [a b]/' "$c/ws/foundation/crate-chain/build.sexp"
     build shared crate-chain:c
     check 'a repeated reference to the same output is allowed' status shared 0
     check 'only c was rebuilt' nreq shared 1
@@ -877,8 +918,16 @@ case_crate_chain() {
     check 'inherited a was not mounted again' test ! -e "$c/scratch/action/work/$transitive/a/liba.rlib"
 
     start crate-chain-conflict crate-chain
-    sed -i 's/#:links '\''(":b"))/#:links '\''(":b" ":other-b"))/' "$c/ws/foundation/crate-chain/build.sexp"
-    cat "$c/ws/duplicate.sexp" >> "$c/ws/foundation/crate-chain/build.sexp"
+    # Insert the extra definitions before c uses other-b by value.
+    manifest=$c/ws/foundation/crate-chain/build.sexp
+    {
+        sed '/^(deftarget c$/,$d' "$manifest"
+        cat "$c/ws/duplicate.sexp"
+        printf '\n'
+        sed -n '/^(deftarget c$/,$p' "$manifest" |
+            sed '/^(deftarget c$/,/^$/s/:links \[b\]/:links [b other-b]/'
+    } > "$c/conflict.sexp"
+    mv "$c/conflict.sexp" "$manifest"
     build conflict crate-chain:c
     check 'two transitive producers for a are rejected' status conflict 1
     check 'duplicate crate name is a graph error' \
@@ -1057,7 +1106,7 @@ case_live_mmap() {
         pkg=$c/ws/foundation/p
         mkdir -p "$pkg"
         {
-            printf '(build-language 3)\n(project "p" #:product "p")\n'
+            rust_manifest_header p rust-binary
             link_target app rust-binary main.rs ''
         } > "$pkg/build.sexp"
         printf 'fn main() { println!("O"); }\n' > "$pkg/main.rs"
@@ -1373,14 +1422,16 @@ case_crash() {
 }
 
 # ---------------------------------------------------------------- evaluation limits and language
-bad_build() { # NAME BODY: a package "bad" declaring one target, then BODY
+bad_build() { # BODY: a package "bad" declaring one target, then BODY
     mkdir -p "$c/ws/foundation/bad"
     {
-        printf '(build-language 3)\n(project "bad" #:product "bad")\n'
-        printf '(rust-staticlib "x"'
-        printf ' #:edition "2024" #:optimize "0" #:crate "bad_x" #:flags (quote ())'
-        printf ' #:features (quote ()) #:cfgs (quote ())'
-        printf ' #:root "x.rs" #:srcs (list "x.rs") #:links (quote ()))\n'
+        cat <<'EOF'
+(ns build {:project "bad" :product "bad"}
+  (:require [build.core :refer [deftarget glob]] [build.rust :refer [rust-staticlib]]))
+(deftarget x
+  (rust-staticlib {:edition "2024" :optimize "0" :crate "bad_x"
+                  :flags [] :features [] :cfgs [] :root "x.rs" :srcs ["x.rs"] :links []}))
+EOF
         printf '%s\n' "$1"
     } > "$c/ws/foundation/bad/build.sexp"
     printf 'pub fn x() {}\n' > "$c/ws/foundation/bad/x.rs"
@@ -1401,21 +1452,19 @@ case_limits() {
     config "$c/config" "$root/launcher-a" omit-time
     evaluation_fails no-time evaluation-limit-missing
     check 'missing configuration limit has no build file position' \
-        grep -qxF 'error evaluation-limit-missing configuration requires both evaluation limits' "$c/no-time.err"
+        diagnostic no-time 'error evaluation-limit-missing configuration requires every evaluation limit'
     config "$c/config" "$root/launcher-a" omit-memory
     evaluation_fails no-memory evaluation-limit-missing
 
     start limit-time
-    bad_build '(define (spin n) (spin (+ n 1)))
-(spin 0)'
+    bad_build '(loop* [n 0] (recur (+ n 1)))'
     config "$c/config" "$root/launcher-a" none 1000 1073741824
     evaluation_fails time evaluation-time-limit
     check 'time limit names the build file without a position' \
         grep -qxF "error evaluation-time-limit $c/ws/foundation/bad/build.sexp: evaluation exceeded its time limit" "$c/time.err"
 
     start limit-memory
-    bad_build '(define (grow l) (grow (cons l l)))
-(grow (list 0))'
+    bad_build '(loop* [text "x"] (recur (str text text)))'
     config "$c/config" "$root/launcher-a" none 600000 134217728
     evaluation_fails memory evaluation-memory-limit
 
@@ -1424,9 +1473,9 @@ case_limits() {
     engine small evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/small.bundle"
     check 'original manifest evaluates' status small 0
     {
-        printf '#|'
+        printf ';'
         dd if=/dev/zero bs=1048576 count=3 2>/dev/null | tr '\000' x
-        printf '|#\n'
+        printf '\n'
     } >> "$c/ws/foundation/bad/build.sexp"
     config "$c/config" "$root/launcher-a" none 60000 1048576
     evaluation_fails oversized evaluation-memory-limit
@@ -1441,9 +1490,19 @@ case_language() {
         '(eval (quote (+ 1 2)))'; do
         start "prohibited-$(echo "$form" | tr -cd 'a-z-' | cut -c1-24)"
         bad_build "$form"
-        evaluation_fails b evaluation-prohibited
+        symbol=${form#\(}
+        symbol=${symbol%%[ \)]*}
+        case "$symbol" in
+            require|eval) message="$symbol is not supported: code is loaded only by the ns form" ;;
+            *) message="unresolved symbol: $symbol" ;;
+        esac
+        evaluation_fails b evaluation-analysis
+        for attempt in b b-eval; do
+            check "$attempt locates the unavailable $symbol" diagnostic "$attempt" \
+                "error evaluation-analysis $c/ws/foundation/bad/build.sexp:6:2: $message"
+        done
     done
-    for form in '(length (glob "*.rs"))' '(map (lambda (p) p) (glob "*.rs"))'; do
+    for form in '(count (glob "*.rs"))' '(map (fn [p] p) (glob "*.rs"))'; do
         start "glob-iteration-$(echo "$form" | cut -c2-4)"
         bad_build "$form"
         evaluation_fails b evaluation-runtime
@@ -1453,16 +1512,24 @@ case_language() {
     evaluation_fails b evaluation-syntax
     for attempt in b b-eval; do
         check "$attempt syntax diagnostic names the path, line and column" \
-            grep -qxF "error evaluation-syntax $c/ws/foundation/bad/build.sexp:4:1: unsupported reader notation" "$c/$attempt.err"
+            diagnostic "$attempt" "error evaluation-syntax $c/ws/foundation/bad/build.sexp:6:1: tagged literals are not supported: #reader"
     done
-    start other-language
+    start invalid-first-form
     bad_build ''
-    sed -i '1s/.*/#lang other/' "$c/ws/foundation/bad/build.sexp"
-    evaluation_fails b evaluation-syntax
+    sed -i '1,2c(ns other {:project "bad" :product "bad"})' "$c/ws/foundation/bad/build.sexp"
+    evaluation_fails b evaluation-invalid
+    for attempt in b b-eval; do
+        check "$attempt locates the wrong first form" diagnostic "$attempt" \
+            "error evaluation-invalid $c/ws/foundation/bad/build.sexp:1:1: a build file starts with (ns build {:project \"NAME\" :product \"NAME\"} ...)"
+    done
     start missing-field
     bad_build ''
-    sed -i 's/ #:crate "bad_x"//' "$c/ws/foundation/bad/build.sexp"
+    sed -i 's/ :crate "bad_x"//' "$c/ws/foundation/bad/build.sexp"
     evaluation_fails b evaluation-invalid
+    for attempt in b b-eval; do
+        check "$attempt locates the missing field" diagnostic "$attempt" \
+            "error evaluation-invalid $c/ws/foundation/bad/build.sexp:4:3: rust-staticlib: missing field :crate"
+    done
 }
 
 case_exports() {
@@ -1523,17 +1590,21 @@ case_exports() {
     # The archived build product also consumes the store header. Isolate the
     # witness before breaking that contract, so only its diagnostic is tested.
     for member in "$c/ws/system"/*; do
-        rm -f -- "$member/build.sexp"
+        case "${member##*/}" in
+            build-engine|build-rules-c|build-rules-ocaml|build-rules-rust)
+                printf '(ns build {:project "%s" :product "build"})\n' "${member##*/}" > "$member/build.sexp" ;;
+            *) rm -f -- "$member/build.sexp" ;;
+        esac
     done
     consumer=$c/ws/system/header-consumer
     mkdir -p "$consumer"
     printf 'fn main() {}\n' > "$consumer/main.rs"
     cat > "$consumer/build.sexp" <<'EOF'
-(build-language 3)
-(project "header-consumer" #:product "header-consumer")
-(rust-binary "main"
-  #:edition "2024" #:features '() #:cfgs '() #:optimize "0" #:crate "header_consumer" #:flags '()
-  #:root "main.rs" #:srcs '("main.rs") #:links '("content-addressed-store:header") #:output "main")
+(ns build {:project "header-consumer" :product "header-consumer"}
+  (:require [build.core :refer [deftarget]] [build.rust :refer [rust-binary]]))
+(deftarget main
+  (rust-binary {:edition "2024" :features [] :cfgs [] :optimize "0" :crate "header_consumer" :flags []
+                :root "main.rs" :srcs ["main.rs"] :links ["content-addressed-store:header"] :output "main"}))
 EOF
     engine incompatible plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
         --emit-actions "$c/incompatible.actions" header-consumer:main
@@ -1541,14 +1612,14 @@ EOF
     check 'the public export reached the Rust kind check' grep -qxF \
         'error graph header-consumer:main: (bin) cannot link content-addressed-store:header: incompatible artifact hlab-cas.h' \
         "$c/incompatible.err"
-    sed -i '/^(export #:target ":header" /d' "$manifest"
+    sed -i 's/^(deftarget \^{:export :public} header$/(deftarget header/' "$manifest"
     engine missing-export plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
         --emit-actions "$c/missing-export.actions" header-consumer:main
     check 'a target name alone is not a cross-project export' status missing-export 1
     check 'a cross-project reference must target an export' grep -qxF \
         'error graph header-consumer:main: dependency content-addressed-store:header is not exported' \
         "$c/missing-export.err"
-    printf '\n(export #:target ":header" #:visibility (quote product))\n' >> "$manifest"
+    sed -i 's/^(deftarget header$/(deftarget ^{:export :product} header/' "$manifest"
     engine product-header plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
         --emit-actions "$c/product-header.actions" header-consumer:main
     check 'a product export does not reach an outside consumer' status product-header 1
@@ -1632,14 +1703,16 @@ case_toolchains() {
     cp "$launchers/run.sh" "$c/launcher-baseline"
     cp "$repo/toolchains.sexp" "$c/ws/toolchains.sexp"
     cat > "$c/config" <<EOF
-build-engine-config 2
+build-engine-config 3
 eval-time-limit-ms 60000
 eval-memory-limit-bytes 1073741824
+eval-depth-limit 10000
 toolchain-root rust $tc
 toolchain-root c $run
 environment PATH $root/observe:$root/host:$basepath
 environment LC_ALL C
 EOF
+    fixture_namespaces >> "$c/config"
     # This file is inside an installed tree but is neither glue nor a compiler
     # input. Editing it must neither change a key nor abort an in-flight build.
     probe=$tc/rust/distribution/lib/identity-probe
@@ -1799,7 +1872,8 @@ start_ocaml() {
 case_ocaml_discovery() {
     start_ocaml ocaml-discovery
     cp "$package/build.sexp" "$c/literal-sources.sexp"
-    sed -i 's/#:srcs '\''("peer.ml")/#:srcs (glob "peer.ml")/' "$package/build.sexp"
+    sed -i -e 's/:refer \[deftarget\]/:refer [deftarget glob]/' \
+        -e 's/:srcs \["peer.ml"\]/:srcs (glob "peer.ml")/' "$package/build.sexp"
     build bare_glob "$label"
     check 'a bare glob is not a sources list' status bare_glob 1
     check 'bare glob is refused before execution' nreq bare_glob 0
@@ -1856,7 +1930,7 @@ EOF
     check 'assumed plan does not invoke the compiler' test "$(wc -l < "$launches")" = "$before"
 
     cp "$package/build.sexp" "$c/declared-unix.sexp"
-    sed -i 's/#:stdlib-libraries '\''("unix")/#:stdlib-libraries '\''()/' "$package/build.sexp"
+    sed -i 's/:stdlib-libraries \["unix"\]/:stdlib-libraries []/' "$package/build.sexp"
     engine undeclared_unix plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
         --store "$c/store" --assume-report "$label" discover "$ref" --assume-report "$peer" discover "$peer_ref" \
         --emit-actions "$c/undeclared-unix.actions" "$label"
@@ -2042,7 +2116,7 @@ case_ocaml_compilation() {
     check 'comment: independent launcher counter sees two invocations' test "$(cat "$c/comment.launches")" = 2
     check 'comment: A CMI reference stays identical' test "$(ref_of comment "$label" a.cmi)" = "$(ref_of interface "$label" a.cmi)"
 
-    sed -i '/#:links.*:peer/s/#:flags .* #:stdlib-libraries/#:flags '\''("-opaque") #:stdlib-libraries/' "$package/build.sexp"
+    sed -i '/:links \[peer\]/s/:flags \[\]/:flags ["-opaque"]/' "$package/build.sexp"
     build opaque "$label"
     check 'explicit opaque build succeeds' status opaque 0
     sed -i 's/(2+1)/(2+2)/' "$package/a.ml"
@@ -2059,7 +2133,7 @@ case_ocaml_compilation() {
     check 'native link edit reexecutes B despite its own opaque flag' ocaml_executed external_native 'ml-b archive'
     check 'native link edit: independent launcher counter sees five invocations' test \
         "$(cat "$c/external_native.launches")" = 5
-    sed -i '/#:srcs.*peer\.ml/s/#:flags .* #:stdlib-libraries/#:flags '\''("-opaque") #:stdlib-libraries/' "$package/build.sexp"
+    sed -i '/:srcs \["peer\.ml"\]/s/:flags \[\]/:flags ["-opaque"]/' "$package/build.sexp"
     build external_opaque "$label"
     check 'a linked opaque producer builds' status external_opaque 0
     sed -i 's/let x = 3/let x = 4/' "$package/peer.ml"
@@ -2077,12 +2151,11 @@ case_ocaml_compilation() {
     check 'incompatible implementation does not restore outputs' noout incompatible
 
     cat > "$package/build.sexp" <<'EOF'
-(build-language 3)
-(project "ocaml-witness" #:product "ocaml-witness")
-(ocaml-library "library"
-  #:archive "library"
-  #:c-stubs '() #:c-flags '()
-  #:srcs '("b.ml" "b.mli" "c.ml" "c.mli") #:links '() #:flags '() #:stdlib-libraries '())
+(ns build {:project "ocaml-witness" :product "ocaml-witness"}
+  (:require [build.core :refer [deftarget]] [build.ocaml :refer [ocaml-library]]))
+(deftarget library
+  (ocaml-library {:archive "library" :c-stubs [] :c-flags []
+                  :srcs ["b.ml" "b.mli" "c.ml" "c.mli"] :links [] :flags [] :stdlib-libraries []}))
 EOF
     printf 'val x : unit -> int\n' > "$package/b.mli"
     cp "$package/b.mli" "$package/c.mli"
@@ -2247,7 +2320,7 @@ case_ocaml_native() {
 
     build warm "$app" "$test_label"
     check 'warm: no requests' nreq warm 0
-    sed -i "s/#:executable 'internal/#:executable 'restorable/" "$package/build.sexp"
+    sed -i 's/:executable :internal/:executable :restorable/' "$package/build.sexp"
     build restored "$test_label"
     check 'exporting the test executable succeeds' status restored 0
     check 'changing test export policy requests no action' nreq restored 0
@@ -2279,7 +2352,7 @@ case_ocaml_native() {
     check 'new program still calls the same Rust archive but uses the new header byte' test \
         "$("$c/header_byte.outdir/ocaml-witness/program/witness")" = 'ABI 3 (header 4); clock 42'
 
-    sed -i 's/":support" ":clock"/":clock" ":support"/' "$package/build.sexp"
+    sed -i 's/\[support clock bridge /[clock support bridge /' "$package/build.sexp"
     build order "$app"
     check 'archive order edit requests only a link' nreq order 1
     check 'reversed OCaml archive order is rejected by the pinned linker' status order 1
@@ -2289,7 +2362,7 @@ case_ocaml_native() {
         grep -Fq '"Types" referenced from "Clock"' "$c/order.err"
 
     cp "$package/build.sexp" "$c/declared-header.sexp"
-    sed -i 's/":clock" "content-addressed-store:header"/":clock"/' "$package/build.sexp"
+    sed -i 's/\[clock "content-addressed-store:header"\]/[clock]/' "$package/build.sexp"
     build undeclared_header "$bridge"
     check 'without its header declaration, the stub cannot fall back to the checkout' status undeclared_header 1
     check 'compiler diagnosis identifies the absent hlab-cas.h' grep -Fq 'hlab-cas.h' "$c/undeclared_header.err"
@@ -2305,10 +2378,10 @@ case_ocaml_native() {
     for bad in missing duplicate punctuation; do
         case "$bad" in
             missing) field='' ;;
-            duplicate) field="#:wrap-symbols '(\"symbol\" \"symbol\")" ;;
-            punctuation) field="#:wrap-symbols '(\"symbol,--other-option\" \"symbol;exit\")" ;;
+            duplicate) field=':wrap-symbols ["symbol" "symbol"]' ;;
+            punctuation) field=':wrap-symbols ["symbol,--other-option" "symbol;exit"]' ;;
         esac
-        sed "s/^  #:wrap-symbols .*$/  $field/" "$c/wrap-valid" > "$package/build.sexp"
+        sed "s/^     :wrap-symbols .*$/     $field/" "$c/wrap-valid" > "$package/build.sexp"
         build "wrap_$bad" "$test_label"
         check "reject $bad wrap-symbols before execution" error "wrap_$bad" evaluation-invalid
         check "no execution with $bad wrap-symbols" nreq "wrap_$bad" 0
@@ -2321,7 +2394,7 @@ start_distribution() {
     printf 'toolchain-root ocaml %s\n' "$run" >> "$c/config"
     package=$c/ws/system/ocaml-witness
     app=ocaml-witness:program
-    sed -i "s/#:distribution 'none/#:distribution 'relocatable/" \
+    sed -i 's/:distribution :none/:distribution :relocatable/' \
         "$package/build.sexp"
     cat >> "$package/program.ml" <<'EOF'
 
@@ -2354,11 +2427,11 @@ run_relocated() {
 case_distribution() {
     start_distribution distribution-first
     first=$c
-    sed -i "s/ #:distribution 'relocatable//" "$package/build.sexp"
+    sed -i 's/ :distribution :relocatable//' "$package/build.sexp"
     build missing "$app"
     check 'distribution must be explicit' error missing evaluation-invalid
     check 'missing distribution makes no execution request' nreq missing 0
-    sed -i "s/#:output \"witness\"/#:output \"witness\" #:distribution 'relocatable/" "$package/build.sexp"
+    sed -i 's/:output "witness"/:output "witness" :distribution :relocatable/' "$package/build.sexp"
     build cold "$app"
     check 'first cold build succeeds' status cold 0
     check 'first cold build executes the link' verb cold executed "$app" link
@@ -2452,12 +2525,12 @@ case_read_only_toolchains() {
         exec "$@"
     ' sh "$run" "$engine" build --config "$c/config" --workspace "$c/ws" --store "$c/store" \
         --index "$c/index" --scratch "$c/scratch" --trace "$c/traces/cold.trace" --out "$c/cold.outdir" \
-        build-lang:interpreter content-addressed-store:test-tool > "$c/cold.out" 2> "$c/cold.err"; then
+        sexp-lang:eval content-addressed-store:test-tool > "$c/cold.out" 2> "$c/cold.err"; then
         cat "$c/cold.err" >&2
         fail 'cold build under a read-only toolchain root'
         return
     fi
-    check 'OCaml link executed with the root mounted read-only' verb cold executed build-lang:interpreter link
+    check 'OCaml link executed with the root mounted read-only' verb cold executed sexp-lang:eval link
     check 'Rust link executed with the root mounted read-only' verb cold executed content-addressed-store:test-tool compile
 }
 
@@ -2481,7 +2554,8 @@ case_summarize() {
     package=$c/ws/foundation/crate-chain
     mkdir "$package/extras"
     printf '// original glob match\n' > "$package/extras/first.rs"
-    sed -i "s@#:srcs '(\"b.rs\")@#:srcs (list \"b.rs\" (glob \"extras/*.rs\"))@" "$package/build.sexp"
+    sed -i -e 's/:refer \[deftarget\]/:refer [deftarget glob]/' \
+        -e 's@:srcs \["b.rs"\]@:srcs ["b.rs" (glob "extras/*.rs")]@' "$package/build.sexp"
     # Keep length and mode the same in the bytes-only edit below.
     printf '\n// base\n' >> "$package/b.rs"
     chmod 644 "$package/b.rs"
@@ -2513,7 +2587,7 @@ case_summarize() {
             executable) chmod u+x "$head_package/b.rs" ;;
             glob) printf '// added glob match\n' > "$head_package/extras/second.rs" ;;
             declaration)
-                sed -i '/^(rust-library "c"/,/^$/s/#:optimize "0"/#:optimize "1"/' \
+                sed -i '/^(deftarget c$/,/^$/s/:optimize "0"/:optimize "1"/' \
                     "$head_package/build.sexp"
                 changed=c
                 set -- app c
@@ -2543,11 +2617,12 @@ case_summarize() {
     # A build file can also be an ordinary source when a target selects it.
     mkdir -p "$c/self-base/foundation/self"
     cat > "$c/self-base/foundation/self/build.sexp" <<'EOF'
-(build-language 3)
-(project "self" #:product "self")
-(rust-library "source" #:edition "2024" #:optimize "0" #:crate "self_source"
-  #:flags '() #:features '() #:cfgs '() #:root "lib.rs"
-  #:srcs (list "lib.rs" (glob "*.sexp")) #:links '())
+(ns build {:project "self" :product "self"}
+  (:require [build.core :refer [deftarget glob]] [build.rust :refer [rust-library]]))
+(deftarget source
+  (rust-library {:edition "2024" :optimize "0" :crate "self_source"
+                 :flags [] :features [] :cfgs [] :root "lib.rs"
+                 :srcs ["lib.rs" (glob "*.sexp")] :links []}))
 EOF
     printf '// crate root\n' > "$c/self-base/foundation/self/lib.rs"
     cp -pR "$c/self-base" "$c/self-head"
@@ -2591,8 +2666,8 @@ EOF
         cp -pR "$c/ws" "$head"
         head_package=$head/foundation/crate-chain
         case "$invalid" in
-            unknown-dependency) sed -i "s/#:links '()/#:links '(\":unknown\")/" "$head_package/build.sexp" ;;
-            cycle) sed -i "s/#:links '()/#:links '(\":b\")/" "$head_package/build.sexp" ;;
+            unknown-dependency) sed -i 's/:links \[\]/:links ["crate-chain:unknown"]/' "$head_package/build.sexp" ;;
+            cycle) sed -i 's/:links \[\]/:links ["crate-chain:b"]/' "$head_package/build.sexp" ;;
             missing-input) mv "$head_package/b.rs" "$c/missing-input.rs" ;;
         esac
         summary_refusal "$invalid" "$head" 1 graph
@@ -2601,7 +2676,7 @@ EOF
         config "$c/config" "$root/launcher-a" "omit-$limit"
         summary_refusal "no-$limit" "$c/ws" 1 evaluation-limit-missing
         check "no-$limit: diagnostic names the missing limits" \
-            grep -qxF 'error evaluation-limit-missing configuration requires both evaluation limits' "$c/no-$limit.err"
+            diagnostic "no-$limit" 'error evaluation-limit-missing configuration requires every evaluation limit'
     done
 }
 
