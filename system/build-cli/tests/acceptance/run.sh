@@ -2798,6 +2798,15 @@ EOF
             diagnostic "no-$limit" 'error evaluation-limit-missing configuration requires every evaluation limit'
     done
     summarize_bundle_exports
+    summarize_repository_implementations
+}
+
+summarize_repository_implementations() {
+    start_without_store summarize-implementations store
+    summarize_workspace repository "$c/ws"
+    check 'repository graph summarizes' status repository 0
+    check 'every repository target records its backend implementation identity' \
+        perl "$here/decode-summary.pl" --check-implementations "$c/repository.summary"
 }
 
 summarize_bundle_exports() {

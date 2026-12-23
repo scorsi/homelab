@@ -95,9 +95,9 @@ sub decode {
         my $label = str($reader);
         delete $labels{$label} or invalid($reader, "unexpected target entry $label");
         my $implementation = $reader->{offset};
-        str($reader);
+        my $identity = str($reader);
         my $declaration = $reader->{offset};
-        str($reader); # rule
+        my $rule = str($reader);
         list($reader, \&field);
         my $declaration_bytes = substr($bytes, $declaration, $reader->{offset} - $declaration);
         my @dependencies = list($reader, \&str);
@@ -106,6 +106,8 @@ sub decode {
             bytes => substr($bytes, $start, $reader->{offset} - $start),
             declaration => $declaration_bytes,
             implementation => [$implementation, $declaration - $implementation],
+            identity => $identity,
+            rule => $rule,
             dependencies => \@dependencies,
             inputs => \@inputs,
         };
@@ -138,9 +140,29 @@ if (@ARGV == 3 && $ARGV[0] eq '--inputs') {
     exit 0;
 }
 
+if (@ARGV == 2 && $ARGV[0] eq '--check-implementations') {
+    my $file = $ARGV[1];
+    my $targets = decode($file);
+    my %expected = (c => 'c 1', files => 'files 1', ocaml => 'ocaml 2', rust => 'rust 1');
+    my %seen;
+    for my $label (sort keys %$targets) {
+        my ($rule, $identity) = @{$targets->{$label}}{qw(rule identity)};
+        my ($backend) = split /-/, $rule;
+        exists $expected{$backend} or die "$file: $label: unexpected rule $rule\n";
+        $identity eq $expected{$backend}
+            or die "$file: $label ($rule): expected $expected{$backend}, got $identity\n";
+        $seen{$backend} = 1;
+    }
+    for my $backend (sort keys %expected) {
+        $seen{$backend} or die "$file: no target of $backend\n";
+    }
+    exit 0;
+}
+
 @ARGV == 2 or die "usage: perl decode-summary.pl BASE_SUMMARY HEAD_SUMMARY\n"
                  . "       perl decode-summary.pl --inputs LABEL SUMMARY\n"
-                 . "       perl decode-summary.pl --implementation LABEL ID SUMMARY\n";
+                 . "       perl decode-summary.pl --implementation LABEL ID SUMMARY\n"
+                 . "       perl decode-summary.pl --check-implementations SUMMARY\n";
 my ($base, $head) = map { decode($_) } @ARGV;
 my %labels = (%$base, %$head);
 my @changed = grep {
