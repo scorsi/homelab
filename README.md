@@ -33,5 +33,6 @@ layer. Anything a project installs on a host starts with `hlab-` (HOMELAB-ADR-00
 | `system/` | [`build-rules-c`](./system/build-rules-c/README.md) | Translates C ABI test declarations into artifact specifications and action recipes. |
 | `system/` | [`build-rules-ocaml`](./system/build-rules-ocaml/README.md) | Translates OCaml declarations, including their C stubs, into artifact specifications and action recipes. |
 | `system/` | [`build-rules-rust`](./system/build-rules-rust/README.md) | Translates Rust build declarations into artifact specifications and action recipes. |
+| `system/` | [`package-manager`](./system/package-manager/README.md) | Declares packages, prepares candidates in a store and installs them into a root. |
 
 Recipes for software from outside the monorepo live in `packages/<name>/`.

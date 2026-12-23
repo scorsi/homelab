@@ -484,13 +484,16 @@ EOF
             # One require reaches build.ocaml/library-fields: build-engine and
             # the store's binding use it directly, while sexp-lang and the rule
             # backends use it through pure-library-fields in that same module.
-            # The sexp-lang tests are outside --product build but in the full graph.
+            # The package manager's library uses it through pure-library-fields too.
+            # That library and the sexp-lang tests are outside --product build but
+            # in the full graph.
             cat <<'EOF'
 declared build-engine:library
 declared build-rules-c:library
 declared build-rules-ocaml:library
 declared build-rules-rust:library
 declared content-addressed-store:ocaml-binding
+declared package-manager:library
 declared sexp-lang:library
 affected build-cli:hlab-build
 affected build-engine:boundary
@@ -502,6 +505,7 @@ affected build-rules-c:library
 affected build-rules-ocaml:library
 affected build-rules-rust:library
 affected content-addressed-store:ocaml-binding
+affected package-manager:library
 affected sexp-lang:core-order
 affected sexp-lang:eval
 affected sexp-lang:host
@@ -542,11 +546,12 @@ affected build-rules-rust:library
 EOF
             # Both header edits change the raw export's bytes. The engine
             # library and boundary already occur above; the other consumers are
-            # the OCaml binding, whose stubs include the header, and the C
-            # caller. The Rust archive does not consume the header.
+            # the OCaml binding, whose stubs include the header, with the package
+            # manager's library, which links the binding, and the C caller. The
+            # Rust archive does not consume the header.
             if [ "$1" != interface ]; then
                 printf '%s\n' 'affected content-addressed-store:caller' 'affected content-addressed-store:header' \
-                    'affected content-addressed-store:ocaml-binding'
+                    'affected content-addressed-store:ocaml-binding' 'affected package-manager:library'
             fi
             ;;
     esac
