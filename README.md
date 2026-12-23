@@ -23,7 +23,7 @@ service exists. Naming, ownership and lifecycle rules are set by
 | [CONTENT-ADDRESSED-STORE-ADR-0001](./CONTENT-ADDRESSED-STORE-ADR-0001-object-model.md) | Object model, identity and canonical encoding | accepted | architectural |
 | [CONTENT-ADDRESSED-STORE-ADR-0002](./CONTENT-ADDRESSED-STORE-ADR-0002-durability-and-integrity.md) | On-disk instance, durability and integrity | accepted | architectural |
 | [CONTENT-ADDRESSED-STORE-ADR-0003](./CONTENT-ADDRESSED-STORE-ADR-0003-c-abi.md) | C ABI for non-Rust consumers | accepted | architectural |
-| [CONTENT-ADDRESSED-STORE-ADR-0004](./CONTENT-ADDRESSED-STORE-ADR-0004-ocaml-binding-in-the-store-project.md) | The store's project holds its OCaml binding | proposed | local |
+| [CONTENT-ADDRESSED-STORE-ADR-0004](./CONTENT-ADDRESSED-STORE-ADR-0004-ocaml-binding-in-the-store-project.md) | The store's project holds its OCaml binding | accepted | local |
 | [SEXP-LANG-ADR-0001](./SEXP-LANG-ADR-0001-syntax-semantics-and-evaluation.md) | Common language: syntax, semantics and evaluation | accepted | architectural |
 | [SEXP-LANG-ADR-0002](./SEXP-LANG-ADR-0002-modules-libraries-and-host-interface.md) | Common language: modules, standard library and host interface | accepted | architectural |
 | [BUILD-ADR-0001](./BUILD-ADR-0001-build-language-and-evaluation.md) | Build files in the common language | accepted | architectural |

@@ -1,11 +1,11 @@
 ---
 id: CONTENT-ADDRESSED-STORE-ADR-0004
 title: The store's project holds its OCaml binding
-status: proposed
+status: accepted
 importance: local
 owner: CONTENT-ADDRESSED-STORE
 created: 2026-12-23
-accepted:
+accepted: 2026-12-23
 supersedes: []
 superseded-by:
 related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, CONTENT-ADDRESSED-STORE-ADR-0003]
