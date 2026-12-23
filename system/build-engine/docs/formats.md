@@ -274,9 +274,18 @@ input    := path:str | executable:u8 | ref               sorted by path; ref kin
 
 A summary is written only for a graph that the engine accepts: the checks of names, layout,
 exports, edges, inputs and cycles are those made before a build. Its reader checks the layout
-above and not the schemas: the engine that compares two summaries need not know their rules. A
-reader that meets another version than the one it writes reads the header and `projects`, and
-nothing after them.
+above and not the schemas: the engine that compares two summaries need not know their rules.
+
+- The reader checks names, labels, implementation identities and input paths, the orders stated
+  above and the absence of duplicates, that `targets` and `dependencies` name labels of
+  `projects`, and the encoding of the fields: names in order, known tags, UTF-8, and a glob only
+  as an item of a list. The first invalid element ends the reading.
+- **The texts of the fields are not interpreted.** The reader does not check that a glob is a
+  valid pattern, that a string is a path or a label, that a list which its schema makes a set is
+  sorted and has no duplicate, or that its items are of one kind. `affected` compares the fields
+  as bytes; it resolves, opens and runs nothing that they name.
+- A reader that meets another version than the one it writes reads the header and `projects`,
+  and nothing after them.
 
 The summary holds no toolchain identity, action, key or build-file text, and nothing of the
 workspace's location: two checkouts of one revision have the same summary bytes.
