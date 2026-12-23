@@ -28,8 +28,9 @@ The owner talks with agents in French; everything written into the repository is
 
 - Projects live at `<layer>/<project>`, with descriptive English names (layers, lowest first:
   `foundation`, `system`, `infrastructure`, `applications`). A project never depends on a higher
-  layer. All projects of a product share one layer. Anything installed on a host starts with `hlab-`.
-  Create a directory only when the current milestone needs it: no skeleton projects.
+  layer. All projects of a product share one layer. Anything a project of the homelab installs on a
+  host starts with `hlab-`; software from outside the repository keeps its names. Create a
+  directory only when the current milestone needs it: no skeleton projects.
 - **No defaults.** When a choice is required, omitting it is an error, not an invitation to choose on the
   owner's behalf. Share a value or policy through an explicit reference instead of duplicating it.
 - Building never upgrades anything: an upgrade is an explicit, separate action.
