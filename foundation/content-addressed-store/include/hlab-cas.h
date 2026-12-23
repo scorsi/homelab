@@ -146,8 +146,10 @@ int32_t hlab_cas_contains(hlab_cas_store *store, const uint8_t ref[HLAB_CAS_REF_
                       uint8_t *out_present, hlab_cas_error **out_error);
 
 /* Write a verified blob to `dest`, which must not exist; `executable` is 0 or 1. A reference
- * whose kind is not blob is HLAB_CAS_ERR_INVALID. An absent blob is HLAB_CAS_ERR_MISSING and a
- * corrupt one HLAB_CAS_ERR_CORRUPT; neither leaves a file at `dest`. */
+ * whose kind is not blob is HLAB_CAS_ERR_INVALID. An existing `dest`, of any file type, is
+ * HLAB_CAS_ERR_EXISTS: this is decided before the blob is read, so it is reported even when the
+ * blob is absent or corrupt. An absent blob is HLAB_CAS_ERR_MISSING and a corrupt one
+ * HLAB_CAS_ERR_CORRUPT; neither leaves a file at `dest`. */
 int32_t hlab_cas_materialize_blob(hlab_cas_store *store, const uint8_t ref[HLAB_CAS_REF_SIZE],
                               const uint8_t *dest, size_t dest_len, uint8_t executable,
                               hlab_cas_error **out_error);
@@ -230,7 +232,24 @@ int32_t hlab_cas_closure(hlab_cas_store *store, const uint8_t root[HLAB_CAS_REF_
  * A symbolic link is created with its stored target, which is never resolved or followed. No
  * symbolic link is followed in `dest` either: one among its ancestors is HLAB_CAS_ERR_IO, as is
  * a missing parent directory. A reference whose kind is not tree, or a `writable` above 1, is
- * HLAB_CAS_ERR_INVALID. An existing `dest`, of any file type, is HLAB_CAS_ERR_EXISTS.
+ * HLAB_CAS_ERR_INVALID.
+ *
+ * An existing `dest`, of any file type, is HLAB_CAS_ERR_EXISTS. This is decided before the root
+ * tree is read, so an existing `dest` is reported even when the root tree is absent or corrupt,
+ * or when `dest` is reached through a symbolic link among its ancestors. It is the only meaning
+ * of that code here: the call has written nothing. The store creates `dest` itself and never
+ * adopts an existing file. When the call fails with a code other than HLAB_CAS_ERR_EXISTS and
+ * HLAB_CAS_ERR_INVALID, whatever exists at `dest` was therefore created by this call, with two
+ * reservations.
+ *
+ * The store refuses only a `dest` that the process can look up. Under a directory that the
+ * process may not search, the lookup fails with HLAB_CAS_ERR_IO: nothing has been written, and a
+ * `dest` that exists there was not created by this call.
+ *
+ * The check and the creation are two steps, so the caller may rely on the statement only if
+ * nothing else can create `dest` during the call. If `dest` appears between the two steps, the
+ * creation still fails with HLAB_CAS_ERR_EXISTS, but a failure found before the creation, such
+ * as an absent root tree, is reported although this call did not create that `dest`.
  *
  * The root tree is read and verified before `dest` is created. Entries are then written depth
  * first, in name order, and the first failure stops the operation. An entry appears under its

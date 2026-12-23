@@ -259,6 +259,23 @@ Nothing else is restored: the canonical format holds no owner, time or other mod
 is created with its stored target, which the store never resolves or follows. No symlink is
 followed in the destination path either: a symlink among its ancestors is `HLAB_CAS_ERR_IO`.
 
+An existing destination, of any file type, is `HLAB_CAS_ERR_EXISTS`. Both materialization
+functions decide this before they read the object, so an existing destination is reported even
+when the blob or the root tree is absent or corrupt. For a tree it is the only meaning of that
+code: the call has written nothing, and a name that collides below the destination, on a
+filesystem that folds names, is `HLAB_CAS_ERR_IO`. The store creates the destination itself and
+never adopts an existing file. When `hlab_cas_materialize_tree` fails with a code other than
+`HLAB_CAS_ERR_EXISTS` and `HLAB_CAS_ERR_INVALID`, whatever exists at the destination was therefore
+created by that call, and the caller may remove it. Two reservations apply:
+
+- The store refuses only a destination that the process can look up. Under a directory that the
+  process may not search, the lookup fails with `HLAB_CAS_ERR_IO`: nothing has been written, and
+  a destination that exists there was not created by the call.
+- The check and the creation are two steps, so the statement holds only if nothing else can
+  create the destination during the call. If the destination appears between the two steps, the
+  creation still fails with `HLAB_CAS_ERR_EXISTS`, but a failure found before the creation, such
+  as an absent root tree, is reported although the call did not create that destination.
+
 The root tree is read and verified before the destination is created. Entries are then written
 depth first, in name order. A directory is created only after its tree has been read and verified.
 A file is written under a temporary name in its directory while its blob is hashed, and linked

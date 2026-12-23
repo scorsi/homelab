@@ -116,8 +116,27 @@ impl Store {
     }
 
     fn write_tree(&self, r: Ref, path: &Path, writable: bool, at: &mut Vec<u8>) -> Result<(), Error> {
+        // An existing destination is refused before the instance is read. Ask first as the
+        // system resolves the path, so that one reached through a linked ancestor is seen,
+        // then below its pinned parent, which also answers for a path too long for one call.
+        if fs::symlink_metadata(path).is_ok() { return Err(io::Error::from(ErrorKind::AlreadyExists).into()); }
         let (parent, name) = resolve_parent(path)?;
-        let mut stack = vec![Output::start(self, &fd_path(&parent).join(name), r, 0)?];
+        let root = fd_path(&parent).join(name);
+        match fs::symlink_metadata(&root) {
+            Ok(_) => return Err(io::Error::from(ErrorKind::AlreadyExists).into()),
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        // Creating the root never adopts an existing file: if one appeared since the check,
+        // this fails with the same error and nothing has been written.
+        let mut stack = vec![Output::start(self, &root, r, 0)?];
+        // Below the root, the destination is this call's own. A name that already exists there
+        // collides in the filesystem: it is not the caller's existing destination.
+        let own = |result: Result<(), Error>| result.map_err(|error| match error {
+            Error::Io(e) if e.kind() == ErrorKind::AlreadyExists =>
+                Error::Io(io::Error::other("an entry name already exists in the directory being written")),
+            error => error,
+        });
         let write_bit = if writable { 0o200 } else { 0 };
         while let Some(frame) = stack.last_mut() {
             at.truncate(frame.at);
@@ -126,11 +145,14 @@ impl Store {
                 at.extend_from_slice(&entry.name);
                 let p: PathBuf = fd_path(&frame.dir).join(OsStr::from_bytes(&entry.name));
                 match entry.value {
-                    EntryValue::Directory(r) => stack.push(Output::start(self, &p, r, at.len())?),
+                    EntryValue::Directory(r) => match Output::start(self, &p, r, at.len()) {
+                        Ok(output) => stack.push(output),
+                        Err(error) => return own(Err(error)),
+                    },
                     EntryValue::File { executable, reference } => {
-                        self.materialize_blob(reference, &p, (if executable { 0o555 } else { 0o444 }) | write_bit)?;
+                        own(self.materialize_blob(reference, &p, (if executable { 0o555 } else { 0o444 }) | write_bit))?;
                     }
-                    EntryValue::Symlink(target) => symlink(OsStr::from_bytes(&target), &p)?,
+                    EntryValue::Symlink(target) => own(symlink(OsStr::from_bytes(&target), &p).map_err(Error::from))?,
                 }
             } else {
                 fs::set_permissions(fd_path(&frame.dir), Permissions::from_mode(0o555 | write_bit))?;
