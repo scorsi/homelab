@@ -3481,27 +3481,49 @@ describe_checker_mutations() {
     for mutation in arity-list definition-order binary-field-type locations extra-rule extra-field edition missing-distribution; do
         cp "$reference" "$c/$mutation.md"
         cp "$c/local.out" "$c/$mutation.data"
+        record_command "$mutation-control" perl "$here/check-description.pl" \
+            "$c/$mutation.md" "$c/$mutation.data" "$c/ws"
+        check "$mutation: checker accepts the unmutated input" status "$mutation-control" 0
+        status "$mutation-control" 0 || continue
+
         case "$mutation" in
-            arity-list) sed -i '1s/:arities \[1\]/:arities (1)/' "$c/$mutation.data" ;;
+            arity-list)
+                sed -i '1s/:arities \[1\]/:arities (1)/' "$c/$mutation.data"
+                reason='native interface:' ;;
             definition-order)
                 perl -pi -e 'if (/:namespace "build.c"/) {
                     s/(\{:arglists .*?\}) (\{:column .*?\})/$2 $1/ or die "missing build.c definitions";
-                }' "$c/$mutation.data" ;;
+                }' "$c/$mutation.data"
+                reason='build.c definition order:' ;;
             binary-field-type)
-                sed -i '/:rule "ocaml-binary"/s/:type :keyword/:type :string/' "$c/$mutation.data" ;;
-            locations) sed -i 's/:line [0-9][0-9]*/:line 999999/g' "$c/$mutation.data" ;;
-            extra-rule) sed -i '/^| `c-test` |/a| `c-library` | `:srcs` |' "$c/$mutation.md" ;;
-            extra-field) sed -i '/^| `ocaml-binary` |/s/ |$/ `:other1` |/' "$c/$mutation.md" ;;
-            edition) sed -i '/^| `:edition` |/s/"2024"/"2025"/' "$c/$mutation.md" ;;
-            missing-distribution) sed -i '/^| `:distribution` |/d' "$c/$mutation.md" ;;
+                sed -i '/:rule "ocaml-binary"/s/:type :keyword/:type :string/' "$c/$mutation.data"
+                reason='ocaml-binary :distribution schema:' ;;
+            locations)
+                sed -i 's/:line [0-9][0-9]*/:line 999999/g' "$c/$mutation.data"
+                reason='build.c/c-test definition location:' ;;
+            extra-rule)
+                sed -i '/^| `c-test` |/a| `c-library` | `:srcs` |' "$c/$mutation.md"
+                reason='unexpected documented rule c-library' ;;
+            extra-field)
+                sed -i '/^| `ocaml-binary` |/s/ |$/ `:other1` |/' "$c/$mutation.md"
+                reason='ocaml-binary fields in the reference:' ;;
+            edition)
+                sed -i '/^| `:edition` |/s/"2024"/"2025"/' "$c/$mutation.md"
+                reason='rust-binary :edition schema:' ;;
+            missing-distribution)
+                sed -i '/^| `:distribution` |/d' "$c/$mutation.md"
+                reason='missing field description for :distribution' ;;
         esac
         if same "$reference" "$c/$mutation.md" && same "$c/local.out" "$c/$mutation.data"; then
             fail "$mutation: self-test must change the description or reference"
         else
-            rc=0
-            perl "$here/check-description.pl" "$c/$mutation.md" "$c/$mutation.data" "$c/ws" \
-                > "$c/$mutation.check.out" 2> "$c/$mutation.check.err" || rc=$?
-            check "$mutation: checker rejects the mutation" test "$rc" -ne 0
+            record_command "$mutation" perl "$here/check-description.pl" \
+                "$c/$mutation.md" "$c/$mutation.data" "$c/ws"
+            if status "$mutation" 0; then
+                fail "$mutation: checker accepted the mutation"
+            else
+                check "$mutation: checker identifies the mutated fact" diagnostic "$mutation" "$reason"
+            fi
         fi
     done
 }

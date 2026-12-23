@@ -67,15 +67,19 @@ for my $name (@rules) {
 # identifiers generically so an unexpected documented rule/field cannot hide.
 open my $docs, '<:raw', $reference or die "$reference: $!\n";
 my (%vocabulary, %conventions, %fields, %values, $section, $table);
+# The resolver splits PRODUCT.NAME... at each dot. Within a component
+# accept the language's symbol characters other than the separator.
+my $component = qr/[A-Za-z0-9*+!_'?<>=&%\$-]+/;
+my $namespace = qr/build(?:\.$component)+/;
 while (<$docs>) {
     if (/^#{2,3} (.*)/) {
         ($section, $table) = ($1, '');
     }
-    if (($section // '') eq 'Vocabulary' && /^\| `(build\.[a-z-]+)` \| `([^`]+)` \| (.*) \|$/) {
+    if (($section // '') eq 'Vocabulary' && /^\| `($namespace)` \| `([^`]+)` \| (.*) \|$/) {
         my ($name, $file, $names) = ($1, $2, $3);
         $vocabulary{$name} = [$file, [sort($names =~ /`([^`]+)`/g)]];
     }
-    if (($section // '') eq 'Vocabulary' && /^\| `\(?(build\.[a-z-]+)\/([a-z-]+)(?: [^`]*)?` \|/) {
+    if (($section // '') eq 'Vocabulary' && /^\| `\(?($namespace)\/($component)(?: [^`]*)?` \|/) {
         $conventions{"$1/$2"}++;
     }
     next unless ($section // '') eq 'Rules and fields';
@@ -94,9 +98,21 @@ while (<$docs>) {
         $values{$1} = $2;
     }
 }
-exact('rules in the reference', \@rules, [sort keys %fields]);
+for my $name (sort keys %fields) {
+    exists $rules{$name} or die "unexpected documented rule $name\n";
+}
+for my $name (@rules) {
+    exists $fields{$name} or die "missing documentation for rule $name\n";
+    exact("$name fields in the reference", [map { quoted($_) } @{$fields{$name}}],
+        [map { $_->{':name'} } items($rules{$name}{':fields'}, '[')]);
+}
 my %used_fields = map { ($_ => 1) } map { @$_ } values %fields;
-exact('field descriptions in the reference', [sort keys %used_fields], [sort keys %values]);
+for my $name (sort keys %used_fields) {
+    exists $values{$name} or die "missing field description for :$name\n";
+}
+for my $name (sort keys %values) {
+    exists $used_fields{$name} or die "unused field description for :$name\n";
+}
 my %value_shape = (
     kind => qr/^Keyword:/, role => qr/^String: a leaf name/,
     edition => qr/^String:/, optimize => qr/^String:/,
@@ -120,10 +136,6 @@ my %value_shape = (
 exact('field descriptions with shape oracles', [sort keys %values], [sort keys %value_shape]);
 for my $name (sort keys %value_shape) {
     $values{$name} =~ $value_shape{$name} or die "unexpected value contract for :$name\n";
-}
-for my $name (@rules) {
-    exact("$name fields in the reference", [map { quoted($_) } @{$fields{$name}}],
-        [map { $_->{':name'} } items($rules{$name}{':fields'}, '[')]);
 }
 
 # Complete field maps. build-files.md supplies the semantic sets/enums and
@@ -189,10 +201,17 @@ exact('rules with full schema oracles', \@rules, [sort keys %detail]);
 for my $name (@rules) {
     my ($backend) = split /-/, $name;
     my @ordered = sort { $a->{':name'} cmp $b->{':name'} } @{$detail{$name}};
+    my %rule = %{$rules{$name}};
+    my @actual_fields = items(delete $rule{':fields'}, '[');
+    exact("$name schema field count", scalar @ordered, scalar @actual_fields);
+    for my $i (0 .. $#ordered) {
+        my $field = decode_json($ordered[$i]{':name'});
+        exact("$name :$field schema", $ordered[$i], $actual_fields[$i]);
+    }
     exact("$name schema", {
-        ':fields' => vector(@ordered), ':implementation' => quoted("$backend 1"),
+        ':implementation' => quoted("$backend 1"),
         ':rule' => quoted($name), ':toolchain' => $name eq 'files' ? 'nil' : quoted($backend),
-    }, $rules{$name});
+    }, \%rule);
 }
 
 # Locate top-level definitions in the vocabulary source. Token offsets count
@@ -253,11 +272,13 @@ for my $namespace (sort keys %vocabulary) {
     my @definitions = items(shift(@maps)->{':definitions'}, '[');
     exact("$namespace names", [map { quoted($_) } @$names], [sort map { $_->{':name'} } @definitions]);
     my @source = source_definitions("$workspace/$file");
-    exact("$namespace definition order and locations", \@source, [map {
-        [decode_json($_->{':name'}), $_->{':line'}, $_->{':column'}]
-    } @definitions]);
-    for my $definition (@definitions) {
+    exact("$namespace definition order", [map { $_->[0] } @source],
+        [map { decode_json($_->{':name'}) } @definitions]);
+    for my $i (0 .. $#definitions) {
+        my $definition = $definitions[$i];
         my $name = decode_json($definition->{':name'});
+        exact("$namespace/$name definition location", [@{$source[$i]}[1, 2]],
+            [$definition->{':line'}, $definition->{':column'}]);
         push @described_conventions, "$namespace/$name" unless $primitives{$name};
         exact("$namespace/$name source", quoted($file), $definition->{':source'});
         exact("$namespace/$name macro", $name eq 'deftarget' ? 'true' : 'false', $definition->{':macro'});
