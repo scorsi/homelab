@@ -231,6 +231,40 @@ specification.
   Rust executables, C tests and OCaml binaries without the relocatable distribution are bound
   to their toolchain's absolute paths and state none.
 
+### Steps 3 and 4 — package files, nodes, `candidate` and `install`, at `main` `7a1ecc0`
+
+Evidence of the agents' work; the acceptance cases of step 5 and criterion 10 are not shown yet.
+`2777f5f..7a1ecc0` is 116 commits, each attributed: 43 and 18 by the two models that
+implemented, 38 by the model that wrote the tests from the documents, 17 by the model that
+wrote the specifications.
+
+- Built (`7a1ecc0`): `system/package-manager` (library: package host, `package.*` namespaces,
+  node formats, preparation, installation) and `system/package-cli` (`hlab-package candidate`
+  and `install`); `system/build-cli/package.sexp` declares the `hlab-build` package;
+  `hlab-build artifacts` reports resolved artifacts with their requirements for a consumer
+  project (`system/build-cli/docs/cli.md`); the store's ABI version 5 reads one level of a
+  tree, and its OCaml binding lives in `foundation/content-addressed-store/ocaml` with its own
+  test target.
+- Ran by the orchestrator on `shosai` (x86-64 Linux, NixOS): `bootstrap/tests/handoff-replay.sh
+  WORK` from the tree of `7a1ecc0` exited 0 with 20 `PASS` lines. At `245bee4`, an ancestor,
+  `build --product build` and `--product package` with the engine of `2e49e7e` exited 0.
+- Ran by the test authors and the second reviewer, not by the orchestrator: the acceptance
+  script of `system/package-cli` exits 0 (53 `PASS` at `6aaae30`), with criteria 1, 2, 3, 5, 6
+  and 9 as they read under Divergences, the installed `hlab-build` evaluating a workspace in a
+  private mount namespace, and a matrix that fails each file system call of an installation in
+  turn (1,656 injections, none leaving a wrong root or an unreported directory). The node
+  codec matches 64 vectors written by an independent encoder from the format document.
+- Reviews: two cross-reviews by a model that wrote neither code nor tests. The first, at
+  `22d1bde`, reproduced six defects, the gravest an installation that published an empty root
+  with exit 0 when a directory could not be read to its end; all are fixed with cases that fail
+  before the fix, and 14 of its 18 deliberate faults that no test caught now fail one. The
+  second, at `bd7b7e2`, reproduced no defect; three faults it planted were not caught and are
+  covered after `7a1ecc0`. The fixes were not reviewed again.
+- Found on the way and fixed with reproducing cases, although older than this milestone: the
+  engine listed directories with a call that hides read errors (120 of 136 injected failures
+  ended in a successful build, one with wrong action keys), and `--out` or `--trace` could be
+  written into the store or the index.
+
 ## Divergences
 
 The frozen text above is unchanged. `PACKAGE-ADR-0001` (`adr` `64050d3`) is proposed, not accepted.
@@ -277,12 +311,24 @@ The frozen text above is unchanged. `PACKAGE-ADR-0001` (`adr` `64050d3`) is prop
   compares their bundles" has no object, since `hlab-package` registers none; `hlab-build` gains
   a report of resolved artifacts with their requirements. `install` runs without the build
   engine, as the scope says.
+- **Two projects, and a store that reads trees**: owner's decisions, 2026-12-23: the package
+  product is a library, `system/package-manager`, and a command line, `system/package-cli`; the
+  store's OCaml binding lives in the store's project (CONTENT-ADDRESSED-STORE-ADR-0004); and the
+  store gains the reading of a tree, ABI version 5, which the scope's list of ABI additions and
+  the evidence of step 1 do not name. The package node no longer carries "layout in its
+  payload" (Contracts to settle): the layout is the tree, and the payload keeps what the tree
+  does not say. Rejected: a node that lists its files, bounded by its 64 KiB payload.
 - **Prerequisite "A PACKAGE ADR, accepted at opening"**: the milestone was opened without it.
   Steps 1 and 2 rest on the frozen scope; nothing of the package manager is written before the
   owner accepts the ADR.
 
 ## Known limitations
 
+- `--revision` of `candidate` is recorded in the candidate node and verified by nothing.
+- The `hlab-package` package is not declared: two relocatable distributions laid out flat
+  collide on the loader and the two shared libraries.
+- Not corrected, read and not reproduced: `plan --emit-actions` is not checked against the
+  store, nor `--index` against `--store`.
 - The relocatable launcher is a shell script that finds its siblings through `$0`
   (`bc096e5:system/build-rules-ocaml/src/ocaml_rules.ml:349-365`): it needs `/bin/sh` and fails
   through a symbolic link.
