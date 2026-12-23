@@ -1,6 +1,7 @@
 //! Adapter for include/hlab-cas.h. Only the store releases the handles it returns.
 #![deny(unsafe_op_in_unsafe_fn)]
 use crate::digest::{Digest, hash};
+use crate::object::{self, Entry, EntryValue, Object};
 use crate::{Error, Kind, Ref, Store, hash_file};
 use std::alloc::{Layout, alloc};
 use std::borrow::Cow;
@@ -16,7 +17,7 @@ type RefBytes = [u8; 42];
 
 #[derive(Clone, Copy)]
 #[repr(i32)]
-enum Code { Invalid = 1, Io, Corrupt, Exists, Memory }
+enum Code { Invalid = 1, Io, Corrupt, Exists, Memory, Missing }
 
 pub struct ErrorObject {
     code: Code,
@@ -26,10 +27,26 @@ pub struct ErrorObject {
 static MEMORY: ErrorObject = ErrorObject { code: Code::Memory, text: Cow::Borrowed(b"store allocation failed") };
 static PANIC: ErrorObject = ErrorObject { code: Code::Io, text: Cow::Borrowed(b"internal store panic") };
 
+/// Byte buffer handed to the caller, released only by hlab_cas_bytes_free.
+pub struct BytesObject(Vec<u8>);
+
+/// The layout of hlab_cas_tree_entry.
+#[repr(C)]
+pub struct TreeEntry {
+    name: *const u8,
+    name_len: usize,
+    reference: *const RefBytes,
+    target: *const u8,
+    target_len: usize,
+    entry_type: u8,
+}
+
 enum Failure {
     Argument,
     UnsupportedConfiguration(&'static str),
     Operation(Error),
+    /// A failure of tree materialization at an entry path, relative to the root of the tree.
+    Located(Error, Vec<u8>),
 }
 
 impl From<Error> for Failure {
@@ -38,13 +55,17 @@ impl From<Error> for Failure {
 
 impl Failure {
     fn code(&self) -> Code {
-        match self {
-            Self::Argument | Self::UnsupportedConfiguration(_) => Code::Invalid,
-            Self::Operation(Error::Corrupt(_)) => Code::Corrupt,
-            Self::Operation(Error::Memory) => Code::Memory,
-            Self::Operation(Error::Io(e)) if e.kind() == ErrorKind::AlreadyExists => Code::Exists,
-            Self::Operation(Error::Io(e)) if e.kind() == ErrorKind::OutOfMemory => Code::Memory,
-            Self::Operation(_) => Code::Io,
+        let error = match self {
+            Self::Argument | Self::UnsupportedConfiguration(_) => return Code::Invalid,
+            Self::Operation(error) | Self::Located(error, _) => error,
+        };
+        match error {
+            Error::Corrupt(_) | Error::ConflictingSizes(_) => Code::Corrupt,
+            Error::Missing(_) => Code::Missing,
+            Error::Memory => Code::Memory,
+            Error::Io(e) if e.kind() == ErrorKind::AlreadyExists => Code::Exists,
+            Error::Io(e) if e.kind() == ErrorKind::OutOfMemory => Code::Memory,
+            _ => Code::Io,
         }
     }
 }
@@ -74,6 +95,22 @@ impl fmt::Write for Message {
     }
 }
 
+impl Message {
+    // The path that needs an object, as the header specifies it: printable ASCII in quotes.
+    fn located(&mut self, context: &str, error: &Error, at: &[u8]) -> fmt::Result {
+        write!(self, "{context}: {error} at \"")?;
+        if at.is_empty() { self.write_str(".")?; }
+        for &byte in at {
+            match byte {
+                b'"' | b'\\' => write!(self, "\\{}", byte as char)?,
+                0x20..=0x7e => self.write_char(byte as char)?,
+                _ => write!(self, "\\x{byte:02x}")?,
+            }
+        }
+        self.write_str("\"")
+    }
+}
+
 fn describe(failure: Failure, context: &str) -> *mut ErrorObject {
     let code = failure.code();
     if matches!(code, Code::Memory) { return ptr::from_ref(&MEMORY).cast_mut(); }
@@ -81,7 +118,8 @@ fn describe(failure: Failure, context: &str) -> *mut ErrorObject {
     let written = match failure {
         Failure::Argument => write!(message, "{context}: invalid argument"),
         Failure::UnsupportedConfiguration(text) => write!(message, "{context}: {text}"),
-        Failure::Operation(e) => write!(message, "{context}: {e}"),
+        Failure::Located(e @ (Error::Missing(_) | Error::Corrupt(_)), at) => message.located(context, &e, &at),
+        Failure::Operation(e) | Failure::Located(e, _) => write!(message, "{context}: {e}"),
     };
     if written.is_ok()
         && let Some(error) = boxed(ErrorObject { code, text: Cow::Owned(message.0) })
@@ -132,8 +170,54 @@ unsafe fn reference(p: *const RefBytes) -> Result<Ref> {
     Ref::decode(bytes).ok_or(Failure::Argument)
 }
 
+fn copy(source: &[u8]) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(source.len()).map_err(|_| Error::Memory)?;
+    bytes.extend_from_slice(source);
+    Ok(bytes)
+}
+
+fn wire(refs: &[Ref]) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(refs.len() * 42).map_err(|_| Error::Memory)?;
+    for r in refs { bytes.extend_from_slice(&r.encode()); }
+    Ok(bytes)
+}
+
+fn buffer(bytes: Vec<u8>) -> Result<Box<BytesObject>> {
+    Ok(boxed(BytesObject(bytes)).ok_or(Error::Memory)?)
+}
+
+// Check only what the canonical encoder cannot see: the type tag and the fields that
+// the type does not use. The encoder rejects the rest.
+unsafe fn tree_entry(entry: &TreeEntry) -> Result<Entry> {
+    let name = copy(unsafe { bytes(entry.name, entry.name_len)? })?;
+    let value = if entry.entry_type == 3 {
+        if !entry.reference.is_null() { return Err(Failure::Argument); }
+        EntryValue::Symlink(copy(unsafe { bytes(entry.target, entry.target_len)? })?)
+    } else {
+        if entry.entry_type > 3 || !entry.target.is_null() || entry.target_len != 0 {
+            return Err(Failure::Argument);
+        }
+        let reference = unsafe { reference(entry.reference)? };
+        if entry.entry_type == 2 {
+            EntryValue::Directory(reference)
+        } else {
+            EntryValue::File { executable: entry.entry_type == 1, reference }
+        }
+    };
+    Ok(Entry { name, value })
+}
+
+// Publish a structured object that came from the caller. An object that the canonical
+// format refuses is the caller's argument; anything later is the instance's answer.
+fn publish(store: &Store, object: &Object) -> Result<Ref> {
+    let canonical = object::encode(object).ok_or(Failure::Argument)?;
+    Ok(store.put_bytes(object.kind(), &canonical)?)
+}
+
 #[unsafe(no_mangle)]
-pub extern "C" fn hlab_cas_abi_version() -> u32 { 3 }
+pub extern "C" fn hlab_cas_abi_version() -> u32 { 4 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn hlab_cas_error_code(error: *const ErrorObject) -> i32 {
@@ -255,6 +339,113 @@ pub unsafe extern "C" fn hlab_cas_materialize_blob(
         if r.kind != Kind::Blob || executable > 1 { return Err(Failure::Argument); }
         let mode = if executable == 1 { 0o755 } else { 0o644 };
         Ok(store.materialize_blob(r, path(dest, dest_len)?, mode)?)
+    }) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hlab_cas_bytes_data(bytes: *const BytesObject, data: *mut *const u8, len: *mut usize) {
+    let content = unsafe { bytes.as_ref() }.map_or(b"".as_slice(), |b| b.0.as_slice());
+    if !data.is_null() { unsafe { data.write(content.as_ptr()) }; }
+    if !len.is_null() { unsafe { len.write(content.len()) }; }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hlab_cas_bytes_free(bytes: *mut BytesObject) {
+    if !bytes.is_null() { drop(unsafe { Box::from_raw(bytes) }); }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hlab_cas_put_tree(
+    store: *mut Store, entries: *const TreeEntry, count: usize, out: *mut RefBytes,
+    error: *mut *mut ErrorObject,
+) -> i32 {
+    unsafe { call(error, "put tree", || {
+        let store = store.as_ref().ok_or(Failure::Argument)?;
+        output(out)?;
+        // Refuse the count before reading or reserving anything for it.
+        if count > object::MAX_ENTRIES || (count != 0 && (entries.is_null() || !entries.is_aligned())) {
+            return Err(Failure::Argument);
+        }
+        let described = if count == 0 { &[] } else { slice::from_raw_parts(entries, count) };
+        let mut tree = Vec::new();
+        tree.try_reserve_exact(count).map_err(|_| Error::Memory)?;
+        for entry in described { tree.push(tree_entry(entry)?); }
+        // The encoder requires strictly increasing names: after the sort, only a duplicate fails.
+        tree.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+        let r = publish(store, &Object::Tree(tree))?;
+        out.write(r.encode());
+        Ok(())
+    }) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hlab_cas_put_node(
+    store: *mut Store, refs: *const u8, count: usize, payload: *const u8, payload_len: usize,
+    out: *mut RefBytes, error: *mut *mut ErrorObject,
+) -> i32 {
+    unsafe { call(error, "put node", || {
+        let store = store.as_ref().ok_or(Failure::Argument)?;
+        output(out)?;
+        // Refuse the sizes before reading or reserving anything for them.
+        if count > object::MAX_REFS || payload_len > object::MAX_PAYLOAD { return Err(Failure::Argument); }
+        let mut decoded = Vec::new();
+        decoded.try_reserve_exact(count).map_err(|_| Error::Memory)?;
+        for raw in bytes(refs, count * 42)?.chunks_exact(42) {
+            decoded.push(Ref::decode(raw).ok_or(Failure::Argument)?);
+        }
+        let payload = copy(bytes(payload, payload_len)?)?;
+        let r = publish(store, &Object::Node { refs: decoded, payload })?;
+        out.write(r.encode());
+        Ok(())
+    }) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hlab_cas_read_node(
+    store: *mut Store, r: *const RefBytes, out_refs: *mut *mut BytesObject,
+    out_payload: *mut *mut BytesObject, error: *mut *mut ErrorObject,
+) -> i32 {
+    unsafe { call(error, "read node", || {
+        let store = store.as_ref().ok_or(Failure::Argument)?;
+        output(out_refs)?;
+        output(out_payload)?;
+        let r = reference(r)?;
+        if r.kind != Kind::Node { return Err(Failure::Argument); }
+        let Object::Node { refs, payload } = store.structured(r)? else { return Err(Error::Corrupt(r).into()); };
+        // Own both buffers before publishing either: a failure here releases what exists.
+        let refs = buffer(wire(&refs)?)?;
+        let payload = buffer(payload)?;
+        out_refs.write(Box::into_raw(refs));
+        out_payload.write(Box::into_raw(payload));
+        Ok(())
+    }) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hlab_cas_closure(
+    store: *mut Store, root: *const RefBytes, out_refs: *mut *mut BytesObject,
+    error: *mut *mut ErrorObject,
+) -> i32 {
+    unsafe { call(error, "closure", || {
+        let store = store.as_ref().ok_or(Failure::Argument)?;
+        output(out_refs)?;
+        let refs = buffer(wire(&store.closure(reference(root)?)?)?)?;
+        out_refs.write(Box::into_raw(refs));
+        Ok(())
+    }) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hlab_cas_materialize_tree(
+    store: *mut Store, r: *const RefBytes, dest: *const u8, dest_len: usize,
+    writable: u8, error: *mut *mut ErrorObject,
+) -> i32 {
+    unsafe { call(error, "materialize tree", || {
+        let store = store.as_ref().ok_or(Failure::Argument)?;
+        let r = reference(r)?;
+        if r.kind != Kind::Tree || writable > 1 { return Err(Failure::Argument); }
+        store.materialize_located(r, path(dest, dest_len)?, writable == 1)
+            .map_err(|(error, at)| Failure::Located(error, at))
     }) }
 }
 

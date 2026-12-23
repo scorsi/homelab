@@ -89,8 +89,8 @@ impl fmt::Display for Ref {
 }
 
 pub const MAX_ENTRIES: usize = 1 << 20;
-const MAX_REFS: usize = 1 << 16;
-const MAX_PAYLOAD: usize = 1 << 16;
+pub const MAX_REFS: usize = 1 << 16;
+pub const MAX_PAYLOAD: usize = 1 << 16;
 
 pub fn max_size(kind: Kind) -> u64 {
     match kind {
