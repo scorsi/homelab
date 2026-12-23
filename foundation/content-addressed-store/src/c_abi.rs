@@ -30,6 +30,15 @@ static PANIC: ErrorObject = ErrorObject { code: Code::Io, text: Cow::Borrowed(b"
 /// Byte buffer handed to the caller, released only by hlab_cas_bytes_free.
 pub struct BytesObject(Vec<u8>);
 
+/// Tree handed to the caller, released only by hlab_cas_tree_free. `entries` is the array that
+/// the caller reads: its pointers lead to the heap buffers of the other two fields, which stay in
+/// place when this object moves and are never modified.
+pub struct TreeObject {
+    entries: Vec<TreeEntry>,
+    _refs: Vec<RefBytes>,
+    _tree: Vec<Entry>,
+}
+
 /// The layout of hlab_cas_tree_entry.
 #[repr(C)]
 pub struct TreeEntry {
@@ -188,6 +197,36 @@ fn buffer(bytes: Vec<u8>) -> Result<Box<BytesObject>> {
     Ok(boxed(BytesObject(bytes)).ok_or(Error::Memory)?)
 }
 
+// Describe a verified tree in the structure of the header, in its stored order.
+fn described_tree(tree: Vec<Entry>) -> Result<Box<TreeObject>> {
+    let mut refs = Vec::new();
+    refs.try_reserve_exact(tree.len()).map_err(|_| Error::Memory)?;
+    refs.extend(tree.iter().filter_map(|entry| match entry.value {
+        EntryValue::File { reference, .. } | EntryValue::Directory(reference) => Some(reference.encode()),
+        EntryValue::Symlink(_) => None,
+    }));
+    let mut entries = Vec::new();
+    entries.try_reserve_exact(tree.len()).map_err(|_| Error::Memory)?;
+    // Every entry but a symbolic link takes the next reference.
+    let mut stored = refs.iter();
+    for entry in &tree {
+        let (entry_type, target) = match &entry.value {
+            EntryValue::File { executable, .. } => (u8::from(*executable), None),
+            EntryValue::Directory(_) => (2, None),
+            EntryValue::Symlink(target) => (3, Some(target)),
+        };
+        entries.push(TreeEntry {
+            name: entry.name.as_ptr(),
+            name_len: entry.name.len(),
+            reference: if target.is_some() { None } else { stored.next() }.map_or(ptr::null(), ptr::from_ref),
+            target: target.map_or(ptr::null(), |t| t.as_ptr()),
+            target_len: target.map_or(0, Vec::len),
+            entry_type,
+        });
+    }
+    Ok(boxed(TreeObject { entries, _refs: refs, _tree: tree }).ok_or(Error::Memory)?)
+}
+
 // What one entry describes, borrowed from the caller.
 enum Described<'a> {
     File { executable: bool, reference: Ref },
@@ -237,7 +276,7 @@ fn publish(store: &Store, object: &Object) -> Result<Ref> {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn hlab_cas_abi_version() -> u32 { 4 }
+pub extern "C" fn hlab_cas_abi_version() -> u32 { 5 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn hlab_cas_error_code(error: *const ErrorObject) -> i32 {
@@ -377,6 +416,21 @@ pub unsafe extern "C" fn hlab_cas_bytes_free(bytes: *mut BytesObject) {
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn hlab_cas_tree_entries(
+    tree: *const TreeObject, entries: *mut *const TreeEntry, count: *mut usize,
+) {
+    // A slice pointer is never null and always aligned: so is the one of a NULL or an empty tree.
+    let content = unsafe { tree.as_ref() }.map_or([].as_slice(), |t| t.entries.as_slice());
+    if !entries.is_null() { unsafe { entries.write(content.as_ptr()) }; }
+    if !count.is_null() { unsafe { count.write(content.len()) }; }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hlab_cas_tree_free(tree: *mut TreeObject) {
+    if !tree.is_null() { drop(unsafe { Box::from_raw(tree) }); }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn hlab_cas_put_tree(
     store: *mut Store, entries: *const TreeEntry, count: usize, out: *mut RefBytes,
     error: *mut *mut ErrorObject,
@@ -445,6 +499,23 @@ pub unsafe extern "C" fn hlab_cas_read_node(
         let payload = buffer(payload)?;
         out_refs.write(Box::into_raw(refs));
         out_payload.write(Box::into_raw(payload));
+        Ok(())
+    }) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hlab_cas_read_tree(
+    store: *mut Store, r: *const RefBytes, out_tree: *mut *mut TreeObject,
+    error: *mut *mut ErrorObject,
+) -> i32 {
+    unsafe { call(error, "read tree", || {
+        let store = store.as_ref().ok_or(Failure::Argument)?;
+        output(out_tree)?;
+        let r = reference(r)?;
+        if r.kind != Kind::Tree { return Err(Failure::Argument); }
+        // The stored bytes are verified whole before any of them is decoded.
+        let Object::Tree(tree) = store.structured(r)? else { return Err(Error::Corrupt(r).into()); };
+        out_tree.write(Box::into_raw(described_tree(tree)?));
         Ok(())
     }) }
 }
