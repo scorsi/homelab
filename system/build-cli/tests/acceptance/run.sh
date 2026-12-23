@@ -1024,15 +1024,18 @@ case_failure() {
 }
 
 # ---------------------------------------------------------------- criterion 5
+mutating_launcher() { # FILE LINE: append LINE during the first execution
+    marker_word=$(shell_quote "$c/mutated")
+    printf '#!/bin/sh\necho launch >> %s\nif [ ! -e %s ]; then : > %s; printf "%%s\\n" %s >> %s; fi\nexec %s "$@"\n' \
+        "$launches_word" "$marker_word" "$marker_word" "$(shell_quote "$2")" "$(shell_quote "$1")" \
+        "$toolchain" > "$c/launcher-mutate"
+    chmod 755 "$c/launcher-mutate"
+    config "$c/config" "$c/launcher-mutate"
+}
+
 case_live() {
     start live producer
-    marker=$root/live-mutated
-    marker_word=$(shell_quote "$marker")
-    printf '#!/bin/sh\necho launch >> %s\nif [ ! -e %s ]; then : > %s; printf "// changed\\n" >> %s; fi\nexec %s "$@"\n' \
-        "$launches_word" "$marker_word" "$marker_word" "$(shell_quote "$c/ws/foundation/chain/main.rs")" \
-        "$toolchain" > "$root/launcher-mutate"
-    chmod 755 "$root/launcher-mutate"
-    config "$c/config" "$root/launcher-mutate"
+    mutating_launcher "$c/ws/foundation/chain/main.rs" '// changed'
     build b1 chain:app chain:other
     check 'change during execution: failure' status b1 1
     check 'change during execution: inputs-changed' error b1 inputs-changed
@@ -2968,6 +2971,37 @@ EOF
         "error evaluation-invalid $package/build.sexp:10:32: private-export: :export must be :product or :public"
 }
 
+case_common_watch() {
+    start common-watch producer
+    external=$c/external/system/conventions
+    mkdir -p "$external/modules"
+    printf '(ns build {:project "conventions" :product "conventions"})\n' > "$external/build.sexp"
+    module=$external/modules/options.sexp
+    printf '(ns conventions.options {:export :public})\n(def flags [])\n' > "$module"
+    manifest=$c/ws/foundation/chain/build.sexp
+    sed -i -e '/\[build\.rust /s/))$/\n            [conventions.options :as options]))/' \
+        -e '/^(deftarget other$/,$s/:flags \[\]/:flags options\/flags/' "$manifest"
+    mutating_launcher "$module" '; changed by the compiler launcher'
+    printf 'namespace-project %s\n' "$external" >> "$c/config"
+
+    engine before plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --emit-actions "$c/before.actions" chain:other
+    check 'external library: plan succeeds' status before 0
+    planned=$(key before action chain:other)
+    check 'external library: action key known before the change' test -n "$planned"
+    build changed chain:other
+    check 'external library was edited during the action' grep -qxF '; changed by the compiler launcher' "$module"
+    check 'external library edit: build fails' status changed 1
+    check 'external library edit: inputs-changed' error changed inputs-changed
+    check 'external library edit: provisional result rejected under the planned key' \
+        test "$(key changed rejected chain:other)" = "$planned"
+    check 'external library edit: nothing indexed' no_index_entries
+    check 'external library edit: nothing restored' noout changed
+    build stable chain:other
+    check 'external library stable after the edit: retry succeeds' status stable 0
+    check 'comment-only edit: retry executes under the original key' line stable "executed chain:other compile $planned"
+}
+
 case_common_language() {
     case_common_config
     case_common_imports
@@ -2975,6 +3009,7 @@ case_common_language() {
     case_common_catalog
     case_common_native
     case_common_targets
+    case_common_watch
 }
 
 all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains summarize common-language'
