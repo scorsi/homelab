@@ -46,41 +46,12 @@ let of_graph (graph : Graph.graph) =
   let values map = List.map snd (Map.bindings map) in
   {projects = List.map project (values graph.projects); targets = List.map target (values graph.nodes)}
 
-let check_projects projects =
-  List.iter (fun (project : project) ->
-      require (Lexical.name project.name && Lexical.name project.product &&
-               List.for_all Lexical.name project.targets) "invalid project, product or target name";
-      ignore (sorted Fun.id project.targets)) projects;
-  ignore (sorted (fun (project : project) -> project.name) projects)
-
-let check summary =
-  check_projects summary.projects;
-  let known = Set.of_list (List.map fst (labels summary.projects)) in
-  let targets = sorted (fun target -> target.label) summary.targets in
-  require (List.equal String.equal (List.map (fun target -> target.label) targets) (Set.elements known))
-    "targets differ from those of the projects";
-  List.iter (fun target ->
-      let require test message = require test (target.label ^ ": " ^ message) in
-      require (Rule.valid_implementation target.implementation) "invalid implementation identity";
-      require (Lexical.name target.rule) "invalid rule name";
-      List.iter (fun (name, value) ->
-          require (Lexical.name name) "invalid field name";
-          match value with
-          | Declaration.Scalar (Pattern _) -> require false "glob outside a list"
-          | Scalar _ | Items _ -> ()) (sorted fst target.fields);
-      require (List.for_all (fun label -> Set.mem label known) target.dependencies) "unknown dependency";
-      require (Set.cardinal (Set.of_list target.dependencies) = List.length target.dependencies)
-        "duplicate dependency";
-      require (List.for_all (fun (path, _, _) -> relative path) (sorted (fun (path, _, _) -> path) target.inputs))
-        "invalid input path") targets
-
 let declared = function
   | Ok value -> value
   | Error (error : Declaration.error) -> raise (Invalid error.message)
 
-let encode summary =
+let write summary =
   let open Write in
-  check summary;
   let b = Buffer.create 65536 in
   bytes b magic;
   u8 b version;
@@ -97,27 +68,62 @@ let encode summary =
       list b write_file target.inputs) summary.targets;
   Buffer.contents b
 
-let read_project r : project =
-  let name = Read.str r in
-  let product = Read.str r in
-  let targets = Read.list r Read.str in
-  {name; product; targets}
+(* Every element is checked as soon as it is read, its name and its order before what follows them:
+   the first invalid one ends the reading, whatever the lengths of the lists. *)
 
-let read_target (r : Read.t) =
-  let open Read in
-  let label = str r in
-  let implementation = str r in
-  let rule = str r in
-  let fields, pos = declared (Declaration.decode_fields r.data r.pos) in
-  r.pos <- pos;
-  let dependencies = list r str in
-  let inputs = list r (fun r ->
-      let path = str r in
-      let executable = u8 r in
-      require (executable <= 1) "invalid executable flag";
-      match Cas_ref.blob_of_wire (bytes r Cas_ref.wire_size) with
-      | Some reference -> path, executable = 1, reference
-      | None -> raise (Invalid "invalid blob reference")) in
+let read_project ascend r : project =
+  let name r =
+    let name = Read.str r in
+    require (Lexical.name name) "invalid project, product or target name";
+    name in
+  let project = name r in
+  ascend project;
+  let product = name r in
+  let ascend = Read.ascending () in
+  let targets = Read.list r (fun r -> let target = name r in ascend target; target) in
+  {name = project; product; targets}
+
+let read_field require ascend (r : Read.t) =
+  let name = Read.str r in
+  require (Lexical.name name) "invalid field name";
+  ascend name;
+  let value = declared (Declaration.decode_value ~bytes:(Read.bytes r)
+                          ~remaining:(fun () -> Read.remaining r)) in
+  (match value with
+   | Declaration.Scalar (Pattern _) -> require false "glob outside a list"
+   | Scalar _ | Items _ -> ());
+  name, value
+
+let read_input require ascend r : Action.file =
+  let path = Read.str r in
+  require (relative path) "invalid input path";
+  ascend path;
+  let executable = Read.u8 r in
+  require (executable <= 1) "invalid executable flag";
+  match Cas_ref.blob_of_wire (Read.bytes r Cas_ref.wire_size) with
+  | Some reference -> path, executable = 1, reference
+  | None -> raise (Invalid "invalid blob reference")
+
+(* [expected] has the labels of the projects whose entries were not read yet. *)
+let read_target ~known expected r =
+  let label = Read.str r in
+  (match !expected with
+   | next :: rest when String.equal next label -> expected := rest
+   | _ -> raise (Invalid "targets differ from those of the projects"));
+  let require test message = require test (label ^ ": " ^ message) in
+  let implementation = Read.str r in
+  require (Rule.valid_implementation implementation) "invalid implementation identity";
+  let rule = Read.str r in
+  require (Lexical.name rule) "invalid rule name";
+  let fields = Read.list r (read_field require (Read.ascending ())) in
+  let seen = ref Set.empty in
+  let dependencies = Read.list r (fun r ->
+      let dependency = Read.str r in
+      require (Set.mem dependency known) "unknown dependency";
+      require (not (Set.mem dependency !seen)) "duplicate dependency";
+      seen := Set.add dependency !seen;
+      dependency) in
+  let inputs = Read.list r (read_input require (Read.ascending ())) in
   {label; implementation; rule; fields; dependencies; inputs}
 
 let decode data =
@@ -126,18 +132,24 @@ let decode data =
     require (String.starts_with ~prefix:magic data) "not a graph summary";
     ignore (Read.bytes r (String.length magic));
     let written = Read.u8 r in
-    let projects = Read.list r read_project in
-    if written <> version then begin
-      check_projects projects;
-      Ok (Foreign {version = written; projects})
-    end else begin
-      let targets = Read.list r read_target in
+    let projects = Read.list r (read_project (Read.ascending ())) in
+    if written <> version then Ok (Foreign {version = written; projects})
+    else begin
+      let labels = List.map fst (labels projects) in
+      let expected = ref labels in
+      let targets = Read.list r (read_target ~known:(Set.of_list labels) expected) in
+      require (!expected = []) "targets differ from those of the projects";
       Read.finish r;
-      let summary = {projects; targets} in
-      check summary;
-      Ok (Current summary)
+      Ok (Current {projects; targets})
     end
   with Invalid message -> Error message
+
+(* The reader has the only checks of a summary: one that it refuses is not written. *)
+let encode summary =
+  let bytes = write summary in
+  match decode bytes with
+  | Ok _ -> bytes
+  | Error message -> raise (Invalid message)
 
 type comparison = { formats : (int * int) option; affected : Set.t }
 

@@ -21,6 +21,14 @@ module Read = struct
     let n = u32 r in
     require (n <= remaining r) "truncated list";
     List.init n (fun _ -> read r)
+  (* Checks each key against the one before it: a list is refused at its first unordered or
+     repeated element, not once it is built. *)
+  let ascending () =
+    let previous = ref None in
+    fun key ->
+      require (match !previous with Some before -> String.compare before key < 0 | None -> true)
+        "unordered or duplicate fields";
+      previous := Some key
   let header r kind =
     require (bytes r 6 = "HBLD" ^ String.make 1 (Char.chr kind) ^ "\001") "wrong header"
   let finish r = require (remaining r = 0) "trailing bytes"

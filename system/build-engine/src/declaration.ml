@@ -262,18 +262,21 @@ let raw_value (Binding (f, value)) = match f.sort with
   | Texts _ -> Items (List.map (fun s -> Str s) value)
 
 module Wire = struct
-  type reader = { data : string; mutable pos : int }
-  let read data = {data; pos = 0}
-  let remaining r = String.length r.data - r.pos
-  let take r n =
-    if n < 0 || n > remaining r then reject Malformed_wire "truncated field";
-    let pos = r.pos in
-    r.pos <- pos + n;
-    pos
+  (* The next bytes of the input, taken from it, and how many it still has. *)
+  type reader = { bytes : int -> string; remaining : unit -> int }
+  let read data =
+    let pos = ref 0 in
+    let remaining () = String.length data - !pos in
+    let bytes n =
+      if n < 0 || n > remaining () then reject Malformed_wire "truncated field";
+      let taken = String.sub data !pos n in
+      pos := !pos + n;
+      taken in
+    {bytes; remaining}
 
-  let bytes r n = let pos = take r n in String.sub r.data pos n
-  let u8 r = let pos = take r 1 in String.get_uint8 r.data pos
-  let u32 r = let pos = take r 4 in Int32.to_int (String.get_int32_le r.data pos) land 0xffffffff
+  let bytes r n = r.bytes n
+  let u8 r = String.get_uint8 (bytes r 1) 0
+  let u32 r = Int32.to_int (String.get_int32_le (bytes r 4) 0) land 0xffffffff
   let sized r = bytes r (u32 r)
   let str r =
     let s = sized r in
@@ -281,13 +284,13 @@ module Wire = struct
     s
   let list r read =
     let n = u32 r in
-    if n > remaining r then reject Malformed_wire "truncated list";
+    if n > r.remaining () then reject Malformed_wire "truncated list";
     List.init n (fun _ -> read r)
   let header kind = "HBLD" ^ String.make 1 (Char.chr kind) ^ "\004"
   let start r kind =
     if bytes r 6 <> header kind then reject Malformed_wire "wrong header"
   let finish r =
-    if remaining r <> 0 then reject Malformed_wire "trailing bytes"
+    if r.remaining () <> 0 then reject Malformed_wire "trailing bytes"
 
   let put_u8 b = Buffer.add_uint8 b
   let put_u32 b n =
@@ -337,10 +340,7 @@ let encode_fields fields = checked (fun () ->
     Wire.put_fields b fields;
     Buffer.contents b)
 
-let decode_fields data pos = checked (fun () ->
-    let r = {Wire.data; pos} in
-    let fields = Wire.fields r in
-    fields, r.pos)
+let decode_value ~bytes ~remaining = checked (fun () -> Wire.raw {bytes; remaining})
 
 let read_target registry r =
   let open Wire in

@@ -90,9 +90,11 @@ val unnamed_fields : unnamed -> (string * raw) list
 (** The [list<field>] of a declaration set, in the order given. Refuses [Other]
     and invalid UTF-8, in a name as in a value. *)
 val encode_fields : (string * raw) list -> (string, error) result
-(** Read such a list at a position without a schema: check the layout and the
-    tags, not the order or the values. Also return the position after it. *)
-val decode_fields : string -> int -> ((string * raw) list * int, error) result
+(** Read the value of one field, what follows its name in such a list, without a
+    schema: check the layout, the tags and the UTF-8, not the order or the
+    texts. [bytes n] takes the next [n] bytes of the input and may raise;
+    [remaining ()] is how many it still has, at most. *)
+val decode_value : bytes:(int -> string) -> remaining:(unit -> int) -> (raw, error) result
 
 val project :
   tick:(unit -> unit) -> name:string -> product:string -> exports:(string * visibility) list ->

@@ -42,7 +42,8 @@ val of_graph : Graph.graph -> t
     would refuse. *)
 val encode : t -> string
 
-(** Check the layout, not the schemas of the rules. *)
+(** Check the layout, not the schemas of the rules. The first invalid element in
+    the order of the bytes ends the reading. *)
 val decode : string -> (decoded, string) result
 
 type comparison = {
