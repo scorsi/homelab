@@ -20,7 +20,8 @@ bits yields a different tree id. Existing instances keep their valid, unchanged 
 no migration is provided.
 
 - [`docs/canonical.md`](docs/canonical.md): identity, wire bytes and known-answer vectors.
-- [`docs/store.md`](docs/store.md): publication, recovery and local storage layout.
+- [`docs/store.md`](docs/store.md): publication, recovery, local storage layout and what the C ABI
+  guarantees.
 - [`include/hlab-cas.h`](include/hlab-cas.h): the C ABI for non-Rust consumers.
 - [`tests/`](tests/): canonical vectors, Rust unit and process tests, a C caller, source replay,
   and `cas-test-tool`, the executable that drives the library for those tests. It is never
@@ -79,11 +80,18 @@ GLIBC_RUNTIME_DIR=$run/glibc-runtime
 also supplies libc. For `ocamlopt`, pass the archive and these libraries to its pinned
 Zig C driver in that order. The library spawns no processes.
 
-Use the matching release function for every handle. The archive uses
+Use the matching release function for every handle, error object and byte buffer. The archive uses
 `panic=unwind`; the fallible entry points catch panics and report an I/O error on an
 unexpected internal panic. ABI version 3 adds `hlab_cas_store_create`: pass the absolute
 path and all three values (`1`, `b3`, `none`) explicitly. The parent must exist and the
 instance path must not exist. `hlab_cas_store_open` only opens an existing instance.
+
+ABI version 4 adds `hlab_cas_put_tree`, `hlab_cas_put_node`, `hlab_cas_read_node`,
+`hlab_cas_closure` and `hlab_cas_materialize_tree`, with byte buffers that the store allocates
+and the caller releases with `hlab_cas_bytes_free`. It also adds `HLAB_CAS_ERR_MISSING` for an
+absent object: `hlab_cas_materialize_blob` returns it where version 3 returned
+`HLAB_CAS_ERR_IO`. [`docs/store.md`](docs/store.md#c-abi-version-4) states what each operation
+guarantees, including the order of a closure and the shape of the materialization errors.
 
 `hlab_cas_blake3` writes a complete BLAKE3-256 digest on success
 and leaves the digest buffer unchanged on error. NULL input is allowed only with

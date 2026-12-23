@@ -120,10 +120,170 @@ absent final name: the object was already corrupt, and the original evidence
   even if it quarantined all bad copies. A run finding only temporary leftovers
   lists `temporary: tmp/<name>` and returns `Error::Temporary`. See [`src/verify.rs`](../src/verify.rs).
 
-The [C ABI](../include/hlab-cas.h) exposes the subset used by non-Rust consumers.
+The [C ABI](#c-abi-version-4) exposes the subset used by non-Rust consumers.
 The library uses Linux, glibc and procfs for reopening pinned inodes, but no
 service. Rust unit tests fail one write, file sync, hard link or directory sync
 at a time in blob, tree and node publication and in deduplication and repair.
 They reopen, verify and retry each publication. The process tests exercise
 competing writers and repairers, and reopen instances after `SIGKILL`. Neither
 test simulates power loss.
+
+## C ABI, version 4
+
+[`include/hlab-cas.h`](../include/hlab-cas.h) is the contract with non-Rust consumers
+(CONTENT-ADDRESSED-STORE-ADR-0003); where this section and the header differ, the header is right.
+The ABI exposes the operations those consumers need, not the Rust API: there is no import, no
+tree read, no streamed read and no instance verification.
+
+Version 4 keeps every version 3 function and its signature, and adds:
+
+| Function | Operation |
+|---|---|
+| `hlab_cas_put_tree` | Publish a tree from an array of entry descriptions |
+| `hlab_cas_put_node` | Publish a node from its references and its payload |
+| `hlab_cas_read_node` | Read a verified node as two byte buffers: references, payload |
+| `hlab_cas_closure` | List what a reference reaches through trees and nodes |
+| `hlab_cas_materialize_tree` | Write a verified tree to a new directory |
+| `hlab_cas_bytes_data`, `hlab_cas_bytes_free` | Read and release a byte buffer that the store returned |
+
+A consumer compares `hlab_cas_abi_version()` with `HLAB_CAS_ABI_VERSION` before any other call.
+
+### Errors and ownership
+
+| Code | Value | Meaning |
+|---|---|---|
+| `HLAB_CAS_ERR_INVALID` | 1 | A rejected argument, or an unsupported creation configuration |
+| `HLAB_CAS_ERR_IO` | 2 | A filesystem failure, an incomplete or unsupported instance, an unsupported file type |
+| `HLAB_CAS_ERR_CORRUPT` | 3 | Detected corruption |
+| `HLAB_CAS_ERR_EXISTS` | 4 | A destination that must be new already exists |
+| `HLAB_CAS_ERR_MEMORY` | 5 | An allocation failure |
+| `HLAB_CAS_ERR_MISSING` | 6 | A requested or referenced object is absent |
+
+- Arguments are checked before the instance is read or written. When a rejected argument and
+  another error apply to the same call, the call returns `HLAB_CAS_ERR_INVALID`.
+- On error a function writes no output except the error object, and leaves nothing else to release.
+- The caller releases an error object with `hlab_cas_error_free`, a byte buffer with
+  `hlab_cas_bytes_free` and a handle with `hlab_cas_store_close`. Each accepts `NULL`.
+- A handle is used by one thread at a time. The store never calls its caller. A panic inside the
+  store is caught at the boundary and returned as `HLAB_CAS_ERR_IO`.
+
+`HLAB_CAS_ERR_MISSING` is new in version 4. An object is absent when its file, or the shard
+directory that would hold it, does not exist. In version 3 only `hlab_cas_materialize_blob` could
+fail on an absent object, and it returned `HLAB_CAS_ERR_IO`; it now returns
+`HLAB_CAS_ERR_MISSING`. `hlab_cas_contains` still reports an absent object through `*out_present`.
+A missing namespace directory (`objects/blob`, `objects/tree` or `objects/node`) is not an absent
+object: it stays `HLAB_CAS_ERR_IO`.
+
+Messages are written for people, except for their end, which names the object. `REF` is a
+reference in its text form, `KIND,SIZE,b3:DIGEST`, for example
+`blob,1,b3:2d3adedff11b61f14c886e35afa036736dcd87a74d27b5c1510225d0f592e213`:
+
+| Code | Function | The message ends with |
+|---|---|---|
+| `HLAB_CAS_ERR_MISSING` | `hlab_cas_materialize_tree` | `missing REF at "PATH"` |
+| `HLAB_CAS_ERR_MISSING` | every other function | `missing REF` |
+| `HLAB_CAS_ERR_CORRUPT` | `hlab_cas_materialize_tree` | `corrupt REF at "PATH"` |
+| `HLAB_CAS_ERR_CORRUPT` | `hlab_cas_closure`, for conflicting sizes | `conflicting sizes for b3:DIGEST` |
+| `HLAB_CAS_ERR_CORRUPT` | every other case | `corrupt REF` |
+
+### Publishing trees and nodes
+
+`hlab_cas_put_tree` takes its entries in any order and sorts them by name, so two callers that
+describe the same directory get the same reference. An entry is a `hlab_cas_tree_entry`: a name,
+a type with the numeric tags of the [canonical format](canonical.md), and either a pointer to a
+42-byte reference (a blob for the two file types, a tree for a directory) or a symlink target.
+The fields that a type does not use must be `NULL` and `0`. `hlab_cas_put_node` takes its
+references as one buffer of `ref_count` × 42 bytes, keeps their order and their repetitions, and
+never interprets the payload.
+
+Both return `HLAB_CAS_ERR_INVALID`, before touching the instance, for anything that the canonical
+format forbids: an invalid or duplicate name, an invalid symlink target, a reference of the wrong
+kind for its entry type, more than 1,048,576 entries, more than 65,536 references or a payload of
+more than 65,536 bytes.
+
+Both apply *present before referenced* (CONTENT-ADDRESSED-STORE-ADR-0002), as publication step 1
+above describes: every directly referenced object is read completely and verified before the new
+object is written. This costs one full read of each referenced object, blobs included. The
+objects are checked in their stored order (name order for a tree, the given order for a node) and
+the first failure is returned: `HLAB_CAS_ERR_MISSING` or `HLAB_CAS_ERR_CORRUPT`, naming that
+object. What a referenced tree or node references in turn was checked when it was published and
+is not checked again.
+
+### Reading a node
+
+`hlab_cas_read_node` returns a node only after its stored bytes match the size and digest of the
+reference and decode as a canonical node. It returns two byte buffers, the references (42 bytes
+each, in stored order) and the payload, and the caller releases both, even when one is empty. It
+reads no referenced object: use the closure to learn whether they are there.
+
+### Closure
+
+`hlab_cas_closure` returns the references of every object that a root reaches through trees and
+nodes, the root first, each object once. Two references are the same object when their 42 bytes
+are equal, so a blob and a tree with the same canonical bytes are two objects. The order is the
+first-seen order of a breadth-first traversal, which is the order of `Store::closure`:
+
+1. The list starts with the root.
+2. The store takes the listed references one by one, from the first.
+3. It reads and verifies each tree or node, then appends the references that object holds and
+   that are not listed yet, in their stored order: for a tree, those of its file and directory
+   entries in name order (a symlink holds none); for a node, its references in order.
+
+For a root node that references a tree `T` and then a blob `X`, where `T` holds the file `a`
+(blob `A`) and the file `b` (blob `X`), the closure is: the node, `T`, `X`, `A`.
+
+Blobs are listed but never opened, and their presence is not checked: the closure of a blob
+reference is that reference alone, whether or not the blob is stored. An absent tree or node is
+`HLAB_CAS_ERR_MISSING` and a corrupt one `HLAB_CAS_ERR_CORRUPT`. A closure that succeeds therefore
+proves that every tree and node is present and valid, and proves nothing about the blobs. A
+consumer that needs their bytes has each one verified when it reads or materializes it, or asks
+`hlab_cas_contains` for each blob of the list.
+
+Two references met during the traversal that give one digest two different sizes cannot both name
+a stored object. Publication never produces them, since it verifies the size of every object it
+references. The closure reports them as `HLAB_CAS_ERR_CORRUPT`.
+
+### Materializing a tree
+
+`hlab_cas_materialize_tree` writes a tree to a destination that must not exist, and takes a
+required `writable` argument. The permission bits are exact; they do not depend on the umask:
+
+| `writable` | Regular file | Executable file | Directory, destination included |
+|---|---|---|---|
+| `0` | `0444` | `0555` | `0555` |
+| `1` | `0644` | `0755` | `0755` |
+
+Nothing else is restored: the canonical format holds no owner, time or other mode bit. A symlink
+is created with its stored target, which the store never resolves or follows. No symlink is
+followed in the destination path either: a symlink among its ancestors is `HLAB_CAS_ERR_IO`.
+
+The root tree is read and verified before the destination is created. Entries are then written
+depth first, in name order. A directory is created only after its tree has been read and verified.
+A file is written under a temporary name in its directory while its blob is hashed, and linked
+under its own name only once the blob is verified. An unverified byte is therefore never visible
+under an entry's name.
+
+The first failure stops the operation, and the store removes nothing: what is already written
+stays at the destination, in directories whose permissions are not final. A caller materializes
+into a staging location, discards it on error, and moves it into place on success. Discarding a
+read-only partial tree requires giving its finished directories their write bit back.
+
+When the failure is an absent or corrupt object, nothing exists at the path that needs it and
+the message ends with the object's reference and that path:
+
+```text
+materialize tree: missing blob,5,b3:<64 hex digits> at "lib/name"
+materialize tree: corrupt tree,48,b3:<64 hex digits> at "lib"
+materialize tree: missing tree,10,b3:<64 hex digits> at "."
+```
+
+The path is relative to the root of the tree: the entry names from the root, joined by `/`. For
+the root tree itself it is `.`, and the destination is not created. Names are bytes, so the path
+is rendered in printable ASCII:
+
+| Byte | Rendered as |
+|---|---|
+| `0x20` to `0x7e`, except the two below | Itself |
+| `"` (`0x22`) | `\"` |
+| `\` (`0x5c`) | `\\` |
+| Any other byte | `\x` and its two lowercase hexadecimal digits, for example `\x0a` or `\xc3` |
