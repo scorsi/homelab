@@ -1012,7 +1012,25 @@ let source_requirements work =
                   assert ((Artifact.spec artifact).requirements =
                           [Beside "sibling"; Capability {name = "posix-shell"; path = "/bin/sh"}])
               | _ -> failwith "expected the two bound source exports")));
-  report "PASS built selected source carries its promised runtime requirements"
+  report "PASS built selected source carries its promised runtime requirements";
+  let no_requirements = {backend with exports = (fun decl ~sources ->
+      List.map (fun (spec : Artifact.spec) -> {spec with requirements = []}) (exports decl ~sources))} in
+  let snapshot backend suffix =
+    let registry, backends = checked (Rule.register [backend; bridge]) in
+    let plan = work / ("runtime-source-plan-" ^ suffix) in
+    Plan.with_inputs registry backends cfg root None ["runtime:reader"]
+      (fun ~check ~remeasure:_ ~labels:_ tools graph nodes ->
+        capture_reports work (fun () ->
+            Plan.write ~check ~scratch_root:scratch_dir cfg tools graph nodes Map.empty plan);
+        let summary = Summary.of_graph graph |> Summary.encode in
+        let bytes = read (plan / "runtime/bridge/bridge.action") in
+        summary, bytes, Action_key.hex (Action.key bytes)) in
+  let summary, bytes, key = snapshot backend "required" in
+  let bare_summary, bare_bytes, bare_key = snapshot no_requirements "bare" in
+  if summary <> bare_summary then failwith "graph summary changed with requirements at the same backend identity";
+  report "PASS graph summary bytes ignore requirements at the same backend identity";
+  assert (bytes = bare_bytes && key = bare_key);
+  report "PASS planned consumer bytes and key ignore its producer's requirements"
 
 let action_requirements work =
   let workspace = work / "runtime-actions" and launcher = work / "runtime-launcher" in
