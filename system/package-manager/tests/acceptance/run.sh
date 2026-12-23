@@ -444,6 +444,28 @@ for bound in leaf staging-path; do
 done
 pass 'the 229-byte leaf is usable, and both excessive staging bounds refuse before writing'
 
+ln -s "$long_refused" "$t/long-link"
+preflight too-long-resolved env -i "$package" install --store "$closure" --candidate "$ref" --root "$t/long-link/root"
+status too-long-resolved 1
+exact_error too-long-resolved "error install $t/long-link/root: File name too long"
+test -z "$(ls -A "$long_refused")"
+pass 'the staging bound applies to the parent once its symbolic links are followed'
+
+# The last blob of the tree is absent, so the files before it are written under
+# a parent whose staging paths exceed the system's bound, and must be removed.
+broken=$t/long-failure-store
+copy_closure "$broken"
+last_ref=blob,$(wc -c < "$installed/libm.so.6"),$("$cas" hash-blob < "$installed/libm.so.6")
+rm -- "$(object "$broken" "$last_ref")"
+long_failed=$(directory_at_length "$t/long-failed" 4053)
+mkdir -p "$long_failed"
+record long-failure env -i "$package" install --store "$broken" --candidate "$ref" --root "$long_failed/root"
+status long-failure 1
+test ! -s "$t/long-failure.out"
+suffix_error long-failure 'error store' "missing $last_ref at \"libm.so.6\" of package $label"
+test -z "$(ls -A "$long_failed")"
+pass 'a failed installation under a long parent removes everything that it wrote'
+
 other_package=$ws/system/build-engine/package.sexp
 cat > "$other_package" <<'EOF'
 (ns package (:require [package.core :refer [defpackage flat]]))
