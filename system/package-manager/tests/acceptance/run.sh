@@ -1,0 +1,402 @@
+#!/bin/sh
+# Usage: run.sh BUILD_ENGINE HLAB_PACKAGE RUN CAS_TEST_TOOL WORK
+# All arguments are absolute. BUILD_ENGINE and HLAB_PACKAGE are restored launchers,
+# each with its four runtime siblings. RUN is the pinned bootstrap toolchain run
+# directory; CAS_TEST_TOOL is the restored store tool. WORK is outside both the
+# checkout and RUN; a new evidence directory is created under it. The isolated
+# evaluation requires Linux user and mount namespaces and the base mount utilities.
+set -eu
+[ "$#" -eq 5 ] || { echo 'usage: run.sh BUILD_ENGINE HLAB_PACKAGE RUN CAS_TEST_TOOL WORK' >&2; exit 2; }
+for arg do case "$arg" in /*) ;; *) echo "absolute path required: $arg" >&2; exit 2;; esac; done
+engine=$(realpath -e -- "$1")
+package=$(realpath -e -- "$2")
+run=$(realpath -e -- "$3")
+cas=$(realpath -e -- "$4")
+here=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
+repo=$(CDPATH= cd -- "$here/../../../.." && pwd -P)
+work=$(realpath -m -- "$5")
+case "$work/" in "$repo/"*|"$run/"*) echo 'WORK must be outside the checkout and RUN' >&2; exit 2;; esac
+for executable in "$engine" "$package" "$cas"; do test -x "$executable"; done
+export LC_ALL=C
+umask 077
+mkdir -p "$work"
+t=$(mktemp -d "$work/package-acceptance.XXXXXXXX")
+printf 'Evidence: %s\n' "$t"
+
+die() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
+pass() { printf 'PASS %s\n' "$*"; }
+record() (
+    tag=$1; shift
+    status=0
+    "$@" > "$t/$tag.out" 2> "$t/$tag.err" < /dev/null || status=$?
+    printf '%s\n' "$status" > "$t/$tag.status"
+)
+status() {
+    [ "$(cat "$t/$1.status")" = "$2" ] || { cat "$t/$1.out" "$t/$1.err" >&2; die "$1: expected status $2"; }
+}
+exact_error() {
+    printf '%s\n' "$2" > "$t/$1.expected-error"
+    diff -u "$t/$1.expected-error" "$t/$1.err" || die "$1: diagnostic differs"
+}
+suffix_error() {
+    [ "$(wc -l < "$t/$1.err")" -eq 1 ] || die "$1: expected one diagnostic"
+    case "$(cat "$t/$1.err")" in "$2 "*"$3") ;; *) cat "$t/$1.err" >&2; die "$1: expected $2 and suffix $3";; esac
+}
+no_work() { test -z "$(ls -A "$t/private")" || die "left a candidate work directory"; }
+no_actions() {
+    ! grep -Eq '^(request|result) ' "$t/$1.trace" || die "$1: trace has execution"
+    ! grep -Eq '^(executed|failed|skipped|rejected) ' "$t/$1.out" || die "$1: reported execution"
+}
+object() {
+    kind=${2%%,*}; id=${2##*,}; hex=${id#b3:}
+    printf '%s/objects/%s/%.2s/%s\n' "$1" "$kind" "$hex" "$id"
+}
+create_store() { "$cas" create "$1" 1 b3 none; }
+object_list() (cd "$1/objects" && find . -type f -print | sort)
+
+ws=$t/workspace
+store=$t/building-store
+index=$t/index
+scratch=$t/scratch
+platform=x86_64-unknown-linux-gnu
+label=build-cli:hlab-build
+mkdir "$ws" "$t/private" "$t/scratch"
+git -C "$repo" archive --format=tar HEAD > "$t/checkout.tar"
+tar -xf "$t/checkout.tar" -C "$ws"
+create_store "$store"
+cat > "$t/build-config" <<EOF
+build-engine-config 3
+eval-time-limit-ms 60000
+eval-memory-limit-bytes 1073741824
+eval-depth-limit 10000
+language-library foundation/sexp-lang
+toolchain-root c $run
+toolchain-root ocaml $run
+toolchain-root rust $run
+environment PATH $PATH
+environment LC_ALL C
+EOF
+cat > "$t/package-config" <<'EOF'
+package-manager-config 1
+eval-time-limit-ms 60000
+eval-memory-limit-bytes 1073741824
+eval-depth-limit 10000
+language-library foundation/sexp-lang
+EOF
+
+candidate() {
+    candidate_tag=$1 config=$2; shift 2
+    : > "$t/$candidate_tag.trace"
+    record "$candidate_tag" env -i "$package" candidate --config "$config" --workspace "$ws" \
+        --revision r1 --platform "$platform" --hlab-build "$engine" --build-config "$t/build-config" \
+        --store "$store" --index "$index" --scratch "$scratch" --trace "$t/$candidate_tag.trace" \
+        --work "$t/private" "$@"
+    no_work
+}
+build() {
+    build_tag=$1; shift
+    : > "$t/$build_tag.trace"
+    record "$build_tag" env -i "$engine" build --config "$t/build-config" --workspace "$ws" \
+        --store "$store" --index "$index" --scratch "$scratch" --trace "$t/$build_tag.trace" \
+        --out "$t/$build_tag.restored" "$@"
+    status "$build_tag" 0
+}
+candidate_ref() { awk '$1 == "candidate" && NF == 2 {print $2}' "$t/$1.out"; }
+
+candidate first "$t/package-config" "$label"
+status first 0
+grep -q '^request ' "$t/first.trace" || die 'cold candidate did not build anything'
+ref=$(candidate_ref first)
+pkgref=$(awk '$1 == "package" && $2 == "build-cli:hlab-build" && NF == 3 {print $3}' "$t/first.out")
+printf 'package %s %s\ncandidate %s\n' "$label" "$pkgref" "$ref" > "$t/first.expected"
+tail -n 2 "$t/first.out" | diff -u "$t/first.expected" -
+test "$(grep -Ec '^(package|candidate) ' "$t/first.out")" -eq 2
+"$cas" closure "$store" "$ref" > "$t/closure"
+test "$(wc -l < "$t/closure")" -eq 8 || die 'closure is not exactly two nodes, one tree and five blobs'
+test "$(sed -n '1p' "$t/closure")" = "$ref"
+test "$(sed -n '2p' "$t/closure")" = "$pkgref"
+tree=$(sed -n '3p' "$t/closure")
+case "$tree" in tree,*,b3:*) ;; *) die "not a tree reference: $tree";; esac
+build warm-build "$label"
+no_actions warm-build
+distribution="$t/warm-build.restored/build-cli/hlab-build"
+for file in hlab-build hlab-build-real ld-linux-x86-64.so.2 libc.so.6 libm.so.6; do
+    printf 'blob,%s,%s\n' "$(wc -c < "$distribution/$file")" "$("$cas" hash-blob < "$distribution/$file")"
+done > "$t/distribution-refs"
+tail -n +4 "$t/closure" | diff -u "$t/distribution-refs" -
+pass 'candidate closure is exactly the two nodes, tree and five independently hashed restored files'
+
+candidate warm "$t/package-config" "$label" "$label"
+status warm 0
+no_actions warm
+tail -n 2 "$t/warm.out" | diff -u "$t/first.expected" -
+pass 'repeated candidate deduplicates labels, makes no request and prints the same references'
+
+extra_namespace="$t/external space/system/extra-vocabulary"
+mkdir -p "$extra_namespace"
+printf '(ns build {:project "extra-vocabulary" :product "extra"})\n' > "$extra_namespace/build.sexp"
+{
+    printf 'namespace-project %s\n' "$extra_namespace"
+    sort -r "$t/package-config"
+} > "$t/reordered-config"
+candidate reordered "$t/reordered-config" "$label"
+status reordered 0
+no_actions reordered
+tail -n 2 "$t/reordered.out" | diff -u "$t/first.expected" -
+pass 'configuration lines may be reordered and an external namespace path may contain spaces'
+
+copy_closure() {
+    create_store "$1"
+    while IFS= read -r item; do
+        source=$(object "$store" "$item")
+        destination=$(object "$1" "$item")
+        mkdir -p "${destination%/*}"
+        cp -p "$source" "$destination"
+    done < "$t/closure"
+}
+
+closure=$t/closure-store
+copy_closure "$closure"
+"$cas" verify "$closure" check
+"$cas" closure "$closure" "$ref" | diff -u "$t/closure" -
+object_list "$closure" > "$t/closure.before"
+test "$(wc -l < "$t/closure.before")" -eq 8
+installed=$t/installed
+mkdir "$t/destination"
+record install env -i "$package" install --store "$closure" --candidate "$ref" --root "$installed"
+status install 0
+printf 'package %s %s\ninstalled %s\n' "$label" "$pkgref" "$ref" | diff -u - "$t/install.out"
+create_store "$t/import"
+test "$("$cas" import "$t/import" "$installed")" = "$tree" || die 'installed root has the wrong reference'
+object_list "$closure" | diff -u "$t/closure.before" -
+test "$(stat -c '%a' "$installed")" = 555
+for file in hlab-build ld-linux-x86-64.so.2; do test "$(stat -c '%a' "$installed/$file")" = 555; done
+for file in hlab-build-real libc.so.6 libm.so.6; do test "$(stat -c '%a' "$installed/$file")" = 444; done
+pass 'installation from only the closure reproduces the tree and its modes'
+
+# The evaluated fixture and all its language modules are outside every path
+# we mask. Evaluation requires no toolchain files, store or action index.
+fixture=$t/fixture
+mkdir -p "$fixture/foundation/sexp-lang/modules" "$fixture/system/build-engine/modules" \
+    "$fixture/system/example/headers" "$t/empty"
+cp "$ws/foundation/sexp-lang/modules/"*.sexp "$fixture/foundation/sexp-lang/modules/"
+printf '(ns build {:project "build-engine" :product "build"})\n' > "$fixture/system/build-engine/build.sexp"
+cp "$ws/system/build-engine/modules/"*.sexp "$fixture/system/build-engine/modules/"
+cat > "$fixture/system/example/build.sexp" <<'EOF'
+(ns build {:project "example" :product "example"}
+  (:require [build.core :refer [deftarget]] [build.files :refer [files]]))
+(deftarget headers (files {:kind :c-header :role "example" :srcs ["headers/x.h"]}))
+EOF
+printf '#define X 1\n' > "$fixture/system/example/headers/x.h"
+# The language library project is only a provider of namespaces in this fixture.
+printf '(ns build {:project "sexp-lang" :product "sexp-lang"})\n' > "$fixture/foundation/sexp-lang/build.sexp"
+sed '/^toolchain-root /d' "$t/build-config" > "$t/fixture-config"
+record building-evaluate env -i "$engine" evaluate --config "$t/fixture-config" --workspace "$fixture" \
+    --emit "$t/building.bundle"
+status building-evaluate 0
+record installed-evaluate unshare -Urm --propagation private sh -eu -c '
+    installed=$1 config=$2 fixture=$3 bundle=$4 empty=$5
+    shift 5
+    cd /
+    for path do
+        mount --bind "$empty" "$path"
+        test -z "$(ls -A -- "$path")"
+        printf "masked: %s\n" "$path" >&2
+    done
+    exec env -i "$installed/hlab-build" evaluate --config "$config" --workspace "$fixture" --emit "$bundle"
+' sh "$installed" "$t/fixture-config" "$fixture" "$t/installed.bundle" "$t/empty" "$repo" "$ws" "$run" "$store"
+status installed-evaluate 0
+cmp "$t/building.bundle" "$t/installed.bundle"
+pass 'installed engine evaluates byte-identically with checkout, workspace, bootstrap run and building store masked'
+
+install_fails() {
+    tag=$1 source=$2 candidate=$3
+    record "$tag" env -i "$package" install --store "$source" --candidate "$candidate" --root "$t/destination/root"
+    status "$tag" 1
+    test ! -s "$t/$tag.out" || die "$tag: unexpected output"
+    test -z "$(ls -A "$t/destination")" || die "$tag: leftover root or staging"
+}
+for problem in blob tree node corrupt; do
+    broken=$t/missing-or-corrupt-$problem
+    copy_closure "$broken"
+    case "$problem" in
+        blob)
+            object_ref=$(sed -n '4p' "$t/closure")
+            suffix="missing $object_ref at \"hlab-build\" of package $label" ;;
+        tree) object_ref=$tree; suffix="missing $object_ref at \".\" of package $label" ;;
+        node) object_ref=$pkgref; suffix="missing $object_ref as package $label of the candidate" ;;
+        corrupt) object_ref=$pkgref; suffix="corrupt $object_ref as package $label of the candidate" ;;
+    esac
+    path=$(object "$broken" "$object_ref")
+    if [ "$problem" = corrupt ]; then
+        chmod u+w "$path"
+        printf X | dd of="$path" bs=1 seek=5 conv=notrunc status=none
+        code=store-corrupt
+    else
+        rm -- "$path"
+        code=store
+    fi
+    install_fails "$problem" "$broken" "$ref"
+    suffix_error "$problem" "error $code" "$suffix"
+    pass "$problem installation refusal names the object and context and removes staging"
+done
+
+for problem in version prefix beside collision; do
+    broken=$t/invalid-$problem
+    copy_closure "$broken"
+    perl "$here/make-invalid-candidate.pl" "$broken" "$cas" "$tree" "$problem" > "$t/$problem.refs"
+    # Verify the canonical store envelope independently of the payload validity.
+    "$cas" verify "$broken" check
+    new_ref=$(sed -n '1p' "$t/$problem.refs")
+    node=$(sed -n '2p' "$t/$problem.refs")
+    case "$problem" in
+        version) diagnostic="error node $node: unknown package format version 2" ;;
+        prefix) diagnostic="error node $node: command build of a built package does not start with hlab-" ;;
+        beside) diagnostic="error node $node: bin/hlab-build requires beside \"runtime\", and bin/runtime is not a file of the package" ;;
+        collision) diagnostic='error node packages build-cli:hlab-build and build-cli:other both provide bin/hlab-build' ;;
+    esac
+    install_fails "$problem" "$broken" "$new_ref"
+    exact_error "$problem" "$diagnostic"
+    pass "$problem node refusal leaves neither root nor staging"
+done
+record exists env -i "$package" install --store "$closure" --candidate "$ref" --root "$installed"
+status exists 1
+exact_error exists "error install $installed exists"
+test "$("$cas" import "$t/import" "$installed")" = "$tree"
+pass 'an existing installation is not replaced'
+
+other_package=$ws/system/build-engine/package.sexp
+cat > "$other_package" <<'EOF'
+(ns package (:require [package.core :refer [defpackage flat]]))
+(defpackage witness {:build [(flat "build-cli:hlab-build")] :commands [] :requires []})
+EOF
+candidate private-target "$t/package-config" build-engine:witness
+status private-target 1
+printf '%s\n' 'error graph consumer build-engine: dependency build-cli:hlab-build is not exported' \
+    'error build hlab-build artifacts for project build-engine exited with status 1' > "$t/private-target.expected"
+diff -u "$t/private-target.expected" "$t/private-target.err"
+test ! -s "$t/private-target.out"
+no_actions private-target
+pass 'candidate refuses a target of another project that is not exported'
+
+cat > "$other_package" <<'EOF'
+(ns package (:require [package.core :refer [defpackage]]))
+(defpackage witness
+  {:build [] :commands ["witness"] :requires []})
+EOF
+candidate macro-error "$t/package-config" build-engine:witness
+status macro-error 1
+no_actions macro-error
+expected="error evaluation-invalid $other_package:2:1: witness: field :commands: command witness of a built package does not start with hlab-"
+test "$(sed -n '1p' "$t/macro-error.err")" = "$expected" || die 'defpackage error is not located at its call'
+test "$(tail -n 1 "$t/macro-error.err")" = "  evaluating $other_package"
+pass 'defpackage reports a native field failure at the macro call'
+
+cat > "$other_package" <<'EOF'
+(ns package (:require [package.core :refer [defpackage]]))
+(defpackage ^{:package/package false} witness {:build [] :commands [] :requires []})
+EOF
+candidate unrelated-before "$t/package-config" build-engine:witness
+status unrelated-before 0
+no_actions unrelated-before
+pass 'defpackage sets its own mark after the written metadata'
+
+# Test through an explicit package.* function whose result is observable in
+# the normalized declaration, without assuming the implementation of flat.
+vocabulary=$ws/system/package-manager/modules
+test ! -e "$vocabulary/acceptance-layout.sexp"
+package_file=$ws/system/build-cli/package.sexp
+cat > "$package_file" <<'EOF'
+(ns package (:require [package.core :refer [defpackage]] [package.acceptance-layout :refer [layout]]))
+(defpackage ^{:export :public} hlab-build
+  {:build [(layout "hlab-build")] :commands ["hlab-build"] :requires []})
+EOF
+write_layout() {
+    printf '(ns package.acceptance-layout {:export :public})\n(defn layout [target] %s)\n' "$1" \
+        > "$vocabulary/acceptance-layout.sexp"
+}
+write_layout '{:target target :directory "." :outputs :all}'
+candidate layout-before "$t/package-config" "$label"
+status layout-before 0
+no_actions layout-before
+test "$(candidate_ref layout-before)" = "$ref"
+write_layout '(let [directory "."] {:outputs :all :directory directory :target target})'
+candidate layout-equal "$t/package-config" "$label"
+status layout-equal 0
+no_actions layout-equal
+test "$(candidate_ref layout-equal)" = "$ref"
+write_layout '{:target target :directory "bin" :outputs :all}'
+candidate layout-different "$t/package-config" "$label"
+status layout-different 0
+no_actions layout-different
+changed_ref=$(candidate_ref layout-different)
+test -n "$changed_ref" && test "$changed_ref" != "$ref"
+changed_tree=$("$cas" closure "$store" "$changed_ref" | sed -n '3p')
+test "$changed_tree" != "$tree"
+candidate unrelated-after "$t/package-config" build-engine:witness
+status unrelated-after 0
+no_actions unrelated-after
+test "$(candidate_ref unrelated-before)" = "$(candidate_ref unrelated-after)"
+pass 'vocabulary edits reuse all actions; only the layout change changes the relevant candidate'
+
+state() {
+    state_tag=$1
+    for command in evaluate summarize; do
+        env -i "$engine" "$command" --config "$t/build-config" --workspace "$ws" --emit "$t/$state_tag.$command"
+    done
+    build "$state_tag" "$label"
+    no_actions "$state_tag"
+}
+state with-package-files
+find "$ws" -name package.sexp -type f -delete
+state without-package-files
+for command in evaluate summarize; do cmp "$t/with-package-files.$command" "$t/without-package-files.$command"; done
+diff -r "$t/with-package-files.restored" "$t/without-package-files.restored"
+pass 'adding or removing package files leaves bundles, summaries, actions and outputs unchanged'
+
+# Every required configuration line is checked independently. Namespace-project
+# is optional; the valid invocation above deliberately has none.
+for key in package-manager-config eval-time-limit-ms eval-memory-limit-bytes eval-depth-limit language-library; do
+    invalid=$t/config-missing-$key
+    sed "/^$key /d" "$t/package-config" > "$invalid"
+    candidate "config-$key" "$invalid" "$label"
+    status "config-$key" 2
+    expected=$key
+    [ "$key" != package-manager-config ] || expected='package-manager-config 1'
+    exact_error "config-$key" "error config $invalid: missing $expected"
+    no_actions "config-$key"
+done
+for malformed in version duplicate blank time-zero memory-overflow depth-overflow namespace-relative \
+    library-parent unknown nul utf8 final-lf; do
+    invalid=$t/config-$malformed
+    number=6
+    case "$malformed" in
+        version) number=1; sed '1s/ 1$/ 2/' "$t/package-config" > "$invalid" ;;
+        final-lf) printf 'package-manager-config 1' > "$invalid" ;;
+        time-zero) number=2; sed '2s/ 60000$/ 0/' "$t/package-config" > "$invalid" ;;
+        memory-overflow) number=3; sed '3s/ 1073741824$/ 18446744073709551616/' "$t/package-config" > "$invalid" ;;
+        depth-overflow) number=4; sed '4s/ 10000$/ 10001/' "$t/package-config" > "$invalid" ;;
+        library-parent) number=5; sed '5s| foundation/sexp-lang$| ../bad|' "$t/package-config" > "$invalid" ;;
+        *) cp "$t/package-config" "$invalid"
+           case "$malformed" in
+               duplicate) printf 'language-library foundation/sexp-lang\n' ;;
+               blank) printf '\n' ;;
+               namespace-relative) printf 'namespace-project system/package-manager\n' ;;
+               unknown) printf 'other value\n' ;;
+               nul) printf 'namespace-project /some\000where\n' ;;
+               utf8) printf 'namespace-project /some\377where\n' ;;
+           esac >> "$invalid" ;;
+    esac
+    expected="malformed or duplicate line $number"
+    [ "$malformed" != final-lf ] || expected='missing final LF'
+    candidate "malformed-$malformed" "$invalid" "$label"
+    status "malformed-$malformed" 2
+    exact_error "malformed-$malformed" "error config $invalid: $expected"
+    no_actions "malformed-$malformed"
+done
+pass 'every required configuration line has no default, malformed configuration is refused before work'
+candidate unreadable-config "$t/does-not-exist" "$label"
+status unreadable-config 2
+suffix_error unreadable-config 'error config' 'No such file or directory'
+no_actions unreadable-config
+pass 'a missing configuration file is refused as a configuration error'
