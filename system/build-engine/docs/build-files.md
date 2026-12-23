@@ -406,7 +406,7 @@ describes. They are modules over `build.native`, read from source.
 |---|---|---|
 | `build.core` | `system/build-engine/modules/core.sexp` | `deftarget` (macro), `glob` |
 | `build.files` | `system/build-engine/modules/files.sexp` | `files` |
-| `build.engine` | `system/build-engine/modules/engine.sexp` | `toolchain-libraries`, `program-links` |
+| `build.engine` | `system/build-engine/modules/engine.sexp` | `toolchain-libraries`, `backend-links`, `program-links` |
 | `build.rust` | `system/build-rules-rust/modules/rust.sexp` | `rust-library`, `rust-staticlib`, `rust-binary`, `rust-test`; `optimized-fields`, `test-fields`, `archive-link-flags` |
 | `build.ocaml` | `system/build-rules-ocaml/modules/ocaml.sexp` | `ocaml-library`, `ocaml-binary`, `ocaml-test`; `compile-flags`, `src-modules`, `library-fields`, `pure-library-fields`, `test-fields` |
 | `build.ocaml.backend` | `system/build-rules-ocaml/modules/ocaml/backend.sexp` | `backend-library-fields` |
@@ -448,6 +448,7 @@ The shared values, whose texts are in the modules:
 | `build.ocaml/test-fields` | `:flags` `:c-stubs` `:c-flags` `:wrap-symbols` | an `ocaml-test` with no stubs and no wrapped function |
 | `build.ocaml.backend/backend-library-fields` | those of `pure-library-fields`, and `:links` | the `ocaml-library` of a rule backend |
 | `build.engine/toolchain-libraries` | a value of `:stdlib-libraries` | the engine and what contains it |
+| `build.engine/backend-links` | a value of `:links` | the `ocaml-library` of a rule backend |
 | `(build.engine/program-links ENGINE HEADERS)` | the value of `:links`: `ENGINE` is the target value or the label of the engine, `HEADERS` the C headers of the stubs | an executable or a test that contains the engine |
 
 A build file requires what it uses:
