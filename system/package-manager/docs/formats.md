@@ -32,8 +32,11 @@ accepts re-encodes to the same bytes.
 - The names of this document ([name, label, entry name, tree path, platform, command name of a
   built package](package-files.md#names)) are those of the package file reference.
 
-A format changes only by a new version, decided by an ADR. A decoder of this version refuses
-every other one: how a later version is read beside this one is decided with that version.
+A published format changes only by a new version, decided by an ADR. A decoder of this version
+refuses every other one: how a later version is read beside this one is decided with that
+version. The layout of the package node changed once under the version `(1, 1)`: the former one
+listed the files of the tree. It was never published, so the version names the layout below alone
+and nothing reads the former one.
 
 ## Package node
 
@@ -112,9 +115,11 @@ makes it:
 | a beside requirement names a file of the directory of its artifact | installation, in the same step. `candidate`: [check 3](candidates.md#checks). |
 | no path is provided by two packages of one root | installation: [collisions](installation.md#collisions). `candidate`: [check 6](candidates.md#checks). |
 
-The decoder compares no path of a payload with another: a payload that names the command `a`
-and the artifact `a/b` decodes, although no tree holds a file at both. Installation refuses it
-against its tree, as it refuses every other disagreement.
+Within `commands` and within `artifacts` the decoder compares each path with the one before it,
+for the order and for repetition, and the leaves of the commands with one another. It does not
+ask whether one tree could hold all the paths that a payload names: a payload with the command
+`hlab-a` and the artifact `hlab-a/b` decodes, although no tree holds a file at both. Installation
+refuses it against its tree, as it refuses every other disagreement.
 
 ### Bounds
 
@@ -125,8 +130,9 @@ against its tree, as it refuses every other disagreement.
   `1 + count(requires)`, stay far below the 65,536 that a node of the store may hold.
 - The files of a package are bounded by what a tree of the store and a tree path are: a
   directory holds at most 1,048,576 entries, a name has at most 255 bytes and a tree path at
-  most 4,095 bytes, so a file lies at most 2,048 levels deep. Neither the count of the files of
-  a package nor their sizes are bounded by a format.
+  most 4,095 bytes, so a file lies at most 2,048 levels deep. **The package format adds no bound
+  on the number of files of a package**, nor on their sizes: what limits them is the memory and
+  the disk of who prepares or installs the package.
 
 ### Decoding a package payload
 
@@ -166,13 +172,19 @@ layout above that the decoder is reading, whatever the depth.
 | 12 | bytes after `artifacts` | `trailing bytes` |
 
 - Within one element, the faults are found in this order. For a command: truncation, UTF-8,
-  validity, order, then prefix, name, twice. For an artifact: its path (truncation, UTF-8,
-  validity, order), then its count of requirements (truncation, then zero), then each
-  requirement.
-- A requirement is read whole before its texts are checked: its tag; its `name`, then for a
-  capability its `path`, each for truncation then UTF-8; then the validity of `name`; then that
-  of `path`; then, for a beside requirement, whether it names the artifact itself; then its
-  order. A capability whose `name` is not a name and whose `path` is not valid is therefore
+  validity, order, then prefix, name, twice.
+- For an artifact, the exact sequence is:
+  1. `artifact.path`: truncation, UTF-8, validity, order;
+  2. the count of its requirements: truncation, then zero;
+  3. each requirement in turn, read whole before its texts are checked:
+     1. its tag: truncation, then an unknown tag;
+     2. its `name`: truncation, then UTF-8;
+     3. for a capability, its `path`: truncation, then UTF-8;
+     4. the validity of `name`;
+     5. for a capability, the validity of `path`; for a beside requirement, whether it names the
+        artifact itself;
+     6. its order.
+- A capability whose `name` is not a name and whose `path` is not valid is therefore
   `invalid capability name`, and one whose `name` is not a name and whose `path` is not UTF-8 is
   `invalid UTF-8 in artifacts`.
 - `PATH` and `LEAF` are written as they are; `N`, `K` and `V` in decimal.
@@ -334,9 +346,14 @@ given, so that an encoder computes it; none needs a store.
 | `TREE-DATA` | The tree with one directory `données` (the name as UTF-8, `é` being `c3 a9`) that references `TREE-ONE`. |
 | `TREE-FIVE` | The tree with the five files of the [table below](#accepted-package-vectors), each referencing `BLOB-A` when it is executable and `BLOB-B` otherwise. |
 
-A decoder sees no tree, and no vector depends on what a tree holds. The trees are nevertheless
-those that the payloads describe, so that the accepted vectors are also packages that
-[installation](installation.md#trees) accepts.
+- **What depends on the trees**: a decoder sees no tree, so that a payload is accepted or refused
+  does not depend on `REFERENCES`. The reference `NODE` does: it is the digest of a node that
+  holds those references.
+- The trees are those that the payloads describe: [installation](installation.md#trees) accepts
+  each accepted package vector against its own tree.
+- That a payload decodes says nothing of an installation. `candidate-two` decodes and its node is
+  valid, but it cannot be installed: `kit:one` and `kit:top` have the same tree, and so both
+  provide `hlab-one` ([collisions](installation.md#collisions)).
 
 ### Accepted package vectors
 
