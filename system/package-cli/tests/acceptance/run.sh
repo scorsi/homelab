@@ -65,6 +65,11 @@ object() {
 }
 create_store() { "$cas" create "$1" 1 b3 none; }
 object_list() (cd "$1/objects" && find . -type f -print | sort)
+store_snapshot() (
+    cd "$1"
+    find . -printf '%y %m %P\n' | sort
+    find . -type f -print0 | sort -z | xargs -0 sha256sum
+)
 record_candidate() (
     case_tag=$1; shift
     object_list "$store" > "$t/$case_tag.objects.before"
@@ -143,6 +148,9 @@ build() {
 candidate_ref() { awk '$1 == "candidate" && NF == 2 {print $2}' "$t/$1.out"; }
 package_ref() { awk -v label="$2" '$1 == "package" && $2 == label && NF == 3 {print $3}' "$t/$1.out"; }
 
+# Exercise the declarations from the archive before replacing either of them.
+test -f "$ws/system/build-cli/package.sexp"
+test -f "$ws/system/package-cli/package.sexp"
 candidate first "$t/package-config" "$label"
 status first 0
 grep -q '^request ' "$t/traces/first" || die 'cold candidate did not build anything'
@@ -202,6 +210,86 @@ decode_node "$pkgref" > "$t/first.package-node"
 } > "$t/first.package-node.expected"
 diff -u "$t/first.package-node.expected" "$t/first.package-node" || die 'published package commands or requirements differ'
 pass 'the published package node records the command and its requirements; the tree holds all five files'
+
+real_label=package-cli:hlab-package
+candidate real-package "$t/package-config" "$real_label"
+status real-package 0
+real_ref=$(candidate_ref real-package)
+real_pkgref=$(package_ref real-package "$real_label")
+{
+    printf 'package %s %s\n' "$label" "$pkgref" "$real_label" "$real_pkgref"
+    printf 'candidate %s\n' "$real_ref"
+} > "$t/real-package.expected"
+grep -E '^(package|candidate) ' "$t/real-package.out" | diff -u "$t/real-package.expected" -
+tail -n 3 "$t/real-package.out" | diff -u "$t/real-package.expected" -
+decode_node "$real_ref" > "$t/real-package.candidate-node"
+printf 'candidate\t%s\t%s\nnamed\t%s\t%s\n' "$platform" "$revision" "$real_label" "$real_pkgref" |
+    diff -u - "$t/real-package.candidate-node"
+
+build restore-package "$real_label"
+no_actions restore-package
+package_distribution=$t/restore-package.restored/package-cli/hlab-package
+shared_runtime='ld-linux-x86-64.so.2 libc.so.6 libm.so.6'
+expected_union=$t/expected-union
+mkdir -p "$expected_union/hlab-package"
+create_store "$t/expected-union-store"
+for file in hlab-package hlab-package-real $shared_runtime; do
+    cp -p "$package_distribution/$file" "$expected_union/hlab-package/"
+done
+real_tree=$("$cas" import "$t/expected-union-store" "$expected_union")
+decode_node "$real_pkgref" > "$t/real-package.package-node"
+{
+    printf 'package\t%s\tbuilt\t%s\n' "$real_label" "$platform"
+    printf 'command\thlab-package/hlab-package\n'
+    printf 'artifact\thlab-package/hlab-package\n'
+    printf 'beside\t%s\n' hlab-package-real $shared_runtime
+    printf 'capability\tposix-shell\t/bin/sh\n'
+    printf 'tree\t%s\nrequires\t%s\t%s\n' "$real_tree" "$label" "$pkgref"
+} > "$t/real-package.package-node.expected"
+diff -u "$t/real-package.package-node.expected" "$t/real-package.package-node"
+
+# Each distribution contributes a launcher and an ELF; their three runtime
+# blobs are shared. The build tree is flat and the package tree has one child.
+for file in $shared_runtime; do
+    cmp "$distribution/$file" "$package_distribution/$file"
+done
+"$cas" closure "$t/expected-union-store" "$real_tree" > "$t/expected-package.closure"
+{
+    printf '%s\n' "$real_ref" "$real_pkgref" "$pkgref" "$tree"
+    cat "$t/expected-package.closure" "$t/distribution-refs"
+} | sort -u > "$t/real-package.closure.expected"
+"$cas" closure "$store" "$real_ref" > "$t/real-package.closure"
+sort "$t/real-package.closure" | diff -u "$t/real-package.closure.expected" -
+test "$(grep -c '^node,' "$t/real-package.closure")" -eq 3
+test "$(grep -c '^tree,' "$t/real-package.closure")" -eq 3
+test "$(grep -c '^blob,' "$t/real-package.closure")" -eq 7
+pass 'the real hlab-package candidate names only hlab-package and holds three nodes, three trees and seven blobs from the restored distributions'
+
+candidate real-package-warm "$t/package-config" "$real_label"
+status real-package-warm 0
+no_actions real-package-warm
+grep -E '^(package|candidate) ' "$t/real-package-warm.out" | diff -u "$t/real-package.expected" -
+pass 'the real hlab-package candidate repeats without executing an action or changing any reference'
+
+(
+    ws=$t/flat-workspace
+    mkdir "$ws"
+    tar -xf "$t/checkout.tar" -C "$ws"
+    # Keep the requirement and command; change only the placement.
+    sed -e 's/:refer \[defpackage\]/:refer [defpackage flat]/' \
+        -e 's/{:target "hlab-package" :outputs :all :directory "hlab-package"}/(flat "hlab-package")/' \
+        "$ws/system/package-cli/package.sexp" > "$t/flat-package.sexp"
+    cp "$t/flat-package.sexp" "$ws/system/package-cli/package.sexp"
+    store_snapshot "$store" > "$t/flat.store.before"
+    candidate flat-package "$t/package-config" "$real_label"
+    status flat-package 1
+    exact_error flat-package \
+        'error package packages build-cli:hlab-build and package-cli:hlab-package both provide ld-linux-x86-64.so.2'
+    ! grep -Eq '^(package|candidate) ' "$t/flat-package.out" || die 'refused flat candidate printed a reference'
+    no_actions flat-package
+    store_snapshot "$store" | diff -u "$t/flat.store.before" -
+)
+pass 'flattening hlab-package refuses the first shared runtime path and leaves the warm store unchanged'
 
 cat > "$ws/system/package-cli/package.sexp" <<'EOF'
 (ns package (:require [package.core :refer [defpackage]]))
@@ -274,11 +362,11 @@ copy_closure() {
         destination=$(object "$1" "$item")
         mkdir -p "${destination%/*}"
         cp -p "$source" "$destination"
-    done < "$t/closure"
+    done < "$2"
 }
 
 closure=$t/closure-store
-copy_closure "$closure"
+copy_closure "$closure" "$t/closure"
 "$cas" verify "$closure" check
 "$cas" closure "$closure" "$ref" | diff -u "$t/closure" -
 object_list "$closure" > "$t/closure.before"
@@ -295,6 +383,36 @@ test "$(stat -c '%a' "$installed")" = 555
 for file in hlab-build ld-linux-x86-64.so.2; do test "$(stat -c '%a' "$installed/$file")" = 555; done
 for file in hlab-build-real libc.so.6 libm.so.6; do test "$(stat -c '%a' "$installed/$file")" = 444; done
 pass 'installation from only the closure reproduces the tree and its modes'
+
+real_closure_store=$t/real-closure-store
+copy_closure "$real_closure_store" "$t/real-package.closure"
+"$cas" verify "$real_closure_store" check
+"$cas" closure "$real_closure_store" "$real_ref" | diff -u "$t/real-package.closure" -
+object_list "$real_closure_store" > "$t/real-closure.before"
+test "$(wc -l < "$t/real-closure.before")" -eq 13
+real_installed=$t/real-installed
+record real-install env -i "$package" install --store "$real_closure_store" --candidate "$real_ref" --root "$real_installed"
+status real-install 0
+sed 's/^candidate /installed /' "$t/real-package.expected" | diff -u - "$t/real-install.out"
+object_list "$real_closure_store" | diff -u "$t/real-closure.before" -
+
+# Complete the expected union with the independently restored build files.
+# Tree equality checks paths, types, executable flags and file contents.
+for file in hlab-build hlab-build-real $shared_runtime; do
+    cp -p "$distribution/$file" "$expected_union/"
+done
+union_tree=$("$cas" import "$t/expected-union-store" "$expected_union")
+test "$("$cas" import "$t/import" "$real_installed")" = "$union_tree" ||
+    die 'installed root does not match the union of the two restored distributions'
+for path in . hlab-build ld-linux-x86-64.so.2 hlab-package \
+    hlab-package/hlab-package hlab-package/ld-linux-x86-64.so.2; do
+    test "$(stat -c '%a' "$real_installed/$path")" = 555
+done
+for path in hlab-build-real libc.so.6 libm.so.6 \
+    hlab-package/hlab-package-real hlab-package/libc.so.6 hlab-package/libm.so.6; do
+    test "$(stat -c '%a' "$real_installed/$path")" = 444
+done
+pass 'installing only the real candidate closure yields the union of both restored distributions with the documented modes'
 
 # The evaluated fixture and all its language modules are outside every path
 # we mask. Evaluation requires no toolchain files, store or action index.
@@ -316,20 +434,82 @@ sed '/^toolchain-root /d' "$t/build-config" > "$t/fixture-config"
 record building-evaluate env -i "$engine" evaluate --config "$t/fixture-config" --workspace "$fixture" \
     --emit "$t/building.bundle"
 status building-evaluate 0
-record installed-evaluate unshare -Urm --propagation private sh -eu -c '
-    installed=$1 config=$2 fixture=$3 bundle=$4 empty=$5
-    shift 5
-    cd /
-    for path do
-        mount --bind "$empty" "$path"
-        test -z "$(ls -A -- "$path")"
-        printf "masked: %s\n" "$path" >&2
-    done
-    exec env -i "$installed/hlab-build" evaluate --config "$config" --workspace "$fixture" --emit "$bundle"
-' sh "$installed" "$t/fixture-config" "$fixture" "$t/installed.bundle" "$t/empty" "$repo" "$ws" "$run" "$store"
+masked() {
+    unshare -Urm --propagation private sh -eu -c '
+        empty=$1
+        cd /
+        for path in "$2" "$3" "$4" "$5"; do
+            mount --bind "$empty" "$path"
+            test -z "$(ls -A -- "$path")"
+        done
+        shift 5
+        exec "$@"
+    ' sh "$t/empty" "$repo" "$ws" "$run" "$store" "$@"
+}
+record installed-evaluate masked env -i "$installed/hlab-build" evaluate \
+    --config "$t/fixture-config" --workspace "$fixture" --emit "$t/installed.bundle"
 status installed-evaluate 0
 cmp "$t/building.bundle" "$t/installed.bundle"
 pass 'installed engine evaluates byte-identically with checkout, workspace, bootstrap run and building store masked'
+
+installed_package=$real_installed/hlab-package/hlab-package
+record installed-package-usage masked env -i "$installed_package"
+status installed-package-usage 2
+exact_error installed-package-usage 'error usage expected candidate or install'
+
+# Give the fixture a build action without relying on the masked toolchains.
+# Its deterministic runner supplies the executable output requested by -o.
+mkdir -p "$fixture/system/build-rules-rust/modules" "$fixture/system/package-manager/modules" "$t/fixture-toolchain"
+for project in build-rules-rust package-manager; do
+    cp "$ws/system/$project/modules/"*.sexp "$fixture/system/$project/modules/"
+done
+printf '(ns build {:project "build-rules-rust" :product "build"})\n' > "$fixture/system/build-rules-rust/build.sexp"
+printf '(ns build {:project "package-manager" :product "package"})\n' > "$fixture/system/package-manager/build.sexp"
+cat > "$fixture/system/example/build.sexp" <<'EOF'
+(ns build {:project "example" :product "example"}
+  (:require [build.core :refer [deftarget]] [build.rust :refer [rust-binary]]))
+(deftarget witness
+  (rust-binary {:edition "2024" :optimize "0" :crate "witness" :flags [] :features [] :cfgs []
+                :root "main.rs" :srcs ["main.rs"] :links [] :output "hlab-witness"}))
+EOF
+printf 'fn main() {}\n' > "$fixture/system/example/main.rs"
+cat > "$fixture/system/example/package.sexp" <<'EOF'
+(ns package (:require [package.core :refer [defpackage flat]]))
+(defpackage witness {:build [(flat "witness")] :commands ["hlab-witness"] :requires []})
+EOF
+cat > "$fixture/toolchains.sexp" <<'EOF'
+(toolchain-catalog 2)
+(toolchain rust (host "x86_64-linux") (target "x86_64-unknown-linux-gnu")
+  (location bound) (launcher "launcher") (uses)
+  (members (file "launcher")) (pins) (libraries))
+EOF
+cat > "$t/fixture-toolchain/launcher" <<'EOF'
+#!/bin/sh
+set -eu
+while [ "$1" != -o ]; do shift; done
+printf '#!/bin/sh\nexit 0\n' > "$2"
+chmod 755 "$2"
+EOF
+chmod 755 "$t/fixture-toolchain/launcher"
+printf 'toolchain-root rust %s\n' "$t/fixture-toolchain" >> "$t/fixture-config"
+
+fixture_candidate() (
+    tag=$1 packager=$2 builder=$3; shift 3
+    mkdir "$t/$tag.scratch"
+    create_store "$t/$tag.store"
+    record "$tag" "$@" env -i "$packager" candidate --config "$t/package-config" --workspace "$fixture" \
+        --revision "$revision" --platform "$platform" --hlab-build "$builder" --build-config "$t/fixture-config" \
+        --store "$t/$tag.store" --index "$t/$tag.index" --scratch "$t/$tag.scratch" --trace "$t/traces/$tag" \
+        --work "$t/private" example:witness
+    status "$tag" 0
+    grep -q '^request ' "$t/traces/$tag" || die "$tag did not execute the fixture action"
+    no_work
+)
+fixture_candidate building-fixture "$package" "$engine"
+fixture_candidate installed-fixture "$installed_package" "$real_installed/hlab-build" masked
+fixture_ref=$(candidate_ref building-fixture)
+test -n "$fixture_ref" && test "$(candidate_ref installed-fixture)" = "$fixture_ref"
+pass 'the installed packager reports its usage error and the installed pair builds the same fixture candidate with the original inputs masked'
 
 # A preflight refusal precedes even a transient staging directory. With
 # tracing enabled, reject mutating path calls and opens for writing, whatever
@@ -385,11 +565,6 @@ EOF
         '7 openat(AT_FDCWD, "/x", O_RDONLY|O_CLOEXEC) = 3' | write_calls /dev/stdin)" ||
         die 'the write judge counts a sample that writes nothing'
 fi
-store_snapshot() (
-    cd "$1"
-    find . -printf '%y %m %P\n' | sort
-    find . -type f -print0 | sort -z | xargs -0 sha256sum
-)
 install_fails() (
     recorder=$1 tag=$2 source=$3 candidate=$4
     store_snapshot "$source" > "$t/$tag.store.before"
@@ -401,7 +576,7 @@ install_fails() (
 )
 for problem in blob tree node corrupt corrupt-tree; do
     broken=$t/missing-or-corrupt-$problem
-    copy_closure "$broken"
+    copy_closure "$broken" "$t/closure"
     case "$problem" in
         blob)
             object_ref=$(sed -n '4p' "$t/closure")
@@ -427,7 +602,7 @@ done
 
 for problem in version prefix beside collision; do
     broken=$t/invalid-$problem
-    copy_closure "$broken"
+    copy_closure "$broken" "$t/closure"
     fixture_tree=$tree
     if [ "$problem" = beside ]; then
         mkdir -p "$t/beside-tree/bin"
@@ -564,7 +739,7 @@ pass 'the staging bound applies to the parent once its symbolic links are follow
 # The last blob of the tree is absent, so the files before it are written under
 # a parent whose staging paths exceed the system's bound, and must be removed.
 broken=$t/long-failure-store
-copy_closure "$broken"
+copy_closure "$broken" "$t/closure"
 last_ref=blob,$(wc -c < "$installed/libm.so.6"),$("$cas" hash-blob < "$installed/libm.so.6")
 rm -- "$(object "$broken" "$last_ref")"
 long_failed=$(directory_at_length "$t/long-failed" 4053)
