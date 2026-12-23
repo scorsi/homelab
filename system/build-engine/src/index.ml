@@ -81,7 +81,7 @@ let lookup index store key specs =
           spec.executable = executable) specs outputs) then corrupt file "wrong output executable flag";
       (* Do not let a missing output hide corruption of another output. *)
       let present = List.fold_left (fun all (_, _, r) ->
-          Store.call (fun () -> Store.contains store r) && all) true outputs in
+          Action.store_call (fun () -> Store.contains store r) && all) true outputs in
       if present then Some (List.map2 (fun spec (_, _, reference) ->
           Artifact.bind spec reference) specs outputs)
       else None

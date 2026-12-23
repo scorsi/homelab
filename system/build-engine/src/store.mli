@@ -46,11 +46,6 @@ val create : string -> layout_version:int32 -> algorithm:string -> encoding:stri
 (** The handle is valid only during the callback. *)
 val with_store : string -> (store -> 'a) -> 'a
 
-(** Run [fn] and report an {!Error} as a diagnostic: category [store-corrupt] for
-    {!err_corrupt}, [execution] for every other code. A caller that must tell the other codes
-    apart, {!err_missing} among them, handles {!Error} itself. *)
-val call : (unit -> 'a) -> 'a
-
 val blake3 : string -> Blake3_digest.t
 val hash_file : string -> Cas_ref.blob
 

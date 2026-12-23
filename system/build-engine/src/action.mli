@@ -54,3 +54,8 @@ val output_path : operation -> output_source -> string
 val argv : t -> step -> string list
 val relative_to : cwd:string -> string -> string
 val artifact_file : string * Artifact.t -> file
+
+(** Run [fn] and report a {!Store.Error} as a diagnostic: category [store-corrupt] for
+    {!Store.err_corrupt}, [execution] for every other code. A caller that must tell the other
+    codes apart, {!Store.err_missing} among them, handles {!Store.Error} itself. *)
+val store_call : (unit -> 'a) -> 'a

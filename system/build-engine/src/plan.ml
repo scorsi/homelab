@@ -125,7 +125,7 @@ let read_report ~directory store reference size =
   Fun.protect ~finally:(fun () ->
       if Sys.file_exists file then Unix.unlink file;
       Unix.rmdir temp) (fun () ->
-      Store.call (fun () -> Store.materialize store reference file false);
+      Action.store_call (fun () -> Store.materialize store reference file false);
       In_channel.with_open_bin file (fun channel ->
           let bytes =
             try really_input_string channel size with End_of_file ->
@@ -181,7 +181,7 @@ let write ?(reports = Map.empty) ?read_report:read ~check ~scratch_root cfg tool
             let planned = resolve cfg ~scratch_root tools Graph.hash node inputs mounts known earlier action
               |> Option.map (fun (_, action, _) ->
                   let bytes = Action.encode action in
-                  bytes, Store.call (fun () -> Action.key bytes)) in
+                  bytes, Action.store_call (fun () -> Action.key bytes)) in
             (node.label, action.id, planned) :: actions) actions discovered in
         match boundary with
         | Finished exports ->

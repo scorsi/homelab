@@ -81,7 +81,7 @@ let texts () =
   let read = Hashtbl.create 32 and order = ref [] in
   let record path bytes =
     if not (Hashtbl.mem read path) then order := path :: !order;
-    Hashtbl.replace read path (Store.call (fun () -> Store.hash_bytes bytes))
+    Hashtbl.replace read path (Action.store_call (fun () -> Store.hash_bytes bytes))
   in
   let remeasure () =
     List.iter (fun path ->

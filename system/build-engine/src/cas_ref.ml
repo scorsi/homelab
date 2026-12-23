@@ -9,6 +9,26 @@ let tree_tag = '\002'
 let node_tag = '\003'
 let blake3_tag = '\001'
 
+(* Private copies of three helpers of the text form: the binding depends on no module of its
+   consumers. *)
+let hex bytes =
+  let digits = "0123456789abcdef" in
+  String.init (String.length bytes * 2) (fun i ->
+      let n = Char.code bytes.[i lsr 1] in digits.[if i mod 2 = 0 then n lsr 4 else n land 15])
+
+(* Raises [Exit] unless the text is lowercase hexadecimal of even length. *)
+let unhex text =
+  let digit = function
+    | '0' .. '9' as c -> Char.code c - 48
+    | 'a' .. 'f' as c -> Char.code c - 87
+    | _ -> raise Exit
+  in
+  if String.length text mod 2 <> 0 then raise Exit;
+  String.init (String.length text lsr 1) (fun i ->
+      Char.chr ((digit text.[2*i] lsl 4) lor digit text.[2*i+1]))
+
+let decimal s = s <> "" && String.for_all (function '0' .. '9' -> true | _ -> false) s
+
 let blob_of_wire bytes =
   if String.length bytes = wire_size && bytes.[0] = blob_tag && bytes.[9] = blake3_tag then
     Some bytes
@@ -18,7 +38,7 @@ let wire blob = blob
 let size blob = String.get_int64_le blob 1
 
 let text blob =
-  Printf.sprintf "blob,%Lu,b3:%s" (size blob) (Common.hex (String.sub blob 10 32))
+  Printf.sprintf "blob,%Lu,b3:%s" (size blob) (hex (String.sub blob 10 32))
 
 let assemble tag size digest =
   let b = Buffer.create wire_size in
@@ -31,11 +51,11 @@ let assemble tag size digest =
 (* The wire form of [KIND,SIZE,b3:HEX], for the kinds that [tag_of] names. *)
 let wire_of_text tag_of s =
   match String.split_on_char ',' s with
-  | [kind; size; digest] when Common.decimal size &&
+  | [kind; size; digest] when decimal size &&
       String.length digest = 67 && String.starts_with ~prefix:"b3:" digest ->
       (match tag_of kind, Int64.of_string_opt ("0u" ^ size) with
        | Some tag, Some size ->
-           (match Common.unhex (String.sub digest 3 64) with
+           (match unhex (String.sub digest 3 64) with
             | exception Exit -> None
             | digest -> Some (assemble tag size digest))
        | _ -> None)
@@ -70,7 +90,7 @@ let any_of_text s =
 let any_text reference =
   let kind = match reference with Blob _ -> "blob" | Tree _ -> "tree" | Node _ -> "node" in
   let bytes = any_wire reference in
-  Printf.sprintf "%s,%Lu,b3:%s" kind (String.get_int64_le bytes 1) (Common.hex (String.sub bytes 10 32))
+  Printf.sprintf "%s,%Lu,b3:%s" kind (String.get_int64_le bytes 1) (hex (String.sub bytes 10 32))
 
 let any_equal a b = String.equal (any_wire a) (any_wire b)
 let any_compare a b = String.compare (any_wire a) (any_wire b)

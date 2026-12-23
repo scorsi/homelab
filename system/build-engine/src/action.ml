@@ -169,3 +169,7 @@ let encode a =
 let key = Action_key.of_canonical ~blake3:Store.blake3
 let artifact_file (path, artifact) =
   path, (Artifact.spec artifact).executable, Artifact.reference artifact
+
+let store_call fn =
+  try fn () with Store.Error (status, msg) ->
+    fail (if status = Store.err_corrupt then "store-corrupt" else "execution") "%s" msg

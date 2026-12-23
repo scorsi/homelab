@@ -116,7 +116,7 @@ let boundary work launcher path =
   let created = work / "created-store" in
   let create layout_version = Store.create created ~layout_version ~algorithm:"b3" ~encoding:"none" in
   let expect_abi_mismatch operation =
-    match Store.call operation with
+    match Action.store_call operation with
     | exception Error ("execution", msg) ->
         assert (String.starts_with ~prefix:"store ABI version mismatch: expected " msg);
         assert (String.ends_with ~suffix:", got 0" msg)

@@ -3,7 +3,7 @@ open Common
 type fault = Watch_loss of int | Index_kill of string * int
 
 let publish_source store ((input : Inputs.t), expected) =
-  let published = Store.call (fun () -> Store.put_file store input.full) in
+  let published = Action.store_call (fun () -> Store.put_file store input.full) in
   if not (Cas_ref.equal published expected) then
     fail "inputs-changed" "%s changed between hashing and publication" input.full
 
@@ -15,7 +15,7 @@ let restore ~check store out labels results =
       List.iter (fun ({artifact; source} : Plan.binding) ->
           let reference = Artifact.reference artifact in
           Option.iter (fun input ->
-              if not (Store.call (fun () -> Store.contains store reference)) then
+              if not (Action.store_call (fun () -> Store.contains store reference)) then
                 publish_source store (input, reference)) source) exports)
     requested;
   check ();
@@ -33,7 +33,7 @@ let restore ~check store out labels results =
 
 let run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~remeasure ~faults nodes =
   let results = ref Map.empty and failed = ref false and requests = ref 0 and publications = ref 0 in
-  let hash p = Store.call (fun () -> Store.hash_file p) in
+  let hash p = Action.store_call (fun () -> Store.hash_file p) in
   let validate_watch () =
     if List.mem (Watch_loss !requests) faults then
       fail "watch-coverage-lost" "injected loss after request %d" !requests;
@@ -141,7 +141,7 @@ let run ?product ~declarations ~labels ~faults ~store ~index ~scratch ~trace ~ou
   Build_paths.must_be_new out;
   Scratch.with_directory ~check_paths:(check_paths "execution") scratch_dir (fun scratch ->
       Plan.with_inputs ?product registry backends cfg root declarations labels (fun ~check ~remeasure ~labels tools _ nodes ->
-          Store.call (fun () -> Store.with_store store_dir (fun store ->
+          Action.store_call (fun () -> Store.with_store store_dir (fun store ->
               let index = Index.open_index index_dir in
               match run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~remeasure ~faults nodes with
               | None -> 1

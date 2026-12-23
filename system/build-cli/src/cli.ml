@@ -59,7 +59,7 @@ let run_configured args get =
           | None -> write emit
           | Some store ->
               let store = Build_paths.build_path dir store and emit = Build_paths.build_path dir emit in
-              Store.call (fun () -> Store.with_store store (fun handle ->
+              Action.store_call (fun () -> Store.with_store store (fun handle ->
                   write ~read_report:(Plan.read_report ~directory:(Filename.dirname emit) handle) emit)));
       0
   | Affected ->
@@ -96,7 +96,7 @@ let run args =
   match args.command with
   | Store_create ->
       let layout_version = layout_version (get "layout-version") in
-      Store.call (fun () -> Store.create (get "store") ~layout_version
+      Action.store_call (fun () -> Store.create (get "store") ~layout_version
           ~algorithm:(get "algorithm") ~encoding:(get "encoding"));
       0
   | Affected_summaries ->

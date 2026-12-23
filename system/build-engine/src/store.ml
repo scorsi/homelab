@@ -147,7 +147,3 @@ let materialize_tree store reference dest ~writable =
 let with_store path use =
   let store = guard (open_store path) in
   Fun.protect ~finally:(fun () -> close_store store) (fun () -> use store)
-
-let call fn =
-  try fn () with Error (status, msg) ->
-    Common.fail (if status = 3 then "store-corrupt" else "execution") "%s" msg
