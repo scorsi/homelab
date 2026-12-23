@@ -917,9 +917,23 @@ static void check_bad_node_syntax_and_sizes(hlab_cas_store *store, const char *s
     assert(n > 0 && (size_t)n < sizeof(suffix));
     BYTES_ERROR(hlab_cas_closure(store, conflict, &refs_out, &error), HLAB_CAS_ERR_CORRUPT, suffix);
 
+    /* Different kinds can share a digest, but must agree on size. Both
+     * children are encountered while visiting this node, without opening
+     * the blob or tree. The node digest is from Zig's BLAKE3. */
+    wire_ref tree, wrong_blob_size, cross_kind;
+    make_ref(tree, 2, 10, empty_tree_digest);
+    make_ref(wrong_blob_size, 1, 11, empty_tree_digest);
+    memcpy(stored + 15, wrong_blob_size, sizeof(wrong_blob_size));
+    memcpy(stored + 15 + sizeof(wrong_blob_size), tree, sizeof(tree));
+    make_ref(cross_kind, 3, 98, "acc99f07c3642a3f319771a5f2f7f759f143572123a2bb5059937884786072dd");
+    inject_node(store_path, cross_kind, stored, sizeof(stored));
+    n = snprintf(suffix, sizeof(suffix), "conflicting sizes for b3:%s", empty_tree_digest);
+    assert(n > 0 && (size_t)n < sizeof(suffix));
+    BYTES_ERROR(hlab_cas_closure(store, cross_kind, &refs_out, &error), HLAB_CAS_ERR_CORRUPT, suffix);
+
     /* The namespace is missing, rather than only a shard/object. */
     char namespace[4096], saved[4096], dest[4096];
-    wire_ref ref_out, tree;
+    wire_ref ref_out;
     memcpy(ref_out, ref_sentinel, sizeof(ref_out));
     join(namespace, sizeof(namespace), store_path, "objects/node");
     join(saved, sizeof(saved), store_path, "saved-node-namespace");
@@ -931,7 +945,6 @@ static void check_bad_node_syntax_and_sizes(hlab_cas_store *store, const char *s
     join(namespace, sizeof(namespace), store_path, "objects/tree");
     join(saved, sizeof(saved), store_path, "saved-tree-namespace");
     assert(!rename(namespace, saved));
-    make_ref(tree, 2, 10, empty_tree_digest);
     hlab_cas_tree_entry directory = entry("directory", HLAB_CAS_ENTRY_DIRECTORY, tree);
     REF_ERROR(hlab_cas_put_tree(store, &directory, 1, ref_out, &error), HLAB_CAS_ERR_IO, NULL);
     join(dest, sizeof(dest), store_path, "io-error-tree");
