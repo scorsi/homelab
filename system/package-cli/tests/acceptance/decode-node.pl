@@ -56,12 +56,13 @@ if ($kind == 2) {
     u8() == 1 or die "not a built package: $node\n";
     line('package', $name, 'built', str());
     @labels = map { str() } 1 .. count();
+    line('command', str()) for 1 .. count();
     for (1 .. count()) {
-        my $file = str();
-        my $flag = u8();
-        $flag <= 1 or die "invalid executable flag in $node\n";
-        line('file', $file, $flag);
-        for (1 .. count()) {
+        my $path = str();
+        my $requirements = count();
+        $requirements > 0 or die "artifact $path states no requirement in $node\n";
+        line('artifact', $path);
+        for (1 .. $requirements) {
             my $tag = u8();
             if ($tag == 1) {
                 line('beside', str());
@@ -72,7 +73,6 @@ if ($kind == 2) {
             }
         }
     }
-    line('command', str()) for 1 .. count();
 } else {
     die "unknown HPKG kind in $node\n";
 }

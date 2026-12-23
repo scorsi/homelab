@@ -10,9 +10,9 @@ my $platform = 'x86_64-unknown-linux-gnu';
 
 sub str { return pack('V/a*', $_[0]); }
 sub list { return pack('V', scalar @_) . join('', @_); }
-sub file {
-    my ($path, $executable, @requirements) = @_;
-    return str($path) . pack('C', $executable) . list(@requirements);
+sub artifact {
+    my ($path, @requirements) = @_;
+    return str($path) . list(@requirements);
 }
 sub wire_ref {
     my ($ref) = @_;
@@ -45,9 +45,9 @@ sub node {
     return 'node,' . length($bytes) . ",$id";
 }
 sub package_node {
-    my ($name, $version, $files, $commands, $package_tree) = @_;
+    my ($name, $version, $commands, $artifacts, $package_tree) = @_;
     my $payload = "HPKG\x01" . pack('C', $version) . str($name) . "\x01" . str($platform)
-        . list() . list(@$files) . list(map { str($_) } @$commands);
+        . list() . list(map { str($_) } @$commands) . list(@$artifacts);
     return node($payload, $package_tree // $tree);
 }
 
@@ -58,17 +58,17 @@ if ($case eq 'version') {
     @refs = (package_node($label, 2, [], []));
 } elsif ($case eq 'prefix') {
     @labels = ($label);
-    @refs = (package_node($label, 1, [file('build', 1)], ['build']));
+    @refs = (package_node($label, 1, ['build'], []));
 } elsif ($case eq 'beside') {
     @labels = ($label);
-    @refs = (package_node($label, 1, [file('bin/hlab-build', 1, "\x01" . str('runtime'))], []));
+    @refs = (package_node($label, 1, ['bin/hlab-build'], [artifact('bin/hlab-build', "\x01" . str('runtime'))]));
 } elsif ($case eq 'collision') {
     @labels = ($label, 'build-cli:other');
-    @refs = map { package_node($_, 1, [file('bin/hlab-build', 1)], []) } @labels;
+    @refs = map { package_node($_, 1, [], []) } @labels;
 } elsif ($case eq 'shared-directory' && defined $second_tree) {
     @labels = ('kit:one', 'kit:two');
-    @refs = (package_node($labels[0], 1, [file('bin/hlab-one', 1)], ['bin/hlab-one']),
-             package_node($labels[1], 1, [file('bin/other-data', 0)], [], $second_tree));
+    @refs = (package_node($labels[0], 1, ['bin/hlab-one'], []),
+             package_node($labels[1], 1, [], [], $second_tree));
 } else {
     die "unknown case $case\n";
 }

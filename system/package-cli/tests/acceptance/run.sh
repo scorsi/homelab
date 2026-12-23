@@ -193,14 +193,14 @@ pass 'the published candidate node records the explicit revision and named packa
 decode_node "$pkgref" > "$t/first.package-node"
 {
     printf 'package\tbuild-cli:hlab-build\tbuilt\tx86_64-unknown-linux-gnu\n'
-    printf 'file\thlab-build\t1\n'
+    printf 'command\thlab-build\n'
+    printf 'artifact\thlab-build\n'
     printf 'beside\t%s\n' hlab-build-real ld-linux-x86-64.so.2 libc.so.6 libm.so.6
     printf 'capability\tposix-shell\t/bin/sh\n'
-    printf 'file\thlab-build-real\t0\nfile\tld-linux-x86-64.so.2\t1\nfile\tlibc.so.6\t0\nfile\tlibm.so.6\t0\n'
-    printf 'command\thlab-build\ntree\t%s\n' "$tree"
+    printf 'tree\t%s\n' "$tree"
 } > "$t/first.package-node.expected"
-diff -u "$t/first.package-node.expected" "$t/first.package-node" || die 'published package files or requirements differ'
-pass 'the published package node records exactly the five files and their requirements'
+diff -u "$t/first.package-node.expected" "$t/first.package-node" || die 'published package commands or requirements differ'
+pass 'the published package node records the command and its requirements; the tree holds all five files'
 
 (
     # Use a fresh instance so even a write that repeats on every invocation is visible.
@@ -297,14 +297,37 @@ status installed-evaluate 0
 cmp "$t/building.bundle" "$t/installed.bundle"
 pass 'installed engine evaluates byte-identically with checkout, workspace, bootstrap run and building store masked'
 
-install_fails() {
-    tag=$1 source=$2 candidate=$3
-    record "$tag" env -i "$package" install --store "$source" --candidate "$candidate" --root "$t/destination/root"
+# A preflight refusal precedes even a transient staging directory. With
+# tracing enabled, reject mutating path calls and opens for writing.
+preflight() (
+    tag=$1; shift
+    if [ "$inject" = yes ]; then
+        record "$tag" strace -f -qq -o "$t/$tag.file-calls" -e trace=%file,fchmod "$@"
+        awk '
+            { sub(/^[0-9]+ +/, "") }
+            /^(creat|mkdir(at)?|mknod(at)?|link(at)?|symlink(at)?|rename(at2?)?|unlink(at)?|rmdir|truncate|[fl]?chmod(at2?)?)\(/ ||
+            (/^open(at2?)?\(/ && /(, |flags=)(O_[A-Z0-9_]+\|)*O_(WRONLY|RDWR|CREAT|TRUNC|APPEND|TMPFILE)[|,}]/)
+        ' "$t/$tag.file-calls" > "$t/$tag.creates"
+        test ! -s "$t/$tag.creates" || die "$tag attempted a filesystem write before refusing"
+    else
+        record "$tag" "$@"
+    fi
+)
+store_snapshot() (
+    cd "$1"
+    find . -printf '%y %m %P\n' | sort
+    find . -type f -print0 | sort -z | xargs -0 sha256sum
+)
+install_fails() (
+    recorder=$1 tag=$2 source=$3 candidate=$4
+    store_snapshot "$source" > "$t/$tag.store.before"
+    "$recorder" "$tag" env -i "$package" install --store "$source" --candidate "$candidate" --root "$t/destination/root"
     status "$tag" 1
     test ! -s "$t/$tag.out" || die "$tag: unexpected output"
     test -z "$(ls -A "$t/destination")" || die "$tag: leftover root or staging"
-}
-for problem in blob tree node corrupt; do
+    store_snapshot "$source" | diff -u "$t/$tag.store.before" - || die "$tag: installation changed the store"
+)
+for problem in blob tree node corrupt corrupt-tree; do
     broken=$t/missing-or-corrupt-$problem
     copy_closure "$broken"
     case "$problem" in
@@ -314,17 +337,18 @@ for problem in blob tree node corrupt; do
         tree) object_ref=$tree; suffix="missing $object_ref at \".\" of package $label" ;;
         node) object_ref=$pkgref; suffix="missing $object_ref as package $label of the candidate" ;;
         corrupt) object_ref=$pkgref; suffix="corrupt $object_ref as package $label of the candidate" ;;
+        corrupt-tree) object_ref=$tree; suffix="corrupt $object_ref at \".\" of package $label" ;;
     esac
     path=$(object "$broken" "$object_ref")
-    if [ "$problem" = corrupt ]; then
-        chmod u+w "$path"
-        printf X | dd of="$path" bs=1 seek=5 conv=notrunc status=none
-        code=store-corrupt
-    else
-        rm -- "$path"
-        code=store
-    fi
-    install_fails "$problem" "$broken" "$ref"
+    case "$problem" in
+        corrupt|corrupt-tree)
+            chmod u+w "$path"
+            printf X | dd of="$path" bs=1 seek=5 conv=notrunc status=none
+            code=store-corrupt ;;
+        *) rm -- "$path"; code=store ;;
+    esac
+    if [ "$problem" = blob ]; then recorder=record; else recorder=preflight; fi
+    install_fails "$recorder" "$problem" "$broken" "$ref"
     suffix_error "$problem" "error $code" "$suffix"
     pass "$problem installation refusal names the object and context and removes staging"
 done
@@ -332,7 +356,13 @@ done
 for problem in version prefix beside collision; do
     broken=$t/invalid-$problem
     copy_closure "$broken"
-    perl "$here/make-invalid-candidate.pl" "$broken" "$cas" "$tree" "$problem" > "$t/$problem.refs"
+    fixture_tree=$tree
+    if [ "$problem" = beside ]; then
+        mkdir -p "$t/beside-tree/bin"
+        cp -p "$installed/hlab-build" "$t/beside-tree/bin/"
+        fixture_tree=$("$cas" import "$broken" "$t/beside-tree")
+    fi
+    perl "$here/make-invalid-candidate.pl" "$broken" "$cas" "$fixture_tree" "$problem" > "$t/$problem.refs"
     # Verify the canonical store envelope independently of the payload validity.
     "$cas" verify "$broken" check
     new_ref=$(sed -n '1p' "$t/$problem.refs")
@@ -341,9 +371,9 @@ for problem in version prefix beside collision; do
         version) diagnostic="error node $node: unknown package format version 2" ;;
         prefix) diagnostic="error node $node: command build of a built package does not start with hlab-" ;;
         beside) diagnostic="error node $node: bin/hlab-build requires beside \"runtime\", and bin/runtime is not a file of the package" ;;
-        collision) diagnostic='error node packages build-cli:hlab-build and build-cli:other both provide bin/hlab-build' ;;
+        collision) diagnostic='error node packages build-cli:hlab-build and build-cli:other both provide hlab-build' ;;
     esac
-    install_fails "$problem" "$broken" "$new_ref"
+    install_fails preflight "$problem" "$broken" "$new_ref"
     exact_error "$problem" "$diagnostic"
     pass "$problem node refusal leaves neither root nor staging"
 done
@@ -376,18 +406,6 @@ test "$("$cas" import "$t/import" "$pipe_root")" = "$tree"
 test "$(stat -c '%a' "$pipe_root")" = 555
 pass 'a pipe closed before install starts gives Broken pipe and leaves a complete root'
 
-# The path refusals precede even a transient staging directory. When running
-# the host fault checks, inspect the system calls as well as the final state.
-preflight() (
-    tag=$1; shift
-    if [ "$inject" = yes ]; then
-        record "$tag" strace -f -qq -o "$t/$tag.creates" \
-            -e trace=mkdir,mkdirat,rename,renameat,renameat2,unlink,unlinkat,rmdir,chmod,fchmod,fchmodat "$@"
-        test ! -s "$t/$tag.creates" || die "$tag attempted a filesystem write before refusing"
-    else
-        record "$tag" "$@"
-    fi
-)
 ln -s "$closure/objects" "$t/destination-alias"
 ln -s "$closure" "$t/store-alias"
 find "$closure" -printf '%y %p\n' | sort > "$t/store-paths.before"
