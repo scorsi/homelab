@@ -1,6 +1,6 @@
 open Common
 
-type command = Build | Evaluate | Summarize | Plan | Affected | Store_create
+type command = Build | Evaluate | Summarize | Plan | Affected | Affected_summaries | Store_create
 type args = {
   command : command;
   options : string Map.t;
@@ -12,17 +12,25 @@ type args = {
 
 let usage text = fail "usage" "%s" text
 
+(* An option is never the value of another, so the options tell which form is meant. The options of
+   the other form are then unknown ones. *)
+let compares_summaries = List.exists (fun arg -> arg = "--base-summary" || arg = "--head-summary")
+
 let parse argv =
   let command, required, optional, args = match argv with
     | "build" :: rest -> Build, ["workspace"; "store"; "index"; "scratch"; "trace"; "out"], ["declarations"; "product"], rest
     | "evaluate" :: rest -> Evaluate, ["workspace"; "emit"], [], rest
     | "summarize" :: rest -> Summarize, ["workspace"; "emit"], ["declarations"], rest
     | "plan" :: rest -> Plan, ["workspace"; "scratch"; "emit-actions"], ["declarations"; "product"; "store"], rest
+    | "affected" :: rest when compares_summaries rest ->
+        Affected_summaries, ["base-summary"; "head-summary"], ["product"], rest
     | "affected" :: rest -> Affected, ["base"; "head"], ["product"], rest
     | "store-create" :: rest -> Store_create, ["store"; "layout-version"; "algorithm"; "encoding"], [], rest
     | _ -> usage "expected build, evaluate, summarize, plan, affected or store-create"
   in
-  let required = if command = Store_create then required else "config" :: required in
+  let required = match command with
+    | Store_create | Affected_summaries -> required
+    | Build | Evaluate | Summarize | Plan | Affected -> "config" :: required in
   let path_option key = not (List.mem key ["layout-version"; "algorithm"; "encoding"; "product"]) in
   let count s =
     match int_of_string_opt s with Some n when decimal s && n > 0 -> n | _ -> usage "invalid fault count"

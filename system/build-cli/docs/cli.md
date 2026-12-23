@@ -14,6 +14,7 @@ hlab-build plan     --config FILE --workspace DIR --scratch DIR [--declarations 
                     [--store DIR --assume-report LABEL ACTION-ID REF ...]
                     [--assume-output LABEL NAME EXECUTABLE REF]... [--product PRODUCT] [LABEL...]
 hlab-build affected --config FILE --base DIR --head DIR [--product PRODUCT]
+hlab-build affected --base-summary FILE --head-summary FILE [--product PRODUCT]
 hlab-build store-create --store DIR --layout-version VERSION --algorithm ALGORITHM --encoding ENCODING
 ```
 
@@ -77,7 +78,7 @@ environment NAME VALUE
   which the language guarantees that the host does not fail.
 - A missing limit is not a configuration error. The three limits are required by every command
   that evaluates or reads a first form: `evaluate`, `summarize`, `plan` and `build` without
-  `--declarations`, and `affected`. One that is missing fails the command before any file is
+  `--declarations`, and `affected` on workspaces. One that is missing fails the command before any file is
   read: `error evaluation-limit-missing configuration requires every evaluation limit`. `build`
   and `plan` also read the [catalog](../../build-engine/docs/build-files.md#toolchain-catalog)
   under the three limits when a covered target uses a toolchain, with `--declarations` too: one
@@ -233,7 +234,29 @@ may leave an incomplete directory; `build` will not complete it.
   targets. The product must be declared in at least one snapshot. The command still compares
   both full graphs and uses neither the store nor the index. It evaluates both workspaces under
   the configuration, the base then the head, each with the language library and the modules of
-  its own tree.
+  its own tree. It also compares [summaries](#affected-on-summaries).
+
+### `affected` on summaries
+
+`affected --base-summary FILE --head-summary FILE` compares two
+[graph summaries](../../build-engine/docs/formats.md#graph-summary) instead of two workspaces,
+each written by the engine of its own revision. It reads the two files and nothing else, and
+takes no `--config`.
+
+- `--base-summary` and `--head-summary` come together and exclude `--base`, `--head` and
+  `--config`: any other combination is a `usage` error.
+- The comparison gives the report of `affected` on the two workspaces: `affected LABEL`, sorted
+  bytewise. A target is also affected when the implementation identity of its rule differs, which
+  one engine that evaluates both workspaces cannot see.
+- `--product PRODUCT` filters the report to the targets of that product in either summary. A
+  product that neither `projects` list declares is the `graph` error `unknown product PRODUCT`.
+- When either summary has another version than the one this engine writes, the first line of
+  the report is `reason summary-format BASE HEAD`, the two versions in decimal, and every target
+  of both summaries is reported affected, under the same `--product` filter. The exit status is
+  `0`.
+- A file that cannot be read, that is not a summary, or that does not decode is the `graph`
+  error `FILE: MESSAGE`, the base before the head. Of a summary of another version only the
+  header and the `projects` list are decoded.
 
 ## Errors and exit status
 
@@ -254,7 +277,7 @@ language counts them. A missing configuration limit has no build file or positio
 | `usage`, `config` | Command line or configuration. |
 | `evaluation-limit-missing` | A limit is missing from the configuration. |
 | `evaluation-time-limit`, `evaluation-memory-limit`, `evaluation-depth-limit`, `evaluation-syntax`, `evaluation-analysis`, `evaluation-load`, `evaluation-invalid`, `evaluation-runtime` | The evaluation [codes](../../build-engine/docs/build-files.md#diagnostics); the text names the build file or a module. |
-| `graph` | Package, input or graph resolution. |
+| `graph` | Package, input or graph resolution, or a summary that `affected` cannot read. |
 | `discovery` | An oversized or malformed discovery report, or dependencies the rule cannot resolve from it. |
 | `execution` | A command failed, scratch could not be safely prepared, a declared output is missing, or a store operation failed for a reason other than object corruption (including failure to open an invalid store instance). |
 | `toolchain` | A missing or malformed catalog, invalid toolchain selection, pin or glue file. |
@@ -273,35 +296,12 @@ language counts them. A missing configuration limit has no build file or positio
 
 ## Specified ahead of the binary
 
-This section specifies two parts of the command line that the binary does not have yet: it
-refuses the command and the options as `usage` errors. Everything above describes the binary as
-it is.
+This section specifies a command that the binary does not have yet: it refuses it as a `usage`
+error. Everything above describes the binary as it is.
 
 ```
-hlab-build affected  --base-summary FILE --head-summary FILE [--product PRODUCT]
-hlab-build describe  --config FILE --workspace DIR
+hlab-build describe --config FILE --workspace DIR
 ```
-
-### `affected` on summaries
-
-`affected --base-summary FILE --head-summary FILE` compares two summaries instead of two
-workspaces. It reads the two files and nothing else, and takes no `--config`.
-
-- `--base-summary` and `--head-summary` come together and exclude `--base`, `--head` and
-  `--config`: any other combination is a `usage` error.
-- The [comparison](../../build-engine/docs/formats.md#graph-summary) gives the report of
-  `affected` on the two workspaces: `affected LABEL`, sorted bytewise.
-- `--product PRODUCT` filters the report to the targets of that product in either summary. A
-  product that neither `projects` list declares is the `graph` error `unknown product PRODUCT`.
-- When either summary has another version than the one this engine writes, the first line of
-  the report is `reason summary-format BASE HEAD`, the two versions in decimal, and every target
-  of both summaries is reported affected, under the same `--product` filter. The exit status is
-  `0`.
-- A file that is not a summary, or a summary of the engine's version that does not decode, is
-  the `graph` error `FILE: MESSAGE`.
-
-`affected --base DIR --head DIR` is unchanged: it evaluates both workspaces under the
-configuration, each with the language library and the modules of its own tree.
 
 ### `describe`
 

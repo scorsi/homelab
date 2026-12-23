@@ -1,6 +1,22 @@
 open Common
 open Arguments
 
+(* Every refusal names the file, which a message of the system need not do. *)
+let read_summary file =
+  let refuse message = fail "graph" "%s: %s" file message in
+  match Summary.decode (read file) with
+  | Ok summary -> summary
+  | Error message -> refuse message
+  | exception Sys_error message ->
+      let prefix = file ^ ": " in
+      if String.starts_with ~prefix message then fail "graph" "%s" message else refuse message
+
+let compare_summaries ~product base head =
+  let base = read_summary base in
+  let {Summary.formats; affected} = Summary.affected ~product base (read_summary head) in
+  Option.iter (fun (base, head) -> report "reason summary-format %d %d" base head) formats;
+  Set.iter (report "affected %s") affected
+
 let run_configured args get =
   let registry, backends = match Rule.register [
       Files_rules.backend; Rust_rules.backend; Ocaml_rules.backend; C_rules.backend;
@@ -11,7 +27,7 @@ let run_configured args get =
   let cfg = Config.read (get "config") in
   let root key = Discovery.graph_io (fun () -> Unix.realpath (get key)) in
   match args.command with
-  | Store_create -> assert false
+  | Store_create | Affected_summaries -> assert false
   | Build ->
       Build_command.run ?product:(Map.find_opt "product" args.options)
         ~declarations:(Map.find_opt "declarations" args.options) ~labels:args.labels ~faults:args.faults
@@ -82,7 +98,11 @@ let run args =
       Store.call (fun () -> Store.create (get "store") ~layout_version
           ~algorithm:(get "algorithm") ~encoding:(get "encoding"));
       0
-  | _ -> run_configured args get
+  | Affected_summaries ->
+      compare_summaries ~product:(Map.find_opt "product" args.options)
+        (get "base-summary") (get "head-summary");
+      0
+  | Build | Evaluate | Summarize | Plan | Affected -> run_configured args get
 
 let () =
   let status =
