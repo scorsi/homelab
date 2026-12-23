@@ -1,60 +1,67 @@
-(build-language 3)
+(ns build
+  {:project "vectors" :product "vectors"}
+  (:require [build.core :refer [deftarget glob]]
+            [build.rust :refer [rust-library rust-staticlib rust-binary rust-test]]))
 ; Known-answer vectors for the action encoding. Keep in sync with expected.tsv.
-(project "vectors" #:product "vectors")
 
-(rust-library "lib"
-  #:edition "2024"
-  #:features '()
-  #:cfgs '()
-  #:optimize "2"
-  #:crate "vec_lib"
-  #:flags '("-Cdebuginfo=0")
-  #:root "lib.rs"
-  #:srcs (list "lib.rs")
-  #:links '())
+(deftarget lib
+  (rust-library
+    {:edition "2024"
+     :features []
+     :cfgs []
+     :optimize "2"
+     :crate "vec_lib"
+     :flags ["-Cdebuginfo=0"]
+     :root "lib.rs"
+     :srcs ["lib.rs"]
+     :links []}))
 
-(rust-staticlib "stat"
-  #:edition "2024"
-  #:features '()
-  #:cfgs '()
-  #:optimize "s"
-  #:crate "vec_stat"
-  #:flags '("-Cpanic=abort" "-Ccodegen-units=1")
-  #:root "stat.rs"
-  #:srcs (list (glob "stat*.rs") (glob "data/**"))
-  #:links '(":lib"))
+(deftarget stat
+  (rust-staticlib
+    {:edition "2024"
+     :features []
+     :cfgs []
+     :optimize "s"
+     :crate "vec_stat"
+     :flags ["-Cpanic=abort" "-Ccodegen-units=1"]
+     :root "stat.rs"
+     :srcs [(glob "stat*.rs") (glob "data/**")]
+     :links [lib]}))
 
-(rust-staticlib "native"
-  #:edition "2024"
-  #:features '()
-  #:cfgs '()
-  #:optimize "0"
-  #:crate "vec_z_native"
-  #:flags '()
-  #:root "stat.rs"
-  #:srcs (list "stat.rs")
-  #:links '())
+(deftarget native
+  (rust-staticlib
+    {:edition "2024"
+     :features []
+     :cfgs []
+     :optimize "0"
+     :crate "vec_z_native"
+     :flags []
+     :root "stat.rs"
+     :srcs ["stat.rs"]
+     :links []}))
 
-(rust-binary "app"
-  #:edition "2024"
-  #:features '()
-  #:cfgs '()
-  #:optimize "0"
-  #:crate "vec_app"
-  #:flags '()
-  #:root "main.rs"
-  #:srcs (list (glob "*.rs") "tool.sh")
-  #:links '("vectors:stat" ":lib" ":native")
-  #:output "app")
+(deftarget app
+  (rust-binary
+    {:edition "2024"
+     :features []
+     :cfgs []
+     :optimize "0"
+     :crate "vec_app"
+     :flags []
+     :root "main.rs"
+     :srcs [(glob "*.rs") "tool.sh"]
+     :links ["vectors:stat" lib native]
+     :output "app"}))
 
-(rust-test "check"
-  #:edition "2021"
-  #:features '()
-  #:cfgs '()
-  #:optimize "1"
-  #:crate "vec_check"
-  #:flags '("-Cdebug-assertions=on")
-  #:root "main.rs"
-  #:srcs (list (glob "**/*.rs"))
-  #:run-srcs (list "data/b.txt")
-  #:links '(":lib"))
+(deftarget check
+  (rust-test
+    {:edition "2021"
+     :features []
+     :cfgs []
+     :optimize "1"
+     :crate "vec_check"
+     :flags ["-Cdebug-assertions=on"]
+     :root "main.rs"
+     :srcs [(glob "**/*.rs")]
+     :run-srcs ["data/b.txt"]
+     :links [lib]}))

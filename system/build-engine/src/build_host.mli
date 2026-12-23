@@ -86,7 +86,7 @@ type provenance = {
 }
 
 (** The projects of a workspace, each under its package path, in the bytewise order of package
-    paths: what [Discovery.evaluate_paths] returns for version 3. *)
+    paths. *)
 type declarations = (string * Declaration.project) list
 
 (** [evaluate ~before_read ~before_look registry ~limits ~root ~packages ~language_library

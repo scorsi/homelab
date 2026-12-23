@@ -216,7 +216,7 @@ let with_inputs ?product registry backends (cfg : Config.config) root declaratio
   Watch.with_coverage ~discover_manifests:(Option.is_none declarations) root (fun watch ->
       let graph, labels, nodes =
         try
-          let graph = Graph.load_watched ~before_read:watch.add_file registry backends cfg root declarations in
+          let graph = Workspace.load_watched ~watch registry backends cfg root declarations in
           let labels = Graph.requested graph ~product labels in
           let nodes = Graph.covered graph labels in
           List.iter (fun node ->

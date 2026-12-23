@@ -20,7 +20,9 @@ let run_configured args get =
   | Evaluate ->
       let dir = root "workspace" and emit = get "emit" in
       Build_paths.must_be_new emit;
-      let declarations = Discovery.evaluate registry cfg dir (Discovery.scan ~discover_manifests:true dir) in
+      ignore (Workspace.limits cfg);
+      let tree = Discovery.scan ~discover_manifests:true dir in
+      let declarations = Workspace.evaluate registry cfg dir (Discovery.discover tree) in
       ignore (Graph.index declarations);
       (match Declaration.encode_bundle declarations with
        | Ok bundle -> new_file emit bundle
@@ -30,7 +32,7 @@ let run_configured args get =
       let dir = root "workspace" and emit = get "emit" in
       Build_paths.must_be_new emit;
       let emit = Build_paths.build_path dir emit in
-      let graph = Graph.load registry backends cfg dir (Map.find_opt "declarations" args.options) in
+      let graph = Workspace.load registry backends cfg dir (Map.find_opt "declarations" args.options) in
       new_file emit (Summary.encode (Summary.of_graph graph));
       0
   | Plan ->
@@ -51,24 +53,26 @@ let run_configured args get =
       0
   | Affected ->
       let base_dir = root "base" and head_dir = root "head" in
+      ignore (Workspace.limits cfg);
       let scan = Discovery.scan ~discover_manifests:true in
       let base = scan base_dir and head = scan head_dir in
-      match Discovery.evaluate_all registry cfg [base_dir, base; head_dir, head] with
-      | [a; b] ->
-          let base = Graph.resolve backends base_dir base a in
-          let head = Graph.resolve backends head_dir head b in
-          let changed = Graph.affected base head in
-          let selected = match Map.find_opt "product" args.options with
-            | None -> changed
-            | Some product ->
-                match Graph.product_targets base product, Graph.product_targets head product with
-                | None, None -> Graph.unknown_product product
-                | before, after ->
-                    let members = function None -> [] | Some labels -> labels in
-                    Set.inter changed (Set.of_list (List.rev_append (members before) (members after))) in
-          Set.iter (report "affected %s") selected;
-          0
-      | _ -> assert false
+      (* Each workspace is evaluated with the language library and the modules of its own tree. *)
+      let evaluate root tree = Workspace.evaluate registry cfg root (Discovery.discover tree) in
+      let a = evaluate base_dir base in
+      let b = evaluate head_dir head in
+      let base = Graph.resolve backends base_dir base a in
+      let head = Graph.resolve backends head_dir head b in
+      let changed = Graph.affected base head in
+      let selected = match Map.find_opt "product" args.options with
+        | None -> changed
+        | Some product ->
+            match Graph.product_targets base product, Graph.product_targets head product with
+            | None, None -> Graph.unknown_product product
+            | before, after ->
+                let members = function None -> [] | Some labels -> labels in
+                Set.inter changed (Set.of_list (List.rev_append (members before) (members after))) in
+      Set.iter (report "affected %s") selected;
+      0
 
 let run args =
   let get x = Map.find x args.options in

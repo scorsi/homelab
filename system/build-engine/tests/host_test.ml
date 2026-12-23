@@ -80,12 +80,12 @@ let engine = "system/build-engine"
 let engine_prefix = engine ^ "/"
 let local path = String.starts_with ~prefix:engine_prefix path
 let local_path path = String.sub path (String.length engine_prefix) (String.length path - String.length engine_prefix)
-let input_name path = if Filename.basename path = "build.sexp" then path ^ ".in" else path
 
-(* Runtime source selection stops at the package boundary. The action reads the package's live
-   inputs and the external snapshots under tests/repository-inputs. The restored executable can
-   instead take --repository ROOT: it then reads every live original and checks the snapshots
-   against ROOT as well, so drift in an external project cannot pass that invocation. *)
+(* Runtime source selection stops at the package boundary. The action reads the modules of its
+   package and, under tests/repository-inputs, copies of the modules of the other projects. The
+   restored executable can instead take --repository ROOT: it then reads every live original and
+   checks the copies against ROOT as well, so drift in another project cannot pass that
+   invocation. *)
 let data, repository =
   match Array.to_list Sys.argv with
   | [_] -> Sys.getcwd (), None
@@ -94,16 +94,13 @@ let data, repository =
       root / engine, Some root
   | _ -> fail "usage: host_test [--repository ROOT]"
 
-let snapshot path = data / "tests/repository-inputs" / input_name path
+let snapshot path = data / "tests/repository-inputs" / path
 let original path =
   match repository with
   | Some root -> read (root / path)
   | None when local path -> read (data / local_path path)
   | None -> read (snapshot path)
 
-let converted path =
-  let name = if Filename.check_suffix path ".in" then path else path ^ ".in" in
-  read (data / "tests/converted" / name)
 let module_paths package names = List.map (fun name -> package / "modules" / (name ^ ".sexp")) names
 let copy_modules root package names =
   List.iter (fun path -> write (root / path) (original path)) (module_paths package names)
@@ -846,49 +843,11 @@ let schema_cases () =
       | Error error -> fail ("expected an invalid value for field role: " ^ error.message)
       | Ok _ -> fail "the invalid role decoded successfully")
 
-let repository_packages = [
-  "foundation/content-addressed-store"; "foundation/sexp-lang";
-  "system/build-cli"; "system/build-engine"; "system/build-lang";
-  "system/build-rules-c"; "system/build-rules-ocaml"; "system/build-rules-rust";
-]
-
-let cli_fixtures = "system/build-cli/tests/acceptance/fixtures"
-let fixture_files =
-  let cli directory package =
-    cli_fixtures / directory / package / "build.sexp.in", package
-  in
-  [
-    cli "crate-chain" "foundation/crate-chain";
-    cli "failing" "foundation/f";
-    cli "native-link-order" "foundation/native";
-    cli "native-link-order" "foundation/peer";
-    cli "native-link-order" "system/consumer";
-    cli "nested/base" "foundation/p";
-    (* This intentionally misplaced fixture has a valid declaration set. Compare the sets at
-       the valid path; the index tests separately cover rejection of a nested package. *)
-    (cli_fixtures / "nested/head-overlay/foundation/p/lib/sub/build.sexp.in", "foundation/sub");
-    cli "ocaml-native" "system/ocaml-witness";
-    cli "producer" "foundation/chain";
-    cli "products" "foundation/kit-lib";
-    cli "products" "foundation/kit-tool";
-    cli "products" "infrastructure/outside";
-    cli "test-stages" "foundation/staged";
-    cli "toolchains" "foundation/p";
-    (engine / "tests/fixtures/ocaml-discovery.sexp.in", "system/ocaml-witness");
-    (engine / "tests/vectors/workspace/foundation/vectors/build.sexp.in", "foundation/vectors");
-  ]
-
-let fragment = cli_fixtures / "crate-chain/duplicate.sexp"
-let v3_config = {
-  Config.time = Some 10_000L; memory = Some 67_108_864L;
-  toolchain_roots = Common.Map.empty; environment = Common.Map.empty;
-}
-
 let compare_bytes label left right =
   if left <> right then begin
     let common = min (String.length left) (String.length right) in
     let rec mismatch i = if i = common || left.[i] <> right.[i] then i else mismatch (i + 1) in
-    fail (Printf.sprintf "%s differs at byte %d (version 3: %d bytes; converted: %d bytes)"
+    fail (Printf.sprintf "%s differs at byte %d (%d bytes against %d bytes)"
             label (mismatch 0) (String.length left) (String.length right))
   end
 
@@ -1125,78 +1084,15 @@ let review_regressions () =
                     "x is marked as a target but its value is not a target value named x")
       |> ignore)
 
-let compare_declarations package left right =
-  compare_bytes package (Declaration.encode_declaration (List.assoc package left))
-    (Declaration.encode_declaration (List.assoc package right))
-
-let fixture_comparison dir package version3 common =
-  let lang, vocabulary = external_projects dir in
-  let old_root = dir / "v3" and new_root = dir / "converted" in
-  write (build_file old_root package) version3;
-  write (build_file new_root package) common;
-  let old = Discovery.evaluate_paths registry v3_config old_root [package] in
-  let new_, _ = evaluate new_root [package] lang vocabulary |> result in
-  compare_declarations package old new_
-
-let equivalence_cases () =
-  Option.iter (fun root ->
-      check "inputs" "all live repository packages are in the equivalence corpus" (fun () ->
-          let found = Discovery.discover_paths root in
-          equal (String.concat "\n" repository_packages) (String.concat "\n" found));
+(* The action reads copies of the modules of the other projects: with --repository, each copy is
+   compared with its original. *)
+let input_cases () =
+  Option.iter (fun _ ->
       check "inputs" "external run-source snapshots match the live repository" (fun () ->
           let modules = List.concat_map (fun (package, names) -> module_paths package names) module_projects in
-          let builds = List.map (fun package -> package / "build.sexp") repository_packages in
-          List.iter (fun path -> if not (local path) then compare_bytes path (original path) (read (snapshot path)))
-            (fragment :: builds @ modules @ List.map fst fixture_files))) repository;
-  let repository_evaluation = lazy (with_temp (fun dir ->
-      let old_root = dir / "v3" and new_root = dir / "converted" in
-      List.iter (fun package ->
-          let path = package / "build.sexp" in
-          write (old_root / path) (original path);
-          write (new_root / path) (converted path)) repository_packages;
-      List.iter (fun (package, names) -> copy_modules new_root package names) module_projects;
-      let old = Discovery.evaluate_paths registry v3_config old_root (Discovery.discover_paths old_root) in
-      let new_, _ = evaluate new_root (Discovery.discover_paths new_root) language_package [] |> result in
-      old, new_)) in
-  List.iter (fun package ->
-      check "equivalence" (package / "build.sexp") (fun () ->
-          let old, new_ = Lazy.force repository_evaluation in
-          compare_declarations package old new_)) repository_packages;
-  check "equivalence" "whole repository bundle" (fun () ->
-      let bundle declarations =
-        match Declaration.encode_bundle declarations with
-        | Ok bytes -> bytes
-        | Error error -> fail error.message
-      in
-      let old, new_ = Lazy.force repository_evaluation in
-      compare_bytes "bundle" (bundle old) (bundle new_));
-  List.iter (fun (path, package) ->
-      workspace "equivalence" path (fun dir ->
-          fixture_comparison dir package (original path) (converted path))) fixture_files;
-  workspace "equivalence" "crate-chain with duplicate.sexp" (fun dir ->
-      let package = "foundation/crate-chain" in
-      let main = cli_fixtures / "crate-chain" / package / "build.sexp.in" in
-      (* The acceptance fixture adds both :other-b links and appends the fragment. The common
-         language defines the fragment's targets before c and test reference their values. *)
-      let add_links before after text =
-        let changed = ref 0 in
-        let lines = String.split_on_char '\n' text |> List.map (fun line ->
-            if line = before then begin incr changed; after end else line) in
-        require "expected two references to b in the crate-chain fixture" (!changed = 2);
-        String.concat "\n" lines
-      in
-      let old = add_links {|  #:root "c.rs" #:srcs '("c.rs") #:links '(":b"))|}
-          {|  #:root "c.rs" #:srcs '("c.rs") #:links '(":b" ":other-b"))|} (original main) in
-      let new_ = add_links {|     :root "c.rs" :srcs ["c.rs"] :links [b]}))|}
-          {|     :root "c.rs" :srcs ["c.rs"] :links [b other-b]}))|} (converted main) in
-      let found = ref false in
-      let new_ = String.split_on_char '\n' new_ |> List.map (fun line ->
-          if line = "(deftarget c" then begin
-            found := true;
-            converted fragment ^ "\n" ^ line
-          end else line) |> String.concat "\n" in
-      require "expected a target named c in the converted crate-chain fixture" !found;
-      fixture_comparison dir package (old ^ original fragment) new_)
+          List.iter (fun path ->
+              if not (local path) then compare_bytes path (original path) (read (snapshot path))) modules))
+    repository
 
 let () =
   index_cases ();
@@ -1210,6 +1106,6 @@ let () =
   determinism_cases ();
   schema_cases ();
   review_regressions ();
-  equivalence_cases ();
+  input_cases ();
   Printf.printf "%d checks, %d failures\n%!" !count !failures;
   if !failures <> 0 then exit 1

@@ -1,11 +1,16 @@
-(build-language 3)
-(project "ocaml-witness" #:product "ocaml-witness")
+(ns build
+  {:project "ocaml-witness" :product "ocaml-witness"}
+  (:require [build.core :refer [deftarget]]
+            [build.ocaml :refer [ocaml-library]]))
 
-(ocaml-library "library"
-  #:archive "library"
-  #:srcs '("a.mli" "a.ml" "b.ml" "c.ml" "internal/types.ml")
-  #:c-stubs '() #:c-flags '()
-  #:links '(":peer") #:flags '() #:stdlib-libraries '("unix"))
-(ocaml-library "peer"
-  #:archive "peer"
-  #:srcs '("peer.ml") #:links '() #:flags '() #:stdlib-libraries '() #:c-stubs '() #:c-flags '())
+; peer comes first: library references it by value.
+(deftarget peer
+  (ocaml-library
+    {:archive "peer"
+     :srcs ["peer.ml"] :links [] :flags [] :stdlib-libraries [] :c-stubs [] :c-flags []}))
+(deftarget library
+  (ocaml-library
+    {:archive "library"
+     :srcs ["a.mli" "a.ml" "b.ml" "c.ml" "internal/types.ml"]
+     :c-stubs [] :c-flags []
+     :links [peer] :flags [] :stdlib-libraries ["unix"]}))

@@ -55,36 +55,3 @@ let discover_paths root = graph_io (fun () ->
     in
     walk "" [] |> List.sort String.compare)
 
-let evaluate_paths ?(before_read = fun _ -> ()) registry (config : Config.config) root packages =
-  let time, memory = match config.time, config.memory with
-    | Some time, Some memory -> time, memory
-    | _ -> fail "evaluation-limit-missing" "configuration requires both evaluation limits"
-  in
-  let run file fn =
-    let code = function "graph" -> "graph" | code -> "evaluation-" ^ code in
-    try fn () with
-    | Budget.Error (kind, msg, Some pos) ->
-        fail (code kind) "%s:%d:%d: %s" file pos.line pos.column msg
-    | Budget.Error (kind, msg, None) ->
-        fail (code kind) "%s: %s" file msg
-  in
-  let evaluate package =
-    let file = path root package / manifest_name in
-    before_read file;
-    package, run file (fun () -> graph_io (fun () ->
-        let fd = Platform.open_regular file in
-        let close () = try Unix.close fd with Unix.Unix_error _ -> () in
-        Fun.protect ~finally:close (fun () ->
-            let read buf pos len =
-              try Unix.read fd buf pos len with
-              | Unix.Unix_error (code, op, _) -> raise (Unix.Unix_error (code, op, file))
-            in
-            Evaluator.evaluate registry ~now:Platform.monotonic_time ~read time memory)))
-  in
-  List.map evaluate packages
-
-let evaluate_all registry config workspaces =
-  List.map (fun (root, tree) -> evaluate_paths registry config root (discover tree)) workspaces
-
-let evaluate registry config root tree =
-  evaluate_paths registry config root (discover tree)

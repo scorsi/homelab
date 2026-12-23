@@ -68,6 +68,7 @@ EOF
         graph.ml summary.mli summary.ml build_index.mli build_index.ml build_resolver.mli build_resolver.ml \
         build_host.mli build_host.ml \
         index.mli index.ml watch.ml toolchain.ml build_paths.ml scratch.ml execution.mli execution.ml \
+        workspace.ml \
         c_rules.mli c_rules.ml ocaml_rules.mli ocaml_rules.ml \
         "$store_lib" -cclib -lunwind -cclib -lutil -cclib -lrt \
         -cclib -pthread -cclib -lm -cclib -ldl \

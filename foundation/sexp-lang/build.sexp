@@ -1,198 +1,214 @@
-(build-language 3)
-(project "sexp-lang" #:product "sexp-lang")
-(export #:target ":library" #:visibility 'public)
+(ns build
+  {:project "sexp-lang" :product "sexp-lang"}
+  (:require [build.core :refer [deftarget glob]]
+            [build.ocaml :refer [ocaml-library ocaml-test]]))
 
-(ocaml-library "library"
-  #:archive "sexp_lang"
-  #:stdlib-libraries '()
-  #:srcs (list (glob "src/*.ml") (glob "src/*.mli"))
-  #:c-stubs '()
-  #:c-flags '()
-  #:flags '()
-  #:links '())
+(deftarget ^{:export :public} library
+  (ocaml-library
+    {:archive "sexp_lang"
+     :stdlib-libraries []
+     :srcs [(glob "src/*.ml") (glob "src/*.mli")]
+     :c-stubs []
+     :c-flags []
+     :flags []
+     :links []}))
 
-(ocaml-test "numbers"
-  #:executable 'internal
-  #:srcs '("tests/number_test.ml")
-  #:c-stubs '()
-  #:c-flags '()
-  #:flags '()
-  #:links '(":library")
-  #:stdlib-libraries '()
-  #:c-link-flags '()
-  #:wrap-symbols '()
-  #:run-srcs (list (glob "tests/corpus/numbers/*.tsv")))
+(deftarget numbers
+  (ocaml-test
+    {:executable :internal
+     :srcs ["tests/number_test.ml"]
+     :c-stubs []
+     :c-flags []
+     :flags []
+     :links [library]
+     :stdlib-libraries []
+     :c-link-flags []
+     :wrap-symbols []
+     :run-srcs [(glob "tests/corpus/numbers/*.tsv")]}))
 
-(ocaml-test "values"
-  #:executable 'internal
-  #:srcs '("tests/value_test.ml")
-  #:c-stubs '()
-  #:c-flags '()
-  #:flags '()
-  #:links '(":library")
-  #:stdlib-libraries '()
-  #:c-link-flags '()
-  #:wrap-symbols '()
-  #:run-srcs (list (glob "tests/corpus/values/*.tsv")))
+(deftarget values
+  (ocaml-test
+    {:executable :internal
+     :srcs ["tests/value_test.ml"]
+     :c-stubs []
+     :c-flags []
+     :flags []
+     :links [library]
+     :stdlib-libraries []
+     :c-link-flags []
+     :wrap-symbols []
+     :run-srcs [(glob "tests/corpus/values/*.tsv")]}))
 
-(ocaml-test "reader"
-  #:executable 'internal
-  #:srcs '("tests/reader_test.ml")
-  #:c-stubs '()
-  #:c-flags '()
-  #:flags '()
-  #:links '(":library")
-  #:stdlib-libraries '()
-  #:c-link-flags '()
-  #:wrap-symbols '()
-  #:run-srcs (list (glob "tests/corpus/reader/*.cases")))
+(deftarget reader
+  (ocaml-test
+    {:executable :internal
+     :srcs ["tests/reader_test.ml"]
+     :c-stubs []
+     :c-flags []
+     :flags []
+     :links [library]
+     :stdlib-libraries []
+     :c-link-flags []
+     :wrap-symbols []
+     :run-srcs [(glob "tests/corpus/reader/*.cases")]}))
 
-(ocaml-test "eval"
-  #:executable 'internal
-  #:srcs '("tests/eval_test.ml")
-  #:c-stubs '()
-  #:c-flags '()
-  #:flags '()
-  #:links '(":library")
-  #:stdlib-libraries '()
-  #:c-link-flags '()
-  #:wrap-symbols '()
-  #:run-srcs (list (glob "tests/corpus/eval/*.cases")
-                   (glob "tests/corpus/macros/*.cases")))
+(deftarget eval
+  (ocaml-test
+    {:executable :internal
+     :srcs ["tests/eval_test.ml"]
+     :c-stubs []
+     :c-flags []
+     :flags []
+     :links [library]
+     :stdlib-libraries []
+     :c-link-flags []
+     :wrap-symbols []
+     :run-srcs [(glob "tests/corpus/eval/*.cases")
+                (glob "tests/corpus/macros/*.cases")]}))
 
-(ocaml-test "modules"
-  #:executable 'internal
-  #:srcs '("tests/module_test.ml")
-  #:c-stubs '()
-  #:c-flags '()
-  #:flags '()
-  #:links '(":library")
-  #:stdlib-libraries '()
-  #:c-link-flags '()
-  #:wrap-symbols '()
-  #:run-srcs (list (glob "tests/corpus/modules/*.cases")))
+(deftarget modules
+  (ocaml-test
+    {:executable :internal
+     :srcs ["tests/module_test.ml"]
+     :c-stubs []
+     :c-flags []
+     :flags []
+     :links [library]
+     :stdlib-libraries []
+     :c-link-flags []
+     :wrap-symbols []
+     :run-srcs [(glob "tests/corpus/modules/*.cases")]}))
 
-(ocaml-test "kernel"
-  #:executable 'internal
-  #:srcs '("tests/kernel_test.ml")
-  #:c-stubs '()
-  #:c-flags '()
-  #:flags '()
-  #:links '(":library")
-  #:stdlib-libraries '()
-  #:c-link-flags '()
-  #:wrap-symbols '()
-  #:run-srcs (list (glob "tests/corpus/kernel/*.cases")))
+(deftarget kernel
+  (ocaml-test
+    {:executable :internal
+     :srcs ["tests/kernel_test.ml"]
+     :c-stubs []
+     :c-flags []
+     :flags []
+     :links [library]
+     :stdlib-libraries []
+     :c-link-flags []
+     :wrap-symbols []
+     :run-srcs [(glob "tests/corpus/kernel/*.cases")]}))
 
 ; The check that sexp-lang.core is written in definition order, over the kernel alone.
-(ocaml-test "core-order"
-  #:executable 'internal
-  #:srcs '("tests/core_order_test.ml")
-  #:c-stubs '()
-  #:c-flags '()
-  #:flags '()
-  #:links '(":library")
-  #:stdlib-libraries '()
-  #:c-link-flags '()
-  #:wrap-symbols '()
-  #:run-srcs '("modules/core.sexp"))
+(deftarget core-order
+  (ocaml-test
+    {:executable :internal
+     :srcs ["tests/core_order_test.ml"]
+     :c-stubs []
+     :c-flags []
+     :flags []
+     :links [library]
+     :stdlib-libraries []
+     :c-link-flags []
+     :wrap-symbols []
+     :run-srcs ["modules/core.sexp"]}))
 
 ; The tests written in the language: one run per library namespace, whose run sources are its
 ; test namespace and the library modules it loads.
-(ocaml-test "lang-kernel"
-  #:executable 'internal
-  #:srcs '("tests/lang_test.ml")
-  #:c-stubs '()
-  #:c-flags '()
-  #:flags '()
-  #:links '(":library")
-  #:stdlib-libraries '()
-  #:c-link-flags '()
-  #:wrap-symbols '()
-  #:run-srcs '("tests/modules/kernel-test.sexp"))
+(deftarget lang-kernel
+  (ocaml-test
+    {:executable :internal
+     :srcs ["tests/lang_test.ml"]
+     :c-stubs []
+     :c-flags []
+     :flags []
+     :links [library]
+     :stdlib-libraries []
+     :c-link-flags []
+     :wrap-symbols []
+     :run-srcs ["tests/modules/kernel-test.sexp"]}))
 
-(ocaml-test "lang-core"
-  #:executable 'internal
-  #:srcs '("tests/lang_test.ml")
-  #:c-stubs '()
-  #:c-flags '()
-  #:flags '()
-  #:links '(":library")
-  #:stdlib-libraries '()
-  #:c-link-flags '()
-  #:wrap-symbols '()
-  #:run-srcs '("tests/modules/core-test.sexp"
-               "modules/core.sexp"
-               "modules/test.sexp"))
+(deftarget lang-core
+  (ocaml-test
+    {:executable :internal
+     :srcs ["tests/lang_test.ml"]
+     :c-stubs []
+     :c-flags []
+     :flags []
+     :links [library]
+     :stdlib-libraries []
+     :c-link-flags []
+     :wrap-symbols []
+     :run-srcs ["tests/modules/core-test.sexp"
+                "modules/core.sexp"
+                "modules/test.sexp"]}))
 
-(ocaml-test "lang-test"
-  #:executable 'internal
-  #:srcs '("tests/lang_test.ml")
-  #:c-stubs '()
-  #:c-flags '()
-  #:flags '()
-  #:links '(":library")
-  #:stdlib-libraries '()
-  #:c-link-flags '()
-  #:wrap-symbols '()
-  #:run-srcs '("tests/modules/test-test.sexp"
-               "modules/core.sexp"
-               "modules/test.sexp"))
+(deftarget lang-test
+  (ocaml-test
+    {:executable :internal
+     :srcs ["tests/lang_test.ml"]
+     :c-stubs []
+     :c-flags []
+     :flags []
+     :links [library]
+     :stdlib-libraries []
+     :c-link-flags []
+     :wrap-symbols []
+     :run-srcs ["tests/modules/test-test.sexp"
+                "modules/core.sexp"
+                "modules/test.sexp"]}))
 
-(ocaml-test "lang-string"
-  #:executable 'internal
-  #:srcs '("tests/lang_test.ml")
-  #:c-stubs '()
-  #:c-flags '()
-  #:flags '()
-  #:links '(":library")
-  #:stdlib-libraries '()
-  #:c-link-flags '()
-  #:wrap-symbols '()
-  #:run-srcs '("tests/modules/string-test.sexp"
-               "modules/core.sexp"
-               "modules/test.sexp"
-               "modules/string.sexp"))
+(deftarget lang-string
+  (ocaml-test
+    {:executable :internal
+     :srcs ["tests/lang_test.ml"]
+     :c-stubs []
+     :c-flags []
+     :flags []
+     :links [library]
+     :stdlib-libraries []
+     :c-link-flags []
+     :wrap-symbols []
+     :run-srcs ["tests/modules/string-test.sexp"
+                "modules/core.sexp"
+                "modules/test.sexp"
+                "modules/string.sexp"]}))
 
-(ocaml-test "lang-set"
-  #:executable 'internal
-  #:srcs '("tests/lang_test.ml")
-  #:c-stubs '()
-  #:c-flags '()
-  #:flags '()
-  #:links '(":library")
-  #:stdlib-libraries '()
-  #:c-link-flags '()
-  #:wrap-symbols '()
-  #:run-srcs '("tests/modules/set-test.sexp"
-               "modules/core.sexp"
-               "modules/test.sexp"
-               "modules/set.sexp"))
+(deftarget lang-set
+  (ocaml-test
+    {:executable :internal
+     :srcs ["tests/lang_test.ml"]
+     :c-stubs []
+     :c-flags []
+     :flags []
+     :links [library]
+     :stdlib-libraries []
+     :c-link-flags []
+     :wrap-symbols []
+     :run-srcs ["tests/modules/set-test.sexp"
+                "modules/core.sexp"
+                "modules/test.sexp"
+                "modules/set.sexp"]}))
 
-(ocaml-test "lang-walk"
-  #:executable 'internal
-  #:srcs '("tests/lang_test.ml")
-  #:c-stubs '()
-  #:c-flags '()
-  #:flags '()
-  #:links '(":library")
-  #:stdlib-libraries '()
-  #:c-link-flags '()
-  #:wrap-symbols '()
-  #:run-srcs '("tests/modules/walk-test.sexp"
-               "modules/core.sexp"
-               "modules/test.sexp"
-               "modules/walk.sexp"))
+(deftarget lang-walk
+  (ocaml-test
+    {:executable :internal
+     :srcs ["tests/lang_test.ml"]
+     :c-stubs []
+     :c-flags []
+     :flags []
+     :links [library]
+     :stdlib-libraries []
+     :c-link-flags []
+     :wrap-symbols []
+     :run-srcs ["tests/modules/walk-test.sexp"
+                "modules/core.sexp"
+                "modules/test.sexp"
+                "modules/walk.sexp"]}))
 
 ; The second host: its own native interface and capability, and the descriptions.
-(ocaml-test "host"
-  #:executable 'internal
-  #:srcs '("tests/host_test.ml")
-  #:c-stubs '()
-  #:c-flags '()
-  #:flags '()
-  #:links '(":library")
-  #:stdlib-libraries '()
-  #:c-link-flags '()
-  #:wrap-symbols '()
-  #:run-srcs '("modules/core.sexp"))
+(deftarget host
+  (ocaml-test
+    {:executable :internal
+     :srcs ["tests/host_test.ml"]
+     :c-stubs []
+     :c-flags []
+     :flags []
+     :links [library]
+     :stdlib-libraries []
+     :c-link-flags []
+     :wrap-symbols []
+     :run-srcs ["modules/core.sexp"]}))

@@ -37,7 +37,8 @@ sed -i '/^environment PATH/{h;d;}; /^environment LC_ALL/G' "$work/config"
 plan permuted vectors:stat
 printf '// changed producer\n' >> "$work/workspace/foundation/vectors/lib.rs"
 plan producer vectors:stat
-sed -i 's/"lib"/"renamed-lib"/; s/":lib"/":renamed-lib"/g' "$work/workspace/foundation/vectors/build.sexp"
+sed -i 's/^(deftarget lib$/(deftarget renamed-lib/; s/\([[ ]\)lib\([] ]\)/\1renamed-lib\2/g' \
+    "$work/workspace/foundation/vectors/build.sexp"
 lib_target=renamed-lib plan renamed vectors:stat
 status=0
 while IFS="$(printf '\t')" read -r variant label id hex key; do

@@ -198,29 +198,6 @@ let covered graph labels =
   let labels = loop Set.empty labels in
   List.filter (fun node -> Set.mem node.label labels) ordered
 
-let read_bundle registry file = Discovery.graph_io (fun () ->
-    match Declaration.decode_bundle registry (read file) with
-    | Ok declarations -> declarations
-    | Error error -> fail "graph" "%s: %s" file error.message)
-
-let load registry backends cfg root declarations =
-  let tree = Discovery.scan ~discover_manifests:(Option.is_none declarations) root in
-  let declarations = match declarations with
-    | None -> Discovery.evaluate registry cfg root tree
-    | Some file -> read_bundle registry file
-  in
-  resolve backends root tree declarations
-
-let load_watched ~before_read registry backends cfg root declarations =
-  (* Holding the full input tree across evaluation makes each per-file
-     memory baseline scan that same tree. Coverage already guards both
-     passes, so interpret just the package paths before snapshotting inputs. *)
-  match declarations with
-  | Some _ -> load registry backends cfg root declarations
-  | None ->
-      let declarations = Discovery.evaluate_paths ~before_read registry cfg root (Discovery.discover_paths root) in
-      resolve backends root (Discovery.scan ~discover_manifests:false root) declarations
-
 let hash input =
   try Store.hash_file input with Store.Error (_, msg) -> fail "graph" "%s: %s" input msg
 

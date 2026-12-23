@@ -64,8 +64,9 @@ platform, and archives `HEAD` into a fresh workspace. It uses `restrict-path.sh`
 bootstrap with only the base tools and failing compiler tripwires on `PATH`. The following
 commands describe the build sequence. In them, `e` is the printed evidence directory, `run` is
 the printed bootstrap run, and `workspace` is the archive at `"$e/workspace"`. The script
-writes `"$e/config"` with `build-engine-config 2`, explicit evaluator limits, `toolchain-root`
-entries for `rust`, `ocaml` and `c` pointing to `run`, and the restricted action `PATH` and `LC_ALL=C`.
+writes `"$e/config"` with `build-engine-config 3`, the three explicit evaluation limits,
+`language-library foundation/sexp-lang`, `toolchain-root` entries for `rust`, `ocaml` and `c`
+pointing to `run`, and the restricted action `PATH` and `LC_ALL=C`.
 
 ```sh
 # These are the commands performed by the script; use new output/store paths

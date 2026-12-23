@@ -16,9 +16,11 @@ mkdir -p "$base"
 work=$(mktemp -d "$base/verify-store.XXXXXXXX")
 printf 'Store verification evidence: %s\n' "$work"
 cat > "$work/config" <<EOF
-build-engine-config 2
+build-engine-config 3
 eval-time-limit-ms 60000
 eval-memory-limit-bytes 1073741824
+eval-depth-limit 10000
+language-library foundation/sexp-lang
 toolchain-root c $run
 toolchain-root rust $run
 environment PATH $PATH

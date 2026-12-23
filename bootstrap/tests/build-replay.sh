@@ -52,7 +52,8 @@ test -z "$(find "$t/home" "$t/tmp" -mindepth 1 -print)"
 # The engine runs without the bootstrap's PATH and evaluates the checkout's build.sexp files.
 mkdir "$t/workspace"
 git -C "$repo" archive --format=tar HEAD | tar -xf - -C "$t/workspace"
-printf 'build-engine-config 2\neval-time-limit-ms 60000\neval-memory-limit-bytes 1073741824\n' > "$t/config"
+printf '%s\n' 'build-engine-config 3' 'eval-time-limit-ms 60000' 'eval-memory-limit-bytes 1073741824' \
+    'eval-depth-limit 10000' 'language-library foundation/sexp-lang' > "$t/config"
 env -i "$engine" evaluate --config "$t/config" --workspace "$t/workspace" --emit "$t/bundle"
 test -s "$t/bundle"
 

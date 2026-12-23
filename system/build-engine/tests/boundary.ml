@@ -11,26 +11,49 @@ let static_recipe = function
   | Rule.Emit (actions, Rule.Finish exports) -> actions, exports
   | _ -> failwith "expected a static recipe"
 
-let interpret registry text =
-  let offset = ref 0 in
-  let read buf pos len =
-    let n = min len (String.length text - !offset) in
-    Bytes.blit_string text !offset buf pos n;
-    offset := !offset + n;
-    n
-  in
-  Evaluator.evaluate registry ~now:Platform.monotonic_time ~read 4000L 134217728L
+(* Where the build files of this suite find the language library and the build vocabulary: the
+   lines of the configuration that the suite runs under. *)
+type library = { work : string; language_library : string; namespace_projects : string list }
+let library = ref None
+let interpreted = ref 0
+
+let library_lines () =
+  let library = Option.get !library in
+  String.concat "" (List.map (fun line -> line ^ "\n")
+      (("language-library " ^ library.language_library)
+       :: List.map (fun project -> "namespace-project " ^ project) library.namespace_projects))
+
+(* The project that the build file [text] declares at [package], evaluated by the build host in
+   a workspace of its own. *)
+let interpret ?(package = "foundation/p") registry text =
+  let library = Option.get !library in
+  incr interpreted;
+  let root = library.work / Printf.sprintf "interpret-%d" !interpreted in
+  let directory = List.fold_left (fun directory name ->
+      ignore (mkdir directory); directory / name) root (components package) in
+  ignore (mkdir directory);
+  new_file (directory / "build.sexp") text;
+  let limits = {Build_index.time_ms = 4000.; memory_bytes = 134217728.; max_depth = 256} in
+  match Build_host.evaluate ~before_read:ignore ~before_look:ignore registry ~limits ~root
+          ~packages:[package] ~language_library:library.language_library
+          ~namespace_projects:library.namespace_projects with
+  | Ok (declarations, _) -> List.assoc package declarations
+  | Error (failure, _) -> raise (Build_host.Failed failure)
+
+let rust_header name =
+  Printf.sprintf {|(ns build {:project %S :product %S}
+  (:require [build.core :refer [deftarget]]
+            [build.rust :refer [rust-library rust-staticlib rust-binary rust-test]]))
+|} name name
 
 let rust_source ?(edition = "2024") ?(optimize = {|"s"|}) ?(crate = "valid_crate")
-    ?(flags = {|'("-Cpanic=unwind")|}) ?(features = "#:features null") ?(cfgs = "#:cfgs null")
-    ?(run_srcs = "#:run-srcs null") ?(links = "null")
+    ?(flags = {|["-Cpanic=unwind"]|}) ?(features = ":features []") ?(cfgs = ":cfgs []")
+    ?(run_srcs = ":run-srcs []") ?(links = "[]")
     rule extra =
   let extra = (if rule = "rust-test" then run_srcs ^ " " else "") ^ extra in
-  Printf.sprintf {|(build-language 3)
-(project "p" #:product "p")
-(%s "target"
- #:edition "%s" #:optimize %s #:crate "%s" #:flags %s %s %s #:root "lib.rs"
- #:srcs (list "lib.rs") #:links %s %s)|} rule edition optimize crate flags features cfgs links extra
+  rust_header "p" ^ Printf.sprintf {|(deftarget target
+  (%s {:edition "%s" :optimize %s :crate "%s" :flags %s %s %s :root "lib.rs"
+       :srcs ["lib.rs"] :links %s %s}))|} rule edition optimize crate flags features cfgs links extra
 
 let only_target (project : Declaration.project) =
   match project.targets with
@@ -114,7 +137,7 @@ let boundary work launcher path =
   report "PASS explicit store creation and create error ownership";
   expect_hash_error false (fun () -> Store.blake3 "test");
   let target rule =
-    rust_source ~optimize:{|"2"|} ~crate:"example" ~flags:"null" rule ""
+    rust_source ~optimize:{|"2"|} ~crate:"example" ~flags:"[]" rule ""
     |> interpret rust_registry |> only_target
   in
   let library = target "rust-library" in
@@ -285,37 +308,39 @@ let rust_declarations () =
       assert (List.map (fun (spec : Artifact.spec) -> spec.name) (rust.exports decl ~sources:[]) = outputs))
     ["rust-library", "", ["libvalid_crate.rlib"];
      "rust-staticlib", "", ["libvalid_crate.a"];
-     "rust-binary", {|#:output "my-bin"|}, ["my-bin"];
+     "rust-binary", {|:output "my-bin"|}, ["my-bin"];
      "rust-test", "", ["stderr"; "stdout"]];
-  List.iter (fun text ->
-      match interpret text with
-      | exception Budget.Error ("invalid", _, _) -> ()
-      | _ -> failwith ("expected invalid declaration: " ^ text))
+  let refused code text =
+    match interpret text with
+    | exception Build_host.Failed failure when failure.code = code -> ()
+    | _ -> failwith ("expected " ^ code ^ ": " ^ text) in
+  (* A field written twice is refused by the reader, before any rule sees it. *)
+  refused "evaluation-syntax" (target "rust-binary" {|:output "a" :output "b"|});
+  List.iter (refused "evaluation-invalid")
     [target "rust-binary" "";
-     target "rust-binary" {|#:output "a" #:output "b"|};
-     target "rust-library" {|#:output "a"|};
-     target "rust-staticlib" {|#:unknown null|};
-     target "rust-test" {|#:modules null|};
+     target "rust-library" {|:output "a"|};
+     target "rust-staticlib" {|:unknown []|};
+     target "rust-test" {|:modules []|};
      target ~run_srcs:"" "rust-test" "";
      target ~edition:"2027" "rust-test" "";
      target ~optimize:"2" "rust-test" "";
      target ~optimize:{|"4"|} "rust-test" "";
      target ~crate:"crate-name" "rust-test" "";
-     target ~flags:{|'("-Clinker=cc")|} "rust-test" "";
-     target ~flags:{|'("-Cdebuginfo=1" "-Cdebuginfo=1")|} "rust-test" "";
-     target ~links:{|'(":dep" ":dep")|} "rust-library" "";
+     target ~flags:{|["-Clinker=cc"]|} "rust-test" "";
+     target ~flags:{|["-Cdebuginfo=1" "-Cdebuginfo=1"]|} "rust-test" "";
+     target ~links:{|["p:dep" "p:dep"]|} "rust-library" "";
      target ~features:"" "rust-test" "";
-     target ~features:{|#:features '("std" "std")|} "rust-test" "";
-     target ~features:{|#:features '("space here")|} "rust-test" "";
+     target ~features:{|:features ["std" "std"]|} "rust-test" "";
+     target ~features:{|:features ["space here"]|} "rust-test" "";
      target ~cfgs:"" "rust-test" "";
-     target ~cfgs:{|#:cfgs '("1name")|} "rust-test" "";
-     target ~cfgs:{|#:cfgs '("no-dashes")|} "rust-test" "";
-     target ~cfgs:{|#:cfgs '("feature=\"std\"")|} "rust-test" "";
-     target ~cfgs:{|#:cfgs '("mode=bare")|} "rust-test" "";
-     target ~cfgs:{|#:cfgs '("mode=\"quoted\"value\"")|} "rust-test" "";
-     target ~cfgs:{|#:cfgs '("mode=\"line\nbreak\"")|} "rust-test" "";
-     target ~cfgs:("#:cfgs '(\"mode=\\\"nul\000byte\\\"\")") "rust-test" "";
-     target ~cfgs:{|#:cfgs '("same" "same")|} "rust-test" ""];
+     target ~cfgs:{|:cfgs ["1name"]|} "rust-test" "";
+     target ~cfgs:{|:cfgs ["no-dashes"]|} "rust-test" "";
+     target ~cfgs:{|:cfgs ["feature=\"std\""]|} "rust-test" "";
+     target ~cfgs:{|:cfgs ["mode=bare"]|} "rust-test" "";
+     target ~cfgs:{|:cfgs ["mode=\"quoted\"value\""]|} "rust-test" "";
+     target ~cfgs:{|:cfgs ["mode=\"line\nbreak\""]|} "rust-test" "";
+     target ~cfgs:{|:cfgs ["mode=\"nul\u0000byte\""]|} "rust-test" "";
+     target ~cfgs:{|:cfgs ["same" "same"]|} "rust-test" ""];
   report "PASS all four Rust schemas and their promised output names"
 
 let dependency ~directory relation producer spec : Rule.dependency =
@@ -325,10 +350,10 @@ let rust_artifacts reference =
   let decl rule extra = rust_source rule extra |> interpret rust_registry |> only_target in
   let library = decl "rust-library" "" and staticlib = decl "rust-staticlib" "" in
   let binary_with features cfgs =
-    rust_source ~features ~cfgs "rust-binary" {|#:output "my-bin"|}
+    rust_source ~features ~cfgs "rust-binary" {|:output "my-bin"|}
     |> interpret rust_registry |> only_target in
-  let binary = binary_with {|#:features '("z-feature" "a_feature")|}
-      {|#:cfgs '("zeta" "alpha=\"a\\b\"" "alpha=\"\"")|}
+  let binary = binary_with {|:features ["z-feature" "a_feature"]|}
+      {|:cfgs ["zeta" "alpha=\"a\\b\"" "alpha=\"\""]|}
   and test = decl "rust-test" "" in
   let targets = [library; staticlib; binary; test] in
   let check consumer dependencies = rust.check consumer ~sources:["compile", ["lib.rs"]] ~dependencies in
@@ -364,12 +389,12 @@ let rust_artifacts reference =
     let recipe = rust.recipe binary ~platform:(Some "x86_64-unknown-linux-gnu") ~libraries:Map.empty ~sources:["compile", ["lib.rs"]] ~dependencies
         ~exports:(rust.exports binary ~sources:[]) in
     (List.hd (fst (static_recipe recipe))).operation in
-  let permuted = binary_with {|#:features '("a_feature" "z-feature")|}
-      {|#:cfgs '("alpha=\"\"" "zeta" "alpha=\"a\\b\"")|} in
+  let permuted = binary_with {|:features ["a_feature" "z-feature"]|}
+      {|:cfgs ["alpha=\"\"" "zeta" "alpha=\"a\\b\""]|} in
   let operation = let original = operation binary in
     assert (operation permuted = original);
-    let without_features = binary_with "#:features null" {|#:cfgs '("zeta" "alpha=\"a\\b\"" "alpha=\"\"")|} in
-    let without_cfgs = binary_with {|#:features '("z-feature" "a_feature")|} "#:cfgs null" in
+    let without_features = binary_with ":features []" {|:cfgs ["zeta" "alpha=\"a\\b\"" "alpha=\"\""]|} in
+    let without_cfgs = binary_with {|:features ["z-feature" "a_feature"]|} ":cfgs []" in
     assert (operation without_features <> original);
     assert (operation without_cfgs <> original);
     original in
@@ -393,27 +418,29 @@ let rust_artifacts reference =
 let rust_link_order reference =
   let _, backends = checked (Rule.register [rust]) in
   let package name declarations =
-    let text = Printf.sprintf "(build-language 3)\n(project %S #:product %S)\n%s" name name declarations in
-    "foundation/" ^ name, interpret rust_registry text in
+    let package = "foundation/" ^ name in
+    package, interpret ~package rust_registry (rust_header name ^ declarations) in
+  (* [name] is the symbol of the target, with its metadata. *)
   let target rule name crate links extra =
     Printf.sprintf {|
-(%s %S
- #:edition "2024" #:optimize "0" #:crate %S #:flags null #:features null #:cfgs null
- #:root "lib.rs" #:srcs (list "lib.rs") #:links '(%s) %s)|} rule name crate links extra in
+(deftarget %s
+  (%s {:edition "2024" :optimize "0" :crate %S :flags [] :features [] :cfgs []
+       :root "lib.rs" :srcs ["lib.rs"] :links [%s] %s}))|} name rule crate links extra in
   let archive project crate =
-    package project (target "rust-staticlib" "archive" crate "" "" ^ {| (export #:target ":archive" #:visibility 'public)|}) in
+    package project (target "rust-staticlib" "^{:export :public} archive" crate "" "") in
   let library name crate links = target "rust-library" name crate links "" in
   let build ~native ~reverse =
     let archives = ["peer:archive"; native ^ ":archive"] in
     let archives = if reverse then List.rev archives else archives in
-    let refs = archives @ [":gateway"; ":gateway-two"; ":shared"; "p:gateway"] in
-    let links = String.concat " " (List.map (Printf.sprintf "%S") refs) in
+    (* A target of the build file is referenced by value, and defined before. *)
+    let links = String.concat " " (List.map (Printf.sprintf "%S") archives
+                                   @ ["gateway"; "gateway-two"; "shared"; {|"p:gateway"|}]) in
     let p = package "p" (String.concat "\n" [
-        target "rust-binary" "app" "app" links {|#:output "app"|};
-        library "gateway" "gateway" {|":shared" ":zeta"|};
-        library "gateway-two" "gateway_two" {|":alpha" ":zeta"|};
-        library "zeta" "zeta" {|":deeper"|};
-        library "deeper" "deeper" ""; library "shared" "shared" ""; library "alpha" "alpha" ""]) in
+        library "deeper" "deeper" ""; library "shared" "shared" ""; library "alpha" "alpha" "";
+        library "zeta" "zeta" "deeper";
+        library "gateway" "gateway" "shared zeta";
+        library "gateway-two" "gateway_two" "alpha zeta";
+        target "rust-binary" "app" "app" links {|:output "app"|}]) in
     let bundle_result = function Ok x -> x | Error (e : Declaration.error) -> failwith e.message in
     let declarations = [p; archive "peer" "z_peer"; archive native "a_native"]
       |> Declaration.encode_bundle |> bundle_result
@@ -455,8 +482,9 @@ let test_catalog workspace work launcher tool =
 |} tool host (Filename.basename launcher) (Filename.basename launcher) in
   new_file (workspace / Toolchain_catalog.filename) manifest;
   let cfg_file = work / (tool ^ "-config") in
-  new_file cfg_file ("build-engine-config 2\neval-time-limit-ms 4000\n" ^
-                     "eval-memory-limit-bytes 134217728\ntoolchain-root " ^ tool ^ " " ^ work ^ "\n");
+  new_file cfg_file ("build-engine-config 3\neval-time-limit-ms 4000\n" ^
+                     "eval-memory-limit-bytes 134217728\neval-depth-limit 256\n" ^ library_lines () ^
+                     "toolchain-root " ^ tool ^ " " ^ work ^ "\n");
   Config.read cfg_file
 
 let synthetic_plan work =
@@ -507,16 +535,15 @@ let synthetic_plan work =
   new_file launcher (Printf.sprintf "#!/bin/sh\n: > %s\nexit 42\n" (Filename.quote ran));
   Unix.chmod launcher 0o700;
   new_file (package / "source.txt") "source data\n";
-  new_file (package / "build.sexp") {|(build-language 3)
-(project "copy" #:product "copy")
-(copy-file "make" #:files (list "source.txt") #:after null)
-(copy-file "use" #:files null #:after '(":make"))
-(copy-file "use-header" #:files null #:after '("provider:header"))
+  new_file (package / "build.sexp") {|(ns build {:project "copy" :product "copy"}
+  (:require [build.core :refer [deftarget]] [build.native :as native]))
+(deftarget make (native/copy-file {:files ["source.txt"] :after []}))
+(deftarget use (native/copy-file {:files [] :after [make]}))
+(deftarget use-header (native/copy-file {:files [] :after ["provider:header"]}))
 |};
-  new_file (provider / "build.sexp") {|(build-language 3)
-(project "provider" #:product "provider")
-(export #:target ":header" #:visibility 'public)
-(files "header" #:kind 'c-header #:role "api" #:srcs '("public.h"))
+  new_file (provider / "build.sexp") {|(ns build {:project "provider" :product "provider"}
+  (:require [build.core :refer [deftarget]] [build.files :refer [files]]))
+(deftarget ^{:export :public} header (files {:kind :c-header :role "api" :srcs ["public.h"]}))
 |};
   let header = provider / "public.h" in
   new_file header "#define API 1\n";
@@ -614,10 +641,10 @@ let synthetic_execution work =
   let package = layer / "synthetic" in
   let store_dir = work / "store" and scratch_dir = work / "two-step-scratch" in
   List.iter (fun dir -> Unix.mkdir dir 0o700) [workspace; layer; package];
-  new_file (package / "build.sexp") {|(build-language 3)
-(project "synthetic" #:product "synthetic")
-(two-step "good" #:outcome "success")
-(two-step "bad" #:outcome "failure")
+  new_file (package / "build.sexp") {|(ns build {:project "synthetic" :product "synthetic"}
+  (:require [build.core :refer [deftarget]] [build.native :as native]))
+(deftarget good (native/two-step {:outcome "success"}))
+(deftarget bad (native/two-step {:outcome "failure"}))
 |};
   new_file launcher {|#!/bin/sh
 set -eu
@@ -759,9 +786,9 @@ let synthetic_discovery work =
   let store_dir = work / "store" and scratch_dir = work / "discover-scratch" in
   let traces = work / "discover-traces" and label = "discover:test" in
   List.iter (fun dir -> Unix.mkdir dir 0o700) [workspace; layer; package; traces];
-  new_file (package / "build.sexp") {|(build-language 3)
-(project "discover" #:product "discover")
-(discover-file "test")
+  new_file (package / "build.sexp") {|(ns build {:project "discover" :product "discover"}
+  (:require [build.core :refer [deftarget]] [build.native :as native]))
+(deftarget test (native/discover-file {}))
 |};
   new_file launcher {|#!/bin/sh
 set -eu
@@ -833,7 +860,7 @@ let package_boundary () =
 let ocaml_graph manifest first edited =
   let ocaml = Ocaml_rules.backend in
   let registry, _ = checked (Rule.register [ocaml]) in
-  let project : Declaration.project = interpret registry (read manifest) in
+  let project : Declaration.project = interpret ~package:"system/ocaml-witness" registry (read manifest) in
   let target name = List.find (fun decl -> Declaration.name decl = name) project.targets in
   let library = target "library" in
   let libraries = Map.of_list ["stdlib", Set.singleton "List"; "unix", Set.of_list ["Unix"; "UnixLabels"]] in
@@ -880,10 +907,10 @@ let ocaml_graph manifest first edited =
 let c_abi_rule () =
   let c = C_rules.backend in
   let registry, _ = checked (Rule.register [c]) in
-  let target = interpret registry {|(build-language 3)
-(project "p" #:product "p")
-(c-test "caller"
-  #:srcs '("caller.c") #:flags '() #:links '(":header" ":archive") #:c-link-flags '())
+  let target = interpret registry {|(ns build {:project "p" :product "p"}
+  (:require [build.core :refer [deftarget]] [build.c :refer [c-test]]))
+(deftarget caller
+  (c-test {:srcs ["caller.c"] :flags [] :links ["p:header" "p:archive"] :c-link-flags []}))
 |} |> only_target in
   let sources = ["compile", ["caller.c"]] in
   assert (c.toolchain = Some "c");
@@ -946,6 +973,8 @@ let capture_reports work run =
   Fun.protect ~finally:(fun () -> flush stdout) run
 
 let suite work launcher path vectors manifest first edited =
+  let cfg = Config.read (work / "config") in
+  library := Some {work; language_library = cfg.language_library; namespace_projects = cfg.namespace_projects};
   rust_declarations ();
   units vectors;
   ocaml_graph manifest first edited;
@@ -996,8 +1025,27 @@ let declared_suite () =
       copy_tree (vectors / file) dst;
       Unix.chmod dst 0o755) ["launcher.sh"; "driver.sh"];
   copy_tree (workspace / "bootstrap/pins/vector/payload.sha256") (toolchain / "snapshot.sha256");
+  (* The action reads its package only: the language library and the build vocabulary are
+     external projects made of the modules of this package and of the copies that the package
+     keeps of those of the other projects. Their build files are indexed, never evaluated. *)
+  let project layer name product modules =
+    let directory = List.fold_left (fun directory name ->
+        ignore (mkdir directory); directory / name) work ["libraries"; layer; name] in
+    ignore (mkdir directory);
+    new_file (directory / "build.sexp") (Printf.sprintf "(ns build {:project %S :product %S})\n" name product);
+    copy_tree modules (directory / "modules");
+    directory
+  in
+  let inputs = Sys.getcwd () / "tests/repository-inputs" in
+  let copied layer name product = project layer name product (inputs / layer / name / "modules") in
+  let language = copied "foundation" "sexp-lang" "sexp-lang" in
+  let vocabulary = project "system" "build-engine" "build" (Sys.getcwd () / "modules")
+                   :: List.map (fun name -> copied "system" name "build")
+                     ["build-rules-c"; "build-rules-ocaml"; "build-rules-rust"] in
   new_file (work / "config")
-    (read (vectors / "config.in") ^ "toolchain-root rust " ^ toolchain ^ "\n");
+    (read (vectors / "config.in") ^ "language-library " ^ language ^ "\n"
+     ^ String.concat "" (List.map (fun project -> "namespace-project " ^ project ^ "\n") vocabulary)
+     ^ "toolchain-root rust " ^ toolchain ^ "\n");
   Store.create (work / "store") ~layout_version:1l ~algorithm:"b3" ~encoding:"none";
   let launcher = work / "compiler-fixture" in
   Unix.link (Unix.realpath Sys.executable_name) launcher;

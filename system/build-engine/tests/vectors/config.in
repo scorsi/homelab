@@ -1,5 +1,6 @@
-build-engine-config 2
+build-engine-config 3
 eval-time-limit-ms 10000
 eval-memory-limit-bytes 268435456
+eval-depth-limit 10000
 environment PATH /nonexistent/bin
 environment LC_ALL C
