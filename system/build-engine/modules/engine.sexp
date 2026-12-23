@@ -19,7 +19,7 @@
   library of the engine: its target value in the build file that declares it, its label elsewhere.
   headers is a sequence of the C headers that the stubs of the program include, [] without stubs."
   [engine headers]
-  (concat ["sexp-lang:library" engine
+  (concat ["sexp-lang:library" "content-addressed-store:ocaml-binding" engine
            "build-rules-rust:library" "build-rules-ocaml:library" "build-rules-c:library"]
           headers
           ["content-addressed-store:archive"]))

@@ -23,6 +23,7 @@ no migration is provided.
 - [`docs/store.md`](docs/store.md): publication, recovery, local storage layout and what the C ABI
   guarantees.
 - [`include/hlab-cas.h`](include/hlab-cas.h): the C ABI for non-Rust consumers.
+- [`ocaml/`](ocaml/): the OCaml binding of the C ABI (see [below](#ocaml-binding)).
 - [`tests/`](tests/): canonical vectors, Rust unit and process tests, a C caller, source replay,
   and `cas-test-tool`, the executable that drives the library for those tests. It is never
   installed.
@@ -32,7 +33,7 @@ no migration is provided.
 [`build.sexp`](build.sexp) declares the store's targets for `hlab-build`.
 There are no third-party crates. On x86_64 Linux, use the
 [bootstrap](../../bootstrap/README.md#build-the-bootstrap-chain) to provide the first engine and
-the pinned Rust, Zig and C runtime. Set `repo` and `run` to the absolute checkout and bootstrap
+the pinned Rust, OCaml, Zig and C runtime. Set `repo` and `run` to the absolute checkout and bootstrap
 run paths, and `work` to a private absolute directory outside both:
 
 ```sh
@@ -53,6 +54,27 @@ The documentation, process and source replay scenarios remain shell scripts outs
 rather than cached OCaml scenarios (a known divergence from HOMELAB-ADR-0005). They retain their
 independent fixture, filesystem and byte-comparison oracles; the verifier does not compile them
 or run them through a shell build rule.
+
+## OCaml binding
+
+`content-addressed-store:ocaml-binding` is a public OCaml library with C stubs over the C ABI,
+for the programs of the repository written in OCaml, the
+[build engine](../../system/build-engine/README.md) among them. A program links it without
+linking the engine. It also links `content-addressed-store:archive`, with the C linker flags
+that a Rust static archive needs.
+
+| Module | Holds |
+|---|---|
+| [`Store`](ocaml/store.mli) | Instances and their operations. The interface states what the binding releases and which errors it raises. |
+| [`Cas_ref`](ocaml/cas_ref.mli) | References to blobs, trees and nodes, in their wire and text forms. |
+| [`Blake3_digest`](ocaml/blake3_digest.mli) | A raw BLAKE3-256 digest. |
+
+Its sources are the one part of this project that is not Rust. This is an explicit exception
+to one language per project: a library that exports an ABI may hold the binding of its OCaml
+consumers, so that the binding changes together with the header it follows. The `archive` and
+`header` exports do not depend on it and link no OCaml runtime. The
+[`boundary`](../../system/build-engine/tests/boundary.ml) test of the build engine exercises the
+binding.
 
 ## Link a C or OCaml caller
 

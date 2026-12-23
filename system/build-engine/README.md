@@ -4,7 +4,8 @@ Resolves build graphs, plans and executes actions, and reuses validated results.
 
 The engine defines the rule and artifact contracts, evaluates build files written in the
 [common language](../../foundation/sexp-lang/README.md) through its build host and stores
-content in the [content-addressed store](../../foundation/content-addressed-store/README.md).
+content in the [content-addressed store](../../foundation/content-addressed-store/README.md),
+through the store's [OCaml binding](../../foundation/content-addressed-store/README.md#ocaml-binding).
 [build-cli](../build-cli/README.md) assembles the engine and backends into the `hlab-build` executable.
 The engine resolves the declarations of the [build files](docs/build-files.md), checks exports on
 resolved edges and takes the action platform from the rule's toolchain catalog entry.

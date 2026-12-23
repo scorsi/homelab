@@ -91,7 +91,8 @@ build() {
     # The warm store-product check below guards against omissions from this list.
     run_build --product build \
         content-addressed-store:archive content-addressed-store:caller content-addressed-store:lib \
-        content-addressed-store:test content-addressed-store:test-tool "$@"
+        content-addressed-store:test content-addressed-store:test-tool \
+        content-addressed-store:ocaml-binding "$@"
 }
 run_build() {
     : > "$t/traces/$stage"
@@ -232,15 +233,18 @@ observed_processes() {
         }
     ' "$run" "$scratch" "$t/$stage.syscalls" > "$t/$stage.processes"
 
-    # A test run is its own process; the engine archive launches ocamlopt and
-    # then the archiver, through the same launcher, in one action request.
+    # A test run is its own process. The archive of a library with C stubs, the
+    # engine's or the store's OCaml binding, launches ocamlopt and then the
+    # archiver, through the same launcher, in one action request.
     awk '
         NR == FNR { if ($1 == "executed") label[$4] = $2; next }
         $2 == "test-run" {print "test"; next}
         $2 == "c-test-compile" {print "c"; next}
         $2 ~ /^ocaml-/ {
             print "ocaml";
-            if ($2 == "ocaml-archive" && label[$1] == "build-engine:library") print "ocaml";
+            if ($2 == "ocaml-archive" &&
+                    (label[$1] == "build-engine:library" ||
+                     label[$1] == "content-addressed-store:ocaml-binding")) print "ocaml";
             next
         }
         $2 == "test-compile" || $2 == "rlib" || $2 == "staticlib" || $2 == "bin" {
@@ -312,8 +316,8 @@ build-engine:host ml-0
 build-engine:host run
 build-engine:library archive
 build-engine:library discover
-build-engine:library ml-30
-build-engine:library mli-31
+build-engine:library ml-26
+build-engine:library mli-27
 build-engine:native link
 build-engine:native ml-0
 build-engine:native run
@@ -329,9 +333,8 @@ EOF
             ;;
         header-comment) cat <<'EOF'
 build-engine:boundary stub-0
-build-engine:library stub-0
-build-engine:library stub-1
 content-addressed-store:caller compile
+content-addressed-store:ocaml-binding stub-0
 EOF
             ;;
         header-semantic) cat <<'EOF'
@@ -341,15 +344,14 @@ build-engine:boundary run
 build-engine:boundary stub-0
 build-engine:host link
 build-engine:host run
-build-engine:library archive
-build-engine:library stub-0
-build-engine:library stub-1
 build-engine:native link
 build-engine:native run
 build-engine:summary link
 build-engine:summary run
 content-addressed-store:caller compile
 content-addressed-store:caller run
+content-addressed-store:ocaml-binding archive
+content-addressed-store:ocaml-binding stub-0
 EOF
             ;;
         rust-test-convention) cat <<'EOF'
@@ -360,11 +362,12 @@ content-addressed-store:test run
 EOF
             ;;
         ocaml-library-convention)
-            # -g changes the five OCaml libraries' unit compilations and
+            # -g changes the six OCaml libraries' unit compilations and
             # archives. The CLI and four engine tests consume their native
             # output; discovery and C stub compilation do not use -g.
             # Numeric IDs are the zero-based source positions for units
-            # whose names contain underscores, including build_describe.ml{i}.
+            # whose names contain underscores, such as build_describe.ml{i} of
+            # the engine and cas_ref.ml{i} of the store's binding.
             cat <<'EOF'
 build-cli:hlab-build link
 build-cli:hlab-build ml-arguments
@@ -385,15 +388,13 @@ build-engine:library archive
 build-engine:library ml-11
 build-engine:library ml-13
 build-engine:library ml-15
-build-engine:library ml-17
+build-engine:library ml-16
 build-engine:library ml-18
 build-engine:library ml-2
-build-engine:library ml-20
-build-engine:library ml-21
-build-engine:library ml-30
-build-engine:library ml-49
+build-engine:library ml-26
+build-engine:library ml-43
 build-engine:library ml-6
-build-engine:library ml-8
+build-engine:library ml-7
 build-engine:library ml-9
 build-engine:library ml-action
 build-engine:library ml-artifact
@@ -412,7 +413,6 @@ build-engine:library ml-plan
 build-engine:library ml-platform
 build-engine:library ml-rule
 build-engine:library ml-scratch
-build-engine:library ml-store
 build-engine:library ml-summary
 build-engine:library ml-toolchain
 build-engine:library ml-watch
@@ -420,19 +420,16 @@ build-engine:library ml-workspace
 build-engine:library mli-10
 build-engine:library mli-12
 build-engine:library mli-14
-build-engine:library mli-16
-build-engine:library mli-19
-build-engine:library mli-22
+build-engine:library mli-17
+build-engine:library mli-27
 build-engine:library mli-3
-build-engine:library mli-31
-build-engine:library mli-7
+build-engine:library mli-8
 build-engine:library mli-action
 build-engine:library mli-artifact
 build-engine:library mli-declaration
 build-engine:library mli-execution
 build-engine:library mli-index
 build-engine:library mli-rule
-build-engine:library mli-store
 build-engine:library mli-summary
 build-rules-c:library archive
 build-rules-c:library ml-0
@@ -443,6 +440,13 @@ build-rules-ocaml:library mli-1
 build-rules-rust:library archive
 build-rules-rust:library ml-0
 build-rules-rust:library mli-1
+content-addressed-store:ocaml-binding archive
+content-addressed-store:ocaml-binding ml-0
+content-addressed-store:ocaml-binding ml-2
+content-addressed-store:ocaml-binding ml-store
+content-addressed-store:ocaml-binding mli-1
+content-addressed-store:ocaml-binding mli-3
+content-addressed-store:ocaml-binding mli-store
 sexp-lang:library archive
 sexp-lang:library ml-0
 sexp-lang:library ml-10
@@ -477,15 +481,16 @@ affected content-addressed-store:test
 EOF
             ;;
         ocaml-library-convention)
-            # One require reaches build.ocaml/library-fields: build-engine uses
-            # it directly, while sexp-lang and the rule backends use it through
-            # pure-library-fields in that same module.
+            # One require reaches build.ocaml/library-fields: build-engine and
+            # the store's binding use it directly, while sexp-lang and the rule
+            # backends use it through pure-library-fields in that same module.
             # The sexp-lang tests are outside --product build but in the full graph.
             cat <<'EOF'
 declared build-engine:library
 declared build-rules-c:library
 declared build-rules-ocaml:library
 declared build-rules-rust:library
+declared content-addressed-store:ocaml-binding
 declared sexp-lang:library
 affected build-cli:hlab-build
 affected build-engine:boundary
@@ -496,6 +501,7 @@ affected build-engine:summary
 affected build-rules-c:library
 affected build-rules-ocaml:library
 affected build-rules-rust:library
+affected content-addressed-store:ocaml-binding
 affected sexp-lang:core-order
 affected sexp-lang:eval
 affected sexp-lang:host
@@ -535,10 +541,12 @@ affected build-rules-ocaml:library
 affected build-rules-rust:library
 EOF
             # Both header edits change the raw export's bytes. The engine
-            # library and boundary already occur above; the C caller is the
-            # other consumer. The Rust archive does not consume the header.
+            # library and boundary already occur above; the other consumers are
+            # the OCaml binding, whose stubs include the header, and the C
+            # caller. The Rust archive does not consume the header.
             if [ "$1" != interface ]; then
-                printf '%s\n' 'affected content-addressed-store:caller' 'affected content-addressed-store:header'
+                printf '%s\n' 'affected content-addressed-store:caller' 'affected content-addressed-store:header' \
+                    'affected content-addressed-store:ocaml-binding'
             fi
             ;;
     esac
@@ -548,7 +556,7 @@ stub_outputs() (
     # Read the refs of the three internal stub objects from their single-output
     # index entries (format in system/build-engine/docs/formats.md).
     report=$1 entry_root=$2
-    awk '$2 ~ /^build-engine:(boundary|library)$/ && $3 ~ /^stub-/ {print $2, $3, $4}' "$report" | sort |
+    awk '$2 ~ /^(build-engine:(boundary|library)|content-addressed-store:ocaml-binding)$/ && $3 ~ /^stub-/ {print $2, $3, $4}' "$report" | sort |
         while read -r label action key; do
             ref=$(perl -e '
                 use strict; use warnings;

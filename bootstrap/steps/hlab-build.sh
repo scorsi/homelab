@@ -45,13 +45,15 @@ EOF
     c_rules=$repo/system/build-rules-c/src
     ocaml_rules=$repo/system/build-rules-ocaml/src
     cli=$repo/system/build-cli/src
-    cp "$sexp/"*.ml "$sexp/"*.mli "$project/src/"*.ml "$project/src/"*.mli \
+    binding=$repo/foundation/content-addressed-store/ocaml
+    cp "$sexp/"*.ml "$sexp/"*.mli "$binding/"*.ml "$binding/"*.mli \
+        "$project/src/"*.ml "$project/src/"*.mli \
         "$rust_rules/"*.ml "$rust_rules/"*.mli "$ocaml_rules/"*.ml "$ocaml_rules/"*.mli \
         "$c_rules/"*.ml "$c_rules/"*.mli \
         "$cli/"*.ml .
     "$zig" cc -target "$GLIBC_TARGET" -O2 -Wall -Wextra -Werror \
         "-I$ocaml_where" "-I$repo/foundation/content-addressed-store/include" \
-        -c "$project/src/store_stubs.c" -o store_stubs.o
+        -c "$binding/store_stubs.c" -o store_stubs.o
     # ocamlopt quotes a positional archive path, but treats -ccopt as shell text.
     "$ocamlopt" -I +unix -cc ./zig-link -o "$out/hlab-build" unix.cmxa \
         sexp_budget.mli sexp_budget.ml sexp_number.mli sexp_number.ml sexp_value.mli sexp_value.ml \

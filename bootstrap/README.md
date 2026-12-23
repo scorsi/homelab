@@ -79,7 +79,8 @@ build_products() {
         --store "$2" --index "$3" --scratch "$e/scratch" \
         --trace "$e/traces/$4" --out "$e/$4.out" --product build \
         content-addressed-store:archive content-addressed-store:caller content-addressed-store:header \
-        content-addressed-store:lib content-addressed-store:test content-addressed-store:test-tool
+        content-addressed-store:lib content-addressed-store:test content-addressed-store:test-tool \
+        content-addressed-store:ocaml-binding
 }
 
 engine0=$run/build-engine/hlab-build
@@ -101,8 +102,8 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
 - The seed (`engine0`) builds the two products from manifests, including the tests and its own
   replacement. `build` itself restores each requested output into the new `--out`; it is not an
   installation step. The CLI currently accepts one `--product`, so the replay explicitly names
-  the six store targets. A subsequent `--product content-addressed-store` build checks that this
-  list covered the whole product.
+  the seven targets of the store. A subsequent `--product content-addressed-store` build checks
+  that this list covered the whole product.
 - The restored launcher and its four siblings (`hlab-build-real`, `ld-linux-x86-64.so.2`,
   `libc.so.6`, `libm.so.6`) form `engine1`. It rebuilds the same targets with an independent, empty
   store and absent index. The engine's reports and request/result trace must show that every
@@ -136,10 +137,11 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   vocabulary, and no build file. `rust-test-convention` changes the optimization level that
   `build.rust` gives to Rust tests: the store's test is compiled and run again.
   `ocaml-library-convention` changes the compiler flags that `build.ocaml` gives to OCaml
-  libraries: the units and archives of the five libraries of `--product build` are compiled
-  again, with the programs and tests that contain them, but neither the dependency discovery nor
-  the C stubs. Both edits also update the copy of the module that the engine's tests read, so
-  the `boundary` and `host` tests run again.
+  libraries: the units and archives of the six libraries that `--product build` builds, the
+  store's OCaml binding among them, are compiled again, with the programs and tests that
+  contain them, but neither the dependency discovery nor the C stubs. Both edits also update
+  the copy of the module that the engine's tests read, so the `boundary` and `host` tests run
+  again.
 - For each edit, `engine2` writes the graph summary of the edited workspace, and the replay checks
   that `affected` on the two summaries and `affected` on the two workspaces both give the expected
   list. For convention edits it also checks which targets' declarations changed with an independent
@@ -147,7 +149,8 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
 - For each edit, the replay compares the exact action set against its expected set. It
   independently checks `strace` process launches of the pinned launchers and top-level mounted
   test executables against the requests. A test does not invoke a compiler launcher, and the
-  engine library archive invokes the OCaml launcher twice.
+  archive of an OCaml library with C stubs, the engine's or the store's binding, invokes the
+  OCaml launcher twice.
 
 This demonstrates a process-level handoff on the running host, not the offline recovery VM or
 power-loss resilience. A restricted `PATH` is not a filesystem sandbox and the engine is not

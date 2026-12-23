@@ -4,7 +4,8 @@
             [build.files :refer [files]]
             [build.rust :refer [rust-library rust-staticlib rust-binary rust-test
                                 optimized-fields test-fields archive-link-flags]]
-            [build.c :refer [c-test strict-flags]]))
+            [build.c :refer [c-test strict-flags]]
+            [build.ocaml :refer [ocaml-library library-fields]]))
 
 (def crate
   {:crate "content_addressed_store"
@@ -30,6 +31,18 @@
     (merge optimized-fields crate
       {:flags ["-Cpanic=unwind" "-Crelocation-model=pic"]
        :srcs rust-srcs})))
+
+; The binding of the C ABI for the OCaml consumers, the one part of this project that is not
+; Rust: its sources are in ocaml/.
+(deftarget ^{:export :public} ocaml-binding
+  (ocaml-library
+    (merge library-fields
+      {:archive "content_addressed_store_ocaml"
+       :srcs [(glob "ocaml/*.ml") (glob "ocaml/*.mli")]
+       :c-stubs [(glob "ocaml/*_stubs.c")]
+       :c-flags strict-flags
+       :stdlib-libraries []
+       :links [header]})))
 
 (deftarget ^{:export :public} test-tool
   (rust-binary

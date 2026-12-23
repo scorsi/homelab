@@ -14,7 +14,7 @@
        :c-stubs [(glob "src/*_stubs.c")]
        :c-flags strict-flags
        :stdlib-libraries toolchain-libraries
-       :links ["sexp-lang:library" "content-addressed-store:header"]})))
+       :links ["sexp-lang:library" "content-addressed-store:ocaml-binding"]})))
 
 ; The modules that the tests evaluate: those of this project and the copies of the others.
 (def module-inputs

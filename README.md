@@ -26,7 +26,7 @@ layer. Anything a project installs on a host starts with `hlab-` (HOMELAB-ADR-00
 
 | Layer | Project | Provides |
 |---|---|---|
-| `foundation/` | [`content-addressed-store`](./foundation/content-addressed-store/README.md) | An embedded library that stores immutable objects by the hash of their content. |
+| `foundation/` | [`content-addressed-store`](./foundation/content-addressed-store/README.md) | An embedded library that stores immutable objects by the hash of their content, with its C ABI and OCaml binding. |
 | `foundation/` | [`sexp-lang`](./foundation/sexp-lang/README.md) | The common language's reader, values and exact numbers, as an OCaml library with no host. |
 | `system/` | [`build-cli`](./system/build-cli/README.md) | Assembles the build product components into the `hlab-build` command. |
 | `system/` | [`build-engine`](./system/build-engine/README.md) | Defines rules and artifacts, resolves the graph, and plans, executes, validates and reuses actions. |

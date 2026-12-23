@@ -23,6 +23,7 @@ eval-depth-limit 10000
 language-library foundation/sexp-lang
 toolchain-root c $run
 toolchain-root rust $run
+toolchain-root ocaml $run
 environment PATH $PATH
 environment LC_ALL C
 EOF
