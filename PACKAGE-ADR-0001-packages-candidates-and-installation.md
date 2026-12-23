@@ -39,35 +39,38 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
   the host that evaluates it (SEXP-LANG-ADR-0002), without capability and under explicit limits; a
   package file belongs to the build system (HOMELAB-ADR-0010). The project is named once, by its
   build file.
-- **Declarations**: `defpackage` and `defprofile` bind values of the package vocabulary to
-  definitions that the host collects; nothing else declares. Packages and profiles are not
-  targets: they never enter the build graph, and `hlab-build` never reads a package file. An
-  export states a visibility, as for targets (HOMELAB-ADR-0003).
+- **Declarations**: `defpackage` binds a value of the package vocabulary to a definition that the
+  host collects; nothing else declares. A package is not a target: it never enters the build
+  graph, and `hlab-build` never reads a package file. An export states a visibility, as for
+  targets (HOMELAB-ADR-0003).
 - **Packages**: a package is declared in the project that builds the software; `packages/` keeps
   software from outside the repository (HOMELAB-ADR-0004). It names itself and references build
   targets by label, never a workspace path. It places their exports in its tree and names its
-  commands, each an executable of that tree whose name starts with `hlab-`.
-- **Profiles**: a profile selects packages, by value in its file and by label elsewhere, names
-  its platform and states the capabilities that platform provides, each a name and an absolute
-  path. An artifact that no toolchain of that platform produced is refused.
+  commands, each an executable of that tree whose name starts with `hlab-`. It names the packages
+  it requires, by value in its file and by label elsewhere: a set of packages is a package.
+- **What a candidate is for**: the package manager declares no profile, host or image. Whoever
+  asks for a candidate names the packages, the platform and the capabilities that platform
+  provides, each a name and an absolute path; none is implied. What composes a host or an image
+  owns those statements. An artifact that no toolchain of the platform produced is refused.
 - **One resolution**: `hlab-package` links the build engine and registers the same rule backends as
   `hlab-build`; a test compares the declaration bundles both evaluate. The engine resolves the
   referenced labels as dependencies of the package file's project (exports, visibility, layers)
   and builds what is missing through its normal path. The package manager receives resolved
   artifacts with their references; it resolves no label and reads no source.
 - **Requirements**: a rule backend states, with each artifact it promises, what that artifact needs
-  to run: outputs of its own target beside it, or a capability at an absolute path. Packages and
-  profiles declare no requirement. Requirements belong to resolved artifact specifications and
+  to run: outputs of its own target beside it, or a capability at an absolute path. A package
+  declares no requirement. Requirements belong to resolved artifact specifications and
   change no action key. Toolchains and test tools are never requirements.
-- **Candidates**: `hlab-package` prepares a profile at an explicit source revision into a
-  candidate, a manifest pinned to exact objects, which creates no generation. Every requirement of
-  every packaged artifact is resolved first, by the package's own tree or by a capability the
-  profile states; an unresolved one refuses the candidate, naming the requirement, the package and
-  the artifact, and nothing is written. A plan whose outputs are not built is not a candidate.
+- **Candidates**: `hlab-package` prepares the named packages and those they require, at an
+  explicit source revision, into a candidate: a manifest pinned to exact objects, which creates no
+  generation. Every requirement of every packaged artifact is resolved first, by the package's own
+  tree or by a stated capability; an unresolved one refuses the candidate, naming the requirement,
+  the package and the artifact, and nothing is written. A plan whose outputs are not built is not
+  a candidate.
 - **Nodes**: packages and candidates are store nodes. A package node references its tree, then the
   packages it requires; its payload carries its name, platform, commands and requirements, each
   with the path of its artifact in the tree. A candidate node references its packages; its payload
-  carries the profile, the platform, the stated capabilities, the source revision and the
+  carries the named packages, the platform, the stated capabilities, the source revision and the
   resolution of every requirement. Payloads are strict canonical encodings with a magic, a kind
   and a format version, laid out with known-answer vectors in the package manager's format
   document; none holds a reference, an id, a workspace path or a time.
@@ -89,6 +92,8 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
   graph, and every engine would have to know the package rules to read a build file.
 - A separate project for the package vocabulary: a namespace lives with what it describes.
 - The engine evaluating package files: `hlab-build` and the bootstrap seed would carry packaging.
+- Profiles declared in the package vocabulary: what a host receives is not a property of a
+  package, and a profile over several projects has no project to live in.
 - Requirements declared by packages: a second source beside the backend that knows the artifact.
 - Requirements in action keys: a change to what an artifact needs would rebuild identical bytes.
 - Packages that list workspace paths: files would reach a host without passing through the graph.
@@ -105,22 +110,24 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
   their libraries to it. The bootstrap seed and `hlab-build` do not change.
 - Packages are not seen by `affected` or by graph summaries: a candidate is compared by its
   reference.
-- A capability is a statement of the profile: nothing checks that a host really provides it.
+- A capability is a statement of whoever asks for the candidate: nothing checks that a host
+  really provides it.
 - An installed root is one directory: replacing it atomically belongs to generations.
 
 ## Open questions
 
-- Capabilities provided by packages, requirements on other packages, and software that needs a
-  stable installed path: with the first third-party recipes.
-- Where host profiles and the base system are declared, and how a platform chooses among several
+- Capabilities provided by packages, and software that needs a stable installed path: with the
+  first third-party recipes.
+- Which product declares what a host or an image receives, and how a platform chooses among several
   toolchains: with the first image.
 - Roots, pins and collection of candidate closures, and the durability of an installed root across
   a power loss: with generations.
 
 ## Verification
 
-- A profile without a capability that an artifact requires is refused, naming requirement, package
-  and artifact; removing the requirement from the backend needs no declaration edit.
+- A candidate asked without a capability that an artifact requires is refused, naming
+  requirement, package and artifact; removing the requirement from the backend needs no
+  declaration edit.
 - The closure of a candidate is exactly its nodes, trees and files; importing the installed root
   into a fresh store yields the tree's reference; the installed command runs with the workspace,
   the bootstrap and the building store hidden.
