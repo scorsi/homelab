@@ -477,9 +477,10 @@ affected content-addressed-store:test
 EOF
             ;;
         ocaml-library-convention)
-            # The rule backends get this field through build.engine, which
-            # takes pure-library-fields from build.ocaml. The tests of
-            # sexp-lang are outside --product build but are in the full graph.
+            # Each backend build file requires build.ocaml.backend, whose
+            # backend-library-fields takes pure-library-fields from build.ocaml.
+            # That value uses library-fields, the definition this stage edits.
+            # The sexp-lang tests are outside --product build but in the full graph.
             cat <<'EOF'
 declared build-engine:library
 declared build-rules-c:library
@@ -606,6 +607,8 @@ for stage in test-source manifest-comment interface header-comment header-semant
             cp "$ws/$changed" "$ws/system/build-engine/tests/repository-inputs/$changed";;
         ocaml-library-convention)
             # Change only library-fields; programs still use compile-flags.
+            # Refresh the sole edited module's test copy. The adapter in
+            # ocaml/backend.sexp is loaded by the fixture but is not edited.
             changed=system/build-rules-ocaml/modules/ocaml.sexp
             sed -i '/^  {:srcs src-modules$/ {n;s/:flags compile-flags/:flags ["-g"]/;}' "$ws/$changed"
             cp "$ws/$changed" "$ws/system/build-engine/tests/repository-inputs/$changed";;
