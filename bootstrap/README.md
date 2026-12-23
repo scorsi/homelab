@@ -141,10 +141,9 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   the C stubs. Both edits also update the copy of the module that the engine's tests read, so
   the `boundary` and `host` tests run again.
 - For each edit, `engine2` writes the graph summary of the edited workspace, and the replay checks
-  that `affected` on it and on the summary of the unedited workspace reports exactly what
-  `affected` reports on the two workspaces. For the two conventions, it also compares this report,
-  and the targets whose declaration changed according to an independent decoder of the summaries,
-  with an expected list, which includes the tests of the language outside `--product build`.
+  that `affected` on the two summaries and `affected` on the two workspaces both give the expected
+  list. For convention edits it also checks which targets' declarations changed with an independent
+  decoder. The OCaml convention's affected list includes the language tests outside `--product build`.
 - For each edit, the replay compares the exact action set against its expected set. It
   independently checks `strace` process launches of the pinned launchers and top-level mounted
   test executables against the requests. A test does not invoke a compiler launcher, and the

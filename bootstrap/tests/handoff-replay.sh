@@ -515,6 +515,34 @@ EOF
     esac
 }
 
+expected_historical_affected() {
+    case "$1" in
+        test-source) printf '%s\n' 'affected content-addressed-store:test' ;;
+        manifest-comment) ;;
+        interface|header-comment|header-semantic)
+            # files_rules.mli is a source of the engine library. Its consumers
+            # are the three backends, the CLI and the four engine tests.
+            cat <<'EOF'
+affected build-cli:hlab-build
+affected build-engine:boundary
+affected build-engine:host
+affected build-engine:library
+affected build-engine:native
+affected build-engine:summary
+affected build-rules-c:library
+affected build-rules-ocaml:library
+affected build-rules-rust:library
+EOF
+            # Both header edits change the raw export's bytes. The engine
+            # library and boundary already occur above; the C caller is the
+            # other consumer. The Rust archive does not consume the header.
+            if [ "$1" != interface ]; then
+                printf '%s\n' 'affected content-addressed-store:caller' 'affected content-addressed-store:header'
+            fi
+            ;;
+    esac
+}
+
 stub_outputs() (
     # Read the refs of the three internal stub objects from their single-output
     # index entries (format in system/build-engine/docs/formats.md).
@@ -599,6 +627,10 @@ for stage in test-source manifest-comment interface header-comment header-semant
                 cat "$t/$stage.workspace-affected"
             } > "$t/$stage.changes"
             diff -u "$t/$stage.expected-changes" "$t/$stage.changes"
+            ;;
+        *)
+            expected_historical_affected "$stage" > "$t/$stage.expected-affected"
+            diff -u "$t/$stage.expected-affected" "$t/$stage.workspace-affected"
             ;;
     esac
     build content-addressed-store:header
