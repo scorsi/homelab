@@ -116,6 +116,12 @@ let resolve backends root tree declarations =
           let names = List.map (fun (spec : Artifact.spec) -> spec.name) exports in
           if names <> List.sort_uniq String.compare names || not (List.for_all Lexical.leaf names) then
             fail "graph" "%s: invalid output names from rule %s" label rule;
+          List.iter (fun (spec : Artifact.spec) ->
+              match Artifact.check_requirements ~outputs:names spec with
+              | Ok () -> ()
+              | Error reason ->
+                  fail "graph" "%s: invalid requirements of %s from rule %s: %s" label spec.name rule reason)
+            exports;
           let deps = List.map (dependency projects project label)
               selection.dependencies |> first_occurrences Fun.id in
           Map.add label {label; owner = project; decl; backend;
