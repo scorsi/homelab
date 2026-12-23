@@ -298,21 +298,59 @@ cmp "$t/building.bundle" "$t/installed.bundle"
 pass 'installed engine evaluates byte-identically with checkout, workspace, bootstrap run and building store masked'
 
 # A preflight refusal precedes even a transient staging directory. With
-# tracing enabled, reject mutating path calls and opens for writing.
+# tracing enabled, reject mutating path calls and opens for writing, whatever
+# their result and whatever process of the tree makes them.
+#
+# One open is exempt. The shell that runs the relocatable launcher script
+# opens its controlling terminal when it starts (it fails with ENXIO without a
+# terminal and succeeds with one). Only that literal path with exactly these
+# flags is exempt: a terminal is a character device, so opening it creates,
+# renames, removes and changes nothing, and neither a flag that creates or
+# truncates nor any other path or call is covered.
+write_calls() {
+    awk '
+        { sub(/^[0-9]+ +/, "") }
+        /^openat\(AT_FDCWD, "\/dev\/tty", O_RDWR\|O_NONBLOCK(\)| <unfinished)/ { next }
+        /^(creat|mkdir(at)?|mknod(at)?|link(at)?|symlink(at)?|rename(at2?)?|unlink(at)?|rmdir|truncate|[fl]?chmod(at2?)?)\(/ ||
+        (/^open(at2?)?\(/ && /(, |flags=)(O_[A-Z0-9_]+\|)*O_(WRONLY|RDWR|CREAT|TRUNC|APPEND|TMPFILE)[|,})]/)
+    ' "$1"
+}
 preflight() (
     tag=$1; shift
     if [ "$inject" = yes ]; then
         record "$tag" strace -f -qq -o "$t/$tag.file-calls" -e trace=%file,fchmod "$@"
-        awk '
-            { sub(/^[0-9]+ +/, "") }
-            /^(creat|mkdir(at)?|mknod(at)?|link(at)?|symlink(at)?|rename(at2?)?|unlink(at)?|rmdir|truncate|[fl]?chmod(at2?)?)\(/ ||
-            (/^open(at2?)?\(/ && /(, |flags=)(O_[A-Z0-9_]+\|)*O_(WRONLY|RDWR|CREAT|TRUNC|APPEND|TMPFILE)[|,}]/)
-        ' "$t/$tag.file-calls" > "$t/$tag.creates"
+        write_calls "$t/$tag.file-calls" > "$t/$tag.creates"
         test ! -s "$t/$tag.creates" || die "$tag attempted a filesystem write before refusing"
     else
         record "$tag" "$@"
     fi
 )
+if [ "$inject" = yes ]; then
+    # The judge sees each kind of write of a shell that also probes its terminal.
+    strace -f -qq -o "$t/control.file-calls" -e trace=%file,fchmod sh -c '
+        : > "$1"; mkdir "$1.d"; mv "$1" "$1.d/f"; chmod 700 "$1.d/f"; rm "$1.d/f"; rmdir "$1.d"
+        : >> /dev/null' sh "$t/control"
+    write_calls "$t/control.file-calls" > "$t/control.creates"
+    for seen in '^open.*/control", O_[A-Z_|]*O_CREAT' '^mkdir.*/control\.d"' '^rename.*/control\.d/f"' \
+        'chmod.*/control\.d/f"' '^unlink.*/control\.d/f"' '^(rmdir\(|unlinkat\().*/control\.d"' \
+        '^open.*"/dev/null"'; do
+        grep -Eq -- "$seen" "$t/control.creates" || die "the write judge misses $seen"
+    done
+    ! grep -q '"/dev/tty"' "$t/control.creates" || die 'the write judge counts the terminal probe'
+    # Opens for writing that create nothing, and anything but the exact probe.
+    cat > "$t/control.lines" <<'EOF'
+7 openat(AT_FDCWD, "/x", O_WRONLY) = 3
+7 open("/x", O_RDWR) = 3
+7 openat(AT_FDCWD, "/dev/tty", O_WRONLY) = 3
+7 openat(AT_FDCWD, "/dev/tty", O_RDWR|O_CREAT|O_NONBLOCK, 0600) = 3
+7 openat(AT_FDCWD, "/dev/tty2", O_RDWR|O_NONBLOCK) = -1 ENXIO (No such device or address)
+7 unlinkat(AT_FDCWD, "/dev/tty", 0) = -1 EACCES (Permission denied)
+EOF
+    test "$(write_calls "$t/control.lines" | wc -l)" -eq 6 || die 'the write judge misses a sample write'
+    test -z "$(printf '%s\n' '7 openat(AT_FDCWD, "/dev/tty", O_RDWR|O_NONBLOCK) = 3' \
+        '7 openat(AT_FDCWD, "/x", O_RDONLY|O_CLOEXEC) = 3' | write_calls /dev/stdin)" ||
+        die 'the write judge counts a sample that writes nothing'
+fi
 store_snapshot() (
     cd "$1"
     find . -printf '%y %m %P\n' | sort
