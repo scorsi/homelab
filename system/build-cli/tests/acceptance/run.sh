@@ -1271,6 +1271,176 @@ bundle_watch() {
     done
 }
 
+write_path_command() { # TAG COMMAND LABEL
+    path_tag=$1 path_command=$2 path_label=$3
+    case "$path_command" in
+        build) set -- --out "$output_path" ;;
+        artifacts) set -- --emit "$output_path" --consumer chain ;;
+    esac
+    engine "$path_tag" "$path_command" --config "$c/config" --workspace "$workspace_path" --store "$store_path" \
+        --index "$index_path" --scratch "$scratch_path" --trace "$trace_path" "$@" "$path_label"
+}
+
+write_path_setup() { # TAG
+    paths=$c/$1
+    mkdir -p "$paths/traces"
+    workspace_path=$c/ws
+    store_path=$paths/store
+    index_path=$paths/index
+    scratch_path=$paths/scratch
+    trace_path=$paths/traces/build
+    output_path=$paths/out
+}
+
+refuse_write_paths() { # TAG COMMAND DIAGNOSTIC (after "error usage ")
+    # Archive all mutable paths together, without following symlinks. This compares names,
+    # types, link targets, modes and contents, including existing traces and cache entries.
+    tar --sort=name -cf "$c/$1.before.tar" -C "$paths" .
+    printf 'error usage %s\n' "$3" > "$c/$1.expected"
+    write_path_command "$1" "$2" chain:other
+    check "$1: exit status 2" status "$1" 2
+    check "$1: exact usage diagnostic" same "$c/$1.expected" "$c/$1.err"
+    check "$1: no action or output report" test ! -s "$c/$1.out"
+    tar --sort=name -cf "$c/$1.after.tar" -C "$paths" .
+    check "$1: store, index, scratch, output and trace unchanged" same "$c/$1.before.tar" "$c/$1.after.tar"
+}
+
+case_write_paths() {
+    start write-paths producer
+    build seed chain:gen
+    check 'seed has a valid store and populated index' status seed 0
+    if ! status seed 0; then return; fi
+
+    while read -r command writer protected; do
+        for state in absent present; do
+            for relation in equal parent child writer-alias protected-alias; do
+                # A child of a regular trace file is not a resolvable path.
+                [ "$protected:$state:$relation" != trace:present:child ] || continue
+                name=$command-$writer-$protected-$state-$relation
+                write_path_setup "$name"
+                case "$relation" in
+                    parent) peer_path=$paths/protected/$protected; real_writer=$paths/protected ;;
+                    child) peer_path=$paths/$protected; real_writer=$peer_path/format ;;
+                    *) peer_path=$paths/$protected; real_writer=$peer_path ;;
+                esac
+                case "$protected:$state" in
+                    store:present)
+                        mkdir -p "$(dirname "$peer_path")"
+                        cp -a "$c/store" "$peer_path" ;;
+                    store:absent) : ;;
+                    index:present)
+                        cp -a "$c/store" "$store_path"
+                        mkdir -p "$(dirname "$peer_path")"
+                        cp -a "$c/index" "$peer_path" ;;
+                    trace:present)
+                        "$store_tool" create "$store_path" 1 b3 none
+                        mkdir -p "$(dirname "$peer_path")"
+                        printf 'existing trace\n' > "$peer_path" ;;
+                    *) "$store_tool" create "$store_path" 1 b3 none ;;
+                esac
+
+                given_writer=$real_writer given_peer=$peer_path
+                case "$relation" in
+                    writer-alias)
+                        ln -s . "$paths/alias"
+                        given_writer=$paths/alias/${real_writer#"$paths/"} ;;
+                    protected-alias)
+                        ln -s . "$paths/alias"
+                        given_peer=$paths/alias/${peer_path#"$paths/"} ;;
+                esac
+                case "$protected" in
+                    store) store_path=$given_peer ;;
+                    index) index_path=$given_peer ;;
+                    trace) trace_path=$given_peer ;;
+                esac
+                case "$writer" in
+                    trace) trace_path=$given_writer ;;
+                    *) output_path=$given_writer ;;
+                esac
+                if [ "$writer:$protected" = emit:trace ] && [ "$real_writer" = "$peer_path" ]; then
+                    expected="--emit $given_writer is the file of --trace"
+                else
+                    expected="--$writer $real_writer overlaps --$protected $peer_path"
+                fi
+                refuse_write_paths "$name" "$command" "$expected"
+            done
+        done
+    done <<'EOF'
+build out trace
+build out store
+build out index
+build trace store
+build trace index
+artifacts emit trace
+artifacts trace store
+artifacts trace index
+EOF
+
+    # Adjacent rules of the ordered table conflict in these layouts.
+    for order in emit-equal out-trace out-store out-index trace-store trace-index; do
+        write_path_setup "order-$order"
+        command=build
+        case "$order" in
+            emit-equal)
+                command=artifacts
+                trace_path=$store_path/trace
+                ln -s . "$paths/alias"
+                output_path=$paths/alias/store/trace
+                expected="--emit $output_path is the file of --trace" ;;
+            out-trace)
+                output_path=$store_path
+                trace_path=$store_path/trace
+                expected="--out $output_path overlaps --trace $trace_path" ;;
+            out-store)
+                output_path=$paths/protected
+                store_path=$output_path/store
+                index_path=$output_path/index
+                expected="--out $output_path overlaps --store $store_path" ;;
+            out-index)
+                output_path=$index_path
+                trace_path=$store_path/trace
+                expected="--out $output_path overlaps --index $index_path" ;;
+            trace-store)
+                trace_path=$paths/protected
+                store_path=$trace_path/store
+                index_path=$trace_path/index
+                expected="--trace $trace_path overlaps --store $store_path" ;;
+            trace-index)
+                workspace_path=$paths/ws
+                cp -R "$c/ws" "$workspace_path"
+                index_path=$workspace_path/index
+                trace_path=$index_path/format
+                expected="--trace $trace_path overlaps --index $index_path" ;;
+        esac
+        refuse_write_paths "order-$order" "$command" "$expected"
+    done
+
+    for writer in out trace; do
+        write_path_setup "dangling-$writer"
+        "$store_tool" create "$store_path" 1 b3 none
+        ln -s missing "$paths/dangling"
+        case "$writer" in
+            out) output_path=$paths/dangling ;;
+            trace) trace_path=$paths/dangling ;;
+        esac
+        refuse_write_paths "dangling-$writer" build "$paths/dangling: No such file or directory"
+    done
+
+    write_path_setup beside
+    "$store_tool" create "$store_path" 1 b3 none
+    output_path=$paths/index-out
+    write_path_command beside-build build chain:other
+    check 'beside the index: build succeeds' status beside-build 0
+    check 'beside the index: build restores its output' test -s "$output_path/chain/other/libchain_other.a"
+    check 'beside the index: build writes its trace' test -s "$trace_path"
+    output_path=$paths/index-report
+    trace_path=$paths/traces/artifacts
+    write_path_command beside-artifacts artifacts chain:gen
+    check 'beside the index: artifacts succeeds' status beside-artifacts 0
+    check 'beside the index: artifacts writes its report' test -s "$output_path"
+    check 'beside the index: artifacts writes its trace' test -s "$trace_path"
+}
+
 case_scratch() {
     start scratch-overlap producer
     protected=$c/arena/action
@@ -4030,7 +4200,7 @@ EOF
     check 'failed action leaves no emit file' test ! -e "$c/compile-failure.report"
 }
 
-all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains summarize common-language affected-summary reader-limits describe evaluate-effects artifacts'
+all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap write-paths scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains summarize common-language affected-summary reader-limits describe evaluate-effects artifacts'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in
