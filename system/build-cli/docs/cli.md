@@ -207,11 +207,27 @@ hlab-build artifacts --config FILE --workspace DIR --store DIR --index DIR --scr
   several times is one request.
 - `--consumer PROJECT` names the project on whose behalf the labels are asked. `PROJECT` is a
   name: another text is the `usage` error `invalid consumer name`.
-- `--emit FILE` is a new file outside the workspace, as for `summarize`: a file that exists
-  there is a `usage` error. `--store`, `--index`, `--scratch` and `--trace` are those of
-  `build`, under the same constraints.
-  `--emit` is an output path as `--out` is: `--scratch` must be disjoint from it. It may not be
-  the file that `--trace` names either. Each is a `usage` error, once symlinks are resolved.
+- `--store`, `--index`, `--scratch` and `--trace` are those of `build`, under the same
+  constraints.
+- `--emit FILE` is a new file, outside every location that the command writes to before the
+  report. Paths are compared as those of `--scratch` are: absolute, once the symlinks of the
+  components that exist are resolved, for a path that does not exist yet too. Each refusal is a
+  `usage` error, made before anything is created: scratch, the index, the trace, an object. The
+  first of these that applies is the one reported for `--emit`:
+
+  | `--emit` | Text after `error usage ` |
+  |---|---|
+  | is the trace file | `--emit EMIT is the file of --trace` |
+  | equals the store directory, or one contains the other | `--emit PATH overlaps --store DIR` |
+  | equals the index directory, or one contains the other | `--emit PATH overlaps --index DIR` |
+  | is the workspace or is in it | `EMIT must lie outside the workspace` |
+  | equals the scratch directory, or one contains the other | `--scratch DIR overlaps --emit PATH` |
+  | exists, whatever is there, a symlink included | `PATH already exists` |
+
+  `EMIT` is the path as given, `PATH` and `DIR` are resolved paths. The rules hold whether the
+  store, the index or the trace exist or not. The directory that holds one of them may hold the
+  report. A path that cannot be resolved, a dangling symlink for example,
+  is the `usage` error `EMIT: ` and the system's message.
 
 **The consumer check.** The labels are resolved as if a target of `PROJECT` listed them as its
 dependencies: the rules of exports, visibility and layers are those of every dependency edge
@@ -252,7 +268,8 @@ line is written.
 - Every artifact that the report lists is in the store when the report exists.
 - Any failure leaves no file at `--emit`: a failed, skipped or rejected action, an invalidated
   attempt, or a report that cannot be written whole or closed, which is removed. The exit
-  status is then that of `build` in the same case.
+  status is then that of `build` in the same case. The command creates `--emit` itself or fails:
+  a file that another program put there after the checks is neither replaced nor removed.
 - The report of a workspace and of a set of labels does not depend on where the workspace, the
   store, the index or the report lie, nor on whether the actions ran or were hits.
 
