@@ -298,6 +298,36 @@ is 28 commits, each attributed; `48b0356` is the commit that could not be split.
   are fixed (`434ddb2..c97bf5f`, `8cfa893`) with regression cases (`d812800..dd3116c`). The exact
   timing of the first one has no automatic case. The fixes were not reviewed again.
 
+### Step 5 — factoring, at `main` `a52aebf`
+
+Partial evidence. `8cfa893..a52aebf` is 12 commits that change build files, `modules/*.sexp`,
+documents and the copies under `system/build-engine/tests/repository-inputs/`; no source of the
+engine, of the language or of the bootstrap.
+
+- Code that exists (`a52aebf`): the conventions `optimized-fields`, `test-fields` and
+  `archive-link-flags` in `build.rust`; `strict-flags` in `build.c`; `compile-flags`,
+  `src-modules`, `library-fields`, `pure-library-fields` and `test-fields` in `build.ocaml`; the
+  new namespace `build.engine` (`system/build-engine/modules/engine.sexp`, visible to the product)
+  with `toolchain-libraries`, `program-fields`, `backend-library-fields` and `program-links`. The
+  7 build files use them. A convention reached through two requires exists:
+  `system/build-cli/build.sexp` requires `build.engine`, which requires `build.rust` for
+  `archive-link-flags`.
+- Criterion 4, ran by the orchestrator with the restored engine 1 of `8cfa893` (unchanged engine
+  sources), `C3` and `X`: `evaluate` on the tree of `a52aebf` gives the bundle of step 3 byte for
+  byte (10,439 bytes, SHA-256
+  `9b9c135726615650b93847b2461f8a78e7f6040fe4d1fb53b3dcc371ad528251`); `summarize` differs from
+  step 3's summary in two target entries, `build-engine:boundary` and `build-engine:host`. At
+  `b15b270`, before the last three commits, a cold build gave 112 of the 114 keys of step 3; the
+  two others are the `run` actions of those two targets. The author's warm build at `a52aebf`
+  executed those two actions and hit the 112 others. See Divergences.
+- Criterion 1, ran by the orchestrator: `bootstrap/tests/handoff-replay.sh WORK` from the clean
+  checkout at `a52aebf` exited 0 with 18 `PASS` lines; engines 1 and 2 executed 114 actions each
+  with no hit.
+- Review: one cross-review by a model that wrote neither code nor tests found no wrong result;
+  for each public convention, an edit of one of its fields changed the declarations of exactly
+  the targets that use it. It found two values still written in several build files, fixed in
+  `9a55dee..a52aebf`, and that no test of the engine loads `build.engine`: left for step 6.
+
 ## Divergences
 
 - **Criteria 2 and 12 against the switch**: the switch deletes `system/build-lang` and replaces
@@ -339,6 +369,24 @@ is 28 commits, each attributed; `48b0356` is the commit that could not be split.
   revision made for the purpose, in which the target does not select its build file; or accept
   one listed target with this explanation. The second is applied, by the agent; not yet reviewed
   by the owner.
+
+- **Criteria 4 and 6, module files selected as test inputs**: the test targets
+  `build-engine:boundary` and `build-engine:host` select `modules/*.sexp` and the copies of the
+  other projects' modules under `tests/repository-inputs/` as run sources, because they evaluate
+  build files against the real vocabulary. An edit of a module therefore changes an input of
+  their `run` actions. Criterion 4 says "every action key" equals step 3: two keys differ, with
+  equal declarations. Criterion 6 says `affected` lists the targets using a convention "and their
+  dependents only": once the copies are refreshed, those two targets are listed too.
+  Alternatives: tests that write a stand-in vocabulary instead of reading the real modules,
+  which no longer check the real one; or accept the two targets with this explanation. The
+  second is applied, by the agent; not yet reviewed by the owner.
+- **Criterion 7, "editing a Rust convention executes no action of `build-cli:hlab-build`"**:
+  `build-cli:hlab-build` links the Rust archive of the store with link flags that Rust requires.
+  An edit of `build.rust/optimized-fields` changes that archive, and an edit of
+  `build.rust/archive-link-flags` changes the declaration of `build-cli:hlab-build`: both
+  execute its `link` action, and no compilation of it. The criterion holds for a Rust convention
+  that the archive does not use: it is shown with `build.rust/test-fields`. Recorded by the
+  agent; not yet reviewed by the owner.
 
 
 ## Known limitations
