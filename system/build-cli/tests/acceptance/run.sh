@@ -2792,6 +2792,40 @@ EOF
         check "no-$limit: diagnostic names the missing limits" \
             diagnostic "no-$limit" 'error evaluation-limit-missing configuration requires every evaluation limit'
     done
+    summarize_bundle_exports
+}
+
+summarize_bundle_exports() {
+    start_without_store summarize-bundle-exports
+    mkdir -p "$c/ws/foundation/p"
+    printf '/* exported header */\n' > "$c/ws/foundation/p/header.h"
+    for exports in valid unknown duplicate; do
+        # formats.md: a version 4 bundle of one package. Only the export list varies.
+        perl -e '
+            use strict; use warnings;
+            binmode STDOUT;
+            sub text { pack("V/a*", $_[0]) }
+            sub value { pack("C", $_[0]) . text($_[1]) }
+            my $mode = shift;
+            my @names = $mode eq "unknown" ? ("y") : $mode eq "duplicate" ? ("x", "x") : ("x");
+            my $target = text("files") . text("x") . pack("V", 3)
+                . text("kind") . value(2, "c-header")
+                . text("role") . value(1, "header")
+                . text("srcs") . pack("CV", 4, 1) . value(1, "header.h");
+            my $set = "HBLD\x01\x04" . text("p") . text("p") . pack("V", 1) . $target
+                . pack("V", scalar @names) . join("", map { text($_) . pack("C", 2) } @names);
+            print "HBLD\x02\x04", pack("V", 1), text("foundation/p"), pack("V", length($set)), $set;
+        ' "$exports" > "$c/$exports.bundle"
+        summarize_workspace "$exports" "$c/ws" --declarations "$c/$exports.bundle"
+        if [ "$exports" = valid ]; then
+            check 'valid hand-encoded bundle summarizes' status valid 0
+            check 'valid hand-encoded bundle emits a summary' test -s "$c/valid.summary"
+        else
+            check "$exports export: summarize fails" status "$exports" 1
+            check "$exports export: graph error" error "$exports" graph
+            check "$exports export: no summary emitted" test ! -e "$c/$exports.summary"
+        fi
+    done
 }
 
 # ---------------------------------------------------------------- common language
