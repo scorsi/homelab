@@ -608,17 +608,22 @@ let closed_action reference =
 
 let requirements_outside_action_key reference =
   let spec : Artifact.spec =
-    {name = "tool"; kind = Program; role = "tool"; abi = None; executable = true; requirements = []} in
+    {name = "tool"; kind = Executable; role = "tool"; abi = None; executable = true; requirements = []} in
+  let helper : Artifact.spec =
+    {name = "helper"; kind = Log; role = "helper"; abi = None; executable = false; requirements = []} in
   let step : Action.step =
     {program = Launcher; cwd = "work"; stdin = Null; stdout = "stdout"; stderr = "stderr"; argv = []} in
   let encode requirements =
-    let operation : Action.operation = {steps = [step]; outputs = [{spec with requirements}, Stdout 0]} in
+    let operation : Action.operation =
+      {steps = [step]; outputs = [helper, Stdout 0; {spec with requirements}, File "out/tool"]} in
     Action.make ~toolchain:"test" ~identity:(Store.blake3 "test") ~runner:reference ~platform:"test"
       ~scratch_root:"/vector" ~environment:[] ~inputs:[] ~consumed:[] operation |> Action.encode in
   let plain = encode [] in
-  let with_requirement = encode [Capability {name = "posix-shell"; path = "/bin/sh"}] in
-  assert (with_requirement = plain);
-  assert (Action_key.hex (Action.key with_requirement) = Action_key.hex (Action.key plain));
+  List.iter (fun requirements ->
+      let with_requirements = encode requirements in
+      assert (with_requirements = plain);
+      assert (Action_key.hex (Action.key with_requirements) = Action_key.hex (Action.key plain)))
+    [[Beside "helper"]; [Capability {name = "posix-shell"; path = "/bin/sh"}]];
   report "PASS output requirements leave canonical action bytes and keys unchanged"
 
 let rust_declarations () =
@@ -819,6 +824,225 @@ let test_catalog workspace work launcher tool =
                      "eval-memory-limit-bytes 134217728\neval-depth-limit 256\n" ^ library_lines () ^
                      "toolchain-root " ^ tool ^ " " ^ work ^ "\n");
   Config.read cfg_file
+
+(* Nested reports contain real scratch-dependent keys. Keep them in the
+   test's work directory, not in its exported stdout. *)
+let capture_reports work run =
+  with_fd (work / "nested-reports") [Unix.O_WRONLY; Unix.O_CREAT; Unix.O_APPEND] 0o600 @@ fun capture ->
+  flush stdout;
+  let saved = Unix.dup ~cloexec:true Unix.stdout in
+  Fun.protect ~finally:(fun () -> Unix.close saved) @@ fun () ->
+  Unix.dup2 capture Unix.stdout;
+  Fun.protect ~finally:(fun () -> Unix.dup2 saved Unix.stdout) @@ fun () ->
+  Fun.protect ~finally:(fun () -> flush stdout) run
+
+let requirement_artifact name requirements : Artifact.spec =
+  {name; kind = Specific ("test", "data"); role = name; abi = None; executable = false; requirements}
+
+let expect_graph message run =
+  match run () with
+  | exception Error ("graph", actual) when actual = message -> ()
+  | exception Error (code, actual) ->
+      failwith (Printf.sprintf "expected graph %S, got %s %S" message code actual)
+  | _ -> failwith ("expected graph error: " ^ message)
+
+let source_requirements work =
+  let open Declaration in
+  let after = field "after" (Dependencies Set) and files = field "files" Sources in
+  let schemas = [schema ~rule:"runtime-source" [Field after; Field files]] in
+  let select decl : Rule.selection =
+    {sources = ["files", Option.get (get decl files)]; dependencies = Option.get (get decl after)} in
+  let requirement = [Artifact.Beside "sibling"; Capability {name = "posix-shell"; path = "/bin/sh"}] in
+  let exports _ ~sources =
+    List.assoc "files" sources |> List.map (fun name ->
+        requirement_artifact name (if name = "payload" then requirement else [])) in
+  let checked_dependencies = ref Map.empty and recipes = ref 0 in
+  let backend : Rule.t =
+    {implementation = "source-test 1"; schemas; toolchain = None; select; exports;
+     forward = (fun _ _ -> false);
+     check = (fun decl ~sources:_ ~dependencies ->
+       checked_dependencies := Map.add (name decl) dependencies !checked_dependencies;
+       Ok ());
+     recipe = (fun _ ~platform:_ ~libraries:_ ~sources:_ ~dependencies:_ ~exports ->
+       incr recipes;
+       Rule.Finish (List.map (fun (spec : Artifact.spec) -> Rule.Source spec.name) exports))} in
+  let bridge = {backend with
+    implementation = "bridge-test 1";
+    schemas = [schema ~rule:"runtime-bridge" [Field after]];
+    toolchain = Some "runtime-source";
+    select = (fun decl -> {sources = []; dependencies = Option.get (get decl after)});
+    exports = (fun _ ~sources:_ -> [requirement_artifact "bridge" []]);
+    forward = (fun _ (spec : Artifact.spec) -> spec.name = "payload");
+    recipe = (fun _ ~platform:_ ~libraries:_ ~sources:_ ~dependencies ~exports ->
+      incr recipes;
+      let payload = List.find (fun (dep : Rule.dependency) -> dep.spec.name = "payload") dependencies in
+      let step : Action.step =
+        {program = Launcher; cwd = "work"; stdin = From_file (Rule.mount_path payload.slot);
+         stdout = "stdout"; stderr = "stderr"; argv = []} in
+      Rule.static [{id = "bridge"; trace_name = "bridge"; source_paths = [];
+                    consumed = [Rule.Dependency payload.slot];
+                    operation = {steps = [step]; outputs = [List.hd exports, Stdout 0]}}]
+        [Rule.Output ("bridge", "bridge")])} in
+  let root = work / "runtime-sources" and layer = "foundation" and package = "runtime" in
+  let dir = root / layer / package in
+  List.iter (fun path -> Unix.mkdir path 0o700) [root; root / layer; dir];
+  new_file (dir / "payload") "payload\n";
+  new_file (dir / "sibling") "sibling\n";
+  let manifest = {|(ns build {:project "runtime" :product "runtime"}
+  (:require [build.core :refer [deftarget]] [build.native :as native]))
+(deftarget producer (native/runtime-source {:after [] :files ["payload" "sibling"]}))
+(deftarget bridge (native/runtime-bridge {:after [producer]}))
+(deftarget reader (native/runtime-source {:after [bridge] :files []}))
+(deftarget unused (native/runtime-source {:after [] :files []}))
+|} in
+  new_file (dir / "build.sexp") manifest;
+  let launcher = work / "runtime-source-launcher" in
+  new_file launcher "#!/bin/sh\nset -eu\nIFS= read -r payload\n[ \"$payload\" = payload ]\nprintf 'bridge\\n'\n";
+  Unix.chmod launcher 0o700;
+  let cfg = test_catalog root work launcher "runtime-source" in
+  let store_dir = work / "store" and scratch_dir = work / "runtime-source-scratch" in
+  let traces = work / "runtime-source-traces" and index_dir = work / "runtime-source-index" in
+  Unix.mkdir traces 0o700;
+  let trace = traces / "trace" in
+  let invalid = {backend with exports = (fun decl ~sources ->
+      if name decl = "unused" then
+        [requirement_artifact "alpha" [Beside "sibling"];
+         requirement_artifact "zeta" [Beside "zeta"]]
+      else exports decl ~sources)} in
+  let registry, backends = checked (Rule.register [invalid; bridge]) in
+  let diagnostic =
+    {|runtime:unused: invalid requirements of alpha from rule runtime-source: beside "sibling" is not an export of the target|} in
+  expect_graph diagnostic (fun () ->
+      let path = layer / package in
+      let project = interpret ~package:path registry manifest in
+      Graph.resolve backends root (Discovery.scan ~discover_manifests:true root) [path, project]);
+  expect_graph diagnostic (fun () ->
+      Build_command.run ~declarations:None ~labels:["runtime:reader"] ~faults:[]
+        ~store:store_dir ~index:index_dir ~scratch:scratch_dir ~trace ~out:(work / "runtime-invalid-out")
+        registry backends cfg root);
+  assert (Map.is_empty !checked_dependencies && !recipes = 0);
+  assert (not (Sys.file_exists index_dir || Sys.file_exists trace));
+  report "PASS graph checks even unrequested exports in name order before hooks, index opening or execution";
+  let registry, backends = checked (Rule.register [backend; bridge]) in
+  let check_paths () =
+    Build_paths.check_scratch "execution" scratch_dir ["store", store_dir; "workspace", root] trace in
+  Scratch.with_directory ~check_paths scratch_dir (fun scratch ->
+      Store.with_store store_dir (fun store ->
+          let index = Index.open_index index_dir in
+          Plan.with_inputs registry backends cfg root None ["runtime:reader"]
+            (fun ~check ~remeasure ~labels:_ tools _ nodes ->
+              let dependency_specs target =
+                Map.find target !checked_dependencies |> List.map (fun (dep : Rule.dependency) ->
+                    dep.relation, dep.producer, dep.spec.name, dep.spec.requirements) in
+              assert (dependency_specs "bridge" =
+                      [Direct, "runtime:producer", "payload",
+                         [Beside "sibling"; Capability {name = "posix-shell"; path = "/bin/sh"}];
+                       Direct, "runtime:producer", "sibling", []]);
+              assert (dependency_specs "reader" =
+                      [Direct, "runtime:bridge", "bridge", [];
+                       Inherited, "runtime:producer", "payload",
+                         [Beside "sibling"; Capability {name = "posix-shell"; path = "/bin/sh"}]]);
+              report "PASS direct and forwarded dependencies keep requirements and the original producer";
+              let bindings =
+                capture_reports work (fun () ->
+                    Build_command.run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~remeasure
+                      ~faults:[] nodes) |> Option.get |> Map.find "runtime:producer" in
+              match bindings with
+              | [{Plan.artifact; source = Some source}; {source = Some _; _}] ->
+                  assert (source.full = dir / "payload");
+                  assert (Cas_ref.equal (Artifact.reference artifact) (Store.hash_file (dir / "payload")));
+                  assert ((Artifact.spec artifact).name = "payload");
+                  assert ((Artifact.spec artifact).requirements =
+                          [Beside "sibling"; Capability {name = "posix-shell"; path = "/bin/sh"}])
+              | _ -> failwith "expected the two bound source exports")));
+  report "PASS built selected source carries its promised runtime requirements"
+
+let action_requirements work =
+  let workspace = work / "runtime-actions" and launcher = work / "runtime-launcher" in
+  let layer = workspace / "foundation" and traces = work / "runtime-action-traces" in
+  let package = layer / "runtime" and trace = traces / "trace" in
+  List.iter (fun dir -> Unix.mkdir dir 0o700) [workspace; layer; package; traces];
+  new_file (package / "build.sexp") {|(ns build {:project "runtime" :product "runtime"}
+  (:require [build.core :refer [deftarget]] [build.native :as native]))
+(deftarget emit (native/runtime-action {}))
+|};
+  new_file launcher "#!/bin/sh\nprintf 'artifact bytes\\n'\n";
+  Unix.chmod launcher 0o700;
+  let cfg = test_catalog workspace work launcher "runtime" in
+  let store_dir = work / "store" and scratch_dir = work / "runtime-action-scratch" in
+  let check_paths () =
+    Build_paths.check_scratch "execution" scratch_dir ["store", store_dir; "workspace", workspace] trace in
+  let shell = [Artifact.Capability {name = "posix-shell"; path = "/bin/sh"}] in
+  let new_shell = [Artifact.Capability {name = "posix-shell"; path = "/usr/bin/sh"}] in
+  let write id spec : Rule.action =
+    let step : Action.step =
+      {program = Launcher; cwd = "work"; stdin = Null; stdout = "stdout"; stderr = "stderr"; argv = []} in
+    {id; trace_name = id; source_paths = []; consumed = [];
+     operation = {steps = [step]; outputs = [spec, Stdout 0]}} in
+  let finish actions = Rule.static actions [Rule.Output ("write", "result")] in
+  let backend implementation requirements make_stage : Rule.t =
+    {implementation; schemas = [Declaration.schema ~rule:"runtime-action" []]; toolchain = Some "runtime";
+     select = (fun _ -> {sources = []; dependencies = []});
+     exports = (fun _ ~sources:_ -> [requirement_artifact "result" requirements]);
+     forward = (fun _ _ -> false);
+     check = (fun _ ~sources:_ ~dependencies:_ -> Ok ());
+     recipe = (fun _ ~platform:_ ~libraries:_ ~sources:_ ~dependencies:_ ~exports ->
+       make_stage (List.hd exports))} in
+  let label = "runtime:emit" in
+  let with_inputs backend =
+    let registry, backends = checked (Rule.register [backend]) in
+    Plan.with_inputs registry backends cfg workspace None [label] in
+  Scratch.with_directory ~check_paths scratch_dir (fun scratch ->
+      Store.with_store store_dir (fun store ->
+          let index_dir = work / "runtime-action-index" in
+          let build backend =
+            let index = Index.open_index index_dir in
+            with_inputs backend (fun ~check ~remeasure ~labels:_ tools _ nodes ->
+                capture_reports work (fun () ->
+                    Build_command.run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~remeasure
+                      ~faults:[] nodes)) in
+          let refuses case backend message =
+            let dest = work / "runtime-refused-plan" in
+            expect_graph message (fun () ->
+                with_inputs backend (fun ~check ~remeasure:_ ~labels:_ tools graph nodes ->
+                    Plan.write ~check ~scratch_root:scratch_dir cfg tools graph nodes Map.empty dest));
+            assert (not (Sys.file_exists dest));
+            expect_graph message (fun () -> build backend);
+            assert (not (Sys.file_exists trace));
+            report "PASS %s" case in
+          refuses "Finish rejects an exported output that drops its promised requirements"
+            (backend "action-test 1" shell (fun promise ->
+                 finish [write "write" {promise with requirements = []}]))
+            "runtime:emit: action outputs differ from promised exports";
+          refuses "action validation rejects a different nonempty requirement on a promised name"
+            (backend "action-test 1" shell (fun promise ->
+                 finish [write "write" {promise with requirements = new_shell}]))
+            "runtime:emit: write: output result states requirements that the target does not promise";
+          refuses "action validation rejects requirements on an internal output before the stage runs"
+            (backend "action-test 1" shell (fun promise ->
+                 finish [write "write" promise; write "private" (requirement_artifact "hidden" shell)]))
+            "runtime:emit: private: output hidden states requirements that the target does not promise";
+          let bound implementation requirements =
+            let result = build (backend implementation requirements (fun promise -> finish [write "write" promise])) in
+            match Map.find label (Option.get result) with
+            | [{Plan.artifact; source = None}] -> artifact
+            | _ -> failwith "expected the bound action output" in
+          let first = bound "action-test 1" shell in
+          let requests = read trace in
+          (match String.split_on_char '\n' requests with
+           | [request; result; ""] ->
+               (match String.split_on_char ' ' request with
+                | ["request"; key; "write"] -> assert (result = "result " ^ key ^ " ok")
+                | _ -> failwith "expected a write request")
+           | _ -> failwith "expected exactly one successful write request");
+          assert ((Artifact.spec first).requirements = [Capability {name = "posix-shell"; path = "/bin/sh"}]);
+          report "PASS executed output carries its promised runtime requirements";
+          let restored = bound "action-test 2" new_shell in
+          assert (read trace = requests);
+          assert (Cas_ref.equal (Artifact.reference restored) (Artifact.reference first));
+          assert ((Artifact.spec restored).requirements =
+                  [Capability {name = "posix-shell"; path = "/usr/bin/sh"}]);
+          report "PASS index hit binds the current requirements rather than those of the executed action"))
 
 let synthetic_plan work =
   let open Declaration in
@@ -1375,17 +1599,6 @@ let units vectors =
   bad key ["file"] (String.sub bytes 0 (String.length bytes - 1) ^ "\xff");
   report "PASS glob and strict index encoding unit tests"
 
-(* Nested reports contain real scratch-dependent keys. Keep them in the
-   test's work directory, not in its exported stdout. *)
-let capture_reports work run =
-  with_fd (work / "nested-reports") [Unix.O_WRONLY; Unix.O_CREAT; Unix.O_APPEND] 0o600 @@ fun capture ->
-  flush stdout;
-  let saved = Unix.dup ~cloexec:true Unix.stdout in
-  Fun.protect ~finally:(fun () -> Unix.close saved) @@ fun () ->
-  Unix.dup2 capture Unix.stdout;
-  Fun.protect ~finally:(fun () -> Unix.dup2 saved Unix.stdout) @@ fun () ->
-  Fun.protect ~finally:(fun () -> flush stdout) run
-
 let suite work launcher path vectors manifest first edited =
   let cfg = Config.read (work / "config") in
   library := Some {work; language_library = cfg.language_library; namespace_projects = cfg.namespace_projects};
@@ -1399,6 +1612,8 @@ let suite work launcher path vectors manifest first edited =
   synthetic_execution work;
   capture_reports work (fun () -> synthetic_discovery work);
   report "PASS a non-OCaml discovery emits a follow-up action consuming the verified report, in plan and build";
+  source_requirements work;
+  action_requirements work;
   boundary work launcher path
 
 (* The native target tests the same executor/ownership paths without borrowing
