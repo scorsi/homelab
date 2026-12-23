@@ -226,35 +226,47 @@ static hlab_cas_tree_entry link_entry(const char *name, const char *target) {
 
 static void check_permissions(const char *work, hlab_cas_store *store, const wire_ref tree,
                               uint8_t writable, hlab_cas_error **error) {
-    char dest[4096], path[4096], target[32];
-    join(dest, sizeof(dest), work, writable ? "writable" : "read-only");
+    char paths[4][4096], link[4096], target[32];
+    join(paths[0], sizeof(paths[0]), work, writable ? "writable" : "read-only");
+    join(paths[1], sizeof(paths[1]), paths[0], "child");
+    join(paths[2], sizeof(paths[2]), paths[0], "a");
+    join(paths[3], sizeof(paths[3]), paths[0], "\x80");
     /* Mask all bits that the result must nevertheless have. The private
      * staging directories must still be usable while they are populated. */
     mode_t previous_umask = umask(0777);
     hlab_cas_error *retained = *error;
-    int32_t status = hlab_cas_materialize_tree(store, tree, B(dest), writable, error);
+    int32_t status = hlab_cas_materialize_tree(store, tree, B(paths[0]), writable, error);
     umask(previous_umask);
+
+    /* Record the original modes before restoring owner write permission.
+     * The runner must be able to clean the action even if an assertion fails. */
+    struct stat stats[COUNT(paths)];
+    int stat_status[COUNT(paths)], chmod_status[COUNT(paths)] = {0};
+    for (size_t i = 0; i < COUNT(paths); ++i) {
+        stat_status[i] = lstat(paths[i], &stats[i]);
+        if (stat_status[i] == 0 && (S_ISDIR(stats[i].st_mode) || S_ISREG(stats[i].st_mode))) {
+            chmod_status[i] = chmod(paths[i], (stats[i].st_mode & 07777) | S_IWUSR);
+        }
+    }
+
     assert(status == HLAB_CAS_OK);
     assert(*error == retained);
-
-    mode_t directory_mode = writable ? 0755 : 0555;
-    check_mode(dest, directory_mode, 1);
-    join(path, sizeof(path), dest, "child");
-    check_mode(path, directory_mode, 1);
-    check_empty_directory(path);
-    assert(!chmod(path, 0700));
-    join(path, sizeof(path), dest, "a");
-    check_mode(path, writable ? 0644 : 0444, 0);
-    check_file(path, (const uint8_t *)"\0", 1);
-    join(path, sizeof(path), dest, "\x80");
-    check_mode(path, writable ? 0755 : 0555, 0);
-    check_file(path, (const uint8_t *)"", 0);
-    join(path, sizeof(path), dest, "\xffx");
-    assert(readlink(path, target, sizeof(target)) == 12);
+    mode_t executable = writable ? 0755 : 0555;
+    const mode_t expected[] = {executable, executable, writable ? 0644 : 0444, executable};
+    for (size_t i = 0; i < COUNT(paths); ++i) {
+        assert(stat_status[i] == 0);
+        assert(chmod_status[i] == 0);
+        assert(i < 2 ? S_ISDIR(stats[i].st_mode) : S_ISREG(stats[i].st_mode));
+        assert((stats[i].st_mode & 07777) == expected[i]);
+    }
+    check_empty_directory(paths[1]);
+    check_file(paths[2], (const uint8_t *)"\0", 1);
+    check_file(paths[3], (const uint8_t *)"", 0);
+    join(link, sizeof(link), paths[0], "\xffx");
+    assert(readlink(link, target, sizeof(target)) == 12);
     assert(!memcmp(target, "missing-link", 12));
-    join(path, sizeof(path), dest, "missing-link");
-    check_absent(path);
-    assert(!chmod(dest, 0700));
+    join(link, sizeof(link), paths[0], "missing-link");
+    check_absent(link);
 }
 
 static void check_abi4_success(hlab_cas_store *store, const char *work) {
@@ -920,6 +932,7 @@ static void check_rejected_publications(hlab_cas_store *healthy, hlab_cas_store 
 }
 
 int main(void) {
+    umask(077);
     assert(hlab_cas_abi_version() == HLAB_CAS_ABI_VERSION);
     check_buffer_hash();
     char cwd[4096], store_path[4096], work[4096];

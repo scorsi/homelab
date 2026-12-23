@@ -368,15 +368,21 @@ let tree_boundary work =
 
       List.iter (fun (writable, mode, execute) ->
           let dest = target (if writable then "writable" else "read-only") in
-          ok 0 (fun () -> Store.materialize_tree store root dest ~writable);
           let directory = dest / "lib" in
           let regular = dest / "regular" and executable = directory / name in
-          let root_stat = Unix.lstat dest and dir_stat = Unix.lstat directory in
-          let regular_stat = Unix.lstat regular and exec_stat = Unix.lstat executable in
           (* Restore write permission for the runner's cleanup, even if a mode
              assertion below detects a mismatch. *)
-          Unix.chmod dest 0o700;
-          Unix.chmod directory 0o700;
+          let restore path =
+            match stat_opt path with
+            | Some stat when stat.Unix.st_kind = Unix.S_REG || stat.st_kind = Unix.S_DIR ->
+                Unix.chmod path (stat.st_perm lor 0o200)
+            | _ -> () in
+          let root_stat, dir_stat, regular_stat, exec_stat =
+            Fun.protect ~finally:(fun () -> List.iter restore [dest; directory; regular; executable])
+              (fun () ->
+                 Store.materialize_tree store root dest ~writable;
+                 Unix.lstat dest, Unix.lstat directory, Unix.lstat regular, Unix.lstat executable) in
+          ownership_delta true 0 0;
           assert (root_stat.st_kind = Unix.S_DIR && root_stat.st_perm = execute);
           assert (dir_stat.st_kind = Unix.S_DIR && dir_stat.st_perm = execute);
           assert (regular_stat.st_kind = Unix.S_REG && regular_stat.st_perm = mode);
