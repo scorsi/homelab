@@ -3827,9 +3827,13 @@ artifact_emit_paths() {
     # Use the index of the successful source request as the existing instance.
     test -f "$c/index/format" || { fail 'existing index fixture is missing'; return 0; }
     ln -s "$c/index" "$c/index-link"
+    ln -s "$c/store" "$c/store-link"
+    printf 'kept\n' > "$c/occupied"
+    ln -s "$c/occupied" "$c/occupied-link"
     cp "$c/index/format" "$c/before-index-format"
     find "$c/index" "$c/store" -printf '%y %p\n' | LC_ALL=C sort > "$c/before-emit-refusals"
-    for problem in absent-index present-index store index-alias store-before-index trace-before-store; do
+    for problem in absent-index present-index store index-alias store-before-index trace-before-store \
+        absent-store store-alias contains-absent-index workspace existing-file existing-symlink; do
         store=$c/store index=$c/index
         scratch=$c/$problem.scratch trace=$c/traces/$problem.trace
         case "$problem" in
@@ -3843,6 +3847,15 @@ artifact_emit_paths() {
                 message="--emit $emit overlaps --store $store";;
             trace-before-store) trace=$store/trace-report; emit=$trace
                 message="--emit $emit is the file of --trace";;
+            absent-store) store=$c/store-that-does-not-exist; emit=$store/new-report
+                message="--emit $emit overlaps --store $store";;
+            store-alias) store=$c/store-link; emit=$c/store/report-behind-alias
+                message="--emit $emit overlaps --store $c/store";;
+            contains-absent-index) emit=$c/outer; index=$emit/index
+                message="--emit $emit overlaps --index $index";;
+            workspace) emit=$c/ws/report; message="$emit must lie outside the workspace";;
+            existing-file) emit=$c/occupied; message="$emit already exists";;
+            existing-symlink) emit=$c/occupied-link; message="$c/occupied already exists";;
         esac
         engine "$problem" artifacts --config "$c/config" --workspace "$c/ws" --store "$store" \
             --index "$index" --scratch "$scratch" --trace "$trace" --consumer artifact-reader \
@@ -3852,6 +3865,10 @@ artifact_emit_paths() {
         check "$problem: no scratch or trace created" sh -c 'test ! -e "$1" && test ! -e "$2"' sh "$scratch" "$trace"
     done
     check 'an absent index remains absent' test ! -e "$c/index-that-does-not-exist"
+    check 'an absent store and the parent of an absent index remain absent' \
+        sh -c 'test ! -e "$1" && test ! -e "$2"' sh "$c/store-that-does-not-exist" "$c/outer"
+    check 'no report appeared in the workspace and an occupied path kept its content' \
+        sh -c 'test ! -e "$1" && test "$(cat "$2")" = kept' sh "$c/ws/report" "$c/occupied"
     find "$c/index" "$c/store" -printf '%y %p\n' | LC_ALL=C sort > "$c/after-emit-refusals"
     check 'refused report paths did not change the existing store or index' \
         sh -c 'cmp -s "$1" "$2" && cmp -s "$3" "$4"' sh \
