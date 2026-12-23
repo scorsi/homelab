@@ -141,6 +141,7 @@ build() {
     status "$build_tag" 0
 }
 candidate_ref() { awk '$1 == "candidate" && NF == 2 {print $2}' "$t/$1.out"; }
+package_ref() { awk -v label="$2" '$1 == "package" && $2 == label && NF == 3 {print $3}' "$t/$1.out"; }
 
 candidate first "$t/package-config" "$label"
 status first 0
@@ -201,6 +202,39 @@ decode_node "$pkgref" > "$t/first.package-node"
 } > "$t/first.package-node.expected"
 diff -u "$t/first.package-node.expected" "$t/first.package-node" || die 'published package commands or requirements differ'
 pass 'the published package node records the command and its requirements; the tree holds all five files'
+
+cat > "$ws/system/package-cli/package.sexp" <<'EOF'
+(ns package (:require [package.core :refer [defpackage]]))
+(defpackage hlab-package
+  {:build [{:target "hlab-package" :directory "bin" :outputs :all}]
+   :commands ["hlab-package"] :requires []})
+EOF
+candidate two-artifact-packages "$t/package-config" package-cli:hlab-package "$label"
+status two-artifact-packages 0
+build_node=$(package_ref two-artifact-packages "$label")
+package_node=$(package_ref two-artifact-packages package-cli:hlab-package)
+decode_node "$(candidate_ref two-artifact-packages)" > "$t/two-artifact-packages.candidate-node"
+{
+    printf 'candidate\t%s\t%s\n' "$platform" "$revision"
+    printf 'named\t%s\t%s\n' "$label" "$build_node" package-cli:hlab-package "$package_node"
+} > "$t/two-artifact-packages.candidate-node.expected"
+diff -u "$t/two-artifact-packages.candidate-node.expected" "$t/two-artifact-packages.candidate-node" ||
+    die 'candidate does not reference both packages'
+decode_node "$build_node" > "$t/two-artifact-packages.build-node"
+diff -u "$t/first.package-node.expected" "$t/two-artifact-packages.build-node" ||
+    die 'build-cli:hlab-build node differs in the two-package candidate'
+decode_node "$package_node" > "$t/two-artifact-packages.package-node"
+{
+    printf 'package\tpackage-cli:hlab-package\tbuilt\t%s\n' "$platform"
+    printf 'command\tbin/hlab-package\n'
+    printf 'artifact\tbin/hlab-package\n'
+    printf 'beside\t%s\n' hlab-package-real ld-linux-x86-64.so.2 libc.so.6 libm.so.6
+    printf 'capability\tposix-shell\t/bin/sh\n'
+} > "$t/two-artifact-packages.package-node.expected"
+sed '/^tree[[:space:]]/d' "$t/two-artifact-packages.package-node" |
+    diff -u "$t/two-artifact-packages.package-node.expected" - ||
+    die 'package-cli:hlab-package node differs in the two-package candidate'
+pass 'both published package nodes retain their distinct artifact requirements'
 
 (
     # Use a fresh instance so even a write that repeats on every invocation is visible.
@@ -727,7 +761,6 @@ EOF
 candidate ref-order "$t/package-config" build-engine:ref-order
 status ref-order 0
 no_actions ref-order
-package_ref() { awk -v label="$2" '$1 == "package" && $2 == label && NF == 3 {print $3}' "$t/$1.out"; }
 alpha=$(package_ref ref-order build-engine:alpha-runtime)
 zeta=$(package_ref ref-order build-engine:zeta-runtime)
 holder=$(package_ref ref-order build-engine:ref-order)
