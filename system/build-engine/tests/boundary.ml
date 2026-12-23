@@ -624,10 +624,20 @@ let requirements_outside_action_key reference =
 let rust_declarations () =
   let target = rust_source and interpret = interpret rust_registry in
   List.iter (fun (rule, extra, outputs) ->
-      let project = interpret (target rule extra) in
-      let decl = only_target project in
-      assert (project.name = "p" && Declaration.rule decl = rule);
-      assert (List.map (fun (spec : Artifact.spec) -> spec.name) (rust.exports decl ~sources:[]) = outputs))
+       let project = interpret (target rule extra) in
+       let decl = only_target project in
+       assert (project.name = "p" && Declaration.rule decl = rule);
+       let exports = rust.exports decl ~sources:[] in
+       assert (List.map (fun (spec : Artifact.spec) -> spec.name) exports = outputs);
+       assert (List.for_all (fun (spec : Artifact.spec) -> spec.requirements = []) exports);
+       if rule = "rust-test" then begin
+         let sources = ["compile", ["lib.rs"]; "run", []] in
+         let actions, _ = rust.recipe decl ~platform:(Some "x86_64-unknown-linux-gnu")
+             ~libraries:Map.empty ~sources ~dependencies:[] ~exports |> static_recipe in
+         let compile = List.hd actions in
+         assert (List.map (fun ((spec : Artifact.spec), _) -> spec.name, spec.requirements)
+                   compile.operation.outputs = ["test", []])
+       end)
     ["rust-library", "", ["libvalid_crate.rlib"];
      "rust-staticlib", "", ["libvalid_crate.a"];
      "rust-binary", {|:output "my-bin"|}, ["my-bin"];
@@ -663,7 +673,8 @@ let rust_declarations () =
      target ~cfgs:{|:cfgs ["mode=\"line\nbreak\""]|} "rust-test" "";
      target ~cfgs:{|:cfgs ["mode=\"nul\u0000byte\""]|} "rust-test" "";
      target ~cfgs:{|:cfgs ["same" "same"]|} "rust-test" ""];
-  report "PASS all four Rust schemas and their promised output names"
+  report "PASS all four Rust schemas and their promised output names";
+  report "PASS Rust exports and the internal test executable have no runtime requirements"
 
 let dependency ~directory relation producer spec : Rule.dependency =
   {slot = Rule.slot ~directory {Artifact.producer; output = spec}; spec; relation; producer}
@@ -1246,11 +1257,88 @@ let c_abi_rule () =
   assert (Result.is_error (c.check target ~sources
       ~dependencies:[dependency "p:wrong" "libapi.cmxa" (Specific ("ocaml", "cmxa"))]));
   let exports = c.exports target ~sources in
+  assert (List.map (fun (spec : Artifact.spec) -> spec.name, spec.requirements) exports =
+          ["stderr", []; "stdout", []; "test", []]);
   let actions, bindings = c.recipe target ~platform:(Some "x86_64-unknown-linux-gnu") ~libraries:Map.empty ~sources ~dependencies ~exports |> static_recipe in
   assert (List.map (fun (action : Rule.action) -> action.id, action.trace_name, action.source_paths) actions =
           ["compile", "c-test-compile", ["caller.c"]; "run", "test-run", []]);
   assert (bindings = [Rule.Output ("run", "stderr"); Rule.Output ("run", "stdout"); Rule.Output ("compile", "test")]);
-  report "PASS C backend selects the C toolchain and separates compile/link from test execution"
+  report "PASS C backend selects the C toolchain and separates compile/link from test execution";
+  report "PASS C test exports have no runtime requirements"
+
+let resolve_backend_target backends project names =
+  let directory entries = Discovery.Dir (Map.of_list entries) in
+  let package = directory (List.map (fun path -> path, Discovery.File false) names) in
+  let tree = directory ["foundation", directory ["p", package]] in
+  let graph = Graph.resolve backends "/unused" tree ["foundation/p", project] in
+  List.hd (Graph.covered graph ["p:" ^ Declaration.name (only_target project)])
+
+let files_requirements () =
+  let files = Files_rules.backend in
+  let registry, backends = checked (Rule.register [files]) in
+  let project = interpret registry {|(ns build {:project "p" :product "p"}
+  (:require [build.core :refer [deftarget]] [build.files :refer [files]]))
+(deftarget headers (files {:kind :c-header :role "api" :srcs ["api.h" "types.h"]}))
+|} in
+  let node = resolve_backend_target backends project ["api.h"; "types.h"] in
+  assert (List.map (fun (spec : Artifact.spec) -> spec.name, spec.requirements) node.exports =
+          ["api.h", []; "types.h", []]);
+  report "PASS selected files have no runtime requirements"
+
+let ocaml_requirements () =
+  let open Artifact in
+  let ocaml = Ocaml_rules.backend in
+  let registry, backends = checked (Rule.register [ocaml]) in
+  let header = {|(ns build {:project "p" :product "p"}
+  (:require [build.core :refer [deftarget]]
+            [build.ocaml :refer [ocaml-binary ocaml-library ocaml-test]]))
+|} in
+  let declaration rule fields =
+    Printf.sprintf {|(deftarget target
+  (%s {:srcs ["main.ml"] :links [] :flags [] :stdlib-libraries [] %s}))|} rule fields
+    |> (^) header |> interpret registry in
+  let binary name distribution =
+    declaration "ocaml-binary"
+      (Printf.sprintf ":output %S :distribution :%s :c-link-flags []" name distribution) in
+  let libraries = Map.singleton "stdlib" (Set.singleton "List") in
+  let lists = List.map (fun (spec : Artifact.spec) -> spec.name, spec.requirements) in
+  let check project expected =
+    let node = resolve_backend_target backends project ["main.ml"] in
+    assert (lists node.exports = expected);
+    let recipe, _, _ = Plan.prepare ~platform:(Some "x86_64-unknown-linux-gnu") ~libraries node in
+    match recipe with
+    | Rule.Discover (scan, _, expand) ->
+        let actions, _ = checked (expand "work/main.ml:\n") |> static_recipe in
+        List.iter (fun (action : Rule.action) ->
+            List.iter (fun (name, requirements) ->
+                assert (requirements = Option.value ~default:[] (List.assoc_opt name expected)))
+              (lists (List.map fst action.operation.outputs)))
+          (scan :: actions)
+    | _ -> failwith "expected OCaml discovery before compilation" in
+  check (binary "alpha" "relocatable")
+    ["alpha", [Beside "alpha-real"; Beside "ld-linux-x86-64.so.2"; Beside "libc.so.6";
+               Beside "libm.so.6"; Capability {name = "posix-shell"; path = "/bin/sh"}];
+     "alpha-real", []; "ld-linux-x86-64.so.2", []; "libc.so.6", []; "libm.so.6", []];
+  check (binary "libd" "relocatable")
+    ["ld-linux-x86-64.so.2", []; "libc.so.6", [];
+     "libd", [Beside "ld-linux-x86-64.so.2"; Beside "libc.so.6"; Beside "libd-real";
+              Beside "libm.so.6"; Capability {name = "posix-shell"; path = "/bin/sh"}];
+     "libd-real", []; "libm.so.6", []];
+  check (binary "zulu" "relocatable")
+    ["ld-linux-x86-64.so.2", []; "libc.so.6", []; "libm.so.6", [];
+     "zulu", [Beside "ld-linux-x86-64.so.2"; Beside "libc.so.6"; Beside "libm.so.6";
+              Beside "zulu-real"; Capability {name = "posix-shell"; path = "/bin/sh"}];
+     "zulu-real", []];
+  report "PASS the relocatable OCaml launcher alone requires its four ordered siblings and /bin/sh";
+  check (binary "plain" "none") ["plain", []];
+  check (declaration "ocaml-library" {|:archive "lib" :c-stubs [] :c-flags []|})
+    ["lib.a", []; "lib.cmxa", []; "main.cmi", []; "main.cmx", []; "main.o", []];
+  let test mode =
+    declaration "ocaml-test"
+      (":executable :" ^ mode ^ " :c-stubs [] :c-flags [] :run-srcs [] :c-link-flags [] :wrap-symbols []") in
+  check (test "internal") ["stderr", []; "stdout", []];
+  check (test "restorable") ["stderr", []; "stdout", []; "test", []];
+  report "PASS other OCaml executables, library artifacts and test outputs have no runtime requirements"
 
 let units vectors =
   List.iter (fun (glob, p, expected) ->
@@ -1268,6 +1356,8 @@ let units vectors =
   requirements_outside_action_key reference;
   catalog ();
   c_abi_rule ();
+  files_requirements ();
+  ocaml_requirements ();
   rust_artifacts reference;
   rust_link_order reference;
   let digest = Store.blake3 in
