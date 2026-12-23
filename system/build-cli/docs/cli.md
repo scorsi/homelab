@@ -8,6 +8,8 @@ absolute. An option given twice, an unknown option or a relative path is a `usag
 hlab-build build    --config FILE --workspace DIR --store DIR --index DIR --scratch DIR
                     --trace FILE --out DIR [--declarations FILE] [--test-fault FAULT]...
                     [--product PRODUCT] [LABEL...]
+hlab-build artifacts --config FILE --workspace DIR --store DIR --index DIR --scratch DIR
+                    --trace FILE --consumer PROJECT --emit FILE LABEL...
 hlab-build evaluate --config FILE --workspace DIR --emit FILE
 hlab-build summarize --config FILE --workspace DIR [--declarations FILE] --emit FILE
 hlab-build plan     --config FILE --workspace DIR --scratch DIR [--declarations FILE] --emit-actions DIR
@@ -46,7 +48,9 @@ hlab-build store-create --store DIR --layout-version VERSION --algorithm ALGORIT
   ([declaration bundle](../../build-engine/docs/build-files.md#provenance-watch-coverage-and-effects)).
 - A CLI `LABEL` is `PROJECT:TARGET`. Export and visibility rules concern dependency references,
   not explicit CLI requests. The build covers the requested
-  targets and, transitively, the targets they link.
+  targets and, transitively, the targets they link. [`artifacts`](#artifacts) alone asks for its
+  labels on behalf of a project, and checks them as that project's dependencies.
+- `artifacts` requires a target label and takes no `--product`.
 - `build` and `plan` require a target label or `--product PRODUCT`. `--product` requests every
   target of every member of that product, including tests and unexported targets.
   It can be combined with target labels; overlapping requests are deduplicated.
@@ -182,6 +186,73 @@ Each line is written and flushed when its event occurs. `executed` is written on
 the index commit rename and directory synchronisation. A blocked or interrupted report does not
 prevent a validated entry from being reused. A later watched edit can still fail the rest of the
 build without invalidating entries already committed.
+
+## Artifacts
+
+`artifacts` builds the requested targets as [`build`](#build) does and, instead of restoring
+their outputs into a directory, writes an
+[artifact report](../../build-engine/docs/formats.md#artifact-report): what each requested
+target exports, with the reference and the
+[runtime requirements](../../build-engine/docs/rules.md#runtime-requirements) of each artifact.
+It is how a program that does not contain the engine, the package manager first, learns what a
+target produced. The engine reads no package file and knows nothing of packages.
+
+```
+hlab-build artifacts --config FILE --workspace DIR --store DIR --index DIR --scratch DIR
+                     --trace FILE --consumer PROJECT --emit FILE LABEL...
+```
+
+- Every option is required, and at least one `LABEL`. `artifacts` takes neither `--product`,
+  `--declarations`, `--out` nor `--test-fault`: each is an unknown option. A label given
+  several times is one request.
+- `--consumer PROJECT` names the project on whose behalf the labels are asked. `PROJECT` is a
+  name: another text is the `usage` error `invalid consumer name`.
+- `--emit FILE` is a new file outside the workspace, as for `summarize`: a file that exists
+  there is a `usage` error. `--store`, `--index`, `--scratch` and `--trace` are those of
+  `build`, under the same constraints.
+
+**The consumer check.** The labels are resolved as if a target of `PROJECT` listed them as its
+dependencies: the rules of exports, visibility and layers are those of every dependency edge
+([resolution](../../build-engine/docs/build-files.md#resolution-by-the-core)), with the consumer
+in the place of the consuming target.
+
+- The check is made once the graph is resolved, before the store is opened and before any
+  action is looked up or requested. Its refusals are `graph` errors and end the command.
+- A target of `PROJECT` itself needs no export. A target of another project needs an export
+  visible to `PROJECT`, and may not be in a higher layer.
+- The labels are checked in bytewise order, each in the order of the table.
+
+| Case | Text after `error graph ` |
+|---|---|
+| no project of the workspace is named `PROJECT` | `unknown consumer project PROJECT` |
+| the project of the label is unknown | `consumer PROJECT: unknown project OWNER in OWNER:TARGET` |
+| the project has no such target | `consumer PROJECT: unknown target LABEL` |
+| the target's project is in a higher layer | `consumer PROJECT: dependency LABEL is in a higher layer (PACKAGE-PATH)` |
+| the target is not exported | `consumer PROJECT: dependency LABEL is not exported` |
+| the target is exported to its product, and `PROJECT` is of another | `consumer PROJECT: dependency LABEL has product visibility (PRODUCT, not PRODUCT)`, the product of the target then that of `PROJECT` |
+
+The texts after `consumer PROJECT: ` are those that a target of `PROJECT` is refused with,
+after its own label. Only the requested targets are checked for the consumer: the targets that
+they link were checked for them when the graph was resolved, and the report lists none of their
+artifacts.
+
+**The build.** Steps 1 to 3 of [`build`](#build) apply unchanged, for the requested targets and
+the targets they link: the same watch coverage, lookups, executions, validations and index
+publications, the same lines on standard output (`hit`, `executed`, `failed`, `skipped`,
+`rejected`) and the same trace. An action that the index holds is a hit: asking again for
+artifacts that are built executes nothing.
+
+**The report.** If every covered target succeeded, the engine publishes any export of a
+requested target that is a selected source file and that the store lacks, as `build` does
+before it restores, then writes the report to `--emit` and exits with status 0. No `output`
+line is written.
+
+- Every artifact that the report lists is in the store when the report exists.
+- Any failure leaves no file at `--emit`: a failed, skipped or rejected action, an invalidated
+  attempt, or a report that cannot be written whole or closed, which is removed. The exit
+  status is then that of `build` in the same case.
+- The report of a workspace and of a set of labels does not depend on where the workspace, the
+  store, the index or the report lie, nor on whether the actions ran or were hits.
 
 ## Store creation
 
