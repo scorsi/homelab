@@ -8,7 +8,7 @@ created: 2026-12-23
 accepted:
 supersedes: []
 superseded-by:
-related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010, CONTENT-ADDRESSED-STORE-ADR-0001, CONTENT-ADDRESSED-STORE-ADR-0002, CONTENT-ADDRESSED-STORE-ADR-0003, BUILD-ADR-0001, BUILD-ADR-0002, BUILD-ADR-0003]
+related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010, SEXP-LANG-ADR-0002, CONTENT-ADDRESSED-STORE-ADR-0001, CONTENT-ADDRESSED-STORE-ADR-0002, CONTENT-ADDRESSED-STORE-ADR-0003, BUILD-ADR-0001, BUILD-ADR-0002, BUILD-ADR-0003]
 ---
 
 # PACKAGE-ADR-0001 — Packages, candidates and installation
@@ -18,6 +18,8 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
 - What a host runs must be installable from a store alone, without the workspace, the bootstrap or
   the store that built it. Nothing is installed from an incomplete or unverified closure
   (CONTENT-ADDRESSED-STORE-ADR-0002).
+- Building and packaging are two concerns: a build file says how artifacts are made, and
+  `deftarget` belongs to it (BUILD-ADR-0001); what is installed together is declared apart.
 - One planner sees the whole graph and every build is validated the same way (BUILD-ADR-0002,
   BUILD-ADR-0003). What an artifact needs at run time is known where it is produced; a second
   statement of it drifts.
@@ -27,31 +29,41 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
 
 ## Decision
 
-- **Product**: `package`, in `system/`, in OCaml as system tooling (HOMELAB-ADR-0005), with no
-  third-party package. `package-manager` holds the package backend, the node formats, installation
-  and the executable `hlab-package`; `package-lang` holds the `package.*` namespaces over the
-  backend's rule functions (BUILD-ADR-0001). The backend implements the build engine's rule
-  contract and uses its store binding: the engine exports its library to it.
-- **Packages**: a package is a target declared with `deftarget` in the build file of the project
-  that builds the software; `packages/` keeps software from outside the repository
-  (HOMELAB-ADR-0004). It names itself and references the targets it contains, by value in its file
-  and by label elsewhere, never a workspace path. It places their exports in its tree and names its
+- **Product**: `package`, one project `system/package-manager`, in OCaml as system tooling
+  (HOMELAB-ADR-0005), with no third-party package. It holds the package host, the `package.*`
+  namespaces under its `modules/` (HOMELAB-ADR-0003), the node formats, installation and the
+  executable `hlab-package`. No project exists for the vocabulary alone.
+- **Package files**: only a project that builds something to install holds a package file: one
+  `package.sexp`, beside its build file and discovered by that exact name. Its first form is
+  `(ns package (:require …))`, and that namespace can never be required. The package manager is
+  the host that evaluates it (SEXP-LANG-ADR-0002), without capability and under explicit limits; a
+  package file belongs to the build system (HOMELAB-ADR-0010). The project is named once, by its
+  build file.
+- **Declarations**: `defpackage` and `defprofile` bind values of the package vocabulary to
+  definitions that the host collects; nothing else declares. Packages and profiles are not
+  targets: they never enter the build graph, and `hlab-build` never reads a package file. An
+  export states a visibility, as for targets (HOMELAB-ADR-0003).
+- **Packages**: a package is declared in the project that builds the software; `packages/` keeps
+  software from outside the repository (HOMELAB-ADR-0004). It names itself and references build
+  targets by label, never a workspace path. It places their exports in its tree and names its
   commands, each an executable of that tree whose name starts with `hlab-`.
-- **Profiles**: a profile is a target that selects packages, names its platform and states the
-  capabilities that platform provides, each a name and an absolute path. An artifact that no
-  toolchain of that platform produced is refused.
-- **One resolution**: the engine resolves package and profile targets like any other (edges,
-  exports, visibility, layers) and builds what is missing through its normal path. The backend
-  receives resolved artifacts with their references; it resolves no label and reads no workspace.
+- **Profiles**: a profile selects packages, by value in its file and by label elsewhere, names
+  its platform and states the capabilities that platform provides, each a name and an absolute
+  path. An artifact that no toolchain of that platform produced is refused.
+- **One resolution**: `hlab-package` links the build engine and registers the same rule backends as
+  `hlab-build`; a test compares the declaration bundles both evaluate. The engine resolves the
+  referenced labels as dependencies of the package file's project (exports, visibility, layers)
+  and builds what is missing through its normal path. The package manager receives resolved
+  artifacts with their references; it resolves no label and reads no source.
 - **Requirements**: a rule backend states, with each artifact it promises, what that artifact needs
   to run: outputs of its own target beside it, or a capability at an absolute path. Packages and
   profiles declare no requirement. Requirements belong to resolved artifact specifications and
   change no action key. Toolchains and test tools are never requirements.
-- **Candidates**: `hlab-build` prepares a profile at an explicit source revision into a candidate,
-  a manifest pinned to exact objects, which creates no generation. Every requirement of every
-  packaged artifact is resolved first, by the package's own tree or by a capability the profile
-  states; an unresolved one refuses the candidate, naming the requirement, the package and the
-  artifact, and nothing is written. A plan whose outputs are not built is not a candidate.
+- **Candidates**: `hlab-package` prepares a profile at an explicit source revision into a
+  candidate, a manifest pinned to exact objects, which creates no generation. Every requirement of
+  every packaged artifact is resolved first, by the package's own tree or by a capability the
+  profile states; an unresolved one refuses the candidate, naming the requirement, the package and
+  the artifact, and nothing is written. A plan whose outputs are not built is not a candidate.
 - **Nodes**: packages and candidates are store nodes. A package node references its tree, then the
   packages it requires; its payload carries its name, platform, commands and requirements, each
   with the path of its artifact in the tree. A candidate node references its packages; its payload
@@ -62,17 +74,21 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
 - **Roots**: a package tree names no store location and no path of its own installation. The root
   of a candidate is the union of its package trees; a path that two packages provide is refused
   when the candidate is prepared and when it is installed.
-- **Installation**: `hlab-package` reads a candidate from a store by its reference and evaluates
-  nothing. Before it writes, it refuses a node that is corrupt, not canonical or of an unknown
-  version, a command without the prefix, a requirement without a resolution and a closure that
-  misses a tree or a node. The store's closure does not open blobs: installation materializes
-  into a staging directory beside the destination, each blob verified as it is written, and
-  publishes the root with one rename that replaces nothing. On any failure the root does not
-  exist, and the diagnostic names the object and the path that needs it. The root holds the
-  trees and nothing else; installing activates nothing.
+- **Installation**: `hlab-package` reads a candidate from a store by its reference; installing
+  evaluates nothing and builds nothing. Before it writes, it refuses a node that is corrupt, not
+  canonical or of an unknown version, a command without the prefix, a requirement without a
+  resolution and a closure that misses a tree or a node. The store's closure does not open blobs:
+  installation materializes into a staging directory beside the destination, each blob verified
+  as it is written, and publishes the root with one rename that replaces nothing. On any failure
+  the root does not exist, and the diagnostic names the object and the path that needs it. The
+  root holds the trees and nothing else; installing activates nothing.
 
 ## Rejected alternatives
 
+- Packages as targets declared with `deftarget` in build files: packaging would enter the build
+  graph, and every engine would have to know the package rules to read a build file.
+- A separate project for the package vocabulary: a namespace lives with what it describes.
+- The engine evaluating package files: `hlab-build` and the bootstrap seed would carry packaging.
 - Requirements declared by packages: a second source beside the backend that knows the artifact.
 - Requirements in action keys: a change to what an artifact needs would rebuild identical bytes.
 - Packages that list workspace paths: files would reach a host without passing through the graph.
@@ -81,15 +97,14 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
 - A candidate that references one composed root tree: every package tree would be stated twice.
 - One directory per package at a stable store path: every artifact would embed where it lives.
 - Checking every blob before materializing: each is read twice; staging verifies while it writes.
-- `hlab-package` registering the engine's backends: two lists to keep equal, for a command that
-  only reads nodes.
-- The vocabulary under `modules/` of `package-manager`: recipes and profiles would require a
-  namespace of the project that installs them.
 - A version solver: one snapshot fixes one revision of everything it builds.
 
 ## Consequences
 
-- `hlab-build` links the package backend, so the bootstrap seed compiles it.
+- `hlab-package` contains the build engine and every rule backend: the `build` product exports
+  their libraries to it. The bootstrap seed and `hlab-build` do not change.
+- Packages are not seen by `affected` or by graph summaries: a candidate is compared by its
+  reference.
 - A capability is a statement of the profile: nothing checks that a host really provides it.
 - An installed root is one directory: replacing it atomically belongs to generations.
 
@@ -116,3 +131,4 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
   accepts re-encodes to the same bytes.
 - Preparing twice with unchanged inputs executes no action and yields the same reference; a
   vocabulary edit that leaves declarations equal changes no candidate.
+- `hlab-build` evaluates and builds a workspace identically with and without its package files.
