@@ -3242,7 +3242,157 @@ case_common_language() {
     case_common_external_candidate
 }
 
-all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains summarize common-language'
+compare_summaries() ( # TAG BASE HEAD [OPTIONS...]
+    comparison_tag=$1 comparison_base=$2 comparison_head=$3
+    shift 3
+    # Neither a workspace nor an inherited configuration is needed.
+    cd "$c/empty"
+    comparison_status=0
+    env -i "$engine" affected --base-summary "$comparison_base" --head-summary "$comparison_head" "$@" \
+        > "$c/$comparison_tag.out" 2> "$c/$comparison_tag.err" < /dev/null || comparison_status=$?
+    printf '%s\n' "$comparison_status" > "$c/$comparison_tag.status"
+)
+
+case_affected_summary() {
+    start_without_store affected-summary crate-chain producer
+    mkdir "$c/empty"
+    package=$c/ws/foundation/crate-chain
+    mkdir "$package/extras" "$package/modules"
+    printf '// initial glob match\n' > "$package/extras/initial.rs"
+    printf '(ns crate-chain.options)\n(def optimize "0")\n' > "$package/modules/options.sexp"
+    sed -i -e 's/:refer \[deftarget\]/:refer [deftarget glob]/' \
+        -e '/\[build\.rust /s/))$/ [crate-chain.options :as options]))/' \
+        -e 's@:srcs \["b.rs"\]@:srcs ["b.rs" (glob "extras/*.rs")]@' \
+        -e '/^(deftarget c$/,/^$/s/:optimize "0"/:optimize options\/optimize/' "$package/build.sexp"
+    summarize_workspace base "$c/ws"
+    check 'base workspace summarizes' status base 0
+    printf 'affected crate-chain:app\naffected crate-chain:b\naffected crate-chain:c\naffected crate-chain:test\n' > "$c/through-b"
+    printf 'affected crate-chain:app\naffected crate-chain:c\n' > "$c/through-c"
+    : > "$c/unchanged"
+    for edit in bytes executable glob declaration module comment; do
+        head=$c/ws-$edit
+        cp -pR "$c/ws" "$head"
+        p=$head/foundation/crate-chain
+        expected=through-b
+        case "$edit" in
+            bytes) printf '// different bytes\n' >> "$p/b.rs" ;;
+            executable) chmod u+x "$p/b.rs" ;;
+            glob) printf '// new glob match\n' > "$p/extras/new.rs" ;;
+            declaration)
+                sed -i 's/:optimize options\/optimize/:optimize "1"/' "$p/build.sexp"
+                expected=through-c ;;
+            module) sed -i 's/"0"/"1"/' "$p/modules/options.sexp"; expected=through-c ;;
+            comment) printf '; unchanged convention\n' >> "$p/modules/options.sexp"; expected=unchanged ;;
+        esac
+        summarize_workspace "$edit" "$head"
+        check "$edit: head workspace summarizes" status "$edit" 0
+        engine "workspace-$edit" affected --config "$c/config" --base "$c/ws" --head "$head"
+        compare_summaries "summary-$edit" "$c/base.summary" "$c/$edit.summary"
+        check "$edit: workspace comparison succeeds" status "workspace-$edit" 0
+        check "$edit: isolated summary comparison succeeds" status "summary-$edit" 0
+        check "$edit: summary and workspace comparisons agree" same "$c/summary-$edit.out" "$c/workspace-$edit.out"
+        check "$edit: comparison gives the expected affected closure" same "$c/$expected" "$c/summary-$edit.out"
+    done
+    for product in crate-chain chain; do
+        compare_summaries "product-$product" "$c/base.summary" "$c/module.summary" --product "$product"
+        check "$product: product filter succeeds" status "product-$product" 0
+        expected=unchanged
+        [ "$product" != crate-chain ] || expected=through-c
+        check "$product: only selected product is reported" same "$c/$expected" "$c/product-$product.out"
+    done
+    compare_summaries unknown "$c/base.summary" "$c/module.summary" --product absent
+    check 'unknown product fails' status unknown 1
+    check 'unknown product is a graph error' diagnostic unknown 'error graph unknown product absent'
+    check 'unknown product emits nothing' test ! -s "$c/unknown.out"
+
+    perl "$here/decode-summary.pl" --implementation crate-chain:b 'rust 99' \
+        "$c/base.summary" > "$c/implementation.summary"
+    compare_summaries implementation "$c/base.summary" "$c/implementation.summary"
+    check 'a changed implementation identity is valid' status implementation 0
+    check 'an implementation change affects the target and its consumers' same "$c/through-b" "$c/implementation.out"
+
+    # Version 37 has a valid project table and a deliberately unreadable tail.
+    perl -e '
+        sub text { pack("V/a*", $_[0]) }
+        print "HBLD\x06\x25", pack("V", 1), text("retired"), text("chain"),
+              pack("V", 1), text("old"), "\xff";
+    ' > "$c/foreign.summary"
+    for side in base head; do
+        case "$side" in
+            base) base=$c/foreign.summary head=$c/base.summary; reason='37 1' ;;
+            head) base=$c/base.summary head=$c/foreign.summary; reason='1 37' ;;
+        esac
+        {
+            printf 'reason summary-format %s\n' "$reason"
+            printf 'affected %s\n' chain:app chain:gen chain:other crate-chain:a crate-chain:app \
+                crate-chain:b crate-chain:c crate-chain:test retired:old
+        } > "$c/foreign-all.expected"
+        {
+            printf 'reason summary-format %s\n' "$reason"
+            printf 'affected %s\n' chain:app chain:gen chain:other retired:old
+        } > "$c/foreign-product.expected"
+        compare_summaries "foreign-$side" "$base" "$head"
+        check "foreign $side: succeeds" status "foreign-$side" 0
+        check "foreign $side: reports the reason then both sets" same "$c/foreign-all.expected" "$c/foreign-$side.out"
+        compare_summaries "foreign-$side-product" "$base" "$head" --product chain
+        check "foreign $side: filtered comparison succeeds" status "foreign-$side-product" 0
+        check "foreign $side: filter keeps matching labels from both summaries" \
+            same "$c/foreign-product.expected" "$c/foreign-$side-product.out"
+    done
+
+    printf 'not a summary\n' > "$c/not-summary"
+    dd if="$c/base.summary" of="$c/truncated" bs=1 count=10 2>/dev/null
+    for invalid in not-summary truncated absent; do
+        for side in base head; do
+            case "$side" in
+                base) base=$c/$invalid head=$c/base.summary ;;
+                head) base=$c/base.summary head=$c/$invalid ;;
+            esac
+            tag=$invalid-$side
+            compare_summaries "$tag" "$base" "$head"
+            check "$tag: fails" status "$tag" 1
+            check "$tag: graph error names the refused file" grep -Fq "error graph $c/$invalid: " "$c/$tag.err"
+            check "$tag: no affected report" test ! -s "$c/$tag.out"
+        done
+    done
+    compare_summaries both-bad "$c/not-summary" "$c/absent"
+    check 'the invalid base is reported before the missing head' grep -Fq "error graph $c/not-summary: " "$c/both-bad.err"
+
+    mask=0
+    while [ "$mask" -lt 32 ]; do
+        set --
+        [ "$((mask & 1))" -eq 0 ] || set -- "$@" --config "$c/config"
+        [ "$((mask & 2))" -eq 0 ] || set -- "$@" --base "$c/ws"
+        [ "$((mask & 4))" -eq 0 ] || set -- "$@" --head "$c/ws"
+        [ "$((mask & 8))" -eq 0 ] || set -- "$@" --base-summary "$c/base.summary"
+        [ "$((mask & 16))" -eq 0 ] || set -- "$@" --head-summary "$c/base.summary"
+        case "$mask" in
+            7|24) ;; # The two complete, mutually exclusive calling forms.
+            *)
+                engine "usage-$mask" affected "$@"
+                check "option combination $mask: usage status" status "usage-$mask" 2
+                check "option combination $mask: usage code" error "usage-$mask" usage ;;
+        esac
+        mask=$((mask + 1))
+    done
+    for option in base-summary head-summary product; do
+        compare_summaries "duplicate-$option" "$c/base.summary" "$c/base.summary" \
+            --product chain "--$option" "$c/base.summary"
+        check "duplicate --$option: usage status" status "duplicate-$option" 2
+        check "duplicate --$option: usage code" error "duplicate-$option" usage
+    done
+    for side in base head; do
+        case "$side" in
+            base) base=base.summary head=$c/base.summary ;;
+            head) base=$c/base.summary head=base.summary ;;
+        esac
+        compare_summaries "relative-$side" "$base" "$head"
+        check "relative $side path: usage status" status "relative-$side" 2
+        check "relative $side path: usage code" error "relative-$side" usage
+    done
+}
+
+all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains summarize common-language affected-summary'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in

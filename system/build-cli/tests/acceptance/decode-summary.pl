@@ -94,13 +94,18 @@ sub decode {
         my $start = $reader->{offset};
         my $label = str($reader);
         delete $labels{$label} or invalid($reader, "unexpected target entry $label");
-        str($reader); # implementation
+        my $implementation = $reader->{offset};
+        str($reader);
+        my $declaration = $reader->{offset};
         str($reader); # rule
         list($reader, \&field);
+        my $declaration_bytes = substr($bytes, $declaration, $reader->{offset} - $declaration);
         my @dependencies = list($reader, \&str);
         my @inputs = list($reader, \&input);
         $targets{$label} = {
             bytes => substr($bytes, $start, $reader->{offset} - $start),
+            declaration => $declaration_bytes,
+            implementation => [$implementation, $declaration - $implementation],
             dependencies => \@dependencies,
             inputs => \@inputs,
         };
@@ -109,6 +114,20 @@ sub decode {
     !keys %labels or invalid($reader, 'missing target entries');
     $reader->{offset} == length($bytes) or invalid($reader, 'trailing bytes');
     return \%targets;
+}
+
+if (@ARGV == 4 && $ARGV[0] eq '--implementation') {
+    my (undef, $label, $identity, $file) = @ARGV;
+    my $targets = decode($file);
+    exists $targets->{$label} or die "$file: no target $label\n";
+    open my $in, '<:raw', $file or die "$file: $!\n";
+    my $bytes = do { local $/; <$in> };
+    close $in or die "$file: $!\n";
+    my ($offset, $length) = @{$targets->{$label}{implementation}};
+    substr($bytes, $offset, $length) = pack('V/a*', $identity);
+    binmode STDOUT;
+    print $bytes;
+    exit 0;
 }
 
 if (@ARGV == 3 && $ARGV[0] eq '--inputs') {
@@ -120,13 +139,18 @@ if (@ARGV == 3 && $ARGV[0] eq '--inputs') {
 }
 
 @ARGV == 2 or die "usage: perl decode-summary.pl BASE_SUMMARY HEAD_SUMMARY\n"
-                . "       perl decode-summary.pl --inputs LABEL SUMMARY\n";
+                 . "       perl decode-summary.pl --inputs LABEL SUMMARY\n"
+                 . "       perl decode-summary.pl --implementation LABEL ID SUMMARY\n";
 my ($base, $head) = map { decode($_) } @ARGV;
 my %labels = (%$base, %$head);
 my @changed = grep {
     !exists $base->{$_} || !exists $head->{$_} || $base->{$_}{bytes} ne $head->{$_}{bytes}
 } sort keys %labels;
 print "changed $_\n" for @changed;
+for my $label (@changed) {
+    print "declared $label\n" if !exists $base->{$label} || !exists $head->{$label}
+        || $base->{$label}{declaration} ne $head->{$label}{declaration};
+}
 
 # Close the set of byte changes over reverse edges from either summary.
 my %dependents;
