@@ -372,6 +372,23 @@ let () =
       text "companion data" (read (f.root / "bin/runtime"));
       text "companion data" (read (f.root / "bin/companion"));
       check "merged directory has installed mode" ((Unix.stat (f.root / "bin")).st_perm = 0o555)));
+  test "installing only empty packages publishes an empty root with mode 0555" (fun () ->
+    sample (fun f store ->
+      let tree = Store.put_tree store [] in
+      let packages = List.map (fun name ->
+        name, Store.put_node store ~refs:[tree_ref tree] ~payload:(package ~name []))
+        [package_0; "kit:other"] in
+      let f = with_packages f store packages in
+      (match install f with
+       | Ok installed ->
+         check "installed result" (installed = {Installation.packages; candidate=f.candidate})
+       | Error errors ->
+         failwith (String.concat "; " (List.map (fun e -> e.Installation.message) errors)));
+      check "only the root remains next to its destination" (Sys.readdir (Filename.dirname f.root) = [|"root"|]);
+      let stat = Unix.lstat f.root in
+      check "root is a directory" (stat.st_kind = Unix.S_DIR);
+      check "root has mode 0555" (stat.st_perm = 0o555);
+      check "root has no entries" (Sys.readdir f.root = [||])));
   test "installation includes a package reachable only through a transitive requirement" (fun () ->
     sample (fun f store ->
       let leaf = "kit:leaf" and middle = "kit:middle" in
