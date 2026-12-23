@@ -25,7 +25,7 @@ trace() (
 installations() (
     label=$1 store=$2 ref=$3 tree=$4
     d=$work/$label
-    mkdir -p "$d/normal"
+    mkdir -p "$d/normal" || die "$label evidence directory"
     trace "$d/normal.trace" env -i "$package" install --store "$store" --candidate "$ref" \
         --root "$d/normal/root" > "$d/normal.out" 2> "$d/normal.err" ||
         { cat "$d/normal.err" >&2; die "$label normal run"; }
@@ -36,7 +36,7 @@ installations() (
     failures=0
     while read -r call n; do
         parent=$d/$call-$n
-        mkdir "$parent"
+        mkdir "$parent" || die "$label evidence directory for $call[$n]"
         if ! sh "$here/inject-install.sh" "$package" "$cas" "$store" "$ref" "$tree" \
             "$parent/root" "$call" EIO "$n" "$parent.evidence" > "$parent.check" 2>&1; then
             cat "$parent.check" >&2
@@ -84,10 +84,14 @@ EOF
         --platform x86_64-unknown-linux-gnu --hlab-build /unused-engine --build-config /unused-config \
         --store "$d/store" --index "$d/index" --scratch "$d/scratch" --trace "$d/build.trace" \
         --work "$d/private" fixture:meta-package
-    # This candidate already exists on every injected run. With a cold store
-    # the documented output and cleanup exceptions may leave published nodes.
+    # Trace the same warm path used by every injected run. With a cold store the
+    # documented output and cleanup exceptions may leave newly published nodes.
+    "$@" > "$d/warm.out" 2> "$d/warm.err" ||
+        { cat "$d/warm.err" >&2; die 'candidate warm-up'; }
     trace "$d/normal.trace" "$@" > "$d/normal.out" 2> "$d/normal.err" ||
         { cat "$d/normal.err" >&2; die 'candidate normal run'; }
+    cmp -s "$d/warm.out" "$d/normal.out" && test -z "$(ls -A "$d/private")" ||
+        die 'candidate normal run changed output or left staging'
     find "$d/store/objects" -type f -print | sort > "$d/objects.before"
     perl "$here/read-injection-sites.pl" "$d/normal.trace" '/private/hlab-package.' > "$d/sites" ||
         die 'candidate injection site discovery'
@@ -97,17 +101,23 @@ EOF
     reported=0
     while read -r call n; do
         run=$d/$call-$n
-        mkdir "$run"
+        mkdir "$run" || die "candidate evidence directory for $call[$n]"
         status=0
         strace -f -qq -s 4096 -o "$run/trace" -e "trace=$call" -e "inject=$call:error=EIO:when=$n" \
             "$@" > "$run/out" 2> "$run/err" || status=$?
         printf '%s\n' "$status" > "$run/status"
         find "$d/store/objects" -type f -print | sort > "$run/objects.after"
+        failed_run=no
         if ! grep -qF '(INJECTED)' "$run/trace" ||
             ! cmp -s "$d/objects.before" "$run/objects.after" ||
-            { [ "$status" -eq 0 ] && ! cmp -s "$d/normal.out" "$run/out"; }; then
+            { [ "$status" -ne 0 ] && [ "$status" -ne 1 ]; } ||
+            { [ "$status" -eq 0 ] && ! cmp -s "$d/normal.out" "$run/out"; } ||
+            { [ "$call" = getdents64 ] && {
+                [ "$status" -ne 1 ] || [ -s "$run/out" ] ||
+                    ! grep -Eq '^error (index|system) .*: Input/output error$' "$run/err"
+            }; }; then
             printf 'FAIL candidate %s[%s]: status=%s, inspect %s\n' "$call" "$n" "$status" "$run" >&2
-            failures=$((failures + 1))
+            failed_run=yes
         fi
         # "what cannot be removed is reported" (docs/cli.md, candidate): an entry
         # may stay only when the command failed and a line of the documented
@@ -118,13 +128,15 @@ EOF
                 printf 'FAIL candidate %s[%s]: status=%s left unreported staging %s\n' \
                     "$call" "$n" "$status" "$entry" >&2
                 cat "$run/err" >&2
-                failures=$((failures + 1))
+                failed_run=yes
             else
                 reported=$((reported + 1))
             fi
             # Keep every injection isolated, whatever was left.
-            mv -- "$entry" "$run/"
+            { [ -d "$run/staging" ] || mkdir "$run/staging"; } && mv -- "$entry" "$run/staging/" ||
+                die "cannot preserve candidate staging for $call[$n]"
         done
+        if [ "$failed_run" = yes ]; then failures=$((failures + 1)); fi
     done < "$d/sites"
     printf 'Injection counts — candidate: %s total, %s getdents64; %s failures\n' \
         "$(wc -l < "$d/sites")" "$(grep -c '^getdents64 ' "$d/sites" || :)" "$failures"
@@ -132,7 +144,7 @@ EOF
     test "$(cat "$d/$initial_open/status")" = 1 &&
         grep -q '^error system .*: Input/output error$' "$d/$initial_open/err" ||
         die "candidate first staging open ($initial_open) did not fail"
-    test -z "$(find "$d/$initial_open" -mindepth 1 -maxdepth 1 -type d -print)" ||
+    test ! -e "$d/$initial_open/staging" ||
         die "candidate first staging open ($initial_open) left the newly created directory"
     printf 'PASS candidate first staging open failure removed the newly created directory (%s)\n' "$initial_open"
     test "$failures" -eq 0

@@ -24,6 +24,8 @@ while (<$in>) {
 close $in or die "$trace: $!\n";
 $started or die "no staging mkdir in $trace\n";
 keys(%pids) == 1 or die "fixture has more than one tracee: $trace\n";
+my ($pid) = keys %pids;
+$counts{$pid}{getdents64} or die "no directory reads in $trace\n";
 if ($mode) {
     defined $open or die "staging directory is never opened in $trace\n";
     print "$open\n";

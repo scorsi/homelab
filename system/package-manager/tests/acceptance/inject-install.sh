@@ -2,7 +2,7 @@
 # Usage: inject-install.sh PACKAGE CAS STORE CANDIDATE TREE ROOT SYSCALL ERRNO WHEN EVIDENCE
 # Run from host acceptance (Linux strace with syscall injection on PATH).
 # ROOT's parent must be an empty dedicated directory. EVIDENCE is new and
-# outside that directory. Use prepublication syscalls, not the stdout write.
+# outside that directory.
 set -eu
 [ "$#" -eq 10 ] || { sed -n '2p' "$0" >&2; exit 2; }
 package=$1 cas=$2 store=$3 candidate=$4 tree=$5 root=$6 syscall=$7 errno=$8 when=$9
@@ -18,7 +18,7 @@ case "$evidence/" in "$parent/"*) echo 'EVIDENCE must be outside the destination
 mkdir -- "$evidence"
 
 status=0
-strace -f -o "$evidence/injected.trace" -e "trace=$syscall" \
+strace -f -qq -o "$evidence/injected.trace" -e "trace=$syscall" \
     -e "inject=$syscall:error=$errno:when=$when" \
     env -i "$package" install --store "$store" --candidate "$candidate" --root "$root" \
     > "$evidence/install.out" 2> "$evidence/install.err" || status=$?
@@ -28,6 +28,7 @@ if [ "$status" -eq 0 ] || {
     # Failure to report a completed installation is the documented sole
     # exception to the no-root-on-error rule.
     [ "$status" -eq 1 ] && [ -d "$root" ] &&
+        grep -Eq '^([0-9]+ +)?write(v)?\(1,.*\(INJECTED\)$' "$evidence/injected.trace" &&
         grep -qxF 'error system Input/output error' "$evidence/install.err"
 }; then
     "$cas" create "$evidence/import" 1 b3 none
@@ -42,10 +43,17 @@ if [ "$status" -eq 0 ] || {
     diff -u "$evidence/expected.modes" "$evidence/installed.modes"
     test "$(ls -A "$parent")" = "${root##*/}"
 else
+    test "$status" -eq 1 || { echo "unexpected exit status: $status" >&2; exit 1; }
     test ! -e "$root" && test ! -L "$root" || { echo 'failed installation left a root' >&2; exit 1; }
     for path in "$parent"/.[!.]* "$parent"/..?* "$parent"/*; do
         [ -e "$path" ] || [ -L "$path" ] || continue
         grep -qF "error install cannot remove $path: " "$evidence/install.err" ||
             { echo "failed installation left unreported staging: $path" >&2; exit 1; }
     done
+fi
+if [ "$syscall" = getdents64 ] && {
+    [ "$status" -ne 1 ] || ! grep -Eq '^error install .*: Input/output error$' "$evidence/install.err"
+}; then
+    echo 'an injected directory read error must fail installation with an I/O diagnostic' >&2
+    exit 1
 fi
