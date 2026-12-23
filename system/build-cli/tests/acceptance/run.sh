@@ -3446,7 +3446,52 @@ EOF
     done
 }
 
-all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains summarize common-language affected-summary describe'
+case_evaluate_effects() {
+    case=evaluate-effects
+    if ! command -v strace > /dev/null; then
+        echo "SKIP $case: strace is not on PATH"
+        return
+    fi
+    start_without_store evaluate-effects store
+    rc=0
+    strace -f -qq -yy -s 4096 -e trace=open,openat,execve,clone,clone3,fork,vfork \
+        -o "$c/syscalls" "$engine" evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/repository.bundle" \
+        > "$c/eval.out" 2> "$c/eval.err" < /dev/null || rc=$?
+    check 'traced evaluation succeeds' test "$rc" = 0
+    check 'evaluation emits a bundle' test -s "$c/repository.bundle"
+    check 'evaluation starts no process and opens only workspace directories and language sources' \
+        perl -ne '
+            BEGIN {
+                ($workspace, $engine) = splice @ARGV, 0, 2;
+                ($runtime = $engine) =~ s{/[^/]+$}{/ld-linux-x86-64.so.2};
+            }
+            if (/\b(?:clone3?|fork|vfork)\(/) {
+                die "unexpected process call: $_";
+            }
+            if (/\bexecve\("([^"]+)"/) {
+                my $path = $1;
+                ($path eq $engine && !$started++) || ($path eq $runtime && $started && !$loader++)
+                    or die "unexpected execution: $_";
+            }
+            if (/\b(?:open|openat)\(.*\) += +[0-9]+<([^>]+)>/) {
+                my $path = $1;
+                next unless $path eq $workspace || index($path, "$workspace/") == 0;
+                next if -d $path;
+                my $file = substr($path, length($workspace) + 1);
+                $file =~ m{\A[^/]+/[^/]+/(?:build\.sexp|modules/(?:[^/]+/)*[^/]+\.sexp)\z}
+                    or die "unexpected workspace file: $path\n";
+                $seen{$file}++;
+            }
+            END {
+                die "trace did not contain the evaluation inputs\n"
+                    unless $started && $seen{"foundation/content-addressed-store/build.sexp"}
+                    && $seen{"foundation/sexp-lang/modules/core.sexp"}
+                    && $seen{"system/build-engine/modules/engine.sexp"};
+            }
+        ' "$c/ws" "$engine" "$c/syscalls"
+}
+
+all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains summarize common-language affected-summary describe evaluate-effects'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in
