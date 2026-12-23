@@ -3392,7 +3392,61 @@ case_affected_summary() {
     done
 }
 
-all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains summarize common-language affected-summary'
+case_describe() {
+    start_without_store describe store
+    sed -i '/^toolchain-root /d' "$c/config"
+    cp "$c/config" "$c/valid"
+    printf 'not a catalog\n' > "$c/ws/toolchains.sexp"
+    printf ']\n' >> "$c/ws/system/build-cli/build.sexp"
+    engine local describe --config "$c/config" --workspace "$c/ws"
+    check 'describe does not evaluate build file bodies or read the catalog' status local 0
+    check 'canonical description matches the reference and the hand-written schemas' \
+        perl "$here/check-description.pl" "$repo/system/build-engine/docs/build-files.md" "$c/local.out"
+
+    cp -pR "$c/ws" "$c/relocated checkout"
+    engine relocated describe --config "$c/config" --workspace "$c/relocated checkout"
+    check 'the relocated checkout describes successfully' status relocated 0
+    check 'description bytes are independent of workspace path' same "$c/local.out" "$c/relocated.out"
+    mkdir "$c/empty"
+    sed '/^language-library /d' "$c/valid" > "$c/external.config"
+    fixture_namespaces >> "$c/external.config"
+    engine external describe --config "$c/external.config" --workspace "$c/empty"
+    check 'external vocabulary describes successfully' status external 0
+    check 'description bytes also match with external namespace projects' same "$c/local.out" "$c/external.out"
+
+    module=$c/ws/system/build-engine/modules/zzz.sexp
+    cat > "$module" <<'EOF'
+(ns build.zzz
+  (:require [build]))
+EOF
+    engine load describe --config "$c/config" --workspace "$c/ws"
+    check 'a vocabulary module is loaded without a build file context' status load 1
+    printf '%s\n' "error evaluation-load $module:2:13: namespace build cannot be found: a namespace is PRODUCT.NAME" \
+        "  evaluating $module" > "$c/load.expected"
+    check 'the diagnostic names the failing module as the evaluation root' same "$c/load.expected" "$c/load.err"
+    check 'failure in the last namespace prints no partial description' test ! -s "$c/load.out"
+
+    for metadata in doc arglists; do
+        prefix="(def ^{:$metadata (fn [] nil)} "
+        printf '(ns build.zzz)\n%sbroken 0)\n' "$prefix" > "$module"
+        engine "$metadata" describe --config "$c/config" --workspace "$c/ws"
+        check "non-data :$metadata fails" status "$metadata" 1
+        printf '%s\n' "error evaluation-invalid $module:2:$((${#prefix} + 1)): broken: :$metadata must be data" \
+            "  evaluating $module" > "$c/$metadata.expected"
+        check "non-data :$metadata names the definition" same "$c/$metadata.expected" "$c/$metadata.err"
+        check "non-data :$metadata prints nothing" test ! -s "$c/$metadata.out"
+    done
+    for limit in time-limit-ms memory-limit-bytes depth-limit; do
+        sed "/^eval-$limit /d" "$c/valid" > "$c/config"
+        engine "$limit" describe --config "$c/config" --workspace "$c/ws"
+        check "missing $limit: exit status 1" status "$limit" 1
+        check "missing $limit: explicit limit diagnostic" diagnostic "$limit" \
+            'error evaluation-limit-missing configuration requires every evaluation limit'
+        check "missing $limit: no output" test ! -s "$c/$limit.out"
+    done
+}
+
+all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains summarize common-language affected-summary describe'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in
