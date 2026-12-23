@@ -265,9 +265,54 @@ wrote the specifications.
   ended in a successful build, one with wrong action keys), and `--out` or `--trace` could be
   written into the store or the index.
 
+### Step 5 — acceptance on the repository's own packages, and the replay, at `main` `01fb19a`
+
+Evidence of the agents' work, for the owner to judge: the owner closes the milestone.
+`7a1ecc0..01fb19a` is 18 commits, each attributed; `2e49e7e..01fb19a` is 199.
+
+- Ran by the orchestrator on `shosai` (x86-64 Linux, NixOS): `bootstrap/tests/handoff-replay.sh
+  WORK` from the tree of `01fb19a` exited 0 with 23 `PASS` lines in 1,706 s. Besides what it did
+  before, engine 1 builds `--product package` from an empty store (97 actions, the six unit
+  suites of `system/package-manager`), a second request executes nothing, and the acceptance
+  script of `system/package-cli` passes with the restored engine and the restored `hlab-package`,
+  its error-injection matrix included. The orchestrator ran nothing else at this revision.
+- Criteria, as they read under Divergences, each a case of
+  `system/package-cli/tests/acceptance/run.sh` unless said otherwise, written from the
+  documents by a model that did not write the implementation:
+
+  | Criterion | State |
+  |---|---|
+  | 1 | The candidate for `build-cli:hlab-build` has a closure of 2 nodes, 1 tree and 5 blobs, with the references `hlab-build build` restores. |
+  | 2 | A second `candidate` executes no action and prints the same references. |
+  | 3 | `install` from a store holding only the closure gives a root whose import is the tree's reference; the installed `hlab-build` evaluates a workspace to the same bundle with checkout, run and building store hidden. |
+  | 4 | Not held: no capability can be stated or withheld (Divergences). The refusal that remains, an output missing beside its artifact, is a case. |
+  | 5 | A missing blob, tree or node fails before the root exists, naming the object and the path. |
+  | 6 | An unprefixed command, an unexported target, a corrupt node and an unknown format version are refused before any installation. |
+  | 7 | Step 1, and for ABI version 5 the C caller and `content-addressed-store:ocaml-binding-test`. |
+  | 8 | 68 vectors from an independent encoder (`system/package-manager/tests/vectors`). |
+  | 9 | An edit of a `package.*` function that leaves declarations equal executes nothing and keeps the reference; one that changes a layout changes the candidate. |
+  | 10 | The replay above, at a revision that holds both package files and builds `hlab-package`. |
+
+- The repository declares two packages. `package-cli:hlab-package` requires
+  `build-cli:hlab-build` and is laid out in a directory of its own: its candidate has a closure of
+  3 nodes, 3 trees and 7 blobs, installs both distributions, and the installed pair prepares the
+  same candidate as the building pair. Laid out flat, it is refused for a collision on
+  `ld-linux-x86-64.so.2`.
+- A package tree holds at most 1,048,576 entries, a bound of the format against a defect
+  (`system/package-manager/docs/formats.md`, "The entries of a package tree"); reported by its
+  author: a tree of 1,065,088 entries described by 64 objects is refused in 0.74 s with nothing
+  written, and one of exactly the bound installs in 29 s with a peak of 480 MB.
+- Demonstration, the commands of the acceptance script: `hlab-package candidate --config …
+  --workspace … --revision … --platform x86_64-unknown-linux-gnu --hlab-build … --store …
+  build-cli:hlab-build` prints `candidate REF`; `hlab-package install --store … --candidate REF
+  --root DIR` prints `installed REF` (`system/package-cli/docs/cli.md`).
+- Not reviewed a second time: the fixes that followed the two reviews, the entry bound, the
+  package file of `hlab-package` and the replay's new steps.
+
 ## Divergences
 
-The frozen text above is unchanged. `PACKAGE-ADR-0001` (`adr` `64050d3`) is proposed, not accepted.
+The frozen text above is unchanged. `PACKAGE-ADR-0001` was accepted by the owner on 2026-12-23
+and revised in place since (`adr` `c3209d7`).
 
 - **Packages and profiles are not targets**: owner's decision, 2026-12-23: packaging is declared
   apart from building. A project that has something to install holds a `package.sexp` beside its
@@ -318,6 +363,14 @@ The frozen text above is unchanged. `PACKAGE-ADR-0001` (`adr` `64050d3`) is prop
   the evidence of step 1 do not name. The package node no longer carries "layout in its
   payload" (Contracts to settle): the layout is the tree, and the payload keeps what the tree
   does not say. Rejected: a node that lists its files, bounded by its 64 KiB payload.
+- **A bound on the entries of a package tree, and a declared `hlab-package`**: owner's
+  decisions, 2026-12-23. The bound (1,048,576 entries per package) replaces the limit that the
+  64 KiB payload gave while a node listed its files. `system/package-cli/package.sexp` declares
+  the package of `hlab-package`, in a directory of its own only because two relocatable OCaml
+  distributions collide on their C runtime; a runtime package that both require is in the ADR
+  backlog. Criterion 10 reads as the replay building the package product and passing its
+  acceptance script; the edit variants still request the build product and the store only (not
+  yet reviewed by the owner).
 - **Prerequisite "A PACKAGE ADR, accepted at opening"**: the milestone was opened without it.
   Steps 1 and 2 rest on the frozen scope; nothing of the package manager is written before the
   owner accepts the ADR.
@@ -325,8 +378,11 @@ The frozen text above is unchanged. `PACKAGE-ADR-0001` (`adr` `64050d3`) is prop
 ## Known limitations
 
 - `--revision` of `candidate` is recorded in the candidate node and verified by nothing.
-- The `hlab-package` package is not declared: two relocatable distributions laid out flat
-  collide on the loader and the two shared libraries.
+- Two relocatable distributions laid out flat collide on the loader and the two shared
+  libraries: the `hlab-package` package lives in a directory of its own.
+- Several large packages in one candidate make memory grow with their total, which the bound on
+  one package tree does not limit.
+- The replay and the package acceptance script need `strace` on the host.
 - Not corrected, read and not reproduced: `plan --emit-actions` is not checked against the
   store, nor `--index` against `--store`.
 - The relocatable launcher is a shell script that finds its siblings through `$0`
