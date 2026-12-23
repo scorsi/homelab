@@ -72,7 +72,7 @@ let module_projects = [
   language_package, ["core"; "set"; "string"; "test"; "walk"];
   "system/build-engine", ["core"; "engine"; "files"];
   "system/build-rules-c", ["c"];
-  "system/build-rules-ocaml", ["ocaml"; "ocaml/backend"];
+  "system/build-rules-ocaml", ["ocaml"];
   "system/build-rules-rust", ["rust"];
 ]
 
@@ -1208,8 +1208,47 @@ let describe_cases () =
       let budget = budget () in
       let names = List.map (fun line -> parse budget line |> lookup budget "namespace" |> string) lines in
       require "unexpected vocabulary namespace order"
-         (names = ["build.c"; "build.core"; "build.engine"; "build.files";
-                   "build.ocaml"; "build.ocaml.backend"; "build.rust"]))
+         (names = ["build.c"; "build.core"; "build.engine"; "build.files"; "build.ocaml"; "build.rust"]))
+
+let vocabulary_imports () =
+  let open Sexp_value in
+  let read_namespace path =
+    let budget = Sexp_budget.start ~now:Sys.time ~time_ms:limits.time_ms
+        ~memory_bytes:limits.memory_bytes ~max_depth:limits.max_depth in
+    let reader = Sexp_reader.start budget Sexp_reader.Code ~source:path (original path) in
+    let required = function
+      | Vector (spec, _) ->
+          (match Sexp_value.Vector.to_list budget spec with
+           | Symbol ({namespace = None; name}, _) :: _ -> name
+           | _ -> fail (path ^ ": expected a namespace in the require spec"))
+      | _ -> fail (path ^ ": expected a require vector")
+    in
+    match Sexp_reader.next reader with
+    | Some (_, List (Symbol ({namespace = None; name = "ns"}, _)
+                    :: Symbol ({namespace = None; name}, _) :: rest, _)) ->
+        let rest = match rest with String _ :: rest -> rest | _ -> rest in
+        let clauses = match rest with Map _ :: rest -> rest | _ -> rest in
+        let imports = List.concat_map (function
+            | List (Keyword {namespace = None; name = "require"} :: specs, _) ->
+                List.map required specs
+            | _ -> fail (path ^ ": expected a :require clause")) clauses in
+        name, imports
+    | _ -> fail (path ^ ": expected a leading ns form")
+  in
+  let modules = module_projects
+    |> List.filter (fun (project, _) -> project <> language_package)
+    |> List.concat_map (fun (project, names) ->
+        module_paths project names |> List.map (fun path ->
+            let name, imports = read_namespace path in
+            project, name, imports))
+  in
+  let engine_names = List.filter_map (fun (project, name, _) ->
+      if project = engine then Some name else None) modules in
+  List.iter (fun (project, name, imports) ->
+      List.iter (fun dependency ->
+          require (Printf.sprintf "%s (%s) must not require %s" name project dependency)
+            (dependency = "build.native" || (project <> engine && List.mem dependency engine_names)))
+        imports) modules
 
 let vocabulary_cases () =
   workspace "vocabulary" "build.engine loads without requiring other vocabulary" (fun dir ->
@@ -1219,43 +1258,26 @@ let vocabulary_cases () =
       let _, provenance = evaluate root [package] lang vocabulary |> result in
       require_sources [package, [build_file root package; lang / "modules/core.sexp";
                                    dir / "external/system/build-engine/modules/engine.sexp"]] provenance);
-  workspace "vocabulary" "build.ocaml.backend adds the engine link to transitive pure-library-fields" (fun dir ->
+  workspace "vocabulary" "build.engine exports the engine library link for rule backends" (fun dir ->
       let lang, vocabulary = external_projects dir in
       let root = dir / "work" and package = "system/check" in
-      let requires = "[build.ocaml.backend :refer [backend-library-fields]]" in
-      let body = {|(if (= backend-library-fields
-                    (assoc build.ocaml/pure-library-fields :links ["build-engine:library"]))
+      let requires = "[build.engine]" in
+      let body = {|(if (= build.engine/backend-links ["build-engine:library"])
   nil
-  (throw (ex-info "expected pure library fields and the engine link" nil)))
+  (throw (ex-info "expected the engine library link" nil)))
 |} in
       member ~requires ~body root "system" "check" "build";
-      let modules = dir / "external/system/build-rules-ocaml/modules" in
-      let backend = modules / "ocaml/backend.sexp" and ocaml = modules / "ocaml.sexp" in
-      let file = build_file root package in
-      let sources = [package, [file; lang / "modules/core.sexp"; backend; ocaml]] in
-      let _, provenance = evaluate root [package] lang vocabulary |> result in
-      require_sources sources provenance;
-      let contents = read ocaml in
-      let failing_line = List.length (String.split_on_char '\n' contents) in
-      write ocaml (contents ^ "(first 42)\n");
-      let failure_site = where ocaml failing_line 1 in
+      evaluate root [package] lang vocabulary |> result |> ignore);
+  check "vocabulary" "namespace requires follow the engine and rule project boundaries"
+    vocabulary_imports;
+  workspace "vocabulary" "build.engine cannot be required outside product build" (fun dir ->
+      let lang, vocabulary = external_projects dir in
+      let root = dir / "work" and package = "system/check" in
+      member ~requires:"[build.engine]" root "system" "check" "other";
       evaluate root [package] lang vocabulary
-      |> failure (located "evaluation-runtime" failure_site "first: argument 1: expected a sequence, got integer"
-          [call "first" failure_site; required_by "build.ocaml.backend" (where backend 4 13);
-           required_by "build" (where file 2 13); evaluation file])
-      |> require_sources sources);
-  List.iter (fun namespace ->
-      workspace "vocabulary" (namespace ^ " cannot be required outside product build") (fun dir ->
-          let lang, vocabulary = external_projects dir in
-          let root = dir / "work" and package = "system/check" in
-          member ~requires:("[" ^ namespace ^ "]") root "system" "check" "other";
-          let message = Printf.sprintf
-              "namespace %s cannot be required from build: %s has product visibility (build, not other)"
-              namespace namespace in
-          evaluate root [package] lang vocabulary
-          |> failure (in_build "evaluation-load" (build_file root package) 2 13 message)
-          |> ignore))
-    ["build.engine"; "build.ocaml.backend"]
+      |> failure (in_build "evaluation-load" (build_file root package) 2 13
+          "namespace build.engine cannot be required from build: build.engine has product visibility (build, not other)")
+      |> ignore)
 
 let input_cases () =
   Option.iter (fun _ ->
