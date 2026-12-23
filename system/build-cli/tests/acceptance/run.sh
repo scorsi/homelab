@@ -3798,27 +3798,62 @@ artifact_distribution() {
     check 'build hits the very same keys' same "$c/cold.keys" "$c/restored.keys"
 
     # Hash the restored files independently; the new report is the only subject
-    # of the comparison. rules.md names all five flags and requirements.
+    # of the comparison. rules.md specifies every distribution export.
     {
         printf 'consumer\tbuild-cli\ntarget\tbuild-cli:hlab-build\tocaml\tx86_64-unknown-linux-gnu\n'
         for file in hlab-build hlab-build-real ld-linux-x86-64.so.2 libc.so.6 libm.so.6; do
             restored_file="$c/restored.outdir/build-cli/hlab-build/$file"
             [ -f "$restored_file" ] || { fail "missing restored file $file"; continue; }
-            case "$file" in hlab-build|ld-linux-x86-64.so.2) flag=1;; *) flag=0;; esac
+            role=$file
+            case "$file" in
+                hlab-build) kind=executable; flag=1;;
+                hlab-build-real) kind='specific "ocaml" "distribution-elf"'; role=hlab-build; flag=0;;
+                ld-linux-x86-64.so.2) kind='specific "ocaml" "distribution-runtime"'; flag=1;;
+                libc.so.6|libm.so.6) kind='specific "ocaml" "distribution-runtime"'; flag=0;;
+            esac
             reference="blob,$(wc -c < "$restored_file"),$("$store_tool" hash-blob < "$restored_file")"
-            printf 'artifact\tbuild-cli:hlab-build\t"%s"\t%s\t%s\n' "$file" "$flag" "$reference"
+            printf 'artifact\tbuild-cli:hlab-build\t"%s"\t%s\t"%s"\t-\t%s\t%s\n' "$file" "$kind" "$role" "$flag" "$reference"
             if [ "$file" = hlab-build ]; then
                 printf 'beside\t"%s"\n' hlab-build-real ld-linux-x86-64.so.2 libc.so.6 libm.so.6
                 printf 'capability\t"posix-shell"\t"/bin/sh"\n'
             fi
         done
     } > "$c/expected"
-    # The relocatable distribution table does not assign kind/role/ABI tokens.
-    # The source export test below compares these fields to explicit declarations.
-    awk -F '\t' 'BEGIN {OFS=FS} $1=="artifact" {print $1,$2,$3,$7,$8;next} {print}' \
-        "$c/first.decoded" > "$c/distribution"
-    check 'exactly five files with the specified flags, restored refs and requirements' \
-        diff -u "$c/expected" "$c/distribution"
+    check 'exactly five files with the specified kind, role, ABI, flag, restored ref and requirements' \
+        diff -u "$c/expected" "$c/first.decoded"
+}
+
+artifact_emit_paths() {
+    # Use the index of the successful source request as the existing instance.
+    test -f "$c/index/format" || { fail 'existing index fixture is missing'; return 0; }
+    ln -s "$c/index" "$c/index-link"
+    find "$c/index" "$c/store" -printf '%y %p\n' | LC_ALL=C sort > "$c/before-emit-refusals"
+    for problem in absent-index present-index store index-alias store-before-index trace-before-store; do
+        store=$c/store index=$c/index
+        scratch=$c/$problem.scratch trace=$c/traces/$problem.trace
+        case "$problem" in
+            absent-index) index=$c/index-that-does-not-exist; emit=$index/format
+                message="--emit $emit overlaps --index $index";;
+            present-index) emit=$index/format; message="--emit $emit overlaps --index $index";;
+            store) emit=$store/new-report; message="--emit $emit overlaps --store $store";;
+            index-alias) emit=$c/index-link/aliased-report
+                message="--emit $index/aliased-report overlaps --index $index";;
+            store-before-index) index=$store; emit=$store/conflicting-report
+                message="--emit $emit overlaps --store $store";;
+            trace-before-store) trace=$store/trace-report; emit=$trace
+                message="--emit $emit is the file of --trace";;
+        esac
+        engine "$problem" artifacts --config "$c/config" --workspace "$c/ws" --store "$store" \
+            --index "$index" --scratch "$scratch" --trace "$trace" --consumer artifact-reader \
+            --emit "$emit" artifact-owner:alpha
+        check "$problem: protected report path is a usage error" status "$problem" 2
+        check "$problem: exact diagnostic and precedence" diagnostic "$problem" "error usage $message"
+        check "$problem: no scratch or trace created" sh -c 'test ! -e "$1" && test ! -e "$2"' sh "$scratch" "$trace"
+    done
+    check 'an absent index remains absent' test ! -e "$c/index-that-does-not-exist"
+    find "$c/index" "$c/store" -printf '%y %p\n' | LC_ALL=C sort > "$c/after-emit-refusals"
+    check 'refused report paths did not change the existing store or index' \
+        same "$c/before-emit-refusals" "$c/after-emit-refusals"
 }
 
 artifact_consumer() {
@@ -3874,6 +3909,8 @@ EOF
     else
         cat "$c/sorted.err" >&2
     fi
+
+    artifact_emit_paths
 
     for problem in unknown-consumer unknown-project unknown-target private product layer first-label; do
         case "$problem" in
