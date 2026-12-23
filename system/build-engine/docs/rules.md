@@ -362,6 +362,21 @@ interpreter, the loader is started by the launcher alone, and the shared librari
 that loader from the search path the launcher gives it. What they need of one another is what
 the launcher needs of them, and is stated once.
 
+The specifications of an `ocaml-binary`'s exports also promise the following, `NAME` being the
+value of `:output` in either distribution. A kind is given as the
+[artifact report](formats.md#artifact-report) encodes it: its [tag](formats.md#action) and, for
+tag `4`, its owner and kind name. No export of the OCaml backend, of any of its rules, states an
+ABI.
+
+| `:distribution` | Output | Kind | Role | ABI | Executable |
+|---|---|---|---|---|---|
+| `:none` | `NAME` | `1` (executable) | `NAME` | Absent | Yes |
+| `:relocatable` | `NAME` | `1` (executable) | `NAME` | Absent | Yes |
+| `:relocatable` | `NAME-real` | `4`, `ocaml`, `distribution-elf` | `NAME` | Absent | No |
+| `:relocatable` | `ld-linux-x86-64.so.2` | `4`, `ocaml`, `distribution-runtime` | `ld-linux-x86-64.so.2` | Absent | Yes |
+| `:relocatable` | `libc.so.6` | `4`, `ocaml`, `distribution-runtime` | `libc.so.6` | Absent | No |
+| `:relocatable` | `libm.so.6` | `4`, `ocaml`, `distribution-runtime` | `libm.so.6` | Absent | No |
+
 The toolchain launcher copies the runtime out of its installer-vouched glibc component. The
 executor publishes those bytes as declared action outputs, without reading the installed
 runtime tree as an engine input. Restore and move the five files together with their names
