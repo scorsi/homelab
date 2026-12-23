@@ -1058,6 +1058,55 @@ static void check_rejected_publications(hlab_cas_store *healthy, hlab_cas_store 
     check_rejected_child(healthy, faulty, store_path, work, child, NULL);
 }
 
+static void check_existing_dest_precedence(hlab_cas_store *store, const char *store_path, const char *work) {
+    char paths[3][4096], kept[4096], source[4096], object[4096], saved[4096];
+    join(paths[0], sizeof(paths[0]), work, "keep-file");
+    join(paths[1], sizeof(paths[1]), work, "keep-directory");
+    join(paths[2], sizeof(paths[2]), work, "keep-dangling-symlink");
+    join(kept, sizeof(kept), paths[1], "keep-child");
+    join(source, sizeof(source), work, "vector-zero");
+    join(saved, sizeof(saved), work, "precedence-saved");
+    write_file(paths[0], "file", 4);
+    assert(!mkdir(paths[1], 0700));
+    write_file(kept, "child", 5);
+    const char target[] = "dangling-target";
+    assert(!symlink(target, paths[2]));
+
+    hlab_cas_error *error = NULL;
+    wire_ref roots[2];
+    assert(hlab_cas_put_file(store, B(source), roots[0], NULL) == HLAB_CAS_OK);
+    assert(hlab_cas_put_tree(store, NULL, 0, roots[1], NULL) == HLAB_CAS_OK);
+    const char *causes[] = {"absent root", "corrupt root"};
+    for (size_t kind = 0; kind < COUNT(roots); ++kind) {
+        object_path(object, sizeof(object), store_path, roots[kind]);
+        assert(!rename(object, saved));
+        for (size_t cause = 0; cause < COUNT(causes); ++cause) {
+            for (size_t i = 0; i < COUNT(paths); ++i) {
+                struct stat before, after;
+                assert(!lstat(paths[i], &before));
+                int32_t status = kind == 0
+                    ? hlab_cas_materialize_blob(store, roots[kind], B(paths[i]), 0, &error)
+                    : hlab_cas_materialize_tree(store, roots[kind], B(paths[i]), 1, &error);
+                expect_case(status, HLAB_CAS_ERR_EXISTS, &error, NULL, causes[cause], __LINE__);
+                assert(!lstat(paths[i], &after));
+                assert(before.st_dev == after.st_dev && before.st_ino == after.st_ino);
+                assert(before.st_mode == after.st_mode);
+                check_file(paths[0], (const uint8_t *)"file", 4);
+                check_file(kept, (const uint8_t *)"child", 5);
+                char actual[sizeof(target)];
+                assert(readlink(paths[2], actual, sizeof(actual)) == (ssize_t)(sizeof(target) - 1));
+                assert(!memcmp(actual, target, sizeof(target) - 1));
+            }
+            if (cause == 0) {
+                assert(!rename(saved, object));
+                corrupt_object(object, '!');
+            }
+        }
+    }
+    join(saved, sizeof(saved), work, target);
+    check_absent(saved);
+}
+
 int main(void) {
     umask(077);
     assert(hlab_cas_abi_version() == HLAB_CAS_ABI_VERSION);
@@ -1175,6 +1224,7 @@ int main(void) {
     check_bad_node_syntax_and_sizes(store, store_path);
     check_long_tree_message(store, store_path, work);
     check_rejected_publications(healthy, store, store_path, work);
+    check_existing_dest_precedence(store, store_path, work);
     check_tree_limit(healthy);
     check_node_limit(healthy);
     hlab_cas_store_close(healthy);
