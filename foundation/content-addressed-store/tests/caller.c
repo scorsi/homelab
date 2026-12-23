@@ -3,12 +3,28 @@
 #include "hlab-cas.h"
 
 #include <assert.h>
+#include <dirent.h>
+#include <errno.h>
+#include <inttypes.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #define B(s) (const uint8_t *)(s), strlen(s)
+#define COUNT(array) (sizeof(array) / sizeof((array)[0]))
+
+typedef uint8_t wire_ref[HLAB_CAS_REF_SIZE];
+
+/* The first three digests are the reference vectors in docs/canonical.md.
+ * The empty tree's digest was computed from HCAS 02 01 00000000 with Zig's BLAKE3. */
+static const char zero_digest[] = "2d3adedff11b61f14c886e35afa036736dcd87a74d27b5c1510225d0f592e213";
+static const char link_digest[] = "190099952ece0b6bad1253b39d413ec950901b2386ce9bf7ee04b74e62736862";
+static const char node_digest[] = "c8f30573b34c4852fc7c7aa1f137eadf0c2863f2670036ced51098d85ef6ec8d";
+static const char empty_tree_digest[] = "4032d48a41254d3a84fcb75bf4d7496dca7bf7fbd605814d1e3fc44cb351184f";
+static const char *const kind_name[] = {NULL, "blob", "tree", "node"};
+static const uint8_t symlink_tree_canonical[] = "HCAS\x02\x01\x01\0\0\0\x02\xffx\x03\x03\0../";
 
 static void join(char *out, size_t size, const char *dir, const char *file) {
     int n = snprintf(out, size, "%s/%s", dir, file);
@@ -42,6 +58,134 @@ static void digest_hex(char hex[HLAB_CAS_DIGEST_SIZE * 2 + 1], const uint8_t dig
     for (unsigned i = 0; i < HLAB_CAS_DIGEST_SIZE; ++i) sprintf(hex + i * 2, "%02x", (unsigned)digest[i]);
 }
 
+static void make_ref(wire_ref ref, uint8_t kind, uint64_t size, const char *digest) {
+    ref[0] = kind;
+    for (size_t i = 1; i < 9; ++i) {
+        ref[i] = (uint8_t)size;
+        size >>= 8;
+    }
+    ref[9] = 1;
+    assert(strlen(digest) == 64);
+    for (size_t i = 0; i < HLAB_CAS_DIGEST_SIZE; ++i) {
+        unsigned byte;
+        assert(sscanf(digest + 2 * i, "%2x", &byte) == 1);
+        ref[10 + i] = (uint8_t)byte;
+    }
+}
+
+static void object_path(char *path, size_t capacity, const char *root, const wire_ref ref) {
+    char hex[65];
+    digest_hex(hex, ref + 10);
+    int n = snprintf(path, capacity, "%s/objects/%s/%.2s/b3:%s", root, kind_name[ref[0]], hex, hex);
+    assert(n > 0 && (size_t)n < capacity);
+}
+
+static void object_suffix(char *suffix, size_t capacity, int32_t code, const wire_ref ref, const char *at) {
+    char hex[65];
+    uint64_t size = 0;
+    for (size_t i = 8; i > 0; --i) size = (size << 8) | ref[i];
+    digest_hex(hex, ref + 10);
+    const char *what = code == HLAB_CAS_ERR_MISSING ? "missing" : "corrupt";
+    int n = snprintf(suffix, capacity, "%s %s,%" PRIu64 ",b3:%s%s",
+                     what, kind_name[ref[0]], size, hex, at);
+    assert(n > 0 && (size_t)n < capacity);
+}
+
+static void expect_case(int32_t status, int32_t code, hlab_cas_error **error, const char *suffix,
+                        const char *test, int line) {
+    if (!*error) fprintf(stderr, "line %d, %s: no error object (status %d)\n", line, test, status);
+    assert(*error);
+    int32_t reported = hlab_cas_error_code(*error);
+    const uint8_t *message;
+    size_t len;
+    hlab_cas_error_message(*error, &message, &len);
+    assert(message && len > 0);
+    size_t end = suffix ? strlen(suffix) : 0;
+    int suffix_matches = !suffix || (end <= len && !memcmp(message + len - end, suffix, end));
+    if (status != code || reported != code || !suffix_matches) {
+        fprintf(stderr, "line %d, %s: expected code %d%s%s; got %d (error %d): %.*s\n",
+                line, test, code, suffix ? ", suffix " : "", suffix ? suffix : "",
+                status, reported, (int)len, (const char *)message);
+    }
+    assert(status == code);
+    assert(reported == code);
+    assert(suffix_matches);
+    hlab_cas_error_free(*error);
+    *error = NULL;
+}
+
+#define CASE(call, code, suffix) expect_case((call), (code), &error, (suffix), #call, __LINE__)
+#define INVALID(call) CASE(call, HLAB_CAS_ERR_INVALID, NULL)
+#define REF_ERROR(call, code, suffix) do {                       \
+    CASE(call, code, suffix);                                    \
+    assert(!memcmp(ref_out, ref_sentinel, sizeof(ref_out)));     \
+} while (0)
+#define BYTES_ERROR(call, code, suffix) do {                     \
+    CASE(call, code, suffix);                                    \
+    assert(refs_out == refs_sentinel);                           \
+    assert(payload_out == payload_sentinel);                     \
+} while (0)
+
+static const uint8_t ref_sentinel[] =
+    "\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5"
+    "\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5"
+    "\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5";
+static max_align_t bytes_markers[2];
+#define refs_sentinel ((hlab_cas_bytes *)(void *)&bytes_markers[0])
+#define payload_sentinel ((hlab_cas_bytes *)(void *)&bytes_markers[1])
+
+static void check_bytes(hlab_cas_bytes *bytes, const void *expected, size_t expected_len) {
+    const uint8_t *data = NULL;
+    size_t len = SIZE_MAX;
+    assert(bytes);
+    hlab_cas_bytes_data(bytes, &data, &len);
+    assert(data);
+    assert(len == expected_len);
+    if (len) assert(!memcmp(data, expected, len));
+    hlab_cas_bytes_free(bytes);
+}
+
+static void check_absent(const char *path) {
+    struct stat st;
+    assert(lstat(path, &st) == -1);
+    assert(errno == ENOENT);
+}
+
+static void check_mode(const char *path, mode_t mode, int directory) {
+    struct stat st;
+    assert(!lstat(path, &st));
+    assert(directory ? S_ISDIR(st.st_mode) : S_ISREG(st.st_mode));
+    assert((st.st_mode & 07777) == mode);
+}
+
+static void check_empty_directory(const char *path) {
+    DIR *dir = opendir(path);
+    assert(dir);
+    struct dirent *entry;
+    errno = 0;
+    while ((entry = readdir(dir))) {
+        assert(!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, ".."));
+    }
+    assert(!errno);
+    assert(!closedir(dir));
+}
+
+static void write_file(const char *path, const void *data, size_t len) {
+    FILE *f = fopen(path, "wb");
+    assert(f);
+    assert(fwrite(data, 1, len, f) == len);
+    assert(!fclose(f));
+}
+
+/* Changing the first byte after the five-byte storage header breaks the digest. */
+static void corrupt_object(const char *path, uint8_t byte) {
+    FILE *f = fopen(path, "r+b");
+    assert(f);
+    assert(!fseek(f, 5, SEEK_SET));
+    assert(fputc(byte, f) == byte);
+    assert(!fclose(f));
+}
+
 static void check_buffer_hash(void) {
     uint8_t digest[HLAB_CAS_DIGEST_SIZE], sentinel[HLAB_CAS_DIGEST_SIZE], zero = 0;
     char hex[HLAB_CAS_DIGEST_SIZE * 2 + 1];
@@ -65,7 +209,643 @@ static void check_buffer_hash(void) {
 
     assert(hlab_cas_blake3(&zero, 1, digest, NULL) == HLAB_CAS_OK);
     digest_hex(hex, digest);
-    assert(!strcmp(hex, "2d3adedff11b61f14c886e35afa036736dcd87a74d27b5c1510225d0f592e213"));
+    assert(!strcmp(hex, zero_digest));
+}
+
+static hlab_cas_tree_entry entry(const char *name, uint8_t type, const uint8_t *ref) {
+    return (hlab_cas_tree_entry){.name = (const uint8_t *)name, .name_len = strlen(name), .ref = ref, .type = type};
+}
+
+static hlab_cas_tree_entry link_entry(const char *name, const char *target) {
+    hlab_cas_tree_entry link = entry(name, HLAB_CAS_ENTRY_SYMLINK, NULL);
+    link.target = (const uint8_t *)target;
+    link.target_len = strlen(target);
+    return link;
+}
+
+static void check_permissions(const char *work, hlab_cas_store *store, const wire_ref tree,
+                              uint8_t writable, hlab_cas_error **error) {
+    char dest[4096], path[4096], target[32];
+    join(dest, sizeof(dest), work, writable ? "writable" : "read-only");
+    /* Mask all bits that the result must nevertheless have. The private
+     * staging directories must still be usable while they are populated. */
+    mode_t previous_umask = umask(0777);
+    hlab_cas_error *retained = *error;
+    int32_t status = hlab_cas_materialize_tree(store, tree, B(dest), writable, error);
+    umask(previous_umask);
+    assert(status == HLAB_CAS_OK);
+    assert(*error == retained);
+
+    mode_t directory_mode = writable ? 0755 : 0555;
+    check_mode(dest, directory_mode, 1);
+    join(path, sizeof(path), dest, "child");
+    check_mode(path, directory_mode, 1);
+    check_empty_directory(path);
+    assert(!chmod(path, 0700));
+    join(path, sizeof(path), dest, "a");
+    check_mode(path, writable ? 0644 : 0444, 0);
+    check_file(path, (const uint8_t *)"\0", 1);
+    join(path, sizeof(path), dest, "\x80");
+    check_mode(path, writable ? 0755 : 0555, 0);
+    check_file(path, (const uint8_t *)"", 0);
+    join(path, sizeof(path), dest, "\xffx");
+    assert(readlink(path, target, sizeof(target)) == 12);
+    assert(!memcmp(target, "missing-link", 12));
+    join(path, sizeof(path), dest, "missing-link");
+    check_absent(path);
+    assert(!chmod(dest, 0700));
+}
+
+static void check_abi4_success(hlab_cas_store *store, const char *work) {
+    wire_ref zero, empty_blob, link_tree, single_node, empty_tree, tree, root, ref_out;
+    char source[4096], dest[4096];
+    hlab_cas_error *error = NULL;
+    hlab_cas_bytes *refs_out, *payload_out;
+    make_ref(zero, 1, 1, zero_digest);
+    make_ref(empty_blob, 1, 0, "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262");
+    make_ref(link_tree, 2, 19, link_digest);
+    make_ref(single_node, 3, 58, node_digest);
+    make_ref(empty_tree, 2, 10, empty_tree_digest);
+
+    assert(hlab_cas_closure(store, empty_blob, &refs_out, NULL) == HLAB_CAS_OK);
+    check_bytes(refs_out, empty_blob, sizeof(empty_blob));
+    join(dest, sizeof(dest), work, "missing-blob");
+    char suffix[128];
+    object_suffix(suffix, sizeof(suffix), HLAB_CAS_ERR_MISSING, empty_blob, "");
+    CASE(hlab_cas_materialize_blob(store, empty_blob, B(dest), 0, &error), HLAB_CAS_ERR_MISSING, suffix);
+    check_absent(dest);
+    unsigned char present = 23;
+    assert(hlab_cas_contains(store, empty_blob, &present, NULL) == HLAB_CAS_OK);
+    assert(present == 0);
+
+    join(source, sizeof(source), work, "vector-empty");
+    write_file(source, "", 0);
+    assert(hlab_cas_put_file(store, B(source), ref_out, NULL) == HLAB_CAS_OK);
+    assert(!memcmp(ref_out, empty_blob, sizeof(ref_out)));
+    join(source, sizeof(source), work, "vector-zero");
+    write_file(source, "\0", 1);
+    assert(hlab_cas_put_file(store, B(source), ref_out, NULL) == HLAB_CAS_OK);
+    assert(!memcmp(ref_out, zero, sizeof(ref_out)));
+
+    int32_t status = hlab_cas_put_tree(store, NULL, 1, ref_out, &error);
+    assert(status == HLAB_CAS_ERR_INVALID);
+    assert(error);
+    hlab_cas_error *retained = error;
+    assert(hlab_cas_put_tree(store, NULL, 0, ref_out, &error) == HLAB_CAS_OK);
+    assert(error == retained);
+    assert(!memcmp(ref_out, empty_tree, sizeof(ref_out)));
+    hlab_cas_tree_entry link = link_entry("\xffx", "../");
+    assert(hlab_cas_put_tree(store, &link, 1, ref_out, &error) == HLAB_CAS_OK);
+    assert(error == retained);
+    assert(!memcmp(ref_out, link_tree, sizeof(ref_out)));
+    const uint8_t payload[] = {0xff, 0};
+    assert(hlab_cas_put_node(store, zero, 1, payload, sizeof(payload), ref_out, &error) == HLAB_CAS_OK);
+    assert(error == retained);
+    assert(!memcmp(ref_out, single_node, sizeof(ref_out)));
+    assert(hlab_cas_put_node(store, zero, 1, payload, sizeof(payload), ref_out, NULL) == HLAB_CAS_OK);
+    assert(!memcmp(ref_out, single_node, sizeof(ref_out)));
+    assert(hlab_cas_read_node(store, single_node, &refs_out, &payload_out, &error) == HLAB_CAS_OK);
+    assert(error == retained);
+    check_bytes(refs_out, zero, sizeof(zero));
+    check_bytes(payload_out, payload, sizeof(payload));
+
+    hlab_cas_tree_entry entries[] = {
+        link_entry("\xffx", "missing-link"),
+        entry("\x80", HLAB_CAS_ENTRY_EXECUTABLE, empty_blob),
+        entry("child", HLAB_CAS_ENTRY_DIRECTORY, empty_tree),
+        entry("a", HLAB_CAS_ENTRY_FILE, zero),
+    };
+    assert(hlab_cas_put_tree(store, entries, COUNT(entries), tree, &error) == HLAB_CAS_OK);
+    assert(error == retained);
+    hlab_cas_tree_entry sorted[] = {entries[3], entries[2], entries[1], entries[0]};
+    assert(hlab_cas_put_tree(store, sorted, COUNT(sorted), ref_out, NULL) == HLAB_CAS_OK);
+    assert(!memcmp(ref_out, tree, sizeof(ref_out)));
+    wire_ref tree_closure[4];
+    memcpy(tree_closure[0], tree, sizeof(tree));
+    memcpy(tree_closure[1], zero, sizeof(zero));
+    memcpy(tree_closure[2], empty_tree, sizeof(empty_tree));
+    memcpy(tree_closure[3], empty_blob, sizeof(empty_blob));
+    assert(hlab_cas_closure(store, tree, &refs_out, NULL) == HLAB_CAS_OK);
+    check_bytes(refs_out, tree_closure, sizeof(tree_closure));
+
+    /* The node's direct children are visited before the tree's children,
+     * and empty_blob is shared, both by the node and by the tree. The
+     * payload is itself a wire reference, but closure must not follow it. */
+    wire_ref refs[3], expected[5];
+    memcpy(refs[0], tree, sizeof(tree));
+    memcpy(refs[1], empty_blob, sizeof(empty_blob));
+    memcpy(refs[2], empty_blob, sizeof(empty_blob));
+    assert(hlab_cas_put_node(store, refs[0], COUNT(refs), single_node, sizeof(single_node), root, &error) == HLAB_CAS_OK);
+    assert(error == retained);
+    assert(hlab_cas_read_node(store, root, &refs_out, &payload_out, NULL) == HLAB_CAS_OK);
+    check_bytes(refs_out, refs, sizeof(refs));
+    check_bytes(payload_out, single_node, sizeof(single_node));
+    memcpy(expected[0], root, sizeof(root));
+    memcpy(expected[1], tree, sizeof(tree));
+    memcpy(expected[2], empty_blob, sizeof(empty_blob));
+    memcpy(expected[3], zero, sizeof(zero));
+    memcpy(expected[4], empty_tree, sizeof(empty_tree));
+    assert(hlab_cas_closure(store, root, &refs_out, &error) == HLAB_CAS_OK);
+    assert(error == retained);
+    check_bytes(refs_out, expected, sizeof(expected));
+
+    /* A blob containing the exact canonical tree bytes has the same size
+     * and digest as the tree. Closure distinguishes the two kinds. */
+    wire_ref typed[2], typed_closure[3];
+    memcpy(typed[0], link_tree, sizeof(link_tree));
+    make_ref(typed[1], 1, 19, link_digest);
+    join(source, sizeof(source), work, "tree-as-blob");
+    write_file(source, symlink_tree_canonical, sizeof(symlink_tree_canonical) - 1);
+    assert(hlab_cas_put_file(store, B(source), ref_out, NULL) == HLAB_CAS_OK);
+    assert(!memcmp(ref_out, typed[1], sizeof(ref_out)));
+    assert(hlab_cas_put_node(store, typed[0], COUNT(typed), NULL, 0, typed_closure[0], NULL) == HLAB_CAS_OK);
+    memcpy(typed_closure + 1, typed, sizeof(typed));
+    assert(hlab_cas_closure(store, typed_closure[0], &refs_out, NULL) == HLAB_CAS_OK);
+    check_bytes(refs_out, typed_closure, sizeof(typed_closure));
+
+    assert(hlab_cas_put_node(store, NULL, 0, NULL, 0, ref_out, &error) == HLAB_CAS_OK);
+    assert(error == retained);
+    assert(hlab_cas_read_node(store, ref_out, &refs_out, &payload_out, &error) == HLAB_CAS_OK);
+    assert(error == retained);
+    assert(refs_out != payload_out);
+    size_t len = SIZE_MAX;
+    const uint8_t *data = NULL;
+    hlab_cas_bytes_data(refs_out, NULL, &len);
+    assert(len == 0);
+    hlab_cas_bytes_data(refs_out, &data, NULL);
+    assert(data);
+    hlab_cas_bytes_data(refs_out, NULL, NULL);
+    check_bytes(refs_out, NULL, 0);
+    check_bytes(payload_out, NULL, 0);
+    len = SIZE_MAX;
+    data = NULL;
+    hlab_cas_bytes_data(NULL, &data, &len);
+    assert(len == 0);
+    hlab_cas_bytes_data(NULL, NULL, NULL);
+    hlab_cas_bytes_free(NULL);
+
+    check_permissions(work, store, tree, 0, &error);
+    check_permissions(work, store, tree, 1, &error);
+    join(dest, sizeof(dest), work, "empty-tree");
+    assert(hlab_cas_materialize_tree(store, empty_tree, B(dest), 1, NULL) == HLAB_CAS_OK);
+    check_mode(dest, 0755, 1);
+    check_empty_directory(dest);
+    expect_case(status, HLAB_CAS_ERR_INVALID, &error, NULL, "retained error on success", __LINE__);
+}
+
+static void check_bad_entry(hlab_cas_store *store, hlab_cas_tree_entry bad, const char *description) {
+    wire_ref ref_out;
+    memcpy(ref_out, ref_sentinel, sizeof(ref_out));
+    hlab_cas_error *error = NULL;
+    int32_t status = hlab_cas_put_tree(store, &bad, 1, ref_out, &error);
+    expect_case(status, HLAB_CAS_ERR_INVALID, &error, NULL, description, __LINE__);
+    assert(!memcmp(ref_out, ref_sentinel, sizeof(ref_out)));
+}
+
+static void check_tree_limit(hlab_cas_store *store) {
+    /* Supply a real array of otherwise valid entries. Six ASCII hex digits
+     * give distinct names without needing one allocation per name. */
+    const size_t count = 1048577;
+    uint8_t (*names)[6] = malloc(count * sizeof(*names));
+    hlab_cas_tree_entry *entries = malloc(count * sizeof(*entries));
+    assert(names && entries);
+    const char digits[] = "0123456789abcdef";
+    for (size_t i = 0; i < count; ++i) {
+        for (size_t j = 0; j < sizeof(names[i]); ++j) {
+            names[i][j] = (uint8_t)digits[(i >> (j * 4)) & 15];
+        }
+        entries[i] = link_entry("unused", ".");
+        entries[i].name = names[i];
+        entries[i].name_len = sizeof(names[i]);
+    }
+    hlab_cas_error *error = NULL;
+    wire_ref ref_out;
+    memcpy(ref_out, ref_sentinel, sizeof(ref_out));
+    REF_ERROR(hlab_cas_put_tree(store, entries, count, ref_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    free(entries);
+    free(names);
+}
+
+static void check_invalid_tree(hlab_cas_store *store) {
+    hlab_cas_error *error = NULL;
+    wire_ref zero, missing, tree, node, bad_kind, bad_algorithm, ref_out;
+    make_ref(zero, 1, 1, zero_digest);
+    make_ref(missing, 1, 1, "0000000000000000000000000000000000000000000000000000000000000000");
+    make_ref(tree, 2, 10, empty_tree_digest);
+    make_ref(node, 3, 58, node_digest);
+    memcpy(bad_kind, zero, sizeof(zero));
+    memcpy(bad_algorithm, zero, sizeof(zero));
+    bad_kind[0] = 4;
+    bad_algorithm[9] = 2;
+    memcpy(ref_out, ref_sentinel, sizeof(ref_out));
+
+    REF_ERROR(hlab_cas_put_tree(NULL, NULL, 0, ref_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    REF_ERROR(hlab_cas_put_tree(store, NULL, 1, ref_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    INVALID(hlab_cas_put_tree(store, NULL, 0, NULL, &error));
+    assert(hlab_cas_put_tree(store, NULL, 1, ref_out, NULL) == HLAB_CAS_ERR_INVALID);
+    assert(!memcmp(ref_out, ref_sentinel, sizeof(ref_out)));
+
+    hlab_cas_tree_entry invalid[] = {
+        entry("", HLAB_CAS_ENTRY_FILE, zero),
+        entry(".", HLAB_CAS_ENTRY_FILE, zero),
+        entry("..", HLAB_CAS_ENTRY_FILE, zero),
+        entry("a/b", HLAB_CAS_ENTRY_FILE, zero),
+        {.name = (const uint8_t *)"a\0b", .name_len = 3, .ref = zero, .type = HLAB_CAS_ENTRY_FILE},
+        {.name = NULL, .name_len = 1, .ref = zero, .type = HLAB_CAS_ENTRY_FILE},
+        entry("f", 4, zero),
+        entry("f", HLAB_CAS_ENTRY_FILE, NULL),
+        entry("f", HLAB_CAS_ENTRY_EXECUTABLE, NULL),
+        entry("f", HLAB_CAS_ENTRY_DIRECTORY, NULL),
+        entry("f", HLAB_CAS_ENTRY_FILE, tree),
+        entry("f", HLAB_CAS_ENTRY_FILE, node),
+        entry("f", HLAB_CAS_ENTRY_EXECUTABLE, tree),
+        entry("f", HLAB_CAS_ENTRY_EXECUTABLE, node),
+        entry("f", HLAB_CAS_ENTRY_DIRECTORY, node),
+        entry("f", HLAB_CAS_ENTRY_DIRECTORY, zero),
+        entry("f", HLAB_CAS_ENTRY_FILE, bad_kind),
+        entry("f", HLAB_CAS_ENTRY_FILE, bad_algorithm),
+        link_entry("f", ""),
+        {.name = (const uint8_t *)"f", .name_len = 1, .type = HLAB_CAS_ENTRY_SYMLINK},
+        {.name = (const uint8_t *)"f", .name_len = 1, .type = HLAB_CAS_ENTRY_SYMLINK, .target_len = 1},
+        {.name = (const uint8_t *)"f", .name_len = 1, .type = HLAB_CAS_ENTRY_SYMLINK,
+         .target = (const uint8_t *)"a\0b", .target_len = 3},
+    };
+    const char *description[] = {
+        "empty name", "dot name", "dot-dot name", "slash in name", "NUL in name", "NULL name",
+        "unknown entry type", "NULL file reference", "NULL executable reference", "NULL directory reference",
+        "tree reference in file", "node reference in file", "tree reference in executable",
+        "node reference in executable", "node reference in directory", "blob reference in directory",
+        "unknown entry reference kind", "unknown entry reference algorithm",
+        "empty symlink target", "NULL empty symlink target", "NULL symlink target", "NUL in symlink target",
+    };
+    assert(COUNT(invalid) == COUNT(description));
+    for (size_t i = 0; i < COUNT(invalid); ++i) check_bad_entry(store, invalid[i], description[i]);
+
+    char name[257], target[4097];
+    memset(name, 'n', sizeof(name) - 1);
+    name[sizeof(name) - 1] = 0;
+    memset(target, 't', sizeof(target) - 1);
+    target[sizeof(target) - 1] = 0;
+    check_bad_entry(store, entry(name, HLAB_CAS_ENTRY_FILE, zero), "256-byte name");
+    check_bad_entry(store, link_entry("f", target), "4096-byte symlink target");
+    name[255] = 0;
+    target[4095] = 0;
+    hlab_cas_tree_entry limit = link_entry(name, target);
+    wire_ref limit_ref;
+    assert(hlab_cas_put_tree(store, &limit, 1, limit_ref, NULL) == HLAB_CAS_OK);
+    hlab_cas_tree_entry field = link_entry("f", "target");
+    field.ref = zero;
+    check_bad_entry(store, field, "symlink with reference");
+    const uint8_t *typed_refs[] = {zero, zero, tree};
+    for (uint8_t type = HLAB_CAS_ENTRY_FILE; type <= HLAB_CAS_ENTRY_DIRECTORY; ++type) {
+        field = entry("f", type, typed_refs[type]);
+        field.target = (const uint8_t *)"";
+        const char *bad_target[] = {"file with target", "executable with target", "directory with target"};
+        check_bad_entry(store, field, bad_target[type]);
+        field.target = NULL;
+        field.target_len = 1;
+        const char *bad_len[] = {"file with target length", "executable with target length", "directory with target length"};
+        check_bad_entry(store, field, bad_len[type]);
+    }
+
+    hlab_cas_tree_entry duplicate[] = {entry("same", HLAB_CAS_ENTRY_FILE, zero), link_entry("same", "target")};
+    REF_ERROR(hlab_cas_put_tree(store, duplicate, COUNT(duplicate), ref_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    hlab_cas_tree_entry invalid_after_missing[] = {
+        entry("a", HLAB_CAS_ENTRY_FILE, missing), entry("z/", HLAB_CAS_ENTRY_FILE, zero)
+    };
+    REF_ERROR(hlab_cas_put_tree(store, invalid_after_missing, COUNT(invalid_after_missing), ref_out, &error),
+              HLAB_CAS_ERR_INVALID, NULL);
+    check_tree_limit(store);
+}
+
+static void check_invalid_node_and_closure(hlab_cas_store *store) {
+    hlab_cas_error *error = NULL;
+    wire_ref zero, tree, node, missing, bad_kind, bad_algorithm, ref_out;
+    make_ref(zero, 1, 1, zero_digest);
+    make_ref(tree, 2, 10, empty_tree_digest);
+    make_ref(node, 3, 58, node_digest);
+    make_ref(missing, 3, 58, "0000000000000000000000000000000000000000000000000000000000000000");
+    memcpy(bad_kind, node, sizeof(node));
+    memcpy(bad_algorithm, node, sizeof(node));
+    bad_kind[0] = 4;
+    bad_algorithm[9] = 2;
+    memcpy(ref_out, ref_sentinel, sizeof(ref_out));
+    hlab_cas_bytes *refs_out = refs_sentinel, *payload_out = payload_sentinel;
+
+    REF_ERROR(hlab_cas_put_node(NULL, NULL, 0, NULL, 0, ref_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    REF_ERROR(hlab_cas_put_node(store, NULL, 1, NULL, 0, ref_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    REF_ERROR(hlab_cas_put_node(store, NULL, 0, NULL, 1, ref_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    REF_ERROR(hlab_cas_put_node(store, bad_kind, 1, NULL, 0, ref_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    REF_ERROR(hlab_cas_put_node(store, bad_algorithm, 1, NULL, 0, ref_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    INVALID(hlab_cas_put_node(store, NULL, 0, NULL, 0, NULL, &error));
+    assert(hlab_cas_put_node(store, NULL, 1, NULL, 0, ref_out, NULL) == HLAB_CAS_ERR_INVALID);
+    assert(!memcmp(ref_out, ref_sentinel, sizeof(ref_out)));
+
+    const size_t count = 65537;
+    wire_ref *refs = malloc(count * sizeof(*refs));
+    uint8_t *payload = calloc(65537, 1);
+    assert(refs && payload);
+    for (size_t i = 0; i < count; ++i) memcpy(refs[i], zero, sizeof(zero));
+    REF_ERROR(hlab_cas_put_node(store, refs[0], count, NULL, 0, ref_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    REF_ERROR(hlab_cas_put_node(store, NULL, 0, payload, 65537, ref_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    memcpy(refs[0], missing, sizeof(missing));
+    memcpy(refs[1], bad_kind, sizeof(bad_kind));
+    REF_ERROR(hlab_cas_put_node(store, refs[0], 2, NULL, 0, ref_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    free(refs);
+
+    BYTES_ERROR(hlab_cas_read_node(NULL, node, &refs_out, &payload_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    BYTES_ERROR(hlab_cas_read_node(store, NULL, &refs_out, &payload_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    BYTES_ERROR(hlab_cas_read_node(store, zero, &refs_out, &payload_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    BYTES_ERROR(hlab_cas_read_node(store, tree, &refs_out, &payload_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    BYTES_ERROR(hlab_cas_read_node(store, bad_kind, &refs_out, &payload_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    BYTES_ERROR(hlab_cas_read_node(store, bad_algorithm, &refs_out, &payload_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    BYTES_ERROR(hlab_cas_read_node(store, missing, NULL, &payload_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    BYTES_ERROR(hlab_cas_read_node(store, missing, &refs_out, NULL, &error), HLAB_CAS_ERR_INVALID, NULL);
+    assert(hlab_cas_read_node(store, zero, &refs_out, &payload_out, NULL) == HLAB_CAS_ERR_INVALID);
+    assert(refs_out == refs_sentinel);
+    assert(payload_out == payload_sentinel);
+
+    BYTES_ERROR(hlab_cas_closure(NULL, node, &refs_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    BYTES_ERROR(hlab_cas_closure(store, NULL, &refs_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    BYTES_ERROR(hlab_cas_closure(store, bad_kind, &refs_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    BYTES_ERROR(hlab_cas_closure(store, bad_algorithm, &refs_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    INVALID(hlab_cas_closure(store, missing, NULL, &error));
+    assert(hlab_cas_closure(store, NULL, &refs_out, NULL) == HLAB_CAS_ERR_INVALID);
+    assert(refs_out == refs_sentinel);
+
+    assert(hlab_cas_put_node(store, NULL, 0, payload, 65536, ref_out, NULL) == HLAB_CAS_OK);
+    assert(hlab_cas_read_node(store, ref_out, &refs_out, &payload_out, NULL) == HLAB_CAS_OK);
+    check_bytes(refs_out, NULL, 0);
+    check_bytes(payload_out, payload, 65536);
+    free(payload);
+    assert(hlab_cas_closure(store, ref_out, &refs_out, NULL) == HLAB_CAS_OK);
+    check_bytes(refs_out, ref_out, sizeof(ref_out));
+}
+
+static void check_invalid_materialize(hlab_cas_store *store, const char *work) {
+    hlab_cas_error *error = NULL;
+    wire_ref zero, tree, node, missing, bad_kind, bad_algorithm;
+    make_ref(zero, 1, 1, zero_digest);
+    make_ref(tree, 2, 10, empty_tree_digest);
+    make_ref(node, 3, 58, node_digest);
+    make_ref(missing, 2, 10, "0000000000000000000000000000000000000000000000000000000000000000");
+    memcpy(bad_kind, tree, sizeof(tree));
+    memcpy(bad_algorithm, tree, sizeof(tree));
+    bad_kind[0] = 4;
+    bad_algorithm[9] = 2;
+    char dest[4096], embedded_nul[4096];
+    join(dest, sizeof(dest), work, "rejected-tree");
+    join(embedded_nul, sizeof(embedded_nul), work, "rejected-tree?trailing");
+    *strrchr(embedded_nul, '?') = 0;
+    INVALID(hlab_cas_materialize_tree(NULL, tree, B(dest), 0, &error));
+    INVALID(hlab_cas_materialize_tree(store, NULL, B(dest), 0, &error));
+    INVALID(hlab_cas_materialize_tree(store, zero, B(dest), 0, &error));
+    INVALID(hlab_cas_materialize_tree(store, node, B(dest), 0, &error));
+    INVALID(hlab_cas_materialize_tree(store, bad_kind, B(dest), 0, &error));
+    INVALID(hlab_cas_materialize_tree(store, bad_algorithm, B(dest), 0, &error));
+    INVALID(hlab_cas_materialize_tree(store, tree, NULL, 1, 0, &error));
+    INVALID(hlab_cas_materialize_tree(store, tree, NULL, 0, 0, &error));
+    INVALID(hlab_cas_materialize_tree(store, missing, B("relative"), 0, &error));
+    INVALID(hlab_cas_materialize_tree(store, tree, (const uint8_t *)embedded_nul,
+                                     strlen(dest) + sizeof("?trailing") - 1, 0, &error));
+    INVALID(hlab_cas_materialize_tree(store, tree, B(work), 2, &error));
+    assert(hlab_cas_materialize_tree(store, tree, B(work), 2, NULL) == HLAB_CAS_ERR_INVALID);
+    check_absent(dest);
+
+    char existing[4096], child[4096];
+    CASE(hlab_cas_materialize_tree(store, tree, B(work), 0, &error), HLAB_CAS_ERR_EXISTS, NULL);
+    join(existing, sizeof(existing), work, "existing-file");
+    write_file(existing, "old", 3);
+    CASE(hlab_cas_materialize_tree(store, tree, B(existing), 0, &error), HLAB_CAS_ERR_EXISTS, NULL);
+    check_file(existing, (const uint8_t *)"old", 3);
+    join(existing, sizeof(existing), work, "existing-pipe");
+    assert(!mkfifo(existing, 0600));
+    CASE(hlab_cas_materialize_tree(store, tree, B(existing), 0, &error), HLAB_CAS_ERR_EXISTS, NULL);
+    join(existing, sizeof(existing), work, "existing-dangling");
+    assert(!symlink("does-not-exist", existing));
+    CASE(hlab_cas_materialize_tree(store, tree, B(existing), 0, &error), HLAB_CAS_ERR_EXISTS, NULL);
+    join(existing, sizeof(existing), work, "exists-ancestor");
+    assert(!symlink(".", existing));
+    join(child, sizeof(child), existing, "rejected-tree");
+    CASE(hlab_cas_materialize_tree(store, tree, B(child), 0, &error), HLAB_CAS_ERR_IO, NULL);
+    check_absent(dest);
+    join(existing, sizeof(existing), work, "no-parent");
+    join(child, sizeof(child), existing, "rejected-tree");
+    CASE(hlab_cas_materialize_tree(store, tree, B(child), 0, &error), HLAB_CAS_ERR_IO, NULL);
+    check_absent(existing);
+}
+
+static void check_bad_blob(hlab_cas_store *store, const char *work, const char *name,
+                           int32_t code, const wire_ref root, const wire_ref sub,
+                           const wire_ref bad, const wire_ref other) {
+    hlab_cas_error *error = NULL;
+    char dest[4096], path[4096], lib[4096], suffix[256];
+    wire_ref ref_out, published, refs[2];
+    memcpy(ref_out, ref_sentinel, sizeof(ref_out));
+    const hlab_cas_tree_entry entries[] = {
+        entry("z", HLAB_CAS_ENTRY_FILE, other), entry("a", HLAB_CAS_ENTRY_FILE, bad)
+    };
+    memcpy(refs[0], bad, sizeof(refs[0]));
+    memcpy(refs[1], other, sizeof(refs[1]));
+    object_suffix(suffix, sizeof(suffix), code, bad, "");
+    /* Both dependencies fail differently. The first one checked must be
+     * "a" for the tree and refs[0] for the node. */
+    REF_ERROR(hlab_cas_put_tree(store, entries, COUNT(entries), ref_out, &error), code, suffix);
+    REF_ERROR(hlab_cas_put_node(store, refs[0], COUNT(refs), NULL, 0, ref_out, &error), code, suffix);
+
+    /* A direct child is verified, but a child's children are not read by
+     * publication. Closure skips blobs even when we know both are bad. */
+    hlab_cas_tree_entry outer = entry("another", HLAB_CAS_ENTRY_DIRECTORY, root);
+    assert(hlab_cas_put_tree(store, &outer, 1, published, NULL) == HLAB_CAS_OK);
+    assert(hlab_cas_put_node(store, root, 1, NULL, 0, published, NULL) == HLAB_CAS_OK);
+    wire_ref expected[4];
+    memcpy(expected[0], root, sizeof(expected[0]));
+    memcpy(expected[1], sub, sizeof(expected[1]));
+    memcpy(expected[2], other, sizeof(expected[2]));
+    memcpy(expected[3], bad, sizeof(expected[3]));
+    hlab_cas_bytes *refs_out;
+    assert(hlab_cas_closure(store, root, &refs_out, NULL) == HLAB_CAS_OK);
+    check_bytes(refs_out, expected, sizeof(expected));
+
+    join(dest, sizeof(dest), work, name);
+    CASE(hlab_cas_materialize_blob(store, bad, B(dest), 0, &error), code, suffix);
+    check_absent(dest);
+    object_suffix(suffix, sizeof(suffix), code, bad, " at \"lib/a\\\"b\\\\\\x0a\"");
+    CASE(hlab_cas_materialize_tree(store, root, B(dest), 1, &error), code, suffix);
+    assert(!chmod(dest, 0700));
+    join(path, sizeof(path), dest, "first");
+    char target[8];
+    assert(readlink(path, target, sizeof(target)) == 1);
+    assert(target[0] == '.');
+    join(lib, sizeof(lib), dest, "lib");
+    assert(!chmod(lib, 0700));
+    join(path, sizeof(path), lib, "a\"b\\\n");
+    check_absent(path);
+    join(path, sizeof(path), dest, "z");
+    check_absent(path);
+}
+
+static void check_unreadable_objects(hlab_cas_store *store, const char *work, const char *store_path) {
+    hlab_cas_error *error = NULL;
+    wire_ref zero, other, sub, root, node, tree, ref_out;
+    char source[4096], bad_blob[4096], other_blob[4096], branch[4096], leaf[4096], saved[4096], dest[4096], suffix[256];
+    make_ref(zero, 1, 1, zero_digest);
+    make_ref(other, 1, 0, "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262");
+    make_ref(tree, 2, 10, empty_tree_digest);
+    make_ref(node, 3, 58, node_digest);
+    hlab_cas_bytes *refs_out = refs_sentinel, *payload_out = payload_sentinel;
+    join(branch, sizeof(branch), store_path, "objects/tree/40");
+    check_absent(branch);
+    object_suffix(suffix, sizeof(suffix), HLAB_CAS_ERR_MISSING, tree, "");
+    BYTES_ERROR(hlab_cas_closure(store, tree, &refs_out, &error), HLAB_CAS_ERR_MISSING, suffix);
+
+    join(source, sizeof(source), work, "vector-zero");
+    assert(hlab_cas_put_file(store, B(source), ref_out, NULL) == HLAB_CAS_OK);
+    assert(!memcmp(ref_out, zero, sizeof(ref_out)));
+    join(source, sizeof(source), work, "vector-empty");
+    assert(hlab_cas_put_file(store, B(source), ref_out, NULL) == HLAB_CAS_OK);
+    assert(!memcmp(ref_out, other, sizeof(ref_out)));
+    hlab_cas_tree_entry bad_entry = entry("a\"b\\\n", HLAB_CAS_ENTRY_FILE, zero);
+    assert(hlab_cas_put_tree(store, &bad_entry, 1, sub, NULL) == HLAB_CAS_OK);
+    hlab_cas_tree_entry entries[] = {
+        entry("z", HLAB_CAS_ENTRY_FILE, other),
+        entry("lib", HLAB_CAS_ENTRY_DIRECTORY, sub),
+        link_entry("first", "."),
+    };
+    assert(hlab_cas_put_tree(store, entries, COUNT(entries), root, NULL) == HLAB_CAS_OK);
+    const uint8_t payload[] = {0xff, 0};
+    assert(hlab_cas_put_node(store, zero, 1, payload, sizeof(payload), ref_out, NULL) == HLAB_CAS_OK);
+    assert(!memcmp(ref_out, node, sizeof(ref_out)));
+
+    object_path(bad_blob, sizeof(bad_blob), store_path, zero);
+    object_path(other_blob, sizeof(other_blob), store_path, other);
+    join(saved, sizeof(saved), work, "saved");
+    assert(!rename(bad_blob, saved));
+    corrupt_object(other_blob, '!');
+    check_bad_blob(store, work, "missing-nested", HLAB_CAS_ERR_MISSING, root, sub, zero, other);
+    assert(hlab_cas_read_node(store, node, &refs_out, &payload_out, NULL) == HLAB_CAS_OK);
+    check_bytes(refs_out, zero, sizeof(zero));
+    check_bytes(payload_out, payload, sizeof(payload));
+    wire_ref wrong_size;
+    make_ref(wrong_size, 3, 59, node_digest);
+    refs_out = refs_sentinel;
+    payload_out = payload_sentinel;
+    object_suffix(suffix, sizeof(suffix), HLAB_CAS_ERR_CORRUPT, wrong_size, "");
+    BYTES_ERROR(hlab_cas_read_node(store, wrong_size, &refs_out, &payload_out, &error), HLAB_CAS_ERR_CORRUPT, suffix);
+
+    assert(!rename(saved, bad_blob));
+    assert(!unlink(other_blob));
+    corrupt_object(bad_blob, '!');
+    check_bad_blob(store, work, "corrupt-nested", HLAB_CAS_ERR_CORRUPT, root, sub, zero, other);
+
+    /* A root that was never published, and roots or children that become
+     * corrupt after publication. None may publish outputs. */
+    hlab_cas_tree_entry directory = entry("lib", HLAB_CAS_ENTRY_DIRECTORY, tree);
+    memcpy(ref_out, ref_sentinel, sizeof(ref_out));
+    refs_out = refs_sentinel;
+    payload_out = payload_sentinel;
+    join(dest, sizeof(dest), work, "missing-root");
+    object_suffix(suffix, sizeof(suffix), HLAB_CAS_ERR_MISSING, tree, "");
+    REF_ERROR(hlab_cas_put_tree(store, &directory, 1, ref_out, &error), HLAB_CAS_ERR_MISSING, suffix);
+    object_suffix(suffix, sizeof(suffix), HLAB_CAS_ERR_MISSING, tree, " at \".\"");
+    CASE(hlab_cas_materialize_tree(store, tree, B(dest), 1, &error), HLAB_CAS_ERR_MISSING, suffix);
+    check_absent(dest);
+
+    object_path(branch, sizeof(branch), store_path, sub);
+    object_path(leaf, sizeof(leaf), store_path, node);
+    assert(!rename(leaf, saved));
+    object_suffix(suffix, sizeof(suffix), HLAB_CAS_ERR_MISSING, node, "");
+    BYTES_ERROR(hlab_cas_read_node(store, node, &refs_out, &payload_out, &error), HLAB_CAS_ERR_MISSING, suffix);
+    BYTES_ERROR(hlab_cas_closure(store, node, &refs_out, &error), HLAB_CAS_ERR_MISSING, suffix);
+    assert(!rename(saved, leaf));
+    corrupt_object(leaf, '!');
+    object_suffix(suffix, sizeof(suffix), HLAB_CAS_ERR_CORRUPT, node, "");
+    BYTES_ERROR(hlab_cas_read_node(store, node, &refs_out, &payload_out, &error), HLAB_CAS_ERR_CORRUPT, suffix);
+    BYTES_ERROR(hlab_cas_closure(store, node, &refs_out, &error), HLAB_CAS_ERR_CORRUPT, suffix);
+    REF_ERROR(hlab_cas_put_node(store, node, 1, NULL, 0, ref_out, &error), HLAB_CAS_ERR_CORRUPT, suffix);
+
+    corrupt_object(branch, '!');
+    object_suffix(suffix, sizeof(suffix), HLAB_CAS_ERR_CORRUPT, sub, "");
+    directory.ref = sub;
+    REF_ERROR(hlab_cas_put_tree(store, &directory, 1, ref_out, &error), HLAB_CAS_ERR_CORRUPT, suffix);
+    BYTES_ERROR(hlab_cas_closure(store, root, &refs_out, &error), HLAB_CAS_ERR_CORRUPT, suffix);
+    join(dest, sizeof(dest), work, "corrupt-root");
+    object_suffix(suffix, sizeof(suffix), HLAB_CAS_ERR_CORRUPT, sub, " at \".\"");
+    CASE(hlab_cas_materialize_tree(store, sub, B(dest), 1, &error), HLAB_CAS_ERR_CORRUPT, suffix);
+    check_absent(dest);
+    join(dest, sizeof(dest), work, "corrupt-directory");
+    object_suffix(suffix, sizeof(suffix), HLAB_CAS_ERR_CORRUPT, sub, " at \"lib\"");
+    CASE(hlab_cas_materialize_tree(store, root, B(dest), 1, &error), HLAB_CAS_ERR_CORRUPT, suffix);
+    assert(!chmod(dest, 0700));
+    char lib[4096];
+    join(lib, sizeof(lib), dest, "lib");
+    check_absent(lib);
+    assert(!unlink(branch));
+    object_suffix(suffix, sizeof(suffix), HLAB_CAS_ERR_MISSING, sub, "");
+    BYTES_ERROR(hlab_cas_closure(store, root, &refs_out, &error), HLAB_CAS_ERR_MISSING, suffix);
+}
+
+static void inject_node(const char *store_path, const wire_ref node, const void *stored, size_t len) {
+    char file[4096];
+    object_path(file, sizeof(file), store_path, node);
+    char *slash = strrchr(file, '/');
+    assert(slash);
+    *slash = 0;
+    if (mkdir(file, 0700)) assert(errno == EEXIST);
+    *slash = '/';
+    check_absent(file);
+    write_file(file, stored, len);
+}
+
+static void check_bad_node_syntax_and_sizes(hlab_cas_store *store, const char *store_path) {
+    hlab_cas_error *error = NULL;
+    hlab_cas_bytes *refs_out = refs_sentinel, *payload_out = payload_sentinel;
+    wire_ref malformed, conflict, zero, wrong_size;
+    char suffix[128];
+    /* A tree under a node reference has the right size and digest but the
+     * wrong canonical syntax. The tree bytes are from docs/canonical.md. */
+    const uint8_t wrong_kind[] = "HOBJ\0HCAS\x02\x01\x01\0\0\0\x02\xffx\x03\x03\0../";
+    make_ref(malformed, 3, 19, link_digest);
+    inject_node(store_path, malformed, wrong_kind, sizeof(wrong_kind) - 1);
+    object_suffix(suffix, sizeof(suffix), HLAB_CAS_ERR_CORRUPT, malformed, "");
+    BYTES_ERROR(hlab_cas_read_node(store, malformed, &refs_out, &payload_out, &error), HLAB_CAS_ERR_CORRUPT, suffix);
+    BYTES_ERROR(hlab_cas_closure(store, malformed, &refs_out, &error), HLAB_CAS_ERR_CORRUPT, suffix);
+
+    /* Bypass present-before-referenced: the stored node is canonical, but
+     * lists two different sizes for the same blob digest. Its digest was
+     * computed independently with Zig's BLAKE3. */
+    uint8_t stored[103] = "HOBJ\0HCAS\x03\x01\x02\0\0\0";
+    make_ref(zero, 1, 1, zero_digest);
+    make_ref(wrong_size, 1, 2, zero_digest);
+    memcpy(stored + 15, zero, sizeof(zero));
+    memcpy(stored + 15 + sizeof(zero), wrong_size, sizeof(wrong_size));
+    make_ref(conflict, 3, 98, "e375461dc641c86cd5d01d3f21b210830e241680c7c75e96f56421d739068f74");
+    inject_node(store_path, conflict, stored, sizeof(stored));
+    int n = snprintf(suffix, sizeof(suffix), "conflicting sizes for b3:%s", zero_digest);
+    assert(n > 0 && (size_t)n < sizeof(suffix));
+    BYTES_ERROR(hlab_cas_closure(store, conflict, &refs_out, &error), HLAB_CAS_ERR_CORRUPT, suffix);
+
+    /* The namespace is missing, rather than only a shard/object. */
+    char namespace[4096], saved[4096], dest[4096];
+    wire_ref ref_out, tree;
+    memcpy(ref_out, ref_sentinel, sizeof(ref_out));
+    join(namespace, sizeof(namespace), store_path, "objects/node");
+    join(saved, sizeof(saved), store_path, "saved-node-namespace");
+    assert(!rename(namespace, saved));
+    REF_ERROR(hlab_cas_put_node(store, conflict, 1, NULL, 0, ref_out, &error), HLAB_CAS_ERR_IO, NULL);
+    BYTES_ERROR(hlab_cas_read_node(store, conflict, &refs_out, &payload_out, &error), HLAB_CAS_ERR_IO, NULL);
+    BYTES_ERROR(hlab_cas_closure(store, conflict, &refs_out, &error), HLAB_CAS_ERR_IO, NULL);
+    assert(!rename(saved, namespace));
+    join(namespace, sizeof(namespace), store_path, "objects/tree");
+    join(saved, sizeof(saved), store_path, "saved-tree-namespace");
+    assert(!rename(namespace, saved));
+    make_ref(tree, 2, 10, empty_tree_digest);
+    hlab_cas_tree_entry directory = entry("directory", HLAB_CAS_ENTRY_DIRECTORY, tree);
+    REF_ERROR(hlab_cas_put_tree(store, &directory, 1, ref_out, &error), HLAB_CAS_ERR_IO, NULL);
+    join(dest, sizeof(dest), store_path, "io-error-tree");
+    CASE(hlab_cas_materialize_tree(store, tree, B(dest), 0, &error), HLAB_CAS_ERR_IO, NULL);
+    check_absent(dest);
+    assert(!rename(saved, namespace));
 }
 
 int main(void) {
@@ -170,9 +950,22 @@ int main(void) {
     assert(!rmdir(object));
     expect(hlab_cas_store_open(B(store_path), &store, &error), HLAB_CAS_ERR_IO, &error, "objects/node");
     assert(!store && !mkdir(object, 0700));
+    assert(hlab_cas_store_open(B(store_path), &store, NULL) == HLAB_CAS_OK);
+    check_abi4_success(store, work);
+    check_invalid_tree(store);
+    check_invalid_node_and_closure(store);
+    check_invalid_materialize(store, work);
+    hlab_cas_store_close(store);
+    join(store_path, sizeof(store_path), cwd, "c-fault-store");
+    assert(hlab_cas_store_create(B(store_path), 1, B("b3"), B("none"), NULL) == HLAB_CAS_OK);
+    assert(hlab_cas_store_open(B(store_path), &store, NULL) == HLAB_CAS_OK);
+    check_unreadable_objects(store, work, store_path);
+    check_bad_node_syntax_and_sizes(store, store_path);
+    hlab_cas_store_close(store);
     hlab_cas_store_close(NULL);
     hlab_cas_error_free(NULL);
     puts("PASS static store C ABI: explicit creation, open, rejected configuration and existing paths");
     puts("PASS static store C ABI: buffer hash vectors and errors, ownership, verified output, existing destination, corruption and missing namespace");
+    puts("PASS static store C ABI: tree and node vectors, ordered closures, materialization, diagnostics and byte buffers");
     return 0;
 }
