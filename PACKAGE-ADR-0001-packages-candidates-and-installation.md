@@ -89,8 +89,9 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
   The store's closure does not open blobs:
   installation materializes into a staging directory beside the destination, each blob verified
   as it is written, and publishes the root with one rename that replaces nothing. On any failure
-  the root does not exist, and the diagnostic names the object and the path that needs it. The
-  root holds the trees and nothing else; installing activates nothing.
+  up to that rename the root does not exist, and the diagnostic names the object and the path that
+  needs it. Reporting the result comes after: when only that fails, the command fails and the
+  complete root stays. The root holds the trees and nothing else; installing activates nothing.
 
 ## Rejected alternatives
 
