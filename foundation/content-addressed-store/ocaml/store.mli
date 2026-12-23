@@ -122,8 +122,13 @@ val read_node : store -> Cas_ref.node -> Cas_ref.t list * string
     the store's tree before it returns or raises, as for every object of the store: when a copy
     fails, [Out_of_memory] is raised and nothing is left owned. It raises {!Error} with
     {!err_invalid} itself, and the message [invalid tree entry returned by store], when the
-    store returns an entry whose type is none of the four, whose reference is not one of the
-    kind of its type, or that has a reference and a target at once. *)
+    store returns an entry that has not the fields of its type, as [hlab-cas.h] states them:
+    - any entry whose type is none of the four, or whose name is a [NULL] pointer;
+    - a file, executable or not, or a directory without a reference, with a reference that is
+      not one of the kind of its type, with a target, or with a target length other than 0;
+    - a symbolic link with a reference, or whose target is a [NULL] pointer.
+    The binding checks nothing else of an entry: what a name and a target hold, their lengths
+    and the order of the names are those that the store verified. *)
 val read_tree : store -> Cas_ref.tree -> (string * entry) list
 
 (** [closure store root] is every object that [root] reaches through trees and nodes: [root]
