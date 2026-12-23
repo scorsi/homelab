@@ -37,8 +37,9 @@ contract, and must never be widened or narrowed silently.
   - related projects share a leading word, so they sort together;
   - unique in the repository, and never reused for another responsibility;
   - the project's README opens with a one-line description.
-- **Installed names**: everything a project installs on a host (executables, shared libraries,
-  services, system users) starts with `hlab-`. Each project declares short names (`hlab-build`).
+- **Installed names**: everything a project of the homelab installs on a host (executables, shared
+  libraries, services, system users) starts with `hlab-`. Each project declares short names
+  (`hlab-build`). Software from outside the repository keeps its own names.
   Test and development executables are never installed.
 - **Identity**: a project is identified by its logical name, not its path.
   - A reference to another project names a target that project exports, as `PROJECT:TARGET`.
