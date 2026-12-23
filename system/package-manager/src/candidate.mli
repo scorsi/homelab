@@ -1,0 +1,60 @@
+(** The preparation of a candidate ([docs/candidates.md]): the evaluation of package files,
+    the runs of [hlab-build], the checks and the writes into the store. *)
+
+(** What [hlab-package candidate] is asked. Every path is absolute; the limits, the language
+    library and the namespace projects are those of the configuration. *)
+type request = {
+  limits : Package_host.limits;
+  language_library : string;
+  namespace_projects : string list;
+  workspace : string;
+  revision : string;
+  platform : string;
+  hlab_build : string;
+  build_config : string;
+  store : string;
+  index : string;
+  scratch : string;
+  trace : string;
+  work : string;
+  labels : string list;
+}
+
+(** A failure: the diagnostic of the index or of an evaluation, or [error CODE MESSAGE] with
+    one of the codes [package], [build], [store] and [store-corrupt]. *)
+type failure =
+  | Diagnostic of Package_host.diagnostic
+  | Failed of { code : string; message : string }
+
+(** The candidate that is now in the store: the node of each of its packages, the required
+    ones included, in bytewise order of labels, and the candidate node. *)
+type prepared = { packages : (string * Cas_ref.node) list; candidate : Cas_ref.node }
+
+(** How the engine is run for one consumer: [run ~consumer ~labels ~report] writes the
+    artifact report of [labels], asked on behalf of [consumer], to the new file [report]. The
+    error is the text of a [build] refusal. *)
+type run = consumer:string -> labels:string list -> report:string -> (unit, string) result
+
+(** The run of the reference ("Running the engine"): [hlab-build artifacts] started by its
+    path, with exactly the arguments of the reference, an empty environment, [/dev/null] as
+    standard input and the standard output and error of this process. *)
+val run_hlab_build : request -> run
+
+(** [prepare ?run request] follows the sequence of the reference. [run] defaults to
+    [run_hlab_build request]; a test gives another to prepare a candidate from reports that it
+    wrote itself.
+
+    Nothing is written into the store before every check has passed. The private directory
+    under [request.work] is removed before the function returns, whatever the result. *)
+val prepare : ?run:run -> request -> (prepared, failure) result
+
+(** [write store ~platform ~revision ~named planned] publishes the tree and the node of each
+    package of [planned], in its order, then the candidate node of the [named] labels
+    ("Writing"). The blobs of the files are in the store already. Raises [Store.Error]. *)
+val write :
+  Store.store ->
+  platform:string ->
+  revision:string ->
+  named:string list ->
+  Candidate_plan.planned list ->
+  prepared
