@@ -606,6 +606,13 @@ let measure_load () =
 
 let () =
   capability_checks ();
+  check "native names are unqualified, non-reserved symbols without a trailing #" (fun () ->
+      List.iter (fun name ->
+          expect_true ("should accept " ^ name) (E.native_name (budget ()) name))
+        ["send!"; "/"; "if-rule"];
+      List.iter (fun name ->
+          expect_true ("should refuse " ^ name) (not (E.native_name (budget ()) name)))
+        [""; "space here"; "qualified/name"; "generated#"; "if"; "ns"; "def"; "nil"; "true"; "false"]);
   interface_checks K.interface [ "no-such-native"; "map" ];
   interface_checks journal [ "no-such-native"; "clear!" ];
   arity_order_check ();
