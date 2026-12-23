@@ -151,22 +151,34 @@ let report_artifacts ~check ~tools ~consumer store graph emit labels results =
    with [option]. Returns the exit status. *)
 let build ?product ?consumer ~declarations ~labels ~faults ~store ~index ~scratch ~trace ~option ~output
     registry backends cfg root finish =
-  let external_path = Build_paths.build_path root in
-  let store_dir = external_path store and index_dir = external_path index in
-  let scratch_dir = Build_paths.resolve "usage" scratch in
-  let trace = external_path trace and output = external_path output in
-  let protected = ["--workspace", root; "--store", store_dir; "--index", index_dir; option, output] in
-  let check_paths code () = Build_paths.check_scratch code scratch_dir protected trace in
+  let resolve = Build_paths.resolve "usage" and separate = Build_paths.separate in
+  (* An absent index is created, objects are published and the trace is appended to before the
+     output is written: that nothing is at a path yet does not say that nothing will be. The
+     order of the checks is that of the command line reference. *)
+  let output_path = resolve output in
+  let trace_path = resolve trace in
+  separate (option, output_path) ("--trace", trace_path);
+  let store_dir = resolve store in
+  separate (option, output_path) ("--store", store_dir);
+  let index_dir = resolve index in
+  separate (option, output_path) ("--index", index_dir);
+  separate ("--trace", trace_path) ("--store", store_dir);
+  separate ("--trace", trace_path) ("--index", index_dir);
+  List.iter (fun (given, path) -> Build_paths.outside root given path)
+    [store, store_dir; index, index_dir; trace, trace_path; output, output_path];
+  let scratch_dir = resolve scratch in
+  let protected = ["--workspace", root; "--store", store_dir; "--index", index_dir; option, output_path] in
+  let check_paths code () = Build_paths.check_scratch code scratch_dir protected trace_path in
   check_paths "usage" ();
-  Build_paths.must_be_new output;
+  Build_paths.must_be_new output_path;
   Scratch.with_directory ~check_paths:(check_paths "execution") scratch_dir (fun scratch ->
       Plan.with_inputs ?product ?consumer registry backends cfg root declarations labels
         (fun ~check ~remeasure ~labels tools graph nodes ->
           Action.store_call (fun () -> Store.with_store store_dir (fun store ->
               let index = Index.open_index index_dir in
-              match run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~remeasure ~faults nodes with
+              match run_actions ~cfg ~tools ~store ~index ~trace:trace_path ~scratch ~check ~remeasure ~faults nodes with
               | None -> 1
-              | Some results -> finish ~check ~tools store graph output labels results; 0))))
+              | Some results -> finish ~check ~tools store graph output_path labels results; 0))))
 
 let run ?product ~declarations ~labels ~faults ~store ~index ~scratch ~trace ~out registry backends cfg root =
   build ?product ~declarations ~labels ~faults ~store ~index ~scratch ~trace ~option:"--out" ~output:out
@@ -176,11 +188,5 @@ let artifacts ~consumer ~labels ~store ~index ~scratch ~trace ~emit registry bac
   let resolve = Build_paths.resolve "usage" in
   let path = resolve emit in
   if path = resolve trace then fail "usage" "--emit %s is the file of --trace" emit;
-  (* An absent index is created, and objects are published, before the report is: that nothing is
-     at the path yet does not say that nothing will be. *)
-  List.iter (fun (option, directory) ->
-      let directory = resolve directory in
-      if Build_paths.overlap path directory then
-        fail "usage" "--emit %s overlaps %s %s" path option directory) ["--store", store; "--index", index];
   build ~consumer ~declarations:None ~labels ~faults:[] ~store ~index ~scratch ~trace ~option:"--emit" ~output:emit
     registry backends cfg root (report_artifacts ~consumer)
