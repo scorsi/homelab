@@ -20,7 +20,8 @@ packages and nothing else.
 7. Materialize each package tree into [the staging directory](#the-staging-directory), every
    blob verified as it is written.
 8. [Merge](#the-root) the trees into the root to be, remove the work directory, now without
-   any file, compare the root to be with the trees that were read and set its permissions.
+   any file, compare the structure of the root to be with the trees that were read, and set its
+   permissions.
 9. [Publish](#publication) the root with one rename that replaces nothing.
 10. Print the `package` lines and the `installed` line.
 
@@ -243,8 +244,8 @@ since every tree was read in step 5, unless the store changed since.
 
 No materialized tree is compared with its node. A node states nothing of a file but paths, and
 those were checked in step 5 against the tree objects that the store now writes, each verified
-again by its size and its digest: the same reference cannot give another tree. What is written
-is compared once, as a whole, with what was read: [the root](#the-root) to be.
+again by its size and its digest: the same reference cannot give another tree. The structure of
+what is written is compared once, as a whole, with what was read: [the root](#the-root) to be.
 
 ## The root
 
@@ -268,8 +269,25 @@ something. A difference, which only another process can make, is the `install` e
 | a directory that holds nothing | `the directory PATH is empty` |
 | once the walk ends, a file of a package that it did not meet, the bytewise first | `PATH is absent` |
 
-`PATH` is the path below the root to be, written as it is. The same walk sets the permissions,
-whatever the umask, the deepest entries first and the root to be last:
+`PATH` is the path below the root to be, written as it is.
+
+**This comparison is structural.** It looks at which paths exist, at the type of each entry, at
+the execute bit of the owner of each file and at whether a directory is empty. It opens no file and
+looks at no blob reference: it is a check on top of what the store verifies, not a second
+verification of the bytes. That the contents are those of the candidate rests on the store:
+
+- **A tree object is verified whole each time it is read**, its size and its digest, before any
+  entry of it is used: first when step 5 walks it, again when step 7 materializes it. An object
+  that became absent or corrupt in between is a [store failure](#store-failures), never a silent
+  difference.
+- **A blob is verified as it is written**, in step 7: its bytes go to a temporary file, which gets
+  the name of its entry only once their size and their digest are those of the reference.
+
+After that nothing reads the bytes again: a process that changes the contents of a file in a
+staging directory, and neither its path, its type nor its execute bit, is not noticed.
+
+The walk that compares also sets the permissions, whatever the umask, the deepest entries first
+and the root to be last:
 
 | Entry | Permission bits |
 |---|---|

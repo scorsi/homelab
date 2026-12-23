@@ -215,8 +215,9 @@ let rec merge prefix source target =
                 Directory.inside target name (merge (path ^ "/") source))
         | _ -> fail "install" "%s: already provided" path) (Directory.names source)
 
-(* The root to be holds the files that were read in the store, and nothing else. A directory is
-   made read-only once what it holds is set. *)
+(* The root to be holds a file at each path that was read in the store, and nothing else. This
+   looks at paths, types and executable bits, never at a blob: the store verified the bytes as it
+   wrote them. A directory is made read-only once what it holds is set. *)
 let finish_root packages root =
   let refuse fmt =
     Printf.ksprintf (fail "install" "the root to be differs from its packages: %s") fmt in
