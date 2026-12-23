@@ -13,6 +13,9 @@ type relation = Direct | Inherited
 type dependency = {
   slot : slot;
   spec : Artifact.spec;
+  (** The promise of [producer], runtime requirements included, for a direct
+      artifact and for an inherited one alike. A [Beside] requirement names an
+      export of [producer]. *)
   relation : relation;
   producer : string;
   (** Resolved target label, for diagnostics. *)
@@ -51,7 +54,11 @@ type stage =
       may extend this target's actions only, not its inputs, links or promises. *)
   | Finish of export list
   (** Slots for the promised exports, in their declared order. Unlisted outputs
-      are internal but are still validated and cached independently. *)
+      are internal but are still validated and cached independently. The
+      specification of an exported output is its promise, runtime requirements
+      included. An output of any action that states requirements has the
+      specification of the promise of its name: an internal output states
+      none. *)
 
 val static : action list -> export list -> stage
 
@@ -60,18 +67,24 @@ type t = {
   (** Identity of the implementation of the backend's rules, [NAME VERSION].
       Graph summaries record it; action keys do not. Raise the version with
       any change to what the backend derives from a declaration: selected
-      sources and dependencies, exports, checks, actions or discovery. *)
+      sources and dependencies, exports with their runtime requirements,
+      checks, actions or discovery. *)
   schemas : Declaration.schema list;
   toolchain : string option;
   (** Fixed toolchain of the backend's rules. Absent exactly for actionless recipes. *)
   select : Declaration.t -> selection;
   exports : Declaration.t -> sources:(string * string list) list -> Artifact.spec list;
   (** Promise outputs from the declaration and resolved source paths. Output names
-      must be distinct leaf names, in bytewise order. *)
+      must be distinct leaf names, in bytewise order. Each specification states
+      its runtime requirements, an empty list included: the backend is their
+      only source, and derives them from the declaration and from this
+      implementation. The graph refuses a list that
+      {!Artifact.check_requirements} refuses against these same exports. *)
   forward : Declaration.t -> Artifact.spec -> bool;
   (** Select consumed artifacts that must accompany this target's outputs
-      into its consumers' actions. They keep their original producers;
-      they are not extra outputs of this target. *)
+      into its consumers' actions. They keep their original producers and
+      their specifications, runtime requirements included; they are not extra
+      outputs of this target. *)
   check : Declaration.t -> sources:(string * string list) list ->
     dependencies:dependency list -> (unit, string) result;
   (** Check selected sources and dependency artifacts before cache lookup or execution.

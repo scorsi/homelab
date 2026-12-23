@@ -22,6 +22,9 @@ type operation = {
   steps : step list;
   outputs : (Artifact.spec * output_source) list;
 }
+(** The runtime requirements of an output's specification are no part of the
+    closed operation: {!make} does not read them and {!encode} does not write
+    them. *)
 
 type t = private {
   toolchain : string;
@@ -41,6 +44,9 @@ val make :
   platform:string -> scratch_root:string -> environment:(string * string) list ->
   inputs:file list -> consumed:file list -> operation -> t
 
+(** The canonical bytes of [docs/formats.md], "Action". Two actions that differ
+    only in the runtime requirements of their outputs have the same bytes,
+    hence the same key. *)
 val encode : t -> string
 val key : string -> Action_key.t
 val specs : t -> Artifact.spec list
