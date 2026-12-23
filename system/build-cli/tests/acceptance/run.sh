@@ -1326,10 +1326,13 @@ case_write_paths() {
                 [ "$protected:$state:$relation" != trace:present:child ] || continue
                 name=$command-$writer-$protected-$state-$relation
                 write_path_setup "$name"
+                # The trace's containing directory is separate from scratch, even when
+                # the trace is the parent or has the same spelling as the protected path.
+                mkdir "$paths/protected"
                 case "$relation" in
-                    parent) peer_path=$paths/protected/$protected; real_writer=$paths/protected ;;
-                    child) peer_path=$paths/$protected; real_writer=$peer_path/format ;;
-                    *) peer_path=$paths/$protected; real_writer=$peer_path ;;
+                    parent) real_writer=$paths/protected/parent; peer_path=$real_writer/$protected ;;
+                    child) peer_path=$paths/protected/$protected; real_writer=$peer_path/format ;;
+                    *) peer_path=$paths/protected/$protected; real_writer=$peer_path ;;
                 esac
                 case "$protected:$state" in
                     store:present)
@@ -1348,13 +1351,17 @@ case_write_paths() {
                 esac
 
                 given_writer=$real_writer given_peer=$peer_path
+                case "$state:$relation" in
+                    absent:writer-alias|absent:protected-alias)
+                        ln -s protected "$paths/alias"
+                        alias_path=$paths/alias/$protected ;;
+                    present:writer-alias|present:protected-alias)
+                        ln -s "$peer_path" "$paths/alias"
+                        alias_path=$paths/alias ;;
+                esac
                 case "$relation" in
-                    writer-alias)
-                        ln -s . "$paths/alias"
-                        given_writer=$paths/alias/${real_writer#"$paths/"} ;;
-                    protected-alias)
-                        ln -s . "$paths/alias"
-                        given_peer=$paths/alias/${peer_path#"$paths/"} ;;
+                    writer-alias) given_writer=$alias_path ;;
+                    protected-alias) given_peer=$alias_path ;;
                 esac
                 case "$protected" in
                     store) store_path=$given_peer ;;
@@ -1463,24 +1470,6 @@ listing_build() { # TAG OUTPUT_NAME [STRACE ARGS...]
         --scratch "$trial/scratch" --trace "$trial/traces/$listing_output" --out "$trial/$listing_output" chain:other
 }
 
-listing_diagnostic() { # TAG DIRECTORY
-    case "$2" in
-        "$trial/scratch/action"|"$trial/scratch/action/"*)
-            set -- "$1" "error execution chain:other: read directory $2: Input/output error" ;;
-        "$c/ws"|"$c/ws/"*)
-            set -- "$1" "error watch-coverage-lost $2: Input/output error" "error graph $2: Input/output error" ;;
-        *)
-            # The other directories in this fixture are the configured external modules.
-            set -- "$1" "error watch-coverage-lost $2: Input/output error" ;;
-    esac
-    listing_error=$c/$1.err; shift
-    for expected_message do
-        printf '%s\n' "$expected_message" > "$listing_error.expected"
-        same "$listing_error" "$listing_error.expected" && return 0
-    done
-    return 1
-}
-
 case_directory_listing_errors() {
     case=directory-listing-errors
     if [ "$skip_directory_listing_errors" = yes ]; then
@@ -1511,15 +1500,29 @@ case_directory_listing_errors() {
 
     trial=$c/trial
     listing_setup
-    listing_build clean out "$tracer" -f -qq -y -e trace=getdents64 -o "$c/clean.getdents"
+    listing_build clean out "$tracer" -f -qq -y -s 4096 \
+        -e trace=getdents64,inotify_add_watch -o "$c/clean.getdents"
     check 'normal traced build succeeds' status clean 0
     if ! status clean 0; then return; fi
     check 'normal traced build restores the complete fixture output' same "$c/expected-output" "$trial/out/$output_file"
     mv "$trial" "$c/clean"
 
-    # Include the calls returning zero: a failure in place of EOF must still be reported.
-    sed -nE 's/^([0-9]+)[[:blank:]]+getdents64\([0-9]+<(.+)>,.* = [0-9]+$/\1 \2/p' \
-        "$c/clean.getdents" > "$c/listings"
+    # A listing directly after adding that directory's watch is part of watch setup;
+    # a later workspace listing is discovery. Include the call returning zero in each.
+    sed -nE '
+        s/^([0-9]+)[[:blank:]]+inotify_add_watch\([^,]+, "(.*)", .* = [0-9]+$/\1 watch \2/p
+        s/^([0-9]+)[[:blank:]]+getdents64\([0-9]+<(.+)>,.* = ([0-9]+)$/\1 \3 \2/p
+    ' "$c/clean.getdents" | awk '{
+        pid = $1
+        event = $2
+        sub(/^[^ ]+ [^ ]+ /, "")
+        if (event == "watch") {
+            watched = $0
+        } else {
+            print pid, ($0 == watched ? "watch-coverage-lost" : "graph"), $0
+            if (event == "0" || $0 != watched) watched = ""
+        }
+    }' > "$c/listings"
     calls=$(grep -c 'getdents64(' "$c/clean.getdents" || true)
     if [ "$calls" -eq 0 ] || [ "$calls" -ne "$(wc -l < "$c/listings")" ] ||
         [ "$(cut -d ' ' -f1 "$c/listings" | sort -u | wc -l)" -ne 1 ]; then
@@ -1528,9 +1531,8 @@ case_directory_listing_errors() {
     fi
     echo "$case: injecting EIO at each of $calls getdents64 calls"
     n=0
-    while IFS= read -r listing; do
+    while IFS=' ' read -r pid code directory; do
         n=$((n + 1))
-        directory=${listing#* }
         name=eio-$n
         listing_setup
         before=$(wc -l < "$launches")
@@ -1541,7 +1543,13 @@ case_directory_listing_errors() {
             "$(sed -nE 's/^[0-9]+[[:blank:]]+getdents64\([0-9]+<(.+)>,.* = -1 EIO .* \(INJECTED\)$/\1/p' "$c/$name.getdents")" \
             = "$directory"
         check "$name: exit status 1" status "$name" 1
-        check "$name: exact directory diagnostic" listing_diagnostic "$name" "$directory"
+        case "$directory" in
+            "$trial/scratch/action"|"$trial/scratch/action/"*)
+                expected="error execution chain:other: read directory $directory: Input/output error" ;;
+            *) expected="error $code $directory: Input/output error" ;;
+        esac
+        printf '%s\n' "$expected" > "$c/$name.expected"
+        check "$name: exact directory diagnostic" same "$c/$name.expected" "$c/$name.err"
         if grep -Eq '^(executed|hit|output) ' "$c/$name.out" ||
             { [ -f "$trial/traces/out" ] && grep -Eq '^result .* ok$' "$trial/traces/out"; }; then
             fail "$name: no successful action or output is reported"
