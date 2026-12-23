@@ -1,16 +1,15 @@
 (ns build
   {:project "build-cli" :product "build"}
-  (:require [build.core :refer [deftarget glob]]
-            [build.ocaml :refer [ocaml-binary]]))
+  (:require [build.core :refer [deftarget]]
+            [build.engine :refer [program-fields program-libraries]]
+            [build.ocaml :refer [ocaml-binary compile-flags src-modules]]))
 
 (deftarget hlab-build
   (ocaml-binary
-    {:output "hlab-build"
-     :distribution :relocatable
-     :srcs [(glob "src/*.ml") (glob "src/*.mli")]
-     :flags []
-     :links ["sexp-lang:library" "build-engine:library"
-             "build-rules-rust:library" "build-rules-ocaml:library" "build-rules-c:library"
-             "content-addressed-store:archive"]
-     :stdlib-libraries ["unix"]
-     :c-link-flags ["-lunwind" "-lutil" "-lrt" "-pthread" "-lm" "-ldl"]}))
+    (merge program-fields
+      {:output "hlab-build"
+       :distribution :relocatable
+       :srcs src-modules
+       :flags compile-flags
+       :links (conj (program-libraries "build-engine:library")
+                    "content-addressed-store:archive")})))
