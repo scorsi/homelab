@@ -40,8 +40,9 @@ in `RUN/build-engine/lib`.
 
 The [build product verifier](../build-cli/README.md#verification) runs the boundary target and
 prints its log. `build-engine:boundary` links the concrete
-backends and C ownership wrappers, then runs with a local compiler double and a fixture
-discovery report. That cached action needs no undeclared compiler. The verifier restores
+backends and C wrappers that count the engine's stores and store errors, then runs with a local
+compiler double and a fixture discovery report. The store's project tests its OCaml binding
+itself. That cached action needs no undeclared compiler. The verifier restores
 the very same executable and replays it with the real pinned Rust compiler and fresh
 `ocamlopt -depend` reports from the original and edited fixture. The shell replay only
 prepares those reports and invokes the executable; it does not compile a second copy.
