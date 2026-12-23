@@ -107,7 +107,7 @@ let sorted key xs =
 let output_name = Lexical.leaf
 
 (* What an action and an artifact report state of a specification: everything but its runtime
-   requirements. *)
+   requirements, which only the report has, on its own. *)
 let write_spec b (spec : Artifact.spec) =
   let open Write in
   sized b spec.name;
@@ -154,3 +154,27 @@ let entry_outputs ~digest key expected data =
   finish r;
   require (List.map (fun (n, _, _) -> n) outputs = expected) "wrong output names";
   outputs
+
+(* Each target has its label, the name and the platform of the toolchain that built it, if any,
+   and its exports in the order of their names. *)
+let artifact_report ~consumer targets =
+  let open Write in
+  let requirement b = function
+    | Artifact.Beside name -> u8 b 1; sized b name
+    | Capability {name; path} -> u8 b 2; sized b name; sized b path in
+  let artifact b artifact =
+    let spec = Artifact.spec artifact in
+    write_spec b spec;
+    bytes b (Cas_ref.wire (Artifact.reference artifact));
+    list b requirement spec.requirements in
+  let target b (label, producer, artifacts) =
+    sized b label;
+    (match producer with
+     | None -> u8 b 0
+     | Some (toolchain, platform) -> u8 b 1; sized b toolchain; sized b platform);
+    list b artifact artifacts in
+  let b = Buffer.create 4096 in
+  header b 7;
+  sized b consumer;
+  list b target targets;
+  Buffer.contents b

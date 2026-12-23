@@ -207,7 +207,18 @@ let order graph =
   in
   resolve_mounts graph (loop ready [] 0)
 
-let covered graph labels =
+(* The requested labels as dependencies of the consumer: the checks of an edge, with the project in
+   the place of the consuming target. *)
+let check_consumer graph name labels =
+  let consumer = match Map.find_opt name graph.projects with
+    | Some project -> project
+    | None -> fail "graph" "unknown consumer project %s" name in
+  List.iter (fun label ->
+      let owner, target = split_label label in
+      ignore (dependency graph.projects consumer ("consumer " ^ name) (Declaration.Qualified (owner, target))))
+    labels
+
+let covered ?consumer graph labels =
   let rec loop acc = function
     | [] -> acc
     | label :: rest when Set.mem label acc -> loop acc rest
@@ -217,6 +228,7 @@ let covered graph labels =
         | Some node -> loop (Set.add label acc) (List.rev_append node.deps rest)
   in
   let ordered = order graph in
+  Option.iter (fun consumer -> check_consumer graph consumer labels) consumer;
   let labels = loop Set.empty labels in
   List.filter (fun node -> Set.mem node.label labels) ordered
 

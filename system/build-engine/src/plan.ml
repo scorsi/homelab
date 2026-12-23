@@ -226,14 +226,14 @@ let write ?(reports = Map.empty) ?read_report:read ~check ~scratch_root cfg tool
       | label, id, Some (_, key) -> report "action %s %s %s" label id (Action_key.hex key)
       | label, id, None -> report "pending %s %s" label id) actions
 
-let with_inputs ?product registry backends (cfg : Config.config) root declarations labels use =
+let with_inputs ?product ?consumer registry backends (cfg : Config.config) root declarations labels use =
   Watch.with_coverage ~discover_manifests:(Option.is_none declarations) root (fun watch ->
       let texts = Workspace.texts () in
       let graph, labels, nodes =
         try
           let graph = Workspace.load_watched ~watch ~texts registry backends cfg root declarations in
           let labels = Graph.requested graph ~product labels in
-          let nodes = Graph.covered graph labels in
+          let nodes = Graph.covered ?consumer graph labels in
           List.iter (fun node ->
               List.iter (fun (input : Inputs.t) ->
                   watch.add_file input.full;

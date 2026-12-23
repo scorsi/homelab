@@ -7,10 +7,11 @@ let publish_source store ((input : Inputs.t), expected) =
   if not (Cas_ref.equal published expected) then
     fail "inputs-changed" "%s changed between hashing and publication" input.full
 
-let restore ~check store out labels results =
+(* The exports of the requested targets, sorted by label, all of them in the store. *)
+let published store labels results =
   let requested = List.sort_uniq String.compare labels |> List.map (fun label -> label, Map.find label results) in
-  (* A source export is published only when the store lacks it: restoring a
-     warm result must not republish an input. *)
+  (* A source export is published only when the store lacks it: a warm result
+     must not republish an input. *)
   List.iter (fun (_, exports) ->
       List.iter (fun ({artifact; source} : Plan.binding) ->
           let reference = Artifact.reference artifact in
@@ -18,6 +19,10 @@ let restore ~check store out labels results =
               if not (Action.store_call (fun () -> Store.contains store reference)) then
                 publish_source store (input, reference)) source) exports)
     requested;
+  requested
+
+let restore ~check store out labels results =
+  let requested = published store labels results in
   check ();
   Unix.mkdir out 0o700;
   List.iter (fun (label, exports) ->
@@ -130,19 +135,45 @@ let run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~remeasure ~fau
   List.iter visit nodes;
   if !failed then None else (check (); Some !results)
 
-let run ?product ~declarations ~labels ~faults ~store ~index ~scratch ~trace ~out registry backends cfg root =
+let report_artifacts ~check ~tools ~consumer store graph emit labels results =
+  let requested = published store labels results in
+  let targets = List.map (fun (label, exports) ->
+      let node : Graph.node = Map.find label graph.Graph.nodes in
+      let producer = Option.map (fun name ->
+          let tool : Toolchain.measured = Map.find name tools in
+          name, tool.target) node.backend.toolchain in
+      label, producer, List.map (fun (bound : Plan.binding) -> bound.artifact) exports) requested in
+  let bytes = Formats.artifact_report ~consumer targets in
+  check ();
+  new_file emit bytes
+
+(* Build the labels, then hand their results to [finish], which writes [output], the path given
+   with [option]. Returns the exit status. *)
+let build ?product ?consumer ~declarations ~labels ~faults ~store ~index ~scratch ~trace ~option ~output
+    registry backends cfg root finish =
   let external_path = Build_paths.build_path root in
   let store_dir = external_path store and index_dir = external_path index in
   let scratch_dir = Build_paths.resolve "usage" scratch in
-  let trace = external_path trace and out = external_path out in
-  let protected = ["--workspace", root; "--store", store_dir; "--index", index_dir; "--out", out] in
+  let trace = external_path trace and output = external_path output in
+  let protected = ["--workspace", root; "--store", store_dir; "--index", index_dir; option, output] in
   let check_paths code () = Build_paths.check_scratch code scratch_dir protected trace in
   check_paths "usage" ();
-  Build_paths.must_be_new out;
+  Build_paths.must_be_new output;
   Scratch.with_directory ~check_paths:(check_paths "execution") scratch_dir (fun scratch ->
-      Plan.with_inputs ?product registry backends cfg root declarations labels (fun ~check ~remeasure ~labels tools _ nodes ->
+      Plan.with_inputs ?product ?consumer registry backends cfg root declarations labels
+        (fun ~check ~remeasure ~labels tools graph nodes ->
           Action.store_call (fun () -> Store.with_store store_dir (fun store ->
               let index = Index.open_index index_dir in
               match run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~remeasure ~faults nodes with
               | None -> 1
-              | Some results -> restore ~check store out labels results; 0))))
+              | Some results -> finish ~check ~tools store graph output labels results; 0))))
+
+let run ?product ~declarations ~labels ~faults ~store ~index ~scratch ~trace ~out registry backends cfg root =
+  build ?product ~declarations ~labels ~faults ~store ~index ~scratch ~trace ~option:"--out" ~output:out
+    registry backends cfg root (fun ~check ~tools:_ store _ -> restore ~check store)
+
+let artifacts ~consumer ~labels ~store ~index ~scratch ~trace ~emit registry backends cfg root =
+  if Build_paths.resolve "usage" emit = Build_paths.resolve "usage" trace then
+    fail "usage" "--emit %s is the file of --trace" emit;
+  build ~consumer ~declarations:None ~labels ~faults:[] ~store ~index ~scratch ~trace ~option:"--emit" ~output:emit
+    registry backends cfg root (report_artifacts ~consumer)
