@@ -121,6 +121,9 @@ let indexes () =
     "build project attribute", "(ns build {:project :kit :product \"kit\"})", ": attribute :project must be a name";
     "build product attribute", "(ns build {:project \"kit\" :product \"Kit\"})", ": attribute :product must be a name";
     "build reader refusal", "(", ":1:1: unexpected end of input: unclosed ( opened here";
+    "build reader validates UTF-8 beyond the first form",
+      "(ns build {:project \"kit\" :product \"kit\"})\n;\255",
+      ":2:2: the source is not valid UTF-8";
   ];
   test "workspace root must be a directory" (fun () ->
     fixture (fun _ _ kit ->
@@ -193,6 +196,8 @@ let evaluations () =
         "unknown attribute :export of a package file", Some (1,13);
       "package later reader refusal", "(ns package)\n(", "evaluation-syntax",
         "unexpected end of input: unclosed ( opened here", Some (2,1);
+      "package first-form reader refusal", "(\255", "evaluation-syntax",
+        "the source is not valid UTF-8", Some (1,2);
       "package analysis refusal", "(ns package)\nmissing\n", "evaluation-analysis", "unresolved symbol: missing", Some (2,1);
       "unmarked non-declaration", with_native ^ "(def other (n/package \"other\" " ^ empty_fields ^ "))",
         "evaluation-invalid", "a package file declares at least one package", None;
@@ -282,6 +287,9 @@ let resolver () =
       (fun _ -> "namespace kit.tool cannot be found: modules/tool.sexp is in projects earlier and kit of product kit");
     "unknown native interface in a load", "build.native", none,
       (fun _ -> "namespace build.native cannot be found: no project of product build");
+    "module must declare its resolved name", "kit.tool",
+      (fun _ kit -> module_file kit "tool.sexp" "(ns kit.other {:export :public})\n"),
+      (fun _ -> "the source resolved for kit.tool declares namespace kit.other");
   ];
   let help layer exports root _ =
     let helper = project root layer "helper" in
