@@ -355,9 +355,10 @@ let tree_boundary work =
       assert (payload = "\xff\000");
       let empty = ok 0 (put_node [] "") in
       assert (ok 2 (read_node empty) = ([], ""));
-      let name = "a\"b\\\n" in
+      let name = "a\"b\\\n\xff" in
       let sub = ok 0 (put_tree [name, Store.Executable blob]) in
-      let root = ok 0 (put_tree ["link", Store.Symlink "no-target"; "lib", Store.Directory sub]) in
+      let root = ok 0 (put_tree ["link", Store.Symlink "no-target"; "lib", Store.Directory sub;
+                                 "regular", Store.File blob]) in
       let refs = [Tree root; Blob blob; Node node; Blob blob] in
       let parent = ok 0 (put_node refs "\xff\000opaque") in
       let read_refs, payload = ok 2 (read_node parent) in
@@ -365,13 +366,28 @@ let tree_boundary work =
       assert (payload = "\xff\000opaque");
       assert (List.equal any_equal (ok 1 (closure (Node parent))) [Node parent; Tree root; Blob blob; Node node; Tree sub]);
 
-      let dest = target "materialized" in
-      ok 0 (materialize root dest);
-      let file = dest / "lib" / name in
-      assert (read file = "\000");
-      assert ((Unix.stat file).st_perm = 0o755);
-      assert (Unix.readlink (dest / "link") = "no-target");
-      error "materialize_tree at existing destination" Store.err_exists (materialize root dest);
+      List.iter (fun (writable, mode, execute) ->
+          let dest = target (if writable then "writable" else "read-only") in
+          ok 0 (fun () -> Store.materialize_tree store root dest ~writable);
+          let directory = dest / "lib" in
+          let regular = dest / "regular" and executable = directory / name in
+          let root_stat = Unix.lstat dest and dir_stat = Unix.lstat directory in
+          let regular_stat = Unix.lstat regular and exec_stat = Unix.lstat executable in
+          (* Restore write permission for the runner's cleanup, even if a mode
+             assertion below detects a mismatch. *)
+          Unix.chmod dest 0o700;
+          Unix.chmod directory 0o700;
+          assert (root_stat.st_kind = Unix.S_DIR && root_stat.st_perm = execute);
+          assert (dir_stat.st_kind = Unix.S_DIR && dir_stat.st_perm = execute);
+          assert (regular_stat.st_kind = Unix.S_REG && regular_stat.st_perm = mode);
+          assert (exec_stat.st_kind = Unix.S_REG && exec_stat.st_perm = execute);
+          assert (read regular = "\000");
+          assert (read executable = "\000");
+          let link = dest / "link" in
+          assert ((Unix.lstat link).st_kind = Unix.S_LNK);
+          assert (Unix.readlink link = "no-target");
+          error "materialize_tree at existing destination" Store.err_exists (materialize root dest))
+        [false, 0o444, 0o555; true, 0o644, 0o755];
 
       (* Safe OCaml callers cannot build malformed references. After a successful
          ABI call the wrapper can still substitute a malformed wire value while
@@ -382,7 +398,7 @@ let tree_boundary work =
       error ~errors:0 ~buffers:1 "closure decoding malformed result" Store.err_invalid (closure (Node parent));
 
       let blob_path = object_path "blob" zero_digest in
-      let nested = zero ^ {| at "lib/a\"b\\\x0a"|} in
+      let nested = zero ^ {| at "lib/a\"b\\\x0a\xff"|} in
       Unix.unlink blob_path;
       let dest = target "missing-child" in
       missing "materialize missing child" nested (materialize root dest);
