@@ -39,8 +39,9 @@ hlab-build store-create --store DIR --layout-version VERSION --algorithm ALGORIT
 - `--declarations`: a [declaration bundle](../../build-engine/docs/formats.md#declaration-bundle) used instead of
   discovering and evaluating `build.sexp` files (core-only runs). Inputs still come from the workspace.
   Such a run reads no build file, neither the language library nor a namespace project. `build`
-  and `plan` cover the bundle as they cover a build file: one that changes during the command is
-  `inputs-changed`.
+  measures the bundle again when it validates an action: one that was written, replaced, removed
+  or moved since it was read is `inputs-changed`
+  ([declaration bundle](../../build-engine/docs/build-files.md#provenance-watch-coverage-and-effects)).
 - A CLI `LABEL` is `PROJECT:TARGET`. Export and visibility rules concern dependency references,
   not explicit CLI requests. The build covers the requested
   targets and, transitively, the targets they link.

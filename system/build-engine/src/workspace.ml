@@ -26,15 +26,11 @@ let evaluate ?before_external ?after_read ?(before_read = ignore) ?(before_look 
   | Ok (declarations, _) -> declarations
   | Error (failure, _) -> raise (Build_host.Failed failure)
 
-(* The hooks are called with the file that the path leads to, once its links are followed, before
-   it is read and with the bytes read. *)
-let read_bundle ?(before_read = ignore) ?(after_read = fun _ _ -> ()) registry file =
-  let bytes = Discovery.graph_io (fun () ->
-      let resolved = Unix.realpath file in
-      before_read resolved;
-      let bytes = read resolved in
-      after_read resolved bytes;
-      bytes) in
+(* [after_read] is given the path as it was given and the bytes read through it, which are the
+   bytes decoded. *)
+let read_bundle ?(after_read = fun _ _ -> ()) registry file =
+  let bytes = Discovery.graph_io (fun () -> read file) in
+  after_read file bytes;
   match Declaration.decode_bundle registry bytes with
   | Ok declarations -> declarations
   | Error error -> fail "graph" "%s: %s" file error.message
@@ -68,10 +64,10 @@ let cover_external (watch : Watch.watch) directory =
       | _ | exception Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) -> ())
 
 (* The files whose bytes decided the graph and the toolchains of a command: build files and
-   modules, or the declaration bundle, and the catalog. A watch covers them, but a write through
-   a mapping that exists already need not make an event: [record] keeps the reference of the
-   bytes that were read, and [remeasure] fails with [inputs-changed] for the first file, in the
-   order of reading, that no longer has them. *)
+   modules, or the declaration bundle, and the catalog. A watch covers them, the bundle
+   excepted, but a write through a mapping that exists already need not make an event: [record]
+   keeps the reference of the bytes that were read, and [remeasure] fails with [inputs-changed]
+   for the first path, in the order of reading, that no longer leads to a file that has them. *)
 type texts = { record : string -> string -> unit; remeasure : unit -> unit }
 
 let texts () =
@@ -96,10 +92,12 @@ let load_watched ~(watch : Watch.watch) ~(texts : texts) registry backends cfg r
      passes, so interpret just the package paths before snapshotting inputs. *)
   match declarations with
   | Some file ->
-      (* The bundle is what the build files are without it: covered before it is read, and
-         measured again with the bytes that were decoded. *)
+      (* The bundle is read once, and its path is measured again with the bytes that were
+         decoded. No watch is set on the file: its replacement, its removal and a write to it are
+         all one change of the bundle, which the measurement reports as such, where the loss of
+         a watch on a file that is replaced would be reported as a loss of coverage. *)
       let tree = Discovery.scan ~discover_manifests:false root in
-      let declarations = read_bundle ~before_read:watch.add_file ~after_read:texts.record registry file in
+      let declarations = read_bundle ~after_read:texts.record registry file in
       Graph.resolve backends root tree declarations
   | None ->
       ignore (limits cfg);

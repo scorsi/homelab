@@ -743,10 +743,21 @@ error evaluation-runtime /w/system/build-rules-rust/modules/rust.sexp:14:5: firs
   measured once for each validation, whatever the number of targets they declared. `plan`
   publishes nothing and measures nothing again.
 - **Declaration bundle**: with `--declarations`, the bundle takes the place of the build files
-  and of the modules in both: `build` and `plan` cover the file that the path leads to, once its
-  links are followed, before they read it, and `build` measures it again at each validation
-  against the bytes that it decoded. A bundle that changes during the build is
-  `inputs-changed`.
+  and of the modules in the second measurement. `build` reads the bundle once, through the path
+  that it was given, and measures that path again at each validation against the bytes that it
+  decoded. A bundle that changes during the build is `inputs-changed`,
+  `PATH changed after it was read`, with the path as it was given, whatever the change: the
+  file is written in place or through a mapping, another file is renamed over it, it is
+  removed or moved, or a link of the path is redirected. In each case the path no longer leads
+  to the bytes that were decoded.
+  - No watch is set on the bundle: the watch of a file that is replaced is lost, which would be
+    reported as `watch-coverage-lost` and not as the change that it is. The second measurement
+    alone decides, when an action is validated; a build that validates no action publishes
+    nothing.
+  - A bundle that lies in the workspace is also covered by the watch of the workspace, as every
+    file there is: a change of it that the watch sees is reported first, as
+    `ROOT changed during the build`, which is `inputs-changed` too.
+  - `plan` reads the bundle once and does not look at it again.
 - **Keys**: the bytes of a build file or module never enter an action key as what was
   evaluated. A build file or a module is an input of an action only when a target selects it as
   a source, as any other file of its package: its bytes are then hashed as a source is. Reuse
