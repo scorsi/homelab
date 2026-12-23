@@ -121,6 +121,85 @@ let with_app f handle tree bytes =
   let f = with_packages f handle [package_0, app] in
   {f with app; tree}
 
+let tree_bound = "the tree holds more than 1048576 entries"
+
+let repeated_entries prefix count entry =
+  List.init count (fun i -> Printf.sprintf "%s%04d" prefix i, entry)
+
+let full_branches f store prefix count =
+  let branch = Store.put_tree store (repeated_entries "f" 1023 (Store.File f.data)) in
+  repeated_entries prefix count (Store.Directory branch)
+
+let read_packages f store =
+  match Installation.read store f.candidate with
+  | Ok (_, packages) -> packages
+  | Error error -> failwith (error.code ^ " " ^ error.message)
+
+let read_refuses f store message =
+  match Installation.read store f.candidate with
+  | Error error -> text "node" error.code; text (node_text f.app ^ ": " ^ message) error.message
+  | Ok _ -> failwith ("accepted: expected " ^ message)
+
+let tree_entry_bounds () =
+  test "bin/hlab-one is accepted and only the file is returned by the walk" (fun () ->
+    sample (fun f store ->
+      (* formats.md counts two entries: bin and bin/hlab-one, but no root.
+         The read interface returns only files; acceptance at the bound below
+         tests the count itself. *)
+      let bin = Store.put_tree store ["hlab-one", Store.Executable f.data] in
+      let tree = Store.put_tree store ["bin", Store.Directory bin] in
+      let f = with_app f store tree (package ~commands:["bin/hlab-one"] []) in
+      match read_packages f store with
+      | [{Installation.files; _}] ->
+          check "the only file is bin/hlab-one"
+            (files = [{Installation.path="bin/hlab-one"; executable=true; blob=f.data}])
+      | _ -> failwith "expected the one requested package"));
+  test "the walk accepts exactly 1048576 entries without counting the root" (fun () ->
+    sample (fun f store ->
+      (* 1024 directories, with 1023 files at each path to the shared tree. *)
+      let tree = Store.put_tree store (full_branches f store "d" 1024) in
+      let f = with_app f store tree (package []) in
+      without_writes f (fun () ->
+        match read_packages f store with
+        | [{Installation.files; _}] ->
+            check "files under every shared directory were walked" (List.length files = 1_047_552)
+        | _ -> failwith "expected the one requested package")));
+  test "the walk refuses one extra file, counting the directories as well" (fun () ->
+    sample (fun f store ->
+      let entries = full_branches f store "d" 1024 in
+      let tree = Store.put_tree store (("z-extra", Store.File f.data) :: entries) in
+      let f = with_app f store tree (package []) in
+      without_writes f (fun () -> read_refuses f store tree_bound)));
+  test "two nearly full packages in one candidate each have their own entry count" (fun () ->
+    sample (fun f store ->
+      let partial = Store.put_tree store (repeated_entries "f" 1022 (Store.File f.data)) in
+      let make name prefix =
+        (* 1023 full directories and one with one fewer file: 1048575 entries. *)
+        let entries = full_branches f store prefix 1023 in
+        let tree = Store.put_tree store ((prefix ^ "-partial", Store.Directory partial) :: entries) in
+        name, Store.put_node store ~refs:[tree_ref tree] ~payload:(package ~name [])
+      in
+      let packages = [make package_0 "a"; make "kit:other" "b"] in
+      let f = with_packages f store packages in
+      without_writes f (fun () ->
+        let walked = List.map (fun (p : Installation.package) ->
+          p.payload.name, List.length p.files) (read_packages f store) in
+        check "both noncolliding packages were walked" (walked = [package_0, 1_047_551; "kit:other", 1_047_551]))));
+  test "a symlink before the entry bound is reached is refused first" (fun () ->
+    sample (fun f store ->
+      let entries = full_branches f store "d" 1024 in
+      let tree = Store.put_tree store (("a-link", Store.Symlink "target") :: entries) in
+      let f = with_app f store tree (package []) in
+      node_failure store f (node_text f.app ^ ": the tree holds the symbolic link a-link")));
+  test "install refuses the 1048577th entry before looking at it or writing" (fun () ->
+    sample (fun f store ->
+      let entries = full_branches f store "d" 1024 in
+      (* The last entry would guard against materialization even if the bound
+         were accidentally removed. Its own fault must lose to the count. *)
+      let tree = Store.put_tree store (("z-link", Store.Symlink "target") :: entries) in
+      let f = with_app f store tree (package []) in
+      without_writes f (fun () -> failure f "node" (node_text f.app ^ ": " ^ tree_bound))))
+
 let rec import store path =
   let entries = Sys.readdir path |> Array.to_list |> List.map (fun name ->
     let item = path / name in
@@ -608,4 +687,5 @@ let () =
     "empty directory in the root to be", 5, "the directory bin/empty is empty";
   ];
   test "a 3072-file package prepares and installs the exact tree" large_package;
+  tree_entry_bounds ();
   finish ()

@@ -23,6 +23,14 @@ let companion = output "runtime"
 let launcher = output "hlab-app" ~executable:true ~requirements:[N.Beside "runtime"]
 let capability = [N.Capability {name="x"; path="/x"}]
 
+let spread_layout ~requirements =
+  let directory i = Printf.sprintf "part-%04d" i in
+  let build = List.init 1024 (fun i -> placement "app" ~directory:(directory i)) in
+  let files = List.init 1023 (fun i ->
+    let requirements = if i < 5 then requirements else [] in
+    output ~requirements (Printf.sprintf "%04d" i)) in
+  build, target "kit:app" files, directory 0
+
 let checks () =
   let long_path = String.concat "/" (List.init 16 (fun _ -> String.make 255 'a')) in
   let placement_with_bad_selection = package [placement "app" ~outputs:["absent"] ~directory:long_path] in
@@ -116,15 +124,28 @@ let checks () =
     match planned with
     | [{ P.node; _ }] -> check "encoded payload size" (String.length (ok (N.encode_package node)) = 65_536)
     | _ -> failwith "expected the one requested package");
-  test "directory bound counts files and directories and precedes payload size" (fun () ->
+  test "check 5.1 counts files and directories and precedes both 5.2 and 5.3" (fun () ->
     let files = List.init 1_048_576 (fun i ->
       let requirements = if i < 4096 then capability else [] in
       output ~requirements (Printf.sprintf "%07d" i)) in
-    (* The files alone fit the directory; the child directory is the extra entry. The first
-       4,096 artifacts already exceed the payload bound, which must not be reported first. *)
+     (* The files alone fit the directory; the child directory is the extra entry.
+        Both the whole tree and the payload are over their own bounds too. *)
     let build = [placement "app" ~directory:"data"; placement "child" ~directory:"data/child"] in
-    refuses "kit:app: directory data holds 1048577 entries, more than 1048576"
-      (plan [package build] [target "kit:app" files; target "kit:child" [companion]]));
+     refuses "kit:app: directory data holds 1048577 entries, more than 1048576"
+       (plan [package build] [target "kit:app" files; target "kit:child" [companion]]));
+  test "check 5.2 accepts exactly 1048576 tree entries" (fun () ->
+    let build, report, _ = spread_layout ~requirements:[] in
+    (* 1024 directories + 1024 * 1023 files; no entry for the root. *)
+    match ok (plan [package build] [report]) with
+    | [{ P.files; _ }] -> check "all files were placed" (List.length files = 1_047_552)
+    | _ -> failwith "expected the one requested package");
+  test "check 5.2 refuses one extra file before check 5.3 refuses the payload" (fun () ->
+    let build, report, first_directory = spread_layout ~requirements:capability in
+    (* No directory exceeds the directory bound. Five outputs per directory carry a
+       capability, so just the paths of those artifacts use 5 * 1024 * 14 bytes. *)
+    let build = placement "extra" ~directory:first_directory :: build in
+    refuses "kit:app: the tree holds more than 1048576 entries"
+      (plan [package build] [report; target "kit:extra" [companion]]));
   test "collisions use first file path, even with identical bytes and reversed package order" (fun () ->
     let packages = [package ~name:"z" [placement "app"]; package ~name:"a" [placement "app"]] in
     refuses "packages kit:a and kit:z both provide a"
