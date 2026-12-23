@@ -403,11 +403,14 @@ describes. They are modules over `build.native`, read from source.
 |---|---|---|
 | `build.core` | `system/build-engine/modules/core.sexp` | `deftarget` (macro), `glob` |
 | `build.files` | `system/build-engine/modules/files.sexp` | `files` |
+| `build.engine` | `system/build-engine/modules/engine.sexp` | `toolchain-libraries`, `program-fields`, `program-libraries` |
 | `build.rust` | `system/build-rules-rust/modules/rust.sexp` | `rust-library`, `rust-staticlib`, `rust-binary`, `rust-test`; `optimized-fields`, `test-fields`, `archive-link-flags` |
 | `build.ocaml` | `system/build-rules-ocaml/modules/ocaml.sexp` | `ocaml-library`, `ocaml-binary`, `ocaml-test`; `compile-flags`, `src-modules`, `library-fields`, `pure-library-fields`, `test-fields` |
 | `build.c` | `system/build-rules-c/modules/c.sexp` | `c-test`; `strict-flags` |
 
-- Each states `{:export :public}` and requires `build.native` only.
+- `build.engine` holds what the projects of the product `build` share to link the engine: it states
+  `{:export :product}` and requires `build.rust`. Each of the others states `{:export :public}` and
+  requires `build.native` only.
 - `glob` and each rule function are the native of the same name, bound by a `def` whose metadata
   gives `:doc` and `:arglists`: a call is a call of the native, and its errors are located at the
   call in the build file.
@@ -434,6 +437,9 @@ The shared values, whose texts are in the modules:
 | `build.ocaml/library-fields` | `:srcs` `:flags` | `ocaml-library` |
 | `build.ocaml/pure-library-fields` | those of `library-fields`, and `:c-stubs` `:c-flags` `:stdlib-libraries` | an `ocaml-library` with no stubs and no toolchain library but `stdlib` |
 | `build.ocaml/test-fields` | `:flags` `:c-stubs` `:c-flags` `:wrap-symbols` | an `ocaml-test` with no stubs and no wrapped function |
+| `build.engine/toolchain-libraries` | a value of `:stdlib-libraries` | the engine and what contains it |
+| `build.engine/program-fields` | `:stdlib-libraries` `:c-link-flags` | an executable or a test that contains the engine |
+| `(build.engine/program-libraries ENGINE)` | the first items of `:links`, `ENGINE` being the target value or the label of the engine | the same |
 
 A build file requires what it uses:
 

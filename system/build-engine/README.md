@@ -9,7 +9,8 @@ content in the [content-addressed store](../../foundation/content-addressed-stor
 The engine resolves the declarations of the [build files](docs/build-files.md), checks exports on
 resolved edges and takes the action platform from the rule's toolchain catalog entry.
 [`modules/`](modules/) holds the engine's part of the build vocabulary, the namespaces
-`build.core` and `build.files`.
+`build.core` and `build.files`, and `build.engine`, what the programs of the product that contain
+the engine link.
 
 - [`docs/build-files.md`](docs/build-files.md): build files, the build host, the build vocabulary
   and how the engine resolves declarations.
