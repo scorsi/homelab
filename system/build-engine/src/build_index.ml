@@ -102,7 +102,8 @@ let identity budget ~source bytes =
       project, name product_key
   | Some (at, _) -> invalid at "%s" expected
 
-let first_form limits source =
+(* [written] is the path as a refusal of the system names it. *)
+let first_form ~written limits source =
   let refuse code location message =
     raise (Refused {code; build_file = Some source; location; message}) in
   let limit kind = refuse ("evaluation-" ^ kind ^ "-limit") None
@@ -112,7 +113,7 @@ let first_form limits source =
         ~memory_bytes:limits.memory_bytes ~max_depth:limits.max_depth in
     match read_file limits source with
     | Error Too_long -> limit "memory"
-    | Error (System message) -> graph "%s: %s" source message
+    | Error (System message) -> graph "%s: %s" written message
     | Ok bytes ->
         Sexp_budget.check budget;
         let identity = identity budget ~source bytes in
@@ -160,7 +161,10 @@ type indexed = {
 let read ~before_read limits kind ~where directory =
   let file = directory / Discovery.manifest_name in
   before_read file;
-  let (stated_name, stated_product), bytes = first_form limits file in
+  let written = match kind with
+    | Workspace -> file
+    | External -> where / Discovery.manifest_name in
+  let (stated_name, stated_product), bytes = first_form ~written limits file in
   {stated_name; stated_product; kind; where; directory; file; bytes}
 
 (* The name of a file of a project in the language. It says nothing of where the project lies:
@@ -180,17 +184,20 @@ let file index source =
     Some (project.directory / String.sub source (j + 1) (String.length source - j - 1))
   else None
 
-(* The directory itself may be reached through a link, as the workspace may. *)
-let check_external directory =
-  (match Unix.stat directory with
-   | {st_kind = Unix.S_DIR; _} -> ()
-   | _ -> system directory Unix.ENOTDIR
-   | exception Unix.Unix_error (code, _, _) -> system directory code);
-  let file = directory / Discovery.manifest_name in
-  match Unix.lstat file with
+(* The directory itself may be reached through a link, as the workspace may: [directory] is where
+   the path [where] of the configuration leads, and a refusal names the path as it was written. *)
+let check_external_directory ~where directory =
+  match Unix.lstat directory with
+  | {st_kind = Unix.S_DIR; _} -> ()
+  | _ -> system where Unix.ENOTDIR
+  | exception Unix.Unix_error (code, _, _) -> system where code
+
+let check_external_file ~where directory =
+  let written = where / Discovery.manifest_name in
+  match Unix.lstat (directory / Discovery.manifest_name) with
   | {st_kind = Unix.S_REG; _} -> ()
-  | _ -> graph "%s: build file is not a regular file" file
-  | exception Unix.Unix_error (code, _, _) -> system file code
+  | _ -> graph "%s: build file is not a regular file" written
+  | exception Unix.Unix_error (code, _, _) -> system written code
 
 let place {stated_name = name; stated_product = product; kind; where; directory; file; bytes} =
   let layer = match kind with
@@ -198,9 +205,10 @@ let place {stated_name = name; stated_product = product; kind; where; directory;
         (match components where with
          | [layer; dir] when dir = name -> Graph.layer layer
          | _ -> None)
+    (* The directory that the configuration names, not the one it resolves to. *)
     | External ->
-        if Filename.basename directory = name then
-          Graph.layer (Filename.basename (Filename.dirname directory))
+        if Filename.basename where = name then
+          Graph.layer (Filename.basename (Filename.dirname where))
         else None in
   match layer with
   | Some layer ->
@@ -251,7 +259,7 @@ let within root directory =
     Some (String.sub directory (String.length root + 1) (String.length directory - String.length root - 1))
   else None
 
-let create ~before_read ~limits ~root ~packages ~language_library ~namespace_projects =
+let create ~before_external ~before_read ~limits ~root ~packages ~language_library ~namespace_projects =
   let workspace package = read ~before_read limits Workspace ~where:package (path root package) in
   let resolved_root = lazy (resolved root) in
   let packages = List.map workspace (List.sort String.compare packages) in
@@ -270,8 +278,13 @@ let create ~before_read ~limits ~root ~packages ~language_library ~namespace_pro
           | None -> graph "%s: external project inside the workspace" directory)
      | None -> ());
     (match List.assoc_opt real seen with Some first -> twice first directory | None -> ());
-    check_external directory;
-    (real, read ~before_read limits External ~where:directory directory) :: seen in
+    (* The directory was resolved once: it is covered, then looked at and read, under that one
+       path. Following the links of the configured path again could lead to another directory,
+       which nothing covers. *)
+    check_external_directory ~where:directory real;
+    before_external real;
+    check_external_file ~where:directory real;
+    (real, read ~before_read limits External ~where:directory real) :: seen in
   let externals = if absolute language_library then [language_library] else [] in
   let externals =
     List.rev_map snd (List.fold_left external_ [] (externals @ namespace_projects)) in

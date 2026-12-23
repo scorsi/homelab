@@ -78,8 +78,9 @@ exception Failed of diagnostic
     - [candidates] is {!Build_resolver.candidates}: for each namespace looked for, the file
       that would hold it in every project of its product, and its directories.
 
-    The external projects are those that the caller named: it covers their [build.sexp] and
-    their [modules] tree itself. *)
+    An external project is covered through [before_external], which {!evaluate} calls with its
+    directory before anything of it is looked at: the paths of its sources and of its
+    candidates are under that directory. *)
 type provenance = {
   sources : (string * string list) list;
   candidates : Build_resolver.candidate list;
@@ -89,8 +90,8 @@ type provenance = {
     paths. *)
 type declarations = (string * Declaration.project) list
 
-(** [evaluate ~before_read ~before_look registry ~limits ~root ~packages ~language_library
-    ~namespace_projects] indexes the projects, then evaluates each build file of the workspace
+(** [evaluate ?before_external ~before_read ~before_look registry ~limits ~root ~packages
+    ~language_library ~namespace_projects] indexes the projects, then evaluates each build file of the workspace
     and collects its targets. The first refusal, error or limit ends everything: the result is
     then the diagnostic, and no declaration.
 
@@ -106,6 +107,10 @@ type declarations = (string * Declaration.project) list
       before it is opened. [before_look] is called with the path of each directory and of each
       module file before the resolver looks at it; a module is read after it was looked at.
       What they raise passes through.
+    - [before_external], which does nothing by default, is called with the directory of each
+      external project, as {!Build_index.create} resolved it, before anything of the project is
+      looked at: its build file, its modules and its candidates are then looked for and read
+      under that directory only.
 
     Each build file has one evaluation: a budget of its own on the monotonic clock, the root
     namespace [hlab-build], the kernel and [build.native] as the only interfaces, and a load of
@@ -114,6 +119,7 @@ type declarations = (string * Declaration.project) list
     A defect of a native and an error of the system that is not a refusal of the reference
     pass through as the exceptions they are. *)
 val evaluate :
+  ?before_external:(string -> unit) ->
   before_read:(string -> unit) ->
   before_look:(string -> unit) ->
   Declaration.registry ->

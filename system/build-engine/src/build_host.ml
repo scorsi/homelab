@@ -283,10 +283,11 @@ let evaluate_file native modules path (limits : Build_index.limits) (project : B
     with B.Exhausted kind -> Error (limit build_file kind) in
   result, !sources
 
-let evaluate ~before_read ~before_look registry ~limits ~root ~packages ~language_library
-    ~namespace_projects =
+let evaluate ?(before_external = ignore) ~before_read ~before_look registry ~limits ~root ~packages
+    ~language_library ~namespace_projects =
   if not (Common.absolute root) then invalid_arg "Build_host.evaluate: the workspace root is relative";
-  match Build_index.create ~before_read ~limits ~root ~packages ~language_library ~namespace_projects with
+  match Build_index.create ~before_external ~before_read ~limits ~root ~packages ~language_library
+          ~namespace_projects with
   | exception Build_index.Refused refusal -> Error (of_index refusal, {sources = []; candidates = []})
   | index ->
       let native = Build_native.interface registry in

@@ -20,8 +20,11 @@ type project = private {
   where : string;
       (** the package path of a workspace project, the directory of an external
           one as the configuration writes it *)
-  directory : string;  (** absolute when the workspace root is *)
-  file : string;  (** the path of the build file *)
+  directory : string;
+      (** absolute when the workspace root is; for an external project, the
+          directory that [where] resolved to when the index read it, under
+          which everything of the project is looked at and read *)
+  file : string;  (** the path of the build file, under [directory] *)
   source : string;
       (** the name of the build file in the language, [LAYER/NAME/build.sexp]: see {!source} *)
   bytes : string;  (** the whole build file *)
@@ -46,8 +49,9 @@ val describe : refusal -> string
 
 type t
 
-(** [create ~before_read ~limits ~root ~packages ~language_library
-    ~namespace_projects] reads the build files and checks the index.
+(** [create ~before_external ~before_read ~limits ~root ~packages
+    ~language_library ~namespace_projects] reads the build files and checks
+    the index.
 
     - [root] is the absolute path of the workspace and [packages] its package
       paths, as {!Discovery} gives them, in any order.
@@ -57,17 +61,24 @@ type t
     - [before_read] is called with the path of each build file before it is
       opened, so that a watch covers the bytes read. What it raises passes
       through.
+    - [before_external] is called with the resolved directory of each external
+      project before anything of it is looked at, so that a watch covers the
+      directory that is read: the index resolves an external directory once
+      and uses no other path to it afterwards. What it raises passes through.
 
     The build files are read in index order: the packages in bytewise order,
     the external language library, the namespace projects in order. An external
     directory is resolved first ([Unix.realpath], as [root] is): one that lies
     inside the workspace without being one of [packages] is refused, and one
     whose build file was already read, as a package or as an external project,
-    is a duplicate project before the file is opened again. The first
+    is a duplicate project before the file is opened again. The layer and the
+    name of an external project are those of the directory as the
+    configuration writes it; a refusal of the index names that path. The first
     that cannot be read, or whose first form is refused, ends the reading; the
     other [graph] refusals come after, in the order of the reference.
     Raises {!Refused}. *)
 val create :
+  before_external:(string -> unit) ->
   before_read:(string -> unit) ->
   limits:limits ->
   root:string ->

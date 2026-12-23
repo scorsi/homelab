@@ -98,6 +98,13 @@ name, product, layer and directory. Three kinds of projects enter it:
   `modules/`. Its build file is never evaluated, none of its targets exists in the graph and no
   label may name it. The directory itself may be reached through symbolic links; its
   `build.sexp` may not be one, and is opened without following a link.
+- The engine resolves the path of an external project once, when it indexes the project, and
+  looks at and reads everything of the project under the resolved directory only: its
+  `build.sexp`, its `modules/` and the candidates of the resolver. A link that is redirected
+  afterwards changes nothing of what the command reads. A diagnostic names a file of an external
+  project under the resolved directory; the refusals of the index below name the directory as
+  the configuration writes it, and it is that written path which is named after the project and
+  its layer.
 - Whether an external project lies outside the workspace is decided on resolved paths: the
   workspace root and the directory, each with its symbolic links followed, so that a link
   outside the workspace that leads into it is a directory of the workspace. Such a directory is
@@ -118,8 +125,10 @@ Refusals, all `graph` errors. The last three are found while the first forms are
 order, and end the reading as a refused first form does, and so is a directory named twice.
 For one external directory the checks are, in order: it is resolved; it is not a package of the
 workspace, which is a duplicate project; it lies outside the workspace; it is not an external
-directory already read, which is a duplicate project; its `build.sexp` is a regular file; the
-file is read. A directory that cannot be resolved is a directory that cannot be read.
+directory already read, which is a duplicate project; it is a directory; `build` and `plan`
+[cover](#provenance-watch-coverage-and-effects) it; its `build.sexp` is a regular file; the
+file is read. A directory that cannot be resolved, or that is not one, is a directory that
+cannot be read.
 The others are checked after every first form is read, in the order of the table, each in index
 order. `WHERE` is the package
 path of a workspace project and the absolute directory of an external one; the index order is
@@ -712,9 +721,13 @@ error evaluation-runtime /w/system/build-rules-rust/modules/rust.sexp:14:5: firs
     the workspace watch covers every directory of the workspace, and a candidate that is absent
     is covered by the nearest directory that exists;
   - each external project: the entries of its directory, its `build.sexp` and its `modules`
-    among them, and every directory of its `modules/` tree. The directory is covered under its
-    resolved path, before any first form is read: a symbolic link that leads to it is not
-    covered, no more than one that leads to the workspace root.
+    among them, and every directory of its `modules/` tree. The engine covers the directory when
+    the index has resolved its path and before it looks at anything in it, and nothing of the
+    project is read under another path: an external project is read covered or not read at all,
+    whether its directory exists when the command starts or appears while it runs. A directory
+    that cannot be covered then is `watch-coverage-lost`. A symbolic link that leads to the
+    directory is not covered, no more than one that leads to the workspace root: once resolved,
+    it is not followed again.
   `evaluate`, `summarize` and `affected` establish no coverage: they describe the files as they
   read them.
 - **Keys**: the bytes of a build file or module never enter an action key as what was

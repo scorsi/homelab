@@ -16,10 +16,13 @@ let limits (cfg : Config.config) =
   | _ -> raise (Build_host.Failed Build_host.limit_missing)
 
 (* The declarations of the build files of [packages], or the first diagnostic. The hooks are
-   called with each build file before it is read and with each path that the resolver looks at. *)
-let evaluate ?(before_read = ignore) ?(before_look = ignore) registry (cfg : Config.config) root packages =
-  match Build_host.evaluate ~before_read ~before_look registry ~limits:(limits cfg) ~root ~packages
-          ~language_library:cfg.language_library ~namespace_projects:cfg.namespace_projects with
+   called with the directory of each external project before anything of it is looked at, with
+   each build file before it is read and with each path that the resolver looks at. *)
+let evaluate ?before_external ?(before_read = ignore) ?(before_look = ignore) registry (cfg : Config.config)
+    root packages =
+  match Build_host.evaluate ?before_external ~before_read ~before_look registry ~limits:(limits cfg)
+          ~root ~packages ~language_library:cfg.language_library
+          ~namespace_projects:cfg.namespace_projects with
   | Ok (declarations, _) -> declarations
   | Error (failure, _) -> raise (Build_host.Failed failure)
 
@@ -37,31 +40,24 @@ let load registry backends cfg root declarations =
   in
   Graph.resolve backends root tree declarations
 
-(* The external projects are named by the configuration: the entries of each directory, so that
-   its build file and its modules directory are seen to appear or to be replaced, and every
-   directory of its modules tree. A directory that cannot be resolved is left to the index,
-   which refuses it. The workspace watch already covers the directories of the workspace. *)
-let cover_external (watch : Watch.watch) (cfg : Config.config) =
-  let directory path = (Unix.lstat path).st_kind = Unix.S_DIR in
+(* An external project is covered when the index has resolved its directory and before it looks
+   at anything of it: the entries of the directory, so that its build file and its modules
+   directory are seen to appear or to be replaced, and every directory of its modules tree. The
+   index then uses that resolved path only, so that what it reads is what is covered here; a
+   directory that cannot be covered is not read. The workspace watch already covers the
+   directories of the workspace. *)
+let cover_external (watch : Watch.watch) directory =
+  let is_directory path = (Unix.lstat path).st_kind = Unix.S_DIR in
   let rec tree path =
     watch.add_directory path;
-    List.iter (fun child -> let path = path / child in if directory path then tree path) (children path)
+    List.iter (fun child -> let path = path / child in if is_directory path then tree path) (children path)
   in
-  let project path =
-    match Unix.realpath path with
-    | exception Unix.Unix_error _ -> ()
-    | path ->
-        Watch.io (fun () ->
-            if (Unix.stat path).st_kind = Unix.S_DIR then begin
-              watch.add_directory path;
-              let modules = path / "modules" in
-              match Unix.lstat modules with
-              | {st_kind = Unix.S_DIR; _} -> tree modules
-              | _ | exception Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) -> ()
-            end)
-  in
-  List.iter project
-    ((if absolute cfg.language_library then [cfg.language_library] else []) @ cfg.namespace_projects)
+  Watch.io (fun () ->
+      watch.add_directory directory;
+      let modules = directory / "modules" in
+      match Unix.lstat modules with
+      | {st_kind = Unix.S_DIR; _} -> tree modules
+      | _ | exception Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) -> ())
 
 let load_watched ~(watch : Watch.watch) registry backends cfg root declarations =
   (* Holding the full input tree across evaluation makes each per-file
@@ -71,7 +67,6 @@ let load_watched ~(watch : Watch.watch) registry backends cfg root declarations 
   | Some _ -> load registry backends cfg root declarations
   | None ->
       ignore (limits cfg);
-      cover_external watch cfg;
       (* A build file or a module is covered before it is read. A candidate that is absent is
          covered by its directory, or by the nearest one that exists. *)
       let before_look path =
@@ -80,5 +75,6 @@ let load_watched ~(watch : Watch.watch) registry backends cfg root declarations 
         | _ | exception Unix.Unix_error _ -> ()
       in
       let declarations =
-        evaluate ~before_read:watch.add_file ~before_look registry cfg root (Discovery.discover_paths root) in
+        evaluate ~before_external:(cover_external watch) ~before_read:watch.add_file ~before_look registry
+          cfg root (Discovery.discover_paths root) in
       Graph.resolve backends root (Discovery.scan ~discover_manifests:false root) declarations
