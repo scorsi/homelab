@@ -1,0 +1,236 @@
+# package-files.md: checks are in declaration order, with field keys in canonical order.
+case package.type
+in (def result (type (n/package "app" {:build [] :commands [] :requires []})))
+value :package/package
+
+case package.print
+in (def result (n/package "app" {:build [] :commands [] :requires []}))
+value #<package/package app>
+
+case package.arity-empty
+in (def result (n/package))
+error :arity wrong number of arguments (0) passed to package
+at 2:13
+
+case package.arity-extra
+in (def result (n/package "app" {} nil))
+error :arity wrong number of arguments (3) passed to package
+at 2:13
+
+case package.name-type-before-map-type
+in (def result (n/package 1 nil))
+error :type package: argument 1: expected a string, got integer
+at 2:13
+
+case package.map-type-before-name
+in (def result (n/package "Bad" nil))
+error :type package: argument 2: expected a map, got nil
+at 2:13
+
+case package.name-before-fields
+in (def result (n/package "Bad" {:extra []}))
+error :package/invalid package: invalid package name Bad
+at 2:13
+
+case package.field-namespace
+in (def result (n/package "app" {:k/build []}))
+error :package/invalid app: a field name is a keyword without namespace, not :k/build
+at 2:13
+
+case package.field-kind
+in (def result (n/package "app" {"build" []}))
+error :package/invalid app: a field name is a keyword without namespace, not "build"
+at 2:13
+
+case package.unknown-key-order
+in (def result (n/package "app" {:z nil :a nil :fetch []}))
+error :package/invalid app: unknown field :a
+at 2:13
+
+case package.two-origins
+in (def result (n/package "app" {:build 1 :fetch 2}))
+error :package/invalid app: a package has one origin, :build or :fetch, not both
+at 2:13
+
+case package.no-origin
+in (def result (n/package "app" {:commands [] :requires []}))
+error :package/invalid app: missing origin, :build or :fetch
+at 2:13
+
+case package.fetch-alone
+in (def result (n/package "app" {:fetch nil}))
+error :package/invalid app: origin :fetch is not implemented
+at 2:13
+
+case package.fetch-complete
+in (def result (n/package "app" {:fetch {:unknown true} :commands ["app"] :requires []}))
+error :package/invalid app: origin :fetch is not implemented
+at 2:13
+
+case package.build-list
+in (def result (n/package "app" {:build #{} :commands nil}))
+error :package/invalid app: field :build: expected a list
+at 2:13
+
+case package.placement-map
+in (def result (n/package "app" {:build [nil]}))
+error :package/invalid app: field :build: placement 1: expected a map
+at 2:13
+
+case package.placement-unknown
+in (def result (n/package "app" {:build [{:directory "." :outputs :all :target "x"} {:path "." :name "x"}]}))
+error :package/invalid app: field :build: placement 2: unknown key :name
+at 2:13
+
+case package.placement-directory-required
+in (def result (n/package "app" {:build [{}]}))
+error :package/invalid app: field :build: placement 1: missing :directory
+at 2:13
+
+case package.placement-outputs-required
+in (def result (n/package "app" {:build [{:directory nil}]}))
+error :package/invalid app: field :build: placement 1: missing :outputs
+at 2:13
+
+case package.placement-target-required
+in (def result (n/package "app" {:build [{:directory nil :outputs :invalid}]}))
+error :package/invalid app: field :build: placement 1: missing :target
+at 2:13
+
+case package.directory-type
+in (def result (n/package "app" {:build [{:directory :root :outputs :all :target "x"}]}))
+error :package/invalid app: field :build: placement 1: :directory: wrong type
+at 2:13
+
+case package.directory-relative
+in (def result (n/package "app" {:build [{:directory "/root" :outputs :all :target "x"}]}))
+error :package/invalid app: field :build: placement 1: :directory: invalid value
+at 2:13
+
+case package.outputs-type
+in (def result (n/package "app" {:build [{:directory "." :outputs #{"x"} :target "x"}]}))
+error :package/invalid app: field :build: placement 1: :outputs: wrong type
+at 2:13
+
+case package.outputs-item-type
+in (def result (n/package "app" {:build [{:directory "." :outputs [".." 1] :target "x"}]}))
+error :package/invalid app: field :build: placement 1: :outputs: wrong type
+at 2:13
+
+case package.outputs-keyword
+in (def result (n/package "app" {:build [{:directory "." :outputs :some :target "x"}]}))
+error :package/invalid app: field :build: placement 1: :outputs: invalid value
+at 2:13
+
+case package.outputs-empty
+in (def result (n/package "app" {:build [{:directory "." :outputs [] :target "x"}]}))
+error :package/invalid app: field :build: placement 1: :outputs: invalid value
+at 2:13
+
+case package.outputs-leaf
+in (def result (n/package "app" {:build [{:directory "." :outputs ["dir/x"] :target "x"}]}))
+error :package/invalid app: field :build: placement 1: :outputs: invalid value
+at 2:13
+
+case package.outputs-duplicate
+in (def result (n/package "app" {:build [{:directory "." :outputs ["x" "x"] :target 1}]}))
+error :package/invalid app: field :build: placement 1: :outputs: duplicate item
+at 2:13
+
+case package.target-type
+in (def result (n/package "app" {:build [{:directory "." :outputs :all :target :x}]}))
+error :package/invalid app: field :build: placement 1: :target: wrong type
+at 2:13
+
+case package.target-syntax
+in (def result (n/package "app" {:build [{:directory "." :outputs :all :target "p:bad/target"}]}))
+error :package/invalid app: field :build: placement 1: :target: invalid value
+at 2:13
+
+case package.target-own-project
+in (def result (n/package "app" {:build [{:directory "." :outputs :all :target "case:x"}]}))
+error :package/invalid app: field :build: placement 1: :target: a target of this project is named without its project
+at 2:13
+
+case package.duplicate-normalized-placement
+in (def result (n/package "app" {:build [{:directory "." :outputs ["a" "z"] :target "x"} {:directory "." :outputs ["z" "a"] :target "x"}]}))
+error :package/invalid app: field :build: duplicate placement
+at 2:13
+
+case package.commands-required-first
+in (def result (n/package "app" {:build []}))
+error :package/invalid app: missing field :commands
+at 2:13
+
+case package.commands-list
+in (def result (n/package "app" {:build [] :commands #{}}))
+error :package/invalid app: field :commands: expected a list
+at 2:13
+
+case package.commands-item-type
+in (def result (n/package "app" {:build [] :commands [nil]}))
+error :package/invalid app: field :commands: wrong type
+at 2:13
+
+case package.commands-prefix
+in (def result (n/package "app" {:build [] :commands ["app"]}))
+error :package/invalid app: field :commands: command app of a built package does not start with hlab-
+at 2:13
+
+case package.commands-name
+in (def result (n/package "app" {:build [] :commands ["hlab-"]}))
+error :package/invalid app: field :commands: invalid value
+at 2:13
+
+case package.commands-duplicate
+in (def result (n/package "app" {:build [] :commands ["hlab-app" "hlab-app"]}))
+error :package/invalid app: field :commands: duplicate item
+at 2:13
+
+case package.requires-required
+in (def result (n/package "app" {:build [] :commands []}))
+error :package/invalid app: missing field :requires
+at 2:13
+
+case package.requires-list
+in (def result (n/package "app" {:build [] :commands [] :requires #{}}))
+error :package/invalid app: field :requires: expected a list
+at 2:13
+
+case package.requires-item-type
+in (def result (n/package "app" {:build [] :commands [] :requires [1]}))
+error :package/invalid app: field :requires: wrong type
+at 2:13
+
+case package.requires-label
+in (def result (n/package "app" {:build [] :commands [] :requires ["p"]}))
+error :package/invalid app: field :requires: invalid value
+at 2:13
+
+case package.requires-own-project
+in (def result (n/package "app" {:build [] :commands [] :requires ["case:other"]}))
+error :package/invalid app: field :requires: a package of this file is referenced by value
+at 2:13
+
+case package.requires-duplicate-label
+in (def result (n/package "app" {:build [] :commands [] :requires ["p:a" "p:a"]}))
+error :package/invalid app: field :requires: duplicate item
+at 2:13
+
+case package.requires-duplicate-value
+in (def result (let* [dep (n/package "dep" {:build [] :commands [] :requires []})] (n/package "app" {:build [] :commands [] :requires [dep dep]})))
+error :package/invalid app: field :requires: duplicate item
+at 2:81
+
+case package.normalizes-equal-values
+in (def result (= (n/package "app" {:build [{:directory "." :outputs ["a" "z"] :target "other:x"} {:directory "bin" :outputs :all :target "app"}] :commands ["hlab-z" "hlab-a"] :requires ["other:z" "other:a"]}) (n/package "app" {:requires (concat ["other:a"] ["other:z"]) :commands (concat ["hlab-a"] ["hlab-z"]) :build (concat [{:outputs :all :directory "bin" :target "app"}] [{:target "other:x" :outputs (concat ["z"] ["a"]) :directory "."}])})))
+value true
+
+case package.name-participates-in-equality
+in (def result (= (n/package "app" {:build [] :commands [] :requires []}) (n/package "other" {:build [] :commands [] :requires []})))
+value false
+
+case package.not-orderable
+in (def result #{(n/package "app" {:build [] :commands [] :requires []})})
+error :not-orderable not orderable: #<package/package app> cannot be a map key or set item
+at 2:13
