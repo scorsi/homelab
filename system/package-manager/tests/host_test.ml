@@ -43,6 +43,45 @@ let empty_fields = "{:build [] :commands [] :requires []}"
 let good_package = {|(def ^{:package/package true} app (n/package "app" {:build [] :commands [] :requires []}))
 |}
 let declarations () =
+  test "layer rank and built command prefix are explicit" (fun () ->
+    text "hlab-" D.command_prefix;
+    let ranks = List.map (fun layer -> Option.get (D.layer_rank layer))
+      ["foundation"; "system"; "infrastructure"; "applications"] in
+    check "layers strictly increase" (List.sort_uniq Int.compare ranks = ranks);
+    check "unknown layer has no rank" (D.layer_rank "other" = None));
+  test "declaration check reads fields once in order" (fun () ->
+    let seen = ref [] in
+    let observe name value = seen := name :: !seen; value in
+    let placement : D.unread_placement = {
+      read_directory=(fun () -> observe "directory" ".");
+      read_outputs=(fun () -> observe "outputs" None);
+      read_target=(fun () -> observe "target" "app");
+    } in
+    let fields : D.unread = {
+      placements=(fun () -> observe "placement" (Seq.Cons (placement, Seq.empty)));
+      command_names=(fun () -> observe "command" (Seq.Cons ("hlab-app", Seq.empty)));
+      requirements=(fun () -> observe "requirement" (Seq.Cons (("vendor:runtime",false), Seq.empty)));
+    } in
+    let actual = ok (D.check ~project:"kit" ~name:"app" fields) in
+    let expected = ok (D.make ~project:"kit" ~name:"app"
+      ~build:[{D.written_target="app"; written_outputs=None; written_directory="."}]
+      ~commands:["hlab-app"] ~requires:["vendor:runtime",false]) in
+    check "same declaration as make" (D.equal actual expected);
+    check "read order" (List.rev !seen = ["placement"; "directory"; "outputs"; "target"; "command"; "requirement"]));
+  test "declaration check stops reading after the first fault and preserves reader exceptions" (fun () ->
+    let early = {D.read_directory=(fun () -> "/outside");
+      read_outputs=(fun () -> failwith "outputs requested too early");
+      read_target=(fun () -> failwith "target requested too early")} in
+    let fields = {D.placements=List.to_seq [early];
+      command_names=(fun () -> failwith "commands requested too early");
+      requirements=(fun () -> failwith "requirements requested too early")} in
+    refuses "app: field :build: placement 1: :directory: invalid value"
+      (D.check ~project:"kit" ~name:"app" fields);
+    let exception Bad_type in
+    let fields = {fields with placements=List.to_seq [{early with read_directory=(fun () -> raise Bad_type)}]} in
+    match D.check ~project:"kit" ~name:"app" fields with
+    | exception Bad_type -> ()
+    | _ -> failwith "the original reader exception did not escape");
   test "normalized declaration sorts by label, directory, outputs, commands and requires" (fun () ->
     let w ?outputs target directory =
       {D.written_target=target; written_directory=directory; written_outputs=outputs}
@@ -77,17 +116,17 @@ let declarations () =
 (def ^{:package/package true :export :product} second
   (n/package "second" {:build [] :commands [] :requires []}))
 (def alias (n/package "second" {:build [] :commands [] :requires []}))
-(def ^{:package/package true :export :public} first
-  (n/package "first" {:build [] :commands [] :requires ["vendor:dep" alias]}))
+(def ^{:package/package true :export :public} alpha
+  (n/package "alpha" {:build [] :commands [] :requires ["vendor:dep" alias]}))
 (def value (n/package "ignored" {:build [] :commands [] :requires []}))
 (def ^{:package/package true} third
   (n/package "third" {:build [] :commands [] :requires []}))
 |} in
       let result = ok_host (evaluate root kit contents) in
       check "packages sorted by name and unmarked value not collected"
-        (List.map (fun (t : D.t) -> t.name) result.packages = ["first"; "second"; "third"]);
-      check "explicit visibility only" (result.exports = ["first",D.Public; "second",D.Product]);
-      check "by value and by label normalized" ((Option.get (D.find result "first")).requires = ["kit:second"; "vendor:dep"])))
+        (List.map (fun (t : D.t) -> t.name) result.packages = ["alpha"; "second"; "third"]);
+      check "explicit visibility only" (result.exports = ["alpha",D.Public; "second",D.Product]);
+      check "by value and by label normalized" ((Option.get (D.find result "alpha")).requires = ["kit:second"; "vendor:dep"])))
 
 let indexes () =
   test "only project-adjacent package.sexp discovered; index reads just first build form" (fun () ->
@@ -128,6 +167,10 @@ let indexes () =
   test "workspace root must be a directory" (fun () ->
     fixture (fun _ _ kit ->
       let path = kit / "build.sexp" in
+      refuse_line ("error index " ^ path ^ " is not a directory") (index path)));
+  test "absent workspace root has the same index diagnostic" (fun () ->
+    fixture (fun work _ _ ->
+      let path = work / "absent" in
       refuse_line ("error index " ^ path ^ " is not a directory") (index path)));
   test "workspace build entry must be regular" (fun () ->
     fixture (fun _ root kit ->
@@ -174,7 +217,16 @@ let indexes () =
       write (external_dir / "package.sexp") ")";
       let idx = ok_host (index ~namespace_projects:[external_dir] root) in
       let helper = Option.get (H.find_project idx "helper") in
-      check "external package ignored" (helper.kind = H.External && helper.package_file = None)))
+      check "external package ignored" (helper.kind = H.External && helper.package_file = None)));
+  test "duplicate external directory names both configured paths in order" (fun () ->
+    fixture (fun work root _ ->
+      let external_dir = project work "system" "helper" in
+      build external_dir "helper" "helper";
+      let alias = project work "alias" "system" in
+      let alias = alias / "helper" in
+      Unix.symlink external_dir alias;
+      refuse_line ("error index duplicate project helper at " ^ external_dir ^ " and " ^ alias)
+        (index ~namespace_projects:[external_dir; alias] root)))
 
 let evaluations () =
   List.iter (fun (case, contents, code, message, location) -> test case (fun () ->
@@ -231,8 +283,8 @@ let evaluations () =
   List.iter (fun (kind, limits, extra) -> test (kind ^ " evaluation limit") (fun () ->
     fixture (fun _ root kit ->
       let file = kit / "package.sexp" in
-      let idx = ok_host (index root ~limits) in
       write file extra;
+      let idx = ok_host (index root ~limits) in
       refuse_line ("error evaluation-" ^ kind ^ "-limit " ^ file ^ ": evaluation exceeded its " ^ kind ^ " limit")
         (H.evaluate (H.session idx) ~project:"kit")))) [
     "memory", {limits with memory_bytes=100_000.}, "(ns package)\n" ^ String.make 100_001 ' ';
