@@ -592,6 +592,7 @@ static void check_invalid_node_and_closure(hlab_cas_store *store) {
     BYTES_ERROR(hlab_cas_read_node(store, bad_algorithm, &refs_out, &payload_out, &error), HLAB_CAS_ERR_INVALID, NULL);
     BYTES_ERROR(hlab_cas_read_node(store, missing, NULL, &payload_out, &error), HLAB_CAS_ERR_INVALID, NULL);
     BYTES_ERROR(hlab_cas_read_node(store, missing, &refs_out, NULL, &error), HLAB_CAS_ERR_INVALID, NULL);
+    BYTES_ERROR(hlab_cas_read_node(store, node, &refs_out, &refs_out, &error), HLAB_CAS_ERR_INVALID, NULL);
     assert(hlab_cas_read_node(store, zero, &refs_out, &payload_out, NULL) == HLAB_CAS_ERR_INVALID);
     assert(refs_out == refs_sentinel);
     assert(payload_out == payload_sentinel);

@@ -719,6 +719,20 @@ mod abi_allocations {
             });
         }
     }
+
+    #[test]
+    fn abi_read_node_rejects_an_aliased_slot_without_allocating() {
+        let case = Fixture::new();
+        let sentinel = ptr::dangling_mut::<BytesObject>();
+        let mut slot = sentinel;
+        // Do not request an error object, so argument rejection needs no allocation.
+        let (status, attempts) = measure("read_node aliased output", 0, || unsafe {
+            hlab_cas_read_node(case.store, &case.node, &mut slot, &mut slot, ptr::null_mut())
+        });
+        assert_eq!(status, 1, "read_node aliased output: expected HLAB_CAS_ERR_INVALID");
+        assert_eq!(slot, sentinel);
+        assert_eq!(attempts, 0);
+    }
 }
 
 #[test]
