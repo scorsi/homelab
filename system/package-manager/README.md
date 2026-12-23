@@ -97,4 +97,6 @@ implementation.
 | artifact report | The decoder, on reports built by hand from the [format](../build-engine/docs/formats.md#artifact-report). |
 | candidate plan | Every refusal of [candidates](docs/candidates.md#checks) on declarations and reports built by hand. |
 | installation | [Installation](docs/installation.md) against stores that the suite fills through the binding. |
-| acceptance | The command line of `hlab-package` with a real `hlab-build`, the acceptance criteria of the milestone included. |
+
+The [acceptance suite](../package-cli/README.md#verification) of the command line runs the
+library through `hlab-package`.

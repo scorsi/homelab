@@ -121,7 +121,7 @@ EOF
         fi
         # "what cannot be removed is reported" (docs/cli.md, candidate): an entry
         # may stay only when the command failed and a line of the documented
-        # form names that very path (docs/candidates.md, "Running the engine").
+        # form names that very path (package-manager's docs/candidates.md, "Running the engine").
         for entry in "$d/private"/.[!.]* "$d/private"/..?* "$d/private"/*; do
             [ -e "$entry" ] || [ -L "$entry" ] || continue
             if [ "$status" -ne 1 ] || ! reported_residue "$entry" "$run/err"; then

@@ -30,3 +30,18 @@ Rust static archive needs.
 Run `hlab-build build --product package` with the
 [required build options](../build-cli/docs/cli.md#build). The product's unit tests are
 [those of the library](../package-manager/README.md#tests).
+
+## Verification
+
+The [acceptance suite](tests/acceptance/) checks the command line of `hlab-package` with a real
+`hlab-build`, the acceptance criteria of the milestone included. With restored executables, the
+absolute bootstrap run directory (`RUN`), the store's test tool and a private directory (`WORK`)
+outside the checkout and `RUN`, from the checkout root:
+
+```sh
+system/package-cli/tests/acceptance/run.sh "$hlab_build" "$hlab_package" "$run" "$cas_test_tool" "$work"
+```
+
+Build the store's test tool as `content-addressed-store:test-tool`. The suite archives the
+checkout's committed `HEAD` and uses Perl, user and mount namespaces (`unshare -Urm`) and, for
+its system call fault matrix, `strace`; `--skip-injections` omits that matrix.
