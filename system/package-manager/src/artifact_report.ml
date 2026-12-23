@@ -24,7 +24,8 @@ let read_producer r = match u8 r with
       let toolchain = str r in
       require (Package_declaration.name toolchain) "invalid toolchain name";
       let platform = str r in
-      require (Package_declaration.platform platform) "invalid platform";
+      (* The engine's token, not the platform of a candidate, whose length is bounded. *)
+      require (Package_declaration.platform_token platform) "invalid platform";
       Toolchain {toolchain; platform}
   | tag -> refuse "unknown producer tag %d" tag
 

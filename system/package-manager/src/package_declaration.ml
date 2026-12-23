@@ -32,12 +32,13 @@ let split path =
 let leaf path = snd (split path)
 let sibling path name = fst (split path) ^ name
 
-let platform text =
-  let length = String.length text in
-  length >= 1 && length <= 64 &&
+let platform_token text =
+  text <> "" &&
   String.for_all (function
       | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '-' | '.' -> true
       | _ -> false) text
+
+let platform text = platform_token text && String.length text <= 64
 
 let revision text =
   let length = String.length text in

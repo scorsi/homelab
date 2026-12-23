@@ -26,7 +26,11 @@ val leaf : string -> string
     [name] itself when [path] has no [/]. *)
 val sibling : string -> string -> string
 
-(** 1 to 64 bytes among the ASCII letters, the digits, [_], [-] and [.]. *)
+(** One byte or more among the ASCII letters, the digits, [_], [-] and [.]: what a toolchain may
+    declare as its [target]. *)
+val platform_token : string -> bool
+
+(** A platform token of at most 64 bytes: what a candidate may be asked for. *)
 val platform : string -> bool
 
 (** 1 to 255 bytes, each from [0x21] to [0x7e]. *)
