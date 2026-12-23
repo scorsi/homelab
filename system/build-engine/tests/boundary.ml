@@ -1029,18 +1029,22 @@ let action_requirements work =
   let store_dir = work / "store" and scratch_dir = work / "runtime-action-scratch" in
   let check_paths () =
     Build_paths.check_scratch "execution" scratch_dir ["store", store_dir; "workspace", workspace] trace in
-  let shell = [Artifact.Capability {name = "posix-shell"; path = "/bin/sh"}] in
-  let new_shell = [Artifact.Capability {name = "posix-shell"; path = "/usr/bin/sh"}] in
+  let shell = [Artifact.Beside "sibling"; Capability {name = "posix-shell"; path = "/bin/sh"}] in
+  let new_shell = [Artifact.Beside "sibling"; Capability {name = "posix-shell"; path = "/usr/bin/sh"}] in
+  let sibling = requirement_artifact "sibling" [] in
   let write id spec : Rule.action =
     let step : Action.step =
       {program = Launcher; cwd = "work"; stdin = Null; stdout = "stdout"; stderr = "stderr"; argv = []} in
     {id; trace_name = id; source_paths = []; consumed = [];
      operation = {steps = [step]; outputs = [spec, Stdout 0]}} in
-  let finish actions = Rule.static actions [Rule.Output ("write", "result")] in
+  let emit spec =
+    let result = write "write" spec in
+    {result with operation = {result.operation with outputs = [spec, Stdout 0; sibling, Stderr 0]}} in
+  let finish actions = Rule.static actions [Rule.Output ("write", "result"); Rule.Output ("write", "sibling")] in
   let backend implementation requirements make_stage : Rule.t =
     {implementation; schemas = [Declaration.schema ~rule:"runtime-action" []]; toolchain = Some "runtime";
      select = (fun _ -> {sources = []; dependencies = []});
-     exports = (fun _ ~sources:_ -> [requirement_artifact "result" requirements]);
+     exports = (fun _ ~sources:_ -> [requirement_artifact "result" requirements; sibling]);
      forward = (fun _ _ -> false);
      check = (fun _ ~sources:_ ~dependencies:_ -> Ok ());
      recipe = (fun _ ~platform:_ ~libraries:_ ~sources:_ ~dependencies:_ ~exports ->
@@ -1069,21 +1073,37 @@ let action_requirements work =
             report "PASS %s" case in
           refuses "Finish rejects an exported output that drops its promised requirements"
             (backend "action-test 1" shell (fun promise ->
-                 finish [write "write" {promise with requirements = []}]))
+                 finish [emit {promise with requirements = []}]))
             "runtime:emit: action outputs differ from promised exports";
           refuses "action validation rejects a different nonempty requirement on a promised name"
             (backend "action-test 1" shell (fun promise ->
-                 finish [write "write" {promise with requirements = new_shell}]))
+                 finish [emit {promise with requirements = new_shell}]))
             "runtime:emit: write: output result states requirements that the target does not promise";
+          List.iter (fun (field, change) ->
+              refuses ("action validation rejects a different " ^ field ^ " on a promised name")
+                (backend "action-test 1" shell (fun promise -> finish [emit (change promise)]))
+                "runtime:emit: write: output result states requirements that the target does not promise")
+            ["role", (fun (spec : Artifact.spec) -> {spec with role = "different"});
+             "kind", (fun spec -> {spec with kind = Log});
+             "ABI", (fun spec -> {spec with abi = Some "c"});
+             "executable flag", (fun spec -> {spec with executable = true})];
           refuses "action validation rejects requirements on an internal output before the stage runs"
             (backend "action-test 1" shell (fun promise ->
-                 finish [write "write" promise; write "private" (requirement_artifact "hidden" shell)]))
+                 finish [emit promise; write "private" (requirement_artifact "hidden" shell)]))
             "runtime:emit: private: output hidden states requirements that the target does not promise";
+          refuses "action validation rejects requirements on an internal discovery report"
+            (backend "action-test 1" shell (fun promise ->
+                 Rule.Discover (write "scan" (requirement_artifact "report" shell), "report",
+                   fun _ -> Ok (finish [emit promise]))))
+            "runtime:emit: scan: output report states requirements that the target does not promise";
           let bound implementation requirements =
-            let result = build (backend implementation requirements (fun promise -> finish [write "write" promise])) in
+            let result = build (backend implementation requirements (fun promise ->
+                let rebuilt = {promise with role = String.concat "" [""; promise.role]} in
+                assert (rebuilt = promise && rebuilt != promise);
+                finish [emit rebuilt])) in
             match Map.find label (Option.get result) with
-            | [{Plan.artifact; source = None}] -> artifact
-            | _ -> failwith "expected the bound action output" in
+            | [{Plan.artifact; source = None}; {source = None; _}] -> artifact
+            | _ -> failwith "expected the two bound action outputs" in
           let first = bound "action-test 1" shell in
           let requests = read trace in
           (match String.split_on_char '\n' requests with
@@ -1092,13 +1112,16 @@ let action_requirements work =
                 | ["request"; key; "write"] -> assert (result = "result " ^ key ^ " ok")
                 | _ -> failwith "expected a write request")
            | _ -> failwith "expected exactly one successful write request");
-          assert ((Artifact.spec first).requirements = [Capability {name = "posix-shell"; path = "/bin/sh"}]);
+          assert ((Artifact.spec first).requirements =
+                  [Beside "sibling"; Capability {name = "posix-shell"; path = "/bin/sh"}]);
+          report "PASS a structurally equal rebuilt specification satisfies the promise";
           report "PASS executed output carries its promised runtime requirements";
           let restored = bound "action-test 2" new_shell in
           assert (read trace = requests);
           assert (Cas_ref.equal (Artifact.reference restored) (Artifact.reference first));
-          assert ((Artifact.spec restored).requirements =
-                  [Capability {name = "posix-shell"; path = "/usr/bin/sh"}]);
+          if (Artifact.spec restored).requirements <>
+             [Beside "sibling"; Capability {name = "posix-shell"; path = "/usr/bin/sh"}] then
+            failwith "index hit must keep both stated requirement forms from the current promise";
           report "PASS index hit binds the current requirements rather than those of the executed action"))
 
 let synthetic_plan work =
