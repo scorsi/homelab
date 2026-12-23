@@ -141,7 +141,7 @@ pub fn name_valid(name: &[u8]) -> bool {
         && !name.iter().any(|b| matches!(b, b'/' | 0))
 }
 
-fn target_valid(target: &[u8]) -> bool {
+pub fn target_valid(target: &[u8]) -> bool {
     (1..=4095).contains(&target.len()) && !target.contains(&0)
 }
 

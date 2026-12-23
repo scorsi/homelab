@@ -188,25 +188,45 @@ fn buffer(bytes: Vec<u8>) -> Result<Box<BytesObject>> {
     Ok(boxed(BytesObject(bytes)).ok_or(Error::Memory)?)
 }
 
-// Check only what the canonical encoder cannot see: the type tag and the fields that
-// the type does not use. The encoder rejects the rest.
-unsafe fn tree_entry(entry: &TreeEntry) -> Result<Entry> {
-    let name = copy(unsafe { bytes(entry.name, entry.name_len)? })?;
+// What one entry describes, borrowed from the caller.
+enum Described<'a> {
+    File { executable: bool, reference: Ref },
+    Directory(Ref),
+    Symlink(&'a [u8]),
+}
+
+// Everything that can be decided for one entry alone, without copying anything: an
+// oversized name or target is refused by its length, before any byte of it is read.
+unsafe fn described<'a>(entry: &TreeEntry) -> Result<(&'a [u8], Described<'a>)> {
+    let name = unsafe { bytes(entry.name, entry.name_len)? };
+    if !object::name_valid(name) { return Err(Failure::Argument); }
     let value = if entry.entry_type == 3 {
         if !entry.reference.is_null() { return Err(Failure::Argument); }
-        EntryValue::Symlink(copy(unsafe { bytes(entry.target, entry.target_len)? })?)
+        let target = unsafe { bytes(entry.target, entry.target_len)? };
+        if !object::target_valid(target) { return Err(Failure::Argument); }
+        Described::Symlink(target)
     } else {
         if entry.entry_type > 3 || !entry.target.is_null() || entry.target_len != 0 {
             return Err(Failure::Argument);
         }
         let reference = unsafe { reference(entry.reference)? };
-        if entry.entry_type == 2 {
-            EntryValue::Directory(reference)
-        } else {
-            EntryValue::File { executable: entry.entry_type == 1, reference }
+        match (entry.entry_type, reference.kind) {
+            (2, Kind::Tree) => Described::Directory(reference),
+            (0 | 1, Kind::Blob) => Described::File { executable: entry.entry_type == 1, reference },
+            _ => return Err(Failure::Argument),
         }
     };
-    Ok(Entry { name, value })
+    Ok((name, value))
+}
+
+unsafe fn tree_entry(entry: &TreeEntry) -> Result<Entry> {
+    let (name, value) = unsafe { described(entry)? };
+    let value = match value {
+        Described::File { executable, reference } => EntryValue::File { executable, reference },
+        Described::Directory(reference) => EntryValue::Directory(reference),
+        Described::Symlink(target) => EntryValue::Symlink(copy(target)?),
+    };
+    Ok(Entry { name: copy(name)?, value })
 }
 
 // Publish a structured object that came from the caller. An object that the canonical
@@ -368,10 +388,12 @@ pub unsafe extern "C" fn hlab_cas_put_tree(
         if count > object::MAX_ENTRIES || (count != 0 && (entries.is_null() || !entries.is_aligned())) {
             return Err(Failure::Argument);
         }
-        let described = if count == 0 { &[] } else { slice::from_raw_parts(entries, count) };
+        let entries = if count == 0 { &[] } else { slice::from_raw_parts(entries, count) };
+        // Refuse every entry that is invalid on its own before reserving or copying anything.
+        for entry in entries { described(entry)?; }
         let mut tree = Vec::new();
         tree.try_reserve_exact(count).map_err(|_| Error::Memory)?;
-        for entry in described { tree.push(tree_entry(entry)?); }
+        for entry in entries { tree.push(tree_entry(entry)?); }
         // The encoder requires strictly increasing names: after the sort, only a duplicate fails.
         tree.sort_unstable_by(|a, b| a.name.cmp(&b.name));
         let r = publish(store, &Object::Tree(tree))?;
@@ -390,12 +412,14 @@ pub unsafe extern "C" fn hlab_cas_put_node(
         output(out)?;
         // Refuse the sizes before reading or reserving anything for them.
         if count > object::MAX_REFS || payload_len > object::MAX_PAYLOAD { return Err(Failure::Argument); }
+        let raw = bytes(refs, count * 42)?;
+        let payload = bytes(payload, payload_len)?;
+        // Refuse a malformed reference before reserving or copying anything.
+        if raw.chunks_exact(42).any(|r| Ref::decode(r).is_none()) { return Err(Failure::Argument); }
         let mut decoded = Vec::new();
         decoded.try_reserve_exact(count).map_err(|_| Error::Memory)?;
-        for raw in bytes(refs, count * 42)?.chunks_exact(42) {
-            decoded.push(Ref::decode(raw).ok_or(Failure::Argument)?);
-        }
-        let payload = copy(bytes(payload, payload_len)?)?;
+        decoded.extend(raw.chunks_exact(42).filter_map(Ref::decode));
+        let payload = copy(payload)?;
         let r = publish(store, &Object::Node { refs: decoded, payload })?;
         out.write(r.encode());
         Ok(())
