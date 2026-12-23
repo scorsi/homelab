@@ -403,7 +403,7 @@ describes. They are modules over `build.native`, read from source.
 |---|---|---|
 | `build.core` | `system/build-engine/modules/core.sexp` | `deftarget` (macro), `glob` |
 | `build.files` | `system/build-engine/modules/files.sexp` | `files` |
-| `build.engine` | `system/build-engine/modules/engine.sexp` | `backend-library-fields`, `toolchain-libraries`, `program-fields`, `program-libraries` |
+| `build.engine` | `system/build-engine/modules/engine.sexp` | `backend-library-fields`, `toolchain-libraries`, `program-fields`, `program-links` |
 | `build.rust` | `system/build-rules-rust/modules/rust.sexp` | `rust-library`, `rust-staticlib`, `rust-binary`, `rust-test`; `optimized-fields`, `test-fields`, `archive-link-flags` |
 | `build.ocaml` | `system/build-rules-ocaml/modules/ocaml.sexp` | `ocaml-library`, `ocaml-binary`, `ocaml-test`; `compile-flags`, `src-modules`, `library-fields`, `pure-library-fields`, `test-fields` |
 | `build.c` | `system/build-rules-c/modules/c.sexp` | `c-test`; `strict-flags` |
@@ -440,7 +440,7 @@ The shared values, whose texts are in the modules:
 | `build.engine/backend-library-fields` | those of `pure-library-fields`, and `:links` | the `ocaml-library` of a rule backend |
 | `build.engine/toolchain-libraries` | a value of `:stdlib-libraries` | the engine and what contains it |
 | `build.engine/program-fields` | `:stdlib-libraries` `:c-link-flags` | an executable or a test that contains the engine |
-| `(build.engine/program-libraries ENGINE)` | the first items of `:links`, `ENGINE` being the target value or the label of the engine | the same |
+| `(build.engine/program-links ENGINE HEADERS)` | the value of `:links`: `ENGINE` is the target value or the label of the engine, `HEADERS` the C headers of the stubs | the same |
 
 A build file requires what it uses:
 

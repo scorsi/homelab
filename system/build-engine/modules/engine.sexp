@@ -22,10 +22,13 @@
   {:stdlib-libraries toolchain-libraries
    :c-link-flags archive-link-flags})
 
-(defn program-libraries
-  "The OCaml libraries of a program that contains the engine and every rule backend, in
-  initialisation order. engine is the library of the engine: its target value in the build file that
-  declares it, its label elsewhere. The target adds the archive of the store after them."
-  [engine]
-  ["sexp-lang:library" engine
-   "build-rules-rust:library" "build-rules-ocaml:library" "build-rules-c:library"])
+(defn program-links
+  "The value of :links for a program that contains the engine and every rule backend: their OCaml
+  libraries in initialisation order, then headers, then the archive of the store. engine is the
+  library of the engine: its target value in the build file that declares it, its label elsewhere.
+  headers is a sequence of the C headers that the stubs of the program include, [] without stubs."
+  [engine headers]
+  (concat ["sexp-lang:library" engine
+           "build-rules-rust:library" "build-rules-ocaml:library" "build-rules-c:library"]
+          headers
+          ["content-addressed-store:archive"]))

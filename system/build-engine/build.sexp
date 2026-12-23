@@ -2,8 +2,7 @@
   {:project "build-engine" :product "build"}
   (:require [build.c :refer [strict-flags]]
             [build.core :refer [deftarget glob]]
-            [build.engine :refer [program-fields program-libraries
-                                  toolchain-libraries]]
+            [build.engine :refer [program-fields program-links toolchain-libraries]]
             [build.ocaml :refer [ocaml-library ocaml-test
                                  compile-flags library-fields test-fields]]))
 
@@ -28,8 +27,7 @@
        :c-stubs ["tests/ownership.c"]
        :c-flags strict-flags
        :flags compile-flags
-       :links (conj (program-libraries library)
-                    "content-addressed-store:header" "content-addressed-store:archive")
+       :links (program-links library ["content-addressed-store:header"])
        :wrap-symbols ["hlab_cas_abi_version" "hlab_cas_store_create" "hlab_cas_store_open"
                       "hlab_cas_store_close" "hlab_cas_hash_file" "hlab_cas_put_file"
                       "hlab_cas_contains" "hlab_cas_materialize_blob" "hlab_cas_error_free"
@@ -41,7 +39,7 @@
 
 (def engine-test-fields
   (merge test-fields program-fields
-    {:links (conj (program-libraries library) "content-addressed-store:archive")}))
+    {:links (program-links library [])}))
 
 (deftarget native
   (ocaml-test
