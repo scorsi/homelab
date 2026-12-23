@@ -456,6 +456,57 @@ fn publication_faults_valid_deduplication() { publication_failures(Publication::
 fn publication_faults_corrupt_deduplication() { publication_failures(Publication::Repair); }
 
 #[test]
+fn abi_put_node_leaves_reference_untouched_after_publication_io_failure() {
+    use crate::c_abi::*;
+    use std::{os::unix::ffi::OsStrExt, ptr};
+
+    let scratch = Scratch::new();
+    let root = fs::canonicalize(&scratch.0).unwrap();
+    // The empty node's canonical bytes are HCAS 03 01 00000000 00000000.
+    // Its digest was computed independently with Zig's BLAKE3.
+    let expected = [
+        3, 14, 0, 0, 0, 0, 0, 0, 0, 1,
+        0x10, 0x2e, 0xb7, 0x2e, 0xda, 0x0d, 0xd5, 0xd6,
+        0xcf, 0xdd, 0x78, 0xd5, 0x7d, 0xff, 0xd0, 0xfe,
+        0x53, 0x7f, 0x6c, 0xaa, 0xd5, 0x00, 0x69, 0xe0,
+        0x23, 0xc8, 0xc7, 0xc7, 0x58, 0x0c, 0xb4, 0xe8,
+    ];
+    let mut fail_at = None;
+    for instance in ["control", "fault"] {
+        let path = root.join(instance);
+        Store::create(&path, 1, "b3", "none").unwrap();
+        let path = path.as_os_str().as_bytes();
+        let mut handle = ptr::null_mut();
+        let mut error = ptr::null_mut();
+        assert_eq!(unsafe { hlab_cas_store_open(path.as_ptr(), path.len(), &mut handle, &mut error) }, 0);
+        assert!(error.is_null());
+
+        let mut output = [0xa5u8; 42];
+        let (status, steps) = publication_fault::trace(fail_at, || unsafe {
+            hlab_cas_put_node(handle, ptr::null(), 0, ptr::null(), 0, output.as_mut_ptr().cast(), &mut error)
+        });
+        if let Some(at) = fail_at {
+            assert_eq!(status, 2, "the dir sync after link must fail as HLAB_CAS_ERR_IO");
+            assert!(matches!(steps.get(at), Some(Step::DirSync(_))));
+            assert_eq!(output, [0xa5; 42]);
+            assert!(!error.is_null());
+            assert_eq!(unsafe { hlab_cas_error_code(error) }, 2);
+            unsafe { hlab_cas_error_free(error) };
+            assert_eq!(unsafe {
+                hlab_cas_put_node(handle, ptr::null(), 0, ptr::null(), 0, output.as_mut_ptr().cast(), ptr::null_mut())
+            }, 0, "retry after publication I/O failure");
+        } else {
+            assert_eq!(status, 0);
+            assert!(error.is_null());
+            let link = steps.iter().position(|step| *step == Step::Link).unwrap();
+            fail_at = Some(link + 1);
+        }
+        assert_eq!(output, expected);
+        unsafe { hlab_cas_store_close(handle) };
+    }
+}
+
+#[test]
 fn abandoned_temporary_is_reported_but_never_promoted_or_removed() {
     // Returned errors normally run Temp::drop. Plant a complete staged file
     // to exercise the documented treatment of leftovers without killing a process.
