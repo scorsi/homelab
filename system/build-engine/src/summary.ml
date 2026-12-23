@@ -138,3 +138,28 @@ let decode data =
       Ok (Current summary)
     end
   with Invalid message -> Error message
+
+type comparison = { formats : (int * int) option; affected : Set.t }
+
+let affected ~product base head =
+  let version_of = function Current _ -> version | Foreign {version; _} -> version in
+  let projects = function Current {projects; _} | Foreign {projects; _} -> projects in
+  let all = List.rev_append (labels (projects base)) (labels (projects head)) in
+  let formats, affected = match base, head with
+    | Current base, Current head ->
+        let targets summary = Map.of_list (List.map (fun target -> target.label, target) summary.targets) in
+        let base = targets base and head = targets head in
+        let changed = Map.merge (fun _ (a : target option) b -> if a = b then None else Some ()) base head in
+        let dependents targets = Graph.reverse (Map.map (fun target -> target.dependencies) targets) in
+        None, Graph.with_dependents ~base:(dependents base) ~head:(dependents head)
+          (List.map fst (Map.bindings changed))
+    | (Current _ | Foreign _), (Current _ | Foreign _) ->
+        Some (version_of base, version_of head), Set.of_list (List.map fst all) in
+  match product with
+  | None -> {formats; affected}
+  | Some product ->
+      let declares summary =
+        List.exists (fun (project : project) -> String.equal project.product product) (projects summary) in
+      if not (declares base || declares head) then Graph.unknown_product product;
+      let member (label, owner) = if String.equal owner product then Some label else None in
+      {formats; affected = Set.inter affected (Set.of_list (List.filter_map member all))}

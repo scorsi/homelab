@@ -44,3 +44,18 @@ val encode : t -> string
 
 (** Check the layout, not the schemas of the rules. *)
 val decode : string -> (decoded, string) result
+
+type comparison = {
+  formats : (int * int) option;
+  (** The versions of the base and of the head when either is not {!version}:
+      nothing but their projects could be compared. *)
+  affected : Common.Set.t;
+}
+
+(** [affected ~product base head] compares two summaries. A target is affected
+    when its label is in one only, when its entries differ, or when it has an
+    affected target among its dependencies in either. When either summary is
+    [Foreign], every target of both is. With a product, the result has only the
+    targets that belong to it in either summary; one that neither declares is
+    the [graph] error [unknown product PRODUCT]. *)
+val affected : product:string option -> decoded -> decoded -> comparison

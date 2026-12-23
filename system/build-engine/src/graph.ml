@@ -123,11 +123,27 @@ let resolve backends root tree declarations =
         project.targets nodes) projects Map.empty in
   {projects; nodes; products}
 
-let dependents graph =
-  Map.fold (fun label node acc ->
+(* The direct dependents of each label, from the dependencies of each. *)
+let reverse dependencies =
+  Map.fold (fun label deps acc ->
       List.fold_left (fun acc dep ->
           Map.update dep (function None -> Some [label] | Some ls -> Some (label :: ls)) acc)
-        acc node.deps) graph.nodes Map.empty
+        acc deps) dependencies Map.empty
+
+let dependents graph = reverse (Map.map (fun node -> node.deps) graph.nodes)
+
+(* The labels and all that depend on them in either revision. *)
+let with_dependents ~base ~head labels =
+  let rec propagate seen = function
+    | [] -> seen
+    | x :: rest when Set.mem x seen -> propagate seen rest
+    | x :: rest ->
+        let enqueue users rest = match Map.find_opt x users with
+          | None -> rest | Some xs -> List.rev_append xs rest
+        in
+        propagate (Set.add x seen) (enqueue base (enqueue head rest))
+  in
+  propagate Set.empty labels
 
 let resolve_mounts graph ordered =
   let origin_key (origin : Artifact.origin) = origin.producer, origin.output.name in
@@ -217,7 +233,6 @@ let requested graph ~product labels =
 let affected base head =
   ignore (order base);
   ignore (order head);
-  let base_users = dependents base and head_users = dependents head in
   let memo = Hashtbl.create 256 in
   let reference path =
     match Hashtbl.find_opt memo path with
@@ -231,13 +246,4 @@ let affected base head =
       | Some a, Some b when Declaration.equal a.decl b.decl && a.deps = b.deps &&
           List.equal equal_input (Inputs.references reference a.inputs) (Inputs.references reference b.inputs) -> None
       | _ -> Some ()) base.nodes head.nodes in
-  let rec propagate seen = function
-    | [] -> seen
-    | x :: rest when Set.mem x seen -> propagate seen rest
-    | x :: rest ->
-        let enqueue users rest = match Map.find_opt x users with
-          | None -> rest | Some xs -> List.rev_append xs rest
-        in
-        propagate (Set.add x seen) (enqueue base_users (enqueue head_users rest))
-  in
-  propagate Set.empty (List.map fst (Map.bindings changed))
+  with_dependents ~base:(dependents base) ~head:(dependents head) (List.map fst (Map.bindings changed))
