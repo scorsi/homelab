@@ -2807,6 +2807,11 @@ summarize_repository_implementations() {
     check 'repository graph summarizes' status repository 0
     check 'every repository target records its backend implementation identity' \
         perl "$here/decode-summary.pl" --check-implementations "$c/repository.summary"
+    engine repository-declarations evaluate --config "$c/config" --workspace "$c/ws" \
+        --emit "$c/repository.bundle"
+    check 'repository declarations evaluate' status repository-declarations 0
+    check 'repository summary contains exactly the normalized rules and declared fields' \
+        perl "$here/decode-summary.pl" --check-declarations "$c/repository.bundle" "$c/repository.summary"
 }
 
 summarize_bundle_exports() {

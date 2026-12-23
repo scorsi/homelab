@@ -69,12 +69,17 @@ sub input {
     return $path;
 }
 
-sub decode {
+sub reader {
     my ($file) = @_;
     open my $in, '<:raw', $file or die "$file: $!\n";
     my $bytes = do { local $/; <$in> } // '';
     close $in or die "$file: $!\n";
-    my $reader = {file => $file, bytes => $bytes, offset => 0};
+    return {file => $file, bytes => $bytes, offset => 0};
+}
+
+sub decode {
+    my $reader = reader($_[0]);
+    my $bytes = $reader->{bytes};
     take($reader, 6) eq "HBLD\x06\x01" or invalid($reader, 'expected graph summary v1');
 
     my %labels;
@@ -118,6 +123,36 @@ sub decode {
     return \%targets;
 }
 
+# The v4 bundle interposes the target name between the rule and fields.
+# Compare their canonical bytes with the contiguous rule and fields in v1.
+sub bundle_declarations {
+    my $bundle = reader($_[0]);
+    take($bundle, 6) eq "HBLD\x02\x04" or invalid($bundle, 'expected declaration bundle v4');
+    my %declarations;
+    list($bundle, sub {
+        my $package = str($bundle);
+        my $bytes = take($bundle, u32($bundle));
+        my $set = {file => "$bundle->{file}: $package", bytes => $bytes, offset => 0};
+        take($set, 6) eq "HBLD\x01\x04" or invalid($set, 'expected declaration set v4');
+        my $project = str($set);
+        str($set); # product
+        list($set, sub {
+            my $rule = str($set);
+            my $label = "$project:" . str($set);
+            my $fields = $set->{offset};
+            list($set, \&field);
+            !exists $declarations{$label} or invalid($set, "duplicate declaration $label");
+            $declarations{$label} = pack('V/a*', $rule) . substr($bytes, $fields, $set->{offset} - $fields);
+            return;
+        });
+        list($set, sub { str($set); u8($set); return; }); # target exports
+        $set->{offset} == length($bytes) or invalid($set, 'trailing bytes');
+        return;
+    });
+    $bundle->{offset} == length($bundle->{bytes}) or invalid($bundle, 'trailing bytes');
+    return \%declarations;
+}
+
 if (@ARGV == 4 && $ARGV[0] eq '--implementation') {
     my (undef, $label, $identity, $file) = @ARGV;
     my $targets = decode($file);
@@ -159,10 +194,25 @@ if (@ARGV == 2 && $ARGV[0] eq '--check-implementations') {
     exit 0;
 }
 
+if (@ARGV == 3 && $ARGV[0] eq '--check-declarations') {
+    my (undef, $bundle, $file) = @ARGV;
+    my $targets = decode($file);
+    my $declarations = bundle_declarations($bundle);
+    my %labels = (%$targets, %$declarations);
+    for my $label (sort keys %labels) {
+        exists $targets->{$label} or die "$file: missing target $label\n";
+        exists $declarations->{$label} or die "$bundle: missing declaration $label\n";
+        $targets->{$label}{declaration} eq $declarations->{$label}
+            or die "$file: $label: rule or declared fields differ from the declaration bundle\n";
+    }
+    exit 0;
+}
+
 @ARGV == 2 or die "usage: perl decode-summary.pl BASE_SUMMARY HEAD_SUMMARY\n"
                  . "       perl decode-summary.pl --inputs LABEL SUMMARY\n"
                  . "       perl decode-summary.pl --implementation LABEL ID SUMMARY\n"
-                 . "       perl decode-summary.pl --check-implementations SUMMARY\n";
+                 . "       perl decode-summary.pl --check-implementations SUMMARY\n"
+                 . "       perl decode-summary.pl --check-declarations BUNDLE SUMMARY\n";
 my ($base, $head) = map { decode($_) } @ARGV;
 my %labels = (%$base, %$head);
 my @changed = grep {
