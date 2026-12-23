@@ -3756,7 +3756,225 @@ case_evaluate_effects() {
     done
 }
 
-all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains summarize common-language affected-summary reader-limits describe evaluate-effects'
+artifact_command() {
+    artifact_tag=$1; omission=$2; requested_by=$3; shift 3
+    for pair in "emit:$c/$artifact_tag.report" "consumer:$requested_by" \
+        "trace:$c/traces/$artifact_tag.trace" "scratch:$c/scratch" "index:$c/index" \
+        "store:$c/store" "workspace:$c/ws" "config:$c/config"; do
+        flag=${pair%%:*}
+        [ "$flag" = "$omission" ] || set -- "--$flag" "${pair#*:}" "$@"
+    done
+    : > "$c/traces/$artifact_tag.trace"
+    engine "$artifact_tag" artifacts "$@"
+}
+
+report_refusal() {
+    refusal=$1 code=$2
+    status "$refusal" "$code" && test ! -e "$c/$refusal.report" &&
+        test ! -L "$c/$refusal.report" && nreq "$refusal" 0
+}
+
+artifact_distribution() {
+    start artifacts-distribution store
+    printf 'toolchain-root ocaml %s\n' "$run" >> "$c/config"
+    artifact_command first none build-cli build-cli:hlab-build
+    check 'artifacts builds a cold distribution' status first 0
+    if ! status first 0; then cat "$c/first.err" >&2; return 0; fi
+    check 'the distribution link was executed' verb first executed build-cli:hlab-build link
+    check 'artifacts has no output lines' test -z "$(grep '^output ' "$c/first.out")"
+    check 'distribution report is canonical' sh -c 'perl "$1" "$2" > "$3"' sh \
+        "$here/decode-artifacts.pl" "$c/first.report" "$c/first.decoded"
+
+    artifact_command second none build-cli build-cli:hlab-build
+    check 'repeating artifacts succeeds' status second 0
+    check 'repeating artifacts executes nothing' nreq second 0
+    check 'repeating artifacts writes identical bytes' same "$c/first.report" "$c/second.report"
+
+    build restored build-cli:hlab-build
+    check 'build restores the same target' status restored 0
+    check 'artifacts leaves action keys unchanged' nreq restored 0
+    awk '$1 == "executed" {print $2,$3,$4}' "$c/first.out" | LC_ALL=C sort > "$c/cold.keys"
+    awk '$1 == "hit" {print $2,$3,$4}' "$c/restored.out" | LC_ALL=C sort > "$c/restored.keys"
+    check 'build hits the very same keys' same "$c/cold.keys" "$c/restored.keys"
+
+    # Hash the restored files independently; the new report is the only subject
+    # of the comparison. rules.md names all five flags and requirements.
+    {
+        printf 'consumer\tbuild-cli\ntarget\tbuild-cli:hlab-build\tocaml\tx86_64-unknown-linux-gnu\n'
+        for file in hlab-build hlab-build-real ld-linux-x86-64.so.2 libc.so.6 libm.so.6; do
+            restored_file="$c/restored.outdir/build-cli/hlab-build/$file"
+            [ -f "$restored_file" ] || { fail "missing restored file $file"; continue; }
+            case "$file" in hlab-build|ld-linux-x86-64.so.2) flag=1;; *) flag=0;; esac
+            reference="blob,$(wc -c < "$restored_file"),$("$store_tool" hash-blob < "$restored_file")"
+            printf 'artifact\tbuild-cli:hlab-build\t"%s"\t%s\t%s\n' "$file" "$flag" "$reference"
+            if [ "$file" = hlab-build ]; then
+                printf 'beside\t"%s"\n' hlab-build-real ld-linux-x86-64.so.2 libc.so.6 libm.so.6
+                printf 'capability\t"posix-shell"\t"/bin/sh"\n'
+            fi
+        done
+    } > "$c/expected"
+    # The relocatable distribution table does not assign kind/role/ABI tokens.
+    # The source export test below compares these fields to explicit declarations.
+    awk -F '\t' 'BEGIN {OFS=FS} $1=="artifact" {print $1,$2,$3,$7,$8;next} {print}' \
+        "$c/first.decoded" > "$c/distribution"
+    check 'exactly five files with the specified flags, restored refs and requirements' \
+        diff -u "$c/expected" "$c/distribution"
+}
+
+artifact_consumer() {
+    start artifacts-consumer
+    mkdir -p "$c/ws/system/artifact-owner/headers" "$c/ws/system/artifact-reader" \
+        "$c/ws/foundation/lower-reader"
+    cat > "$c/ws/system/artifact-owner/build.sexp" <<'EOF'
+(ns build {:project "artifact-owner" :product "sample"}
+  (:require [build.core :refer [deftarget]] [build.files :refer [files]]))
+(deftarget ^{:export :public} zeta
+  (files {:kind :c-header :role "headers" :srcs ["headers/z.h" "headers/a \"é.h"]}))
+(deftarget ^{:export :public} alpha
+  (files {:kind :c-header :role "headers" :srcs ["headers/a \"é.h"]}))
+(deftarget ^{:export :product} sibling
+  (files {:kind :c-header :role "headers" :srcs ["headers/z.h"]}))
+(deftarget private
+  (files {:kind :c-header :role "headers" :srcs ["headers/z.h"]}))
+EOF
+    printf '(ns build {:project "artifact-reader" :product "sample"})\n' \
+        > "$c/ws/system/artifact-reader/build.sexp"
+    printf '(ns build {:project "lower-reader" :product "reader"})\n' \
+        > "$c/ws/foundation/lower-reader/build.sexp"
+    mkdir "$c/ws/system/other-reader"
+    printf '(ns build {:project "other-reader" :product "reader-system"})\n' \
+        > "$c/ws/system/other-reader/build.sexp"
+    printf 'A\n' > "$c/ws/system/artifact-owner/headers/a \"é.h"
+    printf 'Z\n' > "$c/ws/system/artifact-owner/headers/z.h"
+    a=$("$store_tool" hash-blob < "$c/ws/system/artifact-owner/headers/a \"é.h")
+    z=$("$store_tool" hash-blob < "$c/ws/system/artifact-owner/headers/z.h")
+    artifact_command sorted none artifact-reader artifact-owner:zeta artifact-owner:sibling \
+        artifact-owner:alpha artifact-owner:zeta
+    check 'visible sources succeed with no toolchain or action' status sorted 0
+    check 'source report needs no execution' nreq sorted 0
+    if status sorted 0; then
+        printf '%s\n' \
+            "consumer	artifact-reader" \
+            "target	artifact-owner:alpha	-" \
+            "artifact	artifact-owner:alpha	\"a \\x22\\xc3\\xa9.h\"	specific \"c\" \"header\"	\"headers\"	\"c\"	0	blob,2,$a" \
+            "target	artifact-owner:sibling	-" \
+            "artifact	artifact-owner:sibling	\"z.h\"	specific \"c\" \"header\"	\"headers\"	\"c\"	0	blob,2,$z" \
+            "target	artifact-owner:zeta	-" \
+            "artifact	artifact-owner:zeta	\"a \\x22\\xc3\\xa9.h\"	specific \"c\" \"header\"	\"headers\"	\"c\"	0	blob,2,$a" \
+            "artifact	artifact-owner:zeta	\"z.h\"	specific \"c\" \"header\"	\"headers\"	\"c\"	0	blob,2,$z" \
+            > "$c/sorted.expected"
+        check 'source report is canonical' sh -c 'perl "$1" "$2" > "$3"' sh \
+            "$here/decode-artifacts.pl" "$c/sorted.report" "$c/sorted.decoded"
+        check 'targets and artifacts are sorted, deduplicated and preserve their original names and metadata' \
+            diff -u "$c/sorted.expected" "$c/sorted.decoded"
+        for reference in "$a" "$z"; do
+            check "reported source $reference is already in the store" \
+                "$store_tool" read "$c/store" "blob,2,$reference"
+        done
+    else
+        cat "$c/sorted.err" >&2
+    fi
+
+    for problem in unknown-consumer unknown-project unknown-target private product layer first-label; do
+        case "$problem" in
+            unknown-consumer) by=absent; set -- artifact-owner:alpha
+                message='unknown consumer project absent';;
+            unknown-project) by=artifact-reader; set -- absent:alpha
+                message='consumer artifact-reader: unknown project absent in absent:alpha';;
+            unknown-target) by=artifact-reader; set -- artifact-owner:absent
+                message='consumer artifact-reader: unknown target artifact-owner:absent';;
+            private) by=artifact-reader; set -- artifact-owner:private
+                message='consumer artifact-reader: dependency artifact-owner:private is not exported';;
+            product) by=other-reader; set -- artifact-owner:sibling
+                message='consumer other-reader: dependency artifact-owner:sibling has product visibility (sample, not reader-system)';;
+            layer) by=lower-reader; set -- artifact-owner:alpha
+                message='consumer lower-reader: dependency artifact-owner:alpha is in a higher layer (system/artifact-owner)';;
+            first-label) by=artifact-reader; set -- artifact-owner:private absent:alpha
+                message='consumer artifact-reader: unknown project absent in absent:alpha';;
+        esac
+        artifact_command "$problem" none "$by" "$@"
+        check "$problem: refused without a report or request" report_refusal "$problem" 1
+        check "$problem: exact diagnostic" diagnostic "$problem" "error graph $message"
+    done
+
+    for flag in config workspace store index scratch trace consumer emit labels; do
+        set -- artifact-owner:alpha
+        [ "$flag" != labels ] || set --
+        artifact_command "omit-$flag" "$flag" artifact-reader "$@"
+        check "--$flag omission: refused without a report or request" report_refusal "omit-$flag" 2
+        check "--$flag omission: usage error" error "omit-$flag" usage
+    done
+    artifact_command invalid-consumer none Bad artifact-owner:alpha
+    check 'invalid consumer: refused without a report or request' report_refusal invalid-consumer 2
+    check 'invalid consumer: exact diagnostic' diagnostic invalid-consumer 'error usage invalid consumer name'
+    check 'no label: exact diagnostic' diagnostic omit-labels 'error usage expected a target label'
+
+    # Neither alias has the same spelling as the protected path.
+    ln -s "$c/scratch" "$c/scratch-alias"
+    ln -s "$c/traces" "$c/traces-alias"
+    for problem in scratch-emit trace-emit scratch-alias trace-alias; do
+        trace="$c/traces/$problem.trace"
+        case "$problem" in
+            scratch-emit) emit="$c/scratch/report";;
+            trace-emit) emit=$trace;;
+            scratch-alias) emit="$c/scratch-alias/report";;
+            trace-alias) emit="$c/traces-alias/$problem.trace";;
+        esac
+        engine "$problem" artifacts --config "$c/config" --workspace "$c/ws" --store "$c/store" \
+            --index "$c/index" --scratch "$c/scratch" --trace "$trace" --consumer artifact-reader \
+            --emit "$emit" artifact-owner:alpha
+        check "$problem: usage refusal" status "$problem" 2
+        case "$problem" in
+            scratch-emit)
+                check "$problem: exact diagnostic" diagnostic "$problem" \
+                    "error usage --scratch $c/scratch overlaps --emit $c/scratch/report" ;;
+            trace-emit)
+                check "$problem: exact diagnostic" diagnostic "$problem" \
+                    "error usage --emit $emit is the file of --trace" ;;
+            scratch-alias|trace-alias)
+                check "$problem: resolved alias is a usage error" error "$problem" usage ;;
+        esac
+        check "$problem: no report" test ! -e "$emit"
+        check "$problem: no trace" test ! -e "$trace"
+    done
+
+    # Graph resolution is for the whole workspace, before any consumer check.
+    mkdir "$c/ws/foundation/graph-fault"
+    cat > "$c/ws/foundation/graph-fault/build.sexp" <<'EOF'
+(ns build {:project "graph-fault" :product "graph-fault"}
+  (:require [build.core :refer [deftarget]] [build.rust :refer [rust-binary]]))
+(deftarget broken
+  (rust-binary {:edition "2024" :features [] :cfgs [] :optimize "0" :crate "broken"
+                :flags [] :root "main.rs" :srcs ["main.rs"] :links ["absent:target"]
+                :output "broken"}))
+EOF
+    printf 'fn main() {}\n' > "$c/ws/foundation/graph-fault/main.rs"
+    artifact_command graph-before-consumer none absent artifact-owner:alpha
+    check 'workspace graph fault: refused without a report or request' report_refusal graph-before-consumer 1
+    check 'workspace graph fault takes precedence over an unknown consumer' diagnostic graph-before-consumer \
+        'error graph graph-fault:broken: unknown project absent in absent:target'
+}
+
+case_artifacts() {
+    artifact_distribution
+    artifact_consumer
+    start artifacts-action-failure
+    mkdir -p "$c/ws/system/broken"
+    cat > "$c/ws/system/broken/build.sexp" <<'EOF'
+(ns build {:project "broken" :product "broken"}
+  (:require [build.core :refer [deftarget]] [build.rust :refer [rust-binary]]))
+(deftarget bad
+  (rust-binary {:edition "2024" :features [] :cfgs [] :optimize "0" :crate "broken"
+                :flags [] :root "main.rs" :srcs ["main.rs"] :links [] :output "broken"}))
+EOF
+    printf 'compile_error!("intentional failure");\nfn main() {}\n' > "$c/ws/system/broken/main.rs"
+    artifact_command compile-failure none broken broken:bad
+    check 'failed action causes command failure' status compile-failure 1
+    check 'failed action was requested' nreq compile-failure 1
+    check 'failed action leaves no emit file' test ! -e "$c/compile-failure.report"
+}
+
+all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains summarize common-language affected-summary reader-limits describe evaluate-effects artifacts'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in
