@@ -3562,6 +3562,14 @@ EOF
     done
 }
 
+trace_reads() { # TAG COMMAND OPTIONS...
+    trace_tag=$1
+    shift
+    record_command "$trace_tag" env -i "$(command -v strace)" -f -qq -yy -s 4096 \
+        -e trace=open,openat,openat2,creat,execve,execveat,clone,clone3,fork,vfork \
+        -o "$c/$trace_tag.trace" "$engine" "$@"
+}
+
 case_evaluate_effects() {
     case=evaluate-effects
     if ! command -v strace > /dev/null; then
@@ -3569,42 +3577,52 @@ case_evaluate_effects() {
         return
     fi
     start_without_store evaluate-effects store
-    rc=0
-    strace -f -qq -yy -s 4096 -e trace=open,openat,execve,clone,clone3,fork,vfork \
-        -o "$c/syscalls" "$engine" evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/repository.bundle" \
-        > "$c/eval.out" 2> "$c/eval.err" < /dev/null || rc=$?
-    check 'traced evaluation succeeds' test "$rc" = 0
+    # Resolve exact dependency files from the trusted /bin/sh loader, not
+    # from anything the engine or the workspace touched in its trace.
+    env -i LD_TRACE_LOADED_OBJECTS=1 /bin/sh -c ':' > "$c/shell.loader"
+    awk '$2 == "=>" && $3 ~ /^\// {print $3} $1 ~ /^\// {print $1}' \
+        "$c/shell.loader" > "$c/shell-libraries"
+    checker=$here/check-read-effects.pl
+    bundle=$c/repository.bundle
+    trace_reads evaluate evaluate --config "$c/config" --workspace "$c/ws" --emit "$bundle"
+    check 'traced evaluation succeeds' status evaluate 0
     check 'evaluation emits a bundle' test -s "$c/repository.bundle"
-    check 'evaluation starts no process and opens only workspace directories and language sources' \
-        perl -ne '
-            BEGIN {
-                ($workspace, $engine) = splice @ARGV, 0, 2;
-                ($runtime = $engine) =~ s{/[^/]+$}{/ld-linux-x86-64.so.2};
-            }
-            if (/\b(?:clone3?|fork|vfork)\(/) {
-                die "unexpected process call: $_";
-            }
-            if (/\bexecve\("([^"]+)"/) {
-                my $path = $1;
-                ($path eq $engine && !$started++) || ($path eq $runtime && $started && !$loader++)
-                    or die "unexpected execution: $_";
-            }
-            if (/\b(?:open|openat)\(.*\) += +[0-9]+<([^>]+)>/) {
-                my $path = $1;
-                next unless $path eq $workspace || index($path, "$workspace/") == 0;
-                next if -d $path;
-                my $file = substr($path, length($workspace) + 1);
-                $file =~ m{\A[^/]+/[^/]+/(?:build\.sexp|modules/(?:[^/]+/)*[^/]+\.sexp)\z}
-                    or die "unexpected workspace file: $path\n";
-                $seen{$file}++;
-            }
-            END {
-                die "trace did not contain the evaluation inputs\n"
-                    unless $started && $seen{"foundation/content-addressed-store/build.sexp"}
-                    && $seen{"foundation/sexp-lang/modules/core.sexp"}
-                    && $seen{"system/build-engine/modules/engine.sexp"};
-            }
-        ' "$c/ws" "$engine" "$c/syscalls"
+    check 'evaluation opens only allowed paths and starts no process' \
+        perl "$checker" "$c/evaluate.trace" "$c/shell-libraries" "$engine" "$c/ws" "$c/config" "$bundle"
+
+    trace_reads describe describe --config "$c/config" --workspace "$c/ws"
+    check 'traced description succeeds' status describe 0
+    check 'describe opens only allowed paths, without the catalog' \
+        perl "$checker" "$c/describe.trace" "$c/shell-libraries" "$engine" "$c/ws" "$c/config"
+
+    printf 'HBLD\006\001\000\000\000\000\000\000\000\000' > "$c/base.summary"
+    cp "$c/base.summary" "$c/head.summary"
+    trace_reads affected affected --base-summary "$c/base.summary" --head-summary "$c/head.summary"
+    check 'traced summary comparison succeeds' status affected 0
+    check 'summary comparison opens only the two inputs and runtime files' \
+        perl "$checker" "$c/affected.trace" "$c/shell-libraries" "$engine" - "$c/base.summary" "$c/head.summary"
+
+    for side in inside outside; do
+        case "$side" in
+            inside) unrelated=$c/ws/unrelated.txt; syscall=open ;;
+            outside) unrelated=$c/unrelated.txt; syscall=openat2 ;;
+        esac
+        : > "$unrelated"
+        cp "$c/evaluate.trace" "$c/$side.trace"
+        trace_pid=$(awk '$2 ~ /^execve\(/ {print $1; exit}' "$c/evaluate.trace")
+        case "$syscall" in
+            open) printf '%s open("%s", O_RDONLY) = 8<%s>\n' "$trace_pid" "$unrelated" "$unrelated" ;;
+            openat2) printf '%s openat2(AT_FDCWD, "%s", {flags=O_RDONLY}, 24) = 8<%s>\n' \
+                "$trace_pid" "$unrelated" "$unrelated" ;;
+        esac >> "$c/$side.trace"
+        if perl "$checker" "$c/$side.trace" "$c/shell-libraries" "$engine" "$c/ws" "$c/config" "$bundle" \
+            > "$c/$side.out" 2> "$c/$side.err"; then
+            fail "checker accepted an unrelated $side open"
+        else
+            check "checker rejects the unrelated $side open" \
+                grep -qxF "unexpected opened path: $unrelated" "$c/$side.err"
+        fi
+    done
 }
 
 all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains summarize common-language affected-summary reader-limits describe evaluate-effects'
