@@ -54,6 +54,10 @@ let stage node inputs mounts prior recipe =
                 bad "%s: unknown earlier output %s/%s" action.id producer name) action.consumed;
       let specs = List.fold_left (fun specs ((spec : Artifact.spec), _) ->
           if Map.mem spec.name specs then bad "%s: duplicate output %s" action.id spec.name;
+          (* The graph checked the lists of the promises, and no other list: an output that states
+             requirements is one of them. *)
+          if spec.requirements <> [] && not (List.mem spec node.exports) then
+            bad "%s: output %s states requirements that the target does not promise" action.id spec.name;
           Map.add spec.name spec specs) Map.empty action.operation.outputs in
       Map.add action.id specs prior in
   let rec validate rev prior = function
