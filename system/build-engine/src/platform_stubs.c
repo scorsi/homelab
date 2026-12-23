@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #endif
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/openat2.h>
@@ -149,6 +150,32 @@ CAMLprim value dn_mkdtemp(value pattern) {
     memcpy(Bytes_val(out), String_val(pattern), len);
     if (!mkdtemp((char *)Bytes_val(out))) caml_uerror("mkdtemp", pattern);
     CAMLreturn(out);
+}
+
+/* readdir gives NULL for an error as for the end, and Unix.readdir and Sys.readdir do not tell
+   them apart: the system call does. Every name but . and .., in no order; the descriptor is
+   read from where it is, so it must be newly opened. */
+CAMLprim value dn_directory_names(value directory) {
+    CAMLparam0();
+    CAMLlocal3(names, name, cell);
+    int fd = Int_val(directory);
+    _Alignas(struct dirent64) char buffer[8192];
+    names = Val_emptylist;
+    for (;;) {
+        ssize_t size = syscall(SYS_getdents64, fd, buffer, sizeof buffer);
+        if (size < 0) caml_uerror("read directory", Nothing);
+        if (size == 0) CAMLreturn(names);
+        for (ssize_t pos = 0; pos < size;) {
+            const struct dirent64 *entry = (const void *)(buffer + pos);
+            pos += entry->d_reclen;
+            if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
+            name = caml_copy_string(entry->d_name);
+            cell = caml_alloc_small(2, 0);
+            Field(cell, 0) = name;
+            Field(cell, 1) = names;
+            names = cell;
+        }
+    }
 }
 
 CAMLprim value dn_open_directory(value path) {

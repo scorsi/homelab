@@ -48,8 +48,18 @@ let mkdir name =
   try Unix.mkdir name 0o700; true
   with Unix.Unix_error (Unix.EEXIST, _, _) when (Unix.lstat name).st_kind = Unix.S_DIR -> false
 let fsync_dir name = with_fd name [Unix.O_RDONLY] 0 Unix.fsync
+(* Declared here and not in Platform, which comes after this module in the bootstrap's order. *)
+external open_directory : string -> Unix.file_descr = "dn_open_directory"
+external directory_names : Unix.file_descr -> string list = "dn_directory_names"
+(* Every name of a newly opened directory but . and .., or the error of the system under the name
+   [dir]: Sys.readdir takes an error for the end and gives the names read so far. *)
+let names_of dir fd =
+  try directory_names fd with Unix.Unix_error (code, operation, _) ->
+    raise (Unix.Unix_error (code, operation, dir))
 let children dir =
-  Sys.readdir dir |> Array.to_list |> List.filter ((<>) ".git") |> List.sort String.compare
+  let fd = open_directory dir in
+  Fun.protect ~finally:(fun () -> Unix.close fd) (fun () -> names_of dir fd)
+  |> List.filter ((<>) ".git") |> List.sort String.compare
 
 let hex bytes =
   let digits = "0123456789abcdef" in

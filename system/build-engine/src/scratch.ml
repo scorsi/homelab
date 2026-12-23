@@ -12,16 +12,17 @@ let with_child parent name fn =
   let fd = Platform.open_child_directory parent name in
   Fun.protect ~finally:(fun () -> Unix.close fd) (fun () -> fn fd)
 
-let rec empty directory =
+(* [shown] is the path of the directory for a diagnostic. *)
+let rec empty shown directory =
   let path = Platform.fd_path directory in
-  Array.iter (fun name ->
+  List.iter (fun name ->
       let child = path / name in
       match stat_opt child with
       | None -> ()
       | Some st when st.st_kind = Unix.S_DIR ->
-          with_child directory name empty;
+          with_child directory name (empty (shown / name));
           Unix.rmdir child
-      | Some _ -> Unix.unlink child) (Sys.readdir path)
+      | Some _ -> Unix.unlink child) (names_of shown directory)
 
 let clean_action scratch =
   let pinned = Unix.fstat scratch.fd in
@@ -38,7 +39,7 @@ let clean_action scratch =
   | Some st when st.st_kind = Unix.S_DIR ->
       with_child scratch.fd "action" (fun fd ->
           if (Unix.fstat fd).st_uid <> Unix.geteuid () then unsafe ();
-          empty fd);
+          empty action fd);
       Unix.rmdir child
   | Some _ -> unsafe ()
 
@@ -52,7 +53,7 @@ let with_directory ~check_paths path fn =
   let fd =
     try
       ignore (mkdir path);
-      Platform.open_directory path
+      open_directory path
     with Unix.Unix_error (err, _, _) ->
       fail "usage" "--scratch %s: %s" path (Unix.error_message err)
   in
