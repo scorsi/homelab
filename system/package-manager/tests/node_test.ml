@@ -2,36 +2,41 @@ open Test_support
 open Package_node
 
 let platform = "x86_64-unknown-linux-gnu"
-let file ?(executable = true) ?(requirements = []) path = { path; executable; requirements }
-let package ?(requires = []) ?(files = []) ?(commands = []) ?(platform = platform) name =
-  { name; origin = Built; platform; requires; files; commands }
+let artifact path requirements = { path; requirements }
+let package ?(requires = []) ?(commands = []) ?(artifacts = []) ?(platform = platform) name =
+  { name; origin = Built; platform; requires; commands; artifacts }
 let candidate revision packages = { platform; revision; packages }
 let shell path = Capability { name = "posix-shell"; path }
 
 (* Values in docs/formats.md, separate from the decoder and from the vector bytes. *)
-let one = package ~files:[file "hlab-one"] ~commands:["hlab-one"] "kit:one"
+let one = package ~commands:["hlab-one"] "kit:one"
 let distribution =
   let requirements =
     [Beside "hlab-build-real"; Beside "ld-linux-x86-64.so.2";
      Beside "libc.so.6"; Beside "libm.so.6"; shell "/bin/sh"]
   in
   package "build-cli:hlab-build" ~commands:["hlab-build"]
-    ~files:[file ~requirements "hlab-build"; file ~executable:false "hlab-build-real";
-            file "ld-linux-x86-64.so.2"; file ~executable:false "libc.so.6";
-            file ~executable:false "libm.so.6"]
+    ~artifacts:[artifact "hlab-build" requirements]
 
 let packages =
   [ "package-empty", package "kit:empty";
     "package-one", one;
-    "package-directory", package "kit:nested" ~files:[file "bin/hlab-one"] ~commands:["bin/hlab-one"];
+    "package-directory", package "kit:nested" ~commands:["bin/hlab-one"];
+    "package-commands", package "kit:pair" ~commands:["hlab-one"; "hlab-two"];
     "package-distribution", distribution;
-    "package-requires", package "kit:top" ~requires:["kit:empty"; "kit:nested"] ~files:[file "hlab-one"];
+    "package-artifacts",
+      package "kit:several" ~commands:["hlab-build"] ~artifacts:[
+        artifact "hlab-build" [Beside "libc.so.6"];
+        artifact "hlab-build-real" [Beside "libm.so.6"; Capability {name = "tls-roots"; path = "/etc/ssl/certs"}]];
+    "package-requires", package "kit:top" ~requires:["kit:empty"; "kit:nested"];
     "package-platform", { one with platform = "aarch64-unknown-linux-gnu" };
     "package-capabilities",
       package "kit:caps" ~commands:["hlab-one"]
-        ~files:[file "hlab-one" ~requirements:
+        ~artifacts:[artifact "hlab-one"
           [shell "/bin/sh"; shell "/usr/bin/sh"; Capability {name = "tls-roots"; path = "/etc/ssl/certs"}]];
-    "package-utf8", package "kit:data" ~files:[file ~executable:false "données.txt"] ]
+    "package-utf8",
+      package "kit:data" ~commands:["données/hlab-one"]
+        ~artifacts:[artifact "données/hlab-one" [shell "/bin/sh"]] ]
 
 let candidates =
   [ "candidate-one", candidate "0123456789abcdef0123456789abcdef01234567" ["build-cli:hlab-build"];
@@ -76,23 +81,29 @@ let revised_format () =
     refuses "packages are not in canonical order" (decode_candidate bytes);
     refuses "packages are not in canonical order" (encode_candidate (candidate "r1" labels)));
   let package_with req =
-    let files = list (fun requirements -> str "hlab-one" ^ u8 1 ^ list Fun.id requirements) [[req]] in
-    "HPKG\001\001" ^ str "kit:one" ^ u8 1 ^ str platform ^ list str [] ^ files ^ list str []
+    let artifacts = list (fun requirements -> str "hlab-one" ^ list Fun.id requirements) [[req]] in
+    "HPKG\001\001" ^ str "kit:one" ^ u8 1 ^ str platform ^ list str [] ^ list str [] ^ artifacts
   in
   let cap name path = u8 2 ^ str name ^ str path in
   test "read complete capability before validating its name" (fun () ->
-    refuses "invalid UTF-8 in files" (decode_package (package_with (cap "Wrong" "\255")));
+    refuses "invalid UTF-8 in artifacts" (decode_package (package_with (cap "Wrong" "\255")));
     refuses "invalid capability name" (decode_package (package_with (cap "Wrong" "relative")));
-    refuses "truncated files" (decode_package (package_with (u8 2 ^ str "Wrong" ^ u32 100))));
+    refuses "truncated artifacts" (decode_package (package_with (u8 2 ^ str "Wrong" ^ u32 100))));
   test "list count is compared only with remaining bytes, before item validity" (fun () ->
     let prefix = "HPKG\002\001" ^ str platform ^ str "r1" in
     refuses "invalid package name" (decode_candidate (prefix ^ u32 2 ^ str ""));
     refuses "truncated packages" (decode_candidate (prefix ^ u32 5 ^ str "")));
-  test "empty files can have a nonempty requirements list" (fun () ->
+  test "a package without commands or artifacts can require a package" (fun () ->
     let requires = ["kit:one"] in
     let expected = "HPKG\001\001" ^ str "kit:empty" ^ u8 1 ^ str platform ^ list str requires
       ^ list str [] ^ list str [] in
     check_payload decode_package encode_package (package "kit:empty" ~requires) expected);
+  test "payload paths and siblings are not checked against a tree or each other" (fun () ->
+    let commands = ["hlab-one"] and path = "hlab-one/deeper" in
+    let value = package "kit:one" ~commands ~artifacts:[artifact path [Beside "sibling"]] in
+    let bytes = "HPKG\001\001" ^ str "kit:one" ^ u8 1 ^ str platform ^ list str []
+      ^ list str commands ^ list Fun.id [str path ^ list Fun.id [u8 1 ^ str "sibling"]] in
+    check_payload decode_package encode_package value bytes);
   test "capability path is absolute UTF-8 with nonempty ordinary components" (fun () ->
     List.iter (fun path -> check ("invalidated " ^ path) (capability_path path))
       ["/bin/sh"; "/nonexistent/é space"; "/internal\""];
@@ -127,16 +138,21 @@ let publish_vectors () =
       let one = Store.put_tree store ["hlab-one", Store.Executable a] in
       let _ = Store.put_tree store [] in
       let _ = Store.put_tree store ["bin", Store.Directory one] in
-      let _ = Store.put_tree store ["données.txt", Store.File b] in
-      let _ = Store.put_tree store (List.map
-        (fun file -> file.path, if file.executable then Store.Executable a else Store.File b)
-        distribution.files) in
+      let _ = Store.put_tree store ["données", Store.Directory one] in
+      let _ = Store.put_tree store ["hlab-one", Store.Executable a; "hlab-two", Store.Executable a] in
+      let _ = Store.put_tree store [
+        "hlab-build", Store.Executable a; "hlab-build-real", Store.File b;
+        "ld-linux-x86-64.so.2", Store.Executable a; "libc.so.6", Store.File b;
+        "libm.so.6", Store.File b] in
       (* Publish dependencies before referrers, regardless of vector name order. *)
       let order =
         ["package-empty"; "package-directory"; "package-one"; "package-requires";
-         "package-distribution"; "package-platform"; "package-capabilities"; "package-utf8";
+         "package-commands"; "package-distribution"; "package-artifacts"; "package-platform";
+         "package-capabilities"; "package-utf8";
          "candidate-one"; "candidate-two"; "candidate-revision"]
       in
+      check "every accepted vector is published"
+        (List.sort String.compare order = List.sort String.compare (List.map (fun (id, _, _, _, _) -> id) accepted));
       List.iter (fun id ->
         test (id ^ " store node") (fun () ->
           let _, _, refs, payload, expected = List.find (fun (n, _, _, _, _) -> n = id) accepted in
@@ -170,6 +186,10 @@ let () =
     let names = List.map (fun (id, _, _, _, _) -> id) accepted |> List.sort String.compare in
     let expected = List.map fst packages @ List.map fst candidates |> List.sort String.compare in
     check "vector names" (names = expected));
+  test "refused corpus contains 51 distinct vectors" (fun () ->
+    let names = List.map (fun (id, _, _, _) -> id) refused in
+    check "refused vector count" (List.length names = 51);
+    check "unique refused vector names" (List.length (List.sort_uniq String.compare names) = 51));
   List.iter (fun (id, kind, refs, payload, _) -> test id (fun () ->
     match kind with
     | "package" ->
@@ -193,7 +213,10 @@ let () =
   test "encoder does not reorder requirements" (fun () ->
     let reqs = [shell "/usr/bin/sh"; shell "/bin/sh"] in
     refuses "requirements of hlab-one are not in canonical order"
-      (encode_package { one with files = [file "hlab-one" ~requirements:reqs] }));
+      (encode_package { one with artifacts = [artifact "hlab-one" reqs] }));
+  test "encoder refuses artifacts that state no requirement" (fun () ->
+    refuses "hlab-one states no requirement"
+      (encode_package { one with artifacts = [artifact "hlab-one" []] }));
   test "oversized payload check precedes magic" (fun () ->
     refuses "payload exceeds 65536 bytes" (decode_candidate (String.make 65_537 '\000'));
     refuses "payload exceeds 65536 bytes" (decode_package (String.make 65_537 '\000')));
