@@ -173,7 +173,14 @@ let run ?product ~declarations ~labels ~faults ~store ~index ~scratch ~trace ~ou
     registry backends cfg root (fun ~check ~tools:_ store _ -> restore ~check store)
 
 let artifacts ~consumer ~labels ~store ~index ~scratch ~trace ~emit registry backends cfg root =
-  if Build_paths.resolve "usage" emit = Build_paths.resolve "usage" trace then
-    fail "usage" "--emit %s is the file of --trace" emit;
+  let resolve = Build_paths.resolve "usage" in
+  let path = resolve emit in
+  if path = resolve trace then fail "usage" "--emit %s is the file of --trace" emit;
+  (* An absent index is created, and objects are published, before the report is: that nothing is
+     at the path yet does not say that nothing will be. *)
+  List.iter (fun (option, directory) ->
+      let directory = resolve directory in
+      if Build_paths.overlap path directory then
+        fail "usage" "--emit %s overlaps %s %s" path option directory) ["--store", store; "--index", index];
   build ~consumer ~declarations:None ~labels ~faults:[] ~store ~index ~scratch ~trace ~option:"--emit" ~output:emit
     registry backends cfg root (report_artifacts ~consumer)

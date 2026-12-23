@@ -27,10 +27,12 @@ let build_path root p =
   if contains root path then fail "usage" "%s must lie outside the workspace" p;
   path
 
+let overlap a b = contains a b || contains b a
+
 let check_scratch code scratch protected trace =
   let trace = resolve code trace in
   let paths = ("--trace", trace) :: ("--trace directory", Filename.dirname trace) ::
     List.map (fun (option, path) -> option, resolve code path) protected in
   List.iter (fun (option, path) ->
-      if contains scratch path || contains path scratch then
+      if overlap scratch path then
         fail code "--scratch %s overlaps %s %s" scratch option path) paths
