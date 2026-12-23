@@ -262,8 +262,7 @@ is 28 commits, each attributed; `48b0356` is the commit that could not be split.
 - Criterion 1, ran by the orchestrator: from the clean checkout at `8cfa893`,
   `bootstrap/tests/handoff-replay.sh WORK` exited 0 with 18 `PASS` lines; engines 1 and 2
   executed 114 actions each with no hit; restored files agree byte for byte; the warm build hit
-  every action; the build suite (1,550 checks of the command line among them, per its author's
-  run of `verify.sh`), the store suite and the five edits passed.
+  every action; the build suite (1,591 `PASS` lines, no failure), the store suite and the five edits passed.
 - Criterion 2, ran by the orchestrator and again by an agent: on the pure-conversion workspace
   (the tree of `d97e827` with its 8 build files converted one for one), the restored engine 1 of
   the switch evaluates a bundle byte-identical to the reference's.
