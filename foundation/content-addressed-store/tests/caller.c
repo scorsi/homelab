@@ -898,6 +898,40 @@ static void check_unpublished(hlab_cas_store *store, const char *store_path, con
     assert(errno == ENOENT);
 }
 
+static void check_long_tree_message(hlab_cas_store *store, const char *store_path, const char *work) {
+    enum { depth = 8, name_len = 255 };
+    char name[name_len + 1], at[sizeof(" at \"\"") + depth * name_len * 4 + depth - 1];
+    memset(name, 0xff, name_len);
+    name[name_len] = 0;
+    wire_ref leaf, root, parent;
+    make_ref(leaf, 2, 10, empty_tree_digest);
+    assert(hlab_cas_put_tree(store, NULL, 0, root, NULL) == HLAB_CAS_OK);
+    assert(!memcmp(root, leaf, sizeof(root)));
+
+    char *end = at + sizeof(" at \"") - 1;
+    memcpy(at, " at \"", sizeof(" at \"") - 1);
+    for (size_t i = 0; i < depth; ++i) {
+        hlab_cas_tree_entry directory = entry(name, HLAB_CAS_ENTRY_DIRECTORY, root);
+        assert(hlab_cas_put_tree(store, &directory, 1, parent, NULL) == HLAB_CAS_OK);
+        memcpy(root, parent, sizeof(root));
+        if (i) *end++ = '/';
+        for (size_t j = 0; j < name_len; ++j) {
+            memcpy(end, "\\xff", 4);
+            end += 4;
+        }
+    }
+    memcpy(end, "\"", 2);
+
+    hlab_cas_error *error = NULL;
+    char leaf_path[4096], dest[4096], suffix[sizeof(at) + 128];
+    object_path(leaf_path, sizeof(leaf_path), store_path, leaf);
+    assert(!unlink(leaf_path));
+    join(dest, sizeof(dest), work, "long-missing-tree");
+    object_suffix(suffix, sizeof(suffix), HLAB_CAS_ERR_MISSING, leaf, at);
+    assert(strlen(suffix) > 8192);
+    CASE(hlab_cas_materialize_tree(store, root, B(dest), 1, &error), HLAB_CAS_ERR_MISSING, suffix);
+}
+
 static void check_rejected_publications(hlab_cas_store *healthy, hlab_cas_store *faulty,
                                         const char *store_path, const char *work) {
     hlab_cas_error *error = NULL;
@@ -1051,6 +1085,7 @@ int main(void) {
     assert(hlab_cas_store_open(B(store_path), &store, NULL) == HLAB_CAS_OK);
     check_unreadable_objects(store, work, store_path);
     check_bad_node_syntax_and_sizes(store, store_path);
+    check_long_tree_message(store, store_path, work);
     check_rejected_publications(healthy, store, store_path, work);
     check_tree_limit(healthy);
     check_node_limit(healthy);
