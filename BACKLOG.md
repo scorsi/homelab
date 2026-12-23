@@ -34,16 +34,9 @@ generation manager switches the VM between generations and back → delivery to 
 
 ## Package manager, base system and image builder
 
-- The package manager defines what recipes mean and prepares packages for a platform. It has the build
-  engine build any output that is missing.
-- A runtime dependency that the build already determines has a single source of truth. Each exported
-  output carries references to the outputs it needs at run time, and the package manager computes the
-  closure. Compilers and test tools are never runtime dependencies.
+- The package manager defines what recipes mean.
 - The base system is the declaration of the base Linux system, not an executable. A host profile may
   add packages without changing the base.
-- Preparing a composition produces a *candidate*: a manifest pinned to exact artifacts. It creates no
-  OS generation. A *realisation plan* (inputs pinned, outputs not yet known) is distinct from an
-  *activatable manifest* (exact artifacts).
 - The image builder turns a resolved candidate into a bootable image and never re-evaluates recipes.
   Initial installation on a disk may become one of its commands.
 
