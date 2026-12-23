@@ -1331,7 +1331,12 @@ case_write_paths() {
                 mkdir "$paths/protected"
                 case "$relation" in
                     parent) real_writer=$paths/protected/parent; peer_path=$real_writer/$protected ;;
-                    child) peer_path=$paths/protected/$protected; real_writer=$peer_path/format ;;
+                    child)
+                        peer_path=$paths/protected/$protected
+                        case "$writer:$protected" in
+                            trace:index) real_writer=$peer_path/format ;;
+                            *) real_writer=$peer_path/child ;;
+                        esac ;;
                     *) peer_path=$paths/protected/$protected; real_writer=$peer_path ;;
                 esac
                 case "$protected:$state" in
