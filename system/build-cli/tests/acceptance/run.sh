@@ -1102,9 +1102,36 @@ waiting_launcher() {
     config "$c/waiting.config" "$c/launcher"
 }
 
+mmap_build() { # TAG FILE BUILD-ARGUMENTS...
+    mmap_tag=$1 mmap_file=$2
+    shift 2
+    "$root/mmap-write" "$mmap_file" "$c/mapped" "$c/ready" "$c/release" "$c/done" &
+    writer=$!
+    if ! wait_marker "$c/mapped" 100; then
+        kill "$writer" 2>/dev/null || :
+        wait "$writer" || :
+        fail 'writer did not reach the mapping barrier'
+        return 1
+    fi
+    build "$mmap_tag" "$@"
+    if [ ! -e "$c/release" ]; then
+        kill "$writer" 2>/dev/null || :
+    fi
+    : > "$c/done"
+    check 'writer kept the shared mapping open during the build' wait "$writer"
+}
+
+check_rejected_attempt() { # TAG LABEL KEY
+    check 'the old action was requested once' nreq "$1" 1
+    check 'build rejected the attempt' status "$1" 1
+    check 'provisional result rejected under the old key' test "$(key "$1" rejected "$2")" = "$3"
+    check 'nothing restored' noout "$1"
+    check 'nothing indexed' no_index_entries
+}
+
 case_live_mmap() {
     (cd "$root" && "$rustc" --edition=2024 "--target=$target" "$here/mmap-write.rs" -o mmap-write)
-    for edit in driver source; do
+    for edit in driver source module manifest catalog; do
         start "live-mmap-$edit"
         pkg=$c/ws/foundation/p
         mkdir -p "$pkg"
@@ -1115,43 +1142,127 @@ case_live_mmap() {
         printf 'fn main() { println!("O"); }\n' > "$pkg/main.rs"
         waiting_launcher
         cp "$c/waiting.config" "$c/config"
-        # A shell can read the driver while it is mapped writable, unlike
-        # execve (which would return ETXTBSY). Both files are closure members.
-        driver=$c/waiting.config.toolchain/driver.sh
-        sed -i 's/(file "link")/(file "link") (file "driver.sh")/' "$c/ws/toolchains.sexp"
-        printf '#!/bin/sh\nexec /bin/sh %s "$@"\n' "$(shell_quote "$driver")" > "$c/waiting.config.toolchain/link"
-        {
-            printf '#!/bin/sh\nprintf "O\\\\n" > %s\n' "$(shell_quote "$c/driver-ran")"
-            printf 'exec %s "$@"\n' "$(shell_quote "$run/rust/driver.sh")"
-        } > "$driver"
+        binary=app
         case "$edit" in
-            driver) file=$driver; expected_driver=N ;;
-            source) file=$pkg/main.rs; expected_driver=O ;;
+            driver|source)
+                # A shell can read the mapped driver even while execve would return ETXTBSY.
+                driver=$c/waiting.config.toolchain/driver.sh
+                sed -i 's/(file "link")/(file "link") (file "driver.sh")/' "$c/ws/toolchains.sexp"
+                printf '#!/bin/sh\nexec /bin/sh %s "$@"\n' "$(shell_quote "$driver")" > "$c/waiting.config.toolchain/link"
+                {
+                    printf '#!/bin/sh\nprintf "O\\\\n" > %s\n' "$(shell_quote "$c/driver-ran")"
+                    printf 'exec %s "$@"\n' "$(shell_quote "$run/rust/driver.sh")"
+                } > "$driver"
+                case "$edit" in
+                    driver) watched_file=$driver; expected_driver=N ;;
+                    source) watched_file=$pkg/main.rs; expected_driver=O ;;
+                esac
+                ;;
+            module)
+                watched_file=$pkg/modules/options.sexp
+                mkdir "$pkg/modules"
+                printf '(ns p.options)\n(def output "O")\n' > "$watched_file"
+                sed -i -e '/\[build\.rust /s/))$/ [p.options :as options]))/' \
+                    -e 's/:output "app"/:output options\/output/' "$pkg/build.sexp"
+                binary=O
+                ;;
+            manifest)
+                watched_file=$pkg/build.sexp
+                sed -i 's/:output "app"/:output "O"/' "$watched_file"
+                binary=O
+                ;;
+            catalog)
+                watched_file=$c/ws/toolchains.sexp
+                # A comment changes the bytes read, even when the toolchain identity is equal.
+                printf '; O\n' >> "$watched_file"
+                ;;
         esac
 
         engine before plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
             --emit-actions "$c/before.actions" p:app
         old_key=$(key before action p:app)
         check "$edit: old key known" test -n "$old_key"
-        "$root/mmap-write" "$file" "$c/mapped" "$c/ready" "$c/release" "$c/done" &
-        writer=$!
-        if ! wait_marker "$c/mapped" 100; then
-            kill "$writer" 2>/dev/null || :
-            wait "$writer" || :
-            fail "$edit: writer did not reach the mapping barrier"
-            continue
-        fi
-        build b1 p:app
-        : > "$c/done"
-        check "$edit: writer kept the shared mapping open during the build" wait "$writer"
-        check "$edit: action ran under the old key" requested b1 "$old_key"
-        check "$edit: action observed the expected live driver" grep -qxF "$expected_driver" "$c/driver-ran"
-        check "$edit: action used the original stored source" test "$("$c/scratch/action/out/app")" = O
-        check "$edit: build rejected" status b1 1
-        check "$edit: reports inputs-changed" error b1 inputs-changed
-        check "$edit: provisional result rejected" verb b1 rejected p:app
-        check "$edit: restores nothing" noout b1
-        check "$edit: nothing indexed" test -z "$(find "$c/index/entries" -type f -print)"
+        cp "$watched_file" "$c/original"
+        mmap_build b1 "$watched_file" p:app || continue
+        check_rejected_attempt b1 p:app "$old_key"
+        check "$edit: provisional binary uses the original source and declaration" \
+            test "$("$c/scratch/action/out/$binary")" = O
+        case "$edit" in
+            driver|source)
+                check "$edit: action observed the expected live driver" grep -qxF "$expected_driver" "$c/driver-ran"
+                check "$edit: reports inputs-changed" error b1 inputs-changed
+                ;;
+            module|manifest|catalog)
+                check "$edit: second measurement names the changed file" diagnostic b1 \
+                    "error inputs-changed $watched_file changed after it was read"
+                cp "$c/original" "$watched_file"
+                build stable p:app
+                check "$edit: untouched bytes build successfully" status stable 0
+                check "$edit: untouched bytes execute the original key" line stable "executed p:app compile $old_key"
+                check "$edit: untouched output is restored" test -x "$c/stable.outdir/p/app/$binary"
+                ;;
+        esac
+    done
+    bundle_watch
+}
+
+bundle_watch() {
+    for edit in replace mmap; do
+        start "live-bundle-$edit"
+        pkg=$c/ws/foundation/p
+        mkdir -p "$pkg"
+        {
+            rust_manifest_header p rust-binary
+            link_target app rust-binary main.rs '' | sed 's/:output "app"/:output "O"/'
+        } > "$pkg/build.sexp"
+        printf 'fn main() { println!("bundle"); }\n' > "$pkg/main.rs"
+        waiting_launcher
+        cp "$c/waiting.config" "$c/config"
+        engine original evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/original.bundle"
+        sed -i 's/:output "O"/:output "N"/' "$pkg/build.sexp"
+        engine alternate evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/alternate.bundle"
+        check 'original bundle evaluates' status original 0
+        check 'alternate bundle evaluates' status alternate 0
+
+        for variant in original alternate; do
+            engine "$variant-plan" plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+                --declarations "$c/$variant.bundle" --emit-actions "$c/$variant.actions" p:app
+            check "$variant bundle plans successfully" status "$variant-plan" 0
+        done
+        old_key=$(key original-plan action p:app)
+        new_key=$(key alternate-plan action p:app)
+        check 'both bundles give distinct action keys' \
+            sh -c '[ -n "$1" ] && [ -n "$2" ] && [ "$1" != "$2" ]' sh "$old_key" "$new_key"
+
+        bundle=$c/active.bundle
+        cp "$c/original.bundle" "$bundle"
+        case "$edit" in
+            replace)
+                cp "$c/alternate.bundle" "$c/replacement"
+                build changed --declarations "$bundle" p:app &
+                job=$!
+                if wait_marker "$c/ready" 100; then
+                    mv "$c/replacement" "$bundle"
+                else
+                    fail 'the compiler did not reach the bundle replacement barrier'
+                fi
+                : > "$c/release"
+                wait "$job"
+                check 'replacing the bundle reports inputs-changed' error changed inputs-changed
+                ;;
+            mmap)
+                mmap_build changed "$bundle" --declarations "$bundle" p:app || continue
+                check 'second measurement names the changed bundle' diagnostic changed \
+                    "error inputs-changed $bundle changed after it was read"
+                ;;
+        esac
+        check 'the changed file is the independently evaluated alternate bundle' same "$c/alternate.bundle" "$bundle"
+        check_rejected_attempt changed p:app "$old_key"
+        cp "$c/original.bundle" "$bundle"
+        build stable --declarations "$bundle" p:app
+        check 'untouched bundle builds successfully' status stable 0
+        check 'untouched bundle executes the original key' line stable "executed p:app compile $old_key"
+        check 'untouched bundle restores its declared output' test -x "$c/stable.outdir/p/app/O"
     done
 }
 
