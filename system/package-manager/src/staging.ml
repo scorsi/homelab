@@ -43,7 +43,10 @@ let remove staging =
           Directory.empty directory;
           if Directory.is_at_its_path directory then remove_path ()
           else refuse "it is no longer the directory that was created"
-    with Unix.Unix_error (code, _, _) -> refuse (Unix.error_message code)
+    with
+    | Unix.Unix_error (code, _, _) -> refuse (Unix.error_message code)
+    (* The other directories are still to be removed. *)
+    | Out_of_memory -> refuse "out of memory"
 
 let keep staging = staging.present <- false
 

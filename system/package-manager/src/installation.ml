@@ -183,9 +183,12 @@ let read_checked store node =
   check_collisions packages;
   candidate, packages
 
+let out_of_memory = {code = "system"; message = "out of memory"}
+
 let result run = match run () with
   | value -> Ok value
   | exception Failed failure -> Error failure
+  | exception Out_of_memory -> Error out_of_memory
   | exception Store.Error (status, message) -> Error (store_failure status message)
 
 let read store node = result (fun () -> read_checked store node)
@@ -306,7 +309,7 @@ let staged destination use =
         | Error (Failed failure) -> [failure]
         | Error (Unix.Unix_error (code, _, path)) ->
             [{code = "install"; message = path ^ ": " ^ Unix.error_message code}]
-        | Error Out_of_memory -> [{code = "system"; message = "out of memory"}]
+        | Error Out_of_memory -> [out_of_memory]
         (* A defect of this program is reported too: a directory may remain. *)
         | Error defect -> [{code = "system"; message = Printexc.to_string defect}] in
       let left = List.map (fun message -> {code = "install"; message}) left in
@@ -326,9 +329,10 @@ let install ~store:path ~candidate ~root =
         (* An instance that opens and whose place is unknown cannot be compared. *)
         if location = None then fail "install" "%s: cannot be resolved" path;
         let _, packages = read_checked store candidate in
-        Result.map (fun () ->
-            {packages = List.map (fun package -> package.payload.name, package.node) packages; candidate})
-          (staged destination (stage store destination packages))) in
+        (* Built before the root is published: a failure to build it leaves no root. *)
+        let installed =
+          {packages = List.map (fun package -> package.payload.name, package.node) packages; candidate} in
+        Result.map (fun () -> installed) (staged destination (stage store destination packages))) in
   match result installation with
   | Ok outcome -> outcome
   | Error failure -> Error [failure]

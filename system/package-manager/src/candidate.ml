@@ -31,6 +31,7 @@ type prepared = { packages : (string * Cas_ref.node) list; candidate : Cas_ref.n
 type run = consumer:string -> labels:string list -> report:string -> (unit, string) result
 
 let failed code message = Error (Failed {code; message})
+let out_of_memory = Failed {code = "system"; message = "out of memory"}
 let failed_as code result = Result.map_error (fun message -> Failed {code; message}) result
 
 (* The engine *)
@@ -96,7 +97,7 @@ let with_private_directory work use =
   let result = match result with
     | Ok result -> result
     | Error (Unix.Unix_error (code, _, path)) -> failed "system" (path ^ ": " ^ Unix.error_message code)
-    | Error Out_of_memory -> failed "system" "out of memory"
+    | Error Out_of_memory -> Error out_of_memory
     (* A defect of this program is reported too: the directory may remain. *)
     | Error defect -> failed "system" (Printexc.to_string defect) in
   match result, left with
@@ -180,8 +181,7 @@ let check_work request =
   | Some (option, path) ->
       failed "usage" (Printf.sprintf "--work %s is inside --%s %s" request.work option path)
 
-let prepare ?run request =
-  let run = Option.value run ~default:(run_hlab_build request) in
+let sequence run request =
   let* () = check_work request in
   let* index = Result.map_error (fun diagnostic -> Diagnostic diagnostic)
       (Package_host.index ~limits:request.limits ~root:request.workspace
@@ -193,3 +193,7 @@ let prepare ?run request =
       let* _ = failed_as "package"
           (P.candidate ~platform:request.platform ~revision:request.revision request.labels) in
       publish request planned)
+
+let prepare ?run request =
+  let run = Option.value run ~default:(run_hlab_build request) in
+  try sequence run request with Out_of_memory -> Error out_of_memory

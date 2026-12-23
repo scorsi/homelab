@@ -105,7 +105,8 @@ HLAB-BUILD artifacts --config BUILD-CONFIG --workspace WORKSPACE --store STORE -
   failure, `PATH: ` and the system's message. A failure to remove it is `error system cannot remove
   PATH: ` and a [reason](installation.md#failure): alone when everything else succeeded, in which
   case the candidate is in the store but no line of standard output says so, and after the other
-  failure otherwise.
+  failure otherwise. A command that is killed, or that an allocation failure ends at once, may
+  leave it, as [an installation](installation.md#failure) does.
 - The program is started by its path, which is also its first argument, with an **empty
   environment**: nothing of the environment of `hlab-package` reaches the engine. Its standard
   input is `/dev/null`; it inherits standard output and standard error.

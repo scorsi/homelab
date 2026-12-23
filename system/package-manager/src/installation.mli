@@ -1,10 +1,19 @@
 (** The installation of a candidate from a store ([docs/installation.md]).
 
     It reads one store, which it never writes, and creates one directory. It evaluates
-    nothing and starts no process. *)
+    nothing and starts no process.
+
+    {b Memory.} [Out_of_memory] never leaves {!install} or {!read}: at every step it is the
+    failure [system], [out of memory], and {!install} then attempts to remove its staging
+    directories as after any other failure. An allocation failure that the store reports is a failure
+    [store], with the store's message. Nothing more is promised: some allocation failures end
+    the process at once, inside the store ([hlab-cas.h], CONTENT-ADDRESSED-STORE-ADR-0003) or
+    in the OCaml runtime, which raises no exception when a minor collection finds no memory.
+    There is then no result, and the staging directories may remain, as after a kill. *)
 
 (** One line of standard error: [error CODE MESSAGE]. [code] is [install], [node], [store] or
-    [store-corrupt], or [system] when memory is exhausted. *)
+    [store-corrupt], or [system] for [Out_of_memory] and for a defect of this program that is
+    met while the staging directories exist. *)
 type failure = { code : string; message : string }
 
 (** What was installed: the node of each package of the root, in bytewise order of labels,

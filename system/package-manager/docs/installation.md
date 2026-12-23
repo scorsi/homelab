@@ -321,9 +321,9 @@ came between the creation of a directory and its first use.
 - **What is not removed is named.** A removal that fails is reported after the failure itself, as
   `error install cannot remove PATH: ` and a reason, `PATH` being the staging directory; the exit
   status stays 1. The reason is the system's message, a directory that is no longer at its path
-  included (`No such file or directory`), or `it is no longer the directory that was created`.
-  Each directory is reported once: when the failure itself is the removal of the work directory
-  in step 8, a second attempt is made, and the same line is not written twice.
+  included (`No such file or directory`), `it is no longer the directory that was created`, or
+  `out of memory`. Each directory is reported once: when the failure itself is the removal of the
+  work directory in step 8, a second attempt is made, and the same line is not written twice.
 
 - A command that is killed leaves its staging directories. Their names start with `.LEAF.` and
   hold `hlab-package`; nothing reads them again, and a later installation neither removes nor
@@ -334,6 +334,11 @@ came between the creation of a directory and its first use.
   `error install PATH: ` and the system's message. A tree with more levels than the open-file
   limit of the process leaves available fails so, or as a store failure, in step 7: the walk of
   step 5 has no such limit.
+- Memory that OCaml cannot allocate is `error system out of memory`, at whatever step, and the
+  removal of the staging directories is attempted as after any other failure. Some allocation failures end the
+  process instead, inside [the
+  store](../../../foundation/content-addressed-store/include/hlab-cas.h) or in the OCaml runtime:
+  the command may then leave its staging directories, as one that is killed.
 
 ## Store failures
 

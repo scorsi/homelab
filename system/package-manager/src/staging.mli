@@ -18,7 +18,8 @@ type create = prefix:string -> t
 (** Removes the directory and all that it holds. The error is the line to report,
     [cannot remove PATH: REASON]. Only what this command created is removed: the directory is
     emptied through its descriptor, and its path is removed only while it leads to it. A
-    directory that was removed is not looked for again. *)
+    directory that was removed is not looked for again. [Out_of_memory] is a failure of the
+    removal like one of the system, with the reason [out of memory]. *)
 val remove : t -> (unit, string) result
 
 (** The directory was given another name on purpose: it is no longer removed. *)

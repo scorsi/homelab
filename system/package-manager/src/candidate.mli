@@ -1,5 +1,15 @@
 (** The preparation of a candidate ([docs/candidates.md]): the evaluation of package files,
-    the runs of [hlab-build], the checks and the writes into the store. *)
+    the runs of [hlab-build], the checks and the writes into the store.
+
+    {b Memory.} [Out_of_memory] never leaves {!prepare}: at every step it is the failure
+    [system], [out of memory], and the removal of the private directory is attempted as after
+    any other failure. It is not the memory limit of an evaluation, which has a diagnostic of its own.
+    An allocation failure that the store reports is a failure [store], with the store's
+    message. {!write} and {!run_hlab_build}, called on their own, let [Out_of_memory] through.
+    Nothing more is promised: some allocation failures end the process at once, inside the
+    store ([hlab-cas.h], CONTENT-ADDRESSED-STORE-ADR-0003) or in the OCaml runtime, which
+    raises no exception when a minor collection finds no memory. There is then no result, and
+    the private directory may remain, as after a kill. *)
 
 (** What [hlab-package candidate] is asked. Every path is absolute; the limits, the language
     library and the namespace projects are those of the configuration. *)
@@ -23,8 +33,9 @@ type request = {
 (** A failure: the diagnostic of the index or of an evaluation, or [error CODE MESSAGE] with
     one of the codes [package], [build], [store] and [store-corrupt], with [usage] for a [work]
     directory that lies where it may not, or with [system] when the private directory cannot be
-    created or removed. [Unremoved]: a failure, after which the private directory could not be
-    removed either: [message] is a second line, with the code [system]. *)
+    created or removed, for [Out_of_memory], and for a defect of this program that is met while
+    the private directory exists. [Unremoved]: a failure, after which the private directory could
+    not be removed either: [message] is a second line, with the code [system]. *)
 type failure =
   | Diagnostic of Package_host.diagnostic
   | Failed of { code : string; message : string }

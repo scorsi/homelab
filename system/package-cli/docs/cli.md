@@ -169,7 +169,7 @@ success, `1` a command failure, `2` a `usage` or `config` error.
 | `store` | A store operation failed for another reason than corruption: an absent object, an instance that cannot be opened, a filesystem failure. |
 | `store-corrupt` | The store detected corruption. |
 | `install` | The destination or the staging of an [installation](../../package-manager/docs/installation.md) failed. |
-| `system` | A failure of the system that no other code covers: the private directory of `candidate` cannot be created or removed, or standard output cannot be written. The text is `PATH: ` and the system's message, `cannot remove PATH: ` and a reason, or the message alone. |
+| `system` | A failure of the system that no other code covers: the private directory of `candidate` cannot be created or removed, standard output cannot be written, or memory is exhausted (`out of memory`). The text is `PATH: ` and the system's message, `cannot remove PATH: ` and a reason, or the message alone. |
 
 The texts of the `usage` errors:
 
