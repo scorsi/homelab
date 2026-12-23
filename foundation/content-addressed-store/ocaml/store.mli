@@ -1,9 +1,9 @@
-(** Binding of the content-addressed store's C ABI, version 4 ([hlab-cas.h]).
+(** Binding of the content-addressed store's C ABI, version 5 ([hlab-cas.h]).
 
     Ownership: the binding releases every object that the store allocates for a call, error
-    objects and byte buffers alike, and every temporary of its own, before the function returns
-    or raises. This holds on success, on every error of the store, and when building the OCaml
-    result raises. Only the handle of {!with_store} outlives a call. *)
+    objects, byte buffers and trees alike, and every temporary of its own, before the function
+    returns or raises. This holds on success, on every error of the store, and when building the
+    OCaml result raises. Only the handle of {!with_store} outlives a call. *)
 
 type store
 
@@ -15,8 +15,15 @@ type store
 
     The binding raises this exception itself, with {!err_invalid}, in two cases: the linked
     library does not have the ABI version of the header, and the store returns bytes that are
-    not a valid digest or reference of the expected kind. It never raises it for its own
-    allocations: when one of them fails, [Out_of_memory] is raised. *)
+    not a valid digest, reference of the expected kind or entry of a tree. It never raises it
+    for its own allocations: when one of them fails, [Out_of_memory] is raised.
+
+    The version is checked by every function that takes no handle ({!create}, {!with_store},
+    {!blake3}, {!hash_file}, {!hash_bytes}), before any other call of the store: the version
+    that the linked library answers must equal the [HLAB_CAS_ABI_VERSION] of the header that the
+    binding was compiled with, 5. The message is
+    [store ABI version mismatch: expected E, got G], both in decimal. A handle exists only once
+    that check has passed. *)
 exception Error of int * string
 
 (** [HLAB_CAS_ERR_INVALID], 1: a rejected argument or an unsupported creation configuration. *)
@@ -90,6 +97,34 @@ val put_node : store -> refs:Cas_ref.t list -> payload:string -> Cas_ref.node
     payload. An absent node is {!err_missing} and a corrupt one {!err_corrupt}. The objects that
     the node references are neither read nor checked. *)
 val read_node : store -> Cas_ref.node -> Cas_ref.t list * string
+
+(** [read_tree store tree] is the entries of a verified tree, one level: its [(name, entry)]
+    pairs in their stored order, strictly ascending by name, the names compared as unsigned
+    bytes, a proper prefix first. The empty tree is the empty list. A file is {!File} or
+    {!Executable} with the reference of its blob, a directory is {!Directory} with the reference
+    of its tree, and a symbolic link is {!Symlink} with its stored target, never resolved. The
+    type {!entry} is the executable flag: there is no other.
+
+    The result is what {!put_tree} takes: [put_tree store (read_tree store tree)] is [tree] when
+    every object that the entries reference is in the instance.
+
+    One call reads one tree object. To walk a tree, call this function again on each
+    {!Directory}: the caller then knows the path of the entry whose tree is absent or corrupt,
+    which the store's message does not name.
+
+    An absent tree is {!err_missing}, with a message that ends with [missing REF]. A tree whose
+    stored bytes do not have the size and digest of the reference, or are not a canonical tree,
+    is {!err_corrupt}, with a message that ends with [corrupt REF]: no entry is returned from
+    bytes that were not verified whole. [REF] is {!Cas_ref.any_text} of [Tree tree]. The objects
+    that the entries reference are neither read nor checked.
+
+    The binding copies the names, the references and the targets into the result and releases
+    the store's tree before it returns or raises, as for every object of the store: when a copy
+    fails, [Out_of_memory] is raised and nothing is left owned. It raises {!Error} with
+    {!err_invalid} itself, and the message [invalid tree entry returned by store], when the
+    store returns an entry whose type is none of the four, whose reference is not one of the
+    kind of its type, or that has a reference and a target at once. *)
+val read_tree : store -> Cas_ref.tree -> (string * entry) list
 
 (** [closure store root] is every object that [root] reaches through trees and nodes: [root]
     first, each object once, in the first-seen order of a breadth-first traversal. The store
