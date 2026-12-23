@@ -598,7 +598,7 @@ for stage in test-source manifest-comment interface header-comment header-semant
             changed=$header
             # Force generated code to perform a volatile read while retaining
             # the version that the Rust library and the tests require.
-            sed -i 's/^#define HLAB_CAS_ABI_VERSION 3u$/#define HLAB_CAS_ABI_VERSION ((const volatile uint32_t){3u})/' \
+            sed -i 's/^#define HLAB_CAS_ABI_VERSION 4u$/#define HLAB_CAS_ABI_VERSION ((const volatile uint32_t){4u})/' \
                 "$ws/$changed";;
         rust-test-convention)
             changed=system/build-rules-rust/modules/rust.sexp
