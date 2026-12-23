@@ -488,7 +488,8 @@ let capability_syntax () =
   List.iter (name false)
     [""; String.make 65 'a'; "0a"; "-a"; "A"; "aA"; "a_b"; "a.b"; "a/b"; "a b"; "aé"; "a\000"];
   let path = check "capability path" Artifact.capability_path in
-  List.iter (path true) ["/a"; "/bin/sh"; "/répertoire/時計"; "/.hidden/..name"; "/with spaces"];
+  List.iter (path true)
+    ["/a"; "/bin/sh"; "/répertoire/時計"; "/.hidden/..name"; "/with spaces"; "/\u{10000}"; "/\u{10ffff}"];
   List.iter (path false)
     [""; "bin/sh"; "/"; "//bin/sh"; "/bin//sh"; "/bin/sh/"; "/."; "/.."; "/bin/./sh";
      "/bin/../sh"; "/bin/sh/."; "/bin/sh/.."; "/bin/\000sh"; "/bin/\xff"; "/bin/\xc0\xaf"];
@@ -538,6 +539,7 @@ let requirement_checks () =
      "invalid name before path", [bad_name], {|invalid capability name "bad\"\\\n"|};
      "invalid path", [bad_path], {|invalid path "/bad\"\\\000" of capability posix-shell|};
      "repeated sibling", [quoted; quoted], {|beside "a\"\\\n" is repeated|};
+     "non-adjacent repetition before descent", [a; z; a], {|beside "a" is repeated|};
      "repeated capability", [shell; shell], {|capability posix-shell at "/bin/sh" is repeated|};
      "descending sibling", [z; quoted], {|beside "a\"\\\n" is out of order|};
      "descending capability path", [other_shell; shell], {|capability posix-shell at "/bin/sh" is out of order|};
@@ -838,6 +840,43 @@ let capture_reports work run =
 
 let requirement_artifact name requirements : Artifact.spec =
   {name; kind = Specific ("test", "data"); role = name; abi = None; executable = false; requirements}
+
+let consumed_requirements blob =
+  let open Artifact in
+  let requirements = [Beside "sibling"; Capability {name = "posix-shell"; path = "/bin/sh"}] in
+  let path = "work/payload" in
+  let step : Action.step =
+    {program = Launcher; cwd = "work"; stdin = From_file path; stdout = "stdout"; stderr = "stderr";
+     argv = []} in
+  let operation : Action.operation = {steps = [step]; outputs = []} in
+  let consumer file =
+    Action.make ~toolchain:"test" ~identity:(Store.blake3 "test") ~runner:blob ~platform:"test"
+      ~scratch_root:"/vector" ~environment:[] ~inputs:[] ~consumed:[file] operation |> Action.encode in
+  List.iter (fun executable ->
+      let spec = { (requirement_artifact "payload" []) with executable } in
+      let original = Action.artifact_file (path, Artifact.bind spec blob) in
+      let required = Action.artifact_file (path, Artifact.bind {spec with requirements} blob) in
+      let original_bytes = consumer original and required_bytes = consumer required in
+      if original_bytes <> required_bytes then failwith "consumer action bytes changed with requirements";
+      assert (Action_key.hex (Action.key original_bytes) = Action_key.hex (Action.key required_bytes));
+      List.iter (fun (actual_path, actual_mode, actual_reference) ->
+          assert (actual_path = path && actual_mode = executable && Cas_ref.equal actual_reference blob))
+        [original; required])
+    [false; true];
+  report "PASS consumed requirements leave the mounted file and consumer action bytes and key unchanged"
+
+let recorded_requirements reference =
+  let spec =
+    requirement_artifact "payload" [Beside "sibling"; Capability {name = "posix-shell"; path = "/bin/sh"}] in
+  List.iter (fun promised_mode ->
+      let spec = {spec with executable = promised_mode} in
+      let recorded_mode = not promised_mode in
+      let artifact = Artifact.bind_recorded spec ~executable:recorded_mode reference in
+      if Artifact.spec artifact <> {spec with executable = recorded_mode} then
+        failwith "bind_recorded must keep the promised specification except for the executable flag";
+      assert (Cas_ref.equal (Artifact.reference artifact) reference))
+    [false; true];
+  report "PASS binding a recorded executable flag keeps the runtime requirements"
 
 let expect_graph message run =
   match run () with
@@ -1578,6 +1617,8 @@ let units vectors =
   action_key vectors;
   closed_action reference;
   requirements_outside_action_key reference;
+  consumed_requirements reference;
+  recorded_requirements reference;
   catalog ();
   c_abi_rule ();
   files_requirements ();
