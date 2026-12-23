@@ -291,8 +291,9 @@ above and not the schemas: the engine that compares two summaries need not know 
 - A reader that meets another version than the one it writes reads the header and `projects`,
   and nothing after them.
 
-The summary holds no toolchain identity, action, key or build-file text, and nothing of the
-workspace's location: two checkouts of one revision have the same summary bytes.
+The summary holds no toolchain identity, action, key, artifact specification or build-file text,
+and nothing of the workspace's location: two checkouts of one revision have the same summary
+bytes.
 
 **Comparison.** When both summaries have the version that the engine writes, a target is
 affected when its label is in one summary only, when the bytes of its `target` entry differ, or

@@ -227,7 +227,13 @@ backends state as requirements. The [known-answer vectors](formats.md#known-answ
 do not change, and a result indexed before a change of requirements is a hit after it.
 
 **Comparing revisions.** The [graph summary](formats.md#graph-summary) does not hold
-requirements, and its format does not change. They are a function of what a target's entry
+requirements, and its format does not change. The entry of a target is written from its label,
+the identity of its rule's implementation, its rule, its declared fields, its resolved
+dependencies and its inputs, and from no artifact specification: its bytes do not depend on the
+requirements of the target's exports or of its dependencies', nor on whether a list is empty.
+For one workspace, two engines whose backends differ only in the requirements they state write
+the same summary when their implementation identities are equal, and summaries that differ by
+those identities alone when they are not. Requirements are a function of what a target's entry
 already records: its normalized declaration, its resolved source paths and the identity of its
 rule's implementation. A backend that changes the requirements it derives raises its version,
 as for any change to its exports, and `affected` on two summaries then reports every target of
