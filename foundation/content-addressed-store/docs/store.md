@@ -245,6 +245,12 @@ Two references met during the traversal that give one digest two different sizes
 a stored object. Publication never produces them, since it verifies the size of every object it
 references. The closure reports them as `HLAB_CAS_ERR_CORRUPT`.
 
+A closure error names the object only: neither the tree or node that references it, nor a path.
+The ABI has no tree read, so a consumer that must report which path needs an absent tree obtains
+it from `hlab_cas_materialize_tree`, whose message carries that path. One that must report which
+node needs an absent node reads the nodes itself with `hlab_cas_read_node` and follows their
+references.
+
 ### Materializing a tree
 
 `hlab_cas_materialize_tree` writes a tree to a destination that must not exist, and takes a

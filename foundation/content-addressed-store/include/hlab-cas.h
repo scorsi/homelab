@@ -218,7 +218,12 @@ int32_t hlab_cas_read_node(hlab_cas_store *store, const uint8_t ref[HLAB_CAS_REF
  *
  * An absent tree or node is HLAB_CAS_ERR_MISSING and a corrupt one HLAB_CAS_ERR_CORRUPT. Two
  * references met during the traversal, `root` included, that have the same digest and different
- * sizes are HLAB_CAS_ERR_CORRUPT too: that message ends with `conflicting sizes for b3:DIGEST`. */
+ * sizes are HLAB_CAS_ERR_CORRUPT too: that message ends with `conflicting sizes for b3:DIGEST`.
+ *
+ * These messages name the object only: neither the tree or node that references it, nor a path.
+ * A consumer that must report which path needs an absent tree obtains it from
+ * hlab_cas_materialize_tree, and one that must report which node needs an absent node reads the
+ * nodes itself with hlab_cas_read_node. */
 int32_t hlab_cas_closure(hlab_cas_store *store, const uint8_t root[HLAB_CAS_REF_SIZE],
                      hlab_cas_bytes **out_refs, hlab_cas_error **out_error);
 
