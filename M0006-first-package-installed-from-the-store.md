@@ -201,7 +201,7 @@ tests from the specification, before it saw the implementation.
 
 ## Divergences
 
-The frozen text above is unchanged. `PACKAGE-ADR-0001` (`adr` `676dba8`) is proposed, not accepted.
+The frozen text above is unchanged. `PACKAGE-ADR-0001` (`adr` `e6e6439`) is proposed, not accepted.
 
 - **Packages and profiles are not targets**: owner's decision, 2026-12-23: packaging is declared
   apart from building. A project that has something to install holds a `package.sexp` beside its
@@ -214,9 +214,9 @@ The frozen text above is unchanged. `PACKAGE-ADR-0001` (`adr` `676dba8`) is prop
   and criterion 9 read "a function of a `package.*` namespace". Rejected: a project for the
   vocabulary alone.
 - **`hlab-package candidate`, not `hlab-build candidate`**: owner's decision, 2026-12-23: the
-  package manager is the host that evaluates package files and prepares candidates; it links the
-  build engine, which resolves the referenced labels and builds what is missing. Criteria 1, 2
-  and 4, step 4 and the demonstration read `hlab-package candidate`. Rejected: the engine
+  package manager is the host that evaluates package files and prepares candidates; it runs the
+  build engine as a process, which resolves the referenced labels and builds what is missing.
+  Criteria 1, 2 and 4, step 4 and the demonstration read `hlab-package candidate`. Rejected: the engine
   evaluating package files, which makes `hlab-build` and the seed carry packaging.
 - **No profile in the package vocabulary**: owner's decision, 2026-12-23: `defprofile` does not
   belong to the package manager, and a package names the packages it requires in `defpackage`.
@@ -226,16 +226,14 @@ The frozen text above is unchanged. `PACKAGE-ADR-0001` (`adr` `676dba8`) is prop
   criteria 1 and 4 reads as that request, and the candidate node carries it. M0009's "profile
   refused in M0006" reads as the same request repeated. Rejected: profiles kept in test fixtures
   only, a vocabulary with no owner in the repository.
-- **No package backend registered by the engine**: follows from the three decisions above; not
-  yet reviewed by the owner. The seed does not list package modules (section Bootstrap), and
-  criterion 10 reads: the replay passes at a revision that holds the package files and builds
-  `hlab-package`. The contract "`hlab-build` and `hlab-package` register the same backends; a
-  test compares their bundles" holds as written. Rejected: a backend registered only to keep the
-  wording, which no build file would use.
-- **`install` "without the build engine"**: follows from the same decisions; not yet reviewed by
-  the owner. `hlab-package` is one executable that links the engine for `candidate`; `install`
-  evaluates nothing, builds nothing and reads only the store, which criterion 3 shows with the
-  checkout hidden. Rejected: a second executable for installation alone.
+- **No package backend registered by the engine**: owner's decision, 2026-12-23: `hlab-package`
+  contains no engine and runs `hlab-build`; linking it was called a design error. The seed does
+  not list package modules (section Bootstrap), and criterion 10 reads: the replay passes at a
+  revision that holds the package files and builds `hlab-package`. Consequence, not yet reviewed
+  by the owner: the contract "`hlab-build` and `hlab-package` register the same backends; a test
+  compares their bundles" has no object, since `hlab-package` registers none; `hlab-build` gains
+  a report of resolved artifacts with their requirements. `install` runs without the build
+  engine, as the scope says.
 - **Prerequisite "A PACKAGE ADR, accepted at opening"**: the milestone was opened without it.
   Steps 1 and 2 rest on the frozen scope; nothing of the package manager is written before the
   owner accepts the ADR.
