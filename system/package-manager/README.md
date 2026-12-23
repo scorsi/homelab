@@ -56,8 +56,10 @@ the product `build`: the engine is reached through its command line only.
 The library has C stubs of its own, for what the OCaml standard library does not give: the
 monotonic clock, for the time limit of an evaluation; the opening of a regular file without
 following a link, for build files, package files and modules; `renameat2(RENAME_NOREPLACE)`, for
-the rename that publishes an installed root; and the system's number of the signal that ended a
-process.
+the rename that publishes an installed root; the system's number of the signal that ended a
+process; and the calls on the entries of an open directory (`openat`, `getdents64`, `fstatat`,
+`fchmodat`, `unlinkat`, `renameat2`), which reach an entry whatever the length of its path and
+report an error of a read, which `readdir` of the OCaml library takes for the end.
 
 ## Modules
 
@@ -71,6 +73,8 @@ The interfaces in `src/` are the contract that the tests are written against.
 | [`Project_index`](src/project_index.mli) | The index of projects, for `Package_host`. |
 | [`Namespace_resolver`](src/namespace_resolver.mli) | The resolver of namespaces, their visibility and layers, for `Package_host`. |
 | [`Staging`](src/staging.mli) | Private directories: their creation and removal. |
+| [`Directory`](src/directory.mli) | Open directories: reading, moving and removing what they hold, without paths. |
+| [`Location`](src/location.mli) | Whether a place lies inside another. |
 | [`Linux_calls`](src/linux_calls.mli) | The C stubs. |
 | [`Wire_reader`](src/wire_reader.mli) | The integers, texts and lists that the two decoders read. |
 | [`Tree_layout`](src/tree_layout.mli) | What the paths of the files of one tree, and of the trees of one root, may be. |

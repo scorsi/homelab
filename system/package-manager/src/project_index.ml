@@ -76,26 +76,34 @@ let package_name = "package.sexp"
 (* The directories of the workspace that hold a build file, relative to its root, in bytewise
    order. *)
 let discover root =
-  let children directory =
-    match Sys.readdir directory with
-    | names -> List.sort String.compare (List.filter ((<>) ".git") (Array.to_list names))
-    | exception Sys_error message -> refuse "%s" message in
-  let rec walk relative found =
-    let directory = if relative = "" then root else root / relative in
-    List.fold_left (fun found child ->
-        let path = directory / child in
-        match (Unix.lstat path).st_kind with
-        | exception Unix.Unix_error (code, _, _) -> system path code
-        | Unix.S_REG when child = build_name -> relative :: found
-        | _ when child = build_name -> refuse "%s: build file is not a regular file" path
-        | Unix.S_DIR -> walk (if relative = "" then child else relative / child) found
-        | _ -> found) found (children directory) in
   (match (Unix.stat root).st_kind with
    | Unix.S_DIR -> ()
    | _ | exception Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) ->
        refuse "%s is not a directory" root
    | exception Unix.Unix_error (code, _, _) -> system root code);
-  List.sort String.compare (walk "" [])
+  let rec walk relative found directory =
+    List.fold_left (fun found child ->
+        let relative' = if relative = "" then child else relative / child in
+        match Directory.entry directory child with
+        | Some (File _) when child = build_name -> relative :: found
+        | Some _ when child = build_name ->
+            refuse "%s: build file is not a regular file" (root / relative')
+        | Some Subdirectory when child <> ".git" ->
+            Directory.inside directory child (walk relative' found)
+        | Some _ | None -> found) found (Directory.names directory) in
+  (* The directory that the root leads to: a message names the root as it was given. *)
+  let resolved = try Unix.realpath root with Unix.Unix_error (code, _, _) -> system root code in
+  let written path =
+    match Location.inside resolved path with
+    | true when path <> resolved ->
+        let prefix = String.length (resolved / "") in
+        root / String.sub path prefix (String.length path - prefix)
+    | _ -> root in
+  let found = try
+      let directory = Directory.open_path resolved in
+      Fun.protect ~finally:(fun () -> Directory.close directory) (fun () -> walk "" [] directory)
+    with Unix.Unix_error (code, _, path) -> system (written path) code in
+  List.sort String.compare found
 
 (* The first form *)
 
