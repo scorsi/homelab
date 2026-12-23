@@ -1,7 +1,10 @@
 #!/bin/sh
 # Black-box acceptance with the restored cas-test-tool; see README.md.
 set -eu
-[ "$#" -ge 5 ] || { echo "usage: run.sh BUILD_ENGINE RUSTC RUN STORE_TOOL WORK [CASE...]" >&2; exit 2; }
+[ "$#" -ge 5 ] || {
+    echo "usage: run.sh BUILD_ENGINE RUSTC RUN STORE_TOOL WORK [--skip-directory-listing-errors] [CASE...]" >&2
+    exit 2
+}
 here=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
 repo=$(CDPATH= cd -- "$here/../../../.." && pwd -P)
 # shellcheck source=../../../../bootstrap/tools/shell-quote.sh
@@ -17,6 +20,11 @@ mkdir -p -- "$1"
 root=$(mktemp -d "$(realpath -- "$1")/acceptance.XXXXXXXX")
 case "$root/" in "$repo/"*) echo "WORK must be outside the checkout" >&2; exit 2;; esac
 shift
+skip_directory_listing_errors=no
+if [ "${1:-}" = --skip-directory-listing-errors ]; then
+    skip_directory_listing_errors=yes
+    shift
+fi
 echo "Evidence: $root"
 basepath=$(dirname "$(command -v env)")
 target=x86_64-unknown-linux-gnu
@@ -1439,6 +1447,121 @@ EOF
     check 'beside the index: artifacts succeeds' status beside-artifacts 0
     check 'beside the index: artifacts writes its report' test -s "$output_path"
     check 'beside the index: artifacts writes its trace' test -s "$trace_path"
+}
+
+listing_setup() {
+    mkdir -p "$trial/scratch/action/stale" "$trial/traces"
+    printf 'stale root file\n' > "$trial/scratch/action/sentinel"
+    printf 'stale nested file\n' > "$trial/scratch/action/stale/sentinel"
+    "$store_tool" create "$trial/store" 1 b3 none
+}
+
+listing_build() { # TAG OUTPUT_NAME [STRACE ARGS...]
+    listing_tag=$1 listing_output=$2; shift 2
+    record_command "$listing_tag" env -i LC_ALL=C "$@" "$engine" build \
+        --config "$c/config" --workspace "$c/ws" --store "$trial/store" --index "$trial/index" \
+        --scratch "$trial/scratch" --trace "$trial/traces/$listing_output" --out "$trial/$listing_output" chain:other
+}
+
+listing_diagnostic() { # TAG DIRECTORY
+    case "$2" in
+        "$trial/scratch/action"|"$trial/scratch/action/"*)
+            set -- "$1" "error execution chain:other: read directory $2: Input/output error" ;;
+        "$c/ws"|"$c/ws/"*)
+            set -- "$1" "error watch-coverage-lost $2: Input/output error" "error graph $2: Input/output error" ;;
+        *)
+            # The other directories in this fixture are the configured external modules.
+            set -- "$1" "error watch-coverage-lost $2: Input/output error" ;;
+    esac
+    listing_error=$c/$1.err; shift
+    for expected_message do
+        printf '%s\n' "$expected_message" > "$listing_error.expected"
+        same "$listing_error" "$listing_error.expected" && return 0
+    done
+    return 1
+}
+
+case_directory_listing_errors() {
+    case=directory-listing-errors
+    if [ "$skip_directory_listing_errors" = yes ]; then
+        echo "SKIP $case: --skip-directory-listing-errors was specified"
+        return
+    fi
+    if ! tracer=$(command -v strace); then
+        fail 'strace is required on PATH; use --skip-directory-listing-errors to skip explicitly'
+        return
+    fi
+    start_without_store directory-listing-errors producer
+    # One action, with an observable glob input. The fixture launcher copies its inputs to
+    # the declared output without listing directories, so strace's per-process injection
+    # counter addresses exactly one getdents64 per trial even with -f.
+    package=$c/ws/foundation/chain
+    mkdir "$package/extra"
+    printf 'glob input\n' > "$package/extra/value.txt"
+    sed -i 's/:refer \[deftarget\]/:refer [deftarget glob]/;
+            s/:srcs \["other.rs"\]/:srcs ["other.rs" (glob "extra\/**")]/' "$package/build.sexp"
+    launcher=$c/config.toolchain/launcher
+    {
+        printf '#!/bin/sh\nset -eu\necho launch >> %s\n' "$launches_word"
+        printf 'cat other.rs > ../out/libchain_other.a\n'
+        printf 'if [ -f extra/value.txt ]; then cat extra/value.txt >> ../out/libchain_other.a; fi\n'
+    } > "$launcher"
+    cat "$package/other.rs" "$package/extra/value.txt" > "$c/expected-output"
+    output_file=chain/other/libchain_other.a
+
+    trial=$c/trial
+    listing_setup
+    listing_build clean out "$tracer" -f -qq -y -e trace=getdents64 -o "$c/clean.getdents"
+    check 'normal traced build succeeds' status clean 0
+    if ! status clean 0; then return; fi
+    check 'normal traced build restores the complete fixture output' same "$c/expected-output" "$trial/out/$output_file"
+    mv "$trial" "$c/clean"
+
+    # Include the calls returning zero: a failure in place of EOF must still be reported.
+    sed -nE 's/^([0-9]+)[[:blank:]]+getdents64\([0-9]+<(.+)>,.* = [0-9]+$/\1 \2/p' \
+        "$c/clean.getdents" > "$c/listings"
+    calls=$(grep -c 'getdents64(' "$c/clean.getdents" || true)
+    if [ "$calls" -eq 0 ] || [ "$calls" -ne "$(wc -l < "$c/listings")" ] ||
+        [ "$(cut -d ' ' -f1 "$c/listings" | sort -u | wc -l)" -ne 1 ]; then
+        fail 'expected a nonempty getdents64 trace with all directory paths in one process'
+        return
+    fi
+    echo "$case: injecting EIO at each of $calls getdents64 calls"
+    n=0
+    while IFS= read -r listing; do
+        n=$((n + 1))
+        directory=${listing#* }
+        name=eio-$n
+        listing_setup
+        before=$(wc -l < "$launches")
+        listing_build "$name" out "$tracer" -f -qq -y -e trace=getdents64 \
+            -e "inject=getdents64:error=EIO:when=$n" -o "$c/$name.getdents"
+        # A nonzero exit alone could come from strace or from an unrelated failure.
+        check "$name: EIO injected into $directory" test \
+            "$(sed -nE 's/^[0-9]+[[:blank:]]+getdents64\([0-9]+<(.+)>,.* = -1 EIO .* \(INJECTED\)$/\1/p' "$c/$name.getdents")" \
+            = "$directory"
+        check "$name: exit status 1" status "$name" 1
+        check "$name: exact directory diagnostic" listing_diagnostic "$name" "$directory"
+        if grep -Eq '^(executed|hit|output) ' "$c/$name.out" ||
+            { [ -f "$trial/traces/out" ] && grep -Eq '^result .* ok$' "$trial/traces/out"; }; then
+            fail "$name: no successful action or output is reported"
+        else
+            pass "$name: no successful action or output is reported"
+        fi
+        check "$name: launcher was not invoked" test "$(wc -l < "$launches")" = "$before"
+        case "$directory" in
+            "$trial/scratch/action"|"$trial/scratch/action/"*)
+                check "$name: failed directory listing did not remove its sentinel" test -s "$directory/sentinel" ;;
+        esac
+
+        listing_build "$name-retry" retry
+        check "$name: retry succeeds with the same store and index" status "$name-retry" 0
+        check "$name: retry executes the same action as the clean build" \
+            line "$name-retry" "executed chain:other compile $(key clean executed chain:other)"
+        check "$name: retry restores the same outputs as the clean build" \
+            diff -r --no-dereference "$c/clean/out" "$trial/retry"
+        mv "$trial" "$c/$name"
+    done < "$c/listings"
 }
 
 case_scratch() {
@@ -4200,7 +4323,7 @@ EOF
     check 'failed action leaves no emit file' test ! -e "$c/compile-failure.report"
 }
 
-all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap write-paths scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains summarize common-language affected-summary reader-limits describe evaluate-effects artifacts'
+all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap write-paths directory-listing-errors scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains summarize common-language affected-summary reader-limits describe evaluate-effects artifacts'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in

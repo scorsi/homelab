@@ -6,7 +6,7 @@ the store's test tool, and the same compiler commands run independently with the
 [execution layout and arguments](../../../build-engine/docs/execution.md). The engine's trace must agree with them.
 
 ```sh
-system/build-cli/tests/acceptance/run.sh BUILD_ENGINE RUSTC RUN STORE_TOOL WORK [CASE...]
+system/build-cli/tests/acceptance/run.sh BUILD_ENGINE RUSTC RUN STORE_TOOL WORK [--skip-directory-listing-errors] [CASE...]
 ```
 
 [`../verify.sh`](../verify.sh) runs the full suite with the engine and `cas-test-tool` restored
@@ -44,6 +44,7 @@ without using the engine or comparing a copy left behind in scratch.
 | `failure` | In one process: a failing compilation, its dependent skipped, then a successful action. | [execution](../../../build-engine/docs/execution.md) |
 | `live` | A watched file changes during an execution, or coverage is lost: the build fails, the attempt is rejected, its output stays in the store, and a retry requests the action again and succeeds. | Criterion 5; BUILD-ADR-0002 |
 | `write-paths` | Check `build --out` and both commands' traces for equal paths, ancestors, descendants, and symlink aliases with existing and prospective paths. Require exact usage diagnostics in the documented order and identical filesystem snapshots after refusals. Outputs and traces beside the index remain valid. | [Paths of `build` and `artifacts`](../../docs/cli.md#the-paths-of-build-and-artifacts) |
+| `directory-listing-errors` | Inject `EIO` into each `getdents64` call of a traced fixture build, including end-of-directory reads. Require a diagnostic naming the failed directory and no successful publication. Retry with the same store and index and compare the restored files to a clean build. Requires `strace` on `PATH`; `--skip-directory-listing-errors` explicitly skips it. | [Build files](../../../build-engine/docs/build-files.md#resolution-by-the-core), [Scratch cleanup](../../../build-engine/docs/execution.md#scratch-reservation-and-cleanup) |
 | `scratch` | Overlaps, including a symlinked ancestor, a prospective output and a path retargeted between actions, leave protected files untouched. A cache-hit build finishes while another action holds scratch, and a contender using an alias runs only after that action's result. Killing an engine during an action leaves the next build able to replace the stale tree without following nested symlinks. A symlink at `SCRATCH/action` is refused without running the launcher. | [Execution](../../../build-engine/docs/execution.md#scratch-reservation-and-cleanup) |
 | `crash` | Killed after each publication step: a later build hits only a renamed entry, otherwise runs again, and always returns the independently built output. | BUILD-ADR-0002 |
 | `limits` | Time and memory limits omitted; time exceeded; memory exceeded while reading or after a declaration: the right error, no request, no bundle. The oversized comment leaves the bundle unchanged with a larger memory limit. | BUILD-ADR-0001 |
