@@ -160,6 +160,8 @@ my $empty_tree = tree();
 my $hlab_one_entry = tree_entry('hlab-one', 1, $blob_a);
 my $tree_one = tree($hlab_one_entry);
 my $tree_two = tree($hlab_one_entry, tree_entry('hlab-two', 1, $blob_a));
+my $tree_cased_commands = tree(tree_entry('hlab-A', 1, $blob_a), tree_entry('hlab-a', 1, $blob_b));
+my $tree_cased_artifacts = tree(tree_entry('A', 0, $blob_a), tree_entry('a', 0, $blob_b));
 my $tree_bin = tree(tree_entry('bin', 2, $tree_one));
 my $tree_data = tree(tree_entry('données', 2, $tree_one));
 my $tree_five = tree(map {
@@ -179,6 +181,11 @@ my $empty = built_package('kit:empty', $platform, [], [], []);
 my $one = built_package('kit:one', $platform, [], ['hlab-one'], []);
 my $directory = built_package('kit:nested', $platform, [], ['bin/hlab-one'], []);
 my $command_pair = built_package('kit:pair', $platform, [], ['hlab-one', 'hlab-two'], []);
+my $cased_commands = built_package('kit:cased-commands', $platform, [], ['hlab-A', 'hlab-a'], []);
+my $cased_artifacts = built_package('kit:cased-artifacts', $platform, [], [], [
+    ['A', [[1, 'a']]],
+    ['a', [[2, 'posix-shell', '/bin/sh']]],
+]);
 my $distribution = built_package('build-cli:hlab-build', $platform, [], ['hlab-build'],
     [['hlab-build', $distribution_requirements]]);
 my $several_artifacts = built_package('kit:several', $platform, [], ['hlab-build'], [
@@ -210,6 +217,8 @@ my $distribution_node = accept_package('distribution', $distribution, $tree_five
 my $requires_node = accept_package('requires', $requires, $tree_one, $empty_node, $directory_node);
 accept_package('commands', $command_pair, $tree_two);
 accept_package('artifacts', $several_artifacts, $tree_five);
+accept_package('command-case-order', $cased_commands, $tree_cased_commands);
+accept_package('artifact-case-order', $cased_artifacts, $tree_cased_artifacts);
 accept_package('platform', $other_platform, $tree_one);
 accept_package('capabilities', $capabilities, $tree_one);
 accept_package('utf8', $utf8, $tree_data);
@@ -282,6 +291,8 @@ refuse_package('command-name', $one, 'invalid command name hlab-',
     sub { $_[0]->{commands} = ['hlab-']; });
 refuse_package('command-order', $command_pair, 'commands are not in canonical order',
     sub { @{$_[0]->{commands}} = reverse @{$_[0]->{commands}}; });
+refuse_package('command-case-order', $cased_commands, 'commands are not in canonical order',
+    sub { @{$_[0]->{commands}} = reverse @{$_[0]->{commands}}; });
 refuse_package('command-same', $command_pair, 'commands are not in canonical order',
     sub { $_[0]->{commands} = ['hlab-one', 'hlab-one']; });
 refuse_package('command-twice', $directory, 'command hlab-one is named twice',
@@ -291,6 +302,8 @@ refuse_package('artifact-path', $distribution, 'invalid artifact path',
 refuse_package('artifact-absolute', $distribution, 'invalid artifact path',
     sub { $_[0]->{artifacts}[0][0] = '/hlab-build'; });
 refuse_package('artifact-order', $several_artifacts, 'artifacts are not in canonical order',
+    sub { @{$_[0]->{artifacts}} = reverse @{$_[0]->{artifacts}}; });
+refuse_package('artifact-case-order', $cased_artifacts, 'artifacts are not in canonical order',
     sub { @{$_[0]->{artifacts}} = reverse @{$_[0]->{artifacts}}; });
 refuse_package('artifact-twice', $several_artifacts, 'artifacts are not in canonical order',
     sub { unshift @{$_[0]->{artifacts}}, $_[0]->{artifacts}[0]; });

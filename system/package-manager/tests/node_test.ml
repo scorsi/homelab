@@ -23,6 +23,9 @@ let packages =
     "package-one", one;
     "package-directory", package "kit:nested" ~commands:["bin/hlab-one"];
     "package-commands", package "kit:pair" ~commands:["hlab-one"; "hlab-two"];
+    "package-command-case-order", package "kit:cased-commands" ~commands:["hlab-A"; "hlab-a"];
+    "package-artifact-case-order", package "kit:cased-artifacts" ~artifacts:[
+      artifact "A" [Beside "a"]; artifact "a" [shell "/bin/sh"]];
     "package-distribution", distribution;
     "package-artifacts",
       package "kit:several" ~commands:["hlab-build"] ~artifacts:[
@@ -140,6 +143,8 @@ let publish_vectors () =
       let _ = Store.put_tree store ["bin", Store.Directory one] in
       let _ = Store.put_tree store ["données", Store.Directory one] in
       let _ = Store.put_tree store ["hlab-one", Store.Executable a; "hlab-two", Store.Executable a] in
+      let _ = Store.put_tree store ["hlab-A", Store.Executable a; "hlab-a", Store.Executable b] in
+      let _ = Store.put_tree store ["A", Store.File a; "a", Store.File b] in
       let _ = Store.put_tree store [
         "hlab-build", Store.Executable a; "hlab-build-real", Store.File b;
         "ld-linux-x86-64.so.2", Store.Executable a; "libc.so.6", Store.File b;
@@ -148,7 +153,7 @@ let publish_vectors () =
       let order =
         ["package-empty"; "package-directory"; "package-one"; "package-requires";
          "package-commands"; "package-distribution"; "package-artifacts"; "package-platform";
-         "package-capabilities"; "package-utf8";
+         "package-capabilities"; "package-utf8"; "package-command-case-order"; "package-artifact-case-order";
          "candidate-one"; "candidate-two"; "candidate-revision"]
       in
       check "every accepted vector is published"
@@ -186,10 +191,10 @@ let () =
     let names = List.map (fun (id, _, _, _, _) -> id) accepted |> List.sort String.compare in
     let expected = List.map fst packages @ List.map fst candidates |> List.sort String.compare in
     check "vector names" (names = expected));
-  test "refused corpus contains 51 distinct vectors" (fun () ->
+  test "refused corpus contains 53 distinct vectors" (fun () ->
     let names = List.map (fun (id, _, _, _) -> id) refused in
-    check "refused vector count" (List.length names = 51);
-    check "unique refused vector names" (List.length (List.sort_uniq String.compare names) = 51));
+    check "refused vector count" (List.length names = 53);
+    check "unique refused vector names" (List.length (List.sort_uniq String.compare names) = 53));
   List.iter (fun (id, kind, refs, payload, _) -> test id (fun () ->
     match kind with
     | "package" ->
