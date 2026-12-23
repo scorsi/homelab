@@ -2,10 +2,10 @@
 use strict;
 use warnings;
 
-# Write malformed package payloads in otherwise canonical store nodes.
+# Write fixture package payloads in canonical store nodes.
 # The store treats payloads as opaque. Neither CLI under test supplies bytes.
-@ARGV == 4 or die "usage: make-invalid-candidate.pl STORE CAS-TEST-TOOL TREE CASE\n";
-my ($store, $tool, $tree, $case) = @ARGV;
+@ARGV == 4 || @ARGV == 5 or die "usage: make-invalid-candidate.pl STORE CAS-TEST-TOOL TREE CASE [SECOND-TREE]\n";
+my ($store, $tool, $tree, $case, $second_tree) = @ARGV;
 my $platform = 'x86_64-unknown-linux-gnu';
 
 sub str { return pack('V/a*', $_[0]); }
@@ -45,10 +45,10 @@ sub node {
     return 'node,' . length($bytes) . ",$id";
 }
 sub package_node {
-    my ($name, $version, $files, $commands) = @_;
+    my ($name, $version, $files, $commands, $package_tree) = @_;
     my $payload = "HPKG\x01" . pack('C', $version) . str($name) . "\x01" . str($platform)
         . list() . list(@$files) . list(map { str($_) } @$commands);
-    return node($payload, $tree);
+    return node($payload, $package_tree // $tree);
 }
 
 my (@labels, @refs);
@@ -65,6 +65,10 @@ if ($case eq 'version') {
 } elsif ($case eq 'collision') {
     @labels = ($label, 'build-cli:other');
     @refs = map { package_node($_, 1, [file('bin/hlab-build', 1)], []) } @labels;
+} elsif ($case eq 'shared-directory' && defined $second_tree) {
+    @labels = ('kit:one', 'kit:two');
+    @refs = (package_node($labels[0], 1, [file('bin/hlab-one', 1)], ['bin/hlab-one']),
+             package_node($labels[1], 1, [file('bin/other-data', 0)], [], $second_tree));
 } else {
     die "unknown case $case\n";
 }

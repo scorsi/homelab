@@ -1,13 +1,25 @@
 #!/bin/sh
-# Usage: run.sh BUILD_ENGINE HLAB_PACKAGE RUN CAS_TEST_TOOL WORK
+# Usage: run.sh BUILD_ENGINE HLAB_PACKAGE RUN CAS_TEST_TOOL WORK [--skip-injections]
 # All arguments are absolute. BUILD_ENGINE and HLAB_PACKAGE are restored launchers,
 # each with its four runtime siblings. RUN is the pinned bootstrap toolchain run
 # directory; CAS_TEST_TOOL is the restored store tool. WORK is outside both the
 # checkout and RUN; a new evidence directory is created under it. The isolated
 # evaluation requires Linux user and mount namespaces and the base mount utilities.
+# The syscall fault matrix requires strace; omit it only with --skip-injections.
 set -eu
-[ "$#" -eq 5 ] || { echo 'usage: run.sh BUILD_ENGINE HLAB_PACKAGE RUN CAS_TEST_TOOL WORK' >&2; exit 2; }
-for arg do case "$arg" in /*) ;; *) echo "absolute path required: $arg" >&2; exit 2;; esac; done
+inject=yes
+case "$#:${6-}" in
+    5:) ;;
+    6:--skip-injections) inject=no;;
+    *) sed -n '2p' "$0" >&2; exit 2;;
+esac
+for arg in "$1" "$2" "$3" "$4" "$5"; do
+    case "$arg" in /*) ;; *) echo "absolute path required: $arg" >&2; exit 2;; esac
+done
+if [ "$inject" = yes ] && ! command -v strace > /dev/null; then
+    echo 'FAIL injection matrix: strace is required (or explicitly pass --skip-injections)' >&2
+    exit 1
+fi
 engine=$(realpath -e -- "$1")
 package=$(realpath -e -- "$2")
 run=$(realpath -e -- "$3")
@@ -152,6 +164,24 @@ for file in hlab-build hlab-build-real ld-linux-x86-64.so.2 libc.so.6 libm.so.6;
 done > "$t/distribution-refs"
 tail -n +4 "$t/closure" | diff -u "$t/distribution-refs" -
 pass 'candidate closure is exactly the two nodes, tree and five independently hashed restored files'
+
+record distribution-report env -i "$engine" artifacts --config "$t/build-config" --workspace "$ws" \
+    --store "$store" --index "$index" --scratch "$scratch" --trace "$t/traces/distribution-report" \
+    --consumer build-cli --emit "$t/distribution.report" "$label"
+status distribution-report 0
+no_actions distribution-report
+perl "$repo/system/build-cli/tests/acceptance/decode-artifacts.pl" "$t/distribution.report" > "$t/distribution.report.txt"
+awk -F '\t' 'BEGIN {OFS=FS} $1=="artifact" {print $3,$4,$5,$6,$7}' "$t/distribution.report.txt" \
+    > "$t/distribution.metadata"
+{
+    printf '"hlab-build"\texecutable\t"hlab-build"\t-\t1\n'
+    printf '"hlab-build-real"\tspecific "ocaml" "distribution-elf"\t"hlab-build"\t-\t0\n'
+    printf '"ld-linux-x86-64.so.2"\tspecific "ocaml" "distribution-runtime"\t"ld-linux-x86-64.so.2"\t-\t1\n'
+    printf '"libc.so.6"\tspecific "ocaml" "distribution-runtime"\t"libc.so.6"\t-\t0\n'
+    printf '"libm.so.6"\tspecific "ocaml" "distribution-runtime"\t"libm.so.6"\t-\t0\n'
+} > "$t/distribution.metadata.expected"
+diff -u "$t/distribution.metadata.expected" "$t/distribution.metadata"
+pass 'the real report used by candidate has the specified kinds, roles, absent ABIs and flags'
 
 decode_node "$ref" > "$t/first.candidate-node"
 printf 'candidate\tx86_64-unknown-linux-gnu\tsnapshot!m0006\nnamed\tbuild-cli:hlab-build\t%s\n' "$pkgref" \
@@ -331,6 +361,88 @@ test "$("$cas" import "$t/import" "$full_root")" = "$tree"
 test "$(ls -A "$t/destination")" = full-stdout-root
 pass 'failure writing standard output follows publication and leaves the complete root'
 
+pipe_root=$t/pipe-root
+record broken-pipe perl -e '
+    pipe(my $reader, my $writer) or die $!;
+    close $reader or die $!;
+    open STDOUT, ">&", $writer or die $!;
+    close $writer or die $!;
+    exec @ARGV or die $!;
+' env -i "$package" install --store "$closure" --candidate "$ref" --root "$pipe_root"
+status broken-pipe 1
+exact_error broken-pipe 'error system Broken pipe'
+test "$("$cas" import "$t/import" "$pipe_root")" = "$tree"
+test "$(stat -c '%a' "$pipe_root")" = 555
+pass 'a pipe closed before install starts gives Broken pipe and leaves a complete root'
+
+# The path refusals precede even a transient staging directory. When running
+# the host fault checks, inspect the system calls as well as the final state.
+preflight() (
+    tag=$1; shift
+    if [ "$inject" = yes ]; then
+        record "$tag" strace -f -qq -o "$t/$tag.creates" \
+            -e trace=mkdir,mkdirat,rename,renameat,renameat2 "$@"
+        test ! -s "$t/$tag.creates" || die "$tag attempted a filesystem write before refusing"
+    else
+        record "$tag" "$@"
+    fi
+)
+ln -s "$closure/objects" "$t/destination-alias"
+ln -s "$closure" "$t/store-alias"
+find "$closure" -printf '%y %p\n' | sort > "$t/store-paths.before"
+for problem in direct destination-alias store-alias; do
+    input_store=$closure
+    case "$problem" in
+        direct) destination=$closure/root;;
+        destination-alias) destination=$t/destination-alias/root;;
+        store-alias) input_store=$t/store-alias; destination=$closure/objects/root;;
+    esac
+    preflight "store-$problem" env -i "$package" install --store "$input_store" --candidate "$ref" --root "$destination"
+    status "store-$problem" 1
+    exact_error "store-$problem" "error install $destination is inside the store $input_store"
+    test ! -e "$destination" && test ! -L "$destination"
+done
+find "$closure" -printf '%y %p\n' | sort | diff -u "$t/store-paths.before" -
+pass 'install rejects a destination in the store, including either path supplied through a symlink'
+
+# The leaf is four bytes; the work suffix contributes 27 including the slash
+# and leading dot. Use as many short components as necessary, not one long name.
+directory_at_length() {
+    perl -e '
+      my ($path, $want) = @ARGV;
+      while ($want - length($path) > 201) { $path .= "/" . ("d" x 199); }
+      my $last = $want - length($path) - 1;
+      die "bad path length\n" unless $last >= 1 && $last <= 200;
+      print $path, "/", "p" x $last;
+    ' "$1" "$2"
+}
+long_parent=$(directory_at_length "$t/long-allowed" 4053)
+mkdir -p "$long_parent"
+record long-parent env -i "$package" install --store "$closure" --candidate "$ref" --root "$long_parent/root"
+status long-parent 0
+test "$("$cas" import "$t/import" "$long_parent/root")" = "$tree"
+test "$(stat -c '%a' "$long_parent/root/hlab-build")" = 555
+test "$(stat -c '%a' "$long_parent/root/libc.so.6")" = 444
+pass 'a resolved parent that gives the exact 4084-byte staging path installs the complete tree'
+
+leaf_229=$(perl -e 'print "l" x 229')
+record max-leaf env -i "$package" install --store "$closure" --candidate "$ref" --root "$t/$leaf_229"
+status max-leaf 0
+test "$("$cas" import "$t/import" "$t/$leaf_229")" = "$tree"
+long_refused=$(directory_at_length "$t/long-refused" 4054)
+mkdir -p "$long_refused" "$t/leaf-refused"
+for bound in leaf staging-path; do
+    case "$bound" in
+        leaf) refused_root=$t/leaf-refused/${leaf_229}l;;
+        staging-path) refused_root=$long_refused/root;;
+    esac
+    preflight "too-long-$bound" env -i "$package" install --store "$closure" --candidate "$ref" --root "$refused_root"
+    status "too-long-$bound" 1
+    exact_error "too-long-$bound" "error install $refused_root: File name too long"
+    test -z "$(ls -A "${refused_root%/*}")"
+done
+pass 'the 229-byte leaf is usable, and both excessive staging bounds refuse before writing'
+
 other_package=$ws/system/build-engine/package.sexp
 cat > "$other_package" <<'EOF'
 (ns package (:require [package.core :refer [defpackage flat]]))
@@ -429,11 +541,12 @@ diff -u "$t/probe.expected" "$t/probe.err"
 pass 'engine receives the exact process arguments, empty environment and input, with streams inherited'
 
 handoff_failures=0
-for problem in consumer different-labels more-labels signal; do
+for problem in consumer different-labels more-labels no-target signal; do
     case "$problem" in
         consumer) diagnostic='error build artifact report for project build-cli: consumer is other';;
         different-labels|more-labels)
             diagnostic='error build artifact report for project build-cli: targets differ from those asked';;
+        no-target) diagnostic='error build artifact report for project build-cli: no target';;
         signal) diagnostic='error build hlab-build artifacts for project build-cli was killed by signal 15';;
     esac
     tag=stand-in-$problem
@@ -604,3 +717,51 @@ exact_error long-platform \
     "error package long-platform:sample: target long-platform:sample was produced by toolchain ocaml for platform $long_platform, not x86_64-unknown-linux-gnu"
 no_actions long-platform
 pass 'a valid long producer platform reaches the candidate platform check'
+
+mkdir "$scratch/occupied"
+ln -s "$scratch/occupied" "$t/work-alias"
+for option in workspace store index scratch; do
+    case "$option" in
+        workspace) protected=$ws; work_inside=$ws/system;;
+        store) protected=$store; work_inside=$store/objects;;
+        index) protected=$index; work_inside=$index/entries;;
+        scratch) protected=$scratch; work_inside=$t/work-alias;;
+    esac
+    for location in "$protected" "$work_inside"; do
+        test -d "$location"
+        if [ "$location" = "$protected" ]; then relation=equal; else relation=inside; fi
+        tag="work-$option-$relation"
+        ls -A -- "$location" > "$t/$tag.entries.before"
+        object_list "$store" > "$t/$tag.objects.before"
+        preflight "$tag" env -i "$package" candidate --config "$t/package-config" --workspace "$ws" \
+            --revision "$revision" --platform "$platform" --hlab-build /unused-engine --build-config "$t/build-config" \
+            --store "$store" --index "$index" --scratch "$scratch" --trace "$t/traces/$tag" \
+            --work "$location" long-platform:sample
+        status "$tag" 2
+        exact_error "$tag" "error usage --work $location is inside --$option $protected"
+        ls -A -- "$location" | diff -u "$t/$tag.entries.before" -
+        object_list "$store" | diff -u "$t/$tag.objects.before" -
+        test ! -e "$t/traces/$tag"
+    done
+done
+pass 'candidate rejects work equal to or inside each of the four protected directories'
+
+if [ "$inject" = yes ]; then
+    pair=$t/pair-store
+    create_store "$pair"
+    mkdir -p "$t/one/bin" "$t/two/bin" "$t/merged/bin"
+    printf 'first package\n' > "$t/one/bin/hlab-one"
+    chmod 755 "$t/one/bin/hlab-one"
+    printf 'second package\n' > "$t/two/bin/other-data"
+    cp -p "$t/one/bin/hlab-one" "$t/two/bin/other-data" "$t/merged/bin/"
+    one_tree=$("$cas" import "$pair" "$t/one")
+    two_tree=$("$cas" import "$pair" "$t/two")
+    merged_tree=$("$cas" import "$pair" "$t/merged")
+    perl "$here/make-invalid-candidate.pl" "$pair" "$cas" "$one_tree" shared-directory "$two_tree" > "$t/pair.refs"
+    pair_ref=$(sed -n '1p' "$t/pair.refs")
+    sh "$here/injection-matrix.sh" "$package" "$cas" "$closure" "$ref" "$tree" "$t/injections" \
+        "$pair" "$pair_ref" "$merged_tree"
+    pass 'system call injections preserve installation and candidate invariants'
+else
+    printf 'SKIP syscall injection matrix (--skip-injections)\n'
+fi

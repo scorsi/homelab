@@ -22,6 +22,8 @@ if ($case eq 'signal') {
     $args[-1] = 'build-cli:unexpected';
 } elsif ($case eq 'more-labels') {
     push @args, 'build-cli:unexpected';
+} elsif ($case eq 'no-target') {
+    @args = ();
 } elsif ($case ne 'empty-outputs') {
     die "unknown stand-in case: $case\n";
 }

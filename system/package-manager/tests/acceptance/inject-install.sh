@@ -10,7 +10,10 @@ shift 9
 evidence=$1
 parent=${root%/*}
 command -v strace > /dev/null || { echo 'strace is needed for syscall injection' >&2; exit 2; }
-test -d "$parent" && test -z "$(ls -A -- "$parent")"
+if [ ! -d "$parent" ] || [ -n "$(ls -A -- "$parent")" ]; then
+    echo 'the destination parent must be an empty directory' >&2
+    exit 2
+fi
 case "$evidence/" in "$parent/"*) echo 'EVIDENCE must be outside the destination parent' >&2; exit 2;; esac
 mkdir -- "$evidence"
 
@@ -21,7 +24,12 @@ strace -f -o "$evidence/injected.trace" -e "trace=$syscall" \
     > "$evidence/install.out" 2> "$evidence/install.err" || status=$?
 printf '%s\n' "$status" > "$evidence/install.status"
 grep -qF '(INJECTED)' "$evidence/injected.trace" || { echo "fault did not fire in $syscall" >&2; exit 1; }
-if [ "$status" -eq 0 ]; then
+if [ "$status" -eq 0 ] || {
+    # Failure to report a completed installation is the documented sole
+    # exception to the no-root-on-error rule.
+    [ "$status" -eq 1 ] && [ -d "$root" ] &&
+        grep -qxF 'error system Input/output error' "$evidence/install.err"
+}; then
     "$cas" create "$evidence/import" 1 b3 none
     actual=$("$cas" import "$evidence/import" "$root")
     if [ "$actual" != "$tree" ]; then
@@ -34,5 +42,10 @@ if [ "$status" -eq 0 ]; then
     diff -u "$evidence/expected.modes" "$evidence/installed.modes"
     test "$(ls -A "$parent")" = "${root##*/}"
 else
-    test -z "$(ls -A "$parent")" || { echo 'failed installation left a root or staging' >&2; exit 1; }
+    test ! -e "$root" && test ! -L "$root" || { echo 'failed installation left a root' >&2; exit 1; }
+    for path in "$parent"/.[!.]* "$parent"/..?* "$parent"/*; do
+        [ -e "$path" ] || [ -L "$path" ] || continue
+        grep -qF "error install cannot remove $path: " "$evidence/install.err" ||
+            { echo "failed installation left unreported staging: $path" >&2; exit 1; }
+    done
 fi

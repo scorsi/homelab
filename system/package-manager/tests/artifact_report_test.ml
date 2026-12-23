@@ -65,6 +65,7 @@ let () =
     "partial reference", String.sub simple 0 (String.length simple - 5), "truncated";
     "consumer UTF-8 before name", report ~consumer:"\255" [], "invalid UTF-8";
     "invalid consumer", report ~consumer:"Bad" [], "invalid consumer";
+    "no requested target", report [], "no target";
     "invalid label", report [target "kit:a:x" []], "invalid label";
     "duplicate target", report [target "kit:a" []; target "kit:a" []], "targets are not in canonical order";
     "swapped targets", report [target "kit:z" []; target "kit:a" []], "targets are not in canonical order";
