@@ -24,9 +24,9 @@ no migration is provided.
   guarantees.
 - [`include/hlab-cas.h`](include/hlab-cas.h): the C ABI for non-Rust consumers.
 - [`ocaml/`](ocaml/): the OCaml binding of the C ABI (see [below](#ocaml-binding)).
-- [`tests/`](tests/): canonical vectors, Rust unit and process tests, a C caller, source replay,
-  and `cas-test-tool`, the executable that drives the library for those tests. It is never
-  installed.
+- [`tests/`](tests/): canonical vectors, Rust unit and process tests, a C caller, the test of the
+  OCaml binding, source replay, and `cas-test-tool`, the executable that drives the library for
+  those tests. It is never installed.
 
 ## Build and check
 
@@ -41,11 +41,13 @@ run paths, and `work` to a private absolute directory outside both:
 ```
 
 The verifier creates a fresh store and action index, then builds `--product content-addressed-store`.
-The engine caches the Rust tests (`content-addressed-store:test`) and the C ABI caller
-(`content-addressed-store:caller`). The caller uses the same local `archive` target that the
-project exports to other projects. The verifier then replays the caller and checks its
-store, checks the published canonical table and fixture digests, runs the process tests and
-replays the source tree. These black-box checks use the restored `content-addressed-store:test-tool`,
+The engine caches the Rust tests (`content-addressed-store:test`), the C ABI caller
+(`content-addressed-store:caller`) and the test of the OCaml binding
+(`content-addressed-store:ocaml-binding-test`). The caller and the binding's test use the same
+local `archive` target that the project exports to other projects. The verifier then replays the
+caller and checks its store, checks the published canonical table and fixture digests, runs the
+process tests, replays the source tree and replays the binding's test. The black-box checks of the
+documentation, processes and sources use the restored `content-addressed-store:test-tool`,
 whose absolute path is printed as `Store test tool:`. The tool is not installed and needs the
 pinned glibc runtime at its original path in `RUN`. The two user-namespace process checks
 report a skip if their ownership or mount prerequisites are unavailable.
@@ -72,9 +74,10 @@ that a Rust static archive needs.
 Its sources are the one part of this project that is not Rust. This is an explicit exception
 to one language per project: a library that exports an ABI may hold the binding of its OCaml
 consumers, so that the binding changes together with the header it follows. The `archive` and
-`header` exports do not depend on it and link no OCaml runtime. The
-[`boundary`](../../system/build-engine/tests/boundary.ml) test of the build engine exercises the
-binding.
+`header` exports do not depend on it and link no OCaml runtime.
+[`tests/binding.ml`](tests/binding.ml) checks its results, its errors and what it releases, with
+[`tests/ownership.c`](tests/ownership.c), which wraps the C ABI in that test executable to count
+the store's objects and to inject faults.
 
 ## Link a C or OCaml caller
 

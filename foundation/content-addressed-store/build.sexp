@@ -5,7 +5,7 @@
             [build.rust :refer [rust-library rust-staticlib rust-binary rust-test
                                 optimized-fields test-fields archive-link-flags]]
             [build.c :refer [c-test strict-flags]]
-            [build.ocaml :refer [ocaml-library library-fields]]))
+            [build.ocaml :refer [ocaml-library ocaml-test compile-flags library-fields]]))
 
 (def crate
   {:crate "content_addressed_store"
@@ -68,3 +68,22 @@
      :flags strict-flags
      :links [header archive]
      :c-link-flags archive-link-flags}))
+
+(deftarget ocaml-binding-test
+  (ocaml-test
+    {:executable :restorable
+     :srcs ["tests/binding.ml"]
+     :c-stubs ["tests/ownership.c"]
+     :c-flags strict-flags
+     :flags compile-flags
+     :links [ocaml-binding header archive]
+     :stdlib-libraries ["unix"]
+     :c-link-flags archive-link-flags
+     :wrap-symbols ["hlab_cas_abi_version" "hlab_cas_store_create" "hlab_cas_store_open"
+                    "hlab_cas_store_close" "hlab_cas_hash_file" "hlab_cas_put_file"
+                    "hlab_cas_materialize_blob" "hlab_cas_error_free" "hlab_cas_blake3"
+                    "hlab_cas_put_tree" "hlab_cas_put_node" "hlab_cas_read_node"
+                    "hlab_cas_read_tree" "hlab_cas_tree_entries" "hlab_cas_tree_free"
+                    "hlab_cas_closure" "hlab_cas_materialize_tree" "hlab_cas_bytes_data"
+                    "hlab_cas_bytes_free" "caml_alloc_initialized_string"]
+     :run-srcs []}))

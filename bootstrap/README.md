@@ -80,7 +80,7 @@ build_products() {
         --trace "$e/traces/$4" --out "$e/$4.out" --product build \
         content-addressed-store:archive content-addressed-store:caller content-addressed-store:header \
         content-addressed-store:lib content-addressed-store:test content-addressed-store:test-tool \
-        content-addressed-store:ocaml-binding
+        content-addressed-store:ocaml-binding content-addressed-store:ocaml-binding-test
 }
 
 engine0=$run/build-engine/hlab-build

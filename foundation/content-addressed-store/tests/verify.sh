@@ -36,7 +36,7 @@ mkdir "$work/traces"
 out=$work/out/content-addressed-store
 store_tool=$out/test-tool/cas-test-tool
 printf 'Store test tool: %s\n' "$store_tool"
-cat "$out/test/stdout" "$out/caller/stdout"
+cat "$out/test/stdout" "$out/caller/stdout" "$out/ocaml-binding-test/stdout"
 
 "$here/check-docs.sh" "$store_tool"
 "$here/process.sh" "$store_tool" "$work"
@@ -50,3 +50,11 @@ cmp "$out/caller/stdout" stdout
 cmp "$out/caller/stderr" stderr
 "$store_tool" verify "$PWD/c-store" check
 echo 'PASS replayed C ABI caller and independently verified its store'
+
+# The binding's test makes its own store instances under its working directory.
+mkdir "$work/ocaml-binding"
+cd "$work/ocaml-binding"
+env -i "$out/ocaml-binding-test/test" > stdout 2> stderr
+cmp "$out/ocaml-binding-test/stdout" stdout
+cmp "$out/ocaml-binding-test/stderr" stderr
+echo 'PASS replayed OCaml binding test'

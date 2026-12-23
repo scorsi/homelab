@@ -92,7 +92,7 @@ build() {
     run_build --product build \
         content-addressed-store:archive content-addressed-store:caller content-addressed-store:lib \
         content-addressed-store:test content-addressed-store:test-tool \
-        content-addressed-store:ocaml-binding "$@"
+        content-addressed-store:ocaml-binding content-addressed-store:ocaml-binding-test "$@"
 }
 run_build() {
     : > "$t/traces/$stage"
@@ -335,6 +335,7 @@ EOF
 build-engine:boundary stub-0
 content-addressed-store:caller compile
 content-addressed-store:ocaml-binding stub-0
+content-addressed-store:ocaml-binding-test stub-0
 EOF
             ;;
         header-semantic) cat <<'EOF'
@@ -352,6 +353,9 @@ content-addressed-store:caller compile
 content-addressed-store:caller run
 content-addressed-store:ocaml-binding archive
 content-addressed-store:ocaml-binding stub-0
+content-addressed-store:ocaml-binding-test link
+content-addressed-store:ocaml-binding-test run
+content-addressed-store:ocaml-binding-test stub-0
 EOF
             ;;
         rust-test-convention) cat <<'EOF'
@@ -363,8 +367,9 @@ EOF
             ;;
         ocaml-library-convention)
             # -g changes the six OCaml libraries' unit compilations and
-            # archives. The CLI and four engine tests consume their native
-            # output; discovery and C stub compilation do not use -g.
+            # archives. The CLI, four engine tests and the test of the store's
+            # binding consume their native output; discovery and C stub
+            # compilation do not use -g.
             # Numeric IDs are the zero-based source positions for units
             # whose names contain underscores, such as build_describe.ml{i} of
             # the engine and cas_ref.ml{i} of the store's binding.
@@ -447,6 +452,9 @@ content-addressed-store:ocaml-binding ml-store
 content-addressed-store:ocaml-binding mli-1
 content-addressed-store:ocaml-binding mli-3
 content-addressed-store:ocaml-binding mli-store
+content-addressed-store:ocaml-binding-test link
+content-addressed-store:ocaml-binding-test ml-binding
+content-addressed-store:ocaml-binding-test run
 sexp-lang:library archive
 sexp-lang:library ml-0
 sexp-lang:library ml-10
@@ -505,6 +513,7 @@ affected build-rules-c:library
 affected build-rules-ocaml:library
 affected build-rules-rust:library
 affected content-addressed-store:ocaml-binding
+affected content-addressed-store:ocaml-binding-test
 affected package-cli:hlab-package
 affected package-manager:artifact-report
 affected package-manager:candidate-plan
@@ -553,13 +562,14 @@ affected build-rules-rust:library
 EOF
             # Both header edits change the raw export's bytes. The engine
             # library and boundary already occur above; the other consumers are
-            # the OCaml binding, whose stubs include the header, with the package
-            # manager's library and tests and the executable of its command line, which
-            # link the binding, and the C caller. The Rust archive does not consume
-            # the header.
+            # the OCaml binding, whose stubs include the header, with its test, the
+            # package manager's library and tests and the executable of its command
+            # line, which link the binding, and the C caller. The Rust archive does
+            # not consume the header.
             if [ "$1" != interface ]; then
                 printf '%s\n' 'affected content-addressed-store:caller' 'affected content-addressed-store:header' \
-                    'affected content-addressed-store:ocaml-binding' 'affected package-cli:hlab-package' \
+                    'affected content-addressed-store:ocaml-binding' \
+                    'affected content-addressed-store:ocaml-binding-test' 'affected package-cli:hlab-package' \
                     'affected package-manager:artifact-report' 'affected package-manager:candidate-plan' \
                     'affected package-manager:host' 'affected package-manager:installation' \
                     'affected package-manager:library' 'affected package-manager:native' \
