@@ -393,6 +393,7 @@ static void check_abi4_success(hlab_cas_store *store, const char *work) {
     len = SIZE_MAX;
     data = NULL;
     hlab_cas_bytes_data(NULL, &data, &len);
+    assert(data);
     assert(len == 0);
     hlab_cas_bytes_data(NULL, NULL, NULL);
     hlab_cas_bytes_free(NULL);
