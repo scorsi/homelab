@@ -202,11 +202,28 @@ prints requirements. `describe` prints what the binary registers, and requiremen
 the resolved graph of a workspace, whose specifications no command prints: a host that links
 the engine reads them through its library.
 
-**Action keys.** Requirements never enter an action key. The [action](formats.md#action)
-encodes the other fields of each output's specification and nothing of its requirements: two
-actions that differ only in requirements have the same bytes and the same key. For one
-workspace, configuration and scratch path, an engine reports the same key for every action
-whatever its backends state as requirements. The [known-answer vectors](formats.md#known-answer-vectors)
+**Action keys.** Requirements never enter an action key, that of the action that produces the
+artifact or that of an action that consumes it.
+
+- **Outputs.** The [action](formats.md#action) encodes the other fields of each output's
+  specification and nothing of its requirements: two actions that differ only in the
+  requirements of their outputs have the same bytes and the same key.
+- **Consumed artifacts.** The engine encodes a consumed artifact as its mount path, its
+  executable flag and its reference (`file`), and assigns the mount from its relation, role and
+  name: nothing that the engine encodes for a consumer depends on the requirements of what it
+  consumes, direct or inherited.
+- **Obligation of a backend.** A backend derives nothing that an action encodes from the
+  requirements of the artifacts its target consumes. Its `recipe` returns the same stages, and
+  its `forward` selects the same artifacts, whatever requirements the dependency specifications
+  state: no step, argument, path, consumed slot, output or exported slot depends on them. Its
+  `check` encodes nothing, and may read them. **The engine does not enforce this obligation**:
+  a hook is code of the binary, and the engine cannot tell what an argument was computed from.
+  A backend that breaks it gives a consumer a key that changes with what its producers state.
+  The `files`, Rust, OCaml and C backends read the requirements of no dependency.
+
+With backends that meet the obligation, for one workspace, configuration and scratch path, an
+engine reports the same key for every action, of producers and of consumers, whatever its
+backends state as requirements. The [known-answer vectors](formats.md#known-answer-vectors)
 do not change, and a result indexed before a change of requirements is a hit after it.
 
 **Comparing revisions.** The [graph summary](formats.md#graph-summary) does not hold

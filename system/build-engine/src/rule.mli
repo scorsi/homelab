@@ -89,13 +89,15 @@ type t = {
   (** Select consumed artifacts that must accompany this target's outputs
       into its consumers' actions. They keep their original producers and
       their specifications, runtime requirements included; they are not extra
-      outputs of this target. *)
+      outputs of this target. The selection does not depend on the runtime
+      requirements of the artifact: see [recipe]. *)
   check : Declaration.t -> sources:(string * string list) list ->
     dependencies:dependency list -> (unit, string) result;
   (** Check selected sources and dependency artifacts before cache lookup or execution.
       Both hooks get direct artifacts in declared dependency order (export name order
       within each dependency), followed by inherited artifacts. The latter come in
-      first-appearance order across the direct dependencies' ordered forwarded lists. *)
+      first-appearance order across the direct dependencies' ordered forwarded lists.
+      A check encodes nothing: it may read the runtime requirements of a dependency. *)
   recipe : Declaration.t -> platform:string option -> libraries:Common.Set.t Common.Map.t ->
     sources:(string * string list) list ->
     dependencies:dependency list -> exports:Artifact.spec list -> stage;
@@ -104,7 +106,14 @@ type t = {
       The platform is absent when the backend has no toolchain.
       Use the slot's mount accessors when constructing command arguments;
       the path spelling does not define the artifact's relation or kind.
-      The planner resolves slots before encoding each action. *)
+      The planner resolves slots before encoding each action.
+      The stages do not depend on the runtime requirements that the
+      dependency specifications state: no step, argument, path, consumed slot,
+      output or exported slot is derived from them, so that no key of a
+      consumer changes with what its producers state. The engine does not
+      enforce this obligation, nor the same one on [forward]: a hook is code
+      of the binary, and the engine cannot tell what an argument was computed
+      from. *)
 }
 
 (** Whether the text is a name, one space and a positive decimal number
