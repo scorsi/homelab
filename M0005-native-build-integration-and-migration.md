@@ -328,6 +328,59 @@ engine, of the language or of the bootstrap.
   the targets that use it. It found two values still written in several build files, fixed in
   `9a55dee..a52aebf`, and that no test of the engine loads `build.engine`: left for step 6.
 
+### Step 6 — summaries compared, `describe`, remaining cases, at `main` `fa496bd`
+
+Evidence of the agents' work; the owner has not reviewed it and the milestone is not declared
+done. `a52aebf..fa496bd` is 21 commits; `e7c8dad..fa496bd` is 119, each attributed.
+
+- Code that exists (`fa496bd`): `affected --base-summary FILE --head-summary FILE [--product P]`
+  (`system/build-engine/src/summary.ml`, `system/build-cli/src/cli.ml`); `describe`
+  (`system/build-engine/src/build_describe.ml`, `Build_host.vocabulary`); a reader of summaries
+  and of declaration bundles that stops at the first invalid element and reads a summary of
+  another version only up to its `projects`. `system/build-cli/docs/cli.md` no longer specifies
+  anything the binary does not have.
+- Criterion 1, ran by the orchestrator: from the clean checkout at `fa496bd`,
+  `bootstrap/tests/handoff-replay.sh WORK` exited 0 with 20 `PASS` lines: engine 0 built on the
+  restricted `PATH`; engines 1 and 2 executed 116 actions each with no hit and restored
+  byte-identical files; the warm build hit every action; the build suite passed with 1,786 `PASS`
+  lines and no failure or skip; the store suite, the action vectors and seven edits passed.
+- Criteria 6 and 7, in that replay, as two edits with lists of actions written before the run by
+  a model that did not write the engine: editing `build.rust/test-fields` changes the declaration
+  of `content-addressed-store:test` only and executes 4 actions, none of `build-cli:hlab-build`
+  (its `compile` and `run`, and the `run` of `build-engine:boundary` and `build-engine:host`);
+  editing `build.ocaml/library-fields` changes the declarations of the 5 OCaml libraries, lists
+  24 targets and executes 96 actions, the link of `build-cli:hlab-build` among them. Both hold
+  with the exceptions recorded under Divergences.
+- Criterion 12: for each of the seven edits of the replay, `affected` on the two summaries
+  prints what `affected` on the two workspaces prints, and for the five older edits both equal a
+  report written by reasoning on the graph. With the summaries recorded from the engine of
+  `d97e827`, the orchestrator ran `affected --base-summary --head-summary` for the five edits:
+  each output equals the recorded comparison of workspaces. A summary of another version on
+  either side gives `reason summary-format BASE HEAD` and every target (group `affected-summary`,
+  137 checks). First clause: see Divergences.
+- Criterion 14: `describe` prints 16 lines on the repository (the native interface, 9 rules,
+  6 namespaces); the group `describe` reads it back as data and checks every rule schema in full
+  and every public name against the tables of `system/build-engine/docs/build-files.md`, in both
+  directions; eight mutations that the review showed passing are now rejected. Measurements, by
+  an agent, not rerun (`fa496bd:system/build-engine/docs/measurements.md`): `evaluate` of the
+  repository, median 37.0 ms against 9.3 ms for the engine of `d97e827`; of 1,000 synthetic
+  packages, 6,746 ms against 1,672 ms; both engines evaluate the synthetic workload to the same
+  bundle. The synthetic layout is flat, unlike the older one, which both engines now refuse.
+- Criterion 10: the group `evaluate-effects` runs `evaluate`, `describe` and `affected` on
+  summaries under `strace` in the replay above and classifies every successful open, inside and
+  outside the workspace; evaluation starts no process and opens, in the workspace, directories,
+  build files and modules only. An agent's separate trace counts 134 directories, 7 build files
+  and 7 modules for `evaluate`, and shows `plan` opening the catalog, the pin records and the
+  declared inputs as well. The criterion does not name the directories.
+- Criteria 5, 8, 9, 11 and 13: groups `common-language` of the acceptance suite and
+  `build-engine:host` (119 checks), `build-engine:native` (705 cases, every registered rule
+  function and field covered), in the replay above.
+- Reviews: four cross-reviews in all (steps 2, 3, 5, 6) by a model that wrote neither code nor
+  tests. The last one found no wrong result of `affected` or `describe`; it reproduced two
+  defects of the summary reader, fixed in `851b27f..09e3071` with regression cases
+  (`30a4c26`, `7f6db7f`), and three weak checks, strengthened in `911d552..4c1a2bd`. Fixes
+  were not reviewed again.
+
 ## Divergences
 
 - **Criteria 2 and 12 against the switch**: the switch deletes `system/build-lang` and replaces
@@ -400,6 +453,13 @@ engine, of the language or of the bootstrap.
   file below it is followed: the refusal of links holds for a tree that does not change during
   the command.
 - Each build file evaluates `sexp-lang.core` again: about 4 ms of CPU per build file.
+- A string of a summary or of a bundle whose declared length is present in the file is loaded
+  before it is checked: a name of hundreds of megabytes exhausts memory instead of being refused.
+- Starting the budget of an evaluation runs a full garbage collection, whose cost grows with what
+  the earlier build files retain: about 2.9 ms per build file at 1,000 packages.
+- Cold builds of the repository take about 12 s with both engines where the measurements of
+  2026-12-14 had 1.7 s; the cause was not looked for.
+
 
 ## Unblocks
 
