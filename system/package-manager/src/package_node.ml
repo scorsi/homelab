@@ -22,7 +22,7 @@ let capability_path path =
   List.for_all (fun component -> component <> "" && component <> "." && component <> "..")
     (String.split_on_char '/' (String.sub path 1 (String.length path - 1)))
 
-type file = { path : string; executable : bool; requirements : requirement list }
+type artifact = { path : string; requirements : requirement list }
 type origin = Built
 
 type package = {
@@ -30,8 +30,8 @@ type package = {
   origin : origin;
   platform : string;
   requires : string list;
-  files : file list;
   commands : string list;
+  artifacts : artifact list;
 }
 
 type candidate = { platform : string; revision : string; packages : string list }
@@ -65,10 +65,9 @@ let write_requirement out = function
   | Beside name -> write_u8 out beside_tag; write_str out name
   | Capability {name; path} -> write_u8 out capability_tag; write_str out name; write_str out path
 
-let write_file out file =
-  write_str out file.path;
-  write_u8 out (Bool.to_int file.executable);
-  write_list out write_requirement file.requirements
+let write_artifact out (artifact : artifact) =
+  write_str out artifact.path;
+  write_list out write_requirement artifact.requirements
 
 let package_bytes (package : package) =
   payload package_kind (fun out ->
@@ -76,8 +75,8 @@ let package_bytes (package : package) =
       write_u8 out (match package.origin with Built -> origin_built);
       write_str out package.platform;
       write_list out write_str package.requires;
-      write_list out write_file package.files;
-      write_list out write_str package.commands)
+      write_list out write_str package.commands;
+      write_list out write_artifact package.artifacts)
 
 let candidate_bytes (candidate : candidate) =
   payload candidate_kind (fun out ->
@@ -132,47 +131,13 @@ let read_requirement path ascend r =
   ascend requirement;
   requirement
 
-let read_files r =
-  let ascend = ascending String.compare "files are not in canonical order" in
-  let paths = ref Set.empty in
-  let files = list r (fun r ->
-      let path = str r in
-      require (D.tree_path path) "invalid file path";
-      ascend path;
-      (match List.find_opt (fun directory -> Set.mem directory !paths) (Tree_layout.directories path) with
-       | Some file -> refuse "%s is both a file and a directory" file
-       | None -> ());
-      paths := Set.add path !paths;
-      let executable = match u8 r with
-        | 0 -> false
-        | 1 -> true
-        | _ -> refuse "invalid executable flag" in
-      let ascend = ascending compare_requirement
-          (Printf.sprintf "requirements of %s are not in canonical order" path) in
-      {path; executable; requirements = list r (read_requirement path ascend)}) in
-  List.iter (fun file ->
-      List.iter (function
-          | Capability _ -> ()
-          | Beside name ->
-              let sibling = D.sibling file.path name in
-              if not (Set.mem sibling !paths) then
-                refuse "%s requires beside \"%s\", and %s is not a file of the package"
-                  file.path name sibling) file.requirements) files;
-  files
-
-let read_commands files r =
-  let executable = List.fold_left (fun known file -> Map.add file.path file.executable known)
-      Map.empty files in
+let read_commands r =
   let ascend = ascending String.compare "commands are not in canonical order" in
   let leaves = ref Set.empty in
   list r (fun r ->
       let path = str r in
       require (D.tree_path path) "invalid command path";
       ascend path;
-      (match Map.find_opt path executable with
-       | None -> refuse "command %s is not a file of the package" path
-       | Some false -> refuse "command %s is not executable" path
-       | Some true -> ());
       let leaf = D.leaf path in
       if not (String.starts_with ~prefix:D.command_prefix leaf) then
         refuse "command %s of a built package does not start with %s" leaf D.command_prefix;
@@ -180,6 +145,18 @@ let read_commands files r =
       if Set.mem leaf !leaves then refuse "command %s is named twice" leaf;
       leaves := Set.add leaf !leaves;
       path)
+
+let read_artifacts r =
+  let ascend = ascending String.compare "artifacts are not in canonical order" in
+  list r (fun r ->
+      let path = str r in
+      require (D.tree_path path) "invalid artifact path";
+      ascend path;
+      let ascend = ascending compare_requirement
+          (Printf.sprintf "requirements of %s are not in canonical order" path) in
+      let requirements = list r (read_requirement path ascend) in
+      if requirements = [] then refuse "%s states no requirement" path;
+      {path; requirements})
 
 let decode_package = decode (fun data ->
     let r = after_header data ~kind:package_kind ~what:"package" in
@@ -197,10 +174,10 @@ let decode_package = decode (fun data ->
         ascend label;
         require (label <> name) "a package requires itself";
         label)) in
-    let files = in_field r "files" read_files in
-    let commands = in_field r "commands" (read_commands files) in
+    let commands = in_field r "commands" read_commands in
+    let artifacts = in_field r "artifacts" read_artifacts in
     finish r;
-    {name; origin; platform; requires; files; commands})
+    {name; origin; platform; requires; commands; artifacts})
 
 (* The candidate payload *)
 
