@@ -2540,6 +2540,45 @@ case_summarize() {
             same "$c/$edit.closure" "$c/affected-$edit.out"
     done
 
+    # A build file can also be an ordinary source when a target selects it.
+    mkdir -p "$c/self-base/foundation/self"
+    cat > "$c/self-base/foundation/self/build.sexp" <<'EOF'
+(build-language 3)
+(project "self" #:product "self")
+(rust-library "source" #:edition "2024" #:optimize "0" #:crate "self_source"
+  #:flags '() #:features '() #:cfgs '() #:root "lib.rs"
+  #:srcs (list "lib.rs" (glob "*.sexp")) #:links '())
+EOF
+    printf '// crate root\n' > "$c/self-base/foundation/self/lib.rs"
+    cp -pR "$c/self-base" "$c/self-head"
+    printf '\n; comment-only edit\n' >> "$c/self-head/foundation/self/build.sexp"
+    for version in base head; do
+        engine "self-$version-bundle" evaluate --config "$c/config" \
+            --workspace "$c/self-$version" --emit "$c/self-$version.bundle"
+        check "self-$version: evaluates" status "self-$version-bundle" 0
+        summarize_workspace "self-$version" "$c/self-$version"
+        check "self-$version: summarizes" status "self-$version" 0
+    done
+    check 'comment in the selected build file leaves declaration bytes unchanged' \
+        same "$c/self-base.bundle" "$c/self-head.bundle"
+    if perl "$here/decode-summary.pl" "$c/self-base.summary" "$c/self-head.summary" > "$c/self.comparison"; then
+        pass 'independently decode and compare summaries with a selected build file'
+    else
+        fail 'independently decode and compare summaries with a selected build file'
+    fi
+    check 'comment in the selected build file changes the summary entry' \
+        grep -qxF 'changed self:source' "$c/self.comparison"
+    printf 'build.sexp\nlib.rs\n' > "$c/self.expected-inputs"
+    for version in base head; do
+        if perl "$here/decode-summary.pl" --inputs self:source "$c/self-$version.summary" > "$c/self-$version.inputs"; then
+            pass "self-$version: decode the selected inputs"
+        else
+            fail "self-$version: decode the selected inputs"
+        fi
+        check "self-$version: summary lists build.sexp and lib.rs" \
+            same "$c/self.expected-inputs" "$c/self-$version.inputs"
+    done
+
     printf 'existing data\n' > "$c/existing.expected"
     cp "$c/existing.expected" "$c/existing.summary"
     summarize_workspace existing "$c/ws"

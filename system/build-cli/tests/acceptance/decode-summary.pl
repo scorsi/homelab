@@ -3,7 +3,7 @@ use strict;
 use warnings;
 
 # Read graph summary v1 records as specified in build-engine/docs/formats.md.
-# Keep each complete target entry as bytes, and its resolved edges separately.
+# Keep each complete target entry as bytes, and its resolved edges and inputs separately.
 sub invalid {
     my ($reader, $message) = @_;
     die "$reader->{file}: offset $reader->{offset}: $message\n";
@@ -60,13 +60,13 @@ sub field {
 
 sub input {
     my ($reader) = @_;
-    str($reader);
+    my $path = str($reader);
     u8($reader) <= 1 or invalid($reader, 'invalid executable flag');
     u8($reader) == 1 or invalid($reader, 'expected blob reference');
     take($reader, 8); # u64 size
     u8($reader) == 1 or invalid($reader, 'unknown reference algorithm');
     take($reader, 32); # digest
-    return;
+    return $path;
 }
 
 sub decode {
@@ -98,10 +98,11 @@ sub decode {
         str($reader); # rule
         list($reader, \&field);
         my @dependencies = list($reader, \&str);
-        list($reader, \&input);
+        my @inputs = list($reader, \&input);
         $targets{$label} = {
             bytes => substr($bytes, $start, $reader->{offset} - $start),
             dependencies => \@dependencies,
+            inputs => \@inputs,
         };
         return;
     });
@@ -110,7 +111,16 @@ sub decode {
     return \%targets;
 }
 
-@ARGV == 2 or die "usage: perl decode-summary.pl BASE_SUMMARY HEAD_SUMMARY\n";
+if (@ARGV == 3 && $ARGV[0] eq '--inputs') {
+    my (undef, $label, $file) = @ARGV;
+    my $targets = decode($file);
+    exists $targets->{$label} or die "$file: no target $label\n";
+    print "$_\n" for @{$targets->{$label}{inputs}};
+    exit 0;
+}
+
+@ARGV == 2 or die "usage: perl decode-summary.pl BASE_SUMMARY HEAD_SUMMARY\n"
+                . "       perl decode-summary.pl --inputs LABEL SUMMARY\n";
 my ($base, $head) = map { decode($_) } @ARGV;
 my %labels = (%$base, %$head);
 my @changed = grep {
