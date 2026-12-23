@@ -1688,7 +1688,7 @@ case_exports() {
         --emit-actions "$c/archive-before.actions" "$archive_label"
     check 'archive plan succeeds before the header edit' status archive-before 0
     # Change one byte, without changing its size.
-    sed -i 's/^#define HLAB_CAS_ABI_VERSION 3u$/#define HLAB_CAS_ABI_VERSION 4u/' "$header"
+    sed -i 's/^#define HLAB_CAS_ABI_VERSION 4u$/#define HLAB_CAS_ABI_VERSION 5u/' "$header"
     build edited "$header_label"
     check 'edited header is restored without any request' status edited 0
     check 'edited header makes no execution request' nreq edited 0
@@ -2421,7 +2421,7 @@ case_ocaml_native() {
     ocaml_link_oracle program Program witness
     check 'witness matches the independent native link byte for byte' same "$units/program/witness" "$c/oracle/witness"
     check 'witness prints the C ABI value and the library result' test \
-        "$("$units/program/witness")" = 'ABI 3 (header 3); clock 42'
+        "$("$units/program/witness")" = 'ABI 4 (header 4); clock 42'
 
     ocaml_link_oracle witness_test Witness_test test
     test_ref=$(test_executable "$(key cold executed "$test_label" link)")
@@ -2448,7 +2448,7 @@ case_ocaml_native() {
     check 'restored test file is executable' test -x "$restored/test"
     check 'restoring the test also restores the same logs' sh -c \
         'cmp -s "$1/stdout" "$2/stdout" && cmp -s "$1/stderr" "$2/stderr"' sh "$restored" "$c/oracle"
-    printf '03\n' > "$package/expected.txt"
+    printf '04\n' > "$package/expected.txt"
     build test_input "$test_label"
     check 'test runtime input edit succeeds' status test_input 0
     check 'test runtime input edit reuses native link' verb test_input hit "$test_label" link
@@ -2461,7 +2461,7 @@ case_ocaml_native() {
     check 'header comment edit recompiles only the stub' nreq header_comment 1
     check 'header comment reuses the native archive' verb header_comment hit "$bridge" archive
     check 'header comment reuses the link' verb header_comment hit "$app" link
-    sed -i 's/^#define HLAB_CAS_ABI_VERSION 3u$/#define HLAB_CAS_ABI_VERSION 4u/' "$header"
+    sed -i 's/^#define HLAB_CAS_ABI_VERSION 4u$/#define HLAB_CAS_ABI_VERSION 5u/' "$header"
     build header_byte "$app" "$bridge"
     check 'ABI macro edit succeeds' status header_byte 0
     check 'ABI macro edit requests exactly the stub compile, archive and native link' nreq header_byte 3
@@ -2469,7 +2469,7 @@ case_ocaml_native() {
     check 'ABI macro edit rebuilds the native archive' verb header_byte executed "$bridge" archive
     check 'ABI macro edit re-links the program' verb header_byte executed "$app" link
     check 'new program still calls the same Rust archive but uses the new header byte' test \
-        "$("$c/header_byte.outdir/ocaml-witness/program/witness")" = 'ABI 3 (header 4); clock 42'
+        "$("$c/header_byte.outdir/ocaml-witness/program/witness")" = 'ABI 4 (header 5); clock 42'
 
     sed -i 's/\[support clock bridge /[clock support bridge /' "$package/build.sexp"
     build order "$app"
@@ -2605,7 +2605,7 @@ case_distribution() {
         run_relocated "$run" "$repo" "$first/ws" "$second/ws" \
         "$first/scratch" "$second/scratch" "$first/store" "$second/store" \
         "$first/cold.outdir" "$first/restored.outdir" "$second/cold.outdir"
-    printf 'ABI 3 (header 3); clock 42\nargv0: %s/witness\n' "$moved" > "$c/relocated.expected"
+    printf 'ABI 4 (header 4); clock 42\nargv0: %s/witness\n' "$moved" > "$c/relocated.expected"
     check 'relocated witness prints the expected result and receives argv unchanged' \
         same "$c/relocated.expected" "$c/relocated.out"
     for file in libc.so.6 libm.so.6; do
