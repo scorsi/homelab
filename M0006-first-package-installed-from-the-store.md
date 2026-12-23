@@ -201,7 +201,7 @@ tests from the specification, before it saw the implementation.
 
 ## Divergences
 
-The frozen text above is unchanged. `PACKAGE-ADR-0001` (`adr` `e6e6439`) is proposed, not accepted.
+The frozen text above is unchanged. `PACKAGE-ADR-0001` (`adr` `9515ac5`) is proposed, not accepted.
 
 - **Packages and profiles are not targets**: owner's decision, 2026-12-23: packaging is declared
   apart from building. A project that has something to install holds a `package.sexp` beside its
@@ -216,16 +216,27 @@ The frozen text above is unchanged. `PACKAGE-ADR-0001` (`adr` `e6e6439`) is prop
 - **`hlab-package candidate`, not `hlab-build candidate`**: owner's decision, 2026-12-23: the
   package manager is the host that evaluates package files and prepares candidates; it runs the
   build engine as a process, which resolves the referenced labels and builds what is missing.
-  Criteria 1, 2 and 4, step 4 and the demonstration read `hlab-package candidate`. Rejected: the engine
-  evaluating package files, which makes `hlab-build` and the seed carry packaging.
+  Criteria 1 and 2, step 4 and the demonstration read `hlab-package candidate`. Rejected: the
+  engine evaluating package files, which makes `hlab-build` and the seed carry packaging.
 - **No profile in the package vocabulary**: owner's decision, 2026-12-23: `defprofile` does not
   belong to the package manager, and a package names the packages it requires in `defpackage`.
   What a host or an image receives will be declared by what composes it. Consequence, not yet
-  reviewed by the owner: `hlab-package candidate` takes the packages, the platform and the
-  capabilities as explicit arguments, none implied; "profile" in the scope, the contracts and
-  criteria 1 and 4 reads as that request, and the candidate node carries it. M0009's "profile
-  refused in M0006" reads as the same request repeated. Rejected: profiles kept in test fixtures
+  reviewed by the owner: `hlab-package candidate` takes the packages and the platform as explicit
+  arguments, neither implied; "profile" in the scope, the contracts and criterion 1 reads as
+  that request, and the candidate node carries it. Rejected: profiles kept in test fixtures
   only, a vocabulary with no owner in the repository.
+- **No stated capability, criterion 4 not held**: owner's decision, 2026-12-23: what an artifact
+  needs from outside its package is a dependency on a package (a shell is `packages/sh`, fetched
+  and pinned), not a capability stated when a candidate is asked. No such package exists in
+  this milestone, and no code is written that it would replace: until every package is
+  declared, undeclared dependencies are assumed present, nothing is installed or declared for
+  them, and the package file of `hlab-build` notes the missing ones in a comment. The OCaml
+  backend still states its requirements (step 2), and the package node records them.
+  Consequence, not yet reviewed by the owner: criterion 4 cannot be shown, since nothing can
+  state or withhold a POSIX shell; "declares a POSIX shell" in criterion 1 has no object; the
+  refusal that remains is an output missing beside the artifact that needs it. M0009's
+  criterion on "the profile refused in M0006" loses its premise. Rejected: a statement of what
+  the host provides outside packages, which is the code the owner does not want written.
 - **No package backend registered by the engine**: owner's decision, 2026-12-23: `hlab-package`
   contains no engine and runs `hlab-build`; linking it was called a design error. The seed does
   not list package modules (section Bootstrap), and criterion 10 reads: the replay passes at a
