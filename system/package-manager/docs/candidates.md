@@ -138,9 +138,10 @@ bytewise order of labels; `L` is the label of the package.
    1. **Platform.** The report states what built `T`
       ([producer](../../build-engine/docs/formats.md#artifact-report)): the toolchain of its
       rule and the platform that this toolchain declares as its `target`. That platform is the
-      candidate's. An artifact that no toolchain of the platform produced is refused, a target
-      whose rule has no toolchain included: its exports are source files, which no toolchain
-      produced.
+      candidate's; it is compared as the report gives it, and a token longer than a
+      [platform](package-files.md#names) may be is another platform. An
+      artifact that no toolchain of the platform produced is refused, a target whose rule has
+      no toolchain included: its exports are source files, which no toolchain produced.
    2. **Outputs.** `:all` selects every artifact that the report lists for `T`. A list selects
       the artifacts of those output names, each of which the report lists.
    3. **Paths.** A selected artifact goes to the tree path `DIRECTORY/NAME`, or `NAME` when the

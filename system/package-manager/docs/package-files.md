@@ -26,8 +26,11 @@ path of the file.
   relative to the root of a package tree. Its **leaf** is its last entry name, and its
   **directory** what precedes the last `/`, or the root of the tree when it has no `/`.
 - A **platform** is 1 to 64 bytes among the ASCII letters, the digits, `_`, `-` and `.`, such
-  as `x86_64-unknown-linux-gnu`: the token that a toolchain declares as its `target` in the
-  [toolchain catalog](../../build-engine/docs/formats.md#toolchain-catalog).
+  as `x86_64-unknown-linux-gnu`: what a candidate is asked for and what a node records. A
+  toolchain declares its `target` in the
+  [toolchain catalog](../../build-engine/docs/formats.md#toolchain-catalog) as a token of the
+  same characters, whose length the engine does not bound: a longer one is a valid token, and
+  the platform of no candidate.
 - A **command name of a built package** is a name that starts with `hlab-` and is longer than
   that prefix (HOMELAB-ADR-0003).
 - A **path**, in the configuration and for a project directory, is relative: non-empty UTF-8

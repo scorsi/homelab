@@ -45,7 +45,9 @@ type t = { consumer : string; targets : target list }
     - [invalid label]: a target label that is not [PROJECT:TARGET];
     - [targets are not in canonical order];
     - [unknown producer tag N]; [invalid toolchain name], for a toolchain that is not a name;
-      [invalid platform];
+      [invalid platform], for a text that the engine's catalog refuses as a [target]: empty, or
+      with another byte than the ASCII letters, the digits, [_], [-] and [.]. Its length is not
+      bounded: it need not be a platform that a candidate may have;
     - [invalid output name]: a name that is empty, [.] or [..], or holds NUL or [/];
     - [artifacts of LABEL are not in canonical order];
     - [unknown kind tag N]; [unknown abi tag N]; [invalid executable flag];
