@@ -69,6 +69,36 @@ let corpus path =
   check "nonempty native corpus" (lines <> []);
   cases lines
 
+let text_memory_limit () =
+  let bytes = String.make 256_000 'a' in
+  let generous = budget () in
+  let fields =
+    match Sexp_reader.all generous Sexp_reader.Code ~source "{:build [] :commands [] :requires []}" with
+    | [_, map] -> map
+    | _ -> assert false
+  in
+  let native = List.find (fun (n : E.native_definition) -> n.name = "package") interface.natives in
+  let host = {
+    E.resolver={find=(fun _ -> failwith "unexpected source read"); visible=(fun ~requirer:_ ~required:_ -> Ok ())};
+    interfaces=[Sexp_kernel.interface; interface];
+  } in
+  let call ~memory_bytes name =
+    let budget = B.start ~now:Sys.time ~time_ms:60_000. ~memory_bytes ~max_depth:10_000 in
+    let evaluation = E.create budget ~namespace:"hlab-package" host in
+    native.call evaluation [V.String name; fields]
+  in
+  (* The input already exists when each budget starts. Forty bytes per byte
+     is 10,240,000 bytes for this name, well above the smaller heap limit.
+     The generous case shows that the same text otherwise fails name syntax. *)
+  (match call ~memory_bytes:32_000_000. bytes with
+   | exception E.Raised error ->
+      text ("package: invalid package name " ^ bytes) error.message
+   | _ -> failwith "a long name should otherwise be refused as invalid syntax");
+  match call ~memory_bytes:4_000_000. bytes with
+  | exception B.Exhausted B.Memory -> ()
+  | exception E.Raised _ -> failwith "name validation ran before reserving its text memory"
+  | _ -> failwith "expected the memory limit before checking the long name"
+
 let () =
   test "package.native describes one native of arity two" (fun () ->
     let b = budget () in
@@ -76,4 +106,5 @@ let () =
     let expected = {|{:namespace "package.native" :natives [{:arities [2] :name "package"}]}|} in
     text expected (Sexp_printer.to_string b description));
   corpus "tests/corpus/native/package.cases";
+  test "package text memory limit precedes validation of a long name" text_memory_limit;
   finish ()

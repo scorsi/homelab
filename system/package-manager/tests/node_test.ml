@@ -70,6 +70,11 @@ let check_payload decode encode value payload =
   text payload (ok (encode read_back))
 
 let revised_format () =
+  test "candidate labels must be distinct even when already sorted" (fun () ->
+    let labels = ["kit:one"; "kit:one"] in
+    let bytes = "HPKG\002\001" ^ str platform ^ str "r1" ^ list str labels in
+    refuses "packages are not in canonical order" (decode_candidate bytes);
+    refuses "packages are not in canonical order" (encode_candidate (candidate "r1" labels)));
   let package_with req =
     let files = list (fun requirements -> str "hlab-one" ^ u8 1 ^ list Fun.id requirements) [[req]] in
     "HPKG\001\001" ^ str "kit:one" ^ u8 1 ^ str platform ^ list str [] ^ files ^ list str []

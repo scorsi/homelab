@@ -230,6 +230,10 @@ case package.name-participates-in-equality
 in (def result (= (n/package "app" {:build [] :commands [] :requires []}) (n/package "other" {:build [] :commands [] :requires []})))
 value false
 
+case package.fields-participate-in-equality
+in (def result (= (n/package "app" {:build [] :commands [] :requires ["tools:a"]}) (n/package "app" {:build [] :commands [] :requires ["tools:b"]})))
+value false
+
 case package.not-orderable
 in (def result #{(n/package "app" {:build [] :commands [] :requires []})})
 error :not-orderable not orderable: #<package/package app> cannot be a map key or set item
