@@ -515,6 +515,36 @@ let requirement_order () =
             (Capability {name = "same"; path = String.concat "" ["/sa"; "me"]}) = 0);
   report "PASS requirement comparison orders forms, bytewise names and paths and identifies equality"
 
+let artifact_report_preserves_specification blob =
+  let open Artifact in
+  let launcher = {
+    name = "launcher"; kind = Executable; role = "entry"; abi = Some "fixture-abi";
+    executable = true;
+    requirements = [Beside "runtime"; Capability {name="posix-shell"; path="/bin/sh"}]
+  } in
+  let runtime = {
+    name = "runtime"; kind = Specific ("fixture", "runtime"); role = "support"; abi = None;
+    executable = false; requirements = []
+  } in
+  let actual = Formats.artifact_report ~consumer:"reader"
+      ["writer:app", Some ("ocaml", "x86_64-unknown-linux-gnu"),
+       [bind launcher blob; bind runtime blob]] in
+  (* Test the report format with chosen promises; the OCaml distribution docs
+     do not assign kind, role or ABI tokens to its five particular outputs. *)
+  let bytes = Buffer.create 256 in
+  let raw = Buffer.add_string bytes in
+  let str text = Buffer.add_int32_le bytes (Int32.of_int (String.length text)); raw text in
+  raw "HBLD\007\001"; str "reader"; raw "\001\000\000\000";
+  str "writer:app"; raw "\001"; str "ocaml"; str "x86_64-unknown-linux-gnu"; raw "\002\000\000\000";
+  str "launcher"; raw "\001"; str "entry"; raw "\001"; str "fixture-abi"; raw "\001";
+  raw (Cas_ref.wire blob); raw "\002\000\000\000";
+  raw "\001"; str "runtime"; raw "\002"; str "posix-shell"; str "/bin/sh";
+  str "runtime"; raw "\004"; str "fixture"; str "runtime"; str "support"; raw "\000\000";
+  raw (Cas_ref.wire blob); raw "\000\000\000\000";
+  if actual <> Buffer.contents bytes then
+    failwith "artifact report changed a promised kind, role, ABI, flag, reference or requirement";
+  report "PASS artifact report preserves kind, role and ABI on an artifact with requirements"
+
 let requirement_checks () =
   let open Artifact in
   let a = Beside "a" and z = Beside "z" in
@@ -1758,6 +1788,7 @@ let units vectors =
   package_boundary ();
   capability_syntax ();
   requirement_order ();
+  artifact_report_preserves_specification reference;
   requirement_checks ();
   action_key vectors;
   closed_action reference;
