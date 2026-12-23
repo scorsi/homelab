@@ -11,23 +11,23 @@ hlab-package install   --store DIR --candidate REF --root DIR
 ```
 
 - Every `FILE` and `DIR` is an absolute path without NUL.
-- A `LABEL` is `PROJECT:PACKAGE`, two [names](package-files.md#names). `candidate` takes at
-  least one; a label given several times is one request.
+- A `LABEL` is `PROJECT:PACKAGE`, two [names](../../package-manager/docs/package-files.md#names).
+  `candidate` takes at least one; a label given several times is one request.
 - `REF` is the text form of a node reference of the store, `node,SIZE,b3:HEX`. A reference of
   another kind is a `usage` error.
 - An option is never the value of another: a value that starts with `--` is a `usage` error.
 
 ## `candidate`
 
-Prepares a [candidate](candidates.md) for the named packages and those they require, and writes
-it into the store.
+Prepares a [candidate](../../package-manager/docs/candidates.md) for the named packages and those
+they require, and writes it into the store.
 
 | Option | Meaning |
 |---|---|
 | `--config FILE` | The [configuration](#configuration) of the package host. |
 | `--workspace DIR` | The workspace root: the package files, the build files and the sources. |
-| `--revision REVISION` | The [source revision](candidates.md#the-source-revision) that the candidate records. Nothing verifies it. |
-| `--platform PLATFORM` | The [platform](package-files.md#names) that the candidate is for. |
+| `--revision REVISION` | The [source revision](../../package-manager/docs/candidates.md#the-source-revision) that the candidate records. Nothing verifies it. |
+| `--platform PLATFORM` | The [platform](../../package-manager/docs/package-files.md#names) that the candidate is for. |
 | `--hlab-build FILE` | The executable `hlab-build` to run. |
 | `--build-config FILE` | The configuration of the build engine, given to `hlab-build` as its `--config`. |
 | `--store DIR` | An existing store instance: `hlab-build` publishes the build outputs there, and `hlab-package` the trees and the nodes. It is never created. |
@@ -39,8 +39,8 @@ it into the store.
 - `--revision`, `--platform` and the labels are checked when the command line is read: a
   malformed one is a `usage` error.
 - The private directory is `WORK/hlab-package.XXXXXX`, created with mode `0700`. It is removed
-  whether the command succeeds or fails, as the
-  [staging directories of an installation](installation.md#failure) are: only what the command
+  whether the command succeeds or fails, as the [staging directories of an
+  installation](../../package-manager/docs/installation.md#failure) are: only what the command
   created is removed, and what cannot be removed is reported. A command that is killed leaves it.
 
 ### The paths of `candidate`
@@ -76,13 +76,14 @@ candidate REF
 
 ## `install`
 
-[Installs](installation.md) a candidate from a store into a root that does not exist.
+[Installs](../../package-manager/docs/installation.md) a candidate from a store into a root that
+does not exist.
 
 | Option | Meaning |
 |---|---|
 | `--store DIR` | An existing store instance that holds the closure of the candidate. Nothing is written to it. |
 | `--candidate REF` | The reference of the candidate node. |
-| `--root DIR` | The root to create. It must not exist; its parent directory must, and is [outside the store](installation.md#the-destination). |
+| `--root DIR` | The root to create. It must not exist; its parent directory must, and is [outside the store](../../package-manager/docs/installation.md#the-destination). |
 
 `install` reads no configuration, no workspace and no package file, evaluates nothing and starts
 no process.
@@ -122,7 +123,7 @@ namespace-project ABSOLUTE_PATH
 
 - `package-manager-config 1` appears exactly once. Another version is a malformed line.
 - The three limits bound each evaluation of a package file and each reading of a first form
-  ([evaluation](package-files.md#evaluation)). Each appears exactly once.
+  ([evaluation](../../package-manager/docs/package-files.md#evaluation)). Each appears exactly once.
   `eval-time-limit-ms` and `eval-memory-limit-bytes` are decimal numbers from `1` to
   `18446744073709551615`; `eval-depth-limit` is a decimal number from `1` to `10000`.
 - `language-library PATH` appears exactly once; `PATH` is the rest of the line. It names the
@@ -133,7 +134,8 @@ namespace-project ABSOLUTE_PATH
   line. It names a project outside the workspace whose modules package files may require, for a
   workspace that does not hold the package vocabulary.
 - What the two kinds of lines name is checked when the
-  [index](package-files.md#projects-and-the-index) is built, not when the file is read.
+  [index](../../package-manager/docs/package-files.md#projects-and-the-index) is built, not when the
+  file is read.
 - The file is not the configuration of the build engine, which `--build-config` names: each
   host states its own limits and where its own vocabulary is read from. No line of one file is
   read by the other program.
@@ -144,29 +146,29 @@ namespace-project ABSOLUTE_PATH
 |---|---|
 | the file cannot be read | the system's message |
 | the file does not end with LF | `FILE: missing final LF` |
-| a line with NUL, with invalid UTF-8, with an unknown keyword, with a malformed number, a number out of range, a relative `namespace-project` path, a `language-library` path that is neither absolute nor a [path](package-files.md#names), or a line that repeats a limit, the header, `language-library` or a `namespace-project` path | `FILE: malformed or duplicate line N`, `N` counting from 1 |
+| a line with NUL, with invalid UTF-8, with an unknown keyword, with a malformed number, a number out of range, a relative `namespace-project` path, a `language-library` path that is neither absolute nor a [path](../../package-manager/docs/package-files.md#names), or a line that repeats a limit, the header, `language-library` or a `namespace-project` path | `FILE: malformed or duplicate line N`, `N` counting from 1 |
 | no header | `FILE: missing package-manager-config 1` |
 | a limit is missing, the first of `eval-time-limit-ms`, `eval-memory-limit-bytes`, `eval-depth-limit` | `FILE: missing KEYWORD` |
 | no `language-library` | `FILE: missing language-library` |
 
 ## Errors and exit status
 
-A failure is written to standard error as `error CODE TEXT`, on one line: a line feed in the
-text is written as the two characters `\n`. A diagnostic of an evaluation has more lines
-([diagnostics](package-files.md#diagnostics)). Exit status `0` is success, `1` a command
-failure, `2` a `usage` or `config` error.
+A failure is written to standard error as `error CODE TEXT`, on one line: a line feed in the text is
+written as the two characters `\n`. A diagnostic of an evaluation has more lines
+([diagnostics](../../package-manager/docs/package-files.md#diagnostics)). Exit status `0` is
+success, `1` a command failure, `2` a `usage` or `config` error.
 
 | Code | When |
 |---|---|
 | `usage`, `config` | Command line or configuration. |
-| `index` | The [index of projects](package-files.md#projects-and-the-index) refuses the workspace or an external project. |
-| `evaluation-syntax`, `evaluation-analysis`, `evaluation-load`, `evaluation-invalid`, `evaluation-runtime`, `evaluation-time-limit`, `evaluation-memory-limit`, `evaluation-depth-limit` | The [evaluation](package-files.md#diagnostics) of a package file, or the reading of a first form. |
-| `package` | A [check of the candidate](candidates.md#checks) fails: the package graph, the platform, a layout, a requirement, a command, a collision. |
-| `build` | `hlab-build` could not be run, failed, or wrote a report that cannot be used ([running the engine](candidates.md#running-the-engine)). |
-| `node` | A package or candidate node is refused ([formats](formats.md), [installation](installation.md#nodes)). |
+| `index` | The [index of projects](../../package-manager/docs/package-files.md#projects-and-the-index) refuses the workspace or an external project. |
+| `evaluation-syntax`, `evaluation-analysis`, `evaluation-load`, `evaluation-invalid`, `evaluation-runtime`, `evaluation-time-limit`, `evaluation-memory-limit`, `evaluation-depth-limit` | The [evaluation](../../package-manager/docs/package-files.md#diagnostics) of a package file, or the reading of a first form. |
+| `package` | A [check of the candidate](../../package-manager/docs/candidates.md#checks) fails: the package graph, the platform, a layout, a requirement, a command, a collision. |
+| `build` | `hlab-build` could not be run, failed, or wrote a report that cannot be used ([running the engine](../../package-manager/docs/candidates.md#running-the-engine)). |
+| `node` | A package or candidate node is refused ([formats](../../package-manager/docs/formats.md), [installation](../../package-manager/docs/installation.md#nodes)). |
 | `store` | A store operation failed for another reason than corruption: an absent object, an instance that cannot be opened, a filesystem failure. |
 | `store-corrupt` | The store detected corruption. |
-| `install` | The destination or the staging of an [installation](installation.md) failed. |
+| `install` | The destination or the staging of an [installation](../../package-manager/docs/installation.md) failed. |
 | `system` | A failure of the system that no other code covers: the private directory of `candidate` cannot be created or removed, or standard output cannot be written. The text is `PATH: ` and the system's message, `cannot remove PATH: ` and a reason, or the message alone. |
 
 The texts of the `usage` errors:
@@ -178,8 +180,8 @@ The texts of the `usage` errors:
 | an option without a value, or whose value starts with `--` | `missing value for --NAME` |
 | a required option that is absent, the first in the order of the synopsis | `missing --NAME` |
 | a path option whose value is not absolute or holds NUL | `expected absolute path for --NAME` |
-| `--revision` that is not a [revision](candidates.md#the-source-revision) | `invalid revision` |
-| `--platform` that is not a [platform](package-files.md#names) | `invalid platform` |
+| `--revision` that is not a [revision](../../package-manager/docs/candidates.md#the-source-revision) | `invalid revision` |
+| `--platform` that is not a [platform](../../package-manager/docs/package-files.md#names) | `invalid platform` |
 | `--candidate` that is not `node,SIZE,b3:HEX` | `invalid candidate reference` |
 | an argument of `candidate` that is not a label | `unexpected argument VALUE` |
 | any argument of `install` beyond its options | `unexpected argument VALUE` |

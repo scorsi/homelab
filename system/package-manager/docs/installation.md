@@ -1,9 +1,9 @@
 # Installation
 
-How [`hlab-package install`](cli.md#install) installs a candidate (PACKAGE-ADR-0001). It reads
-one store and writes one directory, the root. It evaluates nothing, builds nothing, starts no
-process and needs neither the workspace, the bootstrap nor the store that built the packages:
-the store given holds the closure of the candidate, however it got there.
+How [`hlab-package install`](../../package-cli/docs/cli.md#install) installs a candidate
+(PACKAGE-ADR-0001). It reads one store and writes one directory, the root. It evaluates nothing,
+builds nothing, starts no process and needs neither the workspace, the bootstrap nor the store that
+built the packages: the store given holds the closure of the candidate, however it got there.
 
 Installing activates nothing and creates no generation. The root holds the trees of the
 packages and nothing else.
@@ -210,11 +210,11 @@ other way to publish and no fallback: a filesystem that does not support the fla
 | `ROOT` exists | `ROOT exists` |
 | any other failure of the rename | `ROOT: ` and the system's message |
 
-Nothing of the installation is left to do once the root is published: the work directory is
-removed before, in step 7, so that a removal that fails is a failure without a root, as every
-other. Only the lines of standard output follow. A failure to write them, on a full device or on
-a pipe whose reader has closed it, is a [`system`](cli.md#standard-output) error, exit status 1,
-that leaves the complete root in place.
+Nothing of the installation is left to do once the root is published: the work directory is removed
+before, in step 7, so that a removal that fails is a failure without a root, as every other. Only
+the lines of standard output follow. A failure to write them, on a full device or on a pipe whose
+reader has closed it, is a [`system`](../../package-cli/docs/cli.md#standard-output) error, exit
+status 1, that leaves the complete root in place.
 
 Nothing is synchronized to disk: the durability of an installed root across a power loss is
 decided with generations.

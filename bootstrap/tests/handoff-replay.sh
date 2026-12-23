@@ -485,7 +485,7 @@ EOF
             # store's binding and the package manager use it directly, while
             # sexp-lang and the rule backends use it through pure-library-fields
             # in that same module.
-            # The package manager and the sexp-lang tests are outside --product build but
+            # The package product and the sexp-lang tests are outside --product build but
             # in the full graph, the test targets of both included.
             cat <<'EOF'
 declared build-engine:library
@@ -505,9 +505,9 @@ affected build-rules-c:library
 affected build-rules-ocaml:library
 affected build-rules-rust:library
 affected content-addressed-store:ocaml-binding
+affected package-cli:hlab-package
 affected package-manager:artifact-report
 affected package-manager:candidate-plan
-affected package-manager:hlab-package
 affected package-manager:host
 affected package-manager:installation
 affected package-manager:library
@@ -554,12 +554,13 @@ EOF
             # Both header edits change the raw export's bytes. The engine
             # library and boundary already occur above; the other consumers are
             # the OCaml binding, whose stubs include the header, with the package
-            # manager's library, executable and tests, which link the binding, and
-            # the C caller. The Rust archive does not consume the header.
+            # manager's library and tests and the executable of its command line, which
+            # link the binding, and the C caller. The Rust archive does not consume
+            # the header.
             if [ "$1" != interface ]; then
                 printf '%s\n' 'affected content-addressed-store:caller' 'affected content-addressed-store:header' \
-                    'affected content-addressed-store:ocaml-binding' 'affected package-manager:artifact-report' \
-                    'affected package-manager:candidate-plan' 'affected package-manager:hlab-package' \
+                    'affected content-addressed-store:ocaml-binding' 'affected package-cli:hlab-package' \
+                    'affected package-manager:artifact-report' 'affected package-manager:candidate-plan' \
                     'affected package-manager:host' 'affected package-manager:installation' \
                     'affected package-manager:library' 'affected package-manager:native' \
                     'affected package-manager:node-formats'

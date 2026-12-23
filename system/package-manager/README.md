@@ -2,21 +2,20 @@
 
 Declares what is installed together, prepares candidates in a store and installs them into a root.
 
-The project is the whole product `package` (PACKAGE-ADR-0001). It holds the package host, which
-evaluates [package files](docs/package-files.md) written in the
-[common language](../../foundation/sexp-lang/README.md); the package vocabulary, the namespaces
-`package.*` under [`modules/`](modules/); the [node formats](docs/formats.md) of packages and
-candidates; [installation](docs/installation.md); and the executable `hlab-package`.
+The project is the library of the product `package` (PACKAGE-ADR-0001);
+[`package-cli`](../package-cli/README.md) assembles it into the executable `hlab-package`. It holds
+the package host, which evaluates [package files](docs/package-files.md) written in the [common
+language](../../foundation/sexp-lang/README.md); the package vocabulary, the namespaces `package.*`
+under [`modules/`](modules/); the [node formats](docs/formats.md) of packages and candidates; the
+[preparation of candidates](docs/candidates.md); and [installation](docs/installation.md).
 
-`hlab-package` contains no build engine and no rule backend. To [prepare a
+The library contains no build engine and no rule backend. To [prepare a
 candidate](docs/candidates.md) it runs `hlab-build`, named explicitly, as a process: the engine
 checks the referenced targets on behalf of the package file's project, builds what is missing
 and writes an [artifact report](../build-engine/docs/formats.md#artifact-report). To install, it
 reads a [content-addressed store](../../foundation/content-addressed-store/README.md) and nothing
 else.
 
-- [`docs/cli.md`](docs/cli.md): the commands `candidate` and `install`, the configuration,
-  diagnostics and exit statuses.
 - [`docs/package-files.md`](docs/package-files.md): package files, the index of projects, the
   resolver, the native interface `package.native`, `defpackage` and the vocabulary.
 - [`docs/candidates.md`](docs/candidates.md): how a candidate is prepared, check by check.
@@ -24,22 +23,23 @@ else.
 - [`docs/formats.md`](docs/formats.md): the package node and the candidate node, with their
   known-answer vectors.
 
+The commands of `hlab-package`, their configuration, diagnostics and exit statuses are those of
+the [command reference](../package-cli/docs/cli.md).
+
 ## Layout
 
 | Path | Holds |
 |---|---|
 | `build.sexp` | The build file: project `package-manager`, product `package`. |
 | `modules/` | The namespaces `package.*`: `modules/core.sexp` is `package.core`. |
-| `src/` | The OCaml library: every module but the command line, with the C stubs `src/*_stubs.c`. |
-| `bin/` | The command line of `hlab-package`. |
+| `src/` | The OCaml library, with the C stubs `src/*_stubs.c`. |
 | `tests/` | Tests, their corpus and the known-answer vectors under `tests/vectors/`. |
 
 Targets:
 
 | Target | Rule | Provides |
 |---|---|---|
-| `library` | `ocaml-library` | The modules of `src/`. Not exported. |
-| `hlab-package` | `ocaml-binary`, `:distribution :relocatable` | The executable and its four sibling runtime files. Not exported. |
+| `library` | `ocaml-library` | The modules of `src/`. Exported to its product. |
 | tests | `ocaml-test` | One target for each suite, named in [the tests](#tests). |
 
 What the library links, and nothing else:

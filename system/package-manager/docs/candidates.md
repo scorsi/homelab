@@ -1,8 +1,8 @@
 # Candidates
 
-How [`hlab-package candidate`](cli.md#candidate) prepares a candidate (PACKAGE-ADR-0001): a
-manifest of the named packages and of those they require, pinned to exact objects of a store.
-A candidate creates no generation and activates nothing.
+How [`hlab-package candidate`](../../package-cli/docs/cli.md#candidate) prepares a candidate
+(PACKAGE-ADR-0001): a manifest of the named packages and of those they require, pinned to exact
+objects of a store. A candidate creates no generation and activates nothing.
 
 `hlab-package` contains no build engine. It evaluates [package files](package-files.md), runs
 `hlab-build` as a process to resolve and build the targets that the packages reference, reads
@@ -12,8 +12,8 @@ no build label and reads no source file.
 
 ## Sequence
 
-1. Read the command line and the [configuration](cli.md#configuration), and check
-   [where `--work` lies](cli.md#the-paths-of-candidate).
+1. Read the command line and the [configuration](../../package-cli/docs/cli.md#configuration), and
+   check [where `--work` lies](../../package-cli/docs/cli.md#the-paths-of-candidate).
 2. Build the [index of projects](package-files.md#projects-and-the-index).
 3. Resolve [the package graph](#the-package-graph) from the named labels: each package file
    that it reaches is [evaluated](package-files.md#evaluation) when it is first needed.
@@ -21,7 +21,8 @@ no build label and reads no source file.
    candidate, and read its report.
 5. Make every [check](#checks): platforms, layouts, requirements, commands, collisions.
 6. [Write](#writing) the trees, the package nodes and the candidate node into the store.
-7. Print the `package` lines and the `candidate` line ([standard output](cli.md#candidate)).
+7. Print the `package` lines and the `candidate` line ([standard
+   output](../../package-cli/docs/cli.md#candidate)).
 
 The first refusal ends the command with exit status 1, or 2 for step 1. **`hlab-package` writes nothing into the
 store before step 6**: a candidate that is refused leaves no tree and no node. What the engine
@@ -98,13 +99,13 @@ HLAB-BUILD artifacts --config BUILD-CONFIG --workspace WORKSPACE --store STORE -
   `--workspace`, `--store`, `--index`, `--scratch` and `--trace`, unchanged.
 - `PROJECT` is the project. The `LABEL`s are the targets that the placements of its packages of
   the candidate name, each once, in bytewise order.
-- `REPORT` is `PRIVATE/PROJECT.report`, in the private directory under `--work`. That directory
-  is created before the first run, also when no project is run, and removed when the command
-  ends. A failure to create it is a [`system`](cli.md#errors-and-exit-status) failure, `PATH: ` and
-  the system's message. A failure to remove it is `error system cannot remove PATH: ` and a
-  [reason](installation.md#failure): alone when everything else succeeded, in which case the
-  candidate is in the store but no line of standard output says so, and after the other failure
-  otherwise.
+- `REPORT` is `PRIVATE/PROJECT.report`, in the private directory under `--work`. That directory is
+  created before the first run, also when no project is run, and removed when the command ends. A
+  failure to create it is a [`system`](../../package-cli/docs/cli.md#errors-and-exit-status)
+  failure, `PATH: ` and the system's message. A failure to remove it is `error system cannot remove
+  PATH: ` and a [reason](installation.md#failure): alone when everything else succeeded, in which
+  case the candidate is in the store but no line of standard output says so, and after the other
+  failure otherwise.
 - The program is started by its path, which is also its first argument, with an **empty
   environment**: nothing of the environment of `hlab-package` reaches the engine. Its standard
   input is `/dev/null`; it inherits standard output and standard error.

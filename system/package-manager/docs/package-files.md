@@ -193,10 +193,10 @@ evaluation of its own (`Sexp_eval`): nothing is shared between two files but sou
   code profile, one form, under a budget of its own with the same limits, and refuses a file
   that does not start as a package file ([refusals](#refusals-of-the-first-form)).
 - **Limits**: time, memory and nesting depth come from the
-  [configuration](cli.md#configuration). One budget covers the package file and every namespace
-  loaded for it: reading, expansion, evaluation, the natives and the collection. The time limit
-  is counted on the monotonic clock from the start of the evaluation. The limits are checked
-  once more when the load ends with a value and when the collection ends.
+  [configuration](../../package-cli/docs/cli.md#configuration). One budget covers the package file
+  and every namespace loaded for it: reading, expansion, evaluation, the natives and the collection.
+  The time limit is counted on the monotonic clock from the start of the evaluation. The limits are
+  checked once more when the load ends with a value and when the collection ends.
 - **Texts**: a native asks the budget before it handles a text (a name, a label, a path), for
   40 bytes for each byte of the text, so that a text too long for what the limits leave is a
   limit failure and not an error that a `catch` could see.
