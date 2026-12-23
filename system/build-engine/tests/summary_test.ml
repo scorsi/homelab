@@ -242,9 +242,34 @@ let foreign () =
     "invalid target name", header 2 ^ list project [{first with targets = ["Bad"]}];
   ]
 
+let comparison_cases () =
+  let base = S.Current several in
+  let changed = {ocaml with implementation = "ocaml 2"} in
+  let consumer = {c with dependencies = [rust.label]} in
+  let base_with_consumer = S.Current {several with targets = [files; rust; ocaml; consumer]} in
+  let head = S.Current {several with targets = [files; rust; changed; consumer]} in
+  let verify name base head product formats expected =
+    check name (fun () ->
+      let actual = S.affected ~product base head in
+      require "unexpected format reason" (actual.formats = formats);
+      require "unexpected affected labels" (Common.Set.elements actual.affected = expected))
+  in
+  verify "comparison: identical summaries" base base None None [];
+  verify "comparison: implementation change reaches transitive dependents" base_with_consumer head None None
+    ["a:bin"; "a:lib"; "z:check"];
+  verify "comparison: filter follows edges before filtering" base_with_consumer head
+    (Some "other-product") None ["z:check"];
+  verify "comparison: product present without targets" base head (Some "empty-product") None [];
+  let foreign = S.Foreign {version = 37; projects = [project_entry "retired" "other-product" ["old"]]} in
+  verify "comparison: foreign base and current head" foreign head None (Some (37, 1))
+    ["a-extra:lib"; "a:bin"; "a:lib"; "retired:old"; "z:check"];
+  verify "comparison: filter foreign head and current base" base foreign (Some "other-product")
+    (Some (1, 37)) ["retired:old"; "z:check"]
+
 let () =
   fixtures ();
   refusals ();
   foreign ();
+  comparison_cases ();
   Printf.printf "%d passed, %d failed (%d checks)\n" !passed !failed (!passed + !failed);
   if !failed <> 0 then exit 1
