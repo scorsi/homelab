@@ -97,7 +97,10 @@ HLAB-BUILD artifacts --config BUILD-CONFIG --workspace WORKSPACE --store STORE -
   `--workspace`, `--store`, `--index`, `--scratch` and `--trace`, unchanged.
 - `PROJECT` is the project. The `LABEL`s are the targets that the placements of its packages of
   the candidate name, each once, in bytewise order.
-- `REPORT` is `PRIVATE/PROJECT.report`, in the private directory under `--work`.
+- `REPORT` is `PRIVATE/PROJECT.report`, in the private directory under `--work`. That directory
+  is created before the first run, also when no project is run, and removed when the command
+  ends. A failure to create it, or to remove it after a success, is a
+  [`system`](cli.md#errors-and-exit-status) failure; after another failure, that one is reported.
 - The program is started by its path, which is also its first argument, with an **empty
   environment**: nothing of the environment of `hlab-package` reaches the engine. Its standard
   input is `/dev/null`; it inherits standard output and standard error.
@@ -161,8 +164,8 @@ bytewise order of labels; `L` is the label of the package.
 | 1.1, another platform | `L: target T was produced by toolchain TOOLCHAIN for platform OTHER, not PLATFORM` |
 | 1.2 | `L: target T has no output NAME` |
 | 1.3 | `L: PATH is not a path of a package tree` |
-| 2, twice | `L: PATH is placed twice` |
-| 2, file and directory | `L: PATH is both a file and a directory`, the path of the file |
+| 2, twice | `L: PATH is placed twice`, the bytewise first such path |
+| 2, file and directory | `L: PATH is both a file and a directory`, the bytewise first path of a file that is a directory of another; looked for once no path is given twice |
 | 3 | `L: artifact PATH requires beside "NAME": the package places no output NAME of T at SIBLING` |
 | 4, none | `L: command NAME is no executable file of the package tree` |
 | 4, several | `L: command NAME is ambiguous: PATH and PATH`, the first two in bytewise order |
@@ -182,7 +185,8 @@ be complete.
 The root of a candidate is the union of the trees of its packages, the required ones included.
 
 6. **Collisions.** No path is provided by two packages: neither a file of both, nor a file of
-   one that is a directory of the other. Two packages may share directories.
+   one that is a directory of the other. Two packages may share directories. When more than two
+   packages provide the path, the bytewise first two are named.
 7. **Size.** The payload of the [candidate node](formats.md#candidate-node) is at most 65,536
    bytes.
 

@@ -21,7 +21,8 @@ type request = {
 }
 
 (** A failure: the diagnostic of the index or of an evaluation, or [error CODE MESSAGE] with
-    one of the codes [package], [build], [store] and [store-corrupt]. *)
+    one of the codes [package], [build], [store] and [store-corrupt], or with [system] when the
+    private directory cannot be created or removed. *)
 type failure =
   | Diagnostic of Package_host.diagnostic
   | Failed of { code : string; message : string }
