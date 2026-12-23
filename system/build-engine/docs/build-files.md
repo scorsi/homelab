@@ -795,7 +795,8 @@ identities](formats.md#toolchain-identity) are unchanged.
 ## Converting from version 3
 
 A build file is converted form by form. The converted file declares the same project: its
-declaration set is byte for byte the one of the version 3 file.
+declaration set is byte for byte the one of the version 3 file, but for the name of a target
+that cannot keep it (**Collisions**).
 
 | Version 3 | Common language |
 |---|---|
@@ -812,11 +813,14 @@ declaration set is byte for byte the one of the version 3 file.
 | `(define x value)` | `(def x value)` |
 | `(define (f a b) body)` | `(defn f [a b] body)` |
 | `(lambda (a) body)` | `(fn [a] body)` |
-| `let`, `let*`, `letrec` | `let`, which binds in order; a recursive function is a `defn` |
+| `let*`, `letrec` | `let`, which binds in order; a recursive function is a `defn` |
+| `(let ((a x) (b y)) body)` | `(let [a x b y] body)` when no init uses a name that an earlier binding of the same `let` binds; otherwise as **Parallel `let`** says |
 | `(cond (t e) … (else e))` | `(cond t e … :else e)` |
 | `when`, `unless`, `begin` | `when`, `when-not`, `do` |
 | `and`, `or`, `not`, `if`, `map`, `filter`, `reverse`, `cons` | the same names |
-| `car`, `cdr`, `null?`, `pair?`, `length`, `append` | `first`, `rest`, `empty?`, `seq`, `count`, `concat` |
+| `car`, `cdr`, `length`, `append` | `first`, `rest`, `count`, `concat` |
+| `(pair? x)` | `(and (sequential? x) (not (empty? x)))`; `(seq x)` only as a condition on a value that is always a list (**`pair?` and `null?`**) |
+| `(null? x)` | `(and (sequential? x) (empty? x))`; `(empty? x)` only on a value that is always a list |
 | `(foldl f init l)` | `(reduce (fn [acc x] (f x acc)) init l)` |
 | `string-append`, `string=?`, `equal?` | `str`, `=`, `=` |
 | `symbol->string`, `number->string` | `name`, `str` |
@@ -842,10 +846,38 @@ What to watch:
   `duplicate key in a map literal: …`. Field order is free.
 - **Names**: a target takes its name from a symbol, so a name is never computed. A helper that
   took the name as an argument returns the unnamed value, and each use gets its `deftarget`.
-- **Collisions**: a definition cannot take a name that the namespace refers. No target of the
-  repository, of its fixtures and of its tests has the name of a public definition of the kernel
-  or of `sexp-lang.core`, or of a special form. A target named as a referred rule function or as
-  `glob` needs that name required through an alias instead.
+- **Parallel `let`**: the `let` of version 3 evaluates every init outside of it: a binding does
+  not see the others. The `let` of the language binds in order: an init sees the bindings
+  written before it. With an outer `a`, `(let ((a "inner") (b a)) b)` is the outer `a` in
+  version 3, and `(let [a "inner" b a] b)` is `"inner"`: converted as it is, the file still
+  evaluates and may declare something else. When an init uses a name that an earlier binding of
+  the same `let` binds, the scope is kept in one of three ways: the binding that shadows is
+  written after the inits that use the outer name (`(let [b a a "inner"] b)`); it is renamed,
+  with its uses in the body (`(let [a2 "inner" b a] b)`); or, when two bindings use each
+  other's outer name, the inits are bound first under new names
+  (`(let ((a b) (b a)) …)` is `(let [a2 b b2 a a a2 b b2] …)`). `let*` and `letrec` bind in
+  order in version 3 too and convert as they are.
+- **`pair?` and `null?`**: both accept any value and return a boolean: `(pair? "abc")` and
+  `(null? "abc")` are `#f`. `seq` returns a sequence or `nil`, never `true`: `(= (seq x) true)`
+  is always `false`, where `(equal? (pair? x) #t)` was not. `seq` and `empty?` raise
+  `seq: argument 1: expected a sequence, got TYPE` for a string, a number or a keyword.
+  `(and (sequential? x) (not (empty? x)))` and `(and (sequential? x) (empty? x))` accept any
+  value and return a boolean, as `pair?` and `null?` do. `(seq x)` and `(empty? x)` are enough
+  as the condition of an `if`, a `when` or a `cond` on a value that is always a list.
+- **Collisions**: a target takes its name from its definition, and the language refuses some
+  definitions that version 3 accepted as target names ([`deftarget`](#deftarget)):
+  - a special form name (`if`, `def`, `do`), and `nil`, `true` and `false`, which are not
+    symbols: no definition can bear one;
+  - a public name of the kernel (`count`), which every namespace refers;
+  - a public name of `sexp-lang.core` (`map`), in a build file that refers the core, as every
+    build file that requires the build vocabulary does: `build.core` uses the core;
+  - a name that the build file refers explicitly: a rule function, `glob`, `deftarget`.
+
+  In the first three cases the target cannot keep its name: it is renamed, with the labels that
+  name it, and its declaration set differs from the one of version 3 by that name. In the
+  last, the name is kept by requiring the namespace through an alias instead of referring the
+  name (`[build.files :as f]`, then `(f/files …)`). No target of the repository, of its
+  fixtures and of its tests has a name of the first three kinds.
 - **Helpers**: a `define`d list becomes a vector; a vector of target values is defined after
   them.
 
