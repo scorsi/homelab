@@ -133,7 +133,25 @@ Proposed commands: `hlab-build candidate`, `hlab-package install`. Existing: `hl
 
 ## Evidence
 
-None yet.
+Platform: `shosai`, NixOS, Linux 6.18.66 x86_64, pinned toolchains only.
+
+### Prerequisites and starting state — `main` `2e49e7e`
+
+Partial evidence: it records where the work starts; no criterion is complete.
+
+- Revisions at the start: `main` `2e49e7e`, `milestones` `f241253`, `adr` `b07745e`, `docs`
+  `20f071f`.
+- Prerequisite "M0005 closed": its entry has `status: closed`, `closed: 2026-12-23`.
+- Prerequisite "a PACKAGE ADR, accepted at opening": not held at the start. No `PACKAGE-ADR-*`
+  existed on `adr` at `b07745e`. `PACKAGE-ADR-0001` is proposed at `adr` `1325d1a`, written by an
+  agent from *Contracts to settle* and the backlog; it is not accepted. No code of the package
+  backend is written before the owner accepts it. Step 1 does not depend on it.
+- Ran by the orchestrator: from the clean checkout at `2e49e7e`,
+  `bootstrap/tests/handoff-replay.sh WORK` exited 0 with 20 `PASS` lines: engine 0 built on the
+  restricted `PATH`; engines 1 and 2 executed 116 actions each with no hit and restored
+  byte-identical files (one libtest duration normalised); the build suite passed with 1,829 `PASS`
+  lines and no `FAIL` or `SKIP` line; the store suite, the action vectors, the warm build and the
+  seven edits passed.
 
 ## Divergences
 

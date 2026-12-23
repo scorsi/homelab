@@ -20,8 +20,8 @@ the `adr` branch.
 | [M0002](./M0002-content-addressed-store.md) | Content-addressed store | CONTENT-ADDRESSED-STORE | closed |
 | [M0003](./M0003-build-engine-builds-and-tests-the-store.md) | The build engine builds and tests the content-addressed store | BUILD-ENGINE, CONTENT-ADDRESSED-STORE | closed |
 | [M0004](./M0004-common-language-and-standard-library.md) | The common language and its standard library | SEXP-LANG | closed |
-| [M0005](./M0005-native-build-integration-and-migration.md) | Native build integration and migration to the common language | BUILD, SEXP-LANG | opened |
-| [M0006](./M0006-first-package-installed-from-the-store.md) | The package manager installs hlab-build from the store | BUILD, CONTENT-ADDRESSED-STORE, PACKAGE | proposed |
+| [M0005](./M0005-native-build-integration-and-migration.md) | Native build integration and migration to the common language | BUILD, SEXP-LANG | closed |
+| [M0006](./M0006-first-package-installed-from-the-store.md) | The package manager installs hlab-build from the store | BUILD, CONTENT-ADDRESSED-STORE, PACKAGE | opened |
 | [M0007](./M0007-scenario-tests-in-the-common-language.md) | Scenario tests in the common language | BUILD, TEST | proposed |
 | [M0008](./M0008-build-rules-in-the-common-language.md) | Build rules written in the common language, starting with Zig | BUILD | proposed |
 | [M0009](./M0009-shell-free-distributions-and-rootfs-tests.md) | Shell-free relocatable distributions and isolated rootfs tests | BUILD, PACKAGE, TEST | proposed |
