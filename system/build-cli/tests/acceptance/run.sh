@@ -3756,7 +3756,7 @@ case_evaluate_effects() {
     done
 }
 
-artifact_command() {
+artifact_command() (
     artifact_tag=$1; omission=$2; requested_by=$3; shift 3
     for pair in "emit:$c/$artifact_tag.report" "consumer:$requested_by" \
         "trace:$c/traces/$artifact_tag.trace" "scratch:$c/scratch" "index:$c/index" \
@@ -3766,7 +3766,7 @@ artifact_command() {
     done
     : > "$c/traces/$artifact_tag.trace"
     engine "$artifact_tag" artifacts "$@"
-}
+)
 
 report_refusal() {
     refusal=$1 code=$2
