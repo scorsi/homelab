@@ -164,8 +164,9 @@ files but source bytes.
   The time limit is counted on the monotonic clock from the start of the evaluation. The first
   form read for the index has a budget of its own with the same limits.
 - **Natives and the end of an evaluation**: a native asks the budget before it handles a text, a
-  path, a pattern or a label, for 40 bytes for each byte of the text, so that a text too long
-  for what the limits leave is a limit failure and not an error that a `catch` could see. The
+  path, a pattern, a label or the name given to `target`, for 40 bytes for each byte of the
+  text, so that a text too long for what the limits leave is a limit failure and not an error
+  that a `catch` could see. The
   collection runs under the budget of the evaluation. The limits are checked once more when the
   load of `build` ends with a value and when the collection ends: an evaluation that is then over
   its time or memory limit is that limit failure and declares nothing.
@@ -303,7 +304,9 @@ and stays unnamed. Build files do not call it: [`deftarget`](#deftarget) expands
 | `NAME` is not a name | `:build/invalid` | `target: invalid target name NAME` |
 | `VALUE` is already named | `:build/invalid` | `target: the value is already named OTHER` |
 
-The kinds of both arguments are checked first, left to right.
+The kinds of both arguments are checked first, left to right. The budget is then
+[asked](#evaluation) for `NAME`, before the name is checked: a name too long for what the limits
+leave is a limit failure, not the `:build/invalid` error.
 
 ## Host values
 

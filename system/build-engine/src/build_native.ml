@@ -218,6 +218,8 @@ let target_function =
         | Some target -> target
         | None -> expected e "target" 2 "a target value" value
       in
+      (* The name is a text that is checked: the budget is asked first, as for a pattern. *)
+      charge (E.budget e) name;
       let declaration = match D.with_name target.fields name with
         | Ok declaration -> declaration
         | Error _ -> invalid "target: invalid target name %s" name
