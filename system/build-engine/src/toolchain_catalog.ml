@@ -64,7 +64,11 @@ let parse budget ~file contents =
     | V.String s when valid s -> s
     | _ -> bad form "expected %s" what
   in
-  let path = text relative "a relative path without empty, '.' or '..' components" in
+  (* Checking a path splits it into its components, which take 40 bytes for a component of no
+     character: the budget is asked before a path is handled, as a native asks it for a text. *)
+  let charge s = Sexp_budget.reserve budget (40. *. float_of_int (String.length s)) in
+  let path = text (fun s -> charge s; relative s)
+      "a relative path without empty, '.' or '..' components" in
   let token = text (fun s ->
       s <> "" && String.for_all (function 'a'..'z' | 'A'..'Z' | '0'..'9' | '_' | '-' | '.' -> true | _ -> false) s)
       "a platform token" in
@@ -114,11 +118,15 @@ let parse budget ~file contents =
     | ["bootstrap"; "pins"; _; leaf] when Filename.check_suffix leaf ".sha256" && leaf <> ".sha256" -> p
     | _ -> bad form "pin must name bootstrap/pins/PIN/MANIFEST.sha256"
   in
+  (* Each ancestor of a member is a text as long as the member may be, built and compared: the
+     budget is asked for it first, so that the work on a deep path is within the limits. *)
   let check_members form members =
     Set.iter (fun p ->
+        charge p;
         let rec ancestors prefix = function
           | [] | [_] -> ()
           | part :: rest ->
+              Sexp_budget.reserve budget (float_of_int (String.length prefix + String.length part + 1));
               let parent = Common.path prefix part in
               if Set.mem parent members then bad form "overlapping members %s and %s" parent p;
               ancestors parent rest
@@ -136,7 +144,8 @@ let parse budget ~file contents =
         match list form with
         | [pin; source; snapshot] when is "pin" pin ->
             let snapshot = path snapshot in
-            if Map.exists (fun _ p -> p = snapshot) pins then bad form "duplicate pin snapshot %s" snapshot;
+            if Map.exists (fun _ p -> Sexp_budget.tick budget; p = snapshot) pins then
+              bad form "duplicate pin snapshot %s" snapshot;
             add form "pin" (manifest source) snapshot pins
         | _ -> bad form "expected (pin MANIFEST SNAPSHOT)") Map.empty (arguments fields "pins") in
     {members; pins}
@@ -200,6 +209,11 @@ let parse budget ~file contents =
     Sexp_budget.check budget;
     tools
   with
-  | Refused (at, message) | Sexp_reader.Error {location = at; message} ->
+  | Sexp_reader.Error {location = at; message} ->
       fail "toolchain" "%s:%d:%d: %s" file at.line at.column message
+  | Refused (at, message) ->
+      (* A limit that the work so far has exceeded is the failure, not the form refused after. *)
+      (match Sexp_budget.check budget with
+       | () -> fail "toolchain" "%s:%d:%d: %s" file at.line at.column message
+       | exception Sexp_budget.Exhausted kind -> exceeded file kind)
   | Sexp_budget.Exhausted kind -> exceeded file kind

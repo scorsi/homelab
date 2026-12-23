@@ -763,6 +763,13 @@ identities](formats.md#toolchain-identity) are unchanged.
   being `time`, `memory` or `depth`. A command that reads the catalog needs the three limits,
   with `--declarations` too: one that is missing is `evaluation-limit-missing`, before the
   catalog is read.
+- **Work under the limits**: the checks of the catalog's own forms run under the budget of the
+  reading. Before it handles a path, the engine asks the budget for 40 bytes for each byte of
+  the path, as a [native](#evaluation) does for a text; it asks it again for a member whose
+  ancestors it compares with the other members, and for each ancestor before it builds it, for
+  the bytes of that ancestor. A limit that this work exceeds is the limit failure, even when a
+  later form of the catalog is invalid: the limits are checked before a refusal of the
+  catalog's own forms is reported.
 - The first form is the list `(toolchain-catalog 2)`; names, component references and location
   tags are symbols; hosts, targets and paths are strings. Comments are `;` to the end of the
   line and `#_`.
