@@ -1,11 +1,11 @@
 ---
 id: PACKAGE-ADR-0001
 title: Packages, candidates and installation
-status: proposed
+status: accepted
 importance: architectural
 owner: PACKAGE
 created: 2026-12-23
-accepted:
+accepted: 2026-12-23
 supersedes: []
 superseded-by:
 related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010, SEXP-LANG-ADR-0002, CONTENT-ADDRESSED-STORE-ADR-0001, CONTENT-ADDRESSED-STORE-ADR-0002, CONTENT-ADDRESSED-STORE-ADR-0003, BUILD-ADR-0001, BUILD-ADR-0002, BUILD-ADR-0003]
