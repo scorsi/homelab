@@ -1,15 +1,30 @@
-(** Private directories in which a command writes what is not finished yet. A failure of the
-    system is [Unix.Unix_error], whose argument is the path. *)
+(** Private directories in which a command writes what is not finished yet, and their removal
+    ([docs/installation.md], "Failure"). A failure of the system is [Unix.Unix_error], whose
+    argument is the path. *)
 
-(** [create parent ~prefix] creates a directory with mode [0700], whatever the umask, and gives
-    its path: [parent] and [prefix] followed by a dot and six characters, a name that did not
-    exist. *)
-val create : string -> prefix:string -> string
+(** A directory that this command created. It is open until {!run} ends. *)
+type t
 
-(** The names of a directory, in bytewise order. *)
-val children : string -> string list
+val directory : t -> Directory.t
+val path : t -> string
 
-(** Removes a directory and everything in it. A directory that may not be written is made
-    writable first, and no symbolic link is followed. Paths longer than the system accepts are
-    removed too, when the directory's own is not close to that length. *)
-val remove : string -> unit
+(** The count of bytes that follow the prefix in the name of a directory. *)
+val suffix_length : int
+
+(** Creates a directory in the one that {!run} was given, with mode [0700] whatever the umask,
+    named [prefix] followed by a dot and six characters: a name that did not exist. *)
+type create = prefix:string -> t
+
+(** Removes the directory and all that it holds. The error is the line to report,
+    [cannot remove PATH: REASON]. Only what this command created is removed: the directory is
+    emptied through its descriptor, and its path is removed only while it leads to it. A
+    directory that was removed is not looked for again. *)
+val remove : t -> (unit, string) result
+
+(** The directory was given another name on purpose: it is no longer removed. *)
+val keep : t -> unit
+
+(** [run parent use] runs [use], then removes every directory that it created and that was
+    neither removed nor kept, one whose creation did not end included. It gives what [use]
+    returned or raised, and the lines for the directories that could not be removed. *)
+val run : string -> (create -> 'a) -> ('a, exn) result * string list

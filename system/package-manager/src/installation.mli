@@ -4,7 +4,7 @@
     nothing and starts no process. *)
 
 (** One line of standard error: [error CODE MESSAGE]. [code] is [install], [node], [store] or
-    [store-corrupt]. *)
+    [store-corrupt], or [system] when memory is exhausted. *)
 type failure = { code : string; message : string }
 
 (** What was installed: the node of each package of the root, in bytewise order of labels,

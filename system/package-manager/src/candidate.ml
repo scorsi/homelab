@@ -25,6 +25,7 @@ type request = {
 type failure =
   | Diagnostic of Package_host.diagnostic
   | Failed of { code : string; message : string }
+  | Unremoved of { failure : failure; message : string }
 
 type prepared = { packages : (string * Cas_ref.node) list; candidate : Cas_ref.node }
 type run = consumer:string -> labels:string list -> report:string -> (unit, string) result
@@ -89,17 +90,19 @@ let read_reports (run : run) directory requests =
 
 (* Runs [use] in a private directory, which is removed however it ends. *)
 let with_private_directory work use =
-  let system (code, _, path) = failed "system" (path ^ ": " ^ Unix.error_message code) in
-  match Staging.create work ~prefix:"hlab-package" with
-  | exception Unix.Unix_error (code, call, path) -> system (code, call, path)
-  | directory ->
-      let remove () = match Staging.remove directory with
-        | () -> Ok ()
-        | exception Unix.Unix_error (code, call, path) -> system (code, call, path) in
-      match use directory with
-      | Ok value -> Result.map (fun () -> value) (remove ())
-      | Error failure -> ignore (remove ()); Error failure
-      | exception defect -> ignore (remove ()); raise defect
+  let result, left = Staging.run work (fun create ->
+      let staging = create ~prefix:"hlab-package" in
+      use (Staging.path staging)) in
+  let result = match result with
+    | Ok result -> result
+    | Error (Unix.Unix_error (code, _, path)) -> failed "system" (path ^ ": " ^ Unix.error_message code)
+    | Error Out_of_memory -> failed "system" "out of memory"
+    (* A defect of this program is reported too: the directory may remain. *)
+    | Error defect -> failed "system" (Printexc.to_string defect) in
+  match result, left with
+  | result, [] -> result
+  | Ok _, message :: _ -> failed "system" message
+  | Error failure, message :: _ -> Error (Unremoved {failure; message})
 
 (* The writes *)
 

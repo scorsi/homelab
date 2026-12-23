@@ -8,9 +8,13 @@ let write_lines packages last =
     flush stdout
   with Sys_error message -> Failure.fail "system" "%s" message
 
-let report : Candidate.failure -> int = function
+let rec report : Candidate.failure -> int = function
   | Diagnostic diagnostic -> Failure.write (Package_host.render diagnostic); 1
   | Failed {code; message} -> Failure.report code message; Failure.status code
+  | Unremoved {failure; message} ->
+      let status = report failure in
+      Failure.report "system" message;
+      status
 
 let candidate value labels =
   let configuration = Configuration.read (value "config") in

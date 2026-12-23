@@ -135,66 +135,85 @@ let check_closure store node packages =
 
 (* The staging directory *)
 
-let materialize store package directory =
-  try Store.materialize_tree store package.tree directory ~writable:true
+let materialize store package path =
+  try Store.materialize_tree store package.tree path ~writable:true
   with Store.Error (status, message) ->
     let failure = store_failure status message in
     match state status with
     | Some _ -> fail failure.code "%s of package %s" message package.payload.name
     | None -> raise (Failed failure)
 
-let executable (st : Unix.stats) = st.st_perm land 0o100 <> 0
-
-(* The staged tree of a package holds what its node says and nothing else. *)
-let check_tree package directory =
-  let refuse fmt = refuse_node package.node fmt in
+(* Walks a tree, which holds the files listed and nothing else: [refuse] is called for the first
+   difference. [file] is called on each file, and [leave] on each directory once what it holds was
+   seen, the tree itself last. *)
+let walk_tree files ~refuse ~file ~leave tree =
+  let refuse fmt = Printf.ksprintf refuse fmt in
   let listed = List.fold_left (fun listed (file : N.file) -> Map.add file.path file.executable listed)
-      Map.empty package.payload.files in
+      Map.empty files in
   let met = Hashtbl.create 16 in
-  let rec walk directory prefix =
+  let rec walk prefix directory =
+    let names = Directory.names directory in
+    if names = [] && prefix <> "" then
+      refuse "the tree holds the empty directory %s" (String.sub prefix 0 (String.length prefix - 1));
     List.iter (fun name ->
-        let path = prefix ^ name and file = directory / name in
-        let st = Unix.lstat file in
-        match st.st_kind with
-        | Unix.S_REG ->
+        let path = prefix ^ name in
+        match Directory.entry directory name with
+        | Some (File {executable}) ->
             (match Map.find_opt path listed with
              | None -> refuse "the tree holds %s, which the node does not list" path
-             | Some flag when flag <> executable st ->
+             | Some flag when flag <> executable ->
                  refuse "the tree and the node disagree on the executable flag of %s" path
-             | Some _ -> Hashtbl.add met path ())
-        | Unix.S_DIR ->
-            if Staging.children file = [] then refuse "the tree holds the empty directory %s" path;
-            walk file (path ^ "/")
-        | _ -> refuse "the tree holds %s, which is neither a file nor a directory" path)
-      (Staging.children directory) in
-  walk directory "";
+             | Some _ -> ());
+            Hashtbl.add met path ();
+            file directory name ~executable
+        | Some Subdirectory -> Directory.inside directory name (walk (path ^ "/"))
+        | Some Other -> refuse "the tree holds %s, which is neither a file nor a directory" path
+        | None -> ()) names;
+    leave directory in
+  walk "" tree;
   List.iter (fun (file : N.file) ->
-      if not (Hashtbl.mem met file.path) then refuse "the tree does not hold %s" file.path)
-    package.payload.files
+      if not (Hashtbl.mem met file.path) then refuse "the tree does not hold %s" file.path) files
+
+let check_tree package tree =
+  walk_tree package.payload.files tree
+    ~refuse:(fun message -> refuse_node package.node "%s" message)
+    ~file:(fun _ _ ~executable:_ -> ()) ~leave:ignore
 
 (* The root to be *)
 
-let rec merge source target prefix =
+let rec merge prefix source target =
   List.iter (fun name ->
-      let from = source / name and into = target / name and path = prefix ^ name in
-      match (Unix.lstat into).st_kind with
-      | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Unix.rename from into
-      | Unix.S_DIR when (Unix.lstat from).st_kind = Unix.S_DIR -> merge from into (path ^ "/")
-      | _ -> fail "install" "%s: already provided" path) (Staging.children source)
+      let path = prefix ^ name in
+      if not (Directory.move_new source name target) then
+        match Directory.entry source name, Directory.entry target name with
+        | Some Subdirectory, Some Subdirectory ->
+            Directory.inside source name (fun source ->
+                Directory.inside target name (merge (path ^ "/") source))
+        | _ -> fail "install" "%s: already provided" path) (Directory.names source)
 
-(* The deepest entries first: a directory is made read-only once what it holds is set. *)
-let rec set_permissions path =
-  let st = Unix.lstat path in
-  if st.st_kind = Unix.S_DIR then begin
-    List.iter (fun name -> set_permissions (path / name)) (Staging.children path);
-    Unix.chmod path 0o555
-  end else Unix.chmod path (if executable st then 0o555 else 0o444)
+(* A directory is made read-only once what it holds is set. *)
+let finish_root packages root =
+  walk_tree (List.concat_map (fun package -> package.payload.files) packages) root
+    ~refuse:(fun message -> fail "install" "the root to be differs from its packages: %s" message)
+    ~file:(fun directory name ~executable ->
+        Directory.set_mode_of directory name (if executable then 0o555 else 0o444))
+    ~leave:(fun directory -> Directory.set_mode directory 0o555)
 
 (* The destination *)
 
 type destination = { root : string; parent : string; leaf : string }
 
 let system path code = fail "install" "%s: %s" path (Unix.error_message code)
+
+let work_prefix leaf = "." ^ leaf ^ ".hlab-package-work"
+let root_prefix leaf = "." ^ leaf ^ ".hlab-package-root"
+
+(* The bounds of the system: a name, and a path without its final NUL. *)
+let max_name = 255
+let max_path = 4095
+
+(* The store is given the path of a directory in the work directory, named by a number. *)
+let max_number = 10
 
 let look_at_destination root =
   let slash = String.rindex root '/' in
@@ -205,10 +224,14 @@ let look_at_destination root =
   let parent = looked written Unix.realpath in
   if (looked written (fun _ -> Unix.stat parent)).st_kind <> Unix.S_DIR then
     fail "install" "%s is not a directory" written;
-  match Unix.lstat (parent / leaf) with
-  | _ -> fail "install" "%s exists" root
-  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> {root; parent; leaf}
-  | exception Unix.Unix_error (code, _, _) -> system root code
+  (match Unix.lstat (parent / leaf) with
+   | _ -> fail "install" "%s exists" root
+   | exception Unix.Unix_error (Unix.ENOENT, _, _) -> ()
+   | exception Unix.Unix_error (code, _, _) -> system root code);
+  let name = String.length (work_prefix leaf) + Staging.suffix_length in
+  if name > max_name || String.length (parent / "") + name + 1 + max_number > max_path then
+    system root Unix.ENAMETOOLONG;
+  {root; parent; leaf}
 
 let publish staged {root; parent; leaf} =
   try Linux_calls.rename_new staged (parent / leaf) with
@@ -217,61 +240,52 @@ let publish staged {root; parent; leaf} =
 
 (* Installation *)
 
-let remove path =
-  match Staging.remove path with
-  | () -> None
-  | exception Unix.Unix_error (code, _, _) ->
-      Some {code = "install";
-            message = Printf.sprintf "cannot remove %s: %s" path (Unix.error_message code)}
+let stage store destination packages ~pending (create : Staging.create) =
+  let work = create ~prefix:(work_prefix destination.leaf) in
+  let root = create ~prefix:(root_prefix destination.leaf) in
+  let staged = List.mapi (fun i package -> package, string_of_int i) packages in
+  let in_work name use = Directory.inside (Staging.directory work) name use in
+  List.iter (fun (package, name) ->
+      materialize store package (Staging.path work / name);
+      in_work name (check_tree package)) staged;
+  (* An object that the closure missed and that no tree needed any more. *)
+  Option.iter (fun failure -> raise (Failed failure)) pending;
+  List.iter (fun (_, name) ->
+      in_work name (fun tree -> merge "" tree (Staging.directory root))) staged;
+  (match Staging.remove work with
+   | Ok () -> ()
+   | Error message -> fail "install" "%s" message);
+  finish_root packages (Staging.directory root);
+  publish (Staging.path root) destination;
+  Staging.keep root
 
-(* Runs [use] with a function that creates a staging directory. Those that are left are removed
-   when it fails, however it fails. *)
-let with_staging parent use =
-  let created = ref [] in
-  let create prefix =
-    let path = Staging.create parent ~prefix in
-    created := path :: !created;
-    path in
-  let clean () =
-    List.filter_map (fun path ->
-        match Unix.lstat path with
-        | _ -> remove path
-        | exception Unix.Unix_error _ -> None) (List.rev !created) in
-  match use create with
-  | value -> Ok value
-  | exception Failed failure ->
-      Error (failure :: List.filter (fun other -> other <> failure) (clean ()))
-  | exception Unix.Unix_error (code, _, path) ->
-      let failure = {code = "install"; message = path ^ ": " ^ Unix.error_message code} in
-      Error (failure :: clean ())
-  | exception defect -> ignore (clean ()); raise defect
+(* The first failure, then the staging directories that remain. *)
+let staged destination use =
+  match Staging.run destination.parent use with
+  | Ok value, [] -> Ok value
+  | result, left ->
+      let failures = match result with
+        | Ok _ -> []
+        | Error (Failed failure) -> [failure]
+        | Error (Unix.Unix_error (code, _, path)) ->
+            [{code = "install"; message = path ^ ": " ^ Unix.error_message code}]
+        | Error Out_of_memory -> [{code = "system"; message = "out of memory"}]
+        (* A defect of this program is reported too: a directory may remain. *)
+        | Error defect -> [{code = "system"; message = Printexc.to_string defect}] in
+      let left = List.map (fun message -> {code = "install"; message}) left in
+      Error (failures @ List.filter (fun failure -> not (List.mem failure failures)) left)
 
-let stage store destination packages ~pending =
-  with_staging destination.parent (fun create ->
-      let work = create ("." ^ destination.leaf ^ ".hlab-package-work") in
-      let root = create ("." ^ destination.leaf ^ ".hlab-package-root") in
-      let staged = List.mapi (fun i package -> package, work / string_of_int i) packages in
-      List.iter (fun (package, directory) ->
-          materialize store package directory;
-          check_tree package directory) staged;
-      (* An object that the closure missed and that no tree needed any more. *)
-      Option.iter (fun failure -> raise (Failed failure)) pending;
-      List.iter (fun (_, directory) -> merge directory root "") staged;
-      Option.iter (fun failure -> raise (Failed failure)) (remove work);
-      set_permissions root;
-      publish root destination)
-
-let install ~store ~candidate ~root =
+let install ~store:path ~candidate ~root =
   let absolute path = String.starts_with ~prefix:"/" path in
-  if not (absolute store && absolute root) then invalid_arg "Installation.install: relative path";
+  if not (absolute path && absolute root) then invalid_arg "Installation.install: relative path";
   let installation () =
     let destination = look_at_destination root in
-    Store.with_store store (fun store ->
+    Store.with_store path (fun store ->
         let _, packages = read_checked store candidate in
         let pending = check_closure store candidate packages in
         Result.map (fun () ->
             {packages = List.map (fun package -> package.payload.name, package.node) packages; candidate})
-          (stage store destination packages ~pending)) in
+          (staged destination (stage store destination packages ~pending))) in
   match result installation with
   | Ok outcome -> outcome
   | Error failure -> Error [failure]

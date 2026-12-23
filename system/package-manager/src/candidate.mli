@@ -21,11 +21,14 @@ type request = {
 }
 
 (** A failure: the diagnostic of the index or of an evaluation, or [error CODE MESSAGE] with
-    one of the codes [package], [build], [store] and [store-corrupt], or with [system] when the
-    private directory cannot be created or removed. *)
+    one of the codes [package], [build], [store] and [store-corrupt], with [usage] for a [work]
+    directory that lies where it may not, or with [system] when the private directory cannot be
+    created or removed. [Unremoved]: a failure, after which the private directory could not be
+    removed either: [message] is a second line, with the code [system]. *)
 type failure =
   | Diagnostic of Package_host.diagnostic
   | Failed of { code : string; message : string }
+  | Unremoved of { failure : failure; message : string }
 
 (** The candidate that is now in the store: the node of each of its packages, the required
     ones included, in bytewise order of labels, and the candidate node. *)
