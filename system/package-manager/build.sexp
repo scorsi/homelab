@@ -70,6 +70,6 @@
       {:srcs ["tests/test_support.ml" "tests/installation_test.ml"]
        :c-stubs ["tests/installation_fault.c"]
        :c-flags strict-flags
-       :wrap-symbols ["rmdir"]
+       :wrap-symbols ["rmdir" "lstat"]
        :run-srcs []})))
 

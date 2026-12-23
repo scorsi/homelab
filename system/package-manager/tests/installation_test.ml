@@ -2,6 +2,7 @@ open Test_support
 
 external fail_work_removal : bool -> unit = "installation_test_fail_work_removal"
 external create_late_root : bool -> unit = "installation_test_create_late_root"
+external cleanup_fault : int -> unit = "installation_test_cleanup_fault"
 
 let platform = "x86_64-unknown-linux-gnu"
 let package_0 = "kit:app"
@@ -94,6 +95,70 @@ let rec import store path =
   Store.put_tree store entries
 
 let () =
+  let after_failed_publish fault f =
+    cleanup_fault fault;
+    let result = Fun.protect ~finally:(fun () -> cleanup_fault 0) (fun () -> install f) in
+    match result with
+    | Error ({Installation.code="install"; message} :: cleanup) ->
+      text (f.root ^ " exists") message;
+      check "the foreign destination was not replaced" (Sys.readdir f.root = [||]);
+      cleanup
+    | _ -> failwith "expected the late publication refusal"
+  in
+  let staging_at f prefix =
+    let parent = Filename.dirname f.root in
+    match Sys.readdir parent |> Array.to_list |> List.filter (String.starts_with ~prefix) with
+    | [name] -> parent / name
+    | _ -> failwith ("expected one staging pathname beginning with " ^ prefix)
+  in
+  test "a retired work name recreated by another writer is not cleaned again" (fun () ->
+    sample (fun f _ ->
+      let cleanup = after_failed_publish 1 f in
+      check "no error about a retired work name" (cleanup = []);
+      let foreign = staging_at f ".root.hlab-package-work." in
+      check "foreign directory still holds its sentinel" (Sys.readdir foreign = [|"foreign"|])));
+  test "cleanup reports a staging lookup error other than absence" (fun () ->
+    sample (fun f _ ->
+      let cleanup = after_failed_publish 2 f in
+      let path = staging_at f ".root.hlab-package-root." in
+      match cleanup with
+      | [{Installation.code="install"; message}] ->
+        text ("cannot remove " ^ path ^ ": Input/output error") message
+      | _ -> failwith "expected one cleanup diagnostic after the publication refusal"));
+  test "cleanup does not follow a replacement symlink at an active staging name" (fun () ->
+    sample (fun f _ ->
+      let parent = Filename.dirname f.root in
+      let protected = parent / "protected" in
+      Unix.mkdir protected 0o700;
+      write (protected / "sentinel") "foreign";
+      Unix.chmod protected 0o500;
+      let cleanup = after_failed_publish 3 f in
+      let path = staging_at f ".root.hlab-package-root." in
+      check "the replaced pathname is still the foreign symlink" (Unix.readlink path = "protected");
+      text "foreign" (read (protected / "sentinel"));
+      check "cleanup did not chmod the symlink's target" ((Unix.stat protected).st_perm = 0o500);
+      check "the moved owned directory was emptied" (Sys.readdir (parent / "displaced") = [||]);
+      match cleanup with
+      | [{Installation.code="install"; message}] ->
+        text ("cannot remove " ^ path ^ ": it is no longer the directory that was created") message
+      | _ -> failwith "expected one cleanup diagnostic about the replacement"));
+  test "deep cleanup avoids names already held by the staged tree" (fun () ->
+    sample (fun f store ->
+      let leaf = Store.put_tree store ["data", Store.File f.data] in
+      let names = List.init 9 (fun index -> Printf.sprintf "%0145d" index) in
+      let branch = List.fold_right (fun name child ->
+        Store.put_tree store [name, Store.Directory child]) names leaf in
+      let tree = Store.put_tree store
+        ["!", Store.Directory branch; ".moved.1", Store.Directory leaf; "1", Store.Directory leaf] in
+      let deep = String.concat "/" ("!" :: names @ ["data"]) in
+      let f = with_app f store tree (package [file deep; file ".moved.1/data"; file "1/data"]) in
+      create_late_root true;
+      let result = Fun.protect ~finally:(fun () -> create_late_root false) (fun () -> install f) in
+      match result with
+      | Error [{Installation.code="install"; message}] ->
+        text (f.root ^ " exists") message;
+        check "no deep staging directory remains" (Sys.readdir (Filename.dirname f.root) = [|"root"|])
+      | _ -> failwith "expected only the publication refusal after cleaning the deep tree"));
   test "publication refuses an empty destination created after its initial lookup" (fun () ->
     sample (fun f _ ->
       create_late_root true;
