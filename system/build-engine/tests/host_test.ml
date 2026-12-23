@@ -70,7 +70,7 @@ let registry, backends =
 
 let module_projects = [
   language_package, ["core"; "set"; "string"; "test"; "walk"];
-  "system/build-engine", ["core"; "files"];
+  "system/build-engine", ["core"; "engine"; "files"];
   "system/build-rules-c", ["c"];
   "system/build-rules-ocaml", ["ocaml"];
   "system/build-rules-rust", ["rust"];
@@ -1154,6 +1154,107 @@ let review_regressions () =
 
 (* The action reads copies of the modules of the other projects: with --repository, each copy is
    compared with its original. *)
+let describe_cases () =
+  let module V = Sexp_value in
+  let budget () =
+    Sexp_budget.start ~now:Sys.time ~time_ms:limits.time_ms
+      ~memory_bytes:limits.memory_bytes ~max_depth:limits.max_depth
+  in
+  let parse budget line =
+    match Sexp_reader.all budget Sexp_reader.Data ~source:"describe" line with
+    | [_, (V.Map (map, _) as value)] ->
+        equal line (Sexp_printer.to_string budget value);
+        map
+    | _ -> fail "expected exactly one canonical data map"
+  in
+  let lookup budget key map =
+    match V.Map.find budget (V.Keyword {namespace = None; name = key}) map with
+    | Some value -> value
+    | None -> fail ("missing :" ^ key)
+  in
+  let string = function V.String value -> value | _ -> fail "expected string" in
+  let vector budget = function
+    | V.Vector (values, _) -> V.Vector.to_list budget values
+    | _ -> fail "expected vector"
+  in
+  let field budget value =
+    match value with V.Map (map, _) -> lookup budget "name" map |> string | _ -> fail "expected field map"
+  in
+  check "describe" "canonical native and rule maps carry every registered schema field" (fun () ->
+      let budget = budget () in
+      let lines = Build_describe.lines registry backends in
+      let interface = parse budget (List.hd lines) in
+      equal "build.native" (lookup budget "namespace" interface |> string);
+      let expected_rules = Declaration.rules registry in
+      let actual = List.map (parse budget) (List.tl lines) in
+      require "unexpected order or set of registered rules"
+        (List.map (fun entry -> lookup budget "rule" entry |> string) actual = expected_rules);
+      let schemas = Common.Map.bindings backends |> List.concat_map (fun (_, backend) -> backend.Rule.schemas) in
+      List.iter (fun entry ->
+          let rule = lookup budget "rule" entry |> string in
+          let schema = List.find (fun schema -> Declaration.schema_rule schema = rule) schemas in
+          let actual_fields = lookup budget "fields" entry |> vector budget |> List.map (field budget) in
+          require ("unexpected fields of " ^ rule) (actual_fields = Declaration.schema_fields schema))
+        actual);
+  workspace "describe" "the vocabulary round trips as canonical data maps" (fun dir ->
+      let lang, vocabulary = external_projects dir in
+      let root = dir / "work" in
+      mkdir root;
+      let lines = match Build_host.vocabulary registry ~limits ~root ~packages:[]
+          ~language_library:lang ~namespace_projects:vocabulary with
+        | Ok lines -> lines
+        | Error diagnostic -> fail (Build_host.render diagnostic)
+      in
+      let budget = budget () in
+      let names = List.map (fun line -> parse budget line |> lookup budget "namespace" |> string) lines in
+      require "unexpected vocabulary namespace order"
+        (names = ["build.c"; "build.core"; "build.engine"; "build.files"; "build.ocaml"; "build.rust"]))
+
+let engine_vocabulary_cases () =
+  workspace "vocabulary" "build.engine provides Rust archive flags through a transitive require" (fun dir ->
+      let lang, vocabulary = external_projects dir in
+      let root = dir / "work" and package = "system/check" in
+      let requires = "[build.core :refer [deftarget]] [build.engine :refer [program-fields]] \
+                      [build.ocaml :refer [ocaml-binary]]" in
+      let body = {|(deftarget app
+  (ocaml-binary (merge program-fields
+    {:srcs ["main.ml"] :links [] :flags [] :output "app" :distribution :none})))
+|} in
+      member ~requires ~body root "system" "check" "build";
+      let declarations, provenance = evaluate root [package] lang vocabulary |> result in
+      let project : Declaration.project = List.assoc package declarations in
+      let target = List.hd project.targets in
+      let flags = ["-lunwind"; "-lutil"; "-lrt"; "-pthread"; "-lm"; "-ldl"] in
+      require "expected the archive's C link flags in program-fields"
+        (List.assoc "c-link-flags" (Declaration.declared_fields target)
+         = Declaration.Items (List.map (fun flag -> Declaration.Str flag) flags));
+      let external_root = dir / "external/system" in
+      let engine_module = external_root / "build-engine/modules/engine.sexp" in
+      let rust_module = external_root / "build-rules-rust/modules/rust.sexp" in
+      let sources = List.assoc package provenance.sources in
+      require "expected engine before its transitive Rust module in the read order"
+        (List.filter (fun file -> file = engine_module || file = rust_module) sources
+         = [engine_module; rust_module]);
+      let rust = read rust_module in
+      let failing_line = List.length (String.split_on_char '\n' rust) in
+      write rust_module (rust ^ "(first 42)\n");
+      let failure_site = where rust_module failing_line 1 in
+      let file = build_file root package in
+      let build_site = where file 2 (String.length "  (:require [build.core :refer [deftarget]] " + 1) in
+      evaluate root [package] lang vocabulary
+      |> failure (located "evaluation-runtime" failure_site "first: argument 1: expected a sequence, got integer"
+          [call "first" failure_site; required_by "build.engine" (where engine_module 7 13);
+           required_by "build" build_site; evaluation file])
+      |> ignore);
+  workspace "vocabulary" "build.engine cannot be required outside product build" (fun dir ->
+      let lang, vocabulary = external_projects dir in
+      let root = dir / "work" and package = "system/check" in
+      member ~requires:"[build.engine]" root "system" "check" "other";
+      evaluate root [package] lang vocabulary
+      |> failure (in_build "evaluation-load" (build_file root package) 2 13
+          "namespace build.engine cannot be required from build: build.engine has product visibility (build, not other)")
+      |> ignore)
+
 let input_cases () =
   Option.iter (fun _ ->
       check "inputs" "external run-source snapshots match the live repository" (fun () ->
@@ -1175,6 +1276,8 @@ let () =
   determinism_cases ();
   schema_cases ();
   review_regressions ();
+  describe_cases ();
+  engine_vocabulary_cases ();
   input_cases ();
   Printf.printf "%d checks, %d failures\n%!" !count !failures;
   if !failures <> 0 then exit 1
