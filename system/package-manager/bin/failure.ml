@@ -6,6 +6,14 @@ let fail code fmt = Printf.ksprintf (fun message -> raise (Error (code, message)
 
 let status code = if code = "usage" || code = "config" then 2 else 1
 
+(* A closed pipe is an error of the write and not a signal. It is asked for when the command
+   writes, and not when it starts: hlab-build would inherit it. *)
+let without_signal () = Sys.set_signal Sys.sigpipe Sys.Signal_ignore
+
+(* A diagnostic that nobody can read is lost: it changes no exit status. *)
+let write text =
+  without_signal ();
+  try prerr_string text; flush stderr with Sys_error _ -> ()
+
 let report code text =
-  prerr_string ("error " ^ code ^ " " ^ String.concat "\\n" (String.split_on_char '\n' text) ^ "\n");
-  flush stderr
+  write ("error " ^ code ^ " " ^ String.concat "\\n" (String.split_on_char '\n' text) ^ "\n")

@@ -1,11 +1,16 @@
 let node_text node = Cas_ref.any_text (Cas_ref.Node node)
 
 let write_lines packages last =
+  Failure.without_signal ();
   try
     List.iter (fun (label, node) -> Printf.printf "package %s %s\n" label (node_text node)) packages;
     print_string (last ^ "\n");
     flush stdout
   with Sys_error message -> Failure.fail "system" "%s" message
+
+let report : Candidate.failure -> int = function
+  | Diagnostic diagnostic -> Failure.write (Package_host.render diagnostic); 1
+  | Failed {code; message} -> Failure.report code message; Failure.status code
 
 let candidate value labels =
   let configuration = Configuration.read (value "config") in
@@ -20,8 +25,7 @@ let candidate value labels =
   } in
   match Candidate.prepare request with
   | Ok prepared -> write_lines prepared.packages ("candidate " ^ node_text prepared.candidate); 0
-  | Error (Diagnostic diagnostic) -> prerr_string (Package_host.render diagnostic); 1
-  | Error (Failed {code; message}) -> Failure.fail code "%s" message
+  | Error failure -> report failure
 
 let install store candidate root =
   match Installation.install ~store ~candidate ~root with
