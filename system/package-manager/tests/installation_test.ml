@@ -1,0 +1,187 @@
+open Test_support
+
+let platform = "x86_64-unknown-linux-gnu"
+let package_0 = "kit:app"
+let file ?(flag = 0) ?(requirements = []) path =
+  str path ^ u8 flag ^ list Fun.id requirements
+let package ?(version = 1) ?(name = package_0) ?(platform = platform)
+    ?(requires = []) ?(commands = []) files =
+  "HPKG\001" ^ u8 version ^ str name ^ "\001" ^ str platform ^ list str requires
+  ^ list Fun.id files ^ list str commands
+let candidate ?(version = 1) packages =
+  "HPKG\002" ^ u8 version ^ str platform ^ str "r1" ^ list str packages
+
+type fixture = {
+  store : string;
+  root : string;
+  data : Cas_ref.blob;
+  bin : Cas_ref.tree;
+  tree : Cas_ref.tree;
+  app : Cas_ref.node;
+  candidate : Cas_ref.node;
+}
+
+let sample write_case =
+  temporary "install" (fun work ->
+    let store = work / "store" and root = work / "result" / "root" in
+    Unix.mkdir (Filename.dirname root) 0o700;
+    create_store store;
+    Store.with_store store (fun handle ->
+      let blob text =
+        write (work / "source") text;
+        Store.put_file handle (work / "source")
+      in
+      let exe = blob "placeholder executable" and data = blob "companion data" in
+      let bin = Store.put_tree handle ["hlab-app", Store.Executable exe; "runtime", Store.File data] in
+      let tree = Store.put_tree handle ["bin", Store.Directory bin] in
+      let app = Store.put_node handle ~refs:[tree_ref tree] ~payload:(package ~commands:["bin/hlab-app"]
+        [file "bin/hlab-app" ~flag:1 ~requirements:["\001" ^ str "runtime"];
+         file "bin/runtime"]) in
+      let candidate = Store.put_node handle ~refs:[node_ref app] ~payload:(candidate [package_0]) in
+      write_case {store; root; data; bin; tree; app; candidate} handle))
+
+let install f = Installation.install ~store:f.store ~candidate:f.candidate ~root:f.root
+let still_empty f = check "root and staging must be absent" (Sys.readdir (Filename.dirname f.root) = [||])
+let failure f code message =
+  (match install f with
+   | Error [{Installation.code=actual; message=received}] -> text code actual; text message received
+   | Error _ -> failwith "expected exactly one failure"
+   | Ok _ -> failwith "installed an invalid candidate");
+  still_empty f
+
+let store_failure f code suffix =
+  (match install f with
+   | Error [{Installation.code=actual; message}] ->
+     text code actual;
+     check ("expected suffix: " ^ suffix ^ "; received " ^ message) (String.ends_with ~suffix message)
+   | Error _ -> failwith "expected exactly one store failure"
+   | Ok _ -> failwith "installed an incomplete candidate");
+  still_empty f
+
+let node_failure store f message =
+  let expect code received = text "node" code; text message received in
+  (* This preflight has no destination; a node failure must already be known here. *)
+  (match Installation.read store f.candidate with
+   | Error {code; message} -> expect code message
+   | Ok _ -> failwith "preflight accepted the nodes");
+  failure f "node" message
+
+let with_packages f handle packages =
+  let candidate = Store.put_node handle ~refs:(List.map (fun (_, n) -> node_ref n) packages)
+    ~payload:(candidate (List.map fst packages)) in
+  {f with candidate}
+
+let with_app f handle tree bytes =
+  let app = Store.put_node handle ~refs:[tree_ref tree] ~payload:bytes in
+  let f = with_packages f handle [package_0, app] in
+  {f with app; tree}
+
+let rec import store path =
+  let entries = Sys.readdir path |> Array.to_list |> List.map (fun name ->
+    let item = path / name in
+    let stat = Unix.lstat item in
+    let entry = match stat.Unix.st_kind with
+      | Unix.S_DIR -> Store.Directory (import store item)
+      | Unix.S_REG ->
+        let blob = Store.put_file store item in
+        if stat.Unix.st_perm land 0o100 = 0 then Store.File blob else Store.Executable blob
+      | _ -> failwith ("unexpected entry " ^ item)
+    in name, entry)
+  in
+  Store.put_tree store entries
+
+let () =
+  test "complete candidate installs exact tree and permissions under a restrictive umask" (fun () ->
+    sample (fun f _ ->
+      let previous = Unix.umask 0o777 in
+      let result = Fun.protect ~finally:(fun () -> ignore (Unix.umask previous)) (fun () -> install f) in
+      (match result with
+       | Ok installed ->
+         check "installed result" (installed = {Installation.packages=[package_0, f.app]; candidate=f.candidate})
+       | Error errors -> failwith (String.concat "; " (List.map (fun e -> e.Installation.message) errors)));
+      check "only the root remains next to its destination" (Sys.readdir (Filename.dirname f.root) = [|"root"|]);
+      List.iter (fun (path, expected) ->
+        check ("mode of " ^ path) ((Unix.lstat path).Unix.st_perm = expected))
+        [f.root, 0o555; f.root / "bin", 0o555; f.root / "bin/hlab-app", 0o555; f.root / "bin/runtime", 0o444];
+      let fresh = Filename.dirname f.store / "fresh" in
+      create_store fresh;
+      Store.with_store fresh (fun store ->
+        check "import reference" (Cas_ref.any_equal (tree_ref f.tree) (tree_ref (import store f.root))))));
+  List.iter (fun (name, create) -> test name (fun () -> sample (fun f _ ->
+    create f.root;
+    let before = Unix.lstat f.root in
+    let f = {f with store="/absent-store"} in
+    (match install f with
+     | Error [{Installation.code="install"; message}] -> text (f.root ^ " exists") message
+     | _ -> failwith "pre-existing destination not refused first");
+    check "existing destination was not replaced" ((Unix.lstat f.root).Unix.st_ino = before.Unix.st_ino);
+    check "existing destination has no staging siblings" (Sys.readdir (Filename.dirname f.root) = [|"root"|])))) [
+    "existing destination file", (fun path -> write path "original");
+    "existing destination directory", (fun path -> Unix.mkdir path 0o700);
+    "dangling destination symlink", (fun path -> Unix.symlink "absent" path)];
+  List.iter (fun (name, select, context) -> test name (fun () ->
+    sample (fun f _ ->
+      let reference = select f in
+      Unix.unlink (object_path f.store reference);
+      store_failure f "store" ("missing " ^ Cas_ref.any_text reference ^ context)))) [
+    "missing blob and its path", (fun f -> Cas_ref.Blob f.data), {| at "bin/runtime" of package kit:app|};
+    "missing root tree and its package", (fun f -> tree_ref f.tree), {| at "." of package kit:app|};
+    "missing nested tree and its path", (fun f -> tree_ref f.bin), {| at "bin" of package kit:app|};
+    "missing package node", (fun f -> node_ref f.app), " as package kit:app of the candidate";
+    "missing candidate node", (fun f -> node_ref f.candidate), " as the candidate";
+  ];
+  test "corrupt package node fails verification and leaves no root" (fun () ->
+    sample (fun f _ ->
+      let path = object_path f.store (node_ref f.app) in
+      let stored = Bytes.of_string (read path) in
+      let last = Bytes.length stored - 1 in
+      Bytes.set stored last (Char.chr (Char.code (Bytes.get stored last) lxor 1));
+      Unix.chmod path 0o600;
+      write path (Bytes.unsafe_to_string stored);
+      store_failure f "store-corrupt" ("corrupt " ^ node_text f.app ^ " as package kit:app of the candidate")));
+  List.iter (fun (name, payload, message) -> test name (fun () ->
+    sample (fun f store ->
+      let f = with_app f store f.tree payload in
+      node_failure store f (node_text f.app ^ ": " ^ message)))) [
+    "unknown package version", package ~version:9 [], "unknown package format version 9";
+    "unprefixed built command", package ~commands:["app"] [file "app" ~flag:1],
+      "command app of a built package does not start with hlab-";
+    "unsatisfied beside before staging", package [file "bin/hlab-app" ~flag:1 ~requirements:["\001" ^ str "runtime"]],
+      {|bin/hlab-app requires beside "runtime", and bin/runtime is not a file of the package|};
+    "mislabelled package", package ~name:"kit:other" [], "package kit:other is referenced as kit:app";
+    "mismatched platform", package ~platform:"aarch64-unknown-linux-gnu" [],
+      "package kit:app is for platform aarch64-unknown-linux-gnu, and the candidate for x86_64-unknown-linux-gnu";
+  ];
+  test "unknown candidate version" (fun () ->
+    sample (fun f store ->
+      let candidate = Store.put_node store ~refs:[node_ref f.app] ~payload:(candidate ~version:2 [package_0]) in
+      node_failure store {f with candidate} (node_text candidate ^ ": unknown candidate format version 2")));
+  test "two packages cannot own the same path even for the same tree" (fun () ->
+    sample (fun f store ->
+      let other = "kit:other" in
+      let app = Store.put_node store ~refs:[tree_ref f.tree] ~payload:(package ~name:other
+        [file "bin/hlab-app" ~flag:1; file "bin/runtime"]) in
+      node_failure store (with_packages f store [package_0, f.app; other, app])
+        "packages kit:app and kit:other both provide bin/hlab-app"));
+  List.iter (fun (name, make, message) -> test name (fun () ->
+    sample (fun f store ->
+      let tree, payload = make f store in
+      let f = with_app f store tree payload in
+      failure f "node" (node_text f.app ^ ": " ^ message)))) [
+    "tree symlink is refused and staging cleaned",
+      (fun _ s -> Store.put_tree s ["link", Store.Symlink "target"], package []),
+      "the tree holds link, which is neither a file nor a directory";
+    "tree extra file is refused and staging cleaned",
+      (fun f _ -> f.tree, package []),
+      "the tree holds bin/hlab-app, which the node does not list";
+    "tree wrong executable bit is refused and staging cleaned",
+      (fun f _ -> f.tree, package [file "bin/hlab-app"; file "bin/runtime"]),
+      "the tree and the node disagree on the executable flag of bin/hlab-app";
+    "tree empty directory is refused and staging cleaned",
+      (fun _ s -> let empty = Store.put_tree s [] in Store.put_tree s ["empty", Store.Directory empty], package []),
+      "the tree holds the empty directory empty";
+    "payload file absent from tree is refused and staging cleaned",
+      (fun _ s -> Store.put_tree s [], package [file "absent"]),
+      "the tree does not hold absent";
+  ];
+  finish ()
