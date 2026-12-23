@@ -146,14 +146,8 @@ let encode a =
     (match s.stdin with Null -> u8 b 1 | From_file p -> tagged 2 b p);
     sized b s.stdout; sized b s.stderr
   in
-  let output b ((spec : Artifact.spec), source) =
-    sized b spec.name;
-    (match spec.kind with
-     | Executable -> u8 b 1 | Static_archive -> u8 b 2 | Log -> u8 b 3
-     | Specific (owner, kind) -> tagged 4 b owner; sized b kind);
-    sized b spec.role;
-    (match spec.abi with None -> u8 b 0 | Some abi -> tagged 1 b abi);
-    u8 b (Bool.to_int spec.executable);
+  let output b (spec, source) =
+    write_spec b spec;
     match source with
     | File p -> tagged 1 b p | Stdout i -> u8 b 2; u32 b i | Stderr i -> u8 b 3; u32 b i
   in

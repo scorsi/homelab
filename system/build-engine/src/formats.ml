@@ -106,6 +106,18 @@ let sorted key xs =
 
 let output_name = Lexical.leaf
 
+(* What an action and an artifact report state of a specification: everything but its runtime
+   requirements. *)
+let write_spec b (spec : Artifact.spec) =
+  let open Write in
+  sized b spec.name;
+  (match spec.kind with
+   | Executable -> u8 b 1 | Static_archive -> u8 b 2 | Log -> u8 b 3
+   | Specific (owner, kind) -> u8 b 4; sized b owner; sized b kind);
+  sized b spec.role;
+  (match spec.abi with None -> u8 b 0 | Some abi -> u8 b 1; sized b abi);
+  u8 b (Bool.to_int spec.executable)
+
 let write_file b (name, executable, reference) =
   Write.sized b name;
   Write.u8 b (Bool.to_int executable);
