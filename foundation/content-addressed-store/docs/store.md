@@ -166,6 +166,9 @@ A consumer compares `hlab_cas_abi_version()` with `HLAB_CAS_ABI_VERSION` before 
   `hlab_cas_bytes_free` and a handle with `hlab_cas_store_close`. Each accepts `NULL`.
 - A handle is used by one thread at a time. The store never calls its caller. A panic inside the
   store is caught at the boundary and returned as `HLAB_CAS_ERR_IO`.
+- `HLAB_CAS_ERR_MEMORY` does not cover every allocation: an allocation failure inside Rust's
+  standard library can still abort the consumer's process (CONTENT-ADDRESSED-STORE-ADR-0003). The
+  contract does not say which allocations of a call are reported and which abort.
 
 `HLAB_CAS_ERR_MISSING` is new in version 4. An object is absent when its file, or the shard
 directory that would hold it, does not exist. In version 3 only `hlab_cas_materialize_blob` could

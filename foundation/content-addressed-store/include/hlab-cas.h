@@ -46,7 +46,7 @@ enum {
     HLAB_CAS_ERR_IO = 2,      /* filesystem failure, incomplete or unsupported instance, unsupported file type */
     HLAB_CAS_ERR_CORRUPT = 3, /* detected corruption; the message names the object */
     HLAB_CAS_ERR_EXISTS = 4,  /* a destination that must be new already exists */
-    HLAB_CAS_ERR_MEMORY = 5,  /* allocation failure */
+    HLAB_CAS_ERR_MEMORY = 5,  /* allocation failure that the store could report; see below */
     HLAB_CAS_ERR_MISSING = 6  /* a requested or referenced object is absent; the message names it */
 };
 
@@ -64,6 +64,10 @@ enum {
  * A missing object namespace (`objects/blob`, `objects/tree` or `objects/node`) is not an absent
  * object: it is HLAB_CAS_ERR_IO. hlab_cas_contains reports an absent object through
  * *out_present, never as an error. */
+
+/* HLAB_CAS_ERR_MEMORY does not cover every allocation. Allocation failures inside Rust's
+ * standard library can still abort the consumer's process (CONTENT-ADDRESSED-STORE-ADR-0003),
+ * and this contract does not say which allocations of a call are reported and which abort. */
 
 /* The entry types of a tree, with the tags of docs/canonical.md. */
 enum {
