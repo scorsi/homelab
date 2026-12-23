@@ -1,0 +1,38 @@
+#!/bin/sh
+# Usage: inject-install.sh PACKAGE CAS STORE CANDIDATE TREE ROOT SYSCALL ERRNO WHEN EVIDENCE
+# Run from host acceptance (Linux strace with syscall injection on PATH).
+# ROOT's parent must be an empty dedicated directory. EVIDENCE is new and
+# outside that directory. Use prepublication syscalls, not the stdout write.
+set -eu
+[ "$#" -eq 10 ] || { sed -n '2p' "$0" >&2; exit 2; }
+package=$1 cas=$2 store=$3 candidate=$4 tree=$5 root=$6 syscall=$7 errno=$8 when=$9
+shift 9
+evidence=$1
+parent=${root%/*}
+command -v strace > /dev/null || { echo 'strace is needed for syscall injection' >&2; exit 2; }
+test -d "$parent" && test -z "$(ls -A -- "$parent")"
+case "$evidence/" in "$parent/"*) echo 'EVIDENCE must be outside the destination parent' >&2; exit 2;; esac
+mkdir -- "$evidence"
+
+status=0
+strace -f -o "$evidence/injected.trace" -e "trace=$syscall" \
+    -e "inject=$syscall:error=$errno:when=$when" \
+    env -i "$package" install --store "$store" --candidate "$candidate" --root "$root" \
+    > "$evidence/install.out" 2> "$evidence/install.err" || status=$?
+printf '%s\n' "$status" > "$evidence/install.status"
+grep -qF '(INJECTED)' "$evidence/injected.trace" || { echo "fault did not fire in $syscall" >&2; exit 1; }
+if [ "$status" -eq 0 ]; then
+    "$cas" create "$evidence/import" 1 b3 none
+    actual=$("$cas" import "$evidence/import" "$root")
+    if [ "$actual" != "$tree" ]; then
+        printf 'published root import is %s, expected %s\n' "$actual" "$tree" >&2
+        exit 1
+    fi
+    "$cas" materialize "$store" "$tree" "$evidence/expected-root" readonly
+    find "$evidence/expected-root" -printf '%P\t%m\n' | LC_ALL=C sort > "$evidence/expected.modes"
+    find "$root" -printf '%P\t%m\n' | LC_ALL=C sort > "$evidence/installed.modes"
+    diff -u "$evidence/expected.modes" "$evidence/installed.modes"
+    test "$(ls -A "$parent")" = "${root##*/}"
+else
+    test -z "$(ls -A "$parent")" || { echo 'failed installation left a root or staging' >&2; exit 1; }
+fi

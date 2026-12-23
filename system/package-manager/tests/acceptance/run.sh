@@ -53,12 +53,25 @@ object() {
 }
 create_store() { "$cas" create "$1" 1 b3 none; }
 object_list() (cd "$1/objects" && find . -type f -print | sort)
+record_candidate() (
+    case_tag=$1; shift
+    object_list "$store" > "$t/$case_tag.objects.before"
+    record "$case_tag" "$@"
+    object_list "$store" > "$t/$case_tag.objects.after"
+    if [ "$(cat "$t/$case_tag.status")" -ne 0 ]; then
+        # Refusal fixtures either never run the engine or use a warm build.
+        diff -u "$t/$case_tag.objects.before" "$t/$case_tag.objects.after" ||
+            die "$case_tag: refused candidate changed the store's object set"
+    fi
+    no_work
+)
 
 ws=$t/workspace
 store=$t/building-store
 index=$t/index
 scratch=$t/scratch
 platform=x86_64-unknown-linux-gnu
+revision='snapshot!m0006'
 label=build-cli:hlab-build
 mkdir "$ws" "$t/private" "$t/scratch" "$t/traces"
 git -C "$repo" archive --format=tar HEAD > "$t/checkout.tar"
@@ -86,13 +99,27 @@ EOF
 
 candidate() {
     candidate_tag=$1 config=$2; shift 2
+    candidate_with_engine "$candidate_tag" "$config" "$engine" "$@"
+}
+candidate_with_engine() (
+    candidate_tag=$1 config=$2 builder=$3; shift 3
     : > "$t/traces/$candidate_tag"
-    record "$candidate_tag" env -i "$package" candidate --config "$config" --workspace "$ws" \
-        --revision r1 --platform "$platform" --hlab-build "$engine" --build-config "$t/build-config" \
+    record_candidate "$candidate_tag" env -i "$package" candidate --config "$config" --workspace "$ws" \
+        --revision "$revision" --platform "$platform" --hlab-build "$builder" --build-config "$t/build-config" \
         --store "$store" --index "$index" --scratch "$scratch" --trace "$t/traces/$candidate_tag" \
         --work "$t/private" "$@"
-    no_work
+)
+stand_in() {
+    wrapper=$t/stand-in-$1
+    {
+        printf '#!%s\n' "$(command -v perl)"
+        printf "unshift @ARGV, '%s';\n" "$1"
+        cat "$here/stand-in-engine.pl"
+    } > "$wrapper"
+    chmod u+x "$wrapper"
+    printf '%s\n' "$wrapper"
 }
+decode_node() { perl "$here/decode-node.pl" "$cas" "$store" "$1"; }
 build() {
     build_tag=$1; shift
     : > "$t/traces/$build_tag"
@@ -125,6 +152,36 @@ for file in hlab-build hlab-build-real ld-linux-x86-64.so.2 libc.so.6 libm.so.6;
 done > "$t/distribution-refs"
 tail -n +4 "$t/closure" | diff -u "$t/distribution-refs" -
 pass 'candidate closure is exactly the two nodes, tree and five independently hashed restored files'
+
+decode_node "$ref" > "$t/first.candidate-node"
+printf 'candidate\tx86_64-unknown-linux-gnu\tsnapshot!m0006\nnamed\tbuild-cli:hlab-build\t%s\n' "$pkgref" \
+    > "$t/first.candidate-node.expected"
+diff -u "$t/first.candidate-node.expected" "$t/first.candidate-node" || die 'published candidate revision or named node differs'
+pass 'the published candidate node records the explicit revision and named package reference'
+
+decode_node "$pkgref" > "$t/first.package-node"
+{
+    printf 'package\tbuild-cli:hlab-build\tbuilt\tx86_64-unknown-linux-gnu\n'
+    printf 'file\thlab-build\t1\n'
+    printf 'beside\t%s\n' hlab-build-real ld-linux-x86-64.so.2 libc.so.6 libm.so.6
+    printf 'capability\tposix-shell\t/bin/sh\n'
+    printf 'file\thlab-build-real\t0\nfile\tld-linux-x86-64.so.2\t1\nfile\tlibc.so.6\t0\nfile\tlibm.so.6\t0\n'
+    printf 'command\thlab-build\ntree\t%s\n' "$tree"
+} > "$t/first.package-node.expected"
+diff -u "$t/first.package-node.expected" "$t/first.package-node" || die 'published package files or requirements differ'
+pass 'the published package node records exactly the five files and their requirements'
+
+(
+    # Use a fresh instance so even a write that repeats on every invocation is visible.
+    store=$t/refused-plan-store
+    create_store "$store"
+    candidate_with_engine refused-plan "$t/package-config" "$(stand_in empty-outputs)" "$label"
+    status refused-plan 1
+    exact_error refused-plan 'error package build-cli:hlab-build: command hlab-build is no executable file of the package tree'
+    test ! -s "$t/refused-plan.out" || die 'refused plan printed a candidate'
+    no_actions refused-plan
+)
+pass 'a report that passes handoff but fails layout planning publishes no objects'
 
 candidate warm "$t/package-config" "$label" "$label"
 status warm 0
@@ -313,16 +370,14 @@ status unrelated-before 0
 no_actions unrelated-before
 pass 'defpackage sets its own mark after the written metadata'
 
-object_list "$store" > "$t/before-work-failure"
-record work-failure env -i "$package" candidate --config "$t/package-config" --workspace "$ws" \
-    --revision r1 --platform "$platform" --hlab-build "$engine" --build-config "$t/build-config" \
+record_candidate work-failure env -i "$package" candidate --config "$t/package-config" --workspace "$ws" \
+    --revision "$revision" --platform "$platform" --hlab-build "$engine" --build-config "$t/build-config" \
     --store "$store" --index "$index" --scratch "$scratch" --trace "$t/traces/work-failure" \
     --work "$t/absent-work" build-engine:witness
 status work-failure 1
 suffix_error work-failure 'error system' 'No such file or directory'
 test ! -s "$t/work-failure.out"
 test ! -e "$t/traces/work-failure"
-object_list "$store" | diff -u "$t/before-work-failure" -
 pass 'a private directory is required even with no engine runs, and failure publishes nothing'
 
 # Observe the process protocol using a separate executable. Use a nonempty
@@ -361,9 +416,9 @@ cat > "$package_file" <<'EOF'
   {:build [(flat "second") (flat "hlab-build")] :commands [] :requires []})
 EOF
 printf 'caller input\n' > "$t/probe-input"
-record probe sh -c 'input=$1; shift; exec "$@" < "$input"' sh "$t/probe-input" \
+record_candidate probe sh -c 'input=$1; shift; exec "$@" < "$input"' sh "$t/probe-input" \
     env -i M0006_PROBE=caller "$package" candidate --config "$t/package-config" --workspace "$ws" \
-    --revision r1 --platform "$platform" --hlab-build "$probe" --build-config "$t/build-config" \
+    --revision "$revision" --platform "$platform" --hlab-build "$probe" --build-config "$t/build-config" \
     --store "$store" --index "$index" --scratch "$scratch" --trace "$t/traces/probe" \
     --work "$t/private" "$label" "$label"
 status probe 1
@@ -371,9 +426,51 @@ printf 'engine probe stdout\n' | diff -u - "$t/probe.out"
 printf '%s\n' 'engine probe stderr' \
     'error build hlab-build artifacts for project build-cli exited with status 9' > "$t/probe.expected"
 diff -u "$t/probe.expected" "$t/probe.err"
-object_list "$store" | diff -u "$t/before-work-failure" -
-no_work
 pass 'engine receives the exact process arguments, empty environment and input, with streams inherited'
+
+handoff_failures=0
+for problem in consumer different-labels more-labels signal; do
+    case "$problem" in
+        consumer) diagnostic='error build artifact report for project build-cli: consumer is other';;
+        different-labels|more-labels)
+            diagnostic='error build artifact report for project build-cli: targets differ from those asked';;
+        signal) diagnostic='error build hlab-build artifacts for project build-cli was killed by signal 15';;
+    esac
+    tag=stand-in-$problem
+    if (
+        candidate_with_engine "$tag" "$t/package-config" "$(stand_in "$problem")" "$label" || exit 1
+        status "$tag" 1
+        exact_error "$tag" "$diagnostic"
+        test ! -s "$t/$tag.out" || die "$tag: refused candidate printed output"
+        no_actions "$tag"
+    ); then
+        pass "engine handoff rejects $problem without publishing any object"
+    else
+        handoff_failures=$((handoff_failures + 1))
+    fi
+done
+test "$handoff_failures" -eq 0 || die "$handoff_failures engine handoff refusals differed"
+
+cat >> "$other_package" <<'EOF'
+(defpackage zeta-runtime {:build [] :commands [] :requires []})
+(defpackage alpha-runtime {:build [] :commands [] :requires []})
+(defpackage ref-order {:build [] :commands [] :requires [zeta-runtime alpha-runtime]})
+EOF
+candidate ref-order "$t/package-config" build-engine:ref-order
+status ref-order 0
+no_actions ref-order
+package_ref() { awk -v label="$2" '$1 == "package" && $2 == label && NF == 3 {print $3}' "$t/$1.out"; }
+alpha=$(package_ref ref-order build-engine:alpha-runtime)
+zeta=$(package_ref ref-order build-engine:zeta-runtime)
+holder=$(package_ref ref-order build-engine:ref-order)
+test -n "$alpha" && test -n "$zeta" && test "$alpha" != "$zeta"
+decode_node "$alpha" | grep -Fx "$(printf 'package\tbuild-engine:alpha-runtime\tbuilt\tx86_64-unknown-linux-gnu')"
+decode_node "$zeta" | grep -Fx "$(printf 'package\tbuild-engine:zeta-runtime\tbuilt\tx86_64-unknown-linux-gnu')"
+decode_node "$holder" | grep '^requires' > "$t/ref-order.references"
+printf 'requires\tbuild-engine:alpha-runtime\t%s\nrequires\tbuild-engine:zeta-runtime\t%s\n' "$alpha" "$zeta" \
+    > "$t/ref-order.references.expected"
+diff -u "$t/ref-order.references.expected" "$t/ref-order.references" || die 'published package references do not follow the required labels'
+pass 'the published package references follow the bytewise order of required labels'
 
 # Test through an explicit package.* function whose result is observable in
 # the normalized declaration, without assuming the implementation of flat.
