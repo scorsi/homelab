@@ -1,6 +1,13 @@
-(build-language 3)
-(project "p" #:product "p")
-(rust-binary "app" #:edition "2024" #:optimize "0" #:crate "app"
-  #:flags null #:features null #:cfgs null #:root "main.rs" #:srcs (list "main.rs") #:links null #:output "app")
-(c-test "control"
-  #:srcs '("tests/caller.c") #:flags '() #:links '() #:c-link-flags '())
+(ns build
+  {:project "p" :product "p"}
+  (:require [build.core :refer [deftarget]]
+            [build.rust :refer [rust-binary]]
+            [build.c :refer [c-test]]))
+
+(deftarget app
+  (rust-binary
+    {:edition "2024" :optimize "0" :crate "app"
+     :flags [] :features [] :cfgs [] :root "main.rs" :srcs ["main.rs"] :links [] :output "app"}))
+(deftarget control
+  (c-test
+    {:srcs ["tests/caller.c"] :flags [] :links [] :c-link-flags []}))

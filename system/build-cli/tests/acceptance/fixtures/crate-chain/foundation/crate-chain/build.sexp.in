@@ -1,28 +1,35 @@
-(build-language 3)
-(project "crate-chain" #:product "crate-chain")
+(ns build
+  {:project "crate-chain" :product "crate-chain"}
+  (:require [build.core :refer [deftarget]]
+            [build.rust :refer [rust-library rust-binary rust-test]]))
 
-(rust-library "a"
-  #:edition "2018" #:optimize "0" #:crate "a" #:flags '()
-  #:features '("x") #:cfgs '("special" "mode=\"fixture\"")
-  #:root "a.rs" #:srcs '("a.rs") #:links '())
+(deftarget a
+  (rust-library
+    {:edition "2018" :optimize "0" :crate "a" :flags []
+     :features ["x"] :cfgs ["special" "mode=\"fixture\""]
+     :root "a.rs" :srcs ["a.rs"] :links []}))
 
-(rust-library "b"
-  #:edition "2021" #:optimize "0" #:crate "b" #:flags '()
-  #:features '() #:cfgs '()
-  #:root "b.rs" #:srcs '("b.rs") #:links '(":a"))
+(deftarget b
+  (rust-library
+    {:edition "2021" :optimize "0" :crate "b" :flags []
+     :features [] :cfgs []
+     :root "b.rs" :srcs ["b.rs"] :links [a]}))
 
-(rust-library "c"
-  #:edition "2024" #:optimize "0" #:crate "c" #:flags '()
-  #:features '() #:cfgs '()
-  #:root "c.rs" #:srcs '("c.rs") #:links '(":b"))
+(deftarget c
+  (rust-library
+    {:edition "2024" :optimize "0" :crate "c" :flags []
+     :features [] :cfgs []
+     :root "c.rs" :srcs ["c.rs"] :links [b]}))
 
-(rust-binary "app"
-  #:edition "2024" #:optimize "0" #:crate "app" #:flags '()
-  #:features '() #:cfgs '()
-  #:root "app.rs" #:srcs '("app.rs") #:links '(":c") #:output "app")
+(deftarget app
+  (rust-binary
+    {:edition "2024" :optimize "0" :crate "app" :flags []
+     :features [] :cfgs []
+     :root "app.rs" :srcs ["app.rs"] :links [c] :output "app"}))
 
-(rust-test "test"
-  #:run-srcs '()
-  #:edition "2024" #:optimize "0" #:crate "c" #:flags '()
-  #:features '() #:cfgs '()
-  #:root "c.rs" #:srcs '("c.rs") #:links '(":b"))
+(deftarget test
+  (rust-test
+    {:run-srcs []
+     :edition "2024" :optimize "0" :crate "c" :flags []
+     :features [] :cfgs []
+     :root "c.rs" :srcs ["c.rs"] :links [b]}))

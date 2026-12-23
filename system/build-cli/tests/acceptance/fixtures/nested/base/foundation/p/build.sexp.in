@@ -1,36 +1,41 @@
-(build-language 3)
-(project "p" #:product "p")
+(ns build
+  {:project "p" :product "p"}
+  (:require [build.core :refer [deftarget glob]]
+            [build.rust :refer [rust-staticlib rust-binary]]))
 
-(rust-staticlib "lib"
-  #:edition "2024"
-  #:features '()
-  #:cfgs '()
-  #:optimize "2"
-  #:crate "p_lib"
-  #:flags '()
-  #:root "lib/lib.rs"
-  #:srcs (list (glob "lib/**/*.rs"))
-  #:links '())
+(deftarget lib
+  (rust-staticlib
+    {:edition "2024"
+     :features []
+     :cfgs []
+     :optimize "2"
+     :crate "p_lib"
+     :flags []
+     :root "lib/lib.rs"
+     :srcs [(glob "lib/**/*.rs")]
+     :links []}))
 
-(rust-binary "app"
-  #:edition "2024"
-  #:features '()
-  #:cfgs '()
-  #:optimize "2"
-  #:crate "p_app"
-  #:flags '()
-  #:root "main.rs"
-  #:srcs (list "main.rs")
-  #:links '(":lib")
-  #:output "app")
+(deftarget app
+  (rust-binary
+    {:edition "2024"
+     :features []
+     :cfgs []
+     :optimize "2"
+     :crate "p_app"
+     :flags []
+     :root "main.rs"
+     :srcs ["main.rs"]
+     :links [lib]
+     :output "app"}))
 
-(rust-staticlib "other"
-  #:edition "2024"
-  #:features '()
-  #:cfgs '()
-  #:optimize "2"
-  #:crate "p_other"
-  #:flags '()
-  #:root "other.rs"
-  #:srcs (list "other.rs")
-  #:links '())
+(deftarget other
+  (rust-staticlib
+    {:edition "2024"
+     :features []
+     :cfgs []
+     :optimize "2"
+     :crate "p_other"
+     :flags []
+     :root "other.rs"
+     :srcs ["other.rs"]
+     :links []}))

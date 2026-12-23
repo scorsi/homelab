@@ -1,36 +1,41 @@
-(build-language 3)
-(project "f" #:product "f")
+(ns build
+  {:project "f" :product "f"}
+  (:require [build.core :refer [deftarget]]
+            [build.rust :refer [rust-staticlib rust-binary]]))
 
-(rust-staticlib "bad"
-  #:edition "2024"
-  #:features '()
-  #:cfgs '()
-  #:optimize "2"
-  #:crate "f_bad"
-  #:flags '()
-  #:root "bad.rs"
-  #:srcs (list "bad.rs")
-  #:links '())
+(deftarget bad
+  (rust-staticlib
+    {:edition "2024"
+     :features []
+     :cfgs []
+     :optimize "2"
+     :crate "f_bad"
+     :flags []
+     :root "bad.rs"
+     :srcs ["bad.rs"]
+     :links []}))
 
-(rust-binary "app"
-  #:edition "2024"
-  #:features '()
-  #:cfgs '()
-  #:optimize "2"
-  #:crate "f_app"
-  #:flags '()
-  #:root "main.rs"
-  #:srcs (list "main.rs")
-  #:links '(":bad")
-  #:output "app")
+(deftarget app
+  (rust-binary
+    {:edition "2024"
+     :features []
+     :cfgs []
+     :optimize "2"
+     :crate "f_app"
+     :flags []
+     :root "main.rs"
+     :srcs ["main.rs"]
+     :links [bad]
+     :output "app"}))
 
-(rust-staticlib "good"
-  #:edition "2024"
-  #:features '()
-  #:cfgs '()
-  #:optimize "2"
-  #:crate "f_good"
-  #:flags '()
-  #:root "good.rs"
-  #:srcs (list "good.rs")
-  #:links '())
+(deftarget good
+  (rust-staticlib
+    {:edition "2024"
+     :features []
+     :cfgs []
+     :optimize "2"
+     :crate "f_good"
+     :flags []
+     :root "good.rs"
+     :srcs ["good.rs"]
+     :links []}))

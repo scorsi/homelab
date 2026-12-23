@@ -1,14 +1,17 @@
-(build-language 3)
-(project "staged" #:product "staged")
+(ns build
+  {:project "staged" :product "staged"}
+  (:require [build.core :refer [deftarget]]
+            [build.rust :refer [rust-test]]))
 
-(rust-test "check"
-  #:edition "2024"
-  #:features '()
-  #:cfgs '()
-  #:optimize "0"
-  #:crate "staged"
-  #:flags '()
-  #:root "test.rs"
-  #:srcs (list "test.rs" "compile-only.txt")
-  #:run-srcs (list "runtime.txt")
-  #:links '())
+(deftarget check
+  (rust-test
+    {:edition "2024"
+     :features []
+     :cfgs []
+     :optimize "0"
+     :crate "staged"
+     :flags []
+     :root "test.rs"
+     :srcs ["test.rs" "compile-only.txt"]
+     :run-srcs ["runtime.txt"]
+     :links []}))

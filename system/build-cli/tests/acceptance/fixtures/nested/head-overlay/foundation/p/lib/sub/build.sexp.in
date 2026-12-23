@@ -1,13 +1,16 @@
-(build-language 3)
-(project "sub" #:product "sub")
+(ns build
+  {:project "sub" :product "sub"}
+  (:require [build.core :refer [deftarget]]
+            [build.rust :refer [rust-staticlib]]))
 
-(rust-staticlib "extra"
-  #:edition "2024"
-  #:features '()
-  #:cfgs '()
-  #:optimize "2"
-  #:crate "sub_extra"
-  #:flags '()
-  #:root "extra.rs"
-  #:srcs (list "extra.rs")
-  #:links '())
+(deftarget extra
+  (rust-staticlib
+    {:edition "2024"
+     :features []
+     :cfgs []
+     :optimize "2"
+     :crate "sub_extra"
+     :flags []
+     :root "extra.rs"
+     :srcs ["extra.rs"]
+     :links []}))

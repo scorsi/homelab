@@ -1,7 +1,10 @@
-(build-language 3)
-(project "peer" #:product "peer")
-(export #:target ":archive" #:visibility 'public)
-(rust-staticlib "archive"
-  #:edition "2024" #:optimize "0" #:crate "archive_peer"
-  #:flags '() #:features '() #:cfgs '()
-  #:root "lib.rs" #:srcs '("lib.rs") #:links '())
+(ns build
+  {:project "peer" :product "peer"}
+  (:require [build.core :refer [deftarget]]
+            [build.rust :refer [rust-staticlib]]))
+
+(deftarget ^{:export :public} archive
+  (rust-staticlib
+    {:edition "2024" :optimize "0" :crate "archive_peer"
+     :flags [] :features [] :cfgs []
+     :root "lib.rs" :srcs ["lib.rs"] :links []}))
