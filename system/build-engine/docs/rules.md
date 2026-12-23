@@ -364,10 +364,15 @@ executor publishes those bytes as declared action outputs, without reading the i
 runtime tree as an engine input. Restore and move the five files together with their names
 intact, and invoke `NAME` on x86-64 Linux with `/bin/sh`. It locates its siblings using `$0`,
 checks they exist, and clears `LD_LIBRARY_PATH`, `LD_AUDIT` and `LD_PRELOAD` before invoking
-the bundled loader. The directory it searches is that of the path it was started by: started
-through a symbolic link that lies elsewhere, it finds no sibling and fails. It runs `[` at every
-start and `printf` to report a missing file, and sets no `PATH`: a shell that does not build
-them in looks them up on the caller's. The requirements do not state these two limits. The loader bypasses its cache and hardware-capability subdirectory selection
+the bundled loader. It looks for its siblings in the directory of the path it was invoked by,
+not in that of the file itself. Invoked through a symbolic link that lies in another directory,
+it looks beside the link: it runs when the four files are there too under their names, and
+otherwise exits with status 1 after naming the first one it misses, in the order loader,
+`libc.so.6`, `libm.so.6`, `NAME-real`, as in `LINK: missing distribution file:
+ld-linux-x86-64.so.2`. It runs `[` at every start and `printf` to report a missing file, and
+sets no `PATH`: a shell that does not build them in looks them up on the caller's. The
+requirements do not state these two limits. The loader bypasses its cache and
+hardware-capability subdirectory selection
 and expands the literal `$ORIGIN` to the ELF's directory. It splits a library search list at
 `:` and `;` before expanding `$ORIGIN`; an absolute directory passed as the list itself would
 not preserve those characters. The launcher preserves `argv[0]` and the argument vector.
