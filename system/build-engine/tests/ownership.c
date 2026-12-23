@@ -1,6 +1,8 @@
 /* Only the test executable wraps the ABI, counting objects owned by the caller. */
 #undef NDEBUG
 #include <assert.h>
+#include <caml/alloc.h>
+#include <caml/fail.h>
 #include <caml/mlvalues.h>
 #include "hlab-cas.h"
 
@@ -10,6 +12,7 @@ static hlab_cas_bytes *owned_bytes[2];
 static hlab_cas_bytes *malformed_bytes;
 static int errors_returned, errors_freed;
 static int bytes_returned, bytes_freed;
+static int copies_until_oom, raise_on_copy;
 static int fail_next_blake3;
 static int incompatible_abi;
 
@@ -39,6 +42,7 @@ int32_t __real_hlab_cas_materialize_tree(hlab_cas_store *, const uint8_t *, cons
                                       uint8_t, hlab_cas_error **);
 void __real_hlab_cas_bytes_data(const hlab_cas_bytes *, const uint8_t **, size_t *);
 void __real_hlab_cas_bytes_free(hlab_cas_bytes *);
+value __real_caml_alloc_initialized_string(mlsize_t, const char *);
 
 static int32_t record(int32_t status, hlab_cas_error **error) {
     assert(!owned_error && error);
@@ -179,11 +183,20 @@ int32_t __wrap_hlab_cas_materialize_tree(hlab_cas_store *store, const uint8_t *r
 void __wrap_hlab_cas_bytes_data(const hlab_cas_bytes *bytes, const uint8_t **data, size_t *len) {
     assert(bytes && (bytes == owned_bytes[0] || bytes == owned_bytes[1]));
     __real_hlab_cas_bytes_data(bytes, data, len);
+    if (copies_until_oom > 0 && --copies_until_oom == 0) raise_on_copy = 1;
     if (bytes == malformed_bytes) {
         static const uint8_t bad_ref[HLAB_CAS_REF_SIZE] = {4};
         if (data) *data = bad_ref;
         if (len) *len = sizeof(bad_ref);
     }
+}
+
+value __wrap_caml_alloc_initialized_string(mlsize_t len, const char *data) {
+    if (raise_on_copy) {
+        raise_on_copy = 0;
+        caml_raise_out_of_memory();
+    }
+    return __real_caml_alloc_initialized_string(len, data);
 }
 
 void __wrap_hlab_cas_bytes_free(hlab_cas_bytes *bytes) {
@@ -206,6 +219,7 @@ CAMLprim value dn_test_fail_next_blake3(value unit) {
 CAMLprim value dn_test_ownership(value open) {
     assert(stores == Bool_val(open) && !owned_error && !fail_next_blake3);
     assert(!owned_bytes[0] && !owned_bytes[1] && !malformed_bytes && next_fault == NO_FAULT);
+    assert(!copies_until_oom && !raise_on_copy);
     assert(errors_returned == errors_freed && bytes_returned == bytes_freed);
     return Val_unit;
 }
@@ -231,6 +245,13 @@ CAMLprim value dn_test_reject_cas_reference(value unit) {
 CAMLprim value dn_test_malform_cas_result(value unit) {
     (void)unit;
     return set_fault(MALFORMED_RESULT);
+}
+
+CAMLprim value dn_test_fail_buffer_copy(value ordinal) {
+    dn_test_ownership(Val_true);
+    assert(Int_val(ordinal) == 1 || Int_val(ordinal) == 2);
+    copies_until_oom = Int_val(ordinal);
+    return Val_unit;
 }
 
 CAMLprim value dn_test_incompatible_abi(value enabled) {

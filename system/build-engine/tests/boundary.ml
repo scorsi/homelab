@@ -6,6 +6,7 @@ external fail_next_blake3 : unit -> unit = "dn_test_fail_next_blake3"
 external incompatible_abi : bool -> unit = "dn_test_incompatible_abi"
 external reject_cas_reference : unit -> unit = "dn_test_reject_cas_reference"
 external malform_cas_result : unit -> unit = "dn_test_malform_cas_result"
+external fail_buffer_copy : int -> unit = "dn_test_fail_buffer_copy"
 
 let checked = function Ok x -> x | Error message -> failwith message
 let rust = Rust_rules.backend
@@ -402,6 +403,15 @@ let tree_boundary work =
       error ~errors:0 ~buffers:2 "read_node decoding malformed result" Store.err_invalid (read_node single_node);
       malform_cas_result ();
       error ~errors:0 ~buffers:1 "closure decoding malformed result" Store.err_invalid (closure (Node parent));
+
+      let copy_failure label ordinal buffers call =
+        fail_buffer_copy ordinal;
+        match call () with
+        | exception Out_of_memory -> ownership_delta true 0 buffers
+        | _ -> failwith (label ^ ": expected Out_of_memory while copying a store buffer") in
+      copy_failure "read_node copy 1" 1 2 (read_node single_node);
+      copy_failure "read_node copy 2" 2 2 (read_node single_node);
+      copy_failure "closure copy" 1 1 (closure (Node parent));
 
       let blob_path = object_path "blob" zero_digest in
       let nested = zero ^ {| at "lib/a\"b\\\x0a\xff"|} in
