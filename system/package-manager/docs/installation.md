@@ -27,7 +27,8 @@ packages and nothing else.
 
 Steps 1 to 6 write nothing anywhere. Steps 7 and 8 write beside the destination only. **A
 failure of steps 1 to 9 leaves no root**: the first failure ends the command with exit status 1,
-after the staging directories are [removed](#failure). Step 10 comes after the publication: a
+after the staging directories are removed, with [two reserves](#failure): a removal that itself
+fails is reported, and a command that is killed may leave them. Step 10 comes after the publication: a
 failure to write the lines ends the command with exit status 1 too, and leaves the root, which
 is complete ([publication](#publication)). An exit status of 0 says that the root is complete
 and that the lines were written.
@@ -325,14 +326,27 @@ decided with generations.
 
 ## Failure
 
-Whatever fails, in steps 7 to 9, each staging directory that the command created and has not
-removed yet is removed before the command exits, its read-only directories being made writable
-first. The removal of each is attempted whatever happens to the other, and also when the failure
-came between the creation of a directory and its first use.
+Whatever fails, in steps 7 to 9, the command attempts to remove, before it exits, each staging
+directory that it created and has not removed yet, its read-only directories being made writable
+first. The removal of each is attempted whatever happens to the other. Two reserves hold wherever
+this document says that the staging directories are removed: a removal that itself fails is
+reported and leaves the directory, and a command that is killed may leave its directories.
 
-- **Only what the command created is removed.** The command keeps each staging directory open
-  from its creation, and empties that directory, whatever its path then names. The path itself
-  is removed only while it still leads to that directory. No symbolic link is followed.
+A staging directory comes into use in three moments:
+
+1. **It is created**, by one system call that fails if the name exists, and its path is recorded
+   at once: from then on its removal is attempted.
+2. **It is opened** by that path, which is not followed if it is a symbolic link. The command
+   writes nothing in it before. If this fails, the failure is that of the system, and the command
+   has a path but no descriptor: it removes what is at that path only if it is an empty directory.
+3. **It is held open** until the removal is over. Everything that the command does itself in the
+   directory goes through that descriptor; the store is given the path.
+
+- **Only what the command created is removed.** Once a directory is open, the command empties the
+  directory that it holds, whatever its path then names, and removes the path only while it still
+  leads to that directory. No symbolic link is followed. Between the first two moments the command
+  knows the directory by its path only: if another process put another directory there meanwhile,
+  the command takes it for its own.
 - **Whatever its depth, its names and the length of its paths**, what a staging directory holds
   can be removed: the removal uses no path longer than that of the staging directory, a number of
   open files that does not depend on the depth, and no name that the tree already has.
@@ -343,8 +357,8 @@ came between the creation of a directory and its first use.
   `out of memory`. Each directory is reported once: when the failure itself is the removal of the
   work directory in step 8, a second attempt is made, and the same line is not written twice.
 
-- A command that is killed leaves its staging directories. Their names start with `.LEAF.` and
-  hold `hlab-package`; nothing reads them again, and a later installation neither removes nor
+- A command that is killed leaves the staging directories that exist at that moment. Their names
+  start with `.LEAF.` and hold `hlab-package`; nothing reads them again, and a later installation neither removes nor
   reuses them.
 - No failure of steps 1 to 9 leaves a root: before step 9 nothing is at `ROOT`, and step 9 is
   one rename.
@@ -353,8 +367,8 @@ came between the creation of a directory and its first use.
   limit of the process leaves available fails so, or as a store failure, in step 7: the walk of
   step 5 has no such limit.
 - Memory that OCaml cannot allocate is `error system out of memory`, at whatever step, and the
-  removal of the staging directories is attempted as after any other failure. Some allocation failures end the
-  process instead, inside [the
+  removal of the staging directories is attempted as after any other failure. Some allocation
+  failures end the process instead, inside [the
   store](../../../foundation/content-addressed-store/include/hlab-cas.h) or in the OCaml runtime:
   the command may then leave its staging directories, as one that is killed.
 

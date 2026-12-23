@@ -34,7 +34,7 @@ they require, and writes it into the store.
 | `--index DIR` | The action index of the build engine. |
 | `--scratch DIR` | The scratch directory of the build engine. |
 | `--trace FILE` | The execution trace that the build engine appends to. |
-| `--work DIR` | An existing directory, [outside](#the-paths-of-candidate) the workspace, the store, the index and the scratch directory, in which `hlab-package` creates one private directory for its temporary files, the artifact reports, and removes it before it exits. |
+| `--work DIR` | An existing directory, [outside](#the-paths-of-candidate) the workspace, the store, the index and the scratch directory, in which `hlab-package` creates one private directory for its temporary files, the artifact reports, and [removes it](../../package-manager/docs/installation.md#failure) before it exits, unless the removal fails, which is reported, or the command is killed. |
 
 - `--revision`, `--platform` and the labels are checked when the command line is read: a
   malformed one is a `usage` error.

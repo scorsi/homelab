@@ -29,7 +29,8 @@ type installed = { packages : (string * Cas_ref.node) list; candidate : Cas_ref.
     [store] and [root] are absolute paths. On success the root exists, complete, and the
     staging directories are removed. On failure the root does not exist: the error is the
     failure, then one [install] failure for each staging directory that could not be
-    removed. Raises [Invalid_argument] for a relative path. *)
+    removed. A process that is killed may leave its staging directories. Raises
+    [Invalid_argument] for a relative path. *)
 val install :
   store:string -> candidate:Cas_ref.node -> root:string -> (installed, failure list) result
 

@@ -60,7 +60,9 @@ val run_hlab_build : request -> run
     wrote itself.
 
     Nothing is written into the store before every check has passed. The private directory
-    under [request.work] is removed before the function returns, whatever the result. *)
+    under [request.work] is removed before the function returns, whatever the result, with two
+    reserves: a removal that fails is reported, and a process that is killed may leave the
+    directory. *)
 val prepare : ?run:run -> request -> (prepared, failure) result
 
 (** [write store ~platform ~revision ~named planned] publishes the tree and the node of each
