@@ -61,6 +61,11 @@ val encode_candidate : candidate -> (string, string) result
     "Decoding a candidate payload". *)
 val decode_candidate : string -> (candidate, string) result
 
+(** The count of bytes that the payload of a value has, whether or not it is a valid one: what a
+    payload that exceeds 65,536 bytes is refused with. *)
+val package_size : package -> int
+val candidate_size : candidate -> int
+
 (** {1 References} *)
 
 (** [package_references package refs] checks the references of a package node against its

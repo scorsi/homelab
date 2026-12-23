@@ -35,6 +35,9 @@ val revision : string -> bool
 (** A name that starts with [hlab-] and is longer than that prefix. *)
 val built_command_name : string -> bool
 
+(** The prefix [hlab-] of the commands of built packages. *)
+val command_prefix : string
+
 (** {1 Declarations} *)
 
 type visibility = Product | Public
@@ -92,6 +95,32 @@ val make :
   requires:(string * bool) list ->
   (t, string) result
 
+(** {2 Fields that are still values of the language}
+
+    {!Package_native} reads the fields from values whose types it checks. The reference checks
+    the type and the validity of one item before those of the next, so the fields are read on
+    demand, by the one checker: what a function or a sequence below raises, for a value of the
+    wrong type, leaves {!check} as it is. *)
+
+(** A placement. The three functions are called once each, in the order of the fields.
+    [read_outputs] gives [None] for [:all]. *)
+type unread_placement = {
+  read_directory : unit -> string;
+  read_outputs : unit -> string list option;
+  read_target : unit -> string;
+}
+
+(** The fields of a package, as [make] takes them, in the order written. Each sequence is read
+    once, item by item, after the fields that come before it in the record. *)
+type unread = {
+  placements : unread_placement Seq.t;
+  command_names : string Seq.t;
+  requirements : (string * bool) Seq.t;
+}
+
+(** The checks of {!make}, in the same order and with the same messages. *)
+val check : project:string -> name:string -> unread -> (t, string) result
+
 (** The same name and equal normalized fields. *)
 val equal : t -> t -> bool
 
@@ -112,9 +141,9 @@ type project = private {
   exports : (string * visibility) list;
 }
 
-(** Sorts the packages and the exports. The error is for two packages of one name, an export
-    of a name that no package has, or a package that is not of this project: none of them is a
-    refusal of the reference, which the host makes before it calls this. *)
+(** Sorts the packages and the exports. The error is for two packages of one name, two exports of
+    one name, or an export of a name that no package has: none of them is a refusal of the
+    reference, which the host makes before it calls this. *)
 val project :
   project:string ->
   product:string ->
