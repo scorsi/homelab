@@ -142,6 +142,75 @@ let () =
       | [{Installation.code="install"; message}] ->
         text ("cannot remove " ^ path ^ ": it is no longer the directory that was created") message
       | _ -> failwith "expected one cleanup diagnostic about the replacement"));
+  let after_taken_name fault f =
+    cleanup_fault fault;
+    let result = Fun.protect ~finally:(fun () -> cleanup_fault 0) (fun () -> install f) in
+    check "the other writer's destination is untouched" (Sys.readdir f.root = [||]);
+    match result with
+    | Error [{Installation.code="install"; _}; {Installation.code="install"; message}] -> message
+    | _ -> failwith "expected the publication failure and one cleanup diagnostic"
+  in
+  test "cleanup empties its own directory and leaves the one that took its name" (fun () ->
+    sample (fun f _ ->
+      let message = after_taken_name 4 f in
+      let parent = Filename.dirname f.root in
+      let path = staging_at f ".root.hlab-package-root." in
+      check "the foreign directory keeps what it holds" (Sys.readdir path = [|"sentinel"|]);
+      check "the directory that the command created was emptied"
+        (Sys.readdir (parent / "displaced") = [||]);
+      text ("cannot remove " ^ path ^ ": it is no longer the directory that was created") message));
+  test "a staging directory that is no longer at its path is reported, not forgotten" (fun () ->
+    sample (fun f _ ->
+      let message = after_taken_name 5 f in
+      let parent = Filename.dirname f.root in
+      let prefix = "cannot remove " ^ parent / ".root.hlab-package-root." in
+      let suffix = ": " ^ Unix.error_message Unix.ENOENT in
+      check message (String.starts_with ~prefix message && String.ends_with ~suffix message);
+      check "the moved directory was emptied" (Sys.readdir (parent / "displaced") = [||]);
+      check "nothing else was created"
+        (List.sort compare (Array.to_list (Sys.readdir parent)) = ["displaced"; "root"])));
+  (* A tree path may be 4095 bytes long, so that no absolute path reaches its file
+     (docs/installation.md, "The destination" and "Failure"). *)
+  let beyond_the_path_limit f store =
+    let names = List.init 20 (fun index -> Printf.sprintf "%0200d" index) in
+    let leaf = Store.put_tree store ["data", Store.File f.data] in
+    let branch = List.fold_right (fun name child ->
+      Store.put_tree store [name, Store.Directory child]) names leaf in
+    (* "2" is a name that the removal must not take for one of the directories it moves. *)
+    let tree = Store.put_tree store ["!", Store.Directory branch; "2", Store.File f.data] in
+    let deep = String.concat "/" ("!" :: names @ ["data"]) in
+    check "the absolute path of the file exceeds the bound of the system"
+      (String.length (f.root / deep) > 4095);
+    with_app f store tree (package [file deep; file "2"]), deep
+  in
+  test "an installation holds paths longer than the system's bound" (fun () ->
+    sample (fun f store ->
+      let f, deep = beyond_the_path_limit f store in
+      (match install f with
+       | Ok _ -> ()
+       | Error errors -> failwith (String.concat "; " (List.map (fun e -> e.Installation.message) errors)));
+      check "only the root remains next to its destination" (Sys.readdir (Filename.dirname f.root) = [|"root"|]);
+      (* The relative path is within the bound; the suite's own removal is not. *)
+      let previous = Sys.getcwd () in
+      Sys.chdir f.root;
+      Fun.protect ~finally:(fun () ->
+          Unix.chmod "." 0o700;
+          Array.iter remove (Sys.readdir ".");
+          Sys.chdir previous)
+        (fun () ->
+          text "companion data" (read deep);
+          check "mode of the deep file" ((Unix.lstat deep).Unix.st_perm = 0o444);
+          check "mode of its directory" ((Unix.lstat (Filename.dirname deep)).Unix.st_perm = 0o555))));
+  test "a failed installation removes paths longer than the system's bound" (fun () ->
+    sample (fun f store ->
+      let f, _ = beyond_the_path_limit f store in
+      create_late_root true;
+      let result = Fun.protect ~finally:(fun () -> create_late_root false) (fun () -> install f) in
+      match result with
+      | Error [{Installation.code="install"; message}] ->
+        text (f.root ^ " exists") message;
+        check "no staging directory remains" (Sys.readdir (Filename.dirname f.root) = [|"root"|])
+      | _ -> failwith "expected only the publication refusal"));
   test "deep cleanup avoids names already held by the staged tree" (fun () ->
     sample (fun f store ->
       let leaf = Store.put_tree store ["data", Store.File f.data] in

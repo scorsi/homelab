@@ -2,6 +2,7 @@
 #undef NDEBUG
 #include <assert.h>
 #include <caml/mlvalues.h>
+#include <dirent.h>
 #include <errno.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -12,7 +13,7 @@
 /* Fail the removal of the staging work directory, leaving all other removals alone. */
 static int fail_work_removal;
 static int create_late_root;
-enum cleanup_fault { NONE, RECREATE_WORK, BAD_LOOKUP, REPLACE_ACTIVE };
+enum cleanup_fault { NONE, RECREATE_WORK, BAD_LOOKUP, REPLACE_ACTIVE, SWAP_DIRECTORY, MOVE_AWAY };
 static enum cleanup_fault after_work;
 static enum cleanup_fault active_fault;
 
@@ -44,6 +45,34 @@ int __wrap_lstat64(const char *path, struct stat64 *info) {
     return __real_lstat64(path, info);
 }
 
+/* Another writer takes the name of the root to be before its removal starts: the directory
+   that the command created is moved to "displaced", and, for a swap, a foreign directory
+   holding a sentinel takes its place. `parent` ends with a slash. */
+static void take_staging_name(const char *parent, int swap) {
+    const char prefix[] = ".root.hlab-package-root.";
+    char name[4096], aside[4096], sentinel[4096];
+    DIR *entries = opendir(parent);
+    assert(entries != NULL);
+    name[0] = '\0';
+    for (struct dirent *entry = readdir(entries); entry != NULL; entry = readdir(entries)) {
+        if (strncmp(entry->d_name, prefix, sizeof(prefix) - 1) == 0) {
+            int length = snprintf(name, sizeof(name), "%s%s", parent, entry->d_name);
+            assert(length > 0 && (size_t)length < sizeof(name));
+        }
+    }
+    assert(closedir(entries) == 0);
+    assert(name[0] != '\0');
+    int length = snprintf(aside, sizeof(aside), "%sdisplaced", parent);
+    assert(length > 0 && (size_t)length < sizeof(aside));
+    assert(rename(name, aside) == 0);
+    if (swap) {
+        length = snprintf(sentinel, sizeof(sentinel), "%s/sentinel", name);
+        assert(length > 0 && (size_t)length < sizeof(sentinel));
+        assert(mkdir(name, 0700) == 0);
+        assert(mkdir(sentinel, 0700) == 0);
+    }
+}
+
 int __wrap_rmdir(const char *path) {
     const char *leaf = strrchr(path, '/');
     const char prefix[] = ".root.hlab-package-work.";
@@ -71,6 +100,9 @@ int __wrap_rmdir(const char *path) {
             assert(length > 0 && (size_t)length < sizeof(sentinel));
             assert(mkdir(path, 0700) == 0);
             assert(mkdir(sentinel, 0700) == 0);
+        } else if (after_work == SWAP_DIRECTORY || after_work == MOVE_AWAY) {
+            root[parent_length] = '\0';
+            take_staging_name(root, after_work == SWAP_DIRECTORY);
         } else {
             active_fault = after_work;
         }
