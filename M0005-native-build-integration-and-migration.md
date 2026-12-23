@@ -194,6 +194,52 @@ Partial evidence: it records the baseline; no criterion is complete.
   exactly; nine malformed actions refused; every comparison status, with and without
   `--require-input-change`. `TOOL` is the `cas-test-tool` restored by the replay.
 
+### Step 2 — the host beside version 3, at `main` `d97e827`
+
+Partial evidence: the host exists and is tested through its OCaml interface; no command calls it
+yet, so no criterion is complete. `e7c8dad..d97e827` is 58 commits, each attributed.
+
+- Specified (`d97e827`): `system/build-engine/docs/build-files.md` (index, resolver, natives,
+  `deftarget`, collection, diagnostics, conversion table, conformance tests), the graph summary
+  format `(6, 1)` in `system/build-engine/docs/formats.md`, and configuration version 3,
+  `summarize`, the summary options of `affected` and `describe` in `system/build-cli/docs/cli.md`.
+  Configuration version 3, the `affected` options and `describe` are specified only.
+- Code that exists (`d97e827`): `system/build-engine/src/build_native.ml`, `build_index.ml`,
+  `build_resolver.ml`, `build_host.ml`, `summary.ml`; the command `summarize` in
+  `system/build-cli/src`; the implementation identity of each backend in `rule.ml`; the
+  vocabulary modules `system/build-engine/modules/{core,files}.sexp` and
+  `system/build-rules-{rust,ocaml,c}/modules/*.sexp`; `sexp-lang:library` exported and linked
+  into the engine, and compiled by `bootstrap/steps/hlab-build.sh`.
+- Tests that exist, each written from the specification by a model that did not write the code
+  under test: `system/build-engine/tests/native_test.ml` with `tests/corpus/native/*.cases`,
+  `tests/summary_test.ml`, `tests/host_test.ml` with `tests/converted/` and
+  `tests/repository-inputs/`, and the `summarize` group of
+  `system/build-cli/tests/acceptance/run.sh` with `decode-summary.pl`.
+- Tests that ran at `d97e827`, by the orchestrator:
+  - `bootstrap/tests/handoff-replay.sh WORK` exited 0 with 18 `PASS` lines: engines 1 and 2
+    restored with 127 executions and no hit each, the build suite (which includes the
+    `summarize` cases and the check of `tests/repository-inputs/` against the live files) and
+    the store suite with the restored engine, the warm build, and the five targeted changes.
+    Its expected subgraphs for the interface and header changes were extended with the three
+    new test targets in `d97e827`.
+  - The engine seeded from the tip then `build --product build` exited 0: `build-engine:native`
+    705 cases, 11 natives and 69 fields covered, 0 failure; `build-engine:summary` 69 checks;
+    `build-engine:host` 129 checks; `build-engine:boundary` and `build-lang:interpreter` pass.
+- Criterion 2, before the switch: the equivalence group of `host_test.ml` evaluates each
+  version 3 build file through version 3 and its hand conversion through the host and requires
+  equal `Declaration.encode_declaration` bytes: the 8 build files of the repository, the 16
+  fixture files, the `duplicate.sexp` variant, and the bundle of the whole repository. This is
+  not the criterion's check, which is made on the pure-conversion workspace at the switch.
+- Review: one cross-review by a model that wrote neither code nor tests reproduced ten defects.
+  All ten are fixed (`1e583cc..4abcb18` and `d3565f1`); nine have a regression case written from
+  the corrected specification (`429768a`, `dbd4b1e`, `129f481`). The failing `close` (`c62c8c0`)
+  has none: it was reproduced before and after only under `strace` fault injection. Two of the
+  ten changed results: the path of the checkout reached declarations and action keys through
+  `ex-location`, and an evaluation over its limits could still yield targets. The fixes were
+  not reviewed again.
+- Measured, by the host's author, not rerun: about 5.5 ms of CPU for one build file, of which
+  about 4.2 ms is the evaluation of `sexp-lang.core`; 43 ms for the 8 build files.
+
 ## Divergences
 
 - **Criteria 2 and 12 against the switch**: the switch deletes `system/build-lang` and replaces
@@ -218,12 +264,25 @@ Partial evidence: it records the baseline; no criterion is complete.
   output of its own target stays pending. The bytes of all 85 come from a probe built from the
   same revision; the decoder checks them against the keys of the stock engine. Chosen by the
   agent; not yet reviewed by the owner.
+- **Invariant "Only `deftarget` declares"**: the host collects the definitions of `build` that
+  bear the mark `:build/target` and whose value was named by the native `target`, which is what
+  `deftarget` expands to. The same definition written by hand, without the macro, declares the
+  same target (`d97e827:system/build-engine/docs/build-files.md`, "Collection"). The language
+  gives a host no way to tell an expansion from its hand-written text. Alternatives: hide
+  `build.native/target` from build files, which needs the language to resolve a name of an
+  expansion in a namespace that the expanding module does not require; or have the host
+  recognize the `deftarget` form before evaluation, which breaks macros that expand to it.
+  Kept as specified, by the agent; not yet reviewed by the owner.
 
 ## Known limitations
 
 - The link flags a Rust static archive requires stay a named convention value; carrying them on the
   artifact is an engine change for later.
 - A change to the language converts all build files in the same change.
+- A directory of `modules/` replaced by a symbolic link between its check and the opening of the
+  file below it is followed: the refusal of links holds for a tree that does not change during
+  the command.
+- Each build file evaluates `sexp-lang.core` again: about 4 ms of CPU per build file.
 
 ## Unblocks
 
