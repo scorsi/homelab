@@ -150,7 +150,7 @@ files but source bytes.
 - **Request**: the engine loads the namespace `build`, for which its resolver gives the bytes of
   the build file. The modules it requires are found by the [resolver](#resolver).
 - **Limits**: time, memory and nesting depth come from the
-  [configuration](../../build-cli/docs/cli.md#configuration-version-3). One budget covers the
+  [configuration](../../build-cli/docs/cli.md#configuration). One budget covers the
   build file and every namespace loaded for it: reading, expansion, evaluation and the natives.
   The time limit is counted on the monotonic clock from the start of the evaluation. The first
   form read for the index has a budget of its own with the same limits.
@@ -705,14 +705,22 @@ error evaluation-runtime /w/system/build-rules-rust/modules/rust.sexp:14:5: firs
 - **Watch coverage**: `build` and `plan` cover every source before reading it, until the
   results that depend on it are validated (BUILD-ADR-0002). A covered change is
   `inputs-changed`, and lost coverage `watch-coverage-lost`. Covered are:
-  - the bytes of each build file and module read, in the workspace or in an external project;
+  - the bytes of each build file and module read, in the workspace or in an external project,
+    and of each candidate that the resolver finds to be a regular file;
   - for each namespace resolved, the candidate file `modules/a/b.sexp` and its directories in
-    every project of the product, so that a module that appears, disappears or moves is seen;
-  - the `build.sexp` and the `modules/` tree of each external project.
+    every project of the product, so that a module that appears, disappears or moves is seen:
+    the workspace watch covers every directory of the workspace, and a candidate that is absent
+    is covered by the nearest directory that exists;
+  - each external project: the entries of its directory, its `build.sexp` and its `modules`
+    among them, and every directory of its `modules/` tree. The directory is covered under its
+    resolved path, before any first form is read: a symbolic link that leads to it is not
+    covered, no more than one that leads to the workspace root.
+  `evaluate`, `summarize` and `affected` establish no coverage: they describe the files as they
+  read them.
 - **Keys**: the bytes of a build file or module never enter an action key as what was
   evaluated. A build file or a module is an input of an action only when a target selects it as
-  a source, as any other file of its package: its bytes are then hashed as a source is. Reuse follows the normalized
-  declarations: an edit that leaves them equal executes nothing.
+  a source, as any other file of its package: its bytes are then hashed as a source is. Reuse
+  follows the normalized declarations: an edit that leaves them equal executes nothing.
 
 ## Toolchain catalog
 
@@ -962,6 +970,6 @@ What the corpus checks:
 - purity: each case is evaluated twice, in fresh evaluations, with the same outcome.
 
 The other behaviours of the host (the index, the resolver, visibility and layers, collection,
-the declaration sets of converted files, diagnostics and their chain, provenance) are checked by
+the declaration sets of build files, diagnostics and their chain, provenance) are checked by
 `system/build-engine/tests/host_test.ml`, the target `build-engine:host`, on workspaces that it
 writes; the command line is checked by the acceptance suite of `build-cli`.

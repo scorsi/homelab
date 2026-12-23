@@ -9,8 +9,10 @@ Use `toolchain-root rust RUN`, `toolchain-root ocaml RUN` or `toolchain-root c R
 [local configuration](docs/cli.md#configuration) to locate the toolchains used by the rules
 in an absolute bootstrap run directory (`RUN`). Build declarations name neither the
 toolchain nor its target platform. `evaluate` and `plan` do not need the checkout that supplied
-the executable's sources. Planning measures the selected toolchain closures; only building
-executes a launcher.
+the executable's sources: build files are evaluated with the language library and the build
+vocabulary that the configuration names, `language-library foundation/sexp-lang` for this
+repository, and `namespace-project` lines for a workspace that does not hold the vocabulary.
+Planning measures the selected toolchain closures; only building executes a launcher.
 
 ## Build and test
 

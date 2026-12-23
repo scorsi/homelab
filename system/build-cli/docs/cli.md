@@ -38,6 +38,7 @@ hlab-build store-create --store DIR --layout-version VERSION --algorithm ALGORIT
   create, lock or clean it. That path is part of every action's key.
 - `--declarations`: a [declaration bundle](../../build-engine/docs/formats.md#declaration-bundle) used instead of
   discovering and evaluating `build.sexp` files (core-only runs). Inputs still come from the workspace.
+  Such a run reads no build file, neither the language library nor a namespace project.
 - A CLI `LABEL` is `PROJECT:TARGET`. Export and visibility rules concern dependency references,
   not explicit CLI requests. The build covers the requested
   targets and, transitively, the targets they link.
@@ -53,17 +54,49 @@ hlab-build store-create --store DIR --layout-version VERSION --algorithm ALGORIT
 A text file of lines `KEYWORD SP ARGUMENTS LF`, in any order, with no comment or blank line.
 
 ```
-build-engine-config 2
+build-engine-config 3
 eval-time-limit-ms MILLISECONDS
 eval-memory-limit-bytes BYTES
+eval-depth-limit DEPTH
+language-library PATH
+namespace-project ABSOLUTE_PATH
 toolchain-root NAME ABSOLUTE_PATH
 environment NAME VALUE
 ```
 
-- `build-engine-config 2` appears exactly once. Unknown keywords, malformed numbers and duplicate
-  limits, toolchain names or environment names are `config` errors.
-- Each limit may appear at most once. A missing limit is not a configuration error: evaluation
-  cannot start, and the command fails with `evaluation-limit-missing` before evaluating any file.
+- `build-engine-config 3` appears exactly once. Unknown keywords, malformed numbers and duplicate
+  limits, toolchain names or environment names are `config` errors. Every `config` error of a
+  line is `FILE: malformed or duplicate line N`. Any other version is a malformed line: a
+  version 2 file is refused.
+- Each limit may appear at most once. `eval-time-limit-ms` and `eval-memory-limit-bytes` bound
+  the time and the retained memory of an evaluation. `eval-depth-limit` is the nesting depth that
+  an evaluation may reach, a decimal number from `1` to `10000`: the bound is the depth up to
+  which the language guarantees that the host does not fail.
+- A missing limit is not a configuration error. The three limits are required by every command
+  that evaluates or reads a first form: `evaluate`, `summarize`, `plan` and `build` without
+  `--declarations`, and `affected`. One that is missing fails the command before any file is
+  read: `error evaluation-limit-missing configuration requires every evaluation limit`. `build`
+  and `plan` also read the [catalog](../../build-engine/docs/build-files.md#toolchain-catalog)
+  under the three limits when a covered target uses a toolchain, with `--declarations` too: one
+  that is missing then fails the command before the catalog is read. A command that neither
+  evaluates nor reads the catalog needs none.
+- `language-library PATH` appears exactly once; `PATH` is the rest of the line. It names the
+  project that holds the language's standard library, `foundation/sexp-lang` in this repository.
+  A relative `PATH` is a package path, resolved in each workspace that the command evaluates; an
+  absolute one names a directory outside them. Its absence is the `config` error
+  `FILE: missing language-library`, for every command that reads the configuration. A `PATH`
+  that is neither absolute nor a path is a malformed line.
+- `namespace-project ABSOLUTE_PATH` may appear any number of times; the path is the rest of the
+  line. It names a project outside the workspace whose modules build files may require, for a
+  workspace that does not hold the build vocabulary. The same path twice is a duplicate line; a
+  relative path is a malformed line.
+- The engine checks what the two kinds of lines name when it builds the
+  [index](../../build-engine/docs/build-files.md#projects-and-the-index), not when it reads the
+  configuration. A package of the workspace named by an absolute path is a project found twice,
+  `duplicate project …`, and its build file is read once; any other directory inside the
+  workspace is refused: `PATH: external project inside the workspace`.
+- No line selects a language version, a vocabulary or a rule: the binary registers its rules,
+  and the vocabulary is read from the projects that hold it.
 - `toolchain-root`: `NAME` as fixed by the backend and declared in `WORKSPACE/toolchains.sexp`. The
   absolute root is the rest of the line and may contain spaces. A bootstrap run is itself the
   toolchain root. `build` and `plan` need a root for each toolchain used by the requested targets
@@ -85,7 +118,10 @@ are not.
 
 1. Establish watch coverage over workspace directories, excluding `.git` entries. Without
    `--declarations`, directories named `build.sexp` are not watched: their parents are covered,
-   and discovery will reject them. Then discover and evaluate packages, resolve inputs and build
+   and discovery will reject them. Then discover and evaluate packages, covering what the
+   evaluation reads outside the workspace
+   ([watch coverage](../../build-engine/docs/build-files.md#provenance-watch-coverage-and-effects)),
+   resolve inputs and build
    the graph. If any covered target uses a toolchain, read the root catalog with watch coverage, then
    establish and keep coverage over
    the selected glue and pin files, then measure the toolchain identities. Watch their containing
@@ -155,7 +191,9 @@ may leave an incomplete directory; `build` will not complete it.
 
 ## Other commands
 
-- `evaluate` writes the workspace's declaration bundle to `--emit` (a new file). It checks
+- `evaluate` writes the workspace's declaration bundle to `--emit` (a new file). It
+  [evaluates](../../build-engine/docs/build-files.md#from-a-workspace-to-declarations) every
+  build file of the workspace and checks
   the declarations' name index, exports and layout; it does not resolve dependency edges or inputs.
 - `summarize` writes the [graph summary](../../build-engine/docs/formats.md#graph-summary) of the
   workspace to `--emit`, a new file outside the workspace.
@@ -187,24 +225,29 @@ may leave an incomplete directory; `build` will not complete it.
   contents) differ, or that links an affected target in either workspace. `--product PRODUCT`
   filters the resulting report to targets of that product in either snapshot, including removed
   targets. The product must be declared in at least one snapshot. The command still compares
-  both full graphs and uses neither the store nor the index.
+  both full graphs and uses neither the store nor the index. It evaluates both workspaces under
+  the configuration, the base then the head, each with the language library and the modules of
+  its own tree.
 
 ## Errors and exit status
 
 Errors are written to standard error as `error CODE TEXT`. Exit status `0` is success, `1` a
 command failure, `2` a `usage` or `config` error.
 
-For a located evaluation error the exact format is `error evaluation-CODE PATH:LINE:COLUMN:
-message`, on one line. The line and byte column are 1-based; LF starts a new line. If a
-file-wide error has no position (for example `time-limit` or `memory-limit`), the format is
-`error evaluation-CODE PATH: message`. A missing configuration limit has no build file or
-position: `error evaluation-limit-missing configuration requires both evaluation limits`.
+The evaluation codes and their texts are those of the
+[build file reference](../../build-engine/docs/build-files.md#diagnostics). The first line of a
+located one is `error evaluation-CODE PATH:LINE:COLUMN: message`, and `error evaluation-CODE
+PATH: message` without a position (a limit exceeded, for example); lines indented by two spaces
+follow it and give the chain through calls, expansions and requires. `PATH` is absolute and may
+name a module. Lines and columns are 1-based; a column counts Unicode scalar values, as the
+language counts them. A missing configuration limit has no build file or position:
+`error evaluation-limit-missing configuration requires every evaluation limit`.
 
 | Code | When |
 |---|---|
 | `usage`, `config` | Command line or configuration. |
 | `evaluation-limit-missing` | A limit is missing from the configuration. |
-| `evaluation-time-limit`, `evaluation-memory-limit`, `evaluation-syntax`, `evaluation-prohibited`, `evaluation-invalid`, `evaluation-runtime` | The evaluation [codes](../../build-engine/docs/build-files.md#diagnostics); the text names the build file. |
+| `evaluation-time-limit`, `evaluation-memory-limit`, `evaluation-depth-limit`, `evaluation-syntax`, `evaluation-analysis`, `evaluation-load`, `evaluation-invalid`, `evaluation-runtime` | The evaluation [codes](../../build-engine/docs/build-files.md#diagnostics); the text names the build file or a module. |
 | `graph` | Package, input or graph resolution. |
 | `discovery` | An oversized or malformed discovery report, or dependencies the rule cannot resolve from it. |
 | `execution` | A command failed, scratch could not be safely prepared, a declared output is missing, or a store operation failed for a reason other than object corruption (including failure to open an invalid store instance). |
@@ -222,81 +265,16 @@ position: `error evaluation-limit-missing configuration requires both evaluation
 - `index-kill=STEP:N`: at publication `N`, immediately after `STEP` (`written`, `synced` or
   `renamed`), terminate the process with `SIGKILL`.
 
-## Build files in the common language
+## Specified ahead of the binary
 
-This section specifies what the command line gains and changes when the engine evaluates build
-files in the [common language](../../build-engine/docs/build-files.md). The sections above
-describe the binary as it is; where this section differs from them, it replaces them from the
-revision in which the engine stops reading version 3.
-
-| Part | In the binary |
-|---|---|
-| configuration version 3, evaluation diagnostics | from the revision that stops reading version 3 |
-| `affected` on summaries, `describe` | after that revision |
+This section specifies two parts of the command line that the binary does not have yet: it
+refuses the command and the options as `usage` errors. Everything above describes the binary as
+it is.
 
 ```
 hlab-build affected  --base-summary FILE --head-summary FILE [--product PRODUCT]
 hlab-build describe  --config FILE --workspace DIR
 ```
-
-### Configuration version 3
-
-```
-build-engine-config 3
-eval-time-limit-ms MILLISECONDS
-eval-memory-limit-bytes BYTES
-eval-depth-limit DEPTH
-language-library PATH
-namespace-project ABSOLUTE_PATH
-toolchain-root NAME ABSOLUTE_PATH
-environment NAME VALUE
-```
-
-The line format, `toolchain-root` and `environment` are those of version 2. Every `config` error
-of a line is `FILE: malformed or duplicate line N`, as today.
-
-- `build-engine-config 3` appears exactly once. `build-engine-config 2` is a malformed line: a
-  version 2 file is refused.
-- `eval-depth-limit`: the nesting depth that an evaluation may reach, a decimal number from `1`
-  to `10000`, at most once. The bound is the depth up to which the language guarantees that the
-  host does not fail.
-- The three limits are required by every command that evaluates or reads a first form:
-  `evaluate`, `summarize`, `plan` and `build` without `--declarations`, `affected` on workspaces
-  and `describe`. One that is missing fails the command before any file is read:
-  `error evaluation-limit-missing configuration requires every evaluation limit`. `build` and
-  `plan` also read the [catalog](../../build-engine/docs/build-files.md#toolchain-catalog)
-  under the three limits when a covered target uses a toolchain, with `--declarations` too: one
-  that is missing then fails the command before the catalog is read. A command that neither
-  evaluates nor reads the catalog needs none.
-- `language-library PATH` appears exactly once; `PATH` is the rest of the line. A relative `PATH`
-  is a package path, resolved in each workspace that the command evaluates; an absolute one
-  names a directory outside them. Its absence is the `config` error
-  `FILE: missing language-library`, for every command that reads the configuration. A `PATH`
-  that is neither absolute nor a path is a malformed line.
-- `namespace-project ABSOLUTE_PATH` may appear any number of times; the path is the rest of the
-  line. The same path twice is a duplicate line; a relative path is a malformed line.
-- The engine checks what the two kinds of lines name when it builds the
-  [index](../../build-engine/docs/build-files.md#projects-and-the-index), not when it reads the
-  configuration. A package of the workspace named by an absolute path is a project found twice,
-  `duplicate project …`, and its build file is read once; any other directory inside the
-  workspace is refused: `PATH: external project inside the workspace`.
-- No line selects a language version, a vocabulary or a rule: the binary registers its rules,
-  and the vocabulary is read from the projects that hold it.
-
-### Evaluation diagnostics
-
-The evaluation codes and their texts are those of the
-[build file reference](../../build-engine/docs/build-files.md#diagnostics). The first line keeps
-the form `error evaluation-CODE PATH:LINE:COLUMN: message` or `error evaluation-CODE PATH:
-message`; lines indented by two spaces follow it and give the chain through calls, expansions
-and requires. `PATH` is absolute and may name a module. A column counts Unicode scalar values, as
-the language counts them, where version 3 counted bytes.
-
-| Code | Change |
-|---|---|
-| `evaluation-analysis`, `evaluation-load`, `evaluation-depth-limit` | new |
-| `evaluation-prohibited` | removed |
-| `evaluation-syntax`, `evaluation-invalid`, `evaluation-runtime`, `evaluation-time-limit`, `evaluation-memory-limit`, `evaluation-limit-missing` | kept |
 
 ### `affected` on summaries
 
@@ -372,6 +350,8 @@ strings or keyword names are valid:
   names the module file instead of a build file, and nothing is printed.
 - `describe` evaluates no build file beyond the first forms of the index, reads no catalog and
   uses no store.
+- `describe` requires the three evaluation limits of the [configuration](#configuration), as
+  every command that reads a first form does.
 - The output is checked against the
   [tables of the reference](../../build-engine/docs/build-files.md#rules-and-fields): every rule
   and field of one is in the other.

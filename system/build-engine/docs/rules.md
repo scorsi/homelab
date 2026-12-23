@@ -99,7 +99,7 @@ supplied by the target, its declared standard library or an explicit link, and d
 cycles (the error shows a cycle). Module inventories come from the selected
 [toolchain catalog](formats.md#toolchain-catalog), not a directory scan. The base `stdlib`
 is always available. A report that names `Unix` or `UnixLabels` without
-`#:stdlib-libraries '("unix")` fails during plan expansion, before the compiler builds units.
+`:stdlib-libraries ["unix"]` fails during plan expansion, before the compiler builds units.
 The backend adds `-I +unix` for those imports when `unix` is enabled. Linked module names
 come from the dependencies' typed artifact roles.
 
@@ -152,7 +152,7 @@ their paired objects in module directories. It passes the CMXs in the local impl
 dependency order, including for opaque units: opacity does not remove initialisation dependencies.
 The installed OCaml archiver shim sends native archiving to the pinned `zig ar`. The library
 exports a `.cmxa` (`Specific ("ocaml", "cmxa")`) and its sibling `.a` (`Specific ("ocaml", "archive")`)
-under the declared `#:archive` stem and role, in addition to its units. Both are artifacts;
+under the declared `:archive` stem and role, in addition to its units. Both are artifacts;
 the `.a` is not a standalone C ABI archive.
 
 An `ocaml-binary` or `ocaml-test` has a separate native link action. It mounts both files
@@ -167,21 +167,21 @@ compiler and linker, including libraries needed at initialisation by a linked ar
 
 `ocamlopt` passes the final native link to the pinned Zig driver. These executables use
 the toolchain's pinned loader and shared libraries. The action uses `-ccopt -s` to strip the
-ELF, avoiding incidental startup assembly names in the output. With `#:distribution 'none`,
+ELF, avoiding incidental startup assembly names in the output. With `:distribution :none`,
 the binary's only export is this executable, bound to the toolchain runtime's absolute paths.
 An OCaml test caches the linked executable and runs it in a separate action with its declared
-runtime files. In `#:executable 'internal` mode, only stdout and stderr are exported.
-`#:executable 'restorable` also exports the same linked executable as `test`, so a black-box
+runtime files. In `:executable :internal` mode, only stdout and stderr are exported.
+`:executable :restorable` also exports the same linked executable as `test`, so a black-box
 check can use it without rebuilding it. A failed run leaves the successful link reusable.
 
-For an `ocaml-test`, every name in `#:wrap-symbols` becomes one `-ccopt -Wl,--wrap=NAME`
+For an `ocaml-test`, every name in `:wrap-symbols` becomes one `-ccopt -Wl,--wrap=NAME`
 pair in declared order. This redirects references to `NAME` to a test-provided `__wrap_NAME`,
 which can call `__real_NAME`. Only C identifiers are accepted; the field cannot supply other
 linker switches or shell text. It applies to the test link, not to any linked library or binary.
 
-With `#:distribution 'relocatable`, the pinned OCaml launcher handles `--hlab-link-distribution`
+With `:distribution :relocatable`, the pinned OCaml launcher handles `--hlab-link-distribution`
 in the same link action. The backend adds `-ccopt -Wl,--no-dynamic-linker`; the Zig driver omits
-its usual absolute interpreter and search path. With `NAME` set by `#:output`, the action exports
+its usual absolute interpreter and search path. With `NAME` set by `:output`, the action exports
 five sibling regular files:
 
 | Output | Executable | Contents |
@@ -205,10 +205,10 @@ Rust binaries and the bootstrap seed are unchanged.
 
 ## OCaml C stubs
 
-An `ocaml-library` or `ocaml-test` selects its own `#:c-stubs`. The pinned `ocaml` launcher
+An `ocaml-library` or `ocaml-test` selects its own `:c-stubs`. The pinned `ocaml` launcher
 implements `--hlab-cc` with `zig cc` and the C headers in its own distribution. There is no
 runtime or planning probe for the OCaml include directory. Each stub compile action selects
-just one C source and the C header artifacts supplied by the target's `#:links`, passing
+just one C source and the C header artifacts supplied by the target's `:links`, passing
 their mount directories as `-I` arguments. It does not look in a provider's source directory.
 
 Stub objects are internal to their target. A library's archive action appends them to its

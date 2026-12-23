@@ -32,7 +32,7 @@ scalar   := tag:u8 | text:str
 | Scalar tag | Text represents |
 |---|---|
 | `1` | A string, including a literal source path or a dependency label. |
-| `2` | A symbol, such as a `files` artifact kind. |
+| `2` | An atom, written as a keyword in a build file, such as a `files` artifact kind. |
 | `3` | A glob pattern; valid only as an item of a sources list. |
 
 Targets are sorted by name; exports are sorted by their `target`. Each export names a target
@@ -43,8 +43,9 @@ whether each list is a set or a sequence. The same schema validates build-file d
 decoded fields. Set items must be strictly sorted by tag, then text. Sequences preserve declared
 order, and their schema specifies whether repetitions are allowed. Lists are not nested.
 For Rust, flags and links are sequences without repetitions; features, cfgs, and source paths
-and globs form sets. Link labels are encoded as written (`:gen` and `p:gen` are distinct strings;
-the core resolves both).
+and globs form sets. A link is encoded as its label: `:gen` for a target of the build file
+referenced by value, and a label string as written (`:gen` and `p:gen` are distinct strings; the
+core resolves both).
 
 ## Declaration bundle
 
@@ -57,7 +58,7 @@ package  := path:str | set_length:u32 | v4 declaration set bytes
 ```
 
 `path` is workspace-relative and must not have a `.git` component. The core applies the same
-`<layer>/<project>` layout checks to paths from bundles as to discovered manifests.
+`<layer>/<project>` layout checks to paths from bundles as to discovered build files.
 
 ## Toolchain catalog
 
@@ -289,6 +290,9 @@ another one, every label of both `projects` lists is affected, and the reason is
 
 [`tests/vectors/`](../tests/vectors/) holds a workspace, a fixture catalog and glue files,
 and `expected.tsv`: fixture variant, target label, action ID, action bytes in hex, and key.
+The workspace holds neither the language library nor the build vocabulary:
+[`setup.sh`](../tests/vectors/setup.sh) names those of the checkout that holds the vectors in the
+configuration it writes, as `language-library` and `namespace-project` lines.
 [`encode.pl`](../tests/vectors/encode.pl), independent of the build engine, packs the fields
 directly and sends the bytes to the store's `cas-test-tool hash-blob` for BLAKE3:
 

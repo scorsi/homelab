@@ -135,7 +135,7 @@ LAUNCHER --edition=EDITION --crate-name=CRATE CRATE-TYPE --target=PLATFORM -Copt
   Rust rlib, direct or inherited, in bytewise directory order. A directly linked rlib can
   also be needed transitively. All these files are already recorded in the closed action.
 - For each consumed C ABI static archive, `LINKED` holds `-Clink-arg=PATH` in declared
-  `#:links` order, not producer-label or mount-path order. The core appends inherited
+  `:links` order, not producer-label or mount-path order. The core appends inherited
   artifacts after direct ones in [first-appearance order](rules.md); Rust libraries
   only forward rlibs. The encoder sorts the mount records separately, never the arguments.
   Artifact kinds, not file suffixes, select the argument forms.
@@ -145,7 +145,7 @@ LAUNCHER --edition=EDITION --crate-name=CRATE CRATE-TYPE --target=PLATFORM -Copt
 `test-compile` produces an executable artifact named `test`. A separate action, `test-run`,
 mounts that reference at `test` and runs it with `argv[0]` set to `../test` and `--test-threads=1`
 for stable report order. It uses the same working directory, standard input and environment,
-but only its `#:run-srcs` are mounted under `work`. The run captures its streams to
+but only its `:run-srcs` are mounted under `work`. The run captures its streams to
 `out/stdout` and `out/stderr`, the only exported test artifacts. It does not invoke rustc.
 If the run fails, the validated compile entry remains reusable; recompilation to the same
 executable reference does not invalidate a successful run.
