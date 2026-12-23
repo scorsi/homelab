@@ -201,7 +201,7 @@ tests from the specification, before it saw the implementation.
 
 ## Divergences
 
-The frozen text above is unchanged. `PACKAGE-ADR-0001` (`adr` `b35ea40`) is proposed, not accepted.
+The frozen text above is unchanged. `PACKAGE-ADR-0001` (`adr` `676dba8`) is proposed, not accepted.
 
 - **Packages and profiles are not targets**: owner's decision, 2026-12-23: packaging is declared
   apart from building. A project that has something to install holds a `package.sexp` beside its
@@ -218,6 +218,14 @@ The frozen text above is unchanged. `PACKAGE-ADR-0001` (`adr` `b35ea40`) is prop
   build engine, which resolves the referenced labels and builds what is missing. Criteria 1, 2
   and 4, step 4 and the demonstration read `hlab-package candidate`. Rejected: the engine
   evaluating package files, which makes `hlab-build` and the seed carry packaging.
+- **No profile in the package vocabulary**: owner's decision, 2026-12-23: `defprofile` does not
+  belong to the package manager, and a package names the packages it requires in `defpackage`.
+  What a host or an image receives will be declared by what composes it. Consequence, not yet
+  reviewed by the owner: `hlab-package candidate` takes the packages, the platform and the
+  capabilities as explicit arguments, none implied; "profile" in the scope, the contracts and
+  criteria 1 and 4 reads as that request, and the candidate node carries it. M0009's "profile
+  refused in M0006" reads as the same request repeated. Rejected: profiles kept in test fixtures
+  only, a vocabulary with no owner in the repository.
 - **No package backend registered by the engine**: follows from the three decisions above; not
   yet reviewed by the owner. The seed does not list package modules (section Bootstrap), and
   criterion 10 reads: the replay passes at a revision that holds the package files and builds
