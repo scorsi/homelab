@@ -2,13 +2,17 @@
 
 Resolves build graphs, plans and executes actions, and reuses validated results.
 
-The engine defines the rule and artifact contracts, consumes declarations from
-[build-lang](../build-lang/README.md) and stores content in the
-[content-addressed store](../../foundation/content-addressed-store/README.md).
+The engine defines the rule and artifact contracts, evaluates build files written in the
+[common language](../../foundation/sexp-lang/README.md) through its build host and stores
+content in the [content-addressed store](../../foundation/content-addressed-store/README.md).
 [build-cli](../build-cli/README.md) assembles the engine and backends into the `hlab-build` executable.
-The engine resolves [v3 build declarations](../build-lang/docs/language.md), checks exports on
+The engine resolves the declarations of the [build files](docs/build-files.md), checks exports on
 resolved edges and takes the action platform from the rule's toolchain catalog entry.
+[`modules/`](modules/) holds the engine's part of the build vocabulary, the namespaces
+`build.core` and `build.files`.
 
+- [`docs/build-files.md`](docs/build-files.md): build files, the build host, the build vocabulary
+  and how the engine resolves declarations.
 - [`docs/rules.md`](docs/rules.md): the contract between rule backends and the engine.
 - [`docs/formats.md`](docs/formats.md): declarations, actions, action keys, the action index and graph summaries.
 - [`docs/execution.md`](docs/execution.md): how an action runs.
@@ -32,8 +36,8 @@ Set `engine` to that path and `run` to its run directory (`RUN`). Keep the distr
 in place: the executable uses absolute paths to its pinned loader and shared libraries
 in `RUN/build-engine/lib`.
 
-The [build product verifier](../build-cli/README.md#verification) runs the boundary and
-[interpreter](../build-lang/README.md) targets. `build-engine:boundary` links the concrete
+The [build product verifier](../build-cli/README.md#verification) runs the boundary target and
+prints its log. `build-engine:boundary` links the concrete
 backends and C ownership wrappers, then runs with a local compiler double and a fixture
 discovery report. That cached action needs no undeclared compiler. The verifier restores
 the very same executable and replays it with the real pinned Rust compiler and fresh

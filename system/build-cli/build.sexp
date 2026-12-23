@@ -9,7 +9,7 @@
      :distribution :relocatable
      :srcs [(glob "src/*.ml") (glob "src/*.mli")]
      :flags []
-     :links ["sexp-lang:library" "build-lang:library" "build-engine:library"
+     :links ["sexp-lang:library" "build-engine:library"
              "build-rules-rust:library" "build-rules-ocaml:library" "build-rules-c:library"
              "content-addressed-store:archive"]
      :stdlib-libraries ["unix"]

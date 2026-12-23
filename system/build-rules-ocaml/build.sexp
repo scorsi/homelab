@@ -11,4 +11,4 @@
      :c-stubs []
      :c-flags []
      :flags []
-     :links ["build-lang:library" "build-engine:library"]}))
+     :links ["build-engine:library"]}))

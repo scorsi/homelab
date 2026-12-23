@@ -6,8 +6,9 @@ HOMELAB-ADR-0010, SEXP-LANG-ADR-0001 and SEXP-LANG-ADR-0002. The language itself
 the [language reference](../../../foundation/sexp-lang/docs/language.md); what that reference
 fixes is linked, not repeated.
 
-It replaces the [version 3 reference](../../build-lang/docs/language.md) when the engine stops
-reading version 3. Until then it specifies the host that is built beside version 3.
+It is the only language of build files: the engine no longer reads version 3, whose reference
+and interpreter are removed. [Converting from version 3](#converting-from-version-3) keeps the
+correspondence between the two.
 
 Message texts, error categories and locations are the contract. In them, upper-case words stand
 for the offending text, name or path; values are printed with the
@@ -34,16 +35,18 @@ absolute path of the file ([source names](#evaluation)).
 3. **Collection**: the engine reads the definitions of `build` and
    [collects](#collection) the targets that `deftarget` declared.
 4. The result of one file is its project: name, product, targets and exports, which encodes as a
-   [declaration set](formats.md#declaration-set). The normalization and the bytes are those of
-   version 3: targets sorted by name, exports by target, fields by name, sets sorted.
+   [declaration set](formats.md#declaration-set), normalized: targets sorted by name, exports by
+   target, fields by name, sets sorted.
+5. The engine [resolves](#resolution-by-the-core) the declarations against the workspace,
+   outside the evaluation.
 
 The first refusal, error or limit ends the command: no bundle, summary, plan or action is
 produced. A failed evaluation contributes no declaration.
 
 ## Build file
 
-A package is a directory that holds a regular file named exactly `build.sexp`, discovered as in
-version 3. The file is a module of the language named `build`:
+A package is a directory that holds a regular file named exactly `build.sexp`
+([packages](#resolution-by-the-core)). The file is a module of the language named `build`:
 
 ```
 (ns build DOCSTRING? {:project "NAME" :product "NAME"} (:require SPEC*)*)
@@ -437,28 +440,98 @@ Rules select the toolchain: `rust-*` uses `rust`, `ocaml-*` uses `ocaml`, `c-tes
 | `:edition` | String: `"2015"`, `"2018"`, `"2021"` or `"2024"`. |
 | `:optimize` | String: `"0"`, `"1"`, `"2"`, `"3"`, `"s"` or `"z"`. |
 | `:crate` | String: the crate name, `[a-z_][a-z0-9_]{0,63}`. |
-| `:flags` | Sequence of strings without repetition. Rust: `"-Cdebuginfo=0"`, `"-Cdebuginfo=1"`, `"-Cdebuginfo=2"`, `"-Cpanic=abort"`, `"-Cpanic=unwind"`, `"-Cdebug-assertions=on"`, `"-Cdebug-assertions=off"`, `"-Coverflow-checks=on"`, `"-Coverflow-checks=off"`, `"-Crelocation-model=pic"`, `"-Ccodegen-units=1"`. OCaml: `"-g"`, `"-opaque"`, `"-no-keep-locs"`. C: `"-O0"`, `"-O2"`, `"-g0"`, `"-fPIC"`, `"-Wall"`, `"-Wextra"`, `"-Werror"`. |
+| `:flags` | Sequence of strings without repetition. Rust: `"-Cdebuginfo=0"`, `"-Cdebuginfo=1"`, `"-Cdebuginfo=2"`, `"-Cpanic=abort"`, `"-Cpanic=unwind"`, `"-Cdebug-assertions=on"`, `"-Cdebug-assertions=off"`, `"-Coverflow-checks=on"`, `"-Coverflow-checks=off"`, `"-Crelocation-model=pic"`, `"-Ccodegen-units=1"`. OCaml: `"-g"`, `"-opaque"`, `"-no-keep-locs"`; these compilation flags do not affect syntactic discovery. With an empty list, OCaml uses native cross-module optimisation; `"-opaque"` prevents consumers from using this target's CMXs for optimisation. C: `"-O0"`, `"-O2"`, `"-g0"`, `"-fPIC"`, `"-Wall"`, `"-Wextra"`, `"-Werror"`. |
 | `:features` | Set of strings: feature names, `[A-Za-z0-9_][A-Za-z0-9_.+-]{0,63}`. |
 | `:cfgs` | Set of strings `NAME` or `NAME="VALUE"`. Names match `[A-Za-z_][A-Za-z0-9_]{0,63}`; `_` and `feature` are reserved. Values are literal UTF-8 without NUL, CR, LF and double quote. |
 | `:root` | String: the path of the crate root, which resolution requires among the sources. |
-| `:srcs` | Rust and OCaml: set of paths and glob values. `files` and `c-test`: set of paths. |
-| `:run-srcs` | Set of paths and glob values selected for the test run. |
-| `:archive` | String: the leaf name shared by the `.cmxa` and `.a` outputs. |
-| `:c-stubs` | Set of paths and glob values selecting `.c` sources. |
+| `:srcs` | Rust and OCaml: set of paths and glob values, the compile-time sources. OCaml requires `.ml` and `.mli` paths and at least one `.ml`; a paired implementation and interface share one stem, directory included. The basename begins with an ASCII letter and contains only letters, digits, `_` or `'`; directories may also use `.` and `-`. `files` and `c-test`: non-empty set of paths with distinct basenames; C sources end in `.c`. |
+| `:run-srcs` | Set of paths and glob values selected for the test run, apart from `:srcs`: an input that both actions read is in both sets. |
+| `:archive` | String: the leaf name shared by the `.cmxa` and `.a` outputs before their extensions. |
+| `:c-stubs` | Set of paths and glob values selecting `.c` sources with distinct basenames. |
 | `:c-flags` | Sequence of strings without repetition: the C flags of `c-test`'s `:flags`. |
-| `:stdlib-libraries` | Sequence of strings without repetition: currently only `"unix"`. |
+| `:stdlib-libraries` | Sequence of strings without repetition: the additional libraries of the pinned toolchain, currently only `"unix"`. `stdlib` is always available. The [toolchain catalog](formats.md#toolchain-catalog) declares the module names of both. An executable declares every toolchain library that its final link needs. |
 | `:c-link-flags` | Sequence of strings without repetition: `"-lunwind"`, `"-lutil"`, `"-lrt"`, `"-pthread"`, `"-lm"`, `"-ldl"`. |
 | `:wrap-symbols` | Sequence of strings without repetition: C function names, `[A-Za-z_][A-Za-z0-9_]{0,254}`. |
-| `:executable` | Keyword: `:internal` or `:restorable`. |
-| `:distribution` | Keyword: `:none` or `:relocatable`. |
+| `:executable` | Keyword: `:internal` for an executable used only by the test run, or `:restorable` to export it for black-box use after the test passes. |
+| `:distribution` | Keyword: `:none` for a single executable bound to the toolchain runtime, or `:relocatable` for an executable launcher and sibling runtime files. |
 | `:links` | Sequence without repetition of the targets whose outputs this target consumes: target values and label strings. The order is the native link order. |
 | `:output` | String: the executable's file name, a single path component. |
 
-The schemas are those that the rule backends register; `hlab-build describe` prints them from the
-binary. What each rule does with its fields, what it may link and how the engine resolves
-inputs, edges and visibility are unchanged from version 3
-([resolution by the core](../../build-lang/docs/language.md#resolution-by-the-core),
-[rule backends](rules.md)).
+- The schemas are those that the rule backends register; `hlab-build describe` prints them from
+  the binary. What each rule does with its fields is the contract of the
+  [rule backends](rules.md); what it may link is [resolved by the core](#resolution-by-the-core).
+- The selected entry's `target` in the [toolchain catalog](formats.md#toolchain-catalog) supplies
+  the action platform.
+- A set of features or cfgs is passed only to the target that declares it. It neither selects
+  dependencies nor runs probes or build scripts.
+- `files` exports each selected file under its basename as a non-executable artifact of the
+  declared kind and role. It has no dependencies, actions, toolchain or platform. A consumer that
+  accepts the artifact kind uses its resolved dependency mount, not the provider's source
+  directory.
+
+## Resolution by the core
+
+The engine resolves the declarations against the workspace, outside the evaluation. It resolves
+alike the declarations that it evaluated and those of a
+[declaration bundle](formats.md#declaration-bundle).
+
+- **Packages**: a package is a directory containing a regular file named exactly `build.sexp`.
+  Discovery excludes entries named `.git` and does not follow symbolic links. An entry named
+  `build.sexp` that is a symbolic link, directory or any other non-regular file is a `graph`
+  error naming the path. Other names, including case variants, are ordinary entries and do not
+  mark packages. A project name declared twice is an error. A `modules/` directory is discovered
+  as any other: a `build.sexp` under it marks a package, which the layout then refuses.
+- **Layout** (HOMELAB-ADR-0004): every project lives at `<layer>/<project>`, with exactly those
+  two path components and the directory name equal to the declared name. In ascending order, the
+  layers are `foundation`, `system`, `infrastructure` and `applications`. There is no workspace
+  mode that relaxes the layout. All members of a product must share a layer, and no dependency
+  may point to a higher layer. No layer exceptions are currently implemented.
+- **Identity** (HOMELAB-ADR-0003): the engine indexes projects, products, targets and exports
+  from the declarations in each snapshot, not from a central registry. Project names, not
+  directory paths, identify both ends of a resolved edge. A move between layers that leaves the
+  layout, product membership and dependency rules valid does not require changing any labels.
+  This does not permit a project directory to be renamed independently of its logical name.
+- **Labels**: a dependency is the label `:TARGET`, which a [target value](#target-values) of the
+  build file encodes, or `PROJECT:TARGET`, a label string. A reference within the project names
+  a target directly, whether or not it is exported. A reference to another project requires an
+  export visible to the consumer. If different spellings resolve to one target, the first
+  occurrence determines its place in the resolved list.
+- **Visibility**: an unexported target is private to its project. A `:product` export can be
+  consumed by projects in its product; a `:public` export is also visible outside the product,
+  subject to layer rules: `^{:export :public}` on `archive` in `content-addressed-store` allows
+  a consumer in the same or a higher layer to link `"content-addressed-store:archive"`. The
+  engine checks the original producer of each artifact forwarded by a backend against the
+  receiving target's project; forwarding cannot widen visibility. A forwarded artifact is an
+  implicit dependency, not a new source label or a direct link.
+- **Inputs**: each literal path must name a regular file of the package. Each glob is matched
+  against the package's regular files. Matching nothing is allowed. A symbolic link or special
+  file selected by a path or pattern is an error. Package boundaries are never crossed; the
+  project layout also rejects nested project declarations.
+- **Graph**: dependency cycles, unknown projects or targets, duplicate project names, and
+  references that violate layer or visibility rules are `graph` errors. A Rust target's `:root`
+  must be a resolved compile input. A package-relative input whose first component is `_outputs`
+  is an error (reserved for consumed outputs). What a target may link depends on its rule;
+  anything else is an error:
+
+  | Rule | May link |
+  |---|---|
+  | `rust-library` | `rust-library` |
+  | `rust-staticlib` | `rust-library` |
+  | `rust-binary`, `rust-test` | `rust-library`, `rust-staticlib` |
+  | `c-test` | `files` exporting `c-header`, `rust-staticlib` |
+  | `ocaml-library` | `ocaml-library`, `files` exporting `c-header` for its stubs |
+  | `ocaml-binary` | `ocaml-library`, `rust-staticlib` |
+  | `ocaml-test` | `ocaml-library`, `rust-staticlib`, `files` exporting `c-header` for its stubs |
+
+  A Rust library carries its Rust library dependencies transitively. Only a direct link makes a
+  crate name available as an extern, using the producer's `:crate` name without renaming.
+  Reaching one output through multiple edges is allowed, but different outputs with the same
+  linked crate name are a graph error, before any action runs. OCaml links supply compiled
+  modules by artifact role; they do not supply undeclared source paths to discovery. List the
+  OCaml archives needed by a binary or test in initialisation order in `:links`, even when they
+  are also dependencies of a linked library. Interface forwarding does not position native
+  archives on the link line. See
+  [OCaml discovery and compilation](rules.md#ocaml-discovery-and-compilation).
 
 ## Resolver
 
@@ -577,9 +650,8 @@ diagnostic on standard error ([CLI errors](../../build-cli/docs/cli.md#errors-an
   `\n`, in the first line as in a line of the chain.
 - `LOCATION` is where the refusal or the error is, which may be in a module. A refusal or an
   error without location is written `BUILD-FILE: MESSAGE`.
-- The version 3 code `evaluation-prohibited` no longer exists: a name outside the language is an
-  analysis refusal. `evaluation-analysis`, `evaluation-load` and `evaluation-depth-limit` are
-  new.
+- A name outside the language is an analysis refusal: the code `evaluation-prohibited` of
+  version 3 no longer exists.
 - The engine asks for no cancellation, so no evaluation ends cancelled or on a grace period.
 - A defect of a native is a defect of the engine, not a diagnostic of the build file.
 
@@ -666,8 +738,8 @@ identities](formats.md#toolchain-identity) are unchanged.
   - a first form that is not `(toolchain-catalog 2)`, or no form:
     `expected (toolchain-catalog 2) as the first form`, located at the first form, or at line 1,
     column 1 of an empty file;
-  - the refusals of the catalog's own forms, with their version 3 texts, located at the
-    offending form, or at the enclosing list when the form is a string or a number.
+  - the refusals of the catalog's own forms, whose texts did not change with the reader, located
+    at the offending form, or at the enclosing list when the form is a string or a number.
 - A build file cannot require the catalog: no namespace name maps to a file at the workspace
   root.
 

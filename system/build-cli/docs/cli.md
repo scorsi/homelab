@@ -204,7 +204,7 @@ position: `error evaluation-limit-missing configuration requires both evaluation
 |---|---|
 | `usage`, `config` | Command line or configuration. |
 | `evaluation-limit-missing` | A limit is missing from the configuration. |
-| `evaluation-time-limit`, `evaluation-memory-limit`, `evaluation-syntax`, `evaluation-prohibited`, `evaluation-invalid`, `evaluation-runtime` | The evaluation [codes](../../build-lang/docs/language.md#evaluation); the text names the build file. |
+| `evaluation-time-limit`, `evaluation-memory-limit`, `evaluation-syntax`, `evaluation-prohibited`, `evaluation-invalid`, `evaluation-runtime` | The evaluation [codes](../../build-engine/docs/build-files.md#diagnostics); the text names the build file. |
 | `graph` | Package, input or graph resolution. |
 | `discovery` | An oversized or malformed discovery report, or dependencies the rule cannot resolve from it. |
 | `execution` | A command failed, scratch could not be safely prepared, a declared output is missing, or a store operation failed for a reason other than object corruption (including failure to open an invalid store instance). |

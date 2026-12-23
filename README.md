@@ -30,7 +30,6 @@ layer. Anything a project installs on a host starts with `hlab-` (HOMELAB-ADR-00
 | `foundation/` | [`sexp-lang`](./foundation/sexp-lang/README.md) | The common language's reader, values and exact numbers, as an OCaml library with no host. |
 | `system/` | [`build-cli`](./system/build-cli/README.md) | Assembles the build product components into the `hlab-build` command. |
 | `system/` | [`build-engine`](./system/build-engine/README.md) | Defines rules and artifacts, resolves the graph, and plans, executes, validates and reuses actions. |
-| `system/` | [`build-lang`](./system/build-lang/README.md) | Reads and evaluates build declarations with explicit quotas and located diagnostics. |
 | `system/` | [`build-rules-c`](./system/build-rules-c/README.md) | Translates C ABI test declarations into artifact specifications and action recipes. |
 | `system/` | [`build-rules-ocaml`](./system/build-rules-ocaml/README.md) | Translates OCaml declarations, including their C stubs, into artifact specifications and action recipes. |
 | `system/` | [`build-rules-rust`](./system/build-rules-rust/README.md) | Translates Rust build declarations into artifact specifications and action recipes. |

@@ -36,7 +36,7 @@ out=$work/out
 store_tool=$out/content-addressed-store/test-tool/cas-test-tool
 rebuilt_engine=$out/build-cli/hlab-build/hlab-build
 printf 'Rebuilt engine: %s\nStore test tool: %s\n' "$rebuilt_engine" "$store_tool"
-cat "$out/build-lang/interpreter/stdout" "$out/build-engine/boundary/stdout"
+cat "$out/build-engine/boundary/stdout"
 if (cd "$work" && "$out/build-engine/host/test" --repository "$repo") \
     > "$work/host-repository.log" 2>&1; then
     printf 'PASS host repository inputs: snapshots match the live checkout\n'

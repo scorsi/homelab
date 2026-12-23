@@ -13,7 +13,7 @@
      :stdlib-libraries ["unix"]
      :srcs [(glob "src/*.ml") (glob "src/*.mli")]
      :flags []
-     :links ["sexp-lang:library" "build-lang:library" "content-addressed-store:header"]}))
+     :links ["sexp-lang:library" "content-addressed-store:header"]}))
 
 (deftarget boundary
   (ocaml-test
@@ -22,7 +22,7 @@
      :c-stubs ["tests/ownership.c"]
      :c-flags c-flags
      :flags []
-     :links ["sexp-lang:library" "build-lang:library" library "build-rules-rust:library"
+     :links ["sexp-lang:library" library "build-rules-rust:library"
              "build-rules-ocaml:library" "build-rules-c:library" "content-addressed-store:header"
              "content-addressed-store:archive"]
      :stdlib-libraries ["unix"]
@@ -43,7 +43,7 @@
      :c-stubs []
      :c-flags []
      :flags []
-     :links ["sexp-lang:library" "build-lang:library" library "build-rules-rust:library"
+     :links ["sexp-lang:library" library "build-rules-rust:library"
              "build-rules-ocaml:library" "build-rules-c:library" "content-addressed-store:archive"]
      :stdlib-libraries ["unix"]
      :c-link-flags ["-lunwind" "-lutil" "-lrt" "-pthread" "-lm" "-ldl"]
@@ -57,7 +57,7 @@
      :c-stubs []
      :c-flags []
      :flags []
-     :links ["sexp-lang:library" "build-lang:library" library "build-rules-rust:library"
+     :links ["sexp-lang:library" library "build-rules-rust:library"
              "build-rules-ocaml:library" "build-rules-c:library" "content-addressed-store:archive"]
      :stdlib-libraries ["unix"]
      :c-link-flags ["-lunwind" "-lutil" "-lrt" "-pthread" "-lm" "-ldl"]
@@ -71,7 +71,7 @@
      :c-stubs []
      :c-flags []
      :flags []
-     :links ["sexp-lang:library" "build-lang:library" library "build-rules-rust:library"
+     :links ["sexp-lang:library" library "build-rules-rust:library"
              "build-rules-ocaml:library" "build-rules-c:library" "content-addressed-store:archive"]
      :stdlib-libraries ["unix"]
      :c-link-flags ["-lunwind" "-lutil" "-lrt" "-pthread" "-lm" "-ldl"]

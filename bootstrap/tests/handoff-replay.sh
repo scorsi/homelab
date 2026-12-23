@@ -312,8 +312,8 @@ build-engine:host ml-0
 build-engine:host run
 build-engine:library archive
 build-engine:library discover
-build-engine:library ml-26
-build-engine:library mli-27
+build-engine:library ml-28
+build-engine:library mli-29
 build-engine:native link
 build-engine:native ml-0
 build-engine:native run
@@ -394,7 +394,7 @@ for stage in test-source manifest-comment interface header-comment header-semant
             changed=foundation/content-addressed-store/tests/unit.rs
             sed -i 's/let expected = hash(\&data);/let expected = std::hint::black_box(hash(\&data));/' "$ws/$changed";;
         manifest-comment)
-            changed=system/build-lang/build.sexp
+            changed=system/build-rules-c/build.sexp
             printf '\n; Handoff replay: no declaration changes.\n' >> "$ws/$changed";;
         interface)
             # Expose an already implemented value, so only the MLI is edited.
