@@ -2,8 +2,16 @@
   {:project "content-addressed-store" :product "content-addressed-store"}
   (:require [build.core :refer [deftarget glob]]
             [build.files :refer [files]]
-            [build.rust :refer [rust-library rust-staticlib rust-binary rust-test]]
-            [build.c :refer [c-test]]))
+            [build.rust :refer [rust-library rust-staticlib rust-binary rust-test
+                                optimized-fields test-fields archive-link-flags]]
+            [build.c :refer [c-test strict-flags]]))
+
+(def crate
+  {:crate "content_addressed_store"
+   :root "src/lib.rs"
+   :links []})
+
+(def rust-srcs [(glob "src/*.rs")])
 
 (deftarget ^{:export :public} header
   (files
@@ -13,58 +21,37 @@
 
 (deftarget lib
   (rust-library
-    {:edition "2024"
-     :features []
-     :cfgs []
-     :optimize "2"
-     :crate "content_addressed_store"
-     :flags ["-Cpanic=unwind"]
-     :root "src/lib.rs"
-     :srcs [(glob "src/*.rs")]
-     :links []}))
+    (merge optimized-fields crate
+      {:flags ["-Cpanic=unwind"]
+       :srcs rust-srcs})))
 
 (deftarget ^{:export :public} archive
   (rust-staticlib
-    {:edition "2024"
-     :features []
-     :cfgs []
-     :optimize "2"
-     :crate "content_addressed_store"
-     :flags ["-Cpanic=unwind" "-Crelocation-model=pic"]
-     :root "src/lib.rs"
-     :srcs [(glob "src/*.rs")]
-     :links []}))
+    (merge optimized-fields crate
+      {:flags ["-Cpanic=unwind" "-Crelocation-model=pic"]
+       :srcs rust-srcs})))
 
 (deftarget ^{:export :public} test-tool
   (rust-binary
-    {:edition "2024"
-     :features []
-     :cfgs []
-     :optimize "2"
-     :crate "cas_test_tool"
-     :flags ["-Cpanic=abort"]
-     :root "tests/tool.rs"
-     :srcs ["tests/tool.rs"]
-     :links [lib]
-     :output "cas-test-tool"}))
+    (merge optimized-fields
+      {:crate "cas_test_tool"
+       :flags ["-Cpanic=abort"]
+       :root "tests/tool.rs"
+       :srcs ["tests/tool.rs"]
+       :links [lib]
+       :output "cas-test-tool"})))
 
 (deftarget test
   (rust-test
-    {:edition "2024"
-     :features []
-     :cfgs []
-     :optimize "0"
-     :crate "content_addressed_store"
-     :flags []
-     :root "src/lib.rs"
-     :srcs [(glob "src/*.rs") "tests/unit.rs" "tests/canonical.rs" "tests/import.rs"
-            "tests/canonical.tsv" "tests/blake3-official.tsv"]
-     :run-srcs []
-     :links []}))
+    (merge test-fields crate
+      {:srcs (concat rust-srcs
+                     ["tests/unit.rs" "tests/canonical.rs" "tests/import.rs"
+                      "tests/canonical.tsv" "tests/blake3-official.tsv"])
+       :run-srcs []})))
 
 (deftarget caller
   (c-test
     {:srcs ["tests/caller.c"]
-     :flags ["-O2" "-Wall" "-Wextra" "-Werror"]
+     :flags strict-flags
      :links [header archive]
-     :c-link-flags ["-lunwind" "-lutil" "-lrt" "-pthread" "-lm" "-ldl"]}))
+     :c-link-flags archive-link-flags}))
