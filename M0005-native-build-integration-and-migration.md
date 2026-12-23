@@ -240,6 +240,65 @@ yet, so no criterion is complete. `e7c8dad..d97e827` is 58 commits, each attribu
 - Measured, by the host's author, not rerun: about 5.5 ms of CPU for one build file, of which
   about 4.2 ms is the evaluation of `sexp-lang.core`; 43 ms for the 8 build files.
 
+### Steps 3 and 4 — the switch and its comparisons, at `main` `8cfa893`
+
+Partial evidence. `d97e827` is the last revision that reads version 3 build files; `d97e827..8cfa893`
+is 28 commits, each attributed; `48b0356` is the commit that could not be split.
+
+- Reference, recorded with the restored engine 1 of `d97e827`, the configuration `C` its handoff
+  replay wrote and the scratch path `X`: `evaluate` gives a bundle of 11,250 bytes, SHA-256
+  `4ce0b369152b12914bbc796039c239dfd550c16738b96a7433f0cee808878340`; `summarize` gives 38,358
+  bytes, SHA-256 `d15585802fef34618e5ac19ee3056739df58713a023844b11b33e3f055bc450d`, the same on
+  two runs; a cold build executes 127 actions; the probe of step 1, rebuilt for `d97e827`, wrote
+  the bytes of the 127 actions and the decoder recomputed their keys. Keys depend on the paths in
+  `C`: every keyed command below uses `C`, or `C3`, the same lines as configuration version 3
+  with `eval-depth-limit 10000` and `language-library foundation/sexp-lang`.
+- Code that exists (`8cfa893`): every command evaluates build files through the host
+  (`system/build-engine/src/workspace.ml`, `discovery.ml`, `plan.ml`); configuration version 3
+  (`config.ml`); the catalog read through the data profile (`toolchain_catalog.ml`); the 7 build
+  files of the repository converted one for one; `system/build-lang` deleted, `Declaration` and
+  `Lexical` moved into the engine; the second measurement of evaluated files, catalog and
+  declaration bundle when an action is validated (`build_command.ml`).
+- Criterion 1, ran by the orchestrator: from the clean checkout at `8cfa893`,
+  `bootstrap/tests/handoff-replay.sh WORK` exited 0 with 18 `PASS` lines; engines 1 and 2
+  executed 114 actions each with no hit; restored files agree byte for byte; the warm build hit
+  every action; the build suite (1,550 checks of the command line among them, per its author's
+  run of `verify.sh`), the store suite and the five edits passed.
+- Criterion 2, ran by the orchestrator and again by an agent: on the pure-conversion workspace
+  (the tree of `d97e827` with its 8 build files converted one for one), the restored engine 1 of
+  the switch evaluates a bundle byte-identical to the reference's.
+- Criterion 3, ran by an agent with `8cfa893` as the new revision (files and commands under the
+  agent's record, not in the repository):
+  - the engine of `d97e827`, given the new bundle (`--declarations`; 10,439 bytes, SHA-256
+    `9b9c135726615650b93847b2461f8a78e7f6040fe4d1fb53b3dcc371ad528251`) and the new workspace,
+    emits with `plan` the same reports and the same action files as the new engine: 25 `action`
+    and 89 `pending` lines with every assumption the command accepts. `plan` keys 25 of the 114
+    actions; for the other 89, `build --declarations` with the engine of `d97e827`, warm on a copy
+    of the new engine's store and index, hit all 114 actions under the same keys, and its probe
+    wrote the same action bytes;
+  - between the reference and the new revision, paired by the source file an action compiles:
+    43 actions equal, 70 changed, 14 only in the reference (the deleted `build-lang`), 1 only in
+    the new revision (`workspace.ml`). The independent decoder, `compare
+    --require-input-change`, exited 0: each of the 70 has a changed input or consumed output. In
+    5 of them, all in `build-engine:library`, no common file differs and files are only removed:
+    their sources reached `Lexical` alone, which moved into the engine, so the interfaces of the
+    linked targets are no longer mounted;
+  - the 7 keys of `content-addressed-store` are unchanged.
+- Criterion 12, first clause, data only (`affected` on summaries does not exist yet): on the
+  pure-conversion workspace the summary differs from the reference's in one target entry,
+  `build-engine:host`, by the digest of its input `build.sexp`. See Divergences.
+- Criteria 8, 9, 11 and 13 have black-box cases in the group `common-language` of
+  `system/build-cli/tests/acceptance/run.sh`, written from the specification by a model that did
+  not write the engine; they pass in the replay above. Criterion 10 was observed by the switch's
+  author and by the reviewer under `strace` (7 build files, 6 modules, no child process); it has
+  no recorded run by the orchestrator yet.
+- Review: one cross-review of the switch by a model that wrote neither code nor tests
+  reproduced seven defects, three of which let a stale action be published (an external project
+  appearing after the watch was set; a write through a shared mapping to a build file, a module
+  or the catalog; a declaration bundle changing during the build, older than the switch). All
+  are fixed (`434ddb2..c97bf5f`, `8cfa893`) with regression cases (`d812800..dd3116c`). The exact
+  timing of the first one has no automatic case. The fixes were not reviewed again.
+
 ## Divergences
 
 - **Criteria 2 and 12 against the switch**: the switch deletes `system/build-lang` and replaces
@@ -273,12 +332,23 @@ yet, so no criterion is complete. `e7c8dad..d97e827` is 58 commits, each attribu
   expansion in a namespace that the expanding module does not require; or have the host
   recognize the `deftarget` form before evaluation, which breaks macros that expand to it.
   Kept as specified, by the agent; not yet reviewed by the owner.
+- **Criterion 12, "lists no target"**: at `d97e827` the test target `build-engine:host` declared
+  its own `build.sexp` as a run source. Converting that file changes the bytes of an input of
+  that target, so the comparison of the reference with the pure-conversion workspace lists
+  `build-engine:host`, and only it; its declaration is unchanged. The last version 3 revision
+  was already on `main` when this was seen. Alternatives: record the reference from a version 3
+  revision made for the purpose, in which the target does not select its build file; or accept
+  one listed target with this explanation. The second is applied, by the agent; not yet reviewed
+  by the owner.
+
 
 ## Known limitations
 
 - The link flags a Rust static archive requires stay a named convention value; carrying them on the
   artifact is an engine change for later.
 - A change to the language converts all build files in the same change.
+- `plan --declarations` does not notice a bundle that changes while it plans; `build` measures
+  the bundle again only when it validates an action.
 - A directory of `modules/` replaced by a symbolic link between its check and the opening of the
   file below it is followed: the refusal of links holds for a tree that does not change during
   the command.
