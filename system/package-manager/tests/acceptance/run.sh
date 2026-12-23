@@ -684,6 +684,40 @@ printf 'requires\tbuild-engine:alpha-runtime\t%s\nrequires\tbuild-engine:zeta-ru
 diff -u "$t/ref-order.references.expected" "$t/ref-order.references" || die 'published package references do not follow the required labels'
 pass 'the published package references follow the bytewise order of required labels'
 
+# Standard output fails after the candidate is in the store: a status and a
+# diagnostic, and the candidate stays.
+for output in full-device closed-pipe; do
+    set -- env -i "$package" candidate --config "$t/package-config" --workspace "$ws" \
+        --revision "$output" --platform "$platform" --hlab-build /unused-engine \
+        --build-config "$t/build-config" --store "$store" --index "$index" --scratch "$scratch" \
+        --trace "$t/traces/$output" --work "$t/private" build-engine:ref-order
+    object_list "$store" > "$t/$output.objects.before"
+    case "$output" in
+        full-device)
+            message='No space left on device'
+            record "$output" sh -c 'exec "$@" > /dev/full' sh "$@";;
+        closed-pipe)
+            message='Broken pipe'
+            record "$output" perl -e '
+                pipe(my $reader, my $writer) or die $!;
+                close $reader or die $!;
+                open STDOUT, ">&", $writer or die $!;
+                close $writer or die $!;
+                exec @ARGV or die $!;
+            ' "$@";;
+    esac
+    object_list "$store" > "$t/$output.objects.after"
+    status "$output" 1
+    exact_error "$output" "error system $message"
+    no_work
+    ! cmp -s "$t/$output.objects.before" "$t/$output.objects.after" || die "$output: nothing was published"
+    record_candidate "$output-again" "$@"
+    status "$output-again" 0
+    test -n "$(candidate_ref "$output-again")"
+    diff -u "$t/$output.objects.after" "$t/$output-again.objects.after"
+    pass "candidate reports a $output on standard output and leaves the candidate in the store"
+done
+
 # Test through an explicit package.* function whose result is observable in
 # the normalized declaration, without assuming the implementation of flat.
 vocabulary=$ws/system/package-manager/modules
