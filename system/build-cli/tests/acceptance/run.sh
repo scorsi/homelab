@@ -2839,10 +2839,59 @@ EOF
     check 'build reports the same error and chain' same "$c/expected.err" "$c/library-build.err"
 }
 
+case_common_catalog() {
+    start common-catalog producer
+    catalog=$c/ws/toolchains.sexp
+    engine plain plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --emit-actions "$c/plain.actions" chain:other
+    check 'plain catalog: planning succeeds' status plain 0
+    {
+        printf '; catalog comments do not contribute to the toolchain identity\n'
+        printf '#_ (ignored symbol)\n'
+        fixture_catalog
+        printf '; after the catalog forms\n'
+    } > "$catalog"
+    engine commented plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --emit-actions "$c/commented.actions" chain:other
+    check 'catalog with comments and symbols: planning succeeds' status commented 0
+    check 'comments leave the action key unchanged' same "$c/plain.out" "$c/commented.out"
+    check 'comments leave the action bytes unchanged' same \
+        "$c/plain.actions/chain/other/compile.action" "$c/commented.actions/chain/other/compile.action"
+
+    for problem in quote wrong-header unclosed; do
+        fixture_catalog > "$catalog"
+        case "$problem" in
+            quote)
+                printf "'(toolchain rust)\n" >> "$catalog"
+                expected='5:1: not a data value: quote' ;;
+            wrong-header)
+                sed -i '1s/catalog 2/catalog 3/' "$catalog"
+                expected='1:1: expected (toolchain-catalog 2) as the first form' ;;
+            unclosed)
+                printf '(toolchain rust\n' >> "$catalog"
+                expected='5:1: unexpected end of input: unclosed ( opened here' ;;
+        esac
+        refused_build "$problem" chain:other
+        check "$problem: located catalog diagnostic" diagnostic "$problem" "error toolchain $catalog:$expected"
+    done
+
+    fixture_catalog > "$catalog"
+    client=$c/ws/system/client
+    mkdir -p "$client"
+    cat > "$client/build.sexp" <<'EOF'
+(ns build {:project "client" :product "client"}
+  (:require [client.toolchains]))
+EOF
+    refused_build catalog-require chain:other
+    check 'no namespace resolves to the workspace catalog' diagnostic catalog-require \
+        "error evaluation-load $client/build.sexp:2:13: namespace client.toolchains cannot be found: no project of product client has modules/toolchains.sexp"
+}
+
 case_common_language() {
     case_common_config
     case_common_imports
     case_common_library_error
+    case_common_catalog
 }
 
 all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains summarize common-language'
