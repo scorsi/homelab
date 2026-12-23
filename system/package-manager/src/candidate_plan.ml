@@ -14,8 +14,7 @@ type project = { product : string; layer : string; where : string; has_package_f
 type resolved = { label : string; declaration : D.t }
 type 'e graph_failure = Refused of string | Evaluation of 'e
 
-let layers = ["foundation"; "system"; "infrastructure"; "applications"]
-let rank layer = match List.find_index (String.equal layer) layers with
+let rank layer = match D.layer_rank layer with
   | Some rank -> rank
   | None -> invalid_arg ("Candidate_plan: not a layer: " ^ layer)
 

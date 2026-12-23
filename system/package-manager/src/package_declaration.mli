@@ -38,6 +38,10 @@ val built_command_name : string -> bool
 (** The prefix [hlab-] of the commands of built packages. *)
 val command_prefix : string
 
+(** The rank of a layer, from [foundation], the lowest, to [applications]; none for another
+    text. *)
+val layer_rank : string -> int option
+
 (** {1 Declarations} *)
 
 type visibility = Product | Public

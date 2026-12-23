@@ -48,6 +48,9 @@ let built_command_name text =
   name text && String.starts_with ~prefix:command_prefix text &&
   String.length text > String.length command_prefix
 
+let layers = ["foundation"; "system"; "infrastructure"; "applications"]
+let layer_rank layer = List.find_index (String.equal layer) layers
+
 (* Declarations *)
 
 type visibility = Product | Public
