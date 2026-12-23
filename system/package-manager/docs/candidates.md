@@ -12,7 +12,8 @@ no build label and reads no source file.
 
 ## Sequence
 
-1. Read the command line and the [configuration](cli.md#configuration).
+1. Read the command line and the [configuration](cli.md#configuration), and check
+   [where `--work` lies](cli.md#the-paths-of-candidate).
 2. Build the [index of projects](package-files.md#projects-and-the-index).
 3. Resolve [the package graph](#the-package-graph) from the named labels: each package file
    that it reaches is [evaluated](package-files.md#evaluation) when it is first needed.
@@ -22,7 +23,7 @@ no build label and reads no source file.
 6. [Write](#writing) the trees, the package nodes and the candidate node into the store.
 7. Print the `package` lines and the `candidate` line ([standard output](cli.md#candidate)).
 
-The first refusal ends the command with exit status 1. **`hlab-package` writes nothing into the
+The first refusal ends the command with exit status 1, or 2 for step 1. **`hlab-package` writes nothing into the
 store before step 6**: a candidate that is refused leaves no tree and no node. What the engine
 built and indexed in step 4 stays: those are build results, valid on their own, and no part of
 a candidate.
@@ -99,8 +100,11 @@ HLAB-BUILD artifacts --config BUILD-CONFIG --workspace WORKSPACE --store STORE -
   the candidate name, each once, in bytewise order.
 - `REPORT` is `PRIVATE/PROJECT.report`, in the private directory under `--work`. That directory
   is created before the first run, also when no project is run, and removed when the command
-  ends. A failure to create it, or to remove it after a success, is a
-  [`system`](cli.md#errors-and-exit-status) failure; after another failure, that one is reported.
+  ends. A failure to create it is a [`system`](cli.md#errors-and-exit-status) failure, `PATH: ` and
+  the system's message. A failure to remove it is `error system cannot remove PATH: ` and a
+  [reason](installation.md#failure): alone when everything else succeeded, in which case the
+  candidate is in the store but no line of standard output says so, and after the other failure
+  otherwise.
 - The program is started by its path, which is also its first argument, with an **empty
   environment**: nothing of the environment of `hlab-package` reaches the engine. Its standard
   input is `/dev/null`; it inherits standard output and standard error.

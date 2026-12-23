@@ -34,15 +34,29 @@ it into the store.
 | `--index DIR` | The action index of the build engine. |
 | `--scratch DIR` | The scratch directory of the build engine. |
 | `--trace FILE` | The execution trace that the build engine appends to. |
-| `--work DIR` | An existing directory in which `hlab-package` creates one private directory for its temporary files, the artifact reports, and removes it before it exits. |
+| `--work DIR` | An existing directory, [outside](#the-paths-of-candidate) the workspace, the store, the index and the scratch directory, in which `hlab-package` creates one private directory for its temporary files, the artifact reports, and removes it before it exits. |
 
 - `--revision`, `--platform` and the labels are checked when the command line is read: a
   malformed one is a `usage` error.
-- `--store`, `--index`, `--scratch` and `--trace` are given to `hlab-build` unchanged. The
-  constraints on them (outside the workspace, a dedicated scratch) are the build engine's, and
-  it reports them.
 - The private directory is `WORK/hlab-package.XXXXXX`, created with mode `0700`. It is removed
-  whether the command succeeds or fails. A command that is killed leaves it.
+  whether the command succeeds or fails, as the
+  [staging directories of an installation](installation.md#failure) are: only what the command
+  created is removed, and what cannot be removed is reported. A command that is killed leaves it.
+
+### The paths of `candidate`
+
+- `--work` may be neither the directory of `--workspace`, `--store`, `--index` or `--scratch` nor
+  a directory inside it. The reports would otherwise be written among the sources, the objects of
+  the store, the entries of the index or the files of an action. It may hold any of them: the
+  command writes nothing in `WORK` but its private directory.
+- This is checked first, before the index of projects is built and before anything is written or
+  run, in the order of the options above, on paths whose symbolic links are followed. The refusal
+  is a `usage` error, exit status 2: `--work WORK is inside --OPTION DIR`, both as given. A path
+  that cannot be resolved, one that does not exist yet included, is not compared: `WORK` cannot
+  lie in it, or what uses it reports it.
+- `--store`, `--index`, `--scratch` and `--trace` are given to `hlab-build` unchanged. The
+  constraints between them (outside the workspace, a dedicated scratch) are the build engine's,
+  and [it reports them](../../build-cli/docs/cli.md) when it is run.
 
 Standard output, in this order:
 
@@ -68,7 +82,7 @@ candidate REF
 |---|---|
 | `--store DIR` | An existing store instance that holds the closure of the candidate. Nothing is written to it. |
 | `--candidate REF` | The reference of the candidate node. |
-| `--root DIR` | The root to create. It must not exist; its parent directory must. |
+| `--root DIR` | The root to create. It must not exist; its parent directory must, and is [outside the store](installation.md#the-destination). |
 
 `install` reads no configuration, no workspace and no package file, evaluates nothing and starts
 no process.
@@ -82,6 +96,15 @@ installed REF
 
 One `package` line for each package of the root, in bytewise order of labels, then the
 reference of the candidate.
+
+## Standard output
+
+The lines above are written at the end, once the candidate is in the store or the root is
+published. When they cannot all be written, on a full device or because the reader of a pipe has
+closed it, the command fails with exit status 1 and `error system ` followed by the system's
+message, `No space left on device` or `Broken pipe`. It is not ended by the signal `SIGPIPE`. What
+the command made stays: the candidate in the store, or the complete root. A diagnostic that
+cannot be written to standard error is lost, and changes no exit status.
 
 ## Configuration
 
@@ -144,7 +167,7 @@ failure, `2` a `usage` or `config` error.
 | `store` | A store operation failed for another reason than corruption: an absent object, an instance that cannot be opened, a filesystem failure. |
 | `store-corrupt` | The store detected corruption. |
 | `install` | The destination or the staging of an [installation](installation.md) failed. |
-| `system` | A failure of the system that no other code covers: the private directory of `candidate` cannot be created or removed, or standard output cannot be written. The text is `PATH: ` and the system's message, or the message alone. |
+| `system` | A failure of the system that no other code covers: the private directory of `candidate` cannot be created or removed, or standard output cannot be written. The text is `PATH: ` and the system's message, `cannot remove PATH: ` and a reason, or the message alone. |
 
 The texts of the `usage` errors:
 
@@ -161,6 +184,7 @@ The texts of the `usage` errors:
 | an argument of `candidate` that is not a label | `unexpected argument VALUE` |
 | any argument of `install` beyond its options | `unexpected argument VALUE` |
 | `candidate` without a label | `expected a package label` |
+| `--work` in a directory that [it must be outside of](#the-paths-of-candidate) | `--work WORK is inside --OPTION DIR` |
 
 Options are read left to right: the first fault in that order is reported, and a missing option
-is found once every argument is read.
+is found once every argument is read. The last case is found once the configuration is read.

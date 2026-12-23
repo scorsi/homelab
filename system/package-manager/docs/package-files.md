@@ -113,7 +113,8 @@ built by the same rules from the same files, with the differences that this sect
 
 - **Discovery**: a project directory of the workspace is a directory that holds a regular file
   named exactly `build.sexp`. Discovery excludes entries named `.git` and follows no symbolic
-  link. An entry named `build.sexp` that is not a regular file is refused.
+  link. An entry named `build.sexp` that is not a regular file is refused. A directory is read to
+  its end: an error of the system in between is a directory that cannot be read, not its end.
 - **First form**: the index reads the first form of each build file with the reader's code
   profile, one form only, and takes the keys `:project` and `:product` of its attribute map as
   they are read. It reads no other key and checks none: the build engine owns the form of a
