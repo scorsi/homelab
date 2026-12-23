@@ -3477,6 +3477,35 @@ case_reader_limits() {
     ' "$c/fault-2.trace"
 }
 
+describe_checker_mutations() {
+    for mutation in arity-list definition-order binary-field-type locations extra-rule extra-field edition missing-distribution; do
+        cp "$reference" "$c/$mutation.md"
+        cp "$c/local.out" "$c/$mutation.data"
+        case "$mutation" in
+            arity-list) sed -i '1s/:arities \[1\]/:arities (1)/' "$c/$mutation.data" ;;
+            definition-order)
+                perl -pi -e 'if (/:namespace "build.c"/) {
+                    s/(\{:arglists .*?\}) (\{:column .*?\})/$2 $1/ or die "missing build.c definitions";
+                }' "$c/$mutation.data" ;;
+            binary-field-type)
+                sed -i '/:rule "ocaml-binary"/s/:type :keyword/:type :string/' "$c/$mutation.data" ;;
+            locations) sed -i 's/:line [0-9][0-9]*/:line 999999/g' "$c/$mutation.data" ;;
+            extra-rule) sed -i '/^| `c-test` |/a| `c-library` | `:srcs` |' "$c/$mutation.md" ;;
+            extra-field) sed -i '/^| `ocaml-binary` |/s/ |$/ `:other1` |/' "$c/$mutation.md" ;;
+            edition) sed -i '/^| `:edition` |/s/"2024"/"2025"/' "$c/$mutation.md" ;;
+            missing-distribution) sed -i '/^| `:distribution` |/d' "$c/$mutation.md" ;;
+        esac
+        if same "$reference" "$c/$mutation.md" && same "$c/local.out" "$c/$mutation.data"; then
+            fail "$mutation: self-test must change the description or reference"
+        else
+            rc=0
+            perl "$here/check-description.pl" "$c/$mutation.md" "$c/$mutation.data" "$c/ws" \
+                > "$c/$mutation.check.out" 2> "$c/$mutation.check.err" || rc=$?
+            check "$mutation: checker rejects the mutation" test "$rc" -ne 0
+        fi
+    done
+}
+
 case_describe() {
     start_without_store describe store
     sed -i '/^toolchain-root /d' "$c/config"
@@ -3485,8 +3514,10 @@ case_describe() {
     printf ']\n' >> "$c/ws/system/build-cli/build.sexp"
     engine local describe --config "$c/config" --workspace "$c/ws"
     check 'describe does not evaluate build file bodies or read the catalog' status local 0
-    check 'canonical description matches the reference and the hand-written schemas' \
-        perl "$here/check-description.pl" "$repo/system/build-engine/docs/build-files.md" "$c/local.out"
+    reference=$repo/system/build-engine/docs/build-files.md
+    check 'canonical description matches the reference, source locations and all rule schemas' \
+        perl "$here/check-description.pl" "$reference" "$c/local.out" "$c/ws"
+    describe_checker_mutations
 
     cp -pR "$c/ws" "$c/relocated checkout"
     engine relocated describe --config "$c/config" --workspace "$c/relocated checkout"
