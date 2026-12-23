@@ -849,6 +849,58 @@ static void check_bad_node_syntax_and_sizes(hlab_cas_store *store, const char *s
     assert(!rename(saved, namespace));
 }
 
+static void check_unpublished(hlab_cas_store *store, const char *store_path, const wire_ref ref) {
+    uint8_t present = 23;
+    assert(hlab_cas_contains(store, ref, &present, NULL) == HLAB_CAS_OK);
+    char path[4096];
+    object_path(path, sizeof(path), store_path, ref);
+    struct stat st;
+    int status = lstat(path, &st);
+    if (present != 0 || status == 0) fprintf(stderr, "rejected publication left %s\n", path);
+    assert(present == 0);
+    assert(status == -1);
+    assert(errno == ENOENT);
+}
+
+static void check_rejected_publications(hlab_cas_store *healthy, hlab_cas_store *faulty,
+                                        const char *store_path, const char *work) {
+    hlab_cas_error *error = NULL;
+    char source[4096], path[4096], saved[4096], suffix[128];
+    join(source, sizeof(source), work, "vector-zero");
+    join(saved, sizeof(saved), work, "saved-child");
+    const char *names[] = {"regular", "executable", "directory"};
+    for (uint8_t type = HLAB_CAS_ENTRY_FILE; type <= HLAB_CAS_ENTRY_DIRECTORY; ++type) {
+        wire_ref child, rejected_tree, rejected_node, ref_out;
+        if (type == HLAB_CAS_ENTRY_DIRECTORY) {
+            assert(hlab_cas_put_tree(faulty, NULL, 0, child, NULL) == HLAB_CAS_OK);
+        } else {
+            assert(hlab_cas_put_file(faulty, B(source), child, NULL) == HLAB_CAS_OK);
+        }
+        hlab_cas_tree_entry edge = entry(names[type], type, child);
+        assert(hlab_cas_put_tree(healthy, &edge, 1, rejected_tree, NULL) == HLAB_CAS_OK);
+        assert(hlab_cas_put_node(healthy, child, 1, &type, 1, rejected_node, NULL) == HLAB_CAS_OK);
+        object_path(path, sizeof(path), store_path, child);
+        assert(!rename(path, saved));
+        memcpy(ref_out, ref_sentinel, sizeof(ref_out));
+
+        const int32_t codes[] = {HLAB_CAS_ERR_MISSING, HLAB_CAS_ERR_CORRUPT};
+        for (size_t i = 0; i < COUNT(codes); ++i) {
+            int32_t code = codes[i];
+            object_suffix(suffix, sizeof(suffix), code, child, "");
+            int32_t status = hlab_cas_put_tree(faulty, &edge, 1, ref_out, &error);
+            expect_case(status, code, &error, suffix, names[type], __LINE__);
+            assert(!memcmp(ref_out, ref_sentinel, sizeof(ref_out)));
+            check_unpublished(faulty, store_path, rejected_tree);
+            REF_ERROR(hlab_cas_put_node(faulty, child, 1, &type, 1, ref_out, &error), code, suffix);
+            check_unpublished(faulty, store_path, rejected_node);
+            if (code == HLAB_CAS_ERR_MISSING) {
+                assert(!rename(saved, path));
+                corrupt_object(path, '!');
+            }
+        }
+    }
+}
+
 int main(void) {
     assert(hlab_cas_abi_version() == HLAB_CAS_ABI_VERSION);
     check_buffer_hash();
@@ -956,12 +1008,14 @@ int main(void) {
     check_invalid_tree(store);
     check_invalid_node_and_closure(store);
     check_invalid_materialize(store, work);
-    hlab_cas_store_close(store);
+    hlab_cas_store *healthy = store;
     join(store_path, sizeof(store_path), cwd, "c-fault-store");
     assert(hlab_cas_store_create(B(store_path), 1, B("b3"), B("none"), NULL) == HLAB_CAS_OK);
     assert(hlab_cas_store_open(B(store_path), &store, NULL) == HLAB_CAS_OK);
     check_unreadable_objects(store, work, store_path);
     check_bad_node_syntax_and_sizes(store, store_path);
+    check_rejected_publications(healthy, store, store_path, work);
+    hlab_cas_store_close(healthy);
     hlab_cas_store_close(store);
     hlab_cas_store_close(NULL);
     hlab_cas_error_free(NULL);
