@@ -1,7 +1,0 @@
-(build-language 3)
-(project "consumer" #:product "consumer")
-(rust-binary "app"
-  #:edition "2024" #:optimize "0" #:crate "app"
-  #:flags '() #:features '() #:cfgs '()
-  #:root "main.rs" #:srcs '("main.rs") #:links '("peer:archive" "native:archive")
-  #:output "app")

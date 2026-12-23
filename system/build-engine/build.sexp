@@ -76,7 +76,4 @@
      :stdlib-libraries ["unix"]
      :c-link-flags ["-lunwind" "-lutil" "-lrt" "-pthread" "-lm" "-ldl"]
      :wrap-symbols []
-     :run-srcs ["build.sexp" "tests/fixtures/ocaml-discovery.sexp.in"
-                "tests/vectors/workspace/foundation/vectors/build.sexp.in"
-                (glob "modules/*.sexp") (glob "tests/converted/**")
-                (glob "tests/repository-inputs/**")]}))
+     :run-srcs [(glob "modules/*.sexp") (glob "tests/repository-inputs/**")]}))

@@ -1,16 +1,16 @@
-# Build host repository inputs
+# Build engine test inputs from other projects
 
-These are byte-for-byte copies of the version 3 build files, fixtures and common-language
-modules that `build-engine:host` reads from other packages. Test run sources are confined to
-the target's package, so the build action mounts these copies alongside the live
-`system/build-engine` inputs.
+These are byte-for-byte copies of the common-language modules that the tests of
+`system/build-engine` read from other projects: the language library of `foundation/sexp-lang`
+and the build vocabulary of the three `system/build-rules-*` projects. Test run sources are
+confined to the target's package, so the actions of `build-engine:host` and
+`build-engine:boundary` mount these copies alongside the live `system/build-engine` inputs and
+make external projects of them.
 
 `system/build-cli/tests/verify.sh` runs the restored `build-engine:host` executable with
-`--repository` on the checkout being verified. This runs the tests with the live inputs
-and fails if any copy differs from its original.
+`--repository` on the checkout being verified. This runs the tests with the live modules and
+fails if any copy differs from its original.
 
 To refresh a copy, take the file at the same path relative to the repository root and copy it
-here without editing its contents. A package's `build.sexp` is stored as `build.sexp.in` so
-discovery does not treat the copy as a package; fixtures already ending in `.in` keep their
-names. If a declaration changed, update the corresponding conversion under `tests/converted/`
-as well. Rebuild `build-engine:host` and run the live-checkout test again.
+here without editing its contents. Rebuild `build-engine:host` and run the live-checkout test
+again.

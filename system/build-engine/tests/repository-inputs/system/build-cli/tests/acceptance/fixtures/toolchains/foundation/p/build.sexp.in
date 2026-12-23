@@ -1,6 +1,0 @@
-(build-language 3)
-(project "p" #:product "p")
-(rust-binary "app" #:edition "2024" #:optimize "0" #:crate "app"
-  #:flags null #:features null #:cfgs null #:root "main.rs" #:srcs (list "main.rs") #:links null #:output "app")
-(c-test "control"
-  #:srcs '("tests/caller.c") #:flags '() #:links '() #:c-link-flags '())
