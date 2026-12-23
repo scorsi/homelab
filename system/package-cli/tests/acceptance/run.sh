@@ -449,6 +449,26 @@ for problem in version prefix beside collision; do
     exact_error "$problem" "$diagnostic"
     pass "$problem node refusal leaves neither root nor staging"
 done
+
+(
+    tag=tree-entry-bound
+    source=$t/$tag-store
+    create_store "$source"
+    printf 'shared file\n' > "$t/$tag-source"
+    blob=$("$cas" put-blob "$source" "$t/$tag-source")
+    perl "$here/make-invalid-candidate.pl" "$source" "$cas" "$blob" "$tag" > "$t/$tag.refs"
+    "$cas" verify "$source" check
+    new_ref=$(sed -n '1p' "$t/$tag.refs")
+    node=$(sed -n '2p' "$t/$tag.refs")
+    # Detect even transient staging when strace is disabled.
+    touch -t 200001010000 "$t/destination"
+    parent_mtime=$(stat -c '%y' "$t/destination")
+    install_fails preflight "$tag" "$source" "$new_ref"
+    exact_error "$tag" "error node $node: the tree holds more than 1048576 entries"
+    test "$(stat -c '%y' "$t/destination")" = "$parent_mtime" || die "$tag wrote in the destination parent"
+)
+pass 'over-limit shared package tree is refused before writing and leaves the store unchanged'
+
 record exists env -i "$package" install --store "$closure" --candidate "$ref" --root "$installed"
 status exists 1
 exact_error exists "error install $installed exists"
