@@ -6,12 +6,15 @@
     the command shares it: a module is looked for and read once. *)
 type t
 
-(** [create ~before_look index] opens nothing. [before_look] is called with the
+(** [create ~before_look ~after_read index] opens nothing. [after_read] is
+    called with the path of each module read and its bytes, which are the
+    bytes evaluated. [before_look] is called with the
     absolute path of each directory under a project and of each module file
     just before the engine looks at it, the outer directories first, so that a
     watch covers what the answer depends on. The path may not exist; nothing
     is then looked at below it. What it raises passes through. *)
-val create : before_look:(string -> unit) -> Build_index.t -> t
+val create :
+  before_look:(string -> unit) -> after_read:(string -> string -> unit) -> Build_index.t -> t
 
 (** Where a project would hold the file of a namespace. *)
 type candidate = {

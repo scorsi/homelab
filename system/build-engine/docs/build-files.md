@@ -730,6 +730,15 @@ error evaluation-runtime /w/system/build-rules-rust/modules/rust.sexp:14:5: firs
     it is not followed again.
   `evaluate`, `summarize` and `affected` establish no coverage: they describe the files as they
   read them.
+- **Second measurement**: a watch does not see a write through a shared mapping that exists
+  already. `build` therefore keeps the reference of the bytes that it read from each build file
+  and each module, the build files of the external projects included, and from the catalog, and
+  measures these files again each time it validates an action, as it measures the sources of
+  that action again ([build](../../build-cli/docs/cli.md#build)). A file that no longer has the
+  bytes read is `inputs-changed`, `PATH changed after it was read`, for the first such file in
+  the order of reading; the attempt is rejected and nothing is published. The files are
+  measured once for each validation, whatever the number of targets they declared. `plan`
+  publishes nothing and measures nothing again.
 - **Keys**: the bytes of a build file or module never enter an action key as what was
   evaluated. A build file or a module is an input of an action only when a target selects it as
   a source, as any other file of its package: its bytes are then hashed as a source is. Reuse

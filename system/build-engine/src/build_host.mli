@@ -90,8 +90,9 @@ type provenance = {
     paths. *)
 type declarations = (string * Declaration.project) list
 
-(** [evaluate ?before_external ~before_read ~before_look registry ~limits ~root ~packages
-    ~language_library ~namespace_projects] indexes the projects, then evaluates each build file of the workspace
+(** [evaluate ?before_external ?after_read ~before_read ~before_look registry ~limits ~root
+    ~packages ~language_library ~namespace_projects] indexes the projects, then evaluates each
+    build file of the workspace
     and collects its targets. The first refusal, error or limit ends everything: the result is
     then the diagnostic, and no declaration.
 
@@ -111,6 +112,10 @@ type declarations = (string * Declaration.project) list
       external project, as {!Build_index.create} resolved it, before anything of the project is
       looked at: its build file, its modules and its candidates are then looked for and read
       under that directory only.
+    - [after_read], which does nothing by default, is called with the path of each build file
+      and of each module read and the bytes read from it. A file is read once, and these are
+      the bytes evaluated: a caller that keeps their digest can tell later whether the file
+      still has them.
 
     Each build file has one evaluation: a budget of its own on the monotonic clock, the root
     namespace [hlab-build], the kernel and [build.native] as the only interfaces, and a load of
@@ -120,6 +125,7 @@ type declarations = (string * Declaration.project) list
     pass through as the exceptions they are. *)
 val evaluate :
   ?before_external:(string -> unit) ->
+  ?after_read:(string -> string -> unit) ->
   before_read:(string -> unit) ->
   before_look:(string -> unit) ->
   Declaration.registry ->

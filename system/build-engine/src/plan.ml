@@ -214,9 +214,10 @@ let write ?(reports = Map.empty) ?read_report:read ~check ~scratch_root cfg tool
 
 let with_inputs ?product registry backends (cfg : Config.config) root declarations labels use =
   Watch.with_coverage ~discover_manifests:(Option.is_none declarations) root (fun watch ->
+      let texts = Workspace.texts () in
       let graph, labels, nodes =
         try
-          let graph = Workspace.load_watched ~watch registry backends cfg root declarations in
+          let graph = Workspace.load_watched ~watch ~texts registry backends cfg root declarations in
           let labels = Graph.requested graph ~product labels in
           let nodes = Graph.covered graph labels in
           List.iter (fun node ->
@@ -236,10 +237,11 @@ let with_inputs ?product registry backends (cfg : Config.config) root declaratio
           let tools = match requests with
             | [] -> Map.empty
             | _ ->
-                let catalog = Toolchain.catalog ~watch:toolchain_watch ~limits:(Workspace.limits cfg) root in
+                let catalog = Toolchain.catalog ~watch:toolchain_watch ~limits:(Workspace.limits cfg)
+                    ~after_read:texts.record root in
                 Toolchain.measure ~watch:toolchain_watch ~workspace:root ~roots:cfg.toolchain_roots ~catalog requests in
           let check () = watch.check (); toolchain_watch.check () in
           check ();
-          try use ~check ~labels tools graph nodes with
+          try use ~check ~remeasure:texts.remeasure ~labels tools graph nodes with
           | Error (("inputs-changed" | "watch-coverage-lost"), _) as cause -> raise cause
           | cause -> check (); raise cause))

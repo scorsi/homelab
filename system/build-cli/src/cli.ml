@@ -41,7 +41,7 @@ let run_configured args get =
       Build_paths.must_be_new emit;
       Plan.with_inputs ?product:(Map.find_opt "product" args.options)
         registry backends cfg dir (Map.find_opt "declarations" args.options) args.labels
-        (fun ~check ~labels:_ tools graph nodes ->
+        (fun ~check ~remeasure:_ ~labels:_ tools graph nodes ->
           let write ?read_report emit =
             Plan.write ~reports:args.reports ?read_report ~check ~scratch_root cfg tools graph nodes args.assumptions emit in
           match Map.find_opt "store" args.options with

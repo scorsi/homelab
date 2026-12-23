@@ -33,5 +33,16 @@ let of_text s =
                Some (Buffer.contents b))
   | _ -> None
 
+let of_blake3 ~size digest =
+  if String.length digest <> 32 then None
+  else begin
+    let b = Buffer.create wire_size in
+    Buffer.add_char b blob_tag;
+    Buffer.add_int64_le b size;
+    Buffer.add_char b blake3_tag;
+    Buffer.add_string b digest;
+    Some (Buffer.contents b)
+  end
+
 let equal = String.equal
 let compare = String.compare

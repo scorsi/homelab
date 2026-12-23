@@ -250,7 +250,7 @@ let run_vector work vectors =
       match String.split_on_char '\t' row with
       | ["base"; target; "run"; hex; key] when target = label -> Some (unhex hex, key)
       | _ -> None) |> Option.get in
-  Plan.with_inputs rust_registry backends cfg workspace None [label] (fun ~check ~labels:_ tools _ nodes ->
+  Plan.with_inputs rust_registry backends cfg workspace None [label] (fun ~check ~remeasure:_ ~labels:_ tools _ nodes ->
       let node = List.find (fun (n : Graph.node) -> n.label = label) nodes in
       let recipe, inputs, mounts = Plan.prepare_with_tools tools node in
       let compile, run = match fst (static_recipe recipe) with [compile; run] -> compile, run | _ -> assert false in
@@ -549,7 +549,7 @@ let synthetic_plan work =
   new_file header "#define API 1\n";
   let cfg = test_catalog workspace work launcher "fake" in
   let plan assumptions dir =
-    Plan.with_inputs registry backends cfg workspace None ["copy:use"] (fun ~check ~labels:_ tools graph nodes ->
+    Plan.with_inputs registry backends cfg workspace None ["copy:use"] (fun ~check ~remeasure:_ ~labels:_ tools graph nodes ->
         assert (List.map (fun node -> node.Graph.label) nodes = ["copy:make"; "copy:use"]);
         Plan.write ~check ~scratch_root:(work / "copy-scratch") cfg tools graph nodes assumptions dir)
   in
@@ -573,7 +573,7 @@ let synthetic_plan work =
    | _ -> failwith "an assumed output did not match the backend's promise");
   assert (not (Sys.file_exists invalid));
   let plan_header assumptions dir =
-    Plan.with_inputs registry backends cfg workspace None ["copy:use-header"] (fun ~check ~labels:_ tools graph nodes ->
+    Plan.with_inputs registry backends cfg workspace None ["copy:use-header"] (fun ~check ~remeasure:_ ~labels:_ tools graph nodes ->
         let producer, consumer = match nodes with [p; c] -> p, c | _ -> assert false in
         let recipe, inputs, _ = Plan.prepare_with_tools tools producer in
         let actions, exports = static_recipe recipe in
@@ -679,7 +679,7 @@ esac
   Scratch.with_directory ~check_paths scratch_dir (fun scratch ->
       Store.with_store store_dir (fun store ->
           let run label =
-             Plan.with_inputs registry backends cfg workspace None [label] (fun ~check ~labels:_ tools _ nodes ->
+             Plan.with_inputs registry backends cfg workspace None [label] (fun ~check ~remeasure:_ ~labels:_ tools _ nodes ->
                  let node = List.hd nodes in
                  let recipe, inputs, mounts = Plan.prepare_with_tools tools node in
                  let stage = List.hd (fst (static_recipe recipe)) in
@@ -806,7 +806,7 @@ esac
     Build_paths.check_scratch "execution" scratch_dir ["store", store_dir; "workspace", workspace] trace in
   Scratch.with_directory ~check_paths scratch_dir (fun scratch ->
       Store.with_store store_dir (fun store ->
-          Plan.with_inputs registry backends cfg workspace None [label] (fun ~check ~labels:_ tools graph nodes ->
+          Plan.with_inputs registry backends cfg workspace None [label] (fun ~check ~remeasure ~labels:_ tools graph nodes ->
               let plan ?reports ?read_report dest =
                 Plan.write ?reports ?read_report ~check ~scratch_root:scratch_dir cfg tools graph nodes Map.empty dest in
               let pending = work / "discover-pending" in
@@ -822,7 +822,7 @@ esac
               let key id = Action.key (read (assumed / "discover/test" / (id ^ ".action"))) |> Action_key.hex in
               let index = Index.open_index (work / "discover-index") in
               let build () =
-                Build_command.run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~faults:[] nodes
+                Build_command.run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~remeasure ~faults:[] nodes
                 |> Option.get |> Map.find label in
               let read_answer (binding : Plan.binding) =
                 let path = work / "answer" in

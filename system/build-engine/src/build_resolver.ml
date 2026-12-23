@@ -16,11 +16,13 @@ type answer =
 type t = {
   index : Build_index.t;
   before_look : string -> unit;
+  after_read : string -> string -> unit;
   answers : (string, answer) Hashtbl.t;
   mutable looked : candidate list;  (* the latest first *)
 }
 
-let create ~before_look index = {index; before_look; answers = Hashtbl.create 64; looked = []}
+let create ~before_look ~after_read index =
+  {index; before_look; after_read; answers = Hashtbl.create 64; looked = []}
 let candidates modules = List.rev modules.looked
 
 (* What a project has at the place of a candidate. *)
@@ -94,7 +96,9 @@ let search modules budget namespace =
           | None, [], None -> Missing (Printf.sprintf "no project of product %s has %s" product relative)
           | None, [{project; file; _}, _], None ->
               match Build_index.read_file (Build_index.limits modules.index) file with
-              | Ok bytes -> Module (project, Build_index.source project relative, bytes)
+              | Ok bytes ->
+                  modules.after_read file bytes;
+                  Module (project, Build_index.source project relative, bytes)
               | Error Too_long -> Too_long
               | Error (System message) -> Missing (file ^ ": " ^ message)
 

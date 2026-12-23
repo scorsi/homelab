@@ -103,7 +103,7 @@ let identity budget ~source bytes =
   | Some (at, _) -> invalid at "%s" expected
 
 (* [written] is the path as a refusal of the system names it. *)
-let first_form ~written limits source =
+let first_form ~written ~after_read limits source =
   let refuse code location message =
     raise (Refused {code; build_file = Some source; location; message}) in
   let limit kind = refuse ("evaluation-" ^ kind ^ "-limit") None
@@ -115,6 +115,7 @@ let first_form ~written limits source =
     | Error Too_long -> limit "memory"
     | Error (System message) -> graph "%s: %s" written message
     | Ok bytes ->
+        after_read source bytes;
         Sexp_budget.check budget;
         let identity = identity budget ~source bytes in
         Sexp_budget.check budget;
@@ -158,13 +159,13 @@ type indexed = {
 
 (* The first form is read under the path of the file: nothing of it is evaluated, and a refusal
    names the file. *)
-let read ~before_read limits kind ~where directory =
+let read ~before_read ~after_read limits kind ~where directory =
   let file = directory / Discovery.manifest_name in
   before_read file;
   let written = match kind with
     | Workspace -> file
     | External -> where / Discovery.manifest_name in
-  let (stated_name, stated_product), bytes = first_form ~written limits file in
+  let (stated_name, stated_product), bytes = first_form ~written ~after_read limits file in
   {stated_name; stated_product; kind; where; directory; file; bytes}
 
 (* The name of a file of a project in the language. It says nothing of where the project lies:
@@ -259,8 +260,10 @@ let within root directory =
     Some (String.sub directory (String.length root + 1) (String.length directory - String.length root - 1))
   else None
 
-let create ~before_external ~before_read ~limits ~root ~packages ~language_library ~namespace_projects =
-  let workspace package = read ~before_read limits Workspace ~where:package (path root package) in
+let create ~before_external ~before_read ~after_read ~limits ~root ~packages ~language_library
+    ~namespace_projects =
+  let read = read ~before_read ~after_read in
+  let workspace package = read limits Workspace ~where:package (path root package) in
   let resolved_root = lazy (resolved root) in
   let packages = List.map workspace (List.sort String.compare packages) in
   (* A file is read once: a directory whose build file was read is a project found twice, before
@@ -284,7 +287,7 @@ let create ~before_external ~before_read ~limits ~root ~packages ~language_libra
     check_external_directory ~where:directory real;
     before_external real;
     check_external_file ~where:directory real;
-    (real, read ~before_read limits External ~where:directory real) :: seen in
+    (real, read limits External ~where:directory real) :: seen in
   let externals = if absolute language_library then [language_library] else [] in
   let externals =
     List.rev_map snd (List.fold_left external_ [] (externals @ namespace_projects)) in

@@ -24,6 +24,12 @@ let blake3 bytes =
   | None -> raise (Error (1, "invalid BLAKE3 digest returned by store"))
 
 let hash_file path = blob (hash_file_wire path)
+
+(* A blob is its raw bytes: its reference has their length and their digest. *)
+let hash_bytes bytes =
+  match Cas_ref.of_blake3 ~size:(Int64.of_int (String.length bytes)) (Blake3_digest.wire (blake3 bytes)) with
+  | Some reference -> reference
+  | None -> raise (Error (1, "invalid BLAKE3 digest returned by store"))
 let put_file store path = blob (put_file_wire store path)
 let contains store reference = contains_wire store (Cas_ref.wire reference)
 let materialize store reference path executable =

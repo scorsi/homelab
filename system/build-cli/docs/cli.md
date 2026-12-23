@@ -141,8 +141,11 @@ are not.
      (`inputs-changed`). Stage the provisional entry in the index, then validate just before
      the publication rename. Validation checks for relevant events and loss of watch coverage
      since step 1. It rehashes the action's workspace sources and its toolchain's glue and
-     rechecks the pin records against the identity used for the key: writes through an existing
-     shared mapping need not produce watch events.
+     rechecks the pin records against the identity used for the key, and it rehashes the files
+     that step 1 read to make the graph and to select the toolchains, every build file and
+     module and the catalog
+     ([second measurement](../../build-engine/docs/build-files.md#provenance-watch-coverage-and-effects)):
+     writes through an existing shared mapping need not produce watch events.
 3. If an action supplies a discovery report, the planner reads its verified blob (at most
    1 MiB) and asks the backend to expand the target, on both hits and misses. A failed
    execution or a rejected report stops the remaining actions of the target and skips

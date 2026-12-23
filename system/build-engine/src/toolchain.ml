@@ -16,15 +16,16 @@ let io fn =
 
 
 (* The catalog is read as a build file is: at most the memory limit and one byte, under a budget
-   of its own with the limits of the configuration. *)
-let catalog ~(watch : Watch.precise) ~(limits : Build_index.limits) workspace =
+   of its own with the limits of the configuration. [after_read] is given its path and the bytes
+   read, which are the bytes parsed. *)
+let catalog ~(watch : Watch.precise) ~(limits : Build_index.limits) ~after_read workspace =
   let file = workspace / Catalog.filename in
   io (fun () ->
       if (watch.entry file).st_kind <> Unix.S_REG then fail "toolchain" "%s: expected a regular file" file;
       let budget = Sexp_budget.start ~now:Platform.monotonic_time ~time_ms:limits.time_ms
           ~memory_bytes:limits.memory_bytes ~max_depth:limits.max_depth in
       match Build_index.read_file limits file with
-      | Ok text -> Catalog.parse budget ~file text
+      | Ok text -> after_read file text; Catalog.parse budget ~file text
       | Error Build_index.Too_long -> Catalog.exceeded file Sexp_budget.Memory
       | Error (Build_index.System message) -> fail "toolchain" "%s: %s" file message)
 

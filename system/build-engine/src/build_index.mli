@@ -49,7 +49,7 @@ val describe : refusal -> string
 
 type t
 
-(** [create ~before_external ~before_read ~limits ~root ~packages
+(** [create ~before_external ~before_read ~after_read ~limits ~root ~packages
     ~language_library ~namespace_projects] reads the build files and checks
     the index.
 
@@ -61,6 +61,9 @@ type t
     - [before_read] is called with the path of each build file before it is
       opened, so that a watch covers the bytes read. What it raises passes
       through.
+    - [after_read] is called with the path of each build file and the bytes
+      read from it, which are the bytes evaluated later, so that they can be
+      compared with the file afterwards. What it raises passes through.
     - [before_external] is called with the resolved directory of each external
       project before anything of it is looked at, so that a watch covers the
       directory that is read: the index resolves an external directory once
@@ -80,6 +83,7 @@ type t
 val create :
   before_external:(string -> unit) ->
   before_read:(string -> unit) ->
+  after_read:(string -> string -> unit) ->
   limits:limits ->
   root:string ->
   packages:string list ->

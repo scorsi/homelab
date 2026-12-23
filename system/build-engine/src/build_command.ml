@@ -31,7 +31,7 @@ let restore ~check store out labels results =
           report "output %s %s %s" label spec.name (Cas_ref.text reference))
         exports) requested
 
-let run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~faults nodes =
+let run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~remeasure ~faults nodes =
   let results = ref Map.empty and failed = ref false and requests = ref 0 and publications = ref 0 in
   let hash p = Store.call (fun () -> Store.hash_file p) in
   let validate_watch () =
@@ -43,8 +43,10 @@ let run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~faults nodes =
     validate_watch ();
     (* An existing writable shared mapping can change bytes without inotify
        events. Re-measure this action's sources and its toolchain's glue and
-       pin records, not the installer-owned payloads. *)
+       pin records, not the installer-owned payloads, and the files that the
+       graph and the toolchains were read from: each once for this validation. *)
     Toolchain.validate action.toolchain (Map.find action.toolchain tools);
+    remeasure ();
     List.iter (fun ((input : Inputs.t), expected) ->
         if not (Cas_ref.equal (hash input.full) expected) then
           fail "inputs-changed" "%s changed during execution" input.full) hashes;
@@ -138,9 +140,9 @@ let run ?product ~declarations ~labels ~faults ~store ~index ~scratch ~trace ~ou
   check_paths "usage" ();
   Build_paths.must_be_new out;
   Scratch.with_directory ~check_paths:(check_paths "execution") scratch_dir (fun scratch ->
-      Plan.with_inputs ?product registry backends cfg root declarations labels (fun ~check ~labels tools _ nodes ->
+      Plan.with_inputs ?product registry backends cfg root declarations labels (fun ~check ~remeasure ~labels tools _ nodes ->
           Store.call (fun () -> Store.with_store store_dir (fun store ->
               let index = Index.open_index index_dir in
-              match run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~faults nodes with
+              match run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~remeasure ~faults nodes with
               | None -> 1
               | Some results -> restore ~check store out labels results; 0))))

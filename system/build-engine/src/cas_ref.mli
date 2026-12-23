@@ -12,5 +12,9 @@ val size : blob -> int64
 val of_text : string -> blob option
 val text : blob -> string
 
+(** The reference of a blob of [size] bytes, as an unsigned 64-bit bit pattern, whose raw
+    BLAKE3-256 digest is the 32 bytes [digest]; none for another length. *)
+val of_blake3 : size:int64 -> string -> blob option
+
 val equal : blob -> blob -> bool
 val compare : blob -> blob -> int

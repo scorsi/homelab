@@ -18,10 +18,10 @@ let limits (cfg : Config.config) =
 (* The declarations of the build files of [packages], or the first diagnostic. The hooks are
    called with the directory of each external project before anything of it is looked at, with
    each build file before it is read and with each path that the resolver looks at. *)
-let evaluate ?before_external ?(before_read = ignore) ?(before_look = ignore) registry (cfg : Config.config)
-    root packages =
-  match Build_host.evaluate ?before_external ~before_read ~before_look registry ~limits:(limits cfg)
-          ~root ~packages ~language_library:cfg.language_library
+let evaluate ?before_external ?after_read ?(before_read = ignore) ?(before_look = ignore) registry
+    (cfg : Config.config) root packages =
+  match Build_host.evaluate ?before_external ?after_read ~before_read ~before_look registry
+          ~limits:(limits cfg) ~root ~packages ~language_library:cfg.language_library
           ~namespace_projects:cfg.namespace_projects with
   | Ok (declarations, _) -> declarations
   | Error (failure, _) -> raise (Build_host.Failed failure)
@@ -59,7 +59,30 @@ let cover_external (watch : Watch.watch) directory =
       | {st_kind = Unix.S_DIR; _} -> tree modules
       | _ | exception Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) -> ())
 
-let load_watched ~(watch : Watch.watch) registry backends cfg root declarations =
+(* The files whose bytes decided the graph and the toolchains of a command: build files, modules
+   and the catalog. A watch covers them, but a write through a mapping that exists already need
+   not make an event: [record] keeps the reference of the bytes that were read, and [remeasure]
+   fails with [inputs-changed] for the first file, in the order of reading, that no longer has
+   them. *)
+type texts = { record : string -> string -> unit; remeasure : unit -> unit }
+
+let texts () =
+  let read = Hashtbl.create 32 and order = ref [] in
+  let record path bytes =
+    if not (Hashtbl.mem read path) then order := path :: !order;
+    Hashtbl.replace read path (Store.call (fun () -> Store.hash_bytes bytes))
+  in
+  let remeasure () =
+    List.iter (fun path ->
+        let unchanged = match Store.hash_file path with
+          | reference -> Cas_ref.equal reference (Hashtbl.find read path)
+          | exception Store.Error _ -> false in
+        if not unchanged then fail "inputs-changed" "%s changed after it was read" path)
+      (List.rev !order)
+  in
+  {record; remeasure}
+
+let load_watched ~(watch : Watch.watch) ~(texts : texts) registry backends cfg root declarations =
   (* Holding the full input tree across evaluation makes each per-file
      memory baseline scan that same tree. Coverage already guards both
      passes, so interpret just the package paths before snapshotting inputs. *)
@@ -75,6 +98,6 @@ let load_watched ~(watch : Watch.watch) registry backends cfg root declarations 
         | _ | exception Unix.Unix_error _ -> ()
       in
       let declarations =
-        evaluate ~before_external:(cover_external watch) ~before_read:watch.add_file ~before_look registry
-          cfg root (Discovery.discover_paths root) in
+        evaluate ~before_external:(cover_external watch) ~after_read:texts.record
+          ~before_read:watch.add_file ~before_look registry cfg root (Discovery.discover_paths root) in
       Graph.resolve backends root (Discovery.scan ~discover_manifests:false root) declarations
