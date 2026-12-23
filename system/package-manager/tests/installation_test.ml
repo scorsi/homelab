@@ -1,6 +1,7 @@
 open Test_support
 
 external fail_work_removal : bool -> unit = "installation_test_fail_work_removal"
+external create_late_root : bool -> unit = "installation_test_create_late_root"
 
 let platform = "x86_64-unknown-linux-gnu"
 let package_0 = "kit:app"
@@ -93,6 +94,50 @@ let rec import store path =
   Store.put_tree store entries
 
 let () =
+  test "publication refuses an empty destination created after its initial lookup" (fun () ->
+    sample (fun f _ ->
+      create_late_root true;
+      let actual = Fun.protect ~finally:(fun () -> create_late_root false) (fun () -> install f) in
+      (match actual with
+       | Error [{Installation.code="install"; message}] -> text (f.root ^ " exists") message
+       | Ok _ -> failwith "publication replaced the directory that appeared during installation"
+       | Error _ -> failwith "expected the destination-exists error alone");
+      check "the directory created by the other writer is still empty" (Sys.readdir f.root = [||]);
+      check "staging was removed" (Sys.readdir (Filename.dirname f.root) = [|"root"|])));
+  test "installation merges packages that share a directory" (fun () ->
+    sample (fun f store ->
+      let other = "kit:other" in
+      let bin = Store.put_tree store ["companion", Store.File f.data] in
+      let tree = Store.put_tree store ["bin", Store.Directory bin] in
+      let node = Store.put_node store ~refs:[tree_ref tree] ~payload:(package ~name:other [file "bin/companion"]) in
+      let f = with_packages f store [package_0, f.app; other, node] in
+      (match install f with
+       | Error _ -> failwith "a shared directory is not a collision"
+       | Ok installed -> check "both packages installed" (installed.packages = [package_0,f.app; other,node]));
+      let files = Array.to_list (Sys.readdir (f.root / "bin")) |> List.sort String.compare in
+      check "merged bin contains all files from both packages" (files = ["companion"; "hlab-app"; "runtime"]);
+      text "placeholder executable" (read (f.root / "bin/hlab-app"));
+      text "companion data" (read (f.root / "bin/runtime"));
+      text "companion data" (read (f.root / "bin/companion"));
+      check "merged directory has installed mode" ((Unix.stat (f.root / "bin")).st_perm = 0o555)));
+  test "installation includes a package reachable only through a transitive requirement" (fun () ->
+    sample (fun f store ->
+      let leaf = "kit:leaf" and middle = "kit:middle" in
+      let leaf_tree = Store.put_tree store ["transitive-data", Store.File f.data] in
+      let leaf_node = Store.put_node store ~refs:[tree_ref leaf_tree]
+        ~payload:(package ~name:leaf [file "transitive-data"]) in
+      let empty = Store.put_tree store [] in
+      let middle_node = Store.put_node store ~refs:[tree_ref empty; node_ref leaf_node]
+        ~payload:(package ~name:middle ~requires:[leaf] []) in
+      let app = Store.put_node store ~refs:[tree_ref f.tree; node_ref middle_node]
+        ~payload:(package ~requires:[middle] [file "bin/hlab-app" ~flag:1; file "bin/runtime"]) in
+      let f = with_packages f store [package_0, app] in
+      (match install f with
+       | Error _ -> failwith "transitive installation refused"
+       | Ok installed ->
+          check "both unnamed dependencies are installed exactly once"
+            (installed.packages = [package_0,app; leaf,leaf_node; middle,middle_node]));
+      text "companion data" (read (f.root / "transitive-data"))));
   test "complete candidate installs exact tree and permissions under a restrictive umask" (fun () ->
     sample (fun f _ ->
       let previous = Unix.umask 0o777 in
