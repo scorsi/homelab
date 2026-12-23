@@ -23,7 +23,7 @@ let packages =
     "package-one", one;
     "package-directory", package "kit:nested" ~commands:["bin/hlab-one"];
     "package-commands", package "kit:pair" ~commands:["hlab-one"; "hlab-two"];
-    "package-command-case-order", package "kit:cased-commands" ~commands:["hlab-A"; "hlab-a"];
+    "package-command-case-order", package "kit:cased-commands" ~commands:["A/hlab-z"; "a/hlab-a"];
     "package-artifact-case-order", package "kit:cased-artifacts" ~artifacts:[
       artifact "A" [Beside "a"]; artifact "a" [shell "/bin/sh"]];
     "package-distribution", distribution;
@@ -143,7 +143,9 @@ let publish_vectors () =
       let _ = Store.put_tree store ["bin", Store.Directory one] in
       let _ = Store.put_tree store ["données", Store.Directory one] in
       let _ = Store.put_tree store ["hlab-one", Store.Executable a; "hlab-two", Store.Executable a] in
-      let _ = Store.put_tree store ["hlab-A", Store.Executable a; "hlab-a", Store.Executable b] in
+      let upper = Store.put_tree store ["hlab-z", Store.Executable a] in
+      let lower = Store.put_tree store ["hlab-a", Store.Executable b] in
+      let _ = Store.put_tree store ["A", Store.Directory upper; "a", Store.Directory lower] in
       let _ = Store.put_tree store ["A", Store.File a; "a", Store.File b] in
       let _ = Store.put_tree store [
         "hlab-build", Store.Executable a; "hlab-build-real", Store.File b;

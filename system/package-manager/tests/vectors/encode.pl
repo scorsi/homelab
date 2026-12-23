@@ -160,7 +160,10 @@ my $empty_tree = tree();
 my $hlab_one_entry = tree_entry('hlab-one', 1, $blob_a);
 my $tree_one = tree($hlab_one_entry);
 my $tree_two = tree($hlab_one_entry, tree_entry('hlab-two', 1, $blob_a));
-my $tree_cased_commands = tree(tree_entry('hlab-A', 1, $blob_a), tree_entry('hlab-a', 1, $blob_b));
+my $tree_cased_commands = tree(
+    tree_entry('A', 2, tree(tree_entry('hlab-z', 1, $blob_a))),
+    tree_entry('a', 2, tree(tree_entry('hlab-a', 1, $blob_b))),
+);
 my $tree_cased_artifacts = tree(tree_entry('A', 0, $blob_a), tree_entry('a', 0, $blob_b));
 my $tree_bin = tree(tree_entry('bin', 2, $tree_one));
 my $tree_data = tree(tree_entry('données', 2, $tree_one));
@@ -181,7 +184,8 @@ my $empty = built_package('kit:empty', $platform, [], [], []);
 my $one = built_package('kit:one', $platform, [], ['hlab-one'], []);
 my $directory = built_package('kit:nested', $platform, [], ['bin/hlab-one'], []);
 my $command_pair = built_package('kit:pair', $platform, [], ['hlab-one', 'hlab-two'], []);
-my $cased_commands = built_package('kit:cased-commands', $platform, [], ['hlab-A', 'hlab-a'], []);
+# Case differs in the directories; the distinct command names are lowercase.
+my $cased_commands = built_package('kit:cased-commands', $platform, [], ['A/hlab-z', 'a/hlab-a'], []);
 my $cased_artifacts = built_package('kit:cased-artifacts', $platform, [], [], [
     ['A', [[1, 'a']]],
     ['a', [[2, 'posix-shell', '/bin/sh']]],
