@@ -404,7 +404,7 @@ describes. They are modules over `build.native`, read from source.
 | `build.core` | `system/build-engine/modules/core.sexp` | `deftarget` (macro), `glob` |
 | `build.files` | `system/build-engine/modules/files.sexp` | `files` |
 | `build.rust` | `system/build-rules-rust/modules/rust.sexp` | `rust-library`, `rust-staticlib`, `rust-binary`, `rust-test`; `optimized-fields`, `test-fields`, `archive-link-flags` |
-| `build.ocaml` | `system/build-rules-ocaml/modules/ocaml.sexp` | `ocaml-library`, `ocaml-binary`, `ocaml-test` |
+| `build.ocaml` | `system/build-rules-ocaml/modules/ocaml.sexp` | `ocaml-library`, `ocaml-binary`, `ocaml-test`; `compile-flags`, `src-modules`, `library-fields`, `pure-library-fields`, `test-fields` |
 | `build.c` | `system/build-rules-c/modules/c.sexp` | `c-test`; `strict-flags` |
 
 - Each states `{:export :public}` and requires `build.native` only.
@@ -429,6 +429,11 @@ The shared values, whose texts are in the modules:
 | `build.rust/test-fields` | `:edition` `:features` `:cfgs` `:optimize` `:flags` | `rust-test` |
 | `build.rust/archive-link-flags` | a value of `:c-link-flags` | what links a Rust static archive |
 | `build.c/strict-flags` | a value of `:flags` or `:c-flags` | `c-test`, the stubs of an OCaml target |
+| `build.ocaml/compile-flags` | a value of `:flags` | every OCaml target |
+| `build.ocaml/src-modules` | a value of `:srcs` | a library or an executable whose code is in `src/` |
+| `build.ocaml/library-fields` | `:srcs` `:flags` | `ocaml-library` |
+| `build.ocaml/pure-library-fields` | those of `library-fields`, and `:c-stubs` `:c-flags` `:stdlib-libraries` | an `ocaml-library` with no stubs and no toolchain library but `stdlib` |
+| `build.ocaml/test-fields` | `:flags` `:c-stubs` `:c-flags` `:wrap-symbols` | an `ocaml-test` with no stubs and no wrapped function |
 
 A build file requires what it uses:
 

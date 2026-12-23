@@ -1,5 +1,6 @@
 (ns build.ocaml
-  "The OCaml rules. They use the ocaml toolchain."
+  "The OCaml rules, which use the ocaml toolchain, and the OCaml conventions of the repository: maps
+  of fields that a target merges with its own, and the values that they are made of."
   {:export :public}
   (:require [build.native :as native]))
 
@@ -35,3 +36,34 @@
        :arglists '([fields])}
   ocaml-test
   native/ocaml-test)
+
+(def ^{:doc "The OCaml compiler flags of the repository, the value of :flags for every OCaml
+  target: none, which keeps the optimization across modules."}
+  compile-flags
+  [])
+
+(def ^{:doc "The sources of a project whose code is in src/, the value of :srcs for its
+  library or its executable: every .ml and .mli file directly in src/."}
+  src-modules
+  [(native/glob "src/*.ml") (native/glob "src/*.mli")])
+
+(def ^{:doc "The fields :srcs and :flags of the library of a project. The target adds the other
+  fields of ocaml-library."}
+  library-fields
+  {:srcs src-modules
+   :flags compile-flags})
+
+(def ^:private no-stubs
+  {:c-stubs []
+   :c-flags []})
+
+(def ^{:doc "The fields :srcs, :flags, :c-stubs, :c-flags and :stdlib-libraries of the library of a
+  project that has no C stubs and uses no toolchain library but stdlib. The target adds :archive and
+  :links."}
+  pure-library-fields
+  (merge library-fields no-stubs {:stdlib-libraries []}))
+
+(def ^{:doc "The fields :flags, :c-stubs, :c-flags and :wrap-symbols of a test that has no C stubs
+  and wraps no C function. The target adds the other fields of ocaml-test."}
+  test-fields
+  (merge no-stubs {:flags compile-flags :wrap-symbols []}))
