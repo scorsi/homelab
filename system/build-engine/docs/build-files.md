@@ -739,6 +739,11 @@ error evaluation-runtime /w/system/build-rules-rust/modules/rust.sexp:14:5: firs
   the order of reading; the attempt is rejected and nothing is published. The files are
   measured once for each validation, whatever the number of targets they declared. `plan`
   publishes nothing and measures nothing again.
+- **Declaration bundle**: with `--declarations`, the bundle takes the place of the build files
+  and of the modules in both: `build` and `plan` cover the file that the path leads to, once its
+  links are followed, before they read it, and `build` measures it again at each validation
+  against the bytes that it decoded. A bundle that changes during the build is
+  `inputs-changed`.
 - **Keys**: the bytes of a build file or module never enter an action key as what was
   evaluated. A build file or a module is an input of an action only when a target selects it as
   a source, as any other file of its package: its bytes are then hashed as a source is. Reuse

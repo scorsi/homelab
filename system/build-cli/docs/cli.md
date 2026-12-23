@@ -38,7 +38,9 @@ hlab-build store-create --store DIR --layout-version VERSION --algorithm ALGORIT
   create, lock or clean it. That path is part of every action's key.
 - `--declarations`: a [declaration bundle](../../build-engine/docs/formats.md#declaration-bundle) used instead of
   discovering and evaluating `build.sexp` files (core-only runs). Inputs still come from the workspace.
-  Such a run reads no build file, neither the language library nor a namespace project.
+  Such a run reads no build file, neither the language library nor a namespace project. `build`
+  and `plan` cover the bundle as they cover a build file: one that changes during the command is
+  `inputs-changed`.
 - A CLI `LABEL` is `PROJECT:TARGET`. Export and visibility rules concern dependency references,
   not explicit CLI requests. The build covers the requested
   targets and, transitively, the targets they link.
@@ -143,7 +145,7 @@ are not.
      since step 1. It rehashes the action's workspace sources and its toolchain's glue and
      rechecks the pin records against the identity used for the key, and it rehashes the files
      that step 1 read to make the graph and to select the toolchains, every build file and
-     module and the catalog
+     module, or the declaration bundle, and the catalog
      ([second measurement](../../build-engine/docs/build-files.md#provenance-watch-coverage-and-effects)):
      writes through an existing shared mapping need not produce watch events.
 3. If an action supplies a discovery report, the planner reads its verified blob (at most
