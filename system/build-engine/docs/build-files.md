@@ -409,17 +409,15 @@ describes. They are modules over `build.native`, read from source.
 | `build.engine` | `system/build-engine/modules/engine.sexp` | `toolchain-libraries`, `backend-links`, `program-links` |
 | `build.rust` | `system/build-rules-rust/modules/rust.sexp` | `rust-library`, `rust-staticlib`, `rust-binary`, `rust-test`; `optimized-fields`, `test-fields`, `archive-link-flags` |
 | `build.ocaml` | `system/build-rules-ocaml/modules/ocaml.sexp` | `ocaml-library`, `ocaml-binary`, `ocaml-test`; `compile-flags`, `src-modules`, `library-fields`, `pure-library-fields`, `test-fields` |
-| `build.ocaml.backend` | `system/build-rules-ocaml/modules/ocaml/backend.sexp` | `backend-library-fields` |
 | `build.c` | `system/build-rules-c/modules/c.sexp` | `c-test`; `strict-flags` |
 
-- A namespace requires `build.native`, namespaces of its own project, or namespaces of a project
-  that its project already links: a module of the engine never depends on the vocabulary of a rule
-  backend. What takes values from several vocabularies is composed in the build files, which
-  require each of them.
-- `build.engine` holds what the engine and the programs that contain it link, and requires
-  no namespace. `build.ocaml.backend` holds the shape of the library of a rule backend, and requires
-  `build.ocaml`. Both state `{:export :product}`. Each of the others states `{:export :public}`
-  and requires `build.native` only.
+- A `build.*` namespace of a rules project may depend on `build.native` or on a `build.*`
+  namespace of `build-engine`, and on nothing else: never on a namespace of another rules project.
+  A `build.*` namespace of `build-engine` may depend on `build.native` only. Composition across
+  vocabularies is written in the build files, which require each of them.
+- `build.engine` holds what the engine, the rule backends and the programs that contain the engine
+  link. It states `{:export :product}` and requires no namespace. Each of the others states
+  `{:export :public}` and requires `build.native` only.
 - `glob` and each rule function are the native of the same name, bound by a `def` whose metadata
   gives `:doc` and `:arglists`: a call is a call of the native, and its errors are located at the
   call in the build file.
@@ -446,7 +444,6 @@ The shared values, whose texts are in the modules:
 | `build.ocaml/library-fields` | `:srcs` `:flags` | `ocaml-library` |
 | `build.ocaml/pure-library-fields` | those of `library-fields`, and `:c-stubs` `:c-flags` `:stdlib-libraries` | an `ocaml-library` with no stubs and no toolchain library but `stdlib` |
 | `build.ocaml/test-fields` | `:flags` `:c-stubs` `:c-flags` `:wrap-symbols` | an `ocaml-test` with no stubs and no wrapped function |
-| `build.ocaml.backend/backend-library-fields` | those of `pure-library-fields`, and `:links` | the `ocaml-library` of a rule backend |
 | `build.engine/toolchain-libraries` | a value of `:stdlib-libraries` | the engine and what contains it |
 | `build.engine/backend-links` | a value of `:links` | the `ocaml-library` of a rule backend |
 | `(build.engine/program-links ENGINE HEADERS)` | the value of `:links`: `ENGINE` is the target value or the label of the engine, `HEADERS` the C headers of the stubs | an executable or a test that contains the engine |
