@@ -14,6 +14,7 @@
 #define SPAN(v) DATA(v), caml_string_length(v)
 #define STORE(v) ((hlab_cas_store *)Nativeint_val(v))
 #define BYTES(v) ((hlab_cas_bytes *)Nativeint_val(v))
+#define TREE(v) ((hlab_cas_tree *)Nativeint_val(v))
 #define ERROR(v) ((hlab_cas_error *)Nativeint_val(v))
 
 static void raise_store_error(int32_t code, const char *message, size_t size) {
@@ -230,6 +231,62 @@ CAMLprim value be_store_read_node(value handle, value ref, value refs_slot, valu
     if (code) failure(failed, error);
     Nativeint_val(refs_slot) = (intnat)refs;
     Nativeint_val(payload_slot) = (intnat)payload;
+    return Val_unit;
+}
+
+CAMLprim value be_store_read_tree(value handle, value ref, value tree_slot, value failed) {
+    hlab_cas_tree *tree;
+    hlab_cas_error *error = NULL;
+    int32_t code = hlab_cas_read_tree(STORE(handle), reference(ref), &tree, &error);
+    if (code) failure(failed, error);
+    Nativeint_val(tree_slot) = (intnat)tree;
+    return Val_unit;
+}
+
+/* Whether an entry has the fields of its type, so that each pointer it needs can be read. The
+   kind of a reference is checked in OCaml. */
+static int well_formed(const hlab_cas_tree_entry *entry) {
+    if (!entry->name || entry->type > HLAB_CAS_ENTRY_SYMLINK) return 0;
+    if (entry->type == HLAB_CAS_ENTRY_SYMLINK) return !entry->ref && entry->target;
+    return entry->ref && !entry->target && !entry->target_len;
+}
+
+/* Copy every entry as (name, type, data), the form that be_store_put_tree takes. The entries
+   are outside the OCaml heap: no allocation here moves them. An exception leaves the tree in
+   its slot, which OCaml empties. */
+CAMLprim value be_store_tree_entries(value slot) {
+    CAMLparam1(slot);
+    CAMLlocal4(result, copy, name, data);
+    const hlab_cas_tree_entry *entries;
+    size_t count;
+    hlab_cas_tree_entries(TREE(slot), &entries, &count);
+    result = caml_alloc(count, 0);
+    for (size_t i = 0; i < count; ++i) {
+        const hlab_cas_tree_entry *entry = &entries[i];
+        int valid = well_formed(entry), symlink = entry->type == HLAB_CAS_ENTRY_SYMLINK;
+        if (!valid) {
+            name = data = caml_alloc_string(0);
+        } else {
+            name = caml_alloc_initialized_string(entry->name_len, (const char *)entry->name);
+            data = symlink
+                ? caml_alloc_initialized_string(entry->target_len, (const char *)entry->target)
+                : caml_alloc_initialized_string(HLAB_CAS_REF_SIZE, (const char *)entry->ref);
+        }
+        copy = caml_alloc_small(3, 0);
+        Field(copy, 0) = name;
+        Field(copy, 1) = Val_int(valid ? entry->type : -1);
+        Field(copy, 2) = data;
+        Store_field(result, i, copy);
+    }
+    CAMLreturn(result);
+}
+
+CAMLprim value be_store_tree_free(value slot) {
+    hlab_cas_tree *tree = TREE(slot);
+    if (tree) {
+        Nativeint_val(slot) = 0;
+        hlab_cas_tree_free(tree);
+    }
     return Val_unit;
 }
 

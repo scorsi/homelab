@@ -15,10 +15,12 @@ let err_missing = 6
 
 type store
 
-(* Slots for what the store allocates: an error object, a byte buffer. A slot starts empty,
-   only a stub fills it, and its release empties it: see [guard] and [with_buffers]. *)
+(* Slots for what the store allocates: an error object, a byte buffer, a tree. A slot starts
+   empty, only a stub fills it, and its release empties it: see [guard], [with_buffers] and
+   [read_tree]. *)
 type failure
 type buffer
+type listing
 
 type entry =
   | File of Cas_ref.blob
@@ -33,6 +35,12 @@ external failure_release : failure -> unit = "be_store_error_free"
 external buffer_empty : unit -> buffer = "be_store_slot"
 external buffer_contents : buffer -> string = "be_store_bytes_contents"
 external buffer_release : buffer -> unit = "be_store_bytes_free"
+
+external listing_empty : unit -> listing = "be_store_slot"
+(* The entries as [put_tree_wire] takes them, or with the type tag -1 when the store's entry has
+   not the fields of its type. *)
+external listing_entries : listing -> (string * int * string) array = "be_store_tree_entries"
+external listing_release : listing -> unit = "be_store_tree_free"
 
 external blake3_wire : string -> failure -> string = "be_store_blake3"
 external hash_file_wire : string -> failure -> string = "be_store_hash_file"
@@ -49,6 +57,7 @@ external put_tree_wire : store -> (string * int * string) array -> failure -> st
 external put_node_wire : store -> string -> string -> failure -> string = "be_store_put_node"
 external read_node_wire : store -> string -> buffer -> buffer -> failure -> unit
   = "be_store_read_node"
+external read_tree_wire : store -> string -> listing -> failure -> unit = "be_store_read_tree"
 external closure_wire : store -> string -> buffer -> failure -> unit = "be_store_closure"
 external materialize_tree_wire : store -> string -> string -> bool -> failure -> unit
   = "be_store_materialize_tree"
@@ -135,6 +144,27 @@ let read_node store reference =
         buffer_contents buffers.(0), buffer_contents buffers.(1))
   in
   references refs, payload
+
+(* As in [with_buffers], the slot exists before the call and is emptied on every way out, and
+   only the copy happens while the store's tree is owned. *)
+let read_tree store reference =
+  let listing = listing_empty () in
+  let copied =
+    Fun.protect ~finally:(fun () -> listing_release listing) (fun () ->
+        guard (read_tree_wire store (Cas_ref.any_wire (Cas_ref.Tree reference)) listing);
+        listing_entries listing)
+  in
+  let entry (name, tag, data) =
+    match tag with
+    | 3 -> name, Symlink data
+    | _ ->
+        (match tag, Cas_ref.any_of_wire data with
+         | 0, Some (Cas_ref.Blob reference) -> name, File reference
+         | 1, Some (Cas_ref.Blob reference) -> name, Executable reference
+         | 2, Some (Cas_ref.Tree reference) -> name, Directory reference
+         | _ -> invalid "tree entry")
+  in
+  Array.fold_right (fun copy rest -> entry copy :: rest) copied []
 
 let closure store root =
   references (with_buffers 1 (fun buffers ->
