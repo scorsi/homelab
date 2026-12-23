@@ -505,6 +505,7 @@ affected build-rules-c:library
 affected build-rules-ocaml:library
 affected build-rules-rust:library
 affected content-addressed-store:ocaml-binding
+affected package-manager:hlab-package
 affected package-manager:library
 affected sexp-lang:core-order
 affected sexp-lang:eval
@@ -547,11 +548,12 @@ EOF
             # Both header edits change the raw export's bytes. The engine
             # library and boundary already occur above; the other consumers are
             # the OCaml binding, whose stubs include the header, with the package
-            # manager's library, which links the binding, and the C caller. The
-            # Rust archive does not consume the header.
+            # manager's library and executable, which link the binding, and the C
+            # caller. The Rust archive does not consume the header.
             if [ "$1" != interface ]; then
                 printf '%s\n' 'affected content-addressed-store:caller' 'affected content-addressed-store:header' \
-                    'affected content-addressed-store:ocaml-binding' 'affected package-manager:library'
+                    'affected content-addressed-store:ocaml-binding' 'affected package-manager:hlab-package' \
+                    'affected package-manager:library'
             fi
             ;;
     esac
