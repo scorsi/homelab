@@ -47,7 +47,7 @@ What the library links, and nothing else:
 | Label | Why |
 |---|---|
 | `sexp-lang:library` | The reader and the evaluator of the common language. |
-| `content-addressed-store-ocaml:library` | The OCaml binding of the store's C ABI: `Store`, `Cas_ref`, `Blake3_digest`. |
+| `content-addressed-store:ocaml-binding` | The OCaml binding of the store's C ABI: `Store`, `Cas_ref`, `Blake3_digest`. |
 
 A program that contains the library also links `content-addressed-store:archive`, the store
 itself, with the C linker flags that a Rust static archive needs. The library links no target of
