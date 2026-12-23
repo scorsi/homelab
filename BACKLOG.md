@@ -39,6 +39,14 @@ generation manager switches the VM between generations and back → delivery to 
   add packages without changing the base.
 - The image builder turns a resolved candidate into a bootable image and never re-evaluates recipes.
   Initial installation on a disk may become one of its commands.
+- The C runtime that relocatable OCaml distributions carry (`ld-linux-x86-64.so.2`, `libc.so.6`,
+  `libm.so.6`) becomes a package of its own, which the packages of OCaml programs require. The
+  OCaml build then stops delivering those three files with each binary: a distribution exports
+  its launcher and its executable only, and what it needs beside them is provided by the required
+  package. Until then each package carries its own copy, and two such packages laid out flat
+  collide. A path that two packages provide stays refused even when the bytes are equal: equal
+  bytes today are a coincidence of the pinned toolchain, not a contract. With the first
+  third-party recipes.
 
 ## Generation manager
 
