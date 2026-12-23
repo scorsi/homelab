@@ -1,6 +1,8 @@
 open Common
 
-type watch = { add_file : string -> unit; check : unit -> unit }
+(* [add_file] covers the bytes of a file and [add_directory] the entries of one directory, in the
+   workspace or outside it; [check] fails once anything covered has changed. *)
+type watch = { add_file : string -> unit; add_directory : string -> unit; check : unit -> unit }
 
 let io f =
   try f () with
@@ -26,14 +28,14 @@ let with_coverage ~discover_manifests root fn =
         | _ -> fail "watch-coverage-lost" "%s lost workspace watch coverage" root
       in
       check ();
-      let watched_files = Hashtbl.create 32 in
-      let add_file p =
-        if not (Hashtbl.mem watched_files p) then begin
-          io (fun () -> ignore (Platform.watch_add fd false p));
-          Hashtbl.add watched_files p ()
+      let watched = Hashtbl.create 32 in
+      let add directory p =
+        if not (Hashtbl.mem watched p) then begin
+          io (fun () -> ignore (Platform.watch_add fd directory p));
+          Hashtbl.add watched p ()
         end
       in
-      fn {add_file; check})
+      fn {add_file = add false; add_directory = add true; check})
 
 type precise = {
   entry : string -> Unix.stats;
