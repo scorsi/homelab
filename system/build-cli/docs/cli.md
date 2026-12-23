@@ -15,6 +15,7 @@ hlab-build plan     --config FILE --workspace DIR --scratch DIR [--declarations 
                     [--assume-output LABEL NAME EXECUTABLE REF]... [--product PRODUCT] [LABEL...]
 hlab-build affected --config FILE --base DIR --head DIR [--product PRODUCT]
 hlab-build affected --base-summary FILE --head-summary FILE [--product PRODUCT]
+hlab-build describe --config FILE --workspace DIR
 hlab-build store-create --store DIR --layout-version VERSION --algorithm ALGORITHM --encoding ENCODING
 ```
 
@@ -78,9 +79,10 @@ environment NAME VALUE
   which the language guarantees that the host does not fail.
 - A missing limit is not a configuration error. The three limits are required by every command
   that evaluates or reads a first form: `evaluate`, `summarize`, `plan` and `build` without
-  `--declarations`, and `affected` on workspaces. One that is missing fails the command before any file is
-  read: `error evaluation-limit-missing configuration requires every evaluation limit`. `build`
-  and `plan` also read the [catalog](../../build-engine/docs/build-files.md#toolchain-catalog)
+  `--declarations`, `affected` on workspaces, and `describe`. One that is missing fails the
+  command before any file is read:
+  `error evaluation-limit-missing configuration requires every evaluation limit`. `build` and
+  `plan` also read the [catalog](../../build-engine/docs/build-files.md#toolchain-catalog)
   under the three limits when a covered target uses a toolchain, with `--declarations` too: one
   that is missing then fails the command before the catalog is read. A command that neither
   evaluates nor reads the catalog needs none.
@@ -105,7 +107,7 @@ environment NAME VALUE
   absolute root is the rest of the line and may contain spaces. A bootstrap run is itself the
   toolchain root. `build` and `plan` need a root for each toolchain used by the requested targets
   or their dependencies. They do not read the catalog if none of those targets uses a toolchain.
-  `evaluate`, `summarize` and `affected` do not open the catalog or toolchain roots.
+  `evaluate`, `summarize`, `affected` and `describe` do not open the catalog or toolchain roots.
 - `environment`: `VALUE` is the rest of the line and may contain spaces. These are the only
   variables any action step receives.
 
@@ -258,51 +260,6 @@ takes no `--config`.
   error `FILE: MESSAGE`, the base before the head. Of a summary of another version only the
   header and the `projects` list are decoded.
 
-## Errors and exit status
-
-Errors are written to standard error as `error CODE TEXT`. Exit status `0` is success, `1` a
-command failure, `2` a `usage` or `config` error.
-
-The evaluation codes and their texts are those of the
-[build file reference](../../build-engine/docs/build-files.md#diagnostics). The first line of a
-located one is `error evaluation-CODE PATH:LINE:COLUMN: message`, and `error evaluation-CODE
-PATH: message` without a position (a limit exceeded, for example); lines indented by two spaces
-follow it and give the chain through calls, expansions and requires. `PATH` is absolute and may
-name a module. Lines and columns are 1-based; a column counts Unicode scalar values, as the
-language counts them. A missing configuration limit has no build file or position:
-`error evaluation-limit-missing configuration requires every evaluation limit`.
-
-| Code | When |
-|---|---|
-| `usage`, `config` | Command line or configuration. |
-| `evaluation-limit-missing` | A limit is missing from the configuration. |
-| `evaluation-time-limit`, `evaluation-memory-limit`, `evaluation-depth-limit`, `evaluation-syntax`, `evaluation-analysis`, `evaluation-load`, `evaluation-invalid`, `evaluation-runtime` | The evaluation [codes](../../build-engine/docs/build-files.md#diagnostics); the text names the build file or a module. |
-| `graph` | Package, input or graph resolution, or a summary that `affected` cannot read. |
-| `discovery` | An oversized or malformed discovery report, or dependencies the rule cannot resolve from it. |
-| `execution` | A command failed, scratch could not be safely prepared, a declared output is missing, or a store operation failed for a reason other than object corruption (including failure to open an invalid store instance). |
-| `toolchain` | A missing or malformed catalog, invalid toolchain selection, pin or glue file. |
-| `inputs-changed` | A workspace or toolchain event or differing input measurement invalidated an attempt. |
-| `watch-coverage-lost` | Watch coverage was lost; the attempt is invalid. |
-| `index-corrupt`, `store-corrupt` | Detected corruption. |
-
-## Test faults
-
-`--test-fault` exists for the acceptance suite only.
-
-- `watch-loss-after-request=N`: after the `N`th execution request returns, behave as if watch
-  coverage had been lost.
-- `index-kill=STEP:N`: at publication `N`, immediately after `STEP` (`written`, `synced` or
-  `renamed`), terminate the process with `SIGKILL`.
-
-## Specified ahead of the binary
-
-This section specifies a command that the binary does not have yet: it refuses it as a `usage`
-error. Everything above describes the binary as it is.
-
-```
-hlab-build describe --config FILE --workspace DIR
-```
-
 ### `describe`
 
 `describe` prints what the binary registers and the build vocabulary of the workspace, as
@@ -349,15 +306,68 @@ strings or keyword names are valid:
 | `{:kind :identifier :first "CHARS" :max N :rest "CHARS"}` | a first byte among `:first`, then bytes among `:rest`, at most `N` bytes |
 | `{:kind :setting :first "CHARS" :max N :reserved ["a"] :rest "CHARS"}` | such an identifier that is not reserved, alone or followed by `="VALUE"` |
 
-- The namespaces of step 3 are the regular files under `modules/` of the projects of the
-  product `build` in the index, the external ones included. Each is loaded by an evaluation of
-  its own, under the configured limits, as the engine's request. A failure is reported as an
-  evaluation [diagnostic](../../build-engine/docs/build-files.md#diagnostics), whose last line
-  names the module file instead of a build file, and nothing is printed.
-- `describe` evaluates no build file beyond the first forms of the index, reads no catalog and
-  uses no store.
+The keys of every map are printed in canonical order, whatever the order in this section.
+
+- The namespaces of step 3 are the regular files `modules/**/*.sexp` of the projects of the
+  product `build` in the [index](../../build-engine/docs/build-files.md#projects-and-the-index),
+  the external ones included, whether a build file requires them or not and whatever their
+  `:export`: `modules/a/b.sexp` is `build.a.b`. An entry that is no module is ignored: a
+  symbolic link or a special file, a file with another suffix, a file or a directory whose name
+  holds another `.`, which no namespace name maps to, and `modules/native.sexp`, which the
+  engine's native namespace hides. A directory that cannot be read is a `graph` error. An index
+  without a project of the product has no such line.
+- Each namespace is loaded by an evaluation of its own, under the configured limits, as the
+  engine's request, in the order of the output. The
+  [resolver](../../build-engine/docs/build-files.md#resolver) finds it, and so refuses one that
+  two projects hold; the requires that it writes are checked as those of any module.
+- The first failure is reported as an evaluation
+  [diagnostic](../../build-engine/docs/build-files.md#diagnostics) in which the module file takes
+  the place of the build file, and nothing is printed: the last line of its chain is
+  `evaluating MODULE-FILE`, and a refusal without location or a limit is the single line
+  `MODULE-FILE: MESSAGE`.
+- A `:doc` or an `:arglists` of a public definition that is not data, a function for example, is
+  `evaluation-invalid`, `NAME: :doc must be data` or `NAME: :arglists must be data`, located at
+  the definition: every line of the output reads back with the data profile.
+- `describe` evaluates no build file beyond the first forms of the index, reads no catalog,
+  starts no process and uses no store. It establishes no watch coverage.
 - `describe` requires the three evaluation limits of the [configuration](#configuration), as
   every command that reads a first form does.
 - The output is checked against the
   [tables of the reference](../../build-engine/docs/build-files.md#rules-and-fields): every rule
   and field of one is in the other.
+
+## Errors and exit status
+
+Errors are written to standard error as `error CODE TEXT`. Exit status `0` is success, `1` a
+command failure, `2` a `usage` or `config` error.
+
+The evaluation codes and their texts are those of the
+[build file reference](../../build-engine/docs/build-files.md#diagnostics). The first line of a
+located one is `error evaluation-CODE PATH:LINE:COLUMN: message`, and `error evaluation-CODE
+PATH: message` without a position (a limit exceeded, for example); lines indented by two spaces
+follow it and give the chain through calls, expansions and requires. `PATH` is absolute and may
+name a module. Lines and columns are 1-based; a column counts Unicode scalar values, as the
+language counts them. A missing configuration limit has no build file or position:
+`error evaluation-limit-missing configuration requires every evaluation limit`.
+
+| Code | When |
+|---|---|
+| `usage`, `config` | Command line or configuration. |
+| `evaluation-limit-missing` | A limit is missing from the configuration. |
+| `evaluation-time-limit`, `evaluation-memory-limit`, `evaluation-depth-limit`, `evaluation-syntax`, `evaluation-analysis`, `evaluation-load`, `evaluation-invalid`, `evaluation-runtime` | The evaluation [codes](../../build-engine/docs/build-files.md#diagnostics); the text names the build file or a module. |
+| `graph` | Package, input or graph resolution, or a summary that `affected` cannot read. |
+| `discovery` | An oversized or malformed discovery report, or dependencies the rule cannot resolve from it. |
+| `execution` | A command failed, scratch could not be safely prepared, a declared output is missing, or a store operation failed for a reason other than object corruption (including failure to open an invalid store instance). |
+| `toolchain` | A missing or malformed catalog, invalid toolchain selection, pin or glue file. |
+| `inputs-changed` | A workspace or toolchain event or differing input measurement invalidated an attempt. |
+| `watch-coverage-lost` | Watch coverage was lost; the attempt is invalid. |
+| `index-corrupt`, `store-corrupt` | Detected corruption. |
+
+## Test faults
+
+`--test-fault` exists for the acceptance suite only.
+
+- `watch-loss-after-request=N`: after the `N`th execution request returns, behave as if watch
+  coverage had been lost.
+- `index-kill=STEP:N`: at publication `N`, immediately after `STEP` (`written`, `synced` or
+  `renamed`), terminate the process with `SIGKILL`.

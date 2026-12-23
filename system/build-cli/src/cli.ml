@@ -89,6 +89,12 @@ let run_configured args get =
                 Set.inter changed (Set.of_list (List.rev_append (members before) (members after))) in
       Set.iter (report "affected %s") selected;
       0
+  | Describe ->
+      let dir = root "workspace" in
+      ignore (Workspace.limits cfg);
+      let vocabulary = Workspace.vocabulary registry cfg dir (Discovery.discover_paths dir) in
+      List.iter (report "%s") (Build_describe.lines registry backends @ vocabulary);
+      0
 
 let run args =
   let get x = Map.find x args.options in
@@ -102,7 +108,7 @@ let run args =
       compare_summaries ~product:(Map.find_opt "product" args.options)
         (get "base-summary") (get "head-summary");
       0
-  | Build | Evaluate | Summarize | Plan | Affected -> run_configured args get
+  | Build | Evaluate | Summarize | Plan | Affected | Describe -> run_configured args get
 
 let () =
   let status =

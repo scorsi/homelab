@@ -1,6 +1,6 @@
 open Common
 
-type command = Build | Evaluate | Summarize | Plan | Affected | Affected_summaries | Store_create
+type command = Build | Evaluate | Summarize | Plan | Affected | Affected_summaries | Describe | Store_create
 type args = {
   command : command;
   options : string Map.t;
@@ -25,12 +25,13 @@ let parse argv =
     | "affected" :: rest when compares_summaries rest ->
         Affected_summaries, ["base-summary"; "head-summary"], ["product"], rest
     | "affected" :: rest -> Affected, ["base"; "head"], ["product"], rest
+    | "describe" :: rest -> Describe, ["workspace"], [], rest
     | "store-create" :: rest -> Store_create, ["store"; "layout-version"; "algorithm"; "encoding"], [], rest
-    | _ -> usage "expected build, evaluate, summarize, plan, affected or store-create"
+    | _ -> usage "expected build, evaluate, summarize, plan, affected, describe or store-create"
   in
   let required = match command with
     | Store_create | Affected_summaries -> required
-    | Build | Evaluate | Summarize | Plan | Affected -> "config" :: required in
+    | Build | Evaluate | Summarize | Plan | Affected | Describe -> "config" :: required in
   let path_option key = not (List.mem key ["layout-version"; "algorithm"; "encoding"; "product"]) in
   let count s =
     match int_of_string_opt s with Some n when decimal s && n > 0 -> n | _ -> usage "invalid fault count"
