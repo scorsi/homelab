@@ -1,5 +1,7 @@
 open Test_support
 
+external fail_work_removal : bool -> unit = "installation_test_fail_work_removal"
+
 let platform = "x86_64-unknown-linux-gnu"
 let package_0 = "kit:app"
 let file ?(flag = 0) ?(requirements = []) path =
@@ -119,6 +121,24 @@ let () =
     "existing destination file", (fun path -> write path "original");
     "existing destination directory", (fun path -> Unix.mkdir path 0o700);
     "dangling destination symlink", (fun path -> Unix.symlink "absent" path)];
+  test "destination lookup failure other than absence precedes opening the store" (fun () ->
+    sample (fun f _ ->
+      let root = Filename.dirname f.root / String.make 256 'a' in
+      let message = root ^ ": " ^ Unix.error_message Unix.ENAMETOOLONG in
+      failure {f with store="/absent-store"; root} "install" message));
+  test "failed work-directory removal prevents publication and is reported only once" (fun () ->
+    sample (fun f _ ->
+      fail_work_removal true;
+      let result = Fun.protect ~finally:(fun () -> fail_work_removal false) (fun () -> install f) in
+      (match result with
+       | Error [{Installation.code="install"; message}] ->
+         let prefix = "cannot remove " ^ Filename.dirname f.root / ".root.hlab-package-work." in
+         let suffix = ": " ^ Unix.error_message Unix.EACCES in
+         check message (String.starts_with ~prefix message && String.ends_with ~suffix message);
+         check "staging suffix has six characters"
+           (String.length message = String.length prefix + 6 + String.length suffix)
+       | _ -> failwith "work removal must fail before publication, with one diagnostic");
+      still_empty f));
   List.iter (fun (name, select, context) -> test name (fun () ->
     sample (fun f _ ->
       let reference = select f in
@@ -156,6 +176,23 @@ let () =
     sample (fun f store ->
       let candidate = Store.put_node store ~refs:[node_ref f.app] ~payload:(candidate ~version:2 [package_0]) in
       node_failure store {f with candidate} (node_text candidate ^ ": unknown candidate format version 2")));
+  test "second reference to the same node is checked under its own label" (fun () ->
+    sample (fun f store ->
+      let repeated = with_packages f store [package_0, f.app; "kit:other", f.app] in
+      node_failure store repeated (node_text f.app ^ ": package kit:app is referenced as kit:other")));
+  test "reusing a node under the same label is valid" (fun () ->
+    sample (fun f store ->
+      let p = "kit:requires-app" in
+      let empty = Store.put_tree store [] in
+      let holder = Store.put_node store ~refs:[tree_ref empty; node_ref f.app]
+        ~payload:(package ~name:p ~requires:[package_0] []) in
+      let f = with_packages f store [package_0, f.app; p, holder] in
+      let _, packages = match Installation.read store f.candidate with
+        | Ok answer -> answer
+        | Error error -> failwith error.message
+      in
+      check "each package returned once"
+        (List.map (fun (p : Installation.package) -> p.payload.name) packages = [package_0; p])));
   test "two packages cannot own the same path even for the same tree" (fun () ->
     sample (fun f store ->
       let other = "kit:other" in

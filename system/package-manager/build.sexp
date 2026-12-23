@@ -65,5 +65,11 @@
   (package-test "tests/plan_test.ml" []))
 
 (deftarget installation
-  (package-test "tests/installation_test.ml" []))
+  (ocaml-test
+    (merge package-test-fields
+      {:srcs ["tests/test_support.ml" "tests/installation_test.ml"]
+       :c-stubs ["tests/installation_fault.c"]
+       :c-flags strict-flags
+       :wrap-symbols ["rmdir"]
+       :run-srcs []})))
 
