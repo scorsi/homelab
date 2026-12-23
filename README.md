@@ -29,7 +29,7 @@ service exists. Naming, ownership and lifecycle rules are set by
 | [BUILD-ADR-0001](./BUILD-ADR-0001-build-language-and-evaluation.md) | Build files in the common language | accepted | architectural |
 | [BUILD-ADR-0002](./BUILD-ADR-0002-planning-and-result-reuse.md) | Plan actions and validate result reuse | accepted | architectural |
 | [BUILD-ADR-0003](./BUILD-ADR-0003-action-execution.md) | Execute actions inside the build engine | accepted | architectural |
-| [PACKAGE-ADR-0001](./PACKAGE-ADR-0001-packages-candidates-and-installation.md) | Packages, candidates and installation | accepted | architectural |
+| [PACKAGE-ADR-0001](./PACKAGE-ADR-0001-packages-candidates-and-installation.md) | Packages, candidates and installation (revised 2026-12-23, pending the owner's review) | accepted | architectural |
 
 ## Register of minor decisions
 

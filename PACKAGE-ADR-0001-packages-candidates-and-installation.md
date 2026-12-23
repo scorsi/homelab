@@ -29,10 +29,11 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
 
 ## Decision
 
-- **Product**: `package`, one project `system/package-manager`, in OCaml as system tooling
-  (HOMELAB-ADR-0005), with no third-party package. It holds the package host, the `package.*`
-  namespaces under its `modules/` (HOMELAB-ADR-0003), the node formats, installation and the
-  executable `hlab-package`. No project exists for the vocabulary alone.
+- **Product**: `package`, two projects in `system/`, in OCaml as system tooling (HOMELAB-ADR-0005),
+  with no third-party package. `package-manager` is a library: the package host, the `package.*`
+  namespaces under its `modules/` (HOMELAB-ADR-0003), the node formats, the preparation of
+  candidates and installation. `package-cli` assembles it into the executable `hlab-package`. No
+  project exists for the vocabulary alone.
 - **Package files**: only a project that builds something to install holds a package file: one
   `package.sexp`, beside its build file and discovered by that exact name. Its first form is
   `(ns package (:require …))`, and that namespace can never be required. The package manager is
