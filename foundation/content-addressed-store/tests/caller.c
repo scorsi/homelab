@@ -25,6 +25,7 @@ static const char node_digest[] = "c8f30573b34c4852fc7c7aa1f137eadf0c2863f267003
 static const char empty_tree_digest[] = "4032d48a41254d3a84fcb75bf4d7496dca7bf7fbd605814d1e3fc44cb351184f";
 static const char *const kind_name[] = {NULL, "blob", "tree", "node"};
 static const uint8_t symlink_tree_canonical[] = "HCAS\x02\x01\x01\0\0\0\x02\xffx\x03\x03\0../";
+static const char nested_name[] = "a\"b\\\x0a\x1f\x20\x7e\x7f\x80\xff";
 
 static void join(char *out, size_t size, const char *dir, const char *file) {
     int n = snprintf(out, size, "%s/%s", dir, file);
@@ -670,7 +671,7 @@ static void check_bad_blob(hlab_cas_store *store, const char *work, const char *
     join(dest, sizeof(dest), work, name);
     CASE(hlab_cas_materialize_blob(store, bad, B(dest), 0, &error), code, suffix);
     check_absent(dest);
-    object_suffix(suffix, sizeof(suffix), code, bad, " at \"lib/a\\\"b\\\\\\x0a\"");
+    object_suffix(suffix, sizeof(suffix), code, bad, " at \"lib/a\\\"b\\\\\\x0a\\x1f ~\\x7f\\x80\\xff\"");
     CASE(hlab_cas_materialize_tree(store, root, B(dest), 1, &error), code, suffix);
     assert(!chmod(dest, 0700));
     join(path, sizeof(path), dest, "first");
@@ -679,7 +680,7 @@ static void check_bad_blob(hlab_cas_store *store, const char *work, const char *
     assert(target[0] == '.');
     join(lib, sizeof(lib), dest, "lib");
     assert(!chmod(lib, 0700));
-    join(path, sizeof(path), lib, "a\"b\\\n");
+    join(path, sizeof(path), lib, nested_name);
     check_absent(path);
     join(path, sizeof(path), dest, "z");
     check_absent(path);
@@ -705,7 +706,7 @@ static void check_unreadable_objects(hlab_cas_store *store, const char *work, co
     join(source, sizeof(source), work, "vector-empty");
     assert(hlab_cas_put_file(store, B(source), ref_out, NULL) == HLAB_CAS_OK);
     assert(!memcmp(ref_out, other, sizeof(ref_out)));
-    hlab_cas_tree_entry bad_entry = entry("a\"b\\\n", HLAB_CAS_ENTRY_FILE, zero);
+    hlab_cas_tree_entry bad_entry = entry(nested_name, HLAB_CAS_ENTRY_FILE, zero);
     assert(hlab_cas_put_tree(store, &bad_entry, 1, sub, NULL) == HLAB_CAS_OK);
     hlab_cas_tree_entry entries[] = {
         entry("z", HLAB_CAS_ENTRY_FILE, other),
