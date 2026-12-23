@@ -481,11 +481,11 @@ affected content-addressed-store:test
 EOF
             ;;
         ocaml-library-convention)
-            # One require reaches build.ocaml/library-fields: build-engine and
-            # the store's binding use it directly, while sexp-lang and the rule
-            # backends use it through pure-library-fields in that same module.
-            # The package manager's library uses it through pure-library-fields too.
-            # That library and the sexp-lang tests are outside --product build but
+            # One require reaches build.ocaml/library-fields: build-engine, the
+            # store's binding and the package manager use it directly, while
+            # sexp-lang and the rule backends use it through pure-library-fields
+            # in that same module.
+            # The package manager and the sexp-lang tests are outside --product build but
             # in the full graph.
             cat <<'EOF'
 declared build-engine:library
