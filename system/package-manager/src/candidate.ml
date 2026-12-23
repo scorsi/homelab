@@ -168,8 +168,21 @@ let resolve index labels =
   | Error (Refused message) -> failed "package" message
   | Error (Evaluation diagnostic) -> Error (Diagnostic diagnostic)
 
+(* The private directory must not lie among the files of another: the first that holds it. *)
+let check_work request =
+  let holds work (_, path) = match Location.resolved path with
+    | Some place -> Location.inside place work
+    | None -> false in
+  let places = ["workspace", request.workspace; "store", request.store; "index", request.index;
+                "scratch", request.scratch] in
+  match Option.bind (Location.resolved request.work) (fun work -> List.find_opt (holds work) places) with
+  | None -> Ok ()
+  | Some (option, path) ->
+      failed "usage" (Printf.sprintf "--work %s is inside --%s %s" request.work option path)
+
 let prepare ?run request =
   let run = Option.value run ~default:(run_hlab_build request) in
+  let* () = check_work request in
   let* index = Result.map_error (fun diagnostic -> Diagnostic diagnostic)
       (Package_host.index ~limits:request.limits ~root:request.workspace
          ~language_library:request.language_library ~namespace_projects:request.namespace_projects) in

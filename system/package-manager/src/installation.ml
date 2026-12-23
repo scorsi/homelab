@@ -280,7 +280,14 @@ let install ~store:path ~candidate ~root =
   if not (absolute path && absolute root) then invalid_arg "Installation.install: relative path";
   let installation () =
     let destination = look_at_destination root in
+    let location = Location.resolved path in
+    (match location with
+     | Some store when Location.inside store destination.parent ->
+         fail "install" "%s is inside the store %s" root path
+     | Some _ | None -> ());
     Store.with_store path (fun store ->
+        (* An instance that opens and whose place is unknown cannot be compared. *)
+        if location = None then fail "install" "%s: cannot be resolved" path;
         let _, packages = read_checked store candidate in
         let pending = check_closure store candidate packages in
         Result.map (fun () ->
