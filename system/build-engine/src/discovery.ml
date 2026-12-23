@@ -54,4 +54,3 @@ let discover_paths root = graph_io (fun () ->
         acc (children dir)
     in
     walk "" [] |> List.sort String.compare)
-
