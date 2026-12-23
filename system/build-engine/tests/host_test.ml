@@ -732,7 +732,75 @@ let limit_cases () =
       write (p / "modules/large.sexp") (header ^ String.make (size + 1 - String.length header) 'x');
       let message = build_file root package ^ ": evaluation exceeded its memory limit" in
       evaluate ~budget:{limits with memory_bytes = float_of_int size} root [package] lang vocabulary
-      |> failure (diagnostic "evaluation-memory-limit" message []) |> ignore)
+      |> failure (diagnostic "evaluation-memory-limit" message []) |> ignore);
+  workspace "limits" "target name is charged before its catchable validation" (fun dir ->
+      let lang, _ = external_projects dir in
+      let root = dir / "work" and package = "system/check" in
+      let budget = {limits with memory_bytes = 2. *. 1024. *. 1024.} in
+      (* The name itself fits, but target must ask for 40 times 128 KiB, or 5 MiB. *)
+      let body = Printf.sprintf {|(def huge-name "%s")
+(def value (n/files {:kind :c-header :role "header" :srcs ["ok.h"]}))
+(def ^{:build/target true} good (n/target "good" value))
+|} (String.make (128 * 1024) 'a') in
+      let run budget tail =
+        member ~attributes:" :sexp-lang/core false" ~requires:"[build.native :as n]"
+          ~body:(body ^ tail) root "system" "check" "check";
+        evaluate ~budget root [package] lang []
+      in
+      let require_good (declarations, _) =
+        let project : Declaration.project = List.assoc package declarations in
+        let targets = List.map Declaration.name project.targets in
+        require "only the small target name should declare" (targets = ["good"])
+      in
+      run budget "huge-name\n" |> result |> require_good;
+      let caught = {|(if (= :caught (try (n/target huge-name value) (catch :build/invalid e :caught)))
+  nil
+  (throw (ex-info "expected the invalid name to be caught" nil)))
+|} in
+      run limits caught |> result |> require_good;
+      let message = build_file root package ^ ": evaluation exceeded its memory limit" in
+      run budget caught |> failure (diagnostic "evaluation-memory-limit" message []) |> ignore)
+
+let conversion_cases () =
+  (* Expected values come from version 3 semantics as described in the conversion notes:
+     let initializers see the outer bindings, and pair? and null? are total boolean predicates. *)
+  let expect name body =
+    workspace "conversion" name (fun dir ->
+        let lang, _ = external_projects dir in
+        let root = dir / "work" in
+        member ~body root "system" "check" "check";
+        evaluate root ["system/check"] lang [] |> result |> ignore)
+  in
+  let assert_value expression expected =
+    Printf.sprintf "(if (= %s %s) nil (throw (ex-info %S nil)))\n"
+      expression expected ("unexpected value of " ^ expression)
+  in
+  List.iter (fun (name, expression, expected) ->
+      expect name ("(def a \"outer-a\")\n(def b \"outer-b\")\n" ^ assert_value expression expected)) [
+    "parallel let: reorder a shadowing binding", {|(let [b a a "inner"] b)|}, {|"outer-a"|};
+    "parallel let: rename a shadowing binding", {|(let [a2 "inner" b a] [a2 b])|},
+      {|["inner" "outer-a"]|};
+    "parallel let: bind both initializers before shadowing", "(let [a2 b b2 a a a2 b b2] [a b])",
+      {|["outer-b" "outer-a"]|};
+  ];
+  List.iter (fun (kind, expression, pair, null) ->
+      expect ("pair? and null?: " ^ kind)
+        ("(def x " ^ expression ^ ")\n"
+         ^ assert_value "(and (sequential? x) (not (empty? x)))" pair
+         ^ assert_value "(and (sequential? x) (empty? x))" null)) [
+    "nonempty list", "'(1)", "true", "false";
+    "empty list", "'()", "false", "true";
+    "string", {|"abc"|}, "false", "false";
+    "integer", "42", "false", "false";
+    "keyword", ":tag", "false", "false";
+  ];
+  List.iter (fun (kind, expression) ->
+      let message = Printf.sprintf "%S" ("seq: argument 1: expected a sequence, got " ^ kind) in
+      let raises name = assert_value
+          ("(try (" ^ name ^ " " ^ expression ^ ") (catch :type e (ex-message e)))") message in
+      expect ("unguarded seq and empty? refuse " ^ kind ^ " input") (raises "seq" ^ raises "empty?")) [
+    "string", {|"abc"|}; "integer", "42"; "keyword", ":tag";
+  ]
 
 let provenance_cases () =
   workspace "provenance" "only read sources, depth first, once per evaluation" (fun dir ->
@@ -1102,6 +1170,7 @@ let () =
   collection_cases ();
   diagnostics_cases ();
   limit_cases ();
+  conversion_cases ();
   provenance_cases ();
   determinism_cases ();
   schema_cases ();
