@@ -1,7 +1,7 @@
 #!/bin/sh
 # Usage: injection-matrix.sh PACKAGE CAS STORE CANDIDATE TREE WORK [PAIR-STORE PAIR-CANDIDATE PAIR-TREE]
-# Without a pair the script covers the real distribution alone (including on a
-# pre-fix executable). The full form also tests a merged root and candidate.
+# Without a pair the script covers the real distribution alone. The full form
+# also tests a merged root and candidate.
 set -eu
 [ "$#" -eq 6 ] || [ "$#" -eq 9 ] || { sed -n '2p' "$0" >&2; exit 2; }
 command -v strace > /dev/null || { echo 'FAIL injection matrix: strace is required' >&2; exit 1; }
@@ -29,23 +29,24 @@ installations() (
     trace "$d/normal.trace" env -i "$package" install --store "$store" --candidate "$ref" \
         --root "$d/normal/root" > "$d/normal.out" 2> "$d/normal.err" ||
         { cat "$d/normal.err" >&2; die "$label normal run"; }
-    perl "$here/read-injection-sites.pl" "$d/normal.trace" '/.root.hlab-package-work.' > "$d/sites" ||
+    perl "$here/read-injection-sites.pl" "$d/normal.trace" '/.root.hlab-package-work.' sites "$store" > "$d/sites" ||
         die "$label injection site discovery"
     initial_open=$(perl "$here/read-injection-sites.pl" "$d/normal.trace" '/.root.hlab-package-work.' staging-open) ||
         die "$label first staging open discovery"
     failures=0
-    while read -r call n; do
+    while read -r call n site; do
         parent=$d/$call-$n
         mkdir "$parent" || die "$label evidence directory for $call[$n]"
         if ! sh "$here/inject-install.sh" "$package" "$cas" "$store" "$ref" "$tree" \
-            "$parent/root" "$call" EIO "$n" "$parent.evidence" > "$parent.check" 2>&1; then
+            "$parent/root" "$call" EIO "$n" "$parent.evidence" "$site" > "$parent.check" 2>&1; then
             cat "$parent.check" >&2
             printf 'FAIL %s %s[%s] (see %s.evidence)\n' "$label" "$call" "$n" "$parent" >&2
             failures=$((failures + 1))
         fi
     done < "$d/sites"
-    printf 'Injection counts — %s: %s total, %s getdents64; %s failures\n' "$label" \
-        "$(wc -l < "$d/sites")" "$(grep -c '^getdents64 ' "$d/sites" || :)" "$failures"
+    printf 'Injection counts — %s: %s total, %s tree reads before staging, %s getdents64; %s failures\n' "$label" \
+        "$(wc -l < "$d/sites")" "$(grep -c ' tree-read$' "$d/sites" || :)" \
+        "$(grep -c '^getdents64 ' "$d/sites" || :)" "$failures"
     if [ "$(cat "$d/$initial_open.evidence/install.status")" != 1 ] ||
         [ -n "$(ls -A "$d/$initial_open")" ] ||
         ! grep -q '^error install .*: Input/output error$' "$d/$initial_open.evidence/install.err"; then

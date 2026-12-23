@@ -1,13 +1,14 @@
 #!/bin/sh
-# Usage: inject-install.sh PACKAGE CAS STORE CANDIDATE TREE ROOT SYSCALL ERRNO WHEN EVIDENCE
+# Usage: inject-install.sh PACKAGE CAS STORE CANDIDATE TREE ROOT SYSCALL ERRNO WHEN EVIDENCE [tree-read]
 # Run from host acceptance (Linux strace with syscall injection on PATH).
 # ROOT's parent must be an empty dedicated directory. EVIDENCE is new and
 # outside that directory.
 set -eu
-[ "$#" -eq 10 ] || { sed -n '2p' "$0" >&2; exit 2; }
+[ "$#" -eq 10 ] || [ "$#" -eq 11 ] || { sed -n '2p' "$0" >&2; exit 2; }
 package=$1 cas=$2 store=$3 candidate=$4 tree=$5 root=$6 syscall=$7 errno=$8 when=$9
 shift 9
 evidence=$1
+site=${2-}
 parent=${root%/*}
 command -v strace > /dev/null || { echo 'strace is needed for syscall injection' >&2; exit 2; }
 if [ ! -d "$parent" ] || [ -n "$(ls -A -- "$parent")" ]; then
@@ -18,12 +19,23 @@ case "$evidence/" in "$parent/"*) echo 'EVIDENCE must be outside the destination
 mkdir -- "$evidence"
 
 status=0
-strace -f -qq -o "$evidence/injected.trace" -e "trace=$syscall" \
+trace_calls=$syscall
+if [ "$site" = tree-read ]; then trace_calls=$syscall,mkdir,mkdirat; fi
+strace -f -qq -o "$evidence/injected.trace" -e "trace=$trace_calls" \
     -e "inject=$syscall:error=$errno:when=$when" \
     env -i "$package" install --store "$store" --candidate "$candidate" --root "$root" \
     > "$evidence/install.out" 2> "$evidence/install.err" || status=$?
 printf '%s\n' "$status" > "$evidence/install.status"
 grep -qF '(INJECTED)' "$evidence/injected.trace" || { echo "fault did not fire in $syscall" >&2; exit 1; }
+if [ "$site" = tree-read ] && {
+    [ "$status" -ne 1 ] || [ -s "$evidence/install.out" ] ||
+        ! grep -Eq '^error store .*Input/output error' "$evidence/install.err" ||
+        grep -Eq '^([0-9]+ +)?mkdir(at)?\(' "$evidence/injected.trace" ||
+        [ -n "$(ls -A "$parent")" ]
+}; then
+    echo 'an injected preflight tree read error must be reported before any staging is created' >&2
+    exit 1
+fi
 if [ "$status" -eq 0 ] || {
     # Failure to report a completed installation is the documented sole
     # exception to the no-root-on-error rule.
