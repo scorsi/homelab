@@ -102,9 +102,9 @@ GLIBC_RUNTIME_DIR=$run/glibc-runtime
 also supplies libc. For `ocamlopt`, pass the archive and these libraries to its pinned
 Zig C driver in that order. The library spawns no processes.
 
-Use the matching release function for every handle, error object and byte buffer. The archive uses
-`panic=unwind`; the fallible entry points catch panics and report an I/O error on an
-unexpected internal panic. ABI version 3 adds `hlab_cas_store_create`: pass the absolute
+Use the matching release function for every handle, error object, byte buffer and tree. The
+archive uses `panic=unwind`; the fallible entry points catch panics and report an I/O error on
+an unexpected internal panic. ABI version 3 adds `hlab_cas_store_create`: pass the absolute
 path and all three values (`1`, `b3`, `none`) explicitly. The parent must exist and the
 instance path must not exist. `hlab_cas_store_open` only opens an existing instance.
 
@@ -112,8 +112,14 @@ ABI version 4 adds `hlab_cas_put_tree`, `hlab_cas_put_node`, `hlab_cas_read_node
 `hlab_cas_closure` and `hlab_cas_materialize_tree`, with byte buffers that the store allocates
 and the caller releases with `hlab_cas_bytes_free`. It also adds `HLAB_CAS_ERR_MISSING` for an
 absent object: `hlab_cas_materialize_blob` returns it where version 3 returned
-`HLAB_CAS_ERR_IO`. [`docs/store.md`](docs/store.md#c-abi-version-4) states what each operation
-guarantees, including the order of a closure and the shape of the materialization errors.
+`HLAB_CAS_ERR_IO`.
+
+ABI version 5 adds `hlab_cas_read_tree`, which reads one verified tree, and the tree objects
+that the store allocates: `hlab_cas_tree_entries` gives their entries, in the structure that
+`hlab_cas_put_tree` takes, and `hlab_cas_tree_free` releases them. Every version 4 function
+keeps its signature and its behaviour. [`docs/store.md`](docs/store.md#c-abi-version-5) states
+what each operation guarantees, including the order of a closure, why a tree is read one level
+at a time and the shape of the materialization errors.
 
 `hlab_cas_blake3` writes a complete BLAKE3-256 digest on success
 and leaves the digest buffer unchanged on error. NULL input is allowed only with

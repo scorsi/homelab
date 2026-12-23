@@ -1,9 +1,14 @@
 /*
- * Content-addressed store C ABI, version 4. Version 4 adds the publication of trees and nodes,
- * node reads, closures, tree materialization, byte buffers allocated by the store and
- * HLAB_CAS_ERR_MISSING. Every version 3 function keeps its signature. One behaviour changes: an
- * absent object is HLAB_CAS_ERR_MISSING, where hlab_cas_materialize_blob, the only version 3
- * function that could fail on one, returned HLAB_CAS_ERR_IO.
+ * Content-addressed store C ABI, version 5. Version 5 adds the reading of a tree:
+ * hlab_cas_read_tree, and the trees allocated by the store, read with hlab_cas_tree_entries and
+ * released with hlab_cas_tree_free. Every version 4 function keeps its signature and its
+ * behaviour: a version 4 caller changes nothing but the version that it expects.
+ *
+ * Version 4 added the publication of trees and nodes, node reads, closures, tree
+ * materialization, byte buffers allocated by the store and HLAB_CAS_ERR_MISSING. It kept every
+ * version 3 signature and changed one behaviour: an absent object is HLAB_CAS_ERR_MISSING,
+ * where hlab_cas_materialize_blob, the only version 3 function that could fail on one, returned
+ * HLAB_CAS_ERR_IO.
  *
  * This hand-maintained header is the contract between the store and its non-Rust consumers. Every
  * buffer is a pointer and a length in bytes; paths are absolute and contain no NUL. A reference
@@ -15,7 +20,9 @@
  * NULL, *out_error receives an error object that the caller releases with hlab_cas_error_free; on
  * success *out_error is left unchanged. On error no other output is written and the store leaves
  * nothing else for the caller to release. Objects allocated by the store are released only by the
- * matching hlab_cas_*_free or hlab_cas_store_close. A store handle is used by one thread at a time.
+ * matching hlab_cas_*_free or hlab_cas_store_close. An error object, a byte buffer and a tree
+ * hold nothing of the handle of the call that returned them: each stays valid until its own
+ * release, also after hlab_cas_store_close. A store handle is used by one thread at a time.
  * The store never calls back into its caller. A panic inside the store does not cross this
  * boundary: the function returns HLAB_CAS_ERR_IO.
  *
@@ -36,7 +43,7 @@
 extern "C" {
 #endif
 
-#define HLAB_CAS_ABI_VERSION 4u
+#define HLAB_CAS_ABI_VERSION 5u
 #define HLAB_CAS_REF_SIZE 42u
 #define HLAB_CAS_DIGEST_SIZE 32u
 
@@ -80,9 +87,11 @@ enum {
 typedef struct hlab_cas_store hlab_cas_store;
 typedef struct hlab_cas_error hlab_cas_error;
 typedef struct hlab_cas_bytes hlab_cas_bytes;
+typedef struct hlab_cas_tree hlab_cas_tree;
 
-/* One entry of a tree to publish. The store reads the entry, and what it points to, during the
- * call only. The fields have their natural C alignment and padding is ignored.
+/* One entry of a tree: of a tree to publish (hlab_cas_put_tree), or of a tree that was read
+ * (hlab_cas_tree_entries). The fields have their natural C alignment. For each type they hold
+ * this, in both directions:
  *
  *   type                        ref                                  target, target_len
  *   HLAB_CAS_ENTRY_FILE         HLAB_CAS_REF_SIZE bytes, kind blob   NULL, 0
@@ -90,7 +99,14 @@ typedef struct hlab_cas_bytes hlab_cas_bytes;
  *   HLAB_CAS_ENTRY_DIRECTORY    HLAB_CAS_REF_SIZE bytes, kind tree   NULL, 0
  *   HLAB_CAS_ENTRY_SYMLINK      NULL                                 1 to 4095 bytes without NUL
  *
- * A field that must be NULL or 0 is checked: another value is HLAB_CAS_ERR_INVALID. */
+ * To publish: the store reads the entry, and what it points to, during the call only. Padding
+ * is ignored. A field that must be NULL or 0 is checked: another value is
+ * HLAB_CAS_ERR_INVALID.
+ *
+ * Read: the store fills every field as the table says, the fields that a type does not use
+ * with NULL and 0, and `type` with one of the four values. What `name`, `ref` and `target`
+ * point to belongs to the tree that was read; no NUL follows a name or a target. The value of
+ * padding is unspecified. */
 typedef struct hlab_cas_tree_entry {
     const uint8_t *name; /* 1 to 255 bytes without NUL or '/', and neither "." nor ".." */
     size_t name_len;
@@ -117,6 +133,28 @@ void hlab_cas_error_free(hlab_cas_error *error);
  * hlab_cas_bytes_free(NULL) does nothing. */
 void hlab_cas_bytes_data(const hlab_cas_bytes *bytes, const uint8_t **data, size_t *len);
 void hlab_cas_bytes_free(hlab_cas_bytes *bytes);
+
+/* Trees that the store returns. The caller releases each one with hlab_cas_tree_free.
+ *
+ * hlab_cas_tree_entries gives the entries of a tree as one array: *entries receives the address
+ * of its first element and *count the number of elements, 0 to 1,048,576. The elements are in
+ * the stored order of the tree, which is the canonical one: strictly increasing by name, the
+ * names compared as unsigned bytes, a proper prefix first. No two have the same name.
+ *
+ * The array and everything that its elements point to belong to the tree: they stay valid
+ * until hlab_cas_tree_free, and the caller neither modifies nor releases them. Calling
+ * hlab_cas_tree_entries again on the same tree gives the same array. The array pointer is
+ * never NULL and is aligned for hlab_cas_tree_entry, even for a count of 0. With a NULL tree,
+ * *entries receives such a pointer and *count receives 0. A pointer received with a count of 0
+ * must not be dereferenced. A NULL `entries` or `count` is not written.
+ * hlab_cas_tree_free(NULL) does nothing.
+ *
+ * The array and its count are a valid `entries` and `entry_count` of hlab_cas_put_tree: when
+ * every object that the entries reference is in the instance, that call returns the reference
+ * of the tree that was read. */
+void hlab_cas_tree_entries(const hlab_cas_tree *tree, const hlab_cas_tree_entry **entries,
+                           size_t *count);
+void hlab_cas_tree_free(hlab_cas_tree *tree);
 
 /* BLAKE3-256 of a buffer. NULL data with nonzero length or NULL out_digest is invalid.
  * On success writes the complete digest; on error leaves out_digest unchanged. */
@@ -205,6 +243,34 @@ int32_t hlab_cas_read_node(hlab_cas_store *store, const uint8_t ref[HLAB_CAS_REF
                        hlab_cas_bytes **out_refs, hlab_cas_bytes **out_payload,
                        hlab_cas_error **out_error);
 
+/* Read a verified tree: its own entries, one level. On success *out_tree receives a tree, which
+ * the caller releases with hlab_cas_tree_free, even when the tree has no entry; its entries are
+ * read with hlab_cas_tree_entries. `out_tree` is required. On error *out_tree is not written
+ * and no tree is left to release.
+ *
+ * A reference whose kind is not tree is HLAB_CAS_ERR_INVALID. An absent tree is
+ * HLAB_CAS_ERR_MISSING. A tree whose stored bytes do not have the size and digest of `ref`, or
+ * are not a canonical tree (docs/canonical.md), is HLAB_CAS_ERR_CORRUPT: the stored bytes are
+ * read and verified whole before anything is returned, and no entry comes from bytes that were
+ * not. The two messages end with `missing REF` and `corrupt REF`, REF being `ref` in its text
+ * form. They name no path: the store does not know by which path the caller reached the tree.
+ *
+ * One call reads one tree object. A directory entry gives the reference of another tree, which
+ * the caller reads with another call when it needs it: a caller that walks a tree knows the
+ * path of each entry that it follows, and reports that path with the object that the store
+ * names. Nothing is listed recursively.
+ *
+ * The objects that the entries reference are neither read nor checked: the blob of a file
+ * entry or the tree of a directory entry may be absent or corrupt, which the call that reads
+ * or materializes that object reports. A symbolic link entry gives its stored target, which is
+ * never resolved.
+ *
+ * The whole tree is in memory from its verification to hlab_cas_tree_free. A tree has at most
+ * 1,048,576 entries, each with a name of at most 255 bytes and either a reference or a target
+ * of at most 4,095 bytes: this bounds what one call returns. */
+int32_t hlab_cas_read_tree(hlab_cas_store *store, const uint8_t ref[HLAB_CAS_REF_SIZE],
+                       hlab_cas_tree **out_tree, hlab_cas_error **out_error);
+
 /* Compute the closure of `root`, of any kind, through trees and nodes. On success *out_refs
  * receives the reference of every object that `root` reaches, `root` included, HLAB_CAS_REF_SIZE
  * bytes each, one after the other. Each object is listed once; two references name the same
@@ -225,9 +291,10 @@ int32_t hlab_cas_read_node(hlab_cas_store *store, const uint8_t ref[HLAB_CAS_REF
  * sizes are HLAB_CAS_ERR_CORRUPT too: that message ends with `conflicting sizes for b3:DIGEST`.
  *
  * These messages name the object only: neither the tree or node that references it, nor a path.
- * A consumer that must report which path needs an absent tree obtains it from
- * hlab_cas_materialize_tree, and one that must report which node needs an absent node reads the
- * nodes itself with hlab_cas_read_node. */
+ * A consumer that must report which path needs an absent tree walks the trees itself with
+ * hlab_cas_read_tree, or obtains the path from hlab_cas_materialize_tree when it writes the
+ * tree. One that must report which node needs an absent node reads the nodes itself with
+ * hlab_cas_read_node. */
 int32_t hlab_cas_closure(hlab_cas_store *store, const uint8_t root[HLAB_CAS_REF_SIZE],
                      hlab_cas_bytes **out_refs, hlab_cas_error **out_error);
 

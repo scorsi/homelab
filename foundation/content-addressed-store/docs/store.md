@@ -120,7 +120,7 @@ absent final name: the object was already corrupt, and the original evidence
   even if it quarantined all bad copies. A run finding only temporary leftovers
   lists `temporary: tmp/<name>` and returns `Error::Temporary`. See [`src/verify.rs`](../src/verify.rs).
 
-The [C ABI](#c-abi-version-4) exposes the subset used by non-Rust consumers.
+The [C ABI](#c-abi-version-5) exposes the subset used by non-Rust consumers.
 The library uses Linux, glibc and procfs for reopening pinned inodes, but no
 service. Rust unit tests fail one write, file sync, hard link or directory sync
 at a time in blob, tree and node publication and in deduplication and repair.
@@ -128,14 +128,22 @@ They reopen, verify and retry each publication. The process tests exercise
 competing writers and repairers, and reopen instances after `SIGKILL`. Neither
 test simulates power loss.
 
-## C ABI, version 4
+## C ABI, version 5
 
 [`include/hlab-cas.h`](../include/hlab-cas.h) is the contract with non-Rust consumers
 (CONTENT-ADDRESSED-STORE-ADR-0003); where this section and the header differ, the header is right.
 The ABI exposes the operations those consumers need, not the Rust API: there is no import, no
-tree read, no streamed read and no instance verification.
+streamed read and no instance verification.
 
-Version 4 keeps every version 3 function and its signature, and adds:
+Version 5 keeps every version 4 function, its signature and its behaviour, and adds:
+
+| Function | Operation |
+|---|---|
+| `hlab_cas_read_tree` | Read a verified tree, one level: its own entries |
+| `hlab_cas_tree_entries`, `hlab_cas_tree_free` | Read and release a tree that the store returned |
+
+A version 4 consumer changes nothing but the version that it expects. Version 4 kept every
+version 3 function and its signature, and added:
 
 | Function | Operation |
 |---|---|
@@ -163,7 +171,10 @@ A consumer compares `hlab_cas_abi_version()` with `HLAB_CAS_ABI_VERSION` before 
   another error apply to the same call, the call returns `HLAB_CAS_ERR_INVALID`.
 - On error a function writes no output except the error object, and leaves nothing else to release.
 - The caller releases an error object with `hlab_cas_error_free`, a byte buffer with
-  `hlab_cas_bytes_free` and a handle with `hlab_cas_store_close`. Each accepts `NULL`.
+  `hlab_cas_bytes_free`, a tree with `hlab_cas_tree_free` and a handle with
+  `hlab_cas_store_close`. Each accepts `NULL`.
+- An error object, a byte buffer and a tree hold nothing of the handle of the call that returned
+  them: each stays valid until its own release, also after `hlab_cas_store_close`.
 - A handle is used by one thread at a time. The store never calls its caller. A panic inside the
   store is caught at the boundary and returned as `HLAB_CAS_ERR_IO`.
 - `HLAB_CAS_ERR_MEMORY` does not cover every allocation: an allocation failure inside Rust's
@@ -221,6 +232,61 @@ two outputs must be distinct pointers: the same pointer for both is `HLAB_CAS_ER
 one buffer would overwrite the other and could not be released. It
 reads no referenced object: use the closure to learn whether they are there.
 
+### Reading a tree
+
+`hlab_cas_read_tree` returns a tree only after its stored bytes match the size and digest of the
+reference and decode as a canonical tree
+(reads verify, CONTENT-ADDRESSED-STORE-ADR-0002): the bytes are read and verified whole first,
+and no entry comes from bytes that were not. It returns a tree object, `hlab_cas_tree`, that the
+caller releases with `hlab_cas_tree_free`, also when the tree has no entry.
+
+`hlab_cas_tree_entries` gives the entries of that object as one array of `hlab_cas_tree_entry`,
+the structure that `hlab_cas_put_tree` takes, with its count:
+
+| Field | Regular file, executable file | Directory | Symbolic link |
+|---|---|---|---|
+| `name`, `name_len` | The name, 1 to 255 bytes | The name | The name |
+| `type` | `HLAB_CAS_ENTRY_FILE` (0), `HLAB_CAS_ENTRY_EXECUTABLE` (1) | `HLAB_CAS_ENTRY_DIRECTORY` (2) | `HLAB_CAS_ENTRY_SYMLINK` (3) |
+| `ref` | 42 bytes: the reference of its blob | 42 bytes: the reference of its tree | `NULL` |
+| `target`, `target_len` | `NULL`, 0 | `NULL`, 0 | The stored target, 1 to 4,095 bytes |
+
+- These are the four entry types of the [canonical format](canonical.md), with its tags: the
+  object model has no other. The executable flag is the type.
+- The entries are in their stored order, the canonical one: strictly increasing by name, the
+  names compared as unsigned bytes, a proper prefix first. A caller never sorts them.
+- The array, the names, the references and the targets belong to the tree object and stay valid
+  until it is released. No NUL follows a name or a target: each has its length.
+- The array is a valid argument of `hlab_cas_put_tree`, which then returns the reference that
+  was read: reading and publishing are inverse.
+
+**One call reads one level.** A directory entry gives the reference of another tree, and the
+caller reads it with another call when it needs it. There is no recursive listing:
+
+- A tree object is the unit that the store verifies: one object, one size, one digest. A listing
+  of several objects would have to say what it returns when the tenth one is absent.
+- A caller that walks knows the path of every entry that it follows, so it reports the path that
+  needs an absent or a corrupt tree. The store does not: it names the object, and its messages
+  here end with `missing REF` and `corrupt REF`, with no path.
+- One level is bounded by the format: at most 1,048,576 entries, each with a name of at most 255
+  bytes and a reference or a target of at most 4,095 bytes. Everything that a tree reaches is
+  not: trees share their subtrees, and one small object can be reached by many paths.
+- A caller that needs only part of a tree, or that stops at the first fault, reads only that.
+  One that needs everything that a reference reaches, without paths, has the
+  [closure](#closure).
+
+| Case | Code |
+|---|---|
+| A reference whose kind is not tree, and every other rejected argument | `HLAB_CAS_ERR_INVALID` |
+| The tree is absent | `HLAB_CAS_ERR_MISSING`, ending with `missing REF` |
+| The stored bytes do not have the size and digest of the reference, or are not a canonical tree | `HLAB_CAS_ERR_CORRUPT`, ending with `corrupt REF` |
+| The namespace `objects/tree` is missing, or another filesystem failure | `HLAB_CAS_ERR_IO` |
+| An allocation failure that the store reports | `HLAB_CAS_ERR_MEMORY` |
+
+On every error the output is not written and no tree is left to release. The objects that the
+entries reference are neither read nor checked: a blob or a subtree may be absent or corrupt,
+and the call that reads or materializes it says so. The whole tree is in memory from its
+verification until its release.
+
 ### Closure
 
 `hlab_cas_closure` returns the references of every object that a root reaches through trees and
@@ -249,10 +315,10 @@ a stored object. Publication never produces them, since it verifies the size of 
 references. The closure reports them as `HLAB_CAS_ERR_CORRUPT`.
 
 A closure error names the object only: neither the tree or node that references it, nor a path.
-The ABI has no tree read, so a consumer that must report which path needs an absent tree obtains
-it from `hlab_cas_materialize_tree`, whose message carries that path. One that must report which
-node needs an absent node reads the nodes itself with `hlab_cas_read_node` and follows their
-references.
+A consumer that must report which path needs an absent tree walks the trees itself with
+[`hlab_cas_read_tree`](#reading-a-tree), or obtains the path from `hlab_cas_materialize_tree`,
+whose message carries it, when it writes the tree. One that must report which node needs an
+absent node reads the nodes itself with `hlab_cas_read_node` and follows their references.
 
 ### Materializing a tree
 
