@@ -21,6 +21,7 @@ let plan packages targets =
 
 let companion = output "runtime"
 let launcher = output "hlab-app" ~executable:true ~requirements:[N.Beside "runtime"]
+let capability = [N.Capability {name="x"; path="/x"}]
 
 let checks () =
   let long_path = String.concat "/" (List.init 16 (fun _ -> String.make 255 'a')) in
@@ -81,23 +82,33 @@ let checks () =
     | [{ P.label = "kit:app"; node; files }] ->
       check "package node fields"
         (node = {N.name="kit:app"; origin=N.Built; platform; requires=[];
-                 files=[{N.path="bin/hlab-app"; executable=true; requirements};
-                        {N.path="bin/runtime"; executable=false; requirements=[]}];
-                 commands=["bin/hlab-app"]});
+                 commands=["bin/hlab-app"]; artifacts=[{N.path="bin/hlab-app"; requirements}]});
       check "placed paths and refs" (files = [
         {P.path="bin/hlab-app"; executable=true; reference=blob};
         {P.path="bin/runtime"; executable=false; reference=blob}])
     | _ -> failwith "expected the one requested package");
   test "oversized package diagnostic gives encoded byte count before collisions" (fun () ->
-    let files = List.init 256 (fun i -> output (Printf.sprintf "%0255d" i)) in
-    refuses "kit:app: package node payload of 67642 bytes exceeds 65536 bytes"
+    let files = List.init 256 (fun i -> output ~requirements:capability (Printf.sprintf "%0255d" i)) in
+    refuses "kit:app: package node payload of 70458 bytes exceeds 65536 bytes"
       (plan [package ~name:"other" [placement "other"]; package [placement "app"]]
         [target "kit:app" files; target "kit:other" [List.hd files]]));
   test "size check allows exactly 65536 bytes" (fun () ->
-    (* 58 bytes of fixed fields, 247 × (255 + 9), then 2 × (126 + 9). *)
-    let files = List.init 247 (fun i -> output (Printf.sprintf "%0255d" i))
-      @ [output (String.make 126 'y'); output (String.make 126 'z')] in
-    ignore (ok (plan [package [placement "app"]] [target "kit:app" files])));
+    (* 58 fixed bytes; each artifact adds its path length and 20 bytes (including its capability). *)
+    let files = List.init 238 (fun i -> output ~requirements:capability (Printf.sprintf "%0255d" i))
+      @ [output ~requirements:capability "zzzzzzzz"] in
+    let planned = ok (plan [package [placement "app"]] [target "kit:app" files]) in
+    match planned with
+    | [{ P.node; _ }] -> check "encoded payload size" (String.length (ok (N.encode_package node)) = 65_536)
+    | _ -> failwith "expected the one requested package");
+  test "directory bound counts files and directories and precedes payload size" (fun () ->
+    let files = List.init 1_048_576 (fun i ->
+      let requirements = if i < 4096 then capability else [] in
+      output ~requirements (Printf.sprintf "%07d" i)) in
+    (* The files alone fit the directory; the child directory is the extra entry. The first
+       4,096 artifacts already exceed the payload bound, which must not be reported first. *)
+    let build = [placement "app" ~directory:"data"; placement "child" ~directory:"data/child"] in
+    refuses "kit:app: directory data holds 1048577 entries, more than 1048576"
+      (plan [package build] [target "kit:app" files; target "kit:child" [companion]]));
   test "collisions use first file path, even with identical bytes and reversed package order" (fun () ->
     let packages = [package ~name:"z" [placement "app"]; package ~name:"a" [placement "app"]] in
     refuses "packages kit:a and kit:z both provide a"
