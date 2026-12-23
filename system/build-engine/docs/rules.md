@@ -197,10 +197,11 @@ source; an output that `plan` assumes differs at most by its recorded executable
 only: a hit binds them to the specifications that the running engine resolved, so an entry
 published before a backend changed its requirements yields the new ones. A forwarded artifact
 keeps its specification: its `Beside` requirements name exports of its original producer, which
-the consumer of an inherited artifact receives only if they were forwarded too. No command
-prints requirements. `describe` prints what the binary registers, and requirements belong to
-the resolved graph of a workspace, whose specifications no command prints: a host that links
-the engine reads them through its library.
+the consumer of an inherited artifact receives only if they were forwarded too. The normal
+output of no command lists requirements: the only texts of the engine that name one are the
+diagnostics above, for a list that it refuses. `describe` prints what the binary registers, and
+requirements belong to the resolved graph of a workspace, whose specifications no command
+prints: a host that links the engine reads them through its library.
 
 **Action keys.** Requirements never enter an action key, that of the action that produces the
 artifact or that of an action that consumes it.
