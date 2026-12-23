@@ -1,12 +1,15 @@
 open Common
 
 external ownership : bool -> unit = "dn_test_ownership"
-external ownership_delta : bool -> int -> int -> unit = "dn_test_ownership_delta"
+external ownership_delta_raw : bool -> int -> int -> int -> unit = "dn_test_ownership_delta"
 external fail_next_blake3 : unit -> unit = "dn_test_fail_next_blake3"
 external incompatible_abi : bool -> unit = "dn_test_incompatible_abi"
 external reject_cas_reference : unit -> unit = "dn_test_reject_cas_reference"
 external malform_cas_result : unit -> unit = "dn_test_malform_cas_result"
 external fail_buffer_copy : int -> unit = "dn_test_fail_buffer_copy"
+
+let ownership_delta ?(trees = 0) store_open errors buffers =
+  ownership_delta_raw store_open errors buffers trees
 
 let checked = function Ok x -> x | Error message -> failwith message
 let rust = Rust_rules.backend
@@ -117,9 +120,7 @@ let boundary work launcher path =
   let create layout_version = Store.create created ~layout_version ~algorithm:"b3" ~encoding:"none" in
   let expect_abi_mismatch operation =
     match Action.store_call operation with
-    | exception Error ("execution", msg) ->
-        assert (String.starts_with ~prefix:"store ABI version mismatch: expected " msg);
-        assert (String.ends_with ~suffix:", got 0" msg)
+    | exception Error ("execution", "store ABI version mismatch: expected 5, got 0") -> ()
     | _ -> failwith "expected the incompatible store ABI to be refused"
   in
   incompatible_abi true;
@@ -298,9 +299,9 @@ let tree_boundary work =
     let bytes = Bytes.of_string (read path) in
     Bytes.set bytes 5 '!';
     Out_channel.with_open_bin path (fun channel -> Out_channel.output_bytes channel bytes) in
-  let ok buffers action =
+  let ok ?(trees = 0) buffers action =
     let result = action () in
-    ownership_delta true 0 buffers;
+    ownership_delta ~trees true 0 buffers;
     result in
   let error ?(errors = 1) ?(buffers = 0) ?suffix label code action =
     match action () with
@@ -319,6 +320,7 @@ let tree_boundary work =
       let put_tree entries () = Store.put_tree store entries in
       let put_node refs payload () = Store.put_node store ~refs ~payload in
       let read_node node () = Store.read_node store node in
+      let read_tree tree () = Store.read_tree store tree in
       let closure reference () = Store.closure store reference in
       let materialize tree dest () = Store.materialize_tree store tree dest ~writable:true in
       let target path = work / ("abi4-" ^ path) in
@@ -331,6 +333,7 @@ let tree_boundary work =
       missing "read absent node" one (read_node node);
       missing "closure of absent node" one (closure (Node node));
       missing "closure of absent tree" link (closure (Tree tree));
+      missing "read absent tree" link (read_tree tree);
       let dest = target "missing-blob" in
       missing "materialize absent blob" zero (fun () -> Store.materialize store blob dest false);
       absent dest;
@@ -346,9 +349,12 @@ let tree_boundary work =
       invalid "read_node with rejected ABI reference" (read_node node);
       reject_cas_reference ();
       invalid "closure with rejected ABI reference" (closure (Tree tree));
+      reject_cas_reference ();
+      invalid "read_tree with rejected ABI reference" (read_tree tree);
 
       let link_tree = ok 0 (put_tree ["\xffx", Store.Symlink "../"]) in
       assert (any_equal (Tree link_tree) (Tree tree));
+      assert (ok ~trees:1 0 (read_tree link_tree) = ["\xffx", Store.Symlink "../"]);
       let single_node = ok 0 (put_node [Blob blob] "\xff\000") in
       assert (any_equal (Node single_node) (Node node));
       let refs, payload = ok 2 (read_node single_node) in
@@ -358,6 +364,15 @@ let tree_boundary work =
       assert (ok 2 (read_node empty) = ([], ""));
       let name = "a\"b\\\n\xff" in
       let sub = ok 0 (put_tree [name, Store.Executable blob]) in
+      let mixed = ok 0 (put_tree ["\xffx", Store.Symlink "../"; "\x80", Store.Executable blob;
+                                   "child", Store.Directory sub; "a", Store.File blob]) in
+      let entries = ok ~trees:1 0 (read_tree mixed) in
+      (match entries with
+       | ["a", Store.File file; "child", Store.Directory child;
+          "\x80", Store.Executable executable; "\xffx", Store.Symlink "../"] ->
+           assert (equal file blob && equal executable blob && any_equal (Tree child) (Tree sub))
+       | _ -> failwith "read_tree did not return the four entries in canonical order");
+      assert (any_equal (Tree (ok 0 (put_tree entries))) (Tree mixed));
       let root = ok 0 (put_tree ["link", Store.Symlink "no-target"; "lib", Store.Directory sub;
                                  "regular", Store.File blob]) in
       let refs = [Tree root; Blob blob; Node node; Blob blob] in
@@ -403,15 +418,23 @@ let tree_boundary work =
       error ~errors:0 ~buffers:2 "read_node decoding malformed result" Store.err_invalid (read_node single_node);
       malform_cas_result ();
       error ~errors:0 ~buffers:1 "closure decoding malformed result" Store.err_invalid (closure (Node parent));
+      malform_cas_result ();
+      (match read_tree link_tree () with
+       | exception Store.Error (code, "invalid tree entry returned by store") ->
+           assert (code = Store.err_invalid);
+           ownership_delta ~trees:1 true 0 0
+       | _ -> failwith "read_tree did not report the malformed entry as invalid");
 
-      let copy_failure label ordinal buffers call =
+      let copy_failure ?(trees = 0) label ordinal buffers call =
         fail_buffer_copy ordinal;
         match call () with
-        | exception Out_of_memory -> ownership_delta true 0 buffers
-        | _ -> failwith (label ^ ": expected Out_of_memory while copying a store buffer") in
+        | exception Out_of_memory -> ownership_delta ~trees true 0 buffers
+        | _ -> failwith (label ^ ": expected Out_of_memory while copying a store result") in
       copy_failure "read_node copy 1" 1 2 (read_node single_node);
       copy_failure "read_node copy 2" 2 2 (read_node single_node);
       copy_failure "closure copy" 1 1 (closure (Node parent));
+      copy_failure ~trees:1 "read_tree copy 1" 1 0 (read_tree link_tree);
+      copy_failure ~trees:1 "read_tree copy 2" 2 0 (read_tree link_tree);
 
       let blob_path = object_path "blob" zero_digest in
       let nested = zero ^ {| at "lib/a\"b\\\x0a\xff"|} in
@@ -437,6 +460,7 @@ let tree_boundary work =
       corrupt_error "read corrupt node" one (read_node single_node);
       corrupt_error "closure reaches corrupt node" one (closure (Node parent));
       corrupt (object_path "tree" link_digest);
+      corrupt_error "read corrupt tree" link (read_tree tree);
       let dest = target "corrupt-root" in
       corrupt_error "materialize corrupt root" (link ^ {| at "."|}) (materialize tree dest);
       absent dest;
@@ -445,6 +469,7 @@ let tree_boundary work =
       let leaf_ref = "tree,10,b3:" ^ leaf_digest in
       let leaf = ok 0 (put_tree []) in
       assert (any_text (Tree leaf) = leaf_ref);
+      assert (ok ~trees:1 0 (read_tree leaf) = []);
       let name = String.make 255 '\xff' in
       let root = List.fold_left (fun child name ->
           ok 0 (put_tree [name, Store.Directory child])) leaf (List.init 8 (fun _ -> name)) in
@@ -462,7 +487,7 @@ let tree_boundary work =
                          (String.length message))
        | () -> failwith "expected missing tree at the end of the long path"));
   ownership false;
-  report "PASS store ABI 4 round trips, diagnostics and ownership on success and error paths"
+  report "PASS store ABI 5 round trips, diagnostics and ownership on success and error paths"
 
 let action_key vectors =
   In_channel.with_open_text vectors (fun channel ->

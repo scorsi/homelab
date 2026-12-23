@@ -1048,6 +1048,7 @@ conversion, not the current files.
                     "hlab_cas_store_close" "hlab_cas_hash_file" "hlab_cas_put_file"
                     "hlab_cas_contains" "hlab_cas_materialize_blob" "hlab_cas_error_free"
                     "hlab_cas_blake3" "hlab_cas_put_tree" "hlab_cas_put_node" "hlab_cas_read_node"
+                    "hlab_cas_read_tree" "hlab_cas_tree_entries" "hlab_cas_tree_free"
                     "hlab_cas_closure" "hlab_cas_materialize_tree" "hlab_cas_bytes_data" "hlab_cas_bytes_free"
                     "caml_alloc_initialized_string"]
      :run-srcs ["tests/fixtures/ocaml-discovery.sexp.in" "tests/vectors/config.in"

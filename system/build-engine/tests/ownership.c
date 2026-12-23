@@ -10,9 +10,12 @@ static int stores;
 static hlab_cas_error *owned_error;
 static hlab_cas_bytes *owned_bytes[2];
 static hlab_cas_bytes *malformed_bytes;
+static hlab_cas_tree *owned_tree, *malformed_tree;
 static int errors_returned, errors_freed;
 static int bytes_returned, bytes_freed;
+static int trees_returned, trees_freed;
 static int copies_until_oom, raise_on_copy;
+static int tree_copies_until_oom;
 static int fail_next_blake3;
 static int incompatible_abi;
 
@@ -37,6 +40,9 @@ int32_t __real_hlab_cas_put_node(hlab_cas_store *, const uint8_t *, size_t, cons
                                uint8_t *, hlab_cas_error **);
 int32_t __real_hlab_cas_read_node(hlab_cas_store *, const uint8_t *, hlab_cas_bytes **,
                                 hlab_cas_bytes **, hlab_cas_error **);
+int32_t __real_hlab_cas_read_tree(hlab_cas_store *, const uint8_t *, hlab_cas_tree **, hlab_cas_error **);
+void __real_hlab_cas_tree_entries(const hlab_cas_tree *, const hlab_cas_tree_entry **, size_t *);
+void __real_hlab_cas_tree_free(hlab_cas_tree *);
 int32_t __real_hlab_cas_closure(hlab_cas_store *, const uint8_t *, hlab_cas_bytes **, hlab_cas_error **);
 int32_t __real_hlab_cas_materialize_tree(hlab_cas_store *, const uint8_t *, const uint8_t *, size_t,
                                       uint8_t, hlab_cas_error **);
@@ -79,7 +85,7 @@ int32_t __wrap_hlab_cas_store_open(const uint8_t *path, size_t size, hlab_cas_st
 }
 
 void __wrap_hlab_cas_store_close(hlab_cas_store *store) {
-    assert(store && stores == 1 && !owned_error && !owned_bytes[0] && !owned_bytes[1]);
+    assert(store && stores == 1 && !owned_error && !owned_bytes[0] && !owned_bytes[1] && !owned_tree);
     --stores;
     __real_hlab_cas_store_close(store);
 }
@@ -141,7 +147,7 @@ int32_t __wrap_hlab_cas_put_node(hlab_cas_store *store, const uint8_t *refs, siz
 static enum fault take_fault(void) {
     enum fault fault = next_fault;
     next_fault = NO_FAULT;
-    assert(stores == 1 && !owned_bytes[0] && !owned_bytes[1] && !malformed_bytes);
+    assert(stores == 1 && !owned_bytes[0] && !owned_bytes[1] && !malformed_bytes && !owned_tree);
     return fault;
 }
 
@@ -163,6 +169,51 @@ int32_t __wrap_hlab_cas_read_node(hlab_cas_store *store, const uint8_t *ref, hla
         record_buffers(*refs, *payload, fault);
     }
     return status;
+}
+
+int32_t __wrap_hlab_cas_read_tree(hlab_cas_store *store, const uint8_t *ref, hlab_cas_tree **tree,
+                                hlab_cas_error **error) {
+    enum fault fault = take_fault();
+    int32_t status = record(__real_hlab_cas_read_tree(store, fault == REJECT_REFERENCE ? NULL : ref,
+                                                     tree, error), error);
+    if (status == HLAB_CAS_OK) {
+        assert(*tree);
+        owned_tree = *tree;
+        ++trees_returned;
+        if (fault == MALFORMED_RESULT) malformed_tree = *tree;
+    }
+    return status;
+}
+
+void __wrap_hlab_cas_tree_entries(const hlab_cas_tree *tree, const hlab_cas_tree_entry **entries, size_t *count) {
+    assert(!tree || tree == owned_tree);
+    __real_hlab_cas_tree_entries(tree, entries, count);
+    if (tree && copies_until_oom > 0) {
+        /* One accessor exposes the entire array. Count the following OCaml
+         * string copies, including those after the wrapper releases the tree. */
+        tree_copies_until_oom = copies_until_oom;
+        copies_until_oom = 0;
+    }
+    if (malformed_tree && tree == malformed_tree) {
+        /* The fault is used with a one-entry tree. Keep the real tree owned
+         * while substituting an entry with an unknown type. */
+        static hlab_cas_tree_entry bad_entry;
+        assert(!count || *count == 1);
+        if (entries) {
+            bad_entry = (*entries)[0];
+            bad_entry.type = 4;
+            *entries = &bad_entry;
+        }
+    }
+}
+
+void __wrap_hlab_cas_tree_free(hlab_cas_tree *tree) {
+    if (tree) {
+        assert(tree == owned_tree);
+        owned_tree = malformed_tree = NULL;
+        ++trees_freed;
+    }
+    __real_hlab_cas_tree_free(tree);
 }
 
 int32_t __wrap_hlab_cas_closure(hlab_cas_store *store, const uint8_t *ref, hlab_cas_bytes **refs,
@@ -192,7 +243,7 @@ void __wrap_hlab_cas_bytes_data(const hlab_cas_bytes *bytes, const uint8_t **dat
 }
 
 value __wrap_caml_alloc_initialized_string(mlsize_t len, const char *data) {
-    if (raise_on_copy) {
+    if (raise_on_copy || (tree_copies_until_oom > 0 && --tree_copies_until_oom == 0)) {
         raise_on_copy = 0;
         caml_raise_out_of_memory();
     }
@@ -219,15 +270,17 @@ CAMLprim value dn_test_fail_next_blake3(value unit) {
 CAMLprim value dn_test_ownership(value open) {
     assert(stores == Bool_val(open) && !owned_error && !fail_next_blake3);
     assert(!owned_bytes[0] && !owned_bytes[1] && !malformed_bytes && next_fault == NO_FAULT);
-    assert(!copies_until_oom && !raise_on_copy);
-    assert(errors_returned == errors_freed && bytes_returned == bytes_freed);
+    assert(!owned_tree && !malformed_tree);
+    assert(!copies_until_oom && !raise_on_copy && !tree_copies_until_oom);
+    assert(errors_returned == errors_freed && bytes_returned == bytes_freed && trees_returned == trees_freed);
     return Val_unit;
 }
 
-CAMLprim value dn_test_ownership_delta(value open, value errors, value buffers) {
+CAMLprim value dn_test_ownership_delta(value open, value errors, value buffers, value trees) {
     dn_test_ownership(open);
-    assert(errors_returned == Int_val(errors) && bytes_returned == Int_val(buffers));
+    assert(errors_returned == Int_val(errors) && bytes_returned == Int_val(buffers) && trees_returned == Int_val(trees));
     errors_returned = errors_freed = bytes_returned = bytes_freed = 0;
+    trees_returned = trees_freed = 0;
     return Val_unit;
 }
 
