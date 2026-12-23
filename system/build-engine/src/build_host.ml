@@ -116,9 +116,10 @@ let causes budget path (error : V.error) =
     | None -> List.rev links in
   go [] error
 
-(* The requires by which the load first reached [failing], from it back to [build]. The resolver
+(* The requires by which the load of [loaded] first reached [failing], from it back to [loaded],
+   which is [build] or the module that the engine requested. The resolver
    keeps no location of a require: the [ns] forms are read again, in the order of the load. *)
-let requires budget path found failing =
+let requires budget path ~loaded found failing =
   let seen = Hashtbl.create 16 in
   let declared namespace =
     match List.assoc_opt namespace found with
@@ -148,28 +149,28 @@ let requires budget path found failing =
               else Option.map (fun links -> links @ [link]) (visit required))
             (implicit @ specs)
     end in
-  if String.equal failing "build" then [] else Option.value (visit "build") ~default:[]
+  if String.equal failing loaded then [] else Option.value (visit loaded) ~default:[]
 
 (* The module whose source holds a location. *)
-let holding found (at : V.location) =
+let holding ~loaded found (at : V.location) =
   match List.find_opt (fun (_, (source : E.found)) -> String.equal source.source at.source) found with
   | Some (namespace, _) -> namespace
-  | None -> "build"
+  | None -> loaded
 
 (* The module being evaluated: the last whose evaluation started. *)
-let current e =
+let current ~loaded e =
   match List.rev (E.namespaces e) with
   | namespace :: _ :: _ -> namespace
-  | [_] | [] -> "build"
+  | [_] | [] -> loaded
 
-let failure (limits : Build_index.limits) path e serving build_file (outcome : E.outcome) =
+let failure (limits : Build_index.limits) path ~loaded e serving build_file (outcome : E.outcome) =
   let found = Build_resolver.found serving in
   (* The budget of the evaluation may be spent: the chain is built under one of its own. *)
   let budget = B.start ~now:Platform.monotonic_time ~time_ms:limits.time_ms
       ~memory_bytes:limits.memory_bytes ~max_depth:limits.max_depth in
-  let requires = requires budget path found in
+  let requires = requires budget path ~loaded found in
   (* The module that holds a location is found by the name of its source. *)
-  let held location = match location with Some at -> requires (holding found at) | None -> [] in
+  let held location = match location with Some at -> requires (holding ~loaded found at) | None -> [] in
   let located code location message chain =
     located code build_file (Option.map (here path) location) message chain in
   match outcome with
@@ -179,13 +180,13 @@ let failure (limits : Build_index.limits) path e serving build_file (outcome : E
       located "evaluation-load" location message (held location)
   | E.Analysis_refusal {location; message; expansions} ->
       located "evaluation-analysis" (Some location) message
-        (frames budget path expansions @ requires (current e))
+        (frames budget path expansions @ requires (current ~loaded e))
   | E.Error error ->
       let code = match error.category with
         | {namespace = Some "build"; name = "invalid"} -> "evaluation-invalid"
         | _ -> "evaluation-runtime" in
       located code error.location error.message
-        (frames budget path error.trace @ causes budget path error @ requires (current e))
+        (frames budget path error.trace @ causes budget path error @ requires (current ~loaded e))
   | E.Limit kind -> limit build_file kind
   | E.Cancelled -> invalid_arg "Build_host: the engine asks for no cancellation"
   | E.Value _ -> invalid_arg "Build_host: a value is no failure"
@@ -254,34 +255,41 @@ type provenance = {
 
 type declarations = (string * Declaration.project) list
 
-(* The project of one build file, or its diagnostic, with the sources read. *)
-let evaluate_file native modules path (limits : Build_index.limits) (project : Build_index.project) =
-  let build_file = project.file in
-  let sources = ref [build_file] in
+(* One evaluation: it loads the module [loaded], which is in [file], through the resolver that
+   [serve] gives for its budget, then reads its result with [finish], which may raise [Refused].
+   The result, or its diagnostic, with the sources read. *)
+let run native path (limits : Build_index.limits) ~serve ~loaded ~file finish =
+  let sources = ref [file] in
   let result =
     try
       let budget = B.start ~now:Platform.monotonic_time ~time_ms:limits.time_ms
           ~memory_bytes:limits.memory_bytes ~max_depth:limits.max_depth in
-      let serving = Build_resolver.evaluation modules budget project in
+      let serving = serve budget in
       let e = E.create budget ~namespace:"hlab-build"
           {resolver = Build_resolver.resolver serving; interfaces = [Sexp_kernel.interface; native]} in
-      let outcome = E.load e "build" in
+      let outcome = E.load e loaded in
       sources := List.map (fun (source : E.found) -> path source.source) (E.sources e);
       match outcome with
       | E.Value _ ->
           (* What a native did is seen by the next check only, and a load may end before it: an
-             evaluation that ends over its time or memory limit has failed, and so has its
-             collection. *)
+             evaluation that ends over its time or memory limit has failed, and so has what is
+             read from it. *)
           B.check budget;
           (try
-             let declared = collect budget e project in
+             let result = finish budget e in
              B.check budget;
-             Ok declared
+             Ok result
            with Refused (at, message) ->
-             Error (located "evaluation-invalid" build_file (Some (here path at)) message []))
-      | outcome -> Error (failure limits path e serving build_file outcome)
-    with B.Exhausted kind -> Error (limit build_file kind) in
+             Error (located "evaluation-invalid" file (Some (here path at)) message []))
+      | outcome -> Error (failure limits path ~loaded e serving file outcome)
+    with B.Exhausted kind -> Error (limit file kind) in
   result, !sources
+
+(* The project of one build file. *)
+let evaluate_file native modules path limits (project : Build_index.project) =
+  run native path limits ~loaded:"build" ~file:project.file
+    ~serve:(fun budget -> Build_resolver.evaluation modules budget project)
+    (fun budget e -> collect budget e project)
 
 let evaluate ?(before_external = ignore) ?(after_read = fun _ _ -> ()) ~before_read ~before_look registry
     ~limits ~root ~packages ~language_library ~namespace_projects =
@@ -304,3 +312,77 @@ let evaluate ?(before_external = ignore) ?(after_read = fun _ _ -> ()) ~before_r
             | Error diagnostic -> Error (diagnostic, provenance sources) in
       go [] [] (List.filter (fun (project : Build_index.project) -> project.kind = Build_index.Workspace)
                   (Build_index.projects index))
+
+(* The vocabulary *)
+
+let product = "build"
+
+(* The files of the namespaces of the product, by the inverse of what the resolver does:
+   modules/a/b.sexp is PRODUCT.a.b. A name that holds a dot, or none before the suffix, is in the
+   path of no namespace, and the native namespace of the engine is never read. A namespace that
+   two projects hold is refused when it is loaded. *)
+let namespaces index ~native =
+  let plain name = name <> "" && not (String.contains name '.') in
+  let rec directory project names found path =
+    List.fold_left (fun found entry ->
+        let path = Filename.concat path entry in
+        match (Unix.lstat path).st_kind with
+        | Unix.S_DIR when plain entry -> directory project (entry :: names) found path
+        | Unix.S_REG when Filename.check_suffix entry ".sexp" ->
+            let name = Filename.chop_suffix entry ".sexp" in
+            let namespace = String.concat "." (product :: List.rev (name :: names)) in
+            if not (plain name) || String.equal namespace native || Common.Map.mem namespace found
+            then found
+            else Common.Map.add namespace (project, path) found
+        | _ -> found) found (Common.children path) in
+  List.fold_left (fun found (project : Build_index.project) ->
+      let modules = Filename.concat project.directory "modules" in
+      match Common.stat_opt modules with
+      | Some {st_kind = Unix.S_DIR; _} -> directory project [] found modules
+      | Some _ | None -> found) Common.Map.empty (Build_index.of_product index product)
+
+(* The description of a loaded namespace on one line. It is data when the documentation that its
+   definitions state is: a value that does not read back as it is printed is refused. *)
+let description namespace budget e =
+  let print = Sexp_printer.to_string budget in
+  let is_data value =
+    let text = print value in
+    match Sexp_reader.all budget Sexp_reader.Data ~source:namespace text with
+    | [_, read] -> String.equal (print read) text
+    | _ -> false
+    | exception Sexp_reader.Error _ -> false in
+  let check (definition : E.definition) name =
+    let key = V.Keyword {namespace = None; name} in
+    match Option.bind definition.metadata (V.Map.find budget key) with
+    | Some value when not (is_data value) ->
+        raise (Refused (definition.defined_at, Printf.sprintf "%s: :%s must be data" definition.name name))
+    | Some _ | None -> () in
+  List.iter (fun (definition : E.definition) ->
+      if Option.is_some definition.value && not definition.private_ then
+        List.iter (check definition) ["doc"; "arglists"]) (E.definitions e ~namespace);
+  print (Sexp_describe.namespace e namespace)
+
+let vocabulary registry ~limits ~root ~packages ~language_library ~namespace_projects =
+  if not (Common.absolute root) then invalid_arg "Build_host.vocabulary: the workspace root is relative";
+  let native = Build_native.interface registry in
+  match
+    let index = Build_index.create ~before_external:ignore ~before_read:ignore
+        ~after_read:(fun _ _ -> ()) ~limits ~root ~packages ~language_library ~namespace_projects in
+    index, Discovery.graph_io (fun () -> namespaces index ~native:native.namespace)
+  with
+  | exception Build_index.Refused refusal -> Error (of_index refusal)
+  | exception Common.Error (code, message) ->
+      Error {code; build_file = None; location = None; message; chain = []}
+  | index, namespaces ->
+      let modules = Build_resolver.create ~before_look:ignore ~after_read:(fun _ _ -> ()) index in
+      let path = paths index in
+      let rec go lines = function
+        | [] -> Ok (List.rev lines)
+        | (namespace, (project, file)) :: rest ->
+            let result, _ = run native path limits ~loaded:namespace ~file
+                ~serve:(fun budget -> Build_resolver.request modules budget project)
+                (description namespace) in
+            match result with
+            | Ok line -> go (line :: lines) rest
+            | Error diagnostic -> Error diagnostic in
+      go [] (Common.Map.bindings namespaces)

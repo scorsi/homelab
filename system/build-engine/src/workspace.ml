@@ -26,6 +26,13 @@ let evaluate ?before_external ?after_read ?(before_read = ignore) ?(before_look 
   | Ok (declarations, _) -> declarations
   | Error (failure, _) -> raise (Build_host.Failed failure)
 
+(* The description of each namespace of the product build, one line each. *)
+let vocabulary registry (cfg : Config.config) root packages =
+  match Build_host.vocabulary registry ~limits:(limits cfg) ~root ~packages
+          ~language_library:cfg.language_library ~namespace_projects:cfg.namespace_projects with
+  | Ok lines -> lines
+  | Error failure -> raise (Build_host.Failed failure)
+
 (* [after_read] is given the path as it was given and the bytes read through it, which are the
    bytes decoded. *)
 let read_bundle ?(after_read = fun _ _ -> ()) registry file =

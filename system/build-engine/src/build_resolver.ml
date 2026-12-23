@@ -176,10 +176,12 @@ type evaluation = {
   modules : t;
   budget : Sexp_budget.t;
   project : Build_index.project;
+  serves_build : bool;
   mutable found : (string * Sexp_eval.found) list;  (* the latest first *)
 }
 
-let evaluation modules budget project = {modules; budget; project; found = []}
+let evaluation modules budget project = {modules; budget; project; serves_build = true; found = []}
+let request modules budget project = {modules; budget; project; serves_build = false; found = []}
 let found evaluation = List.rev evaluation.found
 
 let find evaluation namespace =
@@ -188,11 +190,11 @@ let find evaluation namespace =
     if not (List.mem_assoc namespace evaluation.found) then
       evaluation.found <- (namespace, found) :: evaluation.found;
     Ok found in
-  if namespace = "build" then
+  if evaluation.serves_build && namespace = "build" then
     serve evaluation.project evaluation.project.source evaluation.project.bytes
   else match answer evaluation.modules evaluation.budget namespace with
     | Module (project, source, bytes) ->
-        (* The core is first found for the build file, which implies it. *)
+        (* The core is first found for the module that the engine loads, which implies it. *)
         Result.bind
           (if String.equal namespace Sexp_module.core then
              layered namespace project.layer ~name:evaluation.project.name

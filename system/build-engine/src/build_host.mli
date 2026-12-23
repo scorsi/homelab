@@ -29,15 +29,15 @@ type link =
       [evaluation-load], [evaluation-invalid], [evaluation-runtime], [evaluation-time-limit],
       [evaluation-memory-limit], [evaluation-depth-limit], [evaluation-limit-missing], or
       [graph] for a refusal of the index that is not about one first form.
-    - [build_file] is the absolute path of the build file being indexed or evaluated; it is
-      absent for [graph] and [evaluation-limit-missing].
+    - [build_file] is the absolute path of the build file being indexed or evaluated, or of the
+      module that {!vocabulary} loads; it is absent for [graph] and [evaluation-limit-missing].
     - [location] is where the refusal or the error is; a limit, a [graph] refusal and
       [evaluation-limit-missing] have none. Its source, as that of every location of the chain,
       is the absolute path of the file, not the name that the language has for it
       ([Build_index.source]).
     - [message] is the text of the language or of the engine, with its line feeds.
     - [chain] is in the order of the reference: frames innermost first, causes outermost first,
-      requires from the failing module back to [build], then [Evaluating]. It is empty exactly
+      requires from the failing module back to the one that the engine loads, then [Evaluating]. It is empty exactly
       when [location] is absent. *)
 type diagnostic = {
   code : string;
@@ -135,3 +135,29 @@ val evaluate :
   language_library:string ->
   namespace_projects:string list ->
   (declarations * provenance, diagnostic * provenance) result
+
+(** {1 Description} *)
+
+(** The namespaces of the product [build], for [hlab-build describe]: the regular files
+    [modules/**/*.sexp] of its projects in the index, the external ones included, in bytewise
+    order of namespace names. Each is described as [Sexp_describe.namespace] does, printed
+    canonically on one line without its line feed. The lines hold no path of the workspace nor
+    of an external project.
+
+    The arguments are those of {!evaluate}. No build file is evaluated beyond the first forms of
+    the index. Each namespace is loaded as the request of the engine, in an evaluation of its own
+    under [limits], with the native interfaces of {!evaluate}; [build] names nothing there. A
+    module is read once.
+
+    The first failure ends everything. Its diagnostic is that of an evaluation, in which the
+    module file takes the place of the build file. A [:doc] or an [:arglists] of a public
+    definition that would not read back as data is [evaluation-invalid],
+    [NAME: :doc must be data], at the definition. A directory that cannot be read is [graph]. *)
+val vocabulary :
+  Declaration.registry ->
+  limits:Build_index.limits ->
+  root:string ->
+  packages:string list ->
+  language_library:string ->
+  namespace_projects:string list ->
+  (string list, diagnostic) result

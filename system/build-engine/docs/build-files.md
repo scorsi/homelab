@@ -191,6 +191,9 @@ files but source bytes.
 Every evaluation loads `build` as the host's own request, so a `:require` of `build`, written in
 a build file or in a module, is always the language's refusal `cyclic require: build -> … ->
 build`. No file is ever resolved for `build` but the build file being evaluated.
+[`describe`](../../build-cli/docs/cli.md#describe) alone loads a module as the host's own
+request, without a build file: `build` is then a namespace that cannot be found, as any name
+without a `.`.
 
 A `:require` of `hlab-build` is the language's refusal `hlab-build is the root namespace`.
 
@@ -665,7 +668,9 @@ The two graphs of HOMELAB-ADR-0010 are checked apart, each by its owner:
 
 An evaluation that does not end with a value fails the command with exit status 1 and one
 diagnostic on standard error ([CLI errors](../../build-cli/docs/cli.md#errors-and-exit-status)).
-`BUILD-FILE` is the absolute path of the build file being indexed or evaluated.
+`BUILD-FILE` is the absolute path of the build file being indexed or evaluated. For a module that
+[`describe`](../../build-cli/docs/cli.md#describe) loads, the module file takes its place, and the
+namespace of the module that of `build` in [the chain](#the-chain).
 
 | Outcome | Code | First line after `error CODE ` |
 |---|---|---|
@@ -753,8 +758,8 @@ error evaluation-runtime /w/system/build-rules-rust/modules/rust.sexp:14:5: firs
     that cannot be covered then is `watch-coverage-lost`. A symbolic link that leads to the
     directory is not covered, no more than one that leads to the workspace root: once resolved,
     it is not followed again.
-  `evaluate`, `summarize` and `affected` establish no coverage: they describe the files as they
-  read them.
+  `evaluate`, `summarize`, `affected` and `describe` establish no coverage: they describe the
+  files as they read them.
 - **Second measurement**: a watch does not see a write through a shared mapping that exists
   already. `build` therefore keeps the reference of the bytes that it read from each build file
   and each module, the build files of the external projects included, and from the catalog, and

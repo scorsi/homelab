@@ -30,12 +30,18 @@ type candidate = {
     file that appears, disappears or moves changes the answer. *)
 val candidates : t -> candidate list
 
-(** The use of the modules by the evaluation of one build file. *)
+(** The use of the modules by one evaluation. *)
 type evaluation
 
 (** [evaluation modules budget project] serves the evaluation of the build file
     of [project] under [budget], the one given to [Sexp_eval.create]. *)
 val evaluation : t -> Sexp_budget.t -> Build_index.project -> evaluation
+
+(** [request modules budget project] serves an evaluation that loads a module
+    of [project] as the request of the engine, without a build file: [build]
+    is then a name that no file holds, and the layer of the language library
+    is checked for [project]. *)
+val request : t -> Sexp_budget.t -> Build_index.project -> evaluation
 
 (** The resolver to give to [Sexp_eval.create].
 
@@ -64,7 +70,7 @@ val evaluation : t -> Sexp_budget.t -> Build_index.project -> evaluation
 val resolver : evaluation -> Sexp_eval.resolver
 
 (** The namespaces that the evaluation found, each with its source, in the
-    order of the first request, [build] first.
+    order of the first request, the one that the engine loads first.
 
     The chain of a diagnostic needs it: a source names a location but not the
     namespace that it was found for, which the [ns] form does not always tell
