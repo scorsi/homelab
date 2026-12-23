@@ -74,6 +74,12 @@ val decode_candidate : string -> (candidate, string) result
 (** 65,536: the most bytes that a payload may have. *)
 val max_payload : int
 
+(** 1,048,576: the most entries that a package tree may have, files and directories, each counted
+    at every path where it appears, the root not counted ([docs/formats.md], "The entries of a
+    package tree"). No payload shows it: it is checked by who lays a tree out or walks it. It is
+    also, on purpose, the most entries that the store accepts in one directory. *)
+val max_entries : int
+
 (** The count of bytes that the payload of a value has, whether or not it is a valid one: what a
     payload that exceeds 65,536 bytes is refused with. *)
 val package_size : package -> int

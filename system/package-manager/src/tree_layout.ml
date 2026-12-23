@@ -38,6 +38,21 @@ let crowded ~most files =
   Option.map (fun (directory, count) -> (if directory = "" then "." else directory), count)
     (Hashtbl.fold first counts None)
 
+let exceeds ~most files =
+  let known = Hashtbl.create 64 in
+  (* The directories that hold a path and that were not counted yet: those above a known one are
+     known. *)
+  let rec add count path =
+    match holder path with
+    | "" -> count
+    | directory when Hashtbl.mem known directory -> count
+    | directory -> Hashtbl.add known directory (); add (count + 1) directory in
+  let rec go count = function
+    | _ when count > most -> true
+    | [] -> false
+    | file :: rest -> go (add (count + 1) file) rest in
+  go 0 files
+
 let collision packages =
   let provide label path providers =
     Map.update path (fun labels -> Some (Set.add label (Option.value labels ~default:Set.empty)))

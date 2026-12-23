@@ -122,14 +122,19 @@ let quoted path =
   Buffer.contents text
 
 (* The files of a package tree, in the order of the walk. The depth is bounded by the length of a
-   path, which is looked at before the tree of a directory is read. *)
+   path, which is looked at before the tree of a directory is read. The breadth is bounded by the
+   count of the entries: few objects can describe any number of paths, so that each entry is
+   counted before anything is kept of it. *)
 let walk store node =
   let refuse fmt = refuse_node node.read fmt in
   let read tree path =
     try Store.read_tree store tree with Store.Error (status, message) ->
       let needed = Printf.sprintf " at %s of package %s" (quoted path) node.stated.name in
       raise (object_failure (Cas_ref.Tree tree) ~needed status message) in
+  let count = ref 0 in
   let rec add prefix files (name, entry) =
+    incr count;
+    if !count > N.max_entries then refuse "the tree holds more than %d entries" N.max_entries;
     let path = prefix ^ name in
     if not (D.tree_path path) then refuse "the tree holds %s, which is not a tree path" (quoted path);
     match entry with

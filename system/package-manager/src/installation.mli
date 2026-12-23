@@ -56,8 +56,9 @@ type package = {
 
 (** [read store candidate] is steps 3 to 6 of the reference, which write nothing: every node is
     read, decoded and checked; each label has one node; each package tree is walked with
-    [Store.read_tree] and its node is checked against it, the packages in bytewise order of
-    labels; then the files of the packages are checked for collisions. The packages are in
-    bytewise order of labels. The error is the first failure, in the order of the reference. *)
+    [Store.read_tree], up to [Package_node.max_entries] entries, and its node is checked
+    against it, the packages in bytewise order of labels; then the files of the packages are
+    checked for collisions. The packages are in bytewise order of labels. The error is the first
+    failure, in the order of the reference. *)
 val read :
   Store.store -> Cas_ref.node -> (Package_node.candidate * package list, failure) result

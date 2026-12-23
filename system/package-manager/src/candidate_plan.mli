@@ -59,8 +59,8 @@ type placed = { path : string; executable : bool; reference : Cas_ref.blob }
 type planned = { label : string; node : Package_node.package; files : placed list }
 
 (** [plan ~platform packages ~reports] makes checks 1 to 6 of the reference, in its order: for
-    each package, check 5 looks at the directories of the layout of [files], then at the size
-    of the payload.
+    each package, check 5 looks at each directory of the layout of [files], then at the count of
+    the entries of its tree, then at the size of the payload.
 
     - [packages] is the result of {!graph}.
     - [reports] holds the report of each consumer of {!requests}, under the name of the

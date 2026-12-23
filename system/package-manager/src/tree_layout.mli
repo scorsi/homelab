@@ -14,6 +14,11 @@ val file_and_directory : string list -> string option
     when the root is such a directory, and otherwise the bytewise first. *)
 val crowded : most:int -> string list -> (string * int) option
 
+(** [exceeds ~most files] tells whether the tree that has exactly these files, distinct paths of
+    which none is a directory of another, has more than [most] entries: the files, and each
+    directory that holds them once, the root not counted. The count stops beyond [most]. *)
+val exceeds : most:int -> string list -> bool
+
 (** [collision packages] looks for a path that two of the packages provide: a file of both, or a
     file of one that is a directory of the other. Each package is a label and the paths of its
     files; the labels are distinct, and no path of a package is a directory of another path of

@@ -47,6 +47,7 @@ let origin_fetched = 2
 let beside_tag = 1
 let capability_tag = 2
 let max_payload = 65536
+let max_entries = 1_048_576
 
 let write_u8 out n = Buffer.add_uint8 out n
 let write_u32 out n = Buffer.add_int32_le out (Int32.of_int n)
