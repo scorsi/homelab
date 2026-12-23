@@ -18,7 +18,8 @@ let exports target ~sources:_ =
     | _ -> assert false in
   let role = get target role in
   List.map (fun path ->
-      {Artifact.name = Filename.basename path; kind; role; abi; executable = false}) (paths target)
+      {Artifact.name = Filename.basename path; kind; role; abi; executable = false; requirements = []})
+    (paths target)
 
 let check _ ~sources ~dependencies:_ =
   if List.assoc "files" sources = [] then Error "files requires at least one source" else Ok ()

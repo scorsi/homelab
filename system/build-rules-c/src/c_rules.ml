@@ -16,7 +16,7 @@ let valid_path path = Filename.extension path = ".c" && Lexical.leaf (Filename.b
 let unique xs = List.length xs = Set.cardinal (Set.of_list xs)
 
 let named name kind executable : Artifact.spec =
-  {name; kind; role = name; abi = None; executable}
+  {name; kind; role = name; abi = None; executable; requirements = []}
 
 let test_executable = named "test" Executable true
 let test_logs = List.map (fun name -> named name Log false) ["stderr"; "stdout"]

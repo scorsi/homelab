@@ -86,7 +86,8 @@ let forward target (spec : Artifact.spec) = kind target = Library && List.mem sp
 let opaque target = List.mem "-opaque" (get target flags)
 
 let spec unit role extension kind : Artifact.spec =
-  {name = Filename.basename unit.stem ^ extension; kind; role; abi = None; executable = false}
+  {name = Filename.basename unit.stem ^ extension; kind; role; abi = None; executable = false;
+   requirements = []}
 
 let artifacts target units =
   let native = if opaque target then opaque_cmx else cmx in
@@ -97,7 +98,8 @@ let artifacts target units =
        | Some impl -> [spec unit name ".cmx" native, impl; spec unit name ".o" obj, impl]))
   |> List.sort (fun ((a : Artifact.spec), _) (b, _) -> String.compare a.name b.name)
 
-let named name kind role executable : Artifact.spec = {name; kind; role; abi = None; executable}
+let named name kind role executable : Artifact.spec =
+  {name; kind; role; abi = None; executable; requirements = []}
 
 let archives target =
   let stem = get target archive in
@@ -534,7 +536,7 @@ let recipe target ~platform:_ ~libraries ~sources ~dependencies ~exports =
   let paths = List.assoc "compile" sources in
   let spec : Artifact.spec =
     {name = "modules.dep"; kind = Specific ("ocaml", "dependency-report");
-     role = "modules"; abi = None; executable = false} in
+     role = "modules"; abi = None; executable = false; requirements = []} in
   let argv = [[Action.Literal "-depend"]; [Action.Literal "-modules"]] @
              List.map (fun path -> [Action.Input_path (mount path)]) paths in
   let step : Action.step =

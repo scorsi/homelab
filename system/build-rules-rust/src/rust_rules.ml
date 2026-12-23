@@ -52,7 +52,8 @@ let select target : Rule.selection =
 
 let exports target ~sources:_ =
   let crate = get target crate in
-  let spec name kind role abi executable : Artifact.spec = {name; kind; role; abi; executable} in
+  let spec name kind role abi executable : Artifact.spec =
+    {name; kind; role; abi; executable; requirements = []} in
   match kind target with
   | Library -> [spec ("lib" ^ crate ^ ".rlib") rlib crate None false]
   | Staticlib -> [spec ("lib" ^ crate ^ ".a") Static_archive crate c_abi false]
@@ -119,7 +120,8 @@ let recipe target ~platform ~libraries:_ ~sources ~dependencies ~exports =
   let spec, source, crate_type = match kind with
     | Test ->
         let spec : Artifact.spec =
-          {name = "test"; kind = Executable; role = get target crate; abi = None; executable = true} in
+          {name = "test"; kind = Executable; role = get target crate; abi = None; executable = true;
+           requirements = []} in
         spec, File "test", "--test"
     | kind ->
         let spec : Artifact.spec = List.hd exports in spec, File (out spec.name), "--crate-type=" ^ command kind
