@@ -11,6 +11,9 @@ All of these use the `ocaml` toolchain.
 An `ocaml-binary` must choose `:distribution :none` or `:distribution :relocatable`.
 The relocatable mode exports the named launcher, its ELF and the three pinned runtime files
 from one target. Keep the five restored files together when moving or launching the binary.
+The backend states this on the launcher's specification, as
+[runtime requirements](../build-engine/docs/rules.md#runtime-requirements): the four other files
+beside it, and a POSIX shell at `/bin/sh`. No declaration writes them.
 
 ## Build and test
 

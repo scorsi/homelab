@@ -262,9 +262,9 @@ input    := path:str | executable:u8 | ref               sorted by path; ref kin
 - `implementation` is the identity of the implementation of the target's rule: the string that
   the backend registering the rule declares, `NAME SP VERSION`, where `NAME` is a name and
   `VERSION` a positive decimal number without leading zero. The backends declare `files 1`,
-  `rust 1`, `ocaml 1` and `c 1`. A backend's version is raised by the change that alters what it derives
-  from a declaration: the sources and dependencies it selects, its exports, its checks, its
-  actions or its discovery.
+  `rust 1`, `ocaml 2` and `c 1`. A backend's version is raised by the change that alters what it derives
+  from a declaration: the sources and dependencies it selects, its exports with their
+  [runtime requirements](rules.md#runtime-requirements), its checks, its actions or its discovery.
 - `rule` and `fields` are the target's normalized declaration, `fields` as in a
   [declaration set](#declaration-set): sorted by name, sets sorted, labels as written. The name
   of the target is in its label.
