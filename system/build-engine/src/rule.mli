@@ -56,9 +56,14 @@ type stage =
   (** Slots for the promised exports, in their declared order. Unlisted outputs
       are internal but are still validated and cached independently. The
       specification of an exported output is its promise, runtime requirements
-      included. An output of any action that states requirements has the
-      specification of the promise of its name: an internal output states
-      none. *)
+      included. An output is one output name of one action: only an output
+      that [Finish] lists states requirements, and an internal output states
+      none, even under the name and with the specification of a promise. The
+      planner refuses an output that states requirements without the
+      specification of the promise of its name when its action is validated,
+      before it runs, and one that [Finish] does not list at [Finish], where
+      the exported slots are known; an action that precedes a [Discover] may
+      have run by then ([docs/rules.md], "Runtime requirements"). *)
 
 val static : action list -> export list -> stage
 

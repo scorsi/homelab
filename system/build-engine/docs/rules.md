@@ -155,13 +155,38 @@ double quotes being printed as OCaml's `%S` prints them (`Artifact.check_require
 
 `REQUIREMENT` is `beside "N"` or `capability N at "P"`.
 
-In a recipe, the specification of an exported output is its promise, requirements included:
-`Finish` is refused otherwise, as for any other difference (`action outputs differ from promised
-exports`). An action output that states requirements must be equal to the promise of its name,
-so an internal output states none. Any other is the `graph` error `LABEL: ACTION: output NAME
-states requirements that the target does not promise`, raised when the action is validated,
-before any action of its stage runs. Every non-empty list that the engine holds was therefore
-checked against the exports of its target.
+**In a recipe.** An output is one output name of one action, the slot `ACTION/NAME`: two actions
+of a target may have outputs of the same name. Among the outputs of a target's actions, only
+those that `Finish` lists for an export state requirements, and each has the specification of
+its promise. An internal output states none, even under the name and with the specification of
+a promise. The planner checks this at two moments. Each refusal is a `graph` error that ends
+the command.
+
+1. **When an action is validated**, with the other actions that become known up to the next
+   `Discover` or `Finish`, and before any of them runs. An output that states requirements must
+   have the specification of the promise of its name: it is equal to the export of the target
+   that has its output name. Any other is `LABEL: ACTION: output NAME states requirements that
+   the target does not promise`. Whether the slot will be exported is not known for every action
+   at this moment, and is not checked. The outputs of an action are checked in the order it lists
+   them, each for a repeated name first (`LABEL: ACTION: duplicate output NAME`).
+2. **At `Finish`**, where the exported slots are known, after its other checks. Among these, for
+   each export in order: that its slot exists (`LABEL: unknown exported slot ACTION/NAME`) and
+   that the slot's specification is the promise, requirements included (`LABEL: action outputs
+   differ from promised exports`). Then every output that states requirements, of every action
+   of the target and of whichever stage, must be a slot that `Finish` lists. The first other one,
+   in bytewise order of action IDs, then of output names, is `LABEL: ACTION: internal output
+   NAME states requirements`.
+
+The second check is made before any action that became known with that `Finish` runs. An action
+that precedes a `Discover` runs before the `Finish` that the continuation returns exists: when
+one of its outputs passes the first check and fails the second, that action and those of the
+stages before that `Finish` may have executed and been indexed already. Their index entries
+remain and are valid, since no entry holds a requirement. The target is refused all the same:
+none of its exports is bound and nothing is restored. `plan` makes the same checks; for a target
+that it leaves `pending` at a `Discover`, it has made the first only.
+
+Every list that the artifact of an export carries was therefore checked against the exports of
+its target, and no other output of an accepted recipe carries one.
 
 **Reading.** Requirements are read from artifact specifications, wherever the engine gives one:
 the exports of a node of the resolved graph, the dependency records that a backend's hooks
