@@ -486,7 +486,7 @@ EOF
             # sexp-lang and the rule backends use it through pure-library-fields
             # in that same module.
             # The package manager and the sexp-lang tests are outside --product build but
-            # in the full graph.
+            # in the full graph, the test targets of both included.
             cat <<'EOF'
 declared build-engine:library
 declared build-rules-c:library
@@ -505,8 +505,14 @@ affected build-rules-c:library
 affected build-rules-ocaml:library
 affected build-rules-rust:library
 affected content-addressed-store:ocaml-binding
+affected package-manager:artifact-report
+affected package-manager:candidate-plan
 affected package-manager:hlab-package
+affected package-manager:host
+affected package-manager:installation
 affected package-manager:library
+affected package-manager:native
+affected package-manager:node-formats
 affected sexp-lang:core-order
 affected sexp-lang:eval
 affected sexp-lang:host
@@ -548,12 +554,15 @@ EOF
             # Both header edits change the raw export's bytes. The engine
             # library and boundary already occur above; the other consumers are
             # the OCaml binding, whose stubs include the header, with the package
-            # manager's library and executable, which link the binding, and the C
-            # caller. The Rust archive does not consume the header.
+            # manager's library, executable and tests, which link the binding, and
+            # the C caller. The Rust archive does not consume the header.
             if [ "$1" != interface ]; then
                 printf '%s\n' 'affected content-addressed-store:caller' 'affected content-addressed-store:header' \
-                    'affected content-addressed-store:ocaml-binding' 'affected package-manager:hlab-package' \
-                    'affected package-manager:library'
+                    'affected content-addressed-store:ocaml-binding' 'affected package-manager:artifact-report' \
+                    'affected package-manager:candidate-plan' 'affected package-manager:hlab-package' \
+                    'affected package-manager:host' 'affected package-manager:installation' \
+                    'affected package-manager:library' 'affected package-manager:native' \
+                    'affected package-manager:node-formats'
             fi
             ;;
     esac

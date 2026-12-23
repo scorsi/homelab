@@ -146,7 +146,7 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   that `affected` on the two summaries and `affected` on the two workspaces both give the expected
   list. For convention edits it also checks which targets' declarations changed with an independent
   decoder. The OCaml convention's affected list includes the language tests and the package
-  manager, which are outside `--product build`.
+  manager with its tests, which are outside `--product build`.
 - For each edit, the replay compares the exact action set against its expected set. It
   independently checks `strace` process launches of the pinned launchers and top-level mounted
   test executables against the requests. A test does not invoke a compiler launcher, and the
