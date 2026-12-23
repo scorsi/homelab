@@ -11,7 +11,7 @@ section says when to raise its version. It enters no action key.
 A [backend](../src/rule.mli) identifies the sources and dependencies in each declaration and
 promises output [artifacts](../src/artifact.mli) with distinct leaf names. The
 engine resolves source paths and target labels. The consuming backend checks the selected sources
-and each dependency's promised artifacts, including inherited requirements, before any cache
+and each dependency's promised artifacts, including inherited ones, before any cache
 lookup or execution.
 
 The backend fixes the toolchain its rules use: `rust` for `rust-*`, `ocaml` for `ocaml-*`, `c`
@@ -19,7 +19,8 @@ for `c-test`, and none for `files`. The planner takes the platform from that ent
 the [catalog](formats.md#toolchain-catalog), and passes it and the library inventory to the
 recipe. Rust uses the same value for `--target` that the planner encodes in the action.
 
-An artifact specification describes its kind, role, optional ABI and expected executable flag.
+An artifact specification describes its kind, role, optional ABI and expected executable flag,
+and states its [runtime requirements](#runtime-requirements).
 In Rust, an rlib has the Rust-specific rlib kind and its crate name as its role; a static archive
 has the static-archive kind and C ABI. The backend checks that the crate root is selected, rejects
 incompatible kinds and ABIs, and rejects duplicate linked crate names. It never uses a file suffix
@@ -28,8 +29,8 @@ The `files` rule can export provider-owned C headers as `Specific ("c", "header"
 That kind is independent of the compiler or language of either project and uses the existing
 encoding for named artifact kinds.
 
-In dependency order, the engine lets each producer forward selected artifact requirements from
-its own action. These references accompany its exports to the next consumer, but are still
+In dependency order, the engine lets each producer forward selected artifacts that its own
+actions consume. These references accompany its exports to the next consumer, but are still
 outputs of their original producers: they are not published or looked up again as outputs of
 the forwarding target. Direct dependencies come first in declared order, with each producer's
 exports in output-name order. The core then visits each direct dependency in that same order
@@ -84,6 +85,115 @@ An invalid report is an error on either path: even an indexed, valid CAS artifac
 the continuation. Expansion can add actions of the same target, but cannot select new workspace
 inputs or add target edges. `plan` does not run discovery; see its
 [assumption interface](../../build-cli/docs/cli.md#other-commands).
+
+## Runtime requirements
+
+A specification states what its artifact needs where it runs, beyond its own bytes. A
+requirement has one source: the backend that promises the artifact. The backend derives it from
+the declaration and from its own implementation, as it derives the rest of the specification.
+No schema has a field for it and no build file writes one. There is no default: every
+specification states its list, an empty one included.
+
+| [Requirement](../src/artifact.mli) | Meaning |
+|---|---|
+| `Beside NAME` | The export `NAME` of the artifact's own target is in the directory that holds the artifact, under that name, with its bytes and its executable flag. |
+| `Capability {name; path}` | The platform provides, at the absolute path `path`, what the capability `name` denotes. |
+
+- `Beside` names another export of the same target by its output name: never the artifact
+  itself, an internal output or an output of another target. It says nothing of the file name of
+  the artifact. A list is complete in itself: it names every export that the artifact needs
+  beside it, and does not rely on the lists of those exports.
+- A capability name is a name, `[a-z][a-z0-9-]{0,63}`. The engine defines the names, in
+  `Artifact`, so that everything that links the engine writes the same token: a rules project
+  never defines one, and depends on no other rules project for one. The engine checks the syntax
+  of a name, not that it is defined.
+
+  | Name | Constant | Denotes |
+  |---|---|---|
+  | `posix-shell` | `Artifact.posix_shell` | An executable that implements the POSIX `sh` utility. |
+
+- A capability path is `/` followed by a relative path: valid UTF-8 without NUL, with no empty,
+  `.` or `..` component. `/` alone and a final `/` are refused.
+- **Canonical order.** `Beside` requirements come first, in bytewise order of names, then
+  capabilities in bytewise order of names, then of paths (`Artifact.compare_requirement`). A list
+  is strictly ascending, so nothing repeats and equal promises are equal values.
+- An empty list says that the backend promises no requirement, not that the artifact runs
+  anywhere. An executable that a backend binds to the absolute paths of its toolchain's runtime
+  states none: a toolchain is neither an output of the target nor a capability of the platform.
+
+**What the backends state.** Only the launcher of an OCaml
+[relocatable distribution](#ocaml-archives-links-and-tests) has requirements.
+
+| Backend | Artifacts | Requirements |
+|---|---|---|
+| `files` | Every export | None |
+| Rust | Every export (rlib, static archive, executable, logs) and the internal test executable | None |
+| C | `stderr`, `stdout`, `test` | None |
+| OCaml | The launcher `NAME` of an `ocaml-binary` with `:distribution :relocatable` | `Beside` each of `NAME-real`, `ld-linux-x86-64.so.2`, `libc.so.6` and `libm.so.6`; `Capability {name = "posix-shell"; path = "/bin/sh"}` |
+| OCaml | Every other export and every internal output | None |
+
+**Validation.** The engine core checks the requirements of every export where it checks the
+output names, once these are accepted, when the graph is resolved: for every target of the
+workspace, requested or not, before any `check` hook, cache lookup or action. The first export
+of a target, in output-name order, whose list is refused is the `graph` error
+
+```
+LABEL: invalid requirements of NAME from rule RULE: REASON
+```
+
+where `NAME` is the output name of the artifact. `REASON` is the first of these, texts in
+double quotes being printed as OCaml's `%S` prints them (`Artifact.check_requirements`):
+
+1. for each requirement, in the order of the list:
+   - `beside "N" is the artifact itself`;
+   - `beside "N" is not an export of the target`;
+   - `invalid capability name "N"`;
+   - `invalid path "P" of capability N`, the name being valid;
+2. `REQUIREMENT is repeated`, for the first requirement equal to an earlier one;
+3. `REQUIREMENT is out of order`, for the first requirement that precedes its predecessor in
+   the canonical order.
+
+`REQUIREMENT` is `beside "N"` or `capability N at "P"`.
+
+In a recipe, the specification of an exported output is its promise, requirements included:
+`Finish` is refused otherwise, as for any other difference (`action outputs differ from promised
+exports`). An action output that states requirements must be equal to the promise of its name,
+so an internal output states none. Any other is the `graph` error `LABEL: ACTION: output NAME
+states requirements that the target does not promise`, raised when the action is validated,
+before any action of its stage runs. Every non-empty list that the engine holds was therefore
+checked against the exports of its target.
+
+**Reading.** Requirements are read from artifact specifications, wherever the engine gives one:
+the exports of a node of the resolved graph, the dependency records that a backend's hooks
+receive, and the artifacts that a build binds. The artifact bound for an export has the
+specification of the graph, whether its action ran, was found in the index or is a selected
+source; an output that `plan` assumes differs at most by its recorded executable flag. An
+[index entry](formats.md#index-entry) holds names, executable flags and references
+only: a hit binds them to the specifications that the running engine resolved, so an entry
+published before a backend changed its requirements yields the new ones. A forwarded artifact
+keeps its specification: its `Beside` requirements name exports of its original producer, which
+the consumer of an inherited artifact receives only if they were forwarded too. No command
+prints requirements. `describe` prints what the binary registers, and requirements belong to
+the resolved graph of a workspace, whose specifications no command prints: a host that links
+the engine reads them through its library.
+
+**Action keys.** Requirements never enter an action key. The [action](formats.md#action)
+encodes the other fields of each output's specification and nothing of its requirements: two
+actions that differ only in requirements have the same bytes and the same key. For one
+workspace, configuration and scratch path, an engine reports the same key for every action
+whatever its backends state as requirements. The [known-answer vectors](formats.md#known-answer-vectors)
+do not change, and a result indexed before a change of requirements is a hit after it.
+
+**Comparing revisions.** The [graph summary](formats.md#graph-summary) does not hold
+requirements, and its format does not change. They are a function of what a target's entry
+already records: its normalized declaration, its resolved source paths and the identity of its
+rule's implementation. A backend that changes the requirements it derives raises its version,
+as for any change to its exports, and `affected` on two summaries then reports every target of
+that backend's rules, with their dependents. Recording the lists would state twice what the
+identity already covers, and no other part of a specification is recorded. Stating requirements
+raises the OCaml backend to `ocaml 2`; `files 1`, `rust 1` and `c 1` do not change, since an
+empty list adds nothing to what they derived. The summary of a workspace changes by that
+identity alone, in the entries of its `ocaml-*` targets.
 
 ## OCaml discovery and compilation
 

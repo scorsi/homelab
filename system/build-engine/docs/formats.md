@@ -190,6 +190,8 @@ source   := 1:u8 | path:str                          (file)
   collisions are errors. A stream output names its capture location without creating a second file.
   A file output may also be used by a later step in the same action. A mounted program must
   name an executable mount; a produced program or unmounted standard input needs an earlier step.
+- `output` holds every field of an artifact specification except its
+  [runtime requirements](rules.md#runtime-requirements), which enter no action and no key.
 
 The format contains no rule name, label, action ID, trace name, producer key or build-file text.
 Backend-specific values appear only in literal arguments and artifact specs. Consumed files use
