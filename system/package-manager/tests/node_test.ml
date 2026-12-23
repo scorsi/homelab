@@ -1,0 +1,165 @@
+open Test_support
+open Package_node
+
+let platform = "x86_64-unknown-linux-gnu"
+let file ?(executable = true) ?(requirements = []) path = { path; executable; requirements }
+let package ?(requires = []) ?(files = []) ?(commands = []) ?(platform = platform) name =
+  { name; origin = Built; platform; requires; files; commands }
+let candidate revision packages = { platform; revision; packages }
+let shell path = Capability { name = "posix-shell"; path }
+
+(* Values in docs/formats.md, separate from the decoder and from the vector bytes. *)
+let one = package ~files:[file "hlab-one"] ~commands:["hlab-one"] "kit:one"
+let distribution =
+  let requirements =
+    [Beside "hlab-build-real"; Beside "ld-linux-x86-64.so.2";
+     Beside "libc.so.6"; Beside "libm.so.6"; shell "/bin/sh"]
+  in
+  package "build-cli:hlab-build" ~commands:["hlab-build"]
+    ~files:[file ~requirements "hlab-build"; file ~executable:false "hlab-build-real";
+            file "ld-linux-x86-64.so.2"; file ~executable:false "libc.so.6";
+            file ~executable:false "libm.so.6"]
+
+let packages =
+  [ "package-empty", package "kit:empty";
+    "package-one", one;
+    "package-directory", package "kit:nested" ~files:[file "bin/hlab-one"] ~commands:["bin/hlab-one"];
+    "package-distribution", distribution;
+    "package-requires", package "kit:top" ~requires:["kit:empty"; "kit:nested"] ~files:[file "hlab-one"];
+    "package-platform", { one with platform = "aarch64-unknown-linux-gnu" };
+    "package-capabilities",
+      package "kit:caps" ~commands:["hlab-one"]
+        ~files:[file "hlab-one" ~requirements:
+          [shell "/bin/sh"; shell "/usr/bin/sh"; Capability {name = "tls-roots"; path = "/etc/ssl/certs"}]];
+    "package-utf8", package "kit:data" ~files:[file ~executable:false "données.txt"] ]
+
+let candidates =
+  [ "candidate-one", candidate "0123456789abcdef0123456789abcdef01234567" ["build-cli:hlab-build"];
+    "candidate-two", candidate "r1" ["kit:one"; "kit:top"];
+    "candidate-revision", candidate "!~" ["build-cli:hlab-build"] ]
+
+let unhex = function
+  | "-" -> ""
+  | hex ->
+    check "even hex size" (String.length hex mod 2 = 0);
+    String.init Stdlib.(String.length hex / 2)
+      (fun i -> Char.chr (int_of_string ("0x" ^ String.sub hex (2 * i) 2)))
+
+let read_vectors name convert =
+  let path = "tests/vectors" / name in
+  In_channel.with_open_bin path (fun input ->
+    In_channel.fold_lines (fun rows line -> convert (String.split_on_char '\t' line) :: rows) [] input
+    |> List.rev)
+
+let reference s = Option.get (Cas_ref.any_of_text s)
+let references = function "-" -> [] | refs -> List.map reference (String.split_on_char ' ' refs)
+
+let accepted = read_vectors "accepted.tsv" (function
+  | [id; kind; refs; hex; node] -> (id, kind, references refs, unhex hex, node)
+  | _ -> failwith "accepted.tsv: expected five fields")
+
+let refused = read_vectors "refused.tsv" (function
+  | [id; kind; hex; message] -> (id, kind, unhex hex, message)
+  | _ -> failwith "refused.tsv: expected four fields")
+
+let check_payload decode encode value payload =
+  let written = ok (encode value) in
+  text payload written;
+  let read_back = ok (decode payload) in
+  check "decoded fields differ" (read_back = value);
+  text payload (ok (encode read_back))
+
+let check_reference_order kind refs =
+  match kind with
+  | `Package value ->
+    let tree, nodes = ok (package_references value refs) in
+    check "package refs round-trip in order" (references_of_package value tree nodes = refs)
+  | `Candidate value ->
+    let nodes = ok (candidate_references value refs) in
+    check "candidate refs preserve order" (List.map node_ref nodes = refs)
+
+let publish_vectors () =
+  temporary "package-vectors" (fun work ->
+    let path = work / "store" in
+    create_store path;
+    Store.with_store path (fun store ->
+      let blob contents =
+        let path = work / "blob" in
+        write path contents;
+        Store.put_file store path
+      in
+      let a = blob "a" and b = blob "b" in
+      let one = Store.put_tree store ["hlab-one", Store.Executable a] in
+      let _ = Store.put_tree store [] in
+      let _ = Store.put_tree store ["bin", Store.Directory one] in
+      let _ = Store.put_tree store ["données.txt", Store.File b] in
+      let _ = Store.put_tree store (List.map
+        (fun file -> file.path, if file.executable then Store.Executable a else Store.File b)
+        distribution.files) in
+      (* Publish dependencies before referrers, regardless of vector name order. *)
+      let order =
+        ["package-empty"; "package-directory"; "package-one"; "package-requires";
+         "package-distribution"; "package-platform"; "package-capabilities"; "package-utf8";
+         "candidate-one"; "candidate-two"; "candidate-revision"]
+      in
+      List.iter (fun id ->
+        test (id ^ " store node") (fun () ->
+          let _, _, refs, payload, expected = List.find (fun (n, _, _, _, _) -> n = id) accepted in
+          let node = Store.put_node store ~refs ~payload in
+          text expected (node_text node);
+          check "stored payload and reference order" (Store.read_node store node = (refs, payload))))
+        order))
+
+let reference_errors () =
+  let _, _, refs, _, _ = List.find (fun (name, _, _, _, _) -> name = "package-requires") accepted in
+  let tree, first, second = match refs with [a; b; c] -> a, b, c | _ -> assert false in
+  let p = List.assoc "package-requires" packages and c = List.assoc "candidate-two" candidates in
+  test "package reference count before kind" (fun () ->
+    refuses "1 references, expected 3" (package_references p [first]));
+  test "package first reference is a tree" (fun () ->
+    refuses "reference 0 is not a tree" (package_references p [first; first; second]));
+  test "package required reference kind and position" (fun () ->
+    refuses "reference 2 is not a node" (package_references p [tree; first; tree]));
+  test "candidate reference count before kind" (fun () ->
+    refuses "1 references, expected 2" (candidate_references c [tree]));
+  test "candidate reference kind and position" (fun () ->
+    refuses "reference 1 is not a node" (candidate_references c [first; tree]));
+  test "package reference constructor checks count" (fun () ->
+    let tree = match tree with Cas_ref.Tree r -> r | _ -> assert false in
+    match references_of_package p tree [] with
+    | exception Invalid_argument _ -> ()
+    | _ -> failwith "accepted missing references")
+
+let () =
+  test "accepted vectors have independent expected values" (fun () ->
+    let names = List.map (fun (id, _, _, _, _) -> id) accepted |> List.sort String.compare in
+    let expected = List.map fst packages @ List.map fst candidates |> List.sort String.compare in
+    check "vector names" (names = expected));
+  List.iter (fun (id, kind, refs, payload, _) -> test id (fun () ->
+    match kind with
+    | "package" ->
+      let value = List.assoc id packages in
+      check_payload decode_package encode_package value payload;
+      check_reference_order (`Package value) refs
+    | "candidate" ->
+      let value = List.assoc id candidates in
+      check_payload decode_candidate encode_candidate value payload;
+      check_reference_order (`Candidate value) refs
+    | _ -> failwith "unknown vector kind")) accepted;
+  List.iter (fun (id, kind, payload, message) -> test id (fun () ->
+    match kind with
+    | "package" -> refuses message (decode_package payload)
+    | "candidate" -> refuses message (decode_candidate payload)
+    | _ -> failwith "unknown vector kind")) refused;
+  test "encoder does not reorder candidate labels" (fun () ->
+    refuses "packages are not in canonical order" (encode_candidate (candidate "r1" ["kit:z"; "kit:a"])));
+  test "encoder does not reorder requirements" (fun () ->
+    let reqs = [shell "/usr/bin/sh"; shell "/bin/sh"] in
+    refuses "requirements of hlab-one are not in canonical order"
+      (encode_package { one with files = [file "hlab-one" ~requirements:reqs] }));
+  test "oversized payload check precedes magic" (fun () ->
+    refuses "payload exceeds 65536 bytes" (decode_candidate (String.make 65_537 '\000'));
+    refuses "payload exceeds 65536 bytes" (decode_package (String.make 65_537 '\000')));
+  reference_errors ();
+  publish_vectors ();
+  finish ()
