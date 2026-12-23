@@ -267,6 +267,10 @@ int32_t hlab_cas_closure(hlab_cas_store *store, const uint8_t root[HLAB_CAS_REF_
  * already written stays at `dest` with unspecified permissions: materialize into a staging
  * location and discard it on error.
  *
+ * One directory stays open for each level of the tree while its entries are written. A tree
+ * with more levels than the open-file limit of the process (RLIMIT_NOFILE) leaves available
+ * fails with HLAB_CAS_ERR_IO, and that message names no path.
+ *
  * When an object is absent (HLAB_CAS_ERR_MISSING) or corrupt (HLAB_CAS_ERR_CORRUPT), nothing
  * exists at the path that needs it, and the message ends with
  *

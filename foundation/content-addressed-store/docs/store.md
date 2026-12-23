@@ -296,6 +296,11 @@ stays at the destination, in directories whose permissions are not final. A call
 into a staging location, discards it on error, and moves it into place on success. Discarding a
 read-only partial tree requires giving its finished directories their write bit back.
 
+The traversal keeps one directory open for each level of the tree while it writes that level's
+entries. The depth it can write is therefore bounded by the open-file limit of the process
+(`RLIMIT_NOFILE`), less the descriptors that the process already uses: a deeper tree fails with
+`HLAB_CAS_ERR_IO` ("Too many open files"), and that message names no path.
+
 When the failure is an absent or corrupt object, nothing exists at the path that needs it and
 the message ends with the object's reference and that path:
 
