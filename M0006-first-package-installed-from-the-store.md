@@ -201,7 +201,36 @@ tests from the specification, before it saw the implementation.
 
 ## Divergences
 
-None identified.
+The frozen text above is unchanged. `PACKAGE-ADR-0001` (`adr` `b35ea40`) is proposed, not accepted.
+
+- **Packages and profiles are not targets**: owner's decision, 2026-12-23: packaging is declared
+  apart from building. A project that has something to install holds a `package.sexp` beside its
+  build file; `deftarget` stays a build form, and package files reference build targets by label.
+  The scope's "package targets, in the build file" and "profile targets" read as package and
+  profile declarations of a package file. Rejected: packages declared with `deftarget`, which puts
+  packaging in the build graph.
+- **No `system/package-lang`**: owner's decision, 2026-12-23: the package vocabulary is the
+  `package.*` namespaces under `system/package-manager/modules/` (register, 2026-12-22). Step 3
+  and criterion 9 read "a function of a `package.*` namespace". Rejected: a project for the
+  vocabulary alone.
+- **`hlab-package candidate`, not `hlab-build candidate`**: owner's decision, 2026-12-23: the
+  package manager is the host that evaluates package files and prepares candidates; it links the
+  build engine, which resolves the referenced labels and builds what is missing. Criteria 1, 2
+  and 4, step 4 and the demonstration read `hlab-package candidate`. Rejected: the engine
+  evaluating package files, which makes `hlab-build` and the seed carry packaging.
+- **No package backend registered by the engine**: follows from the three decisions above; not
+  yet reviewed by the owner. The seed does not list package modules (section Bootstrap), and
+  criterion 10 reads: the replay passes at a revision that holds the package files and builds
+  `hlab-package`. The contract "`hlab-build` and `hlab-package` register the same backends; a
+  test compares their bundles" holds as written. Rejected: a backend registered only to keep the
+  wording, which no build file would use.
+- **`install` "without the build engine"**: follows from the same decisions; not yet reviewed by
+  the owner. `hlab-package` is one executable that links the engine for `candidate`; `install`
+  evaluates nothing, builds nothing and reads only the store, which criterion 3 shows with the
+  checkout hidden. Rejected: a second executable for installation alone.
+- **Prerequisite "A PACKAGE ADR, accepted at opening"**: the milestone was opened without it.
+  Steps 1 and 2 rest on the frozen scope; nothing of the package manager is written before the
+  owner accepts the ADR.
 
 ## Known limitations
 
