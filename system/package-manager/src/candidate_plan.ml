@@ -98,6 +98,9 @@ type planned = { label : string; node : N.package; files : placed list }
 exception Refusal of string
 let refuse fmt = Printf.ksprintf (fun message -> raise (Refusal message)) fmt
 
+(* What a tree of the store holds at most. *)
+let max_entries = 1_048_576
+
 (* An artifact at its place in the tree of a package. *)
 type located = { at : string; target : string; artifact : R.artifact }
 
@@ -150,6 +153,12 @@ let check_requirements label files =
                   refuse "%s: artifact %s requires beside \"%s\": the package places no output %s of %s at %s"
                     label file.at name name file.target sibling) file.artifact.requirements) files
 
+let check_directories label files =
+  match Tree_layout.crowded ~most:max_entries (List.map (fun file -> file.at) files) with
+  | Some (directory, count) ->
+      refuse "%s: directory %s holds %d entries, more than %d" label directory count max_entries
+  | None -> ()
+
 let command label files name =
   let provides file = file.artifact.executable && String.equal (D.leaf file.at) name in
   match List.filter provides files with
@@ -164,11 +173,14 @@ let plan_package ~platform ~reports {label; declaration} =
   check_paths label files;
   check_requirements label files;
   let commands = List.map (command label files) declaration.commands in
+  check_directories label files;
+  (* The tree says which files there are: the node names those that state a requirement. *)
+  let artifact {at; artifact; _} = match artifact.requirements with
+    | [] -> None
+    | requirements -> Some {N.path = at; requirements} in
   let node = {
     N.name = label; origin = N.Built; platform; requires = declaration.requires;
-    files = List.map (fun {at; artifact; _} ->
-        {N.path = at; executable = artifact.executable; requirements = artifact.requirements}) files;
-    commands = List.sort String.compare commands;
+    commands = List.sort String.compare commands; artifacts = List.filter_map artifact files;
   } in
   let size = N.package_size node in
   if size > N.max_payload then

@@ -15,6 +15,29 @@ let file_and_directory files =
       Set.empty files in
   List.find_opt (fun file -> Set.mem file held) (List.sort String.compare files)
 
+(* The directory that holds a path; the root is the empty path. *)
+let holder path = match String.rindex_opt path '/' with
+  | Some slash -> String.sub path 0 slash
+  | None -> ""
+
+let crowded ~most files =
+  let counts = Hashtbl.create 64 in
+  (* An entry is counted in its directory, which is an entry of its own once it holds one. *)
+  let rec add path =
+    let directory = holder path in
+    match Hashtbl.find_opt counts directory with
+    | Some count -> Hashtbl.replace counts directory (count + 1)
+    | None ->
+        Hashtbl.add counts directory 1;
+        if directory <> "" then add directory in
+  List.iter add files;
+  let first directory count found = match found with
+    | Some (other, _) when String.compare other directory < 0 -> found
+    | Some _ | None -> if count > most then Some (directory, count) else found in
+  (* The empty path comes before every other. *)
+  Option.map (fun (directory, count) -> (if directory = "" then "." else directory), count)
+    (Hashtbl.fold first counts None)
+
 let collision packages =
   let provide label path providers =
     Map.update path (fun labels -> Some (Set.add label (Option.value labels ~default:Set.empty)))

@@ -8,6 +8,12 @@ val directories : string -> string list
 (** Of the files of one tree, the bytewise first whose path is a directory of another. *)
 val file_and_directory : string list -> string option
 
+(** [crowded ~most files] looks for a directory with more than [most] entries, files and
+    directories together, in the tree that has exactly these files, distinct paths of which
+    none is a directory of another. The result is its path and the count of its entries: [.]
+    when the root is such a directory, and otherwise the bytewise first. *)
+val crowded : most:int -> string list -> (string * int) option
+
 (** [collision packages] looks for a path that two of the packages provide: a file of both, or a
     file of one that is a directory of the other. Each package is a label and the paths of its
     files; the labels are distinct, and no path of a package is a directory of another path of
