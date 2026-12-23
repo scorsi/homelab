@@ -55,6 +55,12 @@ installations() (
     test "$failures" -eq 0
 )
 
+# Whether a line of the diagnostics FILE is "error system cannot remove PATH: REASON".
+reported_residue() {
+    awk -v start="error system cannot remove $1: " \
+        'index($0, start) == 1 && length($0) > length(start) { found = 1 } END { exit !found }' "$2"
+}
+
 candidates() (
     d=$work/candidate
     mkdir -p "$d/ws/foundation/lang/modules" "$d/ws/system/fixture" "$d/private"
@@ -88,6 +94,7 @@ EOF
     initial_open=$(perl "$here/read-injection-sites.pl" "$d/normal.trace" '/private/hlab-package.' staging-open) ||
         die 'candidate first staging open discovery'
     failures=0
+    reported=0
     while read -r call n; do
         run=$d/$call-$n
         mkdir "$run"
@@ -102,22 +109,26 @@ EOF
             printf 'FAIL candidate %s[%s]: status=%s, inspect %s\n' "$call" "$n" "$status" "$run" >&2
             failures=$((failures + 1))
         fi
-        if [ -n "$(ls -A "$d/private")" ]; then
-            # Keep the stronger cleanup assertion for candidate. Distinguish a
-            # reported cleanup failure (permitted by the CLI contract) from a
-            # silent leftover so the result does not conflate the two.
-            printf 'FAIL candidate %s[%s]: status=%s left staging under --work\n' "$call" "$n" "$status" >&2
-            cat "$run/err" >&2
-            failures=$((failures + 1))
-            # Keep every injection isolated even when the previous command left staging.
-            for entry in "$d/private"/hlab-package.*; do
-                [ -e "$entry" ] || continue
-                mv -- "$entry" "$run/"
-            done
-        fi
+        # "what cannot be removed is reported" (docs/cli.md, candidate): an entry
+        # may stay only when the command failed and a line of the documented
+        # form names that very path (docs/candidates.md, "Running the engine").
+        for entry in "$d/private"/.[!.]* "$d/private"/..?* "$d/private"/*; do
+            [ -e "$entry" ] || [ -L "$entry" ] || continue
+            if [ "$status" -ne 1 ] || ! reported_residue "$entry" "$run/err"; then
+                printf 'FAIL candidate %s[%s]: status=%s left unreported staging %s\n' \
+                    "$call" "$n" "$status" "$entry" >&2
+                cat "$run/err" >&2
+                failures=$((failures + 1))
+            else
+                reported=$((reported + 1))
+            fi
+            # Keep every injection isolated, whatever was left.
+            mv -- "$entry" "$run/"
+        done
     done < "$d/sites"
     printf 'Injection counts — candidate: %s total, %s getdents64; %s failures\n' \
         "$(wc -l < "$d/sites")" "$(grep -c '^getdents64 ' "$d/sites" || :)" "$failures"
+    printf 'Injection matrix candidate: %s reported staging directories\n' "$reported"
     test "$(cat "$d/$initial_open/status")" = 1 &&
         grep -q '^error system .*: Input/output error$' "$d/$initial_open/err" ||
         die "candidate first staging open ($initial_open) did not fail"
