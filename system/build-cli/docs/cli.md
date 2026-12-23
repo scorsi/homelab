@@ -210,6 +210,8 @@ hlab-build artifacts --config FILE --workspace DIR --store DIR --index DIR --scr
 - `--emit FILE` is a new file outside the workspace, as for `summarize`: a file that exists
   there is a `usage` error. `--store`, `--index`, `--scratch` and `--trace` are those of
   `build`, under the same constraints.
+  `--emit` is an output path as `--out` is: `--scratch` must be disjoint from it. It may not be
+  the file that `--trace` names either. Each is a `usage` error, once symlinks are resolved.
 
 **The consumer check.** The labels are resolved as if a target of `PROJECT` listed them as its
 dependencies: the rules of exports, visibility and layers are those of every dependency edge
