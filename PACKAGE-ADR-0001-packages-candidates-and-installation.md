@@ -24,8 +24,8 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
   BUILD-ADR-0003). What an artifact needs at run time is known where it is produced; a second
   statement of it drifts.
 - The store traverses references and never interprets payloads
-  (CONTENT-ADDRESSED-STORE-ADR-0001). Installed names carry `hlab-` (HOMELAB-ADR-0003). A required
-  choice is never implied.
+  (CONTENT-ADDRESSED-STORE-ADR-0001). What the homelab builds installs names that carry `hlab-`
+  (HOMELAB-ADR-0003). A required choice is never implied.
 
 ## Decision
 
@@ -43,11 +43,13 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
   host collects; nothing else declares. A package is not a target: it never enters the build
   graph, and `hlab-build` never reads a package file. An export states a visibility, as for
   targets (HOMELAB-ADR-0003).
-- **Packages**: a package is declared in the project that builds the software; `packages/` keeps
-  software from outside the repository (HOMELAB-ADR-0004). It names itself and references build
-  targets by label, never a workspace path. It places their exports in its tree and names its
-  commands, each an executable of that tree whose name starts with `hlab-`. It names the packages
-  it requires, by value in its file and by label elsewhere: a set of packages is a package.
+- **Packages**: a package says what is installed; where its files come from is exactly one of two
+  origins. A built package references build targets of the homelab by label, never a workspace
+  path, and is declared in the project that builds them; its commands start with `hlab-`. A
+  fetched package names remote software, fetched and pinned, never built here; it is declared
+  under `packages/` (HOMELAB-ADR-0004) and keeps its own command names. A package places its
+  files in its tree, names its commands, each an executable of that tree, and names the packages
+  it requires, by value in its file and by label elsewhere.
 - **What a candidate is for**: the package manager declares no profile, host or image. Whoever
   asks for a candidate names the packages and the platform; neither is implied. What composes a
   host or an image owns those statements. An artifact that no toolchain of the platform produced
@@ -81,9 +83,9 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
   when the candidate is prepared and when it is installed.
 - **Installation**: `hlab-package` reads a candidate from a store by its reference; installing
   evaluates nothing and builds nothing. Before it writes, it refuses a node that is corrupt, not
-  canonical or of an unknown version, a command without the prefix, an output missing beside the
-  artifact that needs it and a closure that misses a tree or a node. The store's closure does not
-  open blobs:
+  canonical or of an unknown version, a command of a built package without the prefix, an
+  output missing beside the artifact that needs it and a closure that misses a tree or a node.
+  The store's closure does not open blobs:
   installation materializes into a staging directory beside the destination, each blob verified
   as it is written, and publishes the root with one rename that replaces nothing. On any failure
   the root does not exist, and the diagnostic names the object and the path that needs it. The
@@ -123,7 +125,8 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
 
 ## Open questions
 
-- Toolchains as packages that `hlab-build` requires: with the first third-party recipes.
+- How a fetched package is fetched, pinned and laid out, and toolchains as packages that
+  `hlab-build` requires: with the first third-party recipes.
 - How a package states what it provides to the artifacts of another, and software that needs a
   stable installed path: with the first third-party recipes.
 - Which product declares what a host or an image receives, and how a platform chooses among
@@ -140,8 +143,8 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
   into a fresh store yields the tree's reference; the installed command runs with the workspace,
   the bootstrap and the building store hidden.
 - A missing blob, tree or node fails installation before the root exists, naming object and path.
-- An unprefixed command, an unexported target, a corrupt node and an unknown format version are
-  refused before any installation.
+- An unprefixed command of a built package, an unexported target, a corrupt node and an unknown
+  format version are refused before any installation.
 - Encodings match known-answer vectors from an independent encoder; every payload the decoder
   accepts re-encodes to the same bytes.
 - Preparing twice with unchanged inputs executes no action and yields the same reference; a
