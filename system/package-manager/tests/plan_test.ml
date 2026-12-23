@@ -46,6 +46,16 @@ let checks () =
     refuses "kit:app: runtime is both a file and a directory"
       (plan [package [placement "app"; placement "other" ~directory:"runtime/sub"]]
         [target "kit:app" [companion]; target "kit:other" [output "x"]]));
+  test "first duplicate path is reported before any file-directory conflict" (fun () ->
+    let build = [placement "app"; placement "second" ~directory:"aa"; placement "third"; placement "fourth"] in
+    refuses "kit:app: b is placed twice" (plan [package build] [
+      target "kit:app" [output "aa"; output "b"; output "z"];
+      target "kit:fourth" [output "z"]; target "kit:second" [output "child"];
+      target "kit:third" [output "b"]]));
+  test "file-directory conflict names the bytewise first file" (fun () ->
+    let build = [placement "app"; placement "child" ~directory:"b"; placement "child" ~directory:"z"] in
+    refuses "kit:app: b is both a file and a directory" (plan [package build] [
+      target "kit:app" [output "b"; output "z"]; target "kit:child" [output "x"]]));
   test "beside names the package, artifact, required export and sibling path" (fun () ->
     let build = [placement "app" ~directory:"bin" ~outputs:["hlab-app"];
                  placement "app" ~directory:"lib" ~outputs:["runtime"]] in
@@ -96,6 +106,10 @@ let checks () =
     let packages = [package ~name:"b" [placement "app" ~directory:"runtime"];
                     package [placement "app"]] in
     refuses "packages kit:app and kit:b both provide runtime"
+      (plan packages [target "kit:app" [companion]]));
+  test "three colliding packages name only the bytewise first pair" (fun () ->
+    let packages = List.map (fun name -> package ~name [placement "app"]) ["z"; "b"; "a"] in
+    refuses "packages kit:a and kit:b both provide runtime"
       (plan packages [target "kit:app" [companion]]));
   test "shared directories alone do not collide" (fun () ->
     let packages = [package ~name:"b" [placement "app" ~directory:"bin" ~outputs:["runtime"]];

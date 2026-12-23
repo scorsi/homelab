@@ -69,6 +69,36 @@ let check_payload decode encode value payload =
   check "decoded fields differ" (read_back = value);
   text payload (ok (encode read_back))
 
+let revised_format () =
+  let package_with req =
+    let files = list (fun requirements -> str "hlab-one" ^ u8 1 ^ list Fun.id requirements) [[req]] in
+    "HPKG\001\001" ^ str "kit:one" ^ u8 1 ^ str platform ^ list str [] ^ files ^ list str []
+  in
+  let cap name path = u8 2 ^ str name ^ str path in
+  test "read complete capability before validating its name" (fun () ->
+    refuses "invalid UTF-8 in files" (decode_package (package_with (cap "Wrong" "\255")));
+    refuses "invalid capability name" (decode_package (package_with (cap "Wrong" "relative")));
+    refuses "truncated files" (decode_package (package_with (u8 2 ^ str "Wrong" ^ u32 100))));
+  test "list count is compared only with remaining bytes, before item validity" (fun () ->
+    let prefix = "HPKG\002\001" ^ str platform ^ str "r1" in
+    refuses "invalid package name" (decode_candidate (prefix ^ u32 2 ^ str ""));
+    refuses "truncated packages" (decode_candidate (prefix ^ u32 5 ^ str "")));
+  test "empty files can have a nonempty requirements list" (fun () ->
+    let requires = ["kit:one"] in
+    let expected = "HPKG\001\001" ^ str "kit:empty" ^ u8 1 ^ str platform ^ list str requires
+      ^ list str [] ^ list str [] in
+    check_payload decode_package encode_package (package "kit:empty" ~requires) expected);
+  test "capability path is absolute UTF-8 with nonempty ordinary components" (fun () ->
+    List.iter (fun path -> check ("invalidated " ^ path) (capability_path path))
+      ["/bin/sh"; "/nonexistent/é space"; "/internal\""];
+    List.iter (fun path -> check ("accepted " ^ path) (not (capability_path path)))
+      [""; "/"; "/a/"; "/a//b"; "/a/./b"; "/../a"; "a/b"; "/a\000"; "/a\255"]);
+  test "size counts invalid values without applying validation" (fun () ->
+    check "65,536-byte node payload ceiling" (max_payload = 65_536);
+    check "invalid package bytes still counted"
+      (package_size (package "bad" ~commands:["none"]) = 62);
+    check "invalid candidate bytes still counted" (candidate_size (candidate "" []) = 42))
+
 let check_reference_order kind refs =
   match kind with
   | `Package value ->
@@ -139,10 +169,12 @@ let () =
     match kind with
     | "package" ->
       let value = List.assoc id packages in
+      check "package size matches the independent bytes" (package_size value = String.length payload);
       check_payload decode_package encode_package value payload;
       check_reference_order (`Package value) refs
     | "candidate" ->
       let value = List.assoc id candidates in
+      check "candidate size matches the independent bytes" (candidate_size value = String.length payload);
       check_payload decode_candidate encode_candidate value payload;
       check_reference_order (`Candidate value) refs
     | _ -> failwith "unknown vector kind")) accepted;
@@ -161,5 +193,6 @@ let () =
     refuses "payload exceeds 65536 bytes" (decode_candidate (String.make 65_537 '\000'));
     refuses "payload exceeds 65536 bytes" (decode_package (String.make 65_537 '\000')));
   reference_errors ();
+  revised_format ();
   publish_vectors ();
   finish ()
