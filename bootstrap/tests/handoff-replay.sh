@@ -305,10 +305,18 @@ build-cli:hlab-build ml-cli
 build-engine:boundary link
 build-engine:boundary ml-boundary
 build-engine:boundary run
+build-engine:host link
+build-engine:host ml-0
+build-engine:host run
 build-engine:library archive
 build-engine:library discover
-build-engine:library ml-18
-build-engine:library mli-19
+build-engine:library ml-26
+build-engine:library mli-27
+build-engine:native link
+build-engine:native ml-0
+build-engine:native run
+build-engine:summary link
+build-engine:summary ml-0
 build-rules-c:library ml-0
 build-rules-c:library mli-1
 build-rules-ocaml:library ml-0
@@ -329,9 +337,15 @@ build-cli:hlab-build link
 build-engine:boundary link
 build-engine:boundary run
 build-engine:boundary stub-0
+build-engine:host link
+build-engine:host run
 build-engine:library archive
 build-engine:library stub-0
 build-engine:library stub-1
+build-engine:native link
+build-engine:native run
+build-engine:summary link
+build-engine:summary run
 content-addressed-store:caller compile
 content-addressed-store:caller run
 EOF
