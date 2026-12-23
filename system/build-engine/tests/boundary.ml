@@ -511,7 +511,8 @@ let run_vector work vectors =
 
 let closed_action reference =
   let open Action in
-  let artifact name : Artifact.spec = {name; kind = Log; role = name; abi = None; executable = false} in
+  let artifact name : Artifact.spec =
+    {name; kind = Log; role = name; abi = None; executable = false; requirements = []} in
   let output name = artifact name, File ("out/" ^ name) in
   let step = {program = Launcher; cwd = "work"; stdin = Null; stdout = "stdout"; stderr = "stderr";
               argv = [[Input_path "work/a"]; [Input_path "work/b"]]} in
@@ -731,7 +732,7 @@ let synthetic_plan work =
   let schemas = [schema ~rule:"copy-file" [Field files; Field after]] in
   let payload = Artifact.Specific ("test", "data") in
   let exports _ ~sources:_ : Artifact.spec list =
-    [{name = "payload"; kind = payload; role = "copy-input"; abi = None; executable = false}]
+    [{name = "payload"; kind = payload; role = "copy-input"; abi = None; executable = false; requirements = []}]
   in
   let select decl : Rule.selection =
     {sources = ["files", Option.get (get decl files)];
@@ -852,7 +853,8 @@ let synthetic_execution work =
   let outcome = field "outcome" (Text (Enum ["success"; "failure"])) in
   let schemas = [schema ~rule:"two-step" [Field outcome]] in
   let exports _ ~sources:_ : Artifact.spec list =
-    List.map (fun name -> {Artifact.name; kind = Log; role = name; abi = None; executable = false})
+    List.map (fun name ->
+        {Artifact.name; kind = Log; role = name; abi = None; executable = false; requirements = []})
       ["first"; "second"]
   in
   let select _ : Rule.selection = {sources = []; dependencies = []} in
@@ -994,7 +996,7 @@ let catalog () =
 let synthetic_discovery work =
   let schemas = [Declaration.schema ~rule:"discover-file" []] in
   let spec name : Artifact.spec =
-    {name; kind = Specific ("test", name); role = name; abi = None; executable = false} in
+    {name; kind = Specific ("test", name); role = name; abi = None; executable = false; requirements = []} in
   let report_spec = spec "report" and answer = spec "answer" in
   let exports _ ~sources:_ = [answer] in
   let select _ : Rule.selection =
@@ -1150,7 +1152,7 @@ let c_abi_rule () =
   let sources = ["compile", ["caller.c"]] in
   assert (c.toolchain = Some "c");
   let dependency producer name kind : Rule.dependency =
-    let spec : Artifact.spec = {name; kind; role = "abi"; abi = Some "c"; executable = false} in
+    let spec : Artifact.spec = {name; kind; role = "abi"; abi = Some "c"; executable = false; requirements = []} in
     {producer; spec; relation = Direct;
      slot = Rule.slot ~directory:"work/_outputs/abi" {producer; output = spec}} in
   let dependencies = [
