@@ -162,8 +162,10 @@ bytewise order of labels; `L` is the label of the package.
    the backend promised.
 4. **Commands.** For each command name, in bytewise order: exactly one file of the package is
    executable and has that leaf. Its path is the command's path.
-5. **Size.** The payload of the [package node](formats.md#package-node) is at most 65,536
-   bytes.
+5. **Bounds.** No directory of the package tree, its root included, holds more than 1,048,576
+   entries, files and directories together: the most that a tree of the store holds. The
+   payload of the [package node](formats.md#package-node) is at most 65,536 bytes. The
+   directories are looked at first.
 
 | Check | Text |
 |---|---|
@@ -176,7 +178,8 @@ bytewise order of labels; `L` is the label of the package.
 | 3 | `L: artifact PATH requires beside "NAME": the package places no output NAME of T at SIBLING` |
 | 4, none | `L: command NAME is no executable file of the package tree` |
 | 4, several | `L: command NAME is ambiguous: PATH and PATH`, the first two in bytewise order |
-| 5 | `L: package node payload of N bytes exceeds 65536 bytes` |
+| 5, a directory | `L: directory PATH holds N entries, more than 1048576`; `PATH` is `.` when the root is such a directory, and otherwise the bytewise first such directory |
+| 5, the payload | `L: package node payload of N bytes exceeds 65536 bytes` |
 
 The refusal of check 3 names the requirement (`beside "NAME"`), the package (`L`) and the
 artifact (`PATH`, an output of `T`). Removing the requirement from the backend makes the same
@@ -186,6 +189,10 @@ declaration valid with no edit of the package file; a declaration never restates
 package that will provide a shell is not declared yet. They are [recorded](#writing) in the
 package node. Until every package that software needs is declared, a candidate is not shown to
 be complete.
+
+The payload bounds what a package says beyond its files: its required packages, its commands
+and the requirements of its artifacts. The files themselves are in the tree, which the payload
+does not list ([bounds](formats.md#bounds)).
 
 ### The candidate
 
@@ -217,8 +224,9 @@ requires, then the candidate.
 - **Package node.** `Store.put_node` with the references and the payload of the
   [package node](formats.md#package-node): the tree, then the node of each required package in
   the order of `requires`; the label, the origin `1`, the platform of the candidate, the
-  required labels, every file with its executable flag and the requirements of its artifact,
-  `Beside` and `Capability` alike and as the report gives them, and the paths of the commands.
+  required labels, the paths of the commands, and each file whose artifact states at least one
+  requirement, with its path and those requirements, `Beside` and `Capability` alike and as the
+  report gives them. A file whose artifact states none is in the tree alone.
 - **Candidate node.** `Store.put_node` with the nodes of the named packages in bytewise order
   of labels, and the payload: the platform, the revision and those labels.
 - Publishing an object that the store holds returns the same reference: preparing a candidate
@@ -226,6 +234,33 @@ requires, then the candidate.
 - A store failure is `error store MESSAGE`, the store's message, or `error store-corrupt
   MESSAGE` for corruption. One that occurs between two writes may leave trees or package nodes
   that no candidate references: they are valid objects, and no candidate is printed.
+
+### The plan, the tree and the node
+
+A package that passed the checks is a plan: its files, each with its tree path, its executable
+flag, the blob of its bytes and the requirements of its artifact, and the paths of its
+commands. It is written as two objects that state different things, and no fact twice:
+
+| Of the plan | Written in |
+|---|---|
+| which files exist, at which paths | the tree |
+| which files are executable | the tree: the type of their entries |
+| the bytes of each file | the tree: the references of their entries |
+| the label, the origin, the platform, the required labels | the payload of the node |
+| which files are commands | the payload: their paths |
+| what the artifacts need where they run | the payload: the path of each artifact that states a requirement, with its requirements |
+
+- The payload names paths of the tree and repeats nothing of them: that a command is executable
+  is stated by its entry in the tree, and by check 4 before the tree is written.
+- The tree that `candidate` writes is a package tree
+  ([package node](formats.md#package-node)): it has the files of the plan and the directories
+  that hold them, so no symbolic link and no empty directory, and its paths are tree paths
+  (check 1.3).
+- What `candidate` writes, `install` accepts: walking the written tree with `Store.read_tree`
+  gives exactly the files of the plan, with their flags and their blobs, and every
+  [check of a tree against its node](installation.md#trees) holds for it. Checks 3 and 4 are
+  stronger than those of installation: they also require that the sibling be an output of the
+  same target and that the command be unambiguous, which a node does not record.
 
 ## What a candidate depends on
 

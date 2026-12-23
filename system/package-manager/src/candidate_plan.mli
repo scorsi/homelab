@@ -51,10 +51,16 @@ val requests : resolved list -> (string * string list) list
 type placed = { path : string; executable : bool; reference : Cas_ref.blob }
 
 (** A package that passed every check: its label, the payload of its node, and its files,
-    strictly ascending by path and in the order of [node.files]. *)
+    strictly ascending by path, bytewise. [files] is what the package tree is written from and
+    [node] says nothing of it twice: [node.commands] are the paths of the commands, each an
+    executable file of [files], and [node.artifacts] are, in the order of [files], the files
+    whose artifact states at least one requirement, each with those requirements in canonical
+    order ([docs/candidates.md], "The plan, the tree and the node"). *)
 type planned = { label : string; node : Package_node.package; files : placed list }
 
-(** [plan ~platform packages ~reports] makes checks 1 to 6 of the reference, in its order.
+(** [plan ~platform packages ~reports] makes checks 1 to 6 of the reference, in its order: for
+    each package, check 5 looks at the directories of the layout of [files], then at the size
+    of the payload.
 
     - [packages] is the result of {!graph}.
     - [reports] holds the report of each consumer of {!requests}, under the name of the
