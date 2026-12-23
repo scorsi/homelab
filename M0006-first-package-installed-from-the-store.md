@@ -201,7 +201,7 @@ tests from the specification, before it saw the implementation.
 
 ## Divergences
 
-The frozen text above is unchanged. `PACKAGE-ADR-0001` (`adr` `9515ac5`) is proposed, not accepted.
+The frozen text above is unchanged. `PACKAGE-ADR-0001` (`adr` `64050d3`) is proposed, not accepted.
 
 - **Packages and profiles are not targets**: owner's decision, 2026-12-23: packaging is declared
   apart from building. A project that has something to install holds a `package.sexp` beside its
