@@ -263,8 +263,11 @@ of a line is `FILE: malformed or duplicate line N`, as today.
 - The three limits are required by every command that evaluates or reads a first form:
   `evaluate`, `summarize`, `plan` and `build` without `--declarations`, `affected` on workspaces
   and `describe`. One that is missing fails the command before any file is read:
-  `error evaluation-limit-missing configuration requires every evaluation limit`. A command that
-  evaluates nothing needs none.
+  `error evaluation-limit-missing configuration requires every evaluation limit`. `build` and
+  `plan` also read the [catalog](../../build-engine/docs/build-files.md#toolchain-catalog)
+  under the three limits when a covered target uses a toolchain, with `--declarations` too: one
+  that is missing then fails the command before the catalog is read. A command that neither
+  evaluates nor reads the catalog needs none.
 - `language-library PATH` appears exactly once; `PATH` is the rest of the line. A relative `PATH`
   is a package path, resolved in each workspace that the command evaluates; an absolute one
   names a directory outside them. Its absence is the `config` error

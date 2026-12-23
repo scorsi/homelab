@@ -13,22 +13,55 @@ type toolchain = {
 
 let filename = "toolchains.sexp"
 
-let parse ~file ~read:read_bytes =
-  let open Reader in
-  let bad (form : datum) fmt = Printf.ksprintf (fun message ->
-      Budget.invalid ~position:form.position message) fmt in
-  (* This is a bounded data reader, not an evaluation. Its resource ceiling
-     is independent of the per-build-file evaluation policy. *)
-  let budget = Budget.start ~now:(fun () -> 0.) (Some infinity) (Some (16. *. 1024. *. 1024.)) in
-  let list = Syntax.list budget in
-  let symbol form = fst (Syntax.symbol form) in
+module V = Sexp_value
+
+exception Refused of V.location * string
+
+(* A form of the catalog with the place where a refusal of it is reported: its own for a symbol
+   or a collection, that of the enclosing list for a string or a number, which the data profile
+   does not locate. *)
+type form = { value : V.t; at : V.location }
+
+let located enclosing value =
+  let at = match value with
+    | V.Symbol (_, {location = Some at; _}) | V.List (_, {location = Some at; _})
+    | V.Vector (_, {location = Some at; _}) | V.Map (_, {location = Some at; _})
+    | V.Set (_, {location = Some at; _}) -> at
+    | _ -> enclosing in
+  {value; at}
+
+let exceeded file (kind : Sexp_budget.kind) =
+  let kind = match kind with
+    | Time -> "time"
+    | Memory -> "memory"
+    | Depth -> "depth"
+    | Grace -> invalid_arg "Toolchain_catalog: the engine asks for no cancellation" in
+  fail "toolchain" "%s: reading the catalog exceeded its %s limit" file kind
+
+(* The catalog is a data file (SEXP-LANG-ADR-0001): [contents] is read whole with the data profile
+   of the language's reader, under [budget], and nothing is evaluated. *)
+let parse budget ~file contents =
+  let bad form fmt = Printf.ksprintf (fun message -> raise (Refused (form.at, message))) fmt in
+  let list form = match form.value with
+    | V.List (items, _) -> List.map (fun item -> Sexp_budget.tick budget; located form.at item) items
+    | _ -> bad form "expected a proper list"
+  in
+  let symbol form = match form.value with
+    | V.Symbol ({namespace = None; name}, _) -> name
+    | V.Symbol ({namespace = Some namespace; name}, _) -> namespace ^ "/" ^ name
+    | _ -> bad form "expected identifier"
+  in
+  let is name form = match form.value with
+    | V.Symbol ({namespace = None; name = symbol}, _) -> String.equal symbol name
+    | _ -> false
+  in
   let name form =
     let n = symbol form in
     if not (Lexical.name n) then bad form "invalid name %s" n;
     n
   in
-  let text valid what form = match form.node with
-    | String s when valid s -> s
+  let text valid what form = match form.value with
+    | V.String s when valid s -> s
     | _ -> bad form "expected %s" what
   in
   let path = text relative "a relative path without empty, '.' or '..' components" in
@@ -65,7 +98,7 @@ let parse ~file ~read:read_bytes =
   let libraries forms =
     List.fold_left (fun (libraries, names) form ->
         match list form with
-        | {node = Symbol "library"; _} :: n :: (_ :: _ as modules) ->
+        | library :: n :: (_ :: _ as modules) when is "library" library ->
             let n = name n in
             let modules, names = List.fold_left (fun (modules, names) form ->
                 let m = module_name form in
@@ -94,14 +127,14 @@ let parse ~file ~read:read_bytes =
   let closure fields =
     let members = List.fold_left (fun members form ->
         match list form with
-        | [{node = Symbol "file"; _}; p] ->
+        | [file; p] when is "file" file ->
             let p = path p in
             if Set.mem p members then bad form "duplicate member %s" p;
             Set.add p members
         | _ -> bad form "expected (file PATH)") Set.empty (arguments fields "members") in
     let pins = List.fold_left (fun pins form ->
         match list form with
-        | [{node = Symbol "pin"; _}; source; snapshot] ->
+        | [pin; source; snapshot] when is "pin" pin ->
             let snapshot = path snapshot in
             if Map.exists (fun _ p -> p = snapshot) pins then bad form "duplicate pin snapshot %s" snapshot;
             add form "pin" (manifest source) snapshot pins
@@ -112,22 +145,32 @@ let parse ~file ~read:read_bytes =
     Map.union (fun key _ _ -> bad form "%s: overlapping %s %s" name what key) a b
   in
   try
-    let reader = start ~subject:"toolchain catalog" ~header:"(toolchain-catalog 2)" budget (load budget read_bytes) in
-    let rec forms components tools =
-      match next reader with
-      | None -> components, tools
-      | Some form ->
-          match list form with
-          | {node = Symbol "component"; _} :: n :: rest ->
-              let n = name n in
-              let c = closure (fields form ["members"; "pins"] rest) in
-              check_members form c.members;
-              forms (add form "component" n c components) tools
-          | {node = Symbol "toolchain"; _} :: n :: rest ->
-              forms components (add form "toolchain" (name n) (form, rest) tools)
-          | _ -> bad form "expected a component or toolchain declaration"
+    (* The whole file is validated before any form is looked at. *)
+    let read = Sexp_reader.all budget Sexp_reader.Data ~source:file contents in
+    let read = List.map (fun (at, value) -> {value; at}) read in
+    let header = "expected (toolchain-catalog 2) as the first form" in
+    let declarations = match read with
+      | [] -> raise (Refused ({source = file; line = 1; column = 1}, header))
+      | first :: rest ->
+          (match first.value with
+           | V.List ([V.Symbol ({namespace = None; name = "toolchain-catalog"}, _); V.Number version], _)
+             when Sexp_number.is_exact version
+               && Sexp_number.compare budget version (Sexp_number.of_int 2) = Some 0 -> ()
+           | _ -> bad first "%s" header);
+          rest
     in
-    let components, tools = forms Map.empty Map.empty in
+    let components, tools = List.fold_left (fun (components, tools) form ->
+        Sexp_budget.tick budget;
+        match list form with
+        | kind :: n :: rest when is "component" kind ->
+            let n = name n in
+            let c = closure (fields form ["members"; "pins"] rest) in
+            check_members form c.members;
+            add form "component" n c components, tools
+        | kind :: n :: rest when is "toolchain" kind ->
+            components, add form "toolchain" (name n) (form, rest) tools
+        | _ -> bad form "expected a component or toolchain declaration")
+        (Map.empty, Map.empty) declarations in
     let tools = Map.mapi (fun n (form, forms) ->
         let fields = fields form ["host"; "target"; "location"; "launcher"; "uses"; "members"; "pins"; "libraries"] forms in
         let host = token (argument fields "host") and target = token (argument fields "target") in
@@ -154,11 +197,9 @@ let parse ~file ~read:read_bytes =
           bad form "%s: overlapping pin snapshots" n;
         check_members form closure.members;
         {host; target; location; launcher; closure; libraries = libraries (arguments fields "libraries")}) tools in
-    Budget.check budget;
+    Sexp_budget.check budget;
     tools
   with
-  | Budget.Error (_, message, position) ->
-      (match position with
-       | Some p -> fail "toolchain" "%s:%d:%d: %s" file p.line p.column message
-       | None -> fail "toolchain" "%s: %s" file message)
-  | Stack_overflow | Out_of_memory -> fail "toolchain" "%s: catalog exceeds reader capacity" file
+  | Refused (at, message) | Sexp_reader.Error {location = at; message} ->
+      fail "toolchain" "%s:%d:%d: %s" file at.line at.column message
+  | Sexp_budget.Exhausted kind -> exceeded file kind

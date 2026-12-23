@@ -61,13 +61,14 @@ package  := path:str | set_length:u32 | v4 declaration set bytes
 
 ## Toolchain catalog
 
-`toolchains.sexp` is a UTF-8 file at the workspace root. Its exact first line is
-`(toolchain-catalog 2)`. It uses the build file's S-expression reader, but the following forms
-are data, never evaluated. `NAME`, component references and location tags are symbols; host,
-target and paths are quoted strings. The catalog reader has a fixed 16 MiB retained-memory
-ceiling, independent of the limits for evaluation.
+`toolchains.sexp` is a UTF-8 file at the workspace root, a data file of the common language: the
+engine reads it with the [data profile](../../../foundation/sexp-lang/docs/language.md#profiles) of the
+language's reader and evaluates nothing. Its first form is `(toolchain-catalog 2)`. `NAME`,
+component references and location tags are symbols; host, target and paths are strings. How it
+is read, under which limits, and its refusals are in the
+[build file reference](build-files.md#toolchain-catalog).
 
-```scheme
+```
 (component NAME
   (members (file "PATH") ...)
   (pins (pin "WORKSPACE-PATH" "INSTALLED-SNAPSHOT-PATH") ...))

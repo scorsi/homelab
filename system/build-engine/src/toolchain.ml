@@ -14,14 +14,19 @@ let io fn =
   | Unix.Unix_error (code, _, p) -> fail "toolchain" "%s: %s" p (Unix.error_message code)
   | Sys_error msg | Store.Error (_, msg) -> fail "toolchain" "%s" msg
 
-let regular (watch : Watch.precise) file fn =
-  if (watch.entry file).st_kind <> Unix.S_REG then fail "toolchain" "%s: expected a regular file" file;
-  let fd = Platform.open_regular file in
-  Fun.protect ~finally:(fun () -> Unix.close fd) (fun () -> fn fd)
 
-let catalog ~watch workspace =
+(* The catalog is read as a build file is: at most the memory limit and one byte, under a budget
+   of its own with the limits of the configuration. *)
+let catalog ~(watch : Watch.precise) ~(limits : Build_index.limits) workspace =
   let file = workspace / Catalog.filename in
-  io (fun () -> regular watch file (fun fd -> Catalog.parse ~file ~read:(Unix.read fd)))
+  io (fun () ->
+      if (watch.entry file).st_kind <> Unix.S_REG then fail "toolchain" "%s: expected a regular file" file;
+      let budget = Sexp_budget.start ~now:Platform.monotonic_time ~time_ms:limits.time_ms
+          ~memory_bytes:limits.memory_bytes ~max_depth:limits.max_depth in
+      match Build_index.read_file limits file with
+      | Ok text -> Catalog.parse budget ~file text
+      | Error Build_index.Too_long -> Catalog.exceeded file Sexp_budget.Memory
+      | Error (Build_index.System message) -> fail "toolchain" "%s: %s" file message)
 
 let cover (watch : Watch.precise) workspace root (closure : Catalog.closure) =
   Set.iter (fun relative ->

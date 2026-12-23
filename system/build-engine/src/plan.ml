@@ -236,7 +236,7 @@ let with_inputs ?product registry backends (cfg : Config.config) root declaratio
           let tools = match requests with
             | [] -> Map.empty
             | _ ->
-                let catalog = Toolchain.catalog ~watch:toolchain_watch root in
+                let catalog = Toolchain.catalog ~watch:toolchain_watch ~limits:(Workspace.limits cfg) root in
                 Toolchain.measure ~watch:toolchain_watch ~workspace:root ~roots:cfg.toolchain_roots ~catalog requests in
           let check () = watch.check (); toolchain_watch.check () in
           check ();

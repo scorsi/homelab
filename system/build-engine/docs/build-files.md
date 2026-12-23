@@ -649,9 +649,13 @@ data profile, all forms at once, and evaluates nothing. Its text, its
 [forms](formats.md#toolchain-catalog) and the [toolchain
 identities](formats.md#toolchain-identity) are unchanged.
 
-- **Limits**: fixed by this contract, independent of the evaluation limits: 16 MiB of retained
-  memory, a nesting depth of 64 and no time limit. Exceeding one is a `toolchain` error
-  `PATH: catalog exceeds reader capacity`.
+- **Limits**: the catalog is read under a budget of its own with the three evaluation limits of
+  the [configuration](../../build-cli/docs/cli.md#configuration), as a first form is: no limit
+  is fixed here. The engine reads at most the memory limit plus one byte of the file. Exceeding
+  a limit is the `toolchain` error `PATH: reading the catalog exceeded its KIND limit`, `KIND`
+  being `time`, `memory` or `depth`. A command that reads the catalog needs the three limits,
+  with `--declarations` too: one that is missing is `evaluation-limit-missing`, before the
+  catalog is read.
 - The first form is the list `(toolchain-catalog 2)`; names, component references and location
   tags are symbols; hosts, targets and paths are strings. Comments are `;` to the end of the
   line and `#_`.

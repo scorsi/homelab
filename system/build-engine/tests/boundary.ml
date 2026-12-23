@@ -720,12 +720,9 @@ esac
 
 let catalog () =
   let parse source =
-    let offset = ref 0 in
-    Toolchain_catalog.parse ~file:"toolchains.sexp" ~read:(fun buffer pos len ->
-        let n = min len (String.length source - !offset) in
-        Bytes.blit_string source !offset buffer pos n;
-        offset := !offset + n;
-        n)
+    let budget = Sexp_budget.start ~now:Platform.monotonic_time ~time_ms:4000.
+        ~memory_bytes:134217728. ~max_depth:256 in
+    Toolchain_catalog.parse budget ~file:"toolchains.sexp" source
   in
   let header = "(toolchain-catalog 2)\n" in
   let driver = {|(component shared (members (file "lib/driver")) (pins))|} in
