@@ -34,15 +34,17 @@ impl Import {
 struct Output {
     dir: File,
     entries: std::vec::IntoIter<Entry>,
+    /// Length of this directory's path below the root of the tree being written.
+    at: usize,
 }
 
 impl Output {
-    fn start(store: &Store, path: &Path, r: Ref) -> Result<Self, Error> {
+    fn start(store: &Store, path: &Path, r: Ref, at: usize) -> Result<Self, Error> {
         let Object::Tree(entries) = store.structured(r)? else { return Err(Error::Invalid("expected a tree")); };
         DirBuilder::new().mode(0o700).create(path)?;
         let dir = pin_dir(path)?;
         fs::set_permissions(fd_path(&dir), Permissions::from_mode(0o700))?;
-        Ok(Self { dir, entries: entries.into_iter() })
+        Ok(Self { dir, entries: entries.into_iter(), at })
     }
 }
 
@@ -103,14 +105,28 @@ impl Store {
     }
 
     pub fn materialize(&self, r: Ref, path: &Path, writable: bool) -> Result<(), Error> {
+        self.materialize_located(r, path, writable).map_err(|(error, _)| error)
+    }
+
+    /// Like `materialize`. A failure also carries the path, relative to the root of the tree,
+    /// of the entry that was being written: its names joined by `/`, empty for the root tree.
+    pub fn materialize_located(&self, r: Ref, path: &Path, writable: bool) -> Result<(), (Error, Vec<u8>)> {
+        let mut at = Vec::new();
+        self.write_tree(r, path, writable, &mut at).map_err(|error| (error, at))
+    }
+
+    fn write_tree(&self, r: Ref, path: &Path, writable: bool, at: &mut Vec<u8>) -> Result<(), Error> {
         let (parent, name) = resolve_parent(path)?;
-        let mut stack = vec![Output::start(self, &fd_path(&parent).join(name), r)?];
+        let mut stack = vec![Output::start(self, &fd_path(&parent).join(name), r, 0)?];
         let write_bit = if writable { 0o200 } else { 0 };
         while let Some(frame) = stack.last_mut() {
+            at.truncate(frame.at);
             if let Some(entry) = frame.entries.next() {
+                if !at.is_empty() { at.push(b'/'); }
+                at.extend_from_slice(&entry.name);
                 let p: PathBuf = fd_path(&frame.dir).join(OsStr::from_bytes(&entry.name));
                 match entry.value {
-                    EntryValue::Directory(r) => stack.push(Output::start(self, &p, r)?),
+                    EntryValue::Directory(r) => stack.push(Output::start(self, &p, r, at.len())?),
                     EntryValue::File { executable, reference } => {
                         self.materialize_blob(reference, &p, (if executable { 0o555 } else { 0o444 }) | write_bit)?;
                     }
