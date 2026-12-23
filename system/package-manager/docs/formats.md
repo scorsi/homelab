@@ -26,7 +26,9 @@ accepts re-encodes to the same bytes.
 - **A payload holds no reference, no id, no path of a workspace, of a store or of an installed
   root, no time and nothing of the host that produced it.** Every reference is in the node's
   list of references, where the store's closure follows it. Paths in a payload are
-  [tree paths](package-files.md#names), relative to the root of a package tree.
+  [tree paths](package-files.md#names), relative to the root of a package tree, with one
+  exception: the path of a [capability](#package-node) is absolute, since it names what the
+  platform provides outside every tree.
 - The names of this document ([name, label, entry name, tree path, platform, command name of a
   built package](package-files.md#names)) are those of the package file reference.
 
@@ -78,15 +80,16 @@ requirement := 1:u8 | name:str                      (beside)
   `files` (`name` alone when the file is at the root).
 - **Capability.** `2 | name | path` says that the platform provides, at the absolute path
   `path`, what the capability `name` denotes. `name` is a name. `path` is `/` followed by a
-  relative path: valid UTF-8 without NUL, with no empty, `.` or `..` component. The node records
-  it; nothing checks it.
+  relative path: valid UTF-8 without NUL, with no empty, `.` or `..` component. A decoder checks
+  this syntax. Nothing checks that the path exists or that it provides the capability: the node
+  records what the artifact needs.
 - **Order of requirements.** Beside requirements first, sorted by `name`; then capabilities,
   sorted by `name`, then by `path`. The list is strictly increasing in that order.
 - **Commands.** Each is the path of a file of `files` whose `executable` is `1`. No two have
   the same leaf. In a built package, each leaf is a command name of a built package: it starts
   with `hlab-`.
-- **An empty package.** `files`, `commands` and `requires` may each be empty. Reference 0 is
-  then the empty tree.
+- **An empty package.** `files`, `commands` and `requires` may each be empty. Reference 0 is the
+  empty tree exactly when `files` is empty, whatever the two other lists hold.
 - **Fetched packages.** The origin is in the node because what a decoder requires of a package
   depends on it: the prefix of commands is required of built packages only. Nothing else about
   a fetched package is defined: a payload whose origin is `2` is refused whatever follows.
@@ -103,7 +106,7 @@ layout above that the decoder is reading, whatever the depth.
 | 2 | fewer than 6 bytes, or bytes 0 to 3 that are not `HPKG` | `not a package manager payload` |
 | 3 | kind that is not `1` | `kind K is not a package` |
 | 4 | version that is not `1` | `unknown package format version V` |
-| 5 | the bytes end inside a field; a `str` longer, or a `list` of more items, than the bytes that remain can hold | `truncated FIELD` |
+| 5 | the bytes end inside a field, or a [length or a count](#lengths-and-counts) exceeds the bytes that remain | `truncated FIELD` |
 | 5 | a `str` that is not valid UTF-8 | `invalid UTF-8 in FIELD` |
 | 6 | `name` that is not a label | `invalid package name` |
 | 7 | `origin` `2` | `origin fetch is not implemented` |
@@ -132,18 +135,34 @@ layout above that the decoder is reading, whatever the depth.
 | 12 | a command whose leaf is the leaf of an earlier command | `command LEAF is named twice` |
 | 13 | bytes after `commands` | `trailing bytes` |
 
-- Within one element, the faults are found in the order of its bytes: for a file, its path
-  (UTF-8, validity, order, file and directory), then its flag, then each requirement (tag,
-  UTF-8 of each text, validity of each text, itself, order). For a command: UTF-8, validity,
-  order, then file, executable, prefix, name, twice.
-- A count is checked before any item is read: a `list` whose count exceeds the number of bytes
-  that remain is `truncated FIELD`, since every item has at least one byte.
+- Within one element, the faults are found in this order. For a file: its path (truncation,
+  UTF-8, validity, order, file and directory), then its flag, then each requirement. For a
+  command: truncation, UTF-8, validity, order, then file, executable, prefix, name, twice.
+- A requirement is read whole before its texts are checked: its tag; its `name`, then for a
+  capability its `path`, each for truncation then UTF-8; then the validity of `name`; then that
+  of `path`; then, for a beside requirement, whether it names the file itself; then its order. A
+  capability whose `name` is not a name and whose `path` is not valid is therefore
+  `invalid capability name`, and one whose `name` is not a name and whose `path` is not UTF-8 is
+  `invalid UTF-8 in files`.
 - `PATH`, `SIBLING`, `NAME` and `LEAF` are written as they are, `NAME` between double quotes;
   `N`, `K` and `V` in decimal.
 
+### Lengths and counts
+
+Both are checked as soon as their four bytes are read, before anything that follows, against the
+number of bytes that remain in the payload after those four bytes:
+
+- the length of a `str` that is greater than that number is `truncated FIELD`;
+- the count of a `list` that is greater than that number is `truncated FIELD`, whatever the
+  items are: every item has at least one byte. The real size of an item takes no part: a count
+  that passes and that the bytes do not hold is found later, as the fault of the item where
+  they end or stop being valid.
+
 ### References of a package node
 
-A package node is valid when its payload decodes and its references match it:
+A package node is valid when its payload decodes and its references match it. The faults are
+looked for in the order of the table, and the references in ascending order of `I`: the first is
+reported, alone. A wrong count is therefore reported whatever the kinds are.
 
 | Fault | Message |
 |---|---|
@@ -183,7 +202,7 @@ header(2, 1) | platform:str | revision:str | packages:list<str>
 | 2 | fewer than 6 bytes, or bytes 0 to 3 that are not `HPKG` | `not a package manager payload` |
 | 3 | kind that is not `2` | `kind K is not a candidate` |
 | 4 | version that is not `1` | `unknown candidate format version V` |
-| 5 | the bytes end inside a field; a `str` longer, or a `list` of more items, than the bytes that remain can hold | `truncated FIELD` |
+| 5 | the bytes end inside a field, or a [length or a count](#lengths-and-counts) exceeds the bytes that remain | `truncated FIELD` |
 | 5 | a `str` that is not valid UTF-8 | `invalid UTF-8 in FIELD` |
 | 6 | `platform` that is not a platform | `invalid platform` |
 | 7 | `revision` that is not a revision | `invalid revision` |
@@ -196,6 +215,8 @@ header(2, 1) | platform:str | revision:str | packages:list<str>
 read.
 
 ### References of a candidate node
+
+The first fault is reported, in the order of the table, then in ascending order of `I`.
 
 | Fault | Message |
 |---|---|
@@ -327,7 +348,7 @@ Package payloads, from `package-distribution` unless another vector is named:
 | `refused-kind` | the kind is `2` | `kind 2 is not a package` |
 | `refused-version` | the version is `2` | `unknown package format version 2` |
 | `refused-header-only` | the first 6 bytes alone | `truncated name` |
-| `refused-truncated-files` | the last byte of the file `libm.so.6` and everything after it removed | `truncated files` |
+| `refused-truncated-files` | the last byte of the encoding of the file `libm.so.6`, which is the last byte of its count of requirements, and everything after it removed: the payload ends after three bytes of that count | `truncated files` |
 | `refused-count` | the count of `files` is `ffffffff` | `truncated files` |
 | `refused-utf8` | the last byte of `name` is `ff` | `invalid UTF-8 in name` |
 | `refused-name` | the name is `hlab-build` | `invalid package name` |
