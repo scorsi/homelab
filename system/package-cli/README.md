@@ -25,6 +25,14 @@ It links `sexp-lang:library`, `content-addressed-store:ocaml-binding`,
 `package-manager:library` and `content-addressed-store:archive`, with the C linker flags that a
 Rust static archive needs.
 
+## Package
+
+[`package.sexp`](package.sexp) declares the package `package-cli:hlab-package`, which requires
+`build-cli:hlab-build`: preparing a candidate runs `hlab-build`. A root that holds both has the
+five files of `hlab-build` at its root and those of `hlab-package` in the directory
+`hlab-package/`, for the reason that the file gives. The command `candidate` is still told which
+`hlab-build` to run: installing the two together implies no path.
+
 ## Build and test
 
 Run `hlab-build build --product package` with the

@@ -80,7 +80,8 @@ FORM*
 - `hlab-build` gives the name no meaning: for the build engine a `package.sexp` is an ordinary
   file of its project, which no build file of the repository selects as a source.
 
-The package file of the `hlab-build` command, `system/build-cli/package.sexp`:
+The repository holds two package files. That of the `hlab-build` command,
+`system/build-cli/package.sexp`:
 
 ```clojure
 (ns package
@@ -96,6 +97,33 @@ The package file of the `hlab-build` command, `system/build-cli/package.sexp`:
 `"hlab-build"` in `:build` is the target `hlab-build` of the file's own project, `build-cli`.
 The package requires no package: those that it really needs are not declared yet, nothing
 stands in for them, and the comment names them.
+
+That of the `hlab-package` command, `system/package-cli/package.sexp`:
+
+```clojure
+(ns package
+  (:require [package.core :refer [defpackage]]))
+
+; TODO: requires the package `sh`, for the launcher: not declared yet, assumed present. The
+; toolchains are needed by `hlab-build`, which this package requires, and not by it.
+; TODO: the directory `hlab-package` exists only to keep two relocatable OCaml distributions
+; apart: each carries `ld-linux-x86-64.so.2`, `libc.so.6` and `libm.so.6`. With this one at the
+; root as that of `hlab-build` is, two packages would provide these three paths, which is refused
+; even when the bytes are equal. The directory goes away once the C runtime is a package that both
+; require and the OCaml build no longer delivers these files (ADR backlog).
+(defpackage ^{:export :public} hlab-package
+  {:build    [{:target "hlab-package" :outputs :all :directory "hlab-package"}]
+   :commands ["hlab-package"]
+   :requires ["build-cli:hlab-build"]})
+```
+
+- It writes its [placement](#placements) in full, since [`flat`](#vocabulary) places at the root
+  of the tree: every export of the target `hlab-package` goes to the directory `hlab-package`, so
+  that the path of the command is `hlab-package/hlab-package`.
+- The directory answers to the [collisions](candidates.md#the-candidate) between two packages of
+  one candidate, which `hlab-package` and the package that it requires always are.
+- `"build-cli:hlab-build"` is a package of another project, named by its label. It is exported,
+  as another project may require it only then.
 
 ## Projects and the index
 
