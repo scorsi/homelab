@@ -3827,6 +3827,7 @@ artifact_emit_paths() {
     # Use the index of the successful source request as the existing instance.
     test -f "$c/index/format" || { fail 'existing index fixture is missing'; return 0; }
     ln -s "$c/index" "$c/index-link"
+    cp "$c/index/format" "$c/before-index-format"
     find "$c/index" "$c/store" -printf '%y %p\n' | LC_ALL=C sort > "$c/before-emit-refusals"
     for problem in absent-index present-index store index-alias store-before-index trace-before-store; do
         store=$c/store index=$c/index
@@ -3853,7 +3854,8 @@ artifact_emit_paths() {
     check 'an absent index remains absent' test ! -e "$c/index-that-does-not-exist"
     find "$c/index" "$c/store" -printf '%y %p\n' | LC_ALL=C sort > "$c/after-emit-refusals"
     check 'refused report paths did not change the existing store or index' \
-        same "$c/before-emit-refusals" "$c/after-emit-refusals"
+        sh -c 'cmp -s "$1" "$2" && cmp -s "$3" "$4"' sh \
+        "$c/before-emit-refusals" "$c/after-emit-refusals" "$c/before-index-format" "$c/index/format"
 }
 
 artifact_consumer() {

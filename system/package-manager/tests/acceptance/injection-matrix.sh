@@ -47,7 +47,8 @@ installations() (
     printf 'Injection counts — %s: %s total, %s getdents64; %s failures\n' "$label" \
         "$(wc -l < "$d/sites")" "$(grep -c '^getdents64 ' "$d/sites" || :)" "$failures"
     if [ "$(cat "$d/$initial_open.evidence/install.status")" != 1 ] ||
-        [ -n "$(ls -A "$d/$initial_open")" ]; then
+        [ -n "$(ls -A "$d/$initial_open")" ] ||
+        ! grep -q '^error install .*: Input/output error$' "$d/$initial_open.evidence/install.err"; then
         die "$label first staging open ($initial_open): failure must leave neither root nor staging"
     fi
     printf 'PASS %s first staging open failure removed the newly created directory (%s)\n' "$label" "$initial_open"
@@ -97,9 +98,16 @@ EOF
         find "$d/store/objects" -type f -print | sort > "$run/objects.after"
         if ! grep -qF '(INJECTED)' "$run/trace" ||
             ! cmp -s "$d/objects.before" "$run/objects.after" ||
-            { [ "$status" -eq 0 ] && ! cmp -s "$d/normal.out" "$run/out"; } ||
-            [ -n "$(ls -A "$d/private")" ]; then
+            { [ "$status" -eq 0 ] && ! cmp -s "$d/normal.out" "$run/out"; }; then
             printf 'FAIL candidate %s[%s]: status=%s, inspect %s\n' "$call" "$n" "$status" "$run" >&2
+            failures=$((failures + 1))
+        fi
+        if [ -n "$(ls -A "$d/private")" ]; then
+            # Keep the stronger cleanup assertion for candidate. Distinguish a
+            # reported cleanup failure (permitted by the CLI contract) from a
+            # silent leftover so the result does not conflate the two.
+            printf 'FAIL candidate %s[%s]: status=%s left staging under --work\n' "$call" "$n" "$status" >&2
+            cat "$run/err" >&2
             failures=$((failures + 1))
             # Keep every injection isolated even when the previous command left staging.
             for entry in "$d/private"/hlab-package.*; do
@@ -110,7 +118,8 @@ EOF
     done < "$d/sites"
     printf 'Injection counts — candidate: %s total, %s getdents64; %s failures\n' \
         "$(wc -l < "$d/sites")" "$(grep -c '^getdents64 ' "$d/sites" || :)" "$failures"
-    test "$(cat "$d/$initial_open/status")" = 1 ||
+    test "$(cat "$d/$initial_open/status")" = 1 &&
+        grep -q '^error system .*: Input/output error$' "$d/$initial_open/err" ||
         die "candidate first staging open ($initial_open) did not fail"
     test -z "$(find "$d/$initial_open" -mindepth 1 -maxdepth 1 -type d -print)" ||
         die "candidate first staging open ($initial_open) left the newly created directory"

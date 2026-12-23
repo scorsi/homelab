@@ -165,6 +165,7 @@ done > "$t/distribution-refs"
 tail -n +4 "$t/closure" | diff -u "$t/distribution-refs" -
 pass 'candidate closure is exactly the two nodes, tree and five independently hashed restored files'
 
+: > "$t/traces/distribution-report"
 record distribution-report env -i "$engine" artifacts --config "$t/build-config" --workspace "$ws" \
     --store "$store" --index "$index" --scratch "$scratch" --trace "$t/traces/distribution-report" \
     --consumer build-cli --emit "$t/distribution.report" "$label"
@@ -381,7 +382,7 @@ preflight() (
     tag=$1; shift
     if [ "$inject" = yes ]; then
         record "$tag" strace -f -qq -o "$t/$tag.creates" \
-            -e trace=mkdir,mkdirat,rename,renameat,renameat2 "$@"
+            -e trace=mkdir,mkdirat,rename,renameat,renameat2,unlink,unlinkat,rmdir,chmod,fchmod,fchmodat "$@"
         test ! -s "$t/$tag.creates" || die "$tag attempted a filesystem write before refusing"
     else
         record "$tag" "$@"
