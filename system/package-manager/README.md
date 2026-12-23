@@ -66,6 +66,7 @@ The interfaces in `src/` are the contract that the tests are written against.
 | [`Package_declaration`](src/package_declaration.mli) | Normalized package declarations and the one checker of their fields. |
 | [`Package_native`](src/package_native.mli) | The native interface `package.native` and package values. |
 | [`Package_host`](src/package_host.mli) | The index of projects, the resolver, the evaluation of a package file, the collection and the diagnostics. |
+| [`Wire_reader`](src/wire_reader.mli) | The integers, texts and lists that the two decoders read. |
 | [`Tree_layout`](src/tree_layout.mli) | What the paths of the files of one tree, and of the trees of one root, may be. |
 | [`Artifact_report`](src/artifact_report.mli) | The decoder of the engine's artifact report. |
 | [`Package_node`](src/package_node.mli) | The encoders and the decoders of package and candidate nodes. |

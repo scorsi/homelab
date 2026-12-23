@@ -17,6 +17,10 @@ type requirement = Beside of string | Capability of { name : string; path : stri
     requirements. *)
 val compare_requirement : requirement -> requirement -> int
 
+(** Whether a text is a capability path: [/] followed by a relative path, valid UTF-8 without
+    NUL, with no empty, [.] or [..] component. *)
+val capability_path : string -> bool
+
 (** A regular file of a package tree: its tree path, whether its entry is an executable file,
     and its requirements, strictly ascending under {!compare_requirement}. *)
 type file = { path : string; executable : bool; requirements : requirement list }
@@ -60,6 +64,9 @@ val encode_candidate : candidate -> (string, string) result
 (** The value of a candidate payload, or the message of the first fault in the order of
     "Decoding a candidate payload". *)
 val decode_candidate : string -> (candidate, string) result
+
+(** 65,536: the most bytes that a payload may have. *)
+val max_payload : int
 
 (** The count of bytes that the payload of a value has, whether or not it is a valid one: what a
     payload that exceeds 65,536 bytes is refused with. *)

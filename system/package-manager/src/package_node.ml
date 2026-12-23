@@ -90,52 +90,14 @@ let candidate_size candidate = String.length (candidate_bytes candidate)
 
 (* Reading *)
 
-exception Refused of string
-let refuse fmt = Printf.ksprintf (fun message -> raise (Refused message)) fmt
-let require test message = if not test then raise (Refused message)
+open Wire_reader
 
-(* [field] is the field that a truncation or an invalid text is reported in. *)
-type reader = { data : string; mutable pos : int; mutable field : string }
+(* A truncation and an invalid text are reported in the field being read. *)
+let in_field r field read =
+  messages r ~truncated:("truncated " ^ field) ~invalid_text:("invalid UTF-8 in " ^ field);
+  read r
 
-let remaining r = String.length r.data - r.pos
-
-let take r count =
-  if count > remaining r then refuse "truncated %s" r.field;
-  let start = r.pos in
-  r.pos <- start + count;
-  start
-
-let u8 r = Char.code r.data.[take r 1]
-let u32 r = Int32.to_int (String.get_int32_le r.data (take r 4)) land 0xffffffff
-
-let str r =
-  let length = u32 r in
-  let text = String.sub r.data (take r length) length in
-  if not (String.is_valid_utf_8 text) then refuse "invalid UTF-8 in %s" r.field;
-  text
-
-(* Every item has a byte at least, so a count beyond the bytes that remain is refused before any
-   item is read. *)
-let list r read =
-  let count = u32 r in
-  if count > remaining r then refuse "truncated %s" r.field;
-  let rec go items = function
-    | 0 -> List.rev items
-    | left -> let item = read r in go (item :: items) (left - 1) in
-  go [] count
-
-let in_field r field read = r.field <- field; read r
-
-(* Checks each item against the one before it. *)
-let ascending compare message =
-  let previous = ref None in
-  fun item ->
-    (match !previous with
-     | Some before when compare before item >= 0 -> raise (Refused message)
-     | Some _ | None -> ());
-    previous := Some item
-
-let start data ~kind ~what =
+let after_header data ~kind ~what =
   if String.length data > max_payload then refuse "payload exceeds %d bytes" max_payload;
   require (String.length data >= 6 && String.starts_with ~prefix:magic data)
     "not a package manager payload";
@@ -143,13 +105,7 @@ let start data ~kind ~what =
   if given <> kind then refuse "kind %d is not a %s" given what;
   let given = Char.code data.[5] in
   if given <> version then refuse "unknown %s format version %d" what given;
-  {data; pos = 6; field = ""}
-
-let finish r = require (remaining r = 0) "trailing bytes"
-
-let decode read data = match read data with
-  | value -> Ok value
-  | exception Refused message -> Error message
+  start data ~pos:6 ~truncated:"truncated" ~invalid_text:"invalid UTF-8"
 
 (* The package payload *)
 
@@ -226,7 +182,7 @@ let read_commands files r =
       path)
 
 let decode_package = decode (fun data ->
-    let r = start data ~kind:package_kind ~what:"package" in
+    let r = after_header data ~kind:package_kind ~what:"package" in
     let name = in_field r "name" str in
     require (Option.is_some (D.label name)) "invalid package name";
     let origin = match in_field r "origin" u8 with
@@ -249,7 +205,7 @@ let decode_package = decode (fun data ->
 (* The candidate payload *)
 
 let decode_candidate = decode (fun data ->
-    let r = start data ~kind:candidate_kind ~what:"candidate" in
+    let r = after_header data ~kind:candidate_kind ~what:"candidate" in
     let platform = read_platform r in
     let revision = in_field r "revision" str in
     require (D.revision revision) "invalid revision";
