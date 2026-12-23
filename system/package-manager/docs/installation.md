@@ -18,9 +18,10 @@ packages and nothing else.
    verified.
 6. Materialize each package tree into [the staging directory](#the-staging-directory), every
    blob verified as it is written, and check each tree against its node.
-7. [Merge](#the-root) the trees into the root to be, and set its permissions.
+7. [Merge](#the-root) the trees into the root to be, remove the work directory, now without
+   any file, and set the permissions of the root to be.
 8. [Publish](#publication) the root with one rename that replaces nothing.
-9. Remove the staging directory and print the `package` lines and the `installed` line.
+9. Print the `package` lines and the `installed` line.
 
 Steps 1 to 5 write nothing anywhere. Steps 6 and 7 write beside the destination only. **On any
 failure the root does not exist**: the first failure ends the command with exit status 1, after
@@ -49,6 +50,7 @@ Refusals, code `install`:
 | `PARENT` cannot be resolved or looked at | `PARENT: ` and the system's message |
 | `PARENT` is not a directory | `PARENT is not a directory` |
 | `ROOT` exists | `ROOT exists` |
+| `ROOT` cannot be looked at, for another reason than its absence | `ROOT: ` and the system's message |
 
 The destination is looked at before the store is opened, and again by the rename of step 8,
 which alone decides: a root that appears in between is not replaced.
@@ -59,7 +61,8 @@ The nodes are read with `Store.read_node`, which verifies them, the candidate fi
 package nodes breadth first: those that the candidate references, in the order of its
 references, then for each package read, in the order of reading, those that it references and
 that were not read yet. A node is read once: two references are the same node when their bytes
-are equal.
+are equal. A reference to a node that was read already is checked, at its place in that order, for the
+name of check 4 alone, under the label of that reference.
 
 For each node, in this order:
 
@@ -181,15 +184,19 @@ other way to publish and no fallback: a filesystem that does not support the fla
 | `ROOT` exists | `ROOT exists` |
 | any other failure of the rename | `ROOT: ` and the system's message |
 
-The work directory is removed once the root is published. Nothing is synchronized to disk: the
+Nothing of the installation is left to do once the root is published: the work directory is
+removed before, in step 7, so that a removal that fails is a failure without a root, as every
+other. Only the lines of standard output follow, and a failure to write them is a
+[`system`](cli.md#errors-and-exit-status) error that leaves the root. Nothing is synchronized to disk: the
 durability of an installed root across a power loss is decided with generations.
 
 ## Failure
 
-Whatever fails, from step 6 on, both staging directories are removed before the command exits,
-their read-only directories being made writable first. A removal that fails is reported after
-the failure itself, as `error install cannot remove PATH: ` and the system's message, and the
-exit status stays 1.
+Whatever fails, from step 6 on, the staging directories that exist are removed before the
+command exits, their read-only directories being made writable first. A removal that fails is
+reported after the failure itself, as `error install cannot remove PATH: ` and the system's
+message, `PATH` being the staging directory, and the exit status stays 1. When the failure itself
+is the removal of the work directory in step 7, the same line is not written twice.
 
 - A command that is killed leaves its staging directories. Their names start with `.LEAF.` and
   hold `hlab-package`; nothing reads them again, and a later installation neither removes nor
