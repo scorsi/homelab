@@ -814,6 +814,12 @@ static void check_unreadable_objects(hlab_cas_store *store, const char *work, co
     assert(!unlink(branch));
     object_suffix(suffix, sizeof(suffix), HLAB_CAS_ERR_MISSING, sub, "");
     BYTES_ERROR(hlab_cas_closure(store, root, &refs_out, &error), HLAB_CAS_ERR_MISSING, suffix);
+    join(dest, sizeof(dest), work, "missing-directory");
+    object_suffix(suffix, sizeof(suffix), HLAB_CAS_ERR_MISSING, sub, " at \"lib\"");
+    CASE(hlab_cas_materialize_tree(store, root, B(dest), 1, &error), HLAB_CAS_ERR_MISSING, suffix);
+    assert(!chmod(dest, 0700));
+    join(lib, sizeof(lib), dest, "lib");
+    check_absent(lib);
 }
 
 static void inject_node(const char *store_path, const wire_ref node, const void *stored, size_t len) {
