@@ -2734,8 +2734,115 @@ case_common_config() {
         "$c/absolute.actions/chain/other/compile.action" "$c/relative.actions/chain/other/compile.action"
 }
 
+# Each refusal starts with an empty store and a missing index. Build's trace check
+# also compares the independently counted launcher invocations.
+no_index_entries() {
+    [ ! -e "$c/index/entries" ] || [ -z "$(find "$c/index/entries" -type f -print)" ]
+}
+
+refused_build() { # TAG LABEL
+    build "$1" "$2"
+    check "$1: build fails" status "$1" 1
+    check "$1: no trace line" test ! -s "$c/traces/$1.trace"
+    check "$1: no index entry" no_index_entries
+    check "$1: nothing stored" test -z "$(find "$c/store/objects" -type f -print)"
+    check "$1: no build report" test ! -s "$c/$1.out"
+    check "$1: nothing restored" noout "$1"
+}
+
+case_common_imports() {
+    for problem in higher-layer hidden-namespace private-name import-cycle; do
+        start "common-$problem" producer
+        client=$c/ws/system/client
+        provider_layer=system
+        [ "$problem" != higher-layer ] || provider_layer=infrastructure
+        provider=$c/ws/$provider_layer/provider
+        mkdir -p "$client" "$provider/modules"
+        printf '(ns build {:project "provider" :product "bench"})\n' > "$provider/build.sexp"
+        printf '(ns build {:project "client" :product "client"}\n' > "$client/build.sexp"
+        location=$client/build.sexp:2:13
+        code=evaluation-load
+        case "$problem" in
+            higher-layer)
+                printf '(ns bench.api {:export :public})\n' > "$provider/modules/api.sexp"
+                expected='namespace bench.api cannot be required from build: bench.api is in layer infrastructure, above what project client in system may require'
+                ;;
+            hidden-namespace)
+                printf '(ns bench.api)\n' > "$provider/modules/api.sexp"
+                expected='namespace bench.api cannot be required from build: bench.api is private to project provider'
+                ;;
+            private-name)
+                printf '(ns bench.api {:export :public})\n(def ^:private secret 1)\n' > "$provider/modules/api.sexp"
+                printf '  (:require [bench.api :refer [secret]]))\n' >> "$client/build.sexp"
+                code=evaluation-analysis
+                location=$client/build.sexp:2:32
+                expected='secret is private to bench.api'
+                ;;
+            import-cycle)
+                printf '(ns bench.api {:export :public}\n  (:require [bench.middle]))\n' > "$provider/modules/api.sexp"
+                printf '(ns bench.middle\n  (:require [bench.api]))\n' > "$provider/modules/middle.sexp"
+                location=$provider/modules/middle.sexp:2:13
+                expected='cyclic require: bench.api -> bench.middle -> bench.api'
+                ;;
+        esac
+        if [ "$problem" != private-name ]; then
+            printf '  (:require [bench.api]))\n' >> "$client/build.sexp"
+        fi
+
+        # A valid independent target is requested; the invalid workspace still executes nothing.
+        refused_build "$problem" chain:other
+        check "$problem: located diagnostic" diagnostic "$problem" "error $code $location: $expected"
+    done
+
+    start common-artifact-cycle crate-chain
+    sed -i '/^(deftarget a$/,/^$/s/:links \[\]/:links ["crate-chain:b"]/' \
+        "$c/ws/foundation/crate-chain/build.sexp"
+    refused_build artifact-cycle crate-chain:a
+    check 'artifact cycle is a graph error' diagnostic artifact-cycle 'error graph cycle in target graph'
+}
+
+case_common_library_error() {
+    start common-library-error producer
+    client=$c/ws/system/client
+    provider=$c/ws/system/provider
+    mkdir -p "$client" "$provider/modules"
+    printf '(ns build {:project "provider" :product "bench"})\n' > "$provider/build.sexp"
+    cat > "$client/build.sexp" <<'EOF'
+(ns build {:project "client" :product "client"}
+  (:require [bench.middle]))
+EOF
+    cat > "$provider/modules/middle.sexp" <<'EOF'
+(ns bench.middle {:export :public}
+  (:require [bench.leaf]))
+EOF
+    cat > "$provider/modules/leaf.sexp" <<'EOF'
+(ns bench.leaf)
+(def ^:macro fail-now (fn* [] `(first 42)))
+(def fail (fn* fail [] (fail-now)))
+(fail)
+EOF
+    leaf=$provider/modules/leaf.sexp
+    cat > "$c/expected.err" <<EOF
+error evaluation-runtime $leaf:2:32: first: argument 1: expected a sequence, got integer
+  in first ($leaf:2:32)
+  expanding fail-now ($leaf:3:24)
+  in fail ($leaf:4:1)
+  required by bench.middle ($provider/modules/middle.sexp:2:13)
+  required by build ($client/build.sexp:2:13)
+  evaluating $client/build.sexp
+EOF
+    engine library-eval evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/library.bundle"
+    check 'library error: evaluate fails' status library-eval 1
+    check 'library error: no bundle, even with an earlier valid package' test ! -e "$c/library.bundle"
+    check 'evaluate locates the error and gives the full chain' same "$c/expected.err" "$c/library-eval.err"
+    refused_build library-build chain:other
+    check 'build reports the same error and chain' same "$c/expected.err" "$c/library-build.err"
+}
+
 case_common_language() {
     case_common_config
+    case_common_imports
+    case_common_library_error
 }
 
 all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains summarize common-language'
