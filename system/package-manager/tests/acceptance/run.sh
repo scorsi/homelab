@@ -879,6 +879,35 @@ for option in workspace store index scratch; do
 done
 pass 'candidate rejects work equal to or inside each of the four protected directories'
 
+# A path inside two protected directories is reported for the first option.
+for first in store index; do
+    case "$first" in
+        store) set -- "$store" "$store/objects" "$scratch"; location=$store/objects; protected=$store;;
+        index) set -- "$store" "$index" "$index"; location=$index/entries; protected=$index;;
+    esac
+    preflight "work-first-$first" env -i "$package" candidate --config "$t/package-config" --workspace "$ws" \
+        --revision "$revision" --platform "$platform" --hlab-build /unused-engine --build-config "$t/build-config" \
+        --store "$1" --index "$2" --scratch "$3" --trace "$t/traces/work-first-$first" \
+        --work "$location" long-platform:sample
+    status "work-first-$first" 2
+    exact_error "work-first-$first" "error usage --work $location is inside --$first $protected"
+done
+pass 'candidate names the first option in order among those that hold the work directory'
+
+# --work may hold the protected directories: only the private directory is written.
+printf '%s\n' '(ns package (:require [package.core :refer [defpackage]]))' \
+    '(defpackage witness {:build [] :commands [] :requires []})' > "$other_package"
+candidate work-holds-none "$t/package-config" build-engine:witness
+status work-holds-none 0
+record_candidate work-holds-all env -i "$package" candidate --config "$t/package-config" --workspace "$ws" \
+    --revision "$revision" --platform "$platform" --hlab-build /unused-engine --build-config "$t/build-config" \
+    --store "$store" --index "$index" --scratch "$scratch" --trace "$t/traces/work-holds-all" \
+    --work "$t" build-engine:witness
+status work-holds-all 0
+diff -u "$t/work-holds-none.out" "$t/work-holds-all.out"
+test -z "$(find "$t" -maxdepth 1 -name 'hlab-package.*')"
+pass 'candidate accepts a work directory that holds the protected directories'
+
 if [ "$inject" = yes ]; then
     pair=$t/pair-store
     create_store "$pair"
