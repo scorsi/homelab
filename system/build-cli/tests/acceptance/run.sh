@@ -2887,11 +2887,94 @@ EOF
         "error evaluation-load $client/build.sexp:2:13: namespace client.toolchains cannot be found: no project of product client has modules/toolchains.sexp"
 }
 
+case_common_native() {
+    for problem in unregistered-namespace unregistered-rule; do
+        start "common-$problem" producer
+        client=$c/ws/system/client
+        mkdir -p "$client"
+        case "$problem" in
+            unregistered-namespace)
+                cat > "$client/build.sexp" <<'EOF'
+(ns build {:project "client" :product "client"}
+  (:require [build.unregistered-native]))
+EOF
+                expected="error evaluation-load $client/build.sexp:2:13: namespace build.unregistered-native cannot be found: no project of product build has modules/unregistered-native.sexp"
+                ;;
+            unregistered-rule)
+                cat > "$client/build.sexp" <<'EOF'
+(ns build {:project "client" :product "client"}
+  (:require [build.native :as native]))
+(native/unregistered-rule {})
+EOF
+                expected="error evaluation-analysis $client/build.sexp:3:2: unresolved symbol: native/unregistered-rule"
+                ;;
+        esac
+        refused_build "$problem" chain:other
+        check "$problem: located diagnostic" diagnostic "$problem" "$expected"
+    done
+}
+
+case_common_targets() {
+    start common-targets
+    package=$c/ws/foundation/equal
+    mkdir -p "$package"
+    printf 'pub fn witness() {}\n' > "$package/same.rs"
+    cat > "$package/build.sexp" <<'EOF'
+(ns build {:project "equal" :product "equal"}
+  (:require [build.core :refer [deftarget]]
+            [build.rust :refer [rust-library]]
+            [build.native :as native]))
+(def shared
+  (rust-library {:edition "2024" :optimize "0" :crate "same" :flags []
+                 :features [] :cfgs [] :root "same.rs" :srcs ["same.rs"] :links []}))
+(deftarget alpha shared)
+(deftarget beta shared)
+EOF
+    engine equal-plan plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --emit-actions "$c/equal.actions" --product equal
+    check 'equal fields: planning succeeds' status equal-plan 0
+    check 'equal fields: plan contains alpha' verb equal-plan action equal:alpha
+    check 'equal fields: plan contains beta' verb equal-plan action equal:beta
+    check 'equal fields: both labels have the same compile action bytes' same \
+        "$c/equal.actions/equal/alpha/compile.action" "$c/equal.actions/equal/beta/compile.action"
+    summarize_workspace equal "$c/ws"
+    check 'equal fields: summarizing succeeds' status equal 0
+    printf 'same.rs\n' > "$c/expected-inputs"
+    for name in alpha beta; do
+        if perl "$here/decode-summary.pl" --inputs "equal:$name" "$c/equal.summary" > "$c/$name.inputs"; then
+            check "equal fields: summary records equal:$name with its input" same "$c/expected-inputs" "$c/$name.inputs"
+        else
+            fail "equal fields: decode summary entry equal:$name"
+        fi
+    done
+
+    cp "$package/build.sexp" "$c/valid"
+    link_target consumer rust-library same.rs shared >> "$package/build.sexp"
+    refused_build unnamed-target equal:alpha
+    check 'a rule refuses an unnamed target value' diagnostic unnamed-target \
+        "error evaluation-invalid $package/build.sexp:11:3: rust-library: field :links: a target value that deftarget has not named cannot be referenced"
+
+    cp "$c/valid" "$package/build.sexp"
+    printf '(def ghost (native/target "ghost" shared))\n' >> "$package/build.sexp"
+    link_target consumer rust-library same.rs ghost >> "$package/build.sexp"
+    refused_build unbound-target equal:alpha
+    check 'collection refuses a named value that no deftarget binds' diagnostic unbound-target \
+        "error evaluation-invalid $package/build.sexp:11:12: consumer references the target value ghost, which no deftarget of this build file binds"
+
+    cp "$c/valid" "$package/build.sexp"
+    printf '(deftarget ^{:export :private} private-export shared)\n' >> "$package/build.sexp"
+    refused_build invalid-export equal:alpha
+    check 'collection requires product or public export metadata' diagnostic invalid-export \
+        "error evaluation-invalid $package/build.sexp:10:32: private-export: :export must be :product or :public"
+}
+
 case_common_language() {
     case_common_config
     case_common_imports
     case_common_library_error
     case_common_catalog
+    case_common_native
+    case_common_targets
 }
 
 all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains summarize common-language'
