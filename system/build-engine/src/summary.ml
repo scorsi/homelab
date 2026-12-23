@@ -126,12 +126,17 @@ let read_target ~known expected r =
   let inputs = Read.list r (read_input require (Read.ascending ())) in
   {label; implementation; rule; fields; dependencies; inputs}
 
-let decode data =
+(* The kind, the version and the count of the projects, which every version has. *)
+let least = String.length magic + 1 + 4
+
+let decode_from r =
   try
-    let r = Read.make data in
-    require (String.starts_with ~prefix:magic data) "not a graph summary";
+    Read.fetch r least;
+    require (Read.starts_with r magic) "not a graph summary";
     ignore (Read.bytes r (String.length magic));
     let written = Read.u8 r in
+    (* Nothing is asked for after the projects of another version. *)
+    if written = version then Read.read_ahead r;
     let projects = Read.list r (read_project (Read.ascending ())) in
     if written <> version then Ok (Foreign {version = written; projects})
     else begin
@@ -143,6 +148,15 @@ let decode data =
       Ok (Current {projects; targets})
     end
   with Invalid message -> Error message
+
+let decode data = decode_from (Read.make data)
+
+let read file =
+  try with_fd file [Unix.O_RDONLY] 0 (fun fd ->
+      let st = Unix.fstat fd in
+      let size = if st.st_kind = Unix.S_REG then Some st.st_size else None in
+      decode_from (Read.stream ~size (Unix.read fd)))
+  with Unix.Unix_error (code, _, _) -> Error (Unix.error_message code)
 
 (* The reader has the only checks of a summary: one that it refuses is not written. *)
 let encode summary =

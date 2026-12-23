@@ -258,7 +258,7 @@ takes no `--config`.
   `0`.
 - A file that cannot be read, that is not a summary, or that does not decode is the `graph`
   error `FILE: MESSAGE`, the base before the head. Of a summary of another version only the
-  header and the `projects` list are decoded.
+  header and the `projects` list are read: what follows them, even unreadable, changes nothing.
 
 ### `describe`
 

@@ -1,15 +1,10 @@
 open Common
 open Arguments
 
-(* Every refusal names the file, which a message of the system need not do. *)
 let read_summary file =
-  let refuse message = fail "graph" "%s: %s" file message in
-  match Summary.decode (read file) with
+  match Summary.read file with
   | Ok summary -> summary
-  | Error message -> refuse message
-  | exception Sys_error message ->
-      let prefix = file ^ ": " in
-      if String.starts_with ~prefix message then fail "graph" "%s" message else refuse message
+  | Error message -> fail "graph" "%s: %s" file message
 
 let compare_summaries ~product base head =
   let base = read_summary base in

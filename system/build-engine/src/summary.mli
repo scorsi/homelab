@@ -46,6 +46,13 @@ val encode : t -> string
     the order of the bytes ends the reading. *)
 val decode : string -> (decoded, string) result
 
+(** {!decode} on a file, which is read as it is decoded: up to the first invalid
+    element, and for another version than {!version} not a byte after the
+    projects. A length that exceeds what the file still has is refused without
+    being allocated. The error is that of {!decode} or the message of the
+    system, neither of which names the file. *)
+val read : string -> (decoded, string) result
+
 type comparison = {
   formats : (int * int) option;
   (** The versions of the base and of the head when either is not {!version}:

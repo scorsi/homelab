@@ -2,12 +2,63 @@ exception Invalid of string
 let require test message = if not test then raise (Invalid message)
 
 module Read = struct
-  type t = { data : string; mutable pos : int }
-  let make data = { data; pos = 0 }
-  let remaining r = String.length r.data - r.pos
+  (* [data] holds the bytes from [pos] to [stop]. [fill] gives those that follow, of which [left]
+     says how many there are when it is known. No more is asked of it than what is to be decoded,
+     and [ahead] bytes. *)
+  type t = {
+    fill : Bytes.t -> int -> int -> int;
+    mutable data : Bytes.t;
+    mutable pos : int;
+    mutable stop : int;
+    mutable left : int option;
+    mutable ahead : int;
+  }
+
+  (* The bytes of a string are never written to: nothing is left to fill. *)
+  let make data =
+    { fill = (fun _ _ _ -> 0); data = Bytes.unsafe_of_string data; pos = 0; stop = String.length data;
+      left = Some 0; ahead = 0 }
+  let stream ~size fill = { fill; data = Bytes.empty; pos = 0; stop = 0; left = size; ahead = 0 }
+
+  let chunk = 65536
+  (* For an input that is read to its end. *)
+  let read_ahead r = r.ahead <- chunk
+
+  let held r = r.stop - r.pos
+  let remaining r = match r.left with Some left -> held r + left | None -> max_int
+
+  (* Holds [n] bytes, or all that are left. Memory grows with what was read, not with [n]. *)
+  let rec fetch r n =
+    let held = held r in
+    if held < n && r.left <> Some 0 then begin
+      let wanted = min chunk (n - held + r.ahead) in
+      let wanted = match r.left with Some left -> min wanted left | None -> wanted in
+      if r.stop + wanted > Bytes.length r.data then begin
+        let room =
+          if held + wanted <= Bytes.length r.data then r.data
+          else Bytes.create (max (held + wanted) (max 4096 (2 * held))) in
+        Bytes.blit r.data r.pos room 0 held;
+        r.data <- room;
+        r.pos <- 0;
+        r.stop <- held
+      end;
+      match r.fill r.data r.stop wanted with
+      | 0 -> r.left <- Some 0
+      | got ->
+          r.stop <- r.stop + got;
+          r.left <- Option.map (fun left -> left - got) r.left;
+          fetch r n
+    end
+
+  let starts_with r prefix =
+    let n = String.length prefix in
+    fetch r n;
+    held r >= n && String.equal (Bytes.sub_string r.data r.pos n) prefix
   let bytes r n =
     require (n >= 0 && n <= remaining r) "truncated field";
-    let s = String.sub r.data r.pos n in
+    fetch r n;
+    require (n <= held r) "truncated field";
+    let s = Bytes.sub_string r.data r.pos n in
     r.pos <- r.pos + n;
     s
   let u8 r = Char.code (bytes r 1).[0]
@@ -31,7 +82,7 @@ module Read = struct
       previous := Some key
   let header r kind =
     require (bytes r 6 = "HBLD" ^ String.make 1 (Char.chr kind) ^ "\001") "wrong header"
-  let finish r = require (remaining r = 0) "trailing bytes"
+  let finish r = fetch r 1; require (held r = 0) "trailing bytes"
 end
 
 module Write = struct
