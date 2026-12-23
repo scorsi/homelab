@@ -895,15 +895,30 @@ let source_requirements work =
   let exports _ ~sources =
     List.assoc "files" sources |> List.map (fun name ->
         requirement_artifact name (if name = "payload" then requirement else [])) in
-  let checked_dependencies = ref Map.empty and recipes = ref 0 in
+  let checked_dependencies = ref Map.empty and recipe_dependencies = ref Map.empty in
+  let assert_dependencies phase observed =
+    let assert_for target expected =
+      let actual = Map.find target observed |> List.map (fun (dep : Rule.dependency) ->
+          dep.relation, dep.producer, dep.spec.name, dep.spec.requirements) in
+      if actual <> expected then failwith (phase ^ ": wrong dependency specifications for " ^ target) in
+    assert_for "bridge"
+      [Direct, "runtime:producer", "payload",
+         [Beside "sibling"; Capability {name = "posix-shell"; path = "/bin/sh"}];
+       Direct, "runtime:producer", "sibling", []];
+    assert_for "reader"
+      [Direct, "runtime:bridge", "bridge", [];
+       Inherited, "runtime:producer", "payload",
+         [Beside "sibling"; Capability {name = "posix-shell"; path = "/bin/sh"}]] in
+  let observe_recipe decl dependencies =
+    recipe_dependencies := Map.add (name decl) dependencies !recipe_dependencies in
   let backend : Rule.t =
     {implementation = "source-test 1"; schemas; toolchain = None; select; exports;
      forward = (fun _ _ -> false);
      check = (fun decl ~sources:_ ~dependencies ->
        checked_dependencies := Map.add (name decl) dependencies !checked_dependencies;
        Ok ());
-     recipe = (fun _ ~platform:_ ~libraries:_ ~sources:_ ~dependencies:_ ~exports ->
-       incr recipes;
+     recipe = (fun decl ~platform:_ ~libraries:_ ~sources:_ ~dependencies ~exports ->
+       observe_recipe decl dependencies;
        Rule.Finish (List.map (fun (spec : Artifact.spec) -> Rule.Source spec.name) exports))} in
   let bridge = {backend with
     implementation = "bridge-test 1";
@@ -912,8 +927,8 @@ let source_requirements work =
     select = (fun decl -> {sources = []; dependencies = Option.get (get decl after)});
     exports = (fun _ ~sources:_ -> [requirement_artifact "bridge" []]);
     forward = (fun _ (spec : Artifact.spec) -> spec.name = "payload");
-    recipe = (fun _ ~platform:_ ~libraries:_ ~sources:_ ~dependencies ~exports ->
-      incr recipes;
+    recipe = (fun decl ~platform:_ ~libraries:_ ~sources:_ ~dependencies ~exports ->
+      observe_recipe decl dependencies;
       let payload = List.find (fun (dep : Rule.dependency) -> dep.spec.name = "payload") dependencies in
       let step : Action.step =
         {program = Launcher; cwd = "work"; stdin = From_file (Rule.mount_path payload.slot);
@@ -943,23 +958,34 @@ let source_requirements work =
   let traces = work / "runtime-source-traces" and index_dir = work / "runtime-source-index" in
   Unix.mkdir traces 0o700;
   let trace = traces / "trace" in
-  let invalid = {backend with exports = (fun decl ~sources ->
-      if name decl = "unused" then
-        [requirement_artifact "alpha" [Beside "sibling"];
-         requirement_artifact "zeta" [Beside "zeta"]]
-      else exports decl ~sources)} in
-  let registry, backends = checked (Rule.register [invalid; bridge]) in
+  let register_invalid invalid_exports =
+    let invalid = {backend with exports = (fun decl ~sources ->
+        if name decl = "unused" then invalid_exports else exports decl ~sources)} in
+    checked (Rule.register [invalid; bridge]) in
+  let resolve registry backends =
+    let path = layer / package in
+    let project = interpret ~package:path registry manifest in
+    Graph.resolve backends root (Discovery.scan ~discover_manifests:true root) [path, project] in
+  let registry, backends = register_invalid
+      [requirement_artifact "alpha" [Beside "sibling"]; requirement_artifact "zeta" [Beside "zeta"]] in
   let diagnostic =
     {|runtime:unused: invalid requirements of alpha from rule runtime-source: beside "sibling" is not an export of the target|} in
-  expect_graph diagnostic (fun () ->
-      let path = layer / package in
-      let project = interpret ~package:path registry manifest in
-      Graph.resolve backends root (Discovery.scan ~discover_manifests:true root) [path, project]);
+  expect_graph diagnostic (fun () -> resolve registry backends);
   expect_graph diagnostic (fun () ->
       Build_command.run ~declarations:None ~labels:["runtime:reader"] ~faults:[]
         ~store:store_dir ~index:index_dir ~scratch:scratch_dir ~trace ~out:(work / "runtime-invalid-out")
         registry backends cfg root);
-  assert (Map.is_empty !checked_dependencies && !recipes = 0);
+  let registry, backends = register_invalid
+      [requirement_artifact "alpha" []; requirement_artifact "zeta" [Beside "zeta"]] in
+  expect_graph
+    {|runtime:unused: invalid requirements of zeta from rule runtime-source: beside "zeta" is the artifact itself|}
+    (fun () -> resolve registry backends);
+  report "PASS graph checks a later export after a valid first export";
+  let registry, backends = register_invalid [requirement_artifact "bad/name" [Beside "bad/name"]] in
+  expect_graph "runtime:unused: invalid output names from rule runtime-source"
+    (fun () -> resolve registry backends);
+  report "PASS graph refuses invalid output names before checking requirements";
+  assert (Map.is_empty !checked_dependencies && Map.is_empty !recipe_dependencies);
   assert (not (Sys.file_exists index_dir || Sys.file_exists trace));
   report "PASS graph checks even unrequested exports in name order before hooks, index opening or execution";
   let registry, backends = checked (Rule.register [backend; bridge]) in
@@ -970,22 +996,14 @@ let source_requirements work =
           let index = Index.open_index index_dir in
           Plan.with_inputs registry backends cfg root None ["runtime:reader"]
             (fun ~check ~remeasure ~labels:_ tools _ nodes ->
-              let dependency_specs target =
-                Map.find target !checked_dependencies |> List.map (fun (dep : Rule.dependency) ->
-                    dep.relation, dep.producer, dep.spec.name, dep.spec.requirements) in
-              assert (dependency_specs "bridge" =
-                      [Direct, "runtime:producer", "payload",
-                         [Beside "sibling"; Capability {name = "posix-shell"; path = "/bin/sh"}];
-                       Direct, "runtime:producer", "sibling", []]);
-              assert (dependency_specs "reader" =
-                      [Direct, "runtime:bridge", "bridge", [];
-                       Inherited, "runtime:producer", "payload",
-                         [Beside "sibling"; Capability {name = "posix-shell"; path = "/bin/sh"}]]);
+              assert_dependencies "check" !checked_dependencies;
               report "PASS direct and forwarded dependencies keep requirements and the original producer";
               let bindings =
                 capture_reports work (fun () ->
                     Build_command.run_actions ~cfg ~tools ~store ~index ~trace ~scratch ~check ~remeasure
                       ~faults:[] nodes) |> Option.get |> Map.find "runtime:producer" in
+              assert_dependencies "recipe" !recipe_dependencies;
+              report "PASS recipes see requirements of direct and inherited dependencies";
               match bindings with
               | [{Plan.artifact; source = Some source}; {source = Some _; _}] ->
                   assert (source.full = dir / "payload");
