@@ -312,8 +312,8 @@ build-engine:host ml-0
 build-engine:host run
 build-engine:library archive
 build-engine:library discover
-build-engine:library ml-28
-build-engine:library mli-29
+build-engine:library ml-30
+build-engine:library mli-31
 build-engine:native link
 build-engine:native ml-0
 build-engine:native run
@@ -352,6 +352,166 @@ content-addressed-store:caller compile
 content-addressed-store:caller run
 EOF
             ;;
+        rust-test-convention) cat <<'EOF'
+build-engine:boundary run
+build-engine:host run
+content-addressed-store:test compile
+content-addressed-store:test run
+EOF
+            ;;
+        ocaml-library-convention)
+            # -g changes the five OCaml libraries' unit compilations and
+            # archives. The CLI and four engine tests consume their native
+            # output; discovery and C stub compilation do not use -g.
+            # Numeric IDs are the zero-based source positions for units
+            # whose names contain underscores, including build_describe.ml{i}.
+            cat <<'EOF'
+build-cli:hlab-build link
+build-cli:hlab-build ml-arguments
+build-cli:hlab-build ml-cli
+build-engine:boundary link
+build-engine:boundary ml-boundary
+build-engine:boundary run
+build-engine:host link
+build-engine:host ml-0
+build-engine:host run
+build-engine:native link
+build-engine:native ml-0
+build-engine:native run
+build-engine:summary link
+build-engine:summary ml-0
+build-engine:summary run
+build-engine:library archive
+build-engine:library ml-11
+build-engine:library ml-13
+build-engine:library ml-15
+build-engine:library ml-17
+build-engine:library ml-18
+build-engine:library ml-2
+build-engine:library ml-20
+build-engine:library ml-21
+build-engine:library ml-30
+build-engine:library ml-49
+build-engine:library ml-6
+build-engine:library ml-8
+build-engine:library ml-9
+build-engine:library ml-action
+build-engine:library ml-artifact
+build-engine:library ml-common
+build-engine:library ml-config
+build-engine:library ml-declaration
+build-engine:library ml-discovery
+build-engine:library ml-execution
+build-engine:library ml-formats
+build-engine:library ml-glob
+build-engine:library ml-graph
+build-engine:library ml-index
+build-engine:library ml-inputs
+build-engine:library ml-lexical
+build-engine:library ml-plan
+build-engine:library ml-platform
+build-engine:library ml-rule
+build-engine:library ml-scratch
+build-engine:library ml-store
+build-engine:library ml-summary
+build-engine:library ml-toolchain
+build-engine:library ml-watch
+build-engine:library ml-workspace
+build-engine:library mli-10
+build-engine:library mli-12
+build-engine:library mli-14
+build-engine:library mli-16
+build-engine:library mli-19
+build-engine:library mli-22
+build-engine:library mli-3
+build-engine:library mli-31
+build-engine:library mli-7
+build-engine:library mli-action
+build-engine:library mli-artifact
+build-engine:library mli-declaration
+build-engine:library mli-execution
+build-engine:library mli-index
+build-engine:library mli-rule
+build-engine:library mli-store
+build-engine:library mli-summary
+build-rules-c:library archive
+build-rules-c:library ml-0
+build-rules-c:library mli-1
+build-rules-ocaml:library archive
+build-rules-ocaml:library ml-0
+build-rules-ocaml:library mli-1
+build-rules-rust:library archive
+build-rules-rust:library ml-0
+build-rules-rust:library mli-1
+sexp-lang:library archive
+sexp-lang:library ml-0
+sexp-lang:library ml-10
+sexp-lang:library ml-12
+sexp-lang:library ml-14
+sexp-lang:library ml-16
+sexp-lang:library ml-2
+sexp-lang:library ml-4
+sexp-lang:library ml-6
+sexp-lang:library ml-8
+sexp-lang:library mli-1
+sexp-lang:library mli-11
+sexp-lang:library mli-13
+sexp-lang:library mli-15
+sexp-lang:library mli-17
+sexp-lang:library mli-3
+sexp-lang:library mli-5
+sexp-lang:library mli-7
+sexp-lang:library mli-9
+EOF
+            ;;
+    esac
+}
+
+expected_convention_changes() {
+    case "$1" in
+        rust-test-convention) cat <<'EOF'
+declared content-addressed-store:test
+affected build-engine:boundary
+affected build-engine:host
+affected content-addressed-store:test
+EOF
+            ;;
+        ocaml-library-convention)
+            # The rule backends get this field through build.engine, which
+            # takes pure-library-fields from build.ocaml. The tests of
+            # sexp-lang are outside --product build but are in the full graph.
+            cat <<'EOF'
+declared build-engine:library
+declared build-rules-c:library
+declared build-rules-ocaml:library
+declared build-rules-rust:library
+declared sexp-lang:library
+affected build-cli:hlab-build
+affected build-engine:boundary
+affected build-engine:host
+affected build-engine:library
+affected build-engine:native
+affected build-engine:summary
+affected build-rules-c:library
+affected build-rules-ocaml:library
+affected build-rules-rust:library
+affected sexp-lang:core-order
+affected sexp-lang:eval
+affected sexp-lang:host
+affected sexp-lang:kernel
+affected sexp-lang:lang-core
+affected sexp-lang:lang-kernel
+affected sexp-lang:lang-set
+affected sexp-lang:lang-string
+affected sexp-lang:lang-test
+affected sexp-lang:lang-walk
+affected sexp-lang:library
+affected sexp-lang:modules
+affected sexp-lang:numbers
+affected sexp-lang:reader
+affected sexp-lang:values
+EOF
+            ;;
     esac
 }
 
@@ -380,7 +540,9 @@ stub_outputs() (
 awk '$1 == "executed" {print $2, $3, $4}' "$t/generation-2.report" | sort > "$t/baseline.keys"
 stub_outputs "$t/generation-2.report" "$t/I2" > "$t/baseline.stubs"
 test "$(wc -l < "$t/baseline.stubs")" -eq 3
-for stage in test-source manifest-comment interface header-comment header-semantic; do
+"$engine" summarize --config "$config" --workspace "$seed_workspace" --emit "$t/base.summary"
+for stage in test-source manifest-comment interface header-comment header-semantic \
+    rust-test-convention ocaml-library-convention; do
     start
     mkdir "$t/$stage"
     ws=$t/$stage/workspace
@@ -409,10 +571,37 @@ for stage in test-source manifest-comment interface header-comment header-semant
             # the version that the Rust library and the tests require.
             sed -i 's/^#define HLAB_CAS_ABI_VERSION 3u$/#define HLAB_CAS_ABI_VERSION ((const volatile uint32_t){3u})/' \
                 "$ws/$changed";;
+        rust-test-convention)
+            changed=system/build-rules-rust/modules/rust.sexp
+            sed -i 's/(assoc crate-fields :optimize "0" :flags \[\])/(assoc crate-fields :optimize "1" :flags [])/' \
+                "$ws/$changed"
+            cp "$ws/$changed" "$ws/system/build-engine/tests/repository-inputs/$changed";;
+        ocaml-library-convention)
+            # Change only library-fields; programs still use compile-flags.
+            changed=system/build-rules-ocaml/modules/ocaml.sexp
+            sed -i '/^  {:srcs src-modules$/ {n;s/:flags compile-flags/:flags ["-g"]/;}' "$ws/$changed"
+            cp "$ws/$changed" "$ws/system/build-engine/tests/repository-inputs/$changed";;
     esac
     ! cmp -s "$seed_workspace/$changed" "$ws/$changed" || die "$stage did not change $changed"
-    build content-addressed-store:header
     expected_actions "$stage" | sort > "$t/$stage.expected"
+    "$engine" summarize --config "$config" --workspace "$ws" --emit "$t/$stage.summary"
+    "$engine" affected --config "$config" --base "$seed_workspace" --head "$ws" > "$t/$stage.workspace-affected"
+    env -i "$engine" affected --base-summary "$t/base.summary" --head-summary "$t/$stage.summary" \
+        > "$t/$stage.summary-affected"
+    diff -u "$t/$stage.workspace-affected" "$t/$stage.summary-affected"
+    case "$stage" in
+        *-convention)
+            expected_convention_changes "$stage" > "$t/$stage.expected-changes"
+            perl "$t/verifier/system/build-cli/tests/acceptance/decode-summary.pl" \
+                "$t/base.summary" "$t/$stage.summary" > "$t/$stage.decoded"
+            {
+                sed -n '/^declared /p' "$t/$stage.decoded"
+                cat "$t/$stage.workspace-affected"
+            } > "$t/$stage.changes"
+            diff -u "$t/$stage.expected-changes" "$t/$stage.changes"
+            ;;
+    esac
+    build content-addressed-store:header
     for kind in expected executed; do
         printf '%s %s (%s):\n' "$stage" "$kind" "$(wc -l < "$t/$stage.$kind")"
         sed 's/^/  /' "$t/$stage.$kind"
@@ -440,10 +629,10 @@ for stage in test-source manifest-comment interface header-comment header-semant
             ! cmp -s "$t/baseline.stubs" "$t/$stage.stubs" || die 'store stub ref did not change'
             echo 'Store stub ref changed; the other two stub refs stayed unchanged';;
     esac
-    pass "$stage invalidation matches the expected subgraph"
+    pass "$stage invalidation matches the expected subgraph; summary and workspace comparisons agree"
 done
 
 status > "$t/after"
 cmp "$t/before" "$t/after"
 test "$(git -C "$repo" rev-parse HEAD)" = "$revision" || die 'HEAD changed during the replay'
-echo 'PASS handoff replay: three generations, restored suites, warm verification and four targeted changes (five variants)'
+echo 'PASS handoff replay: three generations, restored suites, warm verification and seven edit variants'
