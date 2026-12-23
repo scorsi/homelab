@@ -8,8 +8,10 @@
 type store
 
 (** [Error (code, message)]: an operation of the store failed. [code] is a status of the C ABI,
-    one of the six values below. [message] is the store's message, of which the binding keeps
-    the first 8192 bytes.
+    one of the six values below. [message] is the store's complete message, whatever its
+    length: for {!materialize_tree}, the path that ends it is never cut. If the message cannot
+    be allocated, [Out_of_memory] is raised in place of this exception, and the store's error
+    object is released as on every other path.
 
     The binding raises this exception itself, with {!err_invalid}, in two cases: the linked
     library does not have the ABI version of the header, and the store returns bytes that are

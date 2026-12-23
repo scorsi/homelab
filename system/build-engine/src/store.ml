@@ -1,6 +1,11 @@
 exception Error of int * string
 let () = Callback.register_exception "build-engine.store" (Error (0, ""))
 
+(* Raised by a stub after it has put the store's error object in the slot of the call: see
+   [guard]. It never leaves this module. *)
+exception Failure_in_slot
+let () = Callback.register_exception "build-engine.store-failure" Failure_in_slot
+
 let err_invalid = 1
 let err_io = 2
 let err_corrupt = 3
@@ -10,8 +15,9 @@ let err_missing = 6
 
 type store
 
-(* A slot for a byte buffer that the store allocates. It starts empty, the stubs fill it only
-   when the store succeeds, and [buffer_release] empties it: see [with_buffers]. *)
+(* Slots for what the store allocates: an error object, a byte buffer. A slot starts empty,
+   only a stub fills it, and its release empties it: see [guard] and [with_buffers]. *)
+type failure
 type buffer
 
 type entry =
@@ -20,25 +26,49 @@ type entry =
   | Directory of Cas_ref.tree
   | Symlink of string
 
-external blake3_wire : string -> string = "be_store_blake3"
-external hash_file_wire : string -> string = "be_store_hash_file"
-external create : string -> layout_version:int32 -> algorithm:string -> encoding:string -> unit
-  = "be_store_create"
-external open_store : string -> store = "be_store_open"
-external close_store : store -> unit = "be_store_close"
-external put_file_wire : store -> string -> string = "be_store_put"
-external contains_wire : store -> string -> bool = "be_store_contains"
-external materialize_wire : store -> string -> string -> bool -> unit = "be_store_materialize"
-(* An entry is its name, its type tag and its reference or, for a symlink, its target. *)
-external put_tree_wire : store -> (string * int * string) array -> string = "be_store_put_tree"
-external put_node_wire : store -> string -> string -> string = "be_store_put_node"
-external buffer_empty : unit -> buffer = "be_store_bytes_empty"
-external read_node_wire : store -> string -> buffer -> buffer -> unit = "be_store_read_node"
-external closure_wire : store -> string -> buffer -> unit = "be_store_closure"
-external materialize_tree_wire : store -> string -> string -> bool -> unit
-  = "be_store_materialize_tree"
+external failure_empty : unit -> failure = "be_store_slot"
+external failure_code : failure -> int = "be_store_error_code"
+external failure_message : failure -> string = "be_store_error_message"
+external failure_release : failure -> unit = "be_store_error_free"
+external buffer_empty : unit -> buffer = "be_store_slot"
 external buffer_contents : buffer -> string = "be_store_bytes_contents"
 external buffer_release : buffer -> unit = "be_store_bytes_free"
+
+external blake3_wire : string -> failure -> string = "be_store_blake3"
+external hash_file_wire : string -> failure -> string = "be_store_hash_file"
+external create_wire : string -> int32 -> string -> string -> failure -> unit = "be_store_create"
+external open_store : string -> failure -> store = "be_store_open"
+external close_store : store -> unit = "be_store_close"
+external put_file_wire : store -> string -> failure -> string = "be_store_put"
+external contains_wire : store -> string -> failure -> bool = "be_store_contains"
+external materialize_wire : store -> string -> string -> bool -> failure -> unit
+  = "be_store_materialize"
+(* An entry is its name, its type tag and its reference or, for a symlink, its target. *)
+external put_tree_wire : store -> (string * int * string) array -> failure -> string
+  = "be_store_put_tree"
+external put_node_wire : store -> string -> string -> failure -> string = "be_store_put_node"
+external read_node_wire : store -> string -> buffer -> buffer -> failure -> unit
+  = "be_store_read_node"
+external closure_wire : store -> string -> buffer -> failure -> unit = "be_store_closure"
+external materialize_tree_wire : store -> string -> string -> bool -> failure -> unit
+  = "be_store_materialize_tree"
+
+(* Every call that can fail in the store goes through here. The slot exists before the call
+   and is emptied on every way out, so the error object is released whether or not the
+   exception could be built. The message is copied whole, straight from the error object: if
+   that string cannot be allocated, [Out_of_memory] leaves instead of [Error]. *)
+let guard call =
+  let slot = failure_empty () in
+  Fun.protect ~finally:(fun () -> failure_release slot) (fun () ->
+      try call slot with Failure_in_slot ->
+        raise (Error (failure_code slot, failure_message slot)))
+
+(* The slots exist before the store is called and are emptied on every way out, so a buffer
+   of the store is released whether or not its copy could be made. [use] returns OCaml strings
+   only: decoding happens afterwards. *)
+let with_buffers count use =
+  let buffers = Array.init count (fun _ -> buffer_empty ()) in
+  Fun.protect ~finally:(fun () -> Array.iter buffer_release buffers) (fun () -> use buffers)
 
 let invalid what = raise (Error (err_invalid, "invalid " ^ what ^ " returned by store"))
 
@@ -65,29 +95,25 @@ let references bytes =
       | Some reference -> reference
       | None -> invalid "reference")
 
-(* The slots exist before the store is called and are emptied on every way out, so a buffer
-   of the store is released whether or not its copy could be made. [use] returns OCaml strings
-   only: decoding happens afterwards. *)
-let with_buffers count use =
-  let buffers = Array.init count (fun _ -> buffer_empty ()) in
-  Fun.protect ~finally:(fun () -> Array.iter buffer_release buffers) (fun () -> use buffers)
+let create path ~layout_version ~algorithm ~encoding =
+  guard (create_wire path layout_version algorithm encoding)
 
 let blake3 bytes =
-  match Blake3_digest.of_wire (blake3_wire bytes) with
+  match Blake3_digest.of_wire (guard (blake3_wire bytes)) with
   | Some digest -> digest
   | None -> invalid "BLAKE3 digest"
 
-let hash_file path = blob (hash_file_wire path)
+let hash_file path = blob (guard (hash_file_wire path))
 
 (* A blob is its raw bytes: its reference has their length and their digest. *)
 let hash_bytes bytes =
   match Cas_ref.of_blake3 ~size:(Int64.of_int (String.length bytes)) (Blake3_digest.wire (blake3 bytes)) with
   | Some reference -> reference
   | None -> invalid "BLAKE3 digest"
-let put_file store path = blob (put_file_wire store path)
-let contains store reference = contains_wire store (Cas_ref.wire reference)
+let put_file store path = blob (guard (put_file_wire store path))
+let contains store reference = guard (contains_wire store (Cas_ref.wire reference))
 let materialize store reference path executable =
-  materialize_wire store (Cas_ref.wire reference) path executable
+  guard (materialize_wire store (Cas_ref.wire reference) path executable)
 
 let put_tree store entries =
   let describe (name, entry) =
@@ -97,29 +123,29 @@ let put_tree store entries =
     | Directory reference -> name, 2, Cas_ref.any_wire (Cas_ref.Tree reference)
     | Symlink target -> name, 3, target
   in
-  tree (put_tree_wire store (Array.of_list (List.map describe entries)))
+  tree (guard (put_tree_wire store (Array.of_list (List.map describe entries))))
 
 let put_node store ~refs ~payload =
-  node (put_node_wire store (String.concat "" (List.map Cas_ref.any_wire refs)) payload)
+  node (guard (put_node_wire store (String.concat "" (List.map Cas_ref.any_wire refs)) payload))
 
 let read_node store reference =
   let refs, payload =
     with_buffers 2 (fun buffers ->
-        read_node_wire store (Cas_ref.any_wire (Cas_ref.Node reference)) buffers.(0) buffers.(1);
+        guard (read_node_wire store (Cas_ref.any_wire (Cas_ref.Node reference)) buffers.(0) buffers.(1));
         buffer_contents buffers.(0), buffer_contents buffers.(1))
   in
   references refs, payload
 
 let closure store root =
   references (with_buffers 1 (fun buffers ->
-      closure_wire store (Cas_ref.any_wire root) buffers.(0);
+      guard (closure_wire store (Cas_ref.any_wire root) buffers.(0));
       buffer_contents buffers.(0)))
 
 let materialize_tree store reference dest ~writable =
-  materialize_tree_wire store (Cas_ref.any_wire (Cas_ref.Tree reference)) dest writable
+  guard (materialize_tree_wire store (Cas_ref.any_wire (Cas_ref.Tree reference)) dest writable)
 
 let with_store path use =
-  let store = open_store path in
+  let store = guard (open_store path) in
   Fun.protect ~finally:(fun () -> close_store store) (fun () -> use store)
 
 let call fn =
