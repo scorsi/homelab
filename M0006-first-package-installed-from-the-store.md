@@ -153,6 +153,52 @@ Partial evidence: it records where the work starts; no criterion is complete.
   lines and no `FAIL` or `SKIP` line; the store suite, the action vectors, the warm build and the
   seven edits passed.
 
+### Step 1 — store ABI version 4 and its OCaml binding, at `main` `7e65915`
+
+Partial evidence, for criterion 7 only. `2e49e7e..7e65915` is 38 commits, each attributed: 17 by
+the model that wrote the specification and the implementation, 21 by the model that wrote the
+tests from the specification, before it saw the implementation.
+
+- Specified (`7e65915`): `foundation/content-addressed-store/include/hlab-cas.h`, ABI version 4,
+  and `docs/store.md`: `hlab_cas_put_tree`, `hlab_cas_put_node`, `hlab_cas_read_node`,
+  `hlab_cas_closure`, `hlab_cas_materialize_tree`, the store-allocated buffer `hlab_cas_bytes`
+  and the code `HLAB_CAS_ERR_MISSING`. One version 3 behaviour changes: an absent blob in
+  `hlab_cas_materialize_blob` is `HLAB_CAS_ERR_MISSING`, where it was `HLAB_CAS_ERR_IO`. The
+  binding is specified in `system/build-engine/src/store.mli` and `cas_ref.mli`.
+- Code that exists (`7e65915`): the adapter in `foundation/content-addressed-store/src/c_abi.rs`,
+  the located materialization error in `src/filesystem.rs`, and the binding in
+  `system/build-engine/src/store.ml`, `store_stubs.c` and `cas_ref.ml`. No source file was added
+  to the engine. Nothing calls the new operations yet outside the tests.
+- Tests that exist (`7e65915`): `foundation/content-addressed-store/tests/caller.c` (every new
+  function, each documented error code, the end of each message, outputs untouched on error,
+  both count limits at their exact maximum, non-publication after a refused tree or node) and
+  `tests/unit.rs` (a counting allocator: no allocation left after each operation and its
+  releases, and the allocation failures that the store reports);
+  `system/build-engine/tests/boundary.ml` with `tests/ownership.c` (round trips, and for each
+  failing call no error object and no buffer left owned, including when copying a buffer into
+  OCaml raises).
+- Criterion 7 and criterion 10 as it stands before the package backend, ran by the orchestrator:
+  from the clean checkout at `7e65915`, `bootstrap/tests/handoff-replay.sh WORK` exited 0 with 20
+  `PASS` lines: engines 1 and 2 executed 116 actions each with no hit and restored byte-identical
+  files; the build suite passed with 1,831 `PASS` lines and `failures: 0`; the store suite ran 37
+  Rust tests, the three `PASS` lines of the C caller, and the external check of the instance the
+  caller leaves; the seven edits executed their expected lists, unchanged.
+- Reviews: two cross-reviews of the first integration (the state of `90f11a5`, before a fixture
+  correction since folded into `50903e8`), each by a model that wrote neither the code nor the
+  tests. They reproduced four defects of the implementation or of its contract (the binding cut
+  the store's message at 8,192 bytes, losing the path of a deep entry; the same pointer given
+  for both outputs of `hlab_cas_read_node` leaked a buffer; an oversized name or symlink target
+  could return the memory code instead of the invalid-argument code; an existing destination
+  with an absent root tree was reported as a missing object) and, with 32 deliberate faults in
+  the implementation, 19 that no test detected, some found by both. All four defects are fixed
+  (`90f11a5..1cb1247`), each with a case that fails without the fix; the test author closed the
+  undetected faults (`1cb1247..7e65915`) and reported each new case failing under its fault. The
+  orchestrator reran two of those faults on `7e65915` (a tree published although a referenced
+  object is absent; a buffer release that frees nothing): both are detected. The fixes were not
+  reviewed again.
+- Not tested: a closure whose size conflict involves the root itself, which no instance written
+  through the store can hold.
+
 ## Divergences
 
 None identified.
