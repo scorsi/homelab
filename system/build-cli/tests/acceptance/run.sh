@@ -2754,7 +2754,7 @@ case_ocaml_native() {
     check 'restored test file is executable' test -x "$restored/test"
     check 'restoring the test also restores the same logs' sh -c \
         'cmp -s "$1/stdout" "$2/stdout" && cmp -s "$1/stderr" "$2/stderr"' sh "$restored" "$c/oracle"
-    printf '04\n' > "$package/expected.txt"
+    printf '05\n' > "$package/expected.txt"
     build test_input "$test_label"
     check 'test runtime input edit succeeds' status test_input 0
     check 'test runtime input edit reuses native link' verb test_input hit "$test_label" link
