@@ -507,7 +507,7 @@ fn abi_put_node_leaves_reference_untouched_after_publication_io_failure() {
 }
 
 mod abi_allocations {
-    use super::{Kind, Scratch, Store, fs, object::Object};
+    use super::{Kind, Scratch, Store, fs, object::{Entry, EntryValue, Object}};
     use crate::c_abi::*;
     use std::{alloc::{GlobalAlloc, Layout, System}, cell::RefCell, os::unix::ffi::OsStrExt, ptr};
 
@@ -598,6 +598,7 @@ mod abi_allocations {
         blob: [u8; 42],
         node: [u8; 42],
         tree: [u8; 42],
+        populated_tree: [u8; 42],
     }
 
     impl Fixture {
@@ -610,11 +611,16 @@ mod abi_allocations {
             let node = instance.put_object(&Object::Node {
                 refs: vec![blob], payload: b"payload".to_vec(),
             }).unwrap().encode();
-            let tree = instance.put_object(&Object::Tree(vec![])).unwrap().encode();
+            let tree = instance.put_object(&Object::Tree(vec![])).unwrap();
+            let populated_tree = instance.put_object(&Object::Tree(vec![
+                Entry { name: b"child".to_vec(), value: EntryValue::Directory(tree) },
+                Entry { name: b"file".to_vec(), value: EntryValue::File { executable: false, reference: blob } },
+                Entry { name: b"link".to_vec(), value: EntryValue::Symlink(b"../".to_vec()) },
+            ])).unwrap().encode();
             let path = root.as_os_str().as_bytes();
             let mut store = ptr::null_mut();
             assert_eq!(unsafe { hlab_cas_store_open(path.as_ptr(), path.len(), &mut store, ptr::null_mut()) }, 0);
-            Self { scratch, store, blob: blob.encode(), node, tree }
+            Self { scratch, store, blob: blob.encode(), node, tree: tree.encode(), populated_tree }
         }
     }
 
@@ -717,6 +723,38 @@ mod abi_allocations {
                 assert_eq!(hlab_cas_error_code(error), 5, "{label}");
                 hlab_cas_error_free(error);
             });
+        }
+    }
+
+    #[test]
+    fn abi_read_tree_releases_allocations_and_reports_failure_to_allocate_a_tree() {
+        let case = Fixture::new();
+        for (label, reference) in [("empty tree", &case.tree), ("populated tree", &case.populated_tree)] {
+            // Locate the returned object's allocation without counting or failing
+            // the standard library's internal allocations, which may abort.
+            let (tree_allocation, _) = measure(label, 0, || unsafe {
+                let mut tree = ptr::null_mut();
+                assert_eq!(hlab_cas_read_tree(case.store, reference, &mut tree, ptr::null_mut()), 0);
+                let position = allocated_at(tree);
+                hlab_cas_tree_free(tree);
+                position
+            });
+            for request_error in [true, false] {
+                measure(label, tree_allocation, || unsafe {
+                    let sentinel = ptr::dangling_mut();
+                    let mut tree = sentinel;
+                    let mut error = ptr::null_mut();
+                    let out_error = if request_error { &mut error } else { ptr::null_mut() };
+                    assert_eq!(hlab_cas_read_tree(case.store, reference, &mut tree, out_error), 5,
+                               "{label}: expected HLAB_CAS_ERR_MEMORY");
+                    assert_eq!(tree, sentinel, "{label}: tree output was written");
+                    if request_error {
+                        assert!(!error.is_null(), "{label}");
+                        assert_eq!(hlab_cas_error_code(error), 5, "{label}");
+                        hlab_cas_error_free(error);
+                    }
+                });
+            }
         }
     }
 
