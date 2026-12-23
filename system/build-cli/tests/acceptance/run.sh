@@ -3035,6 +3035,52 @@ EOF
         "error evaluation-load $client/build.sexp:2:13: namespace client.toolchains cannot be found: no project of product client has modules/toolchains.sexp"
 }
 
+case_common_catalog_validation() {
+    start common-catalog-budget producer
+    catalog=$c/ws/toolchains.sexp
+    config "$c/config" "$root/launcher-a" none 60000 2097152
+    # 40,000 one-byte segments plus separators give 79,999 bytes. The first
+    # path charge alone is 3,199,960 bytes, more than the whole 2 MiB budget.
+    long_member=$(perl -e 'print "a/" x 39_999, "z"')
+    {
+        fixture_catalog
+        printf '#_ "%s"\n' "$long_member"
+        printf '(component later (members) (pins) (extra))\n'
+    } > "$catalog"
+    refused_build discarded chain:other
+    check 'the reader can read the long string and reach the later invalid form' \
+        grep -Fq "error toolchain $catalog:6:" "$c/discarded.err"
+    {
+        fixture_catalog
+        printf '(component unused (members (file "%s")) (pins))\n' "$long_member"
+        printf '(component later (members) (pins) (extra))\n'
+    } > "$catalog"
+    refused_build charged chain:other
+    check 'path work in an unused component exceeds memory before the later form is refused' diagnostic charged \
+        "error toolchain $catalog: reading the catalog exceeded its memory limit"
+
+    start common-catalog-locations producer
+    catalog=$c/ws/toolchains.sexp
+    for form in keyword boolean nil integer string symbol; do
+        location=5:1
+        case "$form" in
+            keyword) token=:bad ;;
+            boolean) token=false ;;
+            nil) token=nil ;;
+            integer) token=42 ;;
+            string) token='"bad"' ;;
+            symbol) token=Bad; location=6:4 ;;
+        esac
+        {
+            fixture_catalog
+            printf '(component\n   %s\n   (members)\n   (pins))\n' "$token"
+        } > "$catalog"
+        refused_build "$form" chain:other
+        check "invalid component name ($form) is refused at $location" \
+            grep -Fq "error toolchain $catalog:$location: " "$c/$form.err"
+    done
+}
+
 case_common_native() {
     for problem in unregistered-namespace unregistered-rule; do
         start "common-$problem" producer
@@ -3189,6 +3235,7 @@ case_common_language() {
     case_common_imports
     case_common_library_error
     case_common_catalog
+    case_common_catalog_validation
     case_common_native
     case_common_targets
     case_common_watch
