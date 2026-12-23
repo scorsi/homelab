@@ -405,7 +405,7 @@ describes. They are modules over `build.native`, read from source.
 | `build.files` | `system/build-engine/modules/files.sexp` | `files` |
 | `build.rust` | `system/build-rules-rust/modules/rust.sexp` | `rust-library`, `rust-staticlib`, `rust-binary`, `rust-test`; `optimized-fields`, `test-fields`, `archive-link-flags` |
 | `build.ocaml` | `system/build-rules-ocaml/modules/ocaml.sexp` | `ocaml-library`, `ocaml-binary`, `ocaml-test` |
-| `build.c` | `system/build-rules-c/modules/c.sexp` | `c-test` |
+| `build.c` | `system/build-rules-c/modules/c.sexp` | `c-test`; `strict-flags` |
 
 - Each states `{:export :public}` and requires `build.native` only.
 - `glob` and each rule function are the native of the same name, bound by a `def` whose metadata
@@ -428,6 +428,7 @@ The shared values, whose texts are in the modules:
 | `build.rust/optimized-fields` | `:edition` `:features` `:cfgs` `:optimize` | an optimized Rust target |
 | `build.rust/test-fields` | `:edition` `:features` `:cfgs` `:optimize` `:flags` | `rust-test` |
 | `build.rust/archive-link-flags` | a value of `:c-link-flags` | what links a Rust static archive |
+| `build.c/strict-flags` | a value of `:flags` or `:c-flags` | `c-test`, the stubs of an OCaml target |
 
 A build file requires what it uses:
 
