@@ -452,7 +452,11 @@ done. `a52aebf..fa496bd` is 21 commits; `e7c8dad..fa496bd` is 119, each attribut
 - A directory of `modules/` replaced by a symbolic link between its check and the opening of the
   file below it is followed: the refusal of links holds for a tree that does not change during
   the command.
-- Each build file evaluates `sexp-lang.core` again: about 4 ms of CPU per build file.
+- Each build file evaluates `sexp-lang.core` again: about 4 ms of CPU per build file. Owner's
+  suggestion, 2026-12-23, for a later milestone: keep the interpreted modules in the language's
+  evaluator for the length of a command instead of reading and evaluating them again for each
+  build file. To settle then: how the shared loading is charged to the budgets, and how
+  diagnostics and provenance stay per build file.
 - A string of a summary or of a bundle whose declared length is present in the file is loaded
   before it is checked: a name of hundreds of megabytes exhausts memory instead of being refused.
 - Starting the budget of an evaluation runs a full garbage collection, whose cost grows with what
