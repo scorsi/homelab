@@ -18,8 +18,8 @@ module V = Sexp_value
 exception Refused of V.location * string
 
 (* A form of the catalog with the place where a refusal of it is reported: its own for a symbol
-   or a collection, that of the enclosing list for a string or a number, which the data profile
-   does not locate. *)
+   or a collection, that of the enclosing list for a string, a number, a keyword, a boolean or
+   nil, which the reader does not locate. *)
 type form = { value : V.t; at : V.location }
 
 let located enclosing value =

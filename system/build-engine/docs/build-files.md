@@ -784,7 +784,11 @@ identities](formats.md#toolchain-identity) are unchanged.
     `expected (toolchain-catalog 2) as the first form`, located at the first form, or at line 1,
     column 1 of an empty file;
   - the refusals of the catalog's own forms, whose texts did not change with the reader, located
-    at the offending form, or at the enclosing list when the form is a string or a number.
+    at the offending form when it carries a location, which a symbol and a collection do. A
+    string, a number, a keyword, a boolean and `nil` carry none
+    ([profiles](../../../foundation/sexp-lang/docs/language.md#profiles),
+    [analysis refusals](../../../foundation/sexp-lang/docs/language.md#analysis-refusals)): a
+    refusal of one of them is located at the list that holds it.
 - A build file cannot require the catalog: no namespace name maps to a file at the workspace
   root.
 
