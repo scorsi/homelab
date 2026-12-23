@@ -140,13 +140,18 @@ start() {
     "$store_tool" create "$c/store" 1 b3 none
 }
 
-# engine TAG ARGS...: run the core, keeping stdout, stderr and status.
-engine() {
+# record_command TAG COMMAND ARGS...: keep stdout, stderr and status.
+record_command() {
     tag=$1; shift
     set +e
-    "$engine" "$@" > "$c/$tag.out" 2> "$c/$tag.err" < /dev/null
+    "$@" > "$c/$tag.out" 2> "$c/$tag.err" < /dev/null
     echo "$?" > "$c/$tag.status"
     set -e
+}
+
+engine() {
+    engine_tag=$1; shift
+    record_command "$engine_tag" "$engine" "$@"
 }
 
 # build TAG [OPTIONS...] LABEL...: a build with a fresh trace and output directory.
@@ -3392,6 +3397,86 @@ case_affected_summary() {
     done
 }
 
+reader_memory_cases() {
+    # 1.6 million empty names (6.4 MB), or empty export names plus their
+    # visibility bytes (8 MB). Either encoded file fits under 64 MiB;
+    # constructing an OCaml list of that many decoded elements does not.
+    for size in small bulk; do
+        count=2
+        [ "$size" != bulk ] || count=1600000
+        perl -e '
+            sub text { pack("V/a*", $_[0]) }
+            my $count = shift;
+            print "HBLD\x06\x01", pack("V", 1), text("p"), text("p"),
+                  pack("V", $count), pack("V", 0) x $count, pack("V", 0);
+        ' "$count" > "$c/$size.summary"
+        perl -e '
+            sub text { pack("V/a*", $_[0]) }
+            my $count = shift;
+            my $set = "HBLD\x01\x04" . text("p") . text("p") . pack("V", 0)
+                . pack("V", $count) . (text("missing") . "\x02") . (text("") . "\x02") x ($count - 1);
+            print "HBLD\x02\x04", pack("V", 1), text("foundation/p"), pack("V", length($set)), $set;
+        ' "$count" > "$c/$size.bundle"
+    done
+    (
+        ulimit -d 65536
+        for size in small bulk; do
+            engine "$size-summary" affected --base-summary "$c/current.summary" --head-summary "$c/$size.summary"
+            engine "$size-bundle" summarize --config "$c/config" --workspace "$c/ws" \
+                --declarations "$c/$size.bundle" --emit "$c/$size-result.summary"
+        done
+    )
+    for format in summary bundle; do
+        check "$format: early refusal under 64 MiB" status "bulk-$format" 1
+        check "$format: graph error names the malformed file" grep -Fq "error graph $c/bulk.$format: " "$c/bulk-$format.err"
+        sed 's/bulk\./small./' "$c/bulk-$format.err" > "$c/normalized-$format.err"
+        check "$format: bulk does not change the first diagnostic" same \
+            "$c/small-$format.err" "$c/normalized-$format.err"
+        check "$format: refusal leaves stdout empty" test ! -s "$c/bulk-$format.out"
+    done
+    check 'refused bundle emits no summary' test ! -e "$c/bulk-result.summary"
+
+    (
+        ulimit -d 65536
+        engine foreign affected --base-summary "$c/foreign.summary" --head-summary "$c/current.summary"
+    )
+    check '256 MiB foreign summary under 64 MiB: succeeds' status foreign 0
+    check '256 MiB foreign summary reports the format reason' same "$c/foreign.expected" "$c/foreign.out"
+}
+
+case_reader_limits() {
+    start_without_store reader-limits
+    printf 'HBLD\006\001\000\000\000\000\000\000\000\000' > "$c/current.summary"
+    # The complete foreign summary prefix is ten bytes. Its sparse tail
+    # should never be allocated or read, including through an I/O fault.
+    printf 'HBLD\006\002\000\000\000\000' > "$c/foreign.summary"
+    truncate -s 256M "$c/foreign.summary"
+    printf 'reason summary-format 2 1\n' > "$c/foreign.expected"
+    if (ulimit -d 65536 && [ "$(ulimit -d)" = 65536 ]) 2>/dev/null; then
+        reader_memory_cases
+    else
+        echo "SKIP $case: the shell cannot set a 64 MiB data limit"
+    fi
+    if ! command -v strace > /dev/null; then
+        echo "SKIP $case: strace is not on PATH for the foreign-summary read fault"
+        return
+    fi
+    for attempt in 1 2; do
+        record_command "fault-$attempt" strace -f -qq -e trace=read -P "$c/foreign.summary" \
+            -e "inject=read:error=EIO:when=$attempt" -o "$c/fault-$attempt.trace" \
+            "$engine" affected --base-summary "$c/foreign.summary" --head-summary "$c/current.summary"
+    done
+    check 'first-read I/O fault is injected' grep -q 'EIO .*INJECTED' "$c/fault-1.trace"
+    check 'first-read I/O fault fails' status fault-1 1
+    check 'first-read I/O fault names the foreign file' grep -Fq "error graph $c/foreign.summary: " "$c/fault-1.err"
+    check 'a fault scheduled after the projects does not fail the comparison' status fault-2 0
+    check 'an unreadable tail does not change the report' same "$c/foreign.expected" "$c/fault-2.out"
+    check 'the foreign file trace reads exactly the ten-byte prefix' awk '
+        /read\(/ {if ($NF !~ /^[0-9]+$/) bad = 1; bytes += $NF}
+        END {exit (bad || bytes != 10)}
+    ' "$c/fault-2.trace"
+}
+
 case_describe() {
     start_without_store describe store
     sed -i '/^toolchain-root /d' "$c/config"
@@ -3491,7 +3576,7 @@ case_evaluate_effects() {
         ' "$c/ws" "$engine" "$c/syscalls"
 }
 
-all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains summarize common-language affected-summary describe evaluate-effects'
+all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains summarize common-language affected-summary reader-limits describe evaluate-effects'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in
