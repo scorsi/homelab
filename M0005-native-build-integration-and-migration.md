@@ -464,6 +464,14 @@ done. `a52aebf..fa496bd` is 21 commits; `e7c8dad..fa496bd` is 119, each attribut
 - Cold builds of the repository take about 12 s with both engines where the measurements of
   2026-12-14 had 1.7 s; the cause was not looked for.
 
+- Owner's notes, 2026-12-23, for later work outside this milestone: the rule backends
+  (`system/build-engine/src/files_rules.ml`, `system/build-rules-rust`, `-ocaml`, `-c`) are each
+  written in a different style, variable names included, and should be made uniform; and
+  `build-rules-c` depending on `build-rules-ocaml` looks like an architecture error to correct.
+  What exists today: the OCaml sources of `build-rules-c` reference no module of
+  `build-rules-ocaml`; its build file requires `build.ocaml`, because the backend is an OCaml
+  library, and `build.ocaml.backend`, a namespace of `build-rules-ocaml` that the three backends
+  share.
 
 ## Unblocks
 
