@@ -56,8 +56,10 @@ bootstrap/tests/handoff-replay.sh "$work"
 In addition to the bootstrap prerequisites, the replay uses Git, GNU file and text utilities
 (including `find`, `diff` and `cmp`), Perl, `strace` with tracing of child processes permitted,
 and `mount` and `unshare` with unprivileged user and mount namespaces available for the build
-acceptance suite. Allow several GiB for toolchains, stores, outputs and suite fixtures. The
-bootstrap may fetch pinned archives; it verifies them even when reusing `WORK/bootstrap/cache`.
+and package acceptance suites. `strace` is needed to check the replay's own stages and for the
+package suite's system call fault matrix, which the replay never skips. Allow several GiB for
+toolchains, stores, outputs and suite fixtures. The bootstrap may fetch pinned archives; it
+verifies them even when reusing `WORK/bootstrap/cache`.
 
 The script prints the evidence directory (`WORK/handoff-replay.*`), records the revision and
 platform, and archives `HEAD` into a fresh workspace. It uses `restrict-path.sh` to run the seed
@@ -96,6 +98,18 @@ engine2=$e/generation-2.out/build-cli/hlab-build/hlab-build
 "$e/verifier/foundation/content-addressed-store/tests/verify.sh" "$engine1" "$run" "$e/suites"
 "$workspace/system/build-engine/tests/vectors/check.sh" "$engine1" "$e/suites"
 
+build_package() {
+    env -i "$engine1" build --config "$e/config" --workspace "$workspace" \
+        --store "$e/S-package" --index "$e/I-package" --scratch "$e/scratch" \
+        --trace "$e/traces/$1" --out "$e/$1.out" --product package
+}
+init_store "$engine1" "$e/S-package"
+build_package package
+build_package package-warm
+"$e/verifier/system/package-cli/tests/acceptance/run.sh" "$engine1" \
+    "$e/package.out/package-cli/hlab-package/hlab-package" "$run" \
+    "$e/generation-1.out/content-addressed-store/test-tool/cas-test-tool" "$e/suites"
+
 build_products "$engine2" "$e/S2" "$e/I2" warm
 ```
 
@@ -120,6 +134,17 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   verifier rebuilds from `engine1`, then runs its acceptance suite with the engine it rebuilt.
   The store verifier runs its Rust and C suites and replays its restored C caller. The vector
   checker exercises `engine1` directly.
+- `engine1` then builds the `package` product from an empty store of its own: the library
+  `system/package-manager`, its six unit suites, each of which must run and pass, and
+  `package-cli:hlab-package`. The only hits reuse an action that the same build has executed, as
+  the compilation of the test support that the suites share. A second request executes nothing
+  and restores identical files.
+- The [package acceptance suite](../system/package-cli/README.md#verification) runs from the
+  verification checkout with `engine1`, the restored `hlab-package`, the bootstrap run and the
+  restored store test tool, its system call fault matrix included. It checks candidates and
+  installation, runs the installed `hlab-build` with the checkout, workspace, bootstrap run and
+  building store hidden, and checks that `hlab-build` gives the same bundles, summaries, actions
+  and outputs with and without package files.
 - The warm build uses `engine2` and the second store and index. No action may execute, restored
   files must match exactly, and the set of object names must be unchanged. Counting objects
   alone cannot detect a deduplicated write, so a syscall trace of the store's publication links
@@ -132,7 +157,9 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   and test actions. A header comment recompiles its C consumers; unchanged stub objects allow
   archives, links and test runs to hit. A volatile read of the same ABI version changes the
   relevant generated code without introducing an incompatible ABI; affected archives, links
-  and test runs execute again.
+  and test runs execute again. The edits request the build product and the store's targets, not
+  the `package` product: which package targets an edit affects is checked by the `affected`
+  lists below.
 - The last two edits change a convention that build files share, in a module of the build
   vocabulary, and no build file. `rust-test-convention` changes the optimization level that
   `build.rust` gives to Rust tests: the store's test is compiled and run again.
@@ -150,8 +177,9 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
 - For each edit, the replay compares the exact action set against its expected set. It
   independently checks `strace` process launches of the pinned launchers and top-level mounted
   test executables against the requests. A test does not invoke a compiler launcher, and the
-  archive of an OCaml library with C stubs, the engine's or the store's binding, invokes the
-  OCaml launcher twice.
+  archive of an OCaml library with C stubs, the engine's, the store's binding or the package
+  manager's, invokes the OCaml launcher twice. The two requests for the `package` product are
+  checked in the same way.
 
 This demonstrates a process-level handoff on the running host, not the offline recovery VM or
 power-loss resilience. A restricted `PATH` is not a filesystem sandbox and the engine is not
@@ -305,7 +333,7 @@ candidate before adoption: authentication alone does not establish runtime compa
 | `tests/rust-replay.sh WORK` | Rust compiles, links and runs a program and a test on a restricted `PATH`. |
 | `tests/ocaml-replay.sh WORK` | OCaml compiles and runs a native program on a restricted `PATH`. |
 | `tests/build-replay.sh WORK` | The whole chain from a clean checkout, with containment checks. |
-| `tests/handoff-replay.sh WORK` | Three-generation handoff, restored suites, warm reuse and targeted invalidation. |
+| `tests/handoff-replay.sh WORK` | Three-generation handoff, restored suites, the package product and its acceptance suite, warm reuse and targeted invalidation. |
 | `tests/rust-update-replay.sh WORK GPGV` | The Rust pin reproduction and its refusals. |
 
 Restricted `PATH` holds only the prerequisites and failing `zig`, `rustc`, `ocamlopt`, `cc` and

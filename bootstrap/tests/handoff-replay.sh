@@ -234,8 +234,9 @@ observed_processes() {
     ' "$run" "$scratch" "$t/$stage.syscalls" > "$t/$stage.processes"
 
     # A test run is its own process. The archive of a library with C stubs, the
-    # engine's or the store's OCaml binding, launches ocamlopt and then the
-    # archiver, through the same launcher, in one action request.
+    # engine's, the store's OCaml binding or the package manager's, launches
+    # ocamlopt and then the archiver, through the same launcher, in one action
+    # request.
     awk '
         NR == FNR { if ($1 == "executed") label[$4] = $2; next }
         $2 == "test-run" {print "test"; next}
@@ -244,7 +245,8 @@ observed_processes() {
             print "ocaml";
             if ($2 == "ocaml-archive" &&
                     (label[$1] == "build-engine:library" ||
-                     label[$1] == "content-addressed-store:ocaml-binding")) print "ocaml";
+                     label[$1] == "content-addressed-store:ocaml-binding" ||
+                     label[$1] == "package-manager:library")) print "ocaml";
             next
         }
         $2 == "test-compile" || $2 == "rlib" || $2 == "staticlib" || $2 == "bin" {
@@ -261,8 +263,53 @@ publication_links() {
     grep -E 'link(at)?\(.*"/[^"]*/objects/' "$t/$stage.syscalls" > "$t/$stage.publications" || test "$?" -eq 1
 }
 
+# The package product, built by the restored engine 1 from an empty store of its
+# own, so that the warm and edit stages below keep the store of generation 2.
+# `--product package` covers every target of its projects, package-manager (the
+# library and one target for each of its six unit suites) and package-cli
+# (hlab-package). A suite that fails is a failed action.
+start
+stage=package engine=$engine1
+store=$t/S-package index=$t/I-package
+create_store "$engine"
+run_build --product package
+[ -s "$t/$stage.executed" ] || die "$stage executed nothing"
+# Unlike a generation, this build has hits: the suites compile the same test
+# support, one action key for all of them. Each hit must reuse a key that this
+# build has already executed.
+awk '$1 == "executed" {ran[$4] = 1} $1 == "hit" && !($4 in ran) {exit 1}' "$t/$stage.report" ||
+    die "$stage reused a result from outside this build"
+# The suites are the test targets of system/package-manager/build.sexp.
+printf 'package-manager:%s run\n' artifact-report candidate-plan host installation native node-formats \
+    > "$t/$stage.expected-runs"
+grep ' run$' "$t/$stage.executed" | diff -u "$t/$stage.expected-runs" -
+hlab_package=$t/$stage.out/package-cli/hlab-package/hlab-package
+test -x "$hlab_package" || die 'hlab-package was not restored'
+observed_processes
+pass "package product built by engine 1: $(wc -l < "$t/$stage.executed") executions, $(wc -l < "$t/$stage.hit-keys") hits within the build, six unit suites run"
+
+start
+stage=package-warm
+run_build --product package
+observed_processes
+test ! -s "$t/$stage.executed"
+cmp "$t/package.actions" "$t/$stage.actions"
+compare_outputs "$t/package.out" "$t/$stage.out" package-warm > "$t/$stage.comparison"
+pass 'package product warm: all hits and identical restoration'
+
+# The acceptance suite of hlab-package, from the verification checkout: like the
+# other verifiers, it archives HEAD. Its system call fault matrix is never
+# skipped here. Among its cases, hlab-build gives the same bundles, summaries,
+# actions and outputs with and without package files.
+start
+logged "$t/package-acceptance.log" "$t/verifier/system/package-cli/tests/acceptance/run.sh" \
+    "$engine1" "$hlab_package" "$run" \
+    "$t/generation-1.out/content-addressed-store/test-tool/cas-test-tool" "$t/suites"
+pass 'package acceptance suite with restored engine 1 and hlab-package, injection matrix included'
+
 start
 stage=warm engine=$engine2
+store=$t/S2 index=$t/I2
 object_list "$store" > "$t/warm.objects-before"
 build content-addressed-store:header
 observed_processes
@@ -601,6 +648,10 @@ stub_outputs() (
         done
 )
 
+# The edits request what the generations do, `--product build` and the store's
+# targets, and not the package product. Which package targets an edit affects is
+# checked by the `affected` lists, which cover the whole graph; the product
+# itself is built and tested above.
 awk '$1 == "executed" {print $2, $3, $4}' "$t/generation-2.report" | sort > "$t/baseline.keys"
 stub_outputs "$t/generation-2.report" "$t/I2" > "$t/baseline.stubs"
 test "$(wc -l < "$t/baseline.stubs")" -eq 3
@@ -704,4 +755,4 @@ done
 status > "$t/after"
 cmp "$t/before" "$t/after"
 test "$(git -C "$repo" rev-parse HEAD)" = "$revision" || die 'HEAD changed during the replay'
-echo 'PASS handoff replay: three generations, restored suites, warm verification and seven edit variants'
+echo 'PASS handoff replay: three generations, restored suites, package product, warm verification and seven edit variants'

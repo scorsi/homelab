@@ -52,4 +52,6 @@ system/package-cli/tests/acceptance/run.sh "$hlab_build" "$hlab_package" "$run" 
 
 Build the store's test tool as `content-addressed-store:test-tool`. The suite archives the
 checkout's committed `HEAD` and uses Perl, user and mount namespaces (`unshare -Urm`) and, for
-its system call fault matrix, `strace`; `--skip-injections` omits that matrix.
+its system call fault matrix, `strace`; `--skip-injections` omits that matrix. The
+[handoff replay](../../bootstrap/README.md#replay-the-engine-handoff) runs the whole suite, the
+matrix included.
