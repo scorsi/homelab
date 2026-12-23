@@ -406,14 +406,17 @@ describes. They are modules over `build.native`, read from source.
 |---|---|---|
 | `build.core` | `system/build-engine/modules/core.sexp` | `deftarget` (macro), `glob` |
 | `build.files` | `system/build-engine/modules/files.sexp` | `files` |
-| `build.engine` | `system/build-engine/modules/engine.sexp` | `backend-library-fields`, `toolchain-libraries`, `program-fields`, `program-links` |
+| `build.engine` | `system/build-engine/modules/engine.sexp` | `toolchain-libraries`, `program-fields`, `program-links` |
 | `build.rust` | `system/build-rules-rust/modules/rust.sexp` | `rust-library`, `rust-staticlib`, `rust-binary`, `rust-test`; `optimized-fields`, `test-fields`, `archive-link-flags` |
 | `build.ocaml` | `system/build-rules-ocaml/modules/ocaml.sexp` | `ocaml-library`, `ocaml-binary`, `ocaml-test`; `compile-flags`, `src-modules`, `library-fields`, `pure-library-fields`, `test-fields` |
+| `build.ocaml.backend` | `system/build-rules-ocaml/modules/ocaml/backend.sexp` | `backend-library-fields` |
 | `build.c` | `system/build-rules-c/modules/c.sexp` | `c-test`; `strict-flags` |
 
-- `build.engine` holds what the projects of the product `build` share to link the engine: it states
-  `{:export :product}` and requires `build.ocaml` and `build.rust`. Each of the others states
-  `{:export :public}` and requires `build.native` only.
+- `build.engine` holds what the engine and the programs that contain it link: it states
+  `{:export :product}` and requires `build.rust`.
+  `build.ocaml.backend` holds the shape of the library of a rule backend: it states
+  `{:export :product}` and requires `build.ocaml`. Each of the others states `{:export :public}`
+  and requires `build.native` only.
 - `glob` and each rule function are the native of the same name, bound by a `def` whose metadata
   gives `:doc` and `:arglists`: a call is a call of the native, and its errors are located at the
   call in the build file.
@@ -440,7 +443,7 @@ The shared values, whose texts are in the modules:
 | `build.ocaml/library-fields` | `:srcs` `:flags` | `ocaml-library` |
 | `build.ocaml/pure-library-fields` | those of `library-fields`, and `:c-stubs` `:c-flags` `:stdlib-libraries` | an `ocaml-library` with no stubs and no toolchain library but `stdlib` |
 | `build.ocaml/test-fields` | `:flags` `:c-stubs` `:c-flags` `:wrap-symbols` | an `ocaml-test` with no stubs and no wrapped function |
-| `build.engine/backend-library-fields` | those of `pure-library-fields`, and `:links` | the `ocaml-library` of a rule backend |
+| `build.ocaml.backend/backend-library-fields` | those of `pure-library-fields`, and `:links` | the `ocaml-library` of a rule backend |
 | `build.engine/toolchain-libraries` | a value of `:stdlib-libraries` | the engine and what contains it |
 | `build.engine/program-fields` | `:stdlib-libraries` `:c-link-flags` | an executable or a test that contains the engine |
 | `(build.engine/program-links ENGINE HEADERS)` | the value of `:links`: `ENGINE` is the target value or the label of the engine, `HEADERS` the C headers of the stubs | the same |

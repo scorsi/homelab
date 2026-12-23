@@ -1,15 +1,8 @@
 (ns build.engine
-  "What the projects of the product build share to link the engine: the libraries of the rule
-  backends, and the programs that contain the engine, which are the executable hlab-build and the
-  tests of the engine."
+  "What the engine and the programs that contain it link: the executable hlab-build and the tests
+  of the engine."
   {:export :product}
-  (:require [build.ocaml :refer [pure-library-fields]]
-            [build.rust :refer [archive-link-flags]]))
-
-(def ^{:doc "The fields of the library of a rule backend: those of pure-library-fields, and :links,
-  which is the library of the engine. The target adds :archive."}
-  backend-library-fields
-  (assoc pure-library-fields :links ["build-engine:library"]))
+  (:require [build.rust :refer [archive-link-flags]]))
 
 (def ^{:doc "The toolchain libraries that the engine uses, the value of :stdlib-libraries for its
   library and for every program that contains it."}
