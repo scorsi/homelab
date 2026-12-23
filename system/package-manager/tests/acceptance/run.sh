@@ -44,7 +44,7 @@ suffix_error() {
 }
 no_work() { test -z "$(ls -A "$t/private")" || die "left a candidate work directory"; }
 no_actions() {
-    ! grep -Eq '^(request|result) ' "$t/$1.trace" || die "$1: trace has execution"
+    ! grep -Eq '^(request|result) ' "$t/traces/$1" || die "$1: trace has execution"
     ! grep -Eq '^(executed|failed|skipped|rejected) ' "$t/$1.out" || die "$1: reported execution"
 }
 object() {
@@ -60,7 +60,7 @@ index=$t/index
 scratch=$t/scratch
 platform=x86_64-unknown-linux-gnu
 label=build-cli:hlab-build
-mkdir "$ws" "$t/private" "$t/scratch"
+mkdir "$ws" "$t/private" "$t/scratch" "$t/traces"
 git -C "$repo" archive --format=tar HEAD > "$t/checkout.tar"
 tar -xf "$t/checkout.tar" -C "$ws"
 create_store "$store"
@@ -86,18 +86,18 @@ EOF
 
 candidate() {
     candidate_tag=$1 config=$2; shift 2
-    : > "$t/$candidate_tag.trace"
+    : > "$t/traces/$candidate_tag"
     record "$candidate_tag" env -i "$package" candidate --config "$config" --workspace "$ws" \
         --revision r1 --platform "$platform" --hlab-build "$engine" --build-config "$t/build-config" \
-        --store "$store" --index "$index" --scratch "$scratch" --trace "$t/$candidate_tag.trace" \
+        --store "$store" --index "$index" --scratch "$scratch" --trace "$t/traces/$candidate_tag" \
         --work "$t/private" "$@"
     no_work
 }
 build() {
     build_tag=$1; shift
-    : > "$t/$build_tag.trace"
+    : > "$t/traces/$build_tag"
     record "$build_tag" env -i "$engine" build --config "$t/build-config" --workspace "$ws" \
-        --store "$store" --index "$index" --scratch "$scratch" --trace "$t/$build_tag.trace" \
+        --store "$store" --index "$index" --scratch "$scratch" --trace "$t/traces/$build_tag" \
         --out "$t/$build_tag.restored" "$@"
     status "$build_tag" 0
 }
@@ -105,7 +105,7 @@ candidate_ref() { awk '$1 == "candidate" && NF == 2 {print $2}' "$t/$1.out"; }
 
 candidate first "$t/package-config" "$label"
 status first 0
-grep -q '^request ' "$t/first.trace" || die 'cold candidate did not build anything'
+grep -q '^request ' "$t/traces/first" || die 'cold candidate did not build anything'
 ref=$(candidate_ref first)
 pkgref=$(awk '$1 == "package" && $2 == "build-cli:hlab-build" && NF == 3 {print $3}' "$t/first.out")
 printf 'package %s %s\ncandidate %s\n' "$label" "$pkgref" "$ref" > "$t/first.expected"
@@ -265,6 +265,15 @@ exact_error exists "error install $installed exists"
 test "$("$cas" import "$t/import" "$installed")" = "$tree"
 pass 'an existing installation is not replaced'
 
+full_root=$t/destination/full-stdout-root
+record stdout-failure sh -c 'exec "$@" > /dev/full' sh \
+    env -i "$package" install --store "$closure" --candidate "$ref" --root "$full_root"
+status stdout-failure 1
+suffix_error stdout-failure 'error system' 'No space left on device'
+test "$("$cas" import "$t/import" "$full_root")" = "$tree"
+test "$(ls -A "$t/destination")" = full-stdout-root
+pass 'failure writing standard output follows publication and leaves the complete root'
+
 other_package=$ws/system/build-engine/package.sexp
 cat > "$other_package" <<'EOF'
 (ns package (:require [package.core :refer [defpackage flat]]))
@@ -288,8 +297,11 @@ candidate macro-error "$t/package-config" build-engine:witness
 status macro-error 1
 no_actions macro-error
 expected="error evaluation-invalid $other_package:2:1: witness: field :commands: command witness of a built package does not start with hlab-"
-test "$(sed -n '1p' "$t/macro-error.err")" = "$expected" || die 'defpackage error is not located at its call'
-test "$(tail -n 1 "$t/macro-error.err")" = "  evaluating $other_package"
+printf '%s\n' "$expected" \
+    "  in package ($other_package:2:1)" \
+    "  expanding defpackage ($other_package:2:1)" \
+    "  evaluating $other_package" > "$t/macro-error.expected"
+diff -u "$t/macro-error.expected" "$t/macro-error.err"
 pass 'defpackage reports a native field failure at the macro call'
 
 cat > "$other_package" <<'EOF'
@@ -301,11 +313,72 @@ status unrelated-before 0
 no_actions unrelated-before
 pass 'defpackage sets its own mark after the written metadata'
 
+object_list "$store" > "$t/before-work-failure"
+record work-failure env -i "$package" candidate --config "$t/package-config" --workspace "$ws" \
+    --revision r1 --platform "$platform" --hlab-build "$engine" --build-config "$t/build-config" \
+    --store "$store" --index "$index" --scratch "$scratch" --trace "$t/traces/work-failure" \
+    --work "$t/absent-work" build-engine:witness
+status work-failure 1
+suffix_error work-failure 'error system' 'No such file or directory'
+test ! -s "$t/work-failure.out"
+test ! -e "$t/traces/work-failure"
+object_list "$store" | diff -u "$t/before-work-failure" -
+pass 'a private directory is required even with no engine runs, and failure publishes nothing'
+
+# Observe the process protocol using a separate executable. Use a nonempty
+# input and environment on the caller's side so inheriting either is detectable.
+probe="$t/engine-probe"
+printf '#!%s\n' "$(command -v perl)" > "$probe"
+cat >> "$probe" <<'EOF'
+use strict;
+use warnings;
+use File::Basename qw(dirname basename);
+my $work = dirname($0);
+die "engine inherited environment\n" if %ENV;
+my $read = read(STDIN, my $byte, 1);
+die "engine inherited input\n" unless defined($read) && $read == 0;
+my @expected = ('artifacts', '--config', "$work/build-config", '--workspace', "$work/workspace",
+    '--store', "$work/building-store", '--index', "$work/index", '--scratch', "$work/scratch",
+    '--trace', "$work/traces/probe", '--consumer', 'build-cli', '--emit');
+for my $word (@expected) {
+    die "expected engine argument $word\n" unless @ARGV && shift(@ARGV) eq $word;
+}
+my $report = shift @ARGV;
+die "wrong report path\n" unless defined($report) &&
+    $report =~ m{\A\Q$work\E/private/hlab-package\.[^/]{6}/build-cli\.report\z};
+my @stat = stat dirname($report);
+die "report directory is not private\n" unless @stat && ($stat[2] & 0777) == 0700;
+die "wrong engine labels\n" unless "@ARGV" eq 'build-cli:hlab-build build-cli:second';
+print "engine probe stdout\n";
+print STDERR "engine probe stderr\n";
+exit 9;
+EOF
+chmod +x "$probe"
+package_file=$ws/system/build-cli/package.sexp
+cat > "$package_file" <<'EOF'
+(ns package (:require [package.core :refer [defpackage flat]]))
+(defpackage ^{:export :public} hlab-build
+  {:build [(flat "second") (flat "hlab-build")] :commands [] :requires []})
+EOF
+printf 'caller input\n' > "$t/probe-input"
+record probe sh -c 'input=$1; shift; exec "$@" < "$input"' sh "$t/probe-input" \
+    env -i M0006_PROBE=caller "$package" candidate --config "$t/package-config" --workspace "$ws" \
+    --revision r1 --platform "$platform" --hlab-build "$probe" --build-config "$t/build-config" \
+    --store "$store" --index "$index" --scratch "$scratch" --trace "$t/traces/probe" \
+    --work "$t/private" "$label" "$label"
+status probe 1
+printf 'engine probe stdout\n' | diff -u - "$t/probe.out"
+printf '%s\n' 'engine probe stderr' \
+    'error build hlab-build artifacts for project build-cli exited with status 9' > "$t/probe.expected"
+diff -u "$t/probe.expected" "$t/probe.err"
+object_list "$store" | diff -u "$t/before-work-failure" -
+no_work
+pass 'engine receives the exact process arguments, empty environment and input, with streams inherited'
+
 # Test through an explicit package.* function whose result is observable in
 # the normalized declaration, without assuming the implementation of flat.
 vocabulary=$ws/system/package-manager/modules
 test ! -e "$vocabulary/acceptance-layout.sexp"
-package_file=$ws/system/build-cli/package.sexp
 cat > "$package_file" <<'EOF'
 (ns package (:require [package.core :refer [defpackage]] [package.acceptance-layout :refer [layout]]))
 (defpackage ^{:export :public} hlab-build
@@ -400,3 +473,37 @@ status unreadable-config 2
 suffix_error unreadable-config 'error config' 'No such file or directory'
 no_actions unreadable-config
 pass 'a missing configuration file is refused as a configuration error'
+
+# The catalog token is valid for hlab-build even if it is too long to name
+# a candidate platform. The report must reach the package's platform check.
+long_platform=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+mkdir "$ws/system/long-platform"
+printf 'let () = print_endline "platform witness"\n' > "$ws/system/long-platform/sample.ml"
+cat > "$ws/system/long-platform/build.sexp" <<'EOF'
+(ns build {:project "long-platform" :product "long-platform"}
+  (:require [build.core :refer [deftarget]] [build.ocaml :refer [ocaml-binary]]))
+(deftarget sample
+  (ocaml-binary {:srcs ["sample.ml"] :links [] :flags [] :stdlib-libraries [] :c-link-flags []
+                 :output "sample" :distribution :none}))
+EOF
+cat > "$ws/system/long-platform/package.sexp" <<'EOF'
+(ns package (:require [package.core :refer [defpackage flat]]))
+(defpackage sample {:build [(flat "sample")] :commands [] :requires []})
+EOF
+awk -v platform="$long_platform" '
+    /^\(toolchain ocaml$/ { ocaml=1 }
+    ocaml && /^  \(target / { printf "  (target \"%s\")\n", platform; ocaml=0; next }
+    { print }
+' "$ws/toolchains.sexp" > "$t/long-platform.catalog"
+cp "$t/long-platform.catalog" "$ws/toolchains.sexp"
+record long-artifacts env -i "$engine" artifacts --config "$t/build-config" --workspace "$ws" \
+    --store "$store" --index "$index" --scratch "$scratch" --trace "$t/traces/long-artifacts" \
+    --consumer long-platform --emit "$t/long-platform.report" long-platform:sample
+status long-artifacts 0
+test -s "$t/long-platform.report"
+candidate long-platform "$t/package-config" long-platform:sample
+status long-platform 1
+exact_error long-platform \
+    "error package long-platform:sample: target long-platform:sample was produced by toolchain ocaml for platform $long_platform, not x86_64-unknown-linux-gnu"
+no_actions long-platform
+pass 'a valid long producer platform reaches the candidate platform check'

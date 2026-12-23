@@ -104,4 +104,13 @@ let () =
       "invalid requirements of a of kit:app";
     "trailing data", simple ^ "\000", "trailing bytes";
   ];
+  test "producer platform accepts the engine catalog token beyond 64 bytes" (fun () ->
+    (* The producer comes from the engine catalog, not from a candidate's requested platform.
+       The catalog limits its alphabet but does not state the package platform's byte limit. *)
+    let platform = String.make 65 'x' in
+    let bytes = report [target "kit:app" ~producer:(toolchain "ocaml" platform) [artifact "a"]] in
+    let decoded = ok (decode bytes) in
+    match decoded.targets with
+    | [{producer=Toolchain {toolchain="ocaml"; platform=produced}; _}] -> text platform produced
+    | _ -> failwith "producer platform missing");
   finish ()
