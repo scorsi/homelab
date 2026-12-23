@@ -892,6 +892,239 @@ let compare_bytes label left right =
             label (mismatch 0) (String.length left) (String.length right))
   end
 
+(* Regressions for the source, budget, registration and collection contracts. *)
+let review_regressions () =
+  let group = "regressions" in
+  workspace group "source names survive relocating the workspace and external project" (fun dir ->
+      let package = "foundation/check" in
+      let requires = target_requires ^ " [helper.errors :as h]" in
+      let run layout =
+        let lang, vocabulary = external_projects layout in
+        let root = layout / "work" in
+        let ext = project (layout / "providers") "system" "helper" "helper" in
+        library ext "errors.sexp" "helper.errors" ~body:{|(def raise-here (fn* raise-here []
+  (throw (ex-info "from library" nil))))
+|};
+        member ~requires ~body:{|(deftarget from-build
+  (n/files {:kind :c-header :role "header"
+            :srcs [(try (throw (ex-info "from build" nil))
+                        (catch :user e (get (ex-location e) :source)))]}))
+(deftarget from-library
+  (n/files {:kind :c-header :role "header"
+            :srcs [(try (h/raise-here)
+                        (catch :user e (get (ex-location e) :source)))]}))
+|} root "foundation" "check" "check";
+        let evaluate () = evaluate root [package] lang (ext :: vocabulary) in
+        let declarations, _ = evaluate () |> result in
+        let project = List.assoc package declarations in
+        let sources = List.map (fun target ->
+            Declaration.name target, List.assoc "srcs" (Declaration.declared_fields target)) project.targets in
+        let source path = Declaration.Items [Declaration.Str path] in
+        require "expected the specified language source names in the fields"
+          (sources = ["from-build", source "foundation/check/build.sexp";
+                      "from-library", source "system/helper/modules/errors.sexp"]);
+        let file = build_file root package in
+        write file (manifest ~requires "check" "check" ^ {|
+(throw (ex-info "from build" nil (try (h/raise-here) (catch :user e e))))
+|});
+        let cause = where (ext / "modules/errors.sexp") 3 3 in
+        evaluate () |> failure (located "evaluation-runtime" (where file 4 1) "from build"
+                                   ["caused by " ^ cause ^ ": from library"; evaluation file]) |> ignore;
+        match Declaration.encode_bundle declarations with
+        | Ok bytes -> bytes
+        | Error error -> fail error.message
+      in
+      let first = run (dir / "first") in
+      compare_bytes "relocated bundles" first (run (dir / "second checkout")));
+  workspace group "oversized separator paths and labels are uncatchable memory limits" (fun dir ->
+      let lang, vocabulary = external_projects dir in
+      let root = dir / "work" and package = "system/check" in
+      (* 17 doublings give 131,072 bytes. Each native must ask for 5 MiB (40 times
+         the text size), more than the entire 2 MiB limit. The earlier control uses
+         the same limit and constructs the same string, but never passes it to a rule. *)
+      let budget = {limits with time_ms = 2_000.; memory_bytes = 2. *. 1024. *. 1024.} in
+      let body = {|(deftarget good (n/files {:kind :c-header :role "header" :srcs ["ok.h"]}))
+(def separators
+  (loop* [remaining 17 text "/"]
+    (if (= remaining 0) text (recur (- remaining 1) (str text text)))))
+|} in
+      let evaluate_tail budget tail =
+        member ~requires:target_requires ~body:(body ^ tail) root "system" "check" "check";
+        evaluate ~budget root [package] lang vocabulary
+      in
+      let require_good ((declarations : Build_host.declarations), _) =
+        let project = List.assoc package declarations in
+        require "expected the target declared before constructing the string"
+          (List.map Declaration.name project.targets = ["good"])
+      in
+      evaluate_tail budget "separators\n" |> result |> require_good;
+      List.iter (fun expression ->
+          let tail = "(if (= :caught (try " ^ expression
+            ^ " (catch :build/invalid e :caught))) nil (throw (ex-info \"not caught\" nil)))\n" in
+          evaluate_tail limits tail |> result |> require_good;
+          let expected = diagnostic "evaluation-memory-limit"
+              (build_file root package ^ ": evaluation exceeded its memory limit") [] in
+          evaluate_tail budget tail |> failure expected |> ignore) [
+        {|(n/files {:kind :c-header :role "header" :srcs [separators]})|};
+        library_value "[separators]";
+      ]);
+  workspace group "resolved external project must be outside the workspace" (fun dir ->
+      let root = dir / "work" in
+      let hidden = project (root / ".git") "system" "q" "q" in
+      let alias = dir / "outside" / "system/q" in
+      mkdir (Filename.dirname alias);
+      Unix.symlink hidden alias;
+      let packages = Discovery.discover_paths root in
+      require "discovery must ignore the external directory inside .git" (packages = []);
+      List.iter (fun path ->
+          evaluate root packages language_package [path]
+          |> failure (diagnostic "graph" (path ^ ": external project inside the workspace") [])
+          |> ignore) [hidden; alias]);
+  workspace group "oversized resolver candidate paths consume the evaluation budget" (fun dir ->
+      let lang, vocabulary = external_projects dir in
+      let root = dir / "work" and package = "system/check" in
+      member root "system" "peer" "peer";
+      (* The name is about 8 KiB. Its 4,096 cumulative paths need at least
+         2 * (1 + ... + 4,096 - 1) bytes even before project prefixes. *)
+      let ns = "peer" ^ String.concat "" (List.init 4_096 (fun _ -> ".a")) in
+      member ~attributes:" :sexp-lang/core false" ~requires:("[" ^ ns ^ "]")
+        root "system" "check" "check";
+      let provenance =
+        evaluate ~budget:{limits with memory_bytes = 2. *. 1024. *. 1024.}
+          root [package; "system/peer"] lang vocabulary
+        |> failure (diagnostic "evaluation-memory-limit"
+                      (build_file root package ^ ": evaluation exceeded its memory limit") [])
+      in
+      require "the refused namespace's candidate paths must not be kept" (provenance.candidates = []));
+  workspace group "workspace build file read once even when named by an external path" (fun root ->
+      let package = "system/check" in
+      let p = project root "system" "check" "check" in
+      let file = p / "build.sexp" and reads = ref 0 in
+      let before_read path =
+        if path = file then begin
+          incr reads;
+          if !reads > 1 then write file "]\n"
+        end
+      in
+      evaluate ~before_read root [package] language_package [p]
+      |> failure (diagnostic "graph" ("duplicate project check at system/check and " ^ p) [])
+      |> ignore;
+      require "the hook must run once for the duplicated build file" (!reads = 1);
+      equal (manifest "check" "check") (read file));
+  workspace group "long cause chain keeps every line in order" (fun dir ->
+      let lang, vocabulary = external_projects dir in
+      let root = dir / "work" and package = "system/check" in
+      let shared = String.make 1_024 'x' in
+      member ~body:(Printf.sprintf {|(def message "%s")
+(def inner
+  (loop* [remaining 512 cause (ex-info "innermost" nil)]
+    (if (= remaining 0) cause (recur (- remaining 1) (ex-info message nil cause)))))
+(throw (ex-info "outermost" nil (ex-info "nearest" nil inner)))
+|} shared) root "system" "check" "check";
+      let file = build_file root package in
+      match evaluate root [package] lang vocabulary with
+      | Ok _ -> fail "expected an uncaught error with 514 causes"
+      | Error (d, _) ->
+          let expected_causes = "nearest" :: List.init 512 (fun _ -> shared) @ ["innermost"] in
+          require "wrong cause order, count, or final chain link"
+            (d.chain = List.map (fun message -> Build_host.Cause (None, message)) expected_causes
+                       @ [Build_host.Evaluating file]);
+          let first_line = "error evaluation-runtime " ^ where file 6 1 ^ ": outermost" in
+          let lines = String.split_on_char '\n' (Build_host.render d) in
+          require "expected the diagnostic, 514 causes, evaluating line and final LF"
+            (List.length lines = 517);
+          equal first_line (List.hd lines);
+          require "expected the last cause followed by the evaluating line and final LF"
+            (List.filteri (fun i _ -> i >= 514) lines =
+             ["  caused by innermost"; "  " ^ evaluation file; ""]));
+  check group "rule registration accepts only natives that the evaluator can create" (fun () ->
+      let schema name = Declaration.schema ~rule:name [] in
+      let backend name = {Files_rules.backend with schemas = [schema name]} in
+      let register name = Rule.register [backend name] in
+      let create accepted =
+        let budget = Sexp_budget.start ~now:Sys.time ~time_ms:limits.time_ms
+            ~memory_bytes:limits.memory_bytes ~max_depth:limits.max_depth in
+        let resolver = { Sexp_eval.find = (fun _ -> Error "no source"); visible = (fun ~requirer:_ ~required:_ -> Ok ()) } in
+        ignore (Sexp_eval.create budget ~namespace:"hlab-build"
+                  {resolver; interfaces = [Sexp_kernel.interface; Build_native.interface accepted]})
+      in
+      List.iter (fun name ->
+          match register name with
+          | Ok (accepted, _) -> create accepted; fail ("registered a reserved name: " ^ name)
+          | Error message ->
+              equal ("reserved rule name " ^ name ^ ": the language accepts no native of that name") message)
+        ["if"; "ns"; "def"; "nil"; "true"; "false"];
+      List.iter (fun name ->
+          (* These two names retain the declaration registry's existing refusal. *)
+          match Declaration.registry [schema name], register name with
+          | Error original, Error registered -> equal original registered
+          | _ -> fail ("expected both registries to refuse " ^ name)) ["glob"; "target"];
+      List.iter (fun name ->
+          match register name with
+          | Ok (accepted, _) -> create accepted
+          | Error message -> fail message) ["files"; "if-rule"; "a-1"];
+      create registry);
+  workspace group "implicit core require obeys its own project's layer" (fun dir ->
+      let root = dir / "work" and package = "foundation/check" in
+      let lang = project (dir / "external") "infrastructure" "sexp-lang" "sexp-lang" in
+      let helper = project (dir / "external") "system" "helper" "helper" in
+      write (lang / "modules/core.sexp") (original (language_package / "modules/core.sexp"));
+      let reason name layer = "sexp-lang.core is in layer infrastructure, above what project "
+        ^ name ^ " in " ^ layer ^ " may require" in
+      member root "foundation" "check" "check";
+      evaluate root [package] lang [helper]
+      |> failure (in_build "evaluation-load" (build_file root package) 1 1
+                    ("namespace sexp-lang.core cannot be found: " ^ reason "check" "foundation"))
+      |> ignore;
+      (* To isolate the helper's layer check, build itself must be allowed to imply
+         the core. The language refuses a no-core module requiring a core-using one. *)
+      let higher = "infrastructure/higher" in
+      member ~requires:"[helper.init]" root "infrastructure" "higher" "higher";
+      library ~body:"(def answer 42)\n" helper "init.sexp" "helper.init";
+      evaluate root [higher] lang [helper]
+      |> failure (in_build "evaluation-load" (build_file root higher) 2 13
+                    ("namespace helper.init cannot be required from build: " ^ reason "helper" "system"))
+      |> ignore;
+      member ~attributes:" :sexp-lang/core false" ~requires:"[helper.init :as h]"
+        ~body:"(if (= h/answer 42) nil (throw (ex-info \"wrong module\" nil)))\n"
+        root "foundation" "check" "check";
+      library ~attributes:":export :public :sexp-lang/core false" ~body:"(def answer 42)\n"
+        helper "init.sexp" "helper.init";
+      let _, provenance = evaluate root [package] lang [helper] |> result in
+      require_sources [package, [build_file root package; helper / "modules/init.sexp"]] provenance);
+  workspace group "hand-written marked definitions declare and link without build.core" (fun dir ->
+      let lang, _ = external_projects dir in
+      let root = dir / "work" and package = "system/check" in
+      let requires = "[build.native :as n] [check.lib]" in
+      let body = {|(def ^{:build/target true} x
+  (build.native/target "x" (n/ocaml-library {:archive "x" :srcs [] :c-stubs [] :c-flags []
+                                            :flags [] :stdlib-libraries [] :links []})))
+(def ^{:build/target true} y
+  (build.native/target "y" (n/ocaml-library {:archive "y" :srcs [] :c-stubs [] :c-flags []
+                                            :flags [] :stdlib-libraries [] :links [x]})))
+|} in
+      let p = project ~attributes:" :sexp-lang/core false" ~requires ~body root "system" "check" "check" in
+      library ~attributes:":sexp-lang/core false" ~requires:"[build.native :as n]"
+        ~body:{|(def ^{:build/target true} library-only
+  (build.native/target "library-only" (n/files {:kind :c-header :role "header" :srcs []})))
+|} p "lib.sexp" "check.lib";
+      let declarations, provenance = evaluate root [package] lang [] |> result in
+      let file = build_file root package in
+      require_sources [package, [file; p / "modules/lib.sexp"]] provenance;
+      let project = List.assoc package declarations in
+      require "only x and y should declare" (List.map Declaration.name project.targets = ["x"; "y"]);
+      require "y should refer to x by its local label"
+        (List.assoc "links" (Declaration.declared_fields (List.nth project.targets 1)) =
+         Declaration.Items [Declaration.Str ":x"]);
+      write file (manifest ~attributes:" :sexp-lang/core false" ~requires "check" "check"
+                  ^ {|(def ^{:build/target true} x
+  (build.native/target "other" (n/files {:kind :c-header :role "header" :srcs []})))
+|});
+      evaluate root [package] lang []
+      |> failure (in_build "evaluation-invalid" file 3 28
+                    "x is marked as a target but its value is not a target value named x")
+      |> ignore)
+
 let compare_declarations package left right =
   compare_bytes package (Declaration.encode_declaration (List.assoc package left))
     (Declaration.encode_declaration (List.assoc package right))
@@ -976,6 +1209,7 @@ let () =
   provenance_cases ();
   determinism_cases ();
   schema_cases ();
+  review_regressions ();
   equivalence_cases ();
   Printf.printf "%d checks, %d failures\n%!" !count !failures;
   if !failures <> 0 then exit 1

@@ -154,6 +154,10 @@ let fixtures () =
     require "unexpected labels" (S.labels no_targets.projects = []))
 
 let refusals () =
+  check "field encoder refuses a non-UTF-8 name" (fun () ->
+    match D.encode_fields ["\xff", D.Items []] with
+    | Error _ -> ()
+    | Ok _ -> failwith "encoded an invalid UTF-8 field name");
   let bytes = encode several in
   List.iter (fun (name, invalid) -> check name (fun () -> refusal invalid)) [
     "bad magic", replace bytes "HBLD" "XBLD";
