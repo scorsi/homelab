@@ -403,7 +403,7 @@ describes. They are modules over `build.native`, read from source.
 |---|---|---|
 | `build.core` | `system/build-engine/modules/core.sexp` | `deftarget` (macro), `glob` |
 | `build.files` | `system/build-engine/modules/files.sexp` | `files` |
-| `build.rust` | `system/build-rules-rust/modules/rust.sexp` | `rust-library`, `rust-staticlib`, `rust-binary`, `rust-test` |
+| `build.rust` | `system/build-rules-rust/modules/rust.sexp` | `rust-library`, `rust-staticlib`, `rust-binary`, `rust-test`; `optimized-fields`, `test-fields`, `archive-link-flags` |
 | `build.ocaml` | `system/build-rules-ocaml/modules/ocaml.sexp` | `ocaml-library`, `ocaml-binary`, `ocaml-test` |
 | `build.c` | `system/build-rules-c/modules/c.sexp` | `c-test` |
 
@@ -415,10 +415,19 @@ describes. They are modules over `build.native`, read from source.
   module refers implicitly, and a target may be named `library` or `test`.
 - Values shared by the targets of several build files are public definitions of the namespace of
   what they describe, required and referenced explicitly: a field is never filled in by default.
-  The C link flags that a Rust static archive requires of what links it belong to `build.rust`.
+  A map of several fields is named `…-fields`: a target merges it with its own fields, and the
+  rule function still requires every field of its schema.
 - The standard library namespaces `sexp-lang.string`, `sexp-lang.set`, `sexp-lang.walk` and
   `sexp-lang.test` state `{:export :public}`. `sexp-lang.core` is referred implicitly and needs
   no visibility.
+
+The shared values, whose texts are in the modules:
+
+| Name | Value | For |
+|---|---|---|
+| `build.rust/optimized-fields` | `:edition` `:features` `:cfgs` `:optimize` | an optimized Rust target |
+| `build.rust/test-fields` | `:edition` `:features` `:cfgs` `:optimize` `:flags` | `rust-test` |
+| `build.rust/archive-link-flags` | a value of `:c-link-flags` | what links a Rust static archive |
 
 A build file requires what it uses:
 

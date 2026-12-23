@@ -1,5 +1,6 @@
 (ns build.rust
-  "The Rust rules. They use the rust toolchain."
+  "The Rust rules, which use the rust toolchain, and the Rust conventions of the repository: maps of
+  fields that a target merges with its own, and the link flags of a static archive."
   {:export :public}
   (:require [build.native :as native]))
 
@@ -39,3 +40,24 @@
        :arglists '([fields])}
   rust-test
   native/rust-test)
+
+; What every Rust target of the repository states alike.
+(def ^:private crate-fields
+  {:edition "2024"
+   :features []
+   :cfgs []})
+
+(def ^{:doc "The fields :edition, :features, :cfgs and :optimize of an optimized Rust target. The
+  target adds the other fields of its rule."}
+  optimized-fields
+  (assoc crate-fields :optimize "2"))
+
+(def ^{:doc "The fields :edition, :features, :cfgs, :optimize and :flags of a Rust test, compiled
+  without optimization and without a flag. The target adds the other fields of rust-test."}
+  test-fields
+  (assoc crate-fields :optimize "0" :flags []))
+
+(def ^{:doc "The C linker flags that a Rust static archive requires of the program that links it, as
+  the value of :c-link-flags: the system libraries that the Rust standard library uses."}
+  archive-link-flags
+  ["-lunwind" "-lutil" "-lrt" "-pthread" "-lm" "-ldl"])
