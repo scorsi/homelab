@@ -105,6 +105,7 @@ let decode = decode (fun data ->
     let consumer = str r in
     require (Package_declaration.name consumer) "invalid consumer";
     let targets = list r (read_target (ascending String.compare "targets are not in canonical order")) in
+    require (targets <> []) "no target";
     finish r;
     {consumer; targets})
 
