@@ -773,6 +773,17 @@ printf 'requires\tbuild-engine:alpha-runtime\t%s\nrequires\tbuild-engine:zeta-ru
 diff -u "$t/ref-order.references.expected" "$t/ref-order.references" || die 'published package references do not follow the required labels'
 pass 'the published package references follow the bytewise order of required labels'
 
+mkdir "$t/empty-install"
+empty_root=$t/empty-install/root
+record install-empty env -i "$package" install --store "$store" \
+    --candidate "$(candidate_ref ref-order)" --root "$empty_root"
+status install-empty 0
+test -d "$empty_root" && test ! -L "$empty_root" || die 'empty installation did not publish a directory'
+test -z "$(ls -A "$empty_root")" || die 'empty installation root contains entries'
+test "$(stat -c '%a' "$empty_root")" = 555 || die 'empty installation root mode differs from 0555'
+test "$(ls -A "$t/empty-install")" = root || die 'empty installation left staging entries'
+pass 'installing only empty packages publishes an empty root with mode 0555 and no staging entries'
+
 # Standard output fails after the candidate is in the store: a status and a
 # diagnostic, and the candidate stays.
 for output in full-device closed-pipe; do
