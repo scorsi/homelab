@@ -135,6 +135,84 @@ let rec import store path =
   in
   Store.put_tree store entries
 
+let large_package () =
+  sample (fun f _ ->
+    let work = Filename.dirname f.store in
+    let workspace = work / "workspace" and private_dir = work / "private" in
+    let language_library = "foundation/lang" and label = "kit:many" in
+    let lang = workspace / language_library and kit = workspace / "system/kit" in
+    List.iter (fun path -> Unix.mkdir path 0o700)
+      [private_dir; workspace; workspace / "foundation"; lang; lang / "modules";
+       workspace / "system"; kit];
+    write (lang / "build.sexp") "(ns build {:project \"lang\" :product \"sexp-lang\"})\n";
+    write (lang / "modules/core.sexp") "(ns sexp-lang.core {:sexp-lang/core false})\n";
+    write (kit / "build.sexp") "(ns build {:project \"kit\" :product \"kit\"})\n";
+    let directories = ["part-a"; "part-b"; "part-c"; "part-d"] in
+    let placements = List.map (Printf.sprintf "{:target \"data\" :outputs :all :directory %S}") directories in
+    write (kit / "package.sexp")
+      (Printf.sprintf {|(ns package (:require [package.native :as n]))
+(def ^{:package/package true} many
+  (n/package "many" {:build [%s] :commands [] :requires []}))
+|} (String.concat " " placements));
+    let outputs = List.init 768 (Printf.sprintf "part-%04d.dat") in
+    let old_file_bytes = List.fold_left (fun total directory ->
+      List.fold_left (fun total name -> total + 9 + String.length (directory ^ "/" ^ name)) total outputs)
+      0 directories in
+    check "the old file list alone could not fit in the payload" (old_file_bytes > 65_536);
+    let requests = ref [] in
+    let run ~consumer ~labels ~report =
+      requests := (consumer, labels) :: !requests;
+      let entry name =
+        str name ^ u8 4 ^ str "fixture" ^ str "data" ^ str "fixture"
+        ^ u8 0 ^ u8 0 ^ Cas_ref.any_wire (Cas_ref.Blob f.data) ^ u32 0
+      in
+      let target = str "kit:data" ^ u8 1 ^ str "ocaml" ^ str platform ^ list entry outputs in
+      write report ("HBLD\007\001" ^ str consumer ^ list Fun.id [target]);
+      Ok ()
+    in
+    let request : Candidate.request = {
+      limits={time_ms=60_000.; memory_bytes=1_073_741_824.; max_depth=10_000};
+      language_library; namespace_projects=[]; workspace; revision="r1"; platform;
+      hlab_build=work / "unused-engine"; build_config=work / "unused-build-config";
+      store=f.store; index=work / "index"; scratch=work / "scratch"; trace=work / "trace";
+      work=private_dir; labels=[label];
+    } in
+    let prepared = match Candidate.prepare ~run request with
+      | Ok result -> result
+      | Error (Candidate.Diagnostic diagnostic) -> failwith (Package_host.render diagnostic)
+      | Error (Candidate.Failed {code; message}) -> failwith (code ^ ": " ^ message)
+      | Error (Candidate.Unremoved {message; _}) -> failwith message
+    in
+    check "all placements share a single report request" (!requests = ["kit", ["kit:data"]]);
+    check "candidate work is cleaned" (Sys.readdir private_dir = [||]);
+    let pkg = match prepared.packages with
+      | [(name, node)] -> text label name; node
+      | _ -> failwith "expected the one requested package"
+    in
+    let published_tree = Store.with_store f.store (fun store ->
+      let refs, payload = Store.read_node store pkg in
+      text (package ~name:label []) payload;
+      match refs with
+      | [Cas_ref.Tree tree] -> tree
+      | _ -> failwith "the package node should reference only its tree") in
+    (match install {f with candidate=prepared.candidate} with
+     | Ok result ->
+       check "installed the prepared package and candidate"
+         (result = {Installation.packages=prepared.packages; candidate=prepared.candidate})
+     | Error errors -> failwith (String.concat "; " (List.map (fun e -> e.Installation.message) errors)));
+    check "installation leaves only the root" (Sys.readdir (Filename.dirname f.root) = [|"root"|]);
+    let fresh = work / "fresh" in
+    create_store fresh;
+    Store.with_store fresh (fun store ->
+      let source = work / "expected-data" in
+      write source "companion data";
+      let data = Store.put_file store source in
+      let branch = Store.put_tree store (List.map (fun name -> name, Store.File data) outputs) in
+      let expected = Store.put_tree store (List.map (fun name -> name, Store.Directory branch) directories) in
+      let expected_ref = Cas_ref.any_text (tree_ref expected) in
+      text expected_ref (Cas_ref.any_text (tree_ref published_tree));
+      text expected_ref (Cas_ref.any_text (tree_ref (import store f.root)))))
+
 let () =
   let after_failed_publish fault f =
     cleanup_fault fault;
@@ -505,4 +583,5 @@ let () =
     "symlink in the root to be", 4, "bin/link is neither a file nor a directory";
     "empty directory in the root to be", 5, "the directory bin/empty is empty";
   ];
+  test "a 3072-file package prepares and installs the exact tree" large_package;
   finish ()
