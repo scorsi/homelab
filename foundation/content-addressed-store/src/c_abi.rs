@@ -226,6 +226,7 @@ pub unsafe extern "C" fn hlab_cas_error_code(error: *const ErrorObject) -> i32 {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn hlab_cas_error_message(error: *const ErrorObject, message: *mut *const u8, len: *mut usize) {
+    // A slice pointer is never null: a NULL error still yields a non-NULL pointer and a length of 0.
     let text = unsafe { error.as_ref() }.map_or(b"".as_slice(), |e| e.text.as_ref());
     if !message.is_null() { unsafe { message.write(text.as_ptr()) }; }
     if !len.is_null() { unsafe { len.write(text.len()) }; }
@@ -344,6 +345,7 @@ pub unsafe extern "C" fn hlab_cas_materialize_blob(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn hlab_cas_bytes_data(bytes: *const BytesObject, data: *mut *const u8, len: *mut usize) {
+    // A slice pointer is never null: NULL bytes still yield a non-NULL pointer and a length of 0.
     let content = unsafe { bytes.as_ref() }.map_or(b"".as_slice(), |b| b.0.as_slice());
     if !data.is_null() { unsafe { data.write(content.as_ptr()) }; }
     if !len.is_null() { unsafe { len.write(content.len()) }; }

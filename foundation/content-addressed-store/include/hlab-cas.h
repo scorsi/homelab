@@ -99,15 +99,17 @@ typedef struct hlab_cas_tree_entry {
 uint32_t hlab_cas_abi_version(void);
 
 /* Error objects. The message stays valid until hlab_cas_error_free and its pointer is never
- * NULL. With a NULL error the code is HLAB_CAS_ERR_INVALID and the message is empty. A NULL
- * `message` or `message_len` is not written. hlab_cas_error_free(NULL) does nothing. */
+ * NULL. With a NULL error the code is HLAB_CAS_ERR_INVALID, *message receives a non-NULL pointer
+ * and *message_len receives 0. A pointer received with a length of 0 must not be dereferenced.
+ * A NULL `message` or `message_len` is not written. hlab_cas_error_free(NULL) does nothing. */
 int32_t hlab_cas_error_code(const hlab_cas_error *error);
 void hlab_cas_error_message(const hlab_cas_error *error, const uint8_t **message, size_t *message_len);
 void hlab_cas_error_free(hlab_cas_error *error);
 
 /* Byte buffers that the store returns. The caller releases each one with hlab_cas_bytes_free.
  * The data stays valid until then and its pointer is never NULL, even for a length of 0. With
- * NULL bytes the data is empty. A NULL `data` or `len` is not written.
+ * NULL bytes, *data receives a non-NULL pointer and *len receives 0. A pointer received with a
+ * length of 0 must not be dereferenced. A NULL `data` or `len` is not written.
  * hlab_cas_bytes_free(NULL) does nothing. */
 void hlab_cas_bytes_data(const hlab_cas_bytes *bytes, const uint8_t **data, size_t *len);
 void hlab_cas_bytes_free(hlab_cas_bytes *bytes);
