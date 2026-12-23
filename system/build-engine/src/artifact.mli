@@ -94,9 +94,13 @@ type t
 
 val bind : spec -> Cas_ref.blob -> t
 
-(** Bind an index, execution or plan record after matching its name. V1 uses
-    the recorded mode for materialization and keying, not the promised mode.
-    The requirements are those of the specification: no record holds any. *)
+(** Bind an output that [plan] is told to assume, after matching its name with
+    an export of its target, under the executable flag given with the
+    assumption: that flag, not the promised one, keys the artifact in the
+    actions that consume it. Nothing else binds this way. The index refuses an
+    entry whose flag differs from the specification, the executor an output
+    whose mode does, and both results are bound with {!bind}. The requirements
+    are those of the specification: no record holds any. *)
 val bind_recorded : spec -> executable:bool -> Cas_ref.blob -> t
 
 (** The specification given to {!bind}; after {!bind_recorded}, the same with
