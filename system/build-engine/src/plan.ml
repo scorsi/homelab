@@ -54,8 +54,9 @@ let stage node inputs mounts prior recipe =
                 bad "%s: unknown earlier output %s/%s" action.id producer name) action.consumed;
       let specs = List.fold_left (fun specs ((spec : Artifact.spec), _) ->
           if Map.mem spec.name specs then bad "%s: duplicate output %s" action.id spec.name;
-          (* The graph checked the lists of the promises, and no other list: an output that states
-             requirements is one of them. *)
+          (* The graph checked the lists of the promises, and no other list. An output that states
+             requirements has the specification of one; whether its slot is exported is known at
+             Finish only. *)
           if spec.requirements <> [] && not (List.mem spec node.exports) then
             bad "%s: output %s states requirements that the target does not promise" action.id spec.name;
           Map.add spec.name spec specs) Map.empty action.operation.outputs in
@@ -81,6 +82,15 @@ let stage node inputs mounts prior recipe =
             | Rule.Source path ->
                 if not (Map.mem path inputs) then bad "unknown exported source %s" path)
           node.exports exports;
+        (* The exported slots are known here, and here only: an output of any stage that states
+           requirements is one of them. *)
+        let exported = List.filter_map (function
+            | Rule.Output slot -> Some slot
+            | Rule.Source _ -> None) exports in
+        Map.iter (fun id specs ->
+            Map.iter (fun name (spec : Artifact.spec) ->
+                if spec.requirements <> [] && not (List.mem (id, name) exported) then
+                  bad "%s: internal output %s states requirements" id name) specs) prior;
         List.rev rev, prior, Finished exports
   in
   validate [] prior recipe
