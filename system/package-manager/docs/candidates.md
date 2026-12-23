@@ -163,10 +163,15 @@ bytewise order of labels; `L` is the label of the package.
    the backend promised.
 4. **Commands.** For each command name, in bytewise order: exactly one file of the package is
    executable and has that leaf. Its path is the command's path.
-5. **Bounds.** No directory of the package tree, its root included, holds more than 1,048,576
-   entries, files and directories together: the most that a tree of the store holds. The
-   payload of the [package node](formats.md#package-node) is at most 65,536 bytes. The
-   directories are looked at first.
+5. **Bounds.** In this order:
+   1. **A directory.** No directory of the package tree, its root included, holds more than
+      1,048,576 entries, files and directories together: the most that a tree of the store holds.
+   2. **The tree.** The package tree has at most 1,048,576
+      [entries](formats.md#the-entries-of-a-package-tree): the files of the layout and the
+      directories that hold them, each path once, the root not counted. The count stops at the
+      first entry beyond the bound.
+   3. **The payload.** The payload of the [package node](formats.md#package-node) is at most
+      65,536 bytes.
 
 | Check | Text |
 |---|---|
@@ -179,12 +184,19 @@ bytewise order of labels; `L` is the label of the package.
 | 3 | `L: artifact PATH requires beside "NAME": the package places no output NAME of T at SIBLING` |
 | 4, none | `L: command NAME is no executable file of the package tree` |
 | 4, several | `L: command NAME is ambiguous: PATH and PATH`, the first two in bytewise order |
-| 5, a directory | `L: directory PATH holds N entries, more than 1048576`; `PATH` is `.` when the root is such a directory, and otherwise the bytewise first such directory |
-| 5, the payload | `L: package node payload of N bytes exceeds 65536 bytes` |
+| 5.1 | `L: directory PATH holds N entries, more than 1048576`; `PATH` is `.` when the root is such a directory, and otherwise the bytewise first such directory |
+| 5.2 | `L: the tree holds more than 1048576 entries` |
+| 5.3 | `L: package node payload of N bytes exceeds 65536 bytes` |
 
 The refusal of check 3 names the requirement (`beside "NAME"`), the package (`L`) and the
 artifact (`PATH`, an output of `T`). Removing the requirement from the backend makes the same
 declaration valid with no edit of the package file; a declaration never restates one.
+
+A directory with too many entries makes a tree with too many: 5.1 comes first because it names the
+directory, and 5.2 refuses the trees whose entries are spread over several. Both come before
+anything is written. They look at a layout that is complete: it has one path for each artifact
+that a placement selects, each stated by a report, so nothing in it is multiplied by sharing as in
+a [tree of the store](formats.md#the-entries-of-a-package-tree).
 
 `Capability` requirements are checked by nothing: no host states what it provides, and the
 package that will provide a shell is not declared yet. They are [recorded](#writing) in the

@@ -80,7 +80,8 @@ requirement := 1:u8 | name:str                      (beside)
   - every directory but the root holds at least one entry, and the root holds none exactly when
     the package has no file;
   - every name is an [entry name](package-files.md#names), and the path of every entry a tree
-    path.
+    path;
+  - it has at most 1,048,576 entries, counted as [its bound](#the-entries-of-a-package-tree) says.
 - **Commands.** Each is the tree path of an executable file of the tree. No two have the same
   leaf. In a built package, each leaf is a command name of a built package: it starts with
   `hlab-`.
@@ -110,6 +111,7 @@ makes it:
 | Statement | Checked by |
 |---|---|
 | the tree is a package tree: no symbolic link, no empty directory below the root, names and paths that are entry names and tree paths | [installation](installation.md#trees), which reads the tree in the store before it writes anything. `candidate` writes no other tree ([writing](candidates.md#writing)). |
+| the tree has at most 1,048,576 entries | installation, in the same step, as it walks the tree. `candidate`: [check 5](candidates.md#checks). |
 | a command is an executable file of the tree | installation, in the same step. `candidate`: [check 4](candidates.md#checks), on the layout that it then writes. |
 | the path of an artifact is a file of the tree | installation, in the same step. `candidate` lists only files that it places. |
 | a beside requirement names a file of the directory of its artifact | installation, in the same step. `candidate`: [check 3](candidates.md#checks). |
@@ -125,14 +127,48 @@ refuses it against its tree, as it refuses every other disagreement.
 
 - A payload is at most 65,536 bytes. This bounds together the name, the platform, the labels of
   the required packages, the paths of the commands, and the artifacts that state requirements
-  with those requirements. It does not bound the files of a package.
+  with those requirements. It does not bound the files of a package, which it does not list.
 - A label takes at least 7 bytes of a payload, so the references of a package node,
   `1 + count(requires)`, stay far below the 65,536 that a node of the store may hold.
-- The files of a package are bounded by what a tree of the store and a tree path are: a
-  directory holds at most 1,048,576 entries, a name has at most 255 bytes and a tree path at
-  most 4,095 bytes, so a file lies at most 2,048 levels deep. **The package format adds no bound
-  on the number of files of a package**, nor on their sizes: what limits them is the memory and
-  the disk of who prepares or installs the package.
+- What a tree of the store and a tree path are bounds each directory and each path: a directory
+  holds at most 1,048,576 entries, a name has at most 255 bytes and a tree path at most 4,095
+  bytes, so a file lies at most 2,048 levels deep.
+- A package tree has at most [1,048,576 entries](#the-entries-of-a-package-tree) in all.
+- The sizes of the files are bounded by no format.
+
+#### The entries of a package tree
+
+**A package tree has at most 1,048,576 entries (2^20).** The entries are its files and its
+directories, each counted at every path where it appears:
+
+- a file counts once for each path that leads to it, and so does a directory, which counts itself
+  and then all that it holds;
+- a tree object that several entries reference counts, with all that it holds, at each of them: a
+  directory of 64 files referenced from 100 places counts 6,500 entries;
+- the root directory of the package is no entry: the empty tree has 0 entries, and a tree with
+  the one file `bin/hlab-one` has 2.
+
+A tree with exactly 1,048,576 entries is accepted and one more is refused. `candidate` and
+`install` count alike, so what one writes the other does not refuse for its count.
+
+**Why it exists.** It guards against a defect, and is no limit for real packages: the package of
+`hlab-build` has five files, and one with a hundred thousand would still be ten times below. The
+objects of a store share what they hold, so that a few of them can describe more paths than any
+machine can list: 30 trees, each with two entries that reference the next, describe over a
+billion. The payload cannot reveal it, since it lists no file. A node like this comes from a
+defect in what wrote it, and without a bound whoever walks its tree would exhaust the memory
+before it could refuse anything.
+
+- **The number** is that of the store for the entries of one directory
+  ([canonical format](../../../foundation/content-addressed-store/docs/canonical.md)), on
+  purpose: the project has one figure for "too many entries". It is part of the format, as the
+  bound of the payload is: it is not configured, and changing it changes what a valid package
+  is.
+- **It is per package, not per candidate.** The multiplication happens inside one tree, where a
+  path costs no object. A candidate cannot repeat a package: each label has one node, and each
+  package its own node. The labels that a candidate names, and those that a package requires,
+  are bounded by their payloads. A candidate that composes a whole system may legitimately have
+  more entries in total than one package may.
 
 ### Decoding a package payload
 

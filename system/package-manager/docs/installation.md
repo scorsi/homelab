@@ -145,18 +145,27 @@ the root.
 The entries of a tree are taken in their stored order, the bytewise order of their names. For
 each entry in turn:
 
-1. **Its path** is its name at the root, and elsewhere the path of its directory, `/` and its
+1. **It is counted**, at each path where the walk meets it, whether or not the walk met the same
+   object elsewhere; the root of the package is no entry. The 1,048,577th entry of a package tree
+   is refused: a package tree has [at most 1,048,576](formats.md#the-entries-of-a-package-tree).
+   Each package has a count of its own.
+2. **Its path** is its name at the root, and elsewhere the path of its directory, `/` and its
    name. It must be a [tree path](package-files.md#names): the name is valid UTF-8 and the path
    has at most 4,095 bytes. The store guarantees the rest of what an entry name is.
-2. **A symbolic link** is refused.
-3. **A file**, executable or not, is a file of the package: its path, its executable flag and
+3. **A symbolic link** is refused.
+4. **A file**, executable or not, is a file of the package: its path, its executable flag and
    the reference of its blob. The blob is not opened.
-4. **A directory** has its tree read now, before the entries that follow it in its own
+5. **A directory** has its tree read now, before the entries that follow it in its own
    directory. A tree without an entry is refused. Its entries are then walked, each in turn,
    before the walk goes on.
 
 - A path has at most 4,095 bytes, so the walk goes at most 2,048 levels deep, whatever the
   open-file limit of the process: reading a tree keeps nothing open.
+- The walk stops at the entry that passes the bound: that entry is not looked at, whatever it is,
+  and no tree is read any more. A tree that describes more paths than a machine can list is thus
+  refused after at most 1,048,576 entries, before the collisions are looked for and before
+  anything is written. A fault of an earlier entry of the walk is reported instead, since it is
+  met first.
 - The tree of the package itself may have no entry: the package then has no file.
 - A tree that two entries reference is a directory at each of their paths. How many times the
   store is asked for it is not specified.
@@ -167,13 +176,15 @@ Refusals, code `node`, written `error node REF: MESSAGE` with the reference of t
 
 | Case | `MESSAGE` |
 |---|---|
+| an entry beyond the 1,048,576th | `the tree holds more than 1048576 entries` |
 | an entry whose path is not a tree path | `the tree holds "PATH", which is not a tree path` |
 | a symbolic link | `the tree holds the symbolic link PATH` |
 | a directory that holds nothing | `the tree holds the empty directory PATH` |
 
-In the first message `PATH` is written as [the store writes a path](#store-failures), since its
-bytes may not be text; in the two others it is a tree path, written as it is. For one entry the
-path is looked at first: a symbolic link whose name is not valid UTF-8 gets the first message.
+In the message `the tree holds "PATH", which is not a tree path`, `PATH` is written as [the store
+writes a path](#store-failures), since its bytes may not be text; in the two after it, it is a tree
+path, written as it is. For one entry the count is looked at first, then the path: a symbolic link
+whose name is not valid UTF-8 is refused for its path.
 
 ### The node against its tree
 
