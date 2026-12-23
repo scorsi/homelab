@@ -138,11 +138,14 @@ Refusals. All have the code `index`, but a limit exceeded while a first form is 
 the [limit failure](#diagnostics) of that build file. Those of one build file end the reading;
 the others are checked once every first form is read, in the order of the table, each in index
 order. `WHERE` is the directory of a workspace project relative to the workspace root, and the
-absolute directory of an external one, as the configuration writes it.
+absolute directory of an external one, as the configuration writes it. `BUILD-FILE` is the
+absolute path of a build file, under the directory that an external one resolved to; the other
+paths of an external project are written as the configuration writes its directory. A directory
+named twice has its build file read once.
 
 | Case | Text after `error index ` |
 |---|---|
-| the workspace root is not a directory | `ROOT is not a directory` |
+| the workspace root is not a directory, or does not exist | `ROOT is not a directory` |
 | a directory or a build file cannot be read | `PATH: ` and the system's message |
 | a workspace entry named `build.sexp` that is not a regular file | `PATH: build file is not a regular file` |
 | an external directory inside the workspace that is not one of its project directories | `PATH: external project inside the workspace` |
@@ -562,6 +565,8 @@ failure and an `index` refusal have no location and no chain.
 
 ```
 error evaluation-invalid /w/system/build-cli/package.sexp:5:1: hlab-build: field :commands: command build of a built package does not start with hlab-
+  in package (/w/system/build-cli/package.sexp:5:1)
+  expanding defpackage (/w/system/build-cli/package.sexp:5:1)
   evaluating /w/system/build-cli/package.sexp
 ```
 

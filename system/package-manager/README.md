@@ -53,9 +53,11 @@ A program that contains the library also links `content-addressed-store:archive`
 itself, with the C linker flags that a Rust static archive needs. The library links no target of
 the product `build`: the engine is reached through its command line only.
 
-The library has C stubs of its own, for the two system calls that the OCaml standard library
-does not give: the monotonic clock, for the time limit of an evaluation, and
-`renameat2(RENAME_NOREPLACE)`, for the rename that publishes an installed root.
+The library has C stubs of its own, for what the OCaml standard library does not give: the
+monotonic clock, for the time limit of an evaluation; the opening of a regular file without
+following a link, for build files, package files and modules; `renameat2(RENAME_NOREPLACE)`, for
+the rename that publishes an installed root; and the system's number of the signal that ended a
+process.
 
 ## Modules
 
