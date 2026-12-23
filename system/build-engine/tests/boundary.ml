@@ -439,7 +439,28 @@ let tree_boundary work =
       corrupt (object_path "tree" link_digest);
       let dest = target "corrupt-root" in
       corrupt_error "materialize corrupt root" (link ^ {| at "."|}) (materialize tree dest);
-      absent dest);
+      absent dest;
+
+      let leaf_digest = "4032d48a41254d3a84fcb75bf4d7496dca7bf7fbd605814d1e3fc44cb351184f" in
+      let leaf_ref = "tree,10,b3:" ^ leaf_digest in
+      let leaf = ok 0 (put_tree []) in
+      assert (any_text (Tree leaf) = leaf_ref);
+      let name = String.make 255 '\xff' in
+      let root = List.fold_left (fun child name ->
+          ok 0 (put_tree [name, Store.Directory child])) leaf (List.init 8 (fun _ -> name)) in
+      Unix.unlink (object_path "tree" leaf_digest);
+      let segment = String.concat "" (List.init 255 (fun _ -> "\\xff")) in
+      let path = String.concat "/" (List.init 8 (fun _ -> segment)) in
+      let suffix = "missing " ^ leaf_ref ^ " at \"" ^ path ^ "\"" in
+      assert (String.length suffix > 8192);
+      (match materialize root (target "long-missing-tree") () with
+       | exception Store.Error (code, message) ->
+           ownership_delta true 1 0;
+           assert (code = Store.err_missing);
+           if not (String.ends_with ~suffix message) then
+             failwith (Printf.sprintf "long missing-tree diagnostic (%d bytes) lacks the complete escaped path"
+                         (String.length message))
+       | () -> failwith "expected missing tree at the end of the long path"));
   ownership false;
   report "PASS store ABI 4 round trips, diagnostics and ownership on success and error paths"
 
