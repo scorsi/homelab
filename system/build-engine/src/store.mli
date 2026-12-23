@@ -15,7 +15,8 @@ type store
 
     The binding raises this exception itself, with {!err_invalid}, in two cases: the linked
     library does not have the ABI version of the header, and the store returns bytes that are
-    not a valid digest or reference of the expected kind. *)
+    not a valid digest or reference of the expected kind. It never raises it for its own
+    allocations: when one of them fails, [Out_of_memory] is raised. *)
 exception Error of int * string
 
 (** [HLAB_CAS_ERR_INVALID], 1: a rejected argument or an unsupported creation configuration. *)

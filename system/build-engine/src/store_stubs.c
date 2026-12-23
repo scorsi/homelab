@@ -157,6 +157,8 @@ CAMLprim value be_store_materialize_tree(value handle, value ref, value dest, va
 
 /* The entry array lives in a string block of the OCaml heap, whose first byte is word-aligned. */
 _Static_assert(_Alignof(hlab_cas_tree_entry) <= sizeof(value), "entry alignment exceeds a heap word");
+/* No OCaml array is long enough for the size of its entry array to overflow. */
+_Static_assert(Max_wosize <= SIZE_MAX / sizeof(hlab_cas_tree_entry), "entry array size overflows");
 
 /* Each entry is (name, type, data): data is a reference, or the target of a symlink. The
    binding owns no memory here: the collector reclaims the array on every way out. */
@@ -164,11 +166,6 @@ CAMLprim value be_store_put_tree(value handle, value entries, value failed) {
     CAMLparam3(handle, entries, failed);
     CAMLlocal1(storage);
     mlsize_t count = Wosize_val(entries);
-    if (count > SIZE_MAX / sizeof(hlab_cas_tree_entry)) {
-        /* Far above what a tree may hold: answer as the store does for too many entries. */
-        static const char message[] = "put tree: invalid argument";
-        raise_store_error(HLAB_CAS_ERR_INVALID, message, sizeof message - 1);
-    }
     for (mlsize_t i = 0; i < count; ++i) {
         value entry = Field(entries, i);
         if (Int_val(Field(entry, 1)) != HLAB_CAS_ENTRY_SYMLINK) reference(Field(entry, 2));
