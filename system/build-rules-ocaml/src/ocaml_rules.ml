@@ -105,20 +105,29 @@ let archives target =
   let stem = get target archive in
   [named (stem ^ ".a") native_archive stem false; named (stem ^ ".cmxa") cmxa stem false]
 
-let executable target =
-  let name = match kind target with Binary -> get target output | Test -> "test" | Library -> assert false in
-  named name Executable name true
-
 let relocatable target = kind target = Binary && get target distribution = "relocatable"
 let loader = "ld-linux-x86-64.so.2"
 let libc = "libc.so.6"
 let libm = "libm.so.6"
 let real_name name = name ^ "-real"
+let shell = "/bin/sh"
 
 let distribution_files name =
   let runtime = Artifact.Specific ("ocaml", "distribution-runtime") in
   named (real_name name) (Specific ("ocaml", "distribution-elf")) name false ::
     List.map (fun member -> named member runtime member (member = loader)) [loader; libc; libm]
+
+(* The launcher is the one file of a distribution that is started. Its script runs under [shell]
+   and refuses to start without the four other files beside it. *)
+let launcher_requirements name =
+  List.sort Artifact.compare_requirement
+    (Artifact.Capability {name = Artifact.posix_shell; path = shell} ::
+     List.map (fun (member : Artifact.spec) -> Artifact.Beside member.name) (distribution_files name))
+
+let executable target =
+  let name = match kind target with Binary -> get target output | Test -> "test" | Library -> assert false in
+  let requirements = if relocatable target then launcher_requirements name else [] in
+  {(named name Executable name true) with requirements}
 
 let logs () = List.map (fun name -> named name Log name false) ["stderr"; "stdout"]
 let restorable target = get target test_executable = "restorable"
@@ -351,7 +360,7 @@ let shell_quote text = "'" ^ String.concat "'\\''" (String.split_on_char '\'' te
 let launcher_script name =
   (* glibc splits the search list before expanding $ORIGIN. A literal $dir
      value would not work in directories containing ':' or ';'. *)
-  Printf.sprintf {|#!/bin/sh
+  Printf.sprintf {|#!%s
 set -eu
 case "$0" in /*) path=$0 ;; *) path=./$0 ;; esac
 dir=${path%%/*}
@@ -364,7 +373,7 @@ for file in %s %s %s %s; do
     fi
 done
 exec "$dir/%s" --inhibit-cache --glibc-hwcaps-mask '' --argv0 "$0" --library-path '$ORIGIN' "$dir/"%s "$@"|}
-    (shell_quote loader) (shell_quote libc) (shell_quote libm) (shell_quote (real_name name))
+    shell (shell_quote loader) (shell_quote libc) (shell_quote libm) (shell_quote (real_name name))
     loader (shell_quote (real_name name))
 
 let operation program argv cwd stdout stderr outputs : Action.operation =
@@ -548,4 +557,4 @@ let recipe target ~platform:_ ~libraries ~sources ~dependencies ~exports =
   Rule.Discover (action, spec.name, expand)
 
 let backend : Rule.t =
-  {implementation = "ocaml 1"; schemas; toolchain = Some "ocaml"; select; exports; forward; check; recipe}
+  {implementation = "ocaml 2"; schemas; toolchain = Some "ocaml"; select; exports; forward; check; recipe}
