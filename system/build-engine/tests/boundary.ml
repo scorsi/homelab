@@ -479,6 +479,74 @@ let action_key vectors =
       rows ());
   report "PASS v2 action key known answers"
 
+let capability_syntax () =
+  let check what predicate expected text =
+    if predicate text <> expected then
+      failwith (Printf.sprintf "%s %S: expected acceptance = %b" what text expected) in
+  let name = check "capability name" Artifact.capability_name in
+  List.iter (name true) ["a"; "z"; "posix-shell"; "z0-9-"; String.make 64 'a'];
+  List.iter (name false)
+    [""; String.make 65 'a'; "0a"; "-a"; "A"; "aA"; "a_b"; "a.b"; "a/b"; "a b"; "aé"; "a\000"];
+  let path = check "capability path" Artifact.capability_path in
+  List.iter (path true) ["/a"; "/bin/sh"; "/répertoire/時計"; "/.hidden/..name"; "/with spaces"];
+  List.iter (path false)
+    [""; "bin/sh"; "/"; "//bin/sh"; "/bin//sh"; "/bin/sh/"; "/."; "/.."; "/bin/./sh";
+     "/bin/../sh"; "/bin/sh/."; "/bin/sh/.."; "/bin/\000sh"; "/bin/\xff"; "/bin/\xc0\xaf"];
+  assert (Artifact.posix_shell = "posix-shell");
+  report "PASS runtime capability names, paths and POSIX shell token"
+
+let requirement_order () =
+  let open Artifact in
+  let ascending =
+    [Beside "Z"; Beside "a"; Beside "a-"; Beside "é";
+     Capability {name = "a"; path = "/Z"}; Capability {name = "a"; path = "/a"};
+     Capability {name = "a"; path = "/é"}; Capability {name = "a-"; path = "/a"};
+     Capability {name = "z"; path = "/a"}] in
+  List.iteri (fun i left ->
+      List.iteri (fun j right ->
+          let compared = compare_requirement left right in
+          assert (Int.compare compared 0 = Int.compare i j))
+        ascending)
+    ascending;
+  assert (compare_requirement (Beside "same") (Beside (String.concat "" ["sa"; "me"])) = 0);
+  assert (compare_requirement
+            (Capability {name = "same"; path = "/same"})
+            (Capability {name = "same"; path = String.concat "" ["/sa"; "me"]}) = 0);
+  report "PASS requirement comparison orders forms, bytewise names and paths and identifies equality"
+
+let requirement_checks () =
+  let open Artifact in
+  let a = Beside "a" and z = Beside "z" in
+  let quoted = Beside "a\"\\\n" in
+  let shell = Capability {name = "posix-shell"; path = "/bin/sh"} in
+  let other_shell = Capability {name = "posix-shell"; path = "/usr/bin/sh"} in
+  let unknown = Capability {name = "future-1"; path = "/somewhere"} in
+  let bad_name = Capability {name = "bad\"\\\n"; path = "relative"} in
+  let bad_path = Capability {name = "posix-shell"; path = "/bad\"\\\000"} in
+  let check requirements =
+    check_requirements ~outputs:["a"; "a\"\\\n"; "self"; "z"]
+      {name = "self"; kind = Log; role = "self"; abi = None; executable = false; requirements} in
+  List.iter (fun requirements -> assert (check requirements = Ok ()))
+    [[]; [a]; [shell]; [a; quoted; z; unknown; shell; other_shell]];
+  List.iter (fun (case, requirements, expected) ->
+      match check requirements with
+      | Error actual when actual = expected -> ()
+      | Error actual -> failwith (Printf.sprintf "%s: expected %S, got %S" case expected actual)
+      | Ok () -> failwith (case ^ ": invalid requirements accepted"))
+    ["artifact itself", [Beside "self"], {|beside "self" is the artifact itself|};
+     "missing export", [Beside "missing\"\n"], {|beside "missing\"\n" is not an export of the target|};
+     "invalid name before path", [bad_name], {|invalid capability name "bad\"\\\n"|};
+     "invalid path", [bad_path], {|invalid path "/bad\"\\\000" of capability posix-shell|};
+     "repeated sibling", [quoted; quoted], {|beside "a\"\\\n" is repeated|};
+     "repeated capability", [shell; shell], {|capability posix-shell at "/bin/sh" is repeated|};
+     "descending sibling", [z; quoted], {|beside "a\"\\\n" is out of order|};
+     "descending capability path", [other_shell; shell], {|capability posix-shell at "/bin/sh" is out of order|};
+     "first invalid requirement", [bad_path; Beside "self"], {|invalid path "/bad\"\\\000" of capability posix-shell|};
+     "invalid element before repeat or order", [z; a; z; bad_name], {|invalid capability name "bad\"\\\n"|};
+     "first repeated occurrence before descents", [z; a; a; z], {|beside "a" is repeated|};
+     "first descent", [shell; unknown; z; a], {|capability future-1 at "/somewhere" is out of order|}];
+  report "PASS requirement lists accept canonical values and refuse the first fault with its exact reason"
+
 let run_vector work vectors =
   let workspace = work / "workspace" in
   let _, backends = checked (Rule.register [rust]) in
@@ -537,6 +605,21 @@ let closed_action reference =
   invalid (fun () -> make ~steps:[{step with program = Mounted "work/a"}] ());
   invalid (fun () -> make ~steps:[{step with argv = [[Input_path "work/unknown"]]}] ());
   report "PASS v2 sets, ordered argv, scratch root, path collisions and unresolved placeholders"
+
+let requirements_outside_action_key reference =
+  let spec : Artifact.spec =
+    {name = "tool"; kind = Program; role = "tool"; abi = None; executable = true; requirements = []} in
+  let step : Action.step =
+    {program = Launcher; cwd = "work"; stdin = Null; stdout = "stdout"; stderr = "stderr"; argv = []} in
+  let encode requirements =
+    let operation : Action.operation = {steps = [step]; outputs = [{spec with requirements}, Stdout 0]} in
+    Action.make ~toolchain:"test" ~identity:(Store.blake3 "test") ~runner:reference ~platform:"test"
+      ~scratch_root:"/vector" ~environment:[] ~inputs:[] ~consumed:[] operation |> Action.encode in
+  let plain = encode [] in
+  let with_requirement = encode [Capability {name = "posix-shell"; path = "/bin/sh"}] in
+  assert (with_requirement = plain);
+  assert (Action_key.hex (Action.key with_requirement) = Action_key.hex (Action.key plain));
+  report "PASS output requirements leave canonical action bytes and keys unchanged"
 
 let rust_declarations () =
   let target = rust_source and interpret = interpret rust_registry in
@@ -1177,8 +1260,12 @@ let units vectors =
      "a*a*b", "aaaaacb", true; "a*a*b", "aaaaac", false];
   let reference = cas_ref () in
   package_boundary ();
+  capability_syntax ();
+  requirement_order ();
+  requirement_checks ();
   action_key vectors;
   closed_action reference;
+  requirements_outside_action_key reference;
   catalog ();
   c_abi_rule ();
   rust_artifacts reference;
