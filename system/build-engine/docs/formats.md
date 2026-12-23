@@ -12,8 +12,8 @@ rejects unknown tags and versions, wrong order, duplicates, truncation and unuse
   the named field, which therefore has no duplicates.
 - Every structure starts with a header: the four ASCII bytes `HBLD`, `kind:u8`, `version:u8`.
   The current (kind, version) pairs are `(1, 4)` declaration set, `(2, 4)` declaration bundle,
-  `(3, 2)` action, `(4, 1)` index entry, `(5, 3)` toolchain identity payload and `(6, 1)`
-  graph summary.
+  `(3, 2)` action, `(4, 1)` index entry, `(5, 3)` toolchain identity payload, `(6, 1)`
+  graph summary and `(7, 1)` artifact report.
   Earlier declaration sets and bundles are not accepted.
 
 ## Declaration set
@@ -299,6 +299,46 @@ bytes.
 affected when its label is in one summary only, when the bytes of its `target` entry differ, or
 when it has an affected target among its dependencies in either summary. When either version is
 another one, every label of both `projects` lists is affected, and the reason is reported.
+
+## Artifact report
+
+What the requested targets of a workspace export, once they are built:
+[`hlab-build artifacts`](../../build-cli/docs/cli.md#artifacts) writes it, for a program that
+does not contain the engine. The engine never reads one.
+
+```
+header(7, 1) | consumer:str | targets:list<target>                sorted by label
+target      := label:str | producer | artifacts:list<artifact>    artifacts sorted by name
+producer    := 0:u8                                               (no toolchain)
+             | 1:u8 | toolchain:str | platform:str
+artifact    := name:str | kind | role:str | abi | executable:u8 | ref
+             | requirements:list<requirement>
+requirement := 1:u8 | name:str                                    (beside)
+             | 2:u8 | name:str | path:str                         (capability)
+```
+
+- `consumer` is the project on whose behalf the labels were asked, a name.
+- `targets` holds exactly one entry for each requested label `PROJECT:TARGET`, each once. The
+  targets that they link are not listed.
+- `producer` says what built the target's artifacts: the name of the toolchain that its rule
+  backend fixes, and that toolchain's `target` in the [catalog](#toolchain-catalog), which is
+  the platform of the target's actions. It is `0` for a rule without toolchain, whose exports
+  are selected source files.
+- `artifacts` holds every export of the target, in output-name order: neither an internal
+  output nor an artifact that the target forwards from another. A target may export none.
+- `name`, `kind`, `role`, `abi` and `executable` are those of the artifact's
+  [specification](rules.md), with the layouts of `kind` and `abi` in the `output` of an
+  [action](#action). `ref` is the blob reference of the artifact's bytes, which the store
+  holds.
+- `requirements` are the [runtime requirements](rules.md#runtime-requirements) of the
+  specification, in their canonical order: beside requirements by name, then capabilities by
+  name, then by path. A beside `name` is the output name of another artifact of the same
+  target. An artifact without requirement has an empty list.
+
+The report holds no action, key, toolchain identity, source path or build-file text, nothing of
+the workspace's location and no time: one workspace, one configuration and one set of labels
+give the same bytes, whether the actions ran or were hits. It is a file, not an object of the
+store: no closure follows its references.
 
 ## Known-answer vectors
 
