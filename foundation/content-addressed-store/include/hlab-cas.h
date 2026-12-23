@@ -185,7 +185,9 @@ int32_t hlab_cas_put_node(hlab_cas_store *store, const uint8_t *refs, size_t ref
 /* Read a verified node. On success *out_refs receives its references, HLAB_CAS_REF_SIZE bytes
  * each, one after the other in their stored order, and *out_payload receives its payload. Both
  * outputs are required, and each receives a buffer even when its data is empty: the caller
- * releases both. On error neither output is written and no buffer is left to release.
+ * releases both. `out_refs` and `out_payload` that are the same pointer are a rejected argument,
+ * HLAB_CAS_ERR_INVALID: one buffer could not be released. On error neither output is written
+ * and no buffer is left to release.
  *
  * A reference whose kind is not node is HLAB_CAS_ERR_INVALID. An absent node is
  * HLAB_CAS_ERR_MISSING. A node whose stored bytes do not have the size and digest of `ref`, or

@@ -409,6 +409,8 @@ pub unsafe extern "C" fn hlab_cas_read_node(
         let store = store.as_ref().ok_or(Failure::Argument)?;
         output(out_refs)?;
         output(out_payload)?;
+        // One slot cannot hold both buffers: the second would overwrite the first.
+        if ptr::eq(out_refs, out_payload) { return Err(Failure::Argument); }
         let r = reference(r)?;
         if r.kind != Kind::Node { return Err(Failure::Argument); }
         let Object::Node { refs, payload } = store.structured(r)? else { return Err(Error::Corrupt(r).into()); };

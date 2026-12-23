@@ -213,7 +213,9 @@ is not checked again.
 
 `hlab_cas_read_node` returns a node only after its stored bytes match the size and digest of the
 reference and decode as a canonical node. It returns two byte buffers, the references (42 bytes
-each, in stored order) and the payload, and the caller releases both, even when one is empty. It
+each, in stored order) and the payload, and the caller releases both, even when one is empty. The
+two outputs must be distinct pointers: the same pointer for both is `HLAB_CAS_ERR_INVALID`, since
+one buffer would overwrite the other and could not be released. It
 reads no referenced object: use the closure to learn whether they are there.
 
 ### Closure
