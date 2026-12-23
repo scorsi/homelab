@@ -28,6 +28,10 @@ let run_configured args get =
         ~declarations:(Map.find_opt "declarations" args.options) ~labels:args.labels ~faults:args.faults
         ~store:(get "store") ~index:(get "index") ~scratch:(get "scratch") ~trace:(get "trace") ~out:(get "out")
         registry backends cfg (root "workspace")
+  | Artifacts ->
+      Build_command.artifacts ~consumer:(get "consumer") ~labels:args.labels
+        ~store:(get "store") ~index:(get "index") ~scratch:(get "scratch") ~trace:(get "trace") ~emit:(get "emit")
+        registry backends cfg (root "workspace")
   | Evaluate ->
       let dir = root "workspace" and emit = get "emit" in
       Build_paths.must_be_new emit;
@@ -103,7 +107,7 @@ let run args =
       compare_summaries ~product:(Map.find_opt "product" args.options)
         (get "base-summary") (get "head-summary");
       0
-  | Build | Evaluate | Summarize | Plan | Affected | Describe -> run_configured args get
+  | Build | Artifacts | Evaluate | Summarize | Plan | Affected | Describe -> run_configured args get
 
 let () =
   let status =
