@@ -52,15 +52,16 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
   asks for a candidate names the packages, the platform and the capabilities that platform
   provides, each a name and an absolute path; none is implied. What composes a host or an image
   owns those statements. An artifact that no toolchain of the platform produced is refused.
-- **One resolution**: `hlab-package` links the build engine and registers the same rule backends as
-  `hlab-build`; a test compares the declaration bundles both evaluate. The engine resolves the
-  referenced labels as dependencies of the package file's project (exports, visibility, layers)
-  and builds what is missing through its normal path. The package manager receives resolved
-  artifacts with their references; it resolves no label and reads no source.
+- **One resolution**: `hlab-package` contains no build engine and no rule backend. It runs
+  `hlab-build`, named explicitly, as a process: the engine resolves the referenced labels as
+  dependencies of the package file's project (exports, visibility, layers), builds what is
+  missing through its normal path and reports each resolved artifact with its reference and its
+  requirements. The package manager resolves no label and reads no source. The `hlab-package`
+  package requires the `hlab-build` package.
 - **Requirements**: a rule backend states, with each artifact it promises, what that artifact needs
   to run: outputs of its own target beside it, or a capability at an absolute path. A package
   declares no requirement. Requirements belong to resolved artifact specifications and
-  change no action key. Toolchains and test tools are never requirements.
+  change no action key. Test tools are never requirements.
 - **Candidates**: `hlab-package` prepares the named packages and those they require, at an
   explicit source revision, into a candidate: a manifest pinned to exact objects, which creates no
   generation. Every requirement of every packaged artifact is resolved first, by the package's own
@@ -92,6 +93,8 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
   graph, and every engine would have to know the package rules to read a build file.
 - A separate project for the package vocabulary: a namespace lives with what it describes.
 - The engine evaluating package files: `hlab-build` and the bootstrap seed would carry packaging.
+- The package manager linking the build engine: one executable would contain another product, and
+  installing would carry every rule backend.
 - Profiles declared in the package vocabulary: what a host receives is not a property of a
   package, and a profile over several projects has no project to live in.
 - Requirements declared by packages: a second source beside the backend that knows the artifact.
@@ -106,8 +109,9 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
 
 ## Consequences
 
-- `hlab-package` contains the build engine and every rule backend: the `build` product exports
-  their libraries to it. The bootstrap seed and `hlab-build` do not change.
+- `hlab-build` gains a report of resolved artifacts and the check of labels asked on behalf of a
+  project; it reads no package file, and the bootstrap seed does not change.
+- Installing needs `hlab-package` alone; preparing a candidate needs `hlab-build` beside it.
 - Packages are not seen by `affected` or by graph summaries: a candidate is compared by its
   reference.
 - A capability is a statement of whoever asks for the candidate: nothing checks that a host
@@ -116,6 +120,7 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
 
 ## Open questions
 
+- Toolchains as packages that `hlab-build` requires: with the first third-party recipes.
 - Capabilities provided by packages, and software that needs a stable installed path: with the
   first third-party recipes.
 - Which product declares what a host or an image receives, and how a platform chooses among several
