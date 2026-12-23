@@ -506,6 +506,221 @@ fn abi_put_node_leaves_reference_untouched_after_publication_io_failure() {
     }
 }
 
+mod abi_allocations {
+    use super::{Kind, Scratch, Store, fs, object::Object};
+    use crate::c_abi::*;
+    use std::{alloc::{GlobalAlloc, Layout, System}, cell::RefCell, os::unix::ffi::OsStrExt, ptr};
+
+    struct Probe {
+        calls: usize,
+        live_blocks: isize,
+        live_bytes: isize,
+        fail_at: usize,
+        failed: bool,
+        addresses: [usize; 128],
+    }
+
+    thread_local! {
+        // No allocation in the bookkeeping. Other test threads delegate to
+        // System without recording or injecting failures.
+        static PROBE: RefCell<Option<Probe>> = const { RefCell::new(None) };
+    }
+
+    struct Allocator;
+
+    #[global_allocator]
+    static ALLOCATOR: Allocator = Allocator;
+
+    unsafe impl GlobalAlloc for Allocator {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            let fail = PROBE.try_with(|probe| {
+                let mut probe = probe.borrow_mut();
+                let Some(probe) = probe.as_mut() else { return false; };
+                probe.calls += 1;
+                let fail = probe.calls == probe.fail_at;
+                probe.failed |= fail;
+                fail
+            }).unwrap_or(false);
+            if fail { return ptr::null_mut(); }
+
+            let address = unsafe { System.alloc(layout) };
+            if !address.is_null() {
+                let _ = PROBE.try_with(|probe| {
+                    if let Some(probe) = probe.borrow_mut().as_mut() {
+                        probe.live_blocks += 1;
+                        probe.live_bytes += layout.size() as isize;
+                        if let Some(slot) = probe.addresses.get_mut(probe.calls - 1) {
+                            *slot = address.addr();
+                        }
+                    }
+                });
+            }
+            address
+        }
+
+        unsafe fn dealloc(&self, address: *mut u8, layout: Layout) {
+            let _ = PROBE.try_with(|probe| {
+                if let Some(probe) = probe.borrow_mut().as_mut() {
+                    probe.live_blocks -= 1;
+                    probe.live_bytes -= layout.size() as isize;
+                }
+            });
+            unsafe { System.dealloc(address, layout) };
+        }
+    }
+
+    fn measure<T>(label: &str, fail_at: usize, call: impl FnOnce() -> T) -> (T, usize) {
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) { PROBE.with(|probe| { probe.take(); }); }
+        }
+        assert!(PROBE.with(|probe| probe.replace(Some(Probe {
+            calls: 0, live_blocks: 0, live_bytes: 0, fail_at, failed: false, addresses: [0; 128],
+        }))).is_none());
+        let _reset = Reset;
+        let result = call();
+        let observed = PROBE.with(|probe| probe.take().unwrap());
+        assert_eq!(observed.failed, fail_at != 0, "{label}: requested allocation was not reached");
+        assert_eq!((observed.live_blocks, observed.live_bytes), (0, 0), "{label}: live blocks and bytes");
+        (result, observed.calls)
+    }
+
+    fn allocated_at<T>(address: *const T) -> usize {
+        assert!(!address.is_null());
+        let position = PROBE.with(|probe| probe.borrow().as_ref().and_then(|probe|
+            probe.addresses.iter().rposition(|&candidate| candidate == address.addr())));
+        position.expect("store allocation was not recorded") + 1
+    }
+
+    struct Fixture {
+        scratch: Scratch,
+        store: *mut Store,
+        blob: [u8; 42],
+        node: [u8; 42],
+        tree: [u8; 42],
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let scratch = Scratch::new();
+            let root = fs::canonicalize(&scratch.0).unwrap().join("store");
+            Store::create(&root, 1, "b3", "none").unwrap();
+            let instance = Store::open(&root).unwrap();
+            let blob = instance.put_bytes(Kind::Blob, b"\0").unwrap();
+            let node = instance.put_object(&Object::Node {
+                refs: vec![blob], payload: b"payload".to_vec(),
+            }).unwrap().encode();
+            let tree = instance.put_object(&Object::Tree(vec![])).unwrap().encode();
+            let path = root.as_os_str().as_bytes();
+            let mut store = ptr::null_mut();
+            assert_eq!(unsafe { hlab_cas_store_open(path.as_ptr(), path.len(), &mut store, ptr::null_mut()) }, 0);
+            Self { scratch, store, blob: blob.encode(), node, tree }
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) { unsafe { hlab_cas_store_close(self.store) }; }
+    }
+
+    fn check_error(label: &str, call: impl FnOnce(*mut *mut ErrorObject) -> i32) {
+        measure(label, 0, || {
+            let mut error = ptr::null_mut();
+            assert_eq!(call(&mut error), 1, "{label}");
+            allocated_at(error);
+            unsafe { hlab_cas_error_free(error) };
+        });
+    }
+
+    #[test]
+    fn abi_operations_release_buffers_errors_and_temporaries() {
+        let case = Fixture::new();
+        let dest = fs::canonicalize(&case.scratch.0).unwrap().join("materialized");
+        let dest = dest.as_os_str().as_bytes();
+        let mut out = [0; 42];
+        let mut refs = ptr::null_mut();
+        let mut payload = ptr::null_mut();
+
+        measure("put_tree success", 0, || unsafe {
+            assert_eq!(hlab_cas_put_tree(case.store, ptr::null(), 0, &mut out, ptr::null_mut()), 0);
+        });
+        check_error("put_tree error", |error| unsafe {
+            hlab_cas_put_tree(case.store, ptr::null(), 1, &mut out, error)
+        });
+        measure("put_node success", 0, || unsafe {
+            assert_eq!(hlab_cas_put_node(case.store, case.blob.as_ptr(), 1, b"x".as_ptr(), 1,
+                                        &mut out, ptr::null_mut()), 0);
+        });
+        check_error("put_node error", |error| unsafe {
+            hlab_cas_put_node(case.store, ptr::null(), 1, ptr::null(), 0, &mut out, error)
+        });
+        measure("read_node success and releases", 0, || unsafe {
+            assert_eq!(hlab_cas_read_node(case.store, &case.node, &mut refs, &mut payload, ptr::null_mut()), 0);
+            allocated_at(refs);
+            allocated_at(payload);
+            hlab_cas_bytes_free(refs);
+            hlab_cas_bytes_free(payload);
+        });
+        check_error("read_node error", |error| unsafe {
+            hlab_cas_read_node(case.store, &case.blob, &mut refs, &mut payload, error)
+        });
+        measure("closure success and release", 0, || unsafe {
+            assert_eq!(hlab_cas_closure(case.store, &case.blob, &mut refs, ptr::null_mut()), 0);
+            allocated_at(refs);
+            hlab_cas_bytes_free(refs);
+        });
+        check_error("closure error", |error| unsafe {
+            hlab_cas_closure(case.store, ptr::null(), &mut refs, error)
+        });
+        measure("materialize_tree success", 0, || unsafe {
+            assert_eq!(hlab_cas_materialize_tree(case.store, &case.tree, dest.as_ptr(), dest.len(),
+                                                1, ptr::null_mut()), 0);
+        });
+        check_error("materialize_tree error", |error| unsafe {
+            hlab_cas_materialize_tree(case.store, &case.blob, dest.as_ptr(), dest.len(), 1, error)
+        });
+    }
+
+    #[test]
+    fn abi_buffer_allocation_failures_return_memory_and_leave_outputs_untouched() {
+        let case = Fixture::new();
+        // Locate the allocations of the returned handles from an uninterrupted
+        // call rather than depending on the number of temporary allocations.
+        let ((node_refs, node_payload), _) = measure("locate node buffers", 0, || unsafe {
+            let (mut refs, mut payload) = (ptr::null_mut(), ptr::null_mut());
+            assert_eq!(hlab_cas_read_node(case.store, &case.node, &mut refs, &mut payload, ptr::null_mut()), 0);
+            let positions = (allocated_at(refs), allocated_at(payload));
+            hlab_cas_bytes_free(refs);
+            hlab_cas_bytes_free(payload);
+            positions
+        });
+        let (closure_refs, _) = measure("locate closure buffer", 0, || unsafe {
+            let mut refs = ptr::null_mut();
+            assert_eq!(hlab_cas_closure(case.store, &case.blob, &mut refs, ptr::null_mut()), 0);
+            let position = allocated_at(refs);
+            hlab_cas_bytes_free(refs);
+            position
+        });
+        let sentinel = ptr::dangling_mut::<BytesObject>();
+        for (label, fail_at) in [("read_node refs buffer", node_refs), ("read_node payload buffer", node_payload),
+                                 ("closure refs buffer", closure_refs)] {
+            measure(label, fail_at, || unsafe {
+                let (mut refs, mut payload, mut error) = (sentinel, sentinel, ptr::null_mut());
+                let status = if label.starts_with("read_node") {
+                    hlab_cas_read_node(case.store, &case.node, &mut refs, &mut payload, &mut error)
+                } else {
+                    hlab_cas_closure(case.store, &case.blob, &mut refs, &mut error)
+                };
+                assert_eq!(status, 5, "{label}: expected HLAB_CAS_ERR_MEMORY");
+                assert_eq!(refs, sentinel, "{label}: refs output was written");
+                assert_eq!(payload, sentinel, "{label}: payload output was written");
+                assert!(!error.is_null(), "{label}");
+                assert_eq!(hlab_cas_error_code(error), 5, "{label}");
+                hlab_cas_error_free(error);
+            });
+        }
+    }
+}
+
 #[test]
 fn abandoned_temporary_is_reported_but_never_promoted_or_removed() {
     // Returned errors normally run Temp::drop. Plant a complete staged file
