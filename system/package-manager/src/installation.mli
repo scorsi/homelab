@@ -12,9 +12,10 @@ type failure = { code : string; message : string }
 type installed = { packages : (string * Cas_ref.node) list; candidate : Cas_ref.node }
 
 (** [install ~store ~candidate ~root] follows the sequence of the reference: the
-    destination, the nodes, the packages and the collisions, the closure, the staging
-    directories, the root to be and its permissions, then the one rename that replaces
-    nothing.
+    destination, the nodes, the packages, the trees, the collisions, the staging directories,
+    the root to be and its permissions, then the one rename that replaces nothing. Every node
+    and every tree is read through the store before anything is written; no step calls
+    [Store.closure].
 
     [store] and [root] are absolute paths. On success the root exists, complete, and the
     staging directories are removed. On failure the root does not exist: the error is the
@@ -27,11 +28,26 @@ val install :
 
     The steps that write nothing, for tests that check them without a destination. *)
 
-(** A package of the root: the reference of its node, its payload and its tree. *)
-type package = { node : Cas_ref.node; payload : Package_node.package; tree : Cas_ref.tree }
+(** A file of a package tree, as the walk of the tree in the store found it: its tree path,
+    whether its entry is an executable file, and the reference of its blob, which the walk does
+    not open. *)
+type file = { path : string; executable : bool; blob : Cas_ref.blob }
 
-(** [read store candidate] is steps 3 and 4 of the reference: every node is read, decoded and
-    checked, then the packages are checked against one another. The packages are in bytewise
-    order of labels. The error is the first failure, in the order of the reference. *)
+(** A package of the root: the reference of its node, its payload, its tree and the files of
+    that tree, in the order of the walk of the reference ("The walk"): depth first, the entries
+    of each directory in bytewise order of names. This is not the bytewise order of the
+    paths. *)
+type package = {
+  node : Cas_ref.node;
+  payload : Package_node.package;
+  tree : Cas_ref.tree;
+  files : file list;
+}
+
+(** [read store candidate] is steps 3 to 6 of the reference, which write nothing: every node is
+    read, decoded and checked; each label has one node; each package tree is walked with
+    [Store.read_tree] and its node is checked against it, the packages in bytewise order of
+    labels; then the files of the packages are checked for collisions. The packages are in
+    bytewise order of labels. The error is the first failure, in the order of the reference. *)
 val read :
   Store.store -> Cas_ref.node -> (Package_node.candidate * package list, failure) result

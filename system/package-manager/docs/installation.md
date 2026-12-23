@@ -13,22 +13,28 @@ packages and nothing else.
 1. Read the command line. Look at [the destination](#the-destination).
 2. Open the store. It is never created, repaired or written.
 3. Read and check [the nodes](#nodes): the candidate, then every package node that it reaches.
-4. Check the nodes against one another: [packages and collisions](#packages-and-collisions).
-5. Compute [the closure](#the-closure) of the candidate: every tree and node is present and
-   verified.
-6. Materialize each package tree into [the staging directory](#the-staging-directory), every
-   blob verified as it is written, and check each tree against its node.
-7. [Merge](#the-root) the trees into the root to be, remove the work directory, now without
-   any file, and set the permissions of the root to be.
-8. [Publish](#publication) the root with one rename that replaces nothing.
-9. Print the `package` lines and the `installed` line.
+4. Check that each label has one node: [packages](#packages).
+5. Read and check [the trees](#trees): walk each package tree in the store, then check each
+   node against its tree.
+6. Check the trees against one another: [collisions](#collisions).
+7. Materialize each package tree into [the staging directory](#the-staging-directory), every
+   blob verified as it is written.
+8. [Merge](#the-root) the trees into the root to be, remove the work directory, now without
+   any file, compare the root to be with the trees that were read and set its permissions.
+9. [Publish](#publication) the root with one rename that replaces nothing.
+10. Print the `package` lines and the `installed` line.
 
-Steps 1 to 5 write nothing anywhere. Steps 6 and 7 write beside the destination only. **A
-failure of steps 1 to 8 leaves no root**: the first failure ends the command with exit status 1,
-after the staging directories are [removed](#failure). Step 9 comes after the publication: a
+Steps 1 to 6 write nothing anywhere. Steps 7 and 8 write beside the destination only. **A
+failure of steps 1 to 9 leaves no root**: the first failure ends the command with exit status 1,
+after the staging directories are [removed](#failure). Step 10 comes after the publication: a
 failure to write the lines ends the command with exit status 1 too, and leaves the root, which
 is complete ([publication](#publication)). An exit status of 0 says that the root is complete
 and that the lines were written.
+
+**Every node and every tree is read before anything is written.** Steps 3 and 5 read each node
+and each tree that the candidate reaches, and the store verifies each as it is read: once step
+6 has passed, only blobs can still be absent or altered. Nothing before step 7 opens a blob,
+and step 7 verifies each as it writes it.
 
 ## The destination
 
@@ -68,7 +74,7 @@ Refusals, code `install`:
 They are made in the order of the table, before anything is written. A store whose path cannot
 be resolved is not compared: opening it, in step 2, reports it.
 
-The destination is looked at before the store is opened, and again by the rename of step 8,
+The destination is looked at before the store is opened, and again by the rename of step 9,
 which alone decides: a root that appears in between is not replaced.
 
 ## Nodes
@@ -103,35 +109,114 @@ the node at fault:
 | 4, the platform | `package NAME is for platform OTHER, and the candidate for PLATFORM` |
 
 What the decoders refuse is therefore refused before anything is written: a payload that is
-truncated, altered or not canonical, an unknown format version, the origin of a fetched
-package, a command of a built package without the prefix `hlab-`, and an output missing beside
-the artifact that needs it, as the node states its files. A node whose stored bytes are altered
-is not read at all: the store reports it corrupt.
+truncated, altered or not canonical, an unknown format version, the origin of a fetched package
+and a command of a built package without the prefix `hlab-`. A node whose stored bytes are
+altered is not read at all: the store reports it corrupt.
 
-## Packages and collisions
+## Packages
 
-The packages of the root are every package node read. With all of them read, and before
-anything is written:
+The packages of the root are every package node read. With all of them read:
 
 - **One node for one label.** Two package nodes with the same `name` and different references
   are refused.
-- **Collisions.** No path is provided by two packages: neither a file of both, nor a file of
-  one that is a directory of the other. Two packages may share directories. The check reads the
-  `files` of the payloads.
 
-Refusals, code `node`, without a reference before the text:
+Refusal, code `node`, without a reference before the text:
 
 | Case | Text after `error node ` |
 |---|---|
 | two nodes for one label | `package LABEL is both REF and REF`, in bytewise order of the text forms |
+
+## Trees
+
+A package node names paths of its tree and lists no file
+([the payload and the tree](formats.md#the-payload-and-the-tree)): the files of a package are
+read from the store. For each package, in bytewise order of labels, its tree is
+[walked](#the-walk), then its node is [checked against it](#the-node-against-its-tree). The
+first fault ends the command; nothing was written.
+
+### The walk
+
+`Store.read_tree` gives the entries of one tree object, which the store verifies as it reads
+it. The walk starts with the tree of the package, reference 0 of its node, whose entries are at
+the root.
+
+The entries of a tree are taken in their stored order, the bytewise order of their names. For
+each entry in turn:
+
+1. **Its path** is its name at the root, and elsewhere the path of its directory, `/` and its
+   name. It must be a [tree path](package-files.md#names): the name is valid UTF-8 and the path
+   has at most 4,095 bytes. The store guarantees the rest of what an entry name is.
+2. **A symbolic link** is refused.
+3. **A file**, executable or not, is a file of the package: its path, its executable flag and
+   the reference of its blob. The blob is not opened.
+4. **A directory** has its tree read now, before the entries that follow it in its own
+   directory. A tree without an entry is refused. Its entries are then walked, each in turn,
+   before the walk goes on.
+
+- A path has at most 4,095 bytes, so the walk goes at most 2,048 levels deep, whatever the
+  open-file limit of the process: reading a tree keeps nothing open.
+- The tree of the package itself may have no entry: the package then has no file.
+- A tree that two entries reference is a directory at each of their paths. How many times the
+  store is asked for it is not specified.
+- An absent or a corrupt tree is a [store failure](#store-failures), with the path of the entry
+  that references it, `.` for the tree of the package.
+
+Refusals, code `node`, written `error node REF: MESSAGE` with the reference of the package node:
+
+| Case | `MESSAGE` |
+|---|---|
+| an entry whose path is not a tree path | `the tree holds "PATH", which is not a tree path` |
+| a symbolic link | `the tree holds the symbolic link PATH` |
+| a directory that holds nothing | `the tree holds the empty directory PATH` |
+
+In the first message `PATH` is written as [the store writes a path](#store-failures), since its
+bytes may not be text; in the two others it is a tree path, written as it is. For one entry the
+path is looked at first: a symbolic link whose name is not valid UTF-8 gets the first message.
+
+### The node against its tree
+
+Once the tree of a package is walked, the paths that its payload names are looked up among the
+files that the walk found, in this order:
+
+1. Each command, in the order of `commands`: its path is the path of a file, and that file is
+   executable.
+2. Each artifact, in the order of `artifacts`: its path is the path of a file. Then each of its
+   `Beside NAME` requirements, in their order: the path that has the directory of the artifact
+   and the leaf `NAME` is the path of a file, executable or not.
+
+Refusals, code `node`, written `error node REF: MESSAGE` with the reference of the package node:
+
+| Case | `MESSAGE` |
+|---|---|
+| a command that is not the path of a file | `command PATH is not a file of the package` |
+| a command whose file is not executable | `command PATH is not executable` |
+| an artifact that is not the path of a file | `artifact PATH is not a file of the package` |
+| a beside requirement whose sibling is not a file | `PATH requires beside "NAME", and SIBLING is not a file of the package` |
+
+- A path that is a directory of the tree, or that the tree does not hold, is not the path of a
+  file.
+- `PATH`, `SIBLING` and `NAME` are written as they are, `NAME` between double quotes. `SIBLING`
+  is `NAME` when the artifact is at the root.
+- `Capability` requirements are checked by nothing, as when the candidate was
+  [prepared](candidates.md#checks): the node records them.
+- This is where an output missing beside the artifact that needs it is refused, and a command
+  that the tree does not hold as an executable file: before anything is written.
+
+## Collisions
+
+With every tree walked, the files of all the packages are compared. No path is provided by two
+packages: neither a file of both, nor a file of one that is a directory of the other. Two
+packages may share directories. The check reads the files that the walks found, whatever their
+bytes are: a file that two packages provide is refused even when both reference the same blob,
+and so are two packages that reference the same tree, unless it has no entry.
+
+Refusal, code `node`, without a reference before the text:
+
+| Case | Text after `error node ` |
+|---|---|
 | a collision | `packages A and B both provide PATH`, for the bytewise first such file path, `A` before `B` in bytewise order |
 
-## The closure
-
-`Store.closure` of the candidate's reference reads and verifies every tree and every node that
-the candidate reaches, and lists the blobs without opening them. An absent or a corrupt tree is
-a [store failure](#store-failures). When it succeeds, only blobs can still be missing or
-altered: the store does not open them here, and step 6 verifies each as it is written.
+When more than two packages provide the path, the bytewise first two are named.
 
 ## The staging directory
 
@@ -145,45 +230,46 @@ Two directories are created in `PARENT`, with mode `0700`, under names that do n
 `XXXXXX` is six characters that the command chooses so that the name is new.
 
 **A directory is read to its end or the command fails.** Every directory that the command reads,
-to check a tree, to merge it, to set permissions or to remove a staging directory, is read until
-the system says that nothing is left. An error of the system in between is a failure,
-`error install PATH: ` and the system's message, `PATH` being the directory: it is never taken for
-the end of the directory.
+to merge a tree, to compare the root to be, to set permissions or to remove a staging directory,
+is read until the system says that nothing is left. An error of the system in between is a
+failure, `error install PATH: ` and the system's message, `PATH` being the directory: it is never
+taken for the end of the directory.
 
 Each package tree is materialized into its directory of the work directory, in bytewise order
 of labels, with `Store.materialize_tree … ~writable:true`. The store reads and verifies every
-tree before it creates its directory, and every blob as it writes its file. An absent or a
-corrupt object is a [store failure](#store-failures), with the path that needs it.
+tree again before it creates its directory, and every blob as it writes its file. An absent or
+a corrupt object is a [store failure](#store-failures), with the path that needs it: a blob,
+since every tree was read in step 5, unless the store changed since.
 
-Each materialized tree is then checked against the `files` of its package node, since a decoder
-sees no tree ([package node](formats.md#package-node)). The tree is walked without following a
-link, in bytewise order of names, depth first. Refusals, code `node`, written
-`error node REF: MESSAGE` with the reference of the package node:
-
-| Case | `MESSAGE` |
-|---|---|
-| an entry that is neither a regular file nor a directory | `the tree holds PATH, which is neither a file nor a directory` |
-| a regular file that `files` does not list | `the tree holds PATH, which the node does not list` |
-| a regular file whose owner execute bit differs from its `executable` | `the tree and the node disagree on the executable flag of PATH` |
-| a directory that holds nothing | `the tree holds the empty directory PATH` |
-| once the walk ends, a file of `files` that it did not meet, the first in order | `the tree does not hold PATH` |
-
-`PATH` is the tree path, as written in the payload when it is listed there.
+No materialized tree is compared with its node. A node states nothing of a file but paths, and
+those were checked in step 5 against the tree objects that the store now writes, each verified
+again by its size and its digest: the same reference cannot give another tree. What is written
+is compared once, as a whole, with what was read: [the root](#the-root) to be.
 
 ## The root
 
 The trees are merged into the root to be, in bytewise order of labels: each entry of a package's
 directory is moved to the same path of the root to be, a directory that exists there already
-being merged entry by entry. The collisions were refused in step 4 and each tree was checked
-against its node, so no file meets another; one that does is the `install` error
-`PATH: already provided`, which a correct store never produces.
+being merged entry by entry. The collisions were refused in step 6, so no file meets another;
+one that does is the `install` error `PATH: already provided`, which a correct store never
+produces.
 
-The work directory is then removed. The root to be is walked once, as each package tree was in
-step 6: it holds exactly the `files` of all the packages, each with its executable flag, in
-directories that hold something. A difference, which only another process can make, is the
-`install` error `the root to be differs from its packages: MESSAGE`, with the `MESSAGE` of the
-[table of the walk](#the-staging-directory). The same walk sets the permissions, whatever the
-umask, the deepest entries first and the root to be last:
+The work directory is then removed. The root to be is walked once, without following a link, in
+bytewise order of names, depth first: it holds exactly the files that the walks of step 5 found
+for all the packages, each with the executable flag of its entry, in directories that hold
+something. A difference, which only another process can make, is the `install` error
+`the root to be differs from its packages: MESSAGE`:
+
+| Case | `MESSAGE` |
+|---|---|
+| an entry that is neither a regular file nor a directory | `PATH is neither a file nor a directory` |
+| a regular file that is a file of no package | `no package provides PATH` |
+| a regular file whose owner execute bit differs from the executable flag of its entry | `the executable flag of PATH is not that of its package` |
+| a directory that holds nothing | `the directory PATH is empty` |
+| once the walk ends, a file of a package that it did not meet, the bytewise first | `PATH is absent` |
+
+`PATH` is the path below the root to be, written as it is. The same walk sets the permissions,
+whatever the umask, the deepest entries first and the root to be last:
 
 | Entry | Permission bits |
 |---|---|
@@ -211,7 +297,7 @@ other way to publish and no fallback: a filesystem that does not support the fla
 | any other failure of the rename | `ROOT: ` and the system's message |
 
 Nothing of the installation is left to do once the root is published: the work directory is removed
-before, in step 7, so that a removal that fails is a failure without a root, as every other. Only
+before, in step 8, so that a removal that fails is a failure without a root, as every other. Only
 the lines of standard output follow. A failure to write them, on a full device or on a pipe whose
 reader has closed it, is a [`system`](../../package-cli/docs/cli.md#standard-output) error, exit
 status 1, that leaves the complete root in place.
@@ -221,7 +307,7 @@ decided with generations.
 
 ## Failure
 
-Whatever fails, in steps 6 to 8, each staging directory that the command created and has not
+Whatever fails, in steps 7 to 9, each staging directory that the command created and has not
 removed yet is removed before the command exits, its read-only directories being made writable
 first. The removal of each is attempted whatever happens to the other, and also when the failure
 came between the creation of a directory and its first use.
@@ -237,16 +323,17 @@ came between the creation of a directory and its first use.
   status stays 1. The reason is the system's message, a directory that is no longer at its path
   included (`No such file or directory`), or `it is no longer the directory that was created`.
   Each directory is reported once: when the failure itself is the removal of the work directory
-  in step 7, a second attempt is made, and the same line is not written twice.
+  in step 8, a second attempt is made, and the same line is not written twice.
 
 - A command that is killed leaves its staging directories. Their names start with `.LEAF.` and
   hold `hlab-package`; nothing reads them again, and a later installation neither removes nor
   reuses them.
-- No failure of steps 1 to 8 leaves a root: before step 8 nothing is at `ROOT`, and step 8 is
+- No failure of steps 1 to 9 leaves a root: before step 9 nothing is at `ROOT`, and step 9 is
   one rename.
-- A filesystem failure of steps 6 and 7 that is not a store failure is
+- A filesystem failure of steps 7 and 8 that is not a store failure is
   `error install PATH: ` and the system's message. A tree with more levels than the open-file
-  limit of the process leaves available fails so, or as a store failure.
+  limit of the process leaves available fails so, or as a store failure, in step 7: the walk of
+  step 5 has no such limit.
 
 ## Store failures
 
@@ -255,13 +342,14 @@ corruption. For an absent or a corrupt object, the line names the object and wha
 ends as shown, `missing` being `corrupt` for a corrupt object; what precedes is the store's
 message up to there, written for people.
 
-| Object | The line ends with |
-|---|---|
-| the candidate node | `missing REF as the candidate` |
-| a package node that the candidate references | `missing REF as package LABEL of the candidate` |
-| a package node that a package requires | `missing REF as package LABEL required by package LABEL` |
-| the tree of a package | `missing REF at "." of package LABEL` |
-| a tree or a blob below it | `missing REF at "PATH" of package LABEL` |
+| Object | Found in | The line ends with |
+|---|---|---|
+| the candidate node | step 3 | `missing REF as the candidate` |
+| a package node that the candidate references | step 3 | `missing REF as package LABEL of the candidate` |
+| a package node that a package requires | step 3 | `missing REF as package LABEL required by package LABEL` |
+| the tree of a package | step 5 | `missing REF at "." of package LABEL` |
+| a tree below it | step 5 | `missing REF at "PATH" of package LABEL` |
+| a blob | step 7 | `missing REF at "PATH" of package LABEL` |
 
 - `REF` is the text form of the object's reference, and `PATH` the path, relative to the root
   of the package tree, of the entry that references the object, written as
@@ -269,12 +357,14 @@ message up to there, written for people.
   bytes from `0x20` to `0x7e` as themselves, `"` and `\` after a backslash, any other byte as
   `\xHH`.
 - A node is named with what references it from the nodes that were read (step 3).
-- The store's closure names an absent object and not what references it (step 5). When the
-  object is the tree of a package, the line is the fourth of the table, for the first such
-  package in bytewise order of labels. When it is a tree below one, **the path is not known
-  without writing**: the command goes on to step 6, where the materialization of the package
-  tree that needs it fails with the path, and reports that failure. The root does not exist
-  either way.
-- A blob is found absent or corrupt in step 6 only: nothing before it opens a blob.
-- Any other failure of the store (an instance that cannot be opened, a filesystem failure, two
-  sizes for one digest) is the store's message as it is.
+- A tree is named with the path of the entry that the walk was following (step 5): the store's
+  message for the read of a tree ends with `missing REF`, and the command adds the path and the
+  package. Nothing is written to learn a path.
+- A blob is found absent or corrupt in step 7 only: nothing before it opens a blob. The store's
+  message for the materialization ends with `missing REF at "PATH"`, and the command adds the
+  package. A tree that the store no longer gives in step 7, although step 5 read it, is
+  reported the same way.
+- A reference that gives an object a size that it does not have is a corrupt object for the
+  read that meets it: the store verifies the size with the digest.
+- Any other failure of the store (an instance that cannot be opened, a filesystem failure) is
+  the store's message as it is.
