@@ -3,13 +3,15 @@
     The encoders and the decoders are strict and inverse of each other: a payload that a
     decoder accepts re-encodes to the same bytes, and an encoder refuses every value whose
     bytes its decoder would refuse, with the decoder's message. The messages, and the order in
-    which the faults are found, are those of the format document. Nothing here reads a store. *)
+    which the faults are found, are those of the format document. Nothing here reads a store,
+    and so nothing here sees a tree: what a payload says of its tree is checked by
+    {!Installation}, which reads it. *)
 
 (** {1 Values} *)
 
-(** What an artifact needs where it runs, as its rule backend stated it. [Beside name]: an
-    entry named [name] in the directory that holds the file. [Capability]: the platform
-    provides, at the absolute path [path], what [name] denotes. *)
+(** What an artifact needs where it runs, as its rule backend stated it. [Beside name]: a file
+    named [name] in the directory that holds the file. [Capability]: the platform provides, at
+    the absolute path [path], what [name] denotes. *)
 type requirement = Beside of string | Capability of { name : string; path : string }
 
 (** The canonical order: [Beside] before [Capability]; two [Beside] by name, bytewise; two
@@ -21,26 +23,30 @@ val compare_requirement : requirement -> requirement -> int
     NUL, with no empty, [.] or [..] component. *)
 val capability_path : string -> bool
 
-(** A regular file of a package tree: its tree path, whether its entry is an executable file,
-    and its requirements, strictly ascending under {!compare_requirement}. *)
-type file = { path : string; executable : bool; requirements : requirement list }
+(** A file of a package tree whose artifact states requirements: its tree path and those
+    requirements, at least one, strictly ascending under {!compare_requirement}. A file that
+    states none has no value of this type: the tree alone holds it. *)
+type artifact = { path : string; requirements : requirement list }
 
 (** Where the files of a package come from. This version has one origin. *)
 type origin = Built
 
-(** The payload of a package node.
+(** The payload of a package node. It says nothing that the package tree says: it lists no
+    file and no executable flag.
 
     - [name] is the label [PROJECT:PACKAGE].
     - [requires] are labels, strictly ascending bytewise.
-    - [files] are strictly ascending by path, bytewise.
-    - [commands] are paths of executable files of [files], strictly ascending bytewise. *)
+    - [commands] are tree paths, strictly ascending bytewise; no two have the same leaf. That
+      each is an executable file of the tree is not a property of the payload.
+    - [artifacts] are strictly ascending by path, bytewise. That each path is a file of the
+      tree, and that each [Beside] names a file beside it, is not a property of the payload. *)
 type package = {
   name : string;
   origin : origin;
   platform : string;
   requires : string list;
-  files : file list;
   commands : string list;
+  artifacts : artifact list;
 }
 
 (** The payload of a candidate node. [packages] are labels, strictly ascending bytewise, at
