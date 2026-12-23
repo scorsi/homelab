@@ -1,3 +1,4 @@
+#define _LARGEFILE64_SOURCE
 #undef NDEBUG
 #include <assert.h>
 #include <caml/mlvalues.h>
@@ -16,9 +17,10 @@ static enum cleanup_fault after_work;
 static enum cleanup_fault active_fault;
 
 int __real_rmdir(const char *path);
-int __real_lstat(const char *path, struct stat *info);
+int __real_lstat64(const char *path, struct stat64 *info);
 
-int __wrap_lstat(const char *path, struct stat *info) {
+/* The pinned OCaml Unix library uses the large-file lookup. */
+int __wrap_lstat64(const char *path, struct stat64 *info) {
     const char *leaf = strrchr(path, '/');
     const char prefix[] = ".root.hlab-package-root.";
     leaf = leaf == NULL ? path : leaf + 1;
@@ -39,7 +41,7 @@ int __wrap_lstat(const char *path, struct stat *info) {
             assert(symlink("protected", path) == 0);
         }
     }
-    return __real_lstat(path, info);
+    return __real_lstat64(path, info);
 }
 
 int __wrap_rmdir(const char *path) {

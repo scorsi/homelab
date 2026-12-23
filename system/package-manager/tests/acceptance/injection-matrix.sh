@@ -31,6 +31,8 @@ installations() (
         { cat "$d/normal.err" >&2; die "$label normal run"; }
     perl "$here/read-injection-sites.pl" "$d/normal.trace" '/.root.hlab-package-work.' > "$d/sites" ||
         die "$label injection site discovery"
+    initial_open=$(perl "$here/read-injection-sites.pl" "$d/normal.trace" '/.root.hlab-package-work.' staging-open) ||
+        die "$label first staging open discovery"
     failures=0
     while read -r call n; do
         parent=$d/$call-$n
@@ -44,6 +46,11 @@ installations() (
     done < "$d/sites"
     printf 'Injection counts — %s: %s total, %s getdents64; %s failures\n' "$label" \
         "$(wc -l < "$d/sites")" "$(grep -c '^getdents64 ' "$d/sites" || :)" "$failures"
+    if [ "$(cat "$d/$initial_open.evidence/install.status")" != 1 ] ||
+        [ -n "$(ls -A "$d/$initial_open")" ]; then
+        die "$label first staging open ($initial_open): failure must leave neither root nor staging"
+    fi
+    printf 'PASS %s first staging open failure removed the newly created directory (%s)\n' "$label" "$initial_open"
     test "$failures" -eq 0
 )
 
@@ -77,6 +84,8 @@ EOF
     find "$d/store/objects" -type f -print | sort > "$d/objects.before"
     perl "$here/read-injection-sites.pl" "$d/normal.trace" '/private/hlab-package.' > "$d/sites" ||
         die 'candidate injection site discovery'
+    initial_open=$(perl "$here/read-injection-sites.pl" "$d/normal.trace" '/private/hlab-package.' staging-open) ||
+        die 'candidate first staging open discovery'
     failures=0
     while read -r call n; do
         run=$d/$call-$n
@@ -101,6 +110,11 @@ EOF
     done < "$d/sites"
     printf 'Injection counts — candidate: %s total, %s getdents64; %s failures\n' \
         "$(wc -l < "$d/sites")" "$(grep -c '^getdents64 ' "$d/sites" || :)" "$failures"
+    test "$(cat "$d/$initial_open/status")" = 1 ||
+        die "candidate first staging open ($initial_open) did not fail"
+    test -z "$(find "$d/$initial_open" -mindepth 1 -maxdepth 1 -type d -print)" ||
+        die "candidate first staging open ($initial_open) left the newly created directory"
+    printf 'PASS candidate first staging open failure removed the newly created directory (%s)\n' "$initial_open"
     test "$failures" -eq 0
 )
 
