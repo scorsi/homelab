@@ -49,9 +49,9 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
   commands, each an executable of that tree whose name starts with `hlab-`. It names the packages
   it requires, by value in its file and by label elsewhere: a set of packages is a package.
 - **What a candidate is for**: the package manager declares no profile, host or image. Whoever
-  asks for a candidate names the packages, the platform and the capabilities that platform
-  provides, each a name and an absolute path; none is implied. What composes a host or an image
-  owns those statements. An artifact that no toolchain of the platform produced is refused.
+  asks for a candidate names the packages and the platform; neither is implied. What composes a
+  host or an image owns those statements. An artifact that no toolchain of the platform produced
+  is refused.
 - **One resolution**: `hlab-package` contains no build engine and no rule backend. It runs
   `hlab-build`, named explicitly, as a process: the engine resolves the referenced labels as
   dependencies of the package file's project (exports, visibility, layers), builds what is
@@ -60,28 +60,30 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
   package requires the `hlab-build` package.
 - **Requirements**: a rule backend states, with each artifact it promises, what that artifact needs
   to run: outputs of its own target beside it, or a capability at an absolute path. A package
-  declares no requirement. Requirements belong to resolved artifact specifications and
-  change no action key. Test tools are never requirements.
+  restates none: what an artifact needs from outside its tree is provided by a package that its
+  package requires. Requirements belong to resolved artifact specifications and change no action
+  key. Test tools are never requirements.
 - **Candidates**: `hlab-package` prepares the named packages and those they require, at an
   explicit source revision, into a candidate: a manifest pinned to exact objects, which creates no
-  generation. Every requirement of every packaged artifact is resolved first, by the package's own
-  tree or by a stated capability; an unresolved one refuses the candidate, naming the requirement,
-  the package and the artifact, and nothing is written. A plan whose outputs are not built is not
-  a candidate.
+  generation. An output that an artifact needs beside it and that the package's tree does not place
+  there refuses the candidate, naming the requirement, the package and the artifact, and nothing
+  is written. Nothing stands in for a package that is not declared yet. A plan whose
+  outputs are not built is not a candidate.
 - **Nodes**: packages and candidates are store nodes. A package node references its tree, then the
   packages it requires; its payload carries its name, platform, commands and requirements, each
   with the path of its artifact in the tree. A candidate node references its packages; its payload
-  carries the named packages, the platform, the stated capabilities, the source revision and the
-  resolution of every requirement. Payloads are strict canonical encodings with a magic, a kind
-  and a format version, laid out with known-answer vectors in the package manager's format
-  document; none holds a reference, an id, a workspace path or a time.
+  carries the named packages, the platform and the source revision. Payloads are strict canonical
+  encodings with a magic, a kind and a format version, laid out with
+  known-answer vectors in the package manager's format document; none holds a reference, an id, a
+  workspace path or a time.
 - **Roots**: a package tree names no store location and no path of its own installation. The root
   of a candidate is the union of its package trees; a path that two packages provide is refused
   when the candidate is prepared and when it is installed.
 - **Installation**: `hlab-package` reads a candidate from a store by its reference; installing
   evaluates nothing and builds nothing. Before it writes, it refuses a node that is corrupt, not
-  canonical or of an unknown version, a command without the prefix, a requirement without a
-  resolution and a closure that misses a tree or a node. The store's closure does not open blobs:
+  canonical or of an unknown version, a command without the prefix, an output missing beside the
+  artifact that needs it and a closure that misses a tree or a node. The store's closure does not
+  open blobs:
   installation materializes into a staging directory beside the destination, each blob verified
   as it is written, and publishes the root with one rename that replaces nothing. On any failure
   the root does not exist, and the diagnostic names the object and the path that needs it. The
@@ -97,6 +99,7 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
   installing would carry every rule backend.
 - Profiles declared in the package vocabulary: what a host receives is not a property of a
   package, and a profile over several projects has no project to live in.
+- Capabilities stated when a candidate is asked: code that the first package of a shell replaces.
 - Requirements declared by packages: a second source beside the backend that knows the artifact.
 - Requirements in action keys: a change to what an artifact needs would rebuild identical bytes.
 - Packages that list workspace paths: files would reach a host without passing through the graph.
@@ -114,25 +117,25 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
 - Installing needs `hlab-package` alone; preparing a candidate needs `hlab-build` beside it.
 - Packages are not seen by `affected` or by graph summaries: a candidate is compared by its
   reference.
-- A capability is a statement of whoever asks for the candidate: nothing checks that a host
-  really provides it.
+- Until every package that software needs is declared, a candidate is not shown to be complete:
+  the package node still records what each artifact needs.
 - An installed root is one directory: replacing it atomically belongs to generations.
 
 ## Open questions
 
 - Toolchains as packages that `hlab-build` requires: with the first third-party recipes.
-- Capabilities provided by packages, and software that needs a stable installed path: with the
-  first third-party recipes.
-- Which product declares what a host or an image receives, and how a platform chooses among several
-  toolchains: with the first image.
+- How a package states what it provides to the artifacts of another, and software that needs a
+  stable installed path: with the first third-party recipes.
+- Which product declares what a host or an image receives, and how a platform chooses among
+  several toolchains: with the first image.
 - Roots, pins and collection of candidate closures, and the durability of an installed root across
   a power loss: with generations.
 
 ## Verification
 
-- A candidate asked without a capability that an artifact requires is refused, naming
-  requirement, package and artifact; removing the requirement from the backend needs no
-  declaration edit.
+- A package whose tree separates an artifact from an output it needs beside it is refused, naming
+  requirement, package and artifact; removing a requirement from the backend needs no declaration
+  edit.
 - The closure of a candidate is exactly its nodes, trees and files; importing the installed root
   into a fresh store yields the tree's reference; the installed command runs with the workspace,
   the bootstrap and the building store hidden.
