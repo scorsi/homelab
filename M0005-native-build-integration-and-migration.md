@@ -381,6 +381,33 @@ done. `a52aebf..fa496bd` is 21 commits; `e7c8dad..fa496bd` is 119, each attribut
   (`30a4c26`, `7f6db7f`), and three weak checks, strengthened in `911d552..4c1a2bd`. Fixes
   were not reviewed again.
 
+### After the owner's first reading — requires between vocabularies, at `main` `2e49e7e`
+
+`fa496bd..2e49e7e` is 13 commits, each attributed. Owner's rule, 2026-12-23: a `build.*`
+namespace of a rules project may depend on `build.native` or on a `build.*` namespace of
+`build-engine`, and on nothing else; a namespace of `build-engine` on `build.native` only.
+
+- Code that exists (`2e49e7e`): `build.engine` requires nothing and holds `toolchain-libraries`,
+  `backend-links` and `program-links`; `program-fields` and `backend-library-fields`, recorded
+  under step 5, no longer exist; the build files of `build-cli` and `build-engine` take
+  `archive-link-flags` from `build.rust` themselves. The five modules `build.core`,
+  `build.files`, `build.c`, `build.ocaml` and `build.rust` require `build.native` only.
+  `system/build-engine/tests/host_test.ml` reads the `ns` form of each of the six modules and
+  fails on a require that the rule forbids.
+- Ran by the orchestrator: `evaluate` on the tree of `2e49e7e`, with the restored engine 1 of
+  `fa496bd`, gives the bundle of step 3 byte for byte (SHA-256
+  `9b9c135726615650b93847b2461f8a78e7f6040fe4d1fb53b3dcc371ad528251`).
+- Criterion 1, ran by the test author from the clean worktree at `2e49e7e`, log read by the
+  orchestrator: `bootstrap/tests/handoff-replay.sh WORK` exited 0 with 20 `PASS` lines; engines 1
+  and 2 executed 116 actions each with no hit; the seven edits passed with the lists of step 6
+  (4 and 96 actions for the two conventions).
+- Criterion 6: see Divergences. The fixture `convention-user` of the acceptance group
+  `affected-summary` has a build file that requires `convention.shared`, which requires
+  `convention.options`: editing a field there changes the declarations of `alpha` and `beta`
+  only, both forms of `affected` list `alpha`, `beta` and `dependent`, and the next build
+  executes the three `compile` actions written before the run; a comment changes and executes
+  nothing.
+
 ## Divergences
 
 - **Criteria 2 and 12 against the switch**: the switch deletes `system/build-lang` and replaces
@@ -440,6 +467,13 @@ done. `a52aebf..fa496bd` is 21 commits; `e7c8dad..fa496bd` is 119, each attribut
   execute its `link` action, and no compilation of it. The criterion holds for a Rust convention
   that the archive does not use: it is shown with `build.rust/test-fields`. Recorded by the
   agent; not yet reviewed by the owner.
+
+- **Criterion 6, "a convention reached through two requires"**: under the owner's rule on the
+  requires of `build.*` namespaces, no module of the repository requires another vocabulary
+  module, so the repository has no such convention. The two-require part is shown on a fixture
+  workspace of the acceptance suite; on the repository, the replay shows a convention reached
+  through one require (`build.ocaml/library-fields`). Applied by the agent after the owner's
+  rule; the owner has not reviewed this way of showing the criterion.
 
 
 ## Known limitations
