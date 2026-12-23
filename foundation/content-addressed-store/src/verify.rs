@@ -82,7 +82,7 @@ impl Store {
             if r.kind == Kind::Blob { continue; }
             for child in self.structured(r)?.children() {
                 let size = sizes.entry(child.digest).or_insert(child.size);
-                if *size != child.size { return Err(Error::Invalid("conflicting sizes for an object ID")); }
+                if *size != child.size { return Err(Error::ConflictingSizes(child.digest)); }
                 if seen.insert(child) { refs.push(child); }
             }
         }
