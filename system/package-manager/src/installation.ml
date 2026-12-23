@@ -6,7 +6,14 @@ let ( / ) = Filename.concat
 
 type failure = { code : string; message : string }
 type installed = { packages : (string * Cas_ref.node) list; candidate : Cas_ref.node }
-type package = { node : Cas_ref.node; payload : N.package; tree : Cas_ref.tree }
+type file = { path : string; executable : bool; blob : Cas_ref.blob }
+
+type package = {
+  node : Cas_ref.node;
+  payload : N.package;
+  tree : Cas_ref.tree;
+  files : file list;
+}
 
 exception Failed of failure
 let fail code fmt = Printf.ksprintf (fun message -> raise (Failed {code; message})) fmt
@@ -26,34 +33,39 @@ let state status =
   else if status = Store.err_corrupt then Some "corrupt"
   else None
 
-(* What the store's message ends with when it names an object: [missing REF] or [corrupt REF]. *)
-let named_object status message =
-  match state status, List.rev (String.split_on_char ' ' message) with
-  | Some state, reference :: word :: _ when word = state -> Cas_ref.any_of_text reference
-  | _ -> None
+(* The failure of the store for an object, with what needs it. The line ends with [missing REF] or
+   [corrupt REF], then [needed]. *)
+let object_failure reference ~needed status message =
+  let failure = store_failure status message in
+  match state status with
+  | None -> Failed failure
+  | Some state ->
+      let ending = state ^ " " ^ Cas_ref.any_text reference in
+      let named = if String.ends_with ~suffix:ending message then message
+        else message ^ ": " ^ ending in
+      Failed {failure with message = named ^ needed}
 
 (* The nodes *)
+
+(* A node that was read: its tree is not looked at yet. *)
+type read = { read : Cas_ref.node; stated : N.package; root : Cas_ref.tree }
 
 (* A reference to a package node: the label at its place, and what holds it. *)
 type reference = { target : Cas_ref.node; label : string; needed : string }
 
 let read_node store node ~needed =
   try Store.read_node store node with Store.Error (status, message) ->
-    let failure = store_failure status message in
-    match state status, named_object status message with
-    | None, _ -> raise (Failed failure)
-    | Some _, Some _ -> fail failure.code "%s as %s" message needed
-    | Some state, None -> fail failure.code "%s: %s %s as %s" message state (node_text node) needed
+    raise (object_failure (Cas_ref.Node node) ~needed:(" as " ^ needed) status message)
 
 let decoded node = function
   | Ok value -> value
   | Error message -> refuse_node node "%s" message
 
-let check_name reference (package : package) =
-  if package.payload.name <> reference.label then
-    refuse_node reference.target "package %s is referenced as %s" package.payload.name reference.label
+let check_name reference node =
+  if node.stated.name <> reference.label then
+    refuse_node reference.target "package %s is referenced as %s" node.stated.name reference.label
 
-let read_packages store node =
+let read_nodes store node =
   let refs, payload = read_node store node ~needed:"the candidate" in
   let candidate = decoded node (N.decode_candidate payload) in
   let named = decoded node (N.candidate_references candidate refs) in
@@ -65,47 +77,110 @@ let read_packages store node =
   let read_package reference =
     let node = reference.target in
     let refs, payload = read_node store node ~needed:reference.needed in
-    let payload = decoded node (N.decode_package payload) in
-    let tree, required = decoded node (N.package_references payload refs) in
-    let package = {node; payload; tree} in
-    check_name reference package;
-    if payload.platform <> candidate.platform then
+    let stated = decoded node (N.decode_package payload) in
+    let root, required = decoded node (N.package_references stated refs) in
+    let read = {read = node; stated; root} in
+    check_name reference read;
+    if stated.platform <> candidate.platform then
       refuse_node node "package %s is for platform %s, and the candidate for %s"
-        payload.name payload.platform candidate.platform;
-    expect payload.requires required ("required by package " ^ payload.name);
-    package in
+        stated.name stated.platform candidate.platform;
+    expect stated.requires required ("required by package " ^ stated.name);
+    read in
   expect candidate.packages named "of the candidate";
   while not (Queue.is_empty queue) do
     let reference = Queue.pop queue in
     let key = node_text reference.target in
     match Hashtbl.find_opt read key with
-    | Some package -> check_name reference package
+    | Some node -> check_name reference node
     | None -> Hashtbl.add read key (read_package reference)
   done;
   (* Two nodes of one label follow each other in the order of their text forms. *)
-  let order (a_text, (a : package)) (b_text, (b : package)) =
-    match String.compare a.payload.name b.payload.name with
+  let order (a_text, a) (b_text, b) =
+    match String.compare a.stated.name b.stated.name with
     | 0 -> String.compare a_text b_text
     | order -> order in
   candidate, List.map snd (List.sort order (List.of_seq (Hashtbl.to_seq read)))
 
-let check_packages packages =
-  let rec one_node = function
-    | (a : package) :: (b :: _ as rest) ->
-        if a.payload.name = b.payload.name then
-          fail "node" "package %s is both %s and %s" a.payload.name (node_text a.node) (node_text b.node);
-        one_node rest
-    | [_] | [] -> () in
-  one_node packages;
-  let paths package =
-    package.payload.name, List.map (fun (file : N.file) -> file.path) package.payload.files in
+let rec check_one_node = function
+  | a :: (b :: _ as rest) ->
+      if a.stated.name = b.stated.name then
+        fail "node" "package %s is both %s and %s" a.stated.name (node_text a.read) (node_text b.read);
+      check_one_node rest
+  | [_] | [] -> ()
+
+(* The trees *)
+
+(* A path as the store writes it: its bytes may not be text. *)
+let quoted path =
+  let text = Buffer.create (String.length path + 2) in
+  Buffer.add_char text '"';
+  String.iter (function
+      | '"' | '\\' as c -> Buffer.add_char text '\\'; Buffer.add_char text c
+      | ' ' .. '~' as c -> Buffer.add_char text c
+      | c -> Printf.bprintf text "\\x%02x" (Char.code c)) path;
+  Buffer.add_char text '"';
+  Buffer.contents text
+
+(* The files of a package tree, in the order of the walk. The depth is bounded by the length of a
+   path, which is looked at before the tree of a directory is read. *)
+let walk store node =
+  let refuse fmt = refuse_node node.read fmt in
+  let read tree path =
+    try Store.read_tree store tree with Store.Error (status, message) ->
+      let needed = Printf.sprintf " at %s of package %s" (quoted path) node.stated.name in
+      raise (object_failure (Cas_ref.Tree tree) ~needed status message) in
+  let rec add prefix files (name, entry) =
+    let path = prefix ^ name in
+    if not (D.tree_path path) then refuse "the tree holds %s, which is not a tree path" (quoted path);
+    match entry with
+    | Store.Symlink _ -> refuse "the tree holds the symbolic link %s" path
+    | Store.File blob -> {path; executable = false; blob} :: files
+    | Store.Executable blob -> {path; executable = true; blob} :: files
+    | Store.Directory tree ->
+        let entries = read tree path in
+        if entries = [] then refuse "the tree holds the empty directory %s" path;
+        List.fold_left (add (path ^ "/")) files entries in
+  List.rev (List.fold_left (add "") [] (read node.root "."))
+
+let by_path files =
+  List.fold_left (fun known file -> Map.add file.path file known) Map.empty files
+
+(* The paths that the payload names are those of files of the tree. *)
+let check_against_tree node files =
+  let refuse fmt = refuse_node node.read fmt in
+  let files = by_path files in
+  List.iter (fun path ->
+      match Map.find_opt path files with
+      | None -> refuse "command %s is not a file of the package" path
+      | Some {executable = false; _} -> refuse "command %s is not executable" path
+      | Some {executable = true; _} -> ()) node.stated.commands;
+  List.iter (fun ({path; requirements} : N.artifact) ->
+      if not (Map.mem path files) then refuse "artifact %s is not a file of the package" path;
+      List.iter (function
+          | N.Capability _ -> ()
+          | N.Beside name ->
+              let sibling = D.sibling path name in
+              if not (Map.mem sibling files) then
+                refuse "%s requires beside \"%s\", and %s is not a file of the package"
+                  path name sibling) requirements) node.stated.artifacts
+
+let read_tree store node =
+  let files = walk store node in
+  check_against_tree node files;
+  {node = node.read; payload = node.stated; tree = node.root; files}
+
+let check_collisions packages =
+  let paths package = package.payload.name, List.map (fun file -> file.path) package.files in
   match Tree_layout.collision (List.map paths packages) with
   | Some (a, b, path) -> fail "node" "packages %s and %s both provide %s" a b path
   | None -> ()
 
+(* Steps 3 to 6 *)
 let read_checked store node =
-  let candidate, packages = read_packages store node in
-  check_packages packages;
+  let candidate, nodes = read_nodes store node in
+  check_one_node nodes;
+  let packages = List.map (read_tree store) nodes in
+  check_collisions packages;
   candidate, packages
 
 let result run = match run () with
@@ -114,24 +189,6 @@ let result run = match run () with
   | exception Store.Error (status, message) -> Error (store_failure status message)
 
 let read store node = result (fun () -> read_checked store node)
-
-(* The closure *)
-
-(* The store names an absent object and not what references it. The tree of a package is known
-   from its node. For a tree below one, the failure is given back: only the materialization of
-   the package tree finds the path. *)
-let check_closure store node packages =
-  match Store.closure store (Cas_ref.Node node) with
-  | _ -> None
-  | exception Store.Error (status, message) ->
-      let failure = store_failure status message in
-      match named_object status message with
-      | Some (Cas_ref.Tree _ as tree) ->
-          let holds package = Cas_ref.any_equal (Cas_ref.Tree package.tree) tree in
-          (match List.find_opt holds packages with
-           | Some package -> fail failure.code "%s at \".\" of package %s" message package.payload.name
-           | None -> Some failure)
-      | Some (Cas_ref.Node _ | Cas_ref.Blob _) | None -> raise (Failed failure)
 
 (* The staging directory *)
 
@@ -142,42 +199,6 @@ let materialize store package path =
     match state status with
     | Some _ -> fail failure.code "%s of package %s" message package.payload.name
     | None -> raise (Failed failure)
-
-(* Walks a tree, which holds the files listed and nothing else: [refuse] is called for the first
-   difference. [file] is called on each file, and [leave] on each directory once what it holds was
-   seen, the tree itself last. *)
-let walk_tree files ~refuse ~file ~leave tree =
-  let refuse fmt = Printf.ksprintf refuse fmt in
-  let listed = List.fold_left (fun listed (file : N.file) -> Map.add file.path file.executable listed)
-      Map.empty files in
-  let met = Hashtbl.create 16 in
-  let rec walk prefix directory =
-    let names = Directory.names directory in
-    if names = [] && prefix <> "" then
-      refuse "the tree holds the empty directory %s" (String.sub prefix 0 (String.length prefix - 1));
-    List.iter (fun name ->
-        let path = prefix ^ name in
-        match Directory.entry directory name with
-        | Some (File {executable}) ->
-            (match Map.find_opt path listed with
-             | None -> refuse "the tree holds %s, which the node does not list" path
-             | Some flag when flag <> executable ->
-                 refuse "the tree and the node disagree on the executable flag of %s" path
-             | Some _ -> ());
-            Hashtbl.add met path ();
-            file directory name ~executable
-        | Some Subdirectory -> Directory.inside directory name (walk (path ^ "/"))
-        | Some Other -> refuse "the tree holds %s, which is neither a file nor a directory" path
-        | None -> ()) names;
-    leave directory in
-  walk "" tree;
-  List.iter (fun (file : N.file) ->
-      if not (Hashtbl.mem met file.path) then refuse "the tree does not hold %s" file.path) files
-
-let check_tree package tree =
-  walk_tree package.payload.files tree
-    ~refuse:(fun message -> refuse_node package.node "%s" message)
-    ~file:(fun _ _ ~executable:_ -> ()) ~leave:ignore
 
 (* The root to be *)
 
@@ -191,13 +212,33 @@ let rec merge prefix source target =
                 Directory.inside target name (merge (path ^ "/") source))
         | _ -> fail "install" "%s: already provided" path) (Directory.names source)
 
-(* A directory is made read-only once what it holds is set. *)
+(* The root to be holds the files that were read in the store, and nothing else. A directory is
+   made read-only once what it holds is set. *)
 let finish_root packages root =
-  walk_tree (List.concat_map (fun package -> package.payload.files) packages) root
-    ~refuse:(fun message -> fail "install" "the root to be differs from its packages: %s" message)
-    ~file:(fun directory name ~executable ->
-        Directory.set_mode_of directory name (if executable then 0o555 else 0o444))
-    ~leave:(fun directory -> Directory.set_mode directory 0o555)
+  let refuse fmt =
+    Printf.ksprintf (fail "install" "the root to be differs from its packages: %s") fmt in
+  let provided = by_path (List.concat_map (fun package -> package.files) packages) in
+  let met = Hashtbl.create 16 in
+  let rec walk at directory =
+    let names = Directory.names directory in
+    if names = [] && at <> "" then refuse "the directory %s is empty" at;
+    List.iter (fun name ->
+        let path = if at = "" then name else at ^ "/" ^ name in
+        match Directory.entry directory name with
+        | Some (File {executable}) ->
+            (match Map.find_opt path provided with
+             | None -> refuse "no package provides %s" path
+             | Some file when file.executable <> executable ->
+                 refuse "the executable flag of %s is not that of its package" path
+             | Some _ -> ());
+            Hashtbl.add met path ();
+            Directory.set_mode_of directory name (if executable then 0o555 else 0o444)
+        | Some Subdirectory -> Directory.inside directory name (walk path)
+        | Some Other -> refuse "%s is neither a file nor a directory" path
+        | None -> ()) names;
+    Directory.set_mode directory 0o555 in
+  walk "" root;
+  Map.iter (fun path _ -> if not (Hashtbl.mem met path) then refuse "%s is absent" path) provided
 
 (* The destination *)
 
@@ -240,16 +281,12 @@ let publish staged {root; parent; leaf} =
 
 (* Installation *)
 
-let stage store destination packages ~pending (create : Staging.create) =
+let stage store destination packages (create : Staging.create) =
   let work = create ~prefix:(work_prefix destination.leaf) in
   let root = create ~prefix:(root_prefix destination.leaf) in
   let staged = List.mapi (fun i package -> package, string_of_int i) packages in
   let in_work name use = Directory.inside (Staging.directory work) name use in
-  List.iter (fun (package, name) ->
-      materialize store package (Staging.path work / name);
-      in_work name (check_tree package)) staged;
-  (* An object that the closure missed and that no tree needed any more. *)
-  Option.iter (fun failure -> raise (Failed failure)) pending;
+  List.iter (fun (package, name) -> materialize store package (Staging.path work / name)) staged;
   List.iter (fun (_, name) ->
       in_work name (fun tree -> merge "" tree (Staging.directory root))) staged;
   (match Staging.remove work with
@@ -289,10 +326,9 @@ let install ~store:path ~candidate ~root =
         (* An instance that opens and whose place is unknown cannot be compared. *)
         if location = None then fail "install" "%s: cannot be resolved" path;
         let _, packages = read_checked store candidate in
-        let pending = check_closure store candidate packages in
         Result.map (fun () ->
             {packages = List.map (fun package -> package.payload.name, package.node) packages; candidate})
-          (staged destination (stage store destination packages ~pending))) in
+          (staged destination (stage store destination packages))) in
   match result installation with
   | Ok outcome -> outcome
   | Error failure -> Error [failure]
