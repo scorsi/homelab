@@ -199,6 +199,38 @@ tests from the specification, before it saw the implementation.
 - Not tested: a closure whose size conflict involves the root itself, which no instance written
   through the store can hold.
 
+### Step 2 — runtime requirements on artifacts, at `main` `a644d23`
+
+Evidence of the agents' work for the scope item on requirements; no criterion is shown by this
+step alone. `7e65915..a644d23` is 26 commits, each attributed: 14 by the model that wrote the
+specification and the implementation, 12 by the model that wrote the tests from the
+specification.
+
+- Specified and implemented (`a644d23`): `system/build-engine/src/artifact.mli` (`requirement`,
+  `Beside`, `Capability`, the `requirements` field, `check_requirements`),
+  `system/build-engine/docs/rules.md`, section "Runtime requirements". Only the launcher of an
+  OCaml relocatable distribution states any: its four siblings beside it and `posix-shell` at
+  `/bin/sh` (`system/build-rules-ocaml/src/ocaml_rules.ml`). The OCaml implementation identity is
+  `ocaml 2`; no action encoding, index entry, summary format or known-answer vector changed.
+- Ran by the orchestrator on `shosai` (x86-64 Linux, NixOS): `bootstrap/tests/handoff-replay.sh
+  WORK` from the tree of `a644d23` exited 0 with 20 `PASS` lines. `build --product build` of
+  that tree with the engine of `2e49e7e` exited 0, and `build-engine:boundary` printed 58 `PASS`.
+- Action keys: the implementer and the reviewer each built the tree of `7e65915` with the
+  engine before the step, then with the engine after it, on one store, index and scratch: the
+  second executed no action (110 hits for the product `build`). Their summaries differ by the
+  24 occurrences of `ocaml 1` alone. Not rerun by the orchestrator.
+- Review: one cross-review at `7ec5dba` by a model that wrote neither code nor tests
+  reproduced one defect (an internal output that copies a promise kept its requirements and was
+  executed and indexed), fixed in `d2ba249` with a case that fails before it; it found the key
+  guarantee to rest on an obligation of backends that was not written, now stated in
+  `rule.mli` and not enforced by the engine; and 12 of its 21 deliberate faults were not
+  caught, each now failing a case. The orchestrator reran two faults on `a644d23` (the internal
+  output check disabled; a consumed artifact's requirements changing its mode in the key): both
+  are detected. The fixes were not reviewed again.
+- Stated, for the owner to confirm: an empty list does not say that an artifact runs anywhere.
+  Rust executables, C tests and OCaml binaries without the relocatable distribution are bound
+  to their toolchain's absolute paths and state none.
+
 ## Divergences
 
 The frozen text above is unchanged. `PACKAGE-ADR-0001` (`adr` `64050d3`) is proposed, not accepted.
