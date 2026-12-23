@@ -9,7 +9,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #define B(s) (const uint8_t *)(s), strlen(s)
@@ -461,6 +463,57 @@ static void check_node_limit(hlab_cas_store *store) {
     check_bytes(refs_out, refs, limit * sizeof(*refs));
     check_bytes(payload_out, NULL, 0);
     free(refs);
+}
+
+static void check_oversized_arguments(hlab_cas_store *store) {
+    /* A readable input fits, but copying its full 32 MiB cannot fit under
+     * 48 MiB. Reject invalid lengths before a copy can fail with MEMORY. */
+    pid_t pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+        const size_t size = 32u << 20;
+        uint8_t *input = malloc(size);
+        assert(input);
+        memset(input, 'a', size);
+        struct rlimit limit;
+        assert(!getrlimit(RLIMIT_AS, &limit));
+        limit.rlim_cur = 48u << 20;
+        assert(!setrlimit(RLIMIT_AS, &limit));
+
+        wire_ref out[4], zero;
+        for (size_t i = 0; i < COUNT(out); ++i) memcpy(out[i], ref_sentinel, sizeof(out[i]));
+        hlab_cas_tree_entry bad = link_entry("a", "target");
+        bad.name = input;
+        bad.name_len = size;
+        int32_t name = hlab_cas_put_tree(store, &bad, 1, out[0], NULL);
+        bad.name_len = 1;
+        bad.target = input;
+        bad.target_len = size;
+        int32_t target = hlab_cas_put_tree(store, &bad, 1, out[1], NULL);
+        int32_t payload = hlab_cas_put_node(store, NULL, 0, input, size, out[2], NULL);
+        make_ref(zero, 1, 1, zero_digest);
+        size_t count = size / sizeof(zero);
+        for (size_t i = 0; i < count; ++i) memcpy(input + i * sizeof(zero), zero, sizeof(zero));
+        int32_t refs = hlab_cas_put_node(store, input, count, NULL, 0, out[3], NULL);
+        free(input);
+
+        const char *fields[] = {"tree name", "symlink target", "node payload", "node reference count"};
+        int32_t statuses[] = {name, target, payload, refs};
+        int invalid = 1;
+        for (size_t i = 0; i < COUNT(statuses); ++i) {
+            if (statuses[i] != HLAB_CAS_ERR_INVALID) {
+                fprintf(stderr, "oversized %s under RLIMIT_AS: expected INVALID, got %d\n", fields[i], statuses[i]);
+                invalid = 0;
+            }
+            assert(!memcmp(out[i], ref_sentinel, sizeof(out[i])));
+        }
+        _exit(invalid ? EXIT_SUCCESS : EXIT_FAILURE);
+    }
+
+    int status;
+    assert(waitpid(pid, &status, 0) == pid);
+    assert(WIFEXITED(status));
+    assert(WEXITSTATUS(status) == 0);
 }
 
 static void check_invalid_tree(hlab_cas_store *store) {
@@ -1081,6 +1134,7 @@ int main(void) {
     check_invalid_tree(store);
     check_invalid_node_and_closure(store);
     check_invalid_materialize(store, work);
+    check_oversized_arguments(store);
     hlab_cas_store *healthy = store;
     join(store_path, sizeof(store_path), cwd, "c-fault-store");
     assert(hlab_cas_store_create(B(store_path), 1, B("b3"), B("none"), NULL) == HLAB_CAS_OK);
