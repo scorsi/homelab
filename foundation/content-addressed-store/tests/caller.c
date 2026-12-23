@@ -1000,43 +1000,62 @@ static void check_long_tree_message(hlab_cas_store *store, const char *store_pat
     CASE(hlab_cas_materialize_tree(store, root, B(dest), 1, &error), HLAB_CAS_ERR_MISSING, suffix);
 }
 
+static void check_rejected_child(hlab_cas_store *healthy, hlab_cas_store *faulty, const char *store_path,
+                                 const char *work, const wire_ref child, const hlab_cas_tree_entry *edge) {
+    hlab_cas_error *error = NULL;
+    char path[4096], saved[4096], suffix[128];
+    wire_ref rejected_tree, rejected_node, ref_out;
+    if (edge) assert(hlab_cas_put_tree(healthy, edge, 1, rejected_tree, NULL) == HLAB_CAS_OK);
+    assert(hlab_cas_put_node(healthy, child, 1, B("rejected child"), rejected_node, NULL) == HLAB_CAS_OK);
+    object_path(path, sizeof(path), store_path, child);
+    join(saved, sizeof(saved), work, "saved-child");
+    assert(!rename(path, saved));
+    memcpy(ref_out, ref_sentinel, sizeof(ref_out));
+
+    const int32_t codes[] = {HLAB_CAS_ERR_MISSING, HLAB_CAS_ERR_CORRUPT};
+    for (size_t i = 0; i < COUNT(codes); ++i) {
+        int32_t code = codes[i];
+        object_suffix(suffix, sizeof(suffix), code, child, "");
+        if (edge) {
+            int32_t status = hlab_cas_put_tree(faulty, edge, 1, ref_out, &error);
+            expect_case(status, code, &error, suffix, (const char *)edge->name, __LINE__);
+            assert(!memcmp(ref_out, ref_sentinel, sizeof(ref_out)));
+            check_unpublished(faulty, store_path, rejected_tree);
+        }
+        int32_t status = hlab_cas_put_node(faulty, child, 1, B("rejected child"), ref_out, &error);
+        expect_case(status, code, &error, suffix, kind_name[child[0]], __LINE__);
+        assert(!memcmp(ref_out, ref_sentinel, sizeof(ref_out)));
+        check_unpublished(faulty, store_path, rejected_node);
+        if (code == HLAB_CAS_ERR_MISSING) {
+            assert(!rename(saved, path));
+            corrupt_object(path, '!');
+        }
+    }
+}
+
 static void check_rejected_publications(hlab_cas_store *healthy, hlab_cas_store *faulty,
                                         const char *store_path, const char *work) {
-    hlab_cas_error *error = NULL;
-    char source[4096], path[4096], saved[4096], suffix[128];
+    char source[4096];
+    wire_ref child, blob;
     join(source, sizeof(source), work, "vector-zero");
-    join(saved, sizeof(saved), work, "saved-child");
     const char *names[] = {"regular", "executable", "directory"};
     for (uint8_t type = HLAB_CAS_ENTRY_FILE; type <= HLAB_CAS_ENTRY_DIRECTORY; ++type) {
-        wire_ref child, rejected_tree, rejected_node, ref_out;
         if (type == HLAB_CAS_ENTRY_DIRECTORY) {
             assert(hlab_cas_put_tree(faulty, NULL, 0, child, NULL) == HLAB_CAS_OK);
         } else {
             assert(hlab_cas_put_file(faulty, B(source), child, NULL) == HLAB_CAS_OK);
         }
         hlab_cas_tree_entry edge = entry(names[type], type, child);
-        assert(hlab_cas_put_tree(healthy, &edge, 1, rejected_tree, NULL) == HLAB_CAS_OK);
-        assert(hlab_cas_put_node(healthy, child, 1, &type, 1, rejected_node, NULL) == HLAB_CAS_OK);
-        object_path(path, sizeof(path), store_path, child);
-        assert(!rename(path, saved));
-        memcpy(ref_out, ref_sentinel, sizeof(ref_out));
-
-        const int32_t codes[] = {HLAB_CAS_ERR_MISSING, HLAB_CAS_ERR_CORRUPT};
-        for (size_t i = 0; i < COUNT(codes); ++i) {
-            int32_t code = codes[i];
-            object_suffix(suffix, sizeof(suffix), code, child, "");
-            int32_t status = hlab_cas_put_tree(faulty, &edge, 1, ref_out, &error);
-            expect_case(status, code, &error, suffix, names[type], __LINE__);
-            assert(!memcmp(ref_out, ref_sentinel, sizeof(ref_out)));
-            check_unpublished(faulty, store_path, rejected_tree);
-            REF_ERROR(hlab_cas_put_node(faulty, child, 1, &type, 1, ref_out, &error), code, suffix);
-            check_unpublished(faulty, store_path, rejected_node);
-            if (code == HLAB_CAS_ERR_MISSING) {
-                assert(!rename(saved, path));
-                corrupt_object(path, '!');
-            }
-        }
+        check_rejected_child(healthy, faulty, store_path, work, child, &edge);
     }
+
+    /* A node has one more direct reference type than a tree entry. Repair
+     * the fixture's blob, then publish the same canonical ff00 node that
+     * is already present in the healthy instance. */
+    const uint8_t payload[] = {0xff, 0};
+    assert(hlab_cas_put_file(faulty, B(source), blob, NULL) == HLAB_CAS_OK);
+    assert(hlab_cas_put_node(faulty, blob, 1, payload, sizeof(payload), child, NULL) == HLAB_CAS_OK);
+    check_rejected_child(healthy, faulty, store_path, work, child, NULL);
 }
 
 int main(void) {
