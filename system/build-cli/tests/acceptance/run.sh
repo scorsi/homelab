@@ -2680,7 +2680,65 @@ EOF
     done
 }
 
-all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains summarize'
+# ---------------------------------------------------------------- common language
+case_common_config() {
+    start_without_store common-config producer
+    cp "$c/config" "$c/valid"
+    for problem in version-2 no-depth no-library relative-project missing-project inside-workspace; do
+        cp "$c/valid" "$c/config"
+        expected_status=2
+        case "$problem" in
+            version-2)
+                sed -i '1s/3$/2/' "$c/config"
+                expected="error config $c/config: malformed or duplicate line 1" ;;
+            no-depth)
+                sed -i '/^eval-depth-limit /d' "$c/config"
+                expected_status=1
+                expected='error evaluation-limit-missing configuration requires every evaluation limit' ;;
+            no-library)
+                sed -i '/^language-library /d' "$c/config"
+                expected="error config $c/config: missing language-library" ;;
+            relative-project)
+                printf 'namespace-project system/extra\n' >> "$c/config"
+                expected="error config $c/config: malformed or duplicate line $(wc -l < "$c/config")" ;;
+            missing-project)
+                printf 'namespace-project %s/system/missing\n' "$c" >> "$c/config"
+                expected_status=1
+                expected="error graph $c/system/missing: No such file or directory" ;;
+            inside-workspace)
+                mkdir -p "$c/ws/system/extra"
+                printf 'namespace-project %s/ws/system/extra\n' "$c" >> "$c/config"
+                expected_status=1
+                expected="error graph $c/ws/system/extra: external project inside the workspace" ;;
+        esac
+        engine "$problem" evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/$problem.bundle"
+        check "$problem: exit status $expected_status" status "$problem" "$expected_status"
+        check "$problem: configuration diagnostic" diagnostic "$problem" "$expected"
+        check "$problem: no bundle emitted" test ! -e "$c/$problem.bundle"
+    done
+
+    cp "$c/valid" "$c/config"
+    engine absolute plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --emit-actions "$c/absolute.actions" chain:other
+    check 'absolute language library: planning succeeds' status absolute 0
+    library=$c/ws/foundation/sexp-lang
+    mkdir "$library"
+    cp -R "$repo/foundation/sexp-lang/modules" "$library/"
+    printf '(ns build {:project "sexp-lang" :product "sexp-lang"})\n' > "$library/build.sexp"
+    sed -i 's|^language-library .*|language-library foundation/sexp-lang|' "$c/config"
+    engine relative plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" \
+        --emit-actions "$c/relative.actions" chain:other
+    check 'relative language library: planning succeeds' status relative 0
+    check 'same action keys with the library inside or outside the workspace' same "$c/absolute.out" "$c/relative.out"
+    check 'same action bytes with the library inside or outside the workspace' same \
+        "$c/absolute.actions/chain/other/compile.action" "$c/relative.actions/chain/other/compile.action"
+}
+
+case_common_language() {
+    case_common_config
+}
+
+all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains summarize common-language'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in
