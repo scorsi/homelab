@@ -2,14 +2,16 @@
 
 These are the known-answer vectors specified in [Formats](../../docs/formats.md#known-answer-vectors).
 
-- `accepted.tsv` records each accepted payload, its ordered references and its canonical store
-  node reference.
-- `refused.tsv` records each refused payload, the decoder it is given to and the exact diagnostic.
+- `accepted.tsv` records 13 accepted payloads, their ordered references and their canonical store
+  node references. A package payload ends with its commands and the artifacts that state a
+  requirement. Its file inventory and executable flags come from its referenced tree.
+- `refused.tsv` records 51 refused payloads, the decoder each is given to and the exact
+  diagnostic. `refused-file-list` exercises the unreleased layout that listed every file.
 - `encode.pl` writes both files. Its author used the format document and did not see the package
   manager implementation. It invokes the store's `cas-test-tool hash-blob` to compute BLAKE3
   digests.
 - `check.sh` regenerates both files in a temporary directory and compares them byte for byte with
-  the fixtures.
+  the fixtures, reporting any differences and failing if either file differs.
 
 From the repository root, with the store's `cas-test-tool` already built:
 

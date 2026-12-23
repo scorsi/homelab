@@ -73,10 +73,14 @@ sub requirement {
     return pack('C', $tag) . str($name) . ($tag == 2 ? str($path) : '');
 }
 
-sub file_entry {
-    my ($path, $executable, $requirements) = @_;
-    return str($path) . pack('C', $executable)
-        . list(map { requirement(@$_) } @$requirements);
+sub requirements {
+    my ($requirements) = @_;
+    return list(map { requirement(@$_) } @$requirements);
+}
+
+sub artifact {
+    my ($path, $requirements) = @_;
+    return str($path) . requirements($requirements);
 }
 
 sub package_fields {
@@ -87,8 +91,8 @@ sub package_fields {
         pack('C', $package->{origin}),
         str($package->{platform}),
         list(map { str($_) } @{$package->{requires}}),
-        list(map { file_entry(@$_) } @{$package->{files}}),
         list(map { str($_) } @{$package->{commands}}),
+        list(map { artifact(@$_) } @{$package->{artifacts}}),
     );
 }
 
@@ -135,58 +139,64 @@ sub changed_bytes {
 }
 
 my $platform = 'x86_64-unknown-linux-gnu';
-my $one_file = ['hlab-one', 1, []];
-my $nested_file = ['bin/hlab-one', 1, []];
-my $utf8_file = ['données.txt', 0, []];
+my $distribution_requirements = [
+    [1, 'hlab-build-real'],
+    [1, 'ld-linux-x86-64.so.2'],
+    [1, 'libc.so.6'],
+    [1, 'libm.so.6'],
+    [2, 'posix-shell', '/bin/sh'],
+];
 my @distribution_files = (
-    ['hlab-build', 1, [
-        [1, 'hlab-build-real'],
-        [1, 'ld-linux-x86-64.so.2'],
-        [1, 'libc.so.6'],
-        [1, 'libm.so.6'],
-        [2, 'posix-shell', '/bin/sh'],
-    ]],
-    ['hlab-build-real', 0, []],
-    ['ld-linux-x86-64.so.2', 1, []],
-    ['libc.so.6', 0, []],
-    ['libm.so.6', 0, []],
+    ['hlab-build', 1],
+    ['hlab-build-real', 0],
+    ['ld-linux-x86-64.so.2', 1],
+    ['libc.so.6', 0],
+    ['libm.so.6', 0],
 );
 
 my $blob_a = ref_for('blob', 'a');
 my $blob_b = ref_for('blob', 'b');
 my $empty_tree = tree();
-my $tree_one = tree(tree_entry('hlab-one', 1, $blob_a));
+my $hlab_one_entry = tree_entry('hlab-one', 1, $blob_a);
+my $tree_one = tree($hlab_one_entry);
+my $tree_two = tree($hlab_one_entry, tree_entry('hlab-two', 1, $blob_a));
 my $tree_bin = tree(tree_entry('bin', 2, $tree_one));
+my $tree_data = tree(tree_entry('données', 2, $tree_one));
 my $tree_five = tree(map {
     my ($name, $executable) = @$_;
     tree_entry($name, $executable, $executable ? $blob_a : $blob_b);
 } @distribution_files);
-my $tree_utf8 = tree(tree_entry('données.txt', 0, $blob_b));
 
 sub built_package {
-    my ($name, $platform, $requires, $files, $commands) = @_;
+    my ($name, $platform, $requires, $commands, $artifacts) = @_;
     return {
         name => $name, origin => 1, platform => $platform,
-        requires => $requires, files => $files, commands => $commands,
+        requires => $requires, commands => $commands, artifacts => $artifacts,
     };
 }
 
 my $empty = built_package('kit:empty', $platform, [], [], []);
-my $one = built_package('kit:one', $platform, [], [$one_file], ['hlab-one']);
-my $directory = built_package('kit:nested', $platform, [], [$nested_file], ['bin/hlab-one']);
-my $distribution = built_package('build-cli:hlab-build', $platform, [],
-    \@distribution_files, ['hlab-build']);
-my $requires = built_package('kit:top', $platform, ['kit:empty', 'kit:nested'], [$one_file], []);
-my $other_platform = built_package('kit:one', 'aarch64-unknown-linux-gnu', [],
-    [$one_file], ['hlab-one']);
-my $capabilities = built_package('kit:caps', $platform, [], [
-    ['hlab-one', 1, [
+my $one = built_package('kit:one', $platform, [], ['hlab-one'], []);
+my $directory = built_package('kit:nested', $platform, [], ['bin/hlab-one'], []);
+my $command_pair = built_package('kit:pair', $platform, [], ['hlab-one', 'hlab-two'], []);
+my $distribution = built_package('build-cli:hlab-build', $platform, [], ['hlab-build'],
+    [['hlab-build', $distribution_requirements]]);
+my $several_artifacts = built_package('kit:several', $platform, [], ['hlab-build'], [
+    ['hlab-build', [[1, 'libc.so.6']]],
+    ['hlab-build-real', [[1, 'libm.so.6'], [2, 'tls-roots', '/etc/ssl/certs']]],
+]);
+my $requires = built_package('kit:top', $platform, ['kit:empty', 'kit:nested'], [], []);
+my $other_platform = { %$one, platform => 'aarch64-unknown-linux-gnu' };
+my $capabilities = built_package('kit:caps', $platform, [], ['hlab-one'], [
+    ['hlab-one', [
         [2, 'posix-shell', '/bin/sh'],
         [2, 'posix-shell', '/usr/bin/sh'],
         [2, 'tls-roots', '/etc/ssl/certs'],
     ]],
-], ['hlab-one']);
-my $utf8 = built_package('kit:data', $platform, [], [$utf8_file], []);
+]);
+my $utf8_path = 'données/hlab-one';
+my $utf8 = built_package('kit:data', $platform, [], [$utf8_path],
+    [[$utf8_path, [[2, 'posix-shell', '/bin/sh']]]]);
 
 sub accept_package {
     my ($name, $package, @refs) = @_;
@@ -198,9 +208,11 @@ my $one_node = accept_package('one', $one, $tree_one);
 my $directory_node = accept_package('directory', $directory, $tree_bin);
 my $distribution_node = accept_package('distribution', $distribution, $tree_five);
 my $requires_node = accept_package('requires', $requires, $tree_one, $empty_node, $directory_node);
+accept_package('commands', $command_pair, $tree_two);
+accept_package('artifacts', $several_artifacts, $tree_five);
 accept_package('platform', $other_platform, $tree_one);
 accept_package('capabilities', $capabilities, $tree_one);
-accept_package('utf8', $utf8, $tree_utf8);
+accept_package('utf8', $utf8, $tree_data);
 
 my $candidate_one = {
     platform => $platform, revision => '0123456789abcdef0123456789abcdef01234567',
@@ -216,10 +228,11 @@ accept_vector('candidate-two', 'candidate', [$one_node, $requires_node], $candid
 accept_vector('candidate-revision', 'candidate', [$distribution_node],
     candidate_payload($candidate_revision));
 
-my ($header, $name, $origin, $platform_field, $requires_field, $files, $commands) =
+my ($header, $name, $origin, $platform_field, $requires_field, $commands, $artifacts) =
     package_fields($distribution);
-my $before_files = $header . $name . $origin . $platform_field . $requires_field;
-my $distribution_bytes = $before_files . $files . $commands;
+my $before_commands = $header . $name . $origin . $platform_field . $requires_field;
+my $before_artifacts = $before_commands . $commands;
+my $distribution_bytes = $before_artifacts . $artifacts;
 
 refuse_vector('empty', 'package', '', 'not a package manager payload');
 refuse_vector('magic', 'package', changed_bytes($distribution_bytes, 0, "\x58"),
@@ -228,10 +241,18 @@ refuse_vector('kind', 'package', changed_bytes($distribution_bytes, 4, "\x02"),
     'kind 2 is not a package');
 refuse_vector('version', 'package', changed_bytes($distribution_bytes, 5, "\x02"),
     'unknown package format version 2');
+refuse_vector('version-zero', 'package', changed_bytes($distribution_bytes, 5, "\x00"),
+    'unknown package format version 0');
 refuse_vector('header-only', 'package', $header, 'truncated name');
-refuse_vector('truncated-files', 'package', $before_files . substr($files, 0, -1), 'truncated files');
-refuse_vector('count', 'package', $before_files . changed_bytes($files, 0, "\xff" x 4) . $commands,
-    'truncated files');
+refuse_vector('truncated-commands', 'package', $before_commands . substr($commands, 0, 3),
+    'truncated commands');
+refuse_vector('truncated-artifacts', 'package', substr($distribution_bytes, 0, -1), 'truncated artifacts');
+refuse_vector('count', 'package', $before_artifacts . changed_bytes($artifacts, 0, "\xff" x 4),
+    'truncated artifacts');
+my $requirement_count_offset = 4 + length(str($distribution->{artifacts}[0][0]));
+refuse_vector('requirement-count', 'package',
+    $before_artifacts . changed_bytes($artifacts, $requirement_count_offset, "\xff" x 4),
+    'truncated artifacts');
 refuse_vector('utf8', 'package', changed_bytes($distribution_bytes, length($header . $name) - 1, "\xff"),
     'invalid UTF-8 in name');
 refuse_package('name', $distribution, 'invalid package name',
@@ -248,75 +269,61 @@ refuse_package('requires-twice', $requires, 'required packages are not in canoni
     sub { $_[0]->{requires} = ['kit:empty', 'kit:empty']; });
 refuse_package('requires-self', $requires, 'a package requires itself',
     sub { $_[0]->{requires} = ['kit:top']; });
-refuse_package('file-path', $distribution, 'invalid file path',
-    sub { $_[0]->{files}[4][0] = 'lib/../libm.so.6'; });
-refuse_package('file-absolute', $distribution, 'invalid file path',
-    sub { $_[0]->{files}[0][0] = '/hlab-build'; });
-refuse_package('file-order', $distribution, 'files are not in canonical order', sub {
-    my $entries = $_[0]->{files};
-    @$entries[3, 4] = @$entries[4, 3];
-});
-refuse_package('file-twice', $distribution, 'files are not in canonical order',
-    sub { splice @{$_[0]->{files}}, 3, 0, $_[0]->{files}[3]; });
-refuse_package('file-directory', $distribution, 'hlab-build is both a file and a directory', sub {
-    my $entries = $_[0]->{files};
-    splice @$entries, 3, 1;
-    splice @$entries, 2, 0, ['hlab-build/x', 0, []];
-});
-refuse_package('flag', $distribution, 'invalid executable flag',
-    sub { $_[0]->{files}[3][1] = 2; });
+refuse_package('command-path', $distribution, 'invalid command path',
+    sub { $_[0]->{commands} = ['./hlab-build']; });
+refuse_package('command-absolute', $distribution, 'invalid command path',
+    sub { $_[0]->{commands} = ['/hlab-build']; });
+refuse_vector('command-utf8', 'package',
+    $before_commands . changed_bytes($commands, -1, "\xff") . $artifacts, 'invalid UTF-8 in commands');
+refuse_package('command-prefix', $distribution,
+    'command ld-linux-x86-64.so.2 of a built package does not start with hlab-',
+    sub { $_[0]->{commands} = ['ld-linux-x86-64.so.2']; });
+refuse_package('command-name', $one, 'invalid command name hlab-',
+    sub { $_[0]->{commands} = ['hlab-']; });
+refuse_package('command-order', $command_pair, 'commands are not in canonical order',
+    sub { @{$_[0]->{commands}} = reverse @{$_[0]->{commands}}; });
+refuse_package('command-same', $command_pair, 'commands are not in canonical order',
+    sub { $_[0]->{commands} = ['hlab-one', 'hlab-one']; });
+refuse_package('command-twice', $directory, 'command hlab-one is named twice',
+    sub { push @{$_[0]->{commands}}, 'hlab-one'; });
+refuse_package('artifact-path', $distribution, 'invalid artifact path',
+    sub { $_[0]->{artifacts}[0][0] = 'lib/../hlab-build'; });
+refuse_package('artifact-absolute', $distribution, 'invalid artifact path',
+    sub { $_[0]->{artifacts}[0][0] = '/hlab-build'; });
+refuse_package('artifact-order', $several_artifacts, 'artifacts are not in canonical order',
+    sub { @{$_[0]->{artifacts}} = reverse @{$_[0]->{artifacts}}; });
+refuse_package('artifact-twice', $several_artifacts, 'artifacts are not in canonical order',
+    sub { unshift @{$_[0]->{artifacts}}, $_[0]->{artifacts}[0]; });
+refuse_package('artifact-empty', $distribution, 'hlab-build states no requirement',
+    sub { $_[0]->{artifacts}[0][1] = []; });
 refuse_package('requirement-tag', $distribution, 'unknown requirement tag 3',
-    sub { $_[0]->{files}[0][2][0][0] = 3; });
+    sub { $_[0]->{artifacts}[0][1][0][0] = 3; });
 refuse_package('beside-name', $distribution, 'invalid beside name',
-    sub { $_[0]->{files}[0][2][0][1] = 'a/b'; });
+    sub { $_[0]->{artifacts}[0][1][0][1] = 'a/b'; });
 refuse_package('beside-self', $distribution, 'hlab-build requires itself beside it',
-    sub { $_[0]->{files}[0][2][0][1] = 'hlab-build'; });
-refuse_package('beside-missing', $distribution,
-    'hlab-build requires beside "libm.so.6", and libm.so.6 is not a file of the package',
-    sub { pop @{$_[0]->{files}}; });
-refuse_package('beside-elsewhere', $distribution,
-    'hlab-build requires beside "hlab-build-real", and hlab-build-real is not a file of the package',
-    sub {
-        my $entries = $_[0]->{files};
-        for my $file (@$entries[1 .. $#$entries]) {
-            $file->[0] = "lib/$file->[0]";
-        }
-    });
+    sub { $_[0]->{artifacts}[0][1][0][1] = 'hlab-build'; });
 refuse_package('capability-name', $distribution, 'invalid capability name',
-    sub { $_[0]->{files}[0][2][4][1] = 'Posix'; });
+    sub { $_[0]->{artifacts}[0][1][4][1] = 'Posix'; });
 refuse_package('capability-path', $distribution, 'invalid capability path',
-    sub { $_[0]->{files}[0][2][4][2] = 'bin/sh'; });
+    sub { $_[0]->{artifacts}[0][1][4][2] = 'bin/sh'; });
 refuse_package('requirement-order', $distribution, 'requirements of hlab-build are not in canonical order',
     sub {
-        my $requirements = $_[0]->{files}[0][2];
+        my $requirements = $_[0]->{artifacts}[0][1];
         unshift @$requirements, pop @$requirements;
     });
 refuse_package('requirement-twice', $distribution, 'requirements of hlab-build are not in canonical order',
     sub {
-        my $requirements = $_[0]->{files}[0][2];
+        my $requirements = $_[0]->{artifacts}[0][1];
         unshift @$requirements, $requirements->[0];
     });
-refuse_package('command-path', $distribution, 'invalid command path',
-    sub { $_[0]->{commands} = ['./hlab-build']; });
-refuse_package('command-missing', $distribution, 'command hlab-other is not a file of the package',
-    sub { $_[0]->{commands} = ['hlab-other']; });
-refuse_package('command-flag', $distribution, 'command hlab-build-real is not executable',
-    sub { $_[0]->{commands} = ['hlab-build-real']; });
-refuse_package('command-prefix', $distribution,
-    'command ld-linux-x86-64.so.2 of a built package does not start with hlab-',
-    sub { $_[0]->{commands} = ['ld-linux-x86-64.so.2']; });
-refuse_package('command-name', $one, 'invalid command name hlab-', sub {
-    $_[0]->{files}[0][0] = 'hlab-';
-    $_[0]->{commands} = ['hlab-'];
-});
-refuse_package('command-order', $one, 'commands are not in canonical order', sub {
-    push @{$_[0]->{files}}, ['hlab-two', 1, []];
-    $_[0]->{commands} = ['hlab-two', 'hlab-one'];
-});
-refuse_package('command-twice', $directory, 'command hlab-one is named twice', sub {
-    push @{$_[0]->{files}}, ['hlab-one', 1, []];
-    $_[0]->{commands} = ['bin/hlab-one', 'hlab-one'];
-});
+
+# The unreleased layout wrote all files with flags before the command list.
+my $old_files = list(map {
+    my ($path, $executable) = @$_;
+    str($path) . pack('C', $executable)
+        . requirements($path eq 'hlab-build' ? $distribution_requirements : []);
+} @distribution_files);
+refuse_vector('file-list', 'package', $before_commands . $old_files . $commands, 'truncated commands');
 refuse_vector('trailing', 'package', $distribution_bytes . "\x00", 'trailing bytes');
 
 refuse_vector('candidate-kind', 'candidate', changed_bytes($candidate_two_bytes, 4, "\x01"),
