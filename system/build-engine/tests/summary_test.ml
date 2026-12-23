@@ -242,6 +242,49 @@ let foreign () =
     "invalid target name", header 2 ^ list project [{first with targets = ["Bad"]}];
   ]
 
+let first_refusal_cases () =
+  let project_prefix = header 1 ^ u32 1 ^ str "p" ^ str "p" in
+  let targets = list str ["a"; "b"] in
+  let entries = project_prefix ^ targets ^ u32 2 in
+  let a = target_entry "p:a" "files 1" "files" in
+  let b = target_entry "p:b" "files 1" "files" in
+  let start_b = project_prefix ^ targets ^ u32 2 ^ target a ^ str b.label ^
+    str b.implementation ^ str b.rule in
+  let stream bytes =
+    let path = Filename.temp_file ~temp_dir:(Sys.getcwd ()) "summary-" ".bin" in
+    Fun.protect ~finally:(fun () -> Sys.remove path) (fun () ->
+      Out_channel.with_open_bin path (fun output -> Out_channel.output_string output bytes);
+      S.read path)
+  in
+  let message = function
+    | Error text -> text
+    | Ok _ -> failwith "reader accepted the first invalid element"
+  in
+  (* Replace the start of the later element by a length larger than the
+     file, keeping the total length and every byte of the first error. *)
+  List.iter (fun (name, prefix, later, suffix) ->
+    check ("first refusal: " ^ name) (fun () ->
+      let normal = prefix ^ later ^ suffix in
+      let corrupt = prefix ^ u32 0xffffffff ^ String.sub later 4 (String.length later - 4) ^ suffix in
+      let expected = message (S.decode normal) in
+      require "a later malformed element changed the in-memory refusal" (message (S.decode corrupt) = expected);
+      require "file reader differs on the early error" (message (stream normal) = expected);
+      require "a later malformed element changed the file refusal" (message (stream corrupt) = expected)))
+  [
+    "project name", header 1 ^ u32 2 ^ project (project_entry "" "p" []),
+      project (project_entry "p" "p" []), u32 0;
+    "project target name", project_prefix ^ u32 2 ^ str "", str "b", u32 0;
+    "target label", entries ^ target {a with label = "p:unknown"}, target b, "";
+    "implementation identity", entries ^ target {a with implementation = "files 0"}, target b, "";
+    "field name", start_b ^ u32 2 ^ field ("\xff", D.Scalar (D.Str "v")),
+      field ("x", D.Scalar (D.Str "v")), u32 0 ^ u32 0;
+    "field encoding", start_b ^ u32 2 ^ str "first" ^ u8 5,
+      field ("next", D.Scalar (D.Str "v")), u32 0 ^ u32 0;
+    "dependency label", start_b ^ u32 0 ^ u32 2 ^ str "p:unknown", str "p:a", u32 0;
+    "input path", start_b ^ u32 0 ^ u32 0 ^ u32 2 ^ input ("/bad", false, plain_blob),
+      input ("ok", false, plain_blob), "";
+  ]
+
 let comparison_cases () =
   let base = S.Current several in
   let changed = {ocaml with implementation = "ocaml 2"} in
@@ -270,6 +313,7 @@ let () =
   fixtures ();
   refusals ();
   foreign ();
+  first_refusal_cases ();
   comparison_cases ();
   Printf.printf "%d passed, %d failed (%d checks)\n" !passed !failed (!passed + !failed);
   if !failed <> 0 then exit 1
