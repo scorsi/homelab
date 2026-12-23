@@ -1,6 +1,5 @@
 #include <inttypes.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include <caml/alloc.h>
@@ -131,24 +130,28 @@ CAMLprim value be_store_materialize_tree(value handle, value ref, value dest, va
     return Val_unit;
 }
 
-/* Each entry is (name, type, data): data is a reference, or the target of a symlink. */
+/* The entry array lives in a string block of the OCaml heap, whose first byte is word-aligned. */
+_Static_assert(_Alignof(hlab_cas_tree_entry) <= sizeof(value), "entry alignment exceeds a heap word");
+
+/* Each entry is (name, type, data): data is a reference, or the target of a symlink. The
+   binding owns no memory here: the collector reclaims the array on every way out. */
 CAMLprim value be_store_put_tree(value handle, value entries) {
+    CAMLparam2(handle, entries);
+    CAMLlocal1(storage);
     mlsize_t count = Wosize_val(entries);
-    hlab_cas_tree_entry *described = NULL;
-    /* Raise for a malformed reference before owning the array. */
+    if (count > SIZE_MAX / sizeof(hlab_cas_tree_entry)) {
+        /* Far above what a tree may hold: answer as the store does for too many entries. */
+        static const char message[] = "put tree: invalid argument";
+        raise_store_error(HLAB_CAS_ERR_INVALID, message, sizeof message - 1);
+    }
     for (mlsize_t i = 0; i < count; ++i) {
         value entry = Field(entries, i);
         if (Int_val(Field(entry, 1)) != HLAB_CAS_ENTRY_SYMLINK) reference(Field(entry, 2));
     }
-    if (count) {
-        described = malloc(count * sizeof *described);
-        if (!described) {
-            static const char message[] = "put tree: binding allocation failed";
-            raise_store_error(HLAB_CAS_ERR_MEMORY, message, sizeof message - 1);
-        }
-    }
-    /* Nothing allocates in the OCaml heap from here to the release of the array, so the
-       pointers into the entries stay valid and the array cannot leak. */
+    /* The last allocation before the store answers: it may move every block, so each pointer
+       into the heap is taken after it, and nothing allocates until the store has returned. */
+    storage = caml_alloc_string(count * sizeof(hlab_cas_tree_entry));
+    hlab_cas_tree_entry *described = count ? (void *)Bytes_val(storage) : NULL;
     for (mlsize_t i = 0; i < count; ++i) {
         value entry = Field(entries, i), data = Field(entry, 2);
         int symlink = Int_val(Field(entry, 1)) == HLAB_CAS_ENTRY_SYMLINK;
@@ -164,9 +167,8 @@ CAMLprim value be_store_put_tree(value handle, value entries) {
     uint8_t ref[HLAB_CAS_REF_SIZE];
     hlab_cas_error *error = NULL;
     int32_t code = hlab_cas_put_tree(STORE(handle), described, count, ref, &error);
-    free(described);
     if (code) failure(code, error);
-    return caml_alloc_initialized_string(sizeof ref, (const char *)ref);
+    CAMLreturn(caml_alloc_initialized_string(sizeof ref, (const char *)ref));
 }
 
 /* `refs` is the concatenation of whole references. */
