@@ -330,8 +330,8 @@ engine, of the language or of the bootstrap.
 
 ### Step 6 — summaries compared, `describe`, remaining cases, at `main` `fa496bd`
 
-Evidence of the agents' work; the owner has not reviewed it and the milestone is not declared
-done. `a52aebf..fa496bd` is 21 commits; `e7c8dad..fa496bd` is 119, each attributed.
+Evidence of the agents' work. The owner closed the milestone on 2026-12-23 after reading the
+reports. `a52aebf..fa496bd` is 21 commits; `e7c8dad..fa496bd` is 119, each attributed.
 
 - Code that exists (`fa496bd`): `affected --base-summary FILE --head-summary FILE [--product P]`
   (`system/build-engine/src/summary.ml`, `system/build-cli/src/cli.ml`); `describe`
@@ -431,7 +431,7 @@ namespace of a rules project may depend on `build.native` or on a `build.*` name
   `plan --emit-actions` emits 30 of the 85 actions, because an action that consumes an internal
   output of its own target stays pending. The bytes of all 85 come from a probe built from the
   same revision; the decoder checks them against the keys of the stock engine. Chosen by the
-  agent; not yet reviewed by the owner.
+  agent; accepted by the owner, 2026-12-23.
 - **Invariant "Only `deftarget` declares"**: the host collects the definitions of `build` that
   bear the mark `:build/target` and whose value was named by the native `target`, which is what
   `deftarget` expands to. The same definition written by hand, without the macro, declares the
@@ -440,15 +440,15 @@ namespace of a rules project may depend on `build.native` or on a `build.*` name
   `build.native/target` from build files, which needs the language to resolve a name of an
   expansion in a namespace that the expanding module does not require; or have the host
   recognize the `deftarget` form before evaluation, which breaks macros that expand to it.
-  Kept as specified, by the agent; not yet reviewed by the owner.
+  Kept as specified, by the agent; accepted by the owner, 2026-12-23.
 - **Criterion 12, "lists no target"**: at `d97e827` the test target `build-engine:host` declared
   its own `build.sexp` as a run source. Converting that file changes the bytes of an input of
   that target, so the comparison of the reference with the pure-conversion workspace lists
   `build-engine:host`, and only it; its declaration is unchanged. The last version 3 revision
   was already on `main` when this was seen. Alternatives: record the reference from a version 3
   revision made for the purpose, in which the target does not select its build file; or accept
-  one listed target with this explanation. The second is applied, by the agent; not yet reviewed
-  by the owner.
+  one listed target with this explanation. The second is applied, by the agent; accepted by
+  the owner, 2026-12-23.
 
 - **Criteria 4 and 6, module files selected as test inputs**: the test targets
   `build-engine:boundary` and `build-engine:host` select `modules/*.sexp` and the copies of the
@@ -459,21 +459,22 @@ namespace of a rules project may depend on `build.native` or on a `build.*` name
   dependents only": once the copies are refreshed, those two targets are listed too.
   Alternatives: tests that write a stand-in vocabulary instead of reading the real modules,
   which no longer check the real one; or accept the two targets with this explanation. The
-  second is applied, by the agent; not yet reviewed by the owner.
+  second is applied, by the agent; accepted by the owner, 2026-12-23, who finds it
+  preferable to tests on a stand-in vocabulary.
 - **Criterion 7, "editing a Rust convention executes no action of `build-cli:hlab-build`"**:
   `build-cli:hlab-build` links the Rust archive of the store with link flags that Rust requires.
   An edit of `build.rust/optimized-fields` changes that archive, and an edit of
   `build.rust/archive-link-flags` changes the declaration of `build-cli:hlab-build`: both
   execute its `link` action, and no compilation of it. The criterion holds for a Rust convention
   that the archive does not use: it is shown with `build.rust/test-fields`. Recorded by the
-  agent; not yet reviewed by the owner.
+  agent; accepted by the owner, 2026-12-23.
 
 - **Criterion 6, "a convention reached through two requires"**: under the owner's rule on the
   requires of `build.*` namespaces, no module of the repository requires another vocabulary
   module, so the repository has no such convention. The two-require part is shown on a fixture
   workspace of the acceptance suite; on the repository, the replay shows a convention reached
   through one require (`build.ocaml/library-fields`). Applied by the agent after the owner's
-  rule; the owner has not reviewed this way of showing the criterion.
+  rule; accepted by the owner, 2026-12-23.
 
 
 ## Known limitations
