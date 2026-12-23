@@ -404,16 +404,16 @@ static void check_bad_entry(hlab_cas_store *store, hlab_cas_tree_entry bad, cons
 }
 
 static void check_tree_limit(hlab_cas_store *store) {
-    /* Supply a real array of otherwise valid entries. Six ASCII hex digits
-     * give distinct names without needing one allocation per name. */
-    const size_t count = 1048577;
+    /* Supply otherwise valid entries on both sides of the limit. Symlinks
+     * need no dependency reads, and six hex digits give distinct names. */
+    const size_t limit = 1048576, count = limit + 1;
     uint8_t (*names)[6] = malloc(count * sizeof(*names));
     hlab_cas_tree_entry *entries = malloc(count * sizeof(*entries));
     assert(names && entries);
     const char digits[] = "0123456789abcdef";
     for (size_t i = 0; i < count; ++i) {
         for (size_t j = 0; j < sizeof(names[i]); ++j) {
-            names[i][j] = (uint8_t)digits[(i >> (j * 4)) & 15];
+            names[i][j] = (uint8_t)digits[(i >> ((sizeof(names[i]) - 1 - j) * 4)) & 15];
         }
         entries[i] = link_entry("unused", ".");
         entries[i].name = names[i];
@@ -423,8 +423,31 @@ static void check_tree_limit(hlab_cas_store *store) {
     wire_ref ref_out;
     memcpy(ref_out, ref_sentinel, sizeof(ref_out));
     REF_ERROR(hlab_cas_put_tree(store, entries, count, ref_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    assert(hlab_cas_put_tree(store, entries, limit, ref_out, NULL) == HLAB_CAS_OK);
     free(entries);
     free(names);
+    uint8_t present = 23;
+    assert(ref_out[0] == 2);
+    assert(hlab_cas_contains(store, ref_out, &present, NULL) == HLAB_CAS_OK);
+    assert(present == 1);
+}
+
+static void check_node_limit(hlab_cas_store *store) {
+    const size_t limit = 65536, count = limit + 1;
+    hlab_cas_error *error = NULL;
+    hlab_cas_bytes *refs_out, *payload_out;
+    wire_ref zero, ref_out;
+    make_ref(zero, 1, 1, zero_digest);
+    wire_ref *refs = malloc(count * sizeof(*refs));
+    assert(refs);
+    for (size_t i = 0; i < count; ++i) memcpy(refs[i], zero, sizeof(zero));
+    memcpy(ref_out, ref_sentinel, sizeof(ref_out));
+    REF_ERROR(hlab_cas_put_node(store, refs[0], count, NULL, 0, ref_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    assert(hlab_cas_put_node(store, refs[0], limit, NULL, 0, ref_out, NULL) == HLAB_CAS_OK);
+    assert(hlab_cas_read_node(store, ref_out, &refs_out, &payload_out, NULL) == HLAB_CAS_OK);
+    check_bytes(refs_out, refs, limit * sizeof(*refs));
+    check_bytes(payload_out, NULL, 0);
+    free(refs);
 }
 
 static void check_invalid_tree(hlab_cas_store *store) {
@@ -516,7 +539,6 @@ static void check_invalid_tree(hlab_cas_store *store) {
     };
     REF_ERROR(hlab_cas_put_tree(store, invalid_after_missing, COUNT(invalid_after_missing), ref_out, &error),
               HLAB_CAS_ERR_INVALID, NULL);
-    check_tree_limit(store);
 }
 
 static void check_invalid_node_and_closure(hlab_cas_store *store) {
@@ -542,17 +564,13 @@ static void check_invalid_node_and_closure(hlab_cas_store *store) {
     assert(hlab_cas_put_node(store, NULL, 1, NULL, 0, ref_out, NULL) == HLAB_CAS_ERR_INVALID);
     assert(!memcmp(ref_out, ref_sentinel, sizeof(ref_out)));
 
-    const size_t count = 65537;
-    wire_ref *refs = malloc(count * sizeof(*refs));
     uint8_t *payload = calloc(65537, 1);
-    assert(refs && payload);
-    for (size_t i = 0; i < count; ++i) memcpy(refs[i], zero, sizeof(zero));
-    REF_ERROR(hlab_cas_put_node(store, refs[0], count, NULL, 0, ref_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    assert(payload);
     REF_ERROR(hlab_cas_put_node(store, NULL, 0, payload, 65537, ref_out, &error), HLAB_CAS_ERR_INVALID, NULL);
+    wire_ref refs[2];
     memcpy(refs[0], missing, sizeof(missing));
     memcpy(refs[1], bad_kind, sizeof(bad_kind));
     REF_ERROR(hlab_cas_put_node(store, refs[0], 2, NULL, 0, ref_out, &error), HLAB_CAS_ERR_INVALID, NULL);
-    free(refs);
 
     BYTES_ERROR(hlab_cas_read_node(NULL, node, &refs_out, &payload_out, &error), HLAB_CAS_ERR_INVALID, NULL);
     BYTES_ERROR(hlab_cas_read_node(store, NULL, &refs_out, &payload_out, &error), HLAB_CAS_ERR_INVALID, NULL);
@@ -1015,6 +1033,8 @@ int main(void) {
     check_unreadable_objects(store, work, store_path);
     check_bad_node_syntax_and_sizes(store, store_path);
     check_rejected_publications(healthy, store, store_path, work);
+    check_tree_limit(healthy);
+    check_node_limit(healthy);
     hlab_cas_store_close(healthy);
     hlab_cas_store_close(store);
     hlab_cas_store_close(NULL);
