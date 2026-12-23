@@ -1,5 +1,6 @@
 #include <inttypes.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <caml/alloc.h>
@@ -13,6 +14,7 @@
 #define DATA(v) ((const uint8_t *)String_val(v))
 #define SPAN(v) DATA(v), caml_string_length(v)
 #define STORE(v) ((hlab_cas_store *)Nativeint_val(v))
+#define BYTES(v) ((hlab_cas_bytes *)Nativeint_val(v))
 
 static void raise_store_error(int32_t code, const char *message, size_t size) {
     value args[] = {Val_int(code), caml_alloc_initialized_string(size, message)};
@@ -118,5 +120,105 @@ CAMLprim value be_store_materialize(value handle, value ref, value dest, value e
     int32_t code = hlab_cas_materialize_blob(STORE(handle), reference(ref), SPAN(dest),
                                          Bool_val(executable), &error);
     if (code) failure(code, error);
+    return Val_unit;
+}
+
+CAMLprim value be_store_materialize_tree(value handle, value ref, value dest, value writable) {
+    hlab_cas_error *error = NULL;
+    int32_t code = hlab_cas_materialize_tree(STORE(handle), reference(ref), SPAN(dest),
+                                             Bool_val(writable), &error);
+    if (code) failure(code, error);
+    return Val_unit;
+}
+
+/* Each entry is (name, type, data): data is a reference, or the target of a symlink. */
+CAMLprim value be_store_put_tree(value handle, value entries) {
+    mlsize_t count = Wosize_val(entries);
+    hlab_cas_tree_entry *described = NULL;
+    /* Raise for a malformed reference before owning the array. */
+    for (mlsize_t i = 0; i < count; ++i) {
+        value entry = Field(entries, i);
+        if (Int_val(Field(entry, 1)) != HLAB_CAS_ENTRY_SYMLINK) reference(Field(entry, 2));
+    }
+    if (count) {
+        described = malloc(count * sizeof *described);
+        if (!described) {
+            static const char message[] = "put tree: binding allocation failed";
+            raise_store_error(HLAB_CAS_ERR_MEMORY, message, sizeof message - 1);
+        }
+    }
+    /* Nothing allocates in the OCaml heap from here to the release of the array, so the
+       pointers into the entries stay valid and the array cannot leak. */
+    for (mlsize_t i = 0; i < count; ++i) {
+        value entry = Field(entries, i), data = Field(entry, 2);
+        int symlink = Int_val(Field(entry, 1)) == HLAB_CAS_ENTRY_SYMLINK;
+        described[i] = (hlab_cas_tree_entry){
+            .name = DATA(Field(entry, 0)),
+            .name_len = caml_string_length(Field(entry, 0)),
+            .ref = symlink ? NULL : DATA(data),
+            .target = symlink ? DATA(data) : NULL,
+            .target_len = symlink ? caml_string_length(data) : 0,
+            .type = (uint8_t)Int_val(Field(entry, 1)),
+        };
+    }
+    uint8_t ref[HLAB_CAS_REF_SIZE];
+    hlab_cas_error *error = NULL;
+    int32_t code = hlab_cas_put_tree(STORE(handle), described, count, ref, &error);
+    free(described);
+    if (code) failure(code, error);
+    return caml_alloc_initialized_string(sizeof ref, (const char *)ref);
+}
+
+/* `refs` is the concatenation of whole references. */
+CAMLprim value be_store_put_node(value handle, value refs, value payload) {
+    uint8_t ref[HLAB_CAS_REF_SIZE];
+    hlab_cas_error *error = NULL;
+    if (caml_string_length(refs) % HLAB_CAS_REF_SIZE) caml_invalid_argument("store reference length");
+    int32_t code = hlab_cas_put_node(STORE(handle), DATA(refs),
+                                     caml_string_length(refs) / HLAB_CAS_REF_SIZE,
+                                     SPAN(payload), ref, &error);
+    if (code) failure(code, error);
+    return caml_alloc_initialized_string(sizeof ref, (const char *)ref);
+}
+
+/* Buffers of the store live in slots that OCaml creates first and always empties: the
+   functions that fill a slot allocate nothing in the OCaml heap once the store has answered. */
+CAMLprim value be_store_bytes_empty(value unit) {
+    (void)unit;
+    return caml_copy_nativeint(0);
+}
+
+CAMLprim value be_store_bytes_contents(value slot) {
+    const uint8_t *data;
+    size_t size;
+    hlab_cas_bytes_data(BYTES(slot), &data, &size);
+    return caml_alloc_initialized_string(size, (const char *)data);
+}
+
+CAMLprim value be_store_bytes_free(value slot) {
+    hlab_cas_bytes *bytes = BYTES(slot);
+    if (bytes) {
+        Nativeint_val(slot) = 0;
+        hlab_cas_bytes_free(bytes);
+    }
+    return Val_unit;
+}
+
+CAMLprim value be_store_read_node(value handle, value ref, value refs_slot, value payload_slot) {
+    hlab_cas_bytes *refs, *payload;
+    hlab_cas_error *error = NULL;
+    int32_t code = hlab_cas_read_node(STORE(handle), reference(ref), &refs, &payload, &error);
+    if (code) failure(code, error);
+    Nativeint_val(refs_slot) = (intnat)refs;
+    Nativeint_val(payload_slot) = (intnat)payload;
+    return Val_unit;
+}
+
+CAMLprim value be_store_closure(value handle, value root, value refs_slot) {
+    hlab_cas_bytes *refs;
+    hlab_cas_error *error = NULL;
+    int32_t code = hlab_cas_closure(STORE(handle), reference(root), &refs, &error);
+    if (code) failure(code, error);
+    Nativeint_val(refs_slot) = (intnat)refs;
     return Val_unit;
 }

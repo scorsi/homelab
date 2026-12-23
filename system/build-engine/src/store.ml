@@ -1,7 +1,24 @@
 exception Error of int * string
 let () = Callback.register_exception "build-engine.store" (Error (0, ""))
 
+let err_invalid = 1
+let err_io = 2
+let err_corrupt = 3
+let err_exists = 4
+let err_memory = 5
+let err_missing = 6
+
 type store
+
+(* A slot for a byte buffer that the store allocates. It starts empty, the stubs fill it only
+   when the store succeeds, and [buffer_release] empties it: see [with_buffers]. *)
+type buffer
+
+type entry =
+  | File of Cas_ref.blob
+  | Executable of Cas_ref.blob
+  | Directory of Cas_ref.tree
+  | Symlink of string
 
 external blake3_wire : string -> string = "be_store_blake3"
 external hash_file_wire : string -> string = "be_store_hash_file"
@@ -12,16 +29,53 @@ external close_store : store -> unit = "be_store_close"
 external put_file_wire : store -> string -> string = "be_store_put"
 external contains_wire : store -> string -> bool = "be_store_contains"
 external materialize_wire : store -> string -> string -> bool -> unit = "be_store_materialize"
+(* An entry is its name, its type tag and its reference or, for a symlink, its target. *)
+external put_tree_wire : store -> (string * int * string) array -> string = "be_store_put_tree"
+external put_node_wire : store -> string -> string -> string = "be_store_put_node"
+external buffer_empty : unit -> buffer = "be_store_bytes_empty"
+external read_node_wire : store -> string -> buffer -> buffer -> unit = "be_store_read_node"
+external closure_wire : store -> string -> buffer -> unit = "be_store_closure"
+external materialize_tree_wire : store -> string -> string -> bool -> unit
+  = "be_store_materialize_tree"
+external buffer_contents : buffer -> string = "be_store_bytes_contents"
+external buffer_release : buffer -> unit = "be_store_bytes_free"
+
+let invalid what = raise (Error (err_invalid, "invalid " ^ what ^ " returned by store"))
 
 let blob bytes =
   match Cas_ref.blob_of_wire bytes with
   | Some reference -> reference
-  | None -> raise (Error (1, "invalid blob reference returned by store"))
+  | None -> invalid "blob reference"
+
+let tree bytes =
+  match Cas_ref.any_of_wire bytes with
+  | Some (Cas_ref.Tree reference) -> reference
+  | _ -> invalid "tree reference"
+
+let node bytes =
+  match Cas_ref.any_of_wire bytes with
+  | Some (Cas_ref.Node reference) -> reference
+  | _ -> invalid "node reference"
+
+let references bytes =
+  let size = Cas_ref.wire_size in
+  if String.length bytes mod size <> 0 then invalid "reference list";
+  List.init (String.length bytes / size) (fun i ->
+      match Cas_ref.any_of_wire (String.sub bytes (i * size) size) with
+      | Some reference -> reference
+      | None -> invalid "reference")
+
+(* The slots exist before the store is called and are emptied on every way out, so a buffer
+   of the store is released whether or not its copy could be made. [use] returns OCaml strings
+   only: decoding happens afterwards. *)
+let with_buffers count use =
+  let buffers = Array.init count (fun _ -> buffer_empty ()) in
+  Fun.protect ~finally:(fun () -> Array.iter buffer_release buffers) (fun () -> use buffers)
 
 let blake3 bytes =
   match Blake3_digest.of_wire (blake3_wire bytes) with
   | Some digest -> digest
-  | None -> raise (Error (1, "invalid BLAKE3 digest returned by store"))
+  | None -> invalid "BLAKE3 digest"
 
 let hash_file path = blob (hash_file_wire path)
 
@@ -29,11 +83,40 @@ let hash_file path = blob (hash_file_wire path)
 let hash_bytes bytes =
   match Cas_ref.of_blake3 ~size:(Int64.of_int (String.length bytes)) (Blake3_digest.wire (blake3 bytes)) with
   | Some reference -> reference
-  | None -> raise (Error (1, "invalid BLAKE3 digest returned by store"))
+  | None -> invalid "BLAKE3 digest"
 let put_file store path = blob (put_file_wire store path)
 let contains store reference = contains_wire store (Cas_ref.wire reference)
 let materialize store reference path executable =
   materialize_wire store (Cas_ref.wire reference) path executable
+
+let put_tree store entries =
+  let describe (name, entry) =
+    match entry with
+    | File reference -> name, 0, Cas_ref.wire reference
+    | Executable reference -> name, 1, Cas_ref.wire reference
+    | Directory reference -> name, 2, Cas_ref.any_wire (Cas_ref.Tree reference)
+    | Symlink target -> name, 3, target
+  in
+  tree (put_tree_wire store (Array.of_list (List.map describe entries)))
+
+let put_node store ~refs ~payload =
+  node (put_node_wire store (String.concat "" (List.map Cas_ref.any_wire refs)) payload)
+
+let read_node store reference =
+  let refs, payload =
+    with_buffers 2 (fun buffers ->
+        read_node_wire store (Cas_ref.any_wire (Cas_ref.Node reference)) buffers.(0) buffers.(1);
+        buffer_contents buffers.(0), buffer_contents buffers.(1))
+  in
+  references refs, payload
+
+let closure store root =
+  references (with_buffers 1 (fun buffers ->
+      closure_wire store (Cas_ref.any_wire root) buffers.(0);
+      buffer_contents buffers.(0)))
+
+let materialize_tree store reference dest ~writable =
+  materialize_tree_wire store (Cas_ref.any_wire (Cas_ref.Tree reference)) dest writable
 
 let with_store path use =
   let store = open_store path in
