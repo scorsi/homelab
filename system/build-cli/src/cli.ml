@@ -84,6 +84,7 @@ let () =
   let status =
     try run (parse (List.tl (Array.to_list Sys.argv))) with
     | Error (code, message) -> diagnostic code message; if code = "usage" || code = "config" then 2 else 1
+    | Build_host.Failed failure -> Build_host.report failure; 1
     | Unix.Unix_error (code, op, name) ->
         diagnostic "execution" (Printf.sprintf "%s %s: %s" op name (Unix.error_message code)); 1
     | Sys_error msg | Failure msg | Formats.Invalid msg -> diagnostic "execution" msg; 1
