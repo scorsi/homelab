@@ -100,6 +100,10 @@ val project :
   tick:(unit -> unit) -> name:string -> product:string -> exports:(string * visibility) list ->
   t list -> (project, error) result
 val encode_declaration : project -> string
+
+(** A set or a bundle is refused at its first invalid element in the order of
+    the bytes, before what follows it is read; an absent field and a repeated
+    item of a sequence are found at the end of their target. *)
 val decode_declaration : registry -> string -> (project, error) result
 val encode_bundle : (string * project) list -> (string, error) result
 val decode_bundle : registry -> string -> ((string * project) list, error) result

@@ -73,16 +73,19 @@ let entry_outputs ~digest key expected data =
   let r = make data in
   header r 4;
   require (bytes r Action_key.wire_size = Action_key.wire key) "wrong action key";
+  let ascend = ascending () in
   let outputs = list r (fun r ->
       let name = str r in
+      require (output_name name) "invalid output";
+      ascend name;
       let executable = u8 r in
-      require (output_name name && executable <= 1) "invalid output";
+      require (executable <= 1) "invalid output";
       let reference =
         match Cas_ref.blob_of_wire (bytes r Cas_ref.wire_size) with
         | Some reference -> reference
         | None -> raise (Invalid "invalid blob reference")
       in
-      name, executable = 1, reference) |> sorted (fun (n, _, _) -> n) in
+      name, executable = 1, reference) in
   let prefix = String.sub data 0 r.pos in
   require (bytes r Blake3_digest.wire_size = Blake3_digest.wire (digest prefix)) "wrong checksum";
   finish r;

@@ -126,43 +126,70 @@ let normalize tick invalid order xs =
       unique sorted;
       if order = Set then sorted else xs
 
+let invalid field category description =
+  reject ~field:field.key category (description ^ " in #:" ^ field.key)
+let wrong field ~glob =
+  if glob then invalid field Misplaced_glob "glob outside a sources list"
+  else invalid field Wrong_type "wrong type"
+let wrong_scalar field x = wrong field ~glob:(has_glob x)
+
+let checked_text tick field pred s =
+  charge_text tick s;
+  if not (pred s) then invalid field Invalid_value "invalid value";
+  s
+
+(* An item of each sort of list. *)
+let source tick field = function
+  | Str s -> Path (checked_text tick field Lexical.relative s)
+  | Pattern s -> Glob (checked_text tick field Lexical.pattern s)
+  | x -> wrong_scalar field x
+let dependency tick field = function
+  | Str s ->
+      charge_text tick s;
+      (match label s with Some label -> s, label | None -> invalid field Invalid_value "invalid label")
+  | x -> wrong_scalar field x
+let text_item tick field sort = function
+  | Str s -> checked_text tick field (text sort) s
+  | x -> wrong_scalar field x
+
 let decode_field : type a. (unit -> unit) -> a field -> raw -> a = fun tick f raw ->
-  let invalid category description =
-    reject ~field:f.key category (description ^ " in #:" ^ f.key) in
-  let misplaced () = invalid Misplaced_glob "glob outside a sources list" in
-  let wrong_type () = invalid Wrong_type "wrong type" in
-  let wrong_scalar x = if has_glob x then misplaced () else wrong_type () in
   let wrong_shape () =
     match raw with
-    | Scalar x -> wrong_scalar x
-    | Items xs ->
-        if List.exists (fun x -> tick (); has_glob x) xs then misplaced () else wrong_type ()
-  in
-  let check pred s =
-    charge_text tick s;
-    if not (pred s) then invalid Invalid_value "invalid value";
-    s
+    | Scalar x -> wrong_scalar f x
+    | Items xs -> wrong f ~glob:(List.exists (fun x -> tick (); has_glob x) xs)
   in
   let items decode = function
     | Items xs -> List.map (fun x -> tick (); decode x) xs
     | _ -> wrong_shape ()
   in
+  let normalize order xs = normalize tick (invalid f) order xs in
   match f.sort with
-  | Text sort -> (match raw with Scalar (Str s) -> check (text sort) s | _ -> wrong_shape ())
-  | Symbol sort -> (match raw with Scalar (Atom s) -> check (text sort) s | _ -> wrong_shape ())
-  | Sources ->
-      items (function
-          | Str s -> Path (check Lexical.relative s)
-          | Pattern s -> Glob (check Lexical.pattern s)
-          | x -> wrong_scalar x) raw |> normalize tick invalid Set
-  | Dependencies order ->
-      items (function
-          | Str s ->
-              charge_text tick s;
-              (match label s with Some label -> s, label | None -> invalid Invalid_value "invalid label")
-          | x -> wrong_scalar x) raw |> normalize tick invalid order |> List.map snd
-  | Texts (sort, order) ->
-      items (function Str s -> check (text sort) s | x -> wrong_scalar x) raw |> normalize tick invalid order
+  | Text sort -> (match raw with Scalar (Str s) -> checked_text tick f (text sort) s | _ -> wrong_shape ())
+  | Symbol sort -> (match raw with Scalar (Atom s) -> checked_text tick f (text sort) s | _ -> wrong_shape ())
+  | Sources -> items (source tick f) raw |> normalize Set
+  | Dependencies order -> items (dependency tick f) raw |> normalize order |> List.map snd
+  | Texts (sort, order) -> items (text_item tick f sort) raw |> normalize order
+
+(* The check of the items of a list as they are read, each against the schema and, in a set, against
+   the one before it; none for a field that takes no list. The faults are those of [decode_field],
+   and a set that is not in order. *)
+let item_check (Field f) =
+  let each order decode =
+    let previous = ref None in
+    Some (fun x ->
+        let item = decode x in
+        (match order, !previous with
+         | Set, Some before ->
+             let order = compare before item in
+             if order = 0 then invalid f Duplicate_item "duplicate item";
+             if order > 0 then reject Non_canonical "unordered fields or set items"
+         | Set, None | Sequence _, _ -> ());
+        previous := Some item) in
+  match f.sort with
+  | Text _ | Symbol _ -> None
+  | Sources -> each Set (source ignore f)
+  | Dependencies order -> each order (dependency ignore f)
+  | Texts (sort, order) -> each order (text_item ignore f sort)
 
 let find_rule registry rule = match Names.find_opt rule registry with
   | Some required -> required
@@ -171,11 +198,14 @@ let find_rule registry rule = match Names.find_opt rule registry with
 let check_name name =
   if not (Lexical.name name) then reject Invalid_name "invalid target name"
 
+let check_key required seen key =
+  if not (Names.mem key required) then reject ~field:key Unknown_field ("unknown keyword: #:" ^ key);
+  if Names.mem key seen then reject ~field:key Duplicate_field ("duplicate keyword: #:" ^ key)
+
 let check_fields tick required fields =
   let raw = List.fold_left (fun seen (key, value) ->
       tick ();
-      if not (Names.mem key required) then reject ~field:key Unknown_field ("unknown keyword: #:" ^ key);
-      if Names.mem key seen then reject ~field:key Duplicate_field ("duplicate keyword: #:" ^ key);
+      check_key required seen key;
       Names.add key value seen) Names.empty fields in
   Names.mapi (fun key (Field f) ->
       tick ();
@@ -231,19 +261,32 @@ let sorted ?(tick = ignore) compare describe xs =
   check xs;
   xs
 
+(* The same check on the elements of a list as they are read. *)
+let ascending describe =
+  let previous = ref None in
+  fun key ->
+    (match !previous with
+     | Some before when String.compare before key >= 0 ->
+         reject Non_canonical ("unordered or duplicate " ^ describe)
+     | Some _ | None -> ());
+    previous := Some key
+
 let by_name a b = String.compare (name a) (name b)
 let by_export (a, _) (b, _) = String.compare a b
 let check_project name product =
   if not (Lexical.name name) then reject Invalid_name "invalid project name";
   if not (Lexical.name product) then reject Invalid_name "invalid product name"
 
+let check_export names target =
+  if not (Lexical.name target) then reject Invalid_name "invalid export target";
+  if not (Names.mem target names) then reject Unknown_target ("export of unknown target :" ^ target)
+
+let target_names tick targets =
+  List.fold_left (fun names (target : t) -> tick (); Names.add target.name () names) Names.empty targets
+
 let make_project ~tick ~name ~product targets exports =
-  let names = List.fold_left (fun names (target : t) -> tick (); Names.add target.name () names)
-      Names.empty targets in
-  List.iter (fun (target, _) ->
-      tick ();
-      if not (Lexical.name target) then reject Invalid_name "invalid export target";
-      if not (Names.mem target names) then reject Unknown_target ("export of unknown target :" ^ target)) exports;
+  let names = target_names tick targets in
+  List.iter (fun (target, _) -> tick (); check_export names target) exports;
   {name; product; targets; exports}
 
 let project ~tick ~name ~product ~exports targets = checked (fun () ->
@@ -304,8 +347,18 @@ module Wire = struct
     | 2 -> Atom (str r)
     | 3 -> Pattern (str r)
     | _ -> reject Malformed_wire "unknown scalar tag"
-  let raw r = match u8 r with
-    | 4 -> Items (list r (fun r -> scalar r (u8 r)))
+  (* [item] is given each item of a list when it is read, and may refuse it. *)
+  let raw ~item r = match u8 r with
+    | 4 -> Items (list r (fun r -> let x = scalar r (u8 r) in item x; x))
+    | tag -> Scalar (scalar r tag)
+  (* The value of a field that takes no list: the items of a list are read to say what is wrong
+     with it, and not kept. *)
+  let single field r = match u8 r with
+    | 4 ->
+        let n = u32 r and glob = ref false in
+        if n > r.remaining () then reject Malformed_wire "truncated list";
+        for _ = 1 to n do if has_glob (scalar r (u8 r)) then glob := true done;
+        wrong field ~glob:!glob
     | tag -> Scalar (scalar r tag)
   let put_scalar b = function
     | Str s -> put_u8 b 1; put_str b s
@@ -316,7 +369,6 @@ module Wire = struct
     | Scalar x -> put_scalar b x
     | Items xs -> put_u8 b 4; put_list b put_scalar xs
 
-  let fields r = list r (fun r -> let key = str r in key, raw r)
   let put_fields b = put_list b (fun b (key, value) -> put_str b key; put_raw b value)
 end
 
@@ -340,16 +392,29 @@ let encode_fields fields = checked (fun () ->
     Wire.put_fields b fields;
     Buffer.contents b)
 
-let decode_value ~bytes ~remaining = checked (fun () -> Wire.raw {bytes; remaining})
+let decode_value ~bytes ~remaining = checked (fun () ->
+    Wire.raw ~item:ignore {bytes; remaining})
 
-let read_target registry r =
+(* Each element is checked when it is read, so that an invalid one ends the reading before what
+   follows it is built. [validate] then finds what only the whole declaration tells: an absent
+   field, a repeated item of a sequence. *)
+let read_target registry ascend r =
   let open Wire in
   let rule = str r in
+  let required = find_rule registry rule in
   let name = str r in
-  let raw = fields r in
+  check_name name;
+  ascend name;
+  let seen = ref Names.empty in
+  let raw = list r (fun r ->
+      let key = str r in
+      check_key required !seen key;
+      seen := Names.add key () !seen;
+      let (Field field as packed) = Names.find key required in
+      key, match item_check packed with
+      | Some item -> raw ~item r
+      | None -> single field r) in
   let target = get_ok (validate ~tick:ignore registry ~rule ~name raw) in
-  (* Validate before checking canonical ordering, so e.g. a repeated field
-     is a declaration error, not merely a wire ordering error. *)
   if raw <> declared_fields target then reject Non_canonical "unordered fields or set items";
   target
 
@@ -375,12 +440,15 @@ let decode_declaration registry data = checked (fun () ->
     let name = str r in
     let product = str r in
     check_project name product;
-    let targets = list r (read_target registry) |> sorted by_name "targets" in
+    let targets = list r (read_target registry (ascending "targets")) in
+    let names = target_names ignore targets and ascend = ascending "exports" in
     let exports = list r (fun r ->
         let target = str r in
+        check_export names target;
+        ascend target;
         let visibility = match u8 r with
           | 1 -> Product | 2 -> Public | _ -> reject Malformed_wire "unknown export visibility" in
-        target, visibility) |> sorted by_export "exports" in
+        target, visibility) in
     finish r;
     make_project ~tick:ignore ~name ~product targets exports)
 
@@ -404,15 +472,16 @@ let decode_bundle registry data = checked (fun () ->
     let open Wire in
     let r = read data in
     start r 2;
+    let ascend = ascending "package paths" in
     let packages = list r (fun r ->
         let path = str r in
         package_path path;
+        ascend path;
         let data = sized r in
         match decode_declaration registry data with
         | Ok project -> path, project
         | Error error ->
             let file = if path = "" then "build.sexp" else path ^ "/build.sexp" in
-            raise (Invalid {error with message = file ^ ": " ^ error.message}))
-      |> sorted by_path "package paths" in
+            raise (Invalid {error with message = file ^ ": " ^ error.message})) in
     finish r;
     packages)
