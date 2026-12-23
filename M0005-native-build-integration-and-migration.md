@@ -1,12 +1,12 @@
 ---
 id: M0005
 title: Native build integration and migration to the common language
-status: opened
+status: closed
 products: [BUILD, SEXP-LANG]
 adrs: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0006, HOMELAB-ADR-0007, HOMELAB-ADR-0008, HOMELAB-ADR-0010, SEXP-LANG-ADR-0001, SEXP-LANG-ADR-0002, BUILD-ADR-0001, BUILD-ADR-0002, BUILD-ADR-0003]
 created: 2026-12-19
 opened: 2026-12-22
-closed:
+closed: 2026-12-23
 reference-revision:
 ---
 
