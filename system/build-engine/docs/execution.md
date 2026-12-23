@@ -31,6 +31,12 @@ without invoking the launcher. Within a real action directory, cleanup unlinks s
 without following them and refuses to descend into mounts (including bind mounts). The
 walk uses open directory descriptors under Linux `/proc/self/fd` and `openat2` (Linux 5.6 or later).
 
+Cleanup reads each directory to its end before it removes any of its entries. An error of the
+system before the end is not the end: cleanup stops there, the action fails with `execution`
+without invoking the launcher, and the message is `read directory DIRECTORY: ` and the system's,
+`DIRECTORY` being its path, `SCRATCH/action` or below. Entries that were already removed stay
+removed, and the next action cleans again.
+
 This is coordination between build engines, not a filesystem sandbox: the caller must dedicate
 scratch to the build engine and not separately modify it, its ancestors, or the protected paths
 while the build is running. Do not alias protected paths into scratch via bind mounts. If a

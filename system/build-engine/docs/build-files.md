@@ -521,6 +521,18 @@ alike the declarations that it evaluated and those of a
   error naming the path. Other names, including case variants, are ordinary entries and do not
   mark packages. A project name declared twice is an error. A `modules/` directory is discovered
   as any other: a `build.sexp` under it marks a package, which the layout then refuses.
+- **Listing a directory**: a directory is read to its end. An error of the system before the end
+  is a directory that cannot be read, not its end: the command fails with exit status 1 and one
+  diagnostic, and nothing that depends on the listing is evaluated, executed or published.
+  `DIRECTORY` is the absolute path of the directory and the text ends with the system's message:
+
+  | While the command | Diagnostic |
+  |---|---|
+  | sets the [watch](#provenance-watch-coverage-and-effects) of the workspace or of the `modules/` tree of an external project (`build`, `artifacts`, `plan`) | `error watch-coverage-lost DIRECTORY: MESSAGE` |
+  | discovers the packages and the files of a workspace, or lists the namespaces of `describe` | `error graph DIRECTORY: MESSAGE` |
+
+  A change that the watch has seen by then is reported instead, as for any other failure. The
+  listing of the scratch directory has [its own rule](execution.md#scratch-reservation-and-cleanup).
 - **Layout** (HOMELAB-ADR-0004): every project lives at `<layer>/<project>`, with exactly those
   two path components and the directory name equal to the declared name. In ascending order, the
   layers are `foundation`, `system`, `infrastructure` and `applications`. There is no workspace
