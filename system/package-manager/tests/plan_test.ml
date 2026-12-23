@@ -87,6 +87,22 @@ let checks () =
         {P.path="bin/hlab-app"; executable=true; reference=blob};
         {P.path="bin/runtime"; executable=false; reference=blob}])
     | _ -> failwith "expected the one requested package");
+  test "every planned package records its own artifact requirements" (fun () ->
+    let shell = [N.Capability {name="posix-shell"; path="/bin/sh"}] in
+    let packages = [package [placement "app" ~directory:"bin"];
+                    package ~name:"helper" [placement "helper" ~directory:"lib"]] in
+    let result = ok (plan packages [
+      target "kit:app" [launcher; companion];
+      target "kit:helper" [output "helper" ~requirements:shell; output "data"];
+    ]) in
+    match result with
+    | [{ P.label = "kit:app"; node = app; _ };
+       { P.label = "kit:helper"; node = helper; _ }] ->
+      check "kit:app artifact requirements"
+        (app.artifacts = [{N.path="bin/hlab-app"; requirements=[N.Beside "runtime"]}]);
+      check "kit:helper artifact requirements"
+        (helper.artifacts = [{N.path="lib/helper"; requirements=shell}])
+    | _ -> failwith "expected kit:app followed by kit:helper");
   test "oversized package diagnostic gives encoded byte count before collisions" (fun () ->
     let files = List.init 256 (fun i -> output ~requirements:capability (Printf.sprintf "%0255d" i)) in
     refuses "kit:app: package node payload of 70458 bytes exceeds 65536 bytes"
