@@ -1,0 +1,166 @@
+# Command line
+
+`hlab-package` has two commands. Every option shown is required: nothing has a default. An
+option given twice, an unknown option, a missing option or a relative path is a `usage` error.
+
+```
+hlab-package candidate --config FILE --workspace DIR --revision REVISION --platform PLATFORM
+                       --hlab-build FILE --build-config FILE --store DIR --index DIR
+                       --scratch DIR --trace FILE --work DIR LABEL...
+hlab-package install   --store DIR --candidate REF --root DIR
+```
+
+- Every `FILE` and `DIR` is an absolute path without NUL.
+- A `LABEL` is `PROJECT:PACKAGE`, two [names](package-files.md#names). `candidate` takes at
+  least one; a label given several times is one request.
+- `REF` is the text form of a node reference of the store, `node,SIZE,b3:HEX`. A reference of
+  another kind is a `usage` error.
+- An option is never the value of another: a value that starts with `--` is a `usage` error.
+
+## `candidate`
+
+Prepares a [candidate](candidates.md) for the named packages and those they require, and writes
+it into the store.
+
+| Option | Meaning |
+|---|---|
+| `--config FILE` | The [configuration](#configuration) of the package host. |
+| `--workspace DIR` | The workspace root: the package files, the build files and the sources. |
+| `--revision REVISION` | The [source revision](candidates.md#the-source-revision) that the candidate records. Nothing verifies it. |
+| `--platform PLATFORM` | The [platform](package-files.md#names) that the candidate is for. |
+| `--hlab-build FILE` | The executable `hlab-build` to run. |
+| `--build-config FILE` | The configuration of the build engine, given to `hlab-build` as its `--config`. |
+| `--store DIR` | An existing store instance: `hlab-build` publishes the build outputs there, and `hlab-package` the trees and the nodes. It is never created. |
+| `--index DIR` | The action index of the build engine. |
+| `--scratch DIR` | The scratch directory of the build engine. |
+| `--trace FILE` | The execution trace that the build engine appends to. |
+| `--work DIR` | An existing directory in which `hlab-package` creates one private directory for its temporary files, the artifact reports, and removes it before it exits. |
+
+- `--revision`, `--platform` and the labels are checked when the command line is read: a
+  malformed one is a `usage` error.
+- `--store`, `--index`, `--scratch` and `--trace` are given to `hlab-build` unchanged. The
+  constraints on them (outside the workspace, a dedicated scratch) are the build engine's, and
+  it reports them.
+- The private directory is `WORK/hlab-package.XXXXXX`, created with mode `0700`. It is removed
+  whether the command succeeds or fails. A command that is killed leaves it.
+
+Standard output, in this order:
+
+```
+(the lines that each run of hlab-build writes: hit, executed, failed, skipped, rejected)
+package LABEL REF
+candidate REF
+```
+
+- `hlab-build` inherits the standard output and the standard error of `hlab-package` and writes
+  its own lines and diagnostics there, unchanged.
+- One `package` line for each package of the candidate, those that the named packages require
+  included, in bytewise order of labels, with the reference of its package node. Then one
+  `candidate` line with the reference of the candidate node. They are written only when the
+  candidate is in the store: a command that fails writes neither.
+- `REF` is `node,SIZE,b3:HEX`.
+
+## `install`
+
+[Installs](installation.md) a candidate from a store into a root that does not exist.
+
+| Option | Meaning |
+|---|---|
+| `--store DIR` | An existing store instance that holds the closure of the candidate. Nothing is written to it. |
+| `--candidate REF` | The reference of the candidate node. |
+| `--root DIR` | The root to create. It must not exist; its parent directory must. |
+
+`install` reads no configuration, no workspace and no package file, evaluates nothing and starts
+no process.
+
+Standard output, written once the root exists:
+
+```
+package LABEL REF
+installed REF
+```
+
+One `package` line for each package of the root, in bytewise order of labels, then the
+reference of the candidate.
+
+## Configuration
+
+`candidate` reads the configuration of the package host: a text file of lines
+`KEYWORD SP ARGUMENTS LF`, in any order, with no comment or blank line.
+
+```
+package-manager-config 1
+eval-time-limit-ms MILLISECONDS
+eval-memory-limit-bytes BYTES
+eval-depth-limit DEPTH
+language-library PATH
+namespace-project ABSOLUTE_PATH
+```
+
+- `package-manager-config 1` appears exactly once. Another version is a malformed line.
+- The three limits bound each evaluation of a package file and each reading of a first form
+  ([evaluation](package-files.md#evaluation)). Each appears exactly once.
+  `eval-time-limit-ms` and `eval-memory-limit-bytes` are decimal numbers from `1` to
+  `18446744073709551615`; `eval-depth-limit` is a decimal number from `1` to `10000`.
+- `language-library PATH` appears exactly once; `PATH` is the rest of the line. It names the
+  project that holds the language's standard library: a relative path is a project directory of
+  the workspace (`foundation/sexp-lang` in this repository), an absolute one a directory outside
+  it.
+- `namespace-project ABSOLUTE_PATH` may appear any number of times; the path is the rest of the
+  line. It names a project outside the workspace whose modules package files may require, for a
+  workspace that does not hold the package vocabulary.
+- What the two kinds of lines name is checked when the
+  [index](package-files.md#projects-and-the-index) is built, not when the file is read.
+- The file is not the configuration of the build engine, which `--build-config` names: each
+  host states its own limits and where its own vocabulary is read from. No line of one file is
+  read by the other program.
+
+`config` errors, the first that applies:
+
+| Case | Text |
+|---|---|
+| the file cannot be read | the system's message |
+| the file does not end with LF | `FILE: missing final LF` |
+| a line with NUL, with invalid UTF-8, with an unknown keyword, with a malformed number, a number out of range, a relative `namespace-project` path, a `language-library` path that is neither absolute nor a [path](package-files.md#names), or a line that repeats a limit, the header, `language-library` or a `namespace-project` path | `FILE: malformed or duplicate line N`, `N` counting from 1 |
+| no header | `FILE: missing package-manager-config 1` |
+| a limit is missing, the first of `eval-time-limit-ms`, `eval-memory-limit-bytes`, `eval-depth-limit` | `FILE: missing KEYWORD` |
+| no `language-library` | `FILE: missing language-library` |
+
+## Errors and exit status
+
+A failure is written to standard error as `error CODE TEXT`, on one line: a line feed in the
+text is written as the two characters `\n`. A diagnostic of an evaluation has more lines
+([diagnostics](package-files.md#diagnostics)). Exit status `0` is success, `1` a command
+failure, `2` a `usage` or `config` error.
+
+| Code | When |
+|---|---|
+| `usage`, `config` | Command line or configuration. |
+| `index` | The [index of projects](package-files.md#projects-and-the-index) refuses the workspace or an external project. |
+| `evaluation-syntax`, `evaluation-analysis`, `evaluation-load`, `evaluation-invalid`, `evaluation-runtime`, `evaluation-time-limit`, `evaluation-memory-limit`, `evaluation-depth-limit` | The [evaluation](package-files.md#diagnostics) of a package file, or the reading of a first form. |
+| `package` | A [check of the candidate](candidates.md#checks) fails: the package graph, the platform, a layout, a requirement, a command, a collision. |
+| `build` | `hlab-build` could not be run, failed, or wrote a report that cannot be used ([running the engine](candidates.md#running-the-engine)). |
+| `node` | A package or candidate node is refused ([formats](formats.md), [installation](installation.md#nodes)). |
+| `store` | A store operation failed for another reason than corruption: an absent object, an instance that cannot be opened, a filesystem failure. |
+| `store-corrupt` | The store detected corruption. |
+| `install` | The destination or the staging of an [installation](installation.md) failed. |
+| `system` | A failure of the system that no other code covers: the private directory of `candidate` cannot be created or removed, or standard output cannot be written. The text is `PATH: ` and the system's message, or the message alone. |
+
+The texts of the `usage` errors:
+
+| Case | Text |
+|---|---|
+| no command, or another word | `expected candidate or install` |
+| an option that the command does not take, or given twice | `unknown or duplicate option --NAME` |
+| an option without a value, or whose value starts with `--` | `missing value for --NAME` |
+| a required option that is absent, the first in the order of the synopsis | `missing --NAME` |
+| a path option whose value is not absolute or holds NUL | `expected absolute path for --NAME` |
+| `--revision` that is not a [revision](candidates.md#the-source-revision) | `invalid revision` |
+| `--platform` that is not a [platform](package-files.md#names) | `invalid platform` |
+| `--candidate` that is not `node,SIZE,b3:HEX` | `invalid candidate reference` |
+| an argument of `candidate` that is not a label | `unexpected argument VALUE` |
+| any argument of `install` beyond its options | `unexpected argument VALUE` |
+| `candidate` without a label | `expected a package label` |
+
+Options are read left to right: the first fault in that order is reported, and a missing option
+is found once every argument is read.
