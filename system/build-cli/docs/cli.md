@@ -27,7 +27,9 @@ hlab-build store-create --store DIR --layout-version VERSION --algorithm ALGORIT
   actions run. `--trace`: file to which the engine appends its [execution trace](../../build-engine/docs/execution.md). `--out`: a
   directory that must not exist; it is created and receives the outputs of the requested
   targets as `OUT/PROJECT/TARGET/OUTPUT`.
-- Store, index, scratch, trace and output paths must lie outside the workspace.
+- Store, index, scratch, trace and output paths must lie outside the workspace. `build` and
+  `artifacts` write their output and their trace neither into the store or the index nor over
+  each other: [the paths of `build` and `artifacts`](#the-paths-of-build-and-artifacts).
 - `--scratch` must be a dedicated directory, disjoint from the workspace, store, index, output,
   trace file and the trace file's containing directory. Neither path in a pair may equal or
   contain the other. The engine resolves symlinks in existing path components, including
@@ -187,6 +189,40 @@ the index commit rename and directory synchronisation. A blocked or interrupted 
 prevent a validated entry from being reused. A later watched edit can still fail the rest of the
 build without invalidating entries already committed.
 
+### The paths of `build` and `artifacts`
+
+`--out` and `--trace` of `build`, `--emit` and `--trace` of `artifacts` name places that the
+command writes to. Each is refused where it would reach what another option names. The command
+checks the paths before it creates anything: scratch, the index, the trace, an object, the
+output.
+
+- Paths are compared as those of `--scratch` are: absolute, once the symlinks of the components
+  that exist are resolved, for a path that does not exist yet too. The rules hold whether the
+  store, the index or the trace exist or not. Two paths **overlap** when they are equal or when
+  one contains the other.
+- Each refusal is a `usage` error, exit status 2. The checks are made in the order of the table
+  and the first that fails is the one reported. `OUTPUT` is `--out` for `build` and `--emit` for
+  `artifacts`.
+
+  | Refused | Text after `error usage ` |
+  |---|---|
+  | `--emit` is the file of `--trace` | `--emit EMIT is the file of --trace` |
+  | `OUTPUT` overlaps the trace file | `OUTPUT PATH overlaps --trace FILE` |
+  | `OUTPUT` overlaps the store directory | `OUTPUT PATH overlaps --store DIR` |
+  | `OUTPUT` overlaps the index directory | `OUTPUT PATH overlaps --index DIR` |
+  | the trace file overlaps the store directory | `--trace FILE overlaps --store DIR` |
+  | the trace file overlaps the index directory | `--trace FILE overlaps --index DIR` |
+  | the store, the index, the trace or `OUTPUT`, in this order, is the workspace or is in it | `GIVEN must lie outside the workspace` |
+  | scratch overlaps the trace file, the directory that holds it, the workspace, the store, the index or `OUTPUT`, in this order | `--scratch DIR overlaps OPTION PATH`, `OPTION` being `--trace directory` for the second |
+  | `OUTPUT` exists, whatever is there | `PATH already exists` |
+
+  `EMIT` and `GIVEN` are the path as given; `PATH`, `FILE` and `DIR` are resolved paths.
+- A path that cannot be resolved, a dangling symlink for example, is the `usage` error `GIVEN: `
+  and the system's message. It is reported when the first check that needs the path is reached.
+- One directory may hold them all: `W/store`, `W/index`, `W/scratch`, `W/traces/build` and
+  `W/out` are valid together. The trace has a directory of its own there, because scratch may
+  not lie in the directory that holds the trace.
+
 ## Artifacts
 
 `artifacts` builds the requested targets as [`build`](#build) does and, instead of restoring
@@ -210,24 +246,9 @@ hlab-build artifacts --config FILE --workspace DIR --store DIR --index DIR --scr
 - `--store`, `--index`, `--scratch` and `--trace` are those of `build`, under the same
   constraints.
 - `--emit FILE` is a new file, outside every location that the command writes to before the
-  report. Paths are compared as those of `--scratch` are: absolute, once the symlinks of the
-  components that exist are resolved, for a path that does not exist yet too. Each refusal is a
-  `usage` error, made before anything is created: scratch, the index, the trace, an object. The
-  first of these that applies is the one reported for `--emit`:
-
-  | `--emit` | Text after `error usage ` |
-  |---|---|
-  | is the trace file | `--emit EMIT is the file of --trace` |
-  | equals the store directory, or one contains the other | `--emit PATH overlaps --store DIR` |
-  | equals the index directory, or one contains the other | `--emit PATH overlaps --index DIR` |
-  | is the workspace or is in it | `EMIT must lie outside the workspace` |
-  | equals the scratch directory, or one contains the other | `--scratch DIR overlaps --emit PATH` |
-  | exists, whatever is there, a symlink included | `PATH already exists` |
-
-  `EMIT` is the path as given, `PATH` and `DIR` are resolved paths. The rules hold whether the
-  store, the index or the trace exist or not. The directory that holds one of them may hold the
-  report. A path that cannot be resolved, a dangling symlink for example,
-  is the `usage` error `EMIT: ` and the system's message.
+  report: it overlaps neither the trace file, the store, the index nor scratch, and is not in the
+  workspace. The refusals and their order are those of
+  [the paths of `build` and `artifacts`](#the-paths-of-build-and-artifacts).
 
 **The consumer check.** The labels are resolved as if a target of `PROJECT` listed them as its
 dependencies: the rules of exports, visibility and layers are those of every dependency edge
