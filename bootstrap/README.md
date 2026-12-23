@@ -123,16 +123,32 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   files must match exactly, and the set of object names must be unchanged. Counting objects
   alone cannot detect a deduplicated write, so a syscall trace of the store's publication links
   must show no attempt, including for the explicitly requested `hlab-cas.h` source export.
-- Each edit starts from a separate archive and copies of the warm store and index. The Rust test
+- Seven edits follow, one stage each: `test-source`, `manifest-comment`, `interface`,
+  `header-comment`, `header-semantic`, `rust-test-convention` and `ocaml-library-convention`.
+  Each edit starts from a separate archive and copies of the warm store and index. The Rust test
   edit recompiles and reruns that test; a manifest comment runs nothing; exposing an existing
   name in an OCaml interface rebuilds the interface and its dependent compile, archive, link
   and test actions. A header comment recompiles its C consumers; unchanged stub objects allow
   archives, links and test runs to hit. A volatile read of the same ABI version changes the
   relevant generated code without introducing an incompatible ABI; affected archives, links
-  and test runs execute again. For each edit, the replay compares the exact action set against
-  its expected set. It independently checks `strace` process launches of the pinned launchers
-  and top-level mounted test executables against the requests. A test does not invoke a
-  compiler launcher, and the engine library archive invokes the OCaml launcher twice.
+  and test runs execute again.
+- The last two edits change a convention that build files share, in a module of the build
+  vocabulary, and no build file. `rust-test-convention` changes the optimization level that
+  `build.rust` gives to Rust tests: the store's test is compiled and run again.
+  `ocaml-library-convention` changes the compiler flags that `build.ocaml` gives to OCaml
+  libraries: the units and archives of the five libraries of `--product build` are compiled
+  again, with the programs and tests that contain them, but neither the dependency discovery nor
+  the C stubs. Both edits also update the copy of the module that the engine's tests read, so
+  the `boundary` and `host` tests run again.
+- For each edit, `engine2` writes the graph summary of the edited workspace, and the replay checks
+  that `affected` on it and on the summary of the unedited workspace reports exactly what
+  `affected` reports on the two workspaces. For the two conventions, it also compares this report,
+  and the targets whose declaration changed according to an independent decoder of the summaries,
+  with an expected list, which includes the tests of the language outside `--product build`.
+- For each edit, the replay compares the exact action set against its expected set. It
+  independently checks `strace` process launches of the pinned launchers and top-level mounted
+  test executables against the requests. A test does not invoke a compiler launcher, and the
+  engine library archive invokes the OCaml launcher twice.
 
 This demonstrates a process-level handoff on the running host, not the offline recovery VM or
 power-loss resilience. A restricted `PATH` is not a filesystem sandbox and the engine is not
