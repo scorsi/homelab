@@ -37,8 +37,10 @@ every other one: how a later version is read beside this one is decided with tha
 
 ## Package node
 
-A package: its name, where its files come from, its platform, the layout of its tree, its
-commands and what each artifact needs where it runs.
+A package: its name, where its files come from, its platform, its commands and what its
+artifacts need where they run. **The files of a package are in its tree and nowhere else.** The
+payload states only what the tree does not say: it lists no file, no directory, no executable
+flag and no blob.
 
 **References**, in this order:
 
@@ -51,8 +53,8 @@ commands and what each artifact needs where it runs.
 
 ```
 header(1, 1) | name:str | origin:u8 | platform:str | requires:list<str>
-             | files:list<file> | commands:list<str>
-file        := path:str | executable:u8 | requirements:list<requirement>
+             | commands:list<str> | artifacts:list<artifact>
+artifact    := path:str | requirements:list<requirement>
 requirement := 1:u8 | name:str                      (beside)
              | 2:u8 | name:str | path:str           (capability)
 ```
@@ -63,21 +65,27 @@ requirement := 1:u8 | name:str                      (beside)
 | `origin` | `1`: a built package. `2` is reserved for fetched packages, which this version refuses. No other value is defined. |
 | `platform` | The platform that the package is for. |
 | `requires` | The labels of the packages that this one requires, sorted. None is `name`. |
-| `files` | Every regular file of the package tree, sorted by `path`. No file's path is a directory of another file's path. |
-| `file.path` | The tree path of the file. |
-| `file.executable` | `1` when the entry of the tree is an executable file, `0` otherwise. |
-| `file.requirements` | What the artifact needs where it runs, as its rule backend stated it ([runtime requirements](../../build-engine/docs/rules.md#runtime-requirements)), in the canonical order below. |
 | `commands` | The tree paths of the commands of the package, sorted. The name of a command is the leaf of its path. |
+| `artifacts` | The files of the package tree whose artifact states at least one requirement, sorted by `path`. A file whose artifact states none is not listed. |
+| `artifact.path` | The tree path of the file. |
+| `artifact.requirements` | What the artifact needs where it runs, as its rule backend stated it ([runtime requirements](../../build-engine/docs/rules.md#runtime-requirements)), in the canonical order below. At least one. |
 
-- **The tree and the files.** `files` describes the tree at reference 0 completely: the tree
-  holds exactly these regular files, each at its path with its executable flag, in directories
-  that exist only to hold them. A version 1 package tree holds no symbolic link and no empty
-  directory. A payload cannot be checked against its tree by a decoder, which sees no tree:
-  [installation](installation.md#the-staging-directory) checks it on the staged files, before
-  the root exists.
-- **Beside.** `1 | name` on the file at `DIR/LEAF` says that the file needs, in `DIR`, an entry
-  named `name`. `name` is an entry name, is not `LEAF`, and `DIR/name` is the path of a file of
-  `files` (`name` alone when the file is at the root).
+- **The tree.** Reference 0 says which files the package has, where, which of them are
+  executable and what their bytes are. A package tree of this version holds regular files,
+  executable or not, and the directories that hold them:
+  - it holds no symbolic link;
+  - every directory but the root holds at least one entry, and the root holds none exactly when
+    the package has no file;
+  - every name is an [entry name](package-files.md#names), and the path of every entry a tree
+    path.
+- **Commands.** Each is the tree path of an executable file of the tree. No two have the same
+  leaf. In a built package, each leaf is a command name of a built package: it starts with
+  `hlab-`.
+- **Artifacts.** Each `path` is the tree path of a file of the tree. An artifact without a
+  requirement is not written: a payload that holds one is not canonical.
+- **Beside.** `1 | name` on the artifact at `DIR/LEAF` says that the file needs, in `DIR`, a
+  file named `name`: the tree holds a file at `DIR/name` (`name` alone when the artifact is at
+  the root). `name` is an entry name and is not `LEAF`.
 - **Capability.** `2 | name | path` says that the platform provides, at the absolute path
   `path`, what the capability `name` denotes. `name` is a name. `path` is `/` followed by a
   relative path: valid UTF-8 without NUL, with no empty, `.` or `..` component. A decoder checks
@@ -85,19 +93,45 @@ requirement := 1:u8 | name:str                      (beside)
   records what the artifact needs.
 - **Order of requirements.** Beside requirements first, sorted by `name`; then capabilities,
   sorted by `name`, then by `path`. The list is strictly increasing in that order.
-- **Commands.** Each is the path of a file of `files` whose `executable` is `1`. No two have
-  the same leaf. In a built package, each leaf is a command name of a built package: it starts
-  with `hlab-`.
-- **An empty package.** `files`, `commands` and `requires` may each be empty. Reference 0 is the
-  empty tree exactly when `files` is empty, whatever the two other lists hold.
+- **An empty package.** `requires`, `commands` and `artifacts` may each be empty.
 - **Fetched packages.** The origin is in the node because what a decoder requires of a package
   depends on it: the prefix of commands is required of built packages only. Nothing else about
   a fetched package is defined: a payload whose origin is `2` is refused whatever follows.
 
+### The payload and the tree
+
+A decoder reads a payload and sees no tree. What a payload says of its tree, and what a package
+tree must be, is checked by whoever has the tree, each statement against the one object that
+makes it:
+
+| Statement | Checked by |
+|---|---|
+| the tree is a package tree: no symbolic link, no empty directory below the root, names and paths that are entry names and tree paths | [installation](installation.md#trees), which reads the tree in the store before it writes anything. `candidate` writes no other tree ([writing](candidates.md#writing)). |
+| a command is an executable file of the tree | installation, in the same step. `candidate`: [check 4](candidates.md#checks), on the layout that it then writes. |
+| the path of an artifact is a file of the tree | installation, in the same step. `candidate` lists only files that it places. |
+| a beside requirement names a file of the directory of its artifact | installation, in the same step. `candidate`: [check 3](candidates.md#checks). |
+| no path is provided by two packages of one root | installation: [collisions](installation.md#collisions). `candidate`: [check 6](candidates.md#checks). |
+
+The decoder compares no path of a payload with another: a payload that names the command `a`
+and the artifact `a/b` decodes, although no tree holds a file at both. Installation refuses it
+against its tree, as it refuses every other disagreement.
+
+### Bounds
+
+- A payload is at most 65,536 bytes. This bounds together the name, the platform, the labels of
+  the required packages, the paths of the commands, and the artifacts that state requirements
+  with those requirements. It does not bound the files of a package.
+- A label takes at least 7 bytes of a payload, so the references of a package node,
+  `1 + count(requires)`, stay far below the 65,536 that a node of the store may hold.
+- The files of a package are bounded by what a tree of the store and a tree path are: a
+  directory holds at most 1,048,576 entries, a name has at most 255 bytes and a tree path at
+  most 4,095 bytes, so a file lies at most 2,048 levels deep. Neither the count of the files of
+  a package nor their sizes are bounded by a format.
+
 ### Decoding a package payload
 
 The decoder reads the bytes in order and stops at the first fault. Its message is one of these;
-`FIELD` is `name`, `origin`, `platform`, `requires`, `files` or `commands`, the field of the
+`FIELD` is `name`, `origin`, `platform`, `requires`, `commands` or `artifacts`, the field of the
 layout above that the decoder is reading, whatever the depth.
 
 | Order | Fault | Message |
@@ -115,37 +149,36 @@ layout above that the decoder is reading, whatever the depth.
 | 9 | an item of `requires` that is not a label | `invalid required package` |
 | 9 | an item of `requires` that does not follow the one before it in sorted order | `required packages are not in canonical order` |
 | 9 | an item of `requires` equal to `name` | `a package requires itself` |
-| 10 | `file.path` that is not a tree path | `invalid file path` |
-| 10 | a file whose path does not follow the one before it in sorted order | `files are not in canonical order` |
-| 10 | a file one of whose directories is the path of an earlier file | `PATH is both a file and a directory`, the earlier path |
-| 10 | `file.executable` neither `0` nor `1` | `invalid executable flag` |
-| 10 | a requirement tag neither `1` nor `2` | `unknown requirement tag N` |
-| 10 | a beside `name` that is not an entry name | `invalid beside name` |
-| 10 | a beside `name` equal to the leaf of the file | `PATH requires itself beside it` |
-| 10 | a capability `name` that is not a name | `invalid capability name` |
-| 10 | a capability `path` that is not valid | `invalid capability path` |
-| 10 | a requirement that does not follow the one before it in the canonical order | `requirements of PATH are not in canonical order` |
-| 11 | once `files` is read: a beside requirement whose sibling is not a file, the first in the order of the files, then of their requirements | `PATH requires beside "NAME", and SIBLING is not a file of the package` |
-| 12 | an item of `commands` that is not a tree path | `invalid command path` |
-| 12 | a command that does not follow the one before it in sorted order | `commands are not in canonical order` |
-| 12 | a command that is not the path of a file | `command PATH is not a file of the package` |
-| 12 | a command whose file has `executable` `0` | `command PATH is not executable` |
-| 12 | in a built package, a command whose leaf does not start with `hlab-` | `command LEAF of a built package does not start with hlab-` |
-| 12 | in a built package, a command whose leaf starts with `hlab-` and is no command name of a built package | `invalid command name LEAF` |
-| 12 | a command whose leaf is the leaf of an earlier command | `command LEAF is named twice` |
-| 13 | bytes after `commands` | `trailing bytes` |
+| 10 | an item of `commands` that is not a tree path | `invalid command path` |
+| 10 | a command that does not follow the one before it in sorted order | `commands are not in canonical order` |
+| 10 | in a built package, a command whose leaf does not start with `hlab-` | `command LEAF of a built package does not start with hlab-` |
+| 10 | in a built package, a command whose leaf starts with `hlab-` and is no command name of a built package | `invalid command name LEAF` |
+| 10 | a command whose leaf is the leaf of an earlier command | `command LEAF is named twice` |
+| 11 | `artifact.path` that is not a tree path | `invalid artifact path` |
+| 11 | an artifact whose path does not follow the one before it in sorted order | `artifacts are not in canonical order` |
+| 11 | an artifact whose count of requirements is `0` | `PATH states no requirement` |
+| 11 | a requirement tag neither `1` nor `2` | `unknown requirement tag N` |
+| 11 | a beside `name` that is not an entry name | `invalid beside name` |
+| 11 | a beside `name` equal to the leaf of the artifact | `PATH requires itself beside it` |
+| 11 | a capability `name` that is not a name | `invalid capability name` |
+| 11 | a capability `path` that is not valid | `invalid capability path` |
+| 11 | a requirement that does not follow the one before it in the canonical order | `requirements of PATH are not in canonical order` |
+| 12 | bytes after `artifacts` | `trailing bytes` |
 
-- Within one element, the faults are found in this order. For a file: its path (truncation,
-  UTF-8, validity, order, file and directory), then its flag, then each requirement. For a
-  command: truncation, UTF-8, validity, order, then file, executable, prefix, name, twice.
+- Within one element, the faults are found in this order. For a command: truncation, UTF-8,
+  validity, order, then prefix, name, twice. For an artifact: its path (truncation, UTF-8,
+  validity, order), then its count of requirements (truncation, then zero), then each
+  requirement.
 - A requirement is read whole before its texts are checked: its tag; its `name`, then for a
   capability its `path`, each for truncation then UTF-8; then the validity of `name`; then that
-  of `path`; then, for a beside requirement, whether it names the file itself; then its order. A
-  capability whose `name` is not a name and whose `path` is not valid is therefore
+  of `path`; then, for a beside requirement, whether it names the artifact itself; then its
+  order. A capability whose `name` is not a name and whose `path` is not valid is therefore
   `invalid capability name`, and one whose `name` is not a name and whose `path` is not UTF-8 is
-  `invalid UTF-8 in files`.
-- `PATH`, `SIBLING`, `NAME` and `LEAF` are written as they are, `NAME` between double quotes;
-  `N`, `K` and `V` in decimal.
+  `invalid UTF-8 in artifacts`.
+- `PATH` and `LEAF` are written as they are; `N`, `K` and `V` in decimal.
+- The decoder says nothing of the tree: that a command or an artifact is a file, that a command
+  is executable and that a sibling exists are faults that
+  [installation](installation.md#trees) finds and words.
 
 ### Lengths and counts
 
@@ -172,7 +205,8 @@ reported, alone. A wrong count is therefore reported whatever the kinds are.
 
 That reference `I` is the package node of the `I`th label of `requires` is checked by whoever
 reads the nodes: [installation](installation.md#nodes) reads each referenced node and compares
-its `name`.
+its `name`. That reference 0 is a package tree, and the one that the payload speaks of, is
+checked by whoever reads the tree ([the payload and the tree](#the-payload-and-the-tree)).
 
 ## Candidate node
 
@@ -295,8 +329,14 @@ given, so that an encoder computes it; none needs a store.
 | `BLOB-A` | The blob of the one byte `61` (`a`). |
 | `BLOB-B` | The blob of the one byte `62` (`b`). |
 | `TREE-ONE` | The tree with one executable file `hlab-one` that references `BLOB-A`. |
+| `TREE-TWO` | The tree with two executable files, `hlab-one` and `hlab-two`, that each reference `BLOB-A`. |
 | `TREE-BIN` | The tree with one directory `bin` that references `TREE-ONE`. |
-| `TREE-FIVE` | The tree with the five entries of the vector `package-distribution`, each referencing `BLOB-A` when it is executable and `BLOB-B` otherwise. |
+| `TREE-DATA` | The tree with one directory `données` (the name as UTF-8, `é` being `c3 a9`) that references `TREE-ONE`. |
+| `TREE-FIVE` | The tree with the five files of the [table below](#accepted-package-vectors), each referencing `BLOB-A` when it is executable and `BLOB-B` otherwise. |
+
+A decoder sees no tree, and no vector depends on what a tree holds. The trees are nevertheless
+those that the payloads describe, so that the accepted vectors are also packages that
+[installation](installation.md#trees) accepts.
 
 ### Accepted package vectors
 
@@ -304,25 +344,29 @@ given, so that an encoder computes it; none needs a store.
 
 | Vector | References | Payload |
 |---|---|---|
-| `package-empty` | `EMPTY-TREE` | name `kit:empty`, platform `P`, no required package, no file, no command. |
-| `package-one` | `TREE-ONE` | name `kit:one`, platform `P`, no required package; one file `hlab-one`, executable, no requirement; one command `hlab-one`. |
-| `package-directory` | `TREE-BIN` | name `kit:nested`, platform `P`, no required package; one file `bin/hlab-one`, executable, no requirement; one command `bin/hlab-one`. |
-| `package-distribution` | `TREE-FIVE` | name `build-cli:hlab-build`, platform `P`, no required package; the five files below; one command `hlab-build`. |
-| `package-requires` | `TREE-ONE`, then the node of `package-empty`, then the node of `package-directory` | name `kit:top`, platform `P`; requires `kit:empty` then `kit:nested`; one file `hlab-one`, executable, no requirement; no command. |
+| `package-empty` | `EMPTY-TREE` | name `kit:empty`, platform `P`, no required package, no command, no artifact. |
+| `package-one` | `TREE-ONE` | name `kit:one`, platform `P`, no required package; one command `hlab-one`; no artifact. |
+| `package-directory` | `TREE-BIN` | name `kit:nested`, platform `P`, no required package; one command `bin/hlab-one`; no artifact. |
+| `package-commands` | `TREE-TWO` | name `kit:pair`, platform `P`, no required package; the commands `hlab-one` then `hlab-two`; no artifact. |
+| `package-distribution` | `TREE-FIVE` | name `build-cli:hlab-build`, platform `P`, no required package; one command `hlab-build`; one artifact `hlab-build` with the five requirements below. |
+| `package-artifacts` | `TREE-FIVE` | name `kit:several`, platform `P`, no required package; one command `hlab-build`; the artifact `hlab-build` with the requirement beside `libc.so.6`, then the artifact `hlab-build-real` with the requirements beside `libm.so.6` and capability `tls-roots` at `/etc/ssl/certs`, in that order. |
+| `package-requires` | `TREE-ONE`, then the node of `package-empty`, then the node of `package-directory` | name `kit:top`, platform `P`; requires `kit:empty` then `kit:nested`; no command; no artifact. |
 | `package-platform` | `TREE-ONE` | as `package-one`, with the platform `aarch64-unknown-linux-gnu`. |
-| `package-capabilities` | `TREE-ONE` | name `kit:caps`, platform `P`, no required package; one file `hlab-one`, executable, with the requirements capability `posix-shell` at `/bin/sh`, capability `posix-shell` at `/usr/bin/sh` and capability `tls-roots` at `/etc/ssl/certs`, in that order; one command `hlab-one`. |
-| `package-utf8` | the tree with one file `données.txt`, not executable, that references `BLOB-B` | name `kit:data`, platform `P`, no required package; one file `données.txt` (the path as UTF-8, `é` being `c3 a9`), not executable, no requirement; no command. |
+| `package-capabilities` | `TREE-ONE` | name `kit:caps`, platform `P`, no required package; one command `hlab-one`; one artifact `hlab-one` with the requirements capability `posix-shell` at `/bin/sh`, capability `posix-shell` at `/usr/bin/sh` and capability `tls-roots` at `/etc/ssl/certs`, in that order. |
+| `package-utf8` | `TREE-DATA` | name `kit:data`, platform `P`, no required package; one command `données/hlab-one` (the path as UTF-8); one artifact `données/hlab-one` with the requirement capability `posix-shell` at `/bin/sh`. |
 
-The files of `package-distribution`, which are those of the relocatable distribution of
-`hlab-build` ([rule backends](../../build-engine/docs/rules.md#ocaml-archives-links-and-tests)):
+The files of `TREE-FIVE` are those of the relocatable distribution of `hlab-build`
+([rule backends](../../build-engine/docs/rules.md#ocaml-archives-links-and-tests)). The payload
+of `package-distribution` names one of them, its launcher, as its command and as its only
+artifact; the four others state no requirement and appear in the tree alone:
 
-| Path | Executable | Requirements, in order |
+| Entry of `TREE-FIVE` | Executable | In the payload of `package-distribution` |
 |---|---|---|
-| `hlab-build` | yes | beside `hlab-build-real`; beside `ld-linux-x86-64.so.2`; beside `libc.so.6`; beside `libm.so.6`; capability `posix-shell` at `/bin/sh` |
-| `hlab-build-real` | no | none |
-| `ld-linux-x86-64.so.2` | yes | none |
-| `libc.so.6` | no | none |
-| `libm.so.6` | no | none |
+| `hlab-build` | yes | the command; the artifact, with the requirements beside `hlab-build-real`, beside `ld-linux-x86-64.so.2`, beside `libc.so.6`, beside `libm.so.6` and capability `posix-shell` at `/bin/sh`, in that order |
+| `hlab-build-real` | no | nothing |
+| `ld-linux-x86-64.so.2` | yes | nothing |
+| `libc.so.6` | no | nothing |
+| `libm.so.6` | no | nothing |
 
 ### Accepted candidate vectors
 
@@ -347,9 +391,12 @@ Package payloads, from `package-distribution` unless another vector is named:
 | `refused-magic` | the first byte is `58` | `not a package manager payload` |
 | `refused-kind` | the kind is `2` | `kind 2 is not a package` |
 | `refused-version` | the version is `2` | `unknown package format version 2` |
+| `refused-version-zero` | the version is `0` | `unknown package format version 0` |
 | `refused-header-only` | the first 6 bytes alone | `truncated name` |
-| `refused-truncated-files` | the last byte of the encoding of the file `libm.so.6`, which is the last byte of its count of requirements, and everything after it removed: the payload ends after three bytes of that count | `truncated files` |
-| `refused-count` | the count of `files` is `ffffffff` | `truncated files` |
+| `refused-truncated-commands` | the last byte of the count of `commands` and everything after it removed: the payload ends after three bytes of that count | `truncated commands` |
+| `refused-truncated-artifacts` | the last byte of the payload, which is the last byte of the capability path, removed | `truncated artifacts` |
+| `refused-count` | the count of `artifacts` is `ffffffff` | `truncated artifacts` |
+| `refused-requirement-count` | the count of requirements of the artifact is `ffffffff` | `truncated artifacts` |
 | `refused-utf8` | the last byte of `name` is `ff` | `invalid UTF-8 in name` |
 | `refused-name` | the name is `hlab-build` | `invalid package name` |
 | `refused-fetch` | the origin is `2` | `origin fetch is not implemented` |
@@ -358,29 +405,35 @@ Package payloads, from `package-distribution` unless another vector is named:
 | `refused-requires-order` | from `package-requires`, the two labels of `requires` exchanged | `required packages are not in canonical order` |
 | `refused-requires-twice` | from `package-requires`, `requires` is `kit:empty` twice | `required packages are not in canonical order` |
 | `refused-requires-self` | from `package-requires`, `requires` is `kit:top` alone | `a package requires itself` |
-| `refused-file-path` | the path `libm.so.6` is `lib/../libm.so.6` | `invalid file path` |
-| `refused-file-absolute` | the path `hlab-build` is `/hlab-build` | `invalid file path` |
-| `refused-file-order` | the files `libc.so.6` and `libm.so.6` exchanged | `files are not in canonical order` |
-| `refused-file-twice` | the file `libc.so.6` written twice in a row | `files are not in canonical order` |
-| `refused-file-directory` | the file `libc.so.6` removed, and a file `hlab-build/x`, not executable, without requirement, written third, after `hlab-build-real` | `hlab-build is both a file and a directory` |
-| `refused-flag` | the flag of `libc.so.6` is `2` | `invalid executable flag` |
-| `refused-requirement-tag` | the tag of the first requirement of `hlab-build` is `3` | `unknown requirement tag 3` |
-| `refused-beside-name` | the first requirement of `hlab-build` is beside `a/b` | `invalid beside name` |
-| `refused-beside-self` | the first requirement of `hlab-build` is beside `hlab-build` | `hlab-build requires itself beside it` |
-| `refused-beside-missing` | the file `libm.so.6` removed | `hlab-build requires beside "libm.so.6", and libm.so.6 is not a file of the package` |
-| `refused-beside-elsewhere` | every path prefixed with `lib/` but `hlab-build`, whose requirements are unchanged | `hlab-build requires beside "hlab-build-real", and hlab-build-real is not a file of the package` |
+| `refused-command-path` | the command is `./hlab-build` | `invalid command path` |
+| `refused-command-absolute` | the command is `/hlab-build` | `invalid command path` |
+| `refused-command-utf8` | the last byte of the command is `ff` | `invalid UTF-8 in commands` |
+| `refused-command-prefix` | the command is `ld-linux-x86-64.so.2` | `command ld-linux-x86-64.so.2 of a built package does not start with hlab-` |
+| `refused-command-name` | from `package-one`, the command is `hlab-` | `invalid command name hlab-` |
+| `refused-command-order` | from `package-commands`, the two commands exchanged | `commands are not in canonical order` |
+| `refused-command-same` | from `package-commands`, the commands are `hlab-one` twice | `commands are not in canonical order` |
+| `refused-command-twice` | from `package-directory`, the commands are `bin/hlab-one` then `hlab-one` | `command hlab-one is named twice` |
+| `refused-artifact-path` | the path of the artifact is `lib/../hlab-build` | `invalid artifact path` |
+| `refused-artifact-absolute` | the path of the artifact is `/hlab-build` | `invalid artifact path` |
+| `refused-artifact-order` | from `package-artifacts`, the two artifacts exchanged | `artifacts are not in canonical order` |
+| `refused-artifact-twice` | from `package-artifacts`, the artifact `hlab-build` written twice in a row, before `hlab-build-real` | `artifacts are not in canonical order` |
+| `refused-artifact-empty` | the five requirements of the artifact removed: its count of requirements is `0` | `hlab-build states no requirement` |
+| `refused-requirement-tag` | the tag of the first requirement of the artifact is `3` | `unknown requirement tag 3` |
+| `refused-beside-name` | the first requirement of the artifact is beside `a/b` | `invalid beside name` |
+| `refused-beside-self` | the first requirement of the artifact is beside `hlab-build` | `hlab-build requires itself beside it` |
 | `refused-capability-name` | the capability name is `Posix` | `invalid capability name` |
 | `refused-capability-path` | the capability path is `bin/sh` | `invalid capability path` |
-| `refused-requirement-order` | the capability of `hlab-build` written first, before its four beside requirements | `requirements of hlab-build are not in canonical order` |
-| `refused-requirement-twice` | the first requirement of `hlab-build` written twice in a row | `requirements of hlab-build are not in canonical order` |
-| `refused-command-path` | the command is `./hlab-build` | `invalid command path` |
-| `refused-command-missing` | the command is `hlab-other` | `command hlab-other is not a file of the package` |
-| `refused-command-flag` | the command is `hlab-build-real` | `command hlab-build-real is not executable` |
-| `refused-command-prefix` | the command is `ld-linux-x86-64.so.2` | `command ld-linux-x86-64.so.2 of a built package does not start with hlab-` |
-| `refused-command-name` | from `package-one`, the file and the command are `hlab-` | `invalid command name hlab-` |
-| `refused-command-order` | from `package-one`, a second file `hlab-two`, executable, without requirement, after `hlab-one`, and the commands `hlab-two` then `hlab-one` | `commands are not in canonical order` |
-| `refused-command-twice` | from `package-directory`, a second file `hlab-one`, executable, after `bin/hlab-one`, and the commands `bin/hlab-one` then `hlab-one` | `command hlab-one is named twice` |
+| `refused-requirement-order` | the capability of the artifact written first, before its four beside requirements | `requirements of hlab-build are not in canonical order` |
+| `refused-requirement-twice` | the first requirement of the artifact written twice in a row | `requirements of hlab-build are not in canonical order` |
+| `refused-file-list` | after `requires`, the bytes of the layout that listed files, for the same package: a list of the five files of `TREE-FIVE` in the order of the table above, each `path:str`, `executable:u8` (`01` when it is executable, `00` otherwise) and its list of requirements (the five of the launcher for `hlab-build`, none for the others), then the list of commands with `hlab-build` | `truncated commands` |
 | `refused-trailing` | one byte `00` appended | `trailing bytes` |
+
+`refused-file-list` is a payload of the layout that this one replaces, which listed the files of
+the tree and was never part of a released revision. Read as this layout, its count of files is
+a count of commands and its first command is `hlab-build`; the four bytes that follow, the flag
+`01` and the first three bytes of the count `05000000`, are the length of a second command,
+1,281, which the 208 bytes that remain do not hold. The vector fixes the message that this
+payload gets; it does not say that every payload of that layout gets the same one.
 
 Candidate payloads, from `candidate-two`:
 
@@ -409,7 +462,8 @@ each field are what the conventions give; the values are not repeated here as by
 | `origin` | `01` |
 | `platform` | `str` of `x86_64-unknown-linux-gnu`, 24 bytes |
 | `requires` | `00000000` |
-| `files` | count `05000000`, then the five files in the order of the table above |
-| first file | `str` of `hlab-build`, `01`, count `05000000`, then `01` and `str` of each of the four names, then `02`, `str` of `posix-shell`, `str` of `/bin/sh` |
-| each other file | its path, its flag, `00000000` |
 | `commands` | count `01000000`, `str` of `hlab-build` |
+| `artifacts` | count `01000000`, then the one artifact |
+| the artifact | `str` of `hlab-build`, count `05000000`, then `01` and `str` of each of the four names, then `02`, `str` of `posix-shell`, `str` of `/bin/sh` |
+
+The payload has 203 bytes.
