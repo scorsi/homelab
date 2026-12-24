@@ -45,6 +45,12 @@ let running_helper marker =
   in
   List.exists matches (List.filter (fun name -> int_of_string_opt name <> None) (names "/proc"))
 
+let no_children () =
+  match Unix.waitpid [Unix.WNOHANG] (-1) with
+  | exception Unix.Unix_error (Unix.ECHILD, _, _) -> ()
+  | 0, _ -> failwith "a child is still running"
+  | pid, _ -> failwith (Printf.sprintf "unreaped child: %d" pid)
+
 let observation path =
   match Unix.lstat path with
   | exception Unix.Unix_error (Unix.ENOENT, _, _) -> "absent"
@@ -468,7 +474,12 @@ let run backend ~groups ~run_directory ~helper_executable ~hidden =
     in
     check ("children did not start: " ^ out) (kinds = ["background"; "session"; "ignored"])
   in
+  let marker label =
+    let namespace = (Unix.stat "/proc/self/ns/pid").st_ino in
+    Printf.sprintf "%s-%d-%d" label namespace (Unix.getpid ())
+  in
   let children_gone environment marker delay =
+    no_children ();
     check ("live command or child after run: " ^ marker) (not (running_helper marker));
     text "" (command environment ["status"; "0"]);
     Unix.sleepf delay;
@@ -478,7 +489,7 @@ let run backend ~groups ~run_directory ~helper_executable ~hidden =
   in
   test "run.background-children" (fun () ->
     with_environment (fun environment ->
-      let marker = Printf.sprintf "normal-%d" (Unix.getpid ()) in
+      let marker = marker "normal" in
       children_started (command environment ["children"; marker; "4"; "return"]);
       children_gone environment marker 5.));
   test "run.not-started" (fun () ->
@@ -502,7 +513,7 @@ let run backend ~groups ~run_directory ~helper_executable ~hidden =
   test "run.deadline-and-reuse" (fun () ->
     with_environment (fun environment ->
       let until = now () +. 4. in
-      let marker = Printf.sprintf "expired-%d" (Unix.getpid ()) in
+      let marker = marker "expired" in
       let status, out, err = invoke ~until environment ["children"; marker; "9"; "stay"] in
       check_deadline until;
       expect_error Expired status;
@@ -611,9 +622,10 @@ let run backend ~groups ~run_directory ~helper_executable ~hidden =
         | Link_to_file path -> file (Unix.realpath path)) hidden));
   test "isolation.stop" (fun () ->
     let environment = start () in
-    let marker = Printf.sprintf "stopped-%d" (Unix.getpid ()) in
+    let marker = marker "stopped" in
     children_started (command environment ["children"; marker; "4"; "return"]);
     stop environment;
+    no_children ();
     check "live command or child after stop" (not (running_helper marker)));
   test "time.past-until" (fun () ->
     let until = now () -. 1. in

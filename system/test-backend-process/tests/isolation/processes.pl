@@ -41,9 +41,9 @@ if ($action eq 'gone') {
         while (<$before>) {
             my ($pid, $time) = /\A([1-9][0-9]*) ([0-9]+)\n\z/;
             die "invalid process snapshot: $role\n" unless defined $time;
-            my ($state, undef, $current) = process_fields($pid);
+            my (undef, undef, $current) = process_fields($pid);
             die "recorded process remains: $pid $time\n"
-                if defined $current && $current eq $time && $state !~ /\A[ZX]\z/;
+                if defined $current && $current eq $time;
         }
         close $before or die "close $role: $!\n";
     }
@@ -53,15 +53,21 @@ if ($action eq 'gone') {
 
 my (%parent, %state, %started, %member);
 opendir my $proc, '/proc' or die "open /proc: $!\n";
-$! = 0;
-my @pids = grep { /\A[1-9][0-9]*\z/ } readdir $proc;
-die "read /proc: $!\n" if $!;
+my @pids;
+while (1) {
+    $! = 0;
+    my $name = readdir $proc;
+    unless (defined $name) {
+        die "read /proc: $!\n" if $!;
+        last;
+    }
+    push @pids, $name if $name =~ /\A[1-9][0-9]*\z/;
+}
 closedir $proc or die "close /proc: $!\n";
 for my $pid (@pids) {
     my @fields = process_fields($pid);
     next unless @fields;
     ($state{$pid}, $parent{$pid}, $started{$pid}) = @fields;
-    next if $state{$pid} eq 'Z' || $state{$pid} eq 'X';
     my $p = readlink "/proc/$pid/ns/pid";
     my $u = readlink "/proc/$pid/ns/user";
     my $i = readlink "/proc/$pid/ns/ipc";
@@ -76,7 +82,7 @@ my $added;
 do {
     $added = 0;
     for my $pid (keys %parent) {
-        next if $member{$pid} || $state{$pid} =~ /\A[ZX]\z/ || !$member{$parent{$pid}};
+        next if $member{$pid} || !$member{$parent{$pid}};
         $member{$pid} = 1;
         $added = 1;
     }
