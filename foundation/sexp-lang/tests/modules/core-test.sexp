@@ -480,7 +480,7 @@
   (is (not= nil false))
   (is (not= 1 1 2 1))
   (is (= false (not= [1] '(1) [1])))
-  (is (thrown? :arity (not=))))
+  (is (thrown? :arity (apply not= []))))
 
 (deftest empty?-test []
   (is (empty? nil))
@@ -558,7 +558,7 @@
   (is (= 1/2 (max 1/2)))
   (is (= 2.5 (max 1 2.5)))
   (is (= 7/2 (max -9 7/2 0 3)))
-  (is (thrown? :arity (max)))
+  (is (thrown? :arity (apply max [])))
   (is (thrown? :type (max 1 nil)))
   (is (thrown? :type (max ##NaN nil))))
 
@@ -566,7 +566,7 @@
   (is (= -1/2 (min -1/2)))
   (is (= -2.5 (min 1 -2.5)))
   (is (= -7/2 (min 9 -7/2 0 -3)))
-  (is (thrown? :arity (min)))
+  (is (thrown? :arity (apply min [])))
   (is (thrown? :type (min 1 nil)))
   (is (thrown? :type (min ##NaN nil))))
 
@@ -679,7 +679,7 @@
   (is (= '() (map 1 [])))
   (is (= '() (map + [1 2] nil)))
   (is (list? (map inc [1])))
-  (is (thrown? :arity (map inc)))
+  (is (thrown? :arity (apply map [inc])))
   (is (thrown? :type (map inc "abc")))
   (is (thrown? :user (map (fn [x] (throw (ex-info "strict map" {:x x}))) [1]))))
 
@@ -694,7 +694,7 @@
   (is (= [] (mapv inc nil)))
   (is (= [] (mapv + [1] [])))
   (is (vector? (mapv inc nil)))
-  (is (thrown? :arity (mapv inc))))
+  (is (thrown? :arity (apply mapv [inc]))))
 
 (deftest map-indexed-test []
   (is (= '([0 :a] [1 :b]) (map-indexed vector '(:a :b))))
@@ -703,7 +703,7 @@
   (is (= '() (map-indexed vector [])))
   (is (= '() (map-indexed vector nil)))
   (is (list? (map-indexed vector [:a])))
-  (is (thrown? :arity (map-indexed vector))))
+  (is (thrown? :arity (apply map-indexed [vector]))))
 
 (deftest filter-test []
   (is (= '(2 4) (filter even? '(1 2 3 4))))
@@ -713,7 +713,7 @@
   (is (= '() (filter even? [])))
   (is (= '() (filter even? nil)))
   (is (list? (filter even? [2])))
-  (is (thrown? :arity (filter even?)))
+  (is (thrown? :arity (apply filter [even?])))
   (is (thrown? :user (filter (fn [x] (throw (ex-info "strict filter" {:x x}))) [1]))))
 
 (deftest filterv-test []
@@ -733,7 +733,7 @@
   (is (= '() (remove even? [])))
   (is (= '() (remove even? nil)))
   (is (list? (remove even? [1])))
-  (is (thrown? :arity (remove even?))))
+  (is (thrown? :arity (apply remove [even?]))))
 
 (deftest keep-test []
   (is (= '(false :ok) (keep identity '(nil false :ok))))
@@ -742,7 +742,7 @@
   (is (= '() (keep identity [])))
   (is (= '() (keep identity nil)))
   (is (list? (keep identity [1])))
-  (is (thrown? :arity (keep identity))))
+  (is (thrown? :arity (apply keep [identity]))))
 
 (deftest keep-indexed-test []
   (let [pick (fn [index value] (if (even? index) value nil))]
@@ -753,7 +753,7 @@
     (is (= '() (keep-indexed pick [])))
     (is (= '() (keep-indexed pick nil)))
     (is (list? (keep-indexed pick [1])))
-    (is (thrown? :arity (keep-indexed pick)))))
+    (is (thrown? :arity (apply keep-indexed [pick])))))
 
 (deftest mapcat-test []
   (is (= '(1 1 2 2) (mapcat (fn [x] [x x]) '(1 2))))
@@ -765,7 +765,7 @@
   (is (= '() (mapcat identity [])))
   (is (= '() (mapcat identity nil)))
   (is (list? (mapcat vector [1])))
-  (is (thrown? :arity (mapcat identity))))
+  (is (thrown? :arity (apply mapcat [identity]))))
 
 (deftest take-test []
   (is (= '(1 2) (take 2 '(1 2 3))))
@@ -778,7 +778,7 @@
   (is (= '() (take 2 nil)))
   (is (list? (take 2 [1 2 3])))
   (is (thrown? :type (take 1/2 [1])))
-  (is (thrown? :arity (take 2))))
+  (is (thrown? :arity (apply take [2]))))
 
 (deftest drop-test []
   (is (= '(2 3) (drop 1 '(1 2 3))))
@@ -791,7 +791,7 @@
   (is (= '() (drop 1 nil)))
   (is (list? (drop 0 [1])))
   (is (thrown? :type (drop 1.0 [1])))
-  (is (thrown? :arity (drop 1))))
+  (is (thrown? :arity (apply drop [1]))))
 
 (deftest take-while-test []
   (is (= '(2 4) (take-while even? '(2 4 1 6))))
@@ -801,7 +801,7 @@
   (is (= '() (take-while even? [])))
   (is (= '() (take-while even? nil)))
   (is (list? (take-while even? [2 4 1 nil])))
-  (is (thrown? :arity (take-while even?))))
+  (is (thrown? :arity (apply take-while [even?]))))
 
 (deftest drop-while-test []
   (is (= '(1 6) (drop-while even? '(2 4 1 6))))
@@ -847,7 +847,7 @@
   (is (= '() (take-nth 2 nil)))
   (is (list? (take-nth 5 [1 2])))
   (is (thrown? :type (take-nth 1.0 [1])))
-  (is (thrown? :arity (take-nth 2))))
+  (is (thrown? :arity (apply take-nth [2]))))
 
 (deftest nthrest-test []
   (is (= '(2 3) (nthrest '(1 2 3) 1)))
@@ -900,7 +900,7 @@
   (is (list? (range 4)))
   (is (thrown? :arithmetic (range 1.0 1.0000000000000002 1.0e-16)))
   (is (thrown? :arithmetic (range 9007199254740992.0 9007199254740994.0 1.0)))
-  (is (thrown? :arity (range)))
+  (is (thrown? :arity (apply range [])))
   (is (thrown? :type (range nil))))
 
 (deftest repeat-test []
@@ -911,7 +911,7 @@
   (is (= '() (repeat -1 :a)))
   (is (list? (repeat 0 :a)))
   (is (thrown? :type (repeat 1/2 :x)))
-  (is (thrown? :arity (repeat :a))))
+  (is (thrown? :arity (apply repeat [:a]))))
 
 (deftest partition-test []
   (let [result (partition 2 [1 2 3 4 5])]
@@ -927,7 +927,7 @@
   (is (thrown? :type (partition 1/2 [1])))
   (is (thrown? :type (partition 1.0 1 [1])))
   (is (thrown? :type (partition 1 1/2 [1])))
-  (is (thrown? :arity (partition 2 2 [0] [1 2 3]))))
+  (is (thrown? :arity (apply partition [2 2 [0] [1 2 3]]))))
 
 (deftest partition-all-test []
   (let [result (partition-all 2 [1 2 3 4 5])]
@@ -942,7 +942,7 @@
   (is (thrown? :type (partition-all 1.0 [1])))
   (is (thrown? :type (partition-all 1/2 1 [1])))
   (is (thrown? :type (partition-all 1 1.0 [1])))
-  (is (thrown? :arity (partition-all 2))))
+  (is (thrown? :arity (apply partition-all [2]))))
 
 (deftest partition-by-test []
   (let [result (partition-by odd? [1 3 2 4 5 6])]
@@ -954,7 +954,7 @@
   (is (= '(([:a 1] [:b 1]) ([:c 2])) (partition-by val {:c 2 :a 1 :b 1})))
   (is (= '() (partition-by identity [])))
   (is (= '() (partition-by identity nil)))
-  (is (thrown? :arity (partition-by odd?))))
+  (is (thrown? :arity (apply partition-by [odd?]))))
 
 (deftest group-by-test []
   (let [groups (group-by odd? [1 2 3 4])]
@@ -985,7 +985,7 @@
   (is (= '() (distinct nil)))
   (is (list? (distinct [1])))
   (is (thrown? :not-orderable (distinct [inc])))
-  (is (thrown? :arity (distinct))))
+  (is (thrown? :arity (apply distinct []))))
 
 (deftest dedupe-test []
   (is (= '(:a :b :a) (dedupe '(:a :a :b :b :a))))
@@ -995,7 +995,7 @@
   (is (= '() (dedupe [])))
   (is (= '() (dedupe nil)))
   (is (list? (dedupe [1])))
-  (is (thrown? :arity (dedupe))))
+  (is (thrown? :arity (apply dedupe []))))
 
 (deftest interleave-test []
   (is (= '() (interleave)))
@@ -1016,7 +1016,7 @@
   (is (= '() (interpose :sep [])))
   (is (= '() (interpose :sep nil)))
   (is (list? (interpose :sep [1 2])))
-  (is (thrown? :arity (interpose :sep))))
+  (is (thrown? :arity (apply interpose [:sep]))))
 
 (deftest flatten-test []
   (is (= '(1 2 3 nil false) (flatten '(1 [2 (3)] () [] nil false))))
@@ -1074,8 +1074,8 @@
   (is (vector? (into [] '(1))))
   (is (list? (into '() [1])))
   (is (thrown? :type (into {} '((:a 1)))))
-  (is (thrown? :arity (into [])))
-  (is (thrown? :arity (into [] identity [1]))))
+  (is (thrown? :arity (apply into [[]])))
+  (is (thrown? :arity (apply into [[] identity [1]]))))
 
 (deftest empty-test []
   (is (= '() (empty '(1 2))))
@@ -1109,7 +1109,7 @@
   (is (= :aa (min-key identity :cc :aa :bb)))
   (is (= 1 (min-key identity 1.0 1)))
   (is (= nil (min-key identity :a nil false)))
-  (is (thrown? :arity (min-key identity))))
+  (is (thrown? :arity (apply min-key [identity]))))
 
 (deftest max-key-test []
   (is (= [:only 4] (max-key second [:only 4])))
@@ -1118,7 +1118,7 @@
   (is (= :cc (max-key identity :cc :aa :bb)))
   (is (= 1.0 (max-key identity 1.0 1)))
   (is (= false (max-key identity nil false)))
-  (is (thrown? :arity (max-key identity))))
+  (is (thrown? :arity (apply max-key [identity]))))
 
 (deftest reductions-test []
   (is (= '(1 3 6) (reductions + '(1 2 3))))
