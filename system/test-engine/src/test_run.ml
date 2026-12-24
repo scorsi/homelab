@@ -346,9 +346,11 @@ let start_program plan exec_pipe =
 (* The longest wait, in seconds, given to one call, which takes no more than 31 bits of them. *)
 let longest_wait = 1e9
 
-(* Whether a descriptor is readable before the deadline. *)
+(* Whether a descriptor is readable before the deadline. A wait that would start after it is not
+   made: what is readable then may have become so too late, and nothing says when it did. *)
 let rec readable descriptor deadline =
-  let left = Float.max 0. (deadline -. Test_linux.monotonic_time ()) in
+  let left = deadline -. Test_linux.monotonic_time () in
+  left > 0. &&
   (* The call takes whole microseconds: one more, not to wait less than what is left. *)
   match Unix.select [descriptor] [] [] (Float.min longest_wait (left +. 1e-6)) with
   | [], _, _ -> left > longest_wait && readable descriptor deadline
