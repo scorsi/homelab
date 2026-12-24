@@ -157,7 +157,7 @@ Partial evidence: it records where the work starts; no criterion is complete.
 - Prerequisite "a TEST ADR, accepted at opening": not held at the start. No `TEST-ADR-*` existed
   on `adr` at `c3209d7`. `TEST-ADR-0001` (test runs: contract, result classes and reuse) and
   `TEST-ADR-0002` (scenarios: declarations, planning and the runner) are proposed at `adr`
-  `c058d08`, written by an agent from *Contracts to settle*, the accepted ADRs, the owner's
+  `aa5479c`, written by an agent from *Contracts to settle*, the accepted ADRs, the owner's
   decisions recorded under Divergences and the code at `01fb19a`; neither is accepted. No code
   of the test product, and no change that the language needs for it, is written before the
   owner accepts them.
@@ -179,7 +179,7 @@ Partial evidence: it records where the work starts; no criterion is complete.
 ## Divergences
 
 The frozen text above is unchanged. `TEST-ADR-0001` and `TEST-ADR-0002` are proposals at `adr`
-`c058d08`: every reading below that rests on them is not yet reviewed by the owner.
+`aa5479c`: every reading below that rests on them is not yet reviewed by the owner.
 
 - **Prerequisite "A TEST ADR, accepted at opening"**: the milestone was opened without it. Two
   ADRs are proposed; nothing that they decide is implemented before the owner accepts them.
@@ -204,22 +204,40 @@ The frozen text above is unchanged. `TEST-ADR-0001` and `TEST-ADR-0002` are prop
 
   Rejected: scenarios as actions of the engine, which would learn result classes, host
   capabilities and results that are no outputs.
-- **No `system/test-lang`**: owner's decision, 2026-12-24: no project holds code in the common
-  language alone. The test vocabulary is the `test.*` namespaces under `modules/` of projects of
-  the `test` product (register, 2026-12-22). "`system/test-lang`" in *Language, product and
-  deferrals*, the scope and step 2, and "a `test-lang` macro" in criterion 4, read as those
-  namespaces. Rejected: a project for the vocabulary alone.
-- **A library and a command line**: owner's decision, 2026-12-24: the product separates its
-  libraries from the executables that assemble them, as the build and package products do, and
-  large logical blocks may be projects of their own. Consequence, not yet reviewed by the owner:
-  `TEST-ADR-0001` proposes `test-manager` (plans, supervises, classifies and records runs),
-  `test-runner` (the host of scenarios) and `test-cli` (the test command and the scenario
-  runner, two executables). Rejected: one project for the whole product.
-- **Where scenarios are declared**: not yet reviewed by the owner. "A `scenario` target names
-  the tests it runs" (contracts) reads, in `TEST-ADR-0002`, as a `defscenario` of a test file,
-  `test.sexp`, beside the build file, which the test command evaluates as the package manager
-  evaluates package files; procedures are `deftest` definitions under `tests/modules/`.
-  Alternative kept open: requirements on each `deftest`, the request naming namespaces.
+- **No `system/test-lang`, and one `deftest`**: owner's decision, 2026-12-24: no project holds
+  code in the common language alone. The test vocabulary is the `test.*` namespaces under
+  `modules/` of projects of the `test` product (register, 2026-12-22). "`system/test-lang`" in
+  *Language, product and deferrals*, the scope and step 2, and "a `test-lang` macro" in
+  criterion 4, read as those namespaces. The standard library already has `deftest`, `is` and
+  `testing` (`sexp-lang.test`), and the owner asks that the clash be handled. Consequence, not
+  yet reviewed by the owner: `TEST-ADR-0002` proposes one `deftest`, the library's, with an
+  optional parameter vector naming what the procedure needs from its host; `is` and `testing`
+  are the library's, and `test.*` adds only what rests on the runner's native interface.
+  Rejected: a project for the vocabulary alone; a second `deftest`; the library's tests moved to
+  `system/`, where a host built only on the core could not evaluate them (SEXP-LANG-ADR-0002).
+- **Projects of the product, of system tests and of testkits**: owner's decisions, 2026-12-24:
+  the product separates its libraries from the executables that assemble them, as the build and
+  package products do; the system tests of a whole product live in a project of that product,
+  `<product>-systemtest`, while a test file in another project holds tests of that project
+  alone; a library's project does not hold a tool built for tests. Consequences, not yet
+  reviewed by the owner: `TEST-ADR-0001` proposes `test-manager` (plans, supervises, classifies
+  and records runs), `test-runner` (the runner and the first backend) and `test-cli` (the test
+  command and the runner, two executables), and `<product>-testkit` for compiled tooling built
+  for tests; this milestone creates `system/build-systemtest` and moves no existing tool.
+  Rejected: one project for the whole product; system tests in a project they exercise.
+- **Tests belong to the system wherever they lie**: owner's decision, 2026-12-24: a test file, a
+  scenario and what they load are inputs of the test system, with the allowance of declaration
+  files, so a project of `foundation/` may hold scenarios that load `test.*`. HOMELAB-ADR-0010
+  is revised in place (`adr` `c530ab4`, wording pending the owner's review).
+- **`deftest` says what, `defscenario` says how**: owner's decision, 2026-12-24: a scenario is
+  declared by `defscenario` in a test file, `test.sexp`, at the root of a project, and holds one
+  or several tests; what a procedure sees works whatever the backend. The runner is what
+  executes a scenario's test; a backend provides its environments, `process` first. "A
+  `scenario` target names the tests it runs" (contracts) reads as a `defscenario`; "`deftest`
+  marks definitions that the runner discovers" (scope) reads, not yet reviewed by the owner, as
+  the mark that lets planning refuse a test that no scenario holds; "requirements are data
+  (environments by target label, capabilities, deadline)" lists no capability, which follows
+  from the backend that the scenario names.
 - **Criterion 8, a build file that requires a scenario namespace**: not yet reviewed by the
   owner. The engine serves no `tests/modules/` and provides no native namespace of the test
   product, so such a build file is refused before evaluation (SEXP-LANG-ADR-0002) where the
