@@ -20,6 +20,7 @@ type answer =
   | Exit of int * string
   | Output_exit of string * int
   | Output_signal of string
+  | Interrupt_read
   | Unlink_exit of string
   | Signal
   | Install of [ `Empty | `Good | `Link | `Long_path ] * string
@@ -36,6 +37,16 @@ let rec options = function
 
 let invocation args env input =
   Printf.sprintf "%s\n  environment: %s\n  stdin: %S\n" (list_text args) (list_text env) input
+
+let await description predicate =
+  let deadline = Test_linux.monotonic_time () +. 15. in
+  let rec loop () =
+    if not (predicate ()) then begin
+      check description (Test_linux.monotonic_time () < deadline);
+      Unix.sleepf 0.02;
+      loop ()
+    end in
+  loop ()
 
 let helper () =
   let args = Array.to_list Sys.argv in
@@ -65,16 +76,26 @@ let helper () =
   | Stream bytes ->
     print_string bytes;
     flush stdout;
-    (* Give the parent ample time to relay the lines while this process is still alive. *)
-    let deadline = Unix.gettimeofday () +. 15. in
-    let rec relayed () =
-      if not (String.ends_with ~suffix:bytes (read (control / ".." / "stdout"))) then begin
-        check "candidate output was not relayed before exit" (Unix.gettimeofday () < deadline);
-        Unix.sleepf 0.02;
-        relayed ()
-      end
-    in
-    relayed ()
+    await "candidate output was not relayed before exit" (fun () ->
+      String.ends_with ~suffix:bytes (read (control / ".." / "stdout")))
+  | Interrupt_read ->
+    write (control / "package.pid") (string_of_int (Unix.getpid ()));
+    let ready = "candidate child ready\n" in
+    print_string ready;
+    flush stdout;
+    (* Signal only after the parent started processing this pipe. *)
+    await "candidate readiness line was not relayed" (fun () ->
+      String.ends_with ~suffix:ready (read (control / ".." / "stdout")));
+    Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
+    Unix.set_nonblock Unix.stdout;
+    Unix.kill (Unix.getppid ()) Sys.sigusr1;
+    (* With no reader, a write must fail even if the buffer still has room. Give the
+       parent ample time to unwind; a full pipe is not evidence that it closed. *)
+    await "candidate stdout was not closed after the interruption" (fun () ->
+      match Unix.single_write_substring Unix.stdout "!" 0 1 with
+      | _ | exception Unix.Unix_error ((Unix.EAGAIN | Unix.EWOULDBLOCK), _, _) -> false
+      | exception Unix.Unix_error (Unix.EPIPE, _, _) -> true);
+    write (control / "package.pipe-closed") "closed\n"
   | Exit (status, diagnostic) ->
     prerr_string diagnostic;
     flush stderr;
@@ -106,8 +127,9 @@ let helper () =
            mkdir component;
            Unix.chdir component) long_directories;
          write "leaf" "long path"));
-      Unix.chmod (bin / "hlab-tool") 0o555;
-      Unix.chmod (root / "note") 0o444;
+      (* Deliberately distinguish the owner's execute bit from the group's. *)
+      Unix.chmod (bin / "hlab-tool") 0o545;
+      Unix.chmod (root / "note") 0o454;
       Unix.chmod bin 0o555
     end;
     Unix.chmod root 0o555;
@@ -180,23 +202,24 @@ let script f answers =
       Marshal.to_channel out answer [])) answers
 
 let capture f run =
-  let redirect path fd =
+  let redirect path flags fd use =
     let original = Unix.dup ~cloexec:true fd in
-    let file = Unix.openfile path [Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC] 0o600 in
-    Unix.dup2 file fd;
-    Unix.close file;
-    fun () -> Unix.dup2 original fd; Unix.close original
+    Fun.protect ~finally:(fun () -> Unix.dup2 original fd; Unix.close original) (fun () ->
+      let file = Unix.openfile path (Unix.O_CLOEXEC :: flags) 0o600 in
+      Fun.protect ~finally:(fun () -> Unix.close file) (fun () -> Unix.dup2 file fd);
+      use ())
   in
   let output = f.directory / "stdout" and errors = f.directory / "stderr" in
+  let input = f.directory / "stdin" in
+  write input "the test driver has its own input\n";
   flush stdout;
   flush stderr;
-  let restore_stdout = redirect output Unix.stdout in
-  let restore_stderr = redirect errors Unix.stderr in
-  let result = Fun.protect ~finally:(fun () ->
-    flush stdout;
-    flush stderr;
-    restore_stderr ();
-    restore_stdout ()) run in
+  let log_flags = [Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC] in
+  let result =
+    redirect input [Unix.O_RDONLY] Unix.stdin (fun () ->
+      redirect output log_flags Unix.stdout (fun () ->
+        redirect errors log_flags Unix.stderr (fun () ->
+          Fun.protect ~finally:(fun () -> flush stdout; flush stderr) run))) in
   result, read output, read errors
 
 let commands f expected =
@@ -222,7 +245,12 @@ let install f ref_ root =
 
 let no_run f =
   check "planning made a run directory" (absent (work f / "run"));
-  check "planning left output" (directory_names (f.directory / "out") = []);
+  (* The kernel refuses rmdir for a nonempty directory, independently of the
+     product's listing. Recreate it for cases that make a second request. *)
+  let output = f.directory / "out" in
+  (match Unix.rmdir output with
+   | () -> mkdir output
+   | exception Unix.Unix_error (Unix.ENOTEMPTY, _, _) -> failwith "planning left output");
   check "planning created the engine's index" (absent f.request.index);
   check "planning created the engine's scratch" (absent f.request.scratch)
 
@@ -317,8 +345,8 @@ let array l = uint 4 (List.length l) ^ String.concat "" l
 let artifact ?(kind = "\003") ?(executable = false) ?(requirements = []) name ref_ =
   bstr name ^ kind ^ bstr "fixture" ^ "\000" ^ (if executable then "\001" else "\000")
   ^ Cas_ref.wire ref_ ^ array requirements
-let target label exports =
-  bstr label ^ "\001" ^ bstr "fixture" ^ bstr "x86_64-linux" ^ array exports
+let target ?(producer = "\001" ^ bstr "fixture" ^ bstr "x86_64-linux") label exports =
+  bstr label ^ producer ^ array exports
 let report project targets = "HBLD\007\001" ^ bstr project ^ array targets
 
 let runner_bytes = "scenario runner\000bytes\n"
@@ -354,11 +382,11 @@ let finding_and_backend () =
     reject f later_labels
       ("error evaluation-invalid " ^ at path 1 10 ^ ": unknown attribute :unknown of a test file\n"
        ^ "  evaluating " ^ path ^ "\n") []);
-  with_fixture "P3 unknown backend" (fun f ->
-    two f (scenario ~backend:"unknown" "later" "omega.cases");
+  with_fixture "P3 unknown backend precedes a missing namespace" (fun f ->
+    two f (scenario ~backend:"unknown" "later" "omega.missing");
     reject f later_labels (later_error f "unknown backend \"unknown\"") []);
-  with_fixture "P3 unstated capability" (fun f ->
-    two f (scenario ~backend:"other" "later" "omega.cases");
+  with_fixture "P3 unstated capability precedes a missing namespace" (fun f ->
+    two f (scenario ~backend:"other" "later" "omega.missing");
     let result, output, errors = capture f (fun () -> plan f later_labels) in
     let expected = "error config " ^ f.request.configuration ^
       ": missing capability other-host, which backend other requires\n" in
@@ -419,6 +447,28 @@ let namespace_checks () =
     reject ~time:2_000. ~runner_side f later_labels
       (loading "time-limit" (at (scenario_file f "omega") 2 14)
          "evaluation exceeded its time limit" "omega.cases") []);
+  with_fixture "P4 time spent checking the loaded closure counts before build" (fun f ->
+    two f (scenario "later" "omega.cases");
+    script f [normal_report "alpha"; normal_report "omega"];
+    let runner_side = runner () in
+    let delayed = ref false in
+    let module_path namespace =
+      if namespace = "omega.cases" && not !delayed then begin
+        delayed := true;
+        (* Leave two seconds for ordinary evaluation; only the closure check
+           deliberately crosses the deadline. *)
+        Unix.sleepf 2.5
+      end;
+      runner_side.module_path namespace in
+    let runner_side = {runner_side with module_path} in
+    let result, output, errors = capture f (fun () -> plan ~time:2_000. ~runner_side f later_labels) in
+    check "the closure was not checked" !delayed;
+    check "hlab-build ran despite the expired P4 budget" (read (log f) = "");
+    refusal (loading "time-limit" (at (scenario_file f "omega") 2 14)
+      "evaluation exceeded its time limit" "omega.cases") result;
+    text "" output;
+    text "" errors;
+    no_run f);
   with_fixture "P4 namespace is outside tests/modules" (fun f ->
     two f (scenario "later" "omega.cases");
     Unix.rename (source f "omega") (f.request.workspace / "system/omega/modules/cases.sexp");
@@ -597,6 +647,14 @@ let build_refusals () =
       [build f "omega" "omega.report" ["tool:run"; "tool:unknown"]])
 
 let artifact_checks () =
+  with_fixture "P5 runner from a target without a toolchain counts zero executables" (fun f ->
+    two f (scenario ~runner:"tool:files" "later" "omega.cases");
+    let executable = artifact ~kind:"\001" ~executable:true "run" (runner_ref ()) in
+    let no_toolchain = target ~producer:"\000" "tool:files" [executable] in
+    script f [normal_report "alpha"; Report (report "omega" [no_toolchain])];
+    reject ~stdout:"hit fixture\nhit fixture\n" f later_labels
+      (later_error f "runner tool:files exports 0 artifacts of the kind executable, not one")
+      [build f "alpha" "alpha.report" ["tool:run"]; build f "omega" "omega.report" ["tool:files"]]);
   let env contents = environment contents in
   let exports = [artifact "data" (sidecar_ref ()); artifact ~executable:true "exec" (runner_ref ())] in
   List.iter (fun (name, environment, runner, expected) ->
@@ -655,16 +713,69 @@ let candidate_line ref_ = "candidate " ^ node_text ref_ ^ "\n"
 let installed_line ref_ = "installed " ^ node_text ref_ ^ "\n"
 let first_candidate = package_line "tool:a" pkg_a ^ candidate_line candidate_a
 
+let package_fixture f =
+  declarations f "alpha"
+    [scenario ~env:(environment [root_content "base" "a-linux" ["tool:a"]]) "early" "alpha.cases"];
+  write (source f "alpha") (standard_module "alpha.cases")
+
+exception Package_read_interrupted
+
+let package_interruption f =
+  package_fixture f;
+  script f [normal_report "alpha"; Interrupt_read];
+  let handler = Sys.signal Sys.sigusr1 (Sys.Signal_handle (fun _ -> raise Package_read_interrupted)) in
+  let pid_file = f.control / "package.pid" in
+  Fun.protect
+    ~finally:(fun () ->
+      Sys.set_signal Sys.sigusr1 handler;
+      if not (absent pid_file) then stop (int_of_string (read pid_file)))
+    (fun () ->
+      let interrupted, output, errors = capture f (fun () ->
+        match plan f ["alpha:early"] with
+        | _ -> false
+        | exception Package_read_interrupted -> true) in
+      check "the signal handler did not interrupt the package read" interrupted;
+      let pid = int_of_string (read pid_file) in
+      (match Unix.waitpid [Unix.WNOHANG] pid with
+       | exception Unix.Unix_error (Unix.ECHILD, _, _) -> ()
+       | _ -> failwith "planning returned without waiting for the interrupted package process");
+      text "closed\n" (read (f.control / "package.pipe-closed"));
+      text "hit fixture\ncandidate child ready\n" output;
+      text "" errors;
+      commands f [build f "alpha" "alpha.report" ["tool:run"]; candidate f "a-linux" ["tool:a"]];
+      no_run f)
+
+let package_read_fault ~injected f =
+  package_fixture f;
+  script f [normal_report "alpha"; Output_exit ("candidate read failure marker\n", 12)];
+  let message =
+    if injected then "hlab-package candidate: Input/output error"
+    else "hlab-package candidate exited with status 12" in
+  reject ~stdout:"hit fixture\ncandidate read failure marker\n" f ["alpha:early"]
+    ("error package " ^ message ^ "\n")
+    [build f "alpha" "alpha.report" ["tool:run"]; candidate f "a-linux" ["tool:a"]]
+
 let package_refusals () =
   let oversized = fake_node ~size:"4611686018427387904" "6" in
   let setup f =
-    declarations f "alpha"
-      [scenario ~env:(environment [root_content "base" "a-linux" ["tool:a"]]) "early" "alpha.cases"];
-    write (source f "alpha") (standard_module "alpha.cases");
+    package_fixture f;
     declarations f "omega"
       [scenario ~env:(environment [root_content "base" "z-linux" ["tool:z"]]) "later" "omega.cases"];
     write (source f "omega") (standard_module "omega.cases")
   in
+  with_fixture "P6 regular file at WORK/package is refused before starting package" (fun f ->
+    package_fixture f;
+    let path = work f / "package" in
+    write path "not a directory";
+    script f [normal_report "alpha"; Output first_candidate];
+    let result, output, errors = capture f (fun () -> plan f ["alpha:early"]) in
+    refusal ("error system " ^ path ^ ": Not a directory\n") result;
+    commands f [build f "alpha" "alpha.report" ["tool:run"]];
+    text "hit fixture\n" output;
+    text "" errors;
+    text "not a directory" (read path);
+    no_run f);
+  with_fixture "P6 interrupted package read closes stdout and reaps the child" package_interruption;
   with_fixture "P6 package program cannot start" (fun f ->
     setup f;
     script f [normal_report "alpha"; normal_report "omega"];
@@ -838,8 +949,8 @@ let check_tree f test run host_bytes =
   let files = [
     "declaration.sexp", 0o644, declaration;
     "environments/box/chosen/item", 0o644, contents_bytes;
-    "environments/box/installed/bin/hlab-tool", 0o555, "installed tool\n";
-    "environments/box/installed/note", 0o444, "installed\000note\n";
+    "environments/box/installed/bin/hlab-tool", 0o545, "installed tool\n";
+    "environments/box/installed/note", 0o454, "installed\000note\n";
     "environments/box/kit/data", 0o644, contents_bytes;
     "environments/box/kit/exec", 0o755, sidecar_bytes;
     "host-paths", 0o644, host_bytes;
@@ -1122,9 +1233,13 @@ let install_refusals () =
         commands f [])))
 
 let () =
-  match Filename.basename Sys.argv.(0) with
-  | "hlab-build" | "hlab-package" -> helper ()
-  | _ ->
+  match Filename.basename Sys.argv.(0), Array.to_list Sys.argv with
+  | ("hlab-build" | "hlab-package"), _ -> helper ()
+  | _, [_; ("--candidate-read-baseline" | "--candidate-read-error" as mode)] ->
+    let injected = mode = "--candidate-read-error" in
+    with_fixture "P6 candidate read error precedes nonzero exit" (package_read_fault ~injected);
+    finish ()
+  | _, [_] ->
     (* An accidentally inherited environment must be observable inside a helper. *)
     Unix.putenv "PLAN_FIXTURE_AMBIENT" "must not reach tools";
     ignore (Unix.umask 0o022);
@@ -1139,3 +1254,4 @@ let () =
     store_refusals ();
     install_refusals ();
     finish ()
+  | _ -> failwith "unexpected planning test arguments"
