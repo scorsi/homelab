@@ -1,0 +1,1122 @@
+open Test_support
+module P = Test_projects
+module F = Test_file
+module Plan = Test_plan
+
+let sorted = List.sort String.compare
+let mkdir path = Unix.mkdir path 0o700
+let node_text ref_ = Cas_ref.any_text (Cas_ref.Node ref_)
+let site source line column : Sexp_value.location = { source; line; column }
+let at path line column = Printf.sprintf "%s:%d:%d" path line column
+let list_text items = String.concat " " (List.map (Printf.sprintf "%S") items)
+
+(* The helpers are subprocesses of the operation under test. Each consumes one scripted
+   answer; the log records what actually crossed exec, independently of the answer. *)
+type answer =
+  | Report of string
+  | No_report
+  | Output of string
+  | Stream of string
+  | Exit of int * string
+  | Output_exit of string * int
+  | Output_signal of string
+  | Unlink_exit of string
+  | Signal
+  | Install of [ `Empty | `Good | `Link | `Long_path ] * string
+
+let option name args = List.assoc name args
+
+let rec options = function
+  | key :: value :: rest when String.starts_with ~prefix:"--" key ->
+    (key, value) :: options rest
+  | _ -> []
+
+let invocation args env input =
+  Printf.sprintf "%s\n  environment: %s\n  stdin: %S\n" (list_text args) (list_text env) input
+
+let helper () =
+  let args = Array.to_list Sys.argv in
+  let control = Filename.dirname Sys.argv.(0) in
+  let lock = Unix.openfile (control / "lock") [Unix.O_RDWR; Unix.O_CREAT] 0o600 in
+  Unix.lockf lock Unix.F_TLOCK 0;
+  let log = control / "calls" in
+  let previous = read log in
+  let count = Int.div (List.length (String.split_on_char '\n' previous)) 3 in
+  let record = invocation args (Array.to_list (Unix.environment ()))
+      (Unix.readlink "/proc/self/fd/0") in
+  write log (previous ^ record);
+  let answer : answer =
+    In_channel.with_open_bin (control / string_of_int count) Marshal.from_channel in
+  let opts = options (List.drop 2 args) in
+  let signal () =
+    Unix.kill (Unix.getpid ()) Sys.sigterm;
+    failwith "fixture survived SIGTERM" in
+  match answer with
+  | Report bytes ->
+    write (option "--emit" opts) bytes;
+    print_endline "hit fixture"
+  | No_report -> ()
+  | Output bytes ->
+    print_string bytes;
+    flush stdout
+  | Stream bytes ->
+    print_string bytes;
+    flush stdout;
+    (* Give the parent ample time to relay the lines while this process is still alive. *)
+    let deadline = Unix.gettimeofday () +. 15. in
+    let rec relayed () =
+      if not (String.ends_with ~suffix:bytes (read (control / ".." / "stdout"))) then begin
+        check "candidate output was not relayed before exit" (Unix.gettimeofday () < deadline);
+        Unix.sleepf 0.02;
+        relayed ()
+      end
+    in
+    relayed ()
+  | Exit (status, diagnostic) ->
+    prerr_string diagnostic;
+    flush stderr;
+    exit status
+  | Output_exit (output, status) -> print_string output; flush stdout; exit status
+  | Output_signal output -> print_string output; flush stdout; signal ()
+  | Unlink_exit diagnostic ->
+    Unix.unlink Sys.argv.(0);
+    prerr_string diagnostic;
+    flush stderr;
+    exit 1
+  | Signal -> signal ()
+  | Install (kind, output) ->
+    let root = option "--root" opts in
+    mkdir root;
+    if kind <> `Empty then begin
+      let bin = root / "bin" in
+      mkdir bin;
+      write (bin / "hlab-tool") "installed tool\n";
+      write (root / "note") "installed\000note\n";
+      (match kind with
+       | `Empty | `Good -> ()
+       | `Link -> Unix.symlink "../note" (bin / "unexpected")
+       | `Long_path ->
+       let cwd = Sys.getcwd () in
+       Unix.chdir root;
+       Fun.protect ~finally:(fun () -> Unix.chdir cwd) (fun () ->
+         for _ = 1 to 16 do
+           let component = String.make 255 'a' in
+           mkdir component;
+           Unix.chdir component
+         done;
+         write "leaf" "long path"));
+      Unix.chmod (bin / "hlab-tool") 0o555;
+      Unix.chmod (root / "note") 0o444;
+      Unix.chmod bin 0o555
+    end;
+    Unix.chmod root 0o555;
+    print_string output;
+    flush stdout
+
+type fixture = {
+  directory : string;
+  request : Plan.request;
+  control : string;
+  core : string;
+  testing : string;
+}
+
+let scenario_file f project = f.request.workspace / "system" / project / "test.sexp"
+let source f project = f.request.workspace / "system" / project / "tests/modules/cases.sexp"
+let work f = f.request.work
+let log f = f.control / "calls"
+
+let setup directory =
+  let workspace = directory / "workspace" in
+  let control = directory / "tools" in
+  List.iter (fun path -> mkdir (directory / path))
+    ["workspace"; "workspace/foundation"; "workspace/foundation/lexicon";
+     "workspace/foundation/lexicon/modules"; "workspace/system"; "workspace/system/vocabulary";
+     "workspace/system/vocabulary/modules"; "workspace/system/alpha"; "workspace/system/omega";
+     "workspace/system/plain"; "workspace/system/alpha/tests"; "workspace/system/omega/tests";
+     "workspace/system/alpha/tests/modules"; "workspace/system/omega/tests/modules";
+     "workspace/system/omega/modules"; "tools"; "work"; "out"];
+  List.iter (fun (path, project, product) ->
+    write (workspace / path / "build.sexp")
+      (Printf.sprintf "(ns build {:project %S :product %S})\n" project product))
+    ["foundation/lexicon", "lexicon", "sexp-lang"; "system/vocabulary", "vocabulary", "test";
+     "system/alpha", "alpha", "alpha"; "system/omega", "omega", "omega";
+     "system/plain", "plain", "plain"];
+  let core = read "tests/fixtures/sexp-lang/core.sexp" in
+  let testing = read "tests/fixtures/sexp-lang/test.sexp" in
+  write (workspace / "foundation/lexicon/modules/core.sexp") core;
+  write (workspace / "foundation/lexicon/modules/test.sexp") testing;
+  write (workspace / "system/vocabulary/modules/core.sexp") (read "modules/core.sexp");
+  let hlab_build = control / "hlab-build" and hlab_package = control / "hlab-package" in
+  let executable = Unix.realpath Sys.executable_name in
+  Unix.symlink executable hlab_build;
+  Unix.symlink executable hlab_package;
+  write (control / "calls") "";
+  let request : Plan.request = {
+    configuration = directory / "test config"; workspace; hlab_build; hlab_package;
+    revision = String.make 40 'a';
+    build_config = directory / "build config"; package_config = directory / "package config";
+    store = directory / "store"; index = directory / "engine index";
+    scratch = directory / "engine scratch"; trace = directory / "engine trace";
+    work = directory / "work";
+  } in
+  {directory; request; control; core; testing}
+
+let with_fixture name run =
+  test name (fun () ->
+    let dir = Filename.temp_file ~temp_dir:(Sys.getcwd ()) "planning-" ".test" in
+    Unix.unlink dir;
+    mkdir dir;
+    match run (setup dir) with
+    | () -> erase dir
+    | exception e ->
+      Printf.eprintf "fixture: %s\n%!" dir;
+      raise e)
+
+let script f answers =
+  List.iteri (fun i answer ->
+    Out_channel.with_open_bin (f.control / string_of_int i) (fun out ->
+      Marshal.to_channel out answer [])) answers
+
+let capture f run =
+  let redirect path fd =
+    let original = Unix.dup ~cloexec:true fd in
+    let file = Unix.openfile path [Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC] 0o600 in
+    Unix.dup2 file fd;
+    Unix.close file;
+    fun () -> Unix.dup2 original fd; Unix.close original
+  in
+  let output = f.directory / "stdout" and errors = f.directory / "stderr" in
+  flush stdout;
+  flush stderr;
+  let restore_stdout = redirect output Unix.stdout in
+  let restore_stderr = redirect errors Unix.stderr in
+  let result = Fun.protect ~finally:(fun () ->
+    flush stdout;
+    flush stderr;
+    restore_stderr ();
+    restore_stdout ()) run in
+  result, read output, read errors
+
+let commands f expected =
+  text (String.concat "" (List.map (fun args -> invocation args [] "/dev/null") expected))
+    (read (log f))
+
+let build f project report labels =
+  let r = f.request in
+  [r.hlab_build; "artifacts"; "--config"; r.build_config; "--workspace"; r.workspace;
+   "--store"; r.store; "--index"; r.index; "--scratch"; r.scratch; "--trace"; r.trace;
+   "--consumer"; project; "--emit"; r.work / "requests" / report] @ labels
+
+let candidate f platform labels =
+  let r = f.request in
+  [r.hlab_package; "candidate"; "--config"; r.package_config; "--workspace"; r.workspace;
+   "--revision"; r.revision; "--platform"; platform; "--hlab-build"; r.hlab_build;
+   "--build-config"; r.build_config; "--store"; r.store; "--index"; r.index;
+   "--scratch"; r.scratch; "--trace"; r.trace; "--work"; r.work / "package"] @ labels
+
+let install f ref_ root =
+  [f.request.hlab_package; "install"; "--store"; f.request.store;
+   "--candidate"; node_text ref_; "--root"; root]
+
+let no_run f =
+  check "planning made a run directory" (absent (work f / "run"));
+  check "planning left output" (directory_names (f.directory / "out") = []);
+  check "planning created the engine's index" (absent f.request.index);
+  check "planning created the engine's scratch" (absent f.request.scratch)
+
+let scenario ?(backend = "process") ?(env = "{}") ?(runner = "tool:run")
+    ?(tests = "[\"good\"]") name namespace =
+  Printf.sprintf
+    "(defscenario %s {:backend %S :environments %s :grace-ms 41 :limits {:depth 37 :memory-bytes 123456 :processor-ms 71} :namespace %S :runner %S :runner-memory-bytes 987654 :soft-deadline-ms 303 :tests %s})\n"
+    name backend env namespace runner tests
+
+let declarations f project forms =
+  write (scenario_file f project)
+    ("(ns test (:require [test.core :refer [defscenario]]))\n" ^ String.concat "" forms)
+
+let standard_module namespace =
+  Printf.sprintf "(ns %s (:require [sexp-lang.test :refer [deftest]]))\n(deftest good [] nil)\n"
+    namespace
+
+let two f later =
+  declarations f "alpha" [scenario "first" "alpha.cases"];
+  write (source f "alpha") (standard_module "alpha.cases");
+  declarations f "omega" [later];
+  write (source f "omega") (standard_module "omega.cases")
+
+let later_labels = ["omega:later"; "alpha:first"]
+let two_builds f =
+  [build f "alpha" "alpha.report" ["tool:run"]; build f "omega" "omega.report" ["tool:run"]]
+
+let declaration (d : Plan.declaration) =
+  Printf.sprintf
+    "{:backend %S :environments [%s] :grace-ms %d :limits {:depth %d :memory-bytes %d :processor-ms %d} :namespace %S :scenario %S :soft-deadline-ms %d :test %S}\n"
+    d.backend (list_text d.environments) d.grace_ms d.limits.depth d.limits.memory_bytes
+    d.limits.processor_ms d.namespace d.scenario d.soft_deadline_ms d.test
+
+let runner () : Plan.runner =
+  let call evaluation = function
+    | [cap] ->
+      ignore (Sexp_eval.Capability.check evaluation cap);
+      failwith "planning called a test procedure"
+    | _ -> failwith "native dispatch bypassed its declared arity" in
+  {interface = {namespace = "test.native"; natives = [{name = "probe"; arities = [Exactly 1]; call}]};
+   handed = ["log"; "clock"]; backends = ["process", "linux-process"; "other", "other-host"];
+   declaration; host_paths = (fun paths -> "test-host-paths 1\n" ^ String.concat "" (List.map (fun p -> p ^ "\000") paths));
+   module_path = (fun ns -> "modules" / String.concat "/" (String.split_on_char '.' ns) ^ ".sexp")}
+
+let index ?(memory = 128_000_000.) ?(depth = 10_000) ?(time = 60_000.) f =
+  let limits : P.limits = {time_ms = time; memory_bytes = memory; max_depth = depth} in
+  match P.create ~limits ~root:f.request.workspace ~language_library:"foundation/lexicon" ~namespace_projects:[] with
+  | Ok index -> index
+  | Error diagnostic -> failwith (P.render diagnostic)
+
+let plan ?memory ?depth ?time ?(runner_side = runner ())
+    ?(capabilities = ["linux-process", true]) f labels =
+  Plan.plan ~runner:runner_side ~capabilities (index ?memory ?depth ?time f) f.request labels
+
+let planned = function Ok plan -> plan | Error d -> failwith (P.render d)
+
+let refusal expected = function
+  | Error diagnostic ->
+    text expected (P.render diagnostic);
+    if diagnostic.code = "test" then check "test diagnostic has a chain" (diagnostic.chain = [])
+  | Ok _ -> failwith ("accepted: expected " ^ expected)
+
+let reject ?memory ?depth ?time ?runner_side ?(stdout = "") ?(stderr = "") f labels expected calls =
+  let result, output, errors = capture f (fun () -> plan ?memory ?depth ?time ?runner_side f labels) in
+  refusal expected result;
+  text stdout output;
+  text stderr errors;
+  commands f calls;
+  no_run f
+
+let located f project line name message =
+  "error test " ^ at (scenario_file f project) line 14 ^ ": scenario " ^ name ^ ": " ^ message ^ "\n"
+
+let later_error f = located f "omega" 2 "later"
+
+(* HBLD 7/1. This writer uses the format, not the decoder in the product. *)
+let uint bytes value = String.init bytes (fun i ->
+  Char.chr ((value lsr (8 * i)) land 255))
+let bstr s = uint 4 (String.length s) ^ s
+let array l = uint 4 (List.length l) ^ String.concat "" l
+let artifact ?(kind = "\003") ?(executable = false) ?(requirements = []) name ref_ =
+  bstr name ^ kind ^ bstr "fixture" ^ "\000" ^ (if executable then "\001" else "\000")
+  ^ Cas_ref.wire ref_ ^ array requirements
+let target label exports =
+  bstr label ^ "\001" ^ bstr "fixture" ^ bstr "x86_64-linux" ^ array exports
+let report project targets = "HBLD\007\001" ^ bstr project ^ array targets
+
+let runner_bytes = "scenario runner\000bytes\n"
+let sidecar_bytes = "sidecar\n"
+let runner_ref () = Store.hash_bytes runner_bytes
+let sidecar_ref () = Store.hash_bytes sidecar_bytes
+let runner_exports () =
+  [artifact ~kind:"\001" ~executable:true
+     ~requirements:["\002" ^ bstr "unused-host-need" ^ bstr "/optional/path"]
+     "run" (runner_ref ());
+   artifact "sidecar" (sidecar_ref ())]
+
+let normal_report project = Report (report project [target "tool:run" (runner_exports ())])
+let file_content path name =
+  Printf.sprintf "{:path %S :target \"tool:files\" :artifact %S}" path name
+let dir_content path = Printf.sprintf "{:directory %S :target \"tool:files\"}" path
+let root_content path platform packages =
+  Printf.sprintf "{:directory %S :platform %S :packages [%s]}" path platform (list_text packages)
+let environment contents = "{\"box\" [" ^ String.concat " " contents ^ "]}"
+
+let finding_and_backend () =
+  List.iter (fun (name, label, expected) ->
+    with_fixture name (fun f ->
+      two f (scenario "later" "omega.cases");
+      reject f [label; "alpha:first"] ("error test " ^ expected ^ "\n") []))
+    ["P2 unknown project", "zeta:later", "unknown project zeta in zeta:later";
+     "P2 project without test file", "plain:later", "project plain has no test file";
+     "P2 unknown scenario", "omega:unknown", "unknown scenario omega:unknown"];
+  with_fixture "P2 refused test file" (fun f ->
+    two f (scenario "later" "omega.cases");
+    let path = scenario_file f "omega" in
+    write path "(ns test {:unknown true})\n";
+    reject f later_labels
+      ("error evaluation-invalid " ^ at path 1 10 ^ ": unknown attribute :unknown of a test file\n"
+       ^ "  evaluating " ^ path ^ "\n") []);
+  with_fixture "P3 unknown backend" (fun f ->
+    two f (scenario ~backend:"unknown" "later" "omega.cases");
+    reject f later_labels (later_error f "unknown backend \"unknown\"") []);
+  with_fixture "P3 unstated capability" (fun f ->
+    two f (scenario ~backend:"other" "later" "omega.cases");
+    let result, output, errors = capture f (fun () -> plan f later_labels) in
+    let expected = "error config " ^ f.request.configuration ^
+      ": missing capability other-host, which backend other requires\n" in
+    refusal expected result;
+    (match result with
+     | Error diagnostic ->
+       check "configuration diagnostic must carry its path in file"
+         (diagnostic.code = "config" && diagnostic.file = Some f.request.configuration
+          && diagnostic.location = None && diagnostic.chain = [])
+     | Ok _ -> failwith "accepted an unstated capability");
+    text "" output;
+    text "" errors;
+    commands f [];
+    no_run f);
+  with_fixture "invalid request label" (fun f ->
+    two f (scenario "later" "omega.cases");
+    invalid_argument (fun () -> plan f ["omega"]);
+    commands f [];
+    no_run f)
+
+let loading code place message namespace =
+  Printf.sprintf "error evaluation-%s %s: %s\n  loading %s for the scenario omega:later\n"
+    code place message namespace
+
+let namespace_checks () =
+  with_fixture "P4 missing namespace at the scenario" (fun f ->
+    two f (scenario "later" "omega.missing");
+    reject f later_labels
+      (loading "load" (at (scenario_file f "omega") 2 14)
+         "namespace omega.missing cannot be found: no project of product omega has modules/missing.sexp"
+         "omega.missing") []);
+  with_fixture "P4 namespace memory limit at the scenario" (fun f ->
+    two f (scenario "later" "omega.cases");
+    (* A file-size limit is deterministic and does not depend on scheduler delays. *)
+    write (source f "omega") (standard_module "omega.cases" ^ String.make 8_000_000 ' ');
+    reject ~memory:8_000_000. f later_labels
+      (loading "memory-limit" (at (scenario_file f "omega") 2 14)
+         "evaluation exceeded its memory limit" "omega.cases") []);
+  with_fixture "P4 namespace depth limit at the scenario" (fun f ->
+    two f (scenario "later" "omega.cases");
+    write (source f "omega")
+      (standard_module "omega.cases" ^ String.make 300 '[' ^ "nil" ^ String.make 300 ']' ^ "\n");
+    reject ~depth:256 f later_labels
+      (loading "depth-limit" (at (scenario_file f "omega") 2 14)
+         "evaluation exceeded its depth limit" "omega.cases") []);
+  with_fixture "P4 namespace time limit at the scenario" (fun f ->
+    two f (scenario "later" "omega.cases");
+    let runner_side = runner () in
+    (* One slow native returning nil makes the test independent of processor speed.
+       Two seconds leave room for the other evaluations even on a loaded machine. *)
+    let slow : Sexp_eval.native_definition = {
+      name = "slow"; arities = [Exactly 0]; call = (fun _ _ -> Unix.sleepf 2.5; Sexp_value.Nil);
+    } in
+    let interface = runner_side.interface in
+    let runner_side = {runner_side with interface = {interface with natives = slow :: interface.natives}} in
+    write (source f "omega")
+      "(ns omega.cases (:require [test.native :refer [slow]] [sexp-lang.test :refer [deftest]]))\n(def marker (slow))\n(deftest good [] nil)\n";
+    reject ~time:2_000. ~runner_side f later_labels
+      (loading "time-limit" (at (scenario_file f "omega") 2 14)
+         "evaluation exceeded its time limit" "omega.cases") []);
+  with_fixture "P4 namespace is outside tests/modules" (fun f ->
+    two f (scenario "later" "omega.cases");
+    Unix.rename (source f "omega") (f.request.workspace / "system/omega/modules/cases.sexp");
+    reject f later_labels
+      (later_error f "omega.cases is not under tests/modules of omega") []);
+  with_fixture "P4 namespace states an export" (fun f ->
+    two f (scenario "later" "omega.cases");
+    write (source f "omega")
+      "(ns omega.cases {:export :public} (:require [sexp-lang.test :refer [deftest]]))\n(deftest good [] nil)\n";
+    reject f later_labels
+      ("error test " ^ at (source f "omega") 1 1
+       ^ ": omega.cases is under tests/modules and states an :export\n") []);
+  with_fixture "P4 earlier test name is the first undefined test" (fun f ->
+    two f (scenario ~tests:"[\"good\" \"missing\" \"earlier\"]" "later" "omega.cases");
+    reject f later_labels
+      (later_error f "omega.cases defines no test missing") []);
+  with_fixture "P4 later load failure comes before an earlier missing test" (fun f ->
+    two f (scenario "later" "omega.missing");
+    declarations f "alpha" [scenario ~tests:"[\"missing\"]" "first" "alpha.cases"];
+    reject f later_labels
+      (loading "load" (at (scenario_file f "omega") 2 14)
+         "namespace omega.missing cannot be found: no project of product omega has modules/missing.sexp"
+         "omega.missing") []);
+  with_fixture "P4 later misspelling comes before the test it leaves unheld" (fun f ->
+    declarations f "omega"
+      [scenario ~tests:"[\"misspelled\"]" "later" "omega.cases";
+       scenario "first" "omega.cases"];
+    write (source f "omega")
+      (standard_module "omega.cases" ^ "(deftest intended [] nil)\n");
+    reject f ["omega:later"; "omega:first"]
+      (later_error f "omega.cases defines no test misspelled") []);
+  with_fixture "P4 first invalid namespace name in closure order" (fun f ->
+    two f (scenario "later" "omega.cases");
+    let modules = Filename.dirname (source f "omega") in
+    write (modules / "z_bad.sexp") "(ns omega.z_bad)\n";
+    write (modules / "a_bad.sexp") "(ns omega.a_bad)\n";
+    write (source f "omega")
+      "(ns omega.cases (:require [omega.z_bad] [omega.a_bad] [sexp-lang.test :refer [deftest]]))\n(deftest good [] nil)\n";
+    reject f later_labels (later_error f "omega.z_bad is not a namespace name") []);
+  with_fixture "P4 function checks precede parameter checks for every test" (fun f ->
+    two f (scenario ~tests:"[\"good\" \"bad\"]" "later" "omega.cases");
+    write (source f "omega")
+      "(ns omega.cases (:require [sexp-lang.test :refer [deftest]]))\n(deftest good [wrong] nil)\n(def ^{:test true} bad 1)\n";
+    reject f later_labels
+      ("error test " ^ at (source f "omega") 3 20 ^ ": omega.cases/bad is not a function\n") []);
+  with_fixture "P4 parameters come from the first metadata vector" (fun f ->
+    two f (scenario "later" "omega.cases");
+    write (source f "omega")
+      "(ns omega.cases)\n(def ^{:test true :arglists (quote ([metadata-name] [log]))}\n  good (fn* [] nil))\n";
+    reject f later_labels
+      ("error test " ^ at (source f "omega") 3 3
+       ^ ": omega.cases/good: the parameter metadata-name is neither an environment of the scenario later nor one of log, clock\n") []);
+  with_fixture "P4 non-vector first arglists item gives no parameters" (fun f ->
+    two f (scenario "later" "omega.cases");
+    write (source f "omega")
+      "(ns omega.cases)\n(def ^{:test true :arglists (quote (not-a-vector [unknown]))} good (fn* [also-unknown] nil))\n";
+    script f [normal_report "omega"];
+    let result, output, errors = capture f (fun () -> plan f ["omega:later"]) in
+    (match planned result with
+     | [run] -> text "good" run.test
+     | _ -> failwith "expected one planned run");
+    text "hit fixture\n" output;
+    text "" errors;
+    commands f [build f "omega" "omega.report" ["tool:run"]];
+    no_run f);
+  List.iter (fun (name, body, line, column, expected) ->
+    with_fixture name (fun f ->
+      two f (scenario "later" "omega.cases");
+      write (source f "omega")
+        ("(ns omega.cases (:require [sexp-lang.test :refer [deftest]]))\n" ^ body);
+      reject f later_labels
+        ("error test " ^ at (source f "omega") line column ^ ": " ^ expected ^ "\n") []))
+    ["P4 unmarked function", "(def good (fn* [] nil))\n", 2, 6, "omega.cases/good is not a test";
+     "P4 marked non-function", "(def ^{:test true} good 1)\n", 2, 20, "omega.cases/good is not a function";
+     "P4 invalid parameter in parameter order", "(deftest good [clock wrong extra] nil)\n", 2, 10,
+       "omega.cases/good: the parameter wrong is neither an environment of the scenario later nor one of log, clock";
+     "P4 unheld tests in definition order", "(deftest good [] nil)\n(deftest stray [] nil)\n(deftest earlier [] nil)\n",
+       3, 10, "omega.cases/stray is a test that no scenario of omega holds"];
+  List.iter (fun (name, body, line, column, message) ->
+    with_fixture name (fun f ->
+      two f (scenario "later" "omega.cases");
+      write (source f "omega")
+        ("(ns omega.cases (:require [test.native :as n :refer [probe]]))\n" ^ body);
+      reject f later_labels
+        (loading "analysis" (at (source f "omega") line column) message "omega.cases") []))
+    ["P4 unknown operation", "(def good (fn* [log] (n/unknown log)))\n",
+       2, 23, "unresolved symbol: n/unknown";
+     "P4 wrong native arity", "(def good (fn* [] (probe)))\n",
+       2, 19, "wrong number of arguments (0) passed to probe";
+     "P4 wrong definition arity", "(defn helper [x] x)\n(def good (fn* [] (helper)))\n",
+       3, 19, "wrong number of arguments (0) passed to helper"];
+  with_fixture "P4 a top-level operation has no capability" (fun f ->
+    two f (scenario "later" "omega.cases");
+    write (source f "omega")
+      "(ns omega.cases (:require [test.native :refer [probe]]))\n(def marker (probe nil))\n";
+    let place = at (source f "omega") 2 13 in
+    reject f later_labels
+      ("error evaluation-runtime " ^ place ^ ": expected a capability, not a nil\n"
+       ^ "  in probe (" ^ place ^ ")\n  loading omega.cases for the scenario omega:later\n") [])
+
+let build_refusals () =
+  with_fixture "P5 requests entry is not a directory" (fun f ->
+    two f (scenario "later" "omega.cases");
+    let path = work f / "requests" in
+    write path "not a directory";
+    reject f later_labels ("error system " ^ path ^ ": Not a directory\n") []);
+  with_fixture "P5 build cannot start" (fun f ->
+    two f (scenario "later" "omega.cases");
+    Unix.unlink f.request.hlab_build;
+    reject f later_labels
+      ("error build cannot run " ^ f.request.hlab_build ^ ": No such file or directory\n") []);
+  List.iter (fun (name, answer, message, stderr) ->
+    with_fixture name (fun f ->
+      two f (scenario "later" "omega.cases");
+      let answer = answer () in
+      script f [normal_report "alpha"; answer];
+      let stdout = match answer with Report _ -> "hit fixture\nhit fixture\n" | _ -> "hit fixture\n" in
+      reject ~stdout ~stderr f later_labels
+        ("error build " ^ message ^ "\n") (two_builds f)))
+    ["P5 build exits", (fun () -> Exit (7, "error execution fixture failed\n")),
+       "hlab-build artifacts for project omega exited with status 7", "error execution fixture failed\n";
+     "P5 build is killed", (fun () -> Signal),
+       "hlab-build artifacts for project omega was killed by signal 15", "";
+     "P5 build writes no report", (fun () -> No_report),
+       "artifact report for project omega: No such file or directory", "";
+     "P5 malformed report", (fun () -> Report "unrelated bytes"),
+       "artifact report for project omega: not an artifact report", "";
+     "P5 empty report", (fun () -> Report (report "omega" [])),
+       "artifact report for project omega: no target", "";
+     "P5 wrong report consumer", (fun () -> normal_report "alpha"),
+       "artifact report for project omega: consumer is alpha", "";
+     "P5 different report labels", (fun () -> Report (report "omega" [target "tool:other" []])),
+       "artifact report for project omega: targets differ from those asked", ""];
+  with_fixture "P5 status 1 from the only scenario of a project" (fun f ->
+    two f (scenario ~runner:"tool:private" "later" "omega.cases");
+    let stderr = "error graph consumer omega: dependency tool:private is not exported\n" in
+    script f [normal_report "alpha"; Exit (1, stderr)];
+    reject ~stdout:"hit fixture\n" ~stderr f later_labels
+      (later_error f "hlab-build refused its labels or could not build them")
+      [build f "alpha" "alpha.report" ["tool:run"]; build f "omega" "omega.report" ["tool:private"]]);
+  List.iter (fun (name, second, expected_error, hits, errors) ->
+    with_fixture name (fun f ->
+      let stderr = "error graph consumer omega: unknown target tool:unknown\n" in
+      declarations f "omega"
+        [scenario ~runner:"tool:unknown" "later" "omega.cases"; scenario "first" "omega.cases"];
+      write (source f "omega") (standard_module "omega.cases");
+      script f [Exit (1, stderr); normal_report "omega"; second stderr];
+      reject ~stdout:hits ~stderr:(errors stderr) f ["omega:later"; "omega:first"]
+        (expected_error f)
+        [build f "omega" "omega.report" ["tool:run"; "tool:unknown"];
+         build f "omega" "omega.first.report" ["tool:run"];
+         build f "omega" "omega.later.report" ["tool:unknown"]]))
+    ["P5 unknown target located after ordered retries", (fun err -> Exit (1, err)),
+       (fun f -> later_error f "hlab-build refused its labels or could not build them"),
+       "hit fixture\n", (fun err -> err ^ err);
+     "P5 aggregate status 1 with no failing retry",
+       (fun _ -> Report (report "omega" [target "tool:unknown" (runner_exports ())])),
+       (fun _ -> "error build hlab-build artifacts for project omega exited with status 1\n"),
+       "hit fixture\nhit fixture\n", Fun.id;
+     "P5 signal during a retry stops search without a location", (fun _ -> Signal),
+       (fun _ -> "error build hlab-build artifacts for project omega was killed by signal 15\n"),
+       "hit fixture\n", Fun.id];
+  with_fixture "P5 retry cannot start and refusal is unlocated" (fun f ->
+    let stderr = "error graph consumer omega: unknown target tool:unknown\n" in
+    declarations f "omega"
+      [scenario "first" "omega.cases"; scenario ~runner:"tool:unknown" "later" "omega.cases"];
+    write (source f "omega") (standard_module "omega.cases");
+    script f [Unlink_exit stderr];
+    reject ~stderr f ["omega:later"; "omega:first"]
+      ("error build cannot run " ^ f.request.hlab_build ^ ": No such file or directory\n")
+      [build f "omega" "omega.report" ["tool:run"; "tool:unknown"]])
+
+let artifact_checks () =
+  let env contents = environment contents in
+  let exports = [artifact "data" (sidecar_ref ()); artifact ~executable:true "exec" (runner_ref ())] in
+  List.iter (fun (name, environment, runner, expected) ->
+    with_fixture name (fun f ->
+      two f (scenario ~env:environment "later" "omega.cases");
+      let labels, targets =
+        if environment = "{}" then ["tool:run"], [target "tool:run" runner]
+        else ["tool:files"; "tool:run"], [target "tool:files" exports; target "tool:run" runner] in
+      script f [normal_report "alpha"; Report (report "omega" targets)];
+      reject ~stdout:"hit fixture\nhit fixture\n" f later_labels (later_error f expected)
+        [build f "alpha" "alpha.report" ["tool:run"]; build f "omega" "omega.report" labels]))
+    ["P5 runner has no executable kind even with an executable flag", "{}", [artifact ~executable:true "log" (runner_ref ())],
+       "runner tool:run exports 0 artifacts of the kind executable, not one";
+     "P5 runner executable kind without its executable flag", "{}", [artifact ~kind:"\001" "run" (runner_ref ())],
+       "runner tool:run exports 0 artifacts of the kind executable, not one";
+     "P5 runner has multiple executable kinds", "{}",
+       runner_exports () @ [artifact ~kind:"\001" ~executable:true "z" (runner_ref ())],
+       "runner tool:run exports 2 artifacts of the kind executable, not one";
+     "P5 missing artifact in first bytewise environment and content order",
+       "{\"z\" [" ^ file_content "x" "other" ^ "] \"box\" [" ^ file_content "ok" "data"
+       ^ " " ^ file_content "x" "absent" ^ " " ^ file_content "y" "also-absent" ^ "]}",
+       runner_exports (), "environment \"box\": content 2: target tool:files exports no artifact \"absent\"";
+     "P5 duplicate file paths in bytewise order",
+       env [file_content "z" "data"; file_content "z" "exec"; file_content "a/data" "data"; dir_content "a"],
+       runner_exports (), "environment \"box\": \"a/data\" is placed twice";
+     "P5 file is also a directory",
+       env [file_content "z" "data"; file_content "z/note" "data"; file_content "a" "data"; dir_content "a"],
+       runner_exports (), "environment \"box\": \"a\" is both a file and a directory";
+     "P5 root contains a file from another content",
+       env [root_content "installed" "linux" ["tool:kit"]; file_content "installed/note" "data"],
+       runner_exports (), "environment \"box\": \"installed/note\" is placed twice";
+     "P5 file at a root's directory",
+       env [root_content "installed" "linux" ["tool:kit"]; file_content "installed" "data"],
+       runner_exports (), "environment \"box\": \"installed\" is both a file and a directory";
+     "P5 placed twice comes first at the same path",
+       env [file_content "a/b" "data"; file_content "a" "data"; file_content "a" "exec"],
+       runner_exports (), "environment \"box\": \"a\" is placed twice";
+     "P5 roots cannot share a path",
+       env [root_content "installed" "linux" ["tool:kit"]; root_content "installed" "other" ["tool:kit"];
+            file_content "note" "data"],
+       runner_exports (), "environment \"box\": \"installed\" is placed twice"]
+
+let fake_node byte =
+  let hex = String.concat "" (List.init 64 (fun _ -> byte)) in
+  match Cas_ref.any_of_text ("node,23,b3:" ^ hex) with
+  | Some (Node ref_) -> ref_
+  | _ -> failwith "invalid fixture node"
+
+let pkg_a = fake_node "3"
+let pkg_z = fake_node "2"
+let candidate_a = fake_node "1"
+let candidate_b = fake_node "4"
+let candidate_z = fake_node "5"
+let package_line label ref_ = "package " ^ label ^ " " ^ node_text ref_ ^ "\n"
+let candidate_line ref_ = "candidate " ^ node_text ref_ ^ "\n"
+let installed_line ref_ = "installed " ^ node_text ref_ ^ "\n"
+let first_candidate = package_line "tool:a" pkg_a ^ candidate_line candidate_a
+
+let package_refusals () =
+  let setup f =
+    declarations f "alpha"
+      [scenario ~env:(environment [root_content "base" "a-linux" ["tool:a"]]) "first" "alpha.cases"];
+    write (source f "alpha") (standard_module "alpha.cases");
+    declarations f "omega"
+      [scenario ~env:(environment [root_content "base" "z-linux" ["tool:z"]]) "later" "omega.cases"];
+    write (source f "omega") (standard_module "omega.cases")
+  in
+  with_fixture "P6 package program cannot start" (fun f ->
+    setup f;
+    script f [normal_report "alpha"; normal_report "omega"];
+    Unix.unlink f.request.hlab_package;
+    reject ~stdout:"hit fixture\nhit fixture\n" f later_labels
+      ("error package cannot run " ^ f.request.hlab_package ^ ": No such file or directory\n") (two_builds f));
+  List.iter (fun (name, answer, stdout, stderr, message) ->
+    with_fixture name (fun f ->
+      setup f;
+      script f [normal_report "alpha"; normal_report "omega"; Output first_candidate; answer];
+      reject ~stdout:("hit fixture\nhit fixture\n" ^ first_candidate ^ stdout) ~stderr f later_labels
+        ("error package " ^ message ^ "\n")
+        (two_builds f @ [candidate f "a-linux" ["tool:a"]; candidate f "z-linux" ["tool:z"]])))
+    (["P6 candidate exits", Exit (9, "error package fixture failed\n"), "", "error package fixture failed\n",
+       "hlab-package candidate exited with status 9";
+      "P6 candidate is killed", Signal, "", "", "hlab-package candidate was killed by signal 15";
+      "P6 exit status precedes malformed output", Output_exit ("candidate truncated", 12),
+       "candidate truncated", "", "hlab-package candidate exited with status 12";
+      "P6 signal precedes malformed output", Output_signal "candidate truncated",
+       "candidate truncated", "", "hlab-package candidate was killed by signal 15"]
+     @ List.map (fun (name, output) ->
+       name, Output output, output, "", "hlab-package candidate: unexpected output")
+       ["P6 no candidate line", package_line "tool:z" pkg_z ^ "candidate-not-a-record\n";
+        "P6 no package line", candidate_line candidate_z;
+        "P6 multiple candidate lines", package_line "tool:z" pkg_z ^ candidate_line candidate_z ^ candidate_line candidate_a;
+        "P6 invalid package label", package_line "not-a-label" pkg_z ^ candidate_line candidate_z;
+        "P6 invalid package reference kind", "package tool:z " ^ Cas_ref.text (runner_ref ()) ^ "\n" ^ candidate_line candidate_z;
+        "P6 malformed candidate reference", package_line "tool:z" pkg_z ^ "candidate not-a-reference\n";
+        "P6 extra field in candidate line", package_line "tool:z" pkg_z ^ "candidate " ^ node_text candidate_z ^ " extra\n";
+        "P6 candidate line cut at EOF", package_line "tool:z" pkg_z ^ "candidate " ^ node_text candidate_z;
+        "P6 package line cut at EOF", candidate_line candidate_z ^ "package tool:z " ^ node_text pkg_z])
+
+let contents_bytes = "selected\000fixture\n"
+let contents_ref () = Store.hash_bytes contents_bytes
+let scenario_source = {|(ns alpha.cases (:require [sexp-lang.test :refer [deftest]]
+                              [alpha.helper :as h] [test.native :as n]))
+(deftest good [box clock log] (n/probe log))
+(deftest second [box] h/value)
+(deftest spare [] nil)
+|}
+let dependency_source = "(ns alpha.helper)\n(def value 17)\n"
+let simple_source = standard_module "omega.cases"
+
+let artifact_file path executable ref_ : Plan.file = {path; executable; source = Artifact ref_}
+let bytes_file path bytes : Plan.file = {path; executable = false; source = Bytes bytes}
+let root directory candidate packages : Plan.root = {directory; candidate; packages}
+
+let runner_files () =
+  [artifact_file "runner/run" true (runner_ref ());
+   artifact_file "runner/sidecar" false (sidecar_ref ())]
+
+let expected_scenario f project name line environments tests : F.scenario =
+  {name; label = project ^ ":" ^ name; backend = "process"; environments;
+   grace_ms = 41; limits = {depth = 37; memory_bytes = 123456; processor_ms = 71};
+   namespace = project ^ ".cases"; runner = "tool:run"; runner_memory_bytes = 987654;
+   soft_deadline_ms = 303; tests; defined_at = site (scenario_file f project) line 14}
+
+(* A key oracle for this fixture from reuse.md: the values are hand-specified, and
+   the encoder calls neither Test_plan nor Test_key. *)
+let expected_key files roots results =
+  let file (f : Plan.file) =
+    let ref_ = match f.source with
+      | Artifact ref_ -> ref_
+      | Bytes bytes -> Store.hash_bytes bytes in
+    f.path, "\001" ^ bstr f.path ^ (if f.executable then "\001" else "\000") ^ Cas_ref.wire ref_
+  in
+  let root (r : Plan.root) =
+    let refs = List.map (fun ref_ -> Cas_ref.any_wire (Cas_ref.Node ref_)) r.packages in
+    r.directory, "\002" ^ bstr r.directory ^ array refs in
+  let inputs = List.map file files @ List.map root roots |> List.sort compare |> List.map snd in
+  let bytes =
+    "homelab-test-run-key\000HTST\001\001" ^ bstr "runner/run" ^ array [] ^ array []
+    ^ uint 8 344 ^ uint 8 987654 ^ "\001" ^ array (List.map bstr (sorted results)) ^ array inputs in
+  Blake3_digest.wire (Store.blake3 bytes)
+  |> String.to_seq |> Seq.map (fun c -> Printf.sprintf "%02x" (Char.code c)) |> List.of_seq |> String.concat ""
+
+let expected_plan f (scenario : F.scenario) test environment_text content_files roots : Plan.planned =
+  let project, module_files =
+    if scenario.namespace = "alpha.cases" then
+      "alpha", [bytes_file "modules/alpha/cases.sexp" scenario_source;
+                bytes_file "modules/alpha/helper.sexp" dependency_source]
+    else "omega", [bytes_file "modules/omega/cases.sexp" simple_source] in
+  let bytes =
+    Printf.sprintf
+      "{:backend \"process\" :environments %s :grace-ms 41 :limits {:depth 37 :memory-bytes 123456 :processor-ms 71} :namespace \"%s.cases\" :scenario \"%s\" :soft-deadline-ms 303 :test %S}\n"
+      environment_text project scenario.label test in
+  let files = bytes_file "declaration.sexp" bytes
+    :: content_files @ module_files @
+       [bytes_file "modules/sexp-lang/core.sexp" f.core; bytes_file "modules/sexp-lang/test.sexp" f.testing]
+    @ runner_files () in
+  let files = List.sort (fun (a : Plan.file) (b : Plan.file) -> String.compare a.path b.path) files in
+  let result_files = match environment_text with
+    | "[\"box\" \"z\"]" ->
+      ["report"; "environment-box.stderr"; "environment-box.stdout"; "environment-z.stderr"; "environment-z.stdout"]
+    | "[\"box\"]" -> ["report"; "environment-box.stderr"; "environment-box.stdout"]
+    | _ -> ["report"] in
+  let key = Option.get (Test_key.of_hex (expected_key files roots result_files)) in
+  {scenario; test; capability = "linux-process"; program = "runner/run"; deadline_ms = 344;
+   memory_bytes = 987654; result_files; files; roots; key}
+
+let inspect_plan (wanted : Plan.planned) (actual : Plan.planned) =
+  text wanted.scenario.label actual.scenario.label;
+  check "scenario fields or source location differ" (actual.scenario = wanted.scenario);
+  text wanted.test actual.test;
+  text wanted.capability actual.capability;
+  text wanted.program actual.program;
+  check "hard deadline differs" (actual.deadline_ms = wanted.deadline_ms);
+  check "runner memory bound differs" (actual.memory_bytes = wanted.memory_bytes);
+  text (list_text wanted.result_files) (list_text actual.result_files);
+  text (list_text (List.map (fun (f : Plan.file) -> f.path) wanted.files))
+    (list_text (List.map (fun (f : Plan.file) -> f.path) actual.files));
+  List.iter2 (fun (a : Plan.file) (b : Plan.file) ->
+    check ("source or flag differs for " ^ a.path) (a = b)) wanted.files actual.files;
+  let roots (p : Plan.planned) =
+    List.map (fun (r : Plan.root) -> r.directory, node_text r.candidate, List.map node_text r.packages) p.roots
+    |> List.sort compare in
+  check "root paths, candidates or package nodes differ" (roots wanted = roots actual);
+  text (Test_key.hex wanted.key) (Test_key.hex actual.key)
+
+let store f run =
+  Store.create f.request.store ~layout_version:1l ~algorithm:"b3" ~encoding:"none";
+  Store.with_store f.request.store (fun store ->
+    List.iter (fun (bytes, ref_) ->
+      let file = f.directory / "publish" in
+      write file bytes;
+      check "fixture blob reference differs from its bytes" (Cas_ref.equal ref_ (Store.put_file store file)))
+      [runner_bytes, runner_ref (); sidecar_bytes, sidecar_ref (); contents_bytes, contents_ref ()];
+    run store)
+
+let with_run f use =
+  let work = ok (Test_work.acquire (work f)) in
+  let run = ok (Test_work.prepare work) in
+  (* If an assertion raises, leave the tree for diagnosis. *)
+  use run;
+  ok (Test_work.remove work);
+  check "caller did not remove the run directory" (absent (Test_work.path work / "run"));
+  Test_work.release work
+
+let materialize f store run plan paths =
+  Plan.materialize ~runner:(runner ()) f.request store run plan ~host_paths:paths
+
+let check_materialized result paths =
+  let fields = Test_run.fields result in
+  text "runner/run" fields.program;
+  check "the runner has arguments" (fields.arguments = []);
+  check "the runner has an environment" (fields.environment = []);
+  check "wrong timing or memory bound" (fields.deadline_ms = 344 && fields.memory_bytes = 987654);
+  check "the runner must state its class" fields.states_class;
+  check "wrong result files"
+    (fields.result_files =
+     ["report"; "environment-box.stderr"; "environment-box.stdout"; "environment-z.stderr"; "environment-z.stdout"]);
+  let inputs = List.map (fun (i : Test_run.input) -> i.path, i.executable) fields.inputs in
+  check "wrong paths or executable flags in Test_run.fields" (List.sort compare inputs = List.sort compare paths)
+
+let rec listing base path =
+  let full = base / path in
+  match Unix.lstat full with
+  | {st_kind = Unix.S_DIR; st_perm; _} ->
+    (path, st_perm, None) ::
+      List.concat_map (fun name -> listing base (path / name)) (sorted (directory_names full))
+  | {st_kind = Unix.S_REG; st_perm; _} -> [path, st_perm, Some (read full)]
+  | _ -> failwith ("unexpected non-regular entry " ^ full)
+
+let check_tree f test run host_bytes =
+  let declaration = Printf.sprintf
+    "{:backend \"process\" :environments [\"box\" \"z\"] :grace-ms 41 :limits {:depth 37 :memory-bytes 123456 :processor-ms 71} :namespace \"alpha.cases\" :scenario \"alpha:first\" :soft-deadline-ms 303 :test %S}\n"
+    test in
+  let directories mode paths = List.map (fun path -> path, mode, None) paths in
+  let files = [
+    "declaration.sexp", 0o644, declaration;
+    "environments/box/chosen/item", 0o644, contents_bytes;
+    "environments/box/installed/bin/hlab-tool", 0o555, "installed tool\n";
+    "environments/box/installed/note", 0o444, "installed\000note\n";
+    "environments/box/kit/data", 0o644, contents_bytes;
+    "environments/box/kit/exec", 0o755, sidecar_bytes;
+    "host-paths", 0o644, host_bytes;
+    "modules/alpha/cases.sexp", 0o644, scenario_source;
+    "modules/alpha/helper.sexp", 0o644, dependency_source;
+    "modules/sexp-lang/core.sexp", 0o644, f.core;
+    "modules/sexp-lang/test.sexp", 0o644, f.testing;
+    "runner/run", 0o755, runner_bytes;
+    "runner/sidecar", 0o644, sidecar_bytes;
+  ] in
+  let entries = directories 0o700
+      ["in"; "in/environments"; "in/environments/box"; "in/environments/box/chosen";
+       "in/environments/box/kit"; "in/modules"; "in/modules/alpha"; "in/modules/sexp-lang";
+       "in/runner"; "out"; "work"]
+    @ directories 0o555 ["in/environments/box/installed"; "in/environments/box/installed/bin"]
+    @ List.map (fun (path, mode, bytes) -> "in/" ^ path, mode, Some bytes) files in
+  let actual = listing (Test_work.run_path run) "." |> List.tl
+    |> List.map (fun (path, mode, bytes) -> String.sub path 2 (String.length path - 2), mode, bytes) in
+  let describe entries = List.map (fun (p, mode, bytes) ->
+    Printf.sprintf "%04o %s %s" mode p (if Option.is_some bytes then "file" else "directory")) entries
+    |> String.concat "\n" in
+  let entries = List.sort compare entries and actual = List.sort compare actual in
+  text (describe entries) (describe actual);
+  List.iter2 (fun (path, _, expected) (_, _, actual) ->
+    check ("wrong bytes for " ^ path) (expected = actual)) entries actual;
+  List.map (fun (path, mode, _) -> path, mode land 0o100 <> 0) files
+
+let successful_request f store =
+  let primary_env =
+    "{\"z\" [] \"box\" [" ^ file_content "chosen/item" "data" ^ " " ^ dir_content "kit"
+    ^ " " ^ root_content "installed" "a-linux" ["tool:z"; "tool:a"]
+    ^ " {:directory \"unused\" :target \"tool:empty\"}]}" in
+  declarations f "alpha"
+    [scenario ~tests:"[\"spare\"]" "unasked" "alpha.cases";
+     scenario ~env:(environment [root_content "." "a-linux" ["tool:a"; "tool:z"]]) "later" "alpha.cases";
+     scenario ~env:primary_env ~tests:"[\"second\" \"good\"]" "first" "alpha.cases"];
+  write (source f "alpha") scenario_source;
+  let helper = Filename.dirname (source f "alpha") / "helper.sexp" in
+  write helper dependency_source;
+  declarations f "omega" [scenario ~env:(environment
+    [root_content "other" "b-linux" ["tool:a"]; root_content "base" "a-linux" ["tool:z"]]) "later" "omega.cases"];
+  write (source f "omega") simple_source;
+  let files = target "tool:files"
+      [artifact "data" (contents_ref ()); artifact ~executable:true "exec" (sidecar_ref ())] in
+  let package_a = "hit candidate dependency\n" ^ package_line "tool:a" pkg_a
+    ^ package_line "tool:z" pkg_z ^ candidate_line candidate_a in
+  let package_z = package_line "tool:z" pkg_z ^ candidate_line candidate_z in
+  let package_b = package_line "tool:a" pkg_a ^ candidate_line candidate_b ^ "last non-record line" in
+  let answers = [Report (report "alpha" [target "tool:empty" []; files; target "tool:run" (runner_exports ())]);
+                 normal_report "omega"; Stream package_a; Output package_z; Output package_b] in
+  let installation = Install (`Good, package_line "tool:a" pkg_a
+    ^ package_line "tool:z" pkg_z ^ installed_line candidate_a) in
+  let with_ignored_output = Install (`Good, "package invalid\ncandidate malformed") in
+  script f (answers @ answers @ [installation; with_ignored_output]);
+  mkdir (work f / "requests");
+  write (work f / "requests/stale.report") "a previous request";
+  let args =
+    [build f "alpha" "alpha.report" ["tool:empty"; "tool:files"; "tool:run"];
+     build f "omega" "omega.report" ["tool:run"];
+     candidate f "a-linux" ["tool:a"; "tool:z"];
+     candidate f "a-linux" ["tool:z"];
+     candidate f "b-linux" ["tool:a"]] in
+  let labels = ["omega:later"; "alpha:later"; "alpha:first"; "alpha:first"] in
+  let call capabilities =
+    let result, output, errors = capture f (fun () -> plan ~capabilities f labels) in
+    let runs = planned result in
+    text ("hit fixture\nhit fixture\n" ^ package_a ^ package_z ^ package_b) output;
+    text "" errors;
+    no_run f;
+    check "reports were not left or a stale report survived"
+      (sorted (directory_names (work f / "requests")) = ["alpha.report"; "omega.report"]);
+    check "package work directory was not created" (Sys.is_directory (work f / "package"));
+    runs in
+  let runs = call ["linux-process", true] in
+  commands f args;
+  write (work f / "requests/stale.report") "before the second request";
+  let again = call ["linux-process", false] in
+  commands f (args @ args);
+  let first = expected_scenario f "alpha" "first" 4
+    ["box", [F.File {path = "chosen/item"; target = "tool:files"; artifact = "data"};
+             F.Directory {directory = "kit"; target = "tool:files"};
+             F.Root {directory = "installed"; platform = "a-linux"; packages = ["tool:a"; "tool:z"]};
+             F.Directory {directory = "unused"; target = "tool:empty"}];
+     "z", []] ["second"; "good"] in
+  let later = expected_scenario f "alpha" "later" 3
+    ["box", [F.Root {directory = "."; platform = "a-linux"; packages = ["tool:a"; "tool:z"]}]] ["good"] in
+  let omega = expected_scenario f "omega" "later" 2
+    ["box", [F.Root {directory = "other"; platform = "b-linux"; packages = ["tool:a"]};
+             F.Root {directory = "base"; platform = "a-linux"; packages = ["tool:z"]}]] ["good"] in
+  let files = [artifact_file "environments/box/chosen/item" false (contents_ref ());
+               artifact_file "environments/box/kit/data" false (contents_ref ());
+               artifact_file "environments/box/kit/exec" true (sidecar_ref ())] in
+  let wanted =
+    [expected_plan f first "second" "[\"box\" \"z\"]" files
+       [root "environments/box/installed" candidate_a [pkg_a; pkg_z]];
+     expected_plan f first "good" "[\"box\" \"z\"]" files
+       [root "environments/box/installed" candidate_a [pkg_a; pkg_z]];
+     expected_plan f later "good" "[\"box\"]" [] [root "environments/box" candidate_a [pkg_a; pkg_z]];
+     expected_plan f omega "good" "[\"box\"]" []
+       [root "environments/box/other" candidate_b [pkg_a]; root "environments/box/base" candidate_z [pkg_z]]] in
+  List.iter2 inspect_plan wanted runs;
+  List.iter2 inspect_plan wanted again;
+  List.iter (fun bytes -> check "source bytes were put in the store"
+    (not (Store.contains store (Store.hash_bytes bytes)))) [scenario_source; dependency_source; f.core; f.testing];
+  let path = Test_work.run_path in
+  let install_calls = ref [] in
+  let use run edit host_paths host_bytes =
+    if edit then begin
+      write (source f "alpha") "this file changed after planning";
+      Unix.unlink helper
+    end;
+    with_run f (fun directory ->
+      let root_path = path directory / "in/environments/box/installed" in
+      let result, output, errors = capture f (fun () ->
+        materialize f store directory run host_paths) in
+      let result = match result with Ok r -> r | Error (code, message) -> failwith (code ^ ": " ^ message) in
+      text "" output;
+      text "" errors;
+      check_tree f "second" directory host_bytes |> check_materialized result;
+      install_calls := !install_calls @ [install f candidate_a root_path];
+      commands f (args @ args @ !install_calls))
+  in
+  let run = List.hd runs in
+  use run false ["/one"; "/two/path"] "test-host-paths 1\n/one\000/two/path\000";
+  use run true ["/different"] "test-host-paths 1\n/different\000"
+
+let runner_callbacks f =
+  two f (scenario "later" "omega.cases");
+  script f [normal_report "omega"];
+  let base = runner () in
+  let host_paths_called = ref false in
+  let runner_side : Plan.runner = {base with
+    declaration = (fun d -> "; supplied by the runner\n" ^ base.declaration d);
+    module_path = (fun ns -> "modules/fixture/" ^ ns ^ ".sexp");
+    host_paths = (function
+      | ["/plain path"] ->
+        host_paths_called := true;
+        "test-host-paths 1\n/plain path\000"
+      | _ -> failwith "host_paths callback did not receive the supplied paths");
+  } in
+  let result, output, errors = capture f (fun () -> plan ~runner_side f ["omega:later"]) in
+  let plan = match planned result with [plan] -> plan | _ -> failwith "expected one planned run" in
+  text "hit fixture\n" output;
+  text "" errors;
+  let declaration = "; supplied by the runner\n" ^
+    "{:backend \"process\" :environments [] :grace-ms 41 :limits {:depth 37 :memory-bytes 123456 :processor-ms 71} :namespace \"omega.cases\" :scenario \"omega:later\" :soft-deadline-ms 303 :test \"good\"}\n" in
+  check "planner replaced the runner's paths or bytes" (plan.files =
+    [bytes_file "declaration.sexp" declaration;
+     bytes_file "modules/fixture/omega.cases.sexp" simple_source;
+     bytes_file "modules/fixture/sexp-lang.core.sexp" f.core;
+     bytes_file "modules/fixture/sexp-lang.test.sexp" f.testing] @ runner_files ());
+  commands f [build f "omega" "omega.report" ["tool:run"]];
+  no_run f;
+  store f (fun handle ->
+    with_run f (fun run ->
+      let result = Plan.materialize ~runner:runner_side f.request handle run plan ~host_paths:["/plain path"] in
+      (match result with Ok _ -> () | Error (code, message) -> failwith (code ^ ": " ^ message));
+      check "host path callback was not called" !host_paths_called;
+      text "test-host-paths 1\n/plain path\000" (read (Test_work.inputs run / "host-paths"));
+      text declaration (read (Test_work.inputs run / "declaration.sexp"))))
+
+let blob_path f ref_ =
+  let reference = Cas_ref.text ref_ in
+  let id = String.rindex reference ',' + 1 in
+  f.request.store / "objects/blob" / String.sub reference (id + 3) 2
+  / String.sub reference id (String.length reference - id)
+
+let materialization_error code message = function
+  | Ok _ -> failwith ("materialization accepted: expected " ^ code ^ " " ^ message)
+  | Error (actual_code, actual_message) ->
+    text code actual_code;
+    text message actual_message
+
+let store_refusals () =
+  List.iter (fun (name, damage, status, code, suffix) ->
+    with_fixture name (fun f ->
+      two f (scenario "later" "omega.cases");
+      let ref_ = contents_ref () in
+      let exports = [artifact ~kind:"\001" ~executable:true "run" ref_] in
+      script f [normal_report "alpha"; Report (report "omega" [target "tool:run" exports])];
+      store f (fun store ->
+        let result, output, errors = capture f (fun () -> plan f later_labels) in
+        let run = match planned result with
+          | [first; later] ->
+            text "alpha:first" first.scenario.label;
+            text "omega:later" later.scenario.label;
+            later
+          | _ -> failwith "expected two planned runs" in
+        text "hit fixture\nhit fixture\n" output;
+        text "" errors;
+        no_run f;
+        let object_path = blob_path f ref_ in
+        check "runner blob was missing before damage" (Store.contains store ref_);
+        damage f object_path;
+        (* The store promises the ending, and planning must relay its whole message. *)
+        let message = match Store.materialize store ref_ (f.directory / "probe") true with
+          | () -> failwith "damaged store fixture still materializes"
+          | exception Store.Error (actual, message) ->
+            check "wrong store fixture error code" (actual = status);
+            Option.iter (fun suffix ->
+              check ("unexpected store fixture error: " ^ message)
+                (String.ends_with ~suffix:(suffix ^ Cas_ref.text ref_) message)) suffix;
+            message in
+        with_run f (fun directory ->
+          let result, output, errors = capture f (fun () -> materialize f store directory run []) in
+          materialization_error code message result;
+          text "" output;
+          text "" errors;
+          commands f (two_builds f)))))
+    ["materialize missing artifact after planning", (fun _ path -> Unix.unlink path),
+       Store.err_missing, "store", Some "missing ";
+     "materialize corrupt artifact after planning", (fun _ path ->
+        let contents = read path in
+        let i = String.length contents - 1 in
+        Unix.chmod path 0o600;
+        write path (String.sub contents 0 i ^ "!")),
+       Store.err_corrupt, "store-corrupt", Some "corrupt ";
+     "materialize another store failure", (fun f _ ->
+        Unix.rename (f.request.store / "objects/blob") (f.directory / "original-blobs")),
+       Store.err_io, "store", None]
+
+let install_refusals () =
+  let plan f =
+    let scenario = expected_scenario f "omega" "later" 2
+      ["box", [F.Root {directory = "base"; platform = "a-linux"; packages = ["tool:a"]}]] ["good"] in
+    expected_plan f scenario "good" "[\"box\"]" [] [root "environments/box/base" candidate_a [pkg_a]] in
+  List.iter (fun (name, answer, code, message, stderr) ->
+    with_fixture name (fun f ->
+      store f (fun store ->
+        if Option.is_none answer then Unix.unlink f.request.hlab_package;
+        script f (Option.to_list answer);
+        with_run f (fun directory ->
+          let root = Test_work.inputs directory / "environments/box/base" in
+          let result, output, errors = capture f (fun () -> materialize f store directory (plan f) []) in
+          materialization_error code (message f root) result;
+          text "" output;
+          text stderr errors;
+          commands f (if Option.is_none answer then [] else [install f candidate_a root])))))
+    ["materialize install cannot start", None, "package",
+       (fun f _ -> "cannot run " ^ f.request.hlab_package ^ ": No such file or directory"), "";
+     "materialize install exits", Some (Exit (7, "error package cannot install fixture\n")), "package",
+       (fun _ _ -> "hlab-package install exited with status 7"), "error package cannot install fixture\n";
+     "materialize install is killed", Some Signal, "package",
+       (fun _ _ -> "hlab-package install was killed by signal 15"), "";
+     "materialize install reports success but does not make the root",
+       Some (Output (installed_line candidate_a)), "system",
+       (fun _ root -> root ^ ": No such file or directory"), "";
+     "materialize rejects a non-file in an installed root",
+       Some (Install (`Link, package_line "tool:a" pkg_a ^ installed_line candidate_a)), "package",
+       (fun _ root -> root ^ " holds bin/unexpected, which is neither a file nor a directory"), "";
+     "materialize refuses a root input path beyond 4089 bytes",
+       Some (Install (`Long_path, package_line "tool:a" pkg_a ^ installed_line candidate_a)), "test",
+       (fun _ _ ->
+         let path = "environments/box/base/" ^ String.concat "/" (List.init 16 (fun _ -> String.make 255 'a')) ^ "/leaf" in
+         Printf.sprintf "omega:later good: invalid input path %S" path), ""];
+  with_fixture "materialize an empty installed root without a file input" (fun f ->
+    store f (fun store ->
+      script f [Install (`Empty, package_line "tool:a" pkg_a ^ installed_line candidate_a)];
+      with_run f (fun directory ->
+        let root = Test_work.inputs directory / "environments/box/base" in
+        let planned = plan f in
+        let result, output, errors = capture f (fun () -> materialize f store directory planned []) in
+        let result = match result with Ok r -> r | Error (code, message) -> failwith (code ^ ": " ^ message) in
+        let paths = List.map (fun (i : Test_run.input) -> i.path) (Test_run.fields result).inputs in
+        check "wrong inputs for a run with an installed empty root"
+          (sorted paths = sorted ("host-paths" :: List.map (fun (file : Plan.file) -> file.path) planned.files));
+        check "the installed root is not empty" (directory_names root = []);
+        text "" output;
+        text "" errors;
+        commands f [install f candidate_a root])));
+  with_fixture "materialize system failure" (fun f ->
+    store f (fun store ->
+      let long_name = String.make 256 'a' in
+      let run = plan f in
+      let run = {run with files = bytes_file long_name "bytes" :: run.files; roots = []} in
+      with_run f (fun directory ->
+        let result, output, errors = capture f (fun () -> materialize f store directory run []) in
+        materialization_error "system" (Test_work.inputs directory / long_name ^ ": File name too long") result;
+        text "" output;
+        text "" errors;
+        commands f [])))
+
+let () =
+  match Filename.basename Sys.argv.(0) with
+  | "hlab-build" | "hlab-package" -> helper ()
+  | _ ->
+    (* An accidentally inherited environment must be observable inside a helper. *)
+    Unix.putenv "PLAN_FIXTURE_AMBIENT" "must not reach tools";
+    ignore (Unix.umask 0o022);
+    finding_and_backend ();
+    namespace_checks ();
+    build_refusals ();
+    artifact_checks ();
+    package_refusals ();
+    with_fixture "P7 ordered planned fields and whole materialized run, including edited sources and host paths"
+      (fun f -> store f (successful_request f));
+    with_fixture "P7 paths and bytes come from the runner's callbacks" runner_callbacks;
+    store_refusals ();
+    install_refusals ();
+    finish ()

@@ -82,6 +82,15 @@
 (deftarget artifact-report
   (reliability-test "tests/artifact_report_test.ml" :internal))
 
+(deftarget plan
+  (ocaml-test
+    (merge engine-test-fields
+      {:srcs ["tests/test_support.ml" "tests/plan_test.ml"]
+       :executable :restorable
+       :run-srcs ["tests/fixtures/sexp-lang/core.sexp"
+                  "tests/fixtures/sexp-lang/test.sexp"
+                  "modules/core.sexp"]})))
+
 ; Restore the trace driver even when the pass unit suite reports a failure.
 (deftarget passes-probe
   (ocaml-binary
