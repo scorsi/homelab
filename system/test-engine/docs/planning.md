@@ -330,8 +330,10 @@ What a run takes in, written under [`Test_work.inputs`](runs.md#the-run-director
   then, or that leads through something that is no directory, is left out: there is nothing to
   hide. Another failure to resolve one is `error system PATH: ` and the system's message. **One
   that leads to `/` is [refused](../../test-cli/docs/cli.md#errors-and-exit-status)**: no file
-  of host paths can hold the root. They depend on where the request runs: they are an
-  input of the run and **no part of its key**. A list whose file would be longer than the
+  of host paths can hold the root. The paths are resolved and looked at one at a time, in the
+  order of the list: the first at fault is reported, whichever of the two its fault is. They
+  depend on where the request runs: they are an input of the run and **no part of its key**. A
+  list whose file would be longer than the
   [format](../../test-runner/docs/formats.md#host-paths) allows ends the request before any
   run: `error config FILE: the host paths are longer than 1048576 bytes`, `FILE` being the
   configuration. **The request owes `materialize` a list that the format takes**: absolute
