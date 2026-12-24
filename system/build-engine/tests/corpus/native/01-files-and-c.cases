@@ -131,6 +131,38 @@ in   (n/files {:kind :c-header :role "include" :srcs ["src/a.h" "src/b.h"]})\n
 in   (n/files {:kind :c-header :role "include" :srcs #{"src/a.h" "src/b.h"}})))
 value true
 
+# files with :kind :data
+
+case files.data-complete
+in (def result (n/files {:kind :data :role "fixtures" :srcs ["src/payload"]}))
+value #<build/target files>
+
+case files/kind.bogus
+in (def result (n/files {:kind :bogus :role "fixtures" :srcs ["src/payload"]}))
+error :build/invalid files: field :kind: invalid value
+at 2:13
+
+case files/role.data-missing
+in (def result (n/files {:kind :data :srcs ["src/payload"]}))
+error :build/invalid files: missing field :role
+at 2:13
+
+case files/srcs.data-missing
+in (def result (n/files {:kind :data :role "fixtures"}))
+error :build/invalid files: missing field :srcs
+at 2:13
+
+case files/srcs.data-invalid-path
+in (def result (n/files {:kind :data :role "fixtures" :srcs ["../payload"]}))
+error :build/invalid files: field :srcs: invalid value
+at 2:13
+
+case files/srcs.data-normalized
+in (def result (= (n/files {:kind :data :role "fixtures" :srcs ["src/z" "src/A"]})\n
+in   (n/files {:kind :data :role "fixtures" :srcs ["src/A" "src/z"]})\n
+in   (n/files {:srcs #{"src/A" "src/z"} :role "fixtures" :kind :data})))
+value true
+
 # c-test
 
 case c-test.arity-zero

@@ -6,7 +6,7 @@ schemas. The runner is `tests/native_test.ml`, built and run by `build-engine:na
 
 | File | Theme |
 |---|---|
-| `01-files-and-c.cases` | `files` and `c-test`, their schemas and normalization |
+| `01-files-and-c.cases` | `files` (C headers and data) and `c-test`, their schemas and normalization |
 | `02-rust.cases` | The four Rust rule functions, their schemas and normalization |
 | `03-ocaml.cases` | The three OCaml rule functions, their schemas and normalization |
 | `04-check-order-and-lists.cases` | Check precedence, flat lists, dependency and source normalization, unresolved native |

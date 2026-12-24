@@ -1437,6 +1437,75 @@ let files_requirements () =
           ["api.h", []; "types.h", []]);
   report "PASS selected files have no runtime requirements"
 
+let files_data () =
+  let files = Files_rules.backend in
+  let registry, backends =
+    checked (Rule.register [files; C_rules.backend; Ocaml_rules.backend; Rust_rules.backend]) in
+  let header = {|(ns build {:project "p" :product "p"}
+  (:require [build.core :refer [deftarget]]
+            [build.files :refer [files]]
+            [build.c :refer [c-test]]
+            [build.ocaml :refer [ocaml-library ocaml-binary ocaml-test]]
+            [build.rust :refer [rust-library rust-staticlib rust-binary rust-test]]))
+|} in
+  let data srcs =
+    Printf.sprintf "(deftarget payload (files {:kind :data :role \"fixtures\" :srcs %s}))\n" srcs in
+  let declaration = data {|["b/B.h" "a/z"]|} in
+  let project = interpret registry (header ^ declaration) in
+  let directory entries = Discovery.Dir (Map.of_list entries) in
+  let package = directory ["a", directory ["z", Discovery.File true];
+                           "b", directory ["B.h", Discovery.File false];
+                           "z", Discovery.File false;
+                           "main.c", Discovery.File false; "stub.c", Discovery.File false;
+                           "main.ml", Discovery.File false; "main.rs", Discovery.File false] in
+  let resolve label project =
+    let graph = Graph.resolve backends "/unused" (directory ["foundation", directory ["p", package]])
+        ["foundation/p", project] in
+    Graph.covered graph [label] in
+  assert (Declaration.declared_fields (only_target project) =
+          Declaration.["kind", Scalar (Atom "data"); "role", Scalar (Str "fixtures");
+                       "srcs", Items [Str "a/z"; Str "b/B.h"]]);
+  report "PASS the data declaration preserves kind and role and normalizes the source set";
+  let node = List.hd (resolve "p:payload" project) in
+  let export name : Artifact.spec =
+    {name; kind = Specific ("files", "data"); role = "fixtures"; abi = None;
+     executable = false; requirements = []} in
+  assert (node.exports = [export "B.h"; export "z"]);
+  report "PASS data exports have bytewise ordered base names, the declared role, and no ABI, execute bit or requirements";
+  let expect_refusal label run =
+    match run () with
+    | exception Error ("graph", message) when String.starts_with ~prefix:(label ^ ": ") message -> ()
+    | exception Error (code, message) ->
+        failwith (Printf.sprintf "%s: expected a graph refusal, got %s: %s" label code message)
+    | _ -> failwith (label ^ ": expected a graph refusal") in
+  (* Both paths in the collision exist. Only their base names are equal. *)
+  let refuse_sources srcs =
+    let project = interpret registry (header ^ data srcs) in
+    expect_refusal "p:payload" (fun () -> resolve "p:payload" project) in
+  refuse_sources {|["a/z" "z"]|};
+  report "PASS data refuses two selected paths with the same base name";
+  refuse_sources "[]";
+  report "PASS data refuses an empty selection";
+  let rust = {|:srcs ["main.rs"] :root "main.rs" :edition "2024" :optimize "0"
+               :crate "consumer" :flags [] :features [] :cfgs []|} in
+  let ocaml = {|:srcs ["main.ml"] :flags [] :stdlib-libraries []|} in
+  List.iter (fun (rule, fields) ->
+      let consumer links =
+        Printf.sprintf "(deftarget consumer (%s {%s :links %s}))\n" rule fields links
+        |> (^) (header ^ declaration) |> interpret registry in
+      ignore (resolve "p:consumer" (consumer "[]"));
+      expect_refusal "p:consumer" (fun () -> resolve "p:consumer" (consumer "[payload]"));
+      report "PASS %s refuses a link to a files target exporting data" rule)
+    ["c-test", {|:srcs ["main.c"] :flags [] :c-link-flags []|};
+     "ocaml-library", ocaml ^ {| :archive "consumer" :c-stubs ["stub.c"] :c-flags []|};
+     "ocaml-binary", ocaml ^ {| :output "consumer" :distribution :none :c-link-flags []|};
+     "ocaml-test", ocaml ^ {| :c-stubs ["stub.c"] :c-flags [] :c-link-flags []
+                            :run-srcs [] :wrap-symbols [] :executable :internal|};
+     "rust-library", rust;
+     "rust-staticlib", rust;
+     "rust-binary", rust ^ {| :output "consumer"|};
+     "rust-test", rust ^ " :run-srcs []"]
+
 let ocaml_requirements () =
   let open Artifact in
   let ocaml = Ocaml_rules.backend in
@@ -1514,6 +1583,7 @@ let units vectors =
   catalog ();
   c_abi_rule ();
   files_requirements ();
+  files_data ();
   ocaml_requirements ();
   rust_artifacts reference;
   rust_link_order reference;
