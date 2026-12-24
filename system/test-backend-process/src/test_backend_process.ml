@@ -226,7 +226,12 @@ let place root path staged =
 
 (* A descriptor that the runner opened, and whether it still is: the system gives its number again
    once it is closed. *)
-type owned = { descriptor : Unix.file_descr; mutable is_open : bool }
+type owned = {
+  descriptor : Unix.file_descr;
+  of_pipe : bool;
+  mutable is_open : bool;
+  mutable failed : bool;  (* a [close] of it did *)
+}
 
 type pipe = { read_end : Unix.file_descr; write_end : Unix.file_descr; writer : owned }
 
@@ -252,6 +257,9 @@ type plan = {
 (* The report of a command: records, each a word, a space and a text, ended by a NUL byte, which no
    path and no message holds. *)
 let tell report word text = write report (word ^ " " ^ text ^ "\000")
+
+(* The last word of a process: when it cannot be written, the end of the process tells it. *)
+let tell_last report word text = try tell report word text with Stop _ -> ()
 
 (* What a process that failed says of it, before it ends. *)
 let tell_failure report failure =
@@ -365,9 +373,9 @@ let first_process plan =
      | 0 -> start_command plan input
      | command ->
          (match wait_command command with
-          | Unix.WEXITED status -> tell report "exited" (string_of_int status)
+          | Unix.WEXITED status -> tell_last report "exited" (string_of_int status)
           | Unix.WSIGNALED signal | Unix.WSTOPPED signal ->
-              tell report "signaled" (string_of_int (Test_linux.signal_number signal)));
+              tell_last report "signaled" (string_of_int (Test_linux.signal_number signal)));
          Unix._exit 0
    with failure -> tell_failure report failure);
   Unix._exit 1
@@ -394,7 +402,7 @@ let help plan =
           | Unix.WEXITED 0 -> Unix._exit 0
           | Unix.WEXITED _ -> ()
           | Unix.WSIGNALED signal | Unix.WSTOPPED signal ->
-              tell report "killed" (string_of_int (Test_linux.signal_number signal)))
+              tell_last report "killed" (string_of_int (Test_linux.signal_number signal)))
    with failure -> tell_failure report failure);
   Unix._exit 1
 
@@ -442,18 +450,28 @@ let insist session step =
   | Some value -> Some value
   | None -> noting session step
 
-let own session descriptor =
-  let owned = { descriptor; is_open = true } in
+let own session ~of_pipe descriptor =
+  let owned = { descriptor; of_pipe; is_open = true; failed = false } in
   session.opened <- owned :: session.opened;
   owned
 
-let keep session descriptor = (own session descriptor).descriptor
-let release owned = if owned.is_open then begin close owned.descriptor; owned.is_open <- false end
+let keep session ~of_pipe descriptor = (own session ~of_pipe descriptor).descriptor
+
+(* The system closes a descriptor although it says that the call failed: made again, the call then
+   says that there is none. *)
+let release owned =
+  if owned.is_open then begin
+    attempt (fun () ->
+        try Unix.close owned.descriptor with
+        | Unix.Unix_error (Unix.EBADF, _, _) when owned.failed -> ()
+        | Unix.Unix_error _ as failure -> owned.failed <- true; raise failure);
+    owned.is_open <- false
+  end
 
 let make_pipe session =
   let read_end, write_end = attempt (Unix.pipe ~cloexec:true) in
-  let read_end = keep session read_end in
-  { read_end; write_end; writer = own session write_end }
+  let read_end = keep session ~of_pipe:true read_end in
+  { read_end; write_end; writer = own session ~of_pipe:true write_end }
 
 (* Those of the descriptors that can be read, none once the time has come. *)
 let rec wait_readable ?until descriptors =
@@ -508,6 +526,29 @@ let rec first_of session plan helper ~until =
         first_of session plan helper ~until
       else None
 
+(* A stream of the command: the pipe that it is read from, the file that it is written to, and
+   what was read and is not written yet, which a failed call leaves there. *)
+type stream = { pipe : Unix.file_descr; file : Unix.file_descr; mutable pending : string }
+
+(* The path of a file that was opened by the caller of [run]: only the system knows it. *)
+let path_of descriptor =
+  let name = Printf.sprintf "/proc/self/fd/%d" (number_of_descriptor descriptor) in
+  match Unix.readlink name with
+  | path when String.starts_with ~prefix:"/" path -> Some path
+  | _ | exception Unix.Unix_error _ -> None
+
+let rec flush stream =
+  let length = String.length stream.pending in
+  if length > 0 then begin
+    let count =
+      try Unix.single_write_substring stream.file stream.pending 0 length with
+      | Unix.Unix_error (Unix.EINTR, _, _) -> 0
+      | Unix.Unix_error _ as failure ->
+          attempt ?path:(path_of stream.file) (fun () -> raise failure) in
+    stream.pending <- String.sub stream.pending count (length - count);
+    flush stream
+  end
+
 (* Copies what the pipes give until the helper has ended. A pipe that has reached its end, as that
    of a stream that the command closed, is waited for no more. *)
 let rec follow session plan helper streams pipes ~until =
@@ -517,7 +558,11 @@ let rec follow session plan helper streams pipes ~until =
     not (is_ready pipe)
     || if pipe = plan.report.read_end then read_report session plan
        else match read_pipe pipe with
-         | Bytes bytes -> write (List.assoc pipe streams) bytes; true
+         | Bytes bytes ->
+             let stream = List.find (fun stream -> stream.pipe = pipe) streams in
+             stream.pending <- bytes;
+             flush stream;
+             true
          | Nothing_yet -> true
          | End -> false in
   let pipes = List.filter goes_on pipes in
@@ -526,6 +571,30 @@ let rec follow session plan helper streams pipes ~until =
     check_time until;
     follow session plan helper streams pipes ~until
   end
+
+let close_pipe_ends session =
+  List.iter (fun owned ->
+      if owned.of_pipe then ignore (insist session (fun () -> release owned))
+      else if owned.is_open then begin
+        close_quietly owned.descriptor;
+        owned.is_open <- false
+      end)
+    (List.rev session.opened)
+
+(* What is left when neither the first process nor the helper could be killed: both are tried again
+   for a second. A process that resists is the supervisor's to end, with the run that is lost. *)
+let rec end_by_force ~first pid tries =
+  let try_to call = try call () with Unix.Unix_error _ -> () in
+  try_to (fun () -> Option.iter pidfd_kill first);
+  try_to (fun () -> Unix.kill pid Sys.sigkill);
+  match Unix.waitpid [Unix.WNOHANG] pid with
+  | ended, status when ended = pid -> Some status
+  | _ | exception Unix.Unix_error _ ->
+      if tries = 0 then None
+      else begin
+        try_to (fun () -> Unix.sleepf 0.01);
+        end_by_force ~first pid (tries - 1)
+      end
 
 let killed who signal = Printf.sprintf "the command's %s was killed by signal %d" who signal
 
@@ -551,22 +620,26 @@ let run_plan session plan ~stdout ~stderr ~until =
   let pid = start_helper plan in
   List.iter (fun pipe -> ignore (insist session (fun () -> release pipe.writer)))
     [plan.report; plan.output; plan.errors];
-  let streams = [plan.output.read_end, stdout; plan.errors.read_end, stderr] in
+  let streams =
+    [ {pipe = plan.output.read_end; file = stdout; pending = ""};
+      {pipe = plan.errors.read_end; file = stderr; pending = ""} ] in
   let first = ref None in
   let hold number =
     attempt (fun () ->
-        try Some (keep session (Test_linux.pidfd_open number))
+        try Some (keep session ~of_pipe:false (Test_linux.pidfd_open number))
         (* It was killed, which the helper tells. *)
         with Unix.Unix_error (Unix.ESRCH, _, _) -> None) in
   if Option.is_none session.failure then
     ignore (noting session (fun () ->
-        let helper = keep session (attempt (fun () -> Test_linux.pidfd_open pid)) in
+        let helper =
+          keep session ~of_pipe:false (attempt (fun () -> Test_linux.pidfd_open pid)) in
         first := Option.bind (first_of session plan helper ~until) hold;
         if Option.is_some !first then begin
           (* The runner holds the other end too: this is no [SIGPIPE] when the process ended. *)
           write plan.go.write_end "!";
           release plan.go.writer;
-          follow session plan helper streams (plan.report.read_end :: List.map fst streams) ~until
+          let pipes = plan.report.read_end :: List.map (fun stream -> stream.pipe) streams in
+          follow session plan helper streams pipes ~until
         end));
   (* A first process that was not let go ends when it reads the end of this pipe. *)
   let closed = insist session (fun () -> release plan.go.writer) in
@@ -575,23 +648,33 @@ let run_plan session plan ~stdout ~stderr ~until =
         Option.iter (fun first ->
             attempt (fun () ->
                 try pidfd_kill first with Unix.Unix_error (Unix.ESRCH, _, _) -> ())) !first) in
-  if Option.is_none closed || Option.is_some session.failure && Option.is_none (kill_first ()) then
+  let ends =
+    not (Option.is_none closed
+         || Option.is_some session.failure && Option.is_none (kill_first ()))
     (* The first process is killed when its parent ends. *)
-    ignore (noting session (fun () -> attempt (fun () -> Unix.kill pid Sys.sigkill)));
-  let status = insist session (fun () -> wait_child pid) in
-  if status <> Some (Unix.WEXITED 0) then
-    Option.iter (fun first ->
-        (* The helper did not wait for it, or it is gone already. *)
-        ignore (kill_first ());
-        ignore (insist session (fun () -> wait_readable [first]))) !first;
-  (* To its end: a first process that the helper did not tell of is then ending. *)
-  let rec drain_report () = if read_report session plan then drain_report () in
-  if not plan.report.writer.is_open then ignore (insist session drain_report);
-  List.iter (fun (pipe, stream) ->
-      let rec drain () = match read_pipe pipe with
-        | Bytes bytes -> write stream bytes; drain ()
-        | Nothing_yet | End -> () in
-      ignore (insist session drain)) streams;
+    || Option.is_some
+         (noting session (fun () -> attempt (fun () -> Unix.kill pid Sys.sigkill))) in
+  let status =
+    if ends then insist session (fun () -> wait_child pid)
+    else end_by_force ~first:!first pid 100 in
+  if ends || Option.is_some status then begin
+    if status <> Some (Unix.WEXITED 0) then
+      Option.iter (fun first ->
+          (* The helper did not wait for it, or it is gone already. *)
+          ignore (kill_first ());
+          ignore (insist session (fun () -> wait_readable [first]))) !first;
+    (* To its end: a first process that the helper did not tell of is then ending. *)
+    let rec drain_report () = if read_report session plan then drain_report () in
+    if not plan.report.writer.is_open then ignore (insist session drain_report);
+    List.iter (fun stream ->
+        let rec drain () =
+          flush stream;
+          match read_pipe stream.pipe with
+          | Bytes bytes -> stream.pending <- bytes; drain ()
+          | Nothing_yet | End -> () in
+        ignore (insist session drain)) streams
+  end;
+  close_pipe_ends session;
   ending_of session status
 
 let close_all session =
@@ -653,7 +736,7 @@ let export_directory started path ~into ~until =
   with_tree ~closed started.root (fun root ->
       let source_path = if path = "." then root.path else root.path / path in
       let top =
-        attempt_in root [] (fun () ->
+        attempt ~path:source_path ?closed:(closed []) (fun () ->
             try Test_linux.open_directory_at root.top path
             with Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR | Unix.ELOOP), _, _) ->
               refuse No_directory) in
