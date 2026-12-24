@@ -143,6 +143,29 @@ CAMLprim value hte_set_data_limit(value bytes) {
     return Val_unit;
 }
 
+/* A call of execve whose memory was taken beforehand: the call itself allocates nothing, so that
+   a limit on the memory of the process can be set in between. It is never freed: the process
+   makes the call, or ends. */
+struct execution {
+    char *path;
+    char **arguments;
+    char **environment;
+};
+
+CAMLprim value hte_prepare_execution(value path, value arguments, value environment) {
+    struct execution *call = caml_stat_alloc(sizeof *call);
+    call->path = caml_stat_strdup(String_val(path));
+    call->arguments = caml_unix_cstringvect(arguments, "execve");
+    call->environment = caml_unix_cstringvect(environment, "execve");
+    return caml_copy_nativeint((intnat)call);
+}
+
+CAMLprim value hte_execute(value prepared) {
+    const struct execution *call = (const struct execution *)Nativeint_val(prepared);
+    execve(call->path, call->arguments, call->environment);
+    caml_uerror("execve", Nothing);
+}
+
 /* Locks */
 
 CAMLprim value hte_flock_exclusive(value descriptor) {

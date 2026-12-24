@@ -315,6 +315,13 @@ external descriptor_of_number : int -> Unix.file_descr = "%identity"
 
 let exec_pipe_number = 3
 
+(* What execve takes, copied out of the heap: the call then allocates nothing. *)
+type execution = nativeint
+
+external prepare_execution : string -> string array -> string array -> execution
+  = "hte_prepare_execution"
+external execute : execution -> unit = "hte_execute"
+
 let start_program plan exec_pipe =
   let report = ref exec_pipe in
   let duplicate source target =
@@ -330,12 +337,15 @@ let start_program plan exec_pipe =
      ignore (Unix.umask 0o022);
      attempt Program ~path:plan.working_directory "chdir" (fun () ->
          Unix.chdir plan.working_directory);
+     let execve call = attempt Program ~path:plan.started_as "execve" call in
+     (* Before the memory bound, which is for the program and not for this copy. *)
+     let execution =
+       execve (fun () ->
+           try prepare_execution plan.started_as plan.argument_vector plan.environment_vector
+           with Out_of_memory -> raise (Unix.Unix_error (Unix.ENOMEM, "execve", ""))) in
      attempt Program "prlimit64" (fun () -> Test_linux.set_data_limit plan.data_limit);
      write Program !report starting;
-     attempt Program ~path:plan.started_as "execve" (fun () ->
-         (* The memory bound applies to the copy of the arguments already. *)
-         try Unix.execve plan.started_as plan.argument_vector plan.environment_vector
-         with Out_of_memory -> raise (Unix.Unix_error (Unix.ENOMEM, "execve", "")))
+     execve (fun () -> execute execution)
    with
    | Broken text -> (try write Program !report text with _ -> ())
    | _ -> ());
