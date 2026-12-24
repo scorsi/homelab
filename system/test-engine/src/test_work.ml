@@ -120,12 +120,13 @@ let start_time path stat =
   | Some start when is_number start -> start
   | Some _ | None -> unexpected path
 
-(* The process that had the number of the supervisor may have ended since it was opened. *)
+(* The process that had the number of the supervisor may have ended since it was opened: its file
+   is no longer there, or the system finds no process behind it. *)
 let is_supervisor record =
   let path = Printf.sprintf "/proc/%d/stat" record.supervisor in
   match attempt_on path "openat" (fun () ->
       try Some (Unix.openfile path [Unix.O_RDONLY; Unix.O_CLOEXEC] 0)
-      with Unix.Unix_error (Unix.ENOENT, _, _) -> None) with
+      with Unix.Unix_error ((Unix.ENOENT | Unix.ESRCH), _, _) -> None) with
   | None -> false
   | Some file ->
       using file (fun file ->
