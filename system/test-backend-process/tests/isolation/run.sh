@@ -372,6 +372,8 @@ check export-work-past-until baseline export-work-past-until export late R:getde
 check run-work-past-until baseline run-work-past-until run late R:pselect6:1:delay:R10.poll 'result Expired'
 check reap-helper-after-two-failed-waits baseline reap-helper-after-two-failed-waits run normal \
     R:wait4:1:EIO,R:wait4:2:EIO 'result Lost wait4: Input/output error'
+check reap-helper-after-one-failed-wait baseline reap-helper-after-one-failed-wait run normal \
+    R:wait4:1:EIO 'result Lost wait4: Input/output error'
 
 interrupted_stream_name() (
     label=retry-interrupted-stream-name
@@ -401,6 +403,10 @@ check start-root-mode-under-setgid setgid_directory_mode start-root-mode-under-s
     "$work/start-root-mode-under-setgid/work/run/work/backend/environments" 1
 check export-mode-under-setgid setgid_directory_mode export-mode-under-setgid export \
     "$work/export-mode-under-setgid/work/run/work/setgid" exported
+
+check open-empty-file-mode mode_is "$work/calls-open/work/run/work/backend/empty" 444
+check start-root-mode mode_is "$work/calls-start/work/run/work/backend/environments/1" 755
+check export-destination-mode mode_is "$work/calls-export/work/run/work/exported" 755
 
 start_number_after_expiry() (
     label=start-number-after-expiry
