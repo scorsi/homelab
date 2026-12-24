@@ -216,6 +216,8 @@ let read_file index name ~limit =
   let open_file directory () =
     try Ok (Test_linux.open_beneath directory name ~read:true) with
     | Unix.Unix_error (Unix.ENOENT, _, _) -> Error Absent
+    (* What is mounted is not looked at: a mount is no corruption of the index. *)
+    | Unix.Unix_error (Unix.EXDEV, _, _) as failure -> raise failure
     | Unix.Unix_error (code, _, _) as failure when code <> Unix.EINTR ->
         (match inspect index directory name with
          | Some found -> Error found
