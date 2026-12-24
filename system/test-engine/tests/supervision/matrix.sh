@@ -1,5 +1,5 @@
-# Sourced by run.sh. Fixed families come from runs.md; the baseline only
-# translates libc calls to Linux syscall numbers and locates repeated calls.
+# Sourced by run.sh. trace-sites.pl expands the document, then aligns it
+# against strace output. The matrix consumes ranks from that alignment.
 
 trace_driver() {
     timeout 20 strace -ff -qq -n -yy -s 4096 -o "$evidence/trace" \
@@ -16,64 +16,85 @@ baseline() {
             no_processes "$case_work/run/supervision"
             ;;
         wait)
-            started_live live
-            trace_driver wait "$case_work/run" || die 'trace all steps of the wait on a real supervisor'
+            mkdir "$case_work/run" || die 'create the wait fixture directory'
+            perl "$here/wait-subject.pl" "$case_work/run/supervision" timeout 20 \
+                strace -ff -qq -n -yy -s 4096 -o "$evidence/trace" "$driver" drive wait "$case_work/run" \
+                > "$evidence/out" 2> "$evidence/err" || die 'trace the wait on a terminated subject'
             equals "$case_work/run" "$(field waited "$evidence/out")"
-            join_owner 0
-            equals 'no outcome: the holder exited with status 1' "$(field reason "$evidence/owner.out")"
-            no_processes "$evidence/record"
+            rm "$case_work/run/supervision" && rmdir "$case_work/run" || die 'retire the synthetic wait fixture'
             ;;
-        remove)
-            trace_driver remove "$case_work" "$2" || die 'trace successful removal'
+        remove|wide)
+            fixture=small
+            [ "$1" != wide ] || fixture=wide
+            trace_driver remove "$case_work" "$fixture" || die 'trace successful removal'
             equals "$case_work/run" "$(field removed "$evidence/out")"
+            missing "$case_work/run"
+            ;;
+        prepare)
+            trace_driver prepare "$case_work" || die 'trace successful prepare'
+            equals "$case_work/run" "$(field prepared "$evidence/out")"
+            missing "$case_work/run"
+            ;;
+        acquire)
+            trace_driver acquire "$case_work" || die 'trace successful acquire'
+            equals "$case_work" "$(field acquired "$evidence/out")"
             missing "$case_work/run"
             ;;
         *) die "unknown trace phase $1";;
     esac
-    phase=$1
-    perl "$here/trace-sites.pl" "$reference" "$evidence/trace" "$case_work" "$phase" \
-        > "$evidence/sites" 2> "$evidence/audit" || die "map $phase trace to documented sites"
-    [ -s "$evidence/sites" ] || die "no trace sites for $phase"
+    perl "$here/trace-sites.pl" "$reference" "$evidence/trace" "$case_work" "$1" \
+        > "$evidence/sites" 2> "$evidence/audit" || die "map $1 trace to documented sites"
+    [ -s "$evidence/sites" ] || die "no trace sites for $1"
     reacquire
-}
-
-baseline_wide() {
-    new_case trace-wide
-    trace_driver remove "$case_work" wide || die 'trace a wide removal'
-    equals "$case_work/run" "$(field removed "$evidence/out")"
-    missing "$case_work/run"
-    perl "$here/trace-sites.pl" "$reference" "$evidence/trace" "$case_work" remove \
-        > "$evidence/sites" 2> "$evidence/audit" || die 'map wide removal sites'
 }
 
 audit() {
     [ -f "$t/trace-$1/audit" ] || die "no baseline audit for $1"
     cat "$t/trace-$1/audit" >&2
-    if grep -q '^FAIL ' "$t/trace-$1/audit"; then
-        die "$1 trace disagrees with runs.md"
-    fi
+    [ ! -s "$t/trace-$1/audit" ] || die "$1 trace disagrees with runs.md"
 }
 
-# Verify the process-specific injection fired exactly once; an unexplained
-# failure/termination of the fixture cannot be mistaken for an injection.
+anchor() {
+    # ROLE NUMBER RANK, from the document's expanded sequence.
+    awk -F '\t' -v step="$2" -v call="$3" '
+        $1 == step && (call == "" || $5 == call) { print $2, $3, $4; found = 1; exit }
+        END { if (!found) exit 1 }
+    ' "$t/trace-$1/sites"
+}
+
+gate_anchor() {
+    awk -F '\t' -v step="$1" -v call="$2" '
+        $1 == step && $5 == call { print $2 ":" $3 ":" $4; found = 1; exit }
+        END { if (!found) exit 1 }
+    ' "$t/trace-run/sites"
+}
+
 injected() {
     operation=$1 target_role=$2 syscall=$3 ordinal=$4 inject_phase=$5; shift 5
     status=0
-    perl "$here/inject-call.pl" "$operation" "$target_role" "$syscall" "$ordinal" \
+    TRACER_GATE=${gate-} perl "$here/inject-call.pl" "$operation" "$target_role" "$syscall" "$ordinal" \
         "$inject_phase" "$case_work/run/supervision" "$evidence/injected" "$driver" drive "$@" \
         > "$evidence/out" 2> "$evidence/err" || status=$?
     count=$(grep -Ec "^injected $operation $target_role [0-9]+ $syscall $ordinal\$" "$evidence/injected") || :
     equals 1 "$count"
+    if [ -n "${gate-}" ]; then
+        grep -q '^gate ' "$evidence/injected" || die 'second named stop was not reached'
+    fi
 }
 
 no_tracees() (
-    # A supervisor can remain briefly as a zombie without a namespace. A
-    # supervisor stopped before writing the record cannot have started a program.
-    # All other tracees have to be gone already when the run reports its return.
     ! grep -Eq '^at-return [HXD] ' "$evidence/injected" ||
         die 'run returned with a holder, program or descendant still traced'
-    ! grep -Eq '^observed (process|namespace) ' "$evidence/injected" ||
-        die 'independent listing found a process or namespace at run return'
+    if grep -Eq '^observed (process|namespace) ' "$evidence/injected"; then
+        # A supervisor whose record could not reach the command can still
+        # be ending before it starts a program. No other live PID is allowed.
+        ! grep -q '^tracee X ' "$evidence/injected" || die 'namespace remained when the run returned'
+        supervisor_pid=$(awk '$1 == "tracee" && $2 == "S" { print $3 }' "$evidence/injected")
+        awk -v pid="$supervisor_pid" '
+            $1 == "observed" && $2 == "process" && $3 != pid { exit 1 }
+            $1 == "observed" && $2 == "namespace" && $4 != pid { exit 1 }
+        ' "$evidence/injected" || die 'unexpected live process or namespace at run return'
+    fi
     while read -r entry role pid start; do
         [ "$entry" = tracee ] || continue
         [ -r "/proc/$pid/stat" ] || continue
@@ -89,68 +110,75 @@ no_tracees() (
 check_diagnostic() (
     diagnostic_key=$1 who=$2 call=$3 path=$4
     actual=$(field "$diagnostic_key" "$evidence/out")
-    # Replace only the explicitly variable WORK and PID pieces of the oracle.
-    # The errno, process and libc call are literal; match the entire diagnostic.
     WORK_PATH=$case_work ACTUAL=$actual perl -e '
-        my ($who, $call, $path, $direct) = @ARGV;
-        my $prefix = quotemeta("$who: $call");
-        my $suffix = quotemeta(": Input/output error");
+        my ($who, $call, $path) = @ARGV;
         my $middle = "";
         if ($path ne "-") {
             $path =~ s/\@WORK\@/$ENV{WORK_PATH}/g;
             $middle = " " . join("[1-9][0-9]*", map { quotemeta } split(/\@PID\@/, $path, -1));
-        } elsif ($direct) {
-            # The prose requires a path in these cases without naming which
-            # absolute path belongs to an fd-only call, e.g. pidfd_open.
-            $middle = " /[^\\n]+";
         }
-        $ENV{ACTUAL} =~ /\A$prefix$middle$suffix\z/ or die "unexpected diagnostic: [$ENV{ACTUAL}]\n";
-    ' "$who" "$call" "$path" "$5" || die "$diagnostic_key does not name $who: $call"
+        $ENV{ACTUAL} =~ /\A\Q$who: $call\E$middle: Input\/output error\z/
+            or die "unexpected diagnostic: [$ENV{ACTUAL}]\n";
+    ' "$who" "$call" "$path" || die "$diagnostic_key does not name $who: $call"
 )
 
 fault_case() {
     phase=$1 step=$2 role=$3 number=$4 ordinal=$5 call=$6 policy=$7 path=$8
-    name="fault-$phase-$step-$call-$number-$ordinal"
-    new_case "$name"
+    new_case "fault-$phase-$step-$call-$ordinal"
     case "$role" in C) who=command;; H) who=holder;; S) who=supervisor;; X) who=program;; esac
-    path_convention=0
+    requested_phase=$phase
     case "$phase" in
         run) set -- run "$case_work" matrix; key=reason; expected_status=0;;
         wait) started_live live; set -- wait "$case_work/run"; key=wait-error; expected_status=1;;
-        remove|mid) set -- remove "$case_work" small; key=remove-error; expected_status=1;;
+        remove) set -- remove "$case_work" small; key=remove-error; expected_status=1;;
+        mid) set -- remove "$case_work" wide; key=remove-error; expected_status=1; requested_phase=remove;;
+        prepare) set -- prepare "$case_work"; key=prepare-error; expected_status=1;;
+        acquire) set -- acquire "$case_work"; key=remove-error; expected_status=1;;
     esac
-    if [ "$phase" = mid ]; then set -- remove "$case_work" wide; fi
-    if [ "$phase" = wait ] || [ "$phase" = remove ] || [ "$phase" = mid ]; then
-        case "$call" in pidfd_send_signal|select) ;; *) path_convention=1;; esac
-    fi
-    requested_phase=$phase
-    [ "$phase" != mid ] || requested_phase=remove
+    fault_call=$call
+    case "$step:$call" in
+        A1:readlink|A4:readlink) fault_call=realpath;;
+        # Failed calls gives file/directory paths for descriptor readers and
+        # writers; a pending error on a pipe or a process has no pathname.
+        *:close) [ "$step" = H4 ] || path=-;;
+    esac
     injected error "$role" "$number" "$ordinal" "$requested_phase" "$@"
     equals "$expected_status" "$status"
-    case "$phase" in
-        run)
-            equals infrastructure-error "$(field class "$evidence/out")"
-            no_tracees || die 'tracee survived the run'
+    if [ "$phase" = run ]; then
+        equals infrastructure-error "$(field class "$evidence/out")"
+        case "$step" in
+            C[1-7]) ! grep -q '^tracee H ' "$evidence/injected" || die 'preflight fault started a holder';;
+            X[1-6]) no_start;;
+        esac
+        no_tracees || die 'tracee survived the run'
+    fi
+    case "$policy" in
+        holder-lost) equals 'no outcome: the holder exited with status 1' "$(field "$key" "$evidence/out")";;
+        supervisor-exit) equals 'supervisor: exited with status 1' "$(field "$key" "$evidence/out")";;
+        *) check_diagnostic "$key" "$who" "$fault_call" "$path";;
+    esac
+    case "$step" in
+        C15) equals "$(field reason "$evidence/out")" "$(field statement-error "$evidence/out")";;
+        C16)
+            equals unreadable "$(field result-z "$evidence/out")"
+            equals "$(field reason "$evidence/out")" "$(field result-z-error "$evidence/out")"
             ;;
+    esac
+    case "$phase" in
         wait)
-            # A refused wait can leave its live subject intact if the error was
-            # before (or from) pidfd_send_signal. Finish the real fixture only
-            # after checking the returned error and before checking for residue.
+            # The wait only observes its still-live supervisor, including on failure.
+            listing "$evidence/record" > "$evidence/still-live" || die 'list supervisor after refused wait'
+            grep -q "^[^ ]* $supervisor supervisor " "$evidence/still-live" ||
+                die 'a failed wait killed its subject'
+            touch "$case_work/run/work/finish" || die 'finish the wait fixture'
+            join_owner 0
+            equals pass "$(field class "$evidence/owner.out")"
+            no_processes "$evidence/record"
             ;;
         remove|mid) [ -d "$case_work/run" ] || die 'failed removal discarded RUN';;
+        prepare) missing "$case_work/run";;
+        *) no_processes "$case_work/run/supervision";;
     esac
-    if [ "$policy" = lost ]; then
-        equals 'no outcome: the holder exited with status 1' "$(field "$key" "$evidence/out")"
-    else
-        check_diagnostic "$key" "$who" "$call" "$path" "$path_convention"
-    fi
-    if [ "$phase" = wait ]; then
-        touch "$case_work/run/work/finish" || die 'finish the wait fixture'
-        join_owner 0
-        no_processes "$evidence/record"
-    else
-        no_processes "$case_work/run/supervision"
-    fi
     if [ "$phase" = mid ]; then
         count=$(find "$case_work/run/work" -maxdepth 1 -type f | wc -l)
         [ "$count" -eq 1501 ] || die 'entries were removed from a partly read directory'
@@ -159,10 +187,36 @@ fault_case() {
     reacquire
 }
 
+run_faults() {
+    phase=$1
+    sites=$t/trace-$phase/sites
+    if [ ! -s "$sites" ]; then
+        failures=$((failures + 1))
+        printf 'FAIL no %s fault sites\n' "$phase" >&2
+        return
+    fi
+    tab=$(printf '\t')
+    while IFS="$tab" read -r step role number ordinal call policy path detail; do
+        if [ "$policy" != outside ]; then
+            test_case "$phase $step $role $call occurrence $ordinal: EIO" \
+                fault_case "$phase" "$step" "$role" "$number" "$ordinal" "$call" "$policy" "$path"
+        fi
+    done < "$sites"
+}
+
+no_start() {
+    ! grep -q '^exec X ' "$evidence/injected" || die 'program entered execve'
+    missing "$case_work/run/out/statement"
+    missing "$case_work/run/out/z"
+}
+
 kill_case() {
-    step=$1 role=$2 number=$3 ordinal=$4
+    step=$1 selector=$2 mode=${3-signal} expected=${4-} fixture=${5-matrix}
     new_case "kill-$step"
-    injected signal "$role" "$number" "$ordinal" run run "$case_work" matrix
+    set -- $selector
+    [ "$#" -eq 3 ] || die "no documented stop for $step"
+    role=$1
+    injected "$mode" "$@" run run "$case_work" "$fixture"
     if [ "$role" = C ]; then
         equals 137 "$status"
         equals '' "$(field class "$evidence/out")"
@@ -175,57 +229,149 @@ kill_case() {
         return
     fi
     equals 0 "$status"
-    no_tracees || die 'tracee survived the run'
-    case "$role:$step" in
-        H:H11) class=pass; reason=;; # H11 is after the already written outcome.
-        H:*) class=infrastructure-error; reason='no outcome: the holder was killed by signal 9';;
-        S:S1|S:S2) class=infrastructure-error; reason='';; # Can race the holder's H7 reads.
-        S:*) class=infrastructure-error; reason='no outcome: the holder exited with status 1';;
-        X:*) class=infrastructure-error; reason='the program was killed by signal 9 without a statement';;
+    equals infrastructure-error "$(field class "$evidence/out")"
+    case "$role:$mode" in
+        H:*|S:pair-kill-gate) reason='no outcome: the holder was killed by signal 9'; ending=lost;;
+        S:*) reason='supervisor: was killed by signal 9'; ending=failed;;
+        X:*) reason='program: was killed by signal 9 before execve'; ending=not-started;;
     esac
-    equals "$class" "$(field class "$evidence/out")"
+    if [ "$expected" = readlink ]; then
+        supervisor_pid=$(awk '$1 == "tracee" && $2 == "S" { print $3 }' "$evidence/injected")
+        actual=$(field reason "$evidence/out")
+        case "$actual" in
+            "holder: readlink /proc/$supervisor_pid/ns/pid: No such file or directory"|\
+            "holder: readlink /proc/$supervisor_pid/ns/user: No such file or directory"|\
+            "holder: readlink /proc/$supervisor_pid/ns/ipc: No such file or directory") reason=$actual;;
+            *) die "expected H9 readlink failure for the killed supervisor; got $actual";;
+        esac
+    elif [ "$expected" = pipe ]; then reason='holder: write: Broken pipe'
+    fi
+    equals "$ending" "$(field ending "$evidence/out")"
+    equals "$reason" "$(field reason "$evidence/out")"
     case "$step" in
-        S1|S2)
-            [ -n "$(field reason "$evidence/out")" ] || die 'early supervisor death has no reason'
-            ;;
-        *) equals "$reason" "$(field reason "$evidence/out")";;
+        H15) equals 'test-outcome 1
+exited 0' "$(cat "$case_work/run/outcome")";;
+        S12-after-report) equals 'test-outcome 1
+failed supervisor: was killed by signal 9' "$(cat "$case_work/run/outcome")";;
     esac
+    if [ "$role" = X ] || [ "$step" = slow-supervisor ] || [ -n "$expected" ]; then
+        no_start
+    fi
+    no_tracees || die 'tracee survived the run'
     no_processes "$case_work/run/supervision"
     reacquire
 }
 
-run_faults() {
-    phase=$1
-    sites=$t/trace-$phase/sites
-    [ -s "$sites" ] || { failures=$((failures + 1)); printf 'FAIL no %s fault sites\n' "$phase" >&2; return; }
-    tab=$(printf '\t')
-    while IFS="$tab" read -r step role number ordinal call policy path detail; do
-        case "$policy" in
-            diagnostic|lost)
-                test_case "$phase $step $role $call occurrence $ordinal: EIO" \
-                    fault_case "$phase" "$step" "$role" "$number" "$ordinal" "$call" "$policy" "$path"
-                ;;
-            no-error|unspecified)
-                printf 'NO ERROR ORACLE %s %s %s (%s)\n' "$step" "$role" "$call" "$policy"
-                ;;
-        esac
-    done < "$sites"
+kill_step() {
+    label=$1 step=$2 call=$3
+    selector=$(anchor run "$step" "$call") || die "no matched $step $call stop"
+    kill_case "$label" "$selector"
+}
+
+kill_pair() {
+    label=$1 step=$2 call=$3 gate_step=$4 gate_call=$5 mode=$6 expected=$7
+    selector=$(anchor run "$step" "$call") || die "no matched $step $call stop"
+    gate=$(gate_anchor "$gate_step" "$gate_call") || die "no matched $gate_step $gate_call stop"
+    kill_case "$label" "$selector" "$mode" "$expected"
 }
 
 run_kills() {
-    sites=$t/trace-run/sites
-    [ -s "$sites" ] || { failures=$((failures + 1)); printf 'FAIL no kill sites\n' >&2; return; }
-    # First documented syscall at each reachable step. C8/C9 follow the
-    # holder wait, so the routine trace has only C alive at those steps.
-    awk -F '\t' '
-        $1 ~ /^(C[5-8]|C9[.]W[1-6]|[HSX][0-9]+)$/ {
-            n=$1; sub(/^C9[.].*/, "C9", n);
-            if (!seen[n]++) print n, $2, $3, $4
-        }
-    ' "$sites" > "$t/kill-sites"
-    while read -r step role number ordinal; do
-        test_case "$step $role: SIGKILL at entry" kill_case "$step" "$role" "$number" "$ordinal"
-    done < "$t/kill-sites"
+    for step in C1 C2 C3 C4 C5 C6 C7 C8 C9 C10 C11 C12 C13 C14 C15 C16 C17 \
+        H1 H2 H3 H4 H5 H6 H7 H8 H9 H10 H11 H12 H13 H14 H15 \
+        S1 S2 S3 S5 S6 S7 S8 S9 S10 S11 S12 X1 X2 X3 X4 X5 X6; do
+        selected=$step call=
+        case "$step" in
+            C7|H6|S7) call=clone;;
+            C12) selected=C12.W2; call=openat;;
+            X6) call=write;; # Before x, not the unspecified interval before execve.
+        esac
+        test_case "$step: SIGKILL at entry" kill_step "$step" "$selected" "$call"
+    done
+    test_case 'S4: kill the supervisor after the holder wrote the start byte' \
+        kill_pair S4 S4 read H11 write pair-kill-held-after started
+    test_case 'H8: kill supervisor before ready while holder waits for !' \
+        kill_pair supervisor-at-H8 S1 prctl H8 read pair-kill-held ready
+    test_case 'H9: kill supervisor after stat and before readlink' \
+        kill_pair supervisor-at-H9 S4 read H9 readlink pair-kill-held readlink
+    test_case 'H11: kill supervisor before the holder writes the start byte' \
+        kill_pair supervisor-at-H11 S4 read H11 write pair-kill-held pipe
+    test_case 'hold supervisor before S1, kill holder at H8, then allow S1' \
+        kill_pair slow-supervisor S1 prctl H8 read pair-kill-gate ready
+    test_case 'S12: kill the supervisor after its report and before exit' \
+        kill_step S12-after-report S12 exit_group
+    test_case 'kill the program before execve in a run that states no class' plain_preexec
+}
+
+plain_preexec() {
+    selector=$(anchor run X4 chdir) || die 'no matched X4 chdir stop'
+    kill_case plain-preexec "$selector" signal '' plain
+}
+
+start_deadline() {
+    new_case start-deadline
+    gate=$(gate_anchor S7 clone) || die 'no matched S7 clone stop'
+    set -- $(anchor run X4 chdir)
+    [ "$#" -eq 3 ] || die 'no matched X4 chdir stop'
+    injected hold "$@" run run "$case_work" plain
+    equals 0 "$status"
+    equals timeout "$(field class "$evidence/out")"
+    equals deadline "$(field ending "$evidence/out")"
+    equals 'the program had not ended after 1500 ms' "$(field reason "$evidence/out")"
+    equals 'test-outcome 1
+deadline' "$(cat "$case_work/run/outcome")"
+    # S7 reads its clock just before the clone. The gate is the clone-entry
+    # stop; allow scheduler latency before the observed stop and on return.
+    awk '$1 == "deadline-start" { start = $2 }
+         $1 == "returned-at" { end = $2 }
+         END { elapsed = end - start;
+             if (!start || !end || elapsed < 1.0 || elapsed > 6.5) {
+                 print "deadline returned " elapsed " seconds after the S7 stop"; exit 1
+             }
+         }' "$evidence/injected" || die 'startup deadline outside the allowed elapsed range'
+    no_start
+    no_tracees || die 'tracee survived the deadline'
+    no_processes "$case_work/run/supervision"
+    reacquire
+}
+
+precedence() {
+    new_case precedence
+    gate=$(gate_anchor S9 pidfd_open) || die 'no matched S9 pidfd_open stop'
+    set -- $(anchor run C9 close)
+    [ "$#" -eq 3 ] || die 'no matched C9 close stop'
+    injected both-error "$@" run run "$case_work" matrix
+    equals 0 "$status"
+    equals infrastructure-error "$(field class "$evidence/out")"
+    equals failed "$(field ending "$evidence/out")"
+    equals 'supervisor: pidfd_open: Input/output error' "$(field reason "$evidence/out")"
+    no_tracees || die 'tracee survived the run'
+    no_processes "$case_work/run/supervision"
+    reacquire
+}
+
+wait_passive() {
+    new_case passive-wait
+    started_live live
+    set -- $(anchor wait W5 pselect6)
+    [ "$#" -eq 3 ] || die 'no matched wait pselect6 stop'
+    perl "$here/inject-call.pl" observe "$1" "$2" "$3" wait "$case_work/run/supervision" \
+        "$evidence/wait.trace" "$driver" drive wait "$case_work/run" \
+        > "$evidence/out" 2> "$evidence/err" &
+    contender=$!
+    wait_until traced_block "$evidence/wait.trace"
+    listing "$evidence/record" > "$evidence/waiting" || die 'list a live supervisor during the wait'
+    grep -Eq "^process $supervisor supervisor " "$evidence/waiting" || die 'wait killed the supervisor'
+    equals '' "$(field waited "$evidence/out")"
+    touch "$case_work/run/work/finish" || die 'release the program'
+    join_owner 0
+    equals pass "$(field class "$evidence/owner.out")"
+    wait_until stopped_running "$contender"
+    status=0; wait "$contender" || status=$?
+    contender=
+    equals 0 "$status"
+    equals "$case_work/run" "$(field waited "$evidence/out")"
+    no_processes "$evidence/record"
+    reacquire
 }
 
 mid_read() {
@@ -233,37 +379,77 @@ mid_read() {
         if (++batches == 2) { print $1, $2, $3, $4, $5, $6, $7; exit }
     }' "$t/trace-wide/sites") || die 'could not map middle of wide read'
     [ -n "$site" ] || die 'wide fixture did not produce two nonempty directory batches'
-    # Only the constant @WORK@ and fixture-relative suffix are decoded here.
     set -- $site
     fault_case mid "$@"
 }
 
 strace_unique_fault() {
     new_case strace-unshare
-    timeout 20 strace -f -qq -e trace=unshare -e inject=unshare:error=EIO:when=1 \
+    set -- $(anchor run H3 unshare)
+    [ "$#" -eq 3 ] || die 'no matched H3 unshare stop'
+    timeout 20 strace -f -qq -e trace=unshare -e "inject=unshare:error=EIO:when=$3" \
         -o "$evidence/injected" "$driver" drive run "$case_work" matrix \
-        > "$evidence/out" 2> "$evidence/err" || die 'strace H2 fault run'
+        > "$evidence/out" 2> "$evidence/err" || die 'strace H3 fault run'
     count=$(grep -c '(INJECTED)' "$evidence/injected") || :
     equals 1 "$count"
     equals infrastructure-error "$(field class "$evidence/out")"
     equals 'holder: unshare: Input/output error' "$(field reason "$evidence/out")"
-    [ ! -s "$case_work/run/supervision" ] || die 'H2 failure started a supervisor'
+    [ ! -s "$case_work/run/supervision" ] || die 'H3 failure started a supervisor'
     no_mounts
     reacquire
 }
 
+replacement() {
+    new_case "replace-$(printf '%s' "$1" | tr / _)-$2"
+    trace_driver run "$case_work" replace "$1" "$2" || die 'trace a run with a replaced entry'
+    perl "$here/trace-sites.pl" "$reference" "$evidence/trace" "$case_work" links \
+        > "$evidence/record" 2> "$evidence/audit" || die 'inspect replacement trace'
+    [ ! -s "$evidence/audit" ] || { cat "$evidence/audit" >&2; die 'replacement let the library reach outside RUN'; }
+    class=infrastructure-error
+    case "$1:$2" in
+        out:directory) reason='the program exited with status 0 without a statement';;
+        out:*|out/statement:*) reason="command: openat2 $case_work/run/out/statement: not a regular file";;
+        out/z:*) reason='result file z is not a regular file';;
+        stdout:*) reason="$case_work/run/stdout is no longer the file that was created"
+                    equals '' "$(field stdout "$evidence/out")";;
+        supervision:*) class=pass; reason=;;
+    esac
+    equals "$class" "$(field class "$evidence/out")"
+    equals "$reason" "$(field reason "$evidence/out")"
+    case "$1:$2" in
+        out:link|out/z:*) equals not-regular "$(field result-z "$evidence/out")";;
+    esac
+    [ -s "$evidence/record" ] || die 'no original supervision record in replacement trace'
+    no_processes "$evidence/record"
+    mkdir "$evidence/cleanup" || die 'create cleanup trace directory'
+    timeout 15 strace -ff -qq -n -yy -s 4096 -o "$evidence/cleanup/trace" \
+        "$driver" drive acquire "$case_work" > "$evidence/acquire.out" 2> "$evidence/acquire.err" ||
+        die 'acquire a work directory with a replaced entry'
+    equals "$case_work" "$(field acquired "$evidence/acquire.out")"
+    missing "$case_work/run"
+    perl "$here/trace-sites.pl" "$reference" "$evidence/cleanup/trace" "$case_work" links-acquire \
+        > /dev/null 2> "$evidence/cleanup/audit" || die 'inspect cleanup trace'
+    [ ! -s "$evidence/cleanup/audit" ] || {
+        cat "$evidence/cleanup/audit" >&2; die 'cleanup reached an outside target';
+    }
+}
+
 matrix() {
-    test_case 'record a normal run for the C/H/S/X audit' baseline run
-    test_case 'C/H/S/X trace matches the documented calls; every creator is in RUN' audit run
-    test_case 'record wait operations on a live supervisor' baseline wait
-    test_case 'trace includes all six wait operations' audit wait
-    test_case 'record a complete removal' baseline remove small
-    test_case 'trace includes the documented removal operations' audit remove
-    test_case 'record removal of a directory spanning multiple batches' baseline_wide
-    test_case 'EIO on the second directory batch does not remove any of that directory’s entries' mid_read
-    test_case 'strace unshare injection in the sole H2 tracee' strace_unique_fault
-    run_faults run
-    run_faults wait
-    run_faults remove
+    for phase in run acquire prepare wait remove wide; do
+        test_case "trace the $phase fixture" baseline "$phase"
+        test_case "$phase trace agrees call by call with runs.md" audit "$phase"
+    done
+    live_checks
+    test_case 'a live supervisor is waited for without being killed on the word of its record' wait_passive
+    test_case 'the deadline covers the program paused before execve' start_deadline
+    test_case 'a reported failure defeats a command-side collection error' precedence
+    test_case 'EIO on the second directory batch does not remove any entries' mid_read
+    test_case 'strace injects unshare EIO in the sole H3 tracee' strace_unique_fault
+    for kind in link directory; do
+        for entry in out out/statement out/z stdout supervision; do
+            test_case "replace $entry with $kind; do not read outside RUN" replacement "$entry" "$kind"
+        done
+    done
+    for phase in run acquire prepare wait remove; do run_faults "$phase"; done
     run_kills
 }

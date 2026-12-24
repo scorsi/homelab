@@ -94,14 +94,27 @@ live_ready() {
     [ -s "$case_work/run/work/program" ] && [ -s "$case_work/run/work/child" ] &&
         kill -0 "$owner" 2>/dev/null
 }
-blocked_on_flock() {
-    # x86-64 Linux reports the in-flight syscall and its arguments here.
-    grep -q '^73 ' "/proc/$1/syscall" 2>/dev/null
-}
-blocked_in_waitpid() { grep -q '^61 ' "/proc/$1/syscall" 2>/dev/null; }
+traced_block() { grep -q '^blocked C ' "$1" 2>/dev/null; }
 stopped_running() {
     process_stat=$(sed 's/^.*) //' "/proc/$1/stat" 2>/dev/null) || return 0
     case "${process_stat%% *}" in Z|X) return 0;; *) return 1;; esac
+}
+signal_state() {
+    perl -e '
+        use strict; use warnings;
+        my ($pid, $role) = @ARGV;
+        open my $status, "<", "/proc/$pid/status" or die "$pid: $!\n";
+        my %mask;
+        while (<$status>) {
+            $mask{$1} = hex($2) if /\A(SigBlk|SigIgn|SigCgt):\s+([0-9a-f]+)/;
+        }
+        my ($usr1, $usr2, $pipe, $term) = map { 1 << ($_ - 1) } (10, 12, 13, 15);
+        my $ok = $role eq "command"
+            ? $mask{SigBlk} & $usr2 && $mask{SigIgn} & $usr1 && $mask{SigCgt} & $term
+            : $mask{SigBlk} == 0 && !($mask{SigIgn} & $usr1) &&
+                $mask{SigIgn} & $pipe && !($mask{SigCgt} & $term);
+        $ok or die "$role $pid has unexpected signal dispositions or mask\n";
+    ' "$1" "$2" || die "$2 did not have the documented signal state"
 }
 started_live() {
     owner= contender=
@@ -110,8 +123,16 @@ started_live() {
             [ -z "$pid" ] || { kill -KILL "$pid" 2>/dev/null || :; wait "$pid" 2>/dev/null || :; }
         done
     ' 0
-    "$driver" drive run "$case_work" "$1" > "$evidence/owner.out" 2> "$evidence/owner.err" </dev/null &
+    kind=$1
+    set -- $(anchor run C10 wait4)
+    [ "$#" -eq 3 ] || die 'no documented C10 wait4 stop'
+    perl "$here/inject-call.pl" observe "$1" "$2" "$3" run "$case_work/run/supervision" \
+        "$evidence/owner.trace" "$driver" drive run "$case_work" "$kind" \
+        > "$evidence/owner.out" 2> "$evidence/owner.err" </dev/null &
     owner=$!
+    wait_until traced_block "$evidence/owner.trace"
+    owner_command=$(awk '$1 == "tracee" && $2 == "C" { print $3 }' "$evidence/owner.trace")
+    [ -n "$owner_command" ] || die 'owner trace did not identify its command'
     wait_until live_ready
     cp "$case_work/run/supervision" "$evidence/record" || die 'copy live supervision record'
     listing "$evidence/record" > "$evidence/live" || die 'read and list a live supervision record'
@@ -131,8 +152,12 @@ started_live() {
         die 'program not matched by parent and start time'
     grep -Eq "^process $supervisor supervisor $holder [0-9]+ [0-9]+\$" "$evidence/live" ||
         die 'supervisor not matched to holder'
-    grep -Eq "^process $holder holder $owner [0-9]+ [0-9]+\$" "$evidence/live" ||
+    grep -Eq "^process $holder holder $owner_command [0-9]+ [0-9]+\$" "$evidence/live" ||
         die 'holder not matched to command'
+    signal_state "$owner_command" command
+    signal_state "$holder" holder
+    signal_state "$supervisor" supervisor
+    missing "$case_work/handler"
     for kind in pid user ipc; do
         for member in "$supervisor" "$program" "$child"; do
             grep -qxF "namespace $kind $member" "$evidence/live" || die "missing $kind namespace for $member"
@@ -152,10 +177,9 @@ join_owner() {
 kill_live() {
     new_case "live-$1"
     started_live live
-    wait_until blocked_in_waitpid "$owner"
     case "$1" in
         program) target=$program; class=failure; reason='the program was killed by signal 9';;
-        supervisor) target=$supervisor; class=infrastructure-error; reason='no outcome: the holder exited with status 1';;
+        supervisor) target=$supervisor; class=infrastructure-error; reason='supervisor: was killed by signal 9';;
         holder) target=$holder; class=infrastructure-error; reason='no outcome: the holder was killed by signal 9';;
         *) die "unknown live target $1";;
     esac
@@ -167,20 +191,26 @@ kill_live() {
     reacquire
 }
 concurrent() {
-    new_case "concurrent-$1"
+    transition=$1
+    new_case "concurrent-$transition"
     started_live clean-live
-    "$driver" drive acquire "$case_work" > "$evidence/contender.out" 2> "$evidence/contender.err" &
+    set -- $(anchor acquire A3 flock)
+    [ "$#" -eq 3 ] || die 'no documented acquire flock stop'
+    TRACER_LOCK_DIR=$case_work perl "$here/inject-call.pl" observe "$1" "$2" "$3" acquire \
+        "$case_work/run/supervision" "$evidence/contender.trace" "$driver" drive acquire "$case_work" \
+        > "$evidence/contender.out" 2> "$evidence/contender.err" &
     contender=$!
-    wait_until blocked_on_flock "$contender"
-    [ ! -s "$evidence/contender.out" ] || die 'contender returned while first command held the lock'
+    wait_until traced_block "$evidence/contender.trace"
+    equals '' "$(field acquired "$evidence/contender.out")"
+    equals '' "$(field remove-error "$evidence/contender.out")"
     original=$case_work
-    case "$1" in
+    case "$transition" in
         release)
             touch "$case_work/run/work/finish" || die 'release the program fixture'
             join_owner 0
             equals pass "$(field class "$evidence/owner.out")"
             ;;
-        kill) kill -KILL "$owner" || die 'kill the command during the run'; join_owner 137;;
+        kill) kill -KILL "$owner_command" || die 'kill the command during the run'; join_owner 137;;
         replace)
             mv "$case_work" "$case_work.original" || die 'rename locked work directory'
             mkdir "$case_work" || die 'create replacement work directory'
@@ -192,12 +222,12 @@ concurrent() {
             printf '%s\n' "$status" > "$evidence/owner.status"
             original=$case_work.original
             ;;
-        *) die "unknown concurrent case $1";;
+        *) die "unknown concurrent case $transition";;
     esac
     wait_until stopped_running "$contender"
     status=0; wait "$contender" || status=$?
     contender=
-    if [ "$1" = replace ]; then
+    if [ "$transition" = replace ]; then
         equals 1 "$status"
         equals "$case_work changed while its lock was waited for" "$(field remove-error "$evidence/contender.out")"
         missing "$case_work/run"
@@ -250,20 +280,25 @@ descriptor_bound() {
     # More than 320 levels, with only 64 descriptors available to the remover.
     # The build action cannot set RLIMIT_NOFILE through the OCaml interfaces.
     (ulimit -n 64 && exec "$driver" drive remove "$case_work" deep) \
-        > "$evidence/out" 2> "$evidence/err" || die 'remove deep tree with a low descriptor limit'
+        > "$evidence/out" 2> "$evidence/err" || {
+            cat "$evidence/out" "$evidence/err" >&2
+            die 'remove deep tree with a low descriptor limit'
+        }
     equals "$case_work/run" "$(field removed "$evidence/out")"
     missing "$case_work/run"
     no_mounts
 }
 
-test_case 'real record lists a live run; kill the program during C7' kill_live program
-test_case 'kill the supervisor during C7' kill_live supervisor
-test_case 'kill the holder during C7' kill_live holder
-test_case 'second acquire waits during a run and goes on after release' concurrent release
-test_case 'second acquire waits during a run and removes it immediately after command death' concurrent kill
-test_case 'a work path replaced while acquire waits is refused' concurrent replace
-test_case 'remove refuses a private bind mount and leaves its target intact' mounted_run
-test_case 'deep removal works with only 64 available descriptors' descriptor_bound
+live_checks() {
+    test_case 'real record lists a live run; kill the program during C10' kill_live program
+    test_case 'kill the supervisor during C10' kill_live supervisor
+    test_case 'kill the holder during C10' kill_live holder
+    test_case 'second acquire waits during a run and goes on after release' concurrent release
+    test_case 'second acquire waits during a run and removes it immediately after command death' concurrent kill
+    test_case 'a work path replaced while acquire waits is refused' concurrent replace
+    test_case 'remove refuses a private bind mount and leaves its target intact' mounted_run
+    test_case 'deep removal works with only 64 available descriptors' descriptor_bound
+}
 
 # These functions use this suite's driver, isolated evidence directories and
 # the same PASS/FAIL accounting.

@@ -2,32 +2,98 @@
 use strict;
 use warnings;
 use Errno qw(EINTR ESRCH);
+use Time::HiRes qw(sleep clock_gettime CLOCK_MONOTONIC);
 
 # x86-64 Linux. strace's when= counter is per tracee, but its rule applies to
-# *all* tracees. Select one member of our own fork tree, at one syscall-entry
-# stop, so a close/read/wait in another member cannot take the intended fault.
+# *all* tracees. Select exact stops on our own fork tree. Some handshake
+# checks hold one tracee until the other reaches a named entry or exit.
 use constant {
     SYS_PTRACE => 101, TRACEME => 0, POKEUSER => 6, SYSCALL => 24,
     SETOPTIONS => 0x4200, GETEVENTMSG => 0x4201, GET_SYSCALL_INFO => 0x420e,
     TRACE_OPTIONS => 0x10001f, WALL => 0x40000000,
     SIGTRAP_SYSCALL => 0x85, SIGSTOP => 19, SIGKILL => 9,
-    ORIG_RAX => 120, RAX => 80, SYS_WRITE => 1, SYS_CLOSE => 3,
+    ORIG_RAX => 120, RAX => 80, SYS_WRITE => 1, SYS_CLOSE => 3, SYS_FLOCK => 73,
+    SYS_PSELECT6 => 270,
 };
 
 my ($operation, $target, $number, $when, $phase, $record, $log, @command) = @ARGV;
-@command && $operation =~ /\A(?:error|signal)\z/ && $target =~ /\A[CHSX]\z/
+@command && $operation =~ /\A(?:error|signal|hold|observe|pair-kill-held|pair-kill-held-after|pair-kill-gate|both-error)\z/
+    && $target =~ /\A[CHSX]\z/
     && $number =~ /\A[0-9]+\z/ && $when =~ /\A[1-9][0-9]*\z/
-    && $phase =~ /\A(?:run|wait|remove)\z/
-    or die "usage: inject-call.pl error|signal C|H|S|X SYSCALL-NR WHEN run|wait|remove RECORD LOG COMMAND ...\n";
+    && $phase =~ /\A(?:run|wait|remove|prepare|acquire)\z/
+    or die "usage: inject-call.pl MODE C|H|S|X SYSCALL-NR WHEN PHASE RECORD LOG COMMAND ...\n";
+my $paired = $operation =~ /\Apair-/;
+my ($gate_role, $gate_number, $gate_rank) =
+    ($ENV{TRACER_GATE} // '') =~ /\A([CHSX]):([0-9]+):([1-9][0-9]*)\z/;
+if ($paired || $operation eq 'both-error') {
+    defined $gate_rank && $gate_role ne $target or die "the two stops must have distinct roles\n";
+}
 open my $evidence, '>', $log or die "$log: $!\n";
 $evidence->autoflush(1);
 (my $directory = $0) =~ s{/[^/]+\z}{};
-my (%roles, %identity, %seen, %pending_error, %new_child, %early_stop, $active, $fired, $command_status);
+my (%roles, %identity, %seen, %pending_error, %new_child, %early_stop, %gate_exit);
+my ($active, $fired, $gate_fired, $command_status, $held_pid, $gate_pid, $kill_pid, $resume_pid);
 
 sub ptrace {
     my $answer = syscall(SYS_PTRACE, $_[0], $_[1], $_[2], $_[3]);
     $answer >= 0 or die "ptrace request $_[0] for $_[1]: $!\n";
     return $answer;
+}
+
+sub resume {
+    my ($pid, $signal) = @_;
+    my $answer = syscall(SYS_PTRACE, SYSCALL, $pid, 0, $signal);
+    $answer >= 0 || $! == ESRCH or die "resume tracee $pid: $!\n";
+}
+
+sub fixture_kill {
+    my ($pid) = @_;
+    kill SIGKILL, $pid or die "kill stopped fixture tracee $pid: $!\n";
+    resume($pid, 0);
+}
+
+sub pair_ready {
+    return unless defined $held_pid && defined $gate_pid;
+    ($kill_pid, $resume_pid) =
+        $operation eq 'pair-kill-gate' ? ($gate_pid, $held_pid) : ($held_pid, $gate_pid);
+    print {$evidence} "paired-kill $kill_pid keep-stopped $resume_pid\n";
+    fixture_kill($kill_pid);
+}
+
+sub inject_error {
+    my ($pid, $syscall) = @_;
+    # Linux can report a close error after retiring the descriptor.
+    ptrace(POKEUSER, $pid, ORIG_RAX, -1) unless $syscall == SYS_CLOSE;
+    $pending_error{$pid} = 1;
+}
+
+sub observe_block {
+    my ($pid, $syscall, @args) = @_;
+    if ($syscall == SYS_FLOCK) {
+        $args[1] == 2 or die "expected a blocking exclusive flock\n";
+        my $path = readlink "/proc/$pid/fd/$args[0]";
+        !defined($ENV{TRACER_LOCK_DIR}) || (defined $path && $path eq $ENV{TRACER_LOCK_DIR})
+            or die "flock did not lock the fixture directory\n";
+    }
+    if ($syscall == SYS_PSELECT6) {
+        $args[4] == 0 or die "the wait for a supervisor passed a time limit to pselect6\n";
+    }
+    resume($pid, 0);
+    # This tracer is the tracee's parent. A grep subprocess of the calling
+    # shell would be a sibling and could be denied /proc/PID/syscall by Yama.
+    for (1 .. 400) {
+        if (open my $stat, '<', "/proc/$pid/stat") {
+            my $line = <$stat> // '';
+            if ($line =~ /^\d+ \(.*\) S / && open my $current, '<', "/proc/$pid/syscall") {
+                if ((<$current> // '') =~ /^\Q$syscall\E /) {
+                    print {$evidence} "blocked $roles{$pid} $pid $syscall\n";
+                    return;
+                }
+            }
+        }
+        sleep .005;
+    }
+    die "tracee $pid did not sleep in syscall $syscall\n";
 }
 
 sub start_time {
@@ -49,13 +115,14 @@ sub report_process {
 sub snapshot {
     my ($pid) = @_;
     print {$evidence} "returned $pid\n";
+    printf {$evidence} "returned-at %.6f\n", clock_gettime(CLOCK_MONOTONIC);
     for my $member (sort { $a <=> $b } keys %identity) {
         next if $member == $pid;
         my ($role, $birth) = @{$identity{$member}};
         my $start = start_time($member);
         print {$evidence} "at-return $role $member $start\n" if defined $start && $start eq $birth;
     }
-    return unless -s $record;
+    return unless $phase eq 'run' && !-l $record && -f $record && -s $record;
     open my $list, '-|', $^X, "$directory/list-run.pl", 'processes', $record
         or die "start independent process listing: $!\n";
     print {$evidence} "observed $_" while <$list>;
@@ -96,6 +163,11 @@ while (keys %roles) {
         print {$evidence} "ended $pid $status\n";
         $command_status = ($status & 127) ? 128 + ($status & 127) : $status >> 8 if $pid == $command;
         delete $roles{$pid};
+        if (defined $kill_pid && $pid == $kill_pid) {
+            ($status & 127) == SIGKILL or die "paired tracee was not killed by SIGKILL\n";
+            resume($resume_pid, 0);
+            print {$evidence} "resumed-after-death $resume_pid\n";
+        }
         next;
     }
     my $event = $status >> 16;
@@ -111,7 +183,8 @@ while (keys %roles) {
         else { $new_child{$child} = 1 }
         $signal = 0;
     } elsif ($event) {
-        $signal = 0; # exec event
+        print {$evidence} "exec X $pid\n" if ($roles{$pid} // '') eq 'X' && $event == 4;
+        $signal = 0;
     } elsif ($signal == SIGSTOP && (delete($new_child{$pid}) || !exists $roles{$pid})) {
         # A newly traced child may report its first stop before the parent event.
         unless (exists $roles{$pid}) { $early_stop{$pid} = 1; next }
@@ -124,27 +197,50 @@ while (keys %roles) {
             my ($syscall, @args) = unpack 'x24Q7', $info;
             my $marked = $pid == $command && $syscall == SYS_WRITE && $args[0] == 1
                 && marker($pid, @args[1, 2]);
-            if (!$marked && $active && !$fired && ($roles{$pid} // '') eq $target && $syscall == $number
-                && ++$seen{$pid} == $when) {
+            my $rank = !$marked && $active ? ++$seen{$pid}{$syscall} : 0;
+            if ($rank && !$fired && ($roles{$pid} // '') eq $target && $syscall == $number && $rank == $when) {
                 print {$evidence} "injected $operation $target $pid $number $when\n";
                 $fired = 1;
-                if ($operation eq 'signal') {
-                    kill SIGKILL, $pid or die "kill stopped fixture tracee $pid: $!\n";
-                } else {
-                    # A Linux close can report EIO after retiring its descriptor.
-                    # Preserve that side effect (especially for pipe write ends).
-                    ptrace(POKEUSER, $pid, ORIG_RAX, -1) unless $syscall == SYS_CLOSE;
-                    $pending_error{$pid} = 1;
+                if ($operation eq 'signal') { fixture_kill($pid); next }
+                if ($operation eq 'observe') { observe_block($pid, $syscall, @args); next }
+                if ($operation eq 'hold') { next } # the supervisor must end the stopped program
+                if ($paired) {
+                    $held_pid = $pid;
+                    pair_ready();
+                    next;
+                }
+                inject_error($pid, $syscall);
+            }
+            if ($rank && defined $gate_rank && !$gate_fired && ($roles{$pid} // '') eq $gate_role
+                && $syscall == $gate_number && $rank == $gate_rank) {
+                print {$evidence} "gate $gate_role $pid $syscall $rank\n";
+                $gate_fired = 1;
+                if ($operation eq 'both-error') { inject_error($pid, $syscall) }
+                elsif ($operation eq 'hold') {
+                    printf {$evidence} "deadline-start %.6f\n", clock_gettime(CLOCK_MONOTONIC);
+                }
+                elsif ($operation eq 'pair-kill-held-after') { $gate_exit{$pid} = 1 }
+                else {
+                    $gate_pid = $pid;
+                    pair_ready();
+                    next;
                 }
             }
-        } elsif ($kind == 2 && delete $pending_error{$pid}) {
-            ptrace(POKEUSER, $pid, RAX, -5); # EIO
+        } elsif ($kind == 2) {
+            if (delete $pending_error{$pid}) { ptrace(POKEUSER, $pid, RAX, -5) }
+            if (delete $gate_exit{$pid}) {
+                my $result = unpack 'x24q', $info;
+                $result >= 0 or die "paired gate syscall did not succeed\n";
+                $gate_pid = $pid;
+                pair_ready();
+                next;
+            }
         }
         $signal = 0;
     }
-    my $resumed = syscall(SYS_PTRACE, SYSCALL, $pid, 0, $signal);
-    $resumed >= 0 || $! == ESRCH or die "resume tracee $pid: $!\n";
+    resume($pid, $signal);
 }
 alarm 0;
 $fired or die "requested role/syscall/occurrence never reached (inspect $log)\n";
+!defined $gate_rank || $gate_fired or die "requested gate never reached (inspect $log)\n";
 exit($command_status // die "no command exit status\n");
