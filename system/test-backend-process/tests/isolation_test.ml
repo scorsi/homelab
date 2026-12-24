@@ -30,25 +30,30 @@ let copy source destination executable =
 let fixture_directories root = List.map (Filename.concat root) ["checkout"; "store"; "toolchain"]
 let host_file root = root / "single-file"
 let absent_path root = root / "absent"
+let file_link root = root / "file-link"
+let directory_link root = root / "directory-link"
+let blocked root = root / "blocked"
 let run_path () = Unix.realpath ".."
 let contents_path () = run_path () / "in/contents"
 let context_path () = Sys.getcwd () / "backend"
 let environment_root count = context_path () / "environments" / string_of_int count
 
+let backend_context directory hidden =
+  { run = run_path (); directory;
+    contents = (function "sample" -> Some (contents_path ()) | _ -> None);
+    hidden = List.sort String.compare hidden }
+
 let open_backend hidden =
   check "the backend runner must be process 2 of its namespace" (Unix.getpid () = 2);
   let directory = context_path () in
   Unix.mkdir directory 0o755;
-  ok (backend.open_ {
-    run = run_path (); directory;
-    contents = (function "sample" -> Some (contents_path ()) | _ -> None);
-    hidden = List.sort String.compare hidden;
-  })
+  ok (backend.open_ (backend_context directory hidden))
 
 let outcome = function
   | Ok _ -> "Ok"
   | Error (Lost diagnostic) -> "Lost " ^ diagnostic
   | Error (Refused (Not_started message)) -> "Refused Not_started " ^ message
+  | Error (Refused (No_access path)) -> "Refused No_access " ^ path
   | Error (Refused _) -> "Refused other"
   | Error Expired -> "Expired"
 
@@ -56,19 +61,33 @@ let get = function Ok value -> value | Error error -> failwith (outcome (Error e
 let start ?(directories = []) opened = get (opened.start ~name:"sample" ~directories ~until:(until ()))
 let stop environment = get (environment.stop ~until:(until ()))
 
-let invoke ?(variables = []) environment arguments =
-  let command = { arguments; directory = "."; environment = variables; input = "" } in
+let phase operation work =
+  let mark text =
+    let bytes = text ^ " " ^ operation ^ "\n" in
+    check "short write of trace marker"
+      (Unix.write_substring Unix.stdout bytes 0 (String.length bytes) = String.length bytes)
+  in
+  mark "begin";
+  let result = work () in
+  mark "end";
+  result
+
+let invoke ?(variables = []) ?(input = "") ?(directory = ".") ?(timeout = 20.)
+    ?(instrument = false) environment arguments =
+  let command = { arguments; directory; environment = variables; input } in
   let append stream =
     Unix.openfile (run_path () / "out" / ("environment-sample." ^ stream))
-      [Unix.O_WRONLY; Unix.O_CREAT; Unix.O_APPEND; Unix.O_CLOEXEC] 0o644
+      [Unix.O_RDWR; Unix.O_CREAT; Unix.O_APPEND; Unix.O_CLOEXEC] 0o644
   in
   let stdout = append "stdout" in
   Fun.protect ~finally:(fun () -> Unix.close stdout) (fun () ->
     let stderr = append "stderr" in
     Fun.protect ~finally:(fun () -> Unix.close stderr) (fun () ->
-      environment.run command ~stdout ~stderr ~until:(until ())))
+      let until = Test_linux.monotonic_time () +. timeout in
+      let work () = environment.run command ~stdout ~stderr ~until in
+      if instrument then phase "run" work else work ()))
 
-let output ?variables environment arguments =
+let output ?variables ?input environment arguments =
   let stream name = run_path () / "out" / ("environment-sample." ^ name) in
   let out = stream "stdout" and err = stream "stderr" in
   let length path = try (Unix.stat path).st_size with Unix.Unix_error (Unix.ENOENT, _, _) -> 0 in
@@ -77,7 +96,7 @@ let output ?variables environment arguments =
     String.sub bytes offset (String.length bytes - offset)
   in
   let out_offset = length out and err_offset = length err in
-  let status = invoke ?variables environment arguments in
+  let status = invoke ?variables ?input environment arguments in
   let errors = from err_offset err in
   check ("expected exit 0; stderr: " ^ errors) (get status = Exited 0);
   text "" errors;
@@ -87,14 +106,16 @@ let command environment args = output environment ("./helper" :: args)
 
 let cases body =
   let failures = ref 0 in
+  let passes = ref 0 in
   let case name run =
     match run () with
-    | () -> Printf.printf "PASS %s\n%!" name
+    | () -> incr passes; Printf.printf "PASS %s\n%!" name
     | exception error ->
         incr failures;
         Printf.printf "FAIL %s: %s\n%!" name (Printexc.to_string error)
   in
   body case;
+  Printf.printf "process: %d passed, %d failed\n%!" !passes !failures;
   !failures = 0
 
 let control root =
@@ -109,6 +130,10 @@ let control root =
         (fixture_directories root);
       text "single file\n" (read (host_file root));
       text "single file\n" (command environment ["read"; host_file root]);
+      text "file link target\n" (command environment ["read"; file_link root]);
+      text "file link target\n" (command environment ["read"; root / "link-target-file"]);
+      text "directory link target\n" (command environment ["read"; directory_link root / "marker"]);
+      text "marker\n" (command environment ["list"; root / "link-target-directory"]);
       text "outside the run\n" (command environment ["read"; Filename.dirname (run_path ()) / "marker"]);
       text "absent\n" (command environment ["observe"; absent_path root]));
     case "process.read-only-probe-fixtures-control" (fun () ->
@@ -135,6 +160,7 @@ let identity_probe uid gid =
   text "2" (Filename.basename (Unix.readlink "/proc/self"));
   List.iter (fun field -> text "0000000000000000" (status_field field))
     ["CapEff"; "CapPrm"; "CapInh"; "CapAmb"];
+  text "1" (status_field "NoNewPrivs");
   let pids = List.filter (fun name -> int_of_string_opt name <> None) (names "/proc") in
   check "proc lists something other than PID 1 and PID 2" (pids = ["1"; "2"]);
   check "a command could remount or unmount proc" (mount_permissions ());
@@ -143,29 +169,56 @@ let identity_probe uid gid =
 let process_checks root =
   let run = run_path () in
   let work = Filename.dirname run in
-  let hidden = work :: host_file root :: absent_path root :: fixture_directories root in
+  let hidden = [work; host_file root; absent_path root; file_link root; directory_link root;
+    root / "dangling"; blocked root / "marker"] @ fixture_directories root in
   let opened = open_backend hidden in
   let first = start opened in
   let second = start opened in
   let read_file environment path = get (environment.read path ~max:4096 ~until:(until ())) in
   let report = run / "out/report" in
   write report "test-report 1\n";
+  let cannot_create environment path =
+    check ("created a file outside the environment: " ^ path)
+      (command environment ["create"; path] <> "created\n")
+  in
   let passed = cases (fun case ->
     case "process.hidden-directories-file-and-absent" (fun () ->
       List.iter (fun path ->
         text "" (command first ["list"; path]);
         text "absent\n" (command first ["observe"; path / "marker"]);
-        text "Read-only file system\n" (command first ["create"; path / "unexpected"]))
+        cannot_create first (path / "unexpected"))
         (fixture_directories root);
       text "" (command first ["read"; host_file root]);
-      text "Read-only file system\n" (command first ["probe-write-existing"; host_file root]);
+      text "" (command first ["write-existing"; host_file root]);
       text "absent\n" (command first ["observe"; absent_path root]);
-      text "Read-only file system\n" (command first ["create"; absent_path root]);
+      cannot_create first (absent_path root);
       text "single file\n" (read (host_file root)));
+    case "process.hidden-links-and-unreachable-target" (fun () ->
+      text "link-target-file\n" (command first ["probe-readlink"; file_link root]);
+      text "link-target-directory\n" (command first ["probe-readlink"; directory_link root]);
+      text "nowhere\n" (command first ["probe-readlink"; root / "dangling"]);
+      List.iter (fun path ->
+        text "" (command first ["read"; path]);
+        text "" (command first ["write-existing"; path]))
+        [file_link root; root / "link-target-file"];
+      List.iter (fun path ->
+        text "" (command first ["list"; path]);
+        text "absent\n" (command first ["observe"; path / "marker"]);
+        cannot_create first (path / "unexpected"))
+        [directory_link root; root / "link-target-directory"];
+      text "absent\n" (command first ["observe"; root / "nowhere"]);
+      text "inaccessible\n" (command first ["probe-inaccessible"; blocked root / "marker"]));
+    case "process.refuses-hidden-proc" (fun () ->
+      List.iteri (fun index path ->
+        let directory = run / "work" / Printf.sprintf "proc-probe-%d" index in
+        Unix.mkdir directory 0o755;
+        match backend.open_ (backend_context directory [path]) with
+        | Error message -> text ("hidden path " ^ path ^ " is under /proc") message
+        | Ok _ -> failwith ("open_ accepted " ^ path)) ["/proc"; "/proc/self/status"]);
     case "process.hidden-work-chain" (fun () ->
       List.iter (fun (path, entry) ->
         text (entry ^ "\n") (command first ["list"; path]);
-        text "Read-only file system\n" (command first ["create"; path / "unexpected"]))
+        cannot_create first (path / "unexpected"))
         [work, "run"; run, "work"; run / "work", "backend";
          context_path (), "environments"; context_path () / "environments", "1"];
       List.iter (fun path -> text "absent\n" (command first ["observe"; path]))
@@ -175,10 +228,10 @@ let process_checks root =
     case "process.read-only-host" (fun () ->
       List.iter (fun base ->
         let path = base / Filename.basename root in
-        Fun.protect ~finally:(fun () -> remove_file path) (fun () ->
-          text "Read-only file system\n" (command first ["create"; path])))
+      Fun.protect ~finally:(fun () -> remove_file path) (fun () ->
+          cannot_create first path))
         ["/tmp"; Unix.getenv "CHECK_HOME"; "/dev/shm"];
-      text "No such file or directory\n" (command first ["create"; environment_root 2 / "foreign"]);
+      cannot_create first (environment_root 2 / "foreign");
       text "created\n" (command first ["create"; "./private"]);
       text "" (command first ["write"; "./private"; "environment only"]);
       text "environment only" (read_file first "private");
@@ -188,6 +241,12 @@ let process_checks root =
         (command first ["probe-identity"; string_of_int (Unix.getuid ()); string_of_int (Unix.getgid ())]);
       text "A=\nZ=exact\n"
         (output ~variables:["A", ""; "Z", "exact"] first ["./helper"; "environment"]));
+    case "process.command-cannot-reopen-input-or-reach-first" (fun () ->
+      text "declared input\n"
+        (output ~input:"declared input\n" first ["./helper"; "probe-process-files"]));
+    case "process.command-signals-itself" (fun () ->
+      check "the command's own signal was not its ending"
+        (invoke first ["./helper"; "probe-self-kill"] = Ok (Signaled 9)));
     case "process.command-memory" (fun () ->
       (* The supervised program has a 64 MiB soft limit. The command must
          be able to allocate and touch one object larger than that. *)
@@ -212,7 +271,19 @@ let process_checks root =
       let receiver = start ~directories:["received", staged] opened in
       text "link\nsub\n" (command receiver ["list"; "received"]);
       text "exported\n" (read_file receiver "received/sub/item");
-      stop receiver));
+      stop receiver);
+    case "process.closed-modes-survive-refusals" (fun () ->
+      let environment = start opened in
+      let cwd = String.trim (command environment ["cwd"]) in
+      ignore (command environment ["chmod"; "change"; "."]);
+      check "read did not refuse the closed root"
+        (environment.read "change" ~max:4096 ~until:(until ()) = Error (Refused (No_access "change")));
+      check "export did not refuse the closed root"
+        (environment.export "." ~into:(run / "work/no-access") ~until:(until ()) = Error (Refused (No_access ".")));
+      check "run did not refuse the closed root"
+        (invoke environment ["./helper"; "status"; "0"] = Error (Refused (Not_started "Permission denied")));
+      check "backend changed the root mode" ((Unix.stat cwd).st_perm = 0);
+      stop environment));
   in
   stop second;
   stop first;
@@ -275,54 +346,90 @@ let in_build () =
   List.iter (fun path -> Unix.mkdir path 0o755; write (path / "marker") "visible fixture\n")
     (fixture_directories root);
   write (host_file root) "single file\n";
+  write (root / "link-target-file") "file link target\n";
+  Unix.mkdir (root / "link-target-directory") 0o755;
+  write (root / "link-target-directory/marker") "directory link target\n";
+  Unix.symlink "link-target-file" (file_link root);
+  Unix.symlink "link-target-directory" (directory_link root);
+  Unix.symlink "nowhere" (root / "dangling");
+  Unix.mkdir (blocked root) 0o700;
+  write (blocked root / "marker") "unreachable target\n";
+  Unix.chmod (blocked root) 0;
   let work = root / "test-work" in
   Unix.mkdir work 0o700;
   write (work / "marker") "outside the run\n";
   List.iter (fun role -> drive work [role; root] [] false)
     ["runner-control"; "runner-conformance"; "runner-process"];
+  Unix.chmod (blocked root) 0o700;
+  text "unreachable target\n" (read (blocked root / "marker"));
   remove root
 
 let park () = while true do Unix.sleep 60 done
 
 let driver operation variant root =
-  let opened = open_backend [root / "hidden-directory"; root / "hidden-file"] in
   write (Sys.getcwd () / "driver.pid") (Unix.readlink "/proc/self" ^ "\n");
+  let directory = context_path () in
+  Unix.mkdir directory 0o755;
+  let hidden = [root / "absent"; root / "hidden-directory"; root / "hidden-file"] in
+  let context = backend_context directory hidden in
+  let contents = Sys.getcwd () / "matrix-contents" in
+  let small_tree path =
+    Unix.mkdir path 0o755;
+    write (path / "file") "file bytes\n";
+    Unix.mkdir (path / "sub") 0o755;
+    write (path / "sub/item") "nested bytes\n"
+  in
+  let context =
+    if operation <> "start" then context else begin
+      small_tree contents;
+      { context with contents = (fun _ -> Some contents) }
+    end
+  in
+  let opened = phase "open" (fun () -> backend.open_ context) in
   let staged = Sys.getcwd () / "staged" in
   let destination = Sys.getcwd () / "exported" in
   let result =
-    match operation with
+    match opened, operation with
+    | Error message, "open" -> "Open_error " ^ message
+    | Ok _, "open" -> "Ok"
+    | Error message, _ -> failwith ("open_: " ^ message)
+    | Ok opened, operation -> outcome (match operation with
     | "start" ->
         Unix.mkdir staged 0o755;
         write (staged / "marker") "staged\n";
-        print_endline "begin start"; flush stdout;
-        let path = if variant = "exists" then "change" else "incoming/staged" in
-        Result.map (fun _ -> ()) (opened.start ~name:"sample" ~directories:[path, staged] ~until:(until ()))
+        let path = if variant = "exists" then "file" else "incoming/staged" in
+        let until = until () in
+        Result.map (fun _ -> ()) (phase "start" (fun () ->
+          opened.start ~name:"sample" ~directories:[path, staged] ~until))
     | "run" ->
         let environment = start opened in
-        print_endline "begin run"; flush stdout;
+        Unix.mkdir (environment_root 1 / "sub") 0o755;
         let args = match variant with
           | "hold" -> ["./helper"; "probe-hold"; root / "outside" / "write"]
           | "missing" -> ["./missing"]
-          | _ -> ["./helper"; "status"; "0"]
+          | "timeout" -> ["../helper"; "hold"]
+          | _ -> ["../helper"; "streams"; "131072"]
         in
+        let cwd = if variant = "hold" || variant = "missing" then "." else "sub" in
+        let input = if variant = "empty" then "" else "input bytes\n" in
+        let timeout = if variant = "timeout" then 1.5 else 20. in
         Result.map (fun ending -> check "expected the command to exit 0" (ending = Exited 0))
-          (invoke environment args)
+          (invoke ~instrument:true ~input ~directory:cwd ~timeout environment args)
     | "read" ->
         let environment = start opened in
-        print_endline "begin read"; flush stdout;
-        Result.map (text "change\n") (environment.read "change" ~max:4096 ~until:(until ()))
+        let until = until () in
+        Result.map (text "change\n") (phase "read" (fun () -> environment.read "change" ~max:4096 ~until))
     | "export" ->
         let environment = start opened in
         let source = environment_root 1 / "tree" in
-        Unix.mkdir source 0o755;
-        write (source / "file") "export bytes\n";
+        small_tree source;
         Unix.symlink "file" (source / "link");
         if variant = "fifo" then Unix.mkfifo (source / "pipe") 0o644;
-        print_endline "begin export"; flush stdout;
-        environment.export "tree" ~into:destination ~until:(until ())
-    | _ -> failwith ("unknown operation " ^ operation)
+        let until = until () in
+        phase "export" (fun () -> environment.export "tree" ~into:destination ~until)
+    | _ -> failwith ("unknown operation " ^ operation))
   in
-  Printf.printf "result %s\n%!" (outcome result);
+  Printf.printf "result %s\n%!" result;
   if variant = "hold" then begin
     let acknowledgement = Sys.getcwd () / "acknowledged" in
     let deadline = until () in
@@ -367,8 +474,10 @@ let main () =
   | [_; "runner-control"; root] -> if not (control root) then exit 1
   | [_; "runner-conformance"; root] ->
       check "the conformance runner must be process 2 of its namespace" (Unix.getpid () = 2);
-      let hidden = List.map (fun path -> path, "marker") (fixture_directories root) in
-      if Conformance.run backend ~run_directory:(run_path ())
+      let open Conformance in
+      let hidden = File (host_file root) :: Link_to_file (file_link root) ::
+        List.map (fun path -> Directory (path, "marker")) (fixture_directories root) in
+      if Conformance.run backend ~groups:[Start; Run; Read_and_export; Isolation; Time_and_loss] ~run_directory:(run_path ())
            ~helper_executable:(Unix.realpath Sys.executable_name) ~hidden <> 0 then exit 1
   | [_; "runner-process"; root] -> if not (process_checks root) then exit 1
   | [_; "runner-fault"; operation; variant; root] -> driver operation variant root
@@ -385,10 +494,29 @@ let main () =
   | [_; "probe-memory"] ->
       let bytes = Bytes.make 104_857_600 '\xA5' in
       Printf.printf "%d\n" (Bytes.length bytes)
-  | [_; "probe-write-existing"; path] ->
-      (match Unix.openfile path [Unix.O_WRONLY] 0 with
-       | descriptor -> Unix.close descriptor; print_endline "opened for writing"
-       | exception Unix.Unix_error (error, _, _) -> print_endline (Unix.error_message error))
+  | [_; "probe-readlink"; path] -> print_endline (Unix.readlink path)
+  | [_; "probe-inaccessible"; path] ->
+      (match Unix.stat path with
+       | _ -> failwith "fixture is reachable"
+       | exception Unix.Unix_error (Unix.EACCES, _, _) -> print_endline "inaccessible")
+  | [_; "probe-process-files"] ->
+      let refused path flags =
+        match Unix.openfile path flags 0 with
+        | fd -> Unix.close fd; failwith ("opened " ^ path)
+        | exception Unix.Unix_error _ -> ()
+      in
+      List.iter (fun descriptor ->
+        check "standard stream is not a pipe" ((Unix.fstat descriptor).st_kind = Unix.S_FIFO))
+        [Unix.stdout; Unix.stderr];
+      refused "/proc/self/fd/0" [Unix.O_WRONLY];
+      List.iter (fun path -> refused path [Unix.O_RDONLY; Unix.O_NONBLOCK])
+        ["/proc/1/fd/0"; "/proc/1/fd/1"; "/proc/1/fd/2"; "/proc/1/cwd"; "/proc/1/root"];
+      print_string (In_channel.input_all stdin)
+  | [_; "probe-self-kill"] ->
+      check "command is not in its own PID namespace"
+        (Unix.getpid () = 2 && Unix.getppid () = 1 && Unix.readlink "/proc/self" = "2");
+      (try Unix.kill 1 Sys.sigkill with Unix.Unix_error (Unix.EPERM, _, _) -> ());
+      Unix.kill (Unix.getpid ()) Sys.sigkill
   | [_; "probe-hold"; outside] ->
       (match Unix.openfile outside [Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL] 0o600 with
        | fd -> Unix.close fd; failwith "command wrote outside the run"
