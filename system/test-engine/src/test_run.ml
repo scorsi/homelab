@@ -586,17 +586,55 @@ let check_inputs opened run_path run =
 type session = {
   directory : Unix.file_descr;  (* RUN *)
   run_path : string;
-  mutable opened : Unix.file_descr list;  (* the last one first *)
+  mutable opened : Unix.file_descr list;  (* in the order in which they were opened *)
+  mutable entry : Unix.file_descr;  (* the entry of RUN/out that is open, or [no_entry] *)
   mutable files : (string * Unix.file_descr) list;  (* those of C2 *)
   mutable failure : string option;  (* of the first failed call since the holder exists *)
 }
 
-let keep session descriptor = session.opened <- descriptor :: session.opened
+(* A handler of the command may raise wherever the runtime allocates. What a call did is noted by
+   a store alone, right after it: nothing can come in between. *)
+
+let no_entry = descriptor_of_number (-1)
+
+let keep session descriptor = session.opened <- session.opened @ [descriptor]
 
 let close_kept session descriptor =
   session.opened <- List.filter (fun kept -> kept <> descriptor) session.opened
 
-(* The steps C1 to C8: the holder, and the two ends of the liveness pipe. *)
+let rec close_opened session =
+  match session.opened with
+  | [] -> ()
+  | descriptor :: rest ->
+      close_quietly descriptor;
+      session.opened <- rest;
+      close_opened session
+
+let close_entry session =
+  if session.entry <> no_entry then begin
+    close_quietly session.entry;
+    session.entry <- no_entry
+  end
+
+(* A holder that exists, and what was done of the steps C9 to C12, which wait for its end. *)
+type started = {
+  holder : int;
+  mask : Test_linux.signal_mask;  (* that of the command *)
+  liveness_read : Unix.file_descr;
+  liveness : Unix.file_descr;
+  mutable is_open : bool;  (* the end that is written *)
+  mutable waited : int * Unix.process_status;  (* of the holder once C10 gave it *)
+  mutable is_gone : bool;  (* there is no holder to wait for, nor to kill *)
+  received : bytes;
+  mutable count : int;  (* of the bytes received *)
+  mutable is_whole : bool;
+  mutable is_over : bool;  (* the supervisor was waited for *)
+}
+
+let status_of started =
+  if fst started.waited = started.holder then Some (snd started.waited) else None
+
+(* The steps C1 to C7. Every signal is still blocked when a holder exists. *)
 let start_holder session (run : t) =
   let in_run name = session.run_path / name in
   check_inputs session.directory session.run_path run;
@@ -633,7 +671,10 @@ let start_holder session (run : t) =
   let mask = Test_linux.block_signals () in
   match Test_linux.run_noted_handlers (); attempt Command "clone" Unix.fork with
   | 0 -> (try hold plan with _ -> Unix._exit 1)
-  | holder -> Test_linux.restore_signals mask; holder, liveness_read, liveness
+  | holder ->
+      { holder; mask; liveness_read; liveness; is_open = true; waited = 0, Unix.WEXITED 0;
+        is_gone = false; received = Bytes.create 4096; count = 0; is_whole = false;
+        is_over = false }
   | exception failure -> Test_linux.restore_signals mask; raise failure
 
 let note session text = if Option.is_none session.failure then session.failure <- Some text
@@ -650,36 +691,57 @@ let twice session call =
   | Some value -> Some value
   | None -> noting session call
 
-(* A descriptor whose closing failed may be closed. *)
-let close_liveness session liveness =
-  let closed =
-    match noting session (fun () -> close Command liveness) with
-    | Some () -> true
-    | None ->
-        (match Unix.close liveness with
-         | () | exception Unix.Unix_error (Unix.EBADF, _, _) -> true
-         | exception Unix.Unix_error _ -> false) in
-  if closed then close_kept session liveness;
-  closed
+(* The step C9. A descriptor whose closing failed may be closed. *)
+let close_liveness session started =
+  let close_it () = close Command started.liveness; started.is_open <- false in
+  (match noting session close_it with
+   | Some () -> ()
+   | None ->
+       (match Unix.close started.liveness with
+        | () | exception Unix.Unix_error (Unix.EBADF, _, _) -> started.is_open <- false
+        | exception Unix.Unix_error _ -> ()));
+  if not started.is_open then close_kept session started.liveness
 
-(* The steps C9 to C12: the status of the holder. *)
-let wait_for_end session (holder, liveness_read, liveness) =
-  let closed = close_liveness session liveness in
-  let status = twice session (fun () -> wait_child Command holder) in
-  if closed then begin
-    let sent =
-      read_to_end (fun buffer ->
-          twice session (fun () -> read_some Command liveness_read buffer 0)
-          |> Option.value ~default:0) in
-    match Test_work.read_supervision sent with
+let wait_for_holder started () =
+  attempt Command "wait4" (fun () ->
+      started.waited <-
+        (try Unix.waitpid [] started.holder
+         with Unix.Unix_error (Unix.ECHILD, _, _) as failure ->
+           started.is_gone <- true; raise failure))
+
+let receive started () =
+  let count = read_some Command started.liveness_read started.received started.count in
+  started.count <- started.count + count;
+  if count = 0 then started.is_whole <- true
+
+(* The steps C10 to C12, those that were not made. [make] makes a call and tells whether it
+   succeeded. *)
+let collect started make =
+  if Option.is_none (status_of started) && not started.is_gone then
+    ignore (make (wait_for_holder started));
+  (* While the command holds the end that is written, the pipe has no end. *)
+  if not started.is_open then
+    while not started.is_whole && make (receive started) do () done;
+  if not started.is_over then
+    match Test_work.read_supervision (Bytes.sub_string started.received 0 started.count) with
     | No_record | Other_version _ -> ()
     | Record record ->
-        ignore (twice session (fun () ->
-            match Test_work.wait_for_supervisor record ~at_most_ms:None with
-            | Ok () -> ()
-            | Error text -> raise (Broken text)))
-  end;
-  status
+        started.is_over <-
+          make (fun () ->
+              match Test_work.wait_for_supervisor record ~at_most_ms:None with
+              | Ok () -> ()
+              | Error text -> raise (Broken text))
+
+(* The steps E1 to E5 but the last raise: a handler of the command raised. *)
+let end_run session started =
+  ignore (Test_linux.block_signals ());
+  if Option.is_none (status_of started) && not started.is_gone then
+    (try Unix.kill started.holder Sys.sigkill with Unix.Unix_error _ -> ());
+  if started.is_open then close_liveness session started;
+  collect started (fun call -> match call () with () -> true | exception Broken _ -> false);
+  close_entry session;
+  close_opened session;
+  Test_linux.restore_signals started.mask
 
 (* A stream is given only when its name still leads to the file that the program wrote, and
    readable, whatever the program did to its mode. *)
@@ -716,16 +778,19 @@ type left = Nothing | Other | Regular of Unix.file_descr
 let open_left session path name =
   match
     attempt ~path Command "openat2" (fun () ->
-        try Ok (Test_linux.open_beneath session.directory name ~read:true) with
-        | Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) -> Error Nothing
-        | Unix.Unix_error ((Unix.ELOOP | Unix.EXDEV | Unix.ENXIO), _, _) -> Error Other)
+        try
+          session.entry <- Test_linux.open_beneath session.directory name ~read:true;
+          None
+        with
+        | Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) -> Some Nothing
+        | Unix.Unix_error ((Unix.ELOOP | Unix.EXDEV | Unix.ENXIO), _, _) -> Some Other)
   with
-  | Error left -> left
-  | Ok file ->
-      (match attempt ~path Command "fstat" (fun () -> Unix.fstat file) with
-       | {st_kind = Unix.S_REG; _} -> Regular file
-       | _ -> close_quietly file; Other
-       | exception failure -> close_quietly file; raise failure)
+  | Some left -> left
+  | None ->
+      (match attempt ~path Command "fstat" (fun () -> Unix.fstat session.entry) with
+       | {st_kind = Unix.S_REG; _} -> Regular session.entry
+       | _ -> close_entry session; Other
+       | exception (Broken _ as failure) -> close_entry session; raise failure)
 
 let read_statement session : statement =
   let name = "out/statement" in
@@ -742,20 +807,21 @@ let read_statement session : statement =
           match read_some ~path Command file buffer filled with
           | 0 -> filled
           | count -> fill (filled + count) in
-      let read () : statement =
+      let read : statement =
         match fill 0 with
         | exception Broken text -> Unreadable text
         | length ->
             (match Test_statement.parse (Bytes.sub_string buffer 0 length) with
              | Ok statement -> Stated statement
              | Error message -> Malformed message) in
-      Fun.protect ~finally:(fun () -> close_quietly file) read
+      close_entry session;
+      read
 
 let look_at_result session name : result_file =
   let entry = "out" / name in
   let path = session.run_path / entry in
   match open_left session path entry with
-  | Regular file -> close_quietly file; Present path
+  | Regular _ -> close_entry session; Present path
   | Other -> Not_regular
   | Nothing -> Absent
   | exception Broken text -> Unreadable text
@@ -781,15 +847,20 @@ let claim directory =
   if List.memq directory !used then invalid_arg "Test_run.run: a run was already made there";
   used := directory :: !used
 
+(* A handler that raises while a descriptor is closed on the way out of a function is told so by the
+   library of OCaml: what leaves is what the handler raised. *)
+let rec raise_again = function
+  | Fun.Finally_raised failure -> raise_again failure
+  | failure -> raise failure
+
 let run directory (run : t) =
   let session =
     { directory = Test_work.descriptor directory; run_path = Test_work.run_path directory;
-      opened = []; files = []; failure = None } in
+      opened = []; entry = no_entry; files = []; failure = None } in
   claim directory;
-  let close_opened () = List.iter close_quietly (List.rev session.opened) in
   let result ending statement ~stdout ~stderr result_files =
     let class_, reason = classify run ending statement result_files in
-    close_opened ();
+    close_opened session;
     { class_; reason; ending; statement; stdout; stderr; result_files } in
   match start_holder session run with
   | exception Broken reason ->
@@ -799,20 +870,27 @@ let run directory (run : t) =
       result (Refused reason) Not_read ~stdout:(created "stdout") ~stderr:(created "stderr")
         (List.map (fun name -> name, Absent) run.result_files)
   (* A handler of the command raised, before anything was started. *)
-  | exception failure -> close_opened (); raise failure
-  | holder ->
-      let status = wait_for_end session holder in
-      let outcome = List.assoc "outcome" session.files in
-      let recorded =
-        noting session (fun () ->
-            attempt ~path:(session.run_path / "outcome") Command "pread64" (fun () ->
-                Test_linux.read_at outcome ~offset:0 ~length:(max_outcome + 1))) in
-      let stdout = find_stream session "stdout" in
-      let stderr = find_stream session "stderr" in
-      let ending = ending_of session status (Option.bind recorded read_outcome) in
-      let statement = match ending with
-        | (Exited _ | Signaled _) when run.states_class -> read_statement session
-        | _ -> Not_read in
-      let result_files =
-        List.map (fun name -> name, look_at_result session name) run.result_files in
-      result ending statement ~stdout ~stderr result_files
+  | exception failure -> close_opened session; raise_again failure
+  | started ->
+      let finish () =
+        Test_linux.restore_signals started.mask;
+        close_liveness session started;
+        collect started (fun call -> Option.is_some (twice session call));
+        let status = status_of started in
+        let outcome = List.assoc "outcome" session.files in
+        let recorded =
+          noting session (fun () ->
+              attempt ~path:(session.run_path / "outcome") Command "pread64" (fun () ->
+                  Test_linux.read_at outcome ~offset:0 ~length:(max_outcome + 1))) in
+        let stdout = find_stream session "stdout" in
+        let stderr = find_stream session "stderr" in
+        let ending = ending_of session status (Option.bind recorded read_outcome) in
+        let statement = match ending with
+          | (Exited _ | Signaled _) when run.states_class -> read_statement session
+          | _ -> Not_read in
+        let result_files =
+          List.map (fun name -> name, look_at_result session name) run.result_files in
+        result ending statement ~stdout ~stderr result_files in
+      (match finish () with
+       | result -> result
+       | exception failure -> end_run session started; raise_again failure)
