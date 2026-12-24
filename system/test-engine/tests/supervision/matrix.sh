@@ -589,6 +589,24 @@ raising_handler_trace() {
     reacquire
 }
 
+raising_during_open() {
+    new_case raising-c2
+    # Signal at the exit of the stdout open, after two earlier C2 files
+    # were recorded but before the last C2 file was created.
+    set -- $(awk -F '\t' '$1 == "C2" && $5 == "openat" && $7 == "@WORK@/run/stdout" {
+        print $2, $3, $4; exit
+    }' "$t/trace-run/sites")
+    [ "$#" -eq 3 ] || die 'no matched C2 stdout open'
+    injected command-signal "$@" run run "$case_work" raising-c2
+    equals 0 "$status"
+    equals C2 "$(field caught "$evidence/out")"
+    ! grep -q '^tracee H ' "$evidence/injected" || die 'the C2 exception started a holder'
+    no_tracees || die 'tracee survived the C2 exception'
+    missing "$case_work/run"
+    no_mounts
+    reacquire
+}
+
 forged_wait() {
     new_case "trace-forged-wait-$1"
     if [ "$1" = timeout ]; then
@@ -793,6 +811,7 @@ matrix() {
     done
     test_case 'a signal delivered before clone is handled only by the command' signal_before_clone
     test_case 'a noted handler raises at C6 before any fork' raising_handler_trace
+    test_case 'a handler raising during C2 closes the recorded descriptors' raising_during_open
     test_case 'a forged live identity delays removal for at most 10 seconds' forged_wait timeout
     test_case 'an EIO during bounded removal leaves the live process and directory intact' forged_wait fault
     test_case 'a mode-000 record naming a live process starts no wait' ignore_live_record closed

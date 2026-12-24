@@ -48,6 +48,23 @@ let open_descriptors () =
     (List.length fd_names = List.length descriptors + 1);
   descriptors
 
+let extra_run_descriptors ~max_extra before =
+  let after = open_descriptors () in
+  let extra = List.filter (fun entry -> not (List.mem entry before)) after in
+  check "the exception path closed a descriptor the command already owned"
+    (List.for_all (fun entry -> List.mem entry after) before);
+  check ("too many descriptors survived the exception: " ^ String.concat ", " extra)
+    (List.length extra <= max_extra);
+  List.map (fun entry ->
+    let split = String.index entry ' ' in
+    let number = String.sub entry 0 split in
+    let info = read ("/proc/self/fdinfo" / number) in
+    let flags = List.find (String.starts_with ~prefix:"flags:") (String.split_on_char '\n' info) in
+    let value = String.trim (String.sub flags 6 (String.length flags - 6)) in
+    check ("escaped descriptor is not close-on-exec: " ^ entry)
+      (int_of_string ("0o" ^ value) land 0o2000000 <> 0);
+    String.sub entry (split + 1) (String.length entry - split - 1)) extra
+
 let report_inheritance () =
   let status = status_fields () in
   let get key = List.assoc key status in
@@ -383,6 +400,7 @@ external note_signal : (int [@untagged]) -> unit =
 
 exception Noted_handler_raised
 exception Waiting_handler_raised
+exception Opening_handler_raised
 
 let check_raising_handler ~mark path run specification =
   let blocked = [Sys.sigusr1; Sys.sigusr2] in
@@ -398,6 +416,7 @@ let check_raising_handler ~mark path run specification =
     Sys.set_signal Sys.sigusr1 first;
     Sys.set_signal Sys.sigusr2 second;
     ignore (Unix.sigprocmask Unix.SIG_SETMASK original_mask)) (fun () ->
+    let descriptors = open_descriptors () in
     mark "run";
     (* Linux numbers: enqueue USR2 first to check dispatch by signal number. *)
     note_signal 12;
@@ -407,6 +426,7 @@ let check_raising_handler ~mark path run specification =
      | exception Noted_handler_raised -> ()
      | _ -> failwith "the C6 handler exception did not escape Test_run.run");
     mark "returned";
+    ignore (extra_run_descriptors ~max_extra:1 descriptors);
     check "a later handler ran before the exception escaped" (!calls = [Sys.sigusr1]);
     check "handler did not run with the fork mask"
       (List.for_all (fun signal -> List.mem signal !raised_mask) (Sys.sigterm :: blocked));
@@ -718,6 +738,7 @@ let drive = function
       match kind, replacements with
       | "matrix", [] -> ["matrix"], true, ["z"], 5000
       | "raising-handler", [] -> ["exit"; "0"], false, [], 5000
+      | "raising-c2", [] -> ["exit"; "0"], false, [], 5000
       | "preflight", [] -> ["matrix"], true, ["z"; "a"], 5000
       | "plain", [] -> ["matrix"], false, [], 1500
       | "late-exit", [] -> ["late-exit"], false, [], 1500
@@ -755,6 +776,32 @@ let drive = function
       Test_work.release handle;
       check "WORK/run survived removal after C6" (absent path);
       exit 0);
+    if kind = "raising-c2" then (
+      let path = Test_work.run_path run in
+      let previous = Sys.signal Sys.sigterm (Sys.Signal_handle (fun _ -> raise Opening_handler_raised)) in
+      let previous_mask = Unix.sigprocmask Unix.SIG_UNBLOCK [Sys.sigterm] in
+      Fun.protect ~finally:(fun () ->
+        Sys.set_signal Sys.sigterm previous;
+        ignore (Unix.sigprocmask Unix.SIG_SETMASK previous_mask)) (fun () ->
+        let entry_mask = Unix.sigprocmask Unix.SIG_BLOCK [] in
+        let descriptors = open_descriptors () in
+        Printf.printf "phase\trun\n%!";
+        (match Test_run.run run specification with
+         | exception Opening_handler_raised -> Printf.printf "phase\treturned\n%!"
+         | _ -> failwith "the C2 handler exception did not escape Test_run.run");
+        let extra = extra_run_descriptors ~max_extra:1 descriptors in
+        check "a descriptor other than the interrupted stdout open survived"
+          (extra = [] || extra = [path / "stdout"]);
+        check "the exception path did not restore the entry mask"
+          (Unix.sigprocmask Unix.SIG_BLOCK [] = entry_mask);
+        check "the signal was not handled during the stdout open of C2"
+          (List.sort String.compare (directory_names path) =
+            ["in"; "out"; "outcome"; "stdout"; "supervision"; "work"]);
+        invalid_argument (fun () -> Test_run.run run specification);
+        Printf.printf "caught\tC2\n%!");
+      ok (Test_work.remove handle);
+      Test_work.release handle;
+      exit 0);
     let previous = Sys.signal Sys.sigterm (Sys.Signal_handle (fun _ ->
       write (work / "handler") (Printf.sprintf "%d\n" (Unix.getpid ()));
       if kind = "raising-c10" then raise Waiting_handler_raised)) in
@@ -767,7 +814,7 @@ let drive = function
       (match Test_run.run run specification with
        | exception Waiting_handler_raised -> Printf.printf "phase\treturned\n%!"
        | _ -> failwith "the C10 handler exception did not escape Test_run.run");
-      text (String.concat "\n" descriptors) (String.concat "\n" (open_descriptors ()));
+      ignore (extra_run_descriptors ~max_extra:0 descriptors);
       check "the exception path did not restore the entry mask"
         (Unix.sigprocmask Unix.SIG_BLOCK [] = entry_mask);
       invalid_argument (fun () -> Test_run.run run specification);

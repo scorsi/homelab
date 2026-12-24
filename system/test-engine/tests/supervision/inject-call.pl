@@ -279,7 +279,7 @@ while (1) {
                 if ($operation eq 'observe') { observe_block($pid, $syscall, @args); next }
                 if ($operation eq 'hold') { next } # the supervisor must end the stopped program
                 if ($operation eq 'delay-ready') { $delay_exit = $pid }
-                elsif ($operation eq 'command-signal') { $signal_exit{$pid} = 1 }
+                elsif ($operation eq 'command-signal') { $signal_exit{$pid} = $syscall }
                 elsif ($paired) {
                     $held_pid = $pid;
                     pair_ready();
@@ -334,8 +334,10 @@ while (1) {
                 printf {$evidence} "deadline-resume %.6f\n", clock_gettime(CLOCK_MONOTONIC);
                 undef $delay_exit;
             }
-            if (delete $signal_exit{$pid}) {
-                unpack('x24q', $info) == 0 or die "fixture's pipe2 did not succeed\n";
+            if (defined(my $call = delete $signal_exit{$pid})) {
+                my $result = unpack('x24q', $info);
+                $result >= 0 or die "fixture syscall $call did not succeed before the signal\n";
+                print {$evidence} "signal-at-exit $pid $call $result\n";
                 kill SIGTERM, $pid or die "signal command before fork: $!\n";
             }
             if (delete $gate_exit{$pid}) {

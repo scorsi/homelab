@@ -32,6 +32,7 @@ while (<$spec>) {
             $excluded{$_} = 1 for /`([^`]+)`/g;
         }
     } elsif ($section eq 'Sequence of a run') {
+        $steps{$1} = $2 if /^\| (E[145]) \| .* \| (.*) \|$/;
         if (/^\| (H15|S12) \| .*\| (.*) \|$/) {
             my ($step, $text) = ($1, $2);
             ($terminal{$step}) = $text =~ /`(exit_group)`/;
@@ -325,21 +326,37 @@ sub command_start {
             if $opened && $opened->{args} !~ /O_CREAT.*O_EXCL.*,\s*0?600\s*\z/;
     }
     take('C3', shift(@opens), '/dev/null');
-    sequence($_, fixed($_)) for qw(C4 C5);
+    sequence('C4', fixed('C4'));
+    my $liveness = take('C5', fixed('C5'));
     my ($block) = fixed('C6');
     take('C6', $block);
+    return $liveness;
 }
 
 sub raising_handler {
-    command_start();
+    my $liveness = command_start();
     my (undef, $around_handler) = fixed('C6');
     take('C6.handler', $around_handler);
     my $query = take('C6.handler', 'rt_sigprocmask');
     warn "FAIL C position $position C6 handler: expected the handler's mask query\n"
         if $query && $query->{args} !~ /^SIG_BLOCK, \[\], /;
     take('C6.handler', $around_handler);
-    sequence('C6.restore', fixed('C8'));
-    take('C6.cleanup', 'close') while next_call() eq 'close';
+    my @pipe_ends = $liveness ? $liveness->{args} =~ /(\d+)<pipe:/g : ();
+    warn "FAIL C C5: expected both liveness pipe descriptors\n" unless @pipe_ends == 2;
+    my %opened = map { $_ => 1 } keys(%fds), @pipe_ends;
+    my $blocked = take('E1', fixed('E1'));
+    warn "FAIL C position $position E1: expected all signals blocked before cleanup\n"
+        if $blocked && $blocked->{args} !~ /^SIG_(?:BLOCK|SETMASK), ~\[(?:KILL STOP)?\], /;
+    my ($close) = fixed('E4');
+    while (next_call() eq $close) {
+        my $closed = take('E4', $close);
+        warn "FAIL C position $position E4: unexpected descriptor or failed close\n"
+            unless $closed->{args} =~ /^(\d+)/ && delete($opened{$1}) && $closed->{answer} =~ /^0\b/;
+    }
+    warn "FAIL C E4: descriptors still open: ", join(', ', sort keys %opened), "\n" if %opened;
+    my $restored = take('E5', fixed('E5'));
+    warn "FAIL C position $position E5: expected the entry mask restored after cleanup\n"
+        if $restored && $restored->{args} !~ /^SIG_SETMASK, \[USR1 USR2\], /;
     rest(); # A fork, successful or not, is outside the exceptional sequence.
 }
 
