@@ -322,6 +322,20 @@ let declaration_limit work =
     chain = ["evaluating"];
   }) (run [exact; first_oversize; exact ^ "a"])
 
+let test_file_replaced_by_link work =
+  let bytes = "(ns test)\n" in
+  let idx, project = evaluate work limits bytes in
+  let path = work / "system/kit/test.sexp" in
+  check "the index found the regular test file" (project.test_file = Some path);
+  Unix.rename path (work / "system/kit/original.sexp");
+  Unix.symlink "original.sexp" path;
+  text bytes (read path);
+  match F.evaluate idx (P.modules idx) project with
+  | Error d ->
+    check "unlocated index refusal" (d.location = None && d.chain = []);
+    text "error index system/kit/test.sexp: test file is not a regular file\n" (P.render d)
+  | Ok _ -> failwith "evaluation accepted a symbolic link substituted for the indexed test file"
+
 let () =
   temporary "test-file" (fun work ->
     fixture work;
@@ -330,5 +344,7 @@ let () =
     test "repeat evaluation and edit without changing a declaration" (fun () -> repeated work);
     test "label and test name byte boundaries" name_bounds;
     evaluation_limits work;
-    test "declaration byte limit, including LF, in test order" (fun () -> declaration_limit work));
+    test "declaration byte limit, including LF, in test order" (fun () -> declaration_limit work);
+    test "an indexed test file replaced by a symbolic link is refused"
+      (fun () -> test_file_replaced_by_link work));
   finish ()

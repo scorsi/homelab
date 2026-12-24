@@ -44,6 +44,17 @@ in (identity "not referred")
 error evaluation-analysis 2:2 unresolved symbol: identity
 chain evaluating
 
+case test-header-core-false-cannot-require-test-core
+in (ns test {:sexp-lang/core false} (:require [test.core :refer [defscenario]]))
+error evaluation-load 1:44 test states {:sexp-lang/core false} but requires test.core, which uses sexp-lang.core
+chain evaluating
+
+case test-header-core-false-can-declare-by-hand
+in (ns test {:sexp-lang/core false})
+in (def ^:scenario hand {:backend "p" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.ops" :runner "kit:r" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["example"]})
+scenario kit:hand 2:17 {:backend "p" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.ops" :runner "kit:r" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["example"]}
+declaration {:backend "p" :environments [] :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.ops" :scenario "kit:hand" :soft-deadline-ms 1 :test "example"}
+
 case test-header-core-true
 in (ns test {:sexp-lang/core true})
 in (def value (identity "pure value"))
@@ -94,6 +105,15 @@ in (ns test)
 in (def ^:scenario demo)
 error evaluation-invalid 2:17 scenario demo: expected a map of fields
 chain evaluating
+
+case only-true-marks-a-scenario
+in (ns test)
+in (def ^{:scenario false} FalseMark nil)
+in (def ^{:scenario nil} NilMark nil)
+in (def ^{:scenario 1} NumberMark nil)
+in (def ^{:scenario :true} KeywordMark nil)
+in (def ^{:scenario "true"} StringMark)
+empty
 
 case hand-mark-and-macro-mark-override
 in (ns test (:require [test.core :refer [defscenario]]))
