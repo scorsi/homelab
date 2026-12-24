@@ -27,9 +27,9 @@ whoever writes them from the specifications of the test product.
 - The `files` rule exports each file under its base name, which must differ within a target:
   the files of one directory of a fixture are one target, and a fixture tree is one target for
   each of its directories.
-- The `files` rule accepts today the one kind `c-header`. **The fixtures need a kind of their
-  own**, `:kind :data`: an artifact that is a plain file, with no ABI. Until the rule has it, a
-  fixture would have to be declared a C header.
+- **A fixture is a file of a `files` target of the kind `:data`**: an artifact that is a plain
+  file, with no ABI, which no target can link. The rule takes no glob: `:srcs` lists each file
+  by its path, and is not empty.
 - The scenarios name the runner `test-cli:runner`, the backend `process`, and their limits and
   deadlines explicitly; values that several share are definitions of the test file.
 - A command needs absolute paths where `hlab-build` asks for them. A procedure knows no path of
@@ -46,7 +46,7 @@ Milestone M0007, criterion 2. One environment, `host`, whose contents are:
 |---|---|
 | a root at `installed` | the candidate of the package `build-cli:hlab-build`, for the platform of the toolchain |
 | a directory at `built` | the target `build-cli:hlab-build`: the engine as it is built, not installed |
-| a fixture workspace at `workspace`, and a configuration of the engine at `config` | `files` targets of this project, and of `sexp-lang` and `build-engine` for the modules that a build file needs |
+| a fixture workspace at `workspace`, and a configuration of the engine at `config` | the targets of the table below |
 
 The test runs the installed engine, then the built one, each with `evaluate` on the fixture
 workspace, each writing its bundle in the environment; it reads both bundles back with
@@ -58,8 +58,28 @@ workspace, each writing its bundle in the environment; it reads both bundles bac
 - The environment hides the checkout, the toolchains and the stores: they are the host paths of
   the request and of its configuration. The installed engine starts through its launcher,
   `/bin/sh` and its own loader and libraries.
-- `sexp-lang` and `build-engine` each need a `files` target that exports their modules, public
-  for the first and for the product for the second.
+
+The fixture workspace, with the target that each of its parts comes from:
+
+| Path under `workspace` | Content | Target |
+|---|---|---|
+| `foundation/sexp-lang/modules` | a directory: the five modules of the language library | `sexp-lang:library-modules`, `:public` |
+| `foundation/sexp-lang/build.sexp` | a file: a build file that states the project and the product, and no target | a `files` target of this project |
+| `system/build-engine/modules` | a directory: `build.core`, `build.engine` and `build.files` | `build-engine:vocabulary-modules`, `:product` |
+| `system/build-engine/build.sexp` | a file: likewise, with no target | a `files` target of this project |
+| `system/sample/build.sexp` and the files that it names | files: a project whose targets are `files` targets | `files` targets of this project |
+
+- **The fixture workspace stays within what is exported**: its build files require `build.core`
+  and `build.files` and nothing else. The vocabularies of the rule backends, `build.c`,
+  `build.ocaml` and `build.rust`, are exported by no target and are not needed: a `files`
+  target has no toolchain.
+- The two build files that stand for `sexp-lang` and `build-engine` are fixtures of this
+  project: those of the real projects declare targets of rules that the fixture does not have.
+  The language library is named by a relative `language-library foundation/sexp-lang`, so that
+  the configuration holds no path of the host.
+- Should a later scenario need a rule vocabulary, the export to add is a `files` target of the
+  kind `:data` in the project of that backend, as `build-engine:vocabulary-modules` is: a lot of
+  its own on `main`.
 
 ### `ordered-steps`
 
