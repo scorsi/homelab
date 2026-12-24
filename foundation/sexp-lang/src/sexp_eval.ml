@@ -301,6 +301,9 @@ let overload t n =
   | Some _ as fixed -> fixed
   | None -> match t.variadic with Some a when n >= a.count -> t.variadic | _ -> None
 
+(* Whether an arity accepts the count [n]. *)
+let admits n = function Exactly m -> n = m | At_least m -> n >= m
+
 (* Check that [f] can be called with the [n] values of [args], and bind them. *)
 let ready e w f n args =
   match f with
@@ -320,9 +323,8 @@ let ready e w f n args =
           if a.self >= 0 then frame.(a.self) <- f;
           Enter (fn, captured, a, frame, w))
      | Native (accepts, g) ->
-       let accepted = function Exactly m -> n = m | At_least m -> n >= m in
        (match accepts with
-        | Some arities when not (List.exists accepted arities) ->
+        | Some arities when not (List.exists (admits n) arities) ->
           fail e w "arity" "wrong number of arguments (%d) passed to %s" n (called fn)
         | Some _ | None -> Invoke (fn, g, args, w))
      | _ -> fail e w "not-callable" "cannot call a %s" (type_name f))
@@ -598,11 +600,13 @@ and dress e fr env bases names shell =
 (* Analysis *)
 
 (* The slots of one function arity or top-level form. [closure] is the function the frame
-   belongs to: it records what that function captures from the frame around it. *)
+   belongs to: it records what that function captures from the frame around it. [itself]: the
+   slot of the own name of that function, and the counts that all its arities accept. *)
 type frame = {
   mutable vars : int Names.t;  (** the slot of each visible name *)
   mutable next : int;
   mutable size : int;
+  mutable itself : (int * arity list) option;
   closure : capture option;
 }
 
@@ -719,6 +723,14 @@ let local e frame name =
         | Some i -> Some (List.fold_left capture (Captured i) crossed)
         | None -> look (c :: crossed) c.outer in
   look [] frame
+
+(* The counts accepted by the function whose own name a local is; none for any other local. *)
+let rec own_arities e frame name =
+  B.tick e.budget;
+  match Names.find_opt name frame.vars, frame.itself, frame.closure with
+  | Some s, Some (own, arities), _ when s = own -> Some arities
+  | Some _, _, _ | None, _, None -> None
+  | None, _, Some c -> own_arities e c.outer name
 
 (* A public definition of a namespace. *)
 let public name space =
@@ -880,10 +892,34 @@ let expand e ctx at (g, f) args =
   code e (fun kind -> refuse ctx at "the expansion of %s contains a value that is not code: %s" g.symbol kind) result;
   { ctx with chain }, result
 
+(* Check the count of arguments of the call at [at] when its head, resolved to [node], is a symbol
+   whose function is known: a definition or a native that has its value, or the own name of a
+   function around the call. A value already there is final, so the call would enter that function. *)
+let check_count e ctx at head node args =
+  let known =
+    match head, node with
+    | V.Symbol (name, _), Const (V.Function fn) ->
+      (match V.Function.implementation fn with
+       | Closure (t, _) -> Some (name.V.name, fun n -> Option.is_some (overload t n))
+       | Native (Some arities, _) -> Some (name.V.name, fun n -> List.exists (admits n) arities)
+       | _ -> None)
+    | V.Symbol (name, _), (Local _ | Captured _) ->
+      let symbol = text name in
+      Option.map
+        (fun arities -> symbol, fun n -> List.exists (fun a -> B.tick e.budget; admits n a) arities)
+        (own_arities e ctx.frame symbol)
+    | _ -> None in
+  match known with
+  | None -> ()
+  | Some (name, accepted) ->
+    let n = length e.budget args in
+    if not (accepted n) then refuse ctx at "wrong number of arguments (%d) passed to %s" n name
+
 (* Analysis gives the resolved tree of a form and its expansion: the form in which every macro
    call is replaced by what was analyzed in its place. Of several refusals, the one reported
    is that of the first form met depth-first, from left to right: a special form checks its
-   own shape, then its parts are analyzed in order. *)
+   own shape, then its parts are analyzed in order; a call resolves its head, then checks its
+   count, then its arguments are analyzed. *)
 let rec analyze e ctx at form =
   B.tick e.budget;
   let inner = { ctx with tail = false; last = false; top = false } in
@@ -962,6 +998,7 @@ let rec analyze e ctx at form =
           analyze e ctx at result
         | None ->
           let node, head' = analyze e inner at head in
+          check_count e ctx at head node args;
           let arguments, forms = several e inner at args in
           let form = if head' == head && unchanged e args forms then form else V.List (head' :: forms, a) in
           Call { site = spot ctx at; head = node; arguments; tail = ctx.tail }, form)
@@ -1223,10 +1260,12 @@ and closure e ctx at forms =
       let fixed, last = parameters e ctx at params in
       let counts = if rest then counts else Counts.add n counts in
       check counts (variadic || rest) ((again, own, here, fixed, last, body) :: acc) more in
+  let counts =
+    in_order e.budget (fun (_, _, _, (n, rest), _) -> if rest then At_least n else Exactly n) arities in
   let arities = check Counts.empty false [] arities in
   let capture = { outer = ctx.frame; seen = Names.empty; sources = []; captured = 0 } in
   let build (again, own, here, fixed, last, body) =
-    let frame = { vars = Names.empty; next = 0; size = 0; closure = Some capture } in
+    let frame = { vars = Names.empty; next = 0; size = 0; itself = None; closure = Some capture } in
     List.iter (fun name -> B.tick e.budget; ignore (slot frame name)) fixed;
     let count = frame.next in
     Option.iter (fun name -> ignore (slot frame name)) last;
@@ -1239,6 +1278,7 @@ and closure e ctx at forms =
         let vars = frame.vars in
         let s = slot frame name in
         if Names.mem name vars then frame.vars <- vars;
+        frame.itself <- Some (s, counts);
         s in
     let ctx = { ctx with frame; tail = true; last = true; target = Slots (0, total); top = false } in
     let body, forms =
@@ -1265,7 +1305,7 @@ and closure e ctx at forms =
 and shorthand e ctx at body =
   let count, rest = positions e (0, false) body in
   let capture = { outer = ctx.frame; seen = Names.empty; sources = []; captured = 0 } in
-  let frame = { vars = Names.empty; next = 0; size = 0; closure = Some capture } in
+  let frame = { vars = Names.empty; next = 0; size = 0; itself = None; closure = Some capture } in
   for i = 1 to count do
     ignore (slot frame ("%" ^ string_of_int i))
   done;
@@ -1556,7 +1596,7 @@ let apply e f args =
 
 (* A form analyzed outside any function. *)
 let outside chain =
-  let frame = { vars = Names.empty; next = 0; size = 0; closure = None } in
+  let frame = { vars = Names.empty; next = 0; size = 0; itself = None; closure = None } in
   frame, { frame; tail = false; last = false; target = Nowhere; top = true; chain }
 
 (* A top-level form is expanded until it is not an expansion. Each expansion in progress
