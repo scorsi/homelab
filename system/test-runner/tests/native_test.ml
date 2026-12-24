@@ -1,0 +1,526 @@
+open Runner_test_support
+module B = Sexp_budget
+module E = Sexp_eval
+module V = Sexp_value
+module R = Test_report
+module F = Fake_backend
+module Backend = Test_backend
+
+let budget () = B.start ~now:Sys.time ~time_ms:60_000. ~memory_bytes:256_000_000. ~max_depth:1000
+let show v = Sexp_printer.to_string (budget ()) v
+let integer n = V.Number (Sexp_number.of_int n)
+let string s = V.String s
+let data source =
+  match Sexp_reader.all (budget ()) Sexp_reader.Data ~source:"native-test data" source with
+  | [_, value] -> value
+  | _ -> failwith "expected one data form"
+
+let operations =
+  [ "start", 3; "end", 2; "run", 3; "read-file", 3; "read-bytes", 3; "directory", 2;
+    "log", 2; "begin-step", 2; "end-step", 3; "now", 1; "sleep", 2 ]
+
+let host limits body =
+  let source = "native-test.sexp" in
+  let find = function
+    | "probe.native" -> Ok { E.source; bytes =
+        "(ns probe.native {:sexp-lang/core false} (:require [test.native :as n]))\n" ^ body;
+        exports = V.Map.empty }
+    | name -> Error ("unexpected namespace " ^ name)
+  in
+  let host =
+    { E.resolver = { find; visible = (fun ~requirer:_ ~required:_ -> Ok ()) };
+      interfaces = [Sexp_kernel.interface; Test_native.interface] }
+  in
+  E.create limits ~namespace:"probe.host" host
+
+let binding name = "(def use-" ^ name ^ " n/" ^ name ^ ")\n"
+let using = String.concat "" (List.map (fun (name, _) -> binding name) operations)
+
+type world = {
+  eval : E.t; session : Test_native.session; calls : unit -> F.call list;
+  events : unit -> R.event list; report : string; stdout : string; stderr : string;
+  environment : V.t; log : V.t; clock : V.t; contents : string; clock_ms : int ref;
+  live_clock : float option ref;
+}
+
+let with_fd path use =
+  let fd = Unix.openfile path [Unix.O_CREAT; Unix.O_EXCL; Unix.O_RDWR; Unix.O_APPEND] 0o600 in
+  Fun.protect ~finally:(fun () -> Unix.close fd) (fun () -> use fd)
+
+let world ?(script = F.script) ?(live = false) f =
+  temporary "native" (fun root ->
+    let contents = root / "contents" in
+    let directory = root / "backend" in
+    let staging = root / "staging" in
+    List.iter mkdir [contents; directory; staging];
+    let backend, calls = F.create script in
+    let opened = ok (backend.open_
+      { run = root; directory; contents = (function "box" -> Some contents | _ -> None); hidden = [] }) in
+    let limits = budget () in
+    let eval = host limits using in
+    (match E.load eval "probe.native" with
+     | E.Value _ -> ()
+     | _ -> failwith "cannot load test.native bindings");
+    let report = root / "report" and stdout = root / "stdout" and stderr = root / "stderr" in
+    with_fd report (fun report_fd ->
+      with_fd stdout (fun out ->
+        with_fd stderr (fun err ->
+          let clock_ms = ref 250 in
+          let live_clock = ref (if live then Some (now ()) else None) in
+          let clock () =
+            !clock_ms + Option.fold ~none:0 ~some:(fun started -> int_of_float ((now () -. started) *. 1000.)) !live_clock
+          in
+          let writer = R.create report_fd ~now:(fun () -> !clock_ms) in
+          let session = Test_native.session ~budget:limits ~opened ~report:writer ~now:clock
+            ~soft_deadline_ms:5000 ~staging ~streams:(fun _ -> out, err) in
+          let events () = fst (ok (R.read (read report))) |> List.map snd in
+          f { eval; session; calls; events; report; stdout; stderr; contents; clock_ms; live_clock;
+              environment = Test_native.environment session "box";
+              log = Test_native.log session; clock = Test_native.clock session }))))
+
+let native w name =
+  match E.definition w.eval ~namespace:"probe.native" ("use-" ^ name) with
+  | Some { value = Some v; _ } -> v
+  | _ -> failwith ("native not bound: " ^ name)
+
+let call w name args = E.apply w.eval (native w name) args
+let timeout = integer 1000
+let empty = data "{}"
+let start w = call w "start" [w.environment; empty; timeout]
+let command = data {|{:arguments ["/program" "" "two words" "line\nbreak" "-x"] :directory "below" :environment {"Z" "last" "a" "lower"} :input "input\n"}|}
+let simple_command = data {|{:arguments ["program"] :directory "." :environment {} :input nil}|}
+
+let error ?(details = "{}") category message f =
+  match f () with
+  | exception E.Raised e ->
+    text category (show (V.Keyword e.category));
+    text message e.message;
+    text details (show (V.Map (e.data, V.no_annotation)))
+  | result -> failwith ("expected " ^ category ^ ", got " ^ show result)
+
+let no_effect w f =
+  let events = w.events () and calls = w.calls () in
+  f ();
+  check "a refusal wrote an event" (w.events () = events);
+  check "a refusal reached the backend" (w.calls () = calls)
+
+let arguments w started =
+  [ "start", [w.environment; empty; timeout], "an environment";
+    "end", [started; timeout], "a started environment";
+    "run", [started; command; timeout], "a started environment";
+    "read-file", [started; string "f"; timeout], "a started environment";
+    "read-bytes", [started; string "f"; timeout], "a started environment";
+    "directory", [started; string "."], "a started environment";
+    "log", [w.log; string "s"], "the log";
+    "begin-step", [w.log; string "s"], "the log";
+    "end-step", [w.log; string "s"; data ":returned"], "the log";
+    "now", [w.clock], "the clock";
+    "sleep", [w.clock; integer 1], "the clock" ]
+
+let argument_checks () =
+  test "all natives: exact arity, capability kind and validation before side effects" (fun () ->
+    world (fun w ->
+      let started = start w in
+      let natives = Test_native.interface.E.natives in
+      text "test.native" Test_native.interface.namespace;
+      check "wrong interface size" (List.length natives = 11);
+      List.iter (fun (name, arity) ->
+        let definition = List.find (fun (n : E.native_definition) -> n.name = name) natives in
+        check ("wrong arity for " ^ name) (definition.arities = [E.Exactly arity])) operations;
+      List.iter (fun (name, arguments, expected_kind) ->
+        let arity = List.length arguments in
+        no_effect w (fun () ->
+          List.iter (fun count -> error ":arity"
+            (Printf.sprintf "wrong number of arguments (%d) passed to %s" count name)
+            (fun () -> call w name (List.init count (fun _ -> V.Nil))))
+            (List.filter ((<>) arity) (List.init (arity + 3) Fun.id));
+          error ":type" (name ^ ": argument 1: expected " ^ expected_kind ^ ", got nil")
+            (fun () -> call w name (V.Nil :: List.tl arguments));
+          let other, printed =
+            match name with
+            | "log" | "begin-step" | "end-step" -> w.clock, "#<capability clock>"
+            | _ -> w.log, "#<capability log>"
+          in
+          error ":type" (name ^ ": argument 1: expected " ^ expected_kind ^ ", got " ^ printed)
+            (fun () -> call w name (other :: List.tl arguments)))) (arguments w started);
+      let cases =
+        [ "start", [w.environment; V.Nil; string ""], "argument 2: expected a map, got nil";
+          "start", [w.environment; empty; string ""], "argument 3: expected an integer, got string";
+          "end", [started; Sexp_value.Number (Sexp_number.double 1.)], "argument 2: expected an integer, got double";
+          "run", [started; V.Nil; timeout], "argument 2: expected a map, got nil";
+          "run", [started; empty; data "1/2"], "argument 3: expected an integer, got ratio";
+          "directory", [started; V.Nil], "argument 2: expected a string, got nil";
+          "log", [w.log; V.Nil], "argument 2: expected a string, got nil";
+          "begin-step", [w.log; V.Nil], "argument 2: expected a string, got nil";
+          "end-step", [w.log; V.Nil; V.Nil], "argument 2: expected a string, got nil";
+          "end-step", [w.log; string ""; V.Nil], "argument 3: expected a keyword, got nil";
+          "sleep", [w.clock; V.Nil], "argument 2: expected an integer, got nil" ]
+        @ List.concat_map (fun name ->
+          [name, [started; V.Nil; timeout], "argument 2: expected a string, got nil";
+           name, [started; string "/"; V.Nil], "argument 3: expected an integer, got nil"])
+          ["read-file"; "read-bytes"]
+      in
+      List.iter (fun (name, args, suffix) ->
+        no_effect w (fun () -> error ":type" (name ^ ": " ^ suffix) (fun () -> call w name args))) cases;
+      List.iter (fun (name, args, _) ->
+        List.iter (fun (bad, expected) ->
+          let args = List.rev (integer bad :: List.tl (List.rev args)) in
+          no_effect w (fun () -> error ":test/invalid" (name ^ expected) (fun () -> call w name args)))
+          (match name with
+           | "sleep" -> [0, ": the duration is 0 ms, not from 1 to 86400000";
+                          86_400_001, ": the duration is 86400001 ms, not from 1 to 86400000"]
+           | _ -> [0, ": the timeout is 0 ms, not from 1 to 86400000";
+                   86_400_001, ": the timeout is 86400001 ms, not from 1 to 86400000"]))
+        (List.filter (fun (name, _, _) -> List.mem name
+          ["start"; "end"; "run"; "read-file"; "read-bytes"; "sleep"]) (arguments w started))));
+  test "loading with a made-up capability raises a type error" (fun () ->
+    let eval = host (budget ()) "(n/log \"#<capability log>\" \"must not be written\")\n" in
+    match E.load eval "probe.native" with
+    | E.Error e ->
+      text ":type" (show (V.Keyword e.category));
+      text "log: argument 1: expected the log, got string" e.message
+    | _ -> failwith "loading unexpectedly accepted a made-up capability")
+
+let with_directory path value =
+  V.Map (V.Map.add (budget ()) (string path) value V.Map.empty, V.no_annotation)
+
+let value_checks () =
+  test "path, directory map, command and step value refusals" (fun () ->
+    world (fun w ->
+      let e = start w in
+      let d = call w "directory" [e; string "."] in
+      let reject category name message args =
+        no_effect w (fun () -> error category (name ^ ": " ^ message) (fun () -> call w name args))
+      in
+      let invalid = reject ":test/invalid" in
+      List.iter (fun name ->
+        invalid name "\"/escape\" is not an environment path" [e; string "/escape"; timeout];
+        invalid name "\".\" is not a file" [e; string "."; timeout]) ["read-file"; "read-bytes"];
+      invalid "directory" "\"../escape\" is not an environment path" [e; string "../escape"];
+      List.iter (fun (directories, message) -> invalid "start" message [w.environment; directories; timeout])
+        [ data "{:path nil}", "directories: expected a map from paths to directories";
+          data "{\"path\" nil}", "directories: expected a map from paths to directories";
+          with_directory "." d, "\".\" is the root of the environment";
+          with_directory "a//b" d, "\"a//b\" is not an environment path";
+          V.Map (V.Map.add (budget ()) (string "a/b") d
+            (V.Map.add (budget ()) (string "a") d V.Map.empty), V.no_annotation),
+          "\"a/b\" lies inside \"a\"" ];
+      let fields arguments directory environment input =
+        data (Printf.sprintf "{:arguments %s :directory %s :environment %s :input %s}"
+          arguments directory environment input)
+      in
+      List.iter (fun (command, message) -> invalid "run" message [e; command; timeout])
+        [ empty, "command: expected exactly :arguments, :directory, :environment and :input";
+          data {|{:arguments ["p"] :directory "." :environment {} :input nil :extra nil}|},
+          "command: expected exactly :arguments, :directory, :environment and :input";
+          fields "() " {| "." |} "{}" "nil", ":arguments: expected a vector of strings";
+          fields "[1]" {| "." |} "{}" "nil", ":arguments: expected a vector of strings";
+          fields {|["p"]|} "nil" "{}" "nil", ":directory: expected a string";
+          fields {|["p"]|} {| "." |} {|{"K" 1}|} "nil", ":environment: expected a map from strings to strings";
+          fields {|["p"]|} {| "." |} {|{:K "v"}|} "nil", ":environment: expected a map from strings to strings";
+          fields {|["p"]|} {| "." |} "{}" "1", ":input: expected a string or nil";
+          fields "[]" {| "." |} "{}" "nil", ":arguments is empty";
+          fields {|["p"]|} {| "." |} {|{"=" "v" "" "v"}|} "nil", "\"\" is not the name of an environment variable";
+          fields {|["p"]|} {| "." |} {|{"A=B" "v"}|} "nil", "\"A=B\" is not the name of an environment variable";
+          fields {|["p"]|} {| "/absolute" |} "{}" "nil", "\"/absolute\" is not an environment path";
+          fields {|["p" "\u0000"]|} {| "." |} "{}" {|"a\u0000"|}, ":arguments holds a NUL character";
+          fields {|["p"]|} {| "x\u0000" |} "{}" "nil", ":directory holds a NUL character";
+          fields {|["p"]|} {| "." |} {|{"A\u0000" "v"}|} "nil", ":environment holds a NUL character";
+          fields {|["p"]|} {| "." |} {|{"A" "\u0000"}|} "nil", ":environment holds a NUL character";
+          fields {|["p"]|} {| "." |} "{}" {|"a\u0000"|}, ":input holds a NUL character";
+          fields {|["p"]|} {| "." |} "{}" ("\"" ^ String.make 1_048_577 'x' ^ "\""),
+          ":input has 1048577 bytes, more than 1048576" ];
+      invalid "begin-step" "the name of a step has 1 to 255 bytes" [w.log; string ""];
+      invalid "end-step" "the name of a step has 1 to 255 bytes" [w.log; string (String.make 256 'n'); data ":returned"];
+      invalid "end-step" "expected :returned or :raised" [w.log; string "s"; data ":other"];
+      reject ":test/step" "end-step" "no step is in progress" [w.log; string "s"; data ":returned"];
+      text "nil" (show (call w "begin-step" [w.log; string "outer"]));
+      text "nil" (show (call w "begin-step" [w.log; string "inner"]));
+      reject ":test/step" "end-step" "\"outer\" is not the step in progress, which is \"inner\""
+        [w.log; string "outer"; data ":returned"];
+      text "nil" (show (call w "end-step" [w.log; string "inner"; data ":raised"]));
+      text "nil" (show (call w "end-step" [w.log; string "outer"; data ":returned"]));
+      check "nested step report"
+        (w.events () = [R.Operation (1, Start {environment="box"}); Done (1, Started {start=1});
+                         Step_begin "outer"; Step_begin "inner";
+                         Step_end ("inner", Raised); Step_end ("outer", Returned)])))
+
+let write_stream fd bytes =
+  let rec append offset =
+    if offset < String.length bytes then
+      let n = Unix.write_substring fd bytes offset (String.length bytes - offset) in
+      if n = 0 then failwith "zero-byte stream write" else append (offset + n)
+  in
+  append 0
+
+let results () =
+  test "operations, arguments, numbered events, stream ranges and byte-for-byte report" (fun () ->
+    let run = function
+      | F.Run { command = { input = "input\n"; _ }; stdout; stderr; _ } ->
+        write_stream stdout "one\n"; write_stream stderr "err"; Ok (Backend.Exited 7)
+      | F.Run { stdout; stderr; _ } ->
+        write_stream stdout "\255"; write_stream stderr (String.make 1_048_577 'x');
+        Ok (Backend.Signaled 9)
+      | _ -> assert false
+    in
+    world ~script:{F.script with run} (fun w ->
+      write (w.contents / "f") "hé";
+      let e = start w in
+      text "#<capability environment box>" (show w.environment);
+      text "#<capability started box#1>" (show e);
+      text "#<capability directory box#1:.>" (show (call w "directory" [e; string "."]));
+      text "#<capability log>" (show w.log);
+      text "#<capability clock>" (show w.clock);
+      text "250" (show (call w "now" [w.clock]));
+      text {|{:exit 7 :signal nil :stderr "err" :stderr-bytes 3 :stdout "one\n" :stdout-bytes 4}|}
+        (show (call w "run" [e; command; timeout]));
+      text {|{:exit nil :signal 9 :stderr nil :stderr-bytes 1048577 :stdout nil :stdout-bytes 1}|}
+        (show (call w "run" [e; simple_command; timeout]));
+      text "\"hé\"" (show (call w "read-file" [e; string "f"; timeout]));
+      text "\"68c3a9\"" (show (call w "read-bytes" [e; string "f"; timeout]));
+      text "nil" (show (call w "log" [w.log; string "one\nline"]));
+      let before = now () in
+      w.live_clock := Some before;
+      text "nil" (show (call w "sleep" [w.clock; integer 20]));
+      check "sleep returned before 20 ms" (now () >= before +. 0.020);
+      w.live_clock := None;
+      text "nil" (show (call w "end" [e; timeout]));
+      text "one\n\255" (read w.stdout);
+      text ("err" ^ String.make 1_048_577 'x') (read w.stderr);
+      text {|test-report 1
+250 operation 1 start "box"
+250 done 1 started 1
+250 operation 2 run "box" 1 "[\"/program\" \"\" \"two words\" \"line\\nbreak\" \"-x\"]"
+250 done 2 exited 7 0 4 0 3
+250 operation 3 run "box" 1 "[\"program\"]"
+250 done 3 signaled 9 4 1 3 1048577
+250 operation 4 read-file "box" 1 "f"
+250 done 4 ok 3
+250 operation 5 read-bytes "box" 1 "f"
+250 done 5 ok 3
+250 log "one\nline"
+250 operation 6 sleep 20
+250 done 6 ok
+250 operation 7 end "box" 1
+250 done 7 ok
+|} (read w.report);
+      match w.calls () with
+      | [ Open _; Start {name="box"; directories=[]; root; _};
+          Run {command; root=first; _}; Run {command=second; root=other; _};
+          Read {path="f"; max=1_048_576; root=third; _};
+          Read {path="f"; max=1_048_576; root=fourth; _}; Stop {root=last; _} ] ->
+        check "commands or file operations reached another start"
+          (List.for_all ((=) root) [first; other; third; fourth; last]);
+        check "converted command"
+          (command = {Backend.arguments=["/program"; ""; "two words"; "line\nbreak"; "-x"];
+                      directory="below"; environment=["Z","last"; "a","lower"]; input="input\n"});
+        check "nil input and explicit empty environment"
+          (second = {Backend.arguments=["program"]; directory="."; environment=[]; input=""});
+        check "stop removed the environment" (stat root = None)
+      | _ -> failwith "wrong backend calls"));
+  test "exact read and log size bounds and non-text file handling" (fun () ->
+    world (fun w ->
+      write (w.contents / "binary") "\000\255";
+      write (w.contents / "large") (String.make 1_048_577 'a');
+      write (w.contents / "bound") (String.make 1_048_576 'b');
+      Unix.symlink "bound" (w.contents / "link");
+      mkdir (w.contents / "dir");
+      Unix.symlink "dir" (w.contents / "linkdir");
+      let e = start w in
+      let read name path () = call w name [e; string path; timeout] in
+      text "\"00ff\"" (show (read "read-bytes" "binary" ()));
+      text (String.make 1_048_576 'b')
+        (match read "read-file" "bound" () with V.String s -> s | _ -> failwith "expected a string");
+      (match read "read-bytes" "bound" () with
+       | V.String s ->
+         check "read-bytes returned the wrong length at the raw-byte bound" (String.length s = 2_097_152);
+         for i = 0 to 1_048_575 do
+           check "incorrect hex at the raw-byte bound" (s.[2*i] = '6' && s.[2*i+1] = '2')
+         done
+       | _ -> failwith "expected a hexadecimal string");
+      error ":test/not-text" "read-file: \"binary\" is not valid UTF-8" (read "read-file" "binary");
+      List.iter (fun name ->
+        error ":test/no-file" (name ^ ": \"absent\" does not exist") (read name "absent");
+        List.iter (fun path -> error ":test/not-a-file" (name ^ ": \"" ^ path ^ "\" is not a regular file")
+          (read name path)) ["dir"; "link"; "linkdir/file"];
+        error ~details:"{:bytes 1048577}" ":test/too-large"
+          (name ^ ": \"large\" has 1048577 bytes, more than 1048576") (read name "large"))
+        ["read-file"; "read-bytes"];
+      ignore (call w "log" [w.log; string (String.make 4096 'x')]);
+      ignore (call w "log" [w.log; string (String.make 4092 'x' ^ "éabc")]);
+      check "log cut in a UTF-8 character"
+        (List.take 2 (List.rev (w.events ())) =
+          [R.Log (String.make 4092 'x' ^ "…"); R.Log (String.make 4096 'x')])));
+  test "run accepts exactly 1048576 input and stream bytes" (fun () ->
+    let bytes = String.make 1_048_576 'b' in
+    let run = function
+      | F.Run {command; stdout; stderr; _} ->
+        text bytes command.input;
+        write_stream stdout bytes;
+        write_stream stderr "";
+        Ok (Backend.Exited 255)
+      | _ -> assert false
+    in
+    world ~script:{F.script with run} (fun w ->
+      let cmd = data ("{:arguments [\"relative\"] :directory \".\" :environment {} :input \"" ^ bytes ^ "\"}") in
+      let e = start w in
+      text ("{:exit 255 :signal nil :stderr \"\" :stderr-bytes 0 :stdout \"" ^ bytes ^ "\" :stdout-bytes 1048576}")
+        (show (call w "run" [e; cmd; timeout]));
+      text bytes (read w.stdout)))
+
+let failures_and_time () =
+  test "directory exports pass a copied snapshot to the destination start" (fun () ->
+    world ~live:true (fun w ->
+      mkdir (w.contents / "folder");
+      write (w.contents / "folder/tool") "executable";
+      Unix.chmod (w.contents / "folder/tool") 0o700;
+      Unix.symlink "tool" (w.contents / "folder/link");
+      let first = start w in
+      let directory = call w "directory" [first; string "folder"] in
+      text "#<capability directory box#1:folder>" (show directory);
+      let destination = Test_native.environment w.session "other" in
+      let second = call w "start" [destination; with_directory "at/place" directory; timeout] in
+      text "#<capability started other#2>" (show second);
+      match w.calls () with
+      | [ Open _; Start {root; _}; Export {root=from; path="folder"; into; until=export_until};
+          Start {name="other"; root=to_; directories=["at/place", staged]; until=start_until} ] ->
+        check "start used the wrong export" (root = from && into = staged);
+        check "start and export did not share the operation timeout" (export_until = start_until);
+        let placed = to_ / "at/place" in
+        text "executable" (read (placed / "tool"));
+        check "execute bit missing" ((Unix.stat (placed / "tool")).Unix.st_perm land 0o100 <> 0);
+        text "tool" (Unix.readlink (placed / "link"));
+        write (root / "folder/tool") "later";
+        text "executable" (read (placed / "tool"))
+      | _ -> failwith "wrong export or start calls"));
+  test "backend refusals, expiration and revocation" (fun () ->
+    let run = function
+      | F.Run {command = {arguments=["program"]; _}; _} ->
+        Error (Backend.Refused (Not_started "scripted refusal"))
+      | F.Run {until; _} -> wait_until until; Error Backend.Expired
+      | _ -> assert false
+    in
+    let stop call _ = match call with
+      | F.Stop {until; _} -> wait_until until; Error Backend.Expired
+      | _ -> assert false
+    in
+    world ~live:true ~script:{F.script with run; stop} (fun w ->
+      write (w.contents / "occupied") "fixture";
+      let e = start w in
+      let directory path = call w "directory" [e; string path] in
+      let pass target source () =
+        call w "start" [w.environment; with_directory target (directory source); timeout]
+      in
+      error ":test/exists" "start: \"occupied\" is in the contents of the environment" (pass "occupied" ".");
+      error ":test/no-directory" "start: missing of box#1 is not a directory" (pass "new" "missing");
+      let root = match w.calls () with
+        | Open _ :: Start {root; _} :: _ -> root
+        | _ -> failwith "no started environment"
+      in
+      mkdir (root / "fifo");
+      Unix.mkfifo (root / "fifo/pipe") 0o600;
+      error ":test/not-copied" "start: fifo of box#1 holds \"pipe\", which is neither a file, a directory nor a symbolic link"
+        (pass "new" "fifo");
+      error ~details:{|{:program "program"}|} ":test/not-started" "run: \"program\": scripted refusal"
+        (fun () -> call w "run" [e; simple_command; timeout]);
+      error ~details:{|{:operation "run" :timeout-ms 1000}|} ":test/timeout" "run: not done after 1000 ms"
+        (fun () -> call w "run" [e; command; timeout]);
+      let d = directory "." in
+      error ~details:{|{:operation "end" :timeout-ms 1000}|} ":test/timeout" "end: not done after 1000 ms"
+        (fun () -> call w "end" [e; timeout]);
+      no_effect w (fun () ->
+        error ":capability" "capability started box#1 is revoked" (fun () -> call w "directory" [e; string "."]);
+        error ":capability" "capability directory box#1:. is revoked"
+          (fun () -> call w "start" [w.environment; with_directory "copy" d; timeout]))));
+  test "expired start and reads write consecutive operation/done pairs" (fun () ->
+    let expires = ref true in
+    let start call proceed = match call with
+      | F.Start {until; _} when !expires -> wait_until until; Error Backend.Expired
+      | _ -> proceed ()
+    in
+    let read call _ = match call with
+      | F.Read {until; _} -> wait_until until; Error Backend.Expired
+      | _ -> assert false
+    in
+    world ~live:true ~script:{F.script with start; read} (fun w ->
+      let time = integer 50 in
+      error ~details:{|{:operation "start" :timeout-ms 50}|} ":test/timeout" "start: not done after 50 ms"
+        (fun () -> call w "start" [w.environment; empty; time]);
+      expires := false;
+      let e = call w "start" [w.environment; empty; timeout] in
+      List.iter (fun (name, message, details) -> error ~details ":test/timeout" message
+        (fun () -> call w name [e; string "f"; time]))
+        ["read-file", "read-file: not done after 50 ms", {|{:operation "read-file" :timeout-ms 50}|};
+         "read-bytes", "read-bytes: not done after 50 ms", {|{:operation "read-bytes" :timeout-ms 50}|}];
+      match w.events () with
+      | [
+          R.Operation (1, Start {environment="box"});
+          Done (1, Error {category=":test/timeout"; message="start: not done after 50 ms"});
+          Operation (2, Start {environment="box"}); Done (2, Started {start});
+          Operation (3, Read_file {environment="box"; start=file_start; path="f"});
+          Done (3, Error {category=":test/timeout"; message="read-file: not done after 50 ms"});
+          Operation (4, Read_bytes {environment="box"; start=bytes_start; path="f"});
+          Done (4, Error {category=":test/timeout"; message="read-bytes: not done after 50 ms"})] ->
+        (* The reference does not say whether an expired start consumes a start
+           number. It does require each event to identify the same environment. *)
+        check "reads name a different start" ((start = 1 || start = 2) && start = file_start && start = bytes_start)
+      | _ -> failwith ("wrong expiration report:\n" ^ Runner_test_support.read w.report)));
+  test "session end revokes every capability kind" (fun () ->
+    world (fun w ->
+      let fresh = start w in
+      let dir = call w "directory" [fresh; string "."] in
+      Test_native.revoke_all w.session;
+      List.iter (fun (name, args, _) ->
+        let capability = match name with
+          | "start" -> "environment box"
+          | "log" | "begin-step" | "end-step" -> "log"
+          | "sleep" | "now" -> "clock"
+          | _ -> "started box#1"
+        in
+        no_effect w (fun () -> error ":capability" ("capability " ^ capability ^ " is revoked")
+          (fun () -> call w name args))) (arguments w fresh);
+      (* Use a live destination capability so its earlier validation cannot hide the
+         revoked directory. *)
+      let destination = Test_native.environment w.session "other" in
+      no_effect w (fun () -> error ":capability" "capability directory box#1:. is revoked"
+        (fun () -> call w "start" [destination; with_directory "copy" dir; timeout]))));
+  test "backend until: requested duration or remaining time, never past soft deadline" (fun () ->
+    world ~live:true (fun w ->
+      write (w.contents / "f") "text";
+      let before = now () in
+      let e = start w in
+      let after = now () in
+      (match w.calls () with
+       | [Open _; Start {until; _}] ->
+         check "start did not receive its requested 1000 ms"
+           (until >= before +. 0.999 && until <= after +. 1.001)
+       | _ -> failwith "expected exactly one backend start");
+      let before = now () in
+      ignore (call w "read-file" [e; string "f"; integer 86_400_000]);
+      let spent = now () -. before in
+      let soft = Option.get !(w.live_clock) +. 4.750 in
+      (match List.rev (w.calls ()) with
+       | Read {until; _} :: _ ->
+         (* Account for integer clock rounding and any scheduling between
+            sampling the absolute and elapsed clocks within this call. *)
+         check "read did not receive the remaining time before the deadline"
+           (abs_float (until -. soft) <= spent +. 0.001)
+       | _ -> failwith "missing backend read");
+      Test_native.soft_deadline w.session ~grace_ms:1000;
+      Test_native.soft_deadline w.session ~grace_ms:1000;
+      check "session did not record soft deadline" (Test_native.soft_deadline_came w.session);
+      check "soft deadline duplicated or absent"
+        (List.filter ((=) R.Soft_deadline) (w.events ()) = [R.Soft_deadline])));
+  test "loss is uncatchable and reported after done lost" (fun () ->
+    let run _ = Error (Backend.Lost "scripted loss") in
+    world ~script:{F.script with run} (fun w ->
+      let e = start w in
+      (match call w "run" [e; simple_command; timeout] with
+       | exception Test_native.Lost {environment="box"; start=1; diagnostic="scripted loss"} -> ()
+       | _ -> failwith "expected native loss");
+      check "loss report"
+        (w.events () = [R.Operation (1, Start {environment="box"}); Done (1, Started {start=1});
+          Operation (2, Run {environment="box"; start=1; arguments={|["program"]|}});
+          Done (2, Lost); Lost_event {environment="box"; start=1; diagnostic="scripted loss"}])))
+
+let () = argument_checks (); value_checks (); results (); failures_and_time (); finish ()
