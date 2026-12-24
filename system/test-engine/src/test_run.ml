@@ -373,7 +373,8 @@ let observe plan =
         wait_child Supervisor pid in
       try
         let said =
-          read_to_end (fun buffer -> read_some Supervisor read_end buffer 0) in
+          read_to_end (fun buffer ->
+              before_deadline read_end; read_some Supervisor read_end buffer 0) in
         if said = "" then
           match status () with
           | Unix.WEXITED status -> Exited status
