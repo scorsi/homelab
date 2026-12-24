@@ -95,7 +95,8 @@ sub absolute_path {
 sub stdout_write { return $_[0] eq 'write' && $_[1] =~ /^1(?:<.*?>)?, "/ }
 
 my (%trace, %by_role);
-my $marker = $phase =~ /^(?:wide|reopen|forged(?:-closed|-version)?)$/ ? 'remove' : $phase eq 'links' ? 'run'
+my $marker = $phase =~ /^(?:wide|reopen|forged(?:-closed|-version)?)$/ ? 'remove'
+    : $phase =~ /^(?:links|raising-handler)$/ ? 'run'
     : $phase eq 'links-acquire' ? 'acquire' : $phase;
 my $escaped_marker = quotemeta("phase\\t$marker\\n");
 my ($trace_dir, $trace_base) = $prefix =~ m{\A(.*)/([^/]+)\z}
@@ -198,7 +199,13 @@ my ($role, $position, @events, %rank, %fds);
 sub phase_stream {
     ($role) = @_;
     $position = 0;
-    @events = grep { !$runtime{$_->{call}} } @{$stream{$role} // []};
+    @events = grep {
+        !$runtime{$_->{call}} &&
+        # With blocked, noted signals the runtime polls their mask at safe
+        # points. Read-only polling is separate from changing the mask.
+        !($phase eq 'raising-handler' && $_->{call} eq 'rt_sigprocmask' &&
+            $_->{args} =~ /^SIG_BLOCK, NULL,/)
+    } @{$stream{$role} // []};
     %rank = ();
     %fds = ();
 }
@@ -308,7 +315,7 @@ sub input_directory {
     take('C1', $stat, "$dir/$entry");
     input_directory("$dir/$entry", @nested) if @nested;
 }
-sub normal_run {
+sub command_start {
     phase_stream('C');
     input_directory("$run/in", 'bin', 'probe');
     my @opens = fixed('C2, C3');
@@ -318,7 +325,27 @@ sub normal_run {
             if $opened && $opened->{args} !~ /O_CREAT.*O_EXCL.*,\s*0?600\s*\z/;
     }
     take('C3', shift(@opens), '/dev/null');
-    sequence($_, fixed($_)) for map { "C$_" } 4..10;
+    sequence($_, fixed($_)) for qw(C4 C5);
+    my ($block) = fixed('C6');
+    take('C6', $block);
+}
+
+sub raising_handler {
+    command_start();
+    my (undef, $around_handler) = fixed('C6');
+    take('C6.handler', $around_handler);
+    my $query = take('C6.handler', 'rt_sigprocmask');
+    warn "FAIL C position $position C6 handler: expected the handler's mask query\n"
+        if $query && $query->{args} !~ /^SIG_BLOCK, \[\], /;
+    take('C6.handler', $around_handler);
+    sequence('C6.restore', fixed('C8'));
+    take('C6.cleanup', 'close') while next_call() eq 'close';
+    rest(); # A fork, successful or not, is outside the exceptional sequence.
+}
+
+sub normal_run {
+    command_start();
+    sequence($_, fixed($_)) for map { "C$_" } 7..10;
     repeated('C11', (fixed('C11'))[0], qr/^0(?:\s|\z)/);
     wait_calls('C12.', 0);
     repeated('C13', (fixed('C13'))[0], qr/^0(?:\s|\z)/, "$run/outcome");
@@ -483,6 +510,8 @@ sub removal_directory {
 
 if ($phase eq 'run') {
     normal_run();
+} elsif ($phase eq 'raising-handler') {
+    raising_handler();
 } else {
     phase_stream('C');
     if ($phase eq 'wait') { wait_calls('', 1) }

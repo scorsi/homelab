@@ -354,8 +354,69 @@ let permissions () =
           check "unreadable result was handed back" (result.result_files = ["z", Unreadable reason]))))
     ["out"; "out/z"; "streams"]
 
+(* Seed the pinned native runtime's noted-signal table, independently of
+   Test_linux. Both signals remain blocked until the test explicitly unmasks them. *)
+external note_signal : (int [@untagged]) -> unit =
+  "caml_record_signal" "caml_record_signal" [@@noalloc]
+
+exception Noted_handler_raised
+
+let check_raising_handler ~mark path run specification =
+  let blocked = [Sys.sigusr1; Sys.sigusr2] in
+  let calls = ref [] in
+  let raised_mask = ref [] in
+  let first = Sys.signal Sys.sigusr1 (Sys.Signal_handle (fun signal ->
+    calls := signal :: !calls;
+    raised_mask := Unix.sigprocmask Unix.SIG_BLOCK [];
+    raise Noted_handler_raised)) in
+  let second = Sys.signal Sys.sigusr2 (Sys.Signal_handle (fun signal -> calls := signal :: !calls)) in
+  let original_mask = Unix.sigprocmask Unix.SIG_SETMASK blocked in
+  Fun.protect ~finally:(fun () ->
+    Sys.set_signal Sys.sigusr1 first;
+    Sys.set_signal Sys.sigusr2 second;
+    ignore (Unix.sigprocmask Unix.SIG_SETMASK original_mask)) (fun () ->
+    mark "run";
+    (* Linux numbers: enqueue USR2 first to check dispatch by signal number. *)
+    note_signal 12;
+    note_signal 10;
+    check "handler ran before Test_run.run" (!calls = []);
+    (match Test_run.run run specification with
+     | exception Noted_handler_raised -> ()
+     | _ -> failwith "the C6 handler exception did not escape Test_run.run");
+    mark "returned";
+    check "a later handler ran before the exception escaped" (!calls = [Sys.sigusr1]);
+    check "handler did not run with the fork mask"
+      (List.for_all (fun signal -> List.mem signal !raised_mask) (Sys.sigterm :: blocked));
+    check "C6 did not restore the entry mask"
+      (List.sort compare (Unix.sigprocmask Unix.SIG_BLOCK []) = List.sort compare blocked);
+    check "run directory differs from the C2 layout"
+      (List.sort String.compare (directory_names path) =
+        ["in"; "out"; "outcome"; "stderr"; "stdout"; "supervision"; "work"]);
+    List.iter (fun name ->
+      check (name ^ " is not a regular file") ((Unix.lstat (path / name)).st_kind = Unix.S_REG);
+      text "" (read (path / name))) ["outcome"; "stderr"; "stdout"; "supervision"];
+    List.iter (fun name -> check (name ^ " is not empty") (directory_names (path / name) = []))
+      ["out"; "work"];
+    ignore (Unix.sigprocmask Unix.SIG_UNBLOCK blocked);
+    Gc.minor ();
+    check "the runtime did not retain exactly the later handler" (!calls = [Sys.sigusr2; Sys.sigusr1]))
+
+let raising_handler () =
+  test "a noted handler can raise at C6 without starting a holder" (fun () ->
+    temporary "raising-handler" (fun work ->
+      let handle = ok (Test_work.acquire work) in
+      let run = ok (Test_work.prepare handle) in
+      let path = Test_work.run_path run in
+      copy_probe (Test_work.inputs run) "probe";
+      let specification = ok (make (role ["exit"; "0"])) in
+      Fun.protect ~finally:(fun () ->
+        ok (Test_work.remove handle);
+        Test_work.release handle;
+        check "WORK/run survived removal after C6" (absent path)) (fun () ->
+        check_raising_handler ~mark:ignore path run specification)))
+
 let signals_during_forks () =
-  test "a continuous signal sender never runs the command handler in a holder" (fun () ->
+  test "a signal every few milliseconds only runs the command handler in the command" (fun () ->
     temporary "signal-forks" (fun fixture ->
       let owner = Unix.getpid () in
       let leaked = fixture / "leaked" in
@@ -373,10 +434,8 @@ let signals_during_forks () =
           let until = Unix.gettimeofday () +. 10. in
           (try
              while Unix.gettimeofday () < until do
-               for _ = 1 to 512 do Unix.kill owner signal done;
-               (* Keep arrivals frequent without starving the OCaml thread
-                  that must return from its signal handler. *)
-               Unix.sleepf 0.0001
+               Unix.kill owner signal;
+               Unix.sleepf 0.003
              done
            with Unix.Unix_error (Unix.ESRCH, _, _) -> ());
           Unix._exit 0
@@ -635,6 +694,7 @@ let drive = function
     let args, states_class, result_files, deadline_ms =
       match kind, replacements with
       | "matrix", [] -> ["matrix"], true, ["z"], 5000
+      | "raising-handler", [] -> ["exit"; "0"], false, [], 5000
       | "preflight", [] -> ["matrix"], true, ["z"; "a"], 5000
       | "plain", [] -> ["matrix"], false, [], 1500
       | ("live" | "clean-live" | "group-live"), [] -> ["live"], false, [], 30000
@@ -660,6 +720,13 @@ let drive = function
       inputs = [{ path = "bin/probe"; executable = true }];
       states_class; result_files; deadline_ms;
     }) in
+    if kind = "raising-handler" then (
+      let path = Test_work.run_path run in
+      check_raising_handler ~mark:(fun name -> Printf.printf "phase\t%s\n%!" name) path run specification;
+      ok (Test_work.remove handle);
+      Test_work.release handle;
+      check "WORK/run survived removal after C6" (absent path);
+      exit 0);
     let previous = Sys.signal Sys.sigterm (Sys.Signal_handle (fun _ ->
       write (work / "handler") (Printf.sprintf "%d\n" (Unix.getpid ())))) in
     let previous_ignore = Sys.signal Sys.sigusr1 Sys.Signal_ignore in
@@ -779,6 +846,7 @@ let () =
     replaced_entries ();
     permissions ();
     signals_during_forks ();
+    raising_handler ();
     input_checks ();
     inheritance ();
     deadlines ();

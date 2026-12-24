@@ -426,6 +426,20 @@ signal_before_clone() {
     reacquire
 }
 
+raising_handler_trace() {
+    new_case raising-handler
+    trace_driver run "$case_work" raising-handler || {
+        cat "$evidence/err" >&2; die 'raising-handler driver failed';
+    }
+    perl "$here/trace-sites.pl" "$reference" "$evidence/trace" "$case_work" raising-handler \
+        > "$evidence/sites" 2> "$evidence/audit" || die 'inspect raising-handler trace'
+    cat "$evidence/audit" >&2
+    [ ! -s "$evidence/audit" ] || die 'unexpected calls around the raising handler'
+    missing "$case_work/run"
+    no_mounts
+    reacquire
+}
+
 forged_wait() {
     new_case "trace-forged-wait-$1"
     if [ "$1" = timeout ]; then
@@ -599,6 +613,7 @@ matrix() {
         test_case "untraced S4 failure keeps its own diagnostic ($attempt)" start_read_without_trace "$attempt"
     done
     test_case 'a signal delivered before clone is handled only by the command' signal_before_clone
+    test_case 'a noted handler raises at C6 before any fork' raising_handler_trace
     test_case 'a forged live identity delays removal for at most 10 seconds' forged_wait timeout
     test_case 'an EIO during bounded removal leaves the live process and directory intact' forged_wait fault
     test_case 'a mode-000 record naming a live process starts no wait' ignore_live_record closed
