@@ -22,6 +22,7 @@
 /* Unix.waitpid uses the runtime's portable Sys signal numbers. */
 #define CAML_INTERNALS
 #include <caml/alloc.h>
+#include <caml/fail.h>
 #include <caml/memory.h>
 #include <caml/mlvalues.h>
 #include <caml/signals.h>
@@ -69,6 +70,23 @@ CAMLprim value hte_block_signals(value unit) {
     uint64_t old = 0;
     change_mask(&all, &old);
     return caml_alloc_initialized_string(sizeof old, (const char *)&old);
+}
+
+/* Runs the handlers of the signals that the runtime noted and has not handled yet. The runtime
+   does not run the handler of a blocked signal: it is done here, on the word of its own table. */
+CAMLprim value hte_run_noted_handlers(value unit) {
+    for (int signal = 1; signal < NSIG; signal++) {
+        atomic_uintnat *word = &caml_pending_signals[(signal - 1) / BITS_PER_WORD];
+        uintnat bit = (uintnat)1 << ((signal - 1) % BITS_PER_WORD);
+        if (!(atomic_fetch_and(word, ~bit) & bit)) continue;
+        caml_result result = caml_execute_signal_res(signal);
+        if (caml_result_is_exception(result)) {
+            /* The runtime comes back to those that are left. */
+            caml_set_action_pending(Caml_state);
+            (void)caml_get_value_or_raise(result);
+        }
+    }
+    return unit;
 }
 
 CAMLprim value hte_restore_signals(value mask) {

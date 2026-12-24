@@ -527,8 +527,8 @@ let supervised plan =
              | None -> raise failure)
 
 let hold plan =
-  (* A signal that the command had received when it forked may still run its handler here, which
-     may call [exit]: none of the exit functions of the command is then reached. *)
+  (* Whatever makes a process of the run call [exit], none of the exit functions of the command
+     is reached. *)
   at_exit (fun () -> Unix._exit 1);
   let outcome = try supervised plan with Broken text -> Failed text in
   write ~path:plan.outcome_path Holder plan.outcome (print_outcome outcome);
@@ -591,6 +591,8 @@ let keep session descriptor = session.opened <- descriptor :: session.opened
 let close_kept session descriptor =
   session.opened <- List.filter (fun kept -> kept <> descriptor) session.opened
 
+external run_noted_handlers : unit -> unit = "hte_run_noted_handlers"
+
 (* The steps C1 to C8: the holder, and the two ends of the liveness pipe. *)
 let start_holder session (run : t) =
   let in_run name = session.run_path / name in
@@ -626,7 +628,7 @@ let start_holder session (run : t) =
       deadline = float_of_int run.deadline_ms /. 1000.;
       data_limit = run.memory_bytes } in
   let mask = Test_linux.block_signals () in
-  match attempt Command "clone" Unix.fork with
+  match run_noted_handlers (); attempt Command "clone" Unix.fork with
   | 0 -> (try hold plan with _ -> Unix._exit 1)
   | holder -> Test_linux.restore_signals mask; holder, liveness_read, liveness
   | exception failure -> Test_linux.restore_signals mask; raise failure
@@ -783,9 +785,10 @@ let run directory (run : t) =
     { directory = Test_work.descriptor directory; run_path = Test_work.run_path directory;
       opened = []; files = []; failure = None } in
   claim directory;
+  let close_opened () = List.iter close_quietly (List.rev session.opened) in
   let result ending statement ~stdout ~stderr result_files =
     let class_, reason = classify run ending statement result_files in
-    List.iter close_quietly (List.rev session.opened);
+    close_opened ();
     { class_; reason; ending; statement; stdout; stderr; result_files } in
   match start_holder session run with
   | exception Broken reason ->
@@ -794,6 +797,8 @@ let run directory (run : t) =
         if List.mem_assoc name session.files then Some (session.run_path / name) else None in
       result (Refused reason) Not_read ~stdout:(created "stdout") ~stderr:(created "stderr")
         (List.map (fun name -> name, Absent) run.result_files)
+  (* A handler of the command raised, before anything was started. *)
+  | exception failure -> close_opened (); raise failure
   | holder ->
       let status = wait_for_end session holder in
       let outcome = List.assoc "outcome" session.files in
