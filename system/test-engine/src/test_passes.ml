@@ -112,12 +112,23 @@ let rec attempt path call =
 
 let quietly call = try call () with Unix.Unix_error _ -> ()
 
-let using descriptor use =
-  Fun.protect ~finally:(fun () -> quietly (fun () -> Unix.close descriptor))
-    (fun () -> use descriptor)
-
 (* Runs [undo] when [act] raises, whatever it raises. *)
 let or_undo undo act = try act () with failure -> undo (); raise failure
+
+(* Closes a descriptor. It is never made again: the descriptor is gone even when a signal
+   interrupted the call, which is then no failure. Any other error is a failure, also for what was
+   only read or synced: the call belongs to its step. *)
+let close ~report descriptor =
+  try Unix.close descriptor with
+  | Unix.Unix_error (Unix.EINTR, _, _) -> ()
+  | Unix.Unix_error (code, _, _) -> fail report (Unix.error_message code)
+
+(* [use descriptor], which is then closed. When [use] fails, its failure is the one reported. *)
+let using ~report descriptor use =
+  let result =
+    or_undo (fun () -> quietly (fun () -> Unix.close descriptor)) (fun () -> use descriptor) in
+  close ~report descriptor;
+  result
 
 (* Files and directories. [report] is the path that a diagnostic names. *)
 
@@ -127,7 +138,7 @@ let make_directory ~report path =
       try Unix.mkdir path 0o700; true with Unix.Unix_error (Unix.EEXIST, _, _) -> false)
 
 let sync_directory ~report path =
-  using (attempt report (fun () -> Unix.openfile path [Unix.O_RDONLY; Unix.O_CLOEXEC] 0))
+  using ~report (attempt report (fun () -> Unix.openfile path [Unix.O_RDONLY; Unix.O_CLOEXEC] 0))
     (fun directory -> attempt report (fun () -> Unix.fsync directory))
 
 (* Creates a file and opens it; none when something has that name. *)
@@ -139,19 +150,14 @@ let create_file ~report path =
 
 (* Writes a new file whole, syncs it and closes it. *)
 let fill ~report file bytes =
-  or_undo (fun () -> quietly (fun () -> Unix.close file)) (fun () ->
+  using ~report file (fun file ->
       let rec write from =
         let left = String.length bytes - from in
         if left > 0 then
           write (from + attempt report (fun () ->
               Unix.single_write_substring file bytes from left)) in
       write 0;
-      attempt report (fun () -> Unix.fsync file));
-  (* Never made again: the descriptor is gone even when a signal interrupted the call, which is
-     then no failure. *)
-  try Unix.close file with
-  | Unix.Unix_error (Unix.EINTR, _, _) -> ()
-  | Unix.Unix_error (code, _, _) -> fail report (Unix.error_message code)
+      attempt report (fun () -> Unix.fsync file))
 
 (* What is found at a name of the index. [Not_directory] has the path of the first directory on
    the way, the index itself or one below it, that is something else. *)
@@ -211,10 +217,10 @@ let read_file index name ~limit =
   match attempt index open_index with
   | Error found -> found
   | Ok directory ->
-      using directory (fun directory ->
+      using ~report:index directory (fun directory ->
           match attempt path (open_file directory) with
           | Error found -> found
-          | Ok file -> using file read)
+          | Ok file -> using ~report:path file read)
 
 (* The directory *)
 
