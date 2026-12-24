@@ -492,9 +492,13 @@ let library_checks () =
         text data actual_data;
         check "succeeded should be located at its call"
           (place = Some ("modules/test/scenario-test.sexp",line,3));
-        check "succeeded call frame absent" (List.exists (function
-          | R.Frame {kind=Call; label="succeeded"; _} -> true
-          | _ -> false) frames)
+        (match frames with
+         | R.Frame {kind=Expansion; label="succeeded"; site} :: rest ->
+           check "succeeded expansion site differs from its call" (site = place);
+           check "unexpected succeeded call frame" (not (List.exists (function
+             | R.Frame {kind=Call; label="succeeded"; _} -> true
+             | _ -> false) rest))
+         | _ -> failwith ("first frame is not the succeeded expansion:\n" ^ output root "report"))
       | _ -> failwith "expected a succeeded error"))
     [ "succeeded-status", "the command exited with status 12",
       {|{:result {:exit 12 :signal nil :stderr ""}}|}, 94;

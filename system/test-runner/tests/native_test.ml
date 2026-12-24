@@ -99,10 +99,10 @@ let error ?(details = "{}") category message f =
   | result -> failwith ("expected " ^ category ^ ", got " ^ show result)
 
 let no_effect w f =
-  let events = w.events () and calls = w.calls () in
+  let events = w.events () and calls = List.length (w.calls ()) in
   f ();
   check "a refusal wrote an event" (w.events () = events);
-  check "a refusal reached the backend" (w.calls () = calls)
+  check "a refusal reached the backend" (List.length (w.calls ()) = calls)
 
 let arguments w started =
   [ "start", [w.environment; empty; timeout], "an environment";
