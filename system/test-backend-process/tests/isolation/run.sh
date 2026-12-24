@@ -370,6 +370,10 @@ check start-work-past-until baseline start-work-past-until start late R:getdents
 check read-work-past-until baseline read-work-past-until read late R:pread64:1:delay 'result Expired'
 check export-work-past-until baseline export-work-past-until export late R:getdents64:1:delay 'result Expired'
 check run-work-past-until baseline run-work-past-until run late R:pselect6:1:delay:R10.poll 'result Expired'
+# A missing executable has already been reported when the helper is
+# collected. Hold that wait across until: expiration precedes Not_started.
+check run-not-started-past-until baseline run-not-started-past-until run late-missing \
+    R:wait4:1:delay 'result Expired'
 check reap-helper-after-two-failed-waits baseline reap-helper-after-two-failed-waits run normal \
     R:wait4:1:EIO,R:wait4:2:EIO 'result Lost wait4: Input/output error'
 check reap-helper-after-one-failed-wait baseline reap-helper-after-one-failed-wait run normal \

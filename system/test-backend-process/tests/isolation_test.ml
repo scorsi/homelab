@@ -491,15 +491,18 @@ let driver operation variant root =
         Unix.mkdir (environment_root 1 / "sub") 0o755;
         let args = match variant with
           | "hold" -> ["./helper"; "probe-hold"; root / "outside" / "write"]
-          | "missing" -> ["./missing"]
+          | "missing" | "late-missing" -> ["./missing"]
           | "timeout" | "unkillable" | "unkillable-timeout" -> ["../helper"; "hold"]
           | "drain" | "late" -> ["../helper"; "binary-streams"]
           | _ -> ["../helper"; "streams"; "131072"]
         in
-        let cwd = if variant = "hold" || variant = "missing" then "." else "sub" in
+        let cwd = match variant with
+          | "hold" | "missing" | "late-missing" -> "."
+          | _ -> "sub"
+        in
         let input = if variant = "empty" then "" else "input bytes\n" in
         let timeout = match variant with
-          | "timeout" | "unkillable-timeout" | "late" -> 1.5
+          | "timeout" | "unkillable-timeout" | "late" | "late-missing" -> 1.5
           | _ -> 20.
         in
         let expected = if variant = "missing-report" then Exited 127 else Exited 0 in
