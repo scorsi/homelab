@@ -723,6 +723,38 @@ let namespaces () =
 let timeout_reason = "the soft deadline of 1500 ms was reached"
 
 let deadlines () =
+  List.iter (fun (name, role, class_, report_class, reason, outcome) ->
+    test name (fun () ->
+      temporary "open-deadline" (fun root ->
+        prepare root (declaration ~soft:1500 "witness");
+        (* There is no namespace file: neither outcome may try to load it. *)
+        run ~role root 1;
+        verdict root class_ (Some reason);
+        finished root ([start "witness"; Soft_deadline] @ outcome @ [End_of_run report_class]);
+        let report, _ = timed_report root in
+        let time, _ = List.find (fun (_, event) -> event = R.Soft_deadline) report in
+        check "open deadline reported early" (time >= 1500))))
+    [ "deadline during successful backend open is a timeout before load",
+      "deadline-open", S.Timeout, R.Timeout, timeout_reason, [];
+      "deadline during failed backend open is still a refusal",
+      "deadline-open-refused", S.Infrastructure_error, R.Infrastructure_error,
+      "before the test: backend fake: scripted open refusal",
+      [Refused "backend fake: scripted open refusal"] ];
+  test "a loss returned past the deadline writes no soft-deadline event" (fun () ->
+    temporary "loss-deadline" (fun root ->
+      prepare root (declaration ~soft:1500 "witness");
+      program_with root (direct_native ^ {|
+(def ^{:test true :arglists '([box])} witness
+  (fn* witness [box]
+    (n/run (n/start box {} 1000)
+      {:arguments ["reply"] :directory "." :environment {} :input nil} 86400000)))
+|});
+      run ~role:"lose-at-deadline" root 1;
+      verdict root S.Infrastructure_error (Some "environment box#1 was lost: scripted loss");
+      finished root ([start "witness"; Called] @ start_box 1 1 @
+        [run_box 2 1 {|["reply"]|}; done_ 2 Lost;
+         Lost_event {environment="box"; start=1; diagnostic="scripted loss"};
+         End_of_run Infrastructure_error])));
   List.iter (fun (name, body) ->
     test name (fun () ->
       scenario_fixture ~soft:1500 ~processor:6000 name (fun root ->
@@ -805,6 +837,14 @@ let memory_body =
       (recur (+ n 1) (conj held [(str n) (str n) (str n) (str n)])))|}
 
 let limits () =
+  test "evaluation creation can exhaust memory before the load" (fun () ->
+    temporary "before-load-limit" (fun root ->
+      (* A one-byte budget cannot make an evaluation. With no module file, a
+         lookup would instead give a load refusal. *)
+      prepare root (declaration ~memory:1 "witness");
+      run root 1;
+      verdict root S.Infrastructure_error (Some "the evaluation exhausted its memory limit");
+      finished root [start "witness"; Limit Memory; End_of_run Infrastructure_error]));
   List.iter (fun (name, kind, body, depth, memory, processor) ->
     test ("evaluation " ^ name ^ " limit") (fun () ->
       temporary "limit" (fun root ->
@@ -998,8 +1038,9 @@ let append descriptor bytes =
   write 0
 
 let child role =
+  let hold_alarm = role = "blocked-alarm" || role = "lose-at-deadline" in
   let check_held_alarm () =
-    if role = "blocked-alarm" then
+    if hold_alarm then
       check "runner unblocked the deliberately held SIGALRM"
         (List.mem Sys.sigalrm (Unix.sigprocmask Unix.SIG_BLOCK []))
   in
@@ -1036,7 +1077,13 @@ let child role =
           check (path ^ " is not a private directory") (info.st_kind = Unix.S_DIR && info.st_perm = 0o700))
           [context.directory; context.run / "work/staging"]);
       if role = "kill-load" then write "kill-ready" "";
-      Ok ())
+      if role = "deadline-open" || role = "deadline-open-refused" then (
+        (* Simulate an open that spans the 1.5 s runner deadline. The report
+           must still contain only start while the backend is opening. *)
+        wait_until (now () +. 1.6);
+        check "deadline was reported inside open_"
+          (events context.run = [start "witness"]));
+      if role = "deadline-open-refused" then Error "scripted open refusal" else Ok ())
   in
   let start call proceed : (unit, B.failure) result =
     match call with
@@ -1060,6 +1107,12 @@ let child role =
          {stdout_bytes="partial output"; stderr_bytes="";
           finish=(fun () -> wait_until until; Error B.Expired)}
        | "lose-run", _ -> F.reply (Error (B.Lost "scripted loss"))
+       | "lose-at-deadline", _ ->
+         (* A pending blocked alarm proves we reached the deadline without
+            letting its handler report it before the backend returns Lost. *)
+         wait_until (until +. 0.100);
+         check "soft deadline alarm is not pending" (List.mem Sys.sigalrm (Unix.sigpending ()));
+         F.reply (Error (B.Lost "scripted loss"))
        | "defect", _ -> failwith "scripted defect"
        | "expire-run", _ -> wait_until until; F.reply (Error B.Expired)
        | _, ["reply"] -> exited "ok" ""
@@ -1103,7 +1156,7 @@ let child role =
   let backend, _ = F.create {open_; start; run; read; export; stop} in
   let extra, _ = F.create ~name:"aaa" F.script in
   if role = "trace-child" then append Unix.stderr "runner trace starts here\n";
-  if role = "blocked-alarm" then ignore (Unix.sigprocmask Unix.SIG_BLOCK [Sys.sigalrm]);
+  if hold_alarm then ignore (Unix.sigprocmask Unix.SIG_BLOCK [Sys.sigalrm]);
   Test_runner.main ~backends:[backend; extra] (if role = "usage" then ["extra"] else [])
 
 (* This check takes the tracer explicitly: native build-test actions have no
