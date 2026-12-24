@@ -112,12 +112,15 @@ let give_up path message =
   prerr_endline (Printf.sprintf "error report %s: %s" path message);
   exit 2
 
-(* What is no outcome of the language ends a run too, wherever it comes from. *)
+(* Whatever ends a run, wherever it comes from. The budget may end it before the load: creating an
+   evaluation works under it. *)
 let guarded work =
   match work () with
   | value -> Ok value
   | exception (Unreportable _ as failure) -> raise failure
   | exception Refused text -> Error (Refusal text)
+  | exception B.Cancelled -> Error Cancelled
+  | exception B.Exhausted kind -> Error (Exhausted kind)
   | exception Test_native.Lost { environment; start; diagnostic } ->
       Error (Lost {environment; start; diagnostic})
   | exception defect -> Error (Broken (readable (Printexc.to_string defect)))
@@ -242,8 +245,6 @@ let run_test (declaration : D.t) deadline ~hidden ~backend ~report ~streams =
       match E.apply evaluation procedure arguments with
       | _ -> Returned
       | exception E.Raised error -> Uncaught error
-      | exception B.Cancelled -> Cancelled
-      | exception B.Exhausted kind -> Exhausted kind
 
 (* The events of an ending *)
 
