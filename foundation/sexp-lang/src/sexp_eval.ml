@@ -301,8 +301,11 @@ let overload t n =
   | Some _ as fixed -> fixed
   | None -> match t.variadic with Some a when n >= a.count -> t.variadic | _ -> None
 
-(* Whether an arity accepts the count [n]. *)
-let admits n = function Exactly m -> n = m | At_least m -> n >= m
+(* Whether one of the arities accepts the count [n]: a host may declare any number of them. *)
+let accepted e n arities =
+  List.exists
+    (fun arity -> B.tick e.budget; match arity with Exactly m -> n = m | At_least m -> n >= m)
+    arities
 
 (* Check that [f] can be called with the [n] values of [args], and bind them. *)
 let ready e w f n args =
@@ -324,7 +327,7 @@ let ready e w f n args =
           Enter (fn, captured, a, frame, w))
      | Native (accepts, g) ->
        (match accepts with
-        | Some arities when not (List.exists (admits n) arities) ->
+        | Some arities when not (accepted e n arities) ->
           fail e w "arity" "wrong number of arguments (%d) passed to %s" n (called fn)
         | Some _ | None -> Invoke (fn, g, args, w))
      | _ -> fail e w "not-callable" "cannot call a %s" (type_name f))
@@ -901,19 +904,17 @@ let check_count e ctx at head node args =
     | V.Symbol (name, _), Const (V.Function fn) ->
       (match V.Function.implementation fn with
        | Closure (t, _) -> Some (name.V.name, fun n -> Option.is_some (overload t n))
-       | Native (Some arities, _) -> Some (name.V.name, fun n -> List.exists (admits n) arities)
+       | Native (Some arities, _) -> Some (name.V.name, fun n -> accepted e n arities)
        | _ -> None)
     | V.Symbol (name, _), (Local _ | Captured _) ->
       let symbol = text name in
-      Option.map
-        (fun arities -> symbol, fun n -> List.exists (fun a -> B.tick e.budget; admits n a) arities)
-        (own_arities e ctx.frame symbol)
+      Option.map (fun arities -> symbol, fun n -> accepted e n arities) (own_arities e ctx.frame symbol)
     | _ -> None in
   match known with
   | None -> ()
-  | Some (name, accepted) ->
+  | Some (name, takes) ->
     let n = length e.budget args in
-    if not (accepted n) then refuse ctx at "wrong number of arguments (%d) passed to %s" n name
+    if not (takes n) then refuse ctx at "wrong number of arguments (%d) passed to %s" n name
 
 (* Analysis gives the resolved tree of a form and its expansion: the form in which every macro
    call is replaced by what was analyzed in its place. Of several refusals, the one reported
