@@ -177,20 +177,27 @@ let rec run_tests budget evaluation namespace = function
         true in
     if continue then run_tests budget evaluation namespace more
 
+(* Load a namespace, look for its tests and run them. The search too is under the budget: what
+   it or anything else here raises is a failure of the namespace, and the next one runs. *)
 let run_namespace host namespace =
   incr namespaces;
-  let budget = B.start ~now:Sys.time ~time_ms ~memory_bytes ~max_depth in
-  let evaluation = E.create budget ~namespace:root_namespace host in
-  match E.load evaluation namespace with
-  | E.Value _ ->
-    let found = List.filter (is_test budget) (E.definitions evaluation ~namespace) in
-    if found = [] then failure namespace "no test"
-    else begin
-      let before = !failures in
-      run_tests budget evaluation namespace found;
-      if !failures = before then Printf.printf "PASS %s (%d tests)\n%!" namespace (List.length found)
-    end
-  | outcome -> report namespace outcome
+  match
+    let budget = B.start ~now:Sys.time ~time_ms ~memory_bytes ~max_depth in
+    let evaluation = E.create budget ~namespace:root_namespace host in
+    match E.load evaluation namespace with
+    | E.Value _ ->
+      let found = List.filter (is_test budget) (E.definitions evaluation ~namespace) in
+      if found = [] then failure namespace "no test"
+      else begin
+        let before = !failures in
+        run_tests budget evaluation namespace found;
+        if !failures = before then Printf.printf "PASS %s (%d tests)\n%!" namespace (List.length found)
+      end
+    | outcome -> report namespace outcome
+  with
+  | () -> ()
+  | exception B.Exhausted kind -> report namespace (E.Limit kind)
+  | exception B.Cancelled -> report namespace E.Cancelled
   (* A defect of a native. *)
   | exception x -> failure namespace ("defect: " ^ Printexc.to_string x)
 
