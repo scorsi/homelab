@@ -151,8 +151,14 @@ directory](../../build-engine/docs/formats.md#index-directory), with another `fo
 index of one product is refused by the other.
 
 - `PASSES` is followed through its symbolic links, as every directory that a request names.
-  Under it no link is followed: an entry, and each directory that leads to it, is reached by
-  its name.
+  **Under it no link is followed, by a lookup or by a publication**: `format`, `tmp`, `entries`,
+  `entries/HH` and an entry are each reached by their names from the descriptor of `PASSES`.
+  A link at one of these names is never written through: nothing of a publication lands
+  outside the index.
+- **Every call that fails is a failure here, a `close` included**, whatever its descriptor was
+  used for: the rule of [runs](runs.md#failed-calls) for the `close` of what was only read is
+  that document's alone. `EINTR` is the one exception: the call is made again, but a `close`,
+  whose descriptor is gone.
 - **The index is one file system**: a publication renames from `tmp/` to `entries/HH/`. A mount
   inside the index is the failure of the call that meets it, `pass-index`.
 - The directories have the mode `0700` and the files `0600`.
@@ -176,7 +182,9 @@ index of one product is refused by the other.
 | another failure of a call | `pass-index`, `PATH: ` and the system's message |
 
 An empty directory is therefore no index, and neither is the index of the build engine. At O4,
-"File exists" is not a failure: what has the name is found by the call that needs it.
+"File exists" is not a failure: what has the name is found by the call that needs it. Another
+failure of O4, and one of O5, is `pass-index`, `PATH: ` and the system's message, `PATH` being
+the directory that was to be made, or `PASSES` for its sync.
 
 #### Creating
 
@@ -195,11 +203,14 @@ leaves nothing at `PASSES`, which would otherwise be refused ever after as no in
 - At N5, "Directory not empty" and "File exists" are not failures: another command made the
   index in the meantime. What N1 to N3 made is removed (`unlink`, `rmdir`, three times), and
   the index that is there is read at O3 like any other.
+- At N2 and N3, "File exists" is a failure like another: nothing else writes in the directory
+  that N1 made.
 - **A failure of N1 to N6** is `pass-index`, `PASSES: ` and the system's message: it names the
   index, not the directory beside it. What N1 to N3 made is removed first, when N5 was not
   made; a failure of that removal is not reported.
 - **A command that is killed between N1 and N5 leaves `PARENT/NAME.init.N`.** It holds at most
-  an empty `format`, `entries` and `tmp`. Nothing reads it, and nothing of the product removes
+  `format`, empty or whole, and `entries` and `tmp`, empty. Nothing reads it, and nothing of the
+  product removes
   it: a later creation takes the next free `N`. Whoever keeps `PARENT` may remove it at any
   time when no command is opening the index.
 
@@ -212,28 +223,33 @@ files are taken in bytewise order of their names.
 | # | Step | Calls |
 |---|---|---|
 | W1 | Put each file in the store, from its path (`Store.put_file`), and take its reference. | the store's |
-| W2 | Create `tmp/KEY.N`, new, with the first `N` from 0 that is free. | `openat`, until one succeeds |
-| W3 | Write the entry, sync the file, close it. | `write`; `fsync`; `close` |
-| W4 | Make `entries/HH`. | `mkdir` |
-| W5 | Rename the file to `entries/HH/KEY`: **the commit point**. | `rename` |
-| W6 | Sync `entries/HH`. | `openat`, `fsync`, `close` |
-| W7 | When W4 made the directory: sync `entries`. | `openat`, `fsync`, `close` |
+| W2 | Open `PASSES`; then `tmp` and `entries` from it, following no link. | `openat`; `openat2`, twice |
+| W3 | Create `KEY.N` in `tmp`, new, with the first `N` from 0 that is free. | `openat`, until one succeeds |
+| W4 | Write the entry, sync the file, close it. | `write`; `fsync`; `close` |
+| W5 | Make `HH` in `entries`, then open it, following no link. | `mkdirat`; `openat2` |
+| W6 | Rename the file to `KEY` in `entries/HH`: **the commit point**. | `renameat2` |
+| W7 | Sync `entries/HH`. | `fsync` |
+| W8 | When W5 made the directory: sync `entries`. | `fsync` |
+| W9 | Close the four directories. | `close`, four times |
 
 - **The calls of W1 are the store's own**, with its own guarantees
   (CONTENT-ADDRESSED-STORE-ADR-0004): they are no part of this sequence, and a matrix that
-  fails each call of a publication counts those of W2 to W7. A failure of W1 is `store` or
+  fails each call of a publication counts those of W2 to W9. A failure of W1 is `store` or
   `store-corrupt`; nothing of the index was touched.
-- At W2 and W4, "File exists" is not a failure: the next `N` is tried, and the directory is
-  there. `mkdir` is always called. `write` is called until the entry is written whole: once,
+- **Every name is reached from an open directory** (`Test_linux.open_directory_at`,
+  `create_at`, `make_directory_at`, `rename_at`): a symbolic link at `tmp`, at `entries` or at
+  `entries/HH` is the failure of the call that opens it, "Too many levels of symbolic links",
+  and one at `KEY.N` or at `KEY` is not followed.
+- At W3 and W5, "File exists" is not a failure: the next `N` is tried, and the directory is
+  there. `mkdirat` is always called. `write` is called until the entry is written whole: once,
   unless the system takes a part.
-- `EINTR` is never a failure: the call is made again, but a `close`, whose descriptor is gone.
-- **A failure of W2 to W5** leaves no new entry: the provisional file is closed and removed
-  (`unlink`, whose failure is not reported), and the error is `pass-index`. The blobs that W1
-  put stay.
-- **A failure of W6 or W7 is an error although the entry is there**: `pass-index`. The pass is
+- **A failure of W2 to W6** leaves no new entry: the provisional file is closed and removed
+  (`unlinkat`, whose failure is not reported), the directories are closed, and the error is
+  `pass-index`. The blobs that W1 put stay.
+- **A failure of W7 to W9 is an error although the entry is there**: `pass-index`. The pass is
   recorded and may not survive a loss of power; the request fails, and the next one hits.
-- An entry for the same key is replaced by W5, whole.
-- **A command that is killed between W2 and W5 leaves `tmp/KEY.N`.** Files of `tmp/` are never
+- An entry for the same key is replaced by W6, whole.
+- **A command that is killed between W3 and W6 leaves `tmp/KEY.N`.** Files of `tmp/` are never
   read as entries, and nothing of the product removes one that a killed command left: a later
   publication of that key takes the next free `N`. `tmp/` may be emptied, or removed, whenever
   no command publishes: `open_` makes it again.
@@ -242,7 +258,7 @@ files are taken in bytewise order of their names.
 command died at any instant, a [lookup](#lookup) of its key by another process gives a hit,
 with a complete entry whose blobs are in the store, or a miss: never `pass-index-corrupt`, and
 no other error than that of a call of the lookup itself. The hit is the new pass, or the one
-that was there before. This is what the tests check at each call of W2 to W7 and of the store,
+that was there before. This is what the tests check at each call of W2 to W9 and of the store,
 for a failure and for a kill.
 
 ### Lookup
@@ -251,8 +267,8 @@ for a failure and for a kill.
 
 | # | Step | Result otherwise |
 |---|---|---|
-| L1 | Open `entries/HH/KEY` from `PASSES`, to read and without blocking, following no link. | see the table below |
-| L2 | Read one byte more, at most, than the length that the names give an entry. | |
+| L1 | Open `PASSES` (`openat`), then `entries/HH/KEY` from it, to read and without blocking, following no link (`openat2`). | see the table below |
+| L2 | Look at its type (`fstat`); read one byte more, at most, than the length that the names give an entry (`read`); close the two (`close`, twice). | `pass-index`, for a call that fails, a `close` included |
 | L3 | [Decode](#pass-entry) what was read. | `pass-index-corrupt`, `ENTRY: MESSAGE` |
 | L4 | Its key is its file name. | `pass-index-corrupt`, `ENTRY: key differs from the file name` |
 | L5 | Its names are exactly those of the run. | `pass-index-corrupt`, `ENTRY: files differ from those of the run` |
@@ -266,7 +282,8 @@ What L1 finds, by the first case that applies from `PASSES` down:
 | `PASSES`, `entries`, `entries/HH` or the entry is not there | a **miss** |
 | `entries` or `entries/HH` is not a directory, a symbolic link included | `pass-index-corrupt`, `PATH: not a directory`, `PATH` being the first of the two that is not |
 | the entry is not a regular file: a directory, a link, a pipe, a socket | `pass-index-corrupt`, `ENTRY: not a regular file` |
-| anything else: `PASSES` that is not a directory, a permission, a mount | `pass-index`, `PATH: ` and the system's message |
+| `PASSES` is not a directory | `pass-index`, `PASSES: Not a directory` |
+| anything else: a permission, a mount | `pass-index`, `PATH: ` and the system's message, `PATH` being `PASSES` or the entry, whichever the call that failed was opening |
 
 - **Corruption is an error, never a miss**: what is at the place of an entry and is not one
   ends the request. Absence is a miss: nothing of the index is needed for a correct result.
@@ -274,8 +291,10 @@ What L1 finds, by the first case that applies from `PASSES` down:
   of them comes before the miss. A blob that the store finds corrupt, here or when it is
   restored, is `store-corrupt`.
 - After a miss the run is made again, and its new entry replaces this one.
-- A longer file than L2 reads is `trailing bytes`; what L2 reads is bounded by the run, not by
-  what the file holds.
+- **What L2 read is decoded as it is**, and it is bounded by the run, not by what the file
+  holds. A file that is longer than its run gives it is `trailing bytes` when its first bytes
+  are a whole entry, and otherwise the first message of the table that its first bytes get,
+  `truncated` for an entry of other names that the bound cut.
 
 ### Restoring
 
@@ -355,10 +374,12 @@ M0007 (`M0007 n`) or a line of the Verification of TEST-ADR-0001 (`ADR-1`).
   identical bytes", `M0007 4`);
 - a pass is published and found; a second publication replaces the entry (`ADR-1` "Pass it,
   then ask again: a hit");
-- **[what a publication guarantees](#publication)**, with each call of W2 to W7 and of the
+- **[what a publication guarantees](#publication)**, with each call of W2 to W9 and of the
   store failed in turn, and the command killed at each: a lookup by another process then gives
   a hit with a complete entry, the new or the previous one, or a miss, and never an error; a
-  failure of W6 or W7 is an error after which the lookup hits;
+  failure of W7 to W9 is an error after which the lookup hits; a symbolic link at `tmp`, at
+  `entries` and at `entries/HH` fails the publication, and nothing is written where it leads;
+  a failed `close` of a lookup is `pass-index`;
 - an index that is absent is created, by two commands at once too; a creation killed at each
   call leaves nothing at `PASSES`, and the next `open_` creates the index; each row of the
   table of O3; `entries` and `tmp` removed are made again;

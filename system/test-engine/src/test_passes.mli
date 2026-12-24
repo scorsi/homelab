@@ -37,9 +37,11 @@ val lookup :
     then writes the entry and renames it into place. It gives the files recorded. Which names
     a pass has is the caller's: none is required.
 
-    An error that comes after the rename, from a sync, is an error although the entry is
-    there. After any error, and after the death of the caller at any instant, a lookup of the
-    key gives a complete entry or a miss.
+    Every name is reached from the open directory of the index, following no symbolic link:
+    nothing is written where a link at [tmp], [entries] or [entries/HH] leads. An error that
+    comes after the rename, from a sync or a [close], is an error although the entry is there.
+    After any error, and after the death of the caller at any instant, a lookup of the key
+    gives a complete entry or a miss.
 
     Raises [Invalid_argument], before anything is stored, for two files of one name and for a
     name that is not UTF-8. *)
