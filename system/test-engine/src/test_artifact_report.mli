@@ -21,7 +21,9 @@ type t = { consumer : string; targets : target list }
 
 (** The report that the bytes are, or the message of the first fault in the order of the
     bytes, with the texts of the package manager's decoder of the same format
-    ([system/package-manager/src/artifact_report.mli]). *)
+    ([system/package-manager/src/artifact_report.mli]), and one of its own: [number too large],
+    for a reference whose size is above the largest of the test product, where the other
+    decoder accepts the reference. A report that [decode] gives holds no such size. *)
 val decode : string -> (t, string) result
 
 (** The target of that label. *)

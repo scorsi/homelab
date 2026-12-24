@@ -17,8 +17,9 @@ type files = (string * Cas_ref.blob) list
 
 (** The bytes of an entry, and the key and the files that bytes are, or the message of the
     first check of the reference that fails ([docs/reuse.md], "Pass entry"): a text of
-    [pass-index-corrupt] without a file name. [encode] raises [Invalid_argument] for names that
-    are not UTF-8 in strictly ascending order. *)
+    [pass-index-corrupt] without a file name. [encode] raises [Invalid_argument] for what
+    [decode] refuses of the files: names that are not UTF-8 in strictly ascending order, and a
+    reference whose size is above the largest of the product. *)
 val encode : Test_key.t -> files -> string
 val decode : string -> (Test_key.t * files, string) result
 

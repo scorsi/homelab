@@ -97,10 +97,12 @@ For the run of a test of a scenario, what TEST-ADR-0002 says the key covers is i
 | 8 | No input lies under a root. | `an input lies under a root` |
 | 9 | No byte is left. | `trailing bytes` |
 
-Checks 1 to 6 are made as the bytes are read, each field in its turn. **Checks 7 and 8 are made
-once every input is read**: an input under a root that precedes a truncation is reported as the
-truncation. `Test_key.encode` refuses, with `Invalid_argument`, the runs that `decode` would
-refuse, a name of a result file that is not UTF-8 among them.
+Checks 1 to 6 are made as the bytes are read, each field in its turn. **A reference is one
+field**, read whole, then judged by the checks in their order: its size, by check 3, before
+its kind and its algorithm, by check 6, although the kind is its first byte. **Checks 7 and 8
+are made once every input is read**: an input under a root that precedes a truncation is
+reported as the truncation. `Test_key.encode` refuses, with `Invalid_argument`, the runs that
+`decode` would refuse, a name of a result file that is not UTF-8 among them.
 
 ## The index of passes
 
@@ -132,10 +134,13 @@ file  := name:str | ref                                  sorted by name; ref kin
 | 2 | The header is that of a pass entry. | `not a pass entry`, for the four bytes or the kind; `unknown pass entry version V` |
 | 3 | The checksum is that of the bytes before it. | `checksum mismatch` |
 | 4 | No byte is left. | `trailing bytes` |
-| 5 | Each name is UTF-8, the names are sorted, and each reference is that of a blob. | `not a pass entry` |
+| 5 | Each name is UTF-8, the names are sorted, and each reference is that of a blob whose size is at most the largest. | `not a pass entry` |
 
 Check 5 comes last and has one message: whatever was altered since an entry was written fails
-check 3, and only an entry that was written wrong, with its checksum, reaches it.
+check 3, and only an entry that was written wrong, with its checksum, reaches it. **A size
+above the largest has no message of its own here**: a lookup that finds one gives
+`pass-index-corrupt`, `ENTRY: not a pass entry`. `Test_passes.encode` refuses, with
+`Invalid_argument`, what check 5 refuses, such a size included.
 
 ### Directory
 
@@ -161,7 +166,19 @@ index of one product is refused by the other.
   whose descriptor is gone.
 - **The index is one file system**: a publication renames from `tmp/` to `entries/HH/`. A mount
   inside the index is the failure of the call that meets it, `pass-index`.
-- The directories have the mode `0700` and the files `0600`.
+- **The directories have the mode `0700` and the files `0600`, exactly, whatever the file mode
+  mask of the command.** `Test_passes` sets the mask to `077` before the calls that create and
+  gives the command its mask back after them, also when one of them fails: in `open_` after O1
+  and after O4, in a publication before W3 and after W5 (`umask`, which does not fail). No
+  file and no directory of the index has another mode for an instant.
+  - The mask is the process's: the command is one thread, as [a run asks](runs.md#the-processes),
+    and nothing else of it runs between the two calls.
+  - **The command does not set its mask for good**: `hlab-build` and `hlab-package` inherit
+    it, and what they make in the store, in the index and in the scratch directory has the
+    modes that the mask of their user gives.
+  - The [run directories](runs.md#the-run-directory) keep their rule, a mask that may clear
+    bits: one lasts a run, whose failure it then is, where an index that was made with a wrong
+    mode stays wrong.
 
 ### Opening and creating
 
@@ -169,10 +186,10 @@ index of one product is refused by the other.
 
 | # | Step | Calls |
 |---|---|---|
-| O1 | Look at `PASSES`, without following a link. Something is there: O3. | `newfstatat` |
+| O1 | Look at `PASSES`, without following a link. Something is there: O3. | `newfstatat`; `umask` |
 | O2 | [Create](#creating) the index. | see below |
 | O3 | Read `format`: 26 bytes at most. | `openat`, of `PASSES`; `openat2`, `fstat`, `read`, `close`; `close` |
-| O4 | Make `entries` and `tmp` when they are not there: either may have been removed, with what it held. | `mkdir`, twice |
+| O4 | Make `entries` and `tmp` when they are not there: either may have been removed, with what it held. | `mkdir`, twice; `umask` |
 | O5 | When O4 made one: sync `PASSES`. | `openat`, `fsync`, `close` |
 
 | At O3 | Result |
@@ -224,9 +241,9 @@ files are taken in bytewise order of their names.
 |---|---|---|
 | W1 | Put each file in the store, from its path (`Store.put_file`), and take its reference. | the store's |
 | W2 | Open `PASSES`; then `tmp` and `entries` from it, following no link. | `openat`; `openat2`, twice |
-| W3 | Create `KEY.N` in `tmp`, new, with the first `N` from 0 that is free. | `openat`, until one succeeds |
+| W3 | Create `KEY.N` in `tmp`, new, with the first `N` from 0 that is free. | `umask`; `openat`, until one succeeds |
 | W4 | Write the entry, sync the file, close it. | `write`; `fsync`; `close` |
-| W5 | Make `HH` in `entries`, then open it, following no link. | `mkdirat`; `openat2` |
+| W5 | Make `HH` in `entries`, then open it, following no link. | `mkdirat`; `openat2`; `umask` |
 | W6 | Rename the file to `KEY` in `entries/HH`: **the commit point**. | `renameat2` |
 | W7 | Sync `entries/HH`. | `fsync` |
 | W8 | When W5 made the directory: sync `entries`. | `fsync` |
@@ -240,6 +257,9 @@ files are taken in bytewise order of their names.
   `create_at`, `make_directory_at`, `rename_at`): a symbolic link at `tmp`, at `entries` or at
   `entries/HH` is the failure of the call that opens it, "Too many levels of symbolic links",
   and one at `KEY.N` or at `KEY` is not followed.
+- **The second `umask` of a sequence is made in every case**: when a call of O2 to O4, or of
+  W3 to W5, fails, it is the first call after the one that failed. `umask` is no call of the
+  matrix: nothing fails it.
 - At W3 and W5, "File exists" is not a failure: the next `N` is tried, and the directory is
   there. `mkdirat` is always called. `write` is called until the entry is written whole: once,
   unless the system takes a part.
@@ -258,8 +278,10 @@ files are taken in bytewise order of their names.
 command died at any instant, a [lookup](#lookup) of its key by another process gives a hit,
 with a complete entry whose blobs are in the store, or a miss: never `pass-index-corrupt`, and
 no other error than that of a call of the lookup itself. The hit is the new pass, or the one
-that was there before. This is what the tests check at each call of W2 to W9 and of the store,
-for a failure and for a kill.
+that was there before. This is what the tests check at each call of W2 to W9, for a failure and
+for a kill. **W1 is outside that matrix**: it touches nothing of the index, so a lookup after
+it is the lookup before it, and what the store leaves behind a failed or killed `put_file` is
+shown by the store's own suite (CONTENT-ADDRESSED-STORE-ADR-0004).
 
 ### Lookup
 
@@ -280,13 +302,16 @@ What L1 finds, by the first case that applies from `PASSES` down:
 | State of the directory | Result |
 |---|---|
 | `PASSES`, `entries`, `entries/HH` or the entry is not there | a **miss** |
+| a mount at `entries`, at `entries/HH` or at the entry: "Invalid cross-device link" from the `openat2` | `pass-index`, `ENTRY: Invalid cross-device link` |
 | `entries` or `entries/HH` is not a directory, a symbolic link included | `pass-index-corrupt`, `PATH: not a directory`, `PATH` being the first of the two that is not |
 | the entry is not a regular file: a directory, a link, a pipe, a socket | `pass-index-corrupt`, `ENTRY: not a regular file` |
 | `PASSES` is not a directory | `pass-index`, `PASSES: Not a directory` |
-| anything else: a permission, a mount | `pass-index`, `PATH: ` and the system's message, `PATH` being `PASSES` or the entry, whichever the call that failed was opening |
+| anything else: a permission | `pass-index`, `PATH: ` and the system's message, `PATH` being `PASSES` or the entry, whichever the call that failed was opening |
 
 - **Corruption is an error, never a miss**: what is at the place of an entry and is not one
   ends the request. Absence is a miss: nothing of the index is needed for a correct result.
+- **A mount comes before a type**: what is mounted is not looked at, a directory at the name
+  of the entry no more than a file. A mount is the host's doing and no corruption of the index.
 - **The store is asked for every blob, also after one is absent**: an error of the store on any
   of them comes before the miss. A blob that the store finds corrupt, here or when it is
   restored, is `store-corrupt`.
@@ -358,8 +383,9 @@ a scenario run with a root; arguments and values that are empty and that hold by
 both orders, with different keys; each message of [the two](#reading-a-run)
 [tables](#pass-entry), among them a header of four wrong bytes and one of three right ones, a
 number at the largest and at one more, a count larger than the bytes that remain, an input
-under a root before a truncation, a root under a root, and each of the three faults of check 5
-of an entry; an entry with and without a statement.
+under a root before a truncation, a root under a root, a reference whose kind and whose size
+are both wrong, and each of the four faults of check 5 of an entry; an entry with and without
+a statement.
 
 ## Checks
 
@@ -375,8 +401,8 @@ M0007 (`M0007 n`) or a line of the Verification of TEST-ADR-0001 (`ADR-1`).
   identical bytes", `M0007 4`);
 - a pass is published and found; a second publication replaces the entry (`ADR-1` "Pass it,
   then ask again: a hit");
-- **[what a publication guarantees](#publication)**, with each call of W2 to W9 and of the
-  store failed in turn, and the command killed at each: a lookup by another process then gives
+- **[what a publication guarantees](#publication)**, with each call of W2 to W9 failed in
+  turn, and the command killed at each: a lookup by another process then gives
   a hit with a complete entry, the new or the previous one, or a miss, and never an error; a
   failure of W7 to W9 is an error after which the lookup hits; a symbolic link at `tmp`, at
   `entries` and at `entries/HH` fails the publication, and nothing is written where it leads;

@@ -185,6 +185,12 @@ Refusals, code `build`: those of the package manager when it [runs the
 engine](../../package-manager/docs/candidates.md#running-the-engine), with the same texts, but
 for an exit with status 1.
 
+**A reference whose size is above [the largest of the product](formats.md#conventions) is
+refused where it comes in**, so that no key is ever asked for one: in a report it is a report
+that does not decode, `artifact report for project PROJECT: number too large`, and in the
+output of `hlab-package` it is [`unexpected output`](#asking-the-package-manager).
+`Test_key.encode` raises `Invalid_argument` for one, which planning therefore never meets.
+
 **An exit with status 1 is located at a `defscenario`** (TEST-ADR-0002, "Planning"). A label
 that the project may not consume, or that does not exist, is the engine's `graph` error; a
 target that does not build is its `execution` error. The engine has written its diagnostic on
@@ -276,7 +282,7 @@ Refusals, code `package`, by the first case that applies:
 | its output cannot be read | `hlab-package candidate: ` and the system's message |
 | it is ended by a signal | `hlab-package candidate was killed by signal N` |
 | it exits with a status other than 0 | `hlab-package candidate exited with status N` |
-| its output has no `candidate` line, more than one, or no `package` line; a `package` line that is not `package LABEL REF`, a label and the reference of a node; a `candidate` line that is not `candidate REF`, the reference of a node | `hlab-package candidate: unexpected output` |
+| its output has no `candidate` line, more than one, or no `package` line; a `package` line that is not `package LABEL REF`, a label and the reference of a node; a `candidate` line that is not `candidate REF`, the reference of a node; a reference whose size is above the largest | `hlab-package candidate: unexpected output` |
 
 - The program is waited for in every case; a failure to read its output is reported before
   how it ended.

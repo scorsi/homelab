@@ -32,8 +32,9 @@ val equal : t -> t -> bool
 (** The canonical bytes of a run: the result files and the inputs are sorted here. Raises
     [Invalid_argument] for a run that the format refuses: two inputs of one path, an input, a
     file or a root, under a root, a program that is not an executable file input, a negative
-    number, two result files of one name, a name of a result file that is not UTF-8. It
-    judges neither the form of a path nor the count of the packages of a root. *)
+    number, a reference whose size is above the largest of the product, two result files of one
+    name, a name of a result file that is not UTF-8. It judges neither the form of a path nor
+    the count of the packages of a root. *)
 val encode : run -> string
 
 (** The run that canonical bytes are, or the message of the first check of the reference that
