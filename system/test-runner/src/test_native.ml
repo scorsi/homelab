@@ -17,6 +17,7 @@ type session = {
   staging : string;
   streams : string -> Unix.file_descr * Unix.file_descr;
   mutable came : bool;  (* the soft deadline *)
+  mutable lost : bool;  (* an environment was: the soft deadline comes no more *)
   mutable operations : int;
   mutable starts : int;
   mutable staged : int;
@@ -42,7 +43,7 @@ type C.resource +=
 
 let session ~budget ~opened ~report ~now ~soft_deadline_ms ~grace_ms ~staging ~streams =
   {budget; opened; report; now; soft_deadline_ms; grace_ms; staging; streams; came = false;
-   operations = 0; starts = 0; staged = 0; steps = []; made = []}
+   lost = false; operations = 0; starts = 0; staged = 0; steps = []; made = []}
 
 let capability session name resource =
   let made = C.create ~name resource in
@@ -59,7 +60,7 @@ let revoke_all session = List.iter C.revoke session.made
 (* The soft deadline *)
 
 let soft_deadline session =
-  if not session.came then begin
+  if not (session.came || session.lost) then begin
     session.came <- true;
     R.write session.report R.Soft_deadline;
     B.cancel session.budget ~grace_ms:(float_of_int session.grace_ms)
@@ -229,6 +230,7 @@ let operate session operation ms ~late work =
       B.check session.budget;
       raise B.Cancelled
   | Error (Gone {environment; start; diagnostic}) ->
+      session.lost <- true;
       finish R.Lost;
       R.write session.report (R.Lost_event {environment; start; diagnostic});
       raise (Lost {environment; start; diagnostic})
