@@ -73,9 +73,11 @@ K5/K6 require `Not_started`; `open_` returns its own error. The rows whose
 failures the document excludes are still compared. A failed report write
 that cannot report itself is checked through the helper's exit diagnostic.
 
-As in `test-engine/tests/supervision`, the H3 cross-check uses
-`strace -f -e inject=unshare:error=EIO:when=1`. For that check only, the
-holder spends its first injection count on a test-local `unshare(0)`.
+The unique `mount` and `mount_setattr` calls use
+`strace -f -e inject=CALL:error=EIO:when=N`. As in
+`test-engine/tests/supervision`, the H3 cross-check uses the same mechanism.
+For H3 only, the holder spends its first injection count on a test-local
+`unshare(0)`.
 For calls shared by several roles, the tracer uses the same ptrace
 interface as `test-engine/tests/supervision/inject-call.pl` and follows
 only its own fixture. `strace`'s `when=N` count is per tracee but its

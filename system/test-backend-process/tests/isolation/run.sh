@@ -252,12 +252,23 @@ fault() (
         expected='result Lost pselect6: Input/output error'
     fi
     status=0
-    role_trace "$operation" "$variant" "$selection" || status=1
-    if [ "$channel" != - ]; then
-        awk -F '\t' -v channel="$channel" '
-            $1 == "selected" && $6 != "kill" { found = $8 == channel }
-            END { exit !found }' "$case_dir/calls" || status=1
-    fi
+    case $variant:$selection in
+        normal:F:mount:*:EIO|normal:F:mount_setattr:*:EIO)
+            rank=${selection#F:"$call":}
+            rank=${rank%:EIO}
+            trace_run "$operation" "$variant" -e "inject=$call:error=EIO:when=$rank" || status=1
+            perl "$here/trace.pl" injected-first "$case_dir/trace" "$run" "$call" || status=1
+            audit || status=1
+            ;;
+        *)
+            role_trace "$operation" "$variant" "$selection" || status=1
+            if [ "$channel" != - ]; then
+                awk -F '\t' -v channel="$channel" '
+                    $1 == "selected" && $6 != "kill" { found = $8 == channel }
+                    END { exit !found }' "$case_dir/calls" || status=1
+            fi
+            ;;
+    esac
     result_is "$operation" "$expected" || status=1
     if [ "$variant" = drain ]; then drained_streams || status=1; fi
     clean || status=1

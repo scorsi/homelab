@@ -37,6 +37,14 @@ if ($mode eq 'injected-unshare') {
     exit 0;
 }
 
+if ($mode eq 'injected-first') {
+    my @injected = grep { $_->[2] =~ /\(INJECTED\)/ } @events;
+    die "expected a single EIO for the first process's $outside\n"
+        unless @injected == 1 && $injected[0][1] eq $outside &&
+        ($role{$injected[0][0]} // '') eq 'first' && $injected[0][2] =~ / = -1 EIO /;
+    exit 0;
+}
+
 die "unknown trace mode $mode\n" unless $mode eq 'audit';
 sub below {
     my ($path, $base) = @_;

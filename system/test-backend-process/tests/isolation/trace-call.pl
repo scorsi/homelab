@@ -189,7 +189,11 @@ while (keys %roles) {
         $signal = 0;
     } elsif ($signal == 0x85) {
         my $info = "\0" x 128;
-        ptrace(GET_SYSCALL_INFO, $pid, length($info), $info);
+        my $information = syscall(PTRACE, GET_SYSCALL_INFO, $pid, length($info), $info);
+        # Another tracee can die with its PID namespace between waitpid
+        # reporting this stop and our query. Its exit is still waitable.
+        next if $information < 0 && $! == ESRCH;
+        $information >= 0 or die "get syscall info for $pid: $!\n";
         my $kind = unpack 'C', $info;
         my $role = $roles{$pid};
         if ($kind == 1) {
