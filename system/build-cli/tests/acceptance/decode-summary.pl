@@ -178,7 +178,7 @@ if (@ARGV == 3 && $ARGV[0] eq '--inputs') {
 if (@ARGV == 2 && $ARGV[0] eq '--check-implementations') {
     my $file = $ARGV[1];
     my $targets = decode($file);
-    my %expected = (c => 'c 1', files => 'files 1', ocaml => 'ocaml 2', rust => 'rust 1');
+    my %expected = (c => 'c 1', files => 'files 2', ocaml => 'ocaml 2', rust => 'rust 1');
     my %seen;
     for my $label (sort keys %$targets) {
         my ($rule, $identity) = @{$targets->{$label}}{qw(rule identity)};

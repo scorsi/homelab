@@ -59,7 +59,7 @@ let target_entry label implementation rule : S.target =
 
 let empty : S.t = {projects = []; targets = []}
 let no_targets = {empty with projects = [project_entry "empty" "empty-product" []]}
-let files = { (target_entry "a-extra:lib" "files 1" "files") with
+let files = { (target_entry "a-extra:lib" "files 2" "files") with
   fields = ["kind", D.Scalar (D.Atom "c-header"); "srcs", D.Items [D.Str "lib.h"]];
 }
 let rust = { (target_entry "a:bin" "rust 1" "rust-binary") with
@@ -246,8 +246,8 @@ let first_refusal_cases () =
   let project_prefix = header 1 ^ u32 1 ^ str "p" ^ str "p" in
   let targets = list str ["a"; "b"] in
   let entries = project_prefix ^ targets ^ u32 2 in
-  let a = target_entry "p:a" "files 1" "files" in
-  let b = target_entry "p:b" "files 1" "files" in
+  let a = target_entry "p:a" "files 2" "files" in
+  let b = target_entry "p:b" "files 2" "files" in
   let start_b = project_prefix ^ targets ^ u32 2 ^ target a ^ str b.label ^
     str b.implementation ^ str b.rule in
   let stream bytes =

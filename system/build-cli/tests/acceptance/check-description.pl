@@ -198,7 +198,7 @@ $detail{'rust-staticlib'} = $detail{'rust-library'};
 $detail{'rust-binary'} = [@{$detail{'rust-library'}}, $output_field];
 $detail{'rust-test'} = [@{$detail{'rust-library'}}, $run_srcs];
 exact('rules with full schema oracles', \@rules, [sort keys %detail]);
-my %identities = (c => 'c 1', files => 'files 1', ocaml => 'ocaml 2', rust => 'rust 1');
+my %identities = (c => 'c 1', files => 'files 2', ocaml => 'ocaml 2', rust => 'rust 1');
 for my $name (@rules) {
     my ($backend) = split /-/, $name;
     my @ordered = sort { $a->{':name'} cmp $b->{':name'} } @{$detail{$name}};

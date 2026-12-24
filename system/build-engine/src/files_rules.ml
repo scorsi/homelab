@@ -1,7 +1,7 @@
 open Declaration
 
 let srcs = field "srcs" (Texts (Relative, Set))
-let kind = field "kind" (Symbol (Enum ["c-header"]))
+let kind = field "kind" (Symbol (Enum ["c-header"; "data"]))
 let role = field "role" (Text Leaf)
 let schemas = [schema ~rule:"files" [Field srcs; Field kind; Field role]]
 let get target field = Option.get (Declaration.get target field)
@@ -15,6 +15,7 @@ let select target : Rule.selection =
 let exports target ~sources:_ =
   let kind, abi = match get target kind with
     | "c-header" -> Artifact.c_header, Some "c"
+    | "data" -> Artifact.data, None
     | _ -> assert false in
   let role = get target role in
   List.map (fun path ->
@@ -28,4 +29,4 @@ let recipe target ~platform:_ ~libraries:_ ~sources:_ ~dependencies:_ ~exports:_
   Rule.static [] (List.map (fun path -> Rule.Source path) (paths target))
 
 let backend : Rule.t =
-  {implementation = "files 1"; schemas; toolchain = None; select; exports; forward = (fun _ _ -> false); check; recipe}
+  {implementation = "files 2"; schemas; toolchain = None; select; exports; forward = (fun _ _ -> false); check; recipe}

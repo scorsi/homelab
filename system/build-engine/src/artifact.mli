@@ -3,6 +3,9 @@ type kind = Executable | Static_archive | Log | Specific of string * string
 val c_header : kind
 (** [Specific ("c", "header")], independent of the producing backend. *)
 
+val data : kind
+(** [Specific ("files", "data")], a plain file that no backend consumes. *)
+
 (** [Specific ("c", "object")], a native object with the C ABI. *)
 
 (** What an artifact needs where it runs, beyond its own bytes
