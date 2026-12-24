@@ -2,7 +2,7 @@
   (:require [sexp-lang.test :refer [deftest is testing]]
             [sexp-lang.walk :as walk]))
 
-(deftest walk-test
+(deftest walk-test []
   (testing "inner visits immediate children, then outer receives the rebuilt value"
     (let [result (walk/walk vector (fn [form] [:outer form]) '(:a [:b] {:c 3} #{:d}))]
       (is (= '[:outer ([:a] [[:b]] [{:c 3}] [#{:d}])] result))
@@ -32,7 +32,7 @@
               (walk/walk unexpected identity {})
               (walk/walk unexpected identity #{})])))))
 
-(deftest postwalk-test
+(deftest postwalk-test []
   (testing "nested collections retain their kinds"
     (let [result (walk/postwalk (fn [form] (if (number? form) (inc form) form))
                                 '([1 {:items #{2 3}}] {:nested (4 5)} #{[6 7]} nil))]
@@ -64,7 +64,7 @@
                         {:old 1})))
   (is (= '[() [] {} #{} nil] (walk/postwalk identity '[() [] {} #{} nil]))))
 
-(deftest prewalk-test
+(deftest prewalk-test []
   (testing "nested collections retain their kinds"
     (let [result (walk/prewalk (fn [form] (if (number? form) (inc form) form))
                                '[{:nested (1 2)} (3 [4]) #{[5 6]} nil])]
@@ -98,7 +98,7 @@
                        {:old 1})))
   (is (= '[() [] {} #{} nil] (walk/prewalk identity '[() [] {} #{} nil]))))
 
-(deftest postwalk-replace-test
+(deftest postwalk-replace-test []
   (is (= '(:new [:new {:new #{:new}}] {:unchanged (nil false)})
          (walk/postwalk-replace {:old :new :absent nil :flag false}
                                 '(:old [:old {:old #{:old}}] {:unchanged (:absent :flag)}))))
@@ -113,7 +113,7 @@
     (is (map? (first (first result))))
     (is (set? (second (first result))))))
 
-(deftest prewalk-replace-test
+(deftest prewalk-replace-test []
   (is (= '[(:new {:new #{:new}}) {:unchanged [nil false]}]
          (walk/prewalk-replace {:old :new :absent nil :flag false}
                                '[(:old {:old #{:old}}) {:unchanged [:absent :flag]}])))
@@ -128,7 +128,7 @@
     (is (map? (first (first result))))
     (is (set? (second (first result))))))
 
-(deftest keywordize-keys-test
+(deftest keywordize-keys-test []
   (let [result (walk/keywordize-keys
                 '({"sample/entry" [{"kind" "fruit"} ({"deep" 1}) #{{"leaf" 2}}]
                    :present "string value" marker "symbol key" 7 "numeric key"}
@@ -146,7 +146,7 @@
   (is (= nil (walk/keywordize-keys nil)))
   (is (= #{"name" :name} (walk/keywordize-keys #{"name" :name}))))
 
-(deftest stringify-keys-test
+(deftest stringify-keys-test []
   (let [result (walk/stringify-keys
                 '[{:sample/entry [({:kind :fruit}) {:deep 1} #{{:leaf 2}}]
                    "present" :keyword-value marker :symbol-key 7 :numeric-key}

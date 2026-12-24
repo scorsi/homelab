@@ -2,7 +2,7 @@
   (:require [sexp-lang.test :refer [deftest is]]
             [sexp-lang.set :as set]))
 
-(deftest union-test
+(deftest union-test []
   (is (= #{} (set/union)))
   (is (= #{1 2} (set/union #{1 2})))
   (is (= #{1 2 3} (set/union #{1 2} #{2 3})))
@@ -16,7 +16,7 @@
   (is (thrown? :type (set/union #{1} [])))
   (is (thrown? :type (set/union #{1} nil {:a 1}))))
 
-(deftest intersection-test
+(deftest intersection-test []
   (is (= #{1 2} (set/intersection #{1 2})))
   (is (= #{2} (set/intersection #{1 2} #{2 3})))
   (is (= #{3} (set/intersection #{1 2 3} #{2 3 4} #{1 3 4})))
@@ -30,7 +30,7 @@
   (is (thrown? :type (set/intersection {:a 1} #{1})))
   (is (thrown? :type (set/intersection #{} nil [1]))))
 
-(deftest difference-test
+(deftest difference-test []
   (is (= #{1 2} (set/difference #{1 2})))
   (is (= #{1} (set/difference #{1 2} #{2 3})))
   (is (= #{1 4} (set/difference #{1 2 3 4} #{2 5} nil #{3})))
@@ -44,7 +44,7 @@
   (is (thrown? :type (set/difference #{1} [1])))
   (is (thrown? :type (set/difference #{1} #{1} {:a 1}))))
 
-(deftest subset?-test
+(deftest subset?-test []
   (is (= true (set/subset? #{1} #{1 2})))
   (is (= true (set/subset? #{1 2} #{1 2})))
   (is (= true (set/subset? #{nil} #{nil false})))
@@ -57,7 +57,7 @@
   (is (thrown? :type (set/subset? [1] #{1})))
   (is (thrown? :type (set/subset? #{} [1]))))
 
-(deftest superset?-test
+(deftest superset?-test []
   (is (= true (set/superset? #{1 2} #{1})))
   (is (= true (set/superset? #{1 2} #{1 2})))
   (is (= true (set/superset? #{nil false} #{false})))
@@ -70,7 +70,7 @@
   (is (thrown? :type (set/superset? [1] #{})))
   (is (thrown? :type (set/superset? #{1} [1]))))
 
-(deftest select-test
+(deftest select-test []
   (is (= #{2 4} (set/select even? #{1 2 3 4})))
   (is (= #{:truthy 0} (set/select identity #{nil false :truthy 0})))
   (is (= #{nil false} (set/select not #{nil false :truthy 0})))
@@ -81,7 +81,7 @@
   (is (thrown? :type (set/select even? [1 2])))
   (is (thrown? :type (set/select identity {:a 1}))))
 
-(deftest rename-keys-test
+(deftest rename-keys-test []
   (is (= {:new 1 :keep 2}
          (set/rename-keys {:old 1 :keep 2} {:old :new :missing :unused})))
   (is (= {"new" nil :updated false}
@@ -94,7 +94,7 @@
   (is (thrown? :type (set/rename-keys 7 {:a :b})))
   (is (thrown? :type (set/rename-keys {:a 1} 7))))
 
-(deftest map-invert-test
+(deftest map-invert-test []
   (is (= {1 :a 2 :b} (set/map-invert {:b 2 :a 1})))
   (is (= {nil :absent false :flag "é" :text}
          (set/map-invert {:absent nil :flag false :text "é"})))
