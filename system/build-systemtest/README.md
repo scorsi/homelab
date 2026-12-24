@@ -127,9 +127,12 @@ Criterion 5. One environment, `box`, with one fixture file.
 
 - The test starts `box` twice. In the first it runs a command that writes a file and changes
   the fixture; it reads both back. In the second, it asserts that the file does not exist
-  (`read-file` raises `:test/no-file`) and that the fixture is as its contents have it.
+  (`read-file` raises `:test/no-file`) and that the fixture is as its contents have it. It runs
+  a command in the second start that writes another file, then checks that only that start
+  sees it.
 - It then starts `box` a third time with `(directory first "state")` passed at `received`, and
-  asserts that the file written in the first is read at `received/…` in the third.
+  reads the written file and changed fixture at `received/…`. It edits the received fixture
+  and checks that the fixture in the first start still has its previous contents.
 
 ### `distribution`
 
@@ -140,7 +143,7 @@ Criterion 11: what moves from the shell case `distribution` of the [acceptance s
 |---|---|
 | the bundle runs from a path with spaces and separators, with the build paths masked | an environment `moved` with one directory content, `build-testkit:witness` at `moved bundle :;`; the host paths hide the checkout, the toolchains and the stores |
 | it receives its arguments unchanged and prints the path it was started by | the command `moved bundle :;/witness`, `two words` and an empty argument, at the root; `:stdout` is the three lines that the [witness](../build-testkit/README.md#the-witness) prints for them, and `:exit` is 0 |
-| the loader initializes the bundled `libc.so.6` and `libm.so.6`, not the host's | `LD_DEBUG` set to `libs` in the environment of that command; `:stderr` includes `calling init: ` followed by a path that ends with `/moved bundle :;/libc.so.6`, and the same for `libm.so.6` |
+| the loader initializes the bundled `libc.so.6` and `libm.so.6`, not the host's | `LD_DEBUG` set to `libs` in the environment of that command; `:stderr` has complete `calling init: ` records for the witness process with the two library paths in the moved directory, and none for either library outside that directory |
 | without its `libm.so.6`, the launcher refuses and names the missing file | an environment `incomplete` with four file contents, `witness`, `witness-real`, `ld-linux-x86-64.so.2` and `libc.so.6` of the target, under `bundle/`; the command `bundle/witness` has `:exit` 1, an empty `:stdout`, and `:stderr` that is `bundle/witness: missing distribution file: libm.so.6` and a line feed |
 | `:distribution` must be explicit; a fresh output restores without a request; two cold builds on different scratch roots, stores and indexes give identical files | **stays in shell**: it makes the engine build with a toolchain, which a scenario cannot be given |
 | the five files, their types and modes; the runtime files equal to the pinned toolchain's; the ELF headers; no build path in any file | **stays in shell**: it compares with the toolchain and with paths of the host |
@@ -148,10 +151,11 @@ Criterion 11: what moves from the shell case `distribution` of the [acceptance s
 - **The subject is `build-testkit:witness`**, the relocatable program of
   [`build-testkit`](../build-testkit/README.md), which says what it prints and what its
   launcher says. The scenario names the target and builds nothing itself.
-- The directory of the bundle is known to the test by its path in the environment only: the
-  loader writes it absolute, which is why the assertion on `:stderr` is on how a path ends. With
-  `LD_DEBUG` the loader writes much else there: the test asserts that the two lines are
-  included, not what the stream is.
+- The loader writes the library paths absolute. The test obtains the environment root from
+  `/bin/sh` and compares the paths against that root and the bundle directory. The loader's
+  `transferring control` record identifies the witness process. The launcher's `/bin/sh` can
+  initialize host libraries before it executes the loader; those earlier records describe the
+  shell, even when it has the same process number as the witness.
 - The shell case keeps its name for what stays, goes on building its own witness from its
   fixture, and the acceptance documentation of `hlab-build` lists the scenario beside it.
 
