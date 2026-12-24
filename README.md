@@ -38,5 +38,6 @@ layer. Anything a project installs on a host starts with `hlab-` (HOMELAB-ADR-00
 | `system/` | [`build-rules-rust`](./system/build-rules-rust/README.md) | Translates Rust build declarations into artifact specifications and action recipes. |
 | `system/` | [`package-cli`](./system/package-cli/README.md) | Assembles the package product's library into the `hlab-package` command. |
 | `system/` | [`package-manager`](./system/package-manager/README.md) | A library that declares packages, prepares candidates in a store and installs them into a root. |
+| `system/` | [`test-engine`](./system/test-engine/README.md) | A library that plans, runs, supervises, classifies and records test runs; so far the specification of supervised runs. |
 
 Recipes for software from outside the monorepo live in `packages/<name>/`.
