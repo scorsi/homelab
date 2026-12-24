@@ -556,9 +556,12 @@ let run_hlab_package request command arguments use =
 type output = Package of Cas_ref.node | Candidate of Cas_ref.node | Unexpected
 
 let read_output line =
+  (* The key of a run takes no size above the largest number of the product. *)
+  let has_size reference =
+    Option.is_some (Int64.unsigned_to_int (String.get_int64_le (Cas_ref.any_wire reference) 1)) in
   let node text = match Cas_ref.any_of_text text with
-    | Some (Cas_ref.Node node) -> Some node
-    | Some (Cas_ref.Blob _ | Cas_ref.Tree _) | None -> None in
+    | Some (Cas_ref.Node node as reference) when has_size reference -> Some node
+    | Some (Cas_ref.Blob _ | Cas_ref.Tree _ | Cas_ref.Node _) | None -> None in
   let is_whole = String.ends_with ~suffix:"\n" line in
   let words =
     String.split_on_char ' '
