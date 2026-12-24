@@ -1,6 +1,7 @@
 (ns sexp-lang.test
   "Tests in the language. A test is a definition with :test true in its metadata, whose value is a
-  function of no argument: it passes when the call returns and fails when it raises."
+  function: it passes when the call returns and fails when it raises. Its parameters say what it
+  needs from the host that runs it."
   {:export :public})
 
 (defn failure
@@ -84,10 +85,36 @@
          (do ~@body)
          (catch :test/failure ~e ~(raise `(described-failure ~text ~e)))))))
 
+(defn- plain-symbol? [form]
+  (and (symbol? form) (nil? (namespace form))))
+
 (defmacro deftest
-  "Defines name as a test: a function of no argument that evaluates body."
-  [name & body]
-  (when-not (and (symbol? name) (nil? (namespace name)))
+  "Defines name as a test: a function of params, what the test needs from its host, that evaluates
+  body."
+  {:arglists '([name [params*] & body])}
+  [name & decl]
+  (when-not (plain-symbol? name)
     (throw (error :syntax "deftest: the name must be a symbol without namespace" {:form name})))
-  `(def ~(vary-meta name (fn [m] (assoc m :test true)))
-     (fn* ~name [] ~@body)))
+  (let [[params & body] decl]
+    (when-not (vector? params)
+      (throw (error :syntax
+                    "deftest: expected a vector of parameters after the name, [] for none"
+                    {:form params})))
+    (loop [forms (seq params) seen #{}]
+      (when forms
+        (let [param (first forms)]
+          (cond
+            (not (plain-symbol? param))
+            (throw (error :syntax
+                          "deftest: a parameter must be a symbol without namespace"
+                          {:form param}))
+
+            (= param '&)
+            (throw (error :syntax "deftest: & cannot be a parameter" {:form param}))
+
+            (contains? seen param)
+            (throw (error :syntax (str "deftest: duplicate parameter " param) {:form param}))
+
+            :else (recur (next forms) (conj seen param))))))
+    `(def ~(vary-meta name (fn [m] (assoc m :test true :arglists `(quote (~params)))))
+       (fn* ~name ~params ~@body))))
