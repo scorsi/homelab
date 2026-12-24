@@ -294,8 +294,9 @@ Every pipe is closed on execution: the test program has none of them.
 ## Sequence of a run
 
 `Test_run.run` is given a run directory that `prepare` made, whose inputs are placed, and a
-run. It returns when no process of the run is left, in every case. A run directory serves one
-call of `run`, whatever its result: a second call raises `Invalid_argument`.
+run. It returns when no process of the run is left, in every case, and [raises only
+then](#a-handler-that-raises-during-a-run). A run directory serves one call of `run`, whatever
+its result: a second call raises `Invalid_argument`.
 
 ### In the command
 
@@ -337,8 +338,33 @@ call of `run`, whatever its result: a second call raises `Invalid_argument`.
   that case and no failed call.
 - **C14 gives each of the two files the mode `0600` again**, by its descriptor: a program
   cannot leave its streams closed to the caller that the result hands them to. A file whose
-  name no longer leads to it is given no mode: its `fchmod` is not made.
+  name no longer leads to it is given no mode: its `fchmod` is not made. **A file whose
+  `fchmod` failed is not handed**: the result has no path for it, and the run is the
+  infrastructure error of that call.
 - A failure of C15 is the statement `Unreadable`, and one of C16 the result file `Unreadable`.
+
+#### A handler that raises during a run
+
+A handler of the command may raise at any step from C8 on: a wait of C10 lasts as long as the
+run. **`run` ends the run before the exception leaves it**, in this order:
+
+| # | Step | Calls |
+|---|---|---|
+| E1 | Block every signal. | `rt_sigprocmask` |
+| E2 | Kill the holder, when C10 has not given its end. | `kill`, with `SIGKILL` |
+| E3 | Make C10 to C12, those that were not made, once each. | as there |
+| E4 | Close what was opened. | `close` |
+| E5 | Give the command its mask back and raise the exception again. | `rt_sigprocmask` |
+
+- The holder is a child that was not waited for: its number is its own. Its end makes the
+  kernel kill the supervisor, and with it every process of the namespace; E3 waits for them as
+  C12 does. When the holder had ended, the supervisor had too, or is ending.
+- **Nothing is classified and nothing is returned.** The run directory is as the run left it,
+  with no process in it, for `remove`; a second call of `run` on it raises `Invalid_argument`.
+- A call of E2 to E4 that fails changes nothing: the next is made, and the exception that is
+  raised is the first one. A handler that would raise during E1 to E5 does not run there: every
+  signal is blocked, and what the runtime notes stays noted for the command.
+- Before C8 it is [the rule of C6](#the-processes): no holder exists.
 
 ### In the holder
 
@@ -427,9 +453,9 @@ call of `run`, whatever its result: a second call raises `Invalid_argument`.
 
   | The pipe gave | The program | Outcome |
   |---|---|---|
-  | `x` and nothing else | was started: `execve` succeeded | by S9 and S10 |
+  | `x` and nothing else | **counts as started**: `execve` was reached | by S9 and S10 |
   | `x` and a diagnostic, or a diagnostic alone | was not started: the call failed | `not-started` with the diagnostic |
-  | nothing | **ended before it called `execve`**: something killed it | `not-started program: ENDED before execve`, `ENDED` being `exited with status N` or `was killed by signal N`, from S9 and S10: the wait of S9 is made as for a program that was started, so that the deadline bounds it |
+  | nothing | **ended before it wrote `x`**: something killed it | `not-started program: ENDED before execve`, `ENDED` being `exited with status N` or `was killed by signal N`, from S9 and S10: the wait of S9 is made as for a program that was started, so that the deadline bounds it |
   | not its end at the deadline | is still being started | `deadline` |
 
 ### In the program, before it is started
@@ -487,9 +513,18 @@ result files at `../out/NAME`.
   left to it. A deadline that a program may answer, as the soft deadline of a scenario, is the
   program's own, earlier than this one.
 - The outcome is then `deadline`, and the class [timeout](#classification), whatever the
-  program wrote, and also when it had not been started yet. A program that ended before the
-  deadline, even an instant before, did not meet it: what it started may then be killed after
-  the deadline without the run being a timeout.
+  program wrote, and also when it had not been started yet.
+- **An end counts when the supervisor saw it before the deadline.** Nothing on the system
+  keeps the time at which a process ended: the supervisor knows only when it looked. So each
+  time a wait of S8 or of S9 gives what was waited for, the supervisor reads the clock again,
+  and **a clock at or past the deadline is the deadline**, whatever the wait gave; a wait that
+  would begin at or past the deadline is not made.
+  - **The limit is on one side only.** A program that ended in time, while its supervisor was
+    kept from running until the deadline had passed, is a timeout: nobody can tell it from one
+    that ended late. A program that had not ended at the deadline is never anything but a
+    timeout: an end that was seen before the deadline came before it.
+  - A program whose end was seen before the deadline, even an instant before, did not meet it:
+    what it started may then be killed after the deadline without the run being a timeout.
 
 ## The memory bound
 
@@ -656,8 +691,14 @@ Then, for a pass only, the result files in the order of `result_files`:
   never pass.
 - A result file that is missing changes no class but a pass: for the other classes the
   [result](#the-result) says which files are there.
-- **A program that was killed before it called `execve` was not started** (`Not_started`): a run
+- **A program that was killed before it wrote `x` was not started** (`Not_started`): a run
   that states no class is not a failure for it.
+- **One that is killed between the `x` and the end of its `execve` counts as started.** The
+  exec pipe closes then as it does when `execve` succeeds, and the supervisor cannot tell the
+  two: the ending is `Signaled`, a failure for a run that states no class and an
+  infrastructure error for one that does. X6 makes the window two calls wide, and nothing of
+  the run sends a signal in it: only the host does, and its kill is then what it would be at
+  the first instruction of the program.
 
 ## The result
 
@@ -669,7 +710,7 @@ Then, for a pass only, the result files in the order of `result_files`:
 | `reason` | The reason of the table, or none. |
 | `ending` | The ending. |
 | `statement` | The statement as it was read, or that it was not read. |
-| `stdout`, `stderr` | The absolute paths `RUN/stdout` and `RUN/stderr`, or none for a file that step C2 did not create or that step C14 did not find again. |
+| `stdout`, `stderr` | The absolute paths `RUN/stdout` and `RUN/stderr`, or none for a file that step C2 did not create, that step C14 did not find again or whose mode it could not give back. |
 | `result_files` | For each name of `result_files`, in order: the absolute path `RUN/out/NAME` when it is a regular file, or that it is absent, that it is not a regular file, or the diagnostic of the call that could not look at it. |
 
 - **The caller takes what it wants from these paths, then calls `Test_work.remove`.** The files

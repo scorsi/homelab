@@ -5,8 +5,8 @@
 
     The other calls of [docs/runs.md] are those of the [Unix] library, whose errors bear the
     name of the function and not of the system call: [fork] ([clone]), [waitpid] ([wait4]),
-    [pipe ~cloexec:true] ([pipe2]), [dup2] ([dup3]), [select] ([pselect6]), [openfile]
-    ([openat]), [fchmod], [fstat], [chdir], [umask], [setsid], [execve], [readlink], [realpath],
+    [kill], [pipe ~cloexec:true] ([pipe2]), [dup2] ([dup3]), [select] ([pselect6]), [openfile]
+    ([openat]), [fchmod], [fstat], [chdir], [umask], [setsid], [readlink], [realpath],
     [_exit] ([exit_group]). A diagnostic names the system call. *)
 
 (** {1 Time and signals} *)
@@ -77,6 +77,21 @@ val duplicate_closing : Unix.file_descr -> int -> unit
 (** Sets the soft limit of [RLIMIT_DATA] of the calling process, in bytes, and leaves its hard
     limit ([getrlimit], [setrlimit]). *)
 val set_data_limit : int -> unit
+
+(** {1 Starting a program} *)
+
+(** What [execve] takes, the path, the arguments and the environment, copied out of the OCaml
+    heap. It is never freed: it is made in a process that executes or ends. *)
+type execution
+
+(** [prepare_execution path arguments environment] copies the three. It is called before the
+    memory bound is set (X5 of [docs/runs.md]), so that {!execute} allocates nothing. Raises
+    [Unix.Unix_error (EINVAL, "execve", _)] for a string that holds a NUL byte. *)
+val prepare_execution : string -> string array -> string array -> execution
+
+(** [execute execution] calls [execve] and allocates nothing before it. It returns only by
+    raising the [Unix.Unix_error] of a call that failed. *)
+val execute : execution -> unit
 
 (** {1 Locks} *)
 

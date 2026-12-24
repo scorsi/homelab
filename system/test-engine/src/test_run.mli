@@ -84,8 +84,8 @@ val classify :
 (** {1 Running} *)
 
 (** The result of a run. The paths are absolute and lie in the run directory: they are valid
-    until [Test_work.remove]. [stdout] and [stderr] are absent when the file was not created, or
-    is no longer at its name when the run has ended. *)
+    until [Test_work.remove]. [stdout] and [stderr] are absent when the file was not created,
+    is no longer at its name when the run has ended, or could not be given its mode back. *)
 type result = {
   class_ : class_;
   reason : string option;
@@ -110,5 +110,10 @@ type result = {
     end with [Unix._exit], write nothing to its streams and run no handler of its signals.
 
     Raises [Invalid_argument] for a run directory that was removed, or that [run] was already
-    called on, whatever that call returned. *)
+    called on, whatever that call returned.
+
+    {b An exception that a signal handler of the caller raises during the call leaves [run]
+    only once the run is ended}: the holder is killed, every process of the run is waited for
+    and what was opened is closed, with every signal blocked, then the exception is raised
+    again. Nothing is classified; the run directory is left for [Test_work.remove]. *)
 val run : Test_work.run -> t -> result
