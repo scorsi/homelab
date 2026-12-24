@@ -168,10 +168,16 @@ hidden-path ABSOLUTE_PATH
   opened, an object that is missing or corrupt, an index of passes that cannot be written, a
   directory that cannot be created or removed. The run directory, if one exists, is removed and
   the work directory released first; when that fails too, its diagnostic follows.
-- **A run directory that cannot be removed ends the request**, code `work`. The removal is
-  tried once more when the request ends: a cause that lasts gives the same line a second time.
-  The work directory is then not released, since a run directory is left in it: its lock lasts
-  until the command exits, and the next command on it removes the run directory first.
+- **A run directory that cannot be removed ends the request**, code `work`: after a run, or
+  in a `Test_work.prepare` that failed part way and could not remove what it had made.
+- **When a request ends, whatever ended it, the run directory that is left is removed: one
+  try.** After a removal that failed and so ended the request, it is a second try, and a cause
+  that lasts gives the `work` line a second time. After another failure, a store error for
+  one, it is the first try and the only one: its diagnostic follows that of the failure, once.
+- **The work directory is released only when nothing is at `WORK/run`**: after that removal
+  the request looks (`newfstatat`), and keeps the lock when something is there or when the
+  look fails. The lock then lasts until the command exits, and the next command on the work
+  directory removes the run directory first.
 - A failure to write a line of a run, on either stream, ends the request: `error system ` and
   the system's message, without a path.
 - **The command gives `SIGCHLD` its default action when it starts**: one that it inherited
@@ -226,7 +232,11 @@ OUT/PROJECT/SCENARIO/TEST/NAME         each result file: for a scenario, `report
 - An unavailable run has a directory there, `OUT/PROJECT/SCENARIO/TEST`, and no file in it; it
   has no run directory, `WORK/run`, which is never made for it. A run that planning refused has
   nothing.
-- `OUT` and the directories under it are created with mode `0700`.
+- `OUT` and the directories under it are created with mode `0700`, **exactly, whatever the
+  file mode mask of the command**, as [the index of
+  passes](../../test-engine/docs/reuse.md#directory) is: the mask is set to `077` and given
+  back (`umask`, twice) around the `mkdir` of `OUT`, and around the three `mkdir` of the
+  directory of each run.
 - **The class of a run is in its line**, not in a file: the statement is what the program said,
   which the class of the run may differ from. The
   [report](../../test-runner/docs/formats.md#report) of a scenario run says what happened in it.
