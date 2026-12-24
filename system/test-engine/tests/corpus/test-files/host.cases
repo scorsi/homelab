@@ -1,0 +1,99 @@
+# The test host's choices and the Diagnostic and Vocabulary sections of test-files.md.
+
+case no-scenarios
+in (ns test)
+in (def value {:backend "process"})
+empty
+
+case no-first-form
+in ; no forms
+error evaluation-invalid 1:1 a test file starts with (ns test (:require ...))
+chain evaluating
+
+case wrong-first-form
+in ; not the header of a test file
+in (ns other)
+error evaluation-invalid 2:1 a test file starts with (ns test (:require ...))
+chain evaluating
+
+case test-namespace-has-no-attributes
+in (ns test {:z 1 :export :public})
+error evaluation-invalid 1:10 unknown attribute :export of a test file
+chain evaluating
+
+case later-reader-refusal
+in (ns test)
+in (
+error evaluation-syntax 2:1 unexpected end of input: unclosed ( opened here
+chain evaluating
+
+case checks-after-evaluation
+in (ns test (:require [test.core :refer [defscenario]]))
+in (defscenario demo {})
+in missing
+error evaluation-analysis 3:1 unresolved symbol: missing
+chain evaluating
+
+case checks-follow-definition-order
+in (ns test (:require [test.core :refer [defscenario]]))
+in (defscenario zebra [])
+in (defscenario alpha {})
+error evaluation-invalid 2:14 scenario zebra: expected a map of fields
+chain evaluating
+
+case duplicate-definitions-before-checks
+in (ns test (:require [test.core :refer [defscenario]]))
+in (defscenario demo {})
+in (defscenario demo nil)
+error evaluation-analysis 3:14 demo is already defined in this namespace
+chain expanding defscenario 3:1
+chain evaluating
+
+case macro-name-syntax
+in (ns test (:require [test.core :refer [defscenario]]))
+in (defscenario Invalid {})
+error evaluation-invalid macro defscenario: expected (defscenario name fields)
+
+case test-cannot-require-itself
+in (ns test (:require [test]))
+error evaluation-load 1:20 cyclic require: test -> test
+chain evaluating
+
+case pure-test-namespace
+in (ns test (:require [test.pure :as pure] [test.core :refer [defscenario]]))
+in (defscenario named {:backend pure/process-backend :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.ops" :runner "kit:r" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["example"]})
+scenario kit:named 2:14 {:backend "process" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.ops" :runner "kit:r" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["example"]}
+declaration {:backend "process" :environments [] :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.ops" :scenario "kit:named" :soft-deadline-ms 1 :test "example"}
+
+case no-native-require
+in (ns test (:require [test.native]))
+in missing
+error evaluation-load 1:20 namespace test.native cannot be found: no project of product test has modules/native.sexp
+chain evaluating
+
+case no-native-call
+in (ns test)
+in (test.native/start nil {} 1)
+error evaluation-analysis 2:2 unresolved symbol: test.native/start
+chain evaluating
+
+case no-scenario-operations
+in (ns test (:require [test.scenario :as run]))
+in missing
+error evaluation-load system/vocabulary/modules/scenario.sexp@6:13 namespace test.native cannot be found: no project of product test has modules/native.sexp
+chain required by test 1:20
+chain evaluating
+
+case no-transitive-scenario-operations
+in (ns test (:require [unrelated.helper]))
+in missing
+error evaluation-load system/vocabulary/modules/scenario.sexp@6:13 namespace test.native cannot be found: no project of product test has modules/native.sexp
+chain required by unrelated.helper system/unrelated/modules/helper.sexp@2:50
+chain required by test 1:20
+chain evaluating
+
+case no-scenario-only-module
+in (ns test (:require [unrelated.only]))
+in missing
+error evaluation-load 1:20 namespace unrelated.only cannot be found: no project of product unrelated has modules/only.sexp
+chain evaluating

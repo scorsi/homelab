@@ -52,3 +52,12 @@
 
 (deftarget projects
   (reliability-test "tests/projects_test.ml" :internal))
+
+(deftarget test-file
+  (ocaml-test
+    (merge engine-test-fields
+      {:srcs ["tests/test_support.ml" "tests/test_file_test.ml"]
+       :run-srcs [(glob "tests/corpus/test-files/*.cases")
+                  (glob "tests/fixtures/sexp-lang/*.sexp")
+                  "tests/fixtures/test-runner/scenario.sexp"
+                  "modules/core.sexp"]})))

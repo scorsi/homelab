@@ -1,0 +1,384 @@
+open Test_support
+module P = Test_projects
+module F = Test_file
+module V = Sexp_value
+module E = Sexp_eval
+
+let limits : P.limits = {time_ms = 60_000.; memory_bytes = 128_000_000.; max_depth = 10_000}
+let budget () =
+  Sexp_budget.start ~now:Test_linux.monotonic_time ~time_ms:limits.time_ms
+    ~memory_bytes:limits.memory_bytes ~max_depth:limits.max_depth
+
+let ok_host = function Ok value -> value | Error d -> failwith (P.render d)
+
+let fixture work =
+  List.iter (fun path -> Unix.mkdir (work / path) 0o700)
+    ["foundation"; "foundation/lexicon"; "foundation/lexicon/modules"; "system";
+     "system/vocabulary"; "system/vocabulary/modules"; "system/unrelated";
+     "system/unrelated/modules"; "system/kit"; "system/unrelated/tests";
+     "system/unrelated/tests/modules"];
+  let project directory name product =
+    write (work / directory / "build.sexp")
+      (Printf.sprintf "(ns build {:project %S :product %S})\n" name product)
+  in
+  project "foundation/lexicon" "lexicon" "sexp-lang";
+  project "system/vocabulary" "vocabulary" "test";
+  project "system/kit" "kit" "kit";
+  project "system/unrelated" "unrelated" "unrelated";
+  List.iter (fun name ->
+    write (work / "foundation/lexicon/modules" / name)
+      (read ("tests/fixtures/sexp-lang" / name))) ["core.sexp"; "test.sexp"];
+  write (work / "system/vocabulary/modules/core.sexp") (read "modules/core.sexp");
+  write (work / "system/vocabulary/modules/scenario.sexp")
+    (read "tests/fixtures/test-runner/scenario.sexp");
+  write (work / "system/vocabulary/modules/pure.sexp") {|
+(ns test.pure {:export :public})
+(def process-backend (str "pro" "cess"))
+(def ^:scenario ignored {})
+|};
+  write (work / "system/unrelated/modules/helper.sexp") {|
+(ns unrelated.helper {:export :public} (:require [test.scenario :as run]))
+(def never-reached (run/start nil 1))
+|};
+  write (work / "system/unrelated/tests/modules/only.sexp") {|
+(ns unrelated.only (:require [test.scenario]))
+|};
+  write (work / "system/unrelated/test.sexp") {|(ns test (:require [test.core :refer [defscenario]]))
+(def unrelated-helper "another backend")
+(defscenario unrelated {:backend "another" :environments {} :grace-ms 1
+  :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "unrelated.only"
+  :runner "unrelated:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests [unrelated-helper]})
+|}
+
+let index work limits =
+  ok_host (P.create ~limits ~root:work ~language_library:"foundation/lexicon" ~namespace_projects:[])
+
+let site source line column : V.location = {source; line; column}
+let site_text (s : V.location) = Printf.sprintf "%s:%d:%d" s.source s.line s.column
+let quote value = Sexp_printer.to_string (budget ()) (V.String value)
+let vector item items = "[" ^ String.concat " " (List.map item items) ^ "]"
+
+let limits_text (l : F.limits) =
+  Printf.sprintf "{:depth %d :memory-bytes %d :processor-ms %d}" l.depth l.memory_bytes l.processor_ms
+
+let content_text = function
+  | F.File {path; target; artifact} ->
+    Printf.sprintf "{:artifact %s :path %s :target %s}" (quote artifact) (quote path) (quote target)
+  | F.Directory {directory; target} ->
+    Printf.sprintf "{:directory %s :target %s}" (quote directory) (quote target)
+  | F.Root {directory; packages; platform} ->
+    Printf.sprintf "{:directory %s :packages %s :platform %s}"
+      (quote directory) (vector quote packages) (quote platform)
+
+let normalized (s : F.scenario) =
+  let environments =
+    List.map (fun (name, contents) -> quote name ^ " " ^ vector content_text contents) s.environments
+    |> String.concat " "
+  in
+  Printf.sprintf
+    "{:backend %s :environments {%s} :grace-ms %d :limits %s :namespace %s :runner %s :runner-memory-bytes %d :soft-deadline-ms %d :tests %s}\n"
+    (quote s.backend) environments s.grace_ms (limits_text s.limits) (quote s.namespace)
+    (quote s.runner) s.runner_memory_bytes s.soft_deadline_ms (vector quote s.tests)
+
+(* This is a projection of the public record. Test_file does not expose a run or a printer. *)
+let declaration (s : F.scenario) test =
+  Printf.sprintf
+    "{:backend %s :environments %s :grace-ms %d :limits %s :namespace %s :scenario %s :soft-deadline-ms %d :test %s}\n"
+    (quote s.backend) (vector quote (List.map fst s.environments)) s.grace_ms (limits_text s.limits)
+    (quote s.namespace) (quote s.label) s.soft_deadline_ms (quote test)
+
+let after prefix line = String.sub line (String.length prefix) (String.length line - String.length prefix)
+let starts prefix line = String.starts_with ~prefix line
+let split description line =
+  match String.index_opt line ' ' with
+  | Some i when i > 0 && i < String.length line - 1 ->
+    String.sub line 0 i, String.sub line (i + 1) (String.length line - i - 1)
+  | _ -> failwith ("expected " ^ description ^ ", got " ^ line)
+
+let at text =
+  let positive part =
+    match int_of_string_opt part with
+    | Some n when n > 0 && string_of_int n = part -> n
+    | _ -> failwith ("invalid corpus coordinate " ^ part)
+  in
+  match String.split_on_char ':' text with
+  | [line; column] -> positive line, positive column
+  | _ -> failwith ("invalid corpus location " ^ text)
+
+type accepted = {
+  label : string;
+  line : int;
+  column : int;
+  fields : string;
+  declarations : string list;
+}
+
+type expected =
+  | Accepted of accepted list
+  | Refused of {code : string; place : string; message : string; chain : string list}
+
+let rec outputs = function
+  | [] -> []
+  | line :: rest when starts "scenario " line ->
+    let label, body = split "label and scenario" (after "scenario " line) in
+    let location, fields = split "location and fields" body in
+    let line, column = at location in
+    let declarations = List.take_while (starts "declaration ") rest in
+    check "scenario expectation needs declarations" (declarations <> []);
+    let rest = List.drop (List.length declarations) rest in
+    {label; line; column; fields = fields ^ "\n";
+     declarations = List.map (fun line -> after "declaration " line ^ "\n") declarations}
+    :: outputs rest
+  | _ -> failwith "malformed scenario expectation"
+
+let expectation = function
+  | ["empty"] -> Accepted []
+  | line :: rest when starts "error " line ->
+    let code, body = split "code and diagnostic" (after "error " line) in
+    let place, message = split "location and message" body in
+    check "malformed diagnostic chain" (List.for_all (starts "chain ") rest);
+    Refused {code; place; message; chain = List.map (after "chain ") rest}
+  | (_ :: _ as lines) -> Accepted (outputs lines)
+  | [] -> failwith "missing case expectation"
+
+let cases path =
+  let lines = String.split_on_char '\n' (read path)
+    |> List.filter (fun line -> line <> "" && line.[0] <> '#') in
+  let rec parse = function
+    | [] -> []
+    | title :: rest when starts "case " title ->
+      let source = List.take_while (starts "in ") rest in
+      check "missing case source" (source <> []);
+      let rest = List.drop (List.length source) rest in
+      let result = List.take_while (fun line -> not (starts "case " line)) rest in
+      let source = String.concat "" (List.map (fun line -> after "in " line ^ "\n") source) in
+      (after "case " title, source, expectation result) :: parse (List.drop (List.length result) rest)
+    | _ -> failwith "malformed case"
+  in
+  check ("empty corpus " ^ path) (lines <> []);
+  parse lines
+
+let location work file place =
+  let source, coordinates =
+    match String.index_opt place '@' with
+    | None -> file, place
+    | Some i -> work / String.sub place 0 i, String.sub place (i + 1) (String.length place - i - 1)
+  in
+  let line, column = at coordinates in
+  site source line column
+
+let chain_line work file line =
+  if line = "evaluating" then "  evaluating " ^ file ^ "\n"
+  else
+    let i = String.rindex line ' ' in
+    let prefix = String.sub line 0 i in
+    let place = String.sub line (i + 1) (String.length line - i - 1) in
+    "  " ^ prefix ^ " (" ^ site_text (location work file place) ^ ")\n"
+
+let compare_accepted file expected actual =
+  check "scenario count" (List.length expected = List.length actual);
+  List.iter2 (fun (wanted : accepted) (s : F.scenario) ->
+    text wanted.label s.label;
+    text (List.nth (String.split_on_char ':' wanted.label) 1) s.name;
+    check "definition location" (s.defined_at = site file wanted.line wanted.column);
+    text wanted.fields (normalized s);
+    text (String.concat "" wanted.declarations) (String.concat "" (List.map (declaration s) s.tests)))
+    expected actual
+
+let compare work expected result =
+  let file = work / "system/kit/test.sexp" in
+  match expected, result with
+  | Accepted expected, Ok actual -> compare_accepted file expected actual
+  | Refused {code; place; message; chain}, Error (d : P.diagnostic) ->
+    text code d.code;
+    text message d.message;
+    check "diagnostic file" (d.file = Some file);
+    (* The vocabulary specifies the syntax error's category and data, but no precise
+       position of the throw inside the vocabulary. The macro test also checks its data. *)
+    if place = "macro" then (
+      check "syntax error is located" (Option.is_some d.location);
+      check "syntax error expands defscenario" (List.mem (P.Expansion ("defscenario", Some (site file 2 1))) d.chain);
+      check "syntax error is chained to the test file"
+        (List.rev d.chain |> List.hd = P.Evaluating file))
+    else (
+      let expected_site = if place = "-" then None else Some (location work file place) in
+      check "diagnostic location" (d.location = expected_site);
+      let start = Option.fold ~none:file ~some:site_text expected_site in
+      text (Printf.sprintf "error %s %s: %s\n%s" code start message
+              (String.concat "" (List.map (chain_line work file) chain)))
+        (P.render d))
+  | Accepted _, Error d -> failwith (P.render d)
+  | Refused {message; _}, Ok _ -> failwith ("accepted: expected " ^ message)
+
+let evaluate work limits source =
+  write (work / "system/kit/test.sexp") source;
+  let idx = index work limits in
+  let project = Option.get (P.project idx "kit") in
+  idx, project
+
+let corpus work path =
+  List.iter (fun (name, source, expected) ->
+    test name (fun () ->
+      let idx, project = evaluate work limits source in
+      compare work expected (F.evaluate idx (P.modules idx) project))) (cases path)
+
+let header = "(ns test (:require [test.core :refer [defscenario]]))\n"
+
+let repeated work =
+  let original =
+    header ^ {|
+(def common {:depth 10000 :memory-bytes 2000 :processor-ms 30})
+(defscenario zebra {:tests ["z" "a"] :backend "process" :environments {"host" []}
+  :grace-ms 7 :limits common :namespace "kit.probe" :runner "kit:runner"
+  :runner-memory-bytes 1000 :soft-deadline-ms 20})
+(defscenario alpha {:tests ["q"] :backend "process" :environments {} :grace-ms 7
+  :limits common :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1000
+  :soft-deadline-ms 20})
+|}
+  in
+  let edited =
+    header ^ {|; Same scenarios, with reordered definitions and an inlined helper.
+(defscenario alpha {:tests ["q"] :backend (str "pro" "cess") :environments {} :grace-ms 7
+  :limits {:depth 10000 :processor-ms 30 :memory-bytes 2000} :namespace "kit.probe"
+  :runner "kit:runner" :runner-memory-bytes 1000 :soft-deadline-ms 20})
+(def renamed {:memory-bytes 2000 :processor-ms 30 :depth 10000})
+(defscenario zebra {:backend "process" :environments {"host" []} :grace-ms 7 :limits renamed
+  :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1000 :soft-deadline-ms 20
+  :tests ["z" "a"]})
+|}
+  in
+  let idx, project = evaluate work limits original in
+  let same_modules = P.modules idx in
+  let first = ok_host (F.evaluate idx same_modules project) in
+  check "original order" (List.map (fun (s : F.scenario) -> s.name) first = ["zebra"; "alpha"]);
+  check "second evaluation on the same command"
+    (ok_host (F.evaluate idx same_modules project) = first);
+  let unrelated = ok_host (F.evaluate idx same_modules (Option.get (P.project idx "unrelated"))) in
+  check "unrelated evaluation actually collected its scenario"
+    (List.map (fun (s : F.scenario) -> s.label) unrelated = ["unrelated:unrelated"]);
+  check "after an unrelated test file" (ok_host (F.evaluate idx same_modules project) = first);
+  let fresh = index work limits in
+  check "in a fresh command"
+    (ok_host (F.evaluate fresh (P.modules fresh) (Option.get (P.project fresh "kit"))) = first);
+  let idx, project = evaluate work limits edited in
+  let second = ok_host (F.evaluate idx (P.modules idx) project) in
+  check "edited order" (List.map (fun (s : F.scenario) -> s.name) second = ["alpha"; "zebra"]);
+  let by_label scenarios =
+    List.map (fun (s : F.scenario) -> s.label, (normalized s, List.map (declaration s) s.tests)) scenarios
+    |> List.sort (fun (a, _) (b, _) -> String.compare a b)
+  in
+  check "equal normalized values and declaration bytes" (by_label second = by_label first)
+
+let macro work =
+  (* Inspect the error value itself: the host diagnostic intentionally has no data field. *)
+  let idx, project = evaluate work limits "(ns test)\n" in
+  let b = budget () in
+  let modules = P.of_test_file (P.modules idx) b project "(ns test)\n" in
+  let host = {E.resolver = P.resolver modules; interfaces = [Sexp_kernel.interface]} in
+  let cases = [
+    "(test.core/defscenario)";
+    "(test.core/defscenario sample)";
+    "(test.core/defscenario sample {} nil)";
+    "(test.core/defscenario \"sample\" {})";
+    "(test.core/defscenario kit/sample {})";
+    "(test.core/defscenario Upper {})";
+  ] in
+  List.iter (fun source ->
+    let eval = E.create b ~namespace:"macro-test" host in
+    check "the vocabulary loads" (E.load eval "test.core" = E.Value V.Nil);
+    let _, form = List.hd (Sexp_reader.all b Sexp_reader.Code ~source:"macro-input" source) in
+    match E.macroexpand_1 eval form with
+    | exception E.Raised error ->
+      check source (error.category = {V.namespace = None; name = "syntax"});
+      text "defscenario: expected (defscenario name fields)" error.message;
+      text ("{:form " ^ source ^ "}") (Sexp_printer.to_string b (V.Map (error.data, V.no_annotation)))
+    | _ -> failwith ("bad macro form expanded: " ^ source)) cases
+
+let evaluation_limits work =
+  let expect kind limits source =
+    let idx, project = evaluate work limits source in
+    let expected = Refused {
+      code = "evaluation-" ^ kind ^ "-limit"; place = "-";
+      message = "evaluation exceeded its " ^ kind ^ " limit"; chain = [];
+    } in
+    compare work expected (F.evaluate idx (P.modules idx) project)
+  in
+  List.iter (fun (kind, limits, source) ->
+    test (kind ^ " evaluation limit") (fun () -> expect kind limits source))
+    [ "memory", {limits with memory_bytes = 100_000.}, "(ns test)\n;" ^ String.make 100_001 ' ';
+      "depth", {limits with max_depth = 50}, "(ns test)\n" ^ String.make 100 '(' ];
+  test "time evaluation limit" (fun () ->
+    (* Give the one-second evaluation budget 30 seconds of wall time to report,
+       even on a loaded host; removing the time check must not hang the suite. *)
+    let old = Sys.signal Sys.sigalrm (Sys.Signal_handle (fun _ -> failwith "time limit did not end evaluation")) in
+    ignore (Unix.alarm 30);
+    Fun.protect
+      ~finally:(fun () -> ignore (Unix.alarm 0); Sys.set_signal Sys.sigalrm old)
+      (fun () -> expect "time" {limits with time_ms = 1_000.} "(ns test)\n(loop* [] (recur))\n"))
+
+let forbidden_header_parts work =
+  (* The test-file rules forbid these, but the inherited package table gives no
+     message for an empty attribute map or for a docstring. *)
+  List.iter (fun (what, source) ->
+    test ("test header refuses " ^ what) (fun () ->
+      let idx, project = evaluate work limits source in
+      match F.evaluate idx (P.modules idx) project with
+      | Error (d : P.diagnostic) ->
+        let file = work / "system/kit/test.sexp" in
+        text "evaluation-invalid" d.code;
+        check "header refusal on line 1"
+          (match d.location with Some s -> s.source = file && s.line = 1 | None -> false);
+        check "header refusal chain" (d.chain = [P.Evaluating file])
+      | Ok _ -> failwith ("accepted " ^ what)))
+    ["an empty attribute map", "(ns test {})\n";
+     "a docstring", "(ns test \"not allowed here\")\n"]
+
+let name_bounds () =
+  let name64 = "a" ^ String.make 63 '0' in
+  let yes predicate values = List.iter (fun s -> check ("refused " ^ quote s) (predicate s)) values in
+  let no predicate values = List.iter (fun s -> check ("accepted " ^ quote s) (not (predicate s))) values in
+  yes F.is_label ["a:b"; name64 ^ ":" ^ name64; "a-1:z-2"];
+  no F.is_label ["a"; "a:"; ":b"; "a:b:c"; "0a:b"; "a:b/z"; "a:" ^ name64 ^ "0"];
+  yes F.is_test_name ["a"; ".hidden"; "A test"; "é" ^ String.make 253 'x'];
+  no F.is_test_name [""; "."; ".."; "a/b"; "a\000b"; "é" ^ String.make 254 'x']
+
+let declaration_limit work =
+  (* In the documented declaration, the fixed parts and a 12-byte test name take
+     179 bytes with LF and an empty environment vector. Its 975 64-byte names and
+     one 30-byte name then add 975 * 67 + 32 = 65,357 bytes. *)
+  let names = List.init 975 (Printf.sprintf "env%061d") @ [String.make 30 'z'] in
+  let exact = "xxxxxxxxxxxx" in
+  let source tests =
+    let envs = String.concat " " (List.map (fun name -> quote name ^ " []") names) in
+    header ^ Printf.sprintf
+      "(defscenario edge {:backend \"p\" :environments {%s} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace \"kit.edge\" :runner \"kit:r\" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests %s})\n"
+      envs (vector quote tests)
+  in
+  let run tests =
+    let idx, p = evaluate work limits (source tests) in
+    F.evaluate idx (P.modules idx) p
+  in
+  (match ok_host (run [exact]) with
+   | [s] ->
+     check "exact-boundary scenario kept its test" (s.tests = [exact]);
+     check "exact-boundary declaration has 65536 bytes" (String.length (declaration s exact) = 65_536)
+   | _ -> failwith "expected the boundary scenario");
+  let first_oversize = "xxxxxxxxxxx\"" in
+  compare work (Refused {
+    code = "evaluation-invalid"; place = "2:14";
+    message = {|scenario edge: the declaration of the test "xxxxxxxxxxx\"" is longer than 65536 bytes|};
+    chain = ["evaluating"];
+  }) (run [exact; first_oversize; exact ^ "a"])
+
+let () =
+  temporary "test-file" (fun work ->
+    fixture work;
+    corpus work "tests/corpus/test-files/scenarios.cases";
+    corpus work "tests/corpus/test-files/host.cases";
+    test "repeat evaluation and edit without changing a declaration" (fun () -> repeated work);
+    test "defscenario rejects malformed forms with their data" (fun () -> macro work);
+    forbidden_header_parts work;
+    test "label and test name byte boundaries" name_bounds;
+    evaluation_limits work;
+    test "declaration byte limit, including LF, in test order" (fun () -> declaration_limit work));
+  finish ()
