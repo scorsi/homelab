@@ -102,7 +102,23 @@ let decode data = match read_entry data with
 
 exception Failed of string * string
 
-let fail path message = raise (Failed ("pass-index", path ^ ": " ^ message))
+(* The file mode mask of the command while [with_exact_modes] has replaced it. It is the
+   process's, and so is this. *)
+let replaced_mask = ref None
+
+let give_mask_back () =
+  Option.iter (fun mask -> replaced_mask := None; ignore (Unix.umask mask)) !replaced_mask
+
+(* Runs [create] under a mask that takes nothing from the modes 0700 and 0600. The command has its
+   mask back when it ends, or as soon as a call has failed: before anything is cleaned up. *)
+let with_exact_modes create =
+  replaced_mask := Some (Unix.umask 0o077);
+  Fun.protect ~finally:give_mask_back create
+
+let fail path message =
+  give_mask_back ();
+  raise (Failed ("pass-index", path ^ ": " ^ message))
+
 let corrupt path message = raise (Failed ("pass-index-corrupt", path ^ ": " ^ message))
 
 let guard use = match use () with
@@ -211,19 +227,23 @@ let read_file index name ~limit =
     let found = attempt path (fun () -> Unix.fstat file) in
     if found.st_kind = Unix.S_REG then Bytes (read_start path file ~size:found.st_size ~limit)
     else Not_regular in
+  (* In [open_], a name that is not there or not what it must be ends the sequence: the mask is
+     given back after the call that failed, before the calls that look for the reason. *)
   let open_index () =
     try Ok (Unix.openfile index [Unix.O_RDONLY; Unix.O_NONBLOCK; Unix.O_CLOEXEC] 0) with
-    | Unix.Unix_error (Unix.ENOENT, _, _) -> Error Absent
+    | Unix.Unix_error (Unix.ENOENT, _, _) -> give_mask_back (); Error Absent
     | Unix.Unix_error (code, _, _) as failure when code <> Unix.EINTR ->
+        give_mask_back ();
         (match retry (fun () -> Unix.stat index) with
          | found when not (is_directory found) -> Error (Not_directory index)
          | _ | exception Unix.Unix_error _ -> raise failure) in
   let open_file directory () =
     try Ok (Test_linux.open_beneath directory name ~read:true) with
-    | Unix.Unix_error (Unix.ENOENT, _, _) -> Error Absent
+    | Unix.Unix_error (Unix.ENOENT, _, _) -> give_mask_back (); Error Absent
     (* What is mounted is not looked at: a mount is no corruption of the index. *)
     | Unix.Unix_error (Unix.EXDEV, _, _) as failure -> raise failure
     | Unix.Unix_error (code, _, _) as failure when code <> Unix.EINTR ->
+        give_mask_back ();
         (match inspect index directory name with
          | Some found -> Error found
          | None -> raise failure) in
@@ -277,13 +297,16 @@ let create index =
 
 let open_ index =
   guard (fun () ->
-      if is_absent index then create index;
-      (match read_file index format_name ~limit:(String.length format + 1) with
-       | Bytes bytes when String.equal bytes format -> ()
-       | Bytes _ | Absent | Not_directory _ | Not_regular -> fail index "not an index of passes");
-      (* Either may have been removed, with what it held. *)
-      let make name = let path = index / name in make_directory ~report:path path in
-      let made = List.map make [entries; provisional] in
+      let absent = is_absent index in
+      let made = with_exact_modes (fun () ->
+          if absent then create index;
+          (match read_file index format_name ~limit:(String.length format + 1) with
+           | Bytes bytes when String.equal bytes format -> ()
+           | Bytes _ | Absent | Not_directory _ | Not_regular ->
+               fail index "not an index of passes");
+          (* Either may have been removed, with what it held. *)
+          let make name = let path = index / name in make_directory ~report:path path in
+          List.map make [entries; provisional]) in
       if List.mem true made then sync_directory ~report:index index;
       index)
 
@@ -349,22 +372,23 @@ let publish index store key files =
                         with Unix.Unix_error (Unix.EEXIST, _, _) -> None) with
                     | Some file -> staged, path, file
                     | None -> create (number + 1) in
-                  let staged, path, file = create 0 in
-                  let remove () =
+                  let remove staged () =
                     quietly (fun () -> Test_linux.unlink_at staging staged ~directory:false) in
+                  let staged, made, shard = with_exact_modes (fun () ->
+                      let staged, path, file = create 0 in
+                      or_undo (remove staged) (fun () ->
+                          fill ~report:path file bytes;
+                          let made =
+                            attempt shard_path (fun () ->
+                                try Test_linux.make_directory_at shards shard_name 0o700; true
+                                with Unix.Unix_error (Unix.EEXIST, _, _) -> false) in
+                          staged, made, open_below shards shard_name shard_path)) in
                   (* Once renamed, the name is free for another command: it is removed only
                      before. *)
-                  let made, shard = or_undo remove (fun () ->
-                      fill ~report:path file bytes;
-                      let made =
-                        attempt shard_path (fun () ->
-                            try Test_linux.make_directory_at shards shard_name 0o700; true
-                            with Unix.Unix_error (Unix.EEXIST, _, _) -> false) in
-                      let shard = open_below shards shard_name shard_path in
+                  or_undo (remove staged) (fun () ->
                       or_undo (fun () -> close_quietly shard) (fun () ->
                           attempt (shard_path / name) (fun () ->
-                              Test_linux.rename_at staging staged shard name));
-                      made, shard) in
+                              Test_linux.rename_at staging staged shard name)));
                   using ~report:shard_path shard (fun shard ->
                       attempt shard_path (fun () -> Unix.fsync shard);
                       if made then attempt (index / entries) (fun () -> Unix.fsync shards)))));
