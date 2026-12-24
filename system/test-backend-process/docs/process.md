@@ -50,7 +50,8 @@ Under the `directory` of the [context](../../test-runner/docs/backends.md#contex
   the backend mounts a `/proc` for each command and reaches through it what it holds open; and
   `/`, `hidden path PATH leads to /`, since a mount over the root hides nothing from a process
   that is already there. A path that leads nowhere, or that the user cannot reach, is not
-  refused. The first process looks again when it [hides the path](#hidden-paths): a link that
+  refused, one that is written under `/proc` and does not exist included. The first process
+  looks again when it [hides the path](#hidden-paths): a link that
   was turned since is `Lost`, with the same text.
 
 ## Failed calls
@@ -327,6 +328,8 @@ directory is read to its end; no link is followed and no mount crossed.
   looks at something of the environment. A failure of a call on `into` is never this row.
   **It is the path that the call names**: for a directory that can be listed and not entered,
   one of mode `0600`, the first entry of it that could not be looked at, not the directory.
+  The directory asked itself, when it is so, is `.`: the copy opens it first by that name, the
+  root of the environment as any other.
 - `until` is looked at before the directory is opened, then before each entry and before each
   64 KiB of a file.
 - `into` is created with mode `0755`.
