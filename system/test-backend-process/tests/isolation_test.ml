@@ -355,13 +355,20 @@ let in_build () =
   Unix.mkdir (blocked root) 0o700;
   write (blocked root / "marker") "unreachable target\n";
   Unix.chmod (blocked root) 0;
-  let work = root / "test-work" in
-  Unix.mkdir work 0o700;
-  write (work / "marker") "outside the run\n";
-  List.iter (fun role -> drive work [role; root] [] false)
+  let failures = ref 0 in
+  List.iter (fun role ->
+    let work = root / role in
+    Unix.mkdir work 0o700;
+    write (work / "marker") "outside the run\n";
+    match drive work [role; root] [] false with
+    | () -> ()
+    | exception error ->
+        incr failures;
+        Printf.eprintf "FAIL %s: %s\n%!" role (Printexc.to_string error))
     ["runner-control"; "runner-conformance"; "runner-process"];
   Unix.chmod (blocked root) 0o700;
   text "unreachable target\n" (read (blocked root / "marker"));
+  check ("failed supervised runs left in " ^ root) (!failures = 0);
   remove root
 
 let park () = while true do Unix.sleep 60 done
