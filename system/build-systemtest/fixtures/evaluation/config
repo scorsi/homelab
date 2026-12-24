@@ -1,0 +1,5 @@
+build-engine-config 3
+eval-time-limit-ms 10000
+eval-memory-limit-bytes 67108864
+eval-depth-limit 512
+language-library foundation/sexp-lang

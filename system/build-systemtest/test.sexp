@@ -1,0 +1,81 @@
+(ns test
+  (:require [test.core :refer [defscenario]]))
+
+(def runner "test-cli:runner")
+(def backend "process")
+; Allow up to a minute for namespace setup, local copies and two evaluations on a loaded host.
+(def soft-deadline-ms 60000)
+; There is no test-specific cancellation work; allow five seconds to end started environments.
+(def grace-ms 5000)
+; A few assertions and module loads need little CPU or depth; 64 MiB leaves room for captured
+; streams and both hexadecimal bundles, even at the operation's file-size bound.
+(def limits {:depth 512 :memory-bytes 67108864 :processor-ms 5000})
+; Give the OCaml runtime 192 MiB beyond the 64 MiB evaluation budget.
+(def runner-memory-bytes 268435456)
+
+(defscenario installed-evaluates
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.installed-evaluates"
+   :tests ["installed-evaluates"]
+   :environments
+   {"host" [{:directory "installed" :packages ["build-cli:hlab-build"]
+             :platform "x86_64-unknown-linux-gnu"}
+            {:directory "built" :target "build-cli:hlab-build"}
+            {:path "config" :target "build-systemtest:evaluation-config" :artifact "config"}
+            {:directory "workspace/foundation/sexp-lang/modules" :target "sexp-lang:library-modules"}
+            {:directory "workspace/system/build-engine/modules" :target "build-engine:vocabulary-modules"}
+            {:path "workspace/foundation/sexp-lang/build.sexp"
+             :target "build-systemtest:language-project" :artifact "project.sexp"}
+            {:path "workspace/system/build-engine/build.sexp"
+             :target "build-systemtest:engine-project" :artifact "project.sexp"}
+            {:path "workspace/system/sample/build.sexp"
+             :target "build-systemtest:sample-project" :artifact "project.sexp"}
+            {:path "workspace/system/sample/greeting.txt"
+             :target "build-systemtest:sample-project" :artifact "greeting.txt"}
+            {:path "workspace/system/sample/farewell.txt"
+             :target "build-systemtest:sample-project" :artifact "farewell.txt"}]}})
+
+(defscenario ordered-steps
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.ordered-steps"
+   :tests ["ordered-steps"]
+   :environments {}})
+
+(defscenario fresh-environments
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.fresh-environments"
+   :tests ["fresh-environments"]
+   :environments {"box" [{:directory "state" :target "build-systemtest:fresh-state"}]}})
+
+(def witness "build-testkit:witness")
+
+(defscenario distribution
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.distribution"
+   :tests ["distribution"]
+   :environments
+   {"moved" [{:directory "moved bundle :;" :target witness}]
+    "incomplete" [{:path "bundle/witness" :target witness :artifact "witness"}
+                  {:path "bundle/witness-real" :target witness :artifact "witness-real"}
+                  {:path "bundle/ld-linux-x86-64.so.2" :target witness :artifact "ld-linux-x86-64.so.2"}
+                  {:path "bundle/libc.so.6" :target witness :artifact "libc.so.6"}]}})

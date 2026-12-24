@@ -4,9 +4,7 @@ The system tests of the build product: scenarios that run what the product build
 in environments that hide the checkout, the toolchains and the stores.
 
 The project is the system-test project of the product `build` (TEST-ADR-0001, "Projects of
-tests"). It holds a test file, scenario namespaces and fixtures, and no compiled code. Nothing
-is written yet: this document says what the project holds and what each scenario must show, for
-whoever writes them from the specifications of the test product.
+tests"). It holds a test file, scenario namespaces and fixtures, and no compiled code.
 
 ## What the project holds
 

@@ -1,0 +1,23 @@
+(ns build
+  {:project "build-systemtest" :product "build"}
+  (:require [build.core :refer [deftarget]]
+            [build.files :refer [files]]))
+
+(deftarget evaluation-config
+  (files {:kind :data :role "config" :srcs ["fixtures/evaluation/config"]}))
+
+(deftarget language-project
+  (files {:kind :data :role "project" :srcs ["fixtures/evaluation/workspace/foundation/sexp-lang/project.sexp"]}))
+
+(deftarget engine-project
+  (files {:kind :data :role "project" :srcs ["fixtures/evaluation/workspace/system/build-engine/project.sexp"]}))
+
+(deftarget sample-project
+  (files {:kind :data
+          :role "project"
+          :srcs ["fixtures/evaluation/workspace/system/sample/project.sexp"
+                 "fixtures/evaluation/workspace/system/sample/greeting.txt"
+                 "fixtures/evaluation/workspace/system/sample/farewell.txt"]}))
+
+(deftarget fresh-state
+  (files {:kind :data :role "state" :srcs ["fixtures/fresh/state/fixture.txt"]}))
