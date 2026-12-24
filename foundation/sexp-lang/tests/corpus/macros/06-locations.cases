@@ -68,12 +68,12 @@ error :user boom
 at 1:18
 trace f@2:29 ^callf@3:18
 
-case template-arity
+case template-arity-through-a-value
 in (def f (fn* f [a] a))\n
-in (def ^:macro m (fn* [] `(vector (f))))\n
+in (def ^:macro m (fn* [] `(vector (let* [h# f] (h#)))))\n
 in (m)
 error :arity wrong number of arguments (0) passed to f
-at 2:33
+at 2:46
 trace ^m@3:1
 
 case template-not-callable

@@ -155,11 +155,11 @@ error :user boom
 at 1:16
 trace fn@2:6
 
-case def-does-not-name-a-function-in-a-message
+case def-does-not-name-a-function-called-through-a-value
 in :ok\n
-in "é😀" (def f (fn* [] 1)) (f 1)
+in "é😀" (def f (fn* [] 1)) (let* [g f] (g 1))
 error :arity wrong number of arguments (1) passed to fn
-at 2:25
+at 2:37
 trace
 
 # Declarations

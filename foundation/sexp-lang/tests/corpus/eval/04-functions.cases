@@ -183,20 +183,20 @@ case fn-equality
 in (let* [f (fn* [] 1)] [(= f f) (= f (fn* [] 1)) (= + +) (= + -)])
 value [true false true false]
 
-# Arity errors. NAME is the name of the fn* form, fn without one.
+# Run-time arity errors, calling through a value. NAME is the name of the fn* form, fn without one.
 
 case arity-too-few
 in :ok\n
-in "é😀" ((fn* [] 1)) (def f (fn* f [a] a)) (vector (f))
+in "é😀" ((fn* [] 1)) (def f (fn* f [a] a)) (vector (let* [g f] (g)))
 error :arity wrong number of arguments (0) passed to f
-at 2:49
+at 2:61
 trace
 
 case arity-too-many
 in :ok\n
-in "é😀" (def f (fn* f [a] a)) (vector (f 1 2))
+in "é😀" (def f (fn* f [a] a)) (vector (let* [g f] (g 1 2)))
 error :arity wrong number of arguments (2) passed to f
-at 2:36
+at 2:48
 trace
 
 case arity-without-a-name
@@ -208,38 +208,38 @@ trace
 
 case arity-between-two
 in :ok\n
-in "é😀" (def f (fn* f ([] 0) ([a b] 2))) (vector (f 1))
+in "é😀" (def f (fn* f ([] 0) ([a b] 2))) (vector (let* [g f] (g 1)))
 error :arity wrong number of arguments (1) passed to f
-at 2:47
+at 2:59
 trace
 
 case arity-below-the-variadic
 in :ok\n
-in "é😀" (def f (fn* f [a b & r] r)) (vector (f 1))
+in "é😀" (def f (fn* f [a b & r] r)) (vector (let* [g f] (g 1)))
 error :arity wrong number of arguments (1) passed to f
-at 2:42
+at 2:54
 trace
 
 case arity-inside-a-function
 in (def f (fn* f [a] a))\n
 in (def g (fn* g []\n
-in   (+ 1 (f))))\n
+in   (+ 1 (let* [h f] (h)))))\n
 in (+ 1 (g))
 error :arity wrong number of arguments (0) passed to f
-at 3:8
+at 3:20
 trace g@4:6
 
 case arity-is-caught
 in (try ((fn* [a] a)) (catch :arity e (ex-message e)))
 value "wrong number of arguments (0) passed to fn"
 
-# The arguments run before the count is checked (D1).
+# In calls through a value, the arguments run before the count is checked (D1).
 
 case arity-after-the-arguments
 in :ok\n
-in "é😀" (def f (fn* f [a] (record! :body))) (f (record! 1) (record! 2))
+in "é😀" (def f (fn* f [a] (record! :body))) (let* [g f] (g (record! 1) (record! 2)))
 error :arity wrong number of arguments (2) passed to f
-at 2:42
+at 2:54
 trace
 log 1
 log 2

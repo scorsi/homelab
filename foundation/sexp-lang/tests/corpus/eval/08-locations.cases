@@ -168,12 +168,12 @@ trace f@2:1
 
 # A call that fails before entering its function has not replaced the frame of its caller (D3).
 
-case trace-arity-in-tail-position
+case trace-arity-through-a-value-in-tail-position
 in (def f (fn* f [x] x))\n
-in (def g (fn* g [] (f)))\n
+in (def g (fn* g [] (let* [h f] (h))))\n
 in (+ 1 (g))
 error :arity wrong number of arguments (0) passed to f
-at 2:18
+at 2:30
 trace g@3:6
 
 case trace-not-callable-in-tail-position
