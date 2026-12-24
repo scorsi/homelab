@@ -201,19 +201,19 @@ let event_of name fields =
   let wrong () = raise (Fault "wrong fields") in
   (* The fields are all looked at first: a malformed text is reported when nothing else is. *)
   let malformed = ref false in
-  (* The string that a field is, whatever its length, or none when it is malformed. *)
+  (* The text that a field is, or none when it is malformed. *)
   let string field =
     if not (String.starts_with ~prefix:"\"" field) then wrong ();
-    let string = match value field with Some (V.String text) -> Some text | _ -> None in
-    if Option.fold ~none:true ~some:(fun text -> String.length text > max_text) string then
-      malformed := true;
-    string in
+    match value field with
+    | Some (V.String text) when String.length text <= max_text -> Some text
+    | _ -> malformed := true; None in
   let text field = Option.value (string field) ~default:"" in
   let number field = match decimal field with Some n -> n | None -> wrong () in
   let keyword field = if is_keyword field then field else wrong () in
   let one_of table field =
     match List.assoc_opt field table with Some value -> value | None -> wrong () in
-  (* A place is split from its end: its source may hold a colon. *)
+  (* Only a well-formed text is looked at as a place. It is split from its end: its source may hold
+     a colon. *)
   let split_place text =
     let from_one text = match decimal text with Some n when n >= 1 -> n | _ -> wrong () in
     match List.rev (String.split_on_char ':' text) with
