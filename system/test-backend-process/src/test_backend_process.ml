@@ -678,6 +678,7 @@ let run_plan session plan ~stdout ~stderr ~until =
         ignore (insist session drain)) streams
   end;
   close_pipe_ends session;
+  if is_late until then note session Expired;
   match !unkilled with
   | Some text when not ends && Option.is_none status ->
       lost ("the command could not be ended: " ^ text)
@@ -766,11 +767,15 @@ let environment started =
   let call ~until use =
     if started.ended then invalid_arg "Test_backend_process: the environment has ended";
     guard (fun () -> check_time until; use ()) in
+  let in_time ~until use =
+    call ~until (fun () -> let value = use () in check_time until; value) in
   { run = (fun command ~stdout ~stderr ~until ->
         call ~until (fun () -> run_command started command ~stdout ~stderr ~until));
-    read = (fun path ~max ~until -> call ~until (fun () -> read_file started path ~max ~until));
+    read = (fun path ~max ~until ->
+        in_time ~until (fun () -> read_file started path ~max ~until));
     export = (fun path ~into ~until ->
-        call ~until (fun () -> with_mask (fun () -> export_directory started path ~into ~until)));
+        in_time ~until (fun () ->
+            with_mask (fun () -> export_directory started path ~into ~until)));
     stop = (fun ~until -> call ~until (fun () -> started.ended <- true)) }
 
 let start backend ~name ~directories ~until =
@@ -785,6 +790,7 @@ let start backend ~name ~directories ~until =
           with_tree root (fun root ->
               List.iter (fun (path, staged) -> check_time until; place root path staged)
                 (List.sort (fun (a, _) (b, _) -> String.compare a b) directories)));
+      check_time until;
       environment {backend; root; ended = false})
 
 let open_ (context : context) =
