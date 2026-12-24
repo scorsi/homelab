@@ -148,9 +148,13 @@ let helper argv =
         prerr_endline "after close"
     | ["write-until-killed"] ->
         ignore_signals ();
+        let append descriptor bytes =
+          let length = String.length bytes in
+          check "short stream write" (Unix.write_substring descriptor bytes 0 length = length)
+        in
         let rec emit count =
-          print_string "out\n"; flush stdout;
-          prerr_endline "err\n";
+          append Unix.stdout "out\n";
+          append Unix.stderr "err\n";
           write "progress-next" (string_of_int count);
           Unix.rename "progress-next" "progress";
           Unix.sleepf 0.02;
@@ -515,7 +519,8 @@ let run backend ~groups ~run_directory ~helper_executable ~hidden =
       check "the command did not keep writing" (count > 1);
       List.iter (fun (line, bytes) ->
         let complete = String.concat "" (List.init count (fun _ -> line)) in
-        check "a complete write was lost" (String.starts_with ~prefix:complete bytes);
+        check (Printf.sprintf "%S: completed %d pairs, recorded %d bytes" line count (String.length bytes))
+          (String.starts_with ~prefix:complete bytes);
         let tail = String.sub bytes (String.length complete) (String.length bytes - String.length complete) in
         check "unexpected output after the last complete pair" (String.starts_with ~prefix:tail line))
         ["out\n", out; "err\n", err];
