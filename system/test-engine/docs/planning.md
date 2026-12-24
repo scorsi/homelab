@@ -76,10 +76,12 @@ A capability that is stated absent refuses nothing here: its runs are
 
 ## Loading a scenario namespace
 
-The namespace of each scenario asked is loaded once for the request, with
-`Sexp_eval.load`, in an evaluation whose natives are the kernel and the `interface` of the
+The namespace of each scenario asked is loaded with `Sexp_eval.load`, in an
+[evaluation](test-files.md#evaluations) whose natives are the kernel and the `interface` of the
 runner's side, under the limits of the configuration, with the
-[resolver of scenarios](test-files.md#resolver) for the scenario's project.
+[resolver](test-files.md#resolver) of a scenario of its project. A namespace that several
+scenarios of one project name is loaded once for the request, for the first of them in the
+order of their labels.
 
 - **Loading applies nothing.** The language reads, analyses and evaluates the top-level forms of
   each namespace of the import closure: definitions. No capability exists, so no operation can
@@ -91,22 +93,35 @@ runner's side, under the limits of the configuration, with the
 - **The sources that the load read are the import closure**: each namespace with the bytes that
   the resolver gave. They are what the run is given and what its key covers.
 
-A load that does not end with a value is the diagnostic of a [test
-file](test-files.md#diagnostics), with the last line of its chain reading
-`loading NAMESPACE for the scenario LABEL`.
+A load that does not end with a value is a [diagnostic of an
+evaluation](test-files.md#diagnostics), with two differences:
+
+- the last line of its chain is `loading NAMESPACE for the scenario LABEL`, where a test file
+  has `evaluating TEST-FILE`;
+- **a refusal, an error or a limit that has no location of its own is located at the
+  `defscenario`**, and so has that line: a namespace that cannot be found is
+  `error evaluation-load SCENARIO: namespace N cannot be found: REASON`, and a limit
+  `error evaluation-KIND-limit SCENARIO: evaluation exceeded its KIND limit`.
 
 Then, for each scenario asked, in the order of the table. `DEFINED` is the place of the
-definition of the test; `SCENARIO` is the place of the `defscenario`.
+definition of the test; `SCENARIO` is the place of the `defscenario`; `NS` is the place of the
+`ns` form of the namespace. Each is one line.
 
 | # | Check | Text after `error test `, and its place |
 |---|---|---|
-| 1 | Each test of `:tests`, in order, is a definition of the namespace. | `SCENARIO: scenario NAME: NAMESPACE defines no test TEST` |
-| 2 | It is marked `:test true`. | `DEFINED: NAMESPACE/TEST is not a test` |
-| 3 | Its value is a function. | `DEFINED: NAMESPACE/TEST is not a function` |
-| 4 | Each of its [parameters](../../test-runner/docs/runner.md#what-a-test-is-handed), in order, is an environment of the scenario or a name of `handed`. | `DEFINED: NAMESPACE/TEST: the parameter PARAMETER is neither an environment of the scenario NAME nor one of log, clock` |
-| 5 | Each definition of the namespace that is marked `:test true`, in definition order, is held by a scenario of the project. | `DEFINED: NAMESPACE/TEST is a test that no scenario of PROJECT holds` |
+| 1 | The namespace is one that `tests/modules/` of the project of the scenario holds (TEST-ADR-0002, "Tests"). | `SCENARIO: scenario NAME: NAMESPACE is not under tests/modules of PROJECT` |
+| 2 | It states no `:export`. | `NS: NAMESPACE is under tests/modules and states an :export` |
+| 3 | Each test of `:tests`, in order, is a definition of the namespace. | `SCENARIO: scenario NAME: NAMESPACE defines no test TEST` |
+| 4 | It is marked `:test true`. | `DEFINED: NAMESPACE/TEST is not a test` |
+| 5 | Its value is a function. | `DEFINED: NAMESPACE/TEST is not a function` |
+| 6 | Each of its [parameters](../../test-runner/docs/runner.md#what-a-test-is-handed), in order, is an environment of the scenario or a name of `handed`. | `DEFINED: NAMESPACE/TEST: the parameter PARAMETER is neither an environment of the scenario NAME nor one of log, clock` |
+| 7 | Each definition of the namespace that is marked `:test true`, in definition order, is held by a scenario of the project. | `DEFINED: NAMESPACE/TEST is a test that no scenario of PROJECT holds` |
 
-- Check 5 looks at every scenario of the test file, asked or not, whose `:namespace` is this
+- **Checks 1 and 2 are what no require covers**: the language asks the resolver about the
+  requires that are written, and the host names this namespace itself. A namespace under
+  `tests/modules/` that another one requires is checked [as a
+  require](test-files.md#visibility-and-layers).
+- Check 7 looks at every scenario of the test file, asked or not, whose `:namespace` is this
   one: a test is held when one of them names it in `:tests`.
 - The names after `one of` are those of `handed`, in their order.
 
@@ -297,6 +312,9 @@ M0007 (`M0007 n`) or a line of the Verification of TEST-ADR-0001 (`ADR-1`) or TE
   place of the tables; a listing that shares nothing with the product finds no run directory
   and no process of a run, and the output directory holds no run (`M0007 1`, `ADR-2` "refused,
   located");
+- a scenario whose namespace cannot be found, or exhausts a limit when it is loaded, is refused
+  at its `defscenario`, with the line of the load; one whose namespace lies under `modules/`,
+  or under `tests/modules/` with an `:export`, is refused by checks 1 and 2 (`ADR-2` "Tests");
 - with two scenarios asked of which the second is at fault at each step in turn, nothing is
   built or run for the first when the fault is of P2 to P4, and nothing is run when it is of P5
   or P6 (`M0007 1`);

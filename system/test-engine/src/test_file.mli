@@ -42,8 +42,9 @@ val evaluate :
   (scenario list, Test_projects.diagnostic) result
 
 (** [check ~project ~name ~defined_at value] is the scenario that a value is, or the text of
-    the first check of the reference that fails, without [scenario NAME: ] before it. It is a
-    function of its arguments. *)
+    the first check of the reference that fails, from check 0, that of the name, without
+    [scenario NAME: ] before it. It is a function of its arguments. An integer above
+    [max_int], the largest of the product, is refused as the reference says. *)
 val check :
   project:string ->
   name:string ->

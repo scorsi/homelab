@@ -20,72 +20,298 @@ The modules are [`Test_projects`](../src/test_projects.mli), for the index and t
 
 ## Projects and the index
 
-The index is built before any evaluation, from the first form of every build file. **It is the
-index of the build engine**, by the rules of its reference ([projects and the
-index](../../build-engine/docs/build-files.md#projects-and-the-index)), from the same files and
-with the same refusals, as the package manager's is
-([its differences](../../package-manager/docs/package-files.md#projects-and-the-index), which
-are this index's too). The test product adds:
+The index is built before any evaluation, from the first form of every build file, without
+evaluating anything. It holds, for each project, its name, its product, its layer and its
+directory, and whether it has a test file. **Its rules are written here whole**: no other
+document is needed to build it or to test it.
 
-- for each workspace project, whether it has a **test file**: a regular file named exactly
-  `test.sexp` in the directory of the project, beside its build file. An entry of that name that
-  is not a regular file is refused: `WHERE/test.sexp: test file is not a regular file`;
-- nothing else. An external project has no test file, whatever its directory holds.
+It equals the index of the [package
+manager](../../package-manager/docs/package-files.md#projects-and-the-index), with a test file
+where that one has a package file, but in two things, which are the build engine's: a directory
+that is named twice is refused where it is met, and a refusal of the reader has its chain.
 
-The configuration names the language library and the namespace projects with the lines
-`language-library` and `namespace-project` of the [engine's
-configuration](../../build-cli/docs/cli.md#configuration), which mean the same.
+| Kind | Named by | Test file |
+|---|---|---|
+| workspace project | a directory of the workspace that holds a regular file `build.sexp` | its `test.sexp`, if it has one |
+| language library | the configuration line `language-library PATH` | as a workspace project when `PATH` is relative; none when it is absolute |
+| namespace project | each configuration line `namespace-project ABSOLUTE_PATH` | none |
 
-A refusal of the index is written `error index TEXT`.
+- **The workspace root** is given as an absolute path. A message names what lies under it with
+  the root as it was given.
+- **Discovery**: a project directory of the workspace is a directory that holds an entry named
+  exactly `build.sexp`, which must be a regular file. Discovery enters no directory named
+  `.git` and follows no symbolic link. A directory is read to its end: an error of the system
+  in between is a directory that cannot be read, not its end.
+- **First form**: the index reads the first form of each build file with the reader's code
+  profile, one form only, and takes the keys `:project` and `:product` of its attribute map as
+  they are read: nothing is evaluated. The attribute map is where the language looks for it,
+  after the name and an optional docstring. No other key is read and none is checked.
+- **Test file**: a workspace project has a test file when its directory holds an entry named
+  exactly `test.sexp`. The entry is looked at when its project is read, after the first form of
+  its build file, and must be a regular file. It is read only when a scenario of the project is
+  asked for. An external project has no test file, whatever its directory holds.
+- **Layout** (HOMELAB-ADR-0004): a workspace project is at `LAYER/NAME`, exactly two
+  components, the directory named after the project and its parent after a layer, which is the
+  project's layer. The directory of an external project, as the configuration writes it, ends
+  with the same two components. The layers are `foundation`, `system`, `infrastructure` and
+  `applications`, from the lowest.
+- **External projects**: an absolute `language-library` path and every `namespace-project` path
+  name a directory outside the workspace that holds a regular file `build.sexp`. The index
+  reads its first form, and the resolver serves the modules under its `modules/`. The directory
+  is resolved once, with its symbolic links followed, and everything of the project is looked
+  at and read under the resolved directory: a link that is redirected afterwards changes
+  nothing. Its `build.sexp` is opened without following a link. Whether it lies outside the
+  workspace is decided on resolved paths, of the root and of the directory.
+- **A directory found twice**: an external path that resolves to a project directory of the
+  workspace, or to an external directory that was read already, is refused where it is met,
+  before its build file is opened again.
+- **Language library**: it is of the product `sexp-lang` and holds the regular file
+  `modules/core.sexp`.
+- **Index order**: the workspace projects in bytewise order of their directories, then the
+  external language library, then the namespace projects in configuration order.
+- **Files**: a file is opened by its name in its directory, without following a symbolic link.
+  What it is mounted on is not looked at: no file of a workspace is refused for its mount.
+
+**What this index does not check is the build engine's to refuse.** An attribute of a build
+file that the engine does not know, a product in two layers and everything else that the engine
+asks of a workspace are refused by `hlab-build`, which [planning
+runs](planning.md#asking-the-build-engine) for every request before anything of a test exists.
+
+### Refusals of the index
+
+All have the code `index`, but a limit that is exceeded while a first form is read, which is
+`error evaluation-KIND-limit BUILD-FILE: evaluation exceeded its KIND limit`, `KIND` being
+`time`, `memory` or `depth`. A build file that is longer than the memory limit is the memory
+limit.
+
+- **The reading** goes in index order, and its first refusal ends it. For one project the cases
+  are looked at in the order of their table.
+- **The checks** are made once every first form is read, in the order of their table, each in
+  index order.
+- `WHERE` is the directory of a workspace project relative to the root, and the directory of an
+  external one as the configuration writes it. `BUILD-FILE` is the absolute path of a build
+  file: under the root as it was given, or under the directory that an external one resolved
+  to. The other paths of an external project are written as the configuration writes its
+  directory.
+- **Only a refusal of the reader has a location, and with it a chain**: the one line
+  `evaluating BUILD-FILE`. Every other refusal of the index is one line.
+
+The reading of the workspace:
+
+| Case | Text after `error index ` |
+|---|---|
+| the root does not exist, or is not a directory | `ROOT is not a directory` |
+| a directory cannot be read, or an entry of it looked at | `PATH: ` and the system's message |
+| an entry named `build.sexp` that is not a regular file | `PATH: build file is not a regular file` |
+
+The reading of one build file, of the workspace or of an external project:
+
+| Case | Text after `error index ` |
+|---|---|
+| the file cannot be read | `PATH: ` and the system's message, `PATH` being `BUILD-FILE` for a workspace project and `WHERE/build.sexp` for an external one |
+| a refusal of the reader, invalid UTF-8 in the file included | `BUILD-FILE:LINE:COLUMN: MESSAGE`, the reader's, then its chain |
+| no form, or a first form that is not a list starting with the symbols `ns` and `build` | `BUILD-FILE: a build file starts with (ns build {:project "NAME" :product "NAME"} ...)` |
+| no `:project`, or one that is not a string holding a name | `BUILD-FILE: attribute :project must be a name` |
+| no `:product`, or one that is not a string holding a name | `BUILD-FILE: attribute :product must be a name` |
+| for a workspace project: an entry `test.sexp` that is not a regular file | `WHERE/test.sexp: test file is not a regular file` |
+| for a workspace project: an entry `test.sexp` that cannot be looked at | `PATH: ` and the system's message |
+
+One external directory, before its build file is read, `PATH` being the directory as written:
+
+| # | Case | Text after `error index ` |
+|---|---|---|
+| 1 | it cannot be resolved | `PATH: ` and the system's message |
+| 2 | it resolves to a project directory of the workspace | `duplicate project NAME at WHERE and PATH` |
+| 3 | it resolves to another directory inside the workspace | `PATH: external project inside the workspace` |
+| 4 | it resolves to an external directory that was read already | `duplicate project NAME at WHERE and PATH` |
+| 5 | it is not a directory, or cannot be looked at | `PATH: ` and the system's message, "Not a directory" for the first |
+| 6 | its `build.sexp` is not a regular file | `PATH/build.sexp: build file is not a regular file` |
+
+In cases 2 and 4, `NAME` is the name that the build file stated when it was read, and `WHERE`
+that of the project that was read.
+
+The checks:
+
+| # | Case | Text after `error index ` |
+|---|---|---|
+| 1 | a project outside `LAYER/NAME` | `WHERE/build.sexp: project NAME must be at <layer>/NAME` |
+| 2 | two projects of one name | `duplicate project NAME at WHERE and WHERE`, in index order |
+| 3 | a relative `language-library` that is not a project directory of the workspace | `language-library PATH: not a project of the workspace` |
+| 4 | a language library of another product | `language-library PATH: project NAME is of product PRODUCT, not sexp-lang` |
+| 5 | a language library without the file | `language-library PATH: no regular file modules/core.sexp` |
+
+## Evaluations
+
+The test product evaluates two things, each in an evaluation of its own (`Sexp_eval`): a test
+file, and the namespace of a scenario, which [planning
+loads](planning.md#loading-a-scenario-namespace).
+Nothing is shared between two evaluations but source bytes.
+
+| | Of a test file | Of the namespace of a scenario |
+|---|---|---|
+| Request | the host loads `test`, for which the resolver gives the bytes of the test file | the host loads the namespace that the scenario names |
+| Native namespaces | the kernel, `sexp-lang.kernel` | the kernel, and the interface of the [runner's side](planning.md#the-runners-side), `test.native` |
+| Capability | none | none |
+
+- **Root namespace**: `test-command`. It defines nothing and is not a module.
+- **Limits**: time, memory and nesting depth come from the
+  [configuration](../../test-cli/docs/cli.md#configuration). One budget covers an evaluation:
+  reading, expansion, evaluation and the checks that follow it. The time limit is counted on
+  the monotonic clock from the start of the evaluation. The limits are checked once more when
+  the load ends with a value and when the checks end.
+- **File size**: the host reads at most the memory limit of the configuration and one byte of a
+  build file, a test file or a module. A longer file is a memory limit failure of the
+  evaluation, or of the reading of the first form, that reads it.
+- **Sources**: a file is read once for a command. The bytes of which a first form was read are
+  the bytes evaluated, and a namespace that a test file and a scenario both load has one
+  content for the whole request.
+- **Source names**: the language knows a source by a name that does not say where its project
+  lies: `LAYER/PROJECT/test.sexp` for a test file, `LAYER/PROJECT/modules/a/b.sexp` and
+  `LAYER/PROJECT/tests/modules/a/b.sexp` for a module. It is the `:source` that a program reads
+  in a location, and what a location of `Sexp_eval` holds. **A diagnostic names the file
+  instead**: in every location that the test command prints, `SOURCE` is the absolute path,
+  under the root as it was given or under the directory that an external project resolved to.
+- **Determinism**: a test file yields the same scenarios, and a scenario the same runs,
+  wherever the workspace and the external projects lie.
 
 ## Resolver
 
-A namespace name is mapped to a file through the index. **It is the resolver of the build
-engine** ([resolver](../../build-engine/docs/build-files.md#resolver)): `PRODUCT.a.b` is
-`modules/a/b.sexp` of exactly one project of the product, with the refusals and the texts of
-that reference. The test product serves two kinds of evaluations and adds one place.
+The resolver maps a namespace name to a module file through the index (HOMELAB-ADR-0003). The
+language asks it for every namespace that is not native. It is the resolver of the build
+engine with one place more, `tests/modules/`; its rules are written here whole.
 
-| Evaluation | `test` is | Also found |
+### Finding a module
+
+`PRODUCT.a.b` is the file `modules/a/b.sexp` of exactly one project of the product `PRODUCT`,
+among all the projects of the index. `PRODUCT` is the name before the first `.`; each `.` after
+it separates a directory. Nothing is declared: a project provides a namespace by holding the
+file.
+
+| Evaluation | `test` is | Also a candidate |
 |---|---|---|
-| of a test file | the test file of the project; it can never be required | nothing |
-| of a scenario of the project `Q` | no namespace | `tests/modules/a/b.sexp` of `Q`, for a namespace `PRODUCT.a.b` of the product of `Q` |
+| of a test file | the test file of the project: the host's own request, which nothing can require | nothing |
+| of the namespace of a scenario of the project `Q` | no namespace | `tests/modules/a/b.sexp` of `Q`, when `Q` is of the product `PRODUCT` |
 
-- **A namespace under `tests/modules/` belongs to its project alone.** It is found only for a
-  scenario of that project, and only a namespace of that project may require it: it has no
-  `:export`, and one that states an `:export` is refused, `N is under tests/modules and states an
-  :export`, as a refused require.
-- A namespace that `tests/modules/` of `Q` and `modules/` of a project of the product both hold
-  is the engine's refusal of a file in two projects, with `tests/modules/a/b.sexp` named for
-  `Q`: `modules/a/b.sexp is in projects P and Q of product PRODUCT`.
-- **Layers** (HOMELAB-ADR-0010, "Test files belong to the test system"): a test file, a
-  scenario and every namespace loaded for them may require a namespace of `foundation/`, of
-  `system/`, and of the layer of the project of the test file or a lower one. The check and its
-  text are the engine's for a build file, with the project of the test file where it has that
-  of the build file.
-- **Visibility** is the engine's, unchanged: a namespace of another project needs an `:export`
-  that the requiring project may use.
-- The files are read once for a command, with the bytes that are evaluated: a namespace that a
-  test file and a scenario both load has one content for the whole request.
+- The **candidates** of a namespace are `modules/a/b.sexp` in each project of the product, in
+  bytewise order of project names, with `tests/modules/a/b.sexp` of `Q` right after
+  `modules/a/b.sexp` of `Q`.
+- Each component of a candidate under the project directory is a real directory, and the file
+  a regular file: a symbolic link is refused. The directories are looked at by name, one after
+  the other, then the file, which is opened without following a link.
+- **`test.native` is reserved.** In the evaluation of a test file no namespace has that name:
+  a file `modules/native.sexp` of a project of the product `test` is never read, there or in
+  the evaluation of a scenario, where the native namespace is the one that has the name.
+- A test file, a build file, a package file, the toolchain catalog and any file outside a
+  `modules/` directory are never modules: no namespace name maps to them.
+- The resolver keeps, for each namespace looked for, the paths of its candidates, and asks the
+  budget of the evaluation for them before it builds them: a namespace of so many names that
+  these paths exceed what the memory limit leaves is a memory limit failure of that evaluation.
+- The language then refuses a file whose `ns` form declares another name:
+  `the source resolved for … declares namespace …`.
+
+A namespace that cannot be found is the language's refusal
+`namespace N cannot be found: REASON`, located at the requiring spec; for the namespace that
+the host loads, it has no location. `REASON`, by the first case that applies:
+
+| # | Case | `REASON` |
+|---|---|---|
+| 1 | `N` is `test.native`, in the evaluation of a test file | `test.native is native to the runner: a test file has no such namespace` |
+| 2 | `N` has no `.` | `a namespace is PRODUCT.NAME` |
+| 3 | no project of the index has the product | `no project of product PRODUCT` |
+| 4 | in a candidate, a component that exists is not a directory, or the file is not a regular file: the first candidate in their order | `PATH is not a directory`, `PATH is not a regular file`, `PATH` absolute |
+| 5 | in a candidate, a component cannot be looked at: the first in their order | `PATH: ` and the system's message, `PATH` being the component |
+| 6 | no candidate is there | `no project of product PRODUCT has modules/a/b.sexp` |
+| 7 | two candidates are there, both under `modules/`: the first two | `modules/a/b.sexp is in projects P and Q of product PRODUCT` |
+| 8 | two candidates are there, the second under `tests/modules/`: the first two | `PRODUCT.a.b is both modules/a/b.sexp of project P and tests/modules/a/b.sexp of project Q`, `P` being `Q` when one project holds both |
+| 9 | the file cannot be read | `PATH: ` and the system's message |
+
+A requirer that is a test file gets case 1 through whatever it requires: a test file that
+requires `test.scenario`, or a namespace of a scenario, is refused before anything is
+evaluated, with the chain of the requires that led to `test.native`.
+
+### Visibility and layers
+
+A namespace belongs to the project that holds its file; `test` belongs to the project of the
+test file. The language asks the resolver about every `:require` written in a module, the test
+file included, once both `ns` forms are read and before anything is evaluated. It does not ask
+about the implicit `sexp-lang.core`, about a native namespace, nor about the namespace that the
+host loads.
+
+A namespace states who may require it under `:export` in the attribute map of its `ns` form:
+`{:export :product}` or `{:export :public}`. Without `:export` it is private to its project.
+
+A refused require is the language's refusal
+`namespace N cannot be required from R: REASON`, located at the requiring spec. With `P` the
+project of the required namespace `N` and `Q` that of the requirer `R`, the checks are, in
+order:
+
+| # | Check | `REASON` when it fails |
+|---|---|---|
+| 1 | `N`, when it is under `tests/modules/`, states no `:export` | `N is under tests/modules and states an :export` |
+| 2 | the `:export` of `N`, when stated, is `:product` or `:public` | `N states an :export that is neither :product nor :public` |
+| 3 | the layer of `P` is `foundation`, `system`, or the layer of `Q` or a lower one | `N is in layer LAYER, above what project Q in LAYER may require` |
+| 4 | `P` is `Q`, or `N` states an `:export` | `N is private to project P` |
+| 5 | `P` is `Q`, or `N` is `:public`, or both projects have one product | `N has product visibility (PRODUCT, not PRODUCT)`, the product of `P` then that of `Q` |
+
+- **The layer rule is checked on each require, for the two projects that it links**
+  (HOMELAB-ADR-0010): `Q` is the project of the namespace that requires, not that of the test
+  file or of the scenario for which it is loaded. A test file, a scenario and every namespace
+  loaded for them belong to the test system, so a `foundation` test file may require a `system`
+  namespace; and nothing reaches above `system` but the files of a higher layer themselves: a
+  `system` namespace that requires an `infrastructure` one is refused also when it is loaded
+  for an `infrastructure` scenario, and the text names the `system` project.
+- **A namespace under `tests/modules/` belongs to its project alone.** It is a candidate only
+  in the evaluation of a scenario of that project, and it is private: check 4 refuses a require
+  from another project. It states no `:export` (check 1).
+- **The implicit require of `sexp-lang.core`** is checked for its layer as a written require
+  is, and for nothing else: the language library needs no visibility. The language does not
+  ask about it, so the resolver applies check 3 itself, with the language library as `P` and,
+  as `Q`, the project of the namespace that implies the core. `REASON` is
+  `sexp-lang.core is in layer LAYER, above what project Q in LAYER may require`:
+  - for the namespace that the host loads, the core is not served: the language's refusal
+    `namespace sexp-lang.core cannot be found: REASON`, located at its `ns` list;
+  - for a module `N` that implies the core, the require of `N` is refused, after the five
+    checks: `namespace N cannot be required from R: REASON`, located at the requiring spec, `Q`
+    being the project of `N`. A namespace that states `{:sexp-lang/core false}` implies no core
+    and is not concerned.
+- [Planning](planning.md#loading-a-scenario-namespace) checks what no require covers of the
+  namespace of a scenario: that it is under `tests/modules/` of the project of the scenario,
+  and states no `:export`.
+- A definition that is private to its namespace is the language's refusal `… is private to …`.
+- An import cycle is the language's load refusal `cyclic require: a -> b -> a`.
 
 ## Test file
 
-`test.sexp` holds the scenarios of its project. Its first form is
+`test.sexp` holds the scenarios of its project:
 
 ```
-(ns test (:require [test.core :refer [defscenario]] …))
+(ns test DOCSTRING? {ATTRIBUTES}? (:require [test.core :refer [defscenario]] SPEC*)*)
+FORM*
 ```
 
-- The namespace is `test`, with no attribute map and no docstring: the project is named by its
-  build file. The refusals of the first form are those of a [package
-  file](../../package-manager/docs/package-files.md#refusals-of-the-first-form), with `test`
-  for `package`.
-- **The host is the test command.** It evaluates the file under the limits of its
-  [configuration](../../test-cli/docs/cli.md#configuration), with the kernel as its only native
-  namespace and **no capability**. `test.native` does not exist there: a test file that
-  requires a namespace that uses the operations of the runner, `test.scenario` or a scenario
-  namespace, is refused before evaluation, `namespace test.native cannot be found: …`.
+- The namespace is `test`. The project is named by its build file: a test file states neither.
+  The attribute map may hold `:doc` and `:sexp-lang/core`, which the language reads, and
+  nothing else: a test file states no `:export`, since nothing can require it.
+- **The host is the test command.** It [evaluates](#evaluations) the file with the kernel as
+  its only native namespace and no capability: a test file that requires a namespace that uses
+  the operations of the runner is [refused](#finding-a-module) before anything is evaluated.
 - The vocabulary is library code over data: the host reads the definitions and checks them
   once the evaluation has ended.
+
+Before the load, the host reads the first form of the test file with the code profile, one
+form, under a budget of its own with the same limits. A refusal of the reader is reported as
+the reader refusal it is (`evaluation-syntax`). The others are `evaluation-invalid`, checked in
+this order, and their chain is the line `evaluating TEST-FILE` alone:
+
+| Case | Message | Located at |
+|---|---|---|
+| no form in the file | `a test file starts with (ns test (:require ...))` | line 1, column 1 |
+| a first form that is not a list starting with the symbols `ns` and `test` | the same message | the first form |
+| an attribute key other than `:doc` and `:sexp-lang/core`, the first in canonical order | `unknown attribute KEY of a test file` | the attribute map |
+
+A `test.sexp` that is no longer a regular file when it is read is the `index` error
+`WHERE/test.sexp: test file is not a regular file`; one that cannot be read is `PATH: ` and the
+system's message.
 
 ## Vocabulary
 
@@ -93,13 +319,24 @@ that reference. The test product serves two kinds of evaluations and adds one pl
 |---|---|---|---|
 | `test.core` | `modules/core.sexp` of `test-engine` | `{:export :public}` | `defscenario` |
 
-`(defscenario name fields)` defines `name` as a scenario: it binds the value of `fields` to a
-definition whose metadata has `:scenario true`. The host collects the definitions so marked, in
-definition order; nothing else declares.
+`defscenario` is a macro, as `defpackage` is:
 
-- `name` is a symbol without namespace that is a name; `fields` is one form, evaluated. Anything
-  else is a `:syntax` error, `defscenario: expected (defscenario name fields)`, whose data is
-  `{:form FORM}`.
+```
+(defscenario NAME FIELDS)
+```
+
+It expands to `(def NAME FIELDS)`, in which `NAME` keeps its metadata and gains
+`:scenario true`, the mark of a scenario. The host collects the definitions of `test` so
+marked, in definition order; nothing else declares.
+
+- The forms of the expansion carry no location of `test.core`: what the language refuses of the
+  `def` is located at the name when it is a symbol, at the `defscenario` call otherwise.
+- `defscenario` sets the mark last: a `:scenario` written on the name is replaced.
+- A name that is not a symbol without namespace, a special form name, a second definition of a
+  name and a name that the namespace refers are the language's refusals of `def`. **That the
+  name is a name is checked by the host**, for every definition that bears the mark, written
+  with `defscenario` or by hand ([checks](#checks)).
+- A wrong count of arguments is the `:arity` error of the macro.
 - The label of the scenario is `PROJECT:NAME`, `PROJECT` being the project of the test file.
 - A scenario states no visibility: nothing requires a scenario.
 - A value that several scenarios share is a definition that each references: no field has a
@@ -121,9 +358,8 @@ The value of a scenario is a map with exactly these keys. Every field is require
 | `:soft-deadline-ms` | an integer from 1 | The soft deadline. |
 | `:tests` | a vector of one or more strings, test names, each once | The tests of the namespace that the scenario holds, in the order in which they are run. |
 
-An integer is at most 4,611,686,018,427,387,903, [the largest of the
-formats](../../test-runner/docs/formats.md); the sum of `:soft-deadline-ms` and `:grace-ms`
-too.
+An integer is at most [the largest of the product](formats.md#conventions),
+4,611,686,018,427,387,903; the sum of `:soft-deadline-ms` and `:grace-ms` too.
 
 ### Contents
 
@@ -147,9 +383,10 @@ the environment.
 
 ### Checks
 
-The host checks each scenario of a test file when the file has been evaluated, in definition
-order, and for one scenario in the order below. The first failure is the diagnostic
-`evaluation-invalid`, located at the name of the `defscenario`:
+The host checks each definition of `test` that bears the mark, when the file has been
+evaluated, in definition order, and for one scenario in the order below. The first failure is
+the diagnostic `evaluation-invalid`, located where the name is defined, with the chain
+`evaluating TEST-FILE` alone:
 
 ```
 error evaluation-invalid FILE:LINE:COLUMN: scenario NAME: TEXT
@@ -157,6 +394,7 @@ error evaluation-invalid FILE:LINE:COLUMN: scenario NAME: TEXT
 
 | # | Check | `TEXT` |
 |---|---|---|
+| 0 | The name of the definition is a name. | `this is not the name of a scenario` |
 | 1 | The value is a map. | `expected a map of fields` |
 | 2 | It has each of the nine keys. | `missing field KEY`, the first in the order of the table |
 | 3 | It has no other key. | `unknown field KEY`, the first in canonical order |
@@ -164,8 +402,11 @@ error evaluation-invalid FILE:LINE:COLUMN: scenario NAME: TEXT
 | 5 | The sum of the two deadlines is an integer of the format. | `field :soft-deadline-ms: the deadline with its grace is out of range` |
 | 6 | The [declaration](#from-a-scenario-to-its-runs) of each test, in the order of `:tests`, has at most 65,536 bytes. | `the declaration of the test "TEST" is longer than 65536 bytes` |
 
-Two scenarios of one name in a file are the language's refusal of a second definition, during
-the evaluation: no check is reached.
+- Two scenarios of one name in a file are the language's refusal of a second definition,
+  during the evaluation: no check is reached.
+- A definition that bears the mark and has no value is checked as one whose value is no map.
+- **Check 4 ends before check 5 begins**: a fault of `:tests`, the last field, is reported
+  before a sum that is out of range.
 
 The texts of check 4. `"…"` is a string in its canonical printing; `N` counts the contents of
 an environment from 1.
@@ -173,11 +414,12 @@ an environment from 1.
 | Field | Case | `TEXT` after `field KEY: ` |
 |---|---|---|
 | `:backend`, `:namespace`, `:runner` | not a string of its form | `expected a name`, `expected a namespace name`, `expected a label` |
-| `:grace-ms`, `:runner-memory-bytes`, `:soft-deadline-ms` | not an integer from 1 of the format | `expected an integer from 1` |
+| `:grace-ms`, `:runner-memory-bytes`, `:soft-deadline-ms` | not an integer, or one below 1 | `expected an integer from 1` |
+| `:grace-ms`, `:runner-memory-bytes`, `:soft-deadline-ms` | an integer above the largest | `N is above 4611686018427387903`, `N` in decimal |
 | `:limits` | not a map of exactly the three keys with integers in their ranges | `expected exactly :depth, :memory-bytes and :processor-ms, integers from 1, the depth at most 10000` |
 | `:tests` | not a vector of one or more strings | `expected a vector of one or more names of tests` |
-| `:tests` | a string that is no test name | `"NAME" is not the name of a test` |
-| `:tests` | a name given twice | `"NAME" is given twice` |
+| `:tests` | a string that is no test name, the first in the order written | `"NAME" is not the name of a test` |
+| `:tests` | a name given twice, once every string is known to be a test name: the first second occurrence | `"NAME" is given twice` |
 | `:environments` | not a map whose keys are strings and whose values are vectors | `expected a map from names of environments to vectors of contents` |
 | `:environments` | a key that is no name | `"NAME" is not the name of an environment` |
 | `:environments` | the key `log` or `clock` | `"NAME" is a name that the runner hands itself` |
@@ -189,19 +431,67 @@ an environment from 1.
 | `:environments` | `:platform` that is not a platform | `environment "NAME": content N: "TEXT" is not a platform` |
 | `:environments` | a root at `.` beside another content | `environment "NAME": content N: a root at "." is the only content of its environment` |
 
-The environments are checked in canonical order of their names, and the contents of one in
-their order. What needs the build graph is checked by [planning](planning.md#checks): that a
-target exists and exports the artifact, that two contents do not meet at one path.
+- The environments are checked in canonical order of their names, and the contents of one in
+  their order.
+- **A content whose `:path`, `:directory`, `:target`, `:artifact` or `:platform` is no string
+  is of none of the three shapes**: `"TEXT"` shows a string only. For `:packages`, a value that
+  is no vector of strings is the text of `:packages`.
+- In `:limits`, an integer above the largest is not in its range: the one text of the field.
+- What needs the build graph is checked by [planning](planning.md#checks): that a target
+  exists and exports the artifact, that two contents do not meet at one path.
 
 ### Diagnostics
 
-An evaluation of a test file that does not end with a value, and a scenario that a check
-refuses, fail the command with exit status 1 and one diagnostic. The codes, the first line, the
-chain that follows it and the limits are those of a [package
-file](../../package-manager/docs/package-files.md#diagnostics), with the test file where it has
-the package file, `test` where it has `package`, and `evaluating TEST-FILE` as the last line of
-a chain. The uncaught error of category `:syntax` that `defscenario` raises is
-`evaluation-invalid`.
+An evaluation that does not end with a value, and a scenario that a check refuses, fail the
+command with exit status 1 and one diagnostic on standard error. `TEST-FILE` is the absolute
+path of the test file being evaluated.
+
+| Outcome | Code | First line after `error CODE ` |
+|---|---|---|
+| reader refusal | `evaluation-syntax` | `LOCATION: MESSAGE` |
+| analysis refusal | `evaluation-analysis` | `LOCATION: MESSAGE` |
+| load refusal | `evaluation-load` | `LOCATION: MESSAGE` |
+| uncaught error, of any category | `evaluation-runtime` | `LOCATION: MESSAGE` |
+| refusal of the first form or of a check of a scenario | `evaluation-invalid` | `LOCATION: MESSAGE` |
+| time limit | `evaluation-time-limit` | `FILE: evaluation exceeded its time limit` |
+| memory limit | `evaluation-memory-limit` | `FILE: evaluation exceeded its memory limit` |
+| depth limit | `evaluation-depth-limit` | `FILE: evaluation exceeded its depth limit` |
+
+- `MESSAGE` is the language's or the host's text, on one line: a line feed in it is written
+  `\n`, in the first line as in a line of the chain.
+- `LOCATION` is where the refusal or the error is, which may be in a module, with the absolute
+  path of its file. A refusal or an error without location is written `TEST-FILE: MESSAGE`.
+- For a limit, `FILE` is the test file being evaluated, or the build file whose first form was
+  being read.
+- The test vocabulary raises no error of its own: there is no category that is
+  `evaluation-invalid`.
+- The host asks for no cancellation. A defect of a native is a defect of the host.
+
+**The chain.** A diagnostic with a `LOCATION` is followed by its chain, one line each, indented
+by two spaces, in this order:
+
+1. The frames of the error's trace or of the refusal's expansions, innermost first:
+   `in LABEL (LOCATION)` for a call, `in LABEL` when the call has no site, and
+   `expanding LABEL (LOCATION)` for an expansion.
+2. Each cause of the error, outermost first: `caused by LOCATION: MESSAGE`, or
+   `caused by MESSAGE` without location.
+3. The requires that lead to the failing module, from it back to the namespace that the host
+   loaded: `required by NAMESPACE (LOCATION)`, the location being the spec that requires it,
+   or `required implicitly by NAMESPACE (LOCATION)`, the location being the `ns` form, for
+   `sexp-lang.core`. The path is the one by which the load first reached the module: depth
+   first, `sexp-lang.core` before the specs, the specs in order.
+4. `evaluating TEST-FILE`, always.
+
+- The failing module is the one being evaluated for an analysis refusal or an error; for a
+  load refusal and a reader refusal, the module whose source holds the location. When it is the
+  namespace that the host loaded, step 3 gives no line.
+- A refusal of the first form or of a check has no frame, no cause and no require: its chain is
+  line 4 alone. A limit failure and a diagnostic without location have no chain.
+- The chain is built once the evaluation has ended, under a budget of its own with the limits
+  of the configuration, which covers its frames, its causes and the `ns` forms read again for
+  its requires. Exceeding one of these limits is that limit failure, reported instead.
+- The load of the namespace of a scenario has the same diagnostics, with [another last
+  line](planning.md#loading-a-scenario-namespace).
 
 ## From a scenario to its runs
 
@@ -244,21 +534,40 @@ bytes of `declaration.sexp`:
 What the tests of this part show. Each line names what it serves: a criterion of the milestone
 M0007 (`M0007 n`) or a line of the Verification of TEST-ADR-0002 (`ADR-2`).
 
-- the index of the test product gives, for a set of workspaces, the projects and the refusals
-  that the engine's gives, and knows which projects have a test file; a `test.sexp` that is a
+- the index gives, for a set of workspaces, the projects of its rules and knows which have a
+  test file; each row of the [tables of its refusals](#refusals-of-the-index), in the order of
+  its table, with its one line, and the chain of a reader refusal; a `test.sexp` that is a
   directory or a symbolic link is refused (`ADR-2` "Test files");
+- an external path that leads to a project directory of the workspace, and one named twice
+  under two names, are `duplicate project` before any layout is looked at; a product in two
+  layers and an unknown attribute of a build file are indexed, and refused by `hlab-build`;
+- a location that `Sexp_eval` gives holds a source name, the same wherever the workspace lies,
+  and the diagnostic of the same failure the absolute path;
+- a file `modules/native.sexp` in a project of the product `test` is never read: a test file
+  that requires `test.native`, directly or through `test.scenario`, gets the refusal of the
+  reserved name;
 - a scenario of a `foundation/` project that loads a `system/` namespace is accepted; one whose
   closure holds a namespace of a higher layer, or one that another project does not export to
   it, is refused, located at the require (`ADR-2` "A scenario of a `foundation/` project");
+- a `system` namespace that requires an `infrastructure` one is refused when it is loaded for
+  an `infrastructure` scenario, the text naming the `system` project; the implicit core is
+  checked for the namespace that the host loads and for each module (HOMELAB-ADR-0010);
 - a namespace under `tests/modules/` is found for a scenario of its project and for no other
-  project, cannot be required from a test file, and is refused in two places at once;
+  project, cannot be required from a test file, is refused with an `:export` when it is
+  required, and is refused in two places at once, with the text of its case, for two projects
+  and for one;
 - a test file that requires `test.scenario` or a scenario namespace is refused before
   evaluation; so is a build file, by `hlab-build`, and a package file, by `hlab-package`
   (`M0007 8`, `ADR-2` "A build file that requires a namespace using the operations");
 - a test file that requires a pure `test.*` namespace, and a build file that does, evaluate
   without effect (`M0007 8`);
 - each row of the tables of checks, each located at its `defscenario`; the environment names
-  `log` and `clock` (`M0007 1`);
+  `log` and `clock`; each integer at the largest, accepted, at one more, and a sum of the
+  deadlines that is one more, with a fault of `:tests` reported before it (`M0007 1`);
+- a definition marked by hand is a scenario like another, and one whose name is no name is
+  refused; `defscenario` with a wrong count of arguments, and with a name that `def` refuses,
+  are the language's, located at the call; a test file with a docstring, with `:doc` and with
+  `:sexp-lang/core` is accepted, and one with another attribute refused;
 - two test files that differ by comments, by the order of their definitions and by a shared
   value written out or referenced give equal runs and equal declarations (`ADR-2` "Edit a test
   file without changing a declaration");

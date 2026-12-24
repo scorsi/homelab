@@ -20,10 +20,16 @@ type link =
       (** [loading NAMESPACE for the scenario LABEL]: the namespace, then the label *)
 
 (** A diagnostic of the reference. [code] is what follows [error ]: [index], [test] or one of
-    the [evaluation-…] codes. [file] is the absolute path of the test file being evaluated, or
-    of the build file whose first form was being read; [location] is where the refusal or the
-    error is, its source being the absolute path of its file. [chain] is empty exactly when
-    [location] is absent. *)
+    the [evaluation-…] codes.
+
+    - [location] is where the refusal or the error is, its source being the absolute path of
+      its file, never a source name.
+    - [file] is the absolute path of the file that the first line names when there is no
+      location: the test file being evaluated, or the build file whose first form was being
+      read, for a refusal of that form and for a limit. It is absent for the other refusals of
+      the index, whose [message] holds the path that they name.
+    - [chain] is empty exactly when [location] is absent. A refusal of the reader in the index
+      has a location, and the chain [Evaluating BUILD-FILE]. *)
 type diagnostic = {
   code : string;
   file : string option;
@@ -62,7 +68,9 @@ type t
 
 (** [create ~limits ~root ~language_library ~namespace_projects] builds the index from the
     first form of every build file under the workspace [root] and of the external projects.
-    The error is a refusal of the code [index], or a limit of the reading of a first form. *)
+    The error is a refusal of the code [index], or a limit of the reading of a first form.
+
+    Raises [Invalid_argument] for a [root] that is not an absolute path. *)
 val create :
   limits:limits ->
   root:string ->
@@ -75,6 +83,28 @@ val limits : t -> limits
 (** Every project, in index order, and the project of a name. *)
 val projects : t -> project list
 val project : t -> string -> project option
+
+(** {1 Files and sources} *)
+
+(** Why a file was not read: it is longer than the memory limit of the index, it is not a
+    regular file, or a call failed, with the system's message. *)
+type unreadable = Too_long | Not_regular | System of string
+
+(** [read index path] is the content of the regular file at an absolute path. The file is
+    opened by its name in its directory without following a symbolic link, whatever it is
+    mounted on, and at most the memory limit of the index and one byte are read. *)
+val read : t -> string -> (string, unreadable) result
+
+(** The source name of a file of a project, which does not say where the project lies:
+    [LAYER/PROJECT/PATH], [PATH] being [test.sexp], [modules/a/b.sexp] or
+    [tests/modules/a/b.sexp]. It is the source of every location that [Sexp_eval] gives for an
+    evaluation of this index. *)
+val source : project -> string -> string
+
+(** [absolute index location] is the location with the absolute path of its file for source:
+    under the workspace root as it was given, or under the directory that an external project
+    resolved to. A location whose source is no source name of the index is given back. *)
+val absolute : t -> Sexp_value.location -> Sexp_value.location
 
 (** {1 The resolver} *)
 
@@ -97,9 +127,55 @@ val of_test_file : modules -> Sexp_budget.t -> project -> string -> evaluation
 val of_scenario : modules -> Sexp_budget.t -> project -> evaluation
 
 (** The resolver to give to [Sexp_eval.create], with the refusals of the reference. A module
-    longer than the memory limit raises [Sexp_budget.Exhausted Memory]. *)
+    longer than the memory limit of the index raises [Sexp_budget.Exhausted Memory]. The name
+    [test.native] is reserved: no file is ever read for it. *)
 val resolver : evaluation -> Sexp_eval.resolver
 
-(** The namespaces that the evaluation found, each with its source and its bytes, in the order
-    of the first request. *)
+(** The namespaces that the evaluation found, each with its source, which is a source name,
+    and its bytes, in the order of the first request. *)
 val found : evaluation -> (string * Sexp_eval.found) list
+
+(** Where a namespace that the evaluation found lies: its project, whether under
+    [tests/modules], and the absolute path of its file. None for a namespace that it did not
+    find, and for [test]. *)
+type origin = { owner : project; local : bool; path : string }
+
+val origin : evaluation -> string -> origin option
+
+(** [states_export evaluation namespace] is the place of the [ns] form of a namespace that the
+    evaluation found, when the attribute map of that form states an [:export]; none when it
+    states none. The first form is read again, under the budget of the evaluation. The place
+    has the absolute path of its file.
+
+    It serves the namespace that a host loads itself, about which the language asks the
+    resolver nothing ([docs/planning.md], "Loading a scenario namespace"). *)
+val states_export : evaluation -> string -> Sexp_value.location option
+
+(** {1 The diagnostic of an evaluation} *)
+
+(** [failure index evaluation e ~loaded ~file ~unlocated ~last outcome] is the diagnostic of an
+    evaluation [e], served by [evaluation], that loaded the namespace [loaded] and did not end
+    with a value ([docs/test-files.md], "Diagnostics"): its code, its first line and its
+    chain, with the absolute path of its file in every location.
+
+    - [file] is the file that a limit and a refusal without location name.
+    - [unlocated], when given, is the location that a refusal, an error or a limit takes when
+      it has none of its own, with an absolute path: the place of a [defscenario], for the
+      load of the namespace of a scenario. The diagnostic then has a chain.
+    - [last] is the last line of a chain: [Evaluating file] for a test file,
+      [Loading (namespace, label)] for the namespace of a scenario.
+
+    The chain is built under a budget of its own, with the limits of the index: exceeding one
+    is that limit failure, given instead.
+
+    Raises [Invalid_argument] for an outcome that is a value or a cancellation. *)
+val failure :
+  t ->
+  evaluation ->
+  Sexp_eval.t ->
+  loaded:string ->
+  file:string ->
+  unlocated:Sexp_value.location option ->
+  last:link ->
+  Sexp_eval.outcome ->
+  diagnostic
