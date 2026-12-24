@@ -11,13 +11,13 @@ use constant {
     SYS_PTRACE => 101, TRACEME => 0, POKEUSER => 6, SYSCALL => 24,
     SETOPTIONS => 0x4200, GETEVENTMSG => 0x4201, GET_SYSCALL_INFO => 0x420e,
     TRACE_OPTIONS => 0x10001f, WALL => 0x40000000,
-    SIGTRAP_SYSCALL => 0x85, SIGSTOP => 19, SIGKILL => 9,
+    SIGTRAP_SYSCALL => 0x85, SIGSTOP => 19, SIGKILL => 9, SIGTERM => 15,
     ORIG_RAX => 120, RAX => 80, SYS_WRITE => 1, SYS_CLOSE => 3, SYS_FLOCK => 73,
     SYS_PSELECT6 => 270,
 };
 
 my ($operation, $target, $number, $when, $phase, $record, $log, @command) = @ARGV;
-@command && $operation =~ /\A(?:error|signal|hold|observe|pair-kill-held|pair-kill-held-after|pair-kill-gate|both-error)\z/
+@command && $operation =~ /\A(?:error|signal|hold|observe|pair-kill-held|pair-kill-held-after|pair-kill-gate|both-error|pair-report|pair-report-both|command-signal)\z/
     && $target =~ /\A[CHSX]\z/
     && $number =~ /\A[0-9]+\z/ && $when =~ /\A[1-9][0-9]*\z/
     && $phase =~ /\A(?:run|wait|remove|prepare|acquire)\z/
@@ -31,8 +31,8 @@ if ($paired || $operation eq 'both-error') {
 open my $evidence, '>', $log or die "$log: $!\n";
 $evidence->autoflush(1);
 (my $directory = $0) =~ s{/[^/]+\z}{};
-my (%roles, %identity, %seen, %pending_error, %new_child, %early_stop, %gate_exit);
-my ($active, $fired, $gate_fired, $command_status, $held_pid, $gate_pid, $kill_pid, $resume_pid);
+my (%roles, %identity, %seen, %pending_error, %new_child, %early_stop, %gate_exit, %ending, %signal_exit);
+my ($active, $fired, $gate_fired, $command_status, $held_pid, $gate_pid, $exit_pid, $resume_pid);
 
 sub ptrace {
     my $answer = syscall(SYS_PTRACE, $_[0], $_[1], $_[2], $_[3]);
@@ -54,10 +54,17 @@ sub fixture_kill {
 
 sub pair_ready {
     return unless defined $held_pid && defined $gate_pid;
-    ($kill_pid, $resume_pid) =
+    if ($operation =~ /\Apair-report/) {
+        ($exit_pid, $resume_pid) = ($held_pid, $gate_pid);
+        inject_error($held_pid, $number);
+        print {$evidence} "report-error $held_pid keep-stopped $gate_pid\n";
+        resume($held_pid, 0);
+        return;
+    }
+    ($exit_pid, $resume_pid) =
         $operation eq 'pair-kill-gate' ? ($gate_pid, $held_pid) : ($held_pid, $gate_pid);
-    print {$evidence} "paired-kill $kill_pid keep-stopped $resume_pid\n";
-    fixture_kill($kill_pid);
+    print {$evidence} "paired-kill $exit_pid keep-stopped $resume_pid\n";
+    fixture_kill($exit_pid);
 }
 
 sub inject_error {
@@ -163,13 +170,20 @@ while (keys %roles) {
         print {$evidence} "ended $pid $status\n";
         $command_status = ($status & 127) ? 128 + ($status & 127) : $status >> 8 if $pid == $command;
         delete $roles{$pid};
-        if (defined $kill_pid && $pid == $kill_pid) {
-            ($status & 127) == SIGKILL or die "paired tracee was not killed by SIGKILL\n";
+        !$pending_error{$pid} or die "tracee $pid ended before its injected error was returned\n";
+        if (defined $exit_pid && $pid == $exit_pid) {
+            if ($operation =~ /\Apair-report/) {
+                $status == 256 or die "supervisor did not report its failure and exit 1\n";
+                inject_error($resume_pid, $gate_number) if $operation eq 'pair-report-both';
+            } else {
+                ($status & 127) == SIGKILL or die "paired tracee was not killed by SIGKILL\n";
+            }
             resume($resume_pid, 0);
             print {$evidence} "resumed-after-death $resume_pid\n";
         }
         next;
     }
+    !$ending{$pid} or die "tracee $pid stopped again after disappearing from ptrace\n";
     my $event = $status >> 16;
     my $signal = ($status >> 8) & 255;
     if ($event >= 1 && $event <= 3) {
@@ -191,7 +205,16 @@ while (keys %roles) {
         $signal = 0;
     } elsif ($signal == SIGTRAP_SYSCALL) {
         my $info = "\0" x 128;
-        ptrace(GET_SYSCALL_INFO, $pid, length($info), $info);
+        my $information = syscall(SYS_PTRACE, GET_SYSCALL_INFO, $pid, length($info), $info);
+        if ($information < 0 && $! == ESRCH) {
+            # Namespace teardown or a parent-death signal can kill a tracee
+            # after waitpid supplied a syscall stop. Require its terminal
+            # wait status; do not turn a stale stop into the driver's status.
+            $ending{$pid} = 1;
+            print {$evidence} "stop-during-death $pid\n";
+            next;
+        }
+        $information >= 0 or die "read syscall stop for $pid: $!\n";
         my $kind = unpack 'C', $info;
         if ($kind == 1) {
             my ($syscall, @args) = unpack 'x24Q7', $info;
@@ -204,18 +227,24 @@ while (keys %roles) {
                 if ($operation eq 'signal') { fixture_kill($pid); next }
                 if ($operation eq 'observe') { observe_block($pid, $syscall, @args); next }
                 if ($operation eq 'hold') { next } # the supervisor must end the stopped program
-                if ($paired) {
+                if ($operation eq 'command-signal') { $signal_exit{$pid} = 1 }
+                elsif ($paired) {
                     $held_pid = $pid;
                     pair_ready();
                     next;
-                }
-                inject_error($pid, $syscall);
+                } else { inject_error($pid, $syscall) }
             }
             if ($rank && defined $gate_rank && !$gate_fired && ($roles{$pid} // '') eq $gate_role
                 && $syscall == $gate_number && $rank == $gate_rank) {
                 print {$evidence} "gate $gate_role $pid $syscall $rank\n";
                 $gate_fired = 1;
                 if ($operation eq 'both-error') { inject_error($pid, $syscall) }
+                elsif ($operation eq 'command-signal') {
+                    my $witness = $ENV{TRACER_SIGNAL_WITNESS} // die "missing handler witness pathname\n";
+                    open my $got, '<', $witness or die "command had not handled its signal before clone: $!\n";
+                    local $/;
+                    (<$got> // '') eq "$pid\n" or die "wrong handler witness before clone\n";
+                }
                 elsif ($operation eq 'hold') {
                     printf {$evidence} "deadline-start %.6f\n", clock_gettime(CLOCK_MONOTONIC);
                 }
@@ -228,6 +257,10 @@ while (keys %roles) {
             }
         } elsif ($kind == 2) {
             if (delete $pending_error{$pid}) { ptrace(POKEUSER, $pid, RAX, -5) }
+            if (delete $signal_exit{$pid}) {
+                unpack('x24q', $info) == 0 or die "fixture's pipe2 did not succeed\n";
+                kill SIGTERM, $pid or die "signal command before fork: $!\n";
+            }
             if (delete $gate_exit{$pid}) {
                 my $result = unpack 'x24q', $info;
                 $result >= 0 or die "paired gate syscall did not succeed\n";
