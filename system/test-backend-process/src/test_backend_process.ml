@@ -528,9 +528,9 @@ type stream = { pipe : Unix.file_descr; file : Unix.file_descr; mutable pending 
 (* The path of a file that was opened by the caller of [run]: only the system knows it. *)
 let path_of descriptor =
   let name = Printf.sprintf "/proc/self/fd/%d" (number_of_descriptor descriptor) in
-  match Unix.readlink name with
+  match attempt (fun () -> Unix.readlink name) with
   | path when String.starts_with ~prefix:"/" path -> Some path
-  | _ | exception Unix.Unix_error _ -> None
+  | _ | exception Stop _ -> None
 
 let rec flush stream =
   let length = String.length stream.pending in
