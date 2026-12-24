@@ -642,6 +642,44 @@ let direct_call_checks () =
         expect "error location" ~expected:"probe.direct.sexp:3:3" ~received:(place location)
       | _ -> fail "no error location")
 
+let direct_call_budget_checks () =
+  let time_limit name ~interfaces ~setup source =
+    check name (fun () ->
+        (* Read with a separate budget, and expire the evaluation's clock only
+           after setup. Any limit in [eval] belongs to the form under test. *)
+        let form =
+          match R.all (budget ()) R.Code ~source:"direct-call-budget.sexp" source with
+          | [ form ] -> form
+          | _ -> fail "expected one form"
+        in
+        let clock = ref 0. in
+        let b =
+          B.start ~now:(fun () -> !clock) ~time_ms:1_000. ~memory_bytes:memory_limit_bytes ~max_depth:depth_limit
+        in
+        let e = E.create b ~namespace:root { E.resolver = resolver []; interfaces } in
+        setup e;
+        clock := 2.;
+        let outcome =
+          match E.eval e form with
+          | v -> "value " ^ show v
+          | exception B.Exhausted B.Time -> "Sexp_budget.Exhausted (time)"
+          | exception exn -> show_exception exn
+        in
+        expect "eval" ~expected:"Sexp_budget.Exhausted (time)" ~received:outcome)
+  in
+  let native =
+    { E.name = "p";
+      arities = List.init 4_096 (fun i -> E.Exactly (i + 1));
+      call = (fun _ _ -> V.Nil) }
+  in
+  time_limit "direct call: the time limit ends the check of 4,096 native arities"
+    ~interfaces:[ { E.namespace = "api"; natives = [ native ] } ] ~setup:ignore "(api/p)";
+  let call = "(f" ^ String.concat "" (List.init 100_000 (fun _ -> " nil")) ^ ")" in
+  time_limit "direct call: the time limit ends the count of 100,000 arguments to a definition"
+    ~interfaces:[] ~setup:(fun e -> expect_outcome "value nil" (run e "(def f (fn* [] nil))")) call;
+  time_limit "direct call: the time limit ends the count of 100,000 arguments to a self name"
+    ~interfaces:[] ~setup:ignore ("(fn* f [] " ^ call ^ ")")
+
 (* ---- measurement *)
 
 let measure_load () =
@@ -672,6 +710,7 @@ let () =
   arity_order_check ();
   namespace_checks ();
   direct_call_checks ();
+  direct_call_budget_checks ();
   measure_load ();
   if !failures = 0 then Printf.printf "PASS host (%d checks)\n" !checks
   else Printf.printf "FAIL host (%d of %d checks failed)\n" !failures !checks;
