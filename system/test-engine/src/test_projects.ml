@@ -1,4 +1,5 @@
 module B = Sexp_budget
+module M = Sexp_module
 module V = Sexp_value
 module Names = Map.Make (String)
 
@@ -89,7 +90,7 @@ let is_name text =
 
 (* Files *)
 
-type unreadable = Too_long | System of string
+type unreadable = Too_long | Not_regular | System of string
 
 (* The descriptor is closed whatever happens; a file that cannot be closed could not be read. *)
 let closing descriptor use =
@@ -99,15 +100,24 @@ let closing descriptor use =
       (try Unix.close descriptor with Unix.Unix_error _ -> ());
       raise cause
 
-(* The content of a regular file, which is opened without following a link. At most the memory
-   limit and one byte are read; a limit that no string reaches is no bound. *)
-let read_file limits file =
+(* Opens the regular file at a path, or gives none for something else. [Unix.openfile] follows a
+   link: what it opened must be what was at the name itself, a regular file. A file that took the
+   place of another in between is looked at again. *)
+let rec open_regular path =
+  let entry = Unix.lstat path in
+  if entry.st_kind <> Unix.S_REG then None
+  else
+    let descriptor = Unix.openfile path [Unix.O_RDONLY; Unix.O_NONBLOCK; Unix.O_CLOEXEC] 0 in
+    let opened = try Unix.fstat descriptor with cause -> Unix.close descriptor; raise cause in
+    if opened.st_dev = entry.st_dev && opened.st_ino = entry.st_ino then Some descriptor
+    else (Unix.close descriptor; open_regular path)
+
+(* A memory limit that no string reaches is no bound. *)
+let read_file limits path =
   let bound =
     if limits.memory_bytes >= float_of_int Sys.max_string_length then Sys.max_string_length
     else int_of_float limits.memory_bytes + 1 in
-  let read descriptor =
-    if (Unix.fstat descriptor).st_kind <> Unix.S_REG then
-      raise (Unix.Unix_error (Unix.EINVAL, "openat2", file));
+  let content descriptor =
     let data = Buffer.create 4096 in
     let rec go () =
       let offset = Buffer.length data in
@@ -119,10 +129,9 @@ let read_file limits file =
     if float_of_int (Buffer.length data) > limits.memory_bytes then Error Too_long
     else Ok (Buffer.contents data) in
   try
-    let directory = Unix.openfile (Filename.dirname file) [Unix.O_RDONLY; Unix.O_CLOEXEC] 0 in
-    let descriptor = closing directory (fun directory ->
-        Test_linux.open_beneath directory (Filename.basename file) ~read:true) in
-    closing descriptor read
+    match open_regular path with
+    | None -> Error Not_regular
+    | Some descriptor -> closing descriptor content
   with Unix.Unix_error (code, _, _) -> Error (System (Unix.error_message code))
 
 let build_name = "build.sexp"
@@ -179,13 +188,26 @@ let identity budget file bytes =
       refuse ~file
         "a build file starts with (ns build {:project \"NAME\" :product \"NAME\"} ...)"
 
-(* [written] is the path of the file as a refusal of the system names it. *)
+let budget limits =
+  B.start ~now:Test_linux.monotonic_time ~time_ms:limits.time_ms
+    ~memory_bytes:limits.memory_bytes ~max_depth:limits.max_depth
+
+let limit file kind =
+  let name = match kind with
+    | B.Time -> "time"
+    | B.Memory -> "memory"
+    | B.Depth -> "depth"
+    | B.Grace -> invalid_arg "Test_projects: the host asks for no cancellation" in
+  {code = "evaluation-" ^ name ^ "-limit"; file = Some file; location = None;
+   message = Printf.sprintf "evaluation exceeded its %s limit" name; chain = []}
+
+(* [written] is the path of the file as the refusals that are not of its form name it. *)
 let read_identity limits ~written file =
   try
-    let budget = B.start ~now:Test_linux.monotonic_time ~time_ms:limits.time_ms
-        ~memory_bytes:limits.memory_bytes ~max_depth:limits.max_depth in
+    let budget = budget limits in
     match read_file limits file with
     | Error Too_long -> raise (B.Exhausted B.Memory)
+    | Error Not_regular -> refuse "%s: build file is not a regular file" written
     | Error (System message) -> refuse "%s: %s" written message
     | Ok bytes ->
         B.check budget;
@@ -196,15 +218,7 @@ let read_identity limits ~written file =
   | Sexp_reader.Error {location; message} ->
       raise (Refused {code = "index"; file = Some file; location = Some location; message;
                       chain = [Evaluating file]})
-  | B.Exhausted kind ->
-      let name = match kind with
-        | B.Time -> "time"
-        | B.Memory -> "memory"
-        | B.Depth -> "depth"
-        | B.Grace -> invalid_arg "Test_projects: the host asks for no cancellation" in
-      raise (Refused {code = "evaluation-" ^ name ^ "-limit"; file = Some file; location = None;
-                      message = Printf.sprintf "evaluation exceeded its %s limit" name;
-                      chain = []})
+  | B.Exhausted kind -> raise (Refused (limit file kind))
 
 (* The index *)
 
@@ -242,31 +256,25 @@ let within root directory =
   else None
 
 (* [where] is the directory as the configuration writes it. It is resolved once: everything of
-   the project is then looked at and read under [directory]. A directory that was read already is
-   a project found twice, which the checks refuse: its build file is not opened again. *)
+   the project is then looked at and read under [directory]. *)
 let external_project limits root ~workspace ~seen where =
   let directory = resolved where in
-  let again project = {project with kind = External; where; test_file = None} in
-  match within (resolved root) directory with
-  | Some relative ->
-      (match List.find_opt (fun project -> project.where = relative) workspace with
-       | Some project -> again project
-       | None -> refuse "%s: external project inside the workspace" where)
-  | None ->
-      match List.find_opt (fun project -> String.equal project.directory directory) seen with
-      | Some project -> again project
-      | None ->
-          (match (Unix.lstat directory).st_kind with
-           | Unix.S_DIR -> ()
-           | _ -> system where Unix.ENOTDIR
-           | exception Unix.Unix_error (code, _, _) -> system where code);
-          let written = where / build_name and file = directory / build_name in
-          (match (Unix.lstat file).st_kind with
-           | Unix.S_REG -> ()
-           | _ -> refuse "%s: build file is not a regular file" written
-           | exception Unix.Unix_error (code, _, _) -> system written code);
-          let name, product = read_identity limits ~written file in
-          {name; product; layer = ""; kind = External; where; directory; test_file = None}
+  let twice first = refuse "duplicate project %s at %s and %s" first.name first.where where in
+  (match within (resolved root) directory with
+   | Some relative ->
+       (match List.find_opt (fun project -> project.where = relative) workspace with
+        | Some first -> twice first
+        | None -> refuse "%s: external project inside the workspace" where)
+   | None -> ());
+  Option.iter twice
+    (List.find_opt (fun project -> String.equal project.directory directory) seen);
+  (match (Unix.lstat directory).st_kind with
+   | Unix.S_DIR -> ()
+   | _ -> system where Unix.ENOTDIR
+   | exception Unix.Unix_error (code, _, _) -> system where code);
+  let name, product =
+    read_identity limits ~written:(where / build_name) (directory / build_name) in
+  {name; product; layer = ""; kind = External; where; directory; test_file = None}
 
 (* The directory is named after the project, and its parent after the layer. *)
 let placed project =
@@ -299,12 +307,15 @@ let check_language_library projects path =
   if library.product <> "sexp-lang" then
     refuse "language-library %s: project %s is of product %s, not sexp-lang"
       path library.name library.product;
-  let is kind file = match (Unix.lstat file).st_kind with
+  let is kind file = match (Unix.lstat (library.directory / file)).st_kind with
     | found -> found = kind
     | exception Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) -> false
-    | exception Unix.Unix_error (code, _, _) -> system file code in
-  let modules = library.directory / "modules" in
-  if not (is Unix.S_DIR modules && is Unix.S_REG (modules / "core.sexp")) then
+    | exception Unix.Unix_error (code, _, _) ->
+        let written = match library.kind with
+          | Workspace -> library.directory
+          | External -> library.where in
+        system (written / file) code in
+  if not (is Unix.S_DIR "modules" && is Unix.S_REG "modules/core.sexp") then
     refuse "language-library %s: no regular file modules/core.sexp" path
 
 let create ~limits ~root ~language_library ~namespace_projects =
@@ -323,6 +334,23 @@ let create ~limits ~root ~language_library ~namespace_projects =
     check_language_library projects language_library;
     Ok {limits; projects; names}
   with Refused diagnostic -> Error diagnostic
+
+(* Files and sources *)
+
+let read index path = read_file index.limits path
+
+(* What a test file declares must not depend on where its project lies, and a program sees the
+   names of its sources (ex-location). *)
+let source project path = String.concat "/" [project.layer; project.name; path]
+
+let absolute index (location : V.location) =
+  match String.split_on_char '/' location.source with
+  | layer :: name :: (_ :: _ as path) ->
+      (match project index name with
+       | Some project when project.layer = layer ->
+           {location with source = project.directory / String.concat "/" path}
+       | Some _ | None -> location)
+  | _ -> location
 
 (* Finding a module *)
 
@@ -359,23 +387,39 @@ let rec look path = function
       | exception Unix.Unix_error (code, _, _) ->
           Failed (path ^ ": " ^ Unix.error_message code)
 
-(* The use of the modules by one evaluation: of the test file whose content is given, or of a
-   scenario. *)
+(* The place of a module: the path of its file is relative to the directory of its project. *)
+type place = { project : project; under_tests : bool; relative : string }
+
+(* The use of the modules by one evaluation: of the test file whose content is given, or of the
+   namespace of a scenario. *)
 type evaluation = {
   modules : modules;
   budget : B.t;
   own : project;
   test_file : string option;
-  mutable found : (string * Sexp_eval.found) list;  (* the latest first *)
+  mutable served : (string * (place * Sexp_eval.found)) list;  (* the latest first *)
 }
 
 let of_test_file modules budget own bytes =
-  {modules; budget; own; test_file = Some bytes; found = []}
+  {modules; budget; own; test_file = Some bytes; served = []}
 
-let of_scenario modules budget own = {modules; budget; own; test_file = None; found = []}
-let found evaluation = List.rev evaluation.found
+let of_scenario modules budget own = {modules; budget; own; test_file = None; served = []}
 
-type located = { project : project; under_tests : bool; relative : string }
+let found evaluation =
+  List.rev_map (fun (namespace, (_, found)) -> namespace, found) evaluation.served
+
+let loaded_test_file = "test"
+
+(* The native namespace of the runner: no file is ever read for its name. *)
+let reserved = "test.native"
+
+type origin = { owner : project; local : bool; path : string }
+
+let origin evaluation namespace =
+  match List.assoc_opt namespace evaluation.served with
+  | Some ({project; under_tests; relative}, _) when namespace <> loaded_test_file ->
+      Some {owner = project; local = under_tests; path = project.directory / relative}
+  | Some _ | None -> None
 
 let tests_directory = "tests"
 
@@ -385,6 +429,8 @@ let locate {modules; budget; own; test_file; _} namespace =
   (* A name of no character takes 40 bytes once the namespace is split: a string and a cell. *)
   B.reserve budget (40. *. length);
   match String.split_on_char '.' namespace with
+  | _ when namespace = reserved && test_file <> None ->
+      Error "test.native is native to the runner: a test file has no such namespace"
   | [] | [_] -> Error "a namespace is PRODUCT.NAME"
   | product :: parts ->
       match of_product modules.index product with
@@ -393,7 +439,8 @@ let locate {modules; budget; own; test_file; _} namespace =
           let relative = "modules/" ^ String.concat "/" parts ^ ".sexp" in
           let places = List.concat_map (fun project ->
               let modules = {project; under_tests = false; relative} in
-              if test_file = None && String.equal project.name own.name then
+              if namespace = reserved then []
+              else if test_file = None && String.equal project.name own.name then
                 [modules; {project; under_tests = true; relative = tests_directory / relative}]
               else [modules]) projects in
           (* As many paths as the namespace has names, each no longer than the directory and the
@@ -416,12 +463,18 @@ let locate {modules; budget; own; test_file; _} namespace =
           | None, None, [] ->
               Error (Printf.sprintf "no project of product %s has %s" product relative)
           | None, None, (p, _) :: (q, _) :: _ ->
-              Error (Printf.sprintf "%s is in projects %s and %s of product %s"
-                       relative p.project.name q.project.name product)
+              if not (p.under_tests || q.under_tests) then
+                Error (Printf.sprintf "%s is in projects %s and %s of product %s"
+                         relative p.project.name q.project.name product)
+              else
+                let p, q = if p.under_tests then q, p else p, q in
+                Error (Printf.sprintf "%s is both %s of project %s and %s of project %s"
+                         namespace p.relative p.project.name q.relative q.project.name)
           | None, None, [place, file] ->
               match once modules.contents file (fun () -> read_file modules.index.limits file) with
               | Ok bytes -> Ok (place, bytes)
               | Error Too_long -> raise (B.Exhausted B.Memory)
+              | Error Not_regular -> Error (file ^ " is not a regular file")
               | Error (System message) -> Error (file ^ ": " ^ message)
 
 (* Visibility *)
@@ -478,15 +531,17 @@ let visible evaluation ~(requirer : Sexp_eval.module_info) ~(required : Sexp_eva
   (* The language asks about no implicit require: the layer of the language library is checked
      here for a namespace that implies the core, and in [find] for what the host loads. *)
   if not (implies_core budget required) then Ok ()
-  else match locate evaluation Sexp_module.core with
-    | Ok (core, _) -> layered Sexp_module.core core.project ~by:p
+  else match locate evaluation M.core with
+    | Ok (core, _) -> layered M.core core.project ~by:p
     | Error _ -> Ok ()
 
 (* The resolver *)
 
-(* The name of a file in the language does not say where its project lies: what a test file
-   declares must not depend on it, and a program sees the names of its sources (ex-location). *)
-let source project relative = String.concat "/" [project.layer; project.name; relative]
+(* The project of the namespace that the host loads, which is the first one found. *)
+let loader evaluation =
+  match List.rev evaluation.served with
+  | (_, (place, _)) :: _ -> place.project
+  | [] -> evaluation.own
 
 let find evaluation namespace =
   let serve place bytes =
@@ -494,19 +549,124 @@ let find evaluation namespace =
     let exports = add project_key (V.String place.project.name) V.Map.empty in
     let exports = if place.under_tests then add tests_key (V.Bool true) exports else exports in
     let found = {Sexp_eval.source = source place.project place.relative; bytes; exports} in
-    if not (List.mem_assoc namespace evaluation.found) then
-      evaluation.found <- (namespace, found) :: evaluation.found;
+    if not (List.mem_assoc namespace evaluation.served) then
+      evaluation.served <- (namespace, (place, found)) :: evaluation.served;
     Ok found in
   match evaluation.test_file with
-  | Some bytes when namespace = "test" ->
+  | Some bytes when namespace = loaded_test_file ->
       serve {project = evaluation.own; under_tests = false; relative = test_name} bytes
   | Some _ | None ->
       Result.bind (locate evaluation namespace) (fun (place, bytes) ->
           (* The core is first found for what the host loads, which implies it. *)
           Result.bind
-            (if String.equal namespace Sexp_module.core then
-               layered namespace place.project ~by:evaluation.own
+            (if String.equal namespace M.core then
+               layered namespace place.project ~by:(loader evaluation)
              else Ok ())
             (fun () -> serve place bytes))
 
 let resolver evaluation = {Sexp_eval.find = find evaluation; visible = visible evaluation}
+
+(* The ns form of a source, read again. None for a source that the language refused before its
+   ns form was checked. *)
+let declaration budget ({source; bytes; _} : Sexp_eval.found) =
+  match Sexp_reader.next (Sexp_reader.start budget Sexp_reader.Code ~source bytes) with
+  | Some (at, form) when M.is_ns form -> Some (M.declaration budget at form)
+  | Some _ | None -> None
+  | exception (Sexp_reader.Error _ | M.Refused _) -> None
+
+let states_export evaluation namespace =
+  let ( let* ) = Option.bind in
+  let* _, found = List.assoc_opt namespace evaluation.served in
+  let* declared = declaration evaluation.budget found in
+  if V.Map.mem evaluation.budget (key "export") declared.attributes then
+    Some (absolute evaluation.modules.index declared.at)
+  else None
+
+(* The diagnostic of an evaluation *)
+
+let frames budget here trace =
+  List.map (fun (frame : V.frame) ->
+      B.tick budget;
+      let site = Option.map here frame.site in
+      match frame.kind with
+      | V.Call -> Call (frame.label, site)
+      | V.Expansion -> Expansion (frame.label, site)) trace
+
+let causes budget here (error : V.error) =
+  let rec go links (error : V.error) =
+    B.tick budget;
+    match error.cause with
+    | Some cause -> go (Cause (Option.map here cause.location, cause.message) :: links) cause
+    | None -> List.rev links in
+  go [] error
+
+(* The requires by which the load of [loaded] first reached [failing], from it back to [loaded].
+   The resolver keeps no location of a require: the ns forms are read again, in the order of the
+   load. The load went no further than a module without a declaration, which is then the failing
+   one. *)
+let requires budget here found ~loaded failing =
+  let seen = Hashtbl.create 16 in
+  let rec visit namespace =
+    B.tick budget;
+    if Hashtbl.mem seen namespace then None
+    else begin
+      Hashtbl.add seen namespace ();
+      match Option.bind (List.assoc_opt namespace found) (declaration budget) with
+      | None -> None
+      | Some declared ->
+          let implicit =
+            if declared.implicit_core then
+              [M.core, Required_implicitly_by (namespace, here declared.at)]
+            else [] in
+          let specs = List.map (fun (spec : M.spec) ->
+              spec.required, Required_by (namespace, here spec.at)) declared.specs in
+          List.find_map (fun (required, link) ->
+              if String.equal required failing then Some [link]
+              else Option.map (fun links -> links @ [link]) (visit required))
+            (implicit @ specs)
+    end in
+  if String.equal failing loaded then [] else Option.value (visit loaded) ~default:[]
+
+let failure index evaluation e ~loaded ~file ~unlocated ~last (outcome : Sexp_eval.outcome) =
+  let here = absolute index and found = found evaluation in
+  (* A chain follows a location only. *)
+  let diagnostic code location message chain =
+    match location with
+    | Some _ -> {code; file = Some file; location; message; chain = chain @ [last]}
+    | None -> {code; file = Some file; location; message; chain = []} in
+  let located code location message chain =
+    let location = match location with Some at -> Some (here at) | None -> unlocated in
+    diagnostic code location message chain in
+  let limited kind =
+    let {code; message; _} = limit file kind in
+    diagnostic code unlocated message [] in
+  (* The module whose source holds a location. *)
+  let holding (at : V.location) =
+    match List.find_opt (fun (_, (found : Sexp_eval.found)) -> found.source = at.source) found with
+    | Some (namespace, _) -> namespace
+    | None -> loaded in
+  (* The module being evaluated: the last whose evaluation started. *)
+  let current () = match List.rev (Sexp_eval.namespaces e) with
+    | namespace :: _ :: _ -> namespace
+    | [_] | [] -> loaded in
+  try
+    let budget = budget index.limits in
+    let requires = requires budget here found ~loaded in
+    let built = match outcome with
+      | Reader_refusal {location; message} ->
+          located "evaluation-syntax" (Some location) message (requires (holding location))
+      | Load_refusal {location; message} ->
+          located "evaluation-load" location message
+            (match location with Some at -> requires (holding at) | None -> [])
+      | Analysis_refusal {location; message; expansions} ->
+          located "evaluation-analysis" (Some location) message
+            (frames budget here expansions @ requires (current ()))
+      | Error error ->
+          located "evaluation-runtime" error.location error.message
+            (frames budget here error.trace @ causes budget here error @ requires (current ()))
+      | Limit kind -> raise (B.Exhausted kind)
+      | Cancelled -> invalid_arg "Test_projects.failure: a cancellation"
+      | Value _ -> invalid_arg "Test_projects.failure: a value" in
+    B.check budget;
+    built
+  with B.Exhausted kind -> limited kind
