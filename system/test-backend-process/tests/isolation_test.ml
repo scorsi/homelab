@@ -422,6 +422,7 @@ let driver operation variant root =
   write (Sys.getcwd () / "driver.pid") (Unix.readlink "/proc/self" ^ "\n");
   let directory = context_path () in
   Unix.mkdir directory 0o755;
+  if operation = "start" && variant = "setgid" then Unix.chmod directory 0o2755;
   let hidden = [root / "absent"; root / "hidden-directory"; root / "hidden-file"] in
   let context = backend_context directory hidden in
   let contents = Sys.getcwd () / "matrix-contents" in
@@ -483,7 +484,6 @@ let driver operation variant root =
             [path, staged]
           end
         in
-        if variant = "setgid" then Unix.chmod (directory / "environments") 0o2755;
         Result.map (fun _ -> ()) (phase "start" (fun () ->
           opened.start ~name:"sample" ~directories ~until:(call_until ())))
     | "run" ->

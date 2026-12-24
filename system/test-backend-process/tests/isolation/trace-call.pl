@@ -104,7 +104,7 @@ sub object {
     if ($call eq 'renameat' || $call eq 'renameat2') { return file_arg($pid, $signed[2], $a[3]); }
     if ($call eq 'symlinkat') { return file_arg($pid, $signed[1], $a[2]); }
     if ($call eq 'mount') { return file_arg($pid, -100, $a[1]); }
-    if ($call =~ /\A(?:read|write|close|fstat|pread64|getdents64|lseek|fcntl)\z/) {
+    if ($call =~ /\A(?:read|write|close|fstat|fchmod|pread64|getdents64|lseek|fcntl)\z/) {
         return fd_path($pid, $signed[0]);
     }
     return '-';

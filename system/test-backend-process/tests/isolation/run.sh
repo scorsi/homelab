@@ -394,15 +394,19 @@ mode_is() {
 }
 
 setgid_directory_mode() (
-    label=$1 operation=$2 parent=$3 leaf=$4
-    baseline "$label" "$operation" setgid - 'result Ok' &&
-        mode_is "$parent" 2755 &&
-        mode_is "$parent/$leaf" 755
+    label=$1 operation=$2 parent=$3
+    shift 3
+    baseline "$label" "$operation" setgid - 'result Ok' || exit 1
+    parent="$work/$label/work/run/work/$parent"
+    mode_is "$parent" 2755 || exit 1
+    for path do
+        mode_is "$parent/$path" 755 || exit 1
+    done
 )
 check start-root-mode-under-setgid setgid_directory_mode start-root-mode-under-setgid start \
-    "$work/start-root-mode-under-setgid/work/run/work/backend/environments" 1
+    backend environments environments/1 environments/1/sub
 check export-mode-under-setgid setgid_directory_mode export-mode-under-setgid export \
-    "$work/export-mode-under-setgid/work/run/work/setgid" exported
+    setgid exported exported/sub
 
 check open-empty-file-mode mode_is "$work/calls-open/work/run/work/backend/empty" 444
 check start-root-mode mode_is "$work/calls-start/work/run/work/backend/environments/1" 755

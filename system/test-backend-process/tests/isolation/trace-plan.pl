@@ -90,7 +90,8 @@ if ($operation eq 'open') {
             ['readlink', '/proc/self/fd/*', 'open_error'], read_close($path));
     }
     calls('open', 'umask', ['openat', "$backend/empty", 'open_error'],
-        ['close', "$backend/empty", 'open_error'], ['mkdir', "$backend/environments", 'open_error'], 'umask');
+        ['close', "$backend/empty", 'open_error'], ['mkdir', "$backend/environments", 'open_error'],
+        ['chmod', "$backend/environments", 'open_error'], 'umask');
 } elsif ($operation eq 'start') {
     calls('start.1', 'umask', ['mkdir', $environment]);
     calls('start.2', ['openat', $contents], ['openat', $environment]);
@@ -106,7 +107,8 @@ if ($operation eq 'open') {
     calls('read', read_close($file), read_close($environment));
 } elsif ($operation eq 'export') {
     my $source = "$environment/tree";
-    calls('export', 'umask', ['openat', $environment], ['openat2', $source], ['mkdir', $into], ['openat', $into]);
+    calls('export', 'umask', ['openat', $environment], ['openat2', $source],
+        ['mkdir', $into], ['openat', $into], ['fchmod', $into]);
     copy_tree('export.copy', $source, $into, 1);
     calls('export', read_close($source), read_close($into), read_close($environment), 'umask');
 } elsif ($operation eq 'run') {
