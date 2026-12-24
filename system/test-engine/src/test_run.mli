@@ -115,5 +115,8 @@ type result = {
     {b An exception that a signal handler of the caller raises during the call leaves [run]
     only once the run is ended}: the holder is killed, every process of the run is waited for
     and what was opened is closed, with every signal blocked, then the exception is raised
-    again. Nothing is classified; the run directory is left for [Test_work.remove]. *)
+    again. Nothing is classified; the run directory is left for [Test_work.remove]. One
+    descriptor may stay open until the caller ends: that of a call that had just returned when
+    the handler raised. {b A handler must not raise [Unix.Unix_error]}, which is taken for the
+    failure of the call during which it ran. *)
 val run : Test_work.run -> t -> result

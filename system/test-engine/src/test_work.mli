@@ -22,8 +22,8 @@ val acquire : string -> (t, string) result
 val path : t -> string
 
 (** Gives the lock back and closes the directory. Raises [Invalid_argument] while the work
-    directory has a run directory that {!prepare} made and {!remove} did not remove, and for a
-    work directory that was released already. *)
+    directory has a run directory that {!prepare} made, in whole or in part, and {!remove} did
+    not remove, and for a work directory that was released already. *)
 val release : t -> unit
 
 (** A run directory that {!prepare} made, until {!remove}. *)
@@ -34,8 +34,8 @@ type run
 
     The error is [command: mkdirat PATH: MESSAGE] or [command: openat2 RUN: MESSAGE]. What was
     created is then removed, as {!remove} does; when that fails too its text follows, after
-    [; ], and the work directory has no run directory for this module, although [WORK/run]
-    exists.
+    [; ], and the work directory has a run directory, of which no {!run} was given: {!remove}
+    tries again, and {!release} and a second [prepare] raise until it succeeded.
 
     Raises [Invalid_argument] when the work directory has a run directory already, or was
     released. *)
@@ -59,7 +59,8 @@ val descriptor : run -> Unix.file_descr
     regular file that can be read and holds a complete record of this version, then removes
     everything under [WORK/run], following no symbolic link, crossing no mount and reading
     every directory to its end, then the directory itself. With no run directory it does
-    nothing. Nothing that a test program left in the run directory stops it.
+    nothing; one that a failed {!prepare} left in part is a run directory. Nothing that a test
+    program left in the run directory stops it.
 
     The error is the first failure of the reference; what was removed stays removed, and the
     work directory still has its run directory: a later {!remove}, or the next {!acquire},

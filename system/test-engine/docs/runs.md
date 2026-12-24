@@ -103,7 +103,7 @@ Refusals, in this order. Each is the error of `acquire`; nothing was created.
   not](../../test-cli/docs/cli.md#the-work-directory-is-the-commands-alone) before it calls
   `acquire`.
 - `release` raises `Invalid_argument` while the work directory has a run directory that
-  `prepare` made and `remove` did not remove.
+  `prepare` made, in whole or in part, and `remove` did not remove.
 
 ## The run directory
 
@@ -128,7 +128,9 @@ finds its files at the same path at each run.
   mode `0600`. The umask of the command may clear bits of these modes.
 - A failure of `prepare` is `command: mkdirat PATH: MESSAGE` or `command: openat2 RUN: MESSAGE`.
   What was created is [removed](#removal); when that fails too, its text follows the first
-  after `; `, and `WORK/run` stays for the next `acquire`.
+  after `; `, and **the work directory has its run directory**, although `prepare` gave none:
+  `remove` tries again, `release` raises while it stays, a second `prepare` raises, and the
+  next `acquire` removes it.
 - **The program may write in `RUN/work` and in `RUN/out`.** Nothing stops it from writing
   elsewhere in `RUN`, or outside it: see [what a run does not give](#what-a-run-does-not-give).
   What it does to the entries of `RUN` cannot make the library read or change anything outside
@@ -345,14 +347,14 @@ its result: a second call raises `Invalid_argument`.
 
 #### A handler that raises during a run
 
-A handler of the command may raise at any step from C8 on: a wait of C10 lasts as long as the
+A handler of the command may raise at any step of `run`: a wait of C10 lasts as long as the
 run. **`run` ends the run before the exception leaves it**, in this order:
 
 | # | Step | Calls |
 |---|---|---|
 | E1 | Block every signal. | `rt_sigprocmask` |
-| E2 | Kill the holder, when C10 has not given its end. | `kill`, with `SIGKILL` |
-| E3 | Make C10 to C12, those that were not made, once each. | as there |
+| E2 | Kill the holder, when C7 started it and C10 has not given its end. | `kill`, with `SIGKILL` |
+| E3 | Make C9 to C12, those that were not made, once each. | as there |
 | E4 | Close what was opened. | `close` |
 | E5 | Give the command its mask back and raise the exception again. | `rt_sigprocmask` |
 
@@ -364,7 +366,26 @@ run. **`run` ends the run before the exception leaves it**, in this order:
 - A call of E2 to E4 that fails changes nothing: the next is made, and the exception that is
   raised is the first one. A handler that would raise during E1 to E5 does not run there: every
   signal is blocked, and what the runtime notes stays noted for the command.
-- Before C8 it is [the rule of C6](#the-processes): no holder exists.
+- **Before C7 no holder exists**: E2 and E3 are not made, and E4 closes what C2, C3 and C5
+  opened. The run directory is as C2 left it. A handler that the command itself runs between
+  C6 and C7 is [of this case](#the-processes), with the signals that were not handled yet
+  left noted.
+- **C9 comes first in E3**: while the command holds the write end of the liveness pipe, the
+  read of C11 does not end.
+- **E2 is not made when C10 failed with "No child processes"**: the holder has ended, and its
+  number may be another process's. It is what an ignored `SIGCHLD` gives; `run` asks that it
+  is not ignored, which is what makes the number the holder's until C10 has collected it.
+- **E4 closes what `run` had recorded, and one descriptor may escape it.** The runtime runs a
+  handler between the return of a call and the instruction that keeps its result: a
+  descriptor that a call had just given when the handler raised is known to nothing, and
+  stays open until the command ends. Only a block of every signal around every call that
+  opens would close that window. It is one descriptor at most for a raise, closed on
+  execution, of a file of `/proc`, of a file of the run directory or of a process: it holds
+  no lock and stops no removal. A raise during the wait of C10, where nothing is being opened,
+  leaves none.
+- **A handler must not raise `Unix.Unix_error`**: `run` cannot tell it from the failure of the
+  call during which the handler ran. It is taken for that failure, and the call is made again
+  or the run is its infrastructure error, as the sequence says of the call.
 
 ### In the holder
 

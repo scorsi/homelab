@@ -34,7 +34,8 @@ type outcome =
     at its default action, and have flushed what it buffered for its two streams.
 
     When a run directory could not be removed, the work directory is not released: its lock
-    lasts until the process ends.
+    lasts until the process ends. The request removes the run directory once when it ends,
+    whatever ended it, and releases only when it then finds nothing at [WORK/run].
 
     {b It refuses by itself, before the lock and before anything is created or removed}, a
     [work], a [passes] or an [out] that leads to [/], and a work directory that holds an entry
