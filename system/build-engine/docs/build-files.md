@@ -476,7 +476,7 @@ Rules select the toolchain: `rust-*` uses `rust`, `ocaml-*` uses `ocaml`, `c-tes
 
 | Field | Value |
 |---|---|
-| `:kind` | Keyword: the artifact kind, currently `:c-header`. |
+| `:kind` | Keyword: the artifact kind, `:c-header` for C headers or `:data` for plain files. |
 | `:role` | String: a leaf name for the dependency mount directory. |
 | `:edition` | String: `"2015"`, `"2018"`, `"2021"` or `"2024"`. |
 | `:optimize` | String: `"0"`, `"1"`, `"2"`, `"3"`, `"s"` or `"z"`. |
@@ -509,6 +509,11 @@ Rules select the toolchain: `rust-*` uses `rust`, `ocaml-*` uses `ocaml`, `c-tes
   declared kind and role. It has no dependencies, actions, toolchain or platform. A consumer that
   accepts the artifact kind uses its resolved dependency mount, not the provider's source
   directory.
+- `:kind :data` is for files that no rule interprets, such as the fixtures of a test. No rule may
+  link them: they are asked for by label, through
+  [`artifacts`](../../build-cli/docs/cli.md#artifacts), which describes them, or
+  [`build`](../../build-cli/docs/cli.md#build), which restores them. A source that is
+  executable in the workspace is exported as a file that is not.
 
 ## Resolution by the core
 
@@ -575,6 +580,8 @@ alike the declarations that it evaluated and those of a
   | `ocaml-library` | `ocaml-library`, `files` exporting `c-header` for its stubs |
   | `ocaml-binary` | `ocaml-library`, `rust-staticlib` |
   | `ocaml-test` | `ocaml-library`, `rust-staticlib`, `files` exporting `c-header` for its stubs |
+
+  `files` has no `:links`. No rule may link a `files` target exporting `data`.
 
   A Rust library carries its Rust library dependencies transitively. Only a direct link makes a
   crate name available as an extern, using the producer's `:crate` name without renaming.

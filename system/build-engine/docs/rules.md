@@ -25,9 +25,20 @@ In Rust, an rlib has the Rust-specific rlib kind and its crate name as its role;
 has the static-archive kind and C ABI. The backend checks that the crate root is selected, rejects
 incompatible kinds and ABIs, and rejects duplicate linked crate names. It never uses a file suffix
 to decide how to link an artifact.
-The `files` rule can export provider-owned C headers as `Specific ("c", "header")` (ABI `c`).
-That kind is independent of the compiler or language of either project and uses the existing
-encoding for named artifact kinds.
+The `files` rule exports each selected file under its base name, not executable, with the
+declared role. `:kind` gives the kind and the ABI:
+
+| `:kind` | Kind | Encoded as | ABI |
+|---|---|---|---|
+| `:c-header` | `Specific ("c", "header")` | `4`, `c`, `header` | `c` |
+| `:data` | `Specific ("files", "data")` | `4`, `files`, `data` | Absent |
+
+Both use the existing encoding for named artifact kinds, the tag `4` of an
+[action](formats.md#action) and of an [artifact report](formats.md#artifact-report), followed
+by the owner and the kind name. A C header is provider-owned, and its kind is independent of the
+compiler or language of either project. A data artifact is a plain file of which the engine says
+nothing more: no backend accepts it as a dependency, so a target that links one is refused by the
+`check` of its own rule.
 
 In dependency order, the engine lets each producer forward selected artifacts that its own
 actions consume. These references accompany its exports to the next consumer, but are still
@@ -242,9 +253,12 @@ rule's implementation. A backend that changes the requirements it derives raises
 as for any change to its exports, and `affected` on two summaries then reports every target of
 that backend's rules, with their dependents. Recording the lists would state twice what the
 identity already covers, and no other part of a specification is recorded. Stating requirements
-raises the OCaml backend to `ocaml 2`; `files 1`, `rust 1` and `c 1` do not change, since an
-empty list adds nothing to what they derived. The summary of a workspace changes by that
-identity alone, in the entries of its `ocaml-*` targets.
+raises the OCaml backend to `ocaml 2` and no other, since an empty list adds nothing to what the
+others derived. The summary of a workspace changes by that identity alone, in the entries of its
+`ocaml-*` targets.
+
+The kind `data` raises the `files` backend to `files 2`: the backend accepts a declaration that it
+refused and derives exports of a new kind from it. What it derives from `:c-header` is the same.
 
 ## OCaml discovery and compilation
 
