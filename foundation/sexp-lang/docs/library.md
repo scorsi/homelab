@@ -595,6 +595,10 @@ This host hands nothing. It calls a test without [parameters](#parameters-of-a-t
 argument. A test with parameters is not called: it is a failure, and the later tests of the
 namespace still run. A value that is not a function is reported first, whatever the parameters.
 
+The host writes these lines on its standard output, in the order in which the namespaces and their
+tests run. On standard error it writes only its usage line, for wrong arguments, and then nothing on
+standard output; what the OCaml runtime may write there on a crash is not specified.
+
 | Output line | Meaning |
 |---|---|
 | `PASS NAMESPACE (N tests)` | every test of the namespace passed |
