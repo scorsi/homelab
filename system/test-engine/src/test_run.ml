@@ -545,49 +545,14 @@ let kind mode = mode land 0o170000
 let regular = 0o100000
 let directory = 0o040000
 
-(* Every entry is looked at by its path from the run directory: one directory at a time is
-   open. *)
-let check_inputs opened run_path run =
-  let executable = Hashtbl.create 16 in
-  List.iter (fun input -> Hashtbl.replace executable input.path input.executable) run.inputs;
-  let needed = needed_directories run.inputs in
-  let found = Hashtbl.create 16 in
-  let refuse format = Printf.ksprintf (fun text -> raise (Broken text)) format in
-  let rec walk below =
-    let here = if below = "" then "in" else "in" / below in
-    let path = run_path / here in
-    let directory =
-      attempt ~path Command "openat2" (fun () -> Test_linux.open_directory_at opened here) in
-    let names =
-      Fun.protect ~finally:(fun () -> close_quietly directory)
-        (fun () -> attempt ~path Command "getdents64" (fun () -> Test_linux.names directory)) in
-    List.iter (fun name -> look (if below = "" then name else below / name))
-      (List.sort String.compare names)
-  and look path =
-    let mode =
-      attempt ~path:(run_path / "in" / path) Command "newfstatat" (fun () ->
-          Test_linux.mode_at opened ("in" / path)) in
-    match Hashtbl.find_opt executable path with
-    | Some expected ->
-        if kind mode <> regular then refuse "input %S is not a regular file" path;
-        let is_executable = mode land 0o100 <> 0 in
-        if is_executable <> expected then
-          refuse "input %S is %sexecutable" path (if is_executable then "" else "not ");
-        Hashtbl.replace found path ()
-    | None ->
-        if Hashtbl.mem needed path && kind mode = directory then walk path
-        else refuse "input directory holds %S, which no input names" path in
-  walk "";
-  List.iter
-    (fun {path; _} -> if not (Hashtbl.mem found path) then refuse "input %S is missing" path)
-    run.inputs
-
 (* What the command has made of a run so far. *)
 type session = {
   directory : Unix.file_descr;  (* RUN *)
   run_path : string;
   mutable opened : Unix.file_descr list;  (* in the order in which they were opened *)
-  mutable entry : Unix.file_descr;  (* the entry of RUN/out that is open, or [no_entry] *)
+  mutable entry : Unix.file_descr;  (* one that was just opened, or that is soon closed *)
+  mutable ends : Unix.file_descr * Unix.file_descr;  (* of a pipe that was just made *)
+  mutable mask : Test_linux.signal_mask option;  (* that of the command, from C6 to C8 *)
   mutable files : (string * Unix.file_descr) list;  (* those of C2 *)
   mutable failure : string option;  (* of the first failed call since the holder exists *)
 }
@@ -597,24 +562,32 @@ type session = {
 
 let no_entry = descriptor_of_number (-1)
 
-let keep session descriptor = session.opened <- session.opened @ [descriptor]
+let keep_entry session =
+  session.opened <- session.opened @ [session.entry];
+  session.entry <- no_entry
+
+let keep_ends session =
+  session.opened <- session.opened @ [fst session.ends; snd session.ends];
+  session.ends <- no_entry, no_entry
 
 let close_kept session descriptor =
   session.opened <- List.filter (fun kept -> kept <> descriptor) session.opened
-
-let rec close_opened session =
-  match session.opened with
-  | [] -> ()
-  | descriptor :: rest ->
-      close_quietly descriptor;
-      session.opened <- rest;
-      close_opened session
 
 let close_entry session =
   if session.entry <> no_entry then begin
     close_quietly session.entry;
     session.entry <- no_entry
   end
+
+let rec close_opened session =
+  close_entry session;
+  if fst session.ends <> no_entry then keep_ends session;
+  match session.opened with
+  | [] -> ()
+  | descriptor :: rest ->
+      close_quietly descriptor;
+      session.opened <- rest;
+      close_opened session
 
 (* A holder that exists, and what was done of the steps C9 to C12, which wait for its end. *)
 type started = {
@@ -634,15 +607,56 @@ type started = {
 let status_of started =
   if fst started.waited = started.holder then Some (snd started.waited) else None
 
+(* Every entry is looked at by its path from the run directory: one directory at a time is
+   open. *)
+let check_inputs session run =
+  let run_path = session.run_path in
+  let executable = Hashtbl.create 16 in
+  List.iter (fun input -> Hashtbl.replace executable input.path input.executable) run.inputs;
+  let needed = needed_directories run.inputs in
+  let found = Hashtbl.create 16 in
+  let refuse format = Printf.ksprintf (fun text -> raise (Broken text)) format in
+  let rec walk below =
+    let here = if below = "" then "in" else "in" / below in
+    let path = run_path / here in
+    attempt ~path Command "openat2" (fun () ->
+        session.entry <- Test_linux.open_directory_at session.directory here);
+    let names =
+      attempt ~path Command "getdents64" (fun () -> Test_linux.names session.entry) in
+    close_entry session;
+    List.iter (fun name -> look (if below = "" then name else below / name))
+      (List.sort String.compare names)
+  and look path =
+    let mode =
+      attempt ~path:(run_path / "in" / path) Command "newfstatat" (fun () ->
+          Test_linux.mode_at session.directory ("in" / path)) in
+    match Hashtbl.find_opt executable path with
+    | Some expected ->
+        if kind mode <> regular then refuse "input %S is not a regular file" path;
+        let is_executable = mode land 0o100 <> 0 in
+        if is_executable <> expected then
+          refuse "input %S is %sexecutable" path (if is_executable then "" else "not ");
+        Hashtbl.replace found path ()
+    | None ->
+        if Hashtbl.mem needed path && kind mode = directory then walk path
+        else refuse "input directory holds %S, which no input names" path in
+  walk "";
+  List.iter
+    (fun {path; _} -> if not (Hashtbl.mem found path) then refuse "input %S is missing" path)
+    run.inputs
+
 (* The steps C1 to C7. Every signal is still blocked when a holder exists. *)
 let start_holder session (run : t) =
   let in_run name = session.run_path / name in
-  check_inputs session.directory session.run_path run;
-  let opened descriptor = keep session descriptor; descriptor in
+  check_inputs session run;
+  let opened path call =
+    attempt ~path Command "openat" (fun () -> session.entry <- call ());
+    let file = session.entry in
+    keep_entry session;
+    file in
   let create name =
     let file =
-      opened (attempt ~path:(in_run name) Command "openat" (fun () ->
-          Test_linux.create_at session.directory name 0o600)) in
+      opened (in_run name) (fun () -> Test_linux.create_at session.directory name 0o600) in
     session.files <- (name, file) :: session.files;
     file in
   let supervision = create "supervision" in
@@ -650,14 +664,14 @@ let start_holder session (run : t) =
   let output = create "stdout" in
   let errors = create "stderr" in
   let null =
-    opened (attempt ~path:"/dev/null" Command "openat" (fun () ->
-        Unix.openfile "/dev/null" [Unix.O_RDONLY; Unix.O_CLOEXEC] 0)) in
+    opened "/dev/null" (fun () ->
+        Unix.openfile "/dev/null" [Unix.O_RDONLY; Unix.O_CLOEXEC] 0) in
   let gid = Unix.getegid () in
   let uid = Unix.geteuid () in
   let command = Unix.getpid () in
-  let liveness_read, liveness = attempt Command "pipe2" (Unix.pipe ~cloexec:true) in
-  keep session liveness_read;
-  keep session liveness;
+  attempt Command "pipe2" (fun () -> session.ends <- Unix.pipe ~cloexec:true ());
+  let liveness_read, liveness = session.ends in
+  keep_ends session;
   let started_as = "../in/" ^ run.program in
   let plan =
     { command; uid; gid; supervision; supervision_path = in_run "supervision"; outcome;
@@ -669,13 +683,18 @@ let start_holder session (run : t) =
       deadline = float_of_int run.deadline_ms /. 1000.;
       data_limit = run.memory_bytes } in
   let mask = Test_linux.block_signals () in
+  session.mask <- Some mask;
   match Test_linux.run_noted_handlers (); attempt Command "clone" Unix.fork with
   | 0 -> (try hold plan with _ -> Unix._exit 1)
   | holder ->
       { holder; mask; liveness_read; liveness; is_open = true; waited = 0, Unix.WEXITED 0;
         is_gone = false; received = Bytes.create 4096; count = 0; is_whole = false;
         is_over = false }
-  | exception failure -> Test_linux.restore_signals mask; raise failure
+  (* Any other exception is that of a handler: the mask is given back once the run is ended. *)
+  | exception (Broken _ as failure) ->
+      Test_linux.restore_signals mask;
+      session.mask <- None;
+      raise failure
 
 let note session text = if Option.is_none session.failure then session.failure <- Some text
 
@@ -732,14 +751,19 @@ let collect started make =
               | Ok () -> ()
               | Error text -> raise (Broken text))
 
-(* The steps E1 to E5 but the last raise: a handler of the command raised. *)
+(* The steps E1 to E5 but the last raise: a handler of the command raised, before a holder existed
+   and after. *)
+let end_before_holder session =
+  let mask = Test_linux.block_signals () in
+  close_opened session;
+  Test_linux.restore_signals (Option.value session.mask ~default:mask)
+
 let end_run session started =
   ignore (Test_linux.block_signals ());
   if Option.is_none (status_of started) && not started.is_gone then
     (try Unix.kill started.holder Sys.sigkill with Unix.Unix_error _ -> ());
   if started.is_open then close_liveness session started;
   collect started (fun call -> match call () with () -> true | exception Broken _ -> false);
-  close_entry session;
   close_opened session;
   Test_linux.restore_signals started.mask
 
@@ -856,22 +880,27 @@ let rec raise_again = function
 let run directory (run : t) =
   let session =
     { directory = Test_work.descriptor directory; run_path = Test_work.run_path directory;
-      opened = []; entry = no_entry; files = []; failure = None } in
+      opened = []; entry = no_entry; ends = (no_entry, no_entry); mask = None;
+      files = []; failure = None } in
   claim directory;
   let result ending statement ~stdout ~stderr result_files =
     let class_, reason = classify run ending statement result_files in
     close_opened session;
     { class_; reason; ending; statement; stdout; stderr; result_files } in
-  match start_holder session run with
-  | exception Broken reason ->
-      (* Nothing was started: RUN/out is still empty. *)
-      let created name =
-        if List.mem_assoc name session.files then Some (session.run_path / name) else None in
-      result (Refused reason) Not_read ~stdout:(created "stdout") ~stderr:(created "stderr")
-        (List.map (fun name -> name, Absent) run.result_files)
-  (* A handler of the command raised, before anything was started. *)
-  | exception failure -> close_opened session; raise_again failure
-  | started ->
+  let refused reason =
+    (* Nothing was started: RUN/out is still empty. *)
+    let created name =
+      if List.mem_assoc name session.files then Some (session.run_path / name) else None in
+    result (Refused reason) Not_read ~stdout:(created "stdout") ~stderr:(created "stderr")
+      (List.map (fun name -> name, Absent) run.result_files) in
+  match
+    match start_holder session run with
+    | started -> Ok started
+    | exception Broken reason -> Error (refused reason)
+  with
+  | exception failure -> end_before_holder session; raise_again failure
+  | Error result -> result
+  | Ok started ->
       let finish () =
         Test_linux.restore_signals started.mask;
         close_liveness session started;
