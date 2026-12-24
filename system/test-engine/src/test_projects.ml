@@ -265,8 +265,14 @@ let external_project limits root ~workspace ~seen where =
    | Unix.S_DIR -> ()
    | _ -> system where Unix.ENOTDIR
    | exception Unix.Unix_error (code, _, _) -> system where code);
-  let name, product =
-    read_identity limits ~written:(where / build_name) (directory / build_name) in
+  let written = where / build_name and file = directory / build_name in
+  (* Its type is looked at first: what is no file may not be opened either. What cannot be looked
+     at is refused by the reading. *)
+  (match (Unix.lstat file).st_kind with
+   | Unix.S_REG -> ()
+   | _ -> refuse "%s: build file is not a regular file" written
+   | exception Unix.Unix_error _ -> ());
+  let name, product = read_identity limits ~written file in
   {name; product; layer = ""; kind = External; where; directory; test_file = None}
 
 (* The directory is named after the project, and its parent after the layer. *)
