@@ -7,6 +7,8 @@ and [Reuse](../../docs/reuse.md#known-answer-vectors).
   (or `-` for no reason).
 - `statement-refused.tsv` records 107 byte strings and the exact message of the first failed check.
 - `key.tsv` records a minimal run, a scenario run and single-field variants, with their keys.
+  It fixes both `u64` run fields at the largest integer in separate vectors; their respective
+  successors are in `key-refused.tsv`.
 - `key-refused.tsv` records malformed run encodings with their exact diagnostics.
 - `pass-entry.tsv` records entries with and without a statement, with their keys and file counts.
 - `pass-entry-refused.tsv` records malformed entry encodings with their exact diagnostics. Entry

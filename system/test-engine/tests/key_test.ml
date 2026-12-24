@@ -42,6 +42,7 @@ let accepted_fields = function
 let run_key run = key (encode run)
 
 let () =
+  let largest = 4_611_686_018_427_387_903 in
   check_vectors "key.tsv" accepted_fields (fun name (bytes, expected) ->
     let decoded = ok (decode bytes) in
     text bytes (encode decoded);
@@ -55,6 +56,14 @@ let () =
     | "scenario" ->
       check "decoded scenario run fields differ" (decoded = scenario);
       text bytes (encode scenario)
+    | "maximum-deadline" ->
+      let expected = { minimal with deadline_ms = largest } in
+      check "decoded maximum deadline differs" (decoded = expected);
+      text bytes (encode expected)
+    | "maximum-memory" ->
+      let expected = { minimal with memory_bytes = largest } in
+      check "decoded maximum memory differs" (decoded = expected);
+      text bytes (encode expected)
     | _ -> ());
   check_vectors "key-refused.tsv" refused_fields (fun _ (bytes, expected) ->
     refuses expected (decode bytes));

@@ -350,6 +350,8 @@ my %minimal = (
     program => 'runner/main', arguments => [], environment => [], deadline => 1,
     memory => 2, states_class => 0, results => [], inputs => [$program],
 );
+my $largest = 4611686018427387903;
+my $too_large = 4611686018427387904;
 my %scenario = (
     program => 'runner/main', arguments => ['', "\xff\x80"],
     environment => [['Z', ''], ["\x81", "\xfe"]], deadline => 0x04030201,
@@ -359,6 +361,8 @@ my %scenario = (
 
 my %runs = (
     'minimal' => \%minimal,
+    'maximum-deadline' => { %minimal, deadline => $largest },
+    'maximum-memory' => { %minimal, memory => $largest },
     'scenario' => \%scenario,
     'root-prefix-neighbour' => {
         %scenario,
@@ -410,12 +414,18 @@ sub write_refusals {
 
 my $run = run_bytes(%minimal);
 write_refusals('key-refused.tsv',
+    ['short-magic', 'HTS', 'truncated'],
+    ['wrong-magic-only', 'XXXX', 'not a run'],
     ['short-header', substr($run, 0, 5), 'truncated'],
     ['short-reference', substr($run, 0, -1), 'truncated'],
     ['short-string', substr($run, 0, 12), 'truncated'],
     ['wrong-magic', edit($run, 0, 1, '?'), 'not a run'],
     ['wrong-kind', edit($run, 4, 1, tag(2)), 'not a run'],
     ['wrong-version', edit($run, 5, 1, tag(255)), 'unknown run version 255'],
+    ['deadline-too-large', run_bytes(%minimal, deadline => $too_large), 'number too large'],
+    ['memory-too-large', run_bytes(%minimal, memory => $too_large), 'number too large'],
+    ['impossible-input-count', substr($run, 0, -length($program) - 4) . pack('V', 0xffffffff) . "\xff",
+        'truncated'],
     ['flag-states-class', run_bytes(%minimal, states_class => 2), 'invalid flag'],
     ['flag-executable', run_bytes(%minimal, inputs => [file_input('runner/main', 255, $runner)]), 'invalid flag'],
     ['input-tag', run_bytes(%minimal, inputs => [tag(254) . substr($program, 1)]), 'unknown input tag 254'],
@@ -431,6 +441,11 @@ write_refusals('key-refused.tsv',
     ['program-root', run_bytes(%minimal, program => 'environments/e/root', inputs => [$installed, $program]), 'program is not an executable input'],
     ['program-not-executable', run_bytes(%minimal, inputs => [file_input('runner/main', 0, $runner)]), 'program is not an executable input'],
     ['file-under-root', run_bytes(%minimal, inputs => [$installed, file_input('environments/e/root/a', 0, $data), $program]), 'an input lies under a root'],
+    ['root-under-root', run_bytes(%minimal, inputs => [$installed, root_input('environments/e/root/a', $node_a), $program]),
+        'an input lies under a root'],
+    ['file-under-root-before-truncation',
+        substr(run_bytes(%minimal, inputs => [$installed, file_input('environments/e/root/a', 0, $data), $program]), 0, -1),
+        'truncated'],
     ['order-before-program-check', run_bytes(%minimal, program => 'absent', inputs => [$program, $declaration]), 'inputs are not in order'],
     ['trailing', $run . "\0", 'trailing bytes'],
 );
@@ -443,18 +458,24 @@ my $plain_pass = pass_entry($minimal_key, $stderr, $stdout);
 my $scenario_pass = pass_entry($scenario_key, pass_file('log', $data),
     pass_file('report', $changed), pass_file('statement', $runner), $stderr, $stdout);
 my $publication_key = '1' x 64;
-my $publication_pass = pass_entry($publication_key, map {
-    my ($name, $bytes) = @$_;
-    pass_file($name, reference(1, length($bytes), 1, digest($bytes)));
-} (['result', "\0\xffpayload"], ['statement', "test-statement 1\nclass pass\n"], ['stderr', ''], ['stdout', "ok\n"]));
+sub publication_entry {
+    my ($result) = @_;
+    return pass_entry($publication_key, map {
+        my ($name, $bytes) = @$_;
+        pass_file($name, reference(1, length($bytes), 1, digest($bytes)));
+    } (['result', $result], ['statement', "test-statement 1\nclass pass\n"], ['stderr', ''], ['stdout', "ok\n"]));
+}
 write_vectors('pass-entry.tsv', {
-    'publication' => [unpack('H*', $publication_pass), $publication_key, 4],
+    'publication' => [unpack('H*', publication_entry("\0\xffpayload")), $publication_key, 4],
+    'publication-before-replacement' => [unpack('H*', publication_entry("previous\n")), $publication_key, 4],
     'with-statement' => [unpack('H*', $scenario_pass), $scenario_key, 5],
     'without-statement' => [unpack('H*', $plain_pass), $minimal_key, 2],
 });
 
 my $pass_body = substr($plain_pass, 0, -32);
 write_refusals('pass-entry-refused.tsv',
+    ['short-magic', 'HTS', 'truncated'],
+    ['wrong-magic-only', 'XXXX', 'not a pass entry'],
     ['short-header', substr($plain_pass, 0, 5), 'truncated'],
     ['short-key', substr($plain_pass, 0, 37), 'truncated'],
     ['short-reference', seal(substr($pass_body, 0, -1)), 'truncated'],
@@ -468,5 +489,8 @@ write_refusals('pass-entry-refused.tsv',
     ['file-utf8', pass_entry($minimal_key, pass_file("\x80", $data)), 'not a pass entry'],
     ['file-order', pass_entry($minimal_key, $stdout, $stderr), 'not a pass entry'],
     ['file-duplicate', pass_entry($minimal_key, $stderr, $stderr), 'not a pass entry'],
+    ['checksum-before-malformed-name',
+        edit(pass_entry($minimal_key, pass_file("\x80", $data)), -32, 32, "\0" x 32),
+        'checksum mismatch'],
     ['trailing', $plain_pass . "\0", 'trailing bytes'],
 );
