@@ -1,0 +1,5 @@
+(ns package
+  (:require [package.core :refer [defpackage flat]]))
+
+(defpackage hlab-probe
+  {:build [(flat "probe")] :commands ["hlab-probe"] :requires []})

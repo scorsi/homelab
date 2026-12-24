@@ -1,0 +1,15 @@
+(ns build {:project "corpus-systemtest" :product "corpus"}
+  (:require [build.core :refer [deftarget]]
+            [build.files :refer [files]]
+            [build.ocaml :refer [ocaml-binary]]))
+
+(deftarget data
+  (files {:kind :data :role "fixture" :srcs ["sample"]}))
+
+(deftarget host-fixture
+  (files {:kind :data :role "fixture" :srcs ["host-input"]}))
+
+(deftarget probe
+  (ocaml-binary {:srcs ["probe.ml"] :links [] :flags ["-no-keep-locs"]
+                 :stdlib-libraries [] :c-link-flags []
+                 :output "hlab-probe" :distribution :relocatable}))

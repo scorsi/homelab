@@ -1,0 +1,1644 @@
+#!/bin/sh
+# Usage: run.sh HLAB-BUILD HLAB-PACKAGE TEST-COMMAND TOOLCHAINS CAS-TEST-TOOL WORK [CASE...]
+set -eu
+export LC_ALL=C
+umask 022
+
+usage() { sed -n '2p' "$0" >&2; exit 2; }
+die() { printf '%s\n' "$*" >&2; exit 1; }
+[ "$#" -ge 6 ] || usage
+for arg in "$1" "$2" "$3" "$4" "$5" "$6"; do
+    case "$arg" in /*) ;; *) usage ;; esac
+done
+engine=$(realpath -e -- "$1")
+package=$(realpath -e -- "$2")
+command=$(realpath -e -- "$3")
+toolchains=$(realpath -e -- "$4")
+cas=$(realpath -e -- "$5")
+work=$(realpath -m -- "$6")
+shift 6
+here=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
+repo=$(CDPATH= cd -- "$here/../../../.." && pwd -P)
+for executable in "$engine" "$package" "$command" "$cas"; do
+    test -x "$executable" || die "not executable: $executable"
+done
+test -d "$toolchains"
+case "$work/" in
+    /|"$repo/"*|"$toolchains/"*) die 'WORK must be outside the checkout and toolchains' ;;
+esac
+for tool in perl strace timeout flock; do
+    command -v "$tool" >/dev/null || die "$tool is required"
+done
+strace=$(command -v strace)
+perl=$(command -v perl)
+all='usage config overlaps planning effects installed-evaluates ordered-steps fresh-environments capability corpus cleanup host-paths materialization output-copy reuse distribution'
+if [ "$#" -eq 0 ]; then
+    # The names above are shell words with no wildcards.
+    set -- $all
+fi
+selected=
+for selection do
+    case "$selection" in ''|*[!a-z-]*) usage ;; esac
+    case " $all " in *" $selection "*) ;; *) usage ;; esac
+    case " $selected " in *" $selection "*) usage ;; esac
+    selected="$selected $selection"
+done
+
+mkdir -p "$work"
+suite=$(mktemp -d "$work/test-acceptance.XXXXXXXX")
+revision=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" archive "$revision" > "$suite/workspace.tar"
+"$cas" create "$suite/store" 1 b3 none
+
+observe() { perl "$here/observe.pl" "$@"; }
+setup() {
+    c=$suite/$1
+    ws=$c/workspace
+    private=$c/work
+    work_path=$private
+    project=$ws/system/corpus-systemtest
+    store=$suite/store
+    index=$suite/index
+    scratch=$suite/scratch
+    passes=$c/passes
+    configuration=$c/test-config
+    builder=$engine
+    packager=$package
+    traced=no
+    omit=
+    replace_option=
+    replace_value=
+    mkdir -p "$ws" "$private" "$c/traces" "$scratch"
+    tar -xf "$suite/workspace.tar" -C "$ws"
+    cp -R "$here/fixtures/corpus-systemtest" "$project"
+    mv "$project/build.fixture" "$project/build.sexp"
+    mv "$project/test.fixture" "$project/test.sexp"
+    mv "$project/package.fixture" "$project/package.sexp"
+    # Some builders measure the environment. Keep it identical for all cases.
+    cat > "$c/build-config" <<EOF
+build-engine-config 3
+eval-time-limit-ms 60000
+eval-memory-limit-bytes 1073741824
+eval-depth-limit 10000
+language-library foundation/sexp-lang
+toolchain-root c $toolchains
+toolchain-root ocaml $toolchains
+toolchain-root rust $toolchains
+environment PATH $PATH
+environment LC_ALL C
+EOF
+    cat > "$c/package-config" <<'EOF'
+package-manager-config 1
+eval-time-limit-ms 60000
+eval-memory-limit-bytes 1073741824
+eval-depth-limit 10000
+language-library foundation/sexp-lang
+EOF
+    cat > "$configuration" <<EOF
+test-config 1
+eval-time-limit-ms 60000
+eval-memory-limit-bytes 1073741824
+eval-depth-limit 10000
+language-library foundation/sexp-lang
+capability unprivileged-namespaces present
+hidden-path $toolchains
+EOF
+    cp "$configuration" "$c/config.valid"
+}
+
+# Every invocation has its own output/trace. A timeout is a harness failure,
+# regardless of the status the case expects from the command.
+places() {
+    tag=$1
+    output=$c/$tag.output
+    trace=$c/traces/$tag
+}
+invoke() {
+    case "$traced" in
+        no) exec timeout -k 5s 110s env -i "$command" "$@" ;;
+        yes) exec timeout -k 5s 110s env -i "$strace" -ff -q -s 4096 -yy \
+                 -e trace=%process,%file,unshare -o "$c/$tag.sys" "$command" "$@" ;;
+        live) exec timeout -k 5s 110s env -i "$strace" -ff -q -s 512 -yy \
+                  -e trace=%process,%file,unshare,write -o "$c/$tag.sys" "$command" "$@" ;;
+    esac
+}
+invoke_request() {
+    # Prepend the option/value pairs in reverse synopsis order. Matrices may
+    # omit or override one of them without shell evaluation of any argument.
+    for option in out work trace scratch passes index store package-config hlab-package build-config \
+                  hlab-build revision workspace config; do
+        [ "$option" != "$omit" ] || continue
+        case "$option" in
+            out) value=$output ;;
+            work) value=$work_path ;;
+            trace) value=$trace ;;
+            scratch) value=$scratch ;;
+            passes) value=$passes ;;
+            index) value=$index ;;
+            store) value=$store ;;
+            package-config) value=$c/package-config ;;
+            hlab-package) value=$packager ;;
+            build-config) value=$c/build-config ;;
+            hlab-build) value=$builder ;;
+            revision) value=$revision ;;
+            workspace) value=$ws ;;
+            config) value=$configuration ;;
+        esac
+        [ "$option" != "$replace_option" ] || value=$replace_value
+        set -- "--$option" "$value" "$@"
+    done
+    invoke run "$@"
+}
+start_request() {
+    places "$1"; shift
+    printf 'request %s\n' "$tag" >&2
+    (invoke_request "$@") > "$c/$tag.out" 2> "$c/$tag.err" < /dev/null &
+    job=$!
+}
+await_request() {
+    status=0
+    wait "$job" || status=$?
+    if [ "$status" -eq 124 ]; then die "$tag: harness timeout"; fi
+}
+request() { start_request "$@"; await_request; }
+raw() {
+    places "$1"; shift
+    status=0
+    (invoke "$@") > "$c/$tag.out" 2> "$c/$tag.err" < /dev/null || status=$?
+}
+expect_status() {
+    if [ "$status" -ne "$1" ]; then
+        cat "$c/$tag.out" "$c/$tag.err" >&2
+        die "$tag: expected status $1, got $status"
+    fi
+}
+diagnostic() {
+    printf '%s\n' "$@" > "$c/$tag.expected-error"
+    diff -u "$c/$tag.expected-error" "$c/$tag.err"
+}
+empty() {
+    test -f "$1" && test ! -s "$1" || die "expected empty file: $1"
+}
+absent() {
+    test ! -e "$1" && test ! -L "$1" || die "unexpected path: $1"
+}
+outside_run() {
+    observe gone "$private" "$@" > "$c/$tag.remaining"
+    empty "$c/$tag.remaining"
+    find "$private" -mindepth 1 -maxdepth 1 -printf '%f\n' > "$c/$tag.work-files"
+    if grep -Ev '^(requests|package|run)$' "$c/$tag.work-files"; then
+        die "$tag: unexpected entry of work directory"
+    fi
+    if [ -d "$private/package" ]; then
+        find "$private/package" -mindepth 1 -print > "$c/$tag.package-files"
+        empty "$c/$tag.package-files"
+    fi
+}
+preflight() {
+    expect_status 2
+    diagnostic "error $1"
+    empty "$c/$tag.out"
+    absent "$output"
+    absent "$trace"
+    outside_run
+}
+
+case_usage() {
+    setup usage
+    raw no-command
+    preflight 'usage expected run'
+    raw wrong-command build
+    preflight 'usage expected run'
+    raw unknown run --unknown "$c/unused"
+    preflight 'usage unknown or duplicate option --unknown'
+    raw duplicate run --config "$configuration" --config "$c/unused"
+    preflight 'usage unknown or duplicate option --config'
+    raw no-value run --config
+    preflight 'usage missing value for --config'
+    raw option-value run --config --workspace "$c/unused"
+    preflight 'usage missing value for --config'
+    raw left-to-right run --workspace relative --unknown "$c/unused"
+    preflight 'usage expected absolute path for --workspace'
+    raw missing-first run
+    preflight 'usage missing --config'
+    for option in config workspace revision hlab-build build-config hlab-package package-config store index passes scratch trace work out; do
+        omit=$option
+        request "missing-$option" corpus-systemtest:passes
+        preflight "usage missing --$option"
+        omit=
+        [ "$option" != revision ] || continue
+        replace_option=$option replace_value=relative
+        request "relative-$option" corpus-systemtest:passes
+        preflight "usage expected absolute path for --$option"
+        replace_option=
+    done
+    replace_option=revision replace_value='bad revision'
+    request revision corpus-systemtest:passes
+    preflight 'usage invalid revision'
+    replace_option=
+    request invalid-label corpus-systemtest:UPPER
+    preflight 'usage unexpected argument corpus-systemtest:UPPER'
+    request no-label
+    preflight 'usage expected a scenario label'
+
+    # These three refusals belong to mkdir under the request lock.
+    mkdir "$c/existing"
+    : > "$c/parent-file"
+    replace_option=out
+    for problem in existing missing-parent non-directory-parent; do
+        case $problem in
+            existing)
+                replace_value=$c/existing
+                reason="--out $replace_value already exists" ;;
+            missing-parent)
+                replace_value=$c/not-there/out
+                reason="--out $replace_value: No such file or directory" ;;
+            non-directory-parent)
+                replace_value=$c/parent-file/out
+                reason="--out $replace_value: Not a directory" ;;
+        esac
+        request "$problem" corpus-systemtest:passes
+        preflight "usage $reason"
+    done
+}
+
+case_config() {
+    setup config
+    rm "$configuration"
+    request unreadable corpus-systemtest:passes
+    preflight 'config No such file or directory'
+    printf 'test-config 1' > "$configuration"
+    request missing-final-lf corpus-systemtest:passes
+    preflight "config $configuration: missing final LF"
+
+    for keyword in test-config eval-time-limit-ms eval-memory-limit-bytes eval-depth-limit language-library; do
+        sed "/^$keyword /d" "$c/config.valid" > "$configuration"
+        missing=$keyword
+        if [ "$keyword" = test-config ]; then missing='test-config 1'; fi
+        request "missing-$keyword" corpus-systemtest:passes
+        preflight "config $configuration: missing $missing"
+    done
+    printf 'test-config 1\n' > "$configuration"
+    request limits-first corpus-systemtest:passes
+    preflight "config $configuration: missing eval-time-limit-ms"
+    for line in 1 2 3 4 5 6 7; do
+        cp "$c/config.valid" "$configuration"
+        sed -n "${line}p" "$c/config.valid" >> "$configuration"
+        request "duplicate-$line" corpus-systemtest:passes
+        preflight "config $configuration: malformed or duplicate line 8"
+    done
+    cp "$c/config.valid" "$configuration"
+    printf 'namespace-project %s\n' "$c/external/system/check" "$c/external/system/check" >> "$configuration"
+    request duplicate-namespace corpus-systemtest:passes
+    preflight "config $configuration: malformed or duplicate line 9"
+
+    for problem in version time-malformed time-zero memory-overflow depth-overflow library-parent \
+                   namespace-relative hidden-relative hidden-slash capability-name capability-state \
+                   unknown blank comment nul utf8; do
+        cp "$c/config.valid" "$configuration"
+        line=8
+        case "$problem" in
+            version) line=1; sed '1s/ 1$/ 2/' "$c/config.valid" > "$configuration" ;;
+            time-malformed) line=2; sed '2s/ 60000$/ 60000ms/' "$c/config.valid" > "$configuration" ;;
+            time-zero) line=2; sed '2s/ 60000$/ 0/' "$c/config.valid" > "$configuration" ;;
+            memory-overflow) line=3; sed '3s/ 1073741824$/ 18446744073709551616/' "$c/config.valid" > "$configuration" ;;
+            depth-overflow) line=4; sed '4s/ 10000$/ 10001/' "$c/config.valid" > "$configuration" ;;
+            library-parent) line=5; sed '5s| foundation/sexp-lang$| ../escape|' "$c/config.valid" > "$configuration" ;;
+            namespace-relative) printf 'namespace-project system/check\n' >> "$configuration" ;;
+            hidden-relative) printf 'hidden-path relative\n' >> "$configuration" ;;
+            hidden-slash) printf 'hidden-path /\n' >> "$configuration" ;;
+            capability-name) printf 'capability 2bad present\n' >> "$configuration" ;;
+            capability-state) printf 'capability some-feature maybe\n' >> "$configuration" ;;
+            unknown) printf 'unknown thing\n' >> "$configuration" ;;
+            blank) printf '\n' >> "$configuration" ;;
+            comment) printf '# comment\n' >> "$configuration" ;;
+            nul) printf 'hidden-path /prefix\000suffix\n' >> "$configuration" ;;
+            utf8) printf 'hidden-path /prefix\377suffix\n' >> "$configuration" ;;
+        esac
+        request "$problem" corpus-systemtest:passes
+        preflight "config $configuration: malformed or duplicate line $line"
+    done
+}
+
+case_overlaps() {
+    setup overlaps
+    # Dedicated collision targets. In particular no pair may point at a
+    # host directory: even a broken command only sees disposable paths.
+    store=$c/local-store index=$c/local-index scratch=$c/local-scratch
+    for name in workspace store index scratch work passes out; do
+        place=$c/overlap-$name
+        mkdir -p "$place/child"
+        ln -s "$place" "$place-alias"
+        case $name in
+            workspace) ws=$place ;;
+            store) store=$place ;;
+            index) index=$place ;;
+            scratch) scratch=$place ;;
+            work) work_path=$place; private=$place ;;
+            passes) passes=$place ;;
+            out) out_base=$place ;;
+        esac
+    done
+    # For each ordered pair test both equal paths and a resolved descendant.
+    for name in work passes out; do
+        for other in workspace store index scratch work passes out; do
+            [ "$name" != "$other" ] || continue
+            for suffix in '' /child; do
+                given=$c/overlap-$other-alias$suffix
+                replace_option=$name replace_value=$given
+                if [ "$other" = out ]; then
+                    # Here the unmodified --out is the containing directory.
+                    forced_out=$out_base
+                else
+                    forced_out=
+                fi
+                status=0
+                places "$name-$other${suffix:+-child}"
+                if [ -n "$forced_out" ]; then output=$forced_out; fi
+                (invoke_request corpus-systemtest:passes) > "$c/$tag.out" 2> "$c/$tag.err" || status=$?
+                expect_status 2
+                # With equality the earliest checked option reports the collision.
+                if [ -z "$suffix" ] && [ "$name" = passes ] && [ "$other" = work ]; then
+                    diagnostic "error usage --work $c/overlap-work is inside --passes $given"
+                elif [ -z "$suffix" ] && [ "$name" = out ] && { [ "$other" = work ] || [ "$other" = passes ]; }; then
+                    diagnostic "error usage --$other $c/overlap-$other is inside --out $given"
+                else
+                    diagnostic "error usage --$name $given is inside --$other $c/overlap-$other"
+                fi
+                empty "$c/$tag.out"
+                absent "$trace"
+                absent "$private/run"
+            done
+        done
+    done
+}
+
+runs() {
+    observe runs "$c/$tag.out" > "$c/$tag.runs"
+    # Keep the actual keys in the evidence; compare the canonical lines with
+    # exactly the key removed, preserving order, spaces and the capability.
+    sed -E 's/ [0-9a-f]{64}( |$)/\1/' "$c/$tag.runs" > "$c/$tag.verdicts"
+    : > "$c/$tag.expected-verdicts"
+    if [ "$#" -gt 0 ]; then
+        printf '%s\n' "$@" > "$c/$tag.expected-verdicts"
+    fi
+    diff -u "$c/$tag.expected-verdicts" "$c/$tag.verdicts"
+}
+trace_events() {
+    observe trace "$c/$tag.sys" "$command" "$builder" "$packager" "$private" \
+        "$index" "$scratch" "$trace" > "$c/$tag.events"
+}
+events() {
+    trace_events
+    : > "$c/$tag.expected-events"
+    if [ "$#" -gt 0 ]; then
+        printf '%s\n' "$@" > "$c/$tag.expected-events"
+    fi
+    diff -u "$c/$tag.expected-events" "$c/$tag.events"
+}
+no_actions() {
+    if [ -e "$trace" ] && grep -Eq '^(request|result) ' "$trace"; then
+        die "$tag: a build action ran"
+    fi
+    if grep -Eq '^(executed|failed|skipped|rejected) ' "$c/$tag.out"; then
+        die "$tag: unexpected build action line"
+    fi
+}
+no_planned_runs() {
+    runs
+    outside_run
+    absent "$passes"
+    find "$output" -mindepth 1 -print > "$c/$tag.output-files"
+    empty "$c/$tag.output-files"
+}
+site() {
+    # The needle is unique in the authored fixture; the column is one-based.
+    awk -v needle="$2" '
+        index($0, needle) { print FILENAME ":" FNR ":" index($0, needle); count++ }
+        END { if (count != 1) exit 1 }
+    ' "$1"
+}
+
+case_planning() {
+    setup planning
+    traced=yes
+    testfile=$project/test.sexp
+    source=$project/tests/modules/plan.sexp
+    cp "$testfile" "$c/valid-test"
+    for problem in missing-scenario unknown-backend missing-test unheld parameter operation arity \
+                   missing-namespace misplaced-namespace exporting-namespace top-level \
+                   unknown-target private-target nonexistent-artifact missing-package; do
+        cp "$c/valid-test" "$testfile"
+        rm -f "$project/modules/plan.sexp"
+        cat > "$source" <<'EOF'
+(ns corpus.plan
+  (:require [sexp-lang.test :refer [deftest]]
+            [test.scenario :as t]))
+(deftest expected [] nil)
+EOF
+        fields='(assoc corpus :namespace "corpus.plan" :tests ["expected"])'
+        case "$problem" in
+            missing-scenario) fields= ;;
+            unknown-backend) fields='(assoc corpus :namespace "corpus.plan" :tests ["expected"] :backend "missing")' ;;
+            missing-test) fields='(assoc corpus :namespace "corpus.plan" :tests ["absent"])' ;;
+            unheld) printf '%s\n' '(deftest unheld [] nil)' >> "$source" ;;
+            parameter) sed -i 's/expected \[\]/expected [undeclared]/' "$source" ;;
+            operation) sed -i '/^(deftest /c\(def unexpected (fn* [log] (t/unknown log)))' "$source" ;;
+            arity) sed -i '/^(deftest /c\(def unexpected (fn* [] (t/start)))' "$source" ;;
+            missing-namespace) rm "$source" ;;
+            misplaced-namespace)
+                mkdir -p "$project/modules"
+                mv "$source" "$project/modules/plan.sexp" ;;
+            exporting-namespace) sed -i '1s/$/ {:export :public}/' "$source" ;;
+            top-level) printf '%s\n' '(def before (t/start nil {} 10))' >> "$source" ;;
+            unknown-target)
+                fields='(assoc corpus :namespace "corpus.plan" :tests ["expected"] :runner "corpus-systemtest:missing")' ;;
+            private-target)
+                fields='(assoc corpus :namespace "corpus.plan" :tests ["expected"] :runner "build-cli:hlab-build")' ;;
+            nonexistent-artifact)
+                fields='(assoc corpus :namespace "corpus.plan" :tests ["expected"]
+  :environments {"box" [{:path "file" :target "corpus-systemtest:data" :artifact "missing"}]})' ;;
+            missing-package)
+                fields='(assoc corpus :namespace "corpus.plan" :tests ["expected"]
+  :environments {"box" [{:directory "." :packages ["corpus-systemtest:missing"]
+                         :platform "x86_64-unknown-linux-gnu"}]})' ;;
+        esac
+        if [ -n "$fields" ]; then
+            printf '\n(defscenario z-refuse %s)\n' "$fields" >> "$testfile"
+            at=$(site "$testfile" 'z-refuse')
+        fi
+        # Reverse request order. The first, valid scenario would otherwise
+        # pass and publish, which must not happen when the second is refused.
+        request "$problem" corpus-systemtest:z-refuse corpus-systemtest:reuse-control
+        expect_status 1
+        no_planned_runs
+        chain='  loading corpus.plan for the scenario corpus-systemtest:z-refuse'
+        case "$problem" in
+            missing-scenario) diagnostic 'error test unknown scenario corpus-systemtest:z-refuse' ;;
+            unknown-backend) diagnostic "error test $at: scenario z-refuse: unknown backend \"missing\"" ;;
+            missing-test) diagnostic "error test $at: scenario z-refuse: corpus.plan defines no test absent" ;;
+            unheld)
+                loc=$(site "$source" 'unheld')
+                diagnostic "error test $loc: corpus.plan/unheld is a test that no scenario of corpus-systemtest holds" ;;
+            parameter)
+                loc=$(site "$source" 'expected')
+                diagnostic "error test $loc: corpus.plan/expected: the parameter undeclared is neither an environment of the scenario z-refuse nor one of log, clock" ;;
+            operation)
+                loc=$(site "$source" 't/unknown')
+                diagnostic "error evaluation-analysis $loc: unresolved symbol: t/unknown" "$chain" ;;
+            arity)
+                loc=$(site "$source" '(t/start')
+                diagnostic "error evaluation-analysis $loc: wrong number of arguments (0) passed to t/start" "$chain" ;;
+            missing-namespace)
+                diagnostic "error evaluation-load $at: namespace corpus.plan cannot be found: no project of product corpus has modules/plan.sexp" "$chain" ;;
+            misplaced-namespace)
+                diagnostic "error test $at: scenario z-refuse: corpus.plan is not under tests/modules of corpus-systemtest" ;;
+            exporting-namespace)
+                diagnostic "error test $source:1:1: corpus.plan is under tests/modules and states an :export" ;;
+            top-level)
+                loc=$(site "$source" '(t/start')
+                diagnostic "error evaluation-runtime $loc: start: argument 1: expected an environment, got nil" \
+                    "  in start ($loc)" "$chain" ;;
+            unknown-target|private-target)
+                if [ "$problem" = unknown-target ]; then
+                    graph='error graph consumer corpus-systemtest: unknown target corpus-systemtest:missing'
+                else
+                    graph='error graph consumer corpus-systemtest: dependency build-cli:hlab-build is not exported'
+                fi
+                diagnostic "$graph" "$graph" \
+                    "error test $at: scenario z-refuse: hlab-build refused its labels or could not build them"
+                events 'child build' 'child build' 'child build'
+                continue ;;
+            nonexistent-artifact)
+                diagnostic "error test $at: scenario z-refuse: environment \"box\": content 1: target corpus-systemtest:data exports no artifact \"missing\""
+                events 'child build'
+                continue ;;
+            missing-package)
+                diagnostic 'error package unknown package corpus-systemtest:missing' \
+                    'error package hlab-package candidate exited with status 1'
+                events 'child build' 'child package'
+                continue ;;
+        esac
+        empty "$c/$tag.out"
+        absent "$trace"
+        events
+    done
+}
+
+build_files() {
+    operation=$1
+    target=$2
+    env -i "$engine" "$operation" --config "$c/build-config" --workspace "$ws" \
+        --emit "$target" > "$target.stdout" 2> "$target.stderr"
+    empty "$target.stderr"
+}
+build_target() {
+    stage=$1; shift
+    env -i "$engine" build --config "$c/build-config" --workspace "$ws" --store "$store" \
+        --index "$index" --scratch "$scratch" --trace "$c/traces/$stage" --out "$c/$stage.build" \
+        "$@" > "$c/$stage.build.out" 2> "$c/$stage.build.err"
+    empty "$c/$stage.build.err"
+}
+case_effects() {
+    setup effects
+    cp "$project/build.sexp" "$c/base-build"
+    sed 's/(:require /(:require [test.core] /' "$c/base-build" > "$project/build.sexp"
+    build_files evaluate "$c/pure"
+    build_files summarize "$c/with-tests.summary"
+    build_target with-tests corpus-systemtest:probe
+    mv "$project/test.sexp" "$c/base-test"
+    build_files evaluate "$c/without-tests"
+    build_files summarize "$c/without-tests.summary"
+    build_target without-tests corpus-systemtest:probe
+    cmp "$c/pure" "$c/without-tests"
+    cmp "$c/with-tests.summary" "$c/without-tests.summary"
+    diff -r "$c/with-tests.build" "$c/without-tests.build"
+    if [ -f "$c/traces/without-tests" ]; then empty "$c/traces/without-tests"; fi
+
+    sed 's/(:require /(:require [corpus.cases] /' "$c/base-build" > "$project/build.sexp"
+    status=0
+    env -i "$engine" evaluate --config "$c/build-config" --workspace "$ws" \
+        --emit "$c/forbidden.bundle" > "$c/forbidden.out" 2> "$c/forbidden.err" || status=$?
+    expect_status 1
+    absent "$c/forbidden.bundle"
+    empty "$c/forbidden.out"
+    build_site=$(site "$project/build.sexp" '[corpus.cases]')
+    printf '%s\n' \
+        "error evaluation-load $build_site: namespace corpus.cases cannot be found: no project of product corpus has modules/cases.sexp" \
+        "  evaluating $project/build.sexp" > "$c/forbidden.expected"
+    diff -u "$c/forbidden.expected" "$c/forbidden.err"
+    cp "$c/base-build" "$project/build.sexp"
+    cp "$project/package.sexp" "$c/base-package"
+    sed 's/(:require /(:require [test.scenario] /' "$c/base-package" > "$project/package.sexp"
+    mkdir "$c/package-work"
+    status=0
+    env -i "$package" candidate --config "$c/package-config" --workspace "$ws" \
+        --revision "$revision" --platform x86_64-unknown-linux-gnu --hlab-build "$engine" \
+        --build-config "$c/build-config" --store "$store" --index "$index" --scratch "$scratch" \
+        --trace "$c/traces/package-forbidden" --work "$c/package-work" corpus-systemtest:hlab-probe \
+        > "$c/package-forbidden.out" 2> "$c/package-forbidden.err" || status=$?
+    if [ "$status" -ne 1 ]; then die "package-file capability boundary returned $status"; fi
+    loc=$(site "$ws/system/test-runner/modules/scenario.sexp" '[test.native')
+    source=$(site "$project/package.sexp" '[test.scenario]')
+    printf '%s\n' \
+        "error evaluation-load $loc: namespace test.native cannot be found: no project of product test has modules/native.sexp" \
+        "  required by package ($source)" "  evaluating $project/package.sexp" > "$c/package-forbidden.expected"
+    diff -u "$c/package-forbidden.expected" "$c/package-forbidden.err"
+    empty "$c/package-forbidden.out"
+    absent "$c/traces/package-forbidden"
+    cp "$c/base-package" "$project/package.sexp"
+    sed 's/(:require /(:require [test.scenario] /' "$c/base-test" > "$project/test.sexp"
+    loc=$(site "$ws/system/test-runner/modules/scenario.sexp" '[test.native')
+    source=$(site "$project/test.sexp" '[test.scenario]')
+    traced=yes
+    request test-file corpus-systemtest:passes
+    expect_status 1
+    diagnostic "error evaluation-load $loc: namespace test.native cannot be found: test.native is native to the runner: a test file has no such namespace" \
+        "  required by test ($source)" "  evaluating $project/test.sexp"
+    no_planned_runs
+    events
+}
+
+snapshot_tree() (
+    cd "$1"
+    find . -printf '%y %m %P\n' | sort
+    find . -type f -print0 | sort -z | xargs -0r sha256sum
+)
+statement() {
+    result=$1 class=$2
+    {
+        printf 'test-statement 1\nclass %s\n' "$class"
+        if [ "$#" -gt 2 ]; then printf 'reason %s\n' "$3"; fi
+    } > "$c/$tag.expected-statement"
+    diff -u "$c/$tag.expected-statement" "$result/statement"
+}
+output_modes() {
+    find "$output" \( -type d ! -perm 0700 \) -o \( -type f ! -perm 0644 \) -o \
+        \( ! -type d ! -type f \) > "$c/$tag.bad-modes"
+    empty "$c/$tag.bad-modes"
+}
+result_files() {
+    result=$1; shift
+    find "$result" -mindepth 1 -maxdepth 1 -printf '%y %f\n' | sort > "$c/$tag.files"
+    : > "$c/$tag.expected-files"
+    if [ "$#" -gt 0 ]; then
+        printf 'f %s\n' "$@" | sort > "$c/$tag.expected-files"
+    fi
+    diff -u "$c/$tag.expected-files" "$c/$tag.files"
+    output_modes
+}
+report() {
+    path=$1; shift
+    observe report "$path/report" "$@" > "$c/$tag.events-read"
+}
+report_exact() {
+    printf '%s\n' "$@" > "$c/$tag.expected-report"
+    diff -u "$c/$tag.expected-report" "$c/$tag.events-read"
+}
+build_scenario() {
+    scenario=$1 verb=$2
+    observe runs "$c/$tag.out" > "$c/$tag.runs"
+    # The build-systemtest specification gives the scenario names but does
+    # not prescribe the names of their single deftests.
+    test_name=$(awk -v verb="$verb" -v label="build-systemtest:$scenario" '
+        $1 == verb && $2 == label && NF == 4 { print $3; good++ }
+        END { if (NR != 1 || good != 1) exit 1 }
+    ' "$c/$tag.runs")
+    result=$output/build-systemtest/$scenario/$test_name
+    test -d "$result"
+    output_modes
+    outside_run
+}
+case_installed_evaluates() {
+    setup installed-evaluates
+    # Use a cold action index here, even when another acceptance case warmed
+    # the shared one, so the trace shows a build, publication, and a real hit.
+    index=$c/cold-index
+    traced=yes
+    request cold build-systemtest:installed-evaluates
+    expect_status 0
+    empty "$c/$tag.err"
+    build_scenario installed-evaluates pass
+    statement "$result" pass
+    result_files "$result" stdout stderr statement report environment-host.stdout environment-host.stderr
+    report "$result"
+    grep -Eq '^operation [1-9][0-9]* run "host" [1-9][0-9]* .*installed/hlab-build' "$c/$tag.events-read"
+    grep -Eq '^operation [1-9][0-9]* run "host" [1-9][0-9]* .*built/hlab-build' "$c/$tag.events-read"
+    grep -Eq '^request ' "$trace"
+    # P5, P6, install; only then may the holder start. The engine is the
+    # command's first child, and the observer checks the command's own opens.
+    trace_events
+    grep '^child ' "$c/$tag.events" > "$c/$tag.children"
+    printf '%s\n' 'child build' 'child package' 'child package' 'child holder' > "$c/$tag.expected-children"
+    diff -u "$c/$tag.expected-children" "$c/$tag.children"
+    test "$(grep -xc 'exec runner' "$c/$tag.events")" -eq 1
+    first=$output
+    first_lines=$c/$tag.runs
+
+    request warm build-systemtest:installed-evaluates build-systemtest:installed-evaluates
+    expect_status 0
+    empty "$c/$tag.err"
+    build_scenario installed-evaluates hit
+    sed 's/^pass /hit /' "$first_lines" > "$c/$tag.expected-lines"
+    diff -u "$c/$tag.expected-lines" "$c/$tag.runs"
+    events 'child build' 'child package'
+    no_actions
+    diff -r "$first" "$output"
+    snapshot_tree "$first" > "$c/cold.tree"
+    snapshot_tree "$output" > "$c/warm.tree"
+    cmp "$c/cold.tree" "$c/warm.tree"
+}
+case_ordered_steps() {
+    setup ordered-steps
+    request first build-systemtest:ordered-steps
+    expect_status 0
+    empty "$c/$tag.err"
+    build_scenario ordered-steps pass
+    statement "$result" pass
+    report "$result"
+    grep '^step-' "$c/$tag.events-read" > "$c/steps"
+    cat > "$c/expected-steps" <<'EOF'
+step-begin "zeta"
+step-end "zeta" returned
+step-begin "alpha"
+step-end "alpha" returned
+EOF
+    diff -u "$c/expected-steps" "$c/steps"
+}
+case_fresh_environments() {
+    setup fresh-environments
+    request first build-systemtest:fresh-environments
+    expect_status 0
+    empty "$c/$tag.err"
+    build_scenario fresh-environments pass
+    statement "$result" pass
+    result_files "$result" stdout stderr statement report environment-box.stdout environment-box.stderr
+    report "$result"
+    awk '$1 == "done" && $3 == "started" {print $4}' "$c/$tag.events-read" > "$c/starts"
+    printf '1\n2\n3\n' > "$c/expected-starts"
+    diff -u "$c/expected-starts" "$c/starts"
+    grep -Eq '^done [0-9]+ error :test/no-file ' "$c/$tag.events-read"
+    grep -Eq '^operation [0-9]+ (read-file|read-bytes) "box" 3 "received/' "$c/$tag.events-read"
+}
+
+case_capability() {
+    setup capability
+    traced=yes
+    sed 's/ present$/ absent/' "$c/config.valid" > "$configuration"
+    request absent corpus-systemtest:reuse-control
+    expect_status 1
+    runs 'unavailable corpus-systemtest:reuse-control zeta unprivileged-namespaces' \
+         'unavailable corpus-systemtest:reuse-control alpha unprivileged-namespaces'
+    diagnostic 'error test corpus-systemtest:reuse-control zeta: host capability unprivileged-namespaces is stated absent' \
+               'error test corpus-systemtest:reuse-control alpha: host capability unprivileged-namespaces is stated absent'
+    for test_name in zeta alpha; do
+        result_files "$output/corpus-systemtest/reuse-control/$test_name"
+    done
+    events 'child build'
+    outside_run
+    snapshot_tree "$passes" > "$c/empty-index"
+    test "$(find "$passes" -type f -printf '%P\n')" = format
+    printf 'test-engine-pass-index 1\n' > "$c/format"
+    cmp "$c/format" "$passes/format"
+
+    sed '/^capability /d' "$c/config.valid" > "$configuration"
+    request unstated corpus-systemtest:reuse-control
+    expect_status 2
+    runs
+    diagnostic "error config $configuration: missing capability unprivileged-namespaces, which backend process requires"
+    events
+    outside_run
+    snapshot_tree "$passes" > "$c/still-empty-index"
+    cmp "$c/empty-index" "$c/still-empty-index"
+
+    cp "$c/config.valid" "$configuration"
+    request present corpus-systemtest:reuse-control
+    expect_status 0
+    empty "$c/$tag.err"
+    runs 'pass corpus-systemtest:reuse-control zeta' 'pass corpus-systemtest:reuse-control alpha'
+    awk '{print $4}' "$c/absent.runs" > "$c/absent.keys"
+    awk '{print $4}' "$c/$tag.runs" > "$c/present.keys"
+    cmp "$c/absent.keys" "$c/present.keys"
+    outside_run
+
+    sort -r "$c/config.valid" | sed 's/ present$/ absent/' > "$configuration"
+    request hit corpus-systemtest:reuse-control
+    expect_status 0
+    empty "$c/$tag.err"
+    runs 'hit corpus-systemtest:reuse-control zeta' 'hit corpus-systemtest:reuse-control alpha'
+    sed 's/^pass /hit /' "$c/present.runs" > "$c/$tag.expected-keys"
+    cmp "$c/$tag.expected-keys" "$c/$tag.runs"
+    events 'child build'
+    no_actions
+    diff -r "$c/present.output" "$output"
+}
+
+gate=work/backend/environments/1
+monotonic_seconds() {
+    perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e 'print int clock_gettime(CLOCK_MONOTONIC)'
+}
+wait_live() {
+    deadline=$(( $(monotonic_seconds) + 85 ))
+    # 85 seconds allows cold builds to finish; the gate itself gives the
+    # observer 25 seconds under the scenario's 30-second soft deadline.
+    while ! { [ -f "$private/run/$gate/ready" ] &&
+        [ -s "$private/run/out/environment-box.stdout" ] &&
+        [ -s "$private/run/out/environment-box.stderr" ]; }; do
+        if ! kill -0 "$job" 2>/dev/null || [ "$(monotonic_seconds)" -ge "$deadline" ]; then
+            cat "$c/$tag.err" >&2
+            die "$tag: the gate did not reach a running command with both streams"
+        fi
+        sleep .03
+    done
+    printf 'gate stdout\n' > "$c/gate.stdout"
+    printf 'gate stderr\n' > "$c/gate.stderr"
+    cmp "$c/gate.stdout" "$private/run/out/environment-box.stdout"
+    cmp "$c/gate.stderr" "$private/run/out/environment-box.stderr"
+    # The fixture uses only shell builtins. The observer creates the two
+    # pipes after the ready marker; both shells block until a writer opens
+    # the pipe. Only the main shell is released in a successful retry.
+    mkfifo "$private/run/$gate/release" "$private/run/$gate/child-gate"
+    cp "$private/run/supervision" "$c/$tag.supervision"
+    observe snapshot "$private/run/supervision" "$job" "$c/$tag.sys" command > "$c/$tag.live"
+    grep -q '^mount ' "$c/$tag.live"
+    cp "$private/run/out/report" "$c/$tag.live-report"
+    find "$private/run" -printf '%y %m %P\n' | sort > "$c/$tag.live-files"
+    test -s "$c/$tag.live-files"
+}
+release_gate() {
+    timeout 5s sh -c 'printf "%s\n" resume > "$1"' sh "$private/run/$gate/release"
+}
+kill_live() {
+    observe signal "$c/$tag.live" "$1" > "$c/$tag.trigger"
+}
+stop_case_children() {
+    # A fixture might fail before the observer can identify a target. Let
+    # the bounded invocation collect it, rather than signalling an unverified PID.
+    if [ -n "${job-}" ]; then wait "$job" 2>/dev/null || :; fi
+}
+wait_runner() {
+    deadline=$(( $(monotonic_seconds) + 85 ))
+    while ! { [ -s "$private/run/supervision" ] &&
+        grep -Eq '^[0-9]+ called$' "$private/run/out/report" 2>/dev/null; }; do
+        if ! kill -0 "$job" 2>/dev/null || [ "$(monotonic_seconds)" -ge "$deadline" ]; then
+            cat "$c/$tag.err" >&2
+            die "$tag: the runner never reached the scenario procedure"
+        fi
+        sleep .02
+    done
+    cp "$private/run/supervision" "$c/$tag.supervision"
+    observe snapshot "$private/run/supervision" "$job" "$c/$tag.sys" runner > "$c/$tag.live"
+}
+check_corpus_refs() {
+    name=$1 test_name=$2 class=$3
+    expect_status 1
+    if [ "$class" = unavailable ]; then
+        runs "unavailable corpus-systemtest:$name $test_name unprivileged-namespaces"
+    else
+        runs "$class corpus-systemtest:$name $test_name"
+    fi
+    snapshot_tree "$passes" > "$c/$tag.index"
+    cmp "$c/corpus-baseline.index" "$c/$tag.index"
+    snapshot_tree "$store" > "$c/$tag.store"
+    cmp "$c/corpus-baseline.store" "$c/$tag.store"
+    result=$output/corpus-systemtest/$name/$test_name
+    test -d "$result"
+}
+case_corpus() {
+    setup corpus
+    trap stop_case_children EXIT
+    traced=yes
+    request passes corpus-systemtest:passes
+    expect_status 0
+    empty "$c/$tag.err"
+    runs 'pass corpus-systemtest:passes passes'
+    result=$output/corpus-systemtest/passes/passes
+    result_files "$result" stdout stderr statement report
+    statement "$result" pass
+    report "$result"
+    report_exact 'start "corpus-systemtest:passes" "corpus.cases" "passes" "process"' called returned 'end pass'
+    events 'child build' 'made run directory' 'child holder' 'exec runner'
+    outside_run
+    snapshot_tree "$passes" > "$c/corpus-baseline.index"
+    snapshot_tree "$store" > "$c/corpus-baseline.store"
+
+    for name in failing-assertion uncaught-error exceeded-deadline outlasted-grace; do
+        case "$name" in
+            failing-assertion|uncaught-error)
+                class=failure
+                request "$name" "corpus-systemtest:$name" ;;
+            *)
+                class=timeout
+                start_request "$name" "corpus-systemtest:$name"
+                wait_runner
+                began=$(monotonic_seconds)
+                await_request
+                # The declared hard bound is 6 s. Allow 10 additional
+                # seconds for observation, scheduling, and collection.
+                [ "$(( $(monotonic_seconds) - began ))" -le 16 ] ||
+                    die "$tag: exceeded the hard deadline plus the observation margin" ;;
+        esac
+        check_corpus_refs "$name" "$name" "$class"
+        if [ "$name" = outlasted-grace ]; then report "$result" unfinished; else report "$result"; fi
+        start="start \"corpus-systemtest:$name\" \"corpus.cases\" \"$name\" \"process\""
+        case "$name" in
+            failing-assertion)
+                reason='assertion failed: (= 1 2) (expected: 1, actual: 2)'
+                statement "$result" failure "$reason"
+                report_exact "$start" called \
+                    "error :test/failure \"$reason\" \"{:actual 2 :expected 1 :form (= 1 2)}\" \"modules/corpus/cases.sexp:8:3\"" \
+                    'end failure' ;;
+            uncaught-error)
+                reason='corpus outer'
+                statement "$result" failure "$reason"
+                report_exact "$start" called \
+                    'error :user "corpus outer" "{:detail 23}" "modules/corpus/cases.sexp:14:7"' \
+                    'cause :user "corpus inner" "{:detail 17}" "modules/corpus/cases.sexp:12:5"' \
+                    'end failure' ;;
+            exceeded-deadline)
+                reason='the soft deadline of 3000 ms was reached'
+                statement "$result" timeout "$reason"
+                report_exact "$start" called soft-deadline 'log "soft cleanup"' 'end timeout' ;;
+            outlasted-grace)
+                reason='the program had not ended after 6000 ms'
+                absent "$result/statement"
+                report_exact "$start" called soft-deadline 'log "hard cleanup began"' \
+                    'operation 1 sleep 86400000' ;;
+        esac
+        diagnostic "error test corpus-systemtest:$name $name: $reason"
+        if [ "$name" = outlasted-grace ]; then
+            result_files "$result" stdout stderr report
+        else
+            result_files "$result" stdout stderr statement report
+        fi
+        empty "$result/stdout"
+        empty "$result/stderr"
+        events 'child build' 'made run directory' 'child holder' 'exec runner'
+        if [ "$class" = timeout ]; then
+            awk '$2 == "soft-deadline" {count++; if ($1 < 3000) early++}
+                 END {exit !(count == 1 && !early)}' "$result/report"
+            outside_run "$c/$tag.live"
+        else
+            outside_run
+        fi
+    done
+
+    # Repeat an unchanged failure: a hit or a change to the key fails this case.
+    request repeat-failure corpus-systemtest:failing-assertion
+    check_corpus_refs failing-assertion failing-assertion failure
+    cmp "$c/failing-assertion.runs" "$c/$tag.runs"
+    cmp "$c/failing-assertion.err" "$c/$tag.err"
+    outside_run
+    request after-failure corpus-systemtest:passes corpus-systemtest:failing-assertion
+    expect_status 1
+    runs 'failure corpus-systemtest:failing-assertion failing-assertion' 'hit corpus-systemtest:passes passes'
+    cmp "$c/failing-assertion.err" "$c/$tag.err"
+    diff -r "$c/passes.output/corpus-systemtest/passes" "$output/corpus-systemtest/passes"
+    events 'child build' 'made run directory' 'child holder' 'exec runner'
+    outside_run
+
+    traced=live
+    for ending in crashed-environment crashed-first killed-runner; do
+        name=$ending
+        if [ "$ending" = crashed-first ]; then name=crashed-environment; fi
+        start_request "$ending" "corpus-systemtest:$name"
+        wait_live
+        test_name=wait-for-release
+        case "$ending" in
+            crashed-environment) role=helper; loss="the command's helper was killed by signal 9" ;;
+            crashed-first) role=first; loss="the command's first process was killed by signal 9" ;;
+            killed-runner) role=runner ;;
+        esac
+        if [ "$role" = runner ]; then
+            reason='the program was killed by signal 9 without a statement'
+        else
+            reason="environment box#1 was lost: $loss"
+        fi
+        kill_live "$role"
+        await_request
+        check_corpus_refs "$name" "$test_name" infrastructure-error
+        diagnostic "error test corpus-systemtest:$name $test_name: $reason"
+        if [ "$role" = runner ]; then report "$result" unfinished; else report "$result"; fi
+        # Compare the complete event list, including the pending operation;
+        # its argument vector is fixed by the fixture.
+        op=$(grep '^operation 2 run "box" 1 ' "$c/$tag.events-read")
+        start="start \"corpus-systemtest:$name\" \"corpus.cases\" \"$test_name\" \"process\""
+        if [ "$role" != runner ]; then
+            result_files "$result" stdout stderr statement report environment-box.stdout environment-box.stderr
+            statement "$result" infrastructure-error "$reason"
+            report_exact "$start" called 'operation 1 start "box"' 'done 1 started 1' "$op" 'done 2 lost' \
+                "lost \"box\" 1 \"$loss\"" 'end infrastructure-error'
+        else
+            result_files "$result" stdout stderr report environment-box.stdout environment-box.stderr
+            report_exact "$start" called 'operation 1 start "box"' 'done 1 started 1' "$op"
+            cmp "$c/$tag.live-report" "$result/report"
+        fi
+        cmp "$result/environment-box.stdout" "$c/gate.stdout"
+        cmp "$result/environment-box.stderr" "$c/gate.stderr"
+        empty "$result/stdout"
+        empty "$result/stderr"
+        outside_run "$c/$tag.live"
+    done
+
+    traced=yes
+    sed 's/ present$/ absent/' "$c/config.valid" > "$configuration"
+    request refused-capability corpus-systemtest:refused-capability
+    check_corpus_refs refused-capability wait-for-release unavailable
+    diagnostic 'error test corpus-systemtest:refused-capability wait-for-release: host capability unprivileged-namespaces is stated absent'
+    result_files "$result"
+    events 'child build'
+    outside_run
+}
+
+case_cleanup() {
+    setup cleanup
+    trap stop_case_children EXIT
+    # Warm the runner before tracing an active run with write tracing.
+    request prewarm corpus-systemtest:passes
+    expect_status 0
+    traced=live
+    start_request command-killed corpus-systemtest:interrupted-command
+    wait_live
+    printf 'first invocation only\n' > "$private/run/left-by-first"
+    kill_live cli
+    test -d "$private/run"
+    test -f "$private/run/$gate/ready"
+    absent "$output/corpus-systemtest"
+    find "$private/run" -printf '%y %m %P\n' | sort > "$c/$tag.stale-files"
+    # Start the same request without waiting for strace to reap the first
+    # command. The new output path is required by the command's interface.
+    killed_job=$job
+    start_request recovered corpus-systemtest:interrupted-command
+    status=0
+    wait "$killed_job" || status=$?
+    places command-killed
+    expect_status 137
+    runs
+    places recovered
+    wait_live
+    absent "$private/run/left-by-first"
+    if cmp -s "$c/command-killed.supervision" "$c/$tag.supervision"; then
+        die 'recovery reused the killed run directory'
+    fi
+    observe ended "$c/command-killed.live" > "$c/$tag.old-processes"
+    empty "$c/$tag.old-processes"
+    release_gate
+    await_request
+    expect_status 0
+    empty "$c/$tag.err"
+    runs 'pass corpus-systemtest:interrupted-command wait-for-release'
+    result=$output/corpus-systemtest/interrupted-command/wait-for-release
+    statement "$result" pass
+    printf 'gate stdout\nreleased\n' > "$c/released.stdout"
+    cmp "$c/released.stdout" "$result/environment-box.stdout"
+    outside_run "$c/command-killed.live"
+    outside_run "$c/recovered.live"
+
+    start_request supervisor-killed corpus-systemtest:interrupted-supervisor
+    wait_live
+    kill_live supervisor
+    await_request
+    expect_status 1
+    runs 'infrastructure-error corpus-systemtest:interrupted-supervisor wait-for-release'
+    diagnostic 'error test corpus-systemtest:interrupted-supervisor wait-for-release: supervisor: was killed by signal 9'
+    result=$output/corpus-systemtest/interrupted-supervisor/wait-for-release
+    absent "$result/statement"
+    report "$result" unfinished
+    grep -q '^operation 2 run "box" 1 ' "$c/$tag.events-read"
+    if grep -Eq '^(done 2|end) ' "$c/$tag.events-read"; then die "$tag: interrupted report completed"; fi
+    outside_run "$c/$tag.live"
+
+    start_request runner-memory corpus-systemtest:exhausted-runner
+    wait_live
+    release_gate
+    await_request
+    expect_status 1
+    runs 'infrastructure-error corpus-systemtest:exhausted-runner exhaust-memory'
+    result=$output/corpus-systemtest/exhausted-runner/exhaust-memory
+    report "$result" unfinished
+    grep -Fxq 'log "allocating"' "$c/$tag.events-read"
+    if grep -Eq '^(limit|soft-deadline|returned)( |$)' "$c/$tag.events-read"; then
+        die 'the scenario did not reach the process memory bound'
+    fi
+    if [ -f "$result/statement" ]; then
+        grep -Eq '^defect "Out of memory|^defect "Out_of_memory' "$c/$tag.events-read"
+        grep -Fxq 'end infrastructure-error' "$c/$tag.events-read"
+    else
+        grep -Eq '^error test .*the program (was killed by signal [0-9]+|exited with status [0-9]+) without a statement$' \
+            "$c/$tag.err"
+    fi
+    outside_run "$c/$tag.live"
+}
+
+# The proxy is only used where deliberately interposing after planning is
+# essential. All builds go to the supplied engine; the proxy records exactly
+# what it was given before making any change.
+make_proxy() {
+    wrapper=$c/$1
+    {
+        printf '#!%s\n' "$perl"
+        cat "$here/proxy.pl"
+    } > "$wrapper"
+    chmod 0755 "$wrapper"
+    printf '%s\n' "$engine" > "$wrapper.engine"
+}
+case_host_paths() {
+    setup host-paths
+    trap stop_case_children EXIT
+    mkdir "$c/hidden dir" "$c/bound" "$c/over-bound"
+    printf 'visible on the host\n' > "$c/hidden dir/sentinel"
+    printf 'visible on the host\n' > "$c/hidden-file"
+    ln -s "$c/hidden dir" "$c/directory-link"
+    ln -s "$c/hidden-file" "$c/file-link"
+    ln -s "$c/missing" "$c/dangling-link"
+    ln -s "$private" "$c/work-link"
+    work_path=$c/work-link
+    for path in "$c/file-link" "$c/hidden-file" "$c/dangling-link" "$c/directory-link" \
+                "$c/hidden-file/not-a-directory" "$c/missing"; do
+        printf 'hidden-path %s\n' "$path" >> "$configuration"
+    done
+    cat > "$project/host-input" <<EOF
+dir $c/directory-link
+dir $c/hidden dir
+file $c/file-link
+file $c/hidden-file
+absent $c/dangling-link
+absent $c/missing
+EOF
+    request prewarm corpus-systemtest:passes
+    expect_status 0
+    traced=live
+    start_request resolved corpus-systemtest:host-paths
+    wait_live
+    {
+        printf 'test-host-paths 1\n'
+        printf '%s\n' "$ws" "$store" "$index" "$passes" "$scratch" "$private" \
+            "$output" "$c/traces" "$toolchains" "$c/hidden dir" "$c/hidden-file" |
+            sort -u | while IFS= read -r path; do printf '%s\000' "$path"; done
+    } > "$c/$tag.expected-host-paths"
+    cmp "$c/$tag.expected-host-paths" "$private/run/in/host-paths"
+    # The engine report is under the resolved --work, too.
+    test -f "$private/requests/corpus-systemtest.report"
+    release_gate
+    await_request
+    expect_status 0
+    empty "$c/$tag.err"
+    runs 'pass corpus-systemtest:host-paths wait-for-release'
+    outside_run "$c/$tag.live"
+    absent "$c/hidden dir/unexpected-write"
+    cmp "$c/hidden dir/sentinel" "$c/hidden-file"
+
+    traced=yes
+    cp "$c/config.valid" "$configuration"
+    ln -s / "$c/root-link"
+    printf 'hidden-path %s\n' "$c/root-link" >> "$configuration"
+    request hidden-root corpus-systemtest:passes
+    expect_status 2
+    diagnostic "error config $configuration: hidden path $c/root-link leads to /"
+    runs
+    events 'child build'
+    outside_run
+
+    # Only the test command sees /t. The real builder receives a trace file
+    # under WORK and neither the harness nor the builder can write to /t.
+    cp "$c/config.valid" "$configuration"
+    make_proxy trace-proxy
+    builder=$wrapper
+    printf '%s\n' "$c/traces/proxy" > "$wrapper.trace"
+    replace_option=trace replace_value=/t
+    request trace-root corpus-systemtest:passes
+    expect_status 2
+    diagnostic 'error usage --trace /t lies in /'
+    runs
+    events 'child build'
+    outside_run
+    builder=$engine replace_option=
+
+    for size in 1048576 1048577; do
+        if [ "$size" -eq 1048576 ]; then tag=bound; else tag=over-bound; fi
+        cp "$c/config.valid" "$configuration"
+        observe host-bound "$c/$tag" "$size" "$ws" "$store" "$index" "$passes" "$scratch" \
+            "$private" "$c/$tag.output" "$c/traces" "$toolchains" >> "$configuration"
+        request "$tag" corpus-systemtest:passes
+        if [ "$size" -eq 1048576 ]; then
+            expect_status 0
+            empty "$c/$tag.err"
+            runs 'hit corpus-systemtest:passes passes'
+        else
+            expect_status 2
+            diagnostic "error config $configuration: the host paths are longer than 1048576 bytes"
+            runs
+        fi
+        events 'child build'
+        outside_run
+    done
+
+    cp "$c/config.valid" "$configuration"
+    printf 'hidden-path /proc\n' >> "$configuration"
+    request proc-hidden corpus-systemtest:reuse-control
+    expect_status 1
+    runs 'infrastructure-error corpus-systemtest:reuse-control zeta' \
+         'infrastructure-error corpus-systemtest:reuse-control alpha'
+    reason='before the test: backend process: hidden path /proc is under /proc'
+    diagnostic "error test corpus-systemtest:reuse-control zeta: $reason" \
+               "error test corpus-systemtest:reuse-control alpha: $reason"
+    for test_name in zeta alpha; do
+        result=$output/corpus-systemtest/reuse-control/$test_name
+        statement "$result" infrastructure-error "$reason"
+        report "$result"
+        report_exact "start \"corpus-systemtest:reuse-control\" \"corpus.reuse\" \"$test_name\" \"process\"" \
+            'refused "backend process: hidden path /proc is under /proc"' 'end infrastructure-error'
+    done
+    outside_run
+}
+
+reuse_request() {
+    stage=$1
+    artifact=$2 control=$3 helper=$4 candidate=$5
+    request "$stage" corpus-systemtest:reuse-package corpus-systemtest:reuse-helper \
+        corpus-systemtest:reuse-control corpus-systemtest:reuse-artifact
+    expect_status 0
+    empty "$c/$tag.err"
+    runs "$artifact corpus-systemtest:reuse-artifact check-artifact" \
+         "$control corpus-systemtest:reuse-control zeta" \
+         "$control corpus-systemtest:reuse-control alpha" \
+         "$helper corpus-systemtest:reuse-helper check-helper" \
+         "$candidate corpus-systemtest:reuse-package check-package"
+    outside_run
+}
+changes() {
+    earlier=$1; shift
+    paste "$c/$earlier.runs" "$c/$tag.runs" |
+        awk '$4 != $8 {print $2 " " $3}' > "$c/$tag.changed"
+    : > "$c/$tag.expected-changes"
+    if [ "$#" -gt 0 ]; then
+        printf '%s\n' "$@" > "$c/$tag.expected-changes"
+    fi
+    diff -u "$c/$tag.expected-changes" "$c/$tag.changed"
+}
+key_for() {
+    awk -v label="corpus-systemtest:$2" '$2 == label {print $4}' "$c/$1.runs"
+}
+blob_for() {
+    digest=$("$cas" hash-blob < "$1")
+    hex=${digest#b3:}
+    printf '%s/objects/blob/%.2s/%s\n' "$store" "$hex" "$digest"
+}
+entry_for() { printf '%s/entries/%.2s/%s\n' "$passes" "$1" "$1"; }
+case_reuse() {
+    setup reuse
+    # This case changes and removes objects. Use independent copies,
+    # with no hard links back to the shared suite store or action index.
+    cp -a --reflink=auto "$store" "$c/reuse-store"
+    store=$c/reuse-store
+    if [ -d "$index" ]; then cp -a --reflink=auto "$index" "$c/reuse-index"; fi
+    index=$c/reuse-index
+    reuse_request first pass pass pass pass
+    traced=yes
+    reuse_request same hit hit hit hit
+    events 'child build' 'child package'
+    no_actions
+    changes first
+    diff -r "$c/first.output" "$output"
+    traced=no
+
+    printf '\n; same declarations\n' >> "$project/test.sexp"
+    reuse_request comment hit hit hit hit
+    no_actions
+    changes same
+
+    sed -i 's/before edit/after edit/' "$project/tests/modules/helper.sexp"
+    reuse_request helper hit hit pass hit
+    no_actions
+    changes comment 'corpus-systemtest:reuse-helper check-helper'
+    report "$output/corpus-systemtest/reuse-helper/check-helper"
+    grep -Fxq 'log "after edit"' "$c/$tag.events-read"
+
+    printf '\n(defmacro acceptance-reuse-marker [form] form)\n' >> "$ws/system/test-runner/modules/scenario.sexp"
+    reuse_request macro pass hit pass pass
+    no_actions
+    changes helper 'corpus-systemtest:reuse-artifact check-artifact' \
+        'corpus-systemtest:reuse-helper check-helper' 'corpus-systemtest:reuse-package check-package'
+
+    printf '\n; core byte changed\n' >> "$ws/foundation/sexp-lang/modules/core.sexp"
+    reuse_request core pass pass pass pass
+    no_actions
+    changes macro 'corpus-systemtest:reuse-artifact check-artifact' \
+        'corpus-systemtest:reuse-control zeta' 'corpus-systemtest:reuse-control alpha' \
+        'corpus-systemtest:reuse-helper check-helper' 'corpus-systemtest:reuse-package check-package'
+
+    sed -i 's/(defscenario reuse-control (assoc reuse :tests/(defscenario reuse-control (assoc reuse :grace-ms 6000 :tests/' "$project/test.sexp"
+    reuse_request field hit pass hit hit
+    no_actions
+    changes core 'corpus-systemtest:reuse-control zeta' 'corpus-systemtest:reuse-control alpha'
+
+    printf 'fixture B\n' > "$project/sample"
+    reuse_request artifact pass hit hit hit
+    no_actions
+    changes field 'corpus-systemtest:reuse-artifact check-artifact'
+    report "$output/corpus-systemtest/reuse-artifact/check-artifact"
+    grep -Fxq 'log "fixture B\n"' "$c/$tag.events-read"
+
+    sed -i 's/"fixture A"/"fixture B"/' "$project/probe.ml"
+    reuse_request package hit hit hit pass
+    grep -q '^executed corpus-systemtest:probe ' "$c/$tag.out"
+    changes artifact 'corpus-systemtest:reuse-package check-package'
+    report "$output/corpus-systemtest/reuse-package/check-package"
+    grep -Fxq 'log "fixture B\n"' "$c/$tag.events-read"
+
+    build_target probe-before corpus-systemtest:probe
+    sed -i 's/(\* A \*)/(* B *)/' "$project/probe.ml"
+    reuse_request identical hit hit hit hit
+    grep -q '^executed corpus-systemtest:probe ' "$c/$tag.out"
+    changes package
+    build_target probe-after corpus-systemtest:probe
+    diff -r "$c/probe-before.build" "$c/probe-after.build"
+
+    printf '\nlet acceptance_reuse_marker = Sys.opaque_identity "acceptance runner edit"\n' >> \
+        "$ws/system/test-cli/src/runner.ml"
+    reuse_request runner pass pass pass pass
+    grep -q '^executed test-cli:runner link ' "$c/$tag.out"
+    changes identical 'corpus-systemtest:reuse-artifact check-artifact' \
+        'corpus-systemtest:reuse-control zeta' 'corpus-systemtest:reuse-control alpha' \
+        'corpus-systemtest:reuse-helper check-helper' 'corpus-systemtest:reuse-package check-package'
+
+    private=$c/moved-work work_path=$c/moved-work
+    mkdir "$private" "$c/another-hidden"
+    printf 'hidden-path %s\n' "$c/another-hidden" >> "$configuration"
+    reuse_request moved hit hit hit hit
+    no_actions
+    changes runner
+    diff -r "$c/runner.output" "$output"
+
+    key=$(key_for moved reuse-helper)
+    entry=$(entry_for "$key")
+    test -f "$entry"
+    rm "$entry"
+    reuse_request entry-removed hit hit pass hit
+    changes moved
+    test -f "$entry"
+
+    blob=$(blob_for "$output/corpus-systemtest/reuse-helper/check-helper/report")
+    test -f "$blob"
+    rm "$blob"
+    reuse_request blob-removed hit hit pass hit
+    changes entry-removed
+    test -f "$(blob_for "$output/corpus-systemtest/reuse-helper/check-helper/report")"
+
+    printf 'HTST\002\001' > "$entry"
+    request cut-entry corpus-systemtest:reuse-helper
+    expect_status 1
+    runs
+    diagnostic "error pass-index-corrupt $entry: truncated"
+    outside_run
+
+    mv "$passes" "$c/evicted-index"
+    reuse_request index-removed pass pass pass pass
+    changes blob-removed
+}
+
+case_materialization() {
+    setup materialization
+    trap stop_case_children EXIT
+    cp -a --reflink=auto "$store" "$c/private-store"
+    store=$c/private-store
+    if [ -d "$index" ]; then cp -a --reflink=auto "$index" "$c/private-index"; fi
+    index=$c/private-index
+    make_proxy interposed-builder
+    builder=$wrapper
+    build_target build-reference test-cli:runner corpus-systemtest:data
+
+    printf '%s\n' "$project/tests/modules/helper.sexp" 'before edit' 'changed while building' \
+        > "$wrapper.replace-source"
+    request stale-source corpus-systemtest:reuse-helper
+    expect_status 0
+    empty "$c/$tag.err"
+    runs 'pass corpus-systemtest:reuse-helper check-helper'
+    report "$output/corpus-systemtest/reuse-helper/check-helper"
+    grep -Fxq 'log "before edit"' "$c/$tag.events-read"
+    grep -Fq 'changed while building' "$project/tests/modules/helper.sexp"
+    cat > "$c/expected-engine-args" <<EOF
+artifacts
+--config
+$c/build-config
+--workspace
+$ws
+--store
+$store
+--index
+$index
+--scratch
+$scratch
+--trace
+$trace
+--consumer
+corpus-systemtest
+--emit
+$private/requests/corpus-systemtest.report
+test-cli:runner
+environment:
+stdin: /dev/null
+EOF
+    cmp "$c/expected-engine-args" "$wrapper.args"
+    outside_run
+    rm "$wrapper.replace-source"
+    builder=$engine
+    request new-source corpus-systemtest:reuse-helper
+    expect_status 0
+    empty "$c/$tag.err"
+    runs 'pass corpus-systemtest:reuse-helper check-helper'
+    changes stale-source 'corpus-systemtest:reuse-helper check-helper'
+    report "$output/corpus-systemtest/reuse-helper/check-helper"
+    grep -Fxq 'log "changed while building"' "$c/$tag.events-read"
+
+    for edit in remove corrupt; do
+        builder=$wrapper
+        blob=$(blob_for "$project/sample")
+        printf '%s\n' "$edit" "$blob" > "$wrapper.object"
+        request "artifact-$edit" corpus-systemtest:reuse-artifact
+        expect_status 1
+        runs
+        absent "$output/corpus-systemtest"
+        outside_run
+        ref=$(printf 'blob,%s,%s' "$(wc -c < "$project/sample")" "$("$cas" hash-blob < "$project/sample")")
+        case "$edit" in
+            remove)
+                awk -v ref="$ref" 'NR == 1 && /^error store / && substr($0, length($0) - length(ref) - 7) == "missing " ref {ok=1}
+                    END { exit !(NR == 1 && ok) }' "$c/$tag.err"
+                absent "$blob" ;;
+            corrupt)
+                awk -v ref="$ref" 'NR == 1 && /^error store-corrupt / && substr($0, length($0) - length(ref) - 7) == "corrupt " ref {ok=1}
+                    END { exit !(NR == 1 && ok) }' "$c/$tag.err"
+                rm "$blob" ;;
+        esac
+        rm "$wrapper.object"
+        # Re-export the source with the real engine; validate the fault
+        # fixture was repaired before proceeding to the next fault.
+        builder=$engine
+        build_target "restored-$edit" corpus-systemtest:data
+        test -f "$blob"
+    done
+
+    mkdir "$c/oracle-work"
+    env -i "$package" candidate --config "$c/package-config" --workspace "$ws" \
+        --revision "$revision" --platform x86_64-unknown-linux-gnu --hlab-build "$engine" \
+        --build-config "$c/build-config" --store "$store" --index "$index" --scratch "$scratch" \
+        --trace "$c/traces/oracle" --work "$c/oracle-work" corpus-systemtest:hlab-probe \
+        > "$c/oracle.candidate" 2> "$c/oracle.err"
+    empty "$c/oracle.err"
+    candidate=$(awk '$1 == "candidate" && NF == 2 { print $2; count++ } END { exit !(count == 1) }' "$c/oracle.candidate")
+    env -i "$package" install --store "$store" --candidate "$candidate" --root "$c/oracle-root" \
+        > "$c/oracle.install" 2> "$c/oracle.install.err"
+    empty "$c/oracle.install.err"
+
+    traced=live
+    start_request live-inputs corpus-systemtest:installed-root
+    wait_live
+    inputs=$private/run/in
+    snapshot_tree "$c/build-reference.build/test-cli/runner" > "$c/runner.expected"
+    snapshot_tree "$inputs/runner" > "$c/runner.actual"
+    cmp "$c/runner.expected" "$c/runner.actual"
+    snapshot_tree "$c/oracle-root" > "$c/root.expected"
+    snapshot_tree "$inputs/environments/box" > "$c/root.actual"
+    cmp "$c/root.expected" "$c/root.actual"
+    for pair in corpus/cases sexp-lang/core sexp-lang/test test/scenario; do
+        case "$pair" in
+            corpus/cases) src=$project/tests/modules/cases.sexp ;;
+            sexp-lang/*) src=$ws/foundation/sexp-lang/modules/${pair#*/}.sexp ;;
+            test/scenario) src=$ws/system/test-runner/modules/scenario.sexp ;;
+        esac
+        cmp "$src" "$inputs/modules/$pair.sexp"
+    done
+    cat > "$c/declaration.expected" <<'EOF'
+{:backend "process" :environments ["box"] :grace-ms 5000 :limits {:depth 10000 :memory-bytes 134217728 :processor-ms 60000} :namespace "corpus.cases" :scenario "corpus-systemtest:installed-root" :soft-deadline-ms 30000 :test "wait-for-release"}
+EOF
+    cmp "$c/declaration.expected" "$inputs/declaration.sexp"
+    find "$inputs" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort > "$c/inputs.top"
+    printf '%s\n' declaration.sexp environments host-paths modules runner > "$c/inputs.expected"
+    cmp "$c/inputs.expected" "$c/inputs.top"
+    release_gate
+    await_request
+    expect_status 0
+    empty "$c/$tag.err"
+    runs 'pass corpus-systemtest:installed-root wait-for-release'
+    outside_run "$c/$tag.live"
+}
+
+case_output_copy() {
+    setup output-copy
+    make_proxy output-builder
+    builder=$wrapper
+    # A test program may state more than 4096 bytes. The engine classifies
+    # from the bounded read, but the command must copy the complete file.
+    perl -e 'print "test-statement 1\nclass failure\nreason ", "x" x 6000, "\n"' > "$c/statement.bytes"
+    {
+        printf '#!/bin/sh\n'
+        printf '%s\n' "printf 'synthetic stdout\\n'" "printf 'synthetic stderr\\n' >&2"
+        printf '%s\n' "printf 'synthetic report\\n' > ../out/report"
+        printf '%s\n' "printf 'unlisted result\\n' > ../out/unlisted"
+        printf '%s\n' "printf '%s\\n' 'test-statement 1' 'class failure' > ../out/statement"
+        printf "printf '%%s\\\\n' '%s' >> ../out/statement\n" "$(tail -n 1 "$c/statement.bytes")"
+        printf 'exit 1\n'
+    } > "$c/program"
+    reference=$("$cas" put-blob "$store" "$c/program")
+    printf '%s\n' test-cli:runner test-runner "$reference" > "$wrapper.artifact"
+    request long-statement corpus-systemtest:passes
+    expect_status 1
+    runs 'infrastructure-error corpus-systemtest:passes passes'
+    diagnostic 'error test corpus-systemtest:passes passes: the program exited with status 1 with a malformed statement: longer than 4096 bytes'
+    result=$output/corpus-systemtest/passes/passes
+    result_files "$result" stdout stderr statement report
+    cmp "$c/statement.bytes" "$result/statement"
+    for path in stdout stderr report; do
+        printf 'synthetic %s\n' "$path" > "$c/$path.bytes"
+        cmp "$c/$path.bytes" "$result/$path"
+    done
+    outside_run
+    test "$(find "$passes" -type f -printf '%P\n')" = format
+}
+
+reported_exit() {
+    awk -v env="\"$1\"" -v exit_code="$2" '
+        $1 == "operation" && $3 == "run" && $4 == env { ordinal = $2; runs++ }
+        $1 == "done" && ordinal != "" && $2 == ordinal &&
+            $3 == "exited" && $4 == exit_code { ended++ }
+        END { exit !(runs == 1 && ended == 1) }
+    ' "$c/$tag.events-read"
+}
+init_traces() {
+    awk -v wanted="$1" -v missing="$2" '
+        index($0, "calling init: ") && index($0, "/moved bundle :;/" wanted) { seen++ }
+        missing != "" && index($0, "calling init: ") && index($0, "/moved bundle :;/" missing) { wrong++ }
+        END { exit !(seen && !wrong) }
+    ' "$result/environment-moved.stderr"
+}
+case_distribution() {
+    setup distribution
+    request original build-systemtest:distribution
+    expect_status 0
+    empty "$c/$tag.err"
+    build_scenario distribution pass
+    statement "$result" pass
+    result_files "$result" stdout stderr statement report environment-moved.stdout \
+        environment-moved.stderr environment-incomplete.stdout environment-incomplete.stderr
+    cat > "$c/witness.stdout" <<'EOF'
+argv0: moved bundle :;/witness
+argument 1: "two words"
+argument 2: ""
+EOF
+    cmp "$c/witness.stdout" "$result/environment-moved.stdout"
+    empty "$result/environment-incomplete.stdout"
+    printf '%s\n' 'bundle/witness: missing distribution file: libm.so.6' > "$c/missing.stderr"
+    cmp "$c/missing.stderr" "$result/environment-incomplete.stderr"
+    init_traces libc.so.6 ''
+    init_traces libm.so.6 ''
+
+    build_target baseline-witness build-testkit:witness
+    witness=$c/baseline-witness.build/build-testkit/witness/witness
+    test "$(head -n 1 "$witness")" = '#!/bin/sh'
+    make_proxy witness-proxy
+    builder=$wrapper
+    for fault in argv0 first-argument empty-argument libc-init libm-init \
+                 missing-status missing-stdout missing-diagnostic; do
+        {
+            printf '#!/bin/sh\n'
+            case "$fault" in
+                argv0)
+                    cat <<'EOF'
+case "$0" in
+  'moved bundle :;/witness')
+    printf '%s\n' 'argv0: wrong' 'argument 1: "two words"' 'argument 2: ""'
+    printf 'calling init: %s/libc.so.6\ncalling init: %s/libm.so.6\n' "$PWD/${0%/*}" "$PWD/${0%/*}" >&2
+    exit 0 ;;
+esac
+EOF
+                    ;;
+                first-argument)
+                    printf '%s\n' "case \"\$0\" in 'moved bundle :;/witness') set -- wrong \"\$2\" ;; esac" ;;
+                empty-argument)
+                    printf '%s\n' "case \"\$0\" in 'moved bundle :;/witness') set -- \"\$1\" ;; esac" ;;
+                libc-init|libm-init)
+                    present=libm.so.6
+                    if [ "$fault" = libm-init ]; then present=libc.so.6; fi
+                    printf '%s\n' "case \"\$0\" in 'moved bundle :;/witness') unset LD_DEBUG; printf 'calling init: %s/$present\\n' \"\$PWD/\${0%/*}\" >&2 ;; esac" ;;
+                missing-status)
+                    printf '%s\n' "case \"\$0\" in bundle/witness) printf '%s\\n' 'bundle/witness: missing distribution file: libm.so.6' >&2; exit 0 ;; esac" ;;
+                missing-stdout)
+                    printf '%s\n' "case \"\$0\" in bundle/witness) printf '%s\\n' 'unexpected stdout' ;; esac" ;;
+                missing-diagnostic)
+                    printf '%s\n' "case \"\$0\" in bundle/witness) printf '%s\\n' 'wrong diagnostic' >&2; exit 1 ;; esac" ;;
+            esac
+            tail -n +2 "$witness"
+        } > "$c/$fault.launcher"
+        reference=$("$cas" put-blob "$store" "$c/$fault.launcher")
+        printf '%s\n' build-testkit:witness witness "$reference" > "$wrapper.artifact"
+        request "$fault" build-systemtest:distribution
+        expect_status 1
+        build_scenario distribution failure
+        report "$result"
+        grep -q '^error :test/failure ' "$c/$tag.events-read"
+        test "$(tail -n 1 "$c/$tag.events-read")" = 'end failure'
+        case "$fault" in
+            argv0)
+                reported_exit moved 0
+                sed '1s/.*/argv0: wrong/' "$c/witness.stdout" > "$c/$fault.expected"
+                cmp "$c/$fault.expected" "$result/environment-moved.stdout" ;;
+            first-argument)
+                reported_exit moved 0
+                sed '2s/two words/wrong/' "$c/witness.stdout" > "$c/$fault.expected"
+                cmp "$c/$fault.expected" "$result/environment-moved.stdout" ;;
+            empty-argument)
+                reported_exit moved 0
+                head -n 2 "$c/witness.stdout" > "$c/$fault.expected"
+                cmp "$c/$fault.expected" "$result/environment-moved.stdout" ;;
+            libc-init)
+                reported_exit moved 0
+                cmp "$c/witness.stdout" "$result/environment-moved.stdout"
+                init_traces libm.so.6 libc.so.6 ;;
+            libm-init)
+                reported_exit moved 0
+                cmp "$c/witness.stdout" "$result/environment-moved.stdout"
+                init_traces libc.so.6 libm.so.6 ;;
+            missing-status)
+                reported_exit incomplete 0
+                empty "$result/environment-incomplete.stdout"
+                cmp "$c/missing.stderr" "$result/environment-incomplete.stderr" ;;
+            missing-stdout)
+                reported_exit incomplete 1
+                printf 'unexpected stdout\n' > "$c/$fault.expected"
+                cmp "$c/$fault.expected" "$result/environment-incomplete.stdout"
+                cmp "$c/missing.stderr" "$result/environment-incomplete.stderr" ;;
+            missing-diagnostic)
+                reported_exit incomplete 1
+                empty "$result/environment-incomplete.stdout"
+                printf 'wrong diagnostic\n' > "$c/$fault.expected"
+                cmp "$c/$fault.expected" "$result/environment-incomplete.stderr" ;;
+        esac
+    done
+}
+
+passed=0
+failed=0
+for selection do
+    name=$(printf '%s\n' "$selection" | tr '-' '_')
+    # Do not place the case in an if condition: that suppresses set -e
+    # inside functions on POSIX shells and lets failed setup pass.
+    set +e
+    (set -eu; "case_$name") > "$suite/$selection.log" 2>&1
+    status=$?
+    set -e
+    if [ "$status" -eq 0 ]; then
+        printf 'PASS %s\n' "$selection"
+        passed=$((passed + 1))
+    else
+        printf 'FAIL %s (status %s; %s/%s.log)\n' "$selection" "$status" "$suite" "$selection"
+        tail -n 20 "$suite/$selection.log" >&2
+        failed=$((failed + 1))
+    fi
+done
+printf '%s passed, %s failed\n' "$passed" "$failed"
+if [ "$failed" -ne 0 ]; then
+    printf 'Evidence: %s\n' "$suite"
+    exit 1
+fi
+rm -rf -- "$suite"

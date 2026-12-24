@@ -1,0 +1,46 @@
+(ns test (:require [test.core :refer [defscenario]]))
+
+(def corpus
+  {:backend "process"
+   :runner "test-cli:runner"
+   :namespace "corpus.cases"
+   :environments {}
+   :soft-deadline-ms 30000
+   :grace-ms 5000
+   :limits {:depth 10000 :memory-bytes 134217728 :processor-ms 60000}
+   :runner-memory-bytes 536870912})
+
+(def live (assoc corpus :environments {"box" []}))
+(def deadline (assoc corpus :soft-deadline-ms 3000 :grace-ms 3000))
+(def reuse (assoc corpus :namespace "corpus.reuse"))
+(def probe
+  (assoc live :environments
+    {"box" [{:directory "." :packages ["corpus-systemtest:hlab-probe"]
+             :platform "x86_64-unknown-linux-gnu"}]}))
+
+(defscenario passes (assoc corpus :tests ["passes"]))
+(defscenario failing-assertion (assoc corpus :tests ["failing-assertion"]))
+(defscenario uncaught-error (assoc corpus :tests ["uncaught-error"]))
+(defscenario exceeded-deadline (assoc deadline :tests ["exceeded-deadline"]))
+(defscenario outlasted-grace (assoc deadline :tests ["outlasted-grace"]))
+(defscenario crashed-environment (assoc live :tests ["wait-for-release"]))
+(defscenario killed-runner (assoc live :tests ["wait-for-release"]))
+(defscenario refused-capability (assoc live :tests ["wait-for-release"]))
+
+(defscenario interrupted-command (assoc live :tests ["wait-for-release"]))
+(defscenario interrupted-supervisor (assoc live :tests ["wait-for-release"]))
+(defscenario installed-root (assoc probe :tests ["wait-for-release"]))
+(defscenario exhausted-runner
+  (assoc live :runner-memory-bytes 134217728
+    :limits {:depth 10000 :memory-bytes 1073741824 :processor-ms 60000}
+    :tests ["exhaust-memory"]))
+(defscenario host-paths
+  (assoc live :tests ["wait-for-release"]
+    :environments {"box" [{:path "paths" :target "corpus-systemtest:host-fixture"
+                            :artifact "host-input"}]}))
+(defscenario reuse-control (assoc reuse :tests ["zeta" "alpha"]))
+(defscenario reuse-helper (assoc reuse :namespace "corpus.uses-helper" :tests ["check-helper"]))
+(defscenario reuse-artifact
+  (assoc live :namespace "corpus.inputs" :tests ["check-artifact"]
+    :environments {"box" [{:path "sample" :target "corpus-systemtest:data" :artifact "sample"}]}))
+(defscenario reuse-package (assoc probe :namespace "corpus.inputs" :tests ["check-package"]))
