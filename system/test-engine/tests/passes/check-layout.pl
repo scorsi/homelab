@@ -74,9 +74,8 @@ for my $init (@initializing) {
         my $path = "$root/$init/$part";
         if ($part eq 'format') {
             mode_is($path, 0600);
-            # The kill can occur after writing the format but before committing
-            # the directory. Only a prefix of the format can be present.
-            die "unexpected bytes in $path\n" unless index($format, contents($path)) == 0;
+            my $bytes = contents($path);
+            die "unexpected bytes in $path\n" unless $bytes eq '' || $bytes eq $format;
             snapshot("$init/$part", 1);
         } elsif ($part eq 'entries' || $part eq 'tmp') {
             mode_is($path, 0700);

@@ -7,7 +7,10 @@ use warnings;
 my ($mode, $case, $trace, $root, $target, $when, $expected_step) = @ARGV;
 my $key = '1' x 64;
 my $index = "$root/passes";
-my $entry = "$index/entries/11/$key";
+my $tmp = "$index/tmp";
+my $entries = "$index/entries";
+my $shard = "$entries/11";
+my $entry = "$shard/$key";
 my %phase = (create => 'opening', open => 'opening', publish => 'publication',
              replace => 'publication', lookup => 'lookup', oversized => 'lookup');
 my $phase = $phase{$case} // die "unknown trace case: $case\n";
@@ -56,16 +59,19 @@ sub classify {
         return ('O4', $first) if $mkdir && ($first eq "$index/entries" || $first eq "$index/tmp");
         return ('index-root', $index) if $first eq $index && ($opening || $call =~ /\A(?:fsync|close)\z/);
     } elsif ($case eq 'publish' || $case eq 'replace') {
-        return ('W5', $last) if $rename && $last eq $entry;
-        return ('W4', $first) if $mkdir && $first eq "$index/entries/11";
-        return ('W2', $first) if $opening && index($first, "$index/tmp/") == 0;
-        return ('W3', $first) if index($first, "$index/tmp/") == 0 && $call =~ /\A(?:p?write(?:v|64)?|fsync|close)\z/;
-        return ('W6', $first) if $first eq "$index/entries/11" && ($opening || $call =~ /\A(?:fsync|close)\z/);
-        return ('W7', $first) if $first eq "$index/entries" && ($opening || $call =~ /\A(?:fsync|close)\z/);
+        return ('W2', $first) if $opening && ($first eq $index || $first eq $tmp || $first eq $entries);
+        return ('W3', $first) if $opening && index($first, "$tmp/") == 0;
+        return ('W4', $first) if index($first, "$tmp/") == 0 && $call =~ /\A(?:p?write(?:v|64)?|fsync|close)\z/;
+        return ('W5', $first) if $first eq $shard && ($mkdir || $opening);
+        return ('W6', $last) if $rename && $last eq $entry;
+        return ('W7', $first) if $first eq $shard && $call eq 'fsync';
+        return ('W8', $first) if $first eq $entries && $call eq 'fsync';
+        return ('W9', $first) if $call eq 'close' &&
+            ($first eq $index || $first eq $tmp || $first eq $entries || $first eq $shard);
     } else {
-        return ('L2', $first) if $first eq $entry && ($read || $call eq 'close');
-        return ('L1', $first) if $first eq $index || $first eq "$index/entries" ||
-            $first eq "$index/entries/11" || $first eq $entry;
+        return ('L1', $first) if $opening && ($first eq $index || $first eq $entry);
+        return ('L2', $first) if $first eq $entry && ($read || $call =~ /\A(?:fstat|newfstatat|close)\z/);
+        return ('L2', $first) if $first eq $index && $call eq 'close';
     }
     return ('-', $first);
 }
@@ -108,6 +114,22 @@ sub step_calls {
     return join(' ', map { "$_->{step}/$_->{spelling}" } @_);
 }
 
+sub from_directory {
+    my ($site, $directory, $name) = @_;
+    return $site->{args} =~ /\A\d+<\Q$directory\E>, "\Q$name\E",/;
+}
+
+sub opens_at_without_links {
+    my ($site, $directory, $name) = @_;
+    return from_directory($site, $directory, $name) &&
+        $site->{args} =~ /\bRESOLVE_NO_SYMLINKS\b/ &&
+        $site->{args} =~ /\bRESOLVE_NO_XDEV\b/;
+}
+
+sub read_sites {
+    return grep { $_->{call} =~ /\A(?:read|pread64|readv|preadv2?)\z/ } @_;
+}
+
 sub bounded_read {
     my ($reads, $limit) = @_;
     my $bytes = 0;
@@ -134,27 +156,32 @@ if ($mode eq 'baseline') {
            N3/mkdir N3/mkdir N4/openat N4/fsync N4/close N5/rename N6/openat N6/fsync N6/close)
       : $case eq 'open' ?
         ('O1/newfstatat', @o3, qw(O4/mkdir O4/mkdir O5/openat O5/fsync O5/close))
-      : qw(W2/openat W2/openat W3/write W3/fsync W3/close W4/mkdir W5/rename W6/openat W6/fsync W6/close);
+      : $case eq 'lookup' ?
+        qw(L1/openat L1/openat2 L2/fstat L2/read L2/close L2/close)
+      : qw(W2/openat W2/openat2 W2/openat2 W3/openat W3/openat W4/write W4/fsync W4/close
+           W5/mkdirat W5/openat2 W6/renameat2 W7/fsync);
     # O2 does not state whether successful creation returns directly or
     # continues with opening the newly created index at O3.
     push @expected, @o3, qw(O4/mkdir O4/mkdir)
         if $case eq 'create' && grep { $_->{step} eq 'O3' } @mapped;
-    push @expected, qw(W7/openat W7/fsync W7/close) if $case eq 'publish';
+    push @expected, 'W8/fsync' if $case eq 'publish';
+    push @expected, ('W9/close') x 4 if $case eq 'publish' || $case eq 'replace';
     my $observed = step_calls(@mapped);
     print STDERR "$case observed: $observed\n";
+    # A bounded read may need another syscall after a partial read or for EOF.
+    my $normalized = $observed;
+    $normalized =~ s/((O3|L2)\/read)(?: \2\/read)+/$1/g;
+    push @problems, 'expected: ' . join(' ', @expected) if $normalized ne join(' ', @expected);
     if ($case eq 'lookup') {
         push @problems, 'L1 did not open the entry without blocking and without following links'
-            unless grep { $_->{step} eq 'L1' && $_->{path} eq $entry &&
-                $_->{call} =~ /\Aopen(?:at2?)?\z/ && $_->{args} =~ /\bO_NONBLOCK\b/ &&
-                $_->{args} =~ /\b(?:O_NOFOLLOW|RESOLVE_NO_SYMLINKS)\b/ } @mapped;
+            unless grep { $_->{step} eq 'L1' && $_->{call} eq 'openat2' &&
+                opens_at_without_links($_, $index, "entries/11/$key") &&
+                $_->{args} =~ /\bO_NONBLOCK\b/ } @mapped;
+        my @closed = sort map { $_->{path} } grep { $_->{step} eq 'L2' && $_->{call} eq 'close' } @mapped;
+        push @problems, 'L2 did not close the entry and PASSES' unless "@closed" eq "$index $entry";
         push @problems, 'lookup attempted to write to the index' if grep {
             $_->{call} =~ /\A(?:mkdir|rename|unlink|write|truncate)/ && index($_->{path}, $index) == 0
         } @sites;
-    } else {
-        # A regular 25-byte format may be read once, or with another read for EOF.
-        my $normalized = $observed;
-        $normalized =~ s/(O3\/read)(?: O3\/read)+/$1/g;
-        push @problems, 'expected: ' . join(' ', @expected) if $normalized ne join(' ', @expected);
     }
     if ($case eq 'create') {
         my @attempts = grep { $_->{step} eq 'N1' } @mapped;
@@ -169,11 +196,30 @@ if ($mode eq 'baseline') {
         push @problems, $@ if $@;
     }
     if ($case eq 'publish' || $case eq 'replace') {
-        my @attempts = grep { $_->{step} eq 'W2' } @mapped;
-        push @problems, 'W2 did not try the occupied KEY.0 and then exclusively create KEY.1'
-            unless @attempts == 2 && $attempts[0]{path} eq "$index/tmp/$key.0" &&
-                $attempts[0]{answer} =~ /\bEEXIST\b/ && $attempts[1]{path} eq "$index/tmp/$key.1" &&
+        my @opened = grep { $_->{step} eq 'W2' } @mapped;
+        push @problems, 'W2 did not open tmp and entries in order from PASSES without following links'
+            unless @opened == 3 && $opened[0]{path} eq $index &&
+                opens_at_without_links($opened[1], $index, 'tmp') &&
+                opens_at_without_links($opened[2], $index, 'entries');
+        my @attempts = grep { $_->{step} eq 'W3' } @mapped;
+        push @problems, 'W3 did not try the occupied KEY.0 and then exclusively create KEY.1 in tmp'
+            unless @attempts == 2 && from_directory($attempts[0], $tmp, "$key.0") &&
+                $attempts[0]{answer} =~ /\bEEXIST\b/ &&
+                from_directory($attempts[1], $tmp, "$key.1") &&
                 $attempts[1]{args} =~ /\bO_EXCL\b/ && $attempts[1]{answer} =~ /\A\d+/;
+        my @made = grep { $_->{step} eq 'W5' } @mapped;
+        my $mkdir_outcome = $case eq 'publish' ? qr/\A0\z/ : qr/\bEEXIST\b/;
+        push @problems, 'W5 did not make and open HH from entries without following links'
+            unless @made == 2 && from_directory($made[0], $entries, '11') &&
+                $made[0]{answer} =~ $mkdir_outcome &&
+                opens_at_without_links($made[1], $entries, '11');
+        my ($rename) = grep { $_->{step} eq 'W6' } @mapped;
+        push @problems, 'W6 did not rename KEY.1 from tmp to KEY in HH'
+            unless defined $rename && $rename->{args} =~
+                /\A\d+<\Q$tmp\E>, "\Q$key.1\E", \d+<\Q$shard\E>, "\Q$key\E", 0\z/;
+        my @closed = sort map { $_->{path} } grep { $_->{step} eq 'W9' } @mapped;
+        push @problems, 'W9 did not close all four directories'
+            unless "@closed" eq "$index $entries $shard $tmp";
     }
     my @extra = grep { $_->{step} eq '-' && grep { index($_, $index) == 0 } @{$_->{paths}} } @sites;
     push @problems, map { "unmapped index call: $_->{call}($_->{args}) = $_->{answer}" } @extra;
@@ -181,18 +227,11 @@ if ($mode eq 'baseline') {
 } elsif ($mode eq 'bounded') {
     die "oversized lookup did not return in $trace\n" unless $end;
     # 74 fixed bytes, 46 per file, the four name lengths, and one extra byte.
-    my @reads = grep { $_->{step} eq 'L2' && $_->{call} ne 'close' } @sites;
+    my @reads = read_sites(grep { $_->{step} eq 'L2' } @sites);
     my $limit = 74 + 4 * 46 + length('resultstatementstderrstdout') + 1;
     die "lookup mapped the oversized entry instead of bounding its reads\n"
         if grep { $_->{call} eq 'mmap' && $_->{path} eq $entry } @sites;
-    if (@reads) {
-        bounded_read(\@reads, $limit);
-    } else {
-        die "neither a bounded read nor a reported oversized entry size in $trace\n"
-            unless grep { $_->{step} eq 'L1' && $_->{path} eq $entry &&
-                $_->{call} =~ /stat/ && $_->{args} =~ /\b(?:st_size|stx_size)=67108864\b/ } @sites;
-        print STDERR "L1 found the oversized entry without reading it (limit $limit)\n";
-    }
+    bounded_read(\@reads, $limit);
 } elsif ($mode eq 'error' || $mode eq 'signal') {
     my @target = grep { $_->{call} eq $target && $_->{n} == $when && $_->{step} eq $expected_step } @mapped;
     die "selected $expected_step $target/$when did not run in $trace\n" unless @target == 1;
@@ -205,8 +244,8 @@ if ($mode eq 'baseline') {
         die "SIGKILL did not stop $phase at $target/$when in $trace\n"
             unless $killed && !$end && $sites[-1] == $target[0] && $target[0]{answer} =~ /\A\?(?:\s|\z)/;
     }
-    my $committed = grep { $_->{step} =~ /\A[NW]5\z/ && $_->{answer} eq '0' } @mapped;
-    my $staged = grep { $_->{step} =~ /\A(?:N1|W2)\z/ && $_->{answer} =~ /\A\d/ } @mapped;
+    my $committed = grep { $_->{step} =~ /\A(?:N5|W6)\z/ && $_->{answer} eq '0' } @mapped;
+    my $staged = grep { $_->{step} =~ /\A(?:N1|W3)\z/ && $_->{answer} =~ /\A\d/ } @mapped;
     print $committed ? "committed\n" : "uncommitted\n";
     print $mode eq 'signal' && $staged && !$committed ? "abandoned\n" : "clean\n";
     print "$target[0]{path}\n";

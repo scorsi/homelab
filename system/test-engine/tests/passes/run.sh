@@ -184,7 +184,7 @@ interrupt() {
     diagnostic=0
     expected_commit=uncommitted
     case "$matrix_case:$step" in
-        create:N6|create:O3|create:O4|create:O5|publish:W6|publish:W7|replace:W6|replace:W7)
+        create:N6|create:O3|create:O4|create:O5|publish:W[789]|replace:W[789])
             expected_commit=committed;;
     esac
     if [ "$commit" != "$expected_commit" ]; then
@@ -194,9 +194,6 @@ interrupt() {
     fi
     if [ "$mode" = signal ]; then
         [ "$status" -eq 137 ] || die "expected SIGKILL status, got $status"
-    elif [ "$matrix_case" = lookup ] && [ "$call" = close ] && [ "$status" -eq 0 ]; then
-        # L1/L2 do not give a policy for closing the read descriptor.
-        expect_output hit trace
     else
         printf 'error pass-index %s: Input/output error\n' "$path" > "$d/diagnostic"
         if [ "$status" -ne 1 ] || ! cmp -s "$d/diagnostic" "$d/trace.err"; then
