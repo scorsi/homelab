@@ -18,6 +18,7 @@ type refusal =
   | Exists of string
   | No_directory
   | Not_copied of string
+  | No_access of string
   | Not_started of string
   | No_file
   | Not_a_file

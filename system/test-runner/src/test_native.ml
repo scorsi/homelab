@@ -13,6 +13,7 @@ type session = {
   report : R.writer;
   now : unit -> int;
   soft_deadline_ms : int;
+  grace_ms : int;
   staging : string;
   streams : string -> Unix.file_descr * Unix.file_descr;
   mutable came : bool;  (* the soft deadline *)
@@ -39,9 +40,9 @@ type C.resource +=
   | Log of session
   | Clock of session
 
-let session ~budget ~opened ~report ~now ~soft_deadline_ms ~staging ~streams =
-  {budget; opened; report; now; soft_deadline_ms; staging; streams; came = false; operations = 0;
-   starts = 0; staged = 0; steps = []; made = []}
+let session ~budget ~opened ~report ~now ~soft_deadline_ms ~grace_ms ~staging ~streams =
+  {budget; opened; report; now; soft_deadline_ms; grace_ms; staging; streams; came = false;
+   operations = 0; starts = 0; staged = 0; steps = []; made = []}
 
 let capability session name resource =
   let made = C.create ~name resource in
@@ -57,16 +58,13 @@ let revoke_all session = List.iter C.revoke session.made
 
 (* The soft deadline *)
 
-let reach session ~grace_ms =
+let soft_deadline session =
   if not session.came then begin
     session.came <- true;
-    (* This may run in a signal handler, which raises nothing: a report that could not be written
-       fails again at its next event. *)
-    (try R.write session.report R.Soft_deadline with Unix.Unix_error _ -> ());
-    B.cancel session.budget ~grace_ms
+    R.write session.report R.Soft_deadline;
+    B.cancel session.budget ~grace_ms:(float_of_int session.grace_ms)
   end
 
-let soft_deadline session ~grace_ms = reach session ~grace_ms:(float_of_int grace_ms)
 let soft_deadline_came session = session.came
 
 (* Errors *)
@@ -190,17 +188,14 @@ let rec wait_until time =
     wait_until time
   end
 
-(* An operation that ends at the soft deadline may see it an instant before the signal that says
-   it, which is waited for. Without any, the operation says it itself: the grace is then the
-   supervisor's alone to end. *)
-let meet_soft_deadline session =
-  let rec wait left =
-    if not session.came && left > 0 then begin
-      wait_until (Test_linux.monotonic_time () +. 0.001);
-      wait (left - 1)
-    end in
-  wait 100;
-  reach session ~grace_ms:infinity
+(* An operation that ends for the soft deadline says that it came, whether its signal did or not,
+   once the clock reads it: the backend was given a little less, at most a millisecond. *)
+let rec meet_soft_deadline session =
+  if session.came || session.now () >= session.soft_deadline_ms then soft_deadline session
+  else begin
+    wait_until (Test_linux.monotonic_time () +. 0.0001);
+    meet_soft_deadline session
+  end
 
 (* [operate session operation ms ~late work] writes that an operation begins, does [work] until
    its own end, [ms] from now, or until the soft deadline when it comes first, and writes how it
@@ -303,6 +298,10 @@ let rec stage session ~until = function
               (error "test/not-copied"
                  "start: %s holds %s, which is neither a file, a directory nor a symbolic link"
                  shown (quoted (readable entry)))
+        | Test_backend.No_access entry ->
+            Some
+              (error "test/no-access" "start: %s holds %s, which its permissions close" shown
+                 (quoted (readable entry)))
         | _ -> None in
       let* () = on started ~refused (started.held.Test_backend.export there ~into ~until) in
       let* staged = stage session ~until more in
@@ -483,6 +482,8 @@ let read e name started path timeout ~operation ~result =
     | Test_backend.No_file -> Some (error "test/no-file" "%s: %s does not exist" name shown)
     | Test_backend.Not_a_file ->
         Some (error "test/not-a-file" "%s: %s is not a regular file" name shown)
+    | Test_backend.No_access _ ->
+        Some (error "test/no-access" "%s: %s is closed by its permissions" name shown)
     | Test_backend.Too_large bytes ->
         Some
           (error "test/too-large" "%s: %s has %d bytes, more than %d" name shown bytes max_string

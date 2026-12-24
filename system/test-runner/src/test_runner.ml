@@ -123,7 +123,6 @@ let refuse fmt = Printf.ksprintf (fun text -> raise (Refused text)) fmt
 
 type deadline = {
   soft_ms : int;
-  grace_ms : int;
   now : unit -> int;
   mutable session : Test_native.session option;
   mutable early : bool;  (* it came before there was a session to tell *)
@@ -136,7 +135,7 @@ let came deadline =
 let tell deadline =
   if not deadline.over then
     match deadline.session with
-    | Some session -> Test_native.soft_deadline session ~grace_ms:deadline.grace_ms
+    | Some session -> Test_native.soft_deadline session
     | None -> deadline.early <- true
 
 let set_timer seconds =
@@ -148,12 +147,8 @@ let arm deadline =
   let left = float_of_int (deadline.soft_ms - deadline.now ()) /. 1000. in
   set_timer (Float.max 0. left +. 0.0001)
 
-let attach deadline session =
-  deadline.session <- Some session;
-  if deadline.early then tell deadline
-
 (* The clock decides, when the signal has not been seen yet. *)
-let look deadline = if deadline.now () >= deadline.soft_ms then tell deadline
+let look deadline = if deadline.early || deadline.now () >= deadline.soft_ms then tell deadline
 
 (* The sequence *)
 
@@ -208,16 +203,19 @@ let run_test (declaration : D.t) deadline ~hidden ~backend ~report ~streams =
       ~memory_bytes:(float_of_int memory_bytes) ~max_depth:depth in
   let session =
     Test_native.session ~budget ~opened ~report ~now:deadline.now
-      ~soft_deadline_ms:deadline.soft_ms ~staging ~streams in
-  attach deadline session;
+      ~soft_deadline_ms:deadline.soft_ms ~grace_ms:declaration.grace_ms ~staging ~streams in
+  deadline.session <- Some session;
+  look deadline;
   (* A name of one part is no namespace name of a declaration. *)
   let evaluation =
     E.create budget ~namespace:"runner"
       { E.resolver = resolver ~inputs budget;
         interfaces = [Sexp_kernel.interface; Test_native.interface] } in
-  match E.load evaluation declaration.namespace with
+  let loaded = E.load evaluation declaration.namespace in
+  look deadline;
+  match loaded with
   | E.Cancelled -> Cancelled
-  | E.Limit kind -> look deadline; Exhausted kind
+  | E.Limit kind -> Exhausted kind
   | E.Reader_refusal { location; message } ->
       refuse "%sreader refusal: %s" (located (Some location)) message
   | E.Analysis_refusal { location; message; _ } ->
@@ -229,14 +227,11 @@ let run_test (declaration : D.t) deadline ~hidden ~backend ~report ~streams =
       let procedure, handed = find_test evaluation declaration in
       let arguments = List.map (fun hand -> hand session) handed in
       reporting (outputs / "report") (fun () -> R.write report R.Called);
-      let ending =
-        match E.apply evaluation procedure arguments with
-        | _ -> Returned
-        | exception E.Raised error -> Uncaught error
-        | exception B.Cancelled -> Cancelled
-        | exception B.Exhausted kind -> Exhausted kind in
-      look deadline;
-      ending
+      match E.apply evaluation procedure arguments with
+      | _ -> Returned
+      | exception E.Raised error -> Uncaught error
+      | exception B.Cancelled -> Cancelled
+      | exception B.Exhausted kind -> Exhausted kind
 
 (* The events of an ending *)
 
@@ -382,15 +377,19 @@ let execute backends =
       let { D.scenario; namespace; test; _ } = declaration in
       write (R.Start_of_run {scenario; namespace; test; backend = declaration.backend});
       let deadline =
-        {soft_ms = declaration.soft_deadline_ms; grace_ms = declaration.grace_ms; now;
-         session = None; early = false; over = false} in
+        {soft_ms = declaration.soft_deadline_ms; now; session = None; early = false;
+         over = false} in
       arm deadline;
       let ending =
         guarded (fun () ->
             run_test declaration deadline ~hidden ~backend ~report
               ~streams:(fun name -> List.assoc name streams)) in
+      (* How a lost environment ended the run is written already. *)
+      (match ending with Error (Lost _) -> () | _ -> reporting path (fun () -> look deadline));
       deadline.over <- true;
       set_timer 0.;
+      (* There was no session to write it: the backend was not opened. *)
+      if deadline.early && Option.is_none deadline.session then write R.Soft_deadline;
       conclude (Result.fold ~ok:Fun.id ~error:Fun.id ending)
         ~late:(if came deadline then Some deadline.soft_ms else None)
         ~revoke:(fun () -> Option.iter Test_native.revoke_all deadline.session)
