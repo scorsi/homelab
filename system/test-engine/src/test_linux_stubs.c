@@ -185,6 +185,20 @@ CAMLprim value hte_open_beneath(value directory, value path, value read) {
     return open_below(directory, path, Bool_val(read) ? O_RDONLY | O_NONBLOCK : O_PATH);
 }
 
+CAMLprim value hte_open_no_follow(value path) {
+    /* O_NONBLOCK: a FIFO is opened, not waited for. */
+    int fd = open(String_val(path), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) caml_uerror("openat", path);
+    return Val_int(fd);
+}
+
+CAMLprim value hte_rename_at(value source, value name, value target, value new_name) {
+    if (syscall(SYS_renameat2, Int_val(source), String_val(name), Int_val(target),
+                String_val(new_name), 0) < 0)
+        caml_uerror("renameat2", new_name);
+    return Val_unit;
+}
+
 /* readdir gives NULL for an error as for the end, and Unix.readdir and Sys.readdir do not tell
    them apart: the system call does. */
 CAMLprim value hte_names(value directory) {

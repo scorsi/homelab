@@ -7,7 +7,9 @@ type signal_mask = string
 
 external block_signals : unit -> signal_mask = "hte_block_signals"
 external restore_signals : signal_mask -> unit = "hte_restore_signals"
+external run_noted_handlers : unit -> unit = "hte_run_noted_handlers"
 external die_with_parent : unit -> unit = "hte_die_with_parent"
+external leave_process_group : unit -> unit = "hte_leave_process_group"
 external unshare_namespaces : unit -> unit = "hte_unshare_namespaces"
 external pidfd_open : int -> Unix.file_descr = "hte_pidfd_open"
 external kill_all : unit -> unit = "hte_kill_all"
@@ -21,6 +23,9 @@ external open_directory_path_at : Unix.file_descr -> string -> Unix.file_descr
   = "hte_open_directory_path_at"
 external open_beneath : Unix.file_descr -> string -> read:bool -> Unix.file_descr
   = "hte_open_beneath"
+external open_no_follow : string -> Unix.file_descr = "hte_open_no_follow"
+external rename_at : Unix.file_descr -> string -> Unix.file_descr -> string -> unit
+  = "hte_rename_at"
 external names : Unix.file_descr -> string list = "hte_names"
 external identity : Unix.file_descr -> int * int = "hte_identity"
 external identity_at : Unix.file_descr -> string -> int * int = "hte_identity_at"

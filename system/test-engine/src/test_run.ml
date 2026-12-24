@@ -481,8 +481,6 @@ let outcome_of_report report (status : Unix.process_status) =
   | Some (Failed _ as outcome), _ | Some outcome, WEXITED 0 -> outcome
   | _ -> Failed ("supervisor: " ^ ended status)
 
-external leave_process_group : unit -> unit = "hte_leave_process_group"
-
 (* What the holder does once the supervisor is ready: it lets it go, when nothing failed. *)
 let let_go plan supervisor start_write =
   let record = supervision_record supervisor in
@@ -498,7 +496,7 @@ let reported_failure start_write read_report =
   | Some _ | None | exception Broken _ -> None
 
 let supervised plan =
-  attempt Holder "setpgid" leave_process_group;
+  attempt Holder "setpgid" Test_linux.leave_process_group;
   Test_linux.reset_signals ~ignore_pipe:true;
   attempt Holder "prctl" Test_linux.die_with_parent;
   if Unix.getppid () <> plan.command then Unix._exit 1;
@@ -591,8 +589,6 @@ let keep session descriptor = session.opened <- descriptor :: session.opened
 let close_kept session descriptor =
   session.opened <- List.filter (fun kept -> kept <> descriptor) session.opened
 
-external run_noted_handlers : unit -> unit = "hte_run_noted_handlers"
-
 (* The steps C1 to C8: the holder, and the two ends of the liveness pipe. *)
 let start_holder session (run : t) =
   let in_run name = session.run_path / name in
@@ -628,7 +624,7 @@ let start_holder session (run : t) =
       deadline = float_of_int run.deadline_ms /. 1000.;
       data_limit = run.memory_bytes } in
   let mask = Test_linux.block_signals () in
-  match run_noted_handlers (); attempt Command "clone" Unix.fork with
+  match Test_linux.run_noted_handlers (); attempt Command "clone" Unix.fork with
   | 0 -> (try hold plan with _ -> Unix._exit 1)
   | holder -> Test_linux.restore_signals mask; holder, liveness_read, liveness
   | exception failure -> Test_linux.restore_signals mask; raise failure
