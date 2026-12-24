@@ -296,10 +296,12 @@ let read index (project : P.project) file =
 
 let known_attributes = [keyword "doc"; V.Keyword {namespace = Some "sexp-lang"; name = "core"}]
 
-let check_first_form index file bytes =
+(* The content of the test file, whose first form is checked. One budget covers both. *)
+let read_checked index project file =
   let expected at = refuse_form file at "a test file starts with (ns test (:require ...))" in
   try
     let budget = budget index in
+    let bytes = read index project file in
     B.check budget;
     (match Sexp_reader.next (Sexp_reader.start budget Sexp_reader.Code ~source:file bytes) with
      | None -> expected {source = file; line = 1; column = 1}
@@ -315,7 +317,8 @@ let check_first_form index file bytes =
                 (V.Map.bindings budget attributes)
           | _ -> ())
      | Some (at, _) -> expected at);
-    B.check budget
+    B.check budget;
+    bytes
   with
   | B.Exhausted kind -> refuse_limit file kind
   | Sexp_reader.Error {location; message} ->
@@ -359,7 +362,5 @@ let evaluate index modules (project : P.project) =
   | None -> invalid_arg ("Test_file.evaluate: no test file in project " ^ project.name)
   | Some file ->
       try
-        let bytes = read index project file in
-        check_first_form index file bytes;
-        Ok (load index modules project file bytes)
+        Ok (load index modules project file (read_checked index project file))
       with Refused diagnostic -> Error diagnostic
