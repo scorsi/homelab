@@ -9,7 +9,7 @@ let u32 n = String.init 4 (fun i -> Char.chr ((n lsr (8 * i)) land 255))
 let str bytes = u32 (String.length bytes) ^ bytes
 let list fields = u32 (List.length fields) ^ String.concat "" fields
 let digest = String.make 32 '\xab'
-let size = "\001\002\003\004\005\006\007\128"
+let size = "\001\002\003\004\005\006\007\063"
 let blob = "\001" ^ size ^ "\001" ^ digest
 let empty_blob = "\001" ^ String.make 8 '\000' ^ "\001" ^ String.make 32 '\032'
 let specific owner name = "\004" ^ str owner ^ str name
@@ -28,7 +28,7 @@ let one artifacts = report [target "producer:app" artifacts]
 let simple = one [artifact "log"]
 
 let repeat_hex byte = String.concat "" (List.init 32 (fun _ -> byte))
-let expected_blob = Option.get (Cas_ref.of_text ("blob,9225348980303659521,b3:" ^ repeat_hex "ab"))
+let expected_blob = Option.get (Cas_ref.of_text ("blob,4541605367838343681,b3:" ^ repeat_hex "ab"))
 let expected_empty_blob = Option.get (Cas_ref.of_text ("blob,0,b3:" ^ repeat_hex "20"))
 
 let accepts_report () =
@@ -114,6 +114,9 @@ let () =
       "invalid reference";
       "invalid reference algorithm", one [artifact "log" ~reference:("\001" ^ size ^ "\000" ^ digest)],
       "invalid reference";
+      "oversized reference",
+      one [artifact "log" ~reference:("\001\000\000\000\000\000\000\000\064\001" ^ digest)],
+      "number too large";
       "unknown requirement tag", one [artifact "log" ~requirements:["\000"]], "unknown requirement tag 0";
       "invalid beside name UTF-8", one [artifact "log" ~requirements:[beside "\xff"]], "invalid UTF-8";
       "invalid capability path UTF-8", one [artifact "log" ~requirements:[capability "x" "/\x80"]], "invalid UTF-8";

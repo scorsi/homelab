@@ -546,6 +546,11 @@ let build_refusals () =
        "artifact report for project omega: No such file or directory", "";
      "P5 malformed report", (fun () -> Report "unrelated bytes"),
        "artifact report for project omega: not an artifact report", "";
+     "P5 oversized artifact reference", (fun () ->
+       let reference = Option.get (Cas_ref.of_text
+         ("blob,4611686018427387904,b3:" ^ String.make 64 'a')) in
+       Report (report "omega" [target "tool:run" [artifact ~kind:"\001" ~executable:true "run" reference]])),
+       "artifact report for project omega: number too large", "";
      "P5 empty report", (fun () -> Report (report "omega" [])),
        "artifact report for project omega: no target", "";
      "P5 wrong report consumer", (fun () -> normal_report "alpha"),
@@ -634,9 +639,9 @@ let artifact_checks () =
             file_content "note" "data"],
        runner_exports (), "environment \"box\": \"installed\" is placed twice"]
 
-let fake_node byte =
+let fake_node ?(size = "23") byte =
   let hex = String.concat "" (List.init 64 (fun _ -> byte)) in
-  match Cas_ref.any_of_text ("node,23,b3:" ^ hex) with
+  match Cas_ref.any_of_text ("node," ^ size ^ ",b3:" ^ hex) with
   | Some (Node ref_) -> ref_
   | _ -> failwith "invalid fixture node"
 
@@ -651,6 +656,7 @@ let installed_line ref_ = "installed " ^ node_text ref_ ^ "\n"
 let first_candidate = package_line "tool:a" pkg_a ^ candidate_line candidate_a
 
 let package_refusals () =
+  let oversized = fake_node ~size:"4611686018427387904" "6" in
   let setup f =
     declarations f "alpha"
       [scenario ~env:(environment [root_content "base" "a-linux" ["tool:a"]]) "early" "alpha.cases"];
@@ -686,6 +692,8 @@ let package_refusals () =
         "P6 multiple candidate lines", package_line "tool:z" pkg_z ^ candidate_line candidate_z ^ candidate_line candidate_a;
         "P6 invalid package label", package_line "not-a-label" pkg_z ^ candidate_line candidate_z;
         "P6 invalid package reference kind", "package tool:z " ^ Cas_ref.text (runner_ref ()) ^ "\n" ^ candidate_line candidate_z;
+        "P6 oversized package reference", package_line "tool:z" oversized ^ candidate_line candidate_z;
+        "P6 oversized candidate reference", package_line "tool:z" pkg_z ^ candidate_line oversized;
         "P6 malformed candidate reference", package_line "tool:z" pkg_z ^ "candidate not-a-reference\n";
         "P6 extra field in candidate line", package_line "tool:z" pkg_z ^ "candidate " ^ node_text candidate_z ^ " extra\n";
         "P6 candidate line cut at EOF", package_line "tool:z" pkg_z ^ "candidate " ^ node_text candidate_z;
