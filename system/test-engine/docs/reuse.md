@@ -25,6 +25,13 @@ unused bytes.
   the named field, which therefore has no duplicates.
 - Every structure starts with a header: the four ASCII bytes `HTST`, `kind:u8`, `version:u8`.
   The (kind, version) pairs are `(1, 1)` run and `(2, 1)` pass entry.
+- **A number is at most [the largest of the product](formats.md#conventions)**,
+  4,611,686,018,427,387,903, whatever the width of its field: a `u64` above it is refused.
+- **A decoder reads field by field**: a field that lacks bytes is `truncated`, whatever the
+  bytes that are there, and a field is judged once it is read whole. The fields of a header are
+  its four bytes, its kind and its version: `XXXX` is not the structure, `HTS` is truncated. A
+  count that is larger than the bytes that remain is `truncated` before any item is read: each
+  item has a byte at least.
 
 ## The key of a run
 
@@ -51,10 +58,14 @@ written as 64 lowercase hexadecimal digits. It is not a store reference.
   artifact, or the reference of the bytes that the command read (`Store.hash_bytes`).
 - **A root** is the directory that a candidate is installed as, by its path under the inputs
   and the references of the candidate's package nodes, of the kind node, in the order in which
-  `hlab-package` gives them. It stands for every file under that path: no file input lies under
-  the path of a root.
-- A path is the bytes of an [input path](runs.md#the-test-run). The program is the path of a
-  file input whose flag is `1`.
+  `hlab-package` gives them. It stands for every file under that path: **no input lies under
+  the path of a root**, neither a file nor another root.
+- The program is the path of a file input whose flag is `1`.
+- **The encoding judges neither the paths nor the packages**: a path is a `bstr` of any bytes,
+  and a root may have no package. That a path is an [input path](runs.md#the-test-run) is
+  checked by `Test_run.make`, and that a candidate has packages by
+  [planning](planning.md#asking-the-package-manager), for the runs that they make.
+- `deadline_ms` and `memory_bytes` are numbers of the product: at most the largest.
 - **The key holds no path of the host, no time and nothing of the host.** The `host-paths` input
   of a scenario run is left out of `inputs`, and no statement of a host capability is in it:
   where a run can happen is no part of what it is. Neither are the labels: a target that is
@@ -70,10 +81,32 @@ For the run of a test of a scenario, what TEST-ADR-0002 says the key covers is i
 | the contents | the file inputs `environments/…` |
 | a candidate | the root input, with the references of its package nodes |
 
+### Reading a run
+
+`Test_key.decode` gives the message of the first check that fails, in this order:
+
+| # | Check | Message |
+|---|---|---|
+| 1 | Each field, as it is read, has its bytes. | `truncated` |
+| 2 | The header is that of a run. | `not a run`, for the four bytes or the kind; `unknown run version V` |
+| 3 | Each number is at most the largest. | `number too large` |
+| 4 | Each flag is `0` or `1`. | `invalid flag` |
+| 5 | Each name of a result file is UTF-8, then follows its predecessor. | `invalid UTF-8`, `result files are not in order` |
+| 6 | Each input has a known tag; its path follows that of its predecessor; its references are of its kind, a blob for a file and nodes for a root. | `unknown input tag N`, `inputs are not in order`, `invalid reference` |
+| 7 | The program is an executable file input. | `program is not an executable input` |
+| 8 | No input lies under a root. | `an input lies under a root` |
+| 9 | No byte is left. | `trailing bytes` |
+
+Checks 1 to 6 are made as the bytes are read, each field in its turn. **Checks 7 and 8 are made
+once every input is read**: an input under a root that precedes a truncation is reported as the
+truncation. `Test_key.encode` refuses, with `Invalid_argument`, the runs that `decode` would
+refuse, a name of a result file that is not UTF-8 among them.
+
 ## The index of passes
 
 A directory that the request names. It maps a key to the files of a pass, which are blobs of
-the store instance of the request.
+the store instance of the request. Several commands may use one index at once: nothing in it
+is locked, and every change is one `rename`.
 
 ### Pass entry
 
@@ -82,46 +115,181 @@ entry := header(2, 1) | key:32 bytes | files:list<file> | checksum:32 bytes
 file  := name:str | ref                                  sorted by name; ref kind is blob
 ```
 
-- `files` holds `stdout` and `stderr`, the two streams of the program; `statement`, when the
-  program states its class; and each result file of the run under its name. A run whose result
-  files include `stdout` or `stderr` cannot be recorded: `Test_passes` refuses it.
+- **The files are the caller's**: `Test_passes` records the names that it is given. A
+  [request](../../test-cli/docs/cli.md#a-run) gives `stdout` and `stderr`, the two streams of
+  the program; `statement`, when the program states its class; and each result file of the run
+  under its name. Two files of one name cannot be recorded, `Invalid_argument`, raised before
+  anything is stored: a run whose result files include `stdout` or `stderr` has no record.
 - `checksum` is BLAKE3-256 of all preceding bytes of the entry.
+- **An entry has the length that its names give it**: 74 bytes, and 46 more than its length for
+  each name.
+
+`Test_passes.decode` gives the message of the first check that fails, in this order:
+
+| # | Check | Message |
+|---|---|---|
+| 1 | Each field, as it is read, has its bytes. | `truncated` |
+| 2 | The header is that of a pass entry. | `not a pass entry`, for the four bytes or the kind; `unknown pass entry version V` |
+| 3 | The checksum is that of the bytes before it. | `checksum mismatch` |
+| 4 | No byte is left. | `trailing bytes` |
+| 5 | Each name is UTF-8, the names are sorted, and each reference is that of a blob. | `not a pass entry` |
+
+Check 5 comes last and has one message: whatever was altered since an entry was written fails
+check 3, and only an entry that was written wrong, with its checksum, reaches it.
 
 ### Directory
 
 ```
 PASSES/format                 the 25 bytes "test-engine-pass-index 1\n"
 PASSES/entries/HH/KEY         one entry; HH is the first two hex digits of KEY
-PASSES/tmp/                   in-progress publications
+PASSES/tmp/KEY.N              a publication in progress; N is a decimal number
+PARENT/NAME.init.N            beside PASSES, which is PARENT/NAME: its creation in progress
 ```
 
 It is the layout of the engine's [index
 directory](../../build-engine/docs/formats.md#index-directory), with another `format`: an
 index of one product is refused by the other.
 
-- A missing `PASSES` directory is created with its `format` file. An existing one whose `format`
-  differs is refused: `PASSES: not an index of passes`.
-- **Publication**, for a run that passed:
-  1. put each file of the pass in the store, from its path in the run directory
-     (`Store.put_file`), and take its reference;
-  2. write the entry in a new, uniquely named file of `tmp/`, and `fsync` it;
-  3. create `entries/HH` when it is absent, then rename the file to `entries/HH/KEY`: **the
-     rename is the commit point**;
-  4. `fsync` `entries/HH` and, if it was created, `entries/`.
+- `PASSES` is followed through its symbolic links, as every directory that a request names.
+  Under it no link is followed: an entry, and each directory that leads to it, is reached by
+  its name.
+- **The index is one file system**: a publication renames from `tmp/` to `entries/HH/`. A mount
+  inside the index is the failure of the call that meets it, `pass-index`.
+- The directories have the mode `0700` and the files `0600`.
 
-  An entry for the same key is replaced. A failure before the rename leaves no new entry, and
-  the provisional file is removed when it can be. The blobs that step 1 put stay.
-- **Lookup**, for a key and the names that a pass of the run has:
-  1. no file at `entries/HH/KEY` is a **miss**;
-  2. the entry must be a regular file, not a symbolic link, that decodes, whose checksum holds,
-     whose key is its file name and whose names are exactly those of the run: anything else is
-     the error `pass-index-corrupt`, naming the file, **never a miss**;
-  3. each blob must be in the store (`Store.contains`): one that is not is a **miss**, and the
-     run is made again, its new entry replacing this one;
-  4. otherwise a **hit**: the references of the files.
-- A hit restores the files from the store, each verified as it is written: a blob that the
-  store finds corrupt is the error `store-corrupt`, never a miss.
-- Files of `tmp/` are never read as entries.
+### Opening and creating
+
+`Test_passes.open_`, with the calls that a tracer sees, in order:
+
+| # | Step | Calls |
+|---|---|---|
+| O1 | Look at `PASSES`, without following a link. Something is there: O3. | `newfstatat` |
+| O2 | [Create](#creating) the index. | see below |
+| O3 | Read `format`: 26 bytes at most. | `openat`, of `PASSES`; `openat2`, `fstat`, `read`, `close`; `close` |
+| O4 | Make `entries` and `tmp` when they are not there: either may have been removed, with what it held. | `mkdir`, twice |
+| O5 | When O4 made one: sync `PASSES`. | `openat`, `fsync`, `close` |
+
+| At O3 | Result |
+|---|---|
+| `format` is a regular file of exactly the 25 bytes | the index is open |
+| `PASSES` is not a directory, or leads nowhere; `format` is absent, is not a regular file, or holds other bytes | `pass-index`, `PASSES: not an index of passes` |
+| another failure of a call | `pass-index`, `PATH: ` and the system's message |
+
+An empty directory is therefore no index, and neither is the index of the build engine. At O4,
+"File exists" is not a failure: what has the name is found by the call that needs it.
+
+#### Creating
+
+**The index is made whole beside its place, then renamed**: a creation that is interrupted
+leaves nothing at `PASSES`, which would otherwise be refused ever after as no index.
+
+| # | Step | Calls |
+|---|---|---|
+| N1 | Make `PARENT/NAME.init.N`, with the first `N` from 0 that is free. | `mkdir`, until one succeeds |
+| N2 | Write `format` in it, and sync it. | `openat`, `write`, `fsync`, `close` |
+| N3 | Make `entries` and `tmp` in it. | `mkdir`, twice |
+| N4 | Sync it. | `openat`, `fsync`, `close` |
+| N5 | Rename it to `PASSES`. | `rename` |
+| N6 | Sync `PARENT`. | `openat`, `fsync`, `close` |
+
+- At N5, "Directory not empty" and "File exists" are not failures: another command made the
+  index in the meantime. What N1 to N3 made is removed (`unlink`, `rmdir`, three times), and
+  the index that is there is read at O3 like any other.
+- **A failure of N1 to N6** is `pass-index`, `PASSES: ` and the system's message: it names the
+  index, not the directory beside it. What N1 to N3 made is removed first, when N5 was not
+  made; a failure of that removal is not reported.
+- **A command that is killed between N1 and N5 leaves `PARENT/NAME.init.N`.** It holds at most
+  an empty `format`, `entries` and `tmp`. Nothing reads it, and nothing of the product removes
+  it: a later creation takes the next free `N`. Whoever keeps `PARENT` may remove it at any
+  time when no command is opening the index.
+
+### Publication
+
+`Test_passes.publish`, for a run that passed. **That only a pass is published is the
+[request's](../../test-cli/docs/cli.md#a-run)**: `publish` is not told the class of a run. The
+files are taken in bytewise order of their names.
+
+| # | Step | Calls |
+|---|---|---|
+| W1 | Put each file in the store, from its path (`Store.put_file`), and take its reference. | the store's |
+| W2 | Create `tmp/KEY.N`, new, with the first `N` from 0 that is free. | `openat`, until one succeeds |
+| W3 | Write the entry, sync the file, close it. | `write`; `fsync`; `close` |
+| W4 | Make `entries/HH`. | `mkdir` |
+| W5 | Rename the file to `entries/HH/KEY`: **the commit point**. | `rename` |
+| W6 | Sync `entries/HH`. | `openat`, `fsync`, `close` |
+| W7 | When W4 made the directory: sync `entries`. | `openat`, `fsync`, `close` |
+
+- **The calls of W1 are the store's own**, with its own guarantees
+  (CONTENT-ADDRESSED-STORE-ADR-0004): they are no part of this sequence, and a matrix that
+  fails each call of a publication counts those of W2 to W7. A failure of W1 is `store` or
+  `store-corrupt`; nothing of the index was touched.
+- At W2 and W4, "File exists" is not a failure: the next `N` is tried, and the directory is
+  there. `mkdir` is always called. `write` is called until the entry is written whole: once,
+  unless the system takes a part.
+- `EINTR` is never a failure: the call is made again, but a `close`, whose descriptor is gone.
+- **A failure of W2 to W5** leaves no new entry: the provisional file is closed and removed
+  (`unlink`, whose failure is not reported), and the error is `pass-index`. The blobs that W1
+  put stay.
+- **A failure of W6 or W7 is an error although the entry is there**: `pass-index`. The pass is
+  recorded and may not survive a loss of power; the request fails, and the next one hits.
+- An entry for the same key is replaced by W5, whole.
+- **A command that is killed between W2 and W5 leaves `tmp/KEY.N`.** Files of `tmp/` are never
+  read as entries, and nothing of the product removes one that a killed command left: a later
+  publication of that key takes the next free `N`. `tmp/` may be emptied, or removed, whenever
+  no command publishes: `open_` makes it again.
+
+**What a publication guarantees.** After a publication that failed at any call, or whose
+command died at any instant, a [lookup](#lookup) of its key by another process gives a hit,
+with a complete entry whose blobs are in the store, or a miss: never `pass-index-corrupt`, and
+no other error than that of a call of the lookup itself. The hit is the new pass, or the one
+that was there before. This is what the tests check at each call of W2 to W7 and of the store,
+for a failure and for a kill.
+
+### Lookup
+
+`Test_passes.lookup`, for a key and the names that a pass of the run has. It writes nothing.
+
+| # | Step | Result otherwise |
+|---|---|---|
+| L1 | Open `entries/HH/KEY` from `PASSES`, to read and without blocking, following no link. | see the table below |
+| L2 | Read one byte more, at most, than the length that the names give an entry. | |
+| L3 | [Decode](#pass-entry) what was read. | `pass-index-corrupt`, `ENTRY: MESSAGE` |
+| L4 | Its key is its file name. | `pass-index-corrupt`, `ENTRY: key differs from the file name` |
+| L5 | Its names are exactly those of the run. | `pass-index-corrupt`, `ENTRY: files differ from those of the run` |
+| L6 | Ask the store for each blob, in the order of the names (`Store.contains`). | `store`, `store-corrupt`; a **miss** when one is absent |
+| L7 | A **hit**: the references of the files. | |
+
+What L1 finds, by the first case that applies from `PASSES` down:
+
+| State of the directory | Result |
+|---|---|
+| `PASSES`, `entries`, `entries/HH` or the entry is not there | a **miss** |
+| `entries` or `entries/HH` is not a directory, a symbolic link included | `pass-index-corrupt`, `PATH: not a directory`, `PATH` being the first of the two that is not |
+| the entry is not a regular file: a directory, a link, a pipe, a socket | `pass-index-corrupt`, `ENTRY: not a regular file` |
+| anything else: `PASSES` that is not a directory, a permission, a mount | `pass-index`, `PATH: ` and the system's message |
+
+- **Corruption is an error, never a miss**: what is at the place of an entry and is not one
+  ends the request. Absence is a miss: nothing of the index is needed for a correct result.
+- **The store is asked for every blob, also after one is absent**: an error of the store on any
+  of them comes before the miss. A blob that the store finds corrupt, here or when it is
+  restored, is `store-corrupt`.
+- After a miss the run is made again, and its new entry replaces this one.
+- A longer file than L2 reads is `trailing bytes`; what L2 reads is bounded by the run, not by
+  what the file holds.
+
+### Restoring
+
+`Test_passes.restore` writes each file of a pass from the store, verified as it is written, in
+bytewise order of the names, under its name in a directory that exists and holds none of them.
+It stops at its first failure, `store` or `store-corrupt`, and leaves the files that it wrote:
+the directory is the caller's to remove or to report.
+
+### Eviction
+
+Nothing in the index is needed for a correct result: a lost entry, a lost blob or a lost index
+is a miss, and costs a run. An entry may be removed at any time by removing its file; `entries`
+and `tmp` may be removed whole, and so may the directory. Nothing removes an entry by itself,
+and nothing collects the blobs of a pass that is no longer indexed.
 
 What differs from the engine's index:
 
@@ -131,19 +299,20 @@ What differs from the engine's index:
 | Before the rename | the attempt is validated: the workspace inputs are measured again | nothing: a run read only what its key covers ([inputs](planning.md#materialization)) |
 | Recorded | every action that succeeded | a run whose class is pass, and no other |
 
-### Eviction
-
-Nothing in the index is needed for a correct result: a lost entry, a lost blob or a lost index
-is a miss, and costs a run. An entry may be removed at any time by removing its file; the
-directory may be removed whole. Nothing removes an entry by itself, and nothing collects the
-blobs of a pass that is no longer indexed.
-
 ## Errors
 
-| Code | When |
-|---|---|
-| `pass-index` | The index cannot be created, read or written: `PATH: ` and the system's message, or `PASSES: not an index of passes`. |
-| `pass-index-corrupt` | An entry is not what an entry is: `PATH: ` and one of `not a regular file`, `truncated`, `not a pass entry`, `unknown pass entry version V`, `checksum mismatch`, `key differs from the file name`, `files differ from those of the run`, `trailing bytes`. |
+Every error of `Test_passes` is a code and a text.
+
+| Code | When | Text |
+|---|---|---|
+| `pass-index` | The index cannot be created, opened or written, or a call of a lookup fails. | `PASSES: not an index of passes`, or `PATH: ` and the system's message |
+| `pass-index-corrupt` | What a lookup finds at the place of an entry is not one. | `PATH: not a directory`, or `ENTRY: ` and one of `not a regular file`, `truncated`, `not a pass entry`, `unknown pass entry version V`, `checksum mismatch`, `trailing bytes`, `key differs from the file name`, `files differ from those of the run` |
+| `store`, `store-corrupt` | A call of the store fails; the store detected corruption. | the store's message |
+
+- In a `pass-index` text, `PATH` is the file or the directory of the call that failed, absolute;
+  for `rename`, the destination. For every call of a creation it is `PASSES`.
+- `ENTRY` is the absolute path `PASSES/entries/HH/KEY`.
+- `pass-index-corrupt` is of a lookup only: `open_` and `publish` never give it.
 
 ## Known-answer vectors
 
@@ -160,16 +329,17 @@ tab, sorted by name, bytes in lowercase hexadecimal.
 | `pass-entry.tsv` | `NAME TAB ENTRY TAB KEY TAB COUNT` | `Test_passes.decode` gives that key and that many files, and `Test_passes.encode` gives `ENTRY` back. |
 | `pass-entry-refused.tsv` | `NAME TAB BYTES TAB MESSAGE` | `Test_passes.decode` gives the message. |
 
-The messages of `Test_key.decode`, by the first that applies in the order of the bytes:
-`truncated`, `not a run`, `unknown run version V`, `invalid flag`, `unknown input tag N`,
-`invalid reference`, `invalid UTF-8`, `result files are not in order`, `inputs are not in
-order`, `program is not an executable input`, `an input lies under a root`, `trailing bytes`.
-Those of `Test_passes.decode` are the texts of `pass-index-corrupt` that need no file name.
+The targets that check them are `test-engine:run-key` and `test-engine:passes`: a target cannot
+be named `key`, a name that every build file refers from the language's core.
 
 The vectors cover at least: a run with no argument, no variable, no result file and one input;
 a scenario run with a root; arguments and values that are empty and that hold bytes above
 `0x7f`; two runs that differ by one field, for each field, with different keys; two variables in
-both orders, with different keys; each message; an entry with and without a statement.
+both orders, with different keys; each message of [the two](#reading-a-run)
+[tables](#pass-entry), among them a header of four wrong bytes and one of three right ones, a
+number at the largest and at one more, a count larger than the bytes that remain, an input
+under a root before a truncation, a root under a root, and each of the three faults of check 5
+of an entry; an entry with and without a statement.
 
 ## Checks
 
@@ -183,13 +353,22 @@ M0007 (`M0007 n`) or a line of the Verification of TEST-ADR-0001 (`ADR-1`).
 - an artifact rebuilt to identical bytes gives the same key; one byte changed in an input, the
   key of the runs that have that input and of no other (`ADR-1` "Rebuild an artifact to
   identical bytes", `M0007 4`);
-- a pass is published and found; a second publication replaces the entry; a publication
-  interrupted before its rename, at each step, leaves no entry and a later lookup misses
-  (`ADR-1` "Pass it, then ask again: a hit");
-- a blob of a pass removed from the store is a miss; an entry cut short, altered in one byte, of
-  another version, under another key's name, that is a directory or a symbolic link, or whose
-  names are not the run's, is `pass-index-corrupt` (`ADR-1` "Remove a blob of the pass: a miss.
-  Corrupt the entry: an error");
+- a pass is published and found; a second publication replaces the entry (`ADR-1` "Pass it,
+  then ask again: a hit");
+- **[what a publication guarantees](#publication)**, with each call of W2 to W7 and of the
+  store failed in turn, and the command killed at each: a lookup by another process then gives
+  a hit with a complete entry, the new or the previous one, or a miss, and never an error; a
+  failure of W6 or W7 is an error after which the lookup hits;
+- an index that is absent is created, by two commands at once too; a creation killed at each
+  call leaves nothing at `PASSES`, and the next `open_` creates the index; each row of the
+  table of O3; `entries` and `tmp` removed are made again;
+- a blob of a pass removed from the store is a miss, and an error of the store on a later blob
+  comes before it; an entry cut short, altered in one byte, of another version, under another
+  key's name, longer than its run gives it, that is a directory, a symbolic link or a pipe, or
+  whose names are not the run's, is `pass-index-corrupt`; so is `entries` or `entries/HH` that
+  is no directory, with its own text; a blob that is corrupt is `store-corrupt`, at the lookup
+  or at the restoration, whichever the store finds it at (`ADR-1` "Remove a blob of the pass: a
+  miss. Corrupt the entry: an error");
 - a run of another class publishes nothing: the index and the store hold what they held
   (`ADR-1` "Fail a run, then ask again", `M0007 6`, `M0007 7`);
 - an index removed whole costs runs and nothing else.

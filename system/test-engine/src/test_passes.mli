@@ -6,16 +6,19 @@
 
 type t
 
-(** [open_ path] opens the index at an absolute path, and creates it with its format file when
-    nothing is there. *)
+(** [open_ path] opens the index at an absolute path, and creates it when nothing is there:
+    whole beside its place, then renamed, so that a creation that is interrupted leaves nothing
+    at [path]. It makes [entries] and [tmp] again when an index lacks them. What is there and
+    is no index of passes, an empty directory included, is [pass-index]. *)
 val open_ : string -> (t, string * string) result
 
 (** The files of a pass: each name with the blob of its bytes, strictly ascending by name. *)
 type files = (string * Cas_ref.blob) list
 
-(** The bytes of an entry, and the key and the files that bytes are, or the text of
+(** The bytes of an entry, and the key and the files that bytes are, or the message of the
+    first check of the reference that fails ([docs/reuse.md], "Pass entry"): a text of
     [pass-index-corrupt] without a file name. [encode] raises [Invalid_argument] for names that
-    are not strictly ascending. *)
+    are not UTF-8 in strictly ascending order. *)
 val encode : Test_key.t -> files -> string
 val decode : string -> (Test_key.t * files, string) result
 
@@ -23,18 +26,27 @@ type lookup = Hit of files | Miss
 
 (** [lookup index store key ~names] looks for a pass of the key whose files have exactly
     [names]: a miss when there is no entry or when the store lacks one of its blobs, an error
-    when the entry is not one or does not have those names. It writes nothing. *)
+    when what is at the place of the entry is not one or does not have those names. It reads
+    of the entry one byte more, at most, than the names give it, asks the store for every
+    blob, an error of the store coming before a miss, and writes nothing. *)
 val lookup :
   t -> Store.store -> Test_key.t -> names:string list -> (lookup, string * string) result
 
 (** [publish index store key files] records a pass whose files are at the absolute paths
-    given, each under its name: it puts each in the store, then writes the entry and renames it
-    into place. It gives the files recorded.
+    given, each under its name: it puts each in the store, in bytewise order of the names,
+    then writes the entry and renames it into place. It gives the files recorded. Which names
+    a pass has is the caller's: none is required.
 
-    Raises [Invalid_argument] for two files of one name. *)
+    An error that comes after the rename, from a sync, is an error although the entry is
+    there. After any error, and after the death of the caller at any instant, a lookup of the
+    key gives a complete entry or a miss.
+
+    Raises [Invalid_argument], before anything is stored, for two files of one name and for a
+    name that is not UTF-8. *)
 val publish :
   t -> Store.store -> Test_key.t -> (string * string) list -> (files, string * string) result
 
 (** [restore store files ~into] writes each file of a pass, verified, under its name in the
-    existing directory [into], where no entry of these names exists. *)
+    existing directory [into], where no entry of these names exists. It stops at its first
+    failure and leaves the files that it wrote. *)
 val restore : Store.store -> files -> into:string -> (unit, string * string) result
