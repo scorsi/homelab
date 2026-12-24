@@ -1,0 +1,223 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <linux/openat2.h>
+#include <sched.h>
+#include <signal.h>
+#include <string.h>
+#include <sys/file.h>
+#include <sys/prctl.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <time.h>
+#include <unistd.h>
+
+/* Unix.waitpid uses the runtime's portable Sys signal numbers. */
+#define CAML_INTERNALS
+#include <caml/alloc.h>
+#include <caml/memory.h>
+#include <caml/mlvalues.h>
+#include <caml/signals.h>
+#include <caml/unixsupport.h>
+#undef CAML_INTERNALS
+
+/* Time and signals */
+
+CAMLprim value hte_monotonic_time(value unit) {
+    (void)unit;
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) < 0) caml_uerror("clock_gettime", Nothing);
+    return caml_copy_double((double)now.tv_sec + (double)now.tv_nsec / 1e9);
+}
+
+CAMLprim value hte_signal_number(value signal) {
+    return Val_int(caml_convert_signal_number(Int_val(signal)));
+}
+
+CAMLprim value hte_reset_signals(value unit) {
+    /* The system call: the C library refuses the two signals that it keeps for itself, which
+       an ancestor may have left ignored. A structure of zeros is the default action, with no
+       flag and an empty mask. */
+    static const unsigned long default_action[4];
+    for (int signal = 1; signal <= 64; signal++)
+        if (signal != SIGKILL && signal != SIGSTOP)
+            syscall(SYS_rt_sigaction, signal, default_action, NULL, (size_t)8);
+    sigset_t none;
+    sigemptyset(&none);
+    if (sigprocmask(SIG_SETMASK, &none, NULL) < 0) caml_uerror("sigprocmask", Nothing);
+    return unit;
+}
+
+/* Processes and namespaces */
+
+CAMLprim value hte_die_with_parent(value unit) {
+    if (prctl(PR_SET_PDEATHSIG, (unsigned long)SIGKILL) < 0) caml_uerror("prctl", Nothing);
+    return unit;
+}
+
+CAMLprim value hte_unshare_namespaces(value unit) {
+    if (unshare(CLONE_NEWUSER | CLONE_NEWPID | CLONE_NEWIPC) < 0) caml_uerror("unshare", Nothing);
+    return unit;
+}
+
+CAMLprim value hte_pidfd_open(value pid) {
+    int fd = syscall(SYS_pidfd_open, Int_val(pid), 0);
+    if (fd < 0) caml_uerror("pidfd_open", Nothing);
+    return Val_int(fd);
+}
+
+CAMLprim value hte_pidfd_kill(value process) {
+    if (syscall(SYS_pidfd_send_signal, Int_val(process), SIGKILL, NULL, 0) < 0)
+        caml_uerror("pidfd_send_signal", Nothing);
+    return Val_unit;
+}
+
+CAMLprim value hte_kill_all(value unit) {
+    if (kill(-1, SIGKILL) < 0 && errno != ESRCH) caml_uerror("kill", Nothing);
+    return unit;
+}
+
+CAMLprim value hte_close_from(value first) {
+    if (syscall(SYS_close_range, Int_val(first), UINT_MAX, 0) < 0)
+        caml_uerror("close_range", Nothing);
+    return Val_unit;
+}
+
+CAMLprim value hte_duplicate_closing(value descriptor, value number) {
+    if (dup3(Int_val(descriptor), Int_val(number), O_CLOEXEC) < 0) caml_uerror("dup3", Nothing);
+    return Val_unit;
+}
+
+CAMLprim value hte_set_data_limit(value bytes) {
+    struct rlimit limit;
+    if (getrlimit(RLIMIT_DATA, &limit) < 0) caml_uerror("getrlimit", Nothing);
+    limit.rlim_cur = Long_val(bytes);
+    if (setrlimit(RLIMIT_DATA, &limit) < 0) caml_uerror("setrlimit", Nothing);
+    return Val_unit;
+}
+
+/* Locks */
+
+CAMLprim value hte_flock_exclusive(value descriptor) {
+    int fd = Int_val(descriptor);
+    caml_enter_blocking_section();
+    int status = flock(fd, LOCK_EX);
+    caml_leave_blocking_section();
+    if (status < 0) caml_uerror("flock", Nothing);
+    return Val_unit;
+}
+
+/* Directories and their entries */
+
+CAMLprim value hte_open_directory(value path) {
+    int fd = open(String_val(path), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) caml_uerror("open", path);
+    return Val_int(fd);
+}
+
+CAMLprim value hte_open_directory_at(value directory, value name) {
+    struct open_how how = {
+        .flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC,
+        .resolve = RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_XDEV,
+    };
+    int fd = syscall(SYS_openat2, Int_val(directory), String_val(name), &how, sizeof how);
+    if (fd < 0) caml_uerror("openat2", name);
+    return Val_int(fd);
+}
+
+/* readdir gives NULL for an error as for the end, and Unix.readdir and Sys.readdir do not tell
+   them apart: the system call does. */
+CAMLprim value hte_names(value directory) {
+    CAMLparam0();
+    CAMLlocal3(names, name, cell);
+    int fd = Int_val(directory);
+    _Alignas(struct dirent64) char buffer[8192];
+    names = Val_emptylist;
+    if (lseek(fd, 0, SEEK_SET) < 0) caml_uerror("lseek", Nothing);
+    for (;;) {
+        ssize_t size = syscall(SYS_getdents64, fd, buffer, sizeof buffer);
+        if (size < 0) caml_uerror("getdents64", Nothing);
+        if (size == 0) CAMLreturn(names);
+        for (ssize_t position = 0; position < size;) {
+            const struct dirent64 *entry = (const void *)(buffer + position);
+            position += entry->d_reclen;
+            if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
+            name = caml_copy_string(entry->d_name);
+            cell = caml_alloc_small(2, 0);
+            Field(cell, 0) = name;
+            Field(cell, 1) = names;
+            names = cell;
+        }
+    }
+}
+
+CAMLprim value hte_identity(value descriptor) {
+    struct stat st;
+    if (fstat(Int_val(descriptor), &st) < 0) caml_uerror("fstat", Nothing);
+    value identity = caml_alloc_small(2, 0);
+    Field(identity, 0) = Val_long(st.st_dev);
+    Field(identity, 1) = Val_long(st.st_ino);
+    return identity;
+}
+
+CAMLprim value hte_mode_at(value directory, value name) {
+    struct stat st;
+    if (fstatat(Int_val(directory), String_val(name), &st, AT_SYMLINK_NOFOLLOW) < 0)
+        caml_uerror("fstatat", name);
+    return Val_int(st.st_mode);
+}
+
+CAMLprim value hte_chmod_at(value directory, value name, value mode) {
+    if (fchmodat(Int_val(directory), String_val(name), Int_val(mode), 0) < 0)
+        caml_uerror("fchmodat", name);
+    return Val_unit;
+}
+
+CAMLprim value hte_make_directory_at(value directory, value name, value mode) {
+    if (mkdirat(Int_val(directory), String_val(name), Int_val(mode)) < 0)
+        caml_uerror("mkdir", name);
+    return Val_unit;
+}
+
+CAMLprim value hte_create_at(value directory, value name, value mode) {
+    int fd = openat(Int_val(directory), String_val(name),
+                    O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, Int_val(mode));
+    if (fd < 0) caml_uerror("openat", name);
+    return Val_int(fd);
+}
+
+CAMLprim value hte_open_regular_at(value directory, value name) {
+    /* O_NONBLOCK: a FIFO is refused, not waited for. */
+    int fd = openat(Int_val(directory), String_val(name),
+                    O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) caml_uerror("openat", name);
+    struct stat st;
+    int looked = fstat(fd, &st);
+    if (looked < 0 || !S_ISREG(st.st_mode)) {
+        int error = looked < 0 ? errno : EINVAL;
+        close(fd);
+        errno = error;
+        caml_uerror(looked < 0 ? "fstat" : "openat", name);
+    }
+    return Val_int(fd);
+}
+
+CAMLprim value hte_pread(value descriptor, value bytes, value position, value length,
+                         value offset) {
+    ssize_t count = pread(Int_val(descriptor), Bytes_val(bytes) + Long_val(position),
+                          Long_val(length), Long_val(offset));
+    if (count < 0) caml_uerror("pread", Nothing);
+    return Val_long(count);
+}
+
+CAMLprim value hte_unlink_at(value directory, value name, value is_directory) {
+    int flags = Bool_val(is_directory) ? AT_REMOVEDIR : 0;
+    if (unlinkat(Int_val(directory), String_val(name), flags) < 0) caml_uerror("unlinkat", name);
+    return Val_unit;
+}
