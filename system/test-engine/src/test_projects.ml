@@ -100,39 +100,29 @@ let closing descriptor use =
       (try Unix.close descriptor with Unix.Unix_error _ -> ());
       raise cause
 
-(* Opens the regular file at a path, or gives none for something else. [Unix.openfile] follows a
-   link: what it opened must be what was at the name itself, a regular file. A file that took the
-   place of another in between is looked at again. *)
-let rec open_regular path =
-  let entry = Unix.lstat path in
-  if entry.st_kind <> Unix.S_REG then None
-  else
-    let descriptor = Unix.openfile path [Unix.O_RDONLY; Unix.O_NONBLOCK; Unix.O_CLOEXEC] 0 in
-    let opened = try Unix.fstat descriptor with cause -> Unix.close descriptor; raise cause in
-    if opened.st_dev = entry.st_dev && opened.st_ino = entry.st_ino then Some descriptor
-    else (Unix.close descriptor; open_regular path)
-
 (* A memory limit that no string reaches is no bound. *)
 let read_file limits path =
   let bound =
     if limits.memory_bytes >= float_of_int Sys.max_string_length then Sys.max_string_length
     else int_of_float limits.memory_bytes + 1 in
   let content descriptor =
-    let data = Buffer.create 4096 in
-    let rec go () =
-      let offset = Buffer.length data in
-      let length = min 65536 (bound - offset) in
-      let chunk = Test_linux.read_at descriptor ~offset ~length in
-      Buffer.add_string data chunk;
-      if length > 0 && String.length chunk = length then go () in
-    go ();
-    if float_of_int (Buffer.length data) > limits.memory_bytes then Error Too_long
-    else Ok (Buffer.contents data) in
-  try
-    match open_regular path with
-    | None -> Error Not_regular
-    | Some descriptor -> closing descriptor content
-  with Unix.Unix_error (code, _, _) -> Error (System (Unix.error_message code))
+    if (Unix.fstat descriptor).st_kind <> Unix.S_REG then Error Not_regular
+    else begin
+      let data = Buffer.create 4096 in
+      let rec go () =
+        let offset = Buffer.length data in
+        let length = min 65536 (bound - offset) in
+        let chunk = Test_linux.read_at descriptor ~offset ~length in
+        Buffer.add_string data chunk;
+        if length > 0 && String.length chunk = length then go () in
+      go ();
+      if float_of_int (Buffer.length data) > limits.memory_bytes then Error Too_long
+      else Ok (Buffer.contents data)
+    end in
+  try closing (Test_linux.open_no_follow path) content with
+  (* A symbolic link, and a socket: neither can be opened so. *)
+  | Unix.Unix_error ((Unix.ELOOP | Unix.ENXIO), _, _) -> Error Not_regular
+  | Unix.Unix_error (code, _, _) -> Error (System (Unix.error_message code))
 
 let build_name = "build.sexp"
 let test_name = "test.sexp"
