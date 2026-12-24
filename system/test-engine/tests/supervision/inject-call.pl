@@ -13,7 +13,7 @@ use constant {
     TRACE_OPTIONS => 0x10001f, WALL => 0x40000000,
     SIGTRAP_SYSCALL => 0x85, SIGSTOP => 19, SIGKILL => 9, SIGTERM => 15,
     ORIG_RAX => 120, RAX => 80, SYS_WRITE => 1, SYS_CLOSE => 3, SYS_FLOCK => 73,
-    SYS_PSELECT6 => 270,
+    SYS_OPENAT => 257, SYS_PSELECT6 => 270,
 };
 
 my ($operation, $target, $number, $when, $phase, $record, $log, @command) = @ARGV;
@@ -136,12 +136,18 @@ sub snapshot {
     close $list or die "independent process listing failed\n";
 }
 
+sub fixture_memory {
+    my ($pid, $address, $length) = @_;
+    open my $mem, '<:raw', "/proc/$pid/mem" or die "open fixture tracee memory: $!\n";
+    defined sysseek($mem, $address, 0) or die "seek fixture tracee memory: $!\n";
+    defined sysread($mem, my $bytes, $length) or die "read fixture tracee memory: $!\n";
+    return $bytes;
+}
+
 sub marker {
     my ($pid, $address, $length) = @_;
     return if $length > 4096;
-    open my $mem, '<:raw', "/proc/$pid/mem" or die "open tracee memory for fixture marker: $!\n";
-    defined sysseek($mem, $address, 0) or die "seek fixture marker: $!\n";
-    defined sysread($mem, my $message, $length) or die "read fixture marker: $!\n";
+    my $message = fixture_memory($pid, $address, $length);
     if ($message =~ /(?:\A|\n)phase\t\Q$phase\E\n/) { $active = 1; return 1 }
     if ($message =~ /(?:\A|\n)phase\treturned\n/) { snapshot($pid); $active = 0; return 1 }
     return 0;
@@ -239,6 +245,12 @@ while (keys %roles) {
                 print {$evidence} "gate $gate_role $pid $syscall $rank\n";
                 $gate_fired = 1;
                 if ($operation eq 'both-error') { inject_error($pid, $syscall) }
+                elsif ($operation eq 'error') {
+                    my $expected = $ENV{TRACER_GATE_PATH} // die "missing retry pathname\n";
+                    $fired && $syscall == SYS_OPENAT or die "expected openat after the error\n";
+                    fixture_memory($pid, $args[1], length($expected) + 1) eq "$expected\0"
+                        or die "openat after the error did not reopen $expected\n";
+                }
                 elsif ($operation eq 'command-signal') {
                     my $witness = $ENV{TRACER_SIGNAL_WITNESS} // die "missing handler witness pathname\n";
                     open my $got, '<', $witness or die "command had not handled its signal before clone: $!\n";

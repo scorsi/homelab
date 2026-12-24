@@ -145,6 +145,24 @@ let as_program = function
     if List.mem entry ["stdout"; "supervision"] then write "../out/z" "result";
     if List.mem entry ["out/z"; "stdout"; "supervision"] then statement "pass" None;
     exit 0
+  | ["record"; kind; bytes] ->
+    let path = "../supervision" in
+    (match kind with
+     | "missing" -> Unix.unlink path
+     | "directory" -> Unix.unlink path; Unix.mkdir path 0o700
+     | "link" -> Unix.unlink path; Unix.symlink "../outside-record" path
+     | "pipe" -> Unix.unlink path; Unix.mkfifo path 0o600
+     | "file" -> write path bytes
+     | "closed" -> write path bytes; Unix.chmod path 0
+     | _ -> failwith "unknown supervision record fixture");
+    exit 0
+  | ["permissions"; entry] ->
+    write "../out/z" "file bytes";
+    print_endline "stdout witness";
+    prerr_endline "stderr witness";
+    List.iter (fun path -> Unix.chmod ("../" ^ path) 0)
+      (if entry = "streams" then ["stdout"; "stderr"] else [entry]);
+    exit 0
   | ["report"; _; _] -> report_inheritance (); exit 0
   | ["leave-child"] -> leave_child (); exit 0
   | ["sleep-ignoring-signals"] ->
@@ -181,7 +199,7 @@ let copy_probe directory path =
   Unix.chmod destination 0o700
 
 let run_case ?(place = fun directory -> copy_probe directory "probe")
-    ?(supervise = fun _ run -> run ()) fields verify =
+    ?(supervise = fun _ run -> run ()) ?(after_remove = ignore) fields verify =
   let specification = ok (make fields) in
   temporary "supervise" (fun work ->
     let handle = ok (Test_work.acquire work) in
@@ -190,7 +208,8 @@ let run_case ?(place = fun directory -> copy_probe directory "probe")
     Fun.protect ~finally:(fun () ->
       ok (Test_work.remove handle);
       Test_work.release handle;
-      check "WORK/run survived successful remove" (absent path)) (fun () ->
+      check "WORK/run survived successful remove" (absent path);
+      after_remove work) (fun () ->
       place (Test_work.inputs run);
       flush_all ();
       let start = Unix.gettimeofday () in
@@ -271,6 +290,110 @@ let outside_files work =
   Unix.mkdir (work / "outside-dir") 0o700;
   write (work / "outside-dir" / "statement") valid_pass;
   write (work / "outside-dir" / "z") "outside result"
+
+let record_removal () =
+  let boot = boot_id () and pid = Unix.getpid () in
+  let start = start_time (proc_stat pid) in
+  (* These records deliberately do not match a live identity. The host suite
+     covers a matching identity with a separately owned subject. *)
+  let reused_pid = supervision_record ~boot ~pid
+    ~start:Int64.(to_string (succ (of_string start))) in
+  let another_boot = (if boot.[0] = '0' then "1" else "0") ^
+    String.sub boot 1 (String.length boot - 1) in
+  let wrong_boot = supervision_record ~boot:another_boot ~pid ~start in
+  let check_again work =
+    let handle = ok (Test_work.acquire work) in
+    Test_work.release handle;
+    check "acquire found a leftover run" (absent (work / "run"));
+    text "test-supervision 2\n" (read (work / "outside-record"))
+  in
+  List.iter (fun (name, kind, bytes) ->
+    test ("remove after a program leaves " ^ name) (fun () ->
+      let place directory =
+        copy_probe directory "probe";
+        write (Filename.dirname (Filename.dirname directory) / "outside-record") "test-supervision 2\n"
+      in
+      run_case ~place ~after_remove:check_again (role ["record"; kind; bytes]) (fun path result _ ->
+        outcome Pass None result;
+        let record = path / "supervision" in
+        match kind with
+        | "missing" -> check "program left a record" (absent record)
+        | "file" -> text bytes (read record)
+        | "closed" ->
+          (match Unix.openfile record [Unix.O_RDONLY] 0 with
+           | exception Unix.Unix_error (Unix.EACCES, _, _) -> ()
+           | fd -> Unix.close fd; failwith "program did not close the record by permissions")
+        | "link" -> text "../outside-record" (Unix.readlink record)
+        | "directory" -> check "record is not a directory" ((Unix.lstat record).st_kind = Unix.S_DIR)
+        | "pipe" -> check "record is not a pipe" ((Unix.lstat record).st_kind = Unix.S_FIFO)
+        | _ -> assert false)))
+    ["no record", "missing", ""; "an empty record", "file", "";
+     "a cut record", "file", "test-supervision 1\nboot ";
+     "an altered record", "file", "not a supervision record\n";
+     "another version", "file", "test-supervision 2\n";
+     "another boot", "file", wrong_boot; "a reused PID", "file", reused_pid;
+     "a directory", "directory", ""; "a symlink", "link", ""; "a pipe", "pipe", "";
+     "a closed record", "closed", reused_pid]
+
+let permissions () =
+  List.iter (fun entry ->
+    test ("result permissions: " ^ entry) (fun () ->
+      run_case { (role ["permissions"; entry]) with result_files = ["z"] } (fun path result _ ->
+        match entry with
+        | "streams" ->
+          outcome Pass None result;
+          List.iter (fun (name, returned, contents) ->
+            let file = path / name in
+            check "stream path was lost" (returned = Some file);
+            check "stream mode not restored to 0600" ((Unix.stat file).st_perm = 0o600);
+            text contents (read file))
+            ["stdout", result.stdout, "stdout witness\n"; "stderr", result.stderr, "stderr witness\n"]
+        | _ ->
+          let reason = "command: openat2 " ^ path / "out" / "z" ^ ": Permission denied" in
+          outcome Infrastructure_error (Some reason) result;
+          check "unreadable result was handed back" (result.result_files = ["z", Unreadable reason]))))
+    ["out"; "out/z"; "streams"]
+
+let signals_during_forks () =
+  test "a continuous signal sender never runs the command handler in a holder" (fun () ->
+    temporary "signal-forks" (fun fixture ->
+      let owner = Unix.getpid () in
+      let leaked = fixture / "leaked" in
+      let received = ref 0 in
+      (* Linux SIGWINCH has an ignored default. The sender is reaped before
+         restoring the action, even if a fixture run fails. *)
+      let signal = 28 in
+      let previous = Sys.signal signal (Sys.Signal_handle (fun _ ->
+        let pid = Unix.getpid () in
+        if pid = owner then incr received else write leaked (string_of_int pid))) in
+      Fun.protect ~finally:(fun () -> Sys.set_signal signal previous) (fun () ->
+        flush_all ();
+        match Unix.fork () with
+        | 0 ->
+          let until = Unix.gettimeofday () +. 10. in
+          (try
+             while Unix.gettimeofday () < until do
+               for _ = 1 to 512 do Unix.kill owner signal done;
+               (* Keep arrivals frequent without starving the OCaml thread
+                  that must return from its signal handler. *)
+               Unix.sleepf 0.0001
+             done
+           with Unix.Unix_error (Unix.ESRCH, _, _) -> ());
+          Unix._exit 0
+        | sender ->
+          Fun.protect ~finally:(fun () -> stop sender) (fun () ->
+            let during_run = ref 0 in
+            let supervise _ run =
+              let before = !received in
+              let result = run () in
+              during_run := !during_run + (!received - before);
+              result
+            in
+            for _ = 1 to 64 do
+              run_case ~supervise (role ["exit"; "0"]) (fun _ result _ -> outcome Pass None result)
+            done;
+            check "no handled signal arrived during a run" (!during_run > 0);
+            check "a tracee ran the command's signal handler" (absent leaked)))))
 
 let replaced_entries () =
   let place directory =
@@ -503,6 +626,7 @@ let memory_bound () =
 
 let drive = function
   | "run" :: work :: kind :: replacements ->
+    if kind = "group-live" then ignore (Unix.setsid ());
     let handle = ok (Test_work.acquire work) in
     let run = ok (Test_work.prepare handle) in
     let directory = Test_work.inputs run in
@@ -511,8 +635,21 @@ let drive = function
     let args, states_class, result_files, deadline_ms =
       match kind, replacements with
       | "matrix", [] -> ["matrix"], true, ["z"], 5000
+      | "preflight", [] -> ["matrix"], true, ["z"; "a"], 5000
       | "plain", [] -> ["matrix"], false, [], 1500
-      | ("live" | "clean-live"), [] -> ["live"], false, [], 30000
+      | ("live" | "clean-live" | "group-live"), [] -> ["live"], false, [], 30000
+      | "remove-record", [form; file] ->
+        let bytes = read file in
+        let kind, bytes =
+          match form with
+          | "matching" -> "file", bytes
+          | "closed" -> "closed", bytes
+          | "version" ->
+            let header = String.length "test-supervision 1" in
+            "file", "test-supervision 2" ^ String.sub bytes header (String.length bytes - header)
+          | _ -> failwith "unknown removal record form"
+        in
+        ["record"; kind; bytes], false, [], 5000
       | "replace", [entry; replacement] ->
         outside_files work;
         ["replace"; entry; replacement], true, ["z"], 5000
@@ -523,7 +660,8 @@ let drive = function
       inputs = [{ path = "bin/probe"; executable = true }];
       states_class; result_files; deadline_ms;
     }) in
-    let previous = Sys.signal Sys.sigterm (Sys.Signal_handle (fun _ -> write (work / "handler") "handled")) in
+    let previous = Sys.signal Sys.sigterm (Sys.Signal_handle (fun _ ->
+      write (work / "handler") (Printf.sprintf "%d\n" (Unix.getpid ())))) in
     let previous_ignore = Sys.signal Sys.sigusr1 Sys.Signal_ignore in
     let previous_mask = Unix.sigprocmask Unix.SIG_BLOCK [Sys.sigusr2] in
     Printf.printf "run\t%s\nphase\trun\n%!" (Test_work.run_path run);
@@ -558,7 +696,18 @@ let drive = function
       | _ -> ()) result.result_files;
     Option.iter (Printf.printf "stdout\t%s\n%!") result.stdout;
     Option.iter (Printf.printf "stderr\t%s\n%!") result.stderr;
-    if kind = "clean-live" then (ok (Test_work.remove handle); Test_work.release handle)
+    if kind = "clean-live" then (ok (Test_work.remove handle); Test_work.release handle);
+    if kind = "remove-record" then (
+      let path = Test_work.run_path run in
+      let start = Unix.gettimeofday () in
+      Printf.printf "phase\tremove\n%!";
+      let removed = Test_work.remove handle in
+      Printf.printf "phase\treturned\nremove-seconds\t%.6f\n%!" (Unix.gettimeofday () -. start);
+      match removed with
+      | Error reason -> Printf.printf "remove-error\t%s\n%!" reason; exit 1
+      | Ok () ->
+        Test_work.release handle;
+        Printf.printf "removed\t%s\n%!" path)
   | ["acquire"; work] ->
     Printf.printf "phase\tacquire\n%!";
     let acquired = Test_work.acquire work in
@@ -584,12 +733,12 @@ let drive = function
       | _ -> failwith "wait fixture requires a complete supervision record"
     in
     Printf.printf "phase\twait\n%!";
-    let result = Test_work.wait_for_supervisor record in
+    let result = Test_work.wait_for_supervisor record ~at_most_ms:None in
     Printf.printf "phase\treturned\n%!";
     (match result with
      | Error reason -> Printf.printf "wait-error\t%s\n%!" reason; exit 1
      | Ok () -> Printf.printf "waited\t%s\n%!" path)
-  | ["remove"; work; ("small" | "wide" | "deep" | "gate" as kind)] ->
+  | ["remove"; work; ("small" | "wide" | "deep" | "reopen" | "gate" as kind)] ->
     let handle = ok (Test_work.acquire work) in
     let run = ok (Test_work.prepare handle) in
     let path = Test_work.run_path run in
@@ -606,6 +755,7 @@ let drive = function
         write (directory / Printf.sprintf "%04d-%s" i (String.make 100 'w')) ""
       done
     else if kind = "deep" then create_deep_tree directory
+    else if kind = "reopen" then create_deep_tree ~levels:32 directory
     else if kind = "gate" then (
       Unix.mkdir (directory / "mounted") 0o700;
       Printf.printf "phase\tmount-ready\n%!";
@@ -617,7 +767,7 @@ let drive = function
      | Error reason -> Printf.printf "remove-error\t%s\n%!" reason; exit 1
      | Ok () -> Printf.printf "removed\t%s\n%!" path);
     Test_work.release handle
-  | _ -> failwith "usage: drive run WORK FIXTURE | acquire WORK | prepare WORK | wait RUN | remove WORK small|wide|deep|gate"
+  | _ -> failwith "usage: drive run WORK FIXTURE | acquire WORK | prepare WORK | wait RUN | remove WORK small|wide|deep|reopen|gate"
 
 let () =
   match Array.to_list Sys.argv with
@@ -625,7 +775,10 @@ let () =
   | _ :: "drive" :: args -> drive args
   | [_] ->
     run_classes ();
+    record_removal ();
     replaced_entries ();
+    permissions ();
+    signals_during_forks ();
     input_checks ();
     inheritance ();
     deadlines ();

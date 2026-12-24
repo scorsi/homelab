@@ -23,9 +23,10 @@ baseline() {
             equals "$case_work/run" "$(field waited "$evidence/out")"
             rm "$case_work/run/supervision" && rmdir "$case_work/run" || die 'retire the synthetic wait fixture'
             ;;
-        remove|wide)
+        remove|wide|reopen)
             fixture=small
             [ "$1" != wide ] || fixture=wide
+            [ "$1" != reopen ] || fixture=reopen
             trace_driver remove "$case_work" "$fixture" || die 'trace successful removal'
             equals "$case_work/run" "$(field removed "$evidence/out")"
             missing "$case_work/run"
@@ -75,6 +76,7 @@ injected() {
     TRACER_GATE=${gate-} perl "$here/inject-call.pl" "$operation" "$target_role" "$syscall" "$ordinal" \
         "$inject_phase" "$case_work/run/supervision" "$evidence/injected" "$driver" drive "$@" \
         > "$evidence/out" 2> "$evidence/err" || status=$?
+    if [ "$status" -ne 0 ] && [ -s "$evidence/err" ]; then cat "$evidence/err" >&2; fi
     count=$(grep -Ec "^injected $operation $target_role [0-9]+ $syscall $ordinal\$" "$evidence/injected") || :
     equals 1 "$count"
     if [ -n "${gate-}" ]; then
@@ -128,9 +130,14 @@ fault_case() {
     case "$role" in C) who=command;; H) who=holder;; S) who=supervisor;; X) who=program;; esac
     requested_phase=$phase
     case "$phase" in
-        run) set -- run "$case_work" matrix; key=reason; expected_status=0;;
+        run)
+            fixture=matrix
+            case "$step" in C[1-7]) fixture=preflight;; esac
+            set -- run "$case_work" "$fixture"; key=reason; expected_status=0
+            ;;
         wait) started_live live; set -- wait "$case_work/run"; key=wait-error; expected_status=1;;
         remove) set -- remove "$case_work" small; key=remove-error; expected_status=1;;
+        reopen) set -- remove "$case_work" reopen; key=remove-error; expected_status=1; requested_phase=remove;;
         mid) set -- remove "$case_work" wide; key=remove-error; expected_status=1; requested_phase=remove;;
         prepare) set -- prepare "$case_work"; key=prepare-error; expected_status=1;;
         acquire) set -- acquire "$case_work"; key=remove-error; expected_status=1;;
@@ -138,16 +145,37 @@ fault_case() {
     fault_call=$call
     case "$step:$call" in
         A1:readlink|A4:readlink) fault_call=realpath;;
+        C12.W3:pidfd_open)
+            gate=$(awk -F '\t' '$1 == "C12.W2" && $5 == "openat" {
+                print $2 ":" $3 ":" ($4 + 1); found = 1; exit
+            } END { if (!found) exit 1 }' "$t/trace-run/sites") || die 'no boot ID open before pidfd_open'
+            export TRACER_GATE_PATH=/proc/sys/kernel/random/boot_id
+            ;;
         # Failed calls gives file/directory paths for descriptor readers and
         # writers; a pending error on a pipe or a process has no pathname.
-        *:close) [ "$step" = H4 ] || path=-;;
+        *:close) path=-;;
     esac
     injected error "$role" "$number" "$ordinal" "$requested_phase" "$@"
     equals "$expected_status" "$status"
+    if [ "$policy" = ignored-map-close ]; then
+        equals pass "$(field class "$evidence/out")"
+        equals '' "$(field reason "$evidence/out")"
+        equals 'test-outcome 1
+exited 0' "$(cat "$case_work/run/outcome")"
+        no_tracees || die 'tracee survived the map close'
+        no_processes "$case_work/run/supervision"
+        reacquire
+        return
+    fi
     if [ "$phase" = run ]; then
         equals infrastructure-error "$(field class "$evidence/out")"
         case "$step" in
-            C[1-7]) ! grep -q '^tracee H ' "$evidence/injected" || die 'preflight fault started a holder';;
+            C[1-7])
+                ! grep -q '^tracee H ' "$evidence/injected" || die 'preflight fault started a holder'
+                equals refused "$(field ending "$evidence/out")"
+                equals 'result-z	absent
+result-a	absent' "$(grep '^result-' "$evidence/out")"
+                ;;
             X[1-6]) no_start;;
         esac
         no_tracees || die 'tracee survived the run'
@@ -175,7 +203,7 @@ fault_case() {
             equals pass "$(field class "$evidence/owner.out")"
             no_processes "$evidence/record"
             ;;
-        remove|mid) [ -d "$case_work/run" ] || die 'failed removal discarded RUN';;
+        remove|mid|reopen) [ -d "$case_work/run" ] || die 'failed removal discarded RUN';;
         prepare) missing "$case_work/run";;
         *) no_processes "$case_work/run/supervision";;
     esac
@@ -197,7 +225,10 @@ run_faults() {
     fi
     tab=$(printf '\t')
     while IFS="$tab" read -r step role number ordinal call policy path detail; do
-        if [ "$policy" != outside ]; then
+        if [ "$policy" = ignored-map-close ]; then
+            test_case "$step $role $call occurrence $ordinal: EIO is ignored" \
+                fault_case "$phase" "$step" "$role" "$number" "$ordinal" "$call" "$policy" "$path"
+        elif [ "$policy" != outside ]; then
             test_case "$phase $step $role $call occurrence $ordinal: EIO" \
                 fault_case "$phase" "$step" "$role" "$number" "$ordinal" "$call" "$policy" "$path"
         fi
@@ -349,6 +380,122 @@ precedence() {
     reacquire
 }
 
+prefer_start_report() {
+    new_case "prefer-start-report-$1"
+    gate=$(gate_anchor "$1" "$2") || die "no matched $1 $2 stop"
+    mode=$3
+    set -- $(anchor run S4 read)
+    [ "$#" -eq 3 ] || die 'no matched S4 read stop'
+    injected "$mode" "$@" run run "$case_work" matrix
+    equals 0 "$status"
+    equals infrastructure-error "$(field class "$evidence/out")"
+    equals failed "$(field ending "$evidence/out")"
+    equals 'supervisor: read: Input/output error' "$(field reason "$evidence/out")"
+    equals 'test-outcome 1
+failed supervisor: read: Input/output error' "$(cat "$case_work/run/outcome")"
+    no_start
+    no_tracees || die 'tracee survived the run'
+    no_processes "$case_work/run/supervision"
+    reacquire
+}
+
+start_read_without_trace() {
+    new_case "start-read-untraced-$1"
+    fd=$(awk -F '\t' '$1 == "S4" && $5 == "read" && $8 ~ /^fd=[0-9]+$/ {
+        print substr($8, 4); exit
+    }' "$t/trace-run/sites")
+    [ -n "$fd" ] || die 'no start-pipe descriptor in the trace'
+    timeout 15 perl "$here/fail-start-read.pl" "$fd" "$driver" drive run "$case_work" matrix \
+        > "$evidence/out" 2> "$evidence/err" || {
+            cat "$evidence/err" >&2; die 'untraced S4 fixture failed';
+        }
+    equals infrastructure-error "$(field class "$evidence/out")"
+    equals failed "$(field ending "$evidence/out")"
+    equals 'supervisor: read: Input/output error' "$(field reason "$evidence/out")"
+    equals 'test-outcome 1
+failed supervisor: read: Input/output error' "$(cat "$case_work/run/outcome")"
+    missing "$case_work/run/work/child"
+    missing "$case_work/run/out/statement"
+    no_processes "$case_work/run/supervision"
+    reacquire
+}
+
+signal_before_clone() {
+    new_case signal-before-clone
+    gate=$(gate_anchor C7 clone) || die 'no matched C7 clone stop'
+    export TRACER_SIGNAL_WITNESS=$case_work/handler
+    set -- $(anchor run C5 pipe2)
+    [ "$#" -eq 3 ] || die 'no matched C5 pipe2 stop'
+    injected command-signal "$@" run run "$case_work" matrix
+    equals 0 "$status"
+    equals pass "$(field class "$evidence/out")"
+    equals "$(awk '$1 == "tracee" && $2 == "C" { print $3 }' "$evidence/injected")" \
+        "$(cat "$case_work/handler")"
+    no_tracees || die 'tracee survived the run'
+    no_processes "$case_work/run/supervision"
+    reacquire
+}
+
+forged_wait() {
+    new_case "trace-forged-wait-$1"
+    if [ "$1" = timeout ]; then
+        perl "$here/wait-subject.pl" --live 0 "$evidence/record" timeout 16 \
+            strace -ff -qq -n -yy -s 4096 -o "$evidence/trace" \
+            "$driver" drive run "$case_work" remove-record matching "$evidence/record" \
+            > "$evidence/out" 2> "$evidence/err" || {
+                cat "$evidence/err" >&2; die 'bounded removal or live subject failed';
+            }
+        perl "$here/trace-sites.pl" "$reference" "$evidence/trace" "$case_work" forged \
+            > "$evidence/sites" 2> "$evidence/audit" || die 'inspect bounded removal'
+        cat "$evidence/audit" >&2
+        [ ! -s "$evidence/audit" ] || die 'incorrect bounded wait trace'
+        equals pass "$(field class "$evidence/out")"
+        equals "$case_work/run" "$(field removed "$evidence/out")"
+        # The trace checks the exact syscall bound. Allow extra wall time
+        # here for tracing, scheduling and removal of the small fixture.
+        elapsed=$(field remove-seconds "$evidence/out")
+        awk -v elapsed="$elapsed" 'BEGIN { exit !(elapsed >= 9.8 && elapsed <= 13) }' ||
+            die "removal returned after $elapsed seconds"
+        missing "$case_work/run"
+    else
+        set -- $(anchor forged-wait-timeout R3.W5 pselect6)
+        [ "$#" -eq 3 ] || die 'no matched bounded pselect6 stop'
+        perl "$here/wait-subject.pl" --live 1 "$evidence/record" timeout 16 \
+            perl "$here/inject-call.pl" error "$@" remove "$case_work/run/supervision" \
+            "$evidence/injected" "$driver" drive run "$case_work" remove-record matching "$evidence/record" \
+            > "$evidence/out" 2> "$evidence/err" || {
+                cat "$evidence/err" >&2; die 'wait error or live subject failed';
+            }
+        grep -Eq "^injected error C [0-9]+ $2 $3\$" "$evidence/injected" ||
+            die 'bounded wait fault did not fire'
+        equals pass "$(field class "$evidence/out")"
+        equals 'command: pselect6: Input/output error' "$(field remove-error "$evidence/out")"
+        cmp "$case_work/run/supervision" "$evidence/record" || die 'remove discarded the forged record on error'
+        rm "$case_work/run/supervision" || die 'retire the forged fixture record'
+    fi
+    no_mounts
+    reacquire
+}
+
+ignore_live_record() {
+    new_case "forged-record-$1"
+    perl "$here/wait-subject.pl" --live 0 "$evidence/record" timeout 16 \
+        strace -ff -qq -n -yy -s 4096 -o "$evidence/trace" \
+        "$driver" drive run "$case_work" remove-record "$1" "$evidence/record" \
+        > "$evidence/out" 2> "$evidence/err" || {
+            cat "$evidence/err" >&2; die 'ignored record or live subject failed';
+        }
+    perl "$here/trace-sites.pl" "$reference" "$evidence/trace" "$case_work" "forged-$1" \
+        > "$evidence/sites" 2> "$evidence/audit" || die 'inspect ignored record'
+    cat "$evidence/audit" >&2
+    [ ! -s "$evidence/audit" ] || die 'unexpected calls for an ignored record'
+    equals pass "$(field class "$evidence/out")"
+    equals "$case_work/run" "$(field removed "$evidence/out")"
+    missing "$case_work/run"
+    no_mounts
+    reacquire
+}
+
 wait_passive() {
     new_case passive-wait
     started_live live
@@ -381,6 +528,15 @@ mid_read() {
     [ -n "$site" ] || die 'wide fixture did not produce two nonempty directory batches'
     set -- $site
     fault_case mid "$@"
+}
+
+reopen_fault() {
+    site=$(awk -F '\t' '$1 == "R4.reopen" && $5 == "openat2" {
+        print $1, $2, $3, $4, $5, $6, $7; exit
+    }' "$t/trace-reopen/sites")
+    [ -n "$site" ] || die 'no reopen fault site'
+    set -- $site
+    fault_case reopen "$@"
 }
 
 strace_unique_fault() {
@@ -435,7 +591,7 @@ replacement() {
 }
 
 matrix() {
-    for phase in run acquire prepare wait remove wide; do
+    for phase in run acquire prepare wait remove wide reopen; do
         test_case "trace the $phase fixture" baseline "$phase"
         test_case "$phase trace agrees call by call with runs.md" audit "$phase"
     done
@@ -443,7 +599,22 @@ matrix() {
     test_case 'a live supervisor is waited for without being killed on the word of its record' wait_passive
     test_case 'the deadline covers the program paused before execve' start_deadline
     test_case 'a reported failure defeats a command-side collection error' precedence
+    test_case 'H9 preserves the S4 report when reading a vanished namespace' \
+        prefer_start_report H9 readlink pair-report
+    test_case 'H10 preserves the S4 report when its record write fails' \
+        prefer_start_report H10 write pair-report-both
+    test_case 'H11 preserves the S4 report when the start-pipe write meets its absence' \
+        prefer_start_report H11 write pair-report
+    for attempt in 1 2 3; do
+        test_case "untraced S4 failure keeps its own diagnostic ($attempt)" start_read_without_trace "$attempt"
+    done
+    test_case 'a signal delivered before clone is handled only by the command' signal_before_clone
+    test_case 'a forged live identity delays removal for at most 10 seconds' forged_wait timeout
+    test_case 'an EIO during bounded removal leaves the live process and directory intact' forged_wait fault
+    test_case 'a mode-000 record naming a live process starts no wait' ignore_live_record closed
+    test_case 'a record of another version naming a live process starts no wait' ignore_live_record version
     test_case 'EIO on the second directory batch does not remove any entries' mid_read
+    test_case 'an EIO reopening an evicted ancestor names it and permits a retry' reopen_fault
     test_case 'strace injects unshare EIO in the sole H3 tracee' strace_unique_fault
     for kind in link directory; do
         for entry in out out/statement out/z stdout supervision; do

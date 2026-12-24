@@ -4,7 +4,7 @@ use warnings;
 
 # The document supplies the sequence, including non-injectable calls. A
 # matched trace supplies Linux numbers and descriptor paths, not the ranks.
-@ARGV == 4 or die "usage: trace-sites.pl RUNS.md TRACE-PREFIX WORK run|wait|remove|wide|acquire|prepare|links|links-acquire\n";
+@ARGV == 4 or die "usage: trace-sites.pl RUNS.md TRACE-PREFIX WORK PHASE\n";
 my ($reference, $prefix, $work, $phase) = @ARGV;
 my $run = "$work/run";
 my (%steps, %wait, %removal, %excluded, %runtime, %terminal);
@@ -95,7 +95,7 @@ sub absolute_path {
 sub stdout_write { return $_[0] eq 'write' && $_[1] =~ /^1(?:<.*?>)?, "/ }
 
 my (%trace, %by_role);
-my $marker = $phase eq 'wide' ? 'remove' : $phase eq 'links' ? 'run'
+my $marker = $phase =~ /^(?:wide|reopen|forged(?:-closed|-version)?)$/ ? 'remove' : $phase eq 'links' ? 'run'
     : $phase eq 'links-acquire' ? 'acquire' : $phase;
 my $escaped_marker = quotemeta("phase\\t$marker\\n");
 my ($trace_dir, $trace_base) = $prefix =~ m{\A(.*)/([^/]+)\z}
@@ -117,7 +117,7 @@ for my $name (@files) {
     close $in or die "$name: $!\n";
 }
 
-my %stream;
+my (%stream, $prepared_fd);
 if (defined $by_role{C}) {
     my $active;
     for my $event (@{$trace{$by_role{C}}}) {
@@ -125,6 +125,11 @@ if (defined $by_role{C}) {
         if (stdout_write($call, $args)) {
             if ($args =~ /$escaped_marker/) { $active = 1; next }
             last if $active && $args =~ /phase\\treturned\\n/;
+        }
+        # Test_work.prepare owns a separate RUN descriptor before the remove
+        # marker. The walk opens its own and then remove retires both.
+        if (!$active && $call eq 'openat2' && $answer =~ m{\A(\d+)<\Q$run\E>}) {
+            $prepared_fd = $1;
         }
         next unless $active;
         push @{$stream{C}}, $event;
@@ -189,7 +194,7 @@ if ($phase eq 'links' || $phase eq 'links-acquire') {
 }
 defined $by_role{C} or die "FAIL C position 1: missing $marker phase marker\n";
 
-my ($role, $position, @events, %rank, %fds);
+my ($role, $position, @events, %rank, %fds, $prepared_closed);
 sub phase_stream {
     ($role) = @_;
     $position = 0;
@@ -197,17 +202,29 @@ sub phase_stream {
     %rank = ();
     %fds = ();
 }
-sub next_call { return $events[0] ? $events[0]{call} : '' }
+sub retire_prepared_descriptor {
+    return if $prepared_closed || !defined $prepared_fd || $marker ne 'remove';
+    my $next = $events[0] or return;
+    return unless $next->{call} eq 'close' && $next->{args} =~ /\A\Q$prepared_fd\E</;
+    $prepared_closed = 1;
+    take('R4.prepared', 'close', $run);
+}
+sub next_call {
+    retire_prepared_descriptor();
+    return $events[0] ? $events[0]{call} : '';
+}
 sub fault_policy {
     my ($step, $call) = @_;
     return 'outside' if $excluded{$call};
-    return 'outside' if $call eq 'close' && $step !~ /^(?:C9|H4|H7|H11|S2|S8)$/;
+    return 'ignored-map-close' if $call eq 'close' && $step eq 'H4';
+    return 'outside' if $call eq 'close' && $step !~ /^(?:C9|H7|H11|S2|S8)$/;
     return 'holder-lost' if $step eq 'H14';
     return 'supervisor-exit' if $step eq 'S12';
     return 'diagnostic';
 }
 sub take {
     my ($step, $call, $expected_path) = @_;
+    retire_prepared_descriptor();
     my $event = shift @events;
     ++$position;
     my $rank = ++$rank{$call};
@@ -236,6 +253,7 @@ sub take {
     $path =~ s{\A/proc/\d+/}{/proc/\@PID\@/} if defined $path;
     $path =~ s{\A\Q$work\E(?=/|\z)}{\@WORK\@} if defined $path;
     my $detail = $call eq 'getdents64' && $answer =~ /^[1-9]\d*/ ? 'batch' : '-';
+    $detail = "fd=$1" if $step eq 'S4' && $call eq 'read' && $args =~ /^(\d+)</;
     print join("\t", $step, $role, $event->{number}, $rank, $call,
         fault_policy($step, $call), $path // '-', $detail), "\n";
     return $event;
@@ -271,7 +289,7 @@ sub repeated {
     }
 }
 sub wait_calls {
-    my ($parent, $live) = @_;
+    my ($parent, $live, $bounded) = @_;
     my @w2 = names($wait{W2});
     my @w3 = names($wait{W3});
     my @w4 = names($wait{W4});
@@ -280,7 +298,14 @@ sub wait_calls {
     my $pidfd = take("${parent}W3", $w3[0]);
     return if !$live && $pidfd && $pidfd->{answer} =~ /^-1 ESRCH/;
     sequence("${parent}W4", @w4);
-    sequence("${parent}W5", @w5);
+    my $selected = take("${parent}W5", $w5[0]);
+    if ($bounded && $selected) {
+        my ($seconds, $nanoseconds) = $selected->{args} =~ /,\s*\{tv_sec=(\d+), tv_nsec=(\d+)\},/;
+        warn "FAIL $role position $position ${parent}W5 pselect6: expected the 10-second bound\n"
+            unless defined $seconds && $seconds >= 9 && $seconds + $nanoseconds / 1e9 <= 10
+                && $selected->{answer} =~ /^0\b/;
+    }
+    take("${parent}W5", $w5[1]);
 }
 sub input_directory {
     my ($dir, $entry, @nested) = @_;
@@ -306,17 +331,26 @@ sub normal_run {
     repeated('C11', (fixed('C11'))[0], qr/^0(?:\s|\z)/);
     wait_calls('C12.', 0);
     repeated('C13', (fixed('C13'))[0], qr/^0(?:\s|\z)/, "$run/outcome");
-    my ($stream_stat, $path_stat) = fixed('C14');
+    my ($stream_stat, $path_stat, $chmod) = fixed('C14');
     for my $entry (qw(stdout stderr)) {
         take('C14', $stream_stat, "$run/$entry");
         take('C14', $path_stat, "$run/$entry");
+        my $changed = take('C14', $chmod, "$run/$entry");
+        warn "FAIL C position $position C14 fchmod: expected mode 0600\n"
+            if $changed && $changed->{args} !~ /,\s*0?600\z/;
     }
     my ($open, $stat, $read, $close) = fixed('C15');
     take('C15', $open, "$run/out/statement");
     take('C15', $stat, "$run/out/statement");
     repeated('C15', $read, qr/^0(?:\s|\z)/, "$run/out/statement");
     take('C15', $close, "$run/out/statement");
-    take('C16', $_, "$run/out/z") for fixed('C16');
+    my ($open_result, $stat_result, $close_result) = fixed('C16');
+    my $opened = take('C16', $open_result, "$run/out/z");
+    warn "FAIL C position $position C16 openat2: expected a nonblocking read open\n"
+        if $opened && ($opened->{args} !~ /O_RDONLY/ || $opened->{args} !~ /O_NONBLOCK/ ||
+            $opened->{args} =~ /O_PATH/);
+    take('C16', $stat_result, "$run/out/z");
+    take('C16', $close_result, "$run/out/z");
     # Four C2 files, /dev/null, and the still-open C5 pipe read end.
     take('C17', (fixed('C17'))[0], $_) for (map { "$run/$_" } qw(supervision outcome stdout stderr)), '/dev/null', undef;
     rest();
@@ -384,28 +418,49 @@ sub normal_run {
 }
 
 sub removal_directory {
-    my ($path, $tree, $root) = @_;
+    my ($path, $tree, $depth) = @_;
+    my $root = $depth == 0;
     my ($open, $chmod, $seek, $dents, $close, $unlink) = names($removal{'a directory'});
     my ($stat, $unlink_entry) = names($removal{'each entry'});
     if ($path eq "$run/work/closed") {
         take('R4', $_, $path) for names($removal{'a directory without permission'});
     }
+    # The 33rd directory below RUN displaces work. Its initial open,
+    # chmod and directory read have their own prescribed order; the
+    # reference does not place the cache eviction among these calls.
+    my $spill = $phase eq 'reopen' && $depth == 33;
+    my $evict_if_ready = sub {
+        if ($spill && next_call() eq $close) {
+            take('R4.evict', $close, "$run/work");
+            $spill = 0;
+        }
+    };
+    $evict_if_ready->();
     take('R4', $open, $path);
-    # The wait needs an open RUN. The prose does not order fchmod against the record read.
-    my $chmod_before_wait = $root && next_call() eq $chmod;
-    take('R4', $chmod, $path) unless $root && !$chmod_before_wait;
+    $evict_if_ready->();
+    my $changed = take('R4', $chmod, $path);
+    warn "FAIL C position $position R4 fchmod: expected mode 0700\n"
+        if $changed && $changed->{args} !~ /,\s*0?700\z/;
     if ($root) {
         my ($open_record, $stat_record, $read_record, $close_record) = names($wait{W1});
-        take('R3.W1', $open_record, "$run/supervision");
-        if ($phase eq 'remove') {
+        my $record = take('R3.W1', $open_record, "$run/supervision");
+        warn "FAIL C position $position R3.W1 openat2: expected a read from RUN's descriptor\n"
+            if $record && $record->{args} !~ m{\A[0-9]+<\Q$run\E>, "supervision",};
+        if ($phase eq 'forged-closed') {
+            warn "FAIL C position $position R3.W1 openat2: expected EACCES\n"
+                if $record && $record->{answer} !~ /^-1 EACCES/;
+        } elsif ($phase eq 'remove' || $phase =~ /^forged/) {
             take('R3.W1', $stat_record, "$run/supervision");
             repeated('R3.W1', $read_record, qr/^0(?:\s|\z)/, "$run/supervision");
             take('R3.W1', $close_record, "$run/supervision");
         }
-        take('R4', $chmod, $path) unless $chmod_before_wait;
+        wait_calls('R3.', 1, 1) if $phase eq 'forged';
     }
+    $evict_if_ready->();
     take('R4', $seek);
+    $evict_if_ready->();
     repeated('R4', $dents, qr/^0(?:\s|\z)/, $path);
+    take('R4.evict', $close, "$run/work") if $spill;
     my %remaining = %$tree;
     for (1 .. keys %remaining) {
         my $entry = take('R4', $stat) or last;
@@ -416,13 +471,22 @@ sub removal_directory {
         }
         my $child = delete $remaining{$name};
         my $child_path = "$path/$name";
-        if (defined $child) { removal_directory($child_path, $child, 0) }
+        if (defined $child) { removal_directory($child_path, $child, $depth + 1) }
         else { take('R4', $unlink_entry, $child_path) }
     }
     if (keys %remaining) {
         warn "FAIL C position $position R4 $stat: entries missing in $path: " . join(', ', sort keys %remaining) . "\n";
     }
+    my $reopen = $phase eq 'reopen' && $depth == 2 && $path =~ m{\A\Q$run\E/work/};
+    my $reopen_first = $reopen && next_call() eq $open;
+    my $reopen_work = sub {
+        my $opened = take('R4.reopen', $open, "$run/work");
+        warn "FAIL C position $position R4.reopen openat2: expected work relative to RUN\n"
+            if $opened && $opened->{args} !~ m{\A[0-9]+<\Q$run\E>, "work",};
+    };
+    $reopen_work->() if $reopen_first;
     take('R4', $close, $path);
+    $reopen_work->() if $reopen && !$reopen_first;
     take('R4', $unlink, $path);
 }
 
@@ -443,14 +507,25 @@ if ($phase eq 'run') {
         take('A4', $resolve) for 1..$components;
         take('A4', $entry);
         take('A5.R1', (names($removal{'`WORK/run`'}))[0], $run);
-    } elsif ($phase eq 'remove' || $phase eq 'wide') {
+    } elsif ($marker eq 'remove') {
         my %entries = (sentinel => undef);
         if ($phase eq 'wide') { $entries{sprintf '%04d-%s', $_, 'w' x 100} = undef for 1..1500 }
-        else { $entries{closed} = {leaf => undef} }
+        elsif ($phase eq 'reopen') {
+            my $nested = {leaf => undef};
+            $nested = {('d' x 64) => $nested} for 1..31;
+            $entries{'d' x 64} = $nested;
+        } elsif ($phase eq 'remove') { $entries{closed} = {leaf => undef} }
         my %tree = (in => {}, out => {}, work => \%entries);
         $tree{supervision} = undef if $phase eq 'remove';
+        if ($phase =~ /^forged/) {
+            %tree = (in => {bin => {probe => undef}}, out => {}, work => {},
+                map { $_ => undef } qw(supervision outcome stdout stderr));
+        }
         take('R1', (names($removal{'`WORK/run`'}))[0], $run);
-        removal_directory($run, \%tree, 1);
+        removal_directory($run, \%tree, 0);
+        retire_prepared_descriptor();
+        warn "FAIL C position $position R4.prepared close: expected prepared RUN descriptor\n"
+            unless $prepared_closed;
     } else { die "unknown phase: $phase\n" }
     rest();
 }

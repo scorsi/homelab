@@ -190,6 +190,30 @@ kill_live() {
     no_processes "$evidence/record"
     reacquire
 }
+
+group_of() {
+    # /proc/PID/stat field 5; the parenthesized comm is not a single word.
+    sed 's/^.*) //' "/proc/$1/stat" | cut -d ' ' -f3
+}
+
+command_group_signal() {
+    new_case command-group-signal
+    started_live group-live
+    # The driver made a fresh session. Refuse to signal any other group.
+    equals "$owner_command" "$(group_of "$owner_command")"
+    equals "$holder" "$(group_of "$holder")"
+    [ "$owner_command" != "$holder" ] || die 'holder shares the command group'
+    kill -s TERM -- "-$owner_command" || die 'signal the fixture command group'
+    wait_until test -s "$case_work/handler"
+    equals "$owner_command" "$(cat "$case_work/handler")"
+    listing "$evidence/record" > "$evidence/after-signal" || die 'list run after group signal'
+    diff -u "$evidence/live" "$evidence/after-signal" || die 'group signal changed the live run'
+    touch "$case_work/run/work/finish" || die 'release the program fixture'
+    join_owner 0
+    equals pass "$(field class "$evidence/owner.out")"
+    no_processes "$evidence/record"
+    reacquire
+}
 concurrent() {
     transition=$1
     new_case "concurrent-$transition"
@@ -293,6 +317,7 @@ live_checks() {
     test_case 'real record lists a live run; kill the program during C10' kill_live program
     test_case 'kill the supervisor during C10' kill_live supervisor
     test_case 'kill the holder during C10' kill_live holder
+    test_case 'a signal to the command group reaches the command only' command_group_signal
     test_case 'second acquire waits during a run and goes on after release' concurrent release
     test_case 'second acquire waits during a run and removes it immediately after command death' concurrent kill
     test_case 'a work path replaced while acquire waits is refused' concurrent replace
