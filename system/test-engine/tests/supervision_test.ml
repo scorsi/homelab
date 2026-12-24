@@ -36,9 +36,7 @@ let status_fields () =
     | Some colon ->
       Some (String.sub line 0 colon, String.trim (String.sub line (colon + 1) (String.length line - colon - 1))))
 
-let report_inheritance () =
-  let status = status_fields () in
-  let get key = List.assoc key status in
+let open_descriptors () =
   let fd_names = directory_names "/proc/self/fd" in
   (* Exactly one entry vanishes when the directory reader closes its own descriptor. *)
   let descriptors = List.sort String.compare fd_names |> List.filter_map (fun name ->
@@ -48,6 +46,12 @@ let report_inheritance () =
   in
   check "expected exactly one transient directory descriptor"
     (List.length fd_names = List.length descriptors + 1);
+  descriptors
+
+let report_inheritance () =
+  let status = status_fields () in
+  let get key = List.assoc key status in
+  let descriptors = open_descriptors () in
   let current = Sys.getcwd () in
   check "program working directory is not empty" (directory_names "." = []);
   let stat = stat_fields (read "/proc/self/stat") in
@@ -378,6 +382,7 @@ external note_signal : (int [@untagged]) -> unit =
   "caml_record_signal" "caml_record_signal" [@@noalloc]
 
 exception Noted_handler_raised
+exception Waiting_handler_raised
 
 let check_raising_handler ~mark path run specification =
   let blocked = [Sys.sigusr1; Sys.sigusr2] in
@@ -719,7 +724,7 @@ let drive = function
       | "deadline-sleep", [] -> ["state-and-sleep"], false, [], 1500
       | "closed-stdout", [] -> ["permissions"; "stdout"], false, [], 5000
       | "large-argv", [] -> "large-argv" :: List.init 10 (fun _ -> String.make 100_000 'a'), false, [], 5000
-      | ("live" | "clean-live" | "group-live"), [] -> ["live"], false, [], 30000
+      | ("live" | "clean-live" | "group-live" | "raising-c10"), [] -> ["live"], false, [], 30000
       | "remove-record", [form; file] ->
         let bytes = read file in
         let kind, bytes =
@@ -751,9 +756,28 @@ let drive = function
       check "WORK/run survived removal after C6" (absent path);
       exit 0);
     let previous = Sys.signal Sys.sigterm (Sys.Signal_handle (fun _ ->
-      write (work / "handler") (Printf.sprintf "%d\n" (Unix.getpid ())))) in
+      write (work / "handler") (Printf.sprintf "%d\n" (Unix.getpid ()));
+      if kind = "raising-c10" then raise Waiting_handler_raised)) in
     let previous_ignore = Sys.signal Sys.sigusr1 Sys.Signal_ignore in
     let previous_mask = Unix.sigprocmask Unix.SIG_BLOCK [Sys.sigusr2] in
+    if kind = "raising-c10" then (
+      let descriptors = open_descriptors () in
+      let entry_mask = Unix.sigprocmask Unix.SIG_BLOCK [] in
+      Printf.printf "phase\trun\n%!";
+      (match Test_run.run run specification with
+       | exception Waiting_handler_raised -> Printf.printf "phase\treturned\n%!"
+       | _ -> failwith "the C10 handler exception did not escape Test_run.run");
+      text (String.concat "\n" descriptors) (String.concat "\n" (open_descriptors ()));
+      check "the exception path did not restore the entry mask"
+        (Unix.sigprocmask Unix.SIG_BLOCK [] = entry_mask);
+      invalid_argument (fun () -> Test_run.run run specification);
+      Printf.printf "caught\tC10\n%!";
+      Sys.set_signal Sys.sigterm previous;
+      Sys.set_signal Sys.sigusr1 previous_ignore;
+      ignore (Unix.sigprocmask Unix.SIG_SETMASK previous_mask);
+      ok (Test_work.remove handle);
+      Test_work.release handle;
+      exit 0);
     Printf.printf "run\t%s\nphase\trun\n%!" (Test_work.run_path run);
     let result = Test_run.run run specification in
     Printf.printf "phase\treturned\n%!";

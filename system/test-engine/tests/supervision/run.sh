@@ -213,6 +213,24 @@ command_group_signal() {
     no_processes "$evidence/record"
     reacquire
 }
+raising_during_wait() {
+    new_case raising-c10
+    started_live raising-c10
+    kill -s TERM "$owner_command" || die 'interrupt the command in C10'
+    join_owner 0
+    equals "$owner_command" "$(cat "$case_work/handler")"
+    equals C10 "$(field caught "$evidence/owner.out")"
+    equals '' "$(field class "$evidence/owner.out")"
+    cp "$evidence/owner.trace" "$evidence/injected" || die 'save the exception trace'
+    grep -q '^returned ' "$evidence/injected" || die 'no snapshot at the exception boundary'
+    no_tracees || die 'the C10 exception escaped with run processes still present'
+    awk '$1 == "at-return" && $2 == "S" && $5 != "Z" { exit 1 }' "$evidence/injected" ||
+        die 'the C10 exception escaped with a live supervisor'
+    missing "$case_work/run"
+    no_processes "$evidence/record"
+    reacquire
+}
+
 concurrent() {
     transition=$1
     new_case "concurrent-$transition"
@@ -317,6 +335,7 @@ live_checks() {
     test_case 'kill the supervisor during C10' kill_live supervisor
     test_case 'kill the holder during C10' kill_live holder
     test_case 'a signal to the command group reaches the command only' command_group_signal
+    test_case 'a handler raising during C10 leaves no process or descriptor of the run' raising_during_wait
     test_case 'second acquire waits during a run and goes on after release' concurrent release
     test_case 'second acquire waits during a run and removes it immediately after command death' concurrent kill
     test_case 'a work path replaced while acquire waits is refused' concurrent replace

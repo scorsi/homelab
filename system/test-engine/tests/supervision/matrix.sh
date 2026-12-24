@@ -250,7 +250,7 @@ kill_case() {
         return
     fi
     equals 0 "$status"
-    equals infrastructure-error "$(field class "$evidence/out")"
+    class=infrastructure-error
     case "$role:$mode" in
         H:*|S:pair-kill-gate) reason='no outcome: the holder was killed by signal 9'; ending=lost;;
         S:*) reason='supervisor: was killed by signal 9'; ending=failed;;
@@ -266,7 +266,12 @@ kill_case() {
             *) die "expected H9 readlink failure for the killed supervisor; got $actual";;
         esac
     elif [ "$expected" = pipe ]; then reason='holder: write: Broken pipe'
+    elif [ "$expected" = counts-started ]; then
+        class=failure
+        reason='the program was killed by signal 9'
+        ending=signaled
     fi
+    equals "$class" "$(field class "$evidence/out")"
     equals "$ending" "$(field ending "$evidence/out")"
     equals "$reason" "$(field reason "$evidence/out")"
     case "$step" in
@@ -274,6 +279,8 @@ kill_case() {
 exited 0' "$(cat "$case_work/run/outcome")";;
         S12-after-report) equals 'test-outcome 1
 failed supervisor: was killed by signal 9' "$(cat "$case_work/run/outcome")";;
+        after-exec-marker) equals 'test-outcome 1
+signaled 9' "$(cat "$case_work/run/outcome")";;
     esac
     if [ "$role" = X ] || [ "$step" = slow-supervisor ] || [ -n "$expected" ]; then
         no_start
@@ -321,8 +328,8 @@ run_kills() {
     test_case 'S12: kill the supervisor after its report and before exit' \
         kill_step S12-after-report S12 exit_group
     test_case 'kill the program before execve in a run that states no class' plain_preexec
-    test_case 'kill after x at execve entry: the program was not started' \
-        kill_step after-exec-marker X6 execve
+    test_case 'kill after x at execve entry: the program counts as started' \
+        kill_case after-exec-marker "$(anchor run X6 execve)" signal counts-started plain
     test_case 'S11 kills and reaps after Not_started' not_started_cleanup
 }
 
@@ -372,6 +379,26 @@ late_exit_deadline() {
     awk -v start="$start" '/exit_group\(0\)/ && start && $1 - start > 1.75 { exited = 1 }
         END { exit !exited }' "$program" || die 'the fixture did not exit after the 1500 ms deadline'
     deadline_result
+    no_processes "$case_work/run/supervision"
+    reacquire
+}
+
+ready_before_deadline() {
+    new_case ready-before-deadline
+    # S6 precedes the supervisor's clock read at S7, so observing readiness
+    # within 1500 ms of this stop proves that the program ended in time.
+    gate=$(gate_anchor S6 pipe2) || die 'no matched S6 pipe2 stop'
+    set -- $(anchor run S9 pselect6)
+    [ "$#" -eq 3 ] || die 'no matched S9 pselect6 stop'
+    injected delay-ready "$1" "$2" 1 run run "$case_work" plain
+    equals 0 "$status"
+    awk '$1 == "deadline-start" { start = $2 }
+         $1 == "deadline-ready" { ready = $2 }
+         $1 == "deadline-resume" { resumed = $2 }
+         END { exit !(start && ready >= start && ready - start < 1.5 && resumed - ready > 1.5) }' \
+        "$evidence/injected" || die 'did not hold the ready S9 exit from before to after the deadline'
+    deadline_result
+    no_tracees || die 'tracee survived the deadline'
     no_processes "$case_work/run/supervision"
     reacquire
 }
@@ -647,6 +674,30 @@ wait_passive() {
     reacquire
 }
 
+wait_stat_esrch() {
+    new_case wait-stat-esrch
+    mkdir "$case_work/run" || die 'create the wait fixture directory'
+    record=$case_work/run/supervision
+    set -- $(anchor wait W4 openat)
+    [ "$#" -eq 3 ] || die 'no matched W4 stat open'
+    TRACER_ERRNO=ESRCH perl "$here/wait-subject.pl" "$record" sh -c '
+        pid=$(awk '\''$1 == "supervisor" { print $2 }'\'' "$1") || exit 1
+        [ -n "$pid" ] || exit 1
+        export TRACER_ERROR_PATH="/proc/$pid/stat"
+        shift
+        exec "$@"
+    ' sh "$record" perl "$here/inject-call.pl" error "$@" wait "$record" \
+        "$evidence/injected" "$driver" drive wait "$case_work/run" \
+        > "$evidence/out" 2> "$evidence/err" || {
+            cat "$evidence/out" "$evidence/err" >&2
+            die 'ESRCH opening the vanished supervisor stat must end the wait without error'
+        }
+    grep -Eq "^injected error C [0-9]+ $2 $3\$" "$evidence/injected" || die 'stat fault did not fire'
+    equals "$case_work/run" "$(field waited "$evidence/out")"
+    rm "$record" || die 'retire the synthetic wait fixture'
+    reacquire
+}
+
 mid_read() {
     site=$(awk -F '\t' '$5 == "getdents64" && $7 == "@WORK@/run/work" && $8 == "batch" {
         if (++batches == 2) { print $1, $2, $3, $4, $5, $6, $7; exit }
@@ -723,8 +774,10 @@ matrix() {
     done
     live_checks
     test_case 'a live supervisor is waited for without being killed on the word of its record' wait_passive
+    test_case 'ESRCH opening the supervisor stat ends the wait' wait_stat_esrch
     test_case 'the deadline covers the program paused before execve' start_deadline
     test_case 'a pidfd that becomes ready after the deadline cannot give a pass' late_exit_deadline
+    test_case 'a ready S9 return observed after the deadline gives a timeout' ready_before_deadline
     test_case 'S9 spends the remaining deadline and S11 adds no grace' shared_deadline
     test_case 'failed C14 mode restoration does not hand back unreadable stdout' closed_stream_fault
     test_case 'a short data limit still starts a program with a large argument vector' large_argv_startup

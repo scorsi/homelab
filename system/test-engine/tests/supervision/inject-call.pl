@@ -1,7 +1,7 @@
 #!/usr/bin/env perl
 use strict;
 use warnings;
-use Errno qw(ECHILD EINTR ESRCH);
+use Errno qw(ECHILD EINTR EIO ESRCH);
 use POSIX qw(WNOHANG);
 use Time::HiRes qw(sleep clock_gettime CLOCK_MONOTONIC);
 
@@ -14,16 +14,18 @@ use constant {
     TRACE_OPTIONS => 0x10001f, WALL => 0x40000000,
     SIGTRAP_SYSCALL => 0x85, SIGSTOP => 19, SIGKILL => 9, SIGTERM => 15,
     ORIG_RAX => 120, RAX => 80, SYS_WRITE => 1, SYS_CLOSE => 3, SYS_FLOCK => 73,
-    SYS_WAIT4 => 61, SYS_KILL => 62, SYS_OPENAT => 257, SYS_PSELECT6 => 270,
+    SYS_WAIT4 => 61, SYS_KILL => 62, SYS_OPENAT => 257, SYS_PSELECT6 => 270, SYS_PIDFD_OPEN => 434,
 };
 
 my ($operation, $target, $number, $when, $phase, undef, $log, @command) = @ARGV;
-@command && $operation =~ /\A(?:error|signal|hold|observe|pair-kill-held|pair-kill-held-after|pair-kill-gate|both-error|pair-report|pair-report-both|command-signal)\z/
+@command && $operation =~ /\A(?:error|signal|hold|observe|pair-kill-held|pair-kill-held-after|pair-kill-gate|both-error|pair-report|pair-report-both|command-signal|delay-ready)\z/
     && $target =~ /\A[CHSX]\z/
     && $number =~ /\A[0-9]+\z/ && $when =~ /\A[1-9][0-9]*\z/
     && $phase =~ /\A(?:run|wait|remove|prepare|acquire)\z/
     or die "usage: inject-call.pl MODE C|H|S|X SYSCALL-NR WHEN PHASE RECORD LOG COMMAND ...\n";
 my $paired = $operation =~ /\Apair-/;
+my %errno = (EIO => EIO, ESRCH => ESRCH);
+my $error = $errno{$ENV{TRACER_ERRNO} // 'EIO'} // die "unsupported injected errno\n";
 my ($gate_role, $gate_number, $gate_rank) =
     ($ENV{TRACER_GATE} // '') =~ /\A([CHSX]):([0-9]+):([1-9][0-9]*)\z/;
 if ($paired || $operation eq 'both-error') {
@@ -34,6 +36,7 @@ $evidence->autoflush(1);
 my (%roles, %identity, %seen, %pending_error, %new_child, %early_stop, %early_exit, %gate_exit, %ending, %signal_exit);
 my ($active, $fired, $gate_fired, $command_status, $held_pid, $gate_pid, $exit_pid, $resume_pid);
 my $lost_forks = 0;
+my ($s9, $delay_exit);
 
 sub ptrace {
     my $answer = syscall(SYS_PTRACE, $_[0], $_[1], $_[2], $_[3]);
@@ -104,14 +107,16 @@ sub observe_block {
     die "tracee $pid did not sleep in syscall $syscall\n";
 }
 
-sub start_time {
+sub process_identity {
     my ($pid) = @_;
     open my $stat, '<', "/proc/$pid/stat" or return;
     local $/;
     my $line = <$stat>;
     return unless defined $line && $line =~ /\A\d+ \(.*\) (.*)\n\z/s;
-    return (split / /, $1)[19];
+    return (split / /, $1)[19, 0];
 }
+
+sub start_time { return (process_identity(@_))[0] }
 
 sub report_process {
     my ($pid, $role, $start) = @_;
@@ -127,8 +132,8 @@ sub snapshot {
     for my $member (sort { $a <=> $b } keys %identity) {
         next if $member == $pid;
         my ($role, $birth) = @{$identity{$member}};
-        my $start = start_time($member);
-        print {$evidence} "at-return $role $member $start\n" if defined $start && $start eq $birth;
+        my ($start, $state) = process_identity($member);
+        print {$evidence} "at-return $role $member $start $state\n" if defined $start && $start eq $birth;
     }
 }
 
@@ -251,6 +256,15 @@ while (1) {
             my $marked = $pid == $command && $syscall == SYS_WRITE && $args[0] == 1
                 && marker($pid, @args[1, 2]);
             my $rank = !$marked && $active ? ++$seen{$pid}{$syscall} : 0;
+            if ($rank && $phase eq 'wait' && $error == ESRCH && $fired && $pid == $command &&
+                $syscall == SYS_PSELECT6) {
+                die "the wait reached W5 after ESRCH opening the supervisor stat\n";
+            }
+            if ($rank && $operation eq 'delay-ready' && ($roles{$pid} // '') eq 'S') {
+                $s9 = 1 if $syscall == SYS_PIDFD_OPEN;
+                # Count the pselect6 of S9 separately from the reads of the exec pipe.
+                $rank = $s9 ? 1 : 0 if $syscall == SYS_PSELECT6;
+            }
             if ($rank && ($roles{$pid} // '') eq 'S' && ($args[0] & 0xffffffff) == 0xffffffff) {
                 if ($syscall == SYS_KILL && $args[1] == SIGKILL) {
                     print {$evidence} "cleanup-kill S $pid\n";
@@ -264,12 +278,20 @@ while (1) {
                 if ($operation eq 'signal') { fixture_kill($pid); next }
                 if ($operation eq 'observe') { observe_block($pid, $syscall, @args); next }
                 if ($operation eq 'hold') { next } # the supervisor must end the stopped program
-                if ($operation eq 'command-signal') { $signal_exit{$pid} = 1 }
+                if ($operation eq 'delay-ready') { $delay_exit = $pid }
+                elsif ($operation eq 'command-signal') { $signal_exit{$pid} = 1 }
                 elsif ($paired) {
                     $held_pid = $pid;
                     pair_ready();
                     next;
-                } else { inject_error($pid, $syscall) }
+                } else {
+                    if (defined(my $path = $ENV{TRACER_ERROR_PATH})) {
+                        $syscall == SYS_OPENAT &&
+                            fixture_memory($pid, $args[1], length($path) + 1) eq "$path\0"
+                            or die "expected to inject openat of $path\n";
+                    }
+                    inject_error($pid, $syscall);
+                }
             }
             if ($rank && defined $gate_rank && !$gate_fired && ($roles{$pid} // '') eq $gate_role
                 && $syscall == $gate_number && $rank == $gate_rank) {
@@ -288,7 +310,7 @@ while (1) {
                     local $/;
                     (<$got> // '') eq "$pid\n" or die "wrong handler witness before clone\n";
                 }
-                elsif ($operation eq 'hold') {
+                elsif ($operation eq 'hold' || $operation eq 'delay-ready') {
                     printf {$evidence} "deadline-start %.6f\n", clock_gettime(CLOCK_MONOTONIC);
                 }
                 elsif ($operation eq 'pair-kill-held-after') { $gate_exit{$pid} = 1 }
@@ -299,7 +321,19 @@ while (1) {
                 }
             }
         } elsif ($kind == 2) {
-            if (delete $pending_error{$pid}) { ptrace(POKEUSER, $pid, RAX, -5) }
+            if (delete $pending_error{$pid}) { ptrace(POKEUSER, $pid, RAX, -$error) }
+            if (defined $delay_exit && $pid == $delay_exit) {
+                unpack('x24q', $info) > 0 or die "S9 did not observe a ready pidfd\n";
+                my $ready = clock_gettime(CLOCK_MONOTONIC);
+                printf {$evidence} "deadline-ready %.6f\n", $ready;
+                # Stay at syscall exit for more than this fixture's entire 1500 ms budget.
+                while (my $left = $ready + 1.7 - clock_gettime(CLOCK_MONOTONIC)) {
+                    last if $left <= 0;
+                    sleep $left;
+                }
+                printf {$evidence} "deadline-resume %.6f\n", clock_gettime(CLOCK_MONOTONIC);
+                undef $delay_exit;
+            }
             if (delete $signal_exit{$pid}) {
                 unpack('x24q', $info) == 0 or die "fixture's pipe2 did not succeed\n";
                 kill SIGTERM, $pid or die "signal command before fork: $!\n";
