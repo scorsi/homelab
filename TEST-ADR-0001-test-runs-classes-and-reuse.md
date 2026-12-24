@@ -30,7 +30,7 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
 
 - **Product**: `test`, four projects in `system/`, in OCaml as test runners (HOMELAB-ADR-0005), with
   C only as stubs for the Linux calls that OCaml's library lacks, and no third-party package.
-  `test-manager` is a library: what plans, runs, supervises, classifies and records test runs.
+  `test-engine` is a library: what plans, runs, supervises, classifies and records test runs.
   `test-runner` is a library: the runner, which executes a scenario. `test-backend-process` is a
   library: the first backend (TEST-ADR-0002). `test-cli` assembles them into two executables, the
   test command and the runner, which the engine builds, nothing installs and no `hlab-` name
