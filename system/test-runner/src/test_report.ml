@@ -61,16 +61,18 @@ let budget =
 let max_text = 4096
 let ellipsis = "\u{2026}"
 
-let cut text =
-  if String.length text <= max_text then text
+(* A text that has at most [most] bytes, cut when it has to be. *)
+let cut most text =
+  if String.length text <= most then text
   else
     let rec boundary at =
       if at > 0 && Char.code text.[at] land 0xc0 = 0x80 then boundary (at - 1) else at in
-    String.sub text 0 (boundary (max_text - String.length ellipsis)) ^ ellipsis
+    String.sub text 0 (boundary (most - String.length ellipsis)) ^ ellipsis
 
-let text text =
+let text ?(ending = "") text =
   if not (String.is_valid_utf_8 text) then invalid_arg "Test_report.line: a text is not UTF-8";
-  Sexp_printer.to_string budget (V.String (cut text))
+  Sexp_printer.to_string budget
+    (V.String (cut (max_text - String.length ending) text ^ ending))
 
 let number n =
   if n < 0 then invalid_arg "Test_report.line: a negative number";
@@ -90,7 +92,10 @@ let keyword category =
 
 let place = function
   | None -> "-"
-  | Some (source, line, column) -> text (source ^ ":" ^ number line ^ ":" ^ number column)
+  | Some (source, line, column) ->
+      if source = "" || line < 1 || column < 1 then
+        invalid_arg "Test_report.line: a place has no source, or a line or a column below 1";
+      text source ~ending:(":" ^ number line ^ ":" ^ number column)
 
 (* A word is written and read by one table. *)
 let word table value = fst (List.find (fun (_, other) -> other = value) table)
@@ -196,26 +201,26 @@ let event_of name fields =
   let wrong () = raise (Fault "wrong fields") in
   (* The fields are all looked at first: a malformed text is reported when nothing else is. *)
   let malformed = ref false in
-  let text_or_malformed field =
+  (* The string that a field is, whatever its length, or none when it is malformed. *)
+  let string field =
     if not (String.starts_with ~prefix:"\"" field) then wrong ();
-    match value field with
-    | Some (V.String text) when String.length text <= max_text -> Some text
-    | _ -> malformed := true; None in
-  let text field = Option.value (text_or_malformed field) ~default:"" in
+    let string = match value field with Some (V.String text) -> Some text | _ -> None in
+    if Option.fold ~none:true ~some:(fun text -> String.length text > max_text) string then
+      malformed := true;
+    string in
+  let text field = Option.value (string field) ~default:"" in
   let number field = match decimal field with Some n -> n | None -> wrong () in
   let keyword field = if is_keyword field then field else wrong () in
   let one_of table field =
     match List.assoc_opt field table with Some value -> value | None -> wrong () in
-  let place field =
-    if field = "-" then None
-    else
-      Option.map
-        (fun held ->
-          match List.rev (String.split_on_char ':' held) with
-          | column :: line :: (_ :: _ as source) ->
-              String.concat ":" (List.rev source), number line, number column
-          | _ -> wrong ())
-        (text_or_malformed field) in
+  (* A place is split from its end: its source may hold a colon. *)
+  let split_place text =
+    let from_one text = match decimal text with Some n when n >= 1 -> n | _ -> wrong () in
+    match List.rev (String.split_on_char ':' text) with
+    | column :: line :: (_ :: _ as source) when source <> [""] ->
+        String.concat ":" (List.rev source), from_one line, from_one column
+    | _ -> wrong () in
+  let place field = if field = "-" then None else Option.map split_place (string field) in
   let range offset length = {offset = number offset; length = number length} in
   let operation = function
     | ["start"; environment] -> Start {environment = text environment}
