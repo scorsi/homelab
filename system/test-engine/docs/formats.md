@@ -9,6 +9,15 @@ directory. Each is versioned in its first line. A reader reads the current versi
 - `LF` is the byte `0x0a` and `SP` the byte `0x20`. A line is the bytes before one `LF`.
 - A decimal number is `0`, or a digit from `1` to `9` followed by digits: no sign, no leading
   zero, no space.
+- **The largest integer of the product is 4,611,686,018,427,387,903** (2^62 − 1). Every
+  count, size, time and status that a format of the test product holds, that a scenario states
+  or that an interface takes is an OCaml `int`, and none is above it. It is one rule for the
+  whole product: the [statement](#result-statement) and the records of this document, the
+  [key of a run](reuse.md#conventions), the [fields of a scenario](test-files.md#scenario) and
+  the [formats of the runner](../../test-runner/docs/formats.md). A field that is wider, as a
+  `u64`, holds no value above it, and a sum that would pass it is out of range. Each reader
+  refuses a larger value with the message that its own document gives; where a version is
+  compared as the digits it is written with, it has no bound.
 - A format has one encoding for one value: what a reader accepts is exactly what the writer
   writes. Nothing is trimmed, repaired or ignored.
 - A message is given exactly. A reader makes its checks in the order written and reports the
