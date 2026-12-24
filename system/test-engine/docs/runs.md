@@ -248,8 +248,17 @@ command ── holder ── supervisor ── program ── what the program s
   `SIGSTOP` reach it.
 - **A signal that the command had noted is handled by the command.** A runtime that defers its
   handlers, as OCaml's does, may hold a signal that came just before C6 and whose handler has
-  not run. With every signal blocked, the command lets those handlers run before C7: none is
-  left to run in the holder, whatever comes during the fork.
+  not run, and it runs no handler of a signal that is blocked. **The command runs those
+  handlers itself**, between C6 and C7, with every signal still blocked
+  (`Test_linux.run_noted_handlers`): for each signal that the runtime noted, in the order of
+  their numbers, it takes the signal off the runtime's table and calls its handler as the
+  runtime would. None is left to run in the holder, and none can be noted before the fork.
+  - A handler runs so also when the command had blocked its signal since it came.
+  - **A handler that raises** does so out of `Test_run.run`, as it would anywhere else in the
+    command: the mask is given back, no holder exists, the signals that were not handled yet
+    stay noted for the runtime, and the run directory is as C2 left it, for `remove`.
+  - The method is the one of every fork of the test product from a process that has handlers:
+    the runner's backend [uses it](../../test-backend-process/docs/process.md#what-a-tracer-sees).
 - **The holder leaves the process group of the command** (H1): a signal that is sent to that
   group, as a terminal does for an interrupt, reaches the command and not the run. What the
   command does about it is the command's; when it ends, the holder ends with it (H2). The
@@ -323,7 +332,8 @@ call of `run`, whatever its result: a second call raises `Invalid_argument`.
   at which nothing is any more, "No such file or directory" from the `newfstatat` of C14, is
   that case and no failed call.
 - **C14 gives each of the two files the mode `0600` again**, by its descriptor: a program
-  cannot leave its streams closed to the caller that the result hands them to.
+  cannot leave its streams closed to the caller that the result hands them to. A file whose
+  name no longer leads to it is given no mode: its `fchmod` is not made.
 - A failure of C15 is the statement `Unreadable`, and one of C16 the result file `Unreadable`.
 
 ### In the holder
@@ -359,6 +369,9 @@ call of `run`, whatever its result: a second call raises `Invalid_argument`.
   the place of its own diagnostic. The supervisor was not let go: the report ends at once. A
   failure of that `close` or of that `read` changes nothing: the holder writes its own
   diagnostic.
+- The `close` calls of H9 are of files that were only read: no failures. A failed `close` of
+  H11, once its `write` succeeded, ends the holder as any failed call does, with its own
+  diagnostic and without reading the report: the supervisor was let go.
 - At H8, a byte other than `!`, or none, is not a failure: the supervisor is not ready and will
   not be. The holder skips H9 to H11 and goes on at H12, with that byte as the start of the
   report.
@@ -710,7 +723,8 @@ In step 4:
   opened for lack of permission is opened first with `O_PATH`, which needs none and refuses a
   mount and a link as above, then given the mode by its name (`fchmodat`), then opened again.
 - The depth of the tree is not bounded, and the removal holds a bounded number of descriptors
-  open whatever the depth: the 32 deepest directories of the path that it is on, and `RUN`.
+  open whatever the depth: the 32 deepest directories of the path that it is on, and `RUN`,
+  with one more for the instant in which a directory is opened before the farthest is closed.
   When it comes back to a directory above those, it opens it again from `RUN`, by its path
   there in as few calls as paths of 4,095 bytes allow, then each directory down to the one it
   needs: `openat2` and `close` more, for a tree deeper than 32 directories only.
@@ -723,6 +737,7 @@ In step 4:
 | a directory | `openat2`, `fchmod`, `lseek`, `getdents64` until it gives nothing, then its entries, then `close`, and `unlinkat` from its parent |
 | a directory without permission | `openat2`, which fails; `openat2` with `O_PATH`, `fchmodat`, `close`; then as a directory |
 | each entry | `newfstatat`, then `unlinkat` unless it is a directory |
+| the descriptor of `RUN` that `prepare` kept, when the command made the directory itself | `close`, once `WORK/run` is removed: one `close` more than a stale removal makes, and no failure |
 
 Refusals and failures. The removal stops at the first: what was removed stays removed, and a
 later removal starts again.
@@ -849,7 +864,7 @@ The command, in `Test_run.run`:
 | C2, C3 | `openat`, five times |
 | C4 | `getegid`, `geteuid`, `getpid` |
 | C5 | `pipe2` |
-| C6 | `rt_sigprocmask` |
+| C6 | `rt_sigprocmask`; then, for each signal that the runtime had noted, `rt_sigprocmask` twice, around its handler, and the calls of the handler |
 | C7 | `rt_sigprocmask`, `clone`, `rt_sigprocmask` |
 | C8 | `rt_sigprocmask` |
 | C9 | `close` |
@@ -924,6 +939,18 @@ M0007 (`M0007 n`) or a line of the Verification of TEST-ADR-0001 (`ADR-1`) or TE
 (`ADR-2`). The listing of processes is made by a program that shares nothing with the library,
 from the supervision record alone.
 
+**What an outside observer may rely on.** The numbers of the namespaces name them only while
+the run lives: the kernel gives a number again, and a listing that finds one after a run has
+found another namespace.
+
+- While the supervisor of the record exists, by its number and its start time, a process is of
+  the run when its namespace reads as the record says.
+- **Once no process has that number with that start time, no process of its namespace exists**:
+  the kernel ended them before the supervisor's end could be seen.
+- **Once the observer holds the lock of the work directory**, taken as `acquire` takes it, the
+  command, the holder and the supervisor that used the directory have ended: each kept it open
+  to its end.
+
 **Classes**, from a small set of test programs made for it (`M0007 7`, `ADR-1` "a known-bad
 corpus yields each class"):
 
@@ -967,8 +994,9 @@ each system call of setup and teardown"):
 - while a run lives, the listing finds the holder, the supervisor, the program and what it
   started, a child that left its session among them;
 - kill, in turn, the program, the supervisor, the holder and the command, at each step from C7
-  to C12, H1 to H14 and S1 to S12: the listing then finds no process, no namespace of the record
-  is that of a process, no mount of the host lies under `WORK`, and the run is the
+  to C12, H1 to H14 and S1 to S12: the listing then finds the lock of the work directory free
+  and no process with the number and the start time of the supervisor, no mount of the host
+  lies under `WORK`, and the run is the
   infrastructure error of the table or, for the program, the class of its ending;
 - **no run in which the holder, the supervisor or the command was killed is a pass**, at any
   step, a holder killed while the supervisor is slow to reach S1 and a supervisor killed after
@@ -981,8 +1009,8 @@ each system call of setup and teardown"):
   reaches the holder, the supervisor or the program, and a program that signals process 1 of
   its namespace changes nothing; a command that ignores `SIGCHLD` gets the infrastructure error
   of its `wait4`;
-- a command that receives its handled signal without pause while it runs many programs: the
-  handler runs in the command only, never in a holder;
+- a command that receives its handled signal every few milliseconds while it runs many
+  programs: the handler runs in the command only, never in a holder;
 - a signal sent to the process group of a command that handles it, during a run: the run goes
   on to its class, and the holder is in a group of its own;
 - the supervisor's `read` of S4 failed: the reason of the run is that call's diagnostic, each

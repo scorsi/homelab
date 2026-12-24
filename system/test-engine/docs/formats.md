@@ -145,6 +145,8 @@ record := "test-supervision 1" LF
   in the process namespace; the supervisor and everything that the test program starts are in
   both, unless a program makes namespaces of its own inside them. The kernel gives a number
   again once its namespace has ended: a record names a namespace only while its run lives.
+  What an observer may rely on once it has ended is [in the
+  checks](runs.md#checks): the identity of the supervisor, and the lock of the work directory.
 
 ## Outcome record
 
