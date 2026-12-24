@@ -78,23 +78,29 @@ mkdir "$moved"
 while IFS= read -r file; do cp -p "$dir/$file" "$moved/$file"; done < files.expected
 
 : > empty
+printf 'unread standard input\n' > stdin.expected
 line_feed='line
 feed'
 high_byte=$(printf '\200')
 run_case() {
     name=$1
     launcher=$2
-    argument_line=$3
+    argument_lines=$3
     shift 3
     {
         printf 'argv0: %s\n' "$launcher"
-        if [ -n "$argument_line" ]; then printf '%s\n' "$argument_line"; fi
+        if [ -n "$argument_lines" ]; then printf '%s\n' "$argument_lines"; fi
     } > "$name.expected"
     status=0
-    "$launcher" "$@" < /dev/null > "$name.out" 2> "$name.err" || status=$?
+    # Open stdin once so the witness and cat share the same file offset.
+    {
+        "$launcher" "$@" > "$name.out" 2> "$name.err" || status=$?
+        cat > "$name.stdin.remaining"
+    } < stdin.expected
     check "$name exits with status 0" test "$status" -eq 0
     check "$name prints the exact argv" cmp -s "$name.expected" "$name.out"
     check "$name leaves stderr empty" cmp -s empty "$name.err"
+    check "$name leaves stdin unread" cmp -s stdin.expected "$name.stdin.remaining"
 }
 
 for form in absolute relative; do
@@ -105,6 +111,14 @@ for form in absolute relative; do
     run_case "$form line feed" "$launcher" 'argument 1: "line\nfeed"' "$line_feed"
     run_case "$form double quote" "$launcher" 'argument 1: "\""' '"'
     run_case "$form high byte" "$launcher" 'argument 1: "\128"' "$high_byte"
+    run_case "$form six arguments" "$launcher" \
+        'argument 1: ""
+argument 2: "two words"
+argument 3: "line\nfeed"
+argument 4: "\""
+argument 5: "\128"
+argument 6: "last"' \
+        '' 'two words' "$line_feed" '"' "$high_byte" 'last'
 
     debug="$form loader"
     printf 'argv0: %s\nargument 1: "two words"\nargument 2: ""\n' "$launcher" > "$debug.expected"
