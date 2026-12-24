@@ -46,9 +46,9 @@ that specifies it.
   ([Deliberate differences](language.md#deliberate-differences))
 - Only functions are callable: not keywords, maps, sets or vectors. ([Calls](language.md#calls))
 - Every call in tail position of a function consumes no depth. ([Calls](language.md#calls))
-- A direct call of a known definition, of a native or of the enclosing function by its self name,
-  with a count of arguments that no arity accepts, is refused during analysis, before anything of
-  its top-level form runs.
+- A direct call of a definition or a native whose arities are known, or of the enclosing function by
+  its self name, with a count of arguments that no arity accepts, is refused during analysis: nothing
+  of its top-level form is evaluated.
   ([Direct calls](language.md#direct-calls))
 - `def` is allowed at top level only, a name is defined once, and `def` takes no docstring.
   ([`def`](language.md#def))

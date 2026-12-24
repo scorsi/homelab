@@ -323,8 +323,9 @@ distinct names: comparing two values of different ordered types with one name ra
   top-level forms.
 - A top-level form is expanded until it is not a macro call. If the result is a `do`, its
   subforms are top-level forms in turn, so a macro may produce several definitions.
-- Analysis checks the whole form before any of it runs: after an analysis error nothing of the
-  form has been evaluated, and no `try` inside the form can catch it.
+- Analysis checks the whole form before any of it is evaluated: after an analysis error nothing of
+  the form has been evaluated, and no `try` inside the form can catch it. The macro calls that
+  analysis met before the error have been expanded, so the functions of those macros have run.
 - An evaluation has a root namespace, made by the host, and the [modules](#modules-and-the-ns-form)
   it loads. [Resolution of symbols](#resolution-of-symbols) says what a symbol names.
 - A symbol that does not resolve is an analysis error.
@@ -569,8 +570,9 @@ code.
   is one). The entry's location (`defined_at`) and metadata are those of the `def` that currently
   describes it: the declaration while the name is only declared, then the definition. The
   location is that of the name symbol.
-- `def` does not name a function: `(def f (fn* [] …))` is an anonymous function, `fn` in messages
-  and traces.
+- `def` does not name a function: `(def f (fn* [] …))` is an anonymous function, `fn` in the errors
+  raised when a call runs and in traces. The refusal of a [direct call](#direct-calls) names the
+  definition.
 
 ### `recur`
 
@@ -607,7 +609,7 @@ code.
   progress counts one level of depth. An endless expansion ends as a limit failure.
 - A wrong argument count is the `:arity` error of the macro's function.
 - An ordinary error raised by a macro's function ends the evaluation with that error. No `try` of
-  the form catches it: nothing of the form has run.
+  the form catches it: nothing of the form has been evaluated.
 
 ### Locations and traces through expansions
 
@@ -776,8 +778,11 @@ one included.
 - A macro call is not a direct call: a wrong count is an
   [error of its expansion](#expansion-limits-and-errors).
 - A name is defined once and a self name is always its own function, so the function checked is the
-  one that the call would enter: a count checked against arities is refused exactly when the call,
-  once its arguments have run, would be an `:arity` error, and a call that passed is never one.
+  one that the call would enter. A count checked against arities is refused exactly when the entry
+  of that function, once the arguments have run, would raise the `:arity` error, and a call that
+  passed never raises it at that entry. It may still end with the `:arity` error of another call,
+  made while the function runs: after `(def f (fn* [x] (let* [g (fn* [y] y)] (g))))`, `(f 1)` passes
+  the check and ends with the error of `(g)`.
 - The check does not prove that no call miscounts. A call that is not direct is not checked: a wrong
   count is the `:arity` error when it runs. Nor are the direct calls of a definition without a value
   yet; when one runs, a wrong count for the value defined since is the `:arity` error, and the lack
@@ -882,6 +887,10 @@ A host native may raise its own categories, namespaced by the host (`:build/…`
 - Exceeding one is a limit failure, never a syntax error, and reports no value.
 - A limit failure is not a refusal. It has a kind (time, memory, depth, or grace for an expired
   [grace period](#cancellation)), no location and no message.
+- Analysis works under the same limits as evaluation. In the check of a [direct call](#direct-calls),
+  counting the arguments and comparing the count with each arity are part of that work: a limit
+  found exhausted there is a limit failure, even when the count would have been refused. Limits are
+  checked at intervals, so a short check may end with its refusal first.
 - The reader counts one level of depth per collection and per prefix (`'`, `` ` ``, `~`, `~@`,
   `^`, `#_`, `#(`). A form nested N levels deep needs a maximum depth of at least N.
 - Each prefix counts one level for the form it applies to, stacked ones included: `^:a ^:b x`
@@ -1019,7 +1028,12 @@ decimal; `TYPE` as in [Errors the core raises](#errors-the-core-raises)); `...` 
   analyzed and the macro calls among them expanded: `(f (g nope))` with a wrong count for `f` is
   refused for that count.
 - When a top-level form has several refusals, the first one met depth-first, left to right, is
-  reported.
+  reported. Left to right is the source order, in map and set literals too.
+- The metadata map of a `def` name or of a template is the exception: a form carries its metadata as
+  one merged map value, which keeps no source order. Its entries are analyzed in the canonical order
+  of their keys, as they are evaluated: `(def ^{:z (f) :a nope} t 1)` is refused for `nope`, whatever
+  the count that `f` takes. So are the entries of a map and the items of a set that a native built
+  for an expansion.
 
 | Case | Message | Located at |
 |---|---|---|

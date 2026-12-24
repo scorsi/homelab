@@ -603,13 +603,30 @@ standard output; what the OCaml runtime may write there on a crash is not specif
 |---|---|
 | `PASS NAMESPACE (N tests)` | every test of the namespace passed |
 | `FAIL NAMESPACE/TEST: MESSAGE at SOURCE:L:C` | a test failed; the trace follows as `in NAME (…)` and `expanding NAME (…)` lines, then each cause as `caused by: …` |
+| `FAIL NAMESPACE/TEST: KIND limit` | a limit ended the test: KIND is `time`, `memory`, `depth` or `grace`; no other line follows |
+| `FAIL NAMESPACE/TEST: cancelled` | the test ended as cancelled; no other line follows |
 | `FAIL NAMESPACE/TEST: the test has parameters, which this host does not hand: [NAME …] at SOURCE:L:C` | the test has parameters: the vector printed, then the location of the definition (`defined_at`), the name in the `deftest`; no other line follows |
 | `FAIL NAMESPACE: …` | the namespace did not load, or has no test |
 | `N namespaces, M tests, K failures` | the last line |
 
+In every `FAIL` and `caused by:` line, ` at SOURCE:L:C` is present exactly when what the line reports
+has a location:
+
+- an error has the one that it carries, and may carry none
+  ([locations and traces](language.md#locations-and-traces)). So the `:arity` error of the call that
+  the host itself makes has none: a test `(def ^:test t (fn* [x] x))`, which records no `:arglists`,
+  gives `FAIL NAMESPACE/t: wrong number of arguments (0) passed to fn`;
+- a test that is not a function has the location of its definition;
+- a reader or analysis refusal always has one, and a load refusal unless it is of the request of the
+  host itself;
+- a limit, a cancellation and a defect of a native have none.
+
+A limit or a cancellation while a namespace loads gives the same text after `FAIL NAMESPACE: `.
+
 The exit status is 0 without failure, 1 otherwise, and 2 for wrong arguments. A missing test
 file, a namespace without any test, a test that is not a function, a test with parameters and a
-path that cannot name a namespace are failures. A limit ends the tests of its namespace.
+path that cannot name a namespace are failures. A limit, a cancellation or a defect of a native
+ends the tests of its namespace.
 
 The build has one test target per library namespace: `sexp-lang:lang-kernel`, `lang-core`,
 `lang-string`, `lang-set`, `lang-walk` and `lang-test`. Each has as run sources its test file and
