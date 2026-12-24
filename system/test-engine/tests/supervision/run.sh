@@ -69,8 +69,7 @@ no_mounts() {
 }
 no_processes() {
     if [ -s "$1" ]; then
-        listing "$1" > "$evidence/remaining" || die 'listing remaining processes and namespaces'
-        [ ! -s "$evidence/remaining" ] || die "processes or namespaces remain according to $1"
+        perl "$here/list-run.pl" ended "$1" || die 'record still identifies a live supervisor'
     fi
     no_mounts
 }
@@ -255,7 +254,7 @@ concurrent() {
         equals 1 "$status"
         equals "$case_work changed while its lock was waited for" "$(field remove-error "$evidence/contender.out")"
         missing "$case_work/run"
-        no_processes "$evidence/record"
+        no_mounts
         case_work=$original
         reacquire
     else

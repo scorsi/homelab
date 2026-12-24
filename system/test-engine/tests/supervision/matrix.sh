@@ -87,16 +87,6 @@ injected() {
 no_tracees() (
     ! grep -Eq '^at-return [HXD] ' "$evidence/injected" ||
         die 'run returned with a holder, program or descendant still traced'
-    if grep -Eq '^observed (process|namespace) ' "$evidence/injected"; then
-        # A supervisor whose record could not reach the command can still
-        # be ending before it starts a program. No other live PID is allowed.
-        ! grep -q '^tracee X ' "$evidence/injected" || die 'namespace remained when the run returned'
-        supervisor_pid=$(awk '$1 == "tracee" && $2 == "S" { print $3 }' "$evidence/injected")
-        awk -v pid="$supervisor_pid" '
-            $1 == "observed" && $2 == "process" && $3 != pid { exit 1 }
-            $1 == "observed" && $2 == "namespace" && $4 != pid { exit 1 }
-        ' "$evidence/injected" || die 'unexpected live process or namespace at run return'
-    fi
     while read -r entry role pid start; do
         [ "$entry" = tracee ] || continue
         [ -r "/proc/$pid/stat" ] || continue

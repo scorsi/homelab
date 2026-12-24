@@ -1,6 +1,7 @@
 #!/usr/bin/env perl
 use strict;
 use warnings;
+use Errno qw(ENOENT ESRCH);
 
 # Read the documented wire record without linking the test engine. This tool
 # observes processes; it never signals a PID taken from a record.
@@ -14,8 +15,11 @@ sub bytes {
 }
 
 sub proc_stat {
-    my ($pid) = @_;
-    open my $in, '<', "/proc/$pid/stat" or return;
+    my ($pid, $strict) = @_;
+    open my $in, '<', "/proc/$pid/stat" or do {
+        return if !$strict || $! == ENOENT || $! == ESRCH;
+        die "/proc/$pid/stat: $!\n";
+    };
     local $/;
     my $line = <$in>;
     return unless defined $line && $line =~ /\A\d+ \(.*\) (.*)\n\z/s;
@@ -23,7 +27,7 @@ sub proc_stat {
     return @field[0, 1, 3, 19]; # state, PPID, session, start time
 }
 
-sub processes {
+sub record_fields {
     my ($path) = @_;
     my $record = bytes($path);
     my $number = qr/(?:0|[1-9][0-9]{0,19})/;
@@ -33,7 +37,25 @@ sub processes {
         or die "$path: not a complete supervision record\n";
     my ($boot, $holder, $supervisor, $start, @inode) = ($1, $2, $3, $4, $5, $6, $7);
     $holder <= 4194304 && $supervisor <= 4194304 or die "$path: process number out of range\n";
+    return ($boot, $holder, $supervisor, $start, @inode);
+}
+
+sub ended {
+    my ($path) = @_;
+    my ($boot, undef, $supervisor, $start) = record_fields($path);
     return unless bytes('/proc/sys/kernel/random/boot_id') eq "$boot\n";
+    my ($state, undef, undef, $birth) = proc_stat($supervisor, 1);
+    # A terminated process can still have a /proc entry until it is reaped.
+    return unless defined $birth && $birth eq $start && $state ne 'Z';
+    die "supervisor $supervisor with start time $start is still in state $state\n";
+}
+
+sub processes {
+    my ($path) = @_;
+    my ($boot, $holder, $supervisor, $start, @inode) = record_fields($path);
+    return unless bytes('/proc/sys/kernel/random/boot_id') eq "$boot\n";
+    my ($state, undef, undef, $birth) = proc_stat($supervisor);
+    return unless defined $birth && $birth eq $start && $state ne 'Z';
 
     my @kinds = qw(pid user ipc);
     my %processes;
@@ -75,8 +97,9 @@ sub mounts {
     }
 }
 
-@ARGV == 2 or die "usage: list-run.pl processes RECORD | mounts WORK\n";
+@ARGV == 2 or die "usage: list-run.pl processes RECORD | ended RECORD | mounts WORK\n";
 my ($mode, $path) = @ARGV;
 if ($mode eq 'processes') { processes($path) }
+elsif ($mode eq 'ended') { ended($path) }
 elsif ($mode eq 'mounts') { mounts($path) }
 else { die "unknown listing mode: $mode\n" }

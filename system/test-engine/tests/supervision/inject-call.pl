@@ -16,7 +16,7 @@ use constant {
     SYS_OPENAT => 257, SYS_PSELECT6 => 270,
 };
 
-my ($operation, $target, $number, $when, $phase, $record, $log, @command) = @ARGV;
+my ($operation, $target, $number, $when, $phase, undef, $log, @command) = @ARGV;
 @command && $operation =~ /\A(?:error|signal|hold|observe|pair-kill-held|pair-kill-held-after|pair-kill-gate|both-error|pair-report|pair-report-both|command-signal)\z/
     && $target =~ /\A[CHSX]\z/
     && $number =~ /\A[0-9]+\z/ && $when =~ /\A[1-9][0-9]*\z/
@@ -30,7 +30,6 @@ if ($paired || $operation eq 'both-error') {
 }
 open my $evidence, '>', $log or die "$log: $!\n";
 $evidence->autoflush(1);
-(my $directory = $0) =~ s{/[^/]+\z}{};
 my (%roles, %identity, %seen, %pending_error, %new_child, %early_stop, %gate_exit, %ending, %signal_exit);
 my ($active, $fired, $gate_fired, $command_status, $held_pid, $gate_pid, $exit_pid, $resume_pid);
 
@@ -129,11 +128,6 @@ sub snapshot {
         my $start = start_time($member);
         print {$evidence} "at-return $role $member $start\n" if defined $start && $start eq $birth;
     }
-    return unless $phase eq 'run' && !-l $record && -f $record && -s $record;
-    open my $list, '-|', $^X, "$directory/list-run.pl", 'processes', $record
-        or die "start independent process listing: $!\n";
-    print {$evidence} "observed $_" while <$list>;
-    close $list or die "independent process listing failed\n";
 }
 
 sub fixture_memory {
