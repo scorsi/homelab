@@ -274,11 +274,10 @@ let open_ index =
       if List.mem true made then sync_directory ~report:index index;
       index)
 
-(* The directory of an entry and the entry, by their names under the index. *)
-let location key =
+(* The name of an entry under the index. *)
+let entry_name key =
   let name = Test_key.hex key in
-  let directory = entries / String.sub name 0 2 in
-  directory, directory / name
+  entries / String.sub name 0 2 / name
 
 (* The length of the entry that has these names. *)
 let entry_length names =
@@ -288,7 +287,7 @@ let entry_length names =
 
 let lookup index store key ~names =
   guard (fun () ->
-      let _, name = location key in
+      let name = entry_name key in
       let refuse message = corrupt (index / name) message in
       match read_file index name ~limit:(entry_length names + 1) with
       | Absent -> Miss
@@ -314,22 +313,48 @@ let publish index store key files =
   guard (fun () ->
       let files = List.map (fun (name, path) -> name, Store.put_file store path) files in
       let bytes = encode key files in
-      let directory, entry = location key in
-      let directory = index / directory and entry = index / entry in
-      let rec create number =
-        let path = index / provisional / Printf.sprintf "%s.%d" (Test_key.hex key) number in
-        match create_file ~report:path path with
-        | Some file -> path, file
-        | None -> create (number + 1) in
-      let staged, file = create 0 in
-      (* Once renamed, the name is free for another command: it is removed only before. *)
-      let made = or_undo (fun () -> quietly (fun () -> Unix.unlink staged)) (fun () ->
-          fill ~report:staged file bytes;
-          let made = make_directory ~report:directory directory in
-          attempt entry (fun () -> Unix.rename staged entry);
-          made) in
-      sync_directory ~report:directory directory;
-      if made then (let path = index / entries in sync_directory ~report:path path);
+      let name = Test_key.hex key in
+      let shard_name = String.sub name 0 2 in
+      let shard_path = index / entries / shard_name in
+      (* Every name below is reached from an open directory: a link is never written through. *)
+      let open_below directory name path =
+        attempt path (fun () -> Test_linux.open_directory_at directory name) in
+      let in_directory directory name use =
+        let path = index / name in
+        using ~report:path (open_below directory name path) use in
+      let opened =
+        attempt index (fun () ->
+            Unix.openfile index [Unix.O_RDONLY; Unix.O_NONBLOCK; Unix.O_CLOEXEC] 0) in
+      using ~report:index opened (fun opened ->
+          in_directory opened provisional (fun staging ->
+              in_directory opened entries (fun shards ->
+                  let rec create number =
+                    let staged = Printf.sprintf "%s.%d" name number in
+                    let path = index / provisional / staged in
+                    match attempt path (fun () ->
+                        try Some (Test_linux.create_at staging staged 0o600)
+                        with Unix.Unix_error (Unix.EEXIST, _, _) -> None) with
+                    | Some file -> staged, path, file
+                    | None -> create (number + 1) in
+                  let staged, path, file = create 0 in
+                  let remove () =
+                    quietly (fun () -> Test_linux.unlink_at staging staged ~directory:false) in
+                  (* Once renamed, the name is free for another command: it is removed only
+                     before. *)
+                  let made, shard = or_undo remove (fun () ->
+                      fill ~report:path file bytes;
+                      let made =
+                        attempt shard_path (fun () ->
+                            try Test_linux.make_directory_at shards shard_name 0o700; true
+                            with Unix.Unix_error (Unix.EEXIST, _, _) -> false) in
+                      let shard = open_below shards shard_name shard_path in
+                      or_undo (fun () -> quietly (fun () -> Unix.close shard)) (fun () ->
+                          attempt (shard_path / name) (fun () ->
+                              Test_linux.rename_at staging staged shard name));
+                      made, shard) in
+                  using ~report:shard_path shard (fun shard ->
+                      attempt shard_path (fun () -> Unix.fsync shard);
+                      if made then attempt (index / entries) (fun () -> Unix.fsync shards)))));
       files)
 
 let restore store files ~into =
