@@ -29,11 +29,13 @@ val release : t -> unit
 (** A run directory that {!prepare} made, until {!remove}. *)
 type run
 
-(** [prepare work] creates [RUN] with [RUN/in], [RUN/work] and [RUN/out], empty.
+(** [prepare work] creates [RUN], opens it, and creates [RUN/in], [RUN/work] and [RUN/out],
+    empty.
 
-    The error is [command: mkdir PATH: MESSAGE]. What was created is then removed, as {!remove}
-    does; when that fails too its text follows, after [; ], and the work directory has no run
-    directory for this module, although [WORK/run] exists.
+    The error is [command: mkdirat PATH: MESSAGE] or [command: openat2 RUN: MESSAGE]. What was
+    created is then removed, as {!remove} does; when that fails too its text follows, after
+    [; ], and the work directory has no run directory for this module, although [WORK/run]
+    exists.
 
     Raises [Invalid_argument] when the work directory has a run directory already, or was
     released. *)
@@ -53,7 +55,8 @@ val inputs : run -> string
 val descriptor : run -> Unix.file_descr
 
 (** [remove work] removes the run directory of the work directory: it waits for the supervisor
-    that its supervision record names, then removes everything under [WORK/run], following no
+    that the record of [RUN/supervision] names, when that file is a regular file that holds a
+    complete record, then removes everything under [WORK/run], following no
     symbolic link, crossing no mount and reading every directory to its end, then the directory
     itself. With no run directory it does nothing.
 
@@ -62,15 +65,6 @@ val descriptor : run -> Unix.file_descr
     starts again. After [Ok ()] every value of {!run} of this work directory is invalid: a
     function given one raises [Invalid_argument]. *)
 val remove : t -> (unit, string) result
-
-(** [wait_for_supervisor directory] is given an open run directory and waits for the end of the
-    supervisor that its supervision record names, which it kills first: steps 1 to 6 of the
-    reference. It returns at once when the file is no complete record, when the record is of
-    another boot, or when its process no longer exists or is another.
-
-    The error is [RUN/supervision: unknown supervision version V], or the diagnostic of a
-    failed call. *)
-val wait_for_supervisor : Unix.file_descr -> run_path:string -> (unit, string) result
 
 (** A supervision record ([docs/formats.md], "Supervision record"). The numbers of the
     namespaces are those of the texts [pid:[N]], [user:[N]] and [ipc:[N]]. *)
@@ -95,3 +89,10 @@ type supervision_file =
     refuses. *)
 val print_supervision : supervision -> string
 val read_supervision : string -> supervision_file
+
+(** [wait_for_supervisor record] waits for the end of the supervisor that a supervision record
+    names: steps 2 to 5 of the reference. It kills nothing. It returns at once when the record
+    is of another boot, or when its process no longer exists or is another.
+
+    The error is the diagnostic of a failed call. *)
+val wait_for_supervisor : supervision -> (unit, string) result

@@ -40,9 +40,11 @@ TEXT        := one or more characters, in UTF-8, none of them a control characte
 | `pass` | `0` |
 | `failure`, `infrastructure-error`, `timeout` | `1` |
 
-A program that states its class exits with the status of the class that it stated. Any other
-end, whatever the statement says, is [an infrastructure
-error](runs.md#classification): another status, a signal, or the status of another class.
+A program that states its class exits with status `0` when it stated `pass` and with status `1`
+when it stated any of the three others: the status does not tell those three apart, the
+statement does. Any other end, whatever the statement says, is [an infrastructure
+error](runs.md#classification): a status other than `0` and `1`, a signal, status `0` with a
+class other than `pass`, or status `1` with `pass`.
 
 A program writes its statement last, and whole: under another name of `../out` that it then
 renames to `statement`, or with one `write`. Nothing checks how it was written; a statement that
@@ -75,9 +77,18 @@ is absent or cut short when the program has ended is absent or malformed.
   `unknown statement version 10`, and `test-statement 01` fails check 3.
 - Checks 9 to 15 apply only when bytes follow the second line. Without any, the statement has no
   reason.
+- **A line ends at its `LF` and at nothing else.** The checks of a line look at the bytes before
+  that `LF`: a carriage return is a byte of its line like another. Before the `LF` of the first
+  line it fails check 3; of the second, check 8; of the third, check 14.
+- **Exactly one space separates a word from what follows it.** In `reason  text`, with two
+  spaces, the reason is ` text`, with one. In `class  pass` the class is ` pass`, which fails
+  check 8, and `test-statement  1` fails check 3.
 
 `Test_statement.print` writes the statement of a value. Every statement that `parse` accepts is
 printed back to the same bytes, and every value that `print` accepts is parsed back to itself.
+`print` accepts the values that are statements and raises `Invalid_argument` for any other: a
+reason with `pass`, a reason that is empty, is not well-formed UTF-8 or holds a control
+character, and a statement that would have more than 4,096 bytes.
 
 ## Supervision record
 
@@ -105,7 +116,12 @@ record := "test-supervision 1" LF
 | `NUMBER` | A decimal number of at most 20 digits: the `N` of the text `pid:[N]`, `user:[N]` or `ipc:[N]` that `readlink` gives for `/proc/PID/ns/pid`, `/proc/PID/ns/user` and `/proc/PID/ns/ipc` of the supervisor. |
 
 - The file exists, empty, before the holder exists; the holder writes the record with one
-  `write` and never changes it. A record has at most 512 bytes.
+  `write` and never changes it. A record has at most 512 bytes. The holder sends the same bytes
+  to the command through a pipe: the command waits on those, not on the file, which a test
+  program can alter.
+- A record is read from the file only by a command that removes the run directory of another,
+  and only to wait: **nothing is killed on its word**. Anything at `RUN/supervision` that is not
+  a regular file is no record.
 - **A record is complete when it is exactly these seven lines.** A file that is empty, shorter or
   different is no record: [what it means](runs.md#waiting-for-the-supervisor) is that no test
   program started.
@@ -121,8 +137,8 @@ record := "test-supervision 1" LF
 
 ## Outcome record
 
-`RUN/outcome`, in which the holder or the supervisor says how supervision ended. Only the
-library reads it.
+`RUN/outcome`, in which the holder says how supervision ended. Only the library reads it. The
+supervisor reports to the holder, through a pipe, in the same form.
 
 ```
 record  := "test-outcome 1" LF OUTCOME LF
@@ -133,19 +149,25 @@ OUTCOME := "exited" SP STATUS
          | "failed" SP DIAGNOSTIC
 ```
 
-| Outcome | Written by | Says |
+| Outcome | Reported by | Says |
 |---|---|---|
 | `exited STATUS` | supervisor | The test program exited with that status, a decimal number from 0 to 255. |
 | `signaled SIGNAL` | supervisor | A signal ended the test program: its number on the system, a decimal number from 1 to 64. |
 | `deadline` | supervisor | The test program had not ended at [the deadline](runs.md#the-deadline). |
-| `not-started DIAGNOSTIC` | supervisor | A call made for the test program before it was started failed. |
-| `failed DIAGNOSTIC` | holder or supervisor | One of their own calls failed. |
+| `not-started DIAGNOSTIC` | supervisor | The test program was not started: a call made for it failed, or it ended before its `execve`. |
+| `failed DIAGNOSTIC` | holder or supervisor | One of their own calls failed, or the supervisor ended without a report. |
 
-- `DIAGNOSTIC` is the text of [a failed call](runs.md#failed-calls), on one line.
-- The file exists, empty, before the holder exists. One process writes it, once, with one
-  `write`: the holder when it fails before it lets the supervisor go on, the supervisor after
-  that. A record has at most 8,192 bytes; a diagnostic that would pass the bound is cut at a
-  character so that the record has at most 8,192.
+- `DIAGNOSTIC` is one or more bytes: everything between the space and the last `LF` of the
+  record. It is the text of [a failed call](runs.md#failed-calls), or one of
+  `supervisor: exited with status N`, `supervisor: was killed by signal N`,
+  `program: exited with status N before execve` and
+  `program: was killed by signal N before execve`. It is not escaped: it may hold a path, with
+  any of its bytes, a line feed included.
+- The file exists, empty, before the holder exists. **The holder alone writes it, once, with one
+  `write`**, as its last act: its own failure, or what the supervisor reported
+  ([sequence](runs.md#in-the-holder)).
+- A record has at most 8,192 bytes; a diagnostic that would pass the bound is cut so that the
+  record has at most 8,192, and not inside a character of UTF-8.
 - A file that is not exactly a record is no outcome: empty, cut short or of another version.
 
 ## Known-answer vectors
@@ -162,7 +184,8 @@ with `src/`.
 | `tests/vectors/check.sh` | Writes both files again in a temporary directory and compares them with these. |
 
 Both files are ASCII text, one vector on each line, fields separated by one tab, lines ended by
-`LF`, no header line, no empty line, sorted by vector name, bytewise. A name is made of
+`LF`, no header line, no empty line, sorted by vector name, bytewise. No two vectors of a file
+have one name. A name is made of
 lowercase letters, digits and `-`.
 
 `statement-accepted.tsv`:

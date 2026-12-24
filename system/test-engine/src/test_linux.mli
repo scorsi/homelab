@@ -1,11 +1,13 @@
 (** What the OCaml standard library does not give of Linux, for {!Test_work} and {!Test_run}:
     the stubs of [test_linux_stubs.c]. A failure of the system is [Unix.Unix_error], whose
-    function name is the name of the call as [docs/runs.md] writes it. No function here retries
-    a call that a signal interrupted, unless it says so.
+    function name is the name of the system call, as [docs/runs.md] writes it. No function here
+    retries a call that a signal interrupted, unless it says so.
 
-    The other calls of [docs/runs.md] are those of the [Unix] library: [fork], [waitpid],
-    [pipe ~cloexec:true], [dup2], [chdir], [umask], [setsid], [execve], [select], [readlink],
-    [realpath], [_exit]. *)
+    The other calls of [docs/runs.md] are those of the [Unix] library, whose errors bear the
+    name of the function and not of the system call: [fork] ([clone]), [waitpid] ([wait4]),
+    [pipe ~cloexec:true] ([pipe2]), [dup2] ([dup3]), [select] ([pselect6]), [openfile]
+    ([openat]), [fchmod], [fstat], [chdir], [umask], [setsid], [execve], [readlink], [realpath],
+    [_exit] ([exit_group]). A diagnostic names the system call. *)
 
 (** {1 Time and signals} *)
 
@@ -16,9 +18,19 @@ val monotonic_time : unit -> float
     that they do not name. *)
 val signal_number : int -> int
 
-(** Gives every signal its default action and blocks none ([sigaction], [sigprocmask]). The
-    signals that cannot be changed are left alone. *)
-val reset_signals : unit -> unit
+(** [reset_signals ~ignore_pipe] gives every signal its default action, but [SIGPIPE], which
+    is ignored when [ignore_pipe], then blocks none ([rt_sigaction] for each signal from 1 to 64
+    but [SIGKILL] and [SIGSTOP], then [rt_sigprocmask]). No failure is reported. *)
+val reset_signals : ignore_pipe:bool -> unit
+
+(** The signals that a process blocks. *)
+type signal_mask
+
+(** Blocks every signal and gives the mask that the process had ([rt_sigprocmask]). *)
+val block_signals : unit -> signal_mask
+
+(** Gives the process a mask back ([rt_sigprocmask]). *)
+val restore_signals : signal_mask -> unit
 
 (** {1 Processes and namespaces} *)
 
@@ -35,9 +47,6 @@ val unshare_namespaces : unit -> unit
 (** A descriptor of a process, closed on execution, that [select] gives as readable once the
     process has ended ([pidfd_open]). The process need not be a child. *)
 val pidfd_open : int -> Unix.file_descr
-
-(** Sends [SIGKILL] to the process of a descriptor of {!pidfd_open} ([pidfd_send_signal]). *)
-val pidfd_kill : Unix.file_descr -> unit
 
 (** Sends [SIGKILL] to every process that the caller may signal but itself ([kill] with [-1]).
     "No such process" is not a failure. *)
@@ -69,17 +78,31 @@ val lock_exclusive : Unix.file_descr -> unit
 (** Opens a directory to read it, not through a symbolic link. *)
 val open_directory : string -> Unix.file_descr
 
-(** [open_directory_at directory name] opens the directory [name] of a directory, and fails
-    when [name] is a symbolic link or a directory on which something is mounted ([openat2] with
-    [RESOLVE_BENEATH], [RESOLVE_NO_SYMLINKS] and [RESOLVE_NO_XDEV]). *)
+(** [open_directory_at directory name] opens the directory [name] of a directory to read it,
+    and fails when [name] is a symbolic link or a directory on which something is mounted
+    ([openat2] with [RESOLVE_BENEATH], [RESOLVE_NO_SYMLINKS] and [RESOLVE_NO_XDEV]). *)
 val open_directory_at : Unix.file_descr -> string -> Unix.file_descr
+
+(** The same, to name the directory and not to read it ([O_PATH]): it needs no permission on
+    the directory, and still refuses a link and a mount. *)
+val open_directory_path_at : Unix.file_descr -> string -> Unix.file_descr
+
+(** [open_beneath directory path ~read] opens what is at a path of several components below an
+    open directory, following no symbolic link in any component and crossing no mount
+    ([openat2] with [RESOLVE_BENEATH], [RESOLVE_NO_SYMLINKS] and [RESOLVE_NO_XDEV]): to read
+    it, without blocking, when [read], and only to look at it otherwise ([O_PATH]). A symbolic
+    link in the way is [ELOOP], a mount [EXDEV]. The type of what was opened is the caller's to
+    look at, with [Unix.fstat]. *)
+val open_beneath : Unix.file_descr -> string -> read:bool -> Unix.file_descr
 
 (** Every name of a directory but [.] and [..], in no order, from its start whatever was read
     before ([getdents64]). An error while reading is raised, never taken for the end. *)
 val names : Unix.file_descr -> string list
 
-(** The device and the file number of an open file ([fstat]). *)
+(** The device and the file number of an open file ([fstat]), and of the entry [name] of a
+    directory, a symbolic link being looked at itself ([newfstatat]). *)
 val identity : Unix.file_descr -> int * int
+val identity_at : Unix.file_descr -> string -> int * int
 
 (** What is at an entry, a symbolic link being looked at itself ([fstatat]): the mode, with the
     type of the file. *)
@@ -95,11 +118,6 @@ val make_directory_at : Unix.file_descr -> string -> int -> unit
 (** [create_at directory name mode] creates a regular file that does not exist and opens it to
     read and to write ([openat] with [O_CREAT], [O_EXCL], [O_NOFOLLOW] and [O_RDWR]). *)
 val create_at : Unix.file_descr -> string -> int -> Unix.file_descr
-
-(** [open_regular_at directory name] opens a regular file to read it. A symbolic link is not
-    followed, and a file of another type is refused without blocking, with [EINVAL] ([openat]
-    with [O_NOFOLLOW] and [O_NONBLOCK], then [fstat]). *)
-val open_regular_at : Unix.file_descr -> string -> Unix.file_descr
 
 (** [read_at descriptor ~offset ~length] is the bytes of a file from [offset], at most [length]
     of them, fewer only at the end of the file ([pread]). *)

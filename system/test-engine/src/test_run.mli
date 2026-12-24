@@ -36,9 +36,12 @@ val fields : t -> fields
 (** How supervision ended. A signal is its number on the system. *)
 type ending =
   | Refused of string  (** a step of the command failed before the holder existed *)
-  | Lost of string  (** there is no outcome record *)
+  | Lost of string
+      (** there is no outcome that counts: the holder did not end as it must, or a step of the
+          command failed once the holder existed *)
   | Failed of string  (** a call of the holder or of the supervisor failed *)
-  | Not_started of string  (** a call made for the program before it was started failed *)
+  | Not_started of string
+      (** a call made for the program failed, or the program ended before its [execve] *)
   | Deadline
   | Exited of int
   | Signaled of int
@@ -54,9 +57,10 @@ type statement =
 
 (** A declared result file. *)
 type result_file =
-  | Present of string  (** a regular file, at this absolute path *)
+  | Present of string  (** a regular file, at this absolute path, reached without a link *)
   | Absent
-  | Not_regular
+  | Not_regular  (** something else, or a symbolic link in the way *)
+  | Unreadable of string  (** the diagnostic of the call that could not look at it *)
 
 (** {1 Classification} *)
 
@@ -69,16 +73,18 @@ type class_ = Pass | Failure | Infrastructure_error | Timeout
     first.
 
     Raises [Invalid_argument] when [result_files] does not have the names of the run in their
-    order, and when [statement] is not [Not_read] although the run does not say that the
-    program states its class. *)
+    order; when [statement] is not [Not_read] although the run does not say that the program
+    states its class, or although the ending is neither [Exited] nor [Signaled]; and when it is
+    [Not_read] for a program that states its class and whose ending is [Exited] or
+    [Signaled]. *)
 val classify :
   t -> ending -> statement -> (string * result_file) list -> class_ * string option
 
 (** {1 Running} *)
 
 (** The result of a run. The paths are absolute and lie in the run directory: they are valid
-    until [Test_work.remove]. [stdout] and [stderr] are absent only when the file was not
-    created. *)
+    until [Test_work.remove]. [stdout] and [stderr] are absent when the file was not created, or
+    is no longer at its name when the run has ended. *)
 type result = {
   class_ : class_;
   reason : string option;
@@ -91,17 +97,17 @@ type result = {
 
 (** [run directory run] runs the program of [run] in [directory], whose inputs the caller has
     placed, under a holder and a supervisor, and returns once no process of the run is left:
-    the sequence C1 to C13 of the reference.
+    the sequence C1 to C17 of the reference.
 
     It never raises for what the system or the program does: every failure is the
     [Infrastructure_error] of the result, with the diagnostic of the reference as its reason.
     The run directory is left for the caller, which takes what it wants from the paths of the
     result and then calls [Test_work.remove].
 
-    The calling process forks: it must be one thread that never spawned a domain. Its buffered
-    output is not flushed here; the holder and the supervisor end with [Unix._exit] and write
-    nothing to its streams.
+    The calling process forks: it must be one thread that never spawned a domain, and it must
+    not ignore [SIGCHLD]. Its buffered output is not flushed here; the holder and the supervisor
+    end with [Unix._exit], write nothing to its streams and run no handler of its signals.
 
-    Raises [Invalid_argument] for a run directory that was removed, or that a run was already
-    made in. *)
+    Raises [Invalid_argument] for a run directory that was removed, or that [run] was already
+    called on, whatever that call returned. *)
 val run : Test_work.run -> t -> result
