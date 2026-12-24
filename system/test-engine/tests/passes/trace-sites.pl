@@ -232,6 +232,23 @@ if ($mode eq 'baseline') {
     die "lookup mapped the oversized entry instead of bounding its reads\n"
         if grep { $_->{call} eq 'mmap' && $_->{path} eq $entry } @sites;
     bounded_read(\@reads, $limit);
+} elsif ($mode eq 'cleanup-ordinal' || $mode eq 'cleanup-interrupted') {
+    my @injected = grep { $_->{answer} =~ /\(INJECTED\)/ } @sites;
+    my ($sync, $interrupted) = @injected;
+    die "W4 did not receive the selected EIO in $trace\n"
+        unless $end && defined($sync) && $sync->{step} eq 'W4' && $sync->{call} eq 'fsync' &&
+            $sync->{n} == $when && $sync->{path} eq "$tmp/$key.1" &&
+            $sync->{answer} =~ /\A-1 EIO\b/;
+    my @cleanup = grep { $_->{call} eq 'unlinkat' && $_->{path} eq $sync->{path} } @sites;
+    if ($mode eq 'cleanup-ordinal') {
+        die "could not find the removal after W4 failed in $trace\n"
+            unless @injected == 1 && @cleanup == 1 && $cleanup[0]{answer} eq '0';
+        print "$cleanup[0]{n}\n";
+    } else {
+        die "EINTR did not interrupt the removal after W4 failed in $trace\n"
+            unless @injected == 2 && @cleanup && $cleanup[0] == $interrupted &&
+                $interrupted->{n} == $target && $interrupted->{answer} =~ /\A-1 EINTR\b/;
+    }
 } elsif ($mode eq 'error' || $mode eq 'signal') {
     my @target = grep { $_->{call} eq $target && $_->{n} == $when && $_->{step} eq $expected_step } @mapped;
     die "selected $expected_step $target/$when did not run in $trace\n" unless @target == 1;
@@ -250,5 +267,5 @@ if ($mode eq 'baseline') {
     print $mode eq 'signal' && $staged && !$committed ? "abandoned\n" : "clean\n";
     print "$target[0]{path}\n";
 } else {
-    die "usage: trace-sites.pl baseline|bounded|error|signal CASE TRACE ROOT [CALL ORDINAL STEP]\n";
+    die "usage: trace-sites.pl baseline|bounded|error|signal|cleanup-ordinal|cleanup-interrupted CASE TRACE ROOT [CALL ORDINAL STEP]\n";
 }

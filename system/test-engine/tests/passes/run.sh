@@ -255,18 +255,76 @@ oversized() {
 }
 
 mounted() {
-    new_case mounted lookup
+    new_case "mounted-$1" lookup
+    mountpoint=$index/entries/11
+    if [ "$1" = entry ]; then
+        mv "$entry" "$d/original-entry" || die 'set aside the regular entry'
+        mkdir "$entry" || die 'prepare a directory at the entry name'
+        mountpoint=$entry
+    fi
     mkdir "$d/mount-source" || die 'prepare bind mount'
     status=0
     timeout 15 unshare -Urm --propagation private sh -eu -c '
         mount --bind "$1" "$2"
         trap '"'"'umount "$2"'"'"' 0
         "$3" drive lookup "$4"
-    ' sh "$d/mount-source" "$index/entries/11" "$driver" "$fixture" \
+    ' sh "$d/mount-source" "$mountpoint" "$driver" "$fixture" \
         > "$d/mount.out" 2> "$d/mount.err" || status=$?
     printf 'error pass-index %s: Invalid cross-device link\n' "$entry" > "$d/diagnostic"
-    [ "$status" -eq 1 ] && cmp -s "$d/diagnostic" "$d/mount.err" ||
-        die "a mount inside the index was not refused at L1; see $d/mount.err"
+    [ "$status" -eq 1 ] && cmp -s "$d/diagnostic" "$d/mount.err" || {
+        cat "$d/mount.err" >&2
+        die "expected a mount at $mountpoint to be refused as pass-index"
+    }
+}
+
+interrupted_cleanup() {
+    sync=$(awk -F '\t' '$1 == "fsync" && $3 == "W4" { print $2 }' "$t/publish.sites")
+    [ -n "$sync" ] || die 'no W4 sync to fail'
+    # First find cleanup on the failing path. It is absent from the success trace.
+    new_case cleanup-ordinal publish
+    status=0
+    trace_driver -e "inject=fsync:error=EIO:when=$sync" || status=$?
+    [ "$status" -eq 1 ] || die "unexpected status finding the cleanup: $status"
+    removal=$(perl "$here/trace-sites.pl" cleanup-ordinal publish "$d/trace" "$fixture" - "$sync") ||
+        die 'find the unlinkat of the provisional entry'
+
+    new_case cleanup-interrupted publish
+    status=0
+    trace_driver -e "inject=fsync:error=EIO:when=$sync" \
+        -e "inject=unlinkat:error=EINTR:when=$removal" || status=$?
+    perl "$here/trace-sites.pl" cleanup-interrupted publish "$d/trace" "$fixture" "$removal" "$sync" ||
+        die 'verify both faults reached the provisional entry'
+    printf 'error pass-index %s: Input/output error\n' "$index/tmp/$key.1" > "$d/diagnostic"
+    [ "$status" -eq 1 ] && cmp -s "$d/diagnostic" "$d/trace.err" ||
+        die 'interrupted cleanup did not preserve the original publication error'
+    after_lookup miss separate-lookup
+    layout whole miss > "$d/after" || die 'invalid layout after interrupted cleanup'
+    cmp -s "$d/before" "$d/after" || die 'provisional entry survived EINTR in unlinkat'
+}
+
+restrictive_umask() {
+    case "$1" in
+        create)
+            new_case restrictive-create create
+            expected=open answer=miss
+            ;;
+        new-shard|replacement)
+            # Seed all the blobs with the usual umask to isolate index modes.
+            new_case "restrictive-$1" lookup
+            if [ "$1" = new-shard ]; then
+                rm "$entry" && rmdir "$index/entries/11" || die 'evict entry and shard'
+            fi
+            expected=publish answer=hit
+            ;;
+    esac
+    (umask 0200; timeout 15 "$driver" drive "$expected" "$fixture") \
+        > "$d/restrictive.out" 2> "$d/restrictive.err" || {
+        cat "$d/restrictive.err" >&2
+        die "$expected failed with umask 0200"
+    }
+    expect_output "$expected" restrictive
+    layout whole "$answer" > "$d/after" || die 'wrong index layout with umask 0200'
+    after_lookup "$answer" separate-lookup
 }
 
 creation_race() {
@@ -320,7 +378,12 @@ for case_name in create open publish replace lookup; do
     fi
 done
 test_case 'two creators race at N5' creation_race
-test_case 'lookup refuses a mount within the index' mounted
+test_case 'lookup refuses a mount within the index' mounted shard
+test_case 'lookup refuses a mount at the entry name' mounted entry
+test_case 'publication retries interrupted removal of a provisional entry' interrupted_cleanup
+test_case 'index creation sets exact modes with a restrictive umask' restrictive_umask create
+test_case 'publication sets exact shard modes with a restrictive umask' restrictive_umask new-shard
+test_case 'replacement sets the exact entry mode with a restrictive umask' restrictive_umask replacement
 test_case 'L2 reads at most 286 bytes of a 64 MiB entry' oversized
 printf '%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ] || exit 1
