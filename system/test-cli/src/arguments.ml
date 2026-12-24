@@ -70,8 +70,12 @@ let parse = function
        with Usage message -> Error message)
   | _ -> Error "expected run"
 
-(* A path that cannot be resolved, one that does not exist yet included, is compared as given. *)
-let resolved path = try Unix.realpath path with Unix.Unix_error _ -> path
+(* Where a path leads. One that does not exist is where it will be made: its last component in what
+   its parent directory leads to. One whose parent does not resolve either is as given. *)
+let resolved path =
+  try Unix.realpath path with Unix.Unix_error _ ->
+    try Filename.concat (Unix.realpath (Filename.dirname path)) (Filename.basename path)
+    with Unix.Unix_error _ -> path
 
 let components path = List.filter (fun name -> name <> "") (String.split_on_char '/' path)
 
