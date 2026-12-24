@@ -100,14 +100,17 @@ let closing descriptor use =
       (try Unix.close descriptor with Unix.Unix_error _ -> ());
       raise cause
 
-(* A memory limit that no string reaches is no bound. *)
-let read_file limits path =
+(* [reserve] is asked for the bytes of the file before they are read. A memory limit that no
+   string reaches is no bound. *)
+let read_file ~reserve limits path =
   let bound =
     if limits.memory_bytes >= float_of_int Sys.max_string_length then Sys.max_string_length
     else int_of_float limits.memory_bytes + 1 in
   let content descriptor =
-    if (Unix.fstat descriptor).st_kind <> Unix.S_REG then Error Not_regular
+    let found = Unix.fstat descriptor in
+    if found.st_kind <> Unix.S_REG then Error Not_regular
     else begin
+      reserve (float_of_int (min found.st_size bound));
       let data = Buffer.create 4096 in
       let rec go () =
         let offset = Buffer.length data in
@@ -195,7 +198,7 @@ let limit file kind =
 let read_identity limits ~written file =
   try
     let budget = budget limits in
-    match read_file limits file with
+    match read_file ~reserve:(B.reserve budget) limits file with
     | Error Too_long -> raise (B.Exhausted B.Memory)
     | Error Not_regular -> refuse "%s: build file is not a regular file" written
     | Error (System message) -> refuse "%s: %s" written message
@@ -327,7 +330,7 @@ let create ~limits ~root ~language_library ~namespace_projects =
 
 (* Files and sources *)
 
-let read index path = read_file index.limits path
+let read index path = read_file ~reserve:ignore index.limits path
 
 (* What a test file declares must not depend on where its project lies, and a program sees the
    names of its sources (ex-location). *)
@@ -461,7 +464,11 @@ let locate {modules; budget; own; test_file; _} namespace =
                 Error (Printf.sprintf "%s is both %s of project %s and %s of project %s"
                          namespace p.relative p.project.name q.relative q.project.name)
           | None, None, [place, file] ->
-              match once modules.contents file (fun () -> read_file modules.index.limits file) with
+              (* A limit that ends this evaluation is no content: the next one reads the file. *)
+              let read () = read_file ~reserve:(B.reserve budget) modules.index.limits file in
+              let content = once modules.contents file read in
+              B.check budget;
+              match content with
               | Ok bytes -> Ok (place, bytes)
               | Error Too_long -> raise (B.Exhausted B.Memory)
               | Error Not_regular -> Error (file ^ " is not a regular file")
