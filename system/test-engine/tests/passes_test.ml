@@ -27,12 +27,14 @@ let prepare directory =
   result_ok (open_ (index_path directory))
 
 let with_fixture name check_fixture =
-  let directory = Filename.temp_file ~temp_dir:(Sys.getcwd ()) name ".test" in
+  let cwd = Sys.getcwd () in
+  let directory = Filename.temp_file ~temp_dir:cwd name ".test" in
   Unix.unlink directory;
   Unix.mkdir directory 0o700;
   match
     let index = prepare directory in
-    Store.with_store (store_path directory) (check_fixture directory index)
+    Fun.protect ~finally:(fun () -> Unix.chdir cwd) (fun () ->
+      Store.with_store (store_path directory) (check_fixture directory index))
   with
   | () -> erase directory
   | exception failure ->
@@ -153,25 +155,46 @@ let missing_blob directory index store =
   ignore (result_ok (publish index store key next));
   check_files (references replacement) (expect_hit (result_ok (look index store replacement)))
 
+let damage_blob directory reference =
+  let object_path = blob_path directory reference in
+  let bytes = read object_path in
+  Unix.chmod object_path 0o600;
+  write object_path (String.sub bytes 0 (String.length bytes - 1) ^ "!")
+
+let store_corrupt reference (code, message) =
+  (* The store ABI specifies only the end of the diagnostic. *)
+  text "store-corrupt" code;
+  check ("missing corrupt reference in diagnostic: " ^ message)
+    (String.ends_with ~suffix:("corrupt " ^ Cas_ref.text reference) message)
+
 let corrupt_blob directory index store =
   let paths = source_files directory "first" streams in
   let published = result_ok (publish index store key paths) in
   let reference = List.assoc "stdout" published in
-  let object_path = blob_path directory reference in
-  let bytes = read object_path in
-  Unix.chmod object_path 0o600;
-  write object_path (String.sub bytes 0 (String.length bytes - 1) ^ "!");
-  let hit = expect_hit (result_ok (look index store streams)) in
-  let into = directory / "restore-corrupt" in
-  Unix.mkdir into 0o700;
-  (* The store ABI specifies only the end of the diagnostic. *)
-  (match restore store hit ~into with
-   | Error (code, message) ->
-     text "store-corrupt" code;
-     check ("missing corrupt reference in diagnostic: " ^ message)
-       (String.ends_with ~suffix:("corrupt " ^ Cas_ref.text reference) message)
-   | Ok () -> failwith "restored a corrupt blob");
-  check "corrupt bytes appeared at their final path" (absent (into / "stdout"))
+  damage_blob directory reference;
+  match look index store streams with
+  | Error diagnostic -> store_corrupt reference diagnostic
+  | Ok Miss -> failwith "a corrupt blob became a miss"
+  | Ok (Hit files) ->
+    check_files published files;
+    let into = directory / "restore-corrupt" in
+    Unix.mkdir into 0o700;
+    (match restore store files ~into with
+     | Error diagnostic -> store_corrupt reference diagnostic
+     | Ok () -> failwith "restored a corrupt blob");
+    check "restore did not leave the preceding file" (sorted_names into = ["stderr"]);
+    text "" (read (into / "stderr"))
+
+let store_error_before_miss directory index store =
+  let paths = source_files directory "first" streams in
+  let published = result_ok (publish index store key paths) in
+  let missing = List.assoc "stderr" published and broken = List.assoc "stdout" published in
+  Unix.unlink (blob_path directory missing);
+  check "fixture blob still present" (not (Store.contains store missing));
+  damage_blob directory broken;
+  match look index store streams with
+  | Error diagnostic -> store_corrupt broken diagnostic
+  | Ok _ -> failwith "lookup stopped at the missing blob before asking for the corrupt one"
 
 let wrong_entry directory index store =
   let paths = source_files directory "first" streams in
@@ -190,29 +213,14 @@ let wrong_entry directory index store =
     (lookup index store key ~names:["stderr"; "wrong"]);
   text bytes (read path)
 
-let special_entry directory index store =
-  let paths = source_files directory "first" streams in
-  ignore (result_ok (publish index store key paths));
-  let path = entry directory key and saved = directory / "real-entry" in
-  Unix.rename path saved;
-  Unix.mkdir path 0o700;
-  corrupt directory key "not a regular file" (look index store streams);
-  Unix.rmdir path;
-  Unix.symlink saved path;
-  corrupt directory key "not a regular file" (look index store streams);
-  Unix.unlink path;
-  Unix.symlink (directory / "absent") path;
-  corrupt directory key "not a regular file" (look index store streams);
-  Unix.unlink path;
-  Unix.mkfifo path 0o600;
+let without_blocking run =
   let ready, result = Unix.pipe ~cloexec:true () in
   match Unix.fork () with
   | 0 ->
     Unix.close ready;
     let status =
       try
-        Store.with_store (store_path directory) (fun store ->
-          corrupt directory key "not a regular file" (look index store streams));
+        run ();
         send result;
         0
       with failure -> Printf.eprintf "%s\n%!" (Printexc.to_string failure); 1
@@ -222,36 +230,85 @@ let special_entry directory index store =
     Unix.close result;
     Fun.protect ~finally:(fun () -> Unix.close ready; stop pid) (fun () -> receive ready; reap pid)
 
-let invalid_indexes directory index store =
-  let root = index_path directory and wrong = directory / "wrong-index" in
-  Unix.mkdir wrong 0o700;
-  error "pass-index" (wrong ^ ": not an index of passes") (open_ wrong);
-  write (wrong / "format") "build-engine-action-index 1\n";
-  error "pass-index" (wrong ^ ": not an index of passes") (open_ wrong);
-  text "build-engine-action-index 1\n" (read (wrong / "format"));
-  write (wrong / "format") (format ^ "\000");
-  error "pass-index" (wrong ^ ": not an index of passes") (open_ wrong);
+let special_entry directory _ _ shape =
+  let paths = source_files directory "first" streams in
+  let index = result_ok (open_ (index_path directory)) in
+  let path = entry directory key and saved = directory / "real-entry" in
+  Store.with_store (store_path directory) (fun store ->
+    ignore (result_ok (publish index store key paths)));
+  Unix.rename path saved;
+  (match shape with
+   | `Directory -> Unix.mkdir path 0o700
+   | `Symlink -> Unix.symlink saved path
+   | `Dangling -> Unix.symlink (directory / "absent") path
+   | `Pipe -> Unix.mkfifo path 0o600
+   | `Socket ->
+     (* A relative address keeps the Unix socket name below the kernel's limit. *)
+     let socket = Unix.socket ~cloexec:true Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+     let cwd = Sys.getcwd () in
+     Fun.protect ~finally:(fun () -> Unix.chdir cwd; Unix.close socket) (fun () ->
+       Unix.chdir (shard directory key);
+       Unix.bind socket (Unix.ADDR_UNIX (Test_key.hex key))));
+  without_blocking (fun () ->
+    Store.with_store (store_path directory) (fun store ->
+      corrupt directory key "not a regular file" (look index store streams)))
+
+let wrong_index directory where setup =
+  let path = directory / where in
+  setup path;
+  without_blocking (fun () ->
+    error "pass-index" (path ^ ": not an index of passes") (open_ path))
+
+let inaccessible path check_access =
+  Unix.chmod path 0;
+  Fun.protect ~finally:(fun () -> Unix.chmod path 0o700) check_access
+
+let bad_component directory index store component make_bad =
+  let files = source_files directory "first" streams in
+  ignore (result_ok (publish index store key files));
+  let path = component directory in
+  let original = directory / "moved-directory" in
+  Unix.rename path original;
+  make_bad original path;
+  (* O4 notices EEXIST; the lookup diagnoses the first component that is not a directory. *)
+  let index = result_ok (open_ (index_path directory)) in
+  error "pass-index-corrupt" (path ^ ": not a directory") (look index store streams)
+
+let bad_tmp directory _ store =
   let paths = source_files directory "first" streams in
   let temporary = staging directory in
   Unix.rmdir temporary;
   write temporary "not a directory";
-  (match publish index store key paths with
-   | Error ("pass-index", _) -> ()
-   | Error (code, message) -> failwith (code ^ ": " ^ message)
-   | Ok _ -> failwith "published through a non-directory tmp");
+  let index = result_ok (open_ (index_path directory)) in
+  system_error (temporary / (Test_key.hex key ^ ".0")) Unix.ENOTDIR
+    (publish index store key paths);
   expect_miss (result_ok (look index store streams));
-  text "not a directory" (read temporary);
-  Unix.unlink temporary;
-  Unix.mkdir temporary 0o700;
-  Unix.mkdir (shard directory key) 0o700;
-  Unix.rmdir (shard directory key);
-  write (shard directory key) "not a shard";
-  system_error (entry directory key) Unix.ENOTDIR (look index store streams);
-  text "not a shard" (read (shard directory key));
+  text "not a directory" (read temporary)
+
+let recover_components directory index store =
+  let paths = source_files directory "first" streams in
+  ignore (result_ok (publish index store key paths));
   erase (entries directory);
-  write (entries directory) "not an entries directory";
-  system_error (entry directory key) Unix.ENOTDIR (look index store streams);
-  text format (read (root / "format"))
+  erase (staging directory);
+  expect_miss (result_ok (look index store streams));
+  let reopened = result_ok (open_ (index_path directory)) in
+  List.iter (fun path ->
+    check "recreated directory is not empty" (sorted_names path = []);
+    check "recreated directory mode is not 0700" ((Unix.stat path).Unix.st_perm = 0o700))
+    [entries directory; staging directory];
+  ignore (result_ok (publish reopened store key paths));
+  check_files (references streams) (expect_hit (result_ok (look reopened store streams)))
+
+let oversized_entry directory index store =
+  let paths = source_files directory "first" streams in
+  ignore (result_ok (publish index store key paths));
+  let path = entry directory key in
+  let size = 74 + 46 + String.length "stderr" + 46 + String.length "stdout" in
+  check "fixture did not have the canonical length" ((Unix.stat path).Unix.st_size = size);
+  List.iter (fun length ->
+    Unix.truncate path length;
+    corrupt directory key "trailing bytes" (look index store streams))
+    [size + 1; size + 2; 64 * 1024 * 1024]
 
 let duplicate_streams directory index store =
   let paths = source_files directory "first" streams in
@@ -336,39 +393,107 @@ let suite () =
       "entry-and-whole-index-eviction", evict;
       "missing-blob-is-a-miss", missing_blob;
       "corrupt-blob-refuses-restore", corrupt_blob;
+      "later-store-error-precedes-miss", store_error_before_miss;
       "wrong-entry-key-or-names", wrong_entry;
-      "non-regular-entries", special_entry;
-      "invalid-index-directory-states", invalid_indexes;
+      "oversized-entry", oversized_entry;
+      "recreate-missing-entries-and-tmp", recover_components;
+      "tmp-is-a-file", bad_tmp;
+      "missing-shard-and-root-are-misses", (fun directory index store ->
+        expect_miss (result_ok (look index store streams));
+        erase (index_path directory);
+        expect_miss (result_ok (look index store streams)));
+      "lookup-root-is-a-file", (fun directory index store ->
+        let root = index_path directory in
+        erase root;
+        write root "file";
+        system_error root Unix.ENOTDIR (look index store streams));
+      "lookup-root-permission", (fun directory index store ->
+        let root = index_path directory in
+        inaccessible root (fun () -> system_error root Unix.EACCES (look index store streams)));
+      "opening-a-link-to-an-index", (fun directory index store ->
+        let paths = source_files directory "first" streams in
+        ignore (result_ok (publish index store key paths));
+        let alias = directory / "alias" in
+        Unix.symlink (index_path directory) alias;
+        let followed = result_ok (open_ alias) in
+        check_files (references streams) (expect_hit (result_ok (look followed store streams))));
+      "opening-a-format-without-permission", (fun directory _ _ ->
+        let root = index_path directory in
+        let path = root / "format" in
+        inaccessible path (fun () -> system_error path Unix.EACCES (open_ root)));
       "duplicate-stream-names-are-refused", duplicate_streams;
       "lookup-across-concurrent-publications", concurrent;
     ];
+  List.iter (fun (name, shape) ->
+    test name (fun () -> with_fixture name (fun d i s -> special_entry d i s shape)))
+    ["entry-is-a-directory", `Directory; "entry-is-a-symlink", `Symlink;
+     "entry-is-a-dangling-symlink", `Dangling; "entry-is-a-pipe", `Pipe; "entry-is-a-socket", `Socket];
+  List.iter (fun (name, component) ->
+    List.iter (fun (suffix, make_bad) ->
+      let name = name ^ suffix in
+      test name (fun () -> with_fixture name (fun d i s -> bad_component d i s component make_bad)))
+      ["-is-a-file", (fun _ path -> write path "not a directory");
+       "-is-a-link", (fun original path -> Unix.symlink original path);
+       "-is-a-dangling-link", (fun original path -> Unix.symlink (original / "absent") path)])
+    ["entries", entries; "shard", (fun directory -> shard directory key)];
+  List.iter (fun (name, setup) ->
+    test name (fun () -> with_fixture name (fun directory _ _ -> wrong_index directory name setup)))
+    [
+      "opening-an-empty-directory", (fun path -> Unix.mkdir path 0o700);
+      "opening-a-file", (fun path -> write path format);
+      "opening-a-dangling-link", (fun path -> Unix.symlink (path ^ ".absent") path);
+      "opening-the-build-index", (fun path -> Unix.mkdir path 0o700;
+        write (path / "format") "build-engine-action-index 1\n");
+      "opening-a-format-with-trailing-data", (fun path -> Unix.mkdir path 0o700;
+        write (path / "format") (format ^ "\000"));
+      "opening-a-format-directory", (fun path -> Unix.mkdir path 0o700; Unix.mkdir (path / "format") 0o700);
+      "opening-a-format-link", (fun path -> Unix.mkdir path 0o700;
+        write (path / "real") format; Unix.symlink (path / "real") (path / "format"));
+      "opening-a-format-pipe", (fun path -> Unix.mkdir path 0o700; Unix.mkfifo (path / "format") 0o600);
+    ];
   finish ()
 
-(* A separate process opens the same real index and store after each interrupted publication.
-   The markers bound the publication in strace, excluding tool loading and fixture setup. *)
+let previous_pass = ("result", "previous\n") :: List.tl with_statement
+
+let traced operation run =
+  Printf.printf "begin %s\n%!" operation;
+  let result = run () in
+  Printf.printf "end %s\n%!" operation;
+  match result with
+  | Ok value -> value
+  | Error (code, message) -> Printf.eprintf "error %s %s\n%!" code message; exit 1
+
+(* A separate invocation opens the same index and store after each interruption.
+   The markers exclude process startup, fixture setup, and restoration from the trace. *)
 let drive operation directory =
-  if operation = "prepare" then (
-    ignore (prepare directory);
-    ignore (source_files directory "source" with_statement)
-  ) else
+  match operation with
+  | "prepare" ->
+    Store.create (store_path directory) ~layout_version:1l ~algorithm:"b3" ~encoding:"none";
+    ignore (source_files directory "source" with_statement);
+    ignore (source_files directory "previous" previous_pass)
+  | "open" ->
+    ignore (traced "opening" (fun () -> open_ (index_path directory)));
+    print_endline "opened"
+  | "expand" -> Unix.truncate (entry directory key) (64 * 1024 * 1024)
+  | "publish" | "replace-seed" | "lookup" ->
     let index = result_ok (open_ (index_path directory)) in
     Store.with_store (store_path directory) (fun store ->
       match operation with
-      | "publish" ->
-        let expected = references with_statement in
-        let paths = List.map (fun (name, _) -> name, directory / "source" / name) with_statement in
-        Printf.printf "begin publication\n%!";
-        let result = publish index store key paths in
-        Printf.printf "end publication\n%!";
-        check_files expected (result_ok result)
-      | "lookup" ->
-        (match result_ok (look index store with_statement) with
+      | "publish" | "replace-seed" ->
+        let folder, files = if operation = "publish" then "source", with_statement else "previous", previous_pass in
+        let expected = references files in
+        let paths = List.map (fun (name, _) -> name, directory / folder / name) files in
+        check_files expected (traced "publication" (fun () -> publish index store key paths))
+      | _ ->
+        (match traced "lookup" (fun () -> look index store with_statement) with
          | Miss -> print_endline "miss"
          | Hit files ->
-           check_files (references with_statement) files;
-           check_restore directory store files with_statement;
-           print_endline "hit")
-      | _ -> failwith ("unknown drive operation " ^ operation))
+           let expected, status =
+             if files = references previous_pass then previous_pass, "previous" else with_statement, "hit" in
+           check_files (references expected) files;
+           check_restore directory store files expected;
+           print_endline status))
+  | _ -> failwith ("unknown drive operation " ^ operation)
 
 let () =
   match Array.to_list Sys.argv with
@@ -377,4 +502,6 @@ let () =
     (try drive operation directory with failure ->
       Printf.eprintf "FAIL %s: %s\n%!" directory (Printexc.to_string failure);
       exit 1)
-  | _ -> Printf.eprintf "usage: passes_test [drive prepare|publish|lookup DIRECTORY]\n"; exit 2
+  | _ ->
+    Printf.eprintf "usage: passes_test [drive prepare|open|publish|replace-seed|lookup|expand DIRECTORY]\n";
+    exit 2

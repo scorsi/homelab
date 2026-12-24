@@ -2,7 +2,7 @@
   {:project "test-engine" :product "test"}
   (:require [build.c :refer [strict-flags]]
             [build.core :refer [deftarget glob]]
-            [build.ocaml :refer [ocaml-library ocaml-test library-fields test-fields]]
+            [build.ocaml :refer [ocaml-binary ocaml-library ocaml-test library-fields test-fields]]
             [build.rust :refer [archive-link-flags]]))
 
 ; The libraries of the OCaml distribution that the library uses, and so every program that
@@ -70,12 +70,25 @@
       {:srcs ["tests/test_support.ml" "tests/vectors/vector_support.ml" "tests/key_test.ml"]
        :run-srcs ["tests/vectors/key.tsv" "tests/vectors/key-refused.tsv"]})))
 
+(def passes-sources ["tests/test_support.ml" "tests/vectors/vector_support.ml" "tests/passes_test.ml"])
+
 (deftarget passes
   (ocaml-test
     (merge engine-test-fields
-      {:srcs ["tests/test_support.ml" "tests/vectors/vector_support.ml" "tests/passes_test.ml"]
+      {:srcs passes-sources
        :executable :restorable
        :run-srcs ["tests/vectors/pass-entry.tsv" "tests/vectors/pass-entry-refused.tsv"]})))
 
 (deftarget artifact-report
   (reliability-test "tests/artifact_report_test.ml" :internal))
+
+; Restore the trace driver even when the pass unit suite reports a failure.
+(deftarget passes-probe
+  (ocaml-binary
+    {:output "passes-probe"
+     :distribution :none
+     :srcs passes-sources
+     :flags (get engine-test-fields :flags)
+     :links (get engine-test-fields :links)
+     :stdlib-libraries toolchain-libraries
+     :c-link-flags archive-link-flags}))
