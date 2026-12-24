@@ -342,12 +342,14 @@ let oversized_entry_of_other_names directory index store =
   check "fixture did not have the canonical length" ((Unix.stat (entry directory key)).Unix.st_size = size);
   corrupt directory key "truncated" (look index store streams)
 
+let oversized_blob () =
+  Option.get (Cas_ref.of_text ("blob,4611686018427387904,b3:" ^ String.make 64 'a'))
+
 let oversized_reference directory index store =
   let source = directory / "empty" in
   write source "";
   let stderr = Store.put_file store source in
-  let stdout = Option.get (Cas_ref.of_text
-    ("blob,4611686018427387904,b3:" ^ String.make 64 'a')) in
+  let stdout = oversized_blob () in
   check "oversized fixture blob unexpectedly exists" (absent (blob_path directory stdout));
   (* Use a complete entry and checksum, independently of the pass-entry encoder. *)
   let body = "HTST\002\001" ^ String.make 32 '\x11' ^ "\002\000\000\000" ^
@@ -360,13 +362,10 @@ let oversized_reference directory index store =
   (match look index store streams with
    | Error (code, message) ->
      text "pass-index-corrupt" code;
-     check ("diagnostic did not name the entry: " ^ message)
-       (String.starts_with ~prefix:(path ^ ": ") message)
+     text (path ^ ": not a pass entry") message
    | Ok Miss -> failwith "oversized reference produced a miss instead of pass-index-corrupt"
    | Ok (Hit _) -> failwith "oversized reference produced a hit");
-  match decode bytes with
-  | Error _ -> ()
-  | Ok _ -> failwith "pass-entry decoder accepted an oversized reference"
+  refuses "not a pass entry" (decode bytes)
 
 let duplicate_streams directory index store =
   let paths = source_files directory "first" streams in
@@ -444,6 +443,8 @@ let suite () =
     let files = references streams in
     invalid_argument (fun () -> encode key (List.rev files));
     invalid_argument (fun () -> encode key (List.hd files :: files)));
+  test "encode refuses an oversized reference" (fun () ->
+    invalid_argument (fun () -> encode key ["stdout", oversized_blob ()]));
   List.iter (fun (name, run) -> test name (fun () -> with_fixture name run))
     [
       "publish-and-reopen", provision_and_hit;
