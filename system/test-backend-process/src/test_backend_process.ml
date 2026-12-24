@@ -476,8 +476,9 @@ let rec wait_readable ?until descriptors =
   match attempt (fun () ->
       try Some (Unix.select descriptors [] [] left)
       with Unix.Unix_error (Unix.EINTR, _, _) -> None) with
+  (* The time may have come while the system gave descriptors that were ready before. *)
+  | Some _ when Option.fold until ~none:false ~some:is_late -> []
   | Some ((_ :: _ as ready), _, _) -> ready
-  | Some ([], _, _) when Option.fold until ~none:false ~some:is_late -> []
   | Some ([], _, _) | None -> wait_readable ?until descriptors
 
 type given = Bytes of string | Nothing_yet | End
