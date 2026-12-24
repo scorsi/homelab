@@ -1,11 +1,11 @@
 ---
 id: M0007
 title: Scenario tests in the common language
-status: proposed
+status: opened
 products: [BUILD, TEST]
 adrs: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0006, HOMELAB-ADR-0007, HOMELAB-ADR-0008, HOMELAB-ADR-0005, HOMELAB-ADR-0010, SEXP-LANG-ADR-0001, SEXP-LANG-ADR-0002, BUILD-ADR-0002, BUILD-ADR-0003, BUILD-ADR-0001]
 created: 2026-12-19
-opened:
+opened: 2026-12-24
 closed:
 reference-revision:
 ---
