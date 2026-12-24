@@ -673,7 +673,8 @@ let wait_for_end session (holder, liveness_read, liveness) =
   end;
   status
 
-(* A stream is given only when its name still leads to the file that the program wrote. *)
+(* A stream is given only when its name still leads to the file that the program wrote, and
+   readable, whatever the program did to its mode. *)
 let find_stream session name =
   let path = session.run_path / name in
   let file = List.assoc name session.files in
@@ -684,9 +685,13 @@ let find_stream session name =
           try Some (Test_linux.identity_at session.directory name)
           with Unix.Unix_error (Unix.ENOENT, _, _) -> None) in
     if found <> Some created then
-      raise (Broken (path ^ " is no longer the file that was created"));
-    path in
-  noting session same
+      raise (Broken (path ^ " is no longer the file that was created")) in
+  Option.map
+    (fun () ->
+      ignore (noting session (fun () ->
+          attempt ~path Command "fchmod" (fun () -> Unix.fchmod file 0o600)));
+      path)
+    (noting session same)
 
 let ending_of session status recorded =
   match status, recorded, session.failure with
@@ -702,10 +707,10 @@ type left = Nothing | Other | Regular of Unix.file_descr
 
 (* The errors of a link and of a mount in the way, and that of a socket, are those of an entry
    that is not a regular file. *)
-let open_left session path name ~read =
+let open_left session path name =
   match
     attempt ~path Command "openat2" (fun () ->
-        try Ok (Test_linux.open_beneath session.directory name ~read) with
+        try Ok (Test_linux.open_beneath session.directory name ~read:true) with
         | Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) -> Error Nothing
         | Unix.Unix_error ((Unix.ELOOP | Unix.EXDEV | Unix.ENXIO), _, _) -> Error Other)
   with
@@ -719,7 +724,7 @@ let open_left session path name ~read =
 let read_statement session : statement =
   let name = "out/statement" in
   let path = session.run_path / name in
-  match open_left session path name ~read:true with
+  match open_left session path name with
   | exception Broken text -> Unreadable text
   | Nothing -> Missing
   | Other -> Unreadable (diagnostic Command ~path "openat2" "not a regular file")
@@ -743,7 +748,7 @@ let read_statement session : statement =
 let look_at_result session name : result_file =
   let entry = "out" / name in
   let path = session.run_path / entry in
-  match open_left session path entry ~read:false with
+  match open_left session path entry with
   | Regular file -> close_quietly file; Present path
   | Other -> Not_regular
   | Nothing -> Absent
