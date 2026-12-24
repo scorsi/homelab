@@ -30,6 +30,11 @@ tests"). It holds a test file, scenario namespaces and fixtures, and no compiled
   by its path, and is not empty.
 - The scenarios name the runner `test-cli:runner`, the backend `process`, and their limits and
   deadlines explicitly; values that several share are definitions of the test file.
+- **The test file and a scenario namespace are two evaluations and share no definition.** What
+  the scenarios state is defined once in `test.sexp`: the runner, the backend, the two
+  deadlines, the limits and the memory of the runner. What the procedures use is defined once
+  in `tests/modules/scenario-support.sexp`, the namespace `build.scenario-support`, which has
+  no `deftest`: the timeout of an operation.
 - A command needs absolute paths where `hlab-build` asks for them. A procedure knows no path of
   the host: it runs `/bin/sh` with a command that uses `$PWD`, which the shell sets to the
   working directory of the command, the root of its environment.
@@ -65,6 +70,10 @@ workspace, each writing its bundle in the environment; it reads both bundles bac
 - **The oracle is the engine as built**: the bundle that the build gives for the same workspace
   from the same sources. No digest is computed: the bytes are compared, in hexadecimal. A
   bundle of this fixture is far below the bound of a file that is read back.
+- **`build-cli:hlab-build` is exported to its product for it**, `^{:export :product}`: planning
+  asks for the labels of a scenario as dependencies of this project, and a target that is not
+  exported is refused there. The package of the same name needs no export, being of the
+  project of its target.
 - The two engines are `installed/hlab-build` and `built/hlab-build`: the package places every
   output of its target at the root of what it installs. The platform of the root is that of the
   pinned toolchains, `x86_64-unknown-linux-gnu`.
@@ -103,6 +112,14 @@ The fixture workspace, with the target that each of its parts comes from:
 Criterion 3. A test with the parameter `log` and two steps, `zeta` then `alpha`, each of which
 logs a line. Its report has `step-begin "zeta"`, `step-end "zeta" returned`,
 `step-begin "alpha"`, `step-end "alpha" returned`, in that order. It needs no environment.
+
+- **The scenario asserts nothing of the order, and cannot**: a procedure has no capability
+  that reads its report, and with its steps swapped it passes all the same. The criterion is
+  about what is reported: its check is made by whoever reads the report of the run, the
+  [acceptance suite of the test command](../test-cli/docs/cli.md#checks), in the output
+  directory of a request for this scenario.
+- That reading asserts the four events and their order, `zeta` before `alpha`: the order in
+  which the steps ran, which is not that of their names.
 
 ### `fresh-environments`
 
