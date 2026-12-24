@@ -180,6 +180,16 @@
     (is (vector? (first (get multiple-meta :arglists))))
     (is (= "Needs a host and a log." (get multiple-meta :doc)))))
 
+(deftest deftest-parameter-metadata-test []
+  (let [definition (deftest-metadata (deftest example ^:vec [^:x host]))
+        arglists (get definition :arglists)
+        parameters (first arglists)]
+    (is (= '([host]) arglists))
+    (is (list? arglists))
+    (is (vector? parameters))
+    (is (= {:vec true} (meta parameters)))
+    (is (= {:x true} (meta (first parameters))))))
+
 (defn check-deftest-refusal [form message data]
   (let [failure (is (thrown? :syntax (macroexpand-1 form)))]
     (is (= :syntax (ex-category failure)) (pr-str form))
@@ -238,6 +248,19 @@
     '(sexp-lang.test/deftest example [_ _])
     "deftest: duplicate parameter _"
     '{:form _}))
+
+(deftest deftest-trailing-ampersand-test []
+  (check-deftest-refusal
+    '(sexp-lang.test/deftest example [a &])
+    "deftest: & cannot be a parameter"
+    '{:form &}))
+
+(deftest deftest-nonadjacent-duplicate-test []
+  (let [failure (check-deftest-refusal
+                  '(sexp-lang.test/deftest example [a b ^:second a &])
+                  "deftest: duplicate parameter a"
+                  '{:form a})]
+    (is (= {:second true} (meta (get (ex-data failure) :form))))))
 
 (deftest deftest-refusal-order-test []
   (check-deftest-refusal
