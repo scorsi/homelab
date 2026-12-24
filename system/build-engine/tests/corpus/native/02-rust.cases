@@ -4,13 +4,11 @@
 
 case rust-library.arity-zero
 in (def result (n/rust-library))
-error :arity wrong number of arguments (0) passed to rust-library
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to rust-library
 
 case rust-library.arity-two
 in (def result (n/rust-library 42 nil))
-error :arity wrong number of arguments (2) passed to rust-library
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to rust-library
 
 case rust-library.not-map
 in (def result (n/rust-library []))
@@ -396,13 +394,11 @@ value true
 
 case rust-staticlib.arity-zero
 in (def result (n/rust-staticlib))
-error :arity wrong number of arguments (0) passed to rust-staticlib
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to rust-staticlib
 
 case rust-staticlib.arity-two
 in (def result (n/rust-staticlib 42 nil))
-error :arity wrong number of arguments (2) passed to rust-staticlib
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to rust-staticlib
 
 case rust-staticlib.not-map
 in (def result (n/rust-staticlib []))
@@ -788,13 +784,11 @@ value true
 
 case rust-binary.arity-zero
 in (def result (n/rust-binary))
-error :arity wrong number of arguments (0) passed to rust-binary
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to rust-binary
 
 case rust-binary.arity-two
 in (def result (n/rust-binary 42 nil))
-error :arity wrong number of arguments (2) passed to rust-binary
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to rust-binary
 
 case rust-binary.not-map
 in (def result (n/rust-binary []))
@@ -1207,13 +1201,11 @@ value true
 
 case rust-test.arity-zero
 in (def result (n/rust-test))
-error :arity wrong number of arguments (0) passed to rust-test
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to rust-test
 
 case rust-test.arity-two
 in (def result (n/rust-test 42 nil))
-error :arity wrong number of arguments (2) passed to rust-test
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to rust-test
 
 case rust-test.not-map
 in (def result (n/rust-test []))

@@ -2,13 +2,11 @@
 
 case glob.arity-zero
 in (def result (n/glob))
-error :arity wrong number of arguments (0) passed to glob
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to glob
 
 case glob.arity-two
 in (def result (n/glob nil false))
-error :arity wrong number of arguments (2) passed to glob
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to glob
 
 case glob.not-string
 in (def result (n/glob :src))

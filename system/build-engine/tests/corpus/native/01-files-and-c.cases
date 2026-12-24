@@ -4,13 +4,11 @@
 
 case files.arity-zero
 in (def result (n/files))
-error :arity wrong number of arguments (0) passed to files
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to files
 
 case files.arity-two
 in (def result (n/files 42 nil))
-error :arity wrong number of arguments (2) passed to files
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to files
 
 case files.not-map
 in (def result (n/files []))
@@ -137,13 +135,11 @@ value true
 
 case c-test.arity-zero
 in (def result (n/c-test))
-error :arity wrong number of arguments (0) passed to c-test
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to c-test
 
 case c-test.arity-two
 in (def result (n/c-test 42 nil))
-error :arity wrong number of arguments (2) passed to c-test
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to c-test
 
 case c-test.not-map
 in (def result (n/c-test []))

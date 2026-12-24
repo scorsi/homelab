@@ -4,13 +4,11 @@
 
 case ocaml-library.arity-zero
 in (def result (n/ocaml-library))
-error :arity wrong number of arguments (0) passed to ocaml-library
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to ocaml-library
 
 case ocaml-library.arity-two
 in (def result (n/ocaml-library 42 nil))
-error :arity wrong number of arguments (2) passed to ocaml-library
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to ocaml-library
 
 case ocaml-library.not-map
 in (def result (n/ocaml-library []))
@@ -366,13 +364,11 @@ at 2:13
 
 case ocaml-binary.arity-zero
 in (def result (n/ocaml-binary))
-error :arity wrong number of arguments (0) passed to ocaml-binary
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to ocaml-binary
 
 case ocaml-binary.arity-two
 in (def result (n/ocaml-binary 42 nil))
-error :arity wrong number of arguments (2) passed to ocaml-binary
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to ocaml-binary
 
 case ocaml-binary.not-map
 in (def result (n/ocaml-binary []))
@@ -707,13 +703,11 @@ at 2:13
 
 case ocaml-test.arity-zero
 in (def result (n/ocaml-test))
-error :arity wrong number of arguments (0) passed to ocaml-test
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to ocaml-test
 
 case ocaml-test.arity-two
 in (def result (n/ocaml-test 42 nil))
-error :arity wrong number of arguments (2) passed to ocaml-test
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to ocaml-test
 
 case ocaml-test.not-map
 in (def result (n/ocaml-test []))

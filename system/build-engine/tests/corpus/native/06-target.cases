@@ -2,13 +2,11 @@
 
 case target.arity-one
 in (def result (n/target nil))
-error :arity wrong number of arguments (1) passed to target
-at 2:13
+refused 2:13 wrong number of arguments (1) passed to target
 
 case target.arity-three
 in (def result (n/target nil nil nil))
-error :arity wrong number of arguments (3) passed to target
-at 2:13
+refused 2:13 wrong number of arguments (3) passed to target
 
 case target.name-kind-first
 in (def result (n/target :x []))
