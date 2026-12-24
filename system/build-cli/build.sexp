@@ -5,7 +5,7 @@
             [build.ocaml :refer [ocaml-binary compile-flags src-modules]]
             [build.rust :refer [archive-link-flags]]))
 
-(deftarget hlab-build
+(deftarget ^{:export :product} hlab-build
   (ocaml-binary
     {:output "hlab-build"
      :distribution :relocatable
