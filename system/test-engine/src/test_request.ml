@@ -300,11 +300,20 @@ let make ~runner configuration (request : Plan.request) places labels work ~give
       (* Every run is made, also after one that did not pass. *)
       List.fold_left (fun good planned -> is_good (answer session planned) && good) true runs)
 
+(* Whether something is at [WORK/run]. A look that fails does not say that nothing is. *)
+let has_run_directory work =
+  match uninterrupted (fun () -> Unix.lstat (Test_work.path work / "run")) with
+  | _ -> true
+  | exception Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) -> false
+  | exception Unix.Unix_error _ -> true
+
 (* Removes the run directory, when there is one, and releases the work directory. One whose run
-   directory stays cannot be released: its lock lasts until the command ends. *)
+   directory stays is not released: its lock lasts until the command ends. That is also so of a run
+   directory that [Test_work.prepare] made in part and could not remove, which [Test_work.remove]
+   does not know. *)
 let give_back work =
   match Test_work.remove work with
-  | Ok () -> Test_work.release work; []
+  | Ok () -> if not (has_run_directory work) then Test_work.release work; []
   | Error text -> [diagnostic "work" text]
 
 let status_of refusal =
