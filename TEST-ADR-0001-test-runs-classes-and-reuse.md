@@ -49,7 +49,8 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
     `:product` exports. A test file in another project holds tests of that project alone.
   - `<product>-testkit`, a project of the product, holds compiled tooling built for tests, such
     as a tool that drives what is tested: one language, one main artifact, as soon as such a
-    tool exists. It exports to its product alone, whose tests require it by label.
+    tool exists. It exports with a stated visibility, and a test requires it by label, like what
+    it tests: the tests of another product may require a public one.
 - **Test run**: one test program, run once.
   - In: the program, an executable artifact by reference; its argument vector; its runtime
     inputs, each an artifact by reference or bytes that the test command read; its exact
@@ -120,7 +121,7 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
 - The supervisor in the command's process: nothing would outlive it to classify and clean up.
 - A test tool in the project of the library it drives: a library project would export a binary.
 - System tests in a project that they exercise: a test of a whole product has no such project.
-- A testkit required by another product: its tests would rest on test tooling it does not own.
+- A testkit for its own product alone: what drives a library also serves the tests of its users.
 
 ## Consequences
 
@@ -133,8 +134,6 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
 
 - Whether the test product also runs the tests native to a language, whose executables are test
   programs that state no class, and one command line over the three products: not decided.
-- A test tool that other products use today cannot become a testkit until they stop using it; what
-  they use instead is not decided.
 - Whether the test command is installed and under which name; an index of passes shared between
   hosts; one index of projects for the hosts that do not link the engine: each with its need.
 
