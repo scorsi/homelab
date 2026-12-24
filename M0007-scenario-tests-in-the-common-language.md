@@ -175,6 +175,52 @@ Partial evidence: it records where the work starts; no criterion is complete.
   process creates user, mount and process namespaces and mounts a `tmpfs` inside
   (`unshare -Urmpf --mount-proc`). Nothing of the repository ran in them.
 
+### Language changes and the store's testkit — `main` `15fed83`
+
+Partial evidence, for criterion 1 (the arity clause) and criterion 12 only. `01fb19a..15fed83` is
+36 commits, each attributed: 11 by the model that wrote the specifications of the language changes
+and their implementation, 14 by the model that wrote the tests from the specifications, 6 by the
+model that moved the store's tool, 5 by the model that wrote the first specifications of the test
+product, which that range holds as documents and interfaces only.
+
+- Specified and implemented (`15fed83`): `deftest` of `sexp-lang.test` always takes a parameter
+  vector and records it as `:arglists` (`foundation/sexp-lang/docs/library.md`, "Definition of a
+  test", "Parameters of a test"); the library's test host reports a test with parameters as a
+  failure without calling it. Analysis refuses a direct call whose count of arguments no arity
+  accepts (`foundation/sexp-lang/docs/language.md`, "Direct calls"), in
+  `foundation/sexp-lang/src/sexp_eval.ml`. The store's test tool is the target
+  `content-addressed-store-testkit:tool`.
+- Tests that exist (`15fed83`): `foundation/sexp-lang/tests/modules/test-test.sexp` and
+  `tests/lang-host-parameters.sh` for `deftest` and the host; the corpora
+  `tests/corpus/eval/12-direct-calls.cases` and `corpus/modules/10-direct-calls.cases` and checks
+  of `tests/host_test.ml` for the arity check. 181 existing `deftest` forms write their vector;
+  178 existing cases that called something directly with a wrong count go through a value (40)
+  or expect the refusal (138), in the language's tests and in the native corpora of the build
+  engine and of the package manager.
+- Ran by the orchestrator on `shosai` (x86-64 Linux, NixOS), from the clean tree of `15fed83`:
+  `bootstrap/tests/handoff-replay.sh WORK` exited 0 with 23 `PASS` lines, their durations summing
+  to 1,189 s; `build --product` exited 0 for `sexp-lang`, `build`, `package` and
+  `content-addressed-store` with the engine of the starting state;
+  `foundation/sexp-lang/tests/lang-host-parameters.sh` exited 0 with 10 `PASS` lines. At
+  `6945688`, an ancestor that holds `deftest` and the testkit, the replay exited 0 with 23 `PASS`
+  lines in 1,654 s.
+- Review: one cross-review at `ce51d34` by a model that wrote neither code nor tests. It found
+  no weakened case among the 178 conversions. It reproduced one defect of the arity check (the
+  arities of a native were compared outside the evaluation's budget, so an expired time limit
+  was not noticed), fixed in `cc66b17` with a check that fails before it, and one older defect
+  of the library's test host (a limit met while it looks for the tests of a namespace ended the
+  host), fixed in `15fed83`. Of its 52 deliberate faults, 15 were not caught; each now fails a
+  case, as the reviewer showed in copies and the test authors report. The fixes were not
+  reviewed again.
+- Not held to the rule of a failing case: the host's defect cannot be provoked from outside the
+  host, whose limits and clock are fixed in the program. Its fix rests on the reviewer's
+  reproduction with an injected clock, run again by the implementer before and after.
+- Decided in the documents instead of the code, after the review: the values of a `def`'s
+  metadata map are analysed in the canonical order of their keys, and the test host prints no
+  location for an error that has none.
+- Known and not corrected: `Sexp_eval.create` validates the arities that a host declares
+  without spending a budget.
+
 ## Divergences
 
 The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST-ADR-0002` on
