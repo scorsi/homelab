@@ -1,0 +1,274 @@
+#!/bin/sh
+# Usage: run.sh ENGINE CONFIG WORK
+set -eu
+export LC_ALL=C
+umask 077
+
+[ "$#" -eq 3 ] || { sed -n '2p' "$0" >&2; exit 2; }
+for arg in "$@"; do
+    case "$arg" in /*) ;; *) printf 'FAIL absolute path required: %s\n' "$arg" >&2; exit 2;; esac
+done
+die() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
+for tool in strace perl unshare timeout mount umount; do
+    command -v "$tool" >/dev/null || die "$tool is required"
+done
+[ "$(uname -m)" = x86_64 ] || die 'the syscall fixture requires x86-64 Linux'
+unshare -Urpfi true || die 'unprivileged user, PID and IPC namespaces are required'
+unshare -Urm --propagation private true || die 'unprivileged private mount namespaces are required'
+strace -qq -e trace=unshare unshare -Urpfi true ||
+    die 'strace must be able to trace a child that creates user, PID and IPC namespaces'
+engine=$(realpath -e -- "$1") || die "cannot resolve engine: $1"
+config=$(realpath -e -- "$2") || die "cannot resolve configuration: $2"
+[ -x "$engine" ] || die "engine is not executable: $engine"
+[ -f "$config" ] || die "configuration is not a regular file: $config"
+here=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
+repo=$(CDPATH= cd -- "$here/../../../.." && pwd -P)
+work=$(realpath -m -- "$3")
+case "$work/" in "$repo/"*) die 'WORK must be outside the checkout';; esac
+mkdir -p "$work"
+t=$(mktemp -d "$work/test-supervision.XXXXXXXX")
+trap 'status=$?; if [ "$status" -ne 0 ]; then printf "Evidence: %s\n" "$t" >&2; fi' 0
+trap 'exit 1' HUP INT TERM
+
+mkdir "$t/ws" "$t/traces" "$t/X"
+git -C "$repo" archive HEAD > "$t/head.tar"
+tar -xf "$t/head.tar" -C "$t/ws"
+env -i "$engine" store-create --store "$t/S" --layout-version 1 --algorithm b3 --encoding none \
+    > "$t/store.out" 2> "$t/store.err" || die 'store creation'
+env -i "$engine" build --config "$config" --workspace "$t/ws" --store "$t/S" --index "$t/I" \
+    --scratch "$t/X" --trace "$t/traces/t" --out "$t/O" test-engine:supervision \
+    > "$t/build.out" 2> "$t/build.err" || die 'build test-engine:supervision'
+driver=$t/O/test-engine/supervision/test
+[ -x "$driver" ] || die "no restorable driver: $driver"
+reference=$t/ws/system/test-engine/docs/runs.md
+
+passes=0 failures=0
+test_case() {
+    name=$1; shift
+    if ( "$@" ); then
+        printf 'PASS %s\n' "$name"
+        passes=$((passes + 1))
+    else
+        printf 'FAIL %s\n' "$name" >&2
+        failures=$((failures + 1))
+    fi
+}
+
+field() { awk -F '\t' -v key="$1" '$1 == key { print substr($0, length(key) + 2) }' "$2"; }
+equals() { [ "$1" = "$2" ] || die "expected [$1], got [$2]"; }
+missing() { { [ ! -e "$1" ] && [ ! -L "$1" ]; } || die "unexpected entry: $1"; }
+new_case() {
+    evidence=$t/$1
+    case_work=$evidence/work
+    mkdir -p "$case_work" || die "cannot create fixture: $case_work"
+}
+listing() { perl "$here/list-run.pl" processes "$1"; }
+no_mounts() {
+    perl "$here/list-run.pl" mounts "$case_work" > "$evidence/mounts" || die 'listing host mounts'
+    [ ! -s "$evidence/mounts" ] || die "host mount under $case_work"
+}
+no_processes() {
+    if [ -s "$1" ]; then
+        listing "$1" > "$evidence/remaining" || die 'listing remaining processes and namespaces'
+        [ ! -s "$evidence/remaining" ] || die "processes or namespaces remain according to $1"
+    fi
+    no_mounts
+}
+reacquire() {
+    timeout 15 "$driver" drive acquire "$case_work" > "$evidence/acquire.out" \
+        2> "$evidence/acquire.err" || die 'next acquire failed'
+    equals "$case_work" "$(field acquired "$evidence/acquire.out")"
+    missing "$case_work/run"
+}
+
+# Bound setup on a loaded host, but use an observed fixture event for readiness.
+wait_until() {
+    attempt=0
+    until "$@"; do
+        attempt=$((attempt + 1))
+        [ "$attempt" -le 400 ] || die "did not reach fixture event: $*"
+        sleep .025
+    done
+}
+live_ready() {
+    [ -s "$case_work/run/work/program" ] && [ -s "$case_work/run/work/child" ] &&
+        kill -0 "$owner" 2>/dev/null
+}
+blocked_on_flock() {
+    # x86-64 Linux reports the in-flight syscall and its arguments here.
+    grep -q '^73 ' "/proc/$1/syscall" 2>/dev/null
+}
+blocked_in_waitpid() { grep -q '^61 ' "/proc/$1/syscall" 2>/dev/null; }
+stopped_running() {
+    process_stat=$(sed 's/^.*) //' "/proc/$1/stat" 2>/dev/null) || return 0
+    case "${process_stat%% *}" in Z|X) return 0;; *) return 1;; esac
+}
+started_live() {
+    owner= contender=
+    trap '
+        for pid in "$contender" "$owner"; do
+            [ -z "$pid" ] || { kill -KILL "$pid" 2>/dev/null || :; wait "$pid" 2>/dev/null || :; }
+        done
+    ' 0
+    "$driver" drive run "$case_work" "$1" > "$evidence/owner.out" 2> "$evidence/owner.err" </dev/null &
+    owner=$!
+    wait_until live_ready
+    cp "$case_work/run/supervision" "$evidence/record" || die 'copy live supervision record'
+    listing "$evidence/record" > "$evidence/live" || die 'read and list a live supervision record'
+    holder=$(awk '$1 == "process" && $3 == "holder" {print $2}' "$evidence/live")
+    supervisor=$(awk '$1 == "process" && $3 == "supervisor" {print $2}' "$evidence/live")
+    program=$(awk '$1 == "process" && $3 == "program" {print $2}' "$evidence/live")
+    child=$(awk '$1 == "process" && $3 == "descendant" {print $2}' "$evidence/live")
+    read -r program_pid program_start < "$case_work/run/work/program" || die 'program identity missing'
+    read -r child_pid child_start < "$case_work/run/work/child" || die 'child identity missing'
+    equals "$program_pid" "$program"
+    equals "$child_pid" "$child"
+    [ -n "$holder" ] && [ -n "$supervisor" ] && [ -n "$program" ] && [ -n "$child" ] ||
+        die 'live listing missed a process'
+    grep -qxF "process $child descendant $program $child $child_start" "$evidence/live" ||
+        die 'detached child not matched by parent, session and start time'
+    grep -Eq "^process $program program $supervisor [0-9]+ $program_start\$" "$evidence/live" ||
+        die 'program not matched by parent and start time'
+    grep -Eq "^process $supervisor supervisor $holder [0-9]+ [0-9]+\$" "$evidence/live" ||
+        die 'supervisor not matched to holder'
+    grep -Eq "^process $holder holder $owner [0-9]+ [0-9]+\$" "$evidence/live" ||
+        die 'holder not matched to command'
+    for kind in pid user ipc; do
+        for member in "$supervisor" "$program" "$child"; do
+            grep -qxF "namespace $kind $member" "$evidence/live" || die "missing $kind namespace for $member"
+        done
+    done
+    grep -qxF "namespace user $holder" "$evidence/live" || die 'holder is outside the recorded user namespace'
+    ! grep -qxF "namespace pid $holder" "$evidence/live" || die 'holder is inside the recorded PID namespace'
+    no_mounts
+}
+join_owner() {
+    wait_until stopped_running "$owner"
+    status=0
+    wait "$owner" || status=$?
+    owner=
+    equals "$1" "$status"
+}
+kill_live() {
+    new_case "live-$1"
+    started_live live
+    wait_until blocked_in_waitpid "$owner"
+    case "$1" in
+        program) target=$program; class=failure; reason='the program was killed by signal 9';;
+        supervisor) target=$supervisor; class=infrastructure-error; reason='no outcome: the holder exited with status 1';;
+        holder) target=$holder; class=infrastructure-error; reason='no outcome: the holder was killed by signal 9';;
+        *) die "unknown live target $1";;
+    esac
+    kill -KILL "$target" || die "signal live $1"
+    join_owner 0
+    equals "$class" "$(field class "$evidence/owner.out")"
+    equals "$reason" "$(field reason "$evidence/owner.out")"
+    no_processes "$evidence/record"
+    reacquire
+}
+concurrent() {
+    new_case "concurrent-$1"
+    started_live clean-live
+    "$driver" drive acquire "$case_work" > "$evidence/contender.out" 2> "$evidence/contender.err" &
+    contender=$!
+    wait_until blocked_on_flock "$contender"
+    [ ! -s "$evidence/contender.out" ] || die 'contender returned while first command held the lock'
+    original=$case_work
+    case "$1" in
+        release)
+            touch "$case_work/run/work/finish" || die 'release the program fixture'
+            join_owner 0
+            equals pass "$(field class "$evidence/owner.out")"
+            ;;
+        kill) kill -KILL "$owner" || die 'kill the command during the run'; join_owner 137;;
+        replace)
+            mv "$case_work" "$case_work.original" || die 'rename locked work directory'
+            mkdir "$case_work" || die 'create replacement work directory'
+            touch "$case_work.original/run/work/finish" || die 'release fixture in renamed directory'
+            # The old command can fail to use its original absolute paths.
+            wait_until stopped_running "$owner"
+            status=0; wait "$owner" || status=$?
+            owner=
+            printf '%s\n' "$status" > "$evidence/owner.status"
+            original=$case_work.original
+            ;;
+        *) die "unknown concurrent case $1";;
+    esac
+    wait_until stopped_running "$contender"
+    status=0; wait "$contender" || status=$?
+    contender=
+    if [ "$1" = replace ]; then
+        equals 1 "$status"
+        equals "$case_work changed while its lock was waited for" "$(field remove-error "$evidence/contender.out")"
+        missing "$case_work/run"
+        no_processes "$evidence/record"
+        case_work=$original
+        reacquire
+    else
+        equals 0 "$status"
+        equals "$case_work" "$(field acquired "$evidence/contender.out")"
+        missing "$case_work/run"
+    fi
+    no_processes "$evidence/record"
+}
+
+mounted_run() {
+    new_case mounted
+    mkdir "$evidence/source" || die 'create mount source'
+    printf 'outside\n' > "$evidence/source/sentinel"
+    chmod 755 "$evidence/source"
+    timeout 20 unshare -Urm --propagation private sh -eu -c '
+        driver=$1 work=$2 evidence=$3 list=$4
+        destination=$work/run/work/mounted
+        mkfifo "$evidence/gate"
+        exec 3<>"$evidence/gate"
+        "$driver" drive remove "$work" gate <&3 > "$evidence/out" 2> "$evidence/err" &
+        child=$!
+        trap '"'"'[ -z "$child" ] || kill -KILL "$child" 2>/dev/null || :; umount "$destination" 2>/dev/null || :'"'"' 0
+        until [ -d "$destination" ]; do kill -0 "$child"; sleep .01; done
+        mount --bind "$evidence/source" "$destination"
+        perl "$list" mounts "$work" > "$evidence/private-mounts"
+        grep -qxF "mount $destination" "$evidence/private-mounts"
+        printf "remove\n" >&3
+        status=0; wait "$child" || status=$?
+        child=
+        [ "$status" -eq 1 ]
+        [ "$(cat "$destination/sentinel")" = outside ]
+        [ "$(stat -c %a "$evidence/source")" = 755 ]
+        umount "$destination"
+        trap - 0
+    ' sh "$driver" "$case_work" "$evidence" "$here/list-run.pl" || die 'private mount case failed'
+    equals "command: openat2 $case_work/run/work/mounted: Invalid cross-device link" \
+        "$(field remove-error "$evidence/out")"
+    equals outside "$(cat "$evidence/source/sentinel")"
+    no_mounts
+    reacquire
+}
+
+descriptor_bound() {
+    new_case descriptors
+    # More than 320 levels, with only 64 descriptors available to the remover.
+    # The build action cannot set RLIMIT_NOFILE through the OCaml interfaces.
+    (ulimit -n 64 && exec "$driver" drive remove "$case_work" deep) \
+        > "$evidence/out" 2> "$evidence/err" || die 'remove deep tree with a low descriptor limit'
+    equals "$case_work/run" "$(field removed "$evidence/out")"
+    missing "$case_work/run"
+    no_mounts
+}
+
+test_case 'real record lists a live run; kill the program during C7' kill_live program
+test_case 'kill the supervisor during C7' kill_live supervisor
+test_case 'kill the holder during C7' kill_live holder
+test_case 'second acquire waits during a run and goes on after release' concurrent release
+test_case 'second acquire waits during a run and removes it immediately after command death' concurrent kill
+test_case 'a work path replaced while acquire waits is refused' concurrent replace
+test_case 'remove refuses a private bind mount and leaves its target intact' mounted_run
+test_case 'deep removal works with only 64 available descriptors' descriptor_bound
+
+# These functions use this suite's driver, isolated evidence directories and
+# the same PASS/FAIL accounting.
+. "$here/matrix.sh"
+matrix
+printf '%s passed, %s failed\n' "$passes" "$failures"
+[ "$failures" -eq 0 ] || exit 1
+rm -rf -- "$t"
