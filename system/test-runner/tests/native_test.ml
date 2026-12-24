@@ -40,15 +40,16 @@ let using = String.concat "" (List.map (fun (name, _) -> binding name) operation
 type world = {
   eval : E.t; session : Test_native.session; calls : unit -> F.call list;
   events : unit -> R.event list; report : string; stdout : string; stderr : string;
-  environment : V.t; log : V.t; clock : V.t; contents : string; clock_ms : int ref;
-  live_clock : float option ref;
+  environment : V.t; log : V.t; clock : V.t; contents : string; started_at : float;
 }
 
 let with_fd path use =
   let fd = Unix.openfile path [Unix.O_CREAT; Unix.O_EXCL; Unix.O_RDWR; Unix.O_APPEND] 0o600 in
   Fun.protect ~finally:(fun () -> Unix.close fd) (fun () -> use fd)
 
-let world ?(script = F.script) ?(live = false) ?(soft = 5000) ?(grace = 1000)
+let elapsed_ms started_at = int_of_float ((now () -. started_at) *. 1000.)
+
+let world ?(script = F.script) ?(soft = 5000) ?(grace = 1000)
     ?(processor = Sys.time) ?(body = "") f =
   temporary "native" (fun root ->
     let contents = root / "contents" in
@@ -67,16 +68,14 @@ let world ?(script = F.script) ?(live = false) ?(soft = 5000) ?(grace = 1000)
     with_fd report (fun report_fd ->
       with_fd stdout (fun out ->
         with_fd stderr (fun err ->
-          let clock_ms = ref 250 in
-          let live_clock = ref (if live then Some (now ()) else None) in
-          let clock () =
-            !clock_ms + Option.fold ~none:0 ~some:(fun started -> int_of_float ((now () -. started) *. 1000.)) !live_clock
-          in
-          let writer = R.create report_fd ~now:(fun () -> !clock_ms) in
+          let started_at = now () in
+          let clock () = elapsed_ms started_at in
+          (* Fixed timestamps for the byte-for-byte report fixture only. *)
+          let writer = R.create report_fd ~now:(fun () -> 250) in
           let session = Test_native.session ~budget:limits ~opened ~report:writer ~now:clock
             ~soft_deadline_ms:soft ~grace_ms:grace ~staging ~streams:(fun _ -> out, err) in
           let events () = fst (ok (R.read (read report))) |> List.map snd in
-          f { eval; session; calls; events; report; stdout; stderr; contents; clock_ms; live_clock;
+          f { eval; session; calls; events; report; stdout; stderr; contents; started_at;
               environment = Test_native.environment session "box";
               log = Test_native.log session; clock = Test_native.clock session }))))
 
@@ -266,7 +265,10 @@ let results () =
       text "#<capability directory box#1:.>" (show (call w "directory" [e; string "."]));
       text "#<capability log>" (show w.log);
       text "#<capability clock>" (show w.clock);
-      text "250" (show (call w "now" [w.clock]));
+      let before = elapsed_ms w.started_at in
+      let observed = int_of_string (show (call w "now" [w.clock])) in
+      check "now is outside the elapsed clock samples"
+        (before <= observed && observed <= elapsed_ms w.started_at);
       text {|{:exit 7 :signal nil :stderr "err" :stderr-bytes 3 :stdout "one\n" :stdout-bytes 4}|}
         (show (call w "run" [e; command; timeout]));
       text {|{:exit nil :signal 9 :stderr nil :stderr-bytes 1048577 :stdout nil :stdout-bytes 1}|}
@@ -275,10 +277,10 @@ let results () =
       text "\"68c3a9\"" (show (call w "read-bytes" [e; string "f"; timeout]));
       text "nil" (show (call w "log" [w.log; string "one\nline"]));
       let before = now () in
-      w.live_clock := Some before;
       text "nil" (show (call w "sleep" [w.clock; integer 20]));
       check "sleep returned before 20 ms" (now () >= before +. 0.020);
-      w.live_clock := None;
+      check "the clock did not advance across sleep"
+        (int_of_string (show (call w "now" [w.clock])) > observed);
       text "nil" (show (call w "end" [e; timeout]));
       text "one\n\255" (read w.stdout);
       text ("err" ^ String.make 1_048_577 'x') (read w.stderr);
@@ -367,7 +369,7 @@ let results () =
 
 let failures_and_time () =
   test "directory exports pass a copied snapshot to the destination start" (fun () ->
-    world ~live:true (fun w ->
+    world (fun w ->
       mkdir (w.contents / "folder");
       write (w.contents / "folder/tool") "executable";
       Unix.chmod (w.contents / "folder/tool") 0o700;
@@ -401,7 +403,7 @@ let failures_and_time () =
       | F.Stop {until; _} -> wait_until until; Error Backend.Expired
       | _ -> assert false
     in
-    world ~live:true ~script:{F.script with run; stop} (fun w ->
+    world ~script:{F.script with run; stop} (fun w ->
       write (w.contents / "occupied") "fixture";
       let e = start w in
       let directory path = call w "directory" [e; string path] in
@@ -439,7 +441,7 @@ let failures_and_time () =
       | F.Read {until; _} -> wait_until until; Error Backend.Expired
       | _ -> assert false
     in
-    world ~live:true ~script:{F.script with start; read} (fun w ->
+    world ~script:{F.script with start; read} (fun w ->
       let time = integer 50 in
       error ~details:{|{:operation "start" :timeout-ms 50}|} ":test/timeout" "start: not done after 50 ms"
         (fun () -> call w "start" [w.environment; empty; time]);
@@ -487,7 +489,7 @@ let failures_and_time () =
       no_effect w (fun () -> error ":capability" "capability directory box#1:. is revoked"
         (fun () -> call w "start" [destination; with_directory "copy" dir; timeout]))));
   test "backend until: requested duration or remaining time, never past soft deadline" (fun () ->
-    world ~live:true (fun w ->
+    world (fun w ->
       write (w.contents / "f") "text";
       let before = now () in
       let e = start w in
@@ -500,7 +502,7 @@ let failures_and_time () =
       let before = now () in
       ignore (call w "read-file" [e; string "f"; integer 86_400_000]);
       let spent = now () -. before in
-      let soft = Option.get !(w.live_clock) +. 4.750 in
+      let soft = w.started_at +. 5. in
       (match List.rev (w.calls ()) with
        | Read {until; _} :: _ ->
          (* Account for integer clock rounding and any scheduling between
@@ -584,7 +586,7 @@ let operation_deadline () =
             (n/read-file started "f" 5000)
             (if (= (n/now clock) 1000) (n/log log "after read") (n/log log "bad time"))))))
 |} in
-      world ~body ~processor:(fun () -> !processor) ~soft:1000 ~grace ~live:true
+      world ~body ~processor:(fun () -> !processor) ~soft:1000 ~grace
         ~script:{F.script with run; read} (fun w ->
           write (w.contents / "f") "text";
           let e = start w in
