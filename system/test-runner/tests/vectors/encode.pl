@@ -11,8 +11,8 @@ my $output_dir = $ARGV[0] // $Bin;
 my $declaration_bound = 65536;
 my $paths_bound = 1048576;
 my $text_bound = 4096;
-my $integer_bound = '9223372036854775807';
-my $event_number_bound = '4611686018427387903'; # OCaml int on the pinned 64-bit platform
+my $number_bound = '4611686018427387903';
+my $above_number_bound = Math::BigInt->new($number_bound)->binc->bstr;
 my $ellipsis = encode_utf8(chr(0x2026));
 my $scalar = qr{
     [\x00-\x7f] | [\xc2-\xdf][\x80-\xbf]
@@ -45,10 +45,10 @@ sub quoted {
 }
 
 sub cut_text {
-    my ($text) = @_;
+    my ($text, $bound) = @_;
     die "invalid UTF-8 while encoding text\n" unless $text =~ /\A(?:$scalar)*\z/;
-    return $text if length($text) <= $text_bound;
-    my $capacity = $text_bound - length($ellipsis);
+    return $text if length($text) <= $bound;
+    my $capacity = $bound - length($ellipsis);
     my ($prefix) = substr($text, 0, $capacity) =~ /\A((?:$scalar)*)/;
     return $prefix . $ellipsis;
 }
@@ -316,18 +316,21 @@ sub declaration_failure {
     }
     my $backend = $fields->{':backend'}[1];
     return (8, ':backend: ' . quoted($backend) . ' is not a name') unless $backend =~ /\A$name\z/;
-    my $previous = '';
     for my $item (@{$fields->{':environments'}[1]}) {
         my $environment = $item->[1];
         return (8, ':environments: ' . quoted($environment) . ' is not an environment name')
             unless $environment =~ /\A$name\z/ && $environment ne 'log' && $environment ne 'clock';
+    }
+    my $previous = '';
+    for my $item (@{$fields->{':environments'}[1]}) {
+        my $environment = $item->[1];
         return (8, ':environments: ' . quoted($environment) . ' is out of order')
             if $environment le $previous;
         $previous = $environment;
     }
     for my $key (':grace-ms', map { ":limits :$_" } @limits_keys) {
         my $item = $key =~ /\A:limits (.*)\z/ ? $limits->{$1} : $fields->{$key};
-        my $max = $key eq ':limits :depth' ? '10000' : $integer_bound;
+        my $max = $key eq ':limits :depth' ? '10000' : $number_bound;
         return (8, "$key: $item->[1] is out of range") unless in_integer_range($item->[1], $max);
     }
     my $namespace = $fields->{':namespace'}[1];
@@ -337,7 +340,7 @@ sub declaration_failure {
     return (8, ':scenario: ' . quoted($scenario) . ' is not a label')
         unless $scenario =~ /\A$name:$name\z/;
     my $deadline = $fields->{':soft-deadline-ms'}[1];
-    return (8, ":soft-deadline-ms: $deadline is out of range") unless in_integer_range($deadline, $integer_bound);
+    return (8, ":soft-deadline-ms: $deadline is out of range") unless in_integer_range($deadline, $number_bound);
     my $test = $fields->{':test'}[1];
     return (8, ':test: not a test name') unless length($test) >= 1 && length($test) <= 255;
     return (9, 'not in canonical form') unless $bytes eq print_value($map) . "\n";
@@ -348,8 +351,8 @@ my (%vectors, %refused_count);
 sub add_row {
     my ($file, $name, $bytes, @fields) = @_;
     die "$file: duplicate $name\n" if exists $vectors{$file}{$name};
-    die "$file: non-ASCII or empty field for $name\n"
-        if grep { !/\A[ -~]+\z/ } @fields;
+    die "$file: invalid UTF-8, tab, LF or empty field for $name\n"
+        if grep { !/\A(?:$scalar)+\z/ || /[\t\n]/ } @fields;
     $vectors{$file}{$name} = [length($bytes) ? unpack('H*', $bytes) : '-', @fields];
 }
 
@@ -401,9 +404,9 @@ my $namespace255 = join('.', $name64, $name64, $name64, 'b' x 60);
 accept_declaration('name-bounds', declaration(backend => string($name64),
     environments => strings('a', $name64), namespace => string($namespace255),
     scenario => string("$name64:$name64"), test => string(('t' x 246) . $mixed)));
-accept_declaration('integer-bounds', declaration('grace-ms' => integer($integer_bound),
-    'soft-deadline-ms' => integer($integer_bound), limits => changed_limits(depth => integer(10000),
-        'memory-bytes' => integer($integer_bound), 'processor-ms' => integer($integer_bound))));
+accept_declaration('integer-bounds', declaration('grace-ms' => integer($number_bound),
+    'soft-deadline-ms' => integer($number_bound), limits => changed_limits(depth => integer(10000),
+        'memory-bytes' => integer($number_bound), 'processor-ms' => integer($number_bound))));
 my @long_environment = map { sprintf('a%04d', $_) . ('x' x 59) } 0 .. 974;
 my $long_base = declaration(environments => strings(@long_environment));
 my $test_length = 1 + $declaration_bound - length($long_base);
@@ -423,6 +426,7 @@ refuse_declaration('leading-zero', 2, $short =~ s/:grace-ms 1/:grace-ms 01/r);
 refuse_declaration('unclosed-map', 2, edit($short, -2, 1, ''));
 refuse_declaration('odd-map', 2, edit($short, -6, 4, ''));
 refuse_declaration('extra-key', 5, declaration(extra => integer(1)));
+refuse_declaration('extra-string-key', 5, edit($short, 1, 0, quoted('a') . ' 1 '));
 refuse_declaration('missing-before-unknown', 5, declaration(backend => undef, extra => integer(1)));
 refuse_declaration('unknown-canonical-first', 5, declaration(z => integer(1), a => integer(1)));
 refuse_declaration('limits-extra-key', 7, declaration(limits => changed_limits(extra => integer(1))));
@@ -471,6 +475,7 @@ for my $scope ('declaration', 'limits') {
 refuse_declaration('environment-element-not-string', 6, declaration(environments => vector(integer(1))));
 for my $case (
     ['backend-empty', backend => ''], ['backend-uppercase', backend => 'A'],
+    ['backend-utf8', backend => encode_utf8(chr(0xe9))],
     ['backend-65-bytes', backend => $name64 . 'a'], ['backend-leading-digit', backend => '0'],
     ['namespace-one-part', namespace => 'a'], ['namespace-empty-part', namespace => 'a..b'],
     ['namespace-65-byte-part', namespace => "$name64" . 'a.b'],
@@ -486,6 +491,7 @@ for my $case (
 for my $case (
     ['clock', 'clock'], ['log', 'log'], ['empty', ''], ['65-bytes', $name64 . 'a'],
     ['descending', 'b', 'a'], ['repeated', 'a', 'a'],
+    ['invalid-name-before-order', 'b', 'a', 'log'],
 ) {
     my ($id, @names) = @$case;
     refuse_declaration("environment-$id", 8, declaration(environments => strings(@names)));
@@ -495,7 +501,11 @@ for my $key (qw(grace-ms soft-deadline-ms depth memory-bytes processor-ms)) {
         : sub { declaration(limits => changed_limits($key => integer($_[0]))) };
     refuse_declaration("$key-zero", 8, $change->(0));
     refuse_declaration("$key-negative", 8, $change->(-1));
-    refuse_declaration("$key-above-maximum", 8, $change->($key eq 'depth' ? 10001 : '9223372036854775808'));
+    refuse_declaration("$key-above-maximum", 8, $change->($key eq 'depth' ? 10001 : $above_number_bound));
+    if ($key eq 'depth') {
+        refuse_declaration('depth-at-global-maximum', 8, $change->($number_bound));
+        refuse_declaration('depth-above-global-maximum', 8, $change->($above_number_bound));
+    }
 }
 refuse_declaration('missing-lf', 9, edit($short, -1, 1, ''));
 refuse_declaration('second-space', 9, edit($short, index($short, ' '), 0, ' '));
@@ -569,6 +579,10 @@ refuse_paths('magic-space', 2, edit($one_path, length('test-host-paths'), 1, "\t
 refuse_paths('magic-crlf', 2, edit($one_path, length($paths_header) - 1, 0, "\r"));
 refuse_paths('magic-leading-zero', 2, edit($one_path, length($paths_header) - 2, 0, '0'));
 refuse_paths('unknown-version', 3, edit($one_path, length($paths_header) - 2, 1, '2'));
+refuse_paths('unknown-version-above-number-bound', 3,
+    edit($one_path, length($paths_header) - 2, 1, $above_number_bound));
+refuse_paths('unknown-version-many-digits', 3,
+    edit($one_path, length($paths_header) - 2, 1, '9' x 64));
 refuse_paths('without-final-nul', 4, edit($one_path, -1, 1, ''));
 for my $case (
     ['empty-path', ''], ['root', '/'], ['relative', 'a'],
@@ -578,6 +592,7 @@ for my $case (
     my ($id, $path) = @$case;
     refuse_paths($id, 5, host_paths($path));
 }
+refuse_paths('empty-path-after-path', 5, host_paths('/a', ''));
 refuse_paths('invalid-later-path-before-order', 5, host_paths('/b', '/a', 'c'));
 refuse_paths('repeated-path', 6, host_paths('/a', '/a'));
 refuse_paths('descending-path', 6, host_paths('/b', '/a'));
@@ -623,7 +638,7 @@ sub grammar {
     return $event_fields{$name};
 }
 
-sub event_line {
+sub event_parts {
     my ($time, $name, @values) = @_;
     my $schema = grammar($name, map { [$_] } @values);
     die "$name: inconsistent event fixture\n" unless $schema && @$schema == @values;
@@ -631,15 +646,19 @@ sub event_line {
     for my $i (0 .. $#values) {
         my ($kind, $value) = ($schema->[$i], $values[$i]);
         if ($kind eq 'text') {
-            push @fields, quoted(cut_text($value));
+            push @fields, quoted(cut_text($value, $text_bound));
         } elsif ($kind eq 'place' && defined $value) {
-            push @fields, quoted(cut_text(join(':', @$value)));
+            my ($source, $line, $column) = @$value;
+            my $suffix = ":$line:$column";
+            push @fields, quoted(cut_text($source, $text_bound - length($suffix)) . $suffix);
         } else {
             push @fields, defined $value ? $value : '-';
         }
     }
-    return join(' ', $time, $name, @fields) . "\n";
+    return ($time, $name, @fields);
 }
+
+sub event_line { return join(' ', event_parts(@_)) . "\n"; }
 
 sub read_fields {
     my ($rest) = @_;
@@ -650,7 +669,7 @@ sub read_fields {
         if (substr($rest, pos($rest), 1) eq '"') {
             my $start = pos($rest);
             # Find the field boundary independently of whether its escapes are legal.
-            if ($rest =~ /\G"(?:[^"\\]|\\.)*"/gcs) {
+            if ($rest =~ /\G"(?:[^"\\]|\\.)*"[^ ]*/gcs) {
                 push @fields, [substr($rest, $start, pos($rest) - $start), 'quoted'];
             } else {
                 push @fields, [substr($rest, $start), 'quoted'];
@@ -668,7 +687,7 @@ sub event_failure {
     my ($line, $previous) = @_;
     return ('no time') unless $line =~ s/\A($decimal) //;
     my $time = $1;
-    return ('no time') if unsigned_compare($time, $event_number_bound) > 0;
+    return ('no time') if unsigned_compare($time, $number_bound) > 0;
     return ('time goes back') if unsigned_compare($time, $previous) < 0;
     $line =~ s/\A([^ ]*)//;
     my $name = $1;
@@ -685,22 +704,22 @@ sub event_failure {
             next if $kind eq 'place' && $raw eq '-';
             return ('wrong fields') unless $form eq 'quoted';
             my $text;
-            my $valid = $raw =~ /\A(?:$scalar)*\z/ && eval {
+            my $decoded = $raw =~ /\A(?:$scalar)*\z/ && eval {
                 pos($raw) = 0;
                 $text = read_string(\$raw);
-                pos($raw) == length($raw) && length($text) <= $text_bound && quoted($text) eq $raw;
+                pos($raw) == length($raw);
             };
-            $malformed = 1 unless $valid;
-            if ($valid && $kind eq 'place') {
+            $malformed = 1 unless $decoded && length($text) <= $text_bound && quoted($text) eq $raw;
+            if ($decoded && $kind eq 'place') {
                 return ('wrong fields') unless $text =~ /\A(.+):([1-9][0-9]*):([1-9][0-9]*)\z/s
-                    && unsigned_compare($2, $event_number_bound) <= 0
-                    && unsigned_compare($3, $event_number_bound) <= 0;
+                    && unsigned_compare($2, $number_bound) <= 0
+                    && unsigned_compare($3, $number_bound) <= 0;
             }
         } elsif ($kind eq 'keyword') {
             return ('wrong fields') unless $raw =~ /\A$keyword\z/;
         } elsif ($kind eq 'number') {
             return ('wrong fields') unless $raw =~ /\A$decimal\z/
-                && unsigned_compare($raw, $event_number_bound) <= 0;
+                && unsigned_compare($raw, $number_bound) <= 0;
         } else {
             return ('wrong fields') unless grep { $raw eq $_ } split(/\|/, $kind);
         }
@@ -716,16 +735,14 @@ sub report_failure {
     return ('version', "unknown report version $version") unless $version eq '1';
     my $rest = substr($bytes, length($report_header));
     my ($number, $previous, $finished) = (1, '0', 0);
-    my $after_end;
     while ($rest =~ /([^\n]*)\n/g) {
         my ($message, $time, $name) = event_failure($1, $previous);
         ++$number;
         return ($message, "line $number: $message") if defined $message;
-        $after_end //= $number if $finished;
-        $finished ||= $name eq 'end';
+        return ('after end', "line $number: event after the end") if $finished;
+        $finished = $name eq 'end';
         $previous = $time;
     }
-    return ('after end', "line $after_end: event after the end") if defined $after_end;
     return;
 }
 
@@ -741,7 +758,7 @@ my $args = print_value(vector(string('a b'), string("x\n"), string($mixed)));
 my $data = print_value(map_value(entry('z', vector(integer(-9), vector(string($mixed)))),
     entry('a/b', string("\0")), entry('a', integer(1))));
 my $source = 'source:part';
-my $max = $event_number_bound;
+my $max = $number_bound;
 my $long_text = 'x' x $text_bound;
 my $long_place = ['s' x ($text_bound - length(":$max:$max")), $max, $max];
 my $long_arguments = print_value(vector(string('x' x ($text_bound - 4))));
@@ -807,6 +824,15 @@ accept_report('text-4096-bytes-before-escaping', '', [0, log => "\0" x 4096]);
 accept_report('text-4097-bytes-cut-inside-scalar', '', [0, log =>
     ('x' x 4092) . encode_utf8(chr(0x1f600)) . 'z']);
 accept_report('text-4097-ascii-bytes-cut', '', [0, log => 'x' x 4097]);
+my $place_prefix = 'source:part:';
+my $place_at_bound = $place_prefix . ('s' x 4077);
+my $place_above_bound = $place_at_bound . 's';
+my $place_above_bound_utf8 = $place_prefix . ('s' x 4072) . encode_utf8(chr(0x1f600)) . 'xy';
+accept_report('place-at-4096-bytes', '', [0, frame => call => 'frame', [$place_at_bound, 12, 345]]);
+accept_report('place-4097-ascii-bytes-cut', '',
+    [0, error => ':type', 'error', '{}', [$place_above_bound, 12, 345]]);
+accept_report('place-4097-bytes-cut-inside-scalar', '',
+    [0, cause => ':type', 'cause', '{}', [$place_above_bound_utf8, 12, 345]]);
 my @short_events = ([0, 'called'], [1, log => "a b\n"], [2, end => 'pass']);
 my $short_report = accept_report('short-complete', '', @short_events);
 my $offset = 0;
@@ -835,12 +861,16 @@ for my $difference (-1, 0, 1) {
     my $position = $difference < 0 ? 'below' : $difference > 0 ? 'over' : 'at';
     accept_report("trace-$position-both-bounds", '', @trace);
 }
+accept_report('trace-unbounded-by-format', '', [0, error => ':type', 'error', '{}', undef],
+    (map { [0, frame => call => "f$_", undef] } 1 .. 65),
+    (map { [0, cause => ':type', "cause$_", '{}', undef] } 1 .. 9),
+    [0, end => 'failure']);
 
 for my $i (0 .. length($report_header) - 1) {
     refuse_report(sprintf('header-byte-%02d-replaced', $i + 1), 'header',
         edit($short_report, $i, 1, '?'));
 }
-for my $version (0, 2, '9223372036854775808') {
+for my $version (0, 2, $above_number_bound, '9' x 64) {
     refuse_report("version-$version", 'version', edit($short_report, length($report_header) - 2, 1, $version));
 }
 refuse_report('header-leading-zero', 'header', edit($short_report, length($report_header) - 2, 0, '0'));
@@ -850,8 +880,44 @@ refuse_report('time-before-event-name', 'time goes back', $short_report =~ s/0 c
 refuse_report('leading-zero-time', 'no time', $short_report =~ s/0 called/00 called/r);
 refuse_report('missing-time', 'no time', $short_report =~ s/0 called/called/r);
 refuse_report('signed-time', 'no time', $short_report =~ s/0 called/+0 called/r);
+refuse_report('time-above-maximum', 'no time', $report_header . "$above_number_bound called\n");
 refuse_report('event-after-end', 'after end', $short_report . event_line(2, 'called'));
 refuse_report('second-end', 'after end', $short_report . event_line(2, end => 'pass'));
+refuse_report('malformed-text-after-end', 'malformed text', $short_report . "2 log \"a\"b\n");
+refuse_report('wrong-fields-after-end', 'wrong fields', $short_report . "2 log \"a\" \"b\n");
+
+my %number_names = (
+    'operation-start' => ['ordinal'],
+    'operation-run' => ['ordinal', undef, undef, 'start'],
+    'operation-read-file' => ['ordinal', undef, undef, 'start'],
+    'operation-read-bytes' => ['ordinal', undef, undef, 'start'],
+    'operation-end' => ['ordinal', undef, undef, 'start'],
+    'operation-sleep' => ['ordinal', undef, 'milliseconds'],
+    'done-started' => ['ordinal', undef, 'start'],
+    'done-exited' => ['ordinal', undef, qw(status stdout-offset stdout-length stderr-offset stderr-length)],
+    'done-signaled' => ['ordinal', undef, qw(signal stdout-offset stdout-length stderr-offset stderr-length)],
+    'done-ok-bytes' => ['ordinal', undef, 'bytes'],
+    'done-ok-unit' => ['ordinal'],
+    'done-error' => ['ordinal'],
+    'done-interrupted' => ['ordinal'],
+    'done-lost' => ['ordinal'],
+    'frames-omitted' => ['count'],
+    'causes-omitted' => ['count'],
+    lost => [undef, 'start'],
+);
+for my $event (@large_events) {
+    my $id = case_name($event);
+    my $schema = grammar($event->[1], map { [$_] } @$event[2 .. $#$event]);
+    my @parts = event_parts(@$event);
+    for my $i (0 .. $#$schema) {
+        next unless $schema->[$i] eq 'number';
+        my $label = $number_names{$id}[$i] // die "$id: missing name for number field $i\n";
+        my @overflow = @parts;
+        $overflow[$i + 2] = $above_number_bound;
+        refuse_report("$id-$label-above-maximum", 'wrong fields',
+            $report_header . join(' ', @overflow) . "\n");
+    }
+}
 
 for my $event (@small_events) {
     my $id = case_name($event);
@@ -895,12 +961,32 @@ for my $case (
 }
 refuse_report('text-4097-bytes-uncut', 'malformed text', $report_header . '0 log ' . quoted('x' x 4097) . "\n");
 refuse_report('text-unterminated', 'malformed text', $report_header . edit($log, -2, 1, ''));
+refuse_report('text-suffix-after-quote', 'malformed text', $report_header . "0 log \"a\"b\n");
+refuse_report('fields-extra-unclosed-text', 'wrong fields', $report_header . "0 log \"a\" \"b\n");
+refuse_report('fields-wrong-word-before-malformed-text', 'wrong fields',
+    $report_header . "0 frame wrong \"\\q\" -\n");
+refuse_report('fields-wrong-word-after-malformed-text', 'wrong fields',
+    $report_header . "0 step-end \"\\q\" wrong\n");
 refuse_report('text-bare', 'wrong fields', $report_header . "0 log x\n");
 refuse_report('text-extra-field', 'wrong fields', $report_header . edit($log, -1, 0, ' x'));
 refuse_report('text-second-space', 'wrong fields', $report_header . edit($log, 6, 0, ' '));
 refuse_report('text-raw-lf', 'malformed text', $report_header . edit($log, 7, 1, "\n"));
 refuse_report('wrong-place', 'wrong fields', $report_header . "0 frame call \"\" \"source:1\"\n");
 refuse_report('wrong-place-zero-line', 'wrong fields', $report_header . "0 frame call \"\" \"source:0:1\"\n");
+refuse_report('wrong-place-zero-column', 'wrong fields', $report_header . "0 frame call \"\" \"source:1:0\"\n");
+refuse_report('wrong-place-empty-source', 'wrong fields', $report_header . "0 frame call \"\" \":1:1\"\n");
+refuse_report('place-4097-bytes-uncut', 'malformed text',
+    $report_header . '0 frame call "frame" ' . quoted("$place_above_bound:12:345") . "\n");
+for my $event (grep { $_->[1] eq 'frame' || $_->[1] eq 'error' || $_->[1] eq 'cause' } @large_events) {
+    my @parts = event_parts(@$event);
+    my $source = $event->[-1][0];
+    for my $coordinate ('line', 'column') {
+        my ($line, $column) = $coordinate eq 'line' ? ($above_number_bound, $max) : ($max, $above_number_bound);
+        $parts[-1] = quoted("$source:$line:$column");
+        refuse_report("$event->[1]-place-$coordinate-above-maximum", 'wrong fields',
+            $report_header . join(' ', @parts) . "\n");
+    }
+}
 
 my %checks = (
     declaration => [1 .. 9], 'host-paths' => [1 .. 6],

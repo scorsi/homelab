@@ -77,8 +77,9 @@ let accepted_fields = function
 
 let refused_fields = function
   | [bytes; message] ->
-    check "message must be nonempty printable ASCII"
-      (message <> "" && String.for_all (fun byte -> byte >= ' ' && byte <= '~') message);
+    check "message must be nonempty UTF-8 without a tab or LF"
+      (message <> "" && String.is_valid_utf_8 message
+        && not (String.contains message '\t' || String.contains message '\n'));
     unhex bytes, message
   | _ -> failwith "expected a byte field and a message"
 
@@ -89,6 +90,12 @@ let escapes = "\"\\\n\t\r" ^
 let mixed_utf8 = "\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80"
 let ellipsis = "\xe2\x80\xa6"
 let over_bound_utf8 = String.make 4092 'x' ^ "\xf0\x9f\x98\x80z"
+let place_prefix = "source:part:"
+let place_source count = place_prefix ^ String.make count 's'
+let error_at place =
+  Error_event { category = ":type"; message = "error"; data = "{}"; place = Some place }
+let cause_at place =
+  Cause { category = ":type"; message = "cause"; data = "{}"; place = Some place }
 let short_report = [0, Called; 1, Log "a b\n"; 2, End_of_run Pass]
 let version = "test-report 1\n"
 
@@ -161,6 +168,15 @@ let trace difference =
   [error] @ frames @ omit (Frames_omitted 1) @ causes @ omit (Causes_omitted 1)
   @ [End_of_run Failure] |> List.map (fun event -> 0, event)
 
+let unbounded_trace =
+  [0, Error_event { category = ":type"; message = "error"; data = "{}"; place = None }]
+  @ List.init 65 (fun i ->
+      0, Frame { kind = Call; label = Printf.sprintf "f%d" (i + 1); site = None })
+  @ List.init 9 (fun i ->
+      0, Cause { category = ":type"; message = Printf.sprintf "cause%d" (i + 1);
+        data = "{}"; place = None })
+  @ [0, End_of_run Failure]
+
 let strip_suffix name suffix =
   String.sub name 0 (String.length name - String.length suffix)
 
@@ -196,10 +212,16 @@ let expected_events name =
     | "text-4096-bytes-before-escaping" -> [0, Log (String.make 4096 '\x00')]
     | "text-4097-bytes-cut-inside-scalar" -> [0, Log (String.make 4092 'x' ^ ellipsis)]
     | "text-4097-ascii-bytes-cut" -> [0, Log (String.make 4093 'x' ^ ellipsis)]
+    | "place-at-4096-bytes" ->
+      [0, Frame { kind = Call; label = "frame"; site = Some (place_source 4077, 12, 345) }]
+    | "place-4097-ascii-bytes-cut" -> [0, error_at (place_source 4074 ^ ellipsis, 12, 345)]
+    | "place-4097-bytes-cut-inside-scalar" ->
+      [0, cause_at (place_source 4072 ^ ellipsis, 12, 345)]
     | "short-complete" | "tail-after-end" -> short_report
     | "trace-below-both-bounds" -> trace (-1)
     | "trace-at-both-bounds" -> trace 0
     | "trace-over-both-bounds" -> trace 1
+    | "trace-unbounded-by-format" -> unbounded_trace
     | _ -> failwith ("no expected report for " ^ name)
 
 let read_accepted bytes =
@@ -249,6 +271,9 @@ let check_accepted name (bytes, expected_count, expected_finished) =
     match name with
     | "text-4097-bytes-cut-inside-scalar" -> [0, Log over_bound_utf8]
     | "text-4097-ascii-bytes-cut" -> [0, Log (String.make 4097 'x')]
+    | "place-4097-ascii-bytes-cut" -> [0, error_at (place_source 4078, 12, 345)]
+    | "place-4097-bytes-cut-inside-scalar" ->
+      [0, cause_at (place_source 4072 ^ "\xf0\x9f\x98\x80xy", 12, 345)]
     | _ -> expected
   in
   equal_bytes complete (print writer_input);
@@ -263,5 +288,12 @@ let () =
   test "report version line" (fun () -> text version version_line);
   check_vectors "report-accepted.tsv" accepted_fields check_accepted;
   check_vectors "report-refused.tsv" refused_fields check_refused;
+  List.iter (fun (name, place) ->
+    test ("writer refuses " ^ name) (fun () ->
+      match line ~time:0 (error_at place) with
+      | exception Invalid_argument _ -> ()
+      | _ -> failwith "writer accepted an invalid place"))
+    ["empty place source", ("", 1, 1); "zero place line", ("source", 0, 1);
+     "zero place column", ("source", 1, 0)];
   Printf.printf "%d passed, %d failed\n%!" !passed !failed;
   if !failed <> 0 then exit 1

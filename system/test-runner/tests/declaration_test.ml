@@ -80,8 +80,9 @@ let paths_fields = function
 
 let refused_fields = function
   | [bytes; message] ->
-    check "message must be nonempty printable ASCII"
-      (message <> "" && String.for_all (fun byte -> byte >= ' ' && byte <= '~') message);
+    check "message must be nonempty UTF-8 without a tab or LF"
+      (message <> "" && String.is_valid_utf_8 message
+        && not (String.contains message '\t' || String.contains message '\n'));
     unhex bytes, message
   | _ -> failwith "expected a byte field and a message"
 
@@ -108,6 +109,10 @@ let expected_declaration = function
     { base with backend = name; environments = ["a"; name];
       namespace = String.concat "." [name; name; name; String.make 60 'b'];
       scenario = name ^ ":" ^ name; test = String.make 246 't' ^ mixed_utf8 }
+  | "integer-bounds" ->
+    let bound = 4_611_686_018_427_387_903 in
+    { base with grace_ms = bound; soft_deadline_ms = bound;
+      limits = { depth = 10_000; memory_bytes = bound; processor_ms = bound } }
   | ("65535-bytes" | "65536-bytes") as name ->
     (* 158 bytes for the empty declaration, then 975 quoted names of 66 bytes
        with 974 spaces between them. The test name fills the remaining bytes. *)
@@ -120,19 +125,7 @@ let check_accepted name bytes =
   match read bytes with
   | Error message -> failwith ("refused: " ^ message)
   | Ok declaration ->
-    let expected =
-      if name = "integer-bounds" then begin
-        let bound = 9_223_372_036_854_775_807L in
-        List.iter (fun (key, actual) ->
-          check (key ^ " differs from the documented bound") (Int64.of_int actual = bound))
-          [":grace-ms", declaration.grace_ms; ":soft-deadline-ms", declaration.soft_deadline_ms;
-           ":limits :memory-bytes", declaration.limits.memory_bytes;
-           ":limits :processor-ms", declaration.limits.processor_ms];
-        { base with grace_ms = declaration.grace_ms; soft_deadline_ms = declaration.soft_deadline_ms;
-          limits = { depth = 10_000; memory_bytes = declaration.limits.memory_bytes;
-            processor_ms = declaration.limits.processor_ms } }
-      end else expected_declaration name
-    in
+    let expected = expected_declaration name in
     check "decoded declaration differs" (declaration = expected);
     equal_bytes bytes (print expected);
     equal_bytes bytes (print declaration)
