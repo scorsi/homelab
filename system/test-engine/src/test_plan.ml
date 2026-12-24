@@ -138,7 +138,17 @@ let ending_of = function
   | Unix.WEXITED status -> Status status
   | Unix.WSIGNALED signal | Unix.WSTOPPED signal -> Signal (Test_linux.signal_number signal)
 
-let wait pid = ending_of (snd (uninterrupted (fun () -> Unix.waitpid [] pid)))
+let wait_once pid = ending_of (snd (uninterrupted (fun () -> Unix.waitpid [] pid)))
+
+(* Waits for a program in every case: when an exception leaves the wait, as that of a handler of a
+   signal of the caller, it is made again with every signal blocked, then the exception goes on. *)
+let wait pid =
+  try wait_once pid
+  with cause ->
+    let mask = Test_linux.block_signals () in
+    (try ignore (wait_once pid) with _ -> ());
+    Test_linux.restore_signals mask;
+    raise cause
 
 (* The scenarios asked *)
 
@@ -518,12 +528,8 @@ let resolve reports (one, loaded) =
    [use]; what follows the last line feed is given too, when there is something. *)
 let run_hlab_package request command arguments use =
   let program = request.hlab_package in
-  let read, pid =
-    try
-      let read, write = Unix.pipe ~cloexec:true () in
-      try
-        read, using write (fun output -> start program (command :: arguments) ~output)
-      with cause -> close_quietly read; raise cause
+  let read, write =
+    try Unix.pipe ~cloexec:true ()
     with Unix.Unix_error (error, _, _) -> cannot_run "package" program error in
   let line = Buffer.create 256 in
   let piece text =
@@ -538,26 +544,27 @@ let run_hlab_package request command arguments use =
           use whole;
           go rest in
     go (String.split_on_char '\n' text) in
-  (* The first failure is the one that is told. It may be any exception, as that of a handler of a
-     signal of the caller: none keeps the program from being waited for. *)
-  let failure = ref None in
-  let note cause = if Option.is_none !failure then failure := Some cause in
-  let noting work = try work () with cause -> note cause in
-  noting (fun () ->
-      try
-        read_pieces read piece;
-        if Buffer.length line > 0 then use (Buffer.contents line)
-      with Unix.Unix_error (error, _, _) ->
-        refuse "package" "hlab-package %s: %s" command (Unix.error_message error));
-  (* A program that still writes is told so, and ends. *)
-  noting (fun () -> close_quietly read);
-  let rec wait_always () =
-    match uninterrupted (fun () -> Unix.waitpid [] pid) with
-    | _, status -> ending_of status
-    | exception (Unix.Unix_error _ as cause) -> note cause; raise (Option.get !failure)
-    | exception cause -> note cause; wait_always () in
-  let ending = wait_always () in
-  Option.iter raise !failure;
+  let read_lines () =
+    try
+      read_pieces read piece;
+      if Buffer.length line > 0 then use (Buffer.contents line)
+    with Unix.Unix_error (error, _, _) ->
+      refuse "package" "hlab-package %s: %s" command (Unix.error_message error) in
+  let pid =
+    try using write (fun output -> start program (command :: arguments) ~output)
+    with cause ->
+      close_quietly read;
+      (match cause with
+       | Unix.Unix_error (error, _, _) -> cannot_run "package" program error
+       | _ -> raise cause) in
+  let ending =
+    try read_lines (); close_quietly read; wait pid
+    with cause ->
+      (* What went wrong first is told. A program that still writes is told so, and ends: it is
+         waited for whatever the exception is. *)
+      (try close_quietly read with _ -> ());
+      (try ignore (wait pid) with _ -> ());
+      raise cause in
   match ending with
   | Status 0 -> ()
   | Status status -> refuse "package" "hlab-package %s exited with status %d" command status
