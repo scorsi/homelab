@@ -1,97 +1,90 @@
 # Process backend isolation and fault checks
 
-Run on Linux from the host, with a working `unprivileged-namespaces` capability,
-Perl, GNU `find` and `timeout`, and `strace` with syscall injection and `--kill-on-exit`:
+Run on x86-64 Linux, with `unprivileged-namespaces`, Perl, GNU `find` and
+`timeout`, and `strace` with syscall injection and `--kill-on-exit`:
 
 ```
 sh system/test-backend-process/tests/isolation/run.sh ENGINE CONFIG /absolute/new/work
 ```
 
-The suite builds `test-backend-process:isolation` and
-`test-backend-process:relocatable-probe` from `git archive HEAD` using the given
-engine and configuration. Commit the tree to test before running it. The
-restored `isolation/test` has two external driver modes: `--drive` uses
-`Test_run` and preserves its records for inspection, and `--relocate` runs the
-bundled OCaml probe with the configured OCaml toolchain root, the archived
-checkout, and the build store hidden after a control run verifies visibility.
-The same toolchain-bound executable must fail to start as a command with that path
-hidden before the relocatable launcher is tried. The in-build conformance run
-hides only its fixtures: its copied native helper still needs the absolute
-pinned loader and libraries. Its fixture called `toolchain` is a marked host
-directory; the relocation check hides the actual toolchain.
+The suite builds and restores `test-backend-process:isolation` and
+`test-backend-process:relocatable-probe` from `git archive HEAD` using the
+given engine and configuration. Commit the tree before running it. The
+relocation check first verifies visibility, then hides the actual OCaml
+toolchain, archived checkout and build store. The pinned-loader command
+must give `Not_started`; the bundled command must run via `/bin/sh`.
+The in-build suite keeps the pinned loader visible and hides fixtures.
 
-The outside tracer starts the entire program, including the supervisor. It
-does not attach to an existing process. `processes.pl` reads the seven-line
-supervision record, checks boot and process identity, and inventories processes
-by their PID, user or IPC namespace and by descent. This catches the helper
-and command in their nested namespaces as well as a child that left its
-session. The live inventory is captured before a kill. For helper and first
-process deaths the suite also checks the live inventory **after `run` returns
-and before the supervisor could perform its own cleanup**. The driver
-acknowledges the result only after that check. The runner is killed:
+## Death and cleanup
 
-- after `start` has moved a staged directory, with `rename` delayed on exit;
-- while a command and its detached child are live;
-- after `export` has created a link, with `symlinkat` delayed on exit.
+`processes.pl` inventories the run by the recorded supervision identity,
+namespace IDs and descendant relationships. It rechecks identity before a
+pidfd kill and checks the live inventory before allowing the runner to exit
+after helper or first-process death. The suite kills:
 
-`start` and `export` run in the runner, so neither has a helper to kill.
-The helper and the first process are separately killed during the command.
-The expected runner outcome is signal 9 and infrastructure error (a program
-that states its class, killed without a statement). The expected `run` result
-for either command-preparation process death is `Lost the command's helper
-was killed by signal 9`.
+- the runner after the staged rename during `start`, or after a link has been
+  created during `export`, holding the relevant syscall at its exit;
+- the runner, helper or first process during `run`, with a detached child live;
+- the helper at H6, before it tells the runner the number of the first process.
 
-Every death and fault compares host `/proc/self/mountinfo`, checks for remaining
-processes and namespace members, and compares the names, bytes, modes and
-change times of outside fixtures and the entries of the work directory.
-The full baseline and death traces also
-check successful file-writing calls and paths; the allowed external writes are
-the driver's evidence streams and user namespace maps. These checks do not
-enumerate or snapshot unrelated host filesystems or other processes' open
-namespace descriptors. Success removes `WORK`; failure leaves it and names
-the evidence.
+`start` and `export` run in the runner. Runner deaths require a signaled
+infrastructure error; helper and first-process deaths require their distinct
+`Lost` texts. The H6 fixture also forces an ordinary helper exit with status
+37, to test the missing-report diagnostic independently of a signal.
 
-## Injection sites
+Cases compare host `/proc/self/mountinfo`, inspect remaining run processes
+and namespace members, and compare the names, bytes, modes and change times
+of outside fixtures. The full `strace` baselines and death traces audit
+successful file-writing calls. These checks do not snapshot unrelated host
+filesystems or inspect all namespaces held open by unrelated processes.
+Success removes `WORK`; failure leaves it and names the evidence.
 
-`sites.tsv` lists cases derived from `docs/process.md` and the Linux interface,
-before taking a trace:
+## Syscall matrix
 
-| Source | Sites |
-|---|---|
-| `start`, steps 1–3, and `Test_linux.names` | New environment directory, contents listing and staged-directory rename. |
-| `A command`, helper | `unshare` of the command's namespaces. |
-| `What a command sees`, steps 1–5, and `Hidden paths` | Private mounts, read-only attributes, directory and file masks, run mask, writable root, proc mount. |
-| `A command`, program and working directory | `chdir` and `execve` refusals. |
-| `read`, and `open_beneath` in `test_process_linux.mli` | `openat2` of the requested file. |
-| `export`, `Test_linux.names`, and link functions in `test_process_linux.mli` | Directory listing, `readlinkat` of a link and `symlinkat` of its copy. |
+`trace-plan.pl` transcribes `docs/process.md`, “What a tracer sees”:
+the `open_`, `start`, `read`, `export` and copy sequences, R1–R13, H1–H8,
+F1–F10 and K1–K6. `trace-call.pl` records each syscall's role, rank, path
+and pipe identity in a real supervised operation. `compare-*` aligns each
+process's ordered calls with the plan. It reports every missing or extra
+entry and emits cases only for aligned documented sites. A difference
+fails the comparison even when an aligned fault can still be tested.
+To print the expected plan alone:
 
-This is an x86-64 Linux matrix. The path narrows `strace -f -P PATH -e
-inject=CALL:error=EIO:when=N` to the intended occurrence rather than letting an
-identically numbered call in the supervisor absorb the fault. The injection
-must fire exactly once, be in the runner when the site is a runner operation,
-and give the documented result with `Input/output error`. The full normal
-trace for each operation reports named role/call pairs it never saw and other
-calls it saw. That comparison is an inventory, not the source of fault sites.
+```
+perl trace-plan.pl run normal /example/work/run /example/fixtures
+```
 
-The prose does not give a per-process syscall table for `process`. In
-particular it does not prescribe the copy loop's open, read, write and close
-sequence, the syscalls for constructing a writable chain inside a masked
-directory, or the helper protocol's descriptor and wait calls. The Linux
-interface adds names for mount and file primitives, but does not assign
-every primitive to a process or prescribe how libc lowers it (e.g. `open`
-versus `openat`, `getrlimit` and `setrlimit` versus `prlimit64`). The matrix
-assumes a path-bearing call as written, with the first matching occurrence
-where the document describes one action. It intentionally reports failed
-selection rather than treating a call it did not inject as covered.
+The fixtures give the copy a nested directory and short files, an export
+a symlink, and `start` a staged directory under a missing parent. Other
+runs exercise empty input, timeout teardown, the first process killed
+before mount preparation, and draining after the helper has ended.
+The runner's polling, pipe traffic, and the cleanup of children can
+repeat; the plan matches the documented calls in their corresponding
+blocks rather than assuming a scheduler-dependent count. It also checks
+which pipe the selected call uses on replay. A bounded timeout exercises
+teardown; a pair of simulated `pidfd_send_signal` failures exercises the
+fallback `kill`.
 
-Pathless calls cannot be selected with `-P`. Bare
-`-f -e inject=unshare:…:when=1` also faults the holder's first `unshare`
-before the backend exists. In that case only, a test-local link wrapper
-adds an `unshare(0)` in the holder to consume its first injection count.
-The trace must show the probe fault and the helper's `CLONE_NEWNS` fault
-in different processes. The holder's actual namespace call is unchanged.
-Other pathless setup/wait/descriptor calls shared with supervision are not
-in the matrix. For path-filtered faults, the check identifies
-the runner by host PID; the documented mount, exec and cwd paths select the
-other roles, but a path-filtered trace alone does not establish their complete
-ancestry. The full traces and live inventories are kept as separate evidence.
+The matrix uses `EIO` for general faults and `EACCES` on the source side
+of `export`. The latter must give `No_access` with the relative path.
+K5/K6 require `Not_started`; `open_` returns its own error. The rows whose
+failures the document excludes are still compared. A failed report write
+that cannot report itself is checked through the helper's exit diagnostic.
+
+As in `test-engine/tests/supervision`, the H3 cross-check uses
+`strace -f -e inject=unshare:error=EIO:when=1`. For that check only, the
+holder spends its first injection count on a test-local `unshare(0)`.
+For calls shared by several roles, the tracer uses the same ptrace
+interface as `test-engine/tests/supervision/inject-call.pl` and follows
+only its own fixture. `strace`'s `when=N` count is per tracee but its
+rule applies to all of them. A simulated `close` fault retires the fd
+first, as Linux does when close reports an I/O error.
+
+The tables do not specify paths for the two read-only closes in a copy,
+or how many poll and read calls a particular scheduling produces. The
+matcher compares the close calls in place and leaves their path order
+unspecified. It checks the optional fourth `dup3` of K1. The two
+signal-mask calls written in R4 are in addition to the libc calls around
+`clone` described above the tables. The fallback assumptions are explicit
+in the plan: H6/H8 cannot report their own failed write; F10 still ends
+with status zero where its write cannot report itself.

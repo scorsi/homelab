@@ -133,6 +133,7 @@ let control root =
       text "file link target\n" (command environment ["read"; file_link root]);
       text "file link target\n" (command environment ["read"; root / "link-target-file"]);
       text "directory link target\n" (command environment ["read"; directory_link root / "marker"]);
+      text "marker\n" (command environment ["list"; directory_link root / "."]);
       text "marker\n" (command environment ["list"; root / "link-target-directory"]);
       text "outside the run\n" (command environment ["read"; Filename.dirname (run_path ()) / "marker"]);
       text "absent\n" (command environment ["observe"; absent_path root]));
@@ -202,7 +203,8 @@ let process_checks root =
         text "" (command first ["write-existing"; path]))
         [file_link root; root / "link-target-file"];
       List.iter (fun path ->
-        text "" (command first ["list"; path]);
+        (* The binding refuses a final link; "." makes it an ancestor. *)
+        text "" (command first ["list"; path / "."]);
         text "absent\n" (command first ["observe"; path / "marker"]);
         cannot_create first (path / "unexpected"))
         [directory_link root; root / "link-target-directory"];
@@ -415,6 +417,7 @@ let driver operation variant root =
           | "hold" -> ["./helper"; "probe-hold"; root / "outside" / "write"]
           | "missing" -> ["./missing"]
           | "timeout" -> ["../helper"; "hold"]
+          | "drain" -> ["../helper"; "binary-streams"]
           | _ -> ["../helper"; "streams"; "131072"]
         in
         let cwd = if variant = "hold" || variant = "missing" then "." else "sub" in

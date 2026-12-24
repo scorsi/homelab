@@ -98,17 +98,25 @@ audit() {
     perl "$here/trace.pl" audit "$case_dir/trace" "$run" "$case_dir"
 }
 
+result_is() {
+    operation=$1 expected=$2
+    {
+        printf 'begin open\nend open\n'
+        if [ "$operation" != open ]; then printf 'begin %s\nend %s\n' "$operation" "$operation"; fi
+        printf '%s\n' "$expected"
+    } > "$case_dir/expected"
+    cmp "$case_dir/expected" "$run/stdout" &&
+        grep -Fxq 'supervised class: pass' "$case_dir/output"
+}
+
 normal() (
     label=$1 operation=$2 expected=$3 variant=${4-normal}
     setup "$label" || exit 1
     trace_run "$operation" "$variant" || exit 1
-    grep -Fx "$expected" "$run/stdout" &&
-        grep -Fx 'supervised class: pass' "$case_dir/output" &&
-        clean && audit &&
-        perl "$here/trace.pl" compare "$case_dir/trace" "$run" "$operation" "$here/sites.tsv" "$fixtures"
+    result_is "$operation" "$expected" && clean && audit
 )
 
-for operation in start run read export; do
+for operation in open start run read export; do
     check "trace-$operation" normal "trace-$operation" "$operation" 'result Ok'
 done
 check refused-exec normal refused-exec run 'result Refused Not_started No such file or directory' missing
@@ -160,7 +168,9 @@ death() (
         perl "$here/processes.pl" kill "$run/supervision" "$role" ||
         { wait "$tracer" || :; exit 1; }
     if [ "$role" != runner ]; then
-        wait_for has_line "$run/stdout" "result Lost the command's helper was killed by signal 9" &&
+        case $role in helper) subject=helper ;; first) subject='first process' ;; esac
+        expected="result Lost the command's $subject was killed by signal 9"
+        wait_for has_line "$run/stdout" "$expected" &&
             perl "$here/processes.pl" idle "$run/supervision" &&
             touch "$run/work/acknowledged" || { wait "$tracer" || :; exit 1; }
     fi
@@ -170,7 +180,7 @@ death() (
             grep -Fx 'supervised outcome: signaled 9' "$case_dir/output" &&
             grep -Fx 'supervised class: infrastructure-error' "$case_dir/output" || exit 1
     else
-        grep -Fx 'supervised class: pass' "$case_dir/output" || exit 1
+        result_is run "$expected" || exit 1
     fi
     clean && audit
 )
@@ -181,38 +191,98 @@ check kill-run-first death kill-run-first run first
 check kill-run-runner death kill-run-runner run runner
 check kill-export-runner death kill-export-runner export runner
 
-inject() (
-    label=$1 operation=$2 role=$3 call=$4 diagnostic=$5 path=$6 nth=$7 expected=$8
+role_trace() {
+    operation=$1 variant=$2 selection=$3
+    drain=''
+    if [ "$variant" = drain ]; then drain=1; fi
+    PROCESS_TRACE_DRAIN=$drain perl "$here/trace-call.pl" "$operation" "$case_dir/calls" "$selection" \
+        "$exe" --drive "$case_dir/work" "$operation" "$variant" "$fixtures" \
+        > "$case_dir/output" 2> "$case_dir/error"
+}
+
+baseline() (
+    label=$1 operation=$2 variant=$3 selection=$4 expected=$5
     setup "$label" || exit 1
-    case $path in
-        -)
-            # A test-local wrapper spends the holder's first unshare count
-            # without changing the holder's actual setup syscall.
-            PROCESS_TEST_UNSHARE_INJECTION=1 trace_run "$operation" normal -e "trace=$call" \
-                -e "inject=$call:error=EIO:when=$nth" || exit 1
-            perl "$here/trace.pl" injected-unshare "$case_dir/trace" "$run" &&
-                grep -Fx 'supervised class: pass' "$case_dir/output" && clean
-            exit $?
-            ;;
-        @/*) path=$fixtures/${path#@/} ;;
-        /*) ;;
-        .) path=$run ;;
-        *) path=$run/$path ;;
-    esac
-    # -P limits both the displayed calls and the injection counter to the
-    # documented path; counters otherwise apply independently to all tracees.
-    trace_run "$operation" normal -P "$path" -e "trace=$call" \
-        -e "inject=$call:error=EIO:when=$nth" || exit 1
-    runner_pid=$(cat "$run/work/driver.pid") || exit 1
-    perl "$here/trace.pl" injected "$case_dir/trace" "$run" \
-        "$call" "$diagnostic" "$expected" "$runner_pid" "$role" &&
-        grep -Fx 'supervised class: pass' "$case_dir/output" && clean
+    role_trace "$operation" "$variant" "$selection" || exit 1
+    result_is "$operation" "$expected" && clean
 )
 
-while read -r label operation role call diagnostic path nth expected; do
-    case $label in ''|\#*) continue ;; esac
-    check "inject-$label" inject "inject-$label" "$operation" "$role" "$call" "$diagnostic" "$path" "$nth" "$expected"
-done < "$here/sites.tsv"
+compare() (
+    label=$1 operation=$2 variant=$3
+    D=$work/$label
+    perl "$here/trace-plan.pl" "$operation" "$variant" "$D/work/run" "$D/fixtures" "$D/calls" \
+        > "$D/sites" 2> "$D/differences" || { cat "$D/differences"; exit 1; }
+)
+
+fault() (
+    label=$1 operation=$2 variant=$3 baseline_dir=$4 selection=$5 call=$6 path=$7 policy=$8 channel=$9
+    setup "$label" || exit 1
+    case $path in "$baseline_dir"/*) path=$case_dir/${path#"$baseline_dir/"} ;; esac
+    diagnostic=$call
+    if [ "$path" != - ]; then diagnostic="$diagnostic $path"; fi
+    case $policy in
+        lost) expected="result Lost $diagnostic: Input/output error" ;;
+        open_error) expected="result Open_error $diagnostic: Input/output error" ;;
+        no_access) expected="result Refused No_access $path" ;;
+        not_started) expected='result Refused Not_started Input/output error' ;;
+        helper_status_0) expected="result Lost the command's helper exited with status 0" ;;
+        helper_status_1) expected="result Lost the command's helper exited with status 1" ;;
+        *) exit 2 ;;
+    esac
+    case $variant in first-killed) selection=F:mount:1:kill,$selection; variant=normal ;; esac
+    role_trace "$operation" "$variant" "$selection" || exit 1
+    if [ "$channel" != - ]; then
+        awk -F '\t' -v channel="$channel" '
+            $1 == "selected" && $6 != "kill" { found = $8 == channel }
+            END { exit !found }' "$case_dir/calls" || exit 1
+    fi
+    result_is "$operation" "$expected" && clean
+)
+
+matrix() {
+    base=$1 phase=$2 mode=$3 gate=$4 ending=$5
+    check "$base" baseline "$base" "$phase" "$mode" "$gate" "$ending"
+    check "compare-$base" compare "$base" "$phase" "$mode"
+    [ -s "$work/$base/sites" ] || return 0
+    tab=$(printf '\t')
+    while IFS="$tab" read -r row selector syscall path policy channel; do
+        case "$mode:$row" in
+            empty:F-F4-openat-1|timeout:R-cleanup-*|timeout:H-H8-*|first-killed:H-H8-*|drain:R-R12-*|normal:*) ;;
+            *) continue ;;
+        esac
+        check "inject-$base-$row" fault "inject-$base-$row" "$phase" "$mode" "$work/$base" \
+            "$selector" "$syscall" "$path" "$policy" "$channel"
+    done < "$work/$base/sites"
+}
+
+for operation in open start read export run; do
+    matrix "calls-$operation" "$operation" normal - 'result Ok'
+done
+matrix calls-empty-input run empty - 'result Ok'
+matrix calls-drain run drain - 'result Ok'
+matrix calls-expired run timeout - 'result Expired'
+matrix calls-first-killed run first-killed F:mount:1:kill "result Lost the command's first process was killed by signal 9"
+check helper-killed-before-report baseline helper-killed-before-report run normal H:write:4:kill \
+    "result Lost the command's helper was killed by signal 9"
+check helper-exits-before-report baseline helper-exits-before-report run normal H:write:4:exit37 \
+    "result Lost the command's helper exited with status 37"
+check retry-close-before-go baseline retry-close-before-go run normal R:pidfd_open:2:EIO,R:close:4:EIO \
+    'result Lost pidfd_open: Input/output error'
+check fallback-kill-helper baseline fallback-kill-helper run timeout R:pidfd_send_signal:1:EIO,R:pidfd_send_signal:2:EIO \
+    'result Lost pidfd_send_signal: Input/output error'
+check fail-fallback-kill-helper baseline fail-fallback-kill-helper run timeout \
+    R:pidfd_send_signal:1:EIO,R:pidfd_send_signal:2:EIO,R:kill:1:EIO \
+    'result Lost pidfd_send_signal: Input/output error'
+
+strace_helper_unshare() (
+    setup strace-helper-unshare || exit 1
+    # The only collateral injection is a test-only unshare(0) in the holder.
+    PROCESS_TEST_UNSHARE_INJECTION=1 trace_run run normal -e trace=unshare \
+        -e inject=unshare:error=EIO:when=1 || exit 1
+    perl "$here/trace.pl" injected-unshare "$case_dir/trace" "$run" &&
+        result_is run 'result Lost unshare: Input/output error' && clean
+)
+check strace-helper-unshare strace_helper_unshare
 
 [ "$failures" -eq 0 ] || die "$failures isolation checks failed"
 rm -rf "$work"
