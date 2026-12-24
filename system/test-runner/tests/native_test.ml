@@ -207,6 +207,8 @@ let value_checks () =
           V.Map (V.Map.add (budget ()) (string "a/b") d
             (V.Map.add (budget ()) (string "a") d V.Map.empty), V.no_annotation),
           "\"a/b\" lies inside \"a\"" ];
+      invalid "start" "\".\" is the root of the environment"
+        [w.environment; with_directory "." d; integer 0];
       let fields arguments directory environment input =
         data (Printf.sprintf "{:arguments %s :directory %s :environment %s :input %s}"
           arguments directory environment input)
@@ -332,6 +334,10 @@ let results () =
          done
        | _ -> failwith "expected a hexadecimal string");
       error ":test/not-text" "read-file: \"binary\" is not valid UTF-8" (read "read-file" "binary");
+      check "a non-text read did not end with a report error"
+        (List.take 2 (List.rev (w.events ())) = [
+          R.Done (5, Error {category=":test/not-text"; message="read-file: \"binary\" is not valid UTF-8"});
+          Operation (5, Read_file {environment="box"; start=1; path="binary"})]);
       List.iter (fun name ->
         error ":test/no-file" (name ^ ": \"absent\" does not exist") (read name "absent");
         List.iter (fun path -> error ":test/not-a-file" (name ^ ": \"" ^ path ^ "\" is not a regular file")
@@ -465,11 +471,16 @@ let failures_and_time () =
           | "sleep" | "now" -> "clock"
           | _ -> "started box#1"
         in
-        no_effect w (fun () -> error ":capability" ("capability " ^ capability ^ " is revoked")
-          (fun () -> call w name args))) (arguments w fresh);
-      no_effect w (fun () ->
-        error ":capability" "capability log is revoked"
-          (fun () -> call w "read-file" [w.log; string "f"; timeout]));
+        let other, other_name =
+          match capability with
+          | "log" -> w.clock, "clock"
+          | _ -> w.log, "log"
+        in
+        no_effect w (fun () ->
+          error ":capability" ("capability " ^ capability ^ " is revoked")
+            (fun () -> call w name args);
+          error ":capability" ("capability " ^ other_name ^ " is revoked")
+            (fun () -> call w name (other :: List.tl args)))) (arguments w fresh);
       (* Use a live destination capability so its earlier validation cannot hide the
          revoked directory. *)
       let destination = Test_native.environment w.session "other" in

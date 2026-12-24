@@ -109,6 +109,34 @@ write_failure() {
     "$driver" external-write-failure "$event" "$root"
 }
 
+late_load_refusal() {
+    before=$work/load-control after=$work/load-delayed
+    for root in "$before" "$after"; do "$driver" external-prepare load-refusal "$root" || return 1; done
+    trace_load() {
+        root=$1; shift
+        (cd "$root/work" && timeout 15 strace -qq -yy -s 512 -e trace=open,openat,openat2 "$@" \
+            -o "$root/trace" "$driver" blocked-alarm) > "$root/stdout" 2> "$root/stderr"
+    }
+    status=0
+    trace_load "$before" || status=$?
+    [ "$status" = 1 ] || die "control load exit $status, expected 1"
+    "$driver" external-load-refusal before "$before" || return 1
+    site=$(awk -F '(' '
+        $1 ~ /^open(at2?)?$/ { calls[$1]++ }
+        /\/modules\/test\/checks\.sexp>/ { print $1, calls[$1] }
+    ' "$before/trace")
+    set -- $site
+    [ "$#" -eq 2 ] || die 'no unique open of the scenario namespace'
+    status=0
+    # Delay that open while SIGALRM is blocked. Loading still finds the
+    # syntax refusal and the runner must record the elapsed soft deadline.
+    trace_load "$after" -e "inject=$1:delay_enter=2s:when=$2" || status=$?
+    [ "$status" = 1 ] || die "delayed load exit $status, expected 1"
+    grep -F '/modules/test/checks.sexp>' "$after/trace" | grep -F '(DELAYED)' >/dev/null ||
+        die 'scenario source open was not delayed'
+    "$driver" external-load-refusal after "$after"
+}
+
 test_case 'runner file-access and publication trace' sh -c 'cd "$1" && exec "$2" trace-check "$3"' \
     trace "$work" "$driver" "$(command -v strace)"
 for kind in load start run read read-bytes export stop sleep hard log step-begin step-end; do
@@ -118,5 +146,6 @@ test_case 'report write control reaches cleanup' fault_control
 for event in step-begin operation soft-deadline; do
     test_case "runner exits at failed $event write" write_failure "$event"
 done
+test_case 'a refusal after the soft deadline during loading still states infrastructure error' late_load_refusal
 printf '%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]

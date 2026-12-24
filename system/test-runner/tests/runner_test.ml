@@ -81,7 +81,7 @@ let status_text = function
 let capture path =
   Unix.openfile path [Unix.O_CREAT; Unix.O_EXCL; Unix.O_WRONLY; Unix.O_CLOEXEC] 0o600
 
-let launch ?(role = "ordinary") ?command root inspect =
+let launch ?(role = "ordinary") ?command root =
   let command, arguments = match command with
     | Some command -> command
     | None -> executable, [|executable; role|]
@@ -116,17 +116,14 @@ let launch ?(role = "ordinary") ?command root inspect =
     (fun () ->
       let fd = Test_linux.pidfd_open pid in
       Fun.protect ~finally:(fun () -> Unix.close fd) (fun () ->
-        let exited within = let ready, _, _ = Unix.select [fd] [] [] within in ready <> [] in
-        let wait () =
-          (* Allow ordinary cases to finish even on a busy machine. A regression
-             that never finishes is killed by the harness. *)
-          check "runner did not exit within 10 seconds" (exited 10.);
-          reap ()
-        in
-        inspect ~exited ~wait ~kill))
+        (* Allow ordinary cases to finish even on a busy machine. A regression
+           that never finishes is killed by the harness. *)
+        let ready, _, _ = Unix.select [fd] [] [] 10. in
+        check "runner did not exit within 10 seconds" (ready <> []);
+        reap ()))
 
 let run ?role root expected =
-  let actual = launch ?role root (fun ~exited:_ ~wait ~kill:_ -> wait ()) in
+  let actual = launch ?role root in
   if actual <> Unix.WEXITED expected then
     failwith (Printf.sprintf "expected exit %d, got %s\n%s"
       expected (status_text actual) (read (root / "stderr")));
@@ -754,7 +751,7 @@ let deadlines () =
       finished root ([library_start "deadline-run"; Called] @ start_box 1 1 @
         [run_box 2 1 {|["wait"]|}; Soft_deadline; done_ 2 Interrupted; Log "run finally"] @
         end_box 3 1 @ [End_of_run Timeout])));
-  test "a successful backend result at the soft-deadline boundary is a timeout" (fun () ->
+  List.iter (fun (name, role) -> test name (fun () ->
     temporary "deadline-boundary" (fun root ->
       prepare root (declaration ~soft:1500 ~processor:6000 "witness");
       program_with root (direct_native ^ {|
@@ -763,15 +760,17 @@ let deadlines () =
     (n/run (n/start box {} 1000)
       {:arguments ["at-deadline"] :directory "." :environment {} :input nil} 86400000)))
 |});
-      run root 1;
+      run ~role root 1;
       verdict root S.Timeout (Some timeout_reason);
-      text "success at alarm" (read (root / "work/backend/boundary"));
+      text "success at deadline" (read (root / "work/backend/boundary"));
       let actual, complete = timed_report root in
       let actual = List.map snd actual in
       let prefix = [start "witness"; R.Called] @ start_box 1 1 @ [run_box 2 1 {|["at-deadline"]|}] in
       check "missing operation or wrong terminal class" (complete && List.take (List.length prefix) actual = prefix &&
         List.hd (List.rev actual) = R.End_of_run Timeout);
-      check "expected exactly one soft deadline" (List.filter ((=) R.Soft_deadline) actual = [R.Soft_deadline])));
+      check "expected exactly one soft deadline" (List.filter ((=) R.Soft_deadline) actual = [R.Soft_deadline]))))
+    ["a successful backend result at the soft-deadline boundary is a timeout", "ordinary";
+     "with SIGALRM blocked, success at the boundary still times out", "blocked-alarm"];
   List.iter (fun (role, reason, suffix) ->
     test (role ^ " during grace takes precedence over timeout") (fun () ->
       temporary "grace-priority" (fun root ->
@@ -935,6 +934,9 @@ let external_prepare kind root =
   if kind = "write-fault" then (
     prepare root (declaration ~soft:1500 "witness");
     program_with root write_fault_source)
+  else if kind = "load-refusal" then (
+    prepare root (declaration ~soft:1500 "witness");
+    program_with root (kernel_only ^ "missing\n"))
   else (
     let body, _ = kill_case kind in
     let soft = if kind = "hard" then 1500 else 30_000 in
@@ -967,6 +969,17 @@ let external_write_failure event root =
   let markers = names (root / "work") |> List.filter (String.starts_with ~prefix:"backend-start-")
     |> List.sort String.compare in
   check "a backend operation reached setup after the failed write" (markers = starts)
+
+let external_load_refusal moment root =
+  let message = "modules/test/checks.sexp:2:1: analysis refusal: unresolved symbol: missing" in
+  let deadline = match moment with
+    | "before" -> []
+    | "after" -> [R.Soft_deadline]
+    | _ -> failwith "expected before or after"
+  in
+  verdict root S.Infrastructure_error (Some ("before the test: " ^ message));
+  finished root ([start "witness"] @ deadline @ [Refused message; End_of_run Infrastructure_error]);
+  check "refused load started an environment" (stat (root / "work/start-seen") = None)
 
 let append descriptor bytes =
   let rec write offset =
@@ -1034,11 +1047,16 @@ let child role =
        | _, ["at-deadline"] ->
          (* Return the already available successful result just as the runner
             receives SIGALRM. An unset timer cannot satisfy this rendezvous. *)
-         (match Unix.select [] [] [] 8. with
-          | _ -> failwith "no alarm at the return boundary"
-          | exception Unix.Unix_error (Unix.EINTR, _, _) ->
-            write (Filename.dirname root / "boundary") "success at alarm";
-            exited "ok" "")
+         (if role = "blocked-alarm" then
+            (* The result is ready. Allow two milliseconds past [until] to
+               model its handover across a millisecond clock boundary. *)
+            wait_until (until +. 0.002)
+          else
+            match Unix.select [] [] [] 8. with
+            | _ -> failwith "no alarm at the return boundary"
+            | exception Unix.Unix_error (Unix.EINTR, _, _) -> ());
+         write (Filename.dirname root / "boundary") "success at deadline";
+         exited "ok" ""
        | _, ["wait"] -> F.reply (parked_operation root "deadline-run" until)
        | _, ["mutate"] -> write (root / "sample") "changed"; exited "one" "e"
        | _, ["again"] -> write (root / "sample") "again"; exited "!" "two!"
@@ -1079,7 +1097,7 @@ let trace runner_tracer =
       [|tracer; "-qq"; "-yy"; "-s"; "512"; "-o"; trace_path;
         "-e"; "trace=open,openat,openat2,creat,mkdir,mkdirat,unlink,unlinkat,rename,renameat,renameat2,read,pread64,readv,write,pwrite64,writev";
         executable; "trace-child"|] in
-    let status = launch ~command root (fun ~exited:_ ~wait ~kill:_ -> wait ()) in
+    let status = launch ~command root in
     check ("trace child failed: " ^ read (root / "stderr")) (status = Unix.WEXITED 0);
     text "runner trace starts here\n" (read (root / "stderr"));
     let path_below directory path =
@@ -1171,6 +1189,7 @@ let () =
   | [_; "external-prepare"; kind; root] -> external_prepare kind root
   | [_; "external-killed"; kind; root] -> external_killed kind root
   | [_; "external-write-failure"; event; root] -> external_write_failure event root
+  | [_; "external-load-refusal"; moment; root] -> external_load_refusal moment root
   | [_; "trace-check"; tracer] -> test "trace run file accesses and publication order" (fun () -> trace tracer); finish ()
   | [_; role] -> child role
   | [_] ->
