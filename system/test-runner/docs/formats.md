@@ -250,7 +250,9 @@ The messages of step 3, by the first that applies to the line:
 | `malformed text` | a field that starts with `"`, where a text is expected, is not a string as the language prints it, alone in its field, or holds more than 4,096 bytes |
 
 `wrong fields` comes before `malformed text` wherever in the line each is found: `log a` and
-`log "a" "b` are wrong fields, `log "a"b` and `log "a` are malformed texts.
+`log "a" "b` are wrong fields, `log "a"b` and `log "a` are malformed texts. **A place is judged
+as a text first**: one that starts with `"` and is malformed, or too long, is a malformed text,
+whatever it ends with; its line and its column are looked at only in a text that is well formed.
 
 The result is the events, and whether the report is **finished**: its last event is `end`. An
 unfinished report is what a runner that was killed leaves; it is not an error.

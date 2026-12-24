@@ -28,7 +28,9 @@ exception Lost of { environment : string; start : int; diagnostic : string }
     - [opened] is the backend of the run.
     - [now] is the runner's clock, in milliseconds. The soft deadline has come when it reads
       [soft_deadline_ms] or more: an operation whose backend expired for it says so itself,
-      and waits for no signal.
+      and waits for no signal. The clock must advance as [Test_linux.monotonic_time] does:
+      that operation waits until it reads the deadline, and never returns with a clock that
+      stands still.
     - [staging] is an absolute path under [RUN/work]: an empty directory in which the session
       stages the directories that a [start] receives, each under a number.
     - [streams name] is the two descriptors of the stream files of an environment, standard

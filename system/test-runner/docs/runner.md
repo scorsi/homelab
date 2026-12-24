@@ -161,11 +161,16 @@ each, in order:
   the runner's clock at or past `:soft-deadline-ms` does 1 and 2, once for the run:
   - the handler of the signal;
   - an operation whose backend returned `Expired` for the soft deadline: it waits for the clock
-    to read `:soft-deadline-ms`, which is at most a millisecond away, and waits for no signal;
+    to read `:soft-deadline-ms`, which is at most a millisecond away, and waits for no signal.
+    The runner's clock advances as the monotonic clock of the system does; a session that is
+    given a clock that stands still, in a test, never ends that wait;
   - the runner, when the procedure has ended or the load has, before it writes how.
+- **After an environment was lost, the clock is not looked at**: the `lost` event is followed
+  by `end` and by no `soft-deadline`.
 - While the backend is opened, at step 8, there is no budget to ask: a deadline that comes then
   is written and asked for when `open_` has returned, with the time of that moment. `open_`
-  [waits for nothing](backends.md#the-contract).
+  [waits for nothing](backends.md#the-contract). When `open_` fails, the event is written all
+  the same and nothing is asked: the run is the refusal.
 - The signal may come while a backend ends what it had started: [every call that it interrupts
   is made again](backends.md#time).
 - **The grace period** is what follows: the `finally` blocks run, innermost first, as [the
@@ -197,7 +202,9 @@ each, in order:
   grace that the runner gives to `cancel` is therefore counted in processor time, which runs no
   faster than the monotonic clock. It cannot end before the supervisor ends the run, and the
   runner relies on no `finally` being cut by it.
-- A limit of the evaluation ends it at once: no `catch` sees it and no `finally` runs.
+- A limit of the evaluation ends it at once: no `catch` sees it and no `finally` runs. One that
+  is met at step 9 before the load begins, while the evaluation is made, is a limit like
+  another: `limit`, an infrastructure error.
 - **The memory of the evaluation is what it retains**, as the language measures it when it
   checks: a procedure that allocates much and keeps little does not reach the limit, whatever
   it allocates, and ends by another limit or by a deadline.

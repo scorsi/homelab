@@ -138,7 +138,9 @@ descriptors.
   What a command wrote and the backend had not copied yet when the runner is killed is lost.
 - `run` returns when the command has ended, with its exit status or with the number of the
   signal that ended it. **Every process that the command started is ended before it returns**,
-  on every path: a normal end, `Expired`, `Lost`.
+  on every path: a normal end, `Expired`, `Lost`. The one exception is a backend that could
+  not end them: it returns `Lost`, never `Expired`, with a diagnostic that says so, and the end
+  of the run ends them.
 - Nothing of the command is interpreted: no search of the program, no shell.
 - The limits of the runner's process are not the command's: the bound on the runner's memory
   ([limits](runner.md#limits)) does not bound what a command uses.
