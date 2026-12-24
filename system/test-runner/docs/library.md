@@ -24,7 +24,7 @@ else.
     (step log "runs where it is moved"
       (let [r (t/succeeded (t/run e (merge t/plain-fields {:arguments ["bin/witness" "two words"]})
                                   10000))]
-        (is (= "argv0: bin/witness\n" (:stdout r)))))))
+        (is (= "argv0: bin/witness\n" (get r :stdout)))))))
 ```
 
 The parameters `bundle` and `log` are what the test needs from the runner: the environment
@@ -46,7 +46,7 @@ The parameters `bundle` and `log` are what the test needs from the runner: the e
 | `step` (macro) | `[log name & body]` | The value of body, run as the step name of the report. |
 | `with-environment` (macro) | `[[name environment directories timeout] & body]` | The value of body, with name bound to the environment started, which is ended afterwards. |
 | `plain-fields` | | The fields of a command that has no variable, runs at the root and reads nothing: :directory, :environment, :input. |
-| `succeeded` | `[result]` | result when its command exited with status 0, else a :test/failure error. |
+| `succeeded` (macro) | `[result]` | result when its command exited with status 0, else a :test/failure error. |
 
 - `start`, `end`, `run`, `read-file`, `read-bytes`, `directory`, `log`, `now` and `sleep` are
   the natives of the same names, each bound by a `def` whose metadata gives `:doc` and
@@ -74,7 +74,8 @@ The parameters `bundle` and `log` are what the test needs from the runner: the e
 
 - The vector has exactly four forms and `name` is a symbol without namespace: anything else is a
   `:syntax` error, `with-environment: expected [name environment directories timeout]`, whose
-  data is `{:form FORM}` with the vector.
+  data is `{:form FORM}`, `FORM` being the form written where the vector is expected, whatever
+  it is.
 - `timeout` is evaluated once.
 - An error of `end` in the `finally` block replaces the one in flight, as for any `finally`.
 - It is a convenience for a procedure that starts many environments: nothing rests on the end,
@@ -95,7 +96,11 @@ The parameters `bundle` and `log` are what the test needs from the runner: the e
 2. `, standard error: TEXT`, when `:stderr` is a string that is not empty, `TEXT` being its last
    2,000 characters at most.
 
-The error is located at the call of `succeeded`.
+**`succeeded` is a macro**, as `is` is: an assertion is located where it is written. The error
+is located at the call of `succeeded`, in the scenario, and the first frame of its trace is the
+`expansion` frame `succeeded`, whose site is that call: there is no `call` frame of that name.
+`result` is evaluated once. As a macro it is no value: it is written at the head of a form and
+is not passed to a function.
 
 ## Conformance
 
@@ -105,4 +110,4 @@ for tests](backends.md#conformance-tests). They check each row of the table and 
 this document: that each bound name is the native, the events of a step that returns and of one
 that raises, the message that `testing` gives a failure inside a step, the nesting of steps,
 the end of an environment by `with-environment` when its body returns and when it raises, and
-the three messages of `succeeded`.
+the three messages of `succeeded`, each located at its call with its `expansion` frame.

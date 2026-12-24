@@ -4,7 +4,8 @@
 (** The limits of the evaluation. *)
 type limits = { depth : int; memory_bytes : int; processor_ms : int }
 
-(** A declaration. Every field is as the format constrains it. *)
+(** A declaration. Every field is as the format constrains it. An integer of the format is at
+    most [max_int], 4,611,686,018,427,387,903: what an [int] holds. *)
 type t = {
   backend : string;
   environments : string list;  (** strictly ascending bytewise *)

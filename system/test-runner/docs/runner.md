@@ -23,7 +23,8 @@ the key of a run, and the command line of the test command.
 - The runner is given everything by its inputs: an argument is refused, `error usage the runner
   takes no argument` on standard error, with status 2.
 - Whoever prepares the run declares exactly these result files. The runner creates each of them
-  before it loads anything, so that a pass lacks none.
+  before it loads anything, so that a pass lacks none. Each is created new, with mode `0600`:
+  one that is there already is a [failure to report](#when-the-runner-cannot-report).
 - The runner's own standard output and standard error hold nothing in a run that goes well:
   what it has to say is in the report.
 
@@ -49,6 +50,10 @@ wherever the run puts them.
   file.
 - A namespace without its file is the language's refusal `namespace N cannot be found: no file
   modules/… among the inputs of the run`. The resolver accepts every require.
+  - A file that is there and cannot be read gives `PATH: MESSAGE` in the place of the `no file`
+    text, `PATH` being `modules/…` and the message the system's.
+  - A required name that is no namespace name of the formats has no file and none is looked
+    for: it is the `no file` refusal, with the path that its parts would give.
 - In a location, the source of a namespace is its path here: `modules/build/acceptance/
   distribution.sexp:12:3`.
 - The contents of an environment are the regular files under `environments/NAME`, with their
@@ -66,7 +71,7 @@ wherever the run puts them.
 | 5 | Find the backend that the declaration names. | refused |
 | 6 | Create the two stream files of each environment, empty. | cannot report |
 | 7 | Write the `start` event. Arm the soft deadline. | |
-| 8 | Open the backend on a new directory, `backend`, of the working directory. | refused |
+| 8 | Create the directories `backend` and `staging` in the working directory, with mode `0700`. Open the backend on the first. | refused |
 | 9 | Start the [budget](#limits) and load the scenario namespace. | refused, or a [limit](#classes) |
 | 10 | Find the test and what it asks for. | refused |
 | 11 | Make the capabilities. Write `called`, then call the procedure with them. | |
@@ -74,10 +79,19 @@ wherever the run puts them.
 | 13 | Write the `end` event, then the statement, and exit. | cannot report |
 
 - The runner is one thread and never forks but through its backend.
+- The stream files are opened once, at step 6, to read and to append. The runner hands their
+  descriptors to its backend, [which writes to them and gives them to no
+  command](backends.md#run), and reads back from them what a command wrote.
 - The statement is written to `../out/.statement` and renamed to `statement`: it is there whole
   or not at all.
 - The runner ends no environment when the procedure has ended: it exits, and the supervisor
-  ends what is left.
+  ends what is left. Revoking is not ending: at step 12 the capabilities stop being usable, and
+  nothing is called on a backend.
+- **The context of the backend** is made at step 8. Its `run` is the parent of the working
+  directory and its `directory` the new `backend`, both as the system names the working
+  directory of the runner: absolute, with no symbolic link in them. Its contents are the
+  directories `../in/environments/NAME` that exist. `staging` is where the runner
+  [stages](backends.md#start) the directories that a start receives, each under a number.
 
 ### Before the test
 
@@ -90,9 +104,10 @@ is an infrastructure error**, never a failure. The runner writes the event `refu
 | Step | Case | `TEXT` |
 |---|---|---|
 | 4 | the declaration cannot be read as a file | `declaration.sexp: MESSAGE`, the system's |
-| 4 | it is no declaration | `declaration.sexp: MESSAGE`, of [`read`](formats.md#declaration-of-a-run) |
+| 4 | it is no declaration | `declaration.sexp: MESSAGE`, of [`read`](formats.md#declaration-of-a-run); a refusal of the reader names the file itself, which is then written twice |
 | 4 | the host paths, likewise | `host-paths: MESSAGE` |
 | 5 | no backend of the runner has the name | `backend "NAME" is not in this runner, which has: A, B`, its backends in bytewise order |
+| 8 | a directory cannot be created | `mkdir PATH: MESSAGE`, `PATH` being absolute and the message the system's |
 | 8 | the backend cannot be opened | `backend NAME: DIAGNOSTIC` |
 | 9 | the reader refuses a source | `SOURCE:LINE:COLUMN: reader refusal: MESSAGE` |
 | 9 | analysis refuses a form | `SOURCE:LINE:COLUMN: analysis refusal: MESSAGE` |
@@ -105,6 +120,9 @@ is an infrastructure error**, never a failure. The runner writes the event `refu
 
 `CATEGORY` is the keyword in its canonical printing. An environment of the declaration named
 `log` or `clock` is refused at step 4, by the format: those two names are the runner's.
+
+A refusal is an infrastructure error **also when the soft deadline came first**, while the
+backend was opened or the namespace loaded: the [classes](#classes) put it before the timeout.
 
 ### What a test is handed
 
@@ -139,6 +157,17 @@ each, in order:
      the soft deadline, so its backend ends what it had started and returns; the runner writes
      `done … interrupted`, and the operation raises the cancellation;
   4. an evaluation that is computing notices at its next check.
+- **The deadline is the clock's, and the signal only one way to meet it.** Whoever first finds
+  the runner's clock at or past `:soft-deadline-ms` does 1 and 2, once for the run:
+  - the handler of the signal;
+  - an operation whose backend returned `Expired` for the soft deadline: it waits for the clock
+    to read `:soft-deadline-ms`, which is at most a millisecond away, and waits for no signal;
+  - the runner, when the procedure has ended or the load has, before it writes how.
+- While the backend is opened, at step 8, there is no budget to ask: a deadline that comes then
+  is written and asked for when `open_` has returned, with the time of that moment. `open_`
+  [waits for nothing](backends.md#the-contract).
+- The signal may come while a backend ends what it had started: [every call that it interrupts
+  is made again](backends.md#time).
 - **The grace period** is what follows: the `finally` blocks run, innermost first, as [the
   language says](../../../foundation/sexp-lang/docs/language.md#cancellation). Every capability
   is still valid, and an operation called there waits for its own timeout and for nothing else.
@@ -169,6 +198,9 @@ each, in order:
   faster than the monotonic clock. It cannot end before the supervisor ends the run, and the
   runner relies on no `finally` being cut by it.
 - A limit of the evaluation ends it at once: no `catch` sees it and no `finally` runs.
+- **The memory of the evaluation is what it retains**, as the language measures it when it
+  checks: a procedure that allocates much and keeps little does not reach the limit, whatever
+  it allocates, and ends by another limit or by a deadline.
 - The process bound is stated above the evaluation's, by whoever prepares the run: the heap of
   the evaluation is part of the process. A runner that reaches it ends as an OCaml program does
   ([memory bound](../../test-engine/docs/runs.md#the-memory-bound)): when it can still write, it
@@ -198,6 +230,14 @@ What the runner states, by the first row that applies.
   category: a `:type` error of the scenario, a `:test/timeout` that it did not catch, a
   `:capability` error. The `error` event has its category, message, data, location, the frames
   of its trace and its causes.
+- **The runner writes at most 64 frames of a trace, and at most 8 causes.** The frames of the
+  error, and of each cause, are written innermost first; when a trace has more than 64, a
+  `frames-omitted` event follows the 64th with the count of the others. The causes are written
+  from the error outwards; when there are more than 8, a `causes-omitted` event follows the
+  frames of the 8th with the count of the others.
+- The data of an error is written in its canonical printing, which the report cuts as any text.
+- A failure whose error has an empty message is stated without a reason: a statement has no
+  empty one.
 - The value that the procedure returns is not looked at.
 - An environment lost and a defect end the evaluation as a limit does: no `finally` runs.
 - A reason is cut to the 4,000 bytes that fit
@@ -222,6 +262,10 @@ nothing to say it with. It writes `error report PATH: MESSAGE` on its standard e
 system's message, and exits with status 2, whatever it had found: `test-engine` then gives an
 infrastructure error, since the runner did not end as its statement, or the absence of one,
 asks.
+
+**The runner exits where the write failed**: in an operation, in a step or in the handler of
+the soft deadline as anywhere else. The evaluation does not go on to its next event, and no
+further operation reaches the backend.
 
 ## Checks
 
@@ -255,8 +299,8 @@ program of `test-engine`, on prepared run directories, with the backend that the
   no parameter names is never started;
 - loading a namespace that calls an operation at top level with a made-up value raises a
   `:type` error: no capability exists then;
-- every capability is revoked once the procedure has ended, and a started environment and its
-  directories by `end`.
+- every capability is revoked once the procedure has ended; the operation `end` revokes the
+  started environment that it is given and the directories taken from it.
 
 **Steps** (`M0007 3`, `ADR-2` "Steps named out of alphabetical order")
 
@@ -280,7 +324,10 @@ program of `test-engine`, on prepared run directories, with the backend that the
 - an operation whose timeout ends raises `:test/timeout`, which a procedure may catch and go
   on; uncaught, it is a failure;
 - an error is reported with its category, message, data, location, frames and causes, an error
-  raised inside a macro expansion with its expansion frames.
+  raised inside a macro expansion with its expansion frames;
+- an error with 65 frames and one with 9 causes are reported with 64 and 8, and the count of
+  the rest;
+- an error whose message is empty is a failure stated without a reason.
 
 **Deadlines** (`M0007 10`, `ADR-2` "cancelled at its soft deadline")
 
@@ -292,22 +339,31 @@ program of `test-engine`, on prepared run directories, with the backend that the
 - a procedure whose `finally` outlasts the grace is killed at the deadline of the run: the
   report is unfinished, there is no statement, and the run is a timeout;
 - `now` grows, and reads `:soft-deadline-ms` in the grace period;
-- a procedure that returns at the instant of the soft deadline is a timeout.
+- a procedure that returns at the instant of the soft deadline is a timeout;
+- with the signal of the soft deadline held back, an operation that waits is interrupted at the
+  soft deadline all the same, within the bound of its backend, and a procedure that returns
+  after it is a timeout: the event `soft-deadline` is written once;
+- a refusal after a soft deadline that came during the load is an infrastructure error.
 
 **Limits and death** (`M0007 9`, `ADR-2` "Kill the runner or exhaust its memory at each
 operation")
 
 - the processor time, the memory and the depth of the evaluation exhausted, each: `limit`, an
-  infrastructure error, no `finally`;
+  infrastructure error, no `finally`; for the memory, by a procedure that retains what it
+  allocates without end;
 - a procedure that waits for a long command uses none of its processor time;
-- the runner killed during each operation in turn, and during loading: an infrastructure error
-  of the run, a report that holds the events until then and reads as unfinished, the output of
-  the command in progress in its stream file, and nothing left behind
-  ([guarantee](../../test-engine/docs/runs.md#the-guarantee));
+- the runner killed during each operation that waits in turn, between its `operation` event and
+  its `done`, and during loading: an infrastructure error of the run, a report that holds the
+  events until then and reads as unfinished, what the backend had copied of the output of the
+  command in progress in its stream file, and nothing left behind
+  ([guarantee](../../test-engine/docs/runs.md#the-guarantee)). The natives that do not wait
+  give a harness no moment to act in: they are covered by the kill after their event, for `log`
+  and the steps;
 - the runner made to exhaust the memory of its process, by a procedure that retains values under
   a limit of the evaluation stated above the bound: an infrastructure error, and nothing left
   behind;
-- a report or a statement that cannot be written: status 2.
+- a report or a statement that cannot be written: status 2, at the write that failed, with no
+  operation reaching the backend after it.
 
 **Namespaces** (`M0007 4`, `ADR-2` "Edit a helper")
 

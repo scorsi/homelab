@@ -28,7 +28,7 @@ unreachable.
 | Kind | Prints as | Handed | Revoked |
 |---|---|---|---|
 | environment | `#<capability environment NAME>` | to a parameter named `NAME`, an environment of the scenario | when the procedure has ended |
-| started environment | `#<capability started NAME#S>` | by `start`; `S` counts the starts of the run from 1 | by `end`, or when the procedure has ended |
+| started environment | `#<capability started NAME#S>` | by `start`; `S` is its [start number](formats.md#events) | by `end`, or when the procedure has ended |
 | directory | `#<capability directory NAME#S:PATH>` | by `directory` | when its started environment is |
 | log | `#<capability log>` | to a parameter named `log` | when the procedure has ended |
 | clock | `#<capability clock>` | to a parameter named `clock` | when the procedure has ended |
@@ -47,6 +47,9 @@ The checks of an operation are made in this order, and the first that fails is t
 | 3 | The value of each argument, left to right. | `:test/invalid` | `NAME: TEXT`, the texts of each operation |
 | 4 | The operation itself. | see each operation | |
 
+- **A capability that is revoked is refused as revoked, whatever its kind was**: nothing else is
+  known of it any more. `capability NAME is revoked` is the error of the language, `NAME` being
+  what follows `capability` in its printing.
 - `N` counts from 1. `TYPE` is as
   [the kernel](../../../foundation/sexp-lang/docs/kernel.md#argument-errors) writes it,
   and for a capability of another kind its printing, as in
@@ -103,14 +106,22 @@ and nothing that another start or another environment did.
   their execute bit, its directories and its symbolic links, which are copied as links. The two
   environments share nothing afterwards.
 
+The checks of `directories` and what follows them, in this order:
+
 | Category | Message | When |
 |---|---|---|
-| `:test/invalid` | `start: directories: expected a map from paths to directories` | a key is not a string or a value is not a directory capability |
-| `:test/invalid` | `start: "PATH" is the root of the environment` | a key is `.` |
+| `:test/invalid` | `start: directories: expected a map from paths to directories` | a key is not a string or a value is not a directory capability, for any entry |
+| `:test/invalid` | `start: "TEXT" is not an environment path` | a key is no environment path; the first in canonical order |
+| `:test/invalid` | `start: "." is the root of the environment` | a key is `.` |
 | `:test/invalid` | `start: "PATH" lies inside "OTHER"` | one key is a directory of another; the first such key in canonical order |
-| `:test/exists` | `start: "PATH" is in the contents of the environment` | a key is the path of a file or of a directory of the contents |
 | `:test/no-directory` | `start: PATH of NAME#S is not a directory` | a directory passed does not exist or is not a directory |
 | `:test/not-copied` | `start: PATH of NAME#S holds "ENTRY", which is neither a file, a directory nor a symbolic link` | a directory passed holds something else; `ENTRY` is a path inside it |
+| `:test/no-access` | `start: PATH of NAME#S holds "ENTRY", which its permissions close` | permissions close a directory passed, or something inside it; `ENTRY` is a path inside it, `.` for the directory itself |
+| `:test/exists` | `start: "PATH" is in the contents of the environment` | a key is the path of a file or of a directory of the contents, or lies below a file of them |
+
+- The timeout is checked after `directories`, and the `operation` event is written after it.
+- **The directories are copied before the environment is made**, in canonical order of their
+  keys: what a directory passed is or holds is refused before the contents are looked at.
 
 ### `end`
 
@@ -136,6 +147,9 @@ ended. `command` is a map of exactly these keys:
 - **What a command starts does not outlive it.** When the command ends, every process that it
   started and that is left is ended, before `run` returns. The state of an environment between
   two commands is its files.
+- **What was recorded of a command is out of the reach of every command**: none can read the
+  output of an earlier one, nor change what the [stream
+  files](formats.md#streams-of-an-environment) hold, of another or of itself.
 - An absolute path names what the environment shows there, which depends on the backend: with
   [`process`](../../test-backend-process/docs/process.md), the file system of the host.
 
@@ -164,7 +178,11 @@ The result is a map of exactly these keys:
 | `:test/invalid` | `run: "NAME" is not the name of an environment variable` | an empty name or one with `=`; the first in canonical order |
 | `:test/invalid` | `run: KEY holds a NUL character` | U+0000 in a string of the command; the first key in the order of the table |
 | `:test/invalid` | `run: :input has N bytes, more than 1048576` | |
+| `:test/invalid` | `run: "TEXT" is not an environment path` | `:directory` is no environment path |
 | `:test/not-started` | `run: "PROGRAM": MESSAGE`, with the data `{:program "PROGRAM"}` | the program could not be executed or the working directory entered; `MESSAGE` is the system's |
+
+The rows are checked in this order: a `:directory` that holds U+0000 is the row of the NUL
+character, not that of the path.
 
 ### `read-file` and `read-bytes`
 
@@ -173,15 +191,22 @@ The result is a map of exactly these keys:
 it is how a procedure compares a file that is not text.
 
 - The file is a regular file at that path. No symbolic link is followed, in any component.
-- A file has at most 1,048,576 bytes: the bound of a string of the language, as for the streams.
+- **A file has at most 1,048,576 bytes**, for both: the bound is on the bytes of the file, as
+  for the streams. The string that `read-bytes` gives then has at most 2,097,152 characters.
+- The permissions of the environment are kept: a file that its owner could not read there is
+  not read, on any backend.
 
 | Category | Message | When |
 |---|---|---|
 | `:test/invalid` | `NAME: "." is not a file` | the path is `.` |
-| `:test/no-file` | `NAME: "PATH" does not exist` | nothing is at the path |
+| `:test/no-file` | `NAME: "PATH" does not exist` | nothing is at the path, or a component of it is not a directory |
 | `:test/not-a-file` | `NAME: "PATH" is not a regular file` | a directory, a symbolic link in any component, or anything else |
+| `:test/no-access` | `NAME: "PATH" is closed by its permissions` | the permissions of the file, or of a directory that leads to it, close it to its owner |
 | `:test/too-large` | `NAME: "PATH" has N bytes, more than 1048576`, with the data `{:bytes N}` | |
 | `:test/not-text` | `read-file: "PATH" is not valid UTF-8` | `read-file` only |
+
+A `read-file` of a file that is not text ends its operation with an error like the others: its
+`done` event is `error`, not `ok`.
 
 ### `directory`
 
@@ -233,6 +258,7 @@ of the evaluation.
 
 The tests of the interface run against `Test_native.interface` with a [backend made for
 tests](backends.md#conformance-tests) and check, for each operation: each arity that is refused;
-each kind of argument; each message of its table; a revoked capability; and that nothing is
-written, started or read when a check fails. They are part of the [checks](runner.md#checks) of
-the runner.
+each kind of argument; each message of its table, in the order of the table where two apply; a
+revoked capability, of the kind expected and of another; and that nothing is written, started
+or read when a check fails, by the count of the calls that the backend received. They are part
+of the [checks](runner.md#checks) of the runner.

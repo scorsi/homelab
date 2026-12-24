@@ -1,7 +1,8 @@
 (** The report of a run ([docs/formats.md], "Report"): its events, their one encoding, a writer
     that appends each event as it happens and a reader for a report that may be cut. *)
 
-(** A location: [SOURCE:LINE:COLUMN], or none. *)
+(** A location: [SOURCE:LINE:COLUMN], or none. The source is not empty; the line and the
+    column count from 1. *)
 type place = (string * int * int) option
 
 type step_outcome = Returned | Raised
@@ -60,8 +61,15 @@ type event =
 val version_line : string
 
 (** [line ~time event] is the line of the event at that time, in milliseconds, with its line
-    feed. A text longer than 4,096 bytes is cut as the format says. Raises [Invalid_argument]
-    for a negative time or number, and for a text that is not valid UTF-8. *)
+    feed. A text longer than 4,096 bytes is cut as the format says, and a place by its source,
+    so that it keeps its line and its column. Raises [Invalid_argument] for a negative time or
+    number, for a text that is not valid UTF-8, for a category that is not a keyword as the
+    language prints it, and for a place whose source is empty or whose line or column is
+    below 1.
+
+    Every number of an event is an [int]: the largest of the format is [max_int],
+    4,611,686,018,427,387,903. The count of the frames and of the causes that a report holds
+    is its writer's to bound, not this module's. *)
 val line : time:int -> event -> string
 
 (** [print events] is {!version_line} followed by the line of each event with its time. *)
@@ -70,7 +78,8 @@ val print : (int * event) list -> string
 (** [read bytes] is the events of a report with their times, and whether it is finished: its
     last event is [End_of_run]. Bytes after the last line feed are dropped. The error is the
     message of the reference: [not a test report], [unknown report version V] or
-    [line N: MESSAGE]. A text that was cut is read as it was written, with its final [U+2026]. *)
+    [line N: MESSAGE]. A text that was cut is read as it was written, with its final [U+2026],
+    and a place that was cut with that character at the end of its source. *)
 val read : string -> ((int * event) list * bool, string) result
 
 (** {1 Writing a report as it happens} *)

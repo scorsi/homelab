@@ -7,6 +7,12 @@ The conventions are those of the [formats of `test-engine`](../../test-engine/do
 `LF`, `SP`, decimal numbers without sign or leading zero, checks made in the order written, the
 first failure reported, messages given exactly. `NUL` is the byte `0x00`.
 
+**A number is at most 4,611,686,018,427,387,903** (2^62 − 1), in every format of this document:
+an integer of the declaration, a time and a `NUMBER` of the report. It is the largest that the
+interfaces of the product hold, each count, size and time being an OCaml `int`. The number of a
+version line is the one exception: it is compared as the digits that it is written with, of any
+count.
+
 ## Names
 
 | Name | Is |
@@ -48,8 +54,9 @@ shown here on three lines. The keys are in this order, which is the canonical or
 | `:soft-deadline-ms` | an integer from 1 | The soft deadline, in milliseconds. |
 | `:test` | a string of 1 to 255 bytes | The name of the test in the namespace. |
 
-- An integer is at most 9,223,372,036,854,775,807. A number that is a ratio or a double is no
-  integer.
+- An integer is at most 4,611,686,018,427,387,903; a larger one is out of its range (check 8).
+  A number that is a ratio or a double is no integer. A ratio that the reader reduces to an
+  integer, as `2/2`, is an integer that was not written in its canonical form (check 9).
 - The declaration holds no path of the host, no reference and no content: the files of an
   environment are [where the runner finds them](runner.md#inputs), and the paths to hide are in
   [their own file](#host-paths).
@@ -69,7 +76,9 @@ shown here on three lines. The keys are in this order, which is the canonical or
 | 8 | Each value is in its range or of its form, in the order of the table. | `KEY: MESSAGE`, see below |
 | 9 | The bytes are the canonical printing of the value, with its `LF`. | `not in canonical form` |
 
-`KEY` is the keyword as written. The messages of check 8:
+`KEY` is the keyword as written; an extra key that is no keyword is written in its canonical
+printing, as `unknown key "a"`. For `:environments`, every element is checked to be an
+environment name, in order, before the order of any is looked at. The messages of check 8:
 
 | Case | `MESSAGE` |
 |---|---|
@@ -93,7 +102,9 @@ file := "test-host-paths 1" LF { PATH NUL }
 
 - A `PATH` is absolute: `/` followed by components separated by `/`. A component has 1 to 255
   bytes, none of them `NUL` or `/`, and is neither `.` nor `..`. `/` alone is no path, and a
-  path does not end with `/`. A path has at most 4,095 bytes, of any value but `NUL`.
+  path does not end with `/`. A path has at most 4,095 bytes, of any value but `NUL`. **No
+  bytes before a `NUL` are a path too, and no absolute one**: a `NUL` that follows the first
+  line or another `NUL` fails check 5.
 - The paths are strictly ascending, bytewise. There may be none.
 - The file has at most 1,048,576 bytes.
 
@@ -123,6 +134,10 @@ event  := TIME SP NAME { SP FIELD } LF
 - `TIME` is a decimal number: the milliseconds between the [start of the runner's
   clock](runner.md#deadlines) and the event. It never decreases from one event to the next.
 - `NAME` says which event it is. Its fields are fixed in count and in kind by the table below.
+- **Exactly one space separates two fields**, and no space follows the last. A field that starts
+  with `"` goes on to the `"` that closes it, a `"` after a `\` closing nothing, and from there
+  to the next space or to the end of the line; one that is not closed goes on to the end of the
+  line. Any other field ends at the next space.
 
 A field is one of:
 
@@ -137,7 +152,19 @@ A field is one of:
 - **A text is cut at 4,096 bytes**: one that is longer is written as its longest prefix of whole
   characters that has at most 4,093 bytes, followed by `…` (U+2026). The bound is counted before
   escaping. It keeps a line that a person reads within reach, and an event within one `write`.
-- A `TEXT` never holds a raw `LF`: an event is one line, whatever it reports.
+- **A `TEXT` is valid UTF-8.** What the system or a backend gives that is not, a path in a
+  diagnostic for example, is written with each of its bytes above `0x7f` replaced by `?`.
+- The bytes of a line hold no `LF` but the last: a line feed of a text is written `\n`, and an
+  event is one line, whatever it reports.
+- **A place is split from its end**: `COLUMN` is what follows the last `:` of the text, `LINE`
+  what lies between the two last, and `SOURCE` everything before, which is not empty and may
+  hold a `:`. `LINE` and `COLUMN` are decimal numbers from 1.
+- **A place keeps its line and its column when it is cut**: one whose text would have more than
+  4,096 bytes is written with the longest prefix of whole characters of `SOURCE` for which
+  the prefix, `…`, `:LINE:COLUMN` have together at most 4,096 bytes. A reader gives that source
+  with its `…`.
+- A text that holds a value of the language, the data of an error or an argument vector, holds
+  its canonical printing on one line, without the line feed that ends a printed file.
 
 ### Events
 
@@ -155,17 +182,22 @@ A field is one of:
 | `returned` | | The procedure returned. |
 | `error` | `KEYWORD` category, `TEXT` message, `TEXT` data, `PLACE` | The procedure ended on this error, which no `try` caught. |
 | `frame` | `WORD` `call` or `expansion`, `TEXT` label, `PLACE` site | One frame of the trace of the error or cause above, innermost first. |
-| `frames-omitted` | `NUMBER` | That many frames follow the 64 that were written. |
+| `frames-omitted` | `NUMBER` | The trace has that many frames more, which were not written. |
 | `cause` | `KEYWORD` category, `TEXT` message, `TEXT` data, `PLACE` | The cause of the error or cause above; its frames follow. |
-| `causes-omitted` | `NUMBER` | That many causes follow the 8 that were written. |
+| `causes-omitted` | `NUMBER` | The error has that many causes more, which were not written. |
 | `limit` | `WORD` `time`, `memory`, `depth` or `grace` | The evaluation exhausted a limit. |
 | `lost` | `TEXT` environment, `NUMBER` start, `TEXT` diagnostic | An environment was [lost](backends.md#failures). |
 | `defect` | `TEXT` | A native or the runner failed in a way that is not the procedure's. |
 | `end` | `WORD` `pass`, `failure`, `infrastructure-error` or `timeout` | The class that the runner states. It is the last event. |
 
 - The `TEXT` data of an error is the canonical printing of its data map.
-- The ordinal of an operation counts the `operation` events from 1. A start counts the starts of
-  environments from 1, whatever their names: `NAME` and that number name one started environment.
+- **How many frames and causes are written is the [runner's](runner.md#classes) to bound**, not
+  the format's: `Test_report` writes and reads each event alone.
+- The ordinal of an operation counts the `operation` events from 1.
+- **A start number is the runner's**: it counts, from 1 and whatever their names, the starts
+  that gave an environment, each `done … started`. `NAME` and that number name one started
+  environment. A `start` that raises takes no number. It is not the number under which a
+  backend may keep the environment.
 
 The fields of `operation` after the ordinal:
 
@@ -186,28 +218,39 @@ The fields of `done` after the ordinal:
 | `signaled` | `WORD`, `NUMBER` signal, then the same four | a `run` whose command a signal ended |
 | `ok` | `WORD`, `NUMBER` bytes | a `read-file` or `read-bytes`, with the size of the file |
 | `ok` | `WORD` | an `end` or a `sleep` |
-| `error` | `WORD`, `KEYWORD` category, `TEXT` message | an operation that raised an ordinary error |
+| `error` | `WORD`, `KEYWORD` category, `TEXT` message | an operation that raised an ordinary error, the `:test/not-text` of a `read-file` included |
 | `interrupted` | `WORD` | an operation that the soft deadline ended |
 | `lost` | `WORD` | an operation whose environment was lost; a `lost` event follows |
+
+- The `lost` event of a `start` that was lost has the number that the start would have been
+  given.
+- **An operation that a defect or a limit ends has no `done`**: the `defect` or the `limit`
+  event follows its `operation`.
 
 ### Reading a report
 
 A report is cut wherever its writer died. `Test_report.read`:
 
 1. The first line must be whole: `test-report`, one space and a decimal number, else
-   `not a test report`; the number `1`, else `unknown report version V`.
+   `not a test report`; the number `1`, else `unknown report version V`, `V` as it is written.
 2. Bytes after the last `LF` are an event that was being written: they are dropped.
 3. Each line is an event of the tables: else `line N: MESSAGE`, `N` counting the lines of the
    file from 1, the first being the version line.
-4. No event follows an `end`: else `line N: event after the end`.
+4. No event follows an `end`: else `line N: event after the end`. A line that follows an `end`
+   and is no event has the message of step 3.
+
+The messages of step 3, by the first that applies to the line:
 
 | `MESSAGE` | When |
 |---|---|
-| `no time` | the line does not start with a decimal number and one space |
+| `no time` | the line does not start with a decimal number, at most the largest, and one space |
 | `time goes back` | the time is below that of the line before |
 | `unknown event` | the name is not one of the table |
-| `wrong fields` | the fields are not those of the event: their count, a kind, a word, or a space too many |
-| `malformed text` | a `TEXT` is not a string as the language prints it, or is longer than the bound |
+| `wrong fields` | the fields are not those of the event: their count; a word that is not one of the field; a number that is no decimal number or is above the largest; a keyword that is not one; a field of a text or of a place that does not start with `"` and is not the `-` of a place; a place whose text does not end with `:LINE:COLUMN`; a space too many, which makes an empty field |
+| `malformed text` | a field that starts with `"`, where a text is expected, is not a string as the language prints it, alone in its field, or holds more than 4,096 bytes |
+
+`wrong fields` comes before `malformed text` wherever in the line each is found: `log a` and
+`log "a" "b` are wrong fields, `log "a"b` and `log "a` are malformed texts.
 
 The result is the events, and whether the report is **finished**: its last event is `end`. An
 unfinished report is what a runner that was killed leaves; it is not an error.
@@ -218,7 +261,8 @@ writes them.
 ### Streams of an environment
 
 The standard output and the standard error of every command of an environment named `NAME`,
-whichever start it ran in, are appended as they are written to two result files:
+whichever start it ran in, are appended to two result files, by the backend, as it receives
+them from the command:
 
 | File | Holds |
 |---|---|
@@ -227,14 +271,16 @@ whichever start it ran in, are appended as they are written to two result files:
 
 The bytes of one command are those from the offset, for the length, that its `done` event gives.
 The bytes of a command that had not ended when the runner died are those after the last range
-that the report gives.
+that the report gives: what the backend had copied by then. No command can read these files or
+change them: [it holds no descriptor of them](backends.md#run).
 
 ## Known-answer vectors
 
 `tests/vectors/` holds the vectors and the encoder that made them, which shares no code with
 `src/` and writes the bytes from this document. The files have the form of the [vectors of
-`test-engine`](../../test-engine/docs/formats.md#known-answer-vectors): ASCII, one vector on each
+`test-engine`](../../test-engine/docs/formats.md#known-answer-vectors): one vector on each
 line, fields separated by one tab, sorted by name, bytes in lowercase hexadecimal, `-` for none.
+A message is written as the function gives it, in UTF-8: it holds no tab and no line feed.
 
 | File | Line | Checked |
 |---|---|---|
@@ -249,10 +295,14 @@ They cover at least:
 
 - declarations: no environment, one and several; each message of the tables, each by the
   smallest change to an accepted declaration; among them a comment, two spaces, a missing `LF`,
-  keys out of order, a ratio and a double for an integer, the environment names `log` and
-  `clock`, a repeated environment, a ninth key;
+  keys out of order, a ratio and a double for an integer, `2/2`, the environment names `log`
+  and `clock`, a repeated environment, a ninth key that is a keyword and one that is a string;
+  each integer at 4,611,686,018,427,387,903, accepted, and at one more, out of range;
 - host paths: none, one, several; each message; a path with a byte above `0x7f`; a relative
-  path, `/`, a final `/`, a `..`, a repeated path, a missing final `NUL`;
+  path, an empty path, `/`, a final `/`, a `..`, a repeated path, a missing final `NUL`;
 - reports: each event of the tables and each form of `operation` and `done`; a text with each
   escape; a text of exactly 4,096 bytes, and the cut of one of 4,097 that ends inside a
-  character of several bytes; a report cut after each byte of a short report; each message.
+  character of several bytes; a place whose source holds a `:`, one of exactly 4,096 bytes, a
+  line or a column that is `0`; a time and a number at the largest, and at one more; a report
+  cut after each byte of a short report; each message, `wrong fields` and `malformed text` on
+  one line among them.

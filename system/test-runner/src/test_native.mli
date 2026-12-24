@@ -20,22 +20,27 @@ type session
     sees it and no [finally] runs. *)
 exception Lost of { environment : string; start : int; diagnostic : string }
 
-(** [session ~budget ~opened ~report ~now ~soft_deadline_ms ~staging ~streams] is a session.
+(** [session ~budget ~opened ~report ~now ~soft_deadline_ms ~grace_ms ~staging ~streams] is a
+    session.
 
-    - [budget] is the budget of the evaluation, which the operations ask for the cancellation
-      when the soft deadline ends one of them.
+    - [budget] is the budget of the evaluation, which the session asks for the cancellation
+      when the soft deadline comes, with [grace_ms].
     - [opened] is the backend of the run.
-    - [now] is the runner's clock, in milliseconds.
+    - [now] is the runner's clock, in milliseconds. The soft deadline has come when it reads
+      [soft_deadline_ms] or more: an operation whose backend expired for it says so itself,
+      and waits for no signal.
     - [staging] is an absolute path under [RUN/work]: an empty directory in which the session
-      stages the directories that a [start] receives.
-    - [streams name] is the two descriptors, opened to append, of the stream files of an
-      environment: standard output, then standard error. *)
+      stages the directories that a [start] receives, each under a number.
+    - [streams name] is the two descriptors of the stream files of an environment, standard
+      output, then standard error, each opened to read and to append: a backend appends to
+      them, and the session reads back from them what a command wrote. *)
 val session :
   budget:Sexp_budget.t ->
   opened:Test_backend.opened ->
   report:Test_report.writer ->
   now:(unit -> int) ->
   soft_deadline_ms:int ->
+  grace_ms:int ->
   staging:string ->
   streams:(string -> Unix.file_descr * Unix.file_descr) ->
   session
@@ -46,10 +51,11 @@ val environment : session -> string -> Sexp_value.t
 val log : session -> Sexp_value.t
 val clock : session -> Sexp_value.t
 
-(** Tells the session that the soft deadline came: it writes the [soft-deadline] event, once,
-    and asks the budget for the cancellation with the grace given. A signal handler may call
-    it. *)
-val soft_deadline : session -> grace_ms:int -> unit
+(** Tells the session that the soft deadline came: it writes the [soft-deadline] event and
+    asks the budget for the cancellation with the grace of the session, once for the session,
+    whoever calls first: a signal handler, an operation, or the runner when the procedure has
+    ended. A report that cannot be written is [Unix.Unix_error], also in a handler. *)
+val soft_deadline : session -> unit
 
 (** Whether the soft deadline came. *)
 val soft_deadline_came : session -> bool
