@@ -294,6 +294,32 @@ let name_bounds () =
   yes F.is_test_name ["a"; ".hidden"; "A test"; "é" ^ String.make 253 'x'];
   no F.is_test_name [""; "."; ".."; "a/b"; "a\000b"; "é" ^ String.make 254 'x']
 
+let environment_path_bound work =
+  let prefix = String.concat "/" (List.init 15 (fun _ -> String.make 255 'a')) ^ "/" in
+  let exact = prefix ^ String.make 160 'b' in
+  check "fixture path has 4000 bytes" (String.length exact = 4_000);
+  let run path =
+    let source = header ^ Printf.sprintf
+      {|(defscenario edge {:backend "p" :environments {"host" [{:path "%s" :target "kit:t" :artifact "probe"}]}
+   :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe"
+   :runner "kit:r" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["probe"]})
+|} path in
+    let idx, project = evaluate work limits source in
+    F.evaluate idx (P.modules idx) project
+  in
+  (match ok_host (run exact) with
+   | [s] ->
+     check "the 4000-byte path is preserved"
+       (s.environments = ["host", [F.File {path = exact; target = "kit:t"; artifact = "probe"}]])
+   | _ -> failwith "expected one scenario");
+  let long = exact ^ "b" in
+  compare work (Refused {
+    code = "evaluation-invalid"; place = "2:14";
+    message = "scenario edge: field :environments: environment \"host\": content 1: \"" ^
+              long ^ "\" is not a path of a file";
+    chain = ["evaluating"];
+  }) (run long)
+
 let declaration_limit work =
   (* In the documented declaration, the fixed parts and a 12-byte test name take
      179 bytes with LF and an empty environment vector. Its 975 64-byte names and
@@ -343,6 +369,7 @@ let () =
     corpus work "tests/corpus/test-files/host.cases";
     test "repeat evaluation and edit without changing a declaration" (fun () -> repeated work);
     test "label and test name byte boundaries" name_bounds;
+    test "environment paths accept 4000 bytes and refuse 4001" (fun () -> environment_path_bound work);
     evaluation_limits work;
     test "declaration byte limit, including LF, in test order" (fun () -> declaration_limit work);
     test "an indexed test file replaced by a symbolic link is refused"
