@@ -36,8 +36,12 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, SEXP-LANG-ADR-0002, BUILD-ADR-0001
 - **Artifact dependencies**: what a declaration file computes reaches the artifact graph only as
   declarations, whose edges follow the dependency rule of HOMELAB-ADR-0004. An import carries no
   artifact.
-- **Running code**: a scenario or program that loads namespaces while it runs follows the
-  dependency rule of the project that runs it; those namespaces are run-time dependencies.
+- **Test files belong to the test system**: a test file, a scenario, and every namespace loaded
+  while evaluating or running one, is an input of the test system and part of `system/` wherever
+  it lies, with the same allowance. Being tested by a tool is no more a dependency on it than
+  being built by it.
+- **Running code**: any other program that loads namespaces while it runs follows the dependency
+  rule of its project; those namespaces are run-time dependencies.
 - **Visibility** applies to namespaces as to targets (HOMELAB-ADR-0003).
 
 ## Rejected alternatives
@@ -58,5 +62,6 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, SEXP-LANG-ADR-0002, BUILD-ADR-0001
 - An import cycle is refused by the language; an artifact cycle by the build engine.
 - A foundation build file that requires a `system/` namespace is accepted; one that requires an
   `infrastructure/` namespace is refused.
-- A scenario that loads, while running, a namespace of a higher layer is refused.
+- A scenario of a `foundation/` project that loads a `system/` namespace is accepted; one that
+  loads an `infrastructure/` namespace is refused.
 - A namespace's bytes never appear among an action's inputs unless a run loads it.
