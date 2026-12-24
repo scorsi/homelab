@@ -134,10 +134,11 @@ let cannot_run code program error =
 
 type ending = Status of int | Signal of int
 
-let wait pid =
-  match snd (uninterrupted (fun () -> Unix.waitpid [] pid)) with
+let ending_of = function
   | Unix.WEXITED status -> Status status
   | Unix.WSIGNALED signal | Unix.WSTOPPED signal -> Signal (Test_linux.signal_number signal)
+
+let wait pid = ending_of (snd (uninterrupted (fun () -> Unix.waitpid [] pid)))
 
 (* The scenarios asked *)
 
@@ -537,17 +538,26 @@ let run_hlab_package request command arguments use =
           use whole;
           go rest in
     go (String.split_on_char '\n' text) in
-  let failure =
-    match read_pieces read piece; if Buffer.length line > 0 then use (Buffer.contents line) with
-    | () -> None
-    | exception Unix.Unix_error (error, _, _) ->
-        Some (fun () ->
-            refuse "package" "hlab-package %s: %s" command (Unix.error_message error))
-    | exception (Refused _ as refusal) -> Some (fun () -> raise refusal) in
-  (* A program that still writes is told so, and ends; what went wrong here came first. *)
-  close_quietly read;
-  let ending = wait pid in
-  Option.iter (fun fail -> fail ()) failure;
+  (* The first failure is the one that is told. It may be any exception, as that of a handler of a
+     signal of the caller: none keeps the program from being waited for. *)
+  let failure = ref None in
+  let note cause = if Option.is_none !failure then failure := Some cause in
+  let noting work = try work () with cause -> note cause in
+  noting (fun () ->
+      try
+        read_pieces read piece;
+        if Buffer.length line > 0 then use (Buffer.contents line)
+      with Unix.Unix_error (error, _, _) ->
+        refuse "package" "hlab-package %s: %s" command (Unix.error_message error));
+  (* A program that still writes is told so, and ends. *)
+  noting (fun () -> close_quietly read);
+  let rec wait_always () =
+    match uninterrupted (fun () -> Unix.waitpid [] pid) with
+    | _, status -> ending_of status
+    | exception (Unix.Unix_error _ as cause) -> note cause; raise (Option.get !failure)
+    | exception cause -> note cause; wait_always () in
+  let ending = wait_always () in
+  Option.iter raise !failure;
   match ending with
   | Status 0 -> ()
   | Status status -> refuse "package" "hlab-package %s exited with status %d" command status
