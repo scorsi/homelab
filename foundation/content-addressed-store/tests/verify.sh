@@ -34,7 +34,7 @@ mkdir "$work/traces"
     --out "$work/out" --product content-addressed-store
 
 out=$work/out/content-addressed-store
-store_tool=$out/test-tool/cas-test-tool
+store_tool=$work/out/content-addressed-store-testkit/tool/cas-test-tool
 printf 'Store test tool: %s\n' "$store_tool"
 cat "$out/test/stdout" "$out/caller/stdout" "$out/ocaml-binding-test/stdout"
 
