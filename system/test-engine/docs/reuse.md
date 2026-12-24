@@ -196,7 +196,7 @@ index of one product is refused by the other.
 |---|---|
 | `format` is a regular file of exactly the 25 bytes | the index is open |
 | `PASSES` is not a directory, or leads nowhere; `format` is absent, is not a regular file, or holds other bytes | `pass-index`, `PASSES: not an index of passes` |
-| another failure of a call | `pass-index`, `PATH: ` and the system's message |
+| another failure of a call, a mount at `format` among them, whatever is mounted | `pass-index`, `PATH: ` and the system's message: `PASSES/format: Invalid cross-device link` for the mount |
 
 An empty directory is therefore no index, and neither is the index of the build engine. At O4,
 "File exists" is not a failure: what has the name is found by the call that needs it. Another

@@ -144,6 +144,12 @@ diagnostic of the code `test` has no chain, located or not.
 - The names after `one of` are those of `handed`, in their order.
 - What planning reads of a loaded namespace, its definitions, their parameters and its `ns`
   form, is read once, under the budget of its load, and serves every scenario that names it.
+- **The budget of a load ends there**, with a last look at its limits. Checks 1 to 8 are made
+  in the second and third rounds, when every namespace is loaded: they compare what was read,
+  call nothing of the language, and no limit is looked at in them. Their work is bounded by
+  what was read, the tests of a scenario, their parameters and the namespaces of a closure,
+  which the memory limit bounded. A budget that covered them would count, for the first
+  namespace, the loading of every other.
 
 ## Asking the build engine
 
@@ -174,12 +180,24 @@ HLAB-BUILD artifacts --config BUILD-CONFIG --workspace WORKSPACE --store STORE -
     directory.
   - A failure to remove or to create it, an entry of that name that is no directory included,
     is `error system PATH: ` and the system's message; so is a failure to create
-    `WORK/package`.
+    `WORK/package`. **An entry that is no directory is `Not a directory` at both names**,
+    whatever call met it: `error system WORK/package: Not a directory`.
 - The program is started by its path, which is also its first argument, with an **empty
   environment**; its standard input is `/dev/null`; it inherits the standard output and the
   standard error of the command, where its own lines and diagnostics appear unchanged.
 - The runs are sequential. **The test command opens neither `INDEX` nor `SCRATCH`**: they are
   the engine's, and it only passes their paths on.
+- **The engine is waited for in every case**, as [the package
+  manager](#asking-the-package-manager) is, and never killed. When an exception leaves the
+  wait, a handler of the caller that raised, the wait is made again with every signal blocked,
+  then the mask is given back and the exception raised again: no program of planning is left
+  without a wait by an exception.
+- **The limit**: a handler that raises between the start of a program and the return of its
+  number leaves a program that nothing waits for, the engine or the package manager, which
+  goes on to its end by itself. The runtime runs a handler between the return of a call and
+  the instruction that keeps its result, and the start of a program gives no way to close that
+  window. The test command has no handler that raises; the limit is for another caller of
+  `Test_request.run`.
 
 Refusals, code `build`: those of the package manager when it [runs the
 engine](../../package-manager/docs/candidates.md#running-the-engine), with the same texts, but
@@ -190,6 +208,10 @@ refused where it comes in**, so that no key is ever asked for one: in a report i
 that does not decode, `artifact report for project PROJECT: number too large`, and in the
 output of `hlab-package` it is [`unexpected output`](#asking-the-package-manager).
 `Test_key.encode` raises `Invalid_argument` for one, which planning therefore never meets.
+**In a report the size is judged last of a reference**: one whose kind is wrong too is
+`invalid reference`, as the decoder of the package manager says it, and `number too large` is
+only for a reference that that decoder accepts. The order of [a key](reuse.md#reading-a-run),
+whose table is its own, is the other one.
 
 **An exit with status 1 is located at a `defscenario`** (TEST-ADR-0002, "Planning"). A label
 that the project may not consume, or that does not exist, is the engine's `graph` error; a
@@ -224,7 +246,9 @@ Once the reports are read, for each scenario asked, in this order:
 | 3 | In each environment, no two contents place something at one path, and none places a file where another needs a directory. | `environment "E": "PATH" is placed twice` or `environment "E": "PATH" is both a file and a directory` |
 
 - For check 1, an executable is an artifact of the kind `executable` whose executable flag is
-  set: `N` counts those. A `files` target exports none, whatever its files are.
+  set: `N` counts those, **whatever the report says built the target**. A `files` target
+  exports none, whatever its files are, because its rule gives no artifact that kind: the
+  report does not name a rule, and a target without toolchain is counted like another.
 - For check 3, a root holds every path under its directory, and its directory must not hold
   anything else: a root in `installed` and a file at `installed/note` meet. The paths are
   looked at in bytewise order, and for one path `placed twice` comes first:

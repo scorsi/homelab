@@ -43,8 +43,11 @@ that is named twice is refused where it is met, and a refusal of the reader has 
   `.git` and follows no symbolic link. A directory is read to its end: an error of the system
   in between is a directory that cannot be read, not its end.
   - **An entry that is gone when it is looked at is no entry**, and a directory that is gone
-    when it is opened holds none: the workspace is read as it would have been an instant
-    later, and a file that an editor removes while the workspace is listed refuses nothing.
+    when it is opened, or while it is read, holds none: the workspace is read as it would have
+    been an instant later, and a file that an editor removes while the workspace is listed
+    refuses nothing. "Gone" is "No such file or directory", from the look, from the opening or
+    from the reading, which gives it only for a directory that was removed; what had been read
+    of that directory is dropped with it.
   - **But a `build.sexp` that was listed and is gone is refused**, `PATH: No such file or
     directory`: a project does not leave the index silently.
 - **First form**: the index reads the first form of each build file with the reader's code
@@ -171,7 +174,10 @@ Nothing is shared between two evaluations but source bytes.
   [configuration](../../test-cli/docs/cli.md#configuration). One budget covers an evaluation:
   reading, expansion, evaluation and the checks that follow it. The time limit is counted on
   the monotonic clock from the start of the evaluation. The limits are checked once more when
-  the load ends with a value and when the checks end.
+  the load ends with a value and when the checks end. **For the namespace of a scenario the
+  budget ends when planning has read what it needs of it**: the [checks that
+  follow](planning.md#loading-a-scenario-namespace) are made on what was read, for every
+  scenario of the request, and are of no evaluation.
 - **File size**: the host reads at most the memory limit of the configuration and one byte of a
   build file, a test file or a module. A longer file is a memory limit failure of the
   evaluation, or of the reading of the first form, that reads it.
