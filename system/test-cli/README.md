@@ -5,8 +5,7 @@ runner.
 
 The project is the command line of the product `test` (TEST-ADR-0001). Neither executable is
 installed, and neither bears an `hlab-` name: they are built by the engine and run from where it
-restores them. Nothing is implemented yet, and the project has no build file: its targets come
-with its first source.
+restores them. Both are implemented, in `src/`, and declared by `build.sexp`.
 
 - [`docs/cli.md`](docs/cli.md): the command line and the configuration of the test command, a
   request from end to end, the output directory, the lines it prints, its errors and exit
@@ -26,7 +25,9 @@ with its first source.
   covers. `runner` is exported `:public`, since a scenario of any product names it by label,
   `test-cli:runner`; `command` needs no export.
 - **The backends are a list written in the program**, the same for both:
-  `[Test_backend_process.backend]`.
+  `[Test_backend_process.backend]`. **It is written once, in `src/backends.ml`**, a source of
+  both targets: the command plans with the backends that the runner has, and no test has to
+  show that two lists agree.
   - `src/runner.ml` is `Test_runner.main` with that list and the arguments of the program.
   - `src/command.ml` gives [planning](../test-engine/docs/planning.md#the-runners-side) the
     runner's side from the same libraries: `Test_native.interface`, the names `log` and `clock`,
@@ -35,5 +36,9 @@ with its first source.
     (`src/configuration.ml`), and calls `Test_request.run`.
 - The command contains no build engine, no rule backend and no package manager: it runs
   `hlab-build` and `hlab-package` as processes.
+- **The runner links neither the store's binding nor its archive**: it uses, of `test-engine`,
+  the Linux calls and the statement, and a library gives a program only the modules that it
+  uses. A use that reaches the store, through `Test_passes` or `Test_plan`, fails the link of
+  the runner, loudly: the two are then added to its links, and nothing else changes.
 - A backend that is added is one more value in the list, and one more library to link: nothing
   is discovered when either program runs.

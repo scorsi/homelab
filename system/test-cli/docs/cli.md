@@ -41,11 +41,18 @@ test-command run --config FILE --workspace DIR --revision REVISION
 - `--work`, `--passes` and `--out` may each be neither the directory of `--workspace`,
   `--store`, `--index` or `--scratch` nor a directory inside it, and none of the three may be
   another of the three or lie inside it.
-- This is checked first, before anything is read or written, in the order `--work`, `--passes`,
-  `--out`, and for each against `--workspace`, `--store`, `--index`, `--scratch`, then the two
-  others, on paths whose symbolic links are followed. The refusal is a `usage` error:
-  `--NAME PATH is inside --OPTION DIR`, both as given. A path that cannot be resolved, one that
-  does not exist yet included, is compared as it is given.
+- This is checked by the command once the command line and the configuration are read, and
+  before the request begins: nothing was locked, created or written. The order is `--work`,
+  `--passes`, `--out`, and for each against `--workspace`, `--store`, `--index`, `--scratch`,
+  then the two others, on paths whose symbolic links are followed. The refusal is a `usage`
+  error: `--NAME PATH is inside --OPTION DIR`, both as given.
+- **A path that does not exist is resolved by its parent directory**, with its last component
+  after it: `--out`, which must not exist, and a `--passes` that is yet to be created are
+  compared where they will be made, also when a link leads there. A path whose parent does not
+  resolve either is compared as it is given; the request then refuses it for what it lacks.
+- Paths are compared by their components. An empty one, from `//` or from a final `/`, counts
+  for nothing. `.` and `..` mean something to the resolution only: in a path that is compared
+  as given they are components like any other.
 - `--store`, `--index`, `--scratch` and `--trace` are given to `hlab-build` and to
   `hlab-package` unchanged. The constraints between them are theirs, and they report them when
   they are run.
@@ -117,7 +124,7 @@ hidden-path ABSOLUTE_PATH
 
 | Case | Text |
 |---|---|
-| the file cannot be read | the system's message |
+| the file cannot be read | the message of the failure, as `hlab-package` writes it: `FILE: ` and the system's message when the file cannot be opened, the system's message alone when it is opened and cannot be read, `Is a directory` for one |
 | the file does not end with LF | `FILE: missing final LF` |
 | a line with NUL, with invalid UTF-8, with an unknown keyword, a malformed number or one out of range, a capability whose name is no name or whose state is neither word, a path that is not of its form, or a line that repeats a limit, the header, `language-library`, a `namespace-project` path, a capability or a `hidden-path` | `FILE: malformed or duplicate line N`, `N` counting from 1 |
 | no header | `FILE: missing test-config 1` |
@@ -160,8 +167,18 @@ hidden-path ABSOLUTE_PATH
   until the command exits, and the next command on it removes the run directory first.
 - A failure to write a line of a run, on either stream, ends the request: `error system ` and
   the system's message, without a path.
-- The command must leave `SIGCHLD` at its default action: a wait that fails, for the two
-  programs as for a run, is `error system ` and the system's message.
+- **The command gives `SIGCHLD` its default action when it starts**: one that it inherited
+  ignored would make every wait fail, for the two programs as for a run. A wait that fails all
+  the same is `error system ` and the system's message.
+- **The command handles `SIGPIPE` with a handler that does nothing**: a write to a pipe that
+  was closed is then the failure of that write, `error system Broken pipe`, and not the end of
+  the command. It does not ignore the signal: `hlab-build` and `hlab-package` would inherit it
+  ignored, where a handler is reset when they are executed. With a standard output that is
+  closed, the first of the two programs to write there is ended by the signal, which the
+  request reports as that program's end: `… was killed by signal 13`.
+- **An exception that nothing of the command expects** is `error system TEXT`, `TEXT` being
+  the exception as the runtime prints it, with status 1, as in `hlab-package`: it is a defect
+  of the command, and no `usage` error.
 - The command never opens the engine's index, its scratch directory or its trace.
 
 ### A run
