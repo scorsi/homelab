@@ -280,10 +280,32 @@ let bad_tmp directory _ store =
   Unix.rmdir temporary;
   write temporary "not a directory";
   let index = result_ok (open_ (index_path directory)) in
-  system_error (temporary / (Test_key.hex key ^ ".0")) Unix.ENOTDIR
-    (publish index store key paths);
+  system_error temporary Unix.ENOTDIR (publish index store key paths);
   expect_miss (result_ok (look index store streams));
   text "not a directory" (read temporary)
+
+let publication_link directory index store component ~dangling =
+  let paths = source_files directory "first" streams in
+  let link = component directory in
+  let target = directory / "outside" in
+  let marker = target / "keep" in
+  let tmp = staging directory in
+  (* For the shard the name is absent; the other two start as empty directories. *)
+  if not (absent link) then Unix.rmdir link;
+  if not dangling then (
+    Unix.mkdir target 0o700;
+    write marker "outside the pass index\n");
+  Unix.symlink target link;
+  system_error link Unix.ELOOP (publish index store key paths);
+  text target (Unix.readlink link);
+  if dangling then check "publication created the dangling link's destination" (absent target)
+  else (
+    check "publication added something outside the index" (sorted_names target = ["keep"]);
+    text "outside the pass index\n" (read marker));
+  if link <> tmp then check "publication left staging" (sorted_names tmp = []);
+  Unix.unlink link;
+  ignore (result_ok (open_ (index_path directory)));
+  expect_miss (result_ok (look index store streams))
 
 let recover_components directory index store =
   let paths = source_files directory "first" streams in
@@ -309,6 +331,16 @@ let oversized_entry directory index store =
     Unix.truncate path length;
     corrupt directory key "trailing bytes" (look index store streams))
     [size + 1; size + 2; 64 * 1024 * 1024]
+
+let oversized_entry_of_other_names directory index store =
+  let files = ["stderr-for-another-run", ""; "stdout", "ok\n"] in
+  let paths = source_files directory "first" files in
+  ignore (result_ok (publish index store key paths));
+  check_files (references files) (expect_hit (result_ok (look index store files)));
+  (* The shorter run's read bound falls within this entry's checksum. *)
+  let size = 74 + 46 + String.length "stderr-for-another-run" + 46 + String.length "stdout" in
+  check "fixture did not have the canonical length" ((Unix.stat (entry directory key)).Unix.st_size = size);
+  corrupt directory key "truncated" (look index store streams)
 
 let duplicate_streams directory index store =
   let paths = source_files directory "first" streams in
@@ -396,6 +428,7 @@ let suite () =
       "later-store-error-precedes-miss", store_error_before_miss;
       "wrong-entry-key-or-names", wrong_entry;
       "oversized-entry", oversized_entry;
+      "oversized-entry-of-other-names", oversized_entry_of_other_names;
       "recreate-missing-entries-and-tmp", recover_components;
       "tmp-is-a-file", bad_tmp;
       "missing-shard-and-root-are-misses", (fun directory index store ->
@@ -436,6 +469,13 @@ let suite () =
        "-is-a-link", (fun original path -> Unix.symlink original path);
        "-is-a-dangling-link", (fun original path -> Unix.symlink (original / "absent") path)])
     ["entries", entries; "shard", (fun directory -> shard directory key)];
+  List.iter (fun (name, component) ->
+    List.iter (fun (suffix, dangling) ->
+      let name = "publication-refuses-" ^ name ^ "-" ^ suffix in
+      test name (fun () -> with_fixture name (fun directory index store ->
+        publication_link directory index store component ~dangling)))
+      ["directory-link", false; "dangling-link", true])
+    ["tmp", staging; "entries", entries; "shard", (fun directory -> shard directory key)];
   List.iter (fun (name, setup) ->
     test name (fun () -> with_fixture name (fun directory _ _ -> wrong_index directory name setup)))
     [
