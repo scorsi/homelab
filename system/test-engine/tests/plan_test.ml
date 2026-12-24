@@ -24,6 +24,9 @@ type answer =
   | Signal
   | Install of [ `Empty | `Good | `Link | `Long_path ] * string
 
+(* 4068 bytes in the package tree, 4090 under the run's inputs. *)
+let long_directories = List.init 15 (fun _ -> String.make 255 'a') @ [String.make 223 'a']
+
 let option name args = List.assoc name args
 
 let rec options = function
@@ -99,11 +102,9 @@ let helper () =
        let cwd = Sys.getcwd () in
        Unix.chdir root;
        Fun.protect ~finally:(fun () -> Unix.chdir cwd) (fun () ->
-         for _ = 1 to 16 do
-           let component = String.make 255 'a' in
+         List.iter (fun component ->
            mkdir component;
-           Unix.chdir component
-         done;
+           Unix.chdir component) long_directories;
          write "leaf" "long path"));
       Unix.chmod (bin / "hlab-tool") 0o555;
       Unix.chmod (root / "note") 0o444;
@@ -240,12 +241,12 @@ let standard_module namespace =
     namespace
 
 let two f later =
-  declarations f "alpha" [scenario "first" "alpha.cases"];
+  declarations f "alpha" [scenario "early" "alpha.cases"];
   write (source f "alpha") (standard_module "alpha.cases");
   declarations f "omega" [later];
   write (source f "omega") (standard_module "omega.cases")
 
-let later_labels = ["omega:later"; "alpha:first"]
+let later_labels = ["omega:later"; "alpha:early"]
 let two_builds f =
   [build f "alpha" "alpha.report" ["tool:run"]; build f "omega" "omega.report" ["tool:run"]]
 
@@ -254,6 +255,17 @@ let declaration (d : Plan.declaration) =
     "{:backend %S :environments [%s] :grace-ms %d :limits {:depth %d :memory-bytes %d :processor-ms %d} :namespace %S :scenario %S :soft-deadline-ms %d :test %S}\n"
     d.backend (list_text d.environments) d.grace_ms d.limits.depth d.limits.memory_bytes
     d.limits.processor_ms d.namespace d.scenario d.soft_deadline_ms d.test
+
+let module_path namespace =
+  let letter c = c >= 'a' && c <= 'z' in
+  let name part =
+    let length = String.length part in
+    length >= 1 && length <= 64 && letter part.[0]
+    && String.for_all (fun c -> letter c || (c >= '0' && c <= '9') || c = '-') part in
+  let parts = String.split_on_char '.' namespace in
+  if String.length namespace > 255 || List.length parts < 2 || not (List.for_all name parts) then
+    invalid_arg ("not a namespace name: " ^ namespace);
+  "modules" / String.concat "/" parts ^ ".sexp"
 
 let runner () : Plan.runner =
   let call evaluation = function
@@ -264,7 +276,7 @@ let runner () : Plan.runner =
   {interface = {namespace = "test.native"; natives = [{name = "probe"; arities = [Exactly 1]; call}]};
    handed = ["log"; "clock"]; backends = ["process", "linux-process"; "other", "other-host"];
    declaration; host_paths = (fun paths -> "test-host-paths 1\n" ^ String.concat "" (List.map (fun p -> p ^ "\000") paths));
-   module_path = (fun ns -> "modules" / String.concat "/" (String.split_on_char '.' ns) ^ ".sexp")}
+   module_path}
 
 let index ?(memory = 128_000_000.) ?(depth = 10_000) ?(time = 60_000.) f =
   let limits : P.limits = {time_ms = time; memory_bytes = memory; max_depth = depth} in
@@ -331,7 +343,7 @@ let finding_and_backend () =
   List.iter (fun (name, label, expected) ->
     with_fixture name (fun f ->
       two f (scenario "later" "omega.cases");
-      reject f [label; "alpha:first"] ("error test " ^ expected ^ "\n") []))
+      reject f [label; "alpha:early"] ("error test " ^ expected ^ "\n") []))
     ["P2 unknown project", "zeta:later", "unknown project zeta in zeta:later";
      "P2 project without test file", "plain:later", "project plain has no test file";
      "P2 unknown scenario", "omega:unknown", "unknown scenario omega:unknown"];
@@ -425,7 +437,7 @@ let namespace_checks () =
       (later_error f "omega.cases defines no test missing") []);
   with_fixture "P4 later load failure comes before an earlier missing test" (fun f ->
     two f (scenario "later" "omega.missing");
-    declarations f "alpha" [scenario ~tests:"[\"missing\"]" "first" "alpha.cases"];
+    declarations f "alpha" [scenario ~tests:"[\"missing\"]" "early" "alpha.cases"];
     reject f later_labels
       (loading "load" (at (scenario_file f "omega") 2 14)
          "namespace omega.missing cannot be found: no project of product omega has modules/missing.sexp"
@@ -433,10 +445,10 @@ let namespace_checks () =
   with_fixture "P4 later misspelling comes before the test it leaves unheld" (fun f ->
     declarations f "omega"
       [scenario ~tests:"[\"misspelled\"]" "later" "omega.cases";
-       scenario "first" "omega.cases"];
+       scenario "early" "omega.cases"];
     write (source f "omega")
       (standard_module "omega.cases" ^ "(deftest intended [] nil)\n");
-    reject f ["omega:later"; "omega:first"]
+    reject f ["omega:later"; "omega:early"]
       (later_error f "omega.cases defines no test misspelled") []);
   with_fixture "P4 first invalid namespace name in closure order" (fun f ->
     two f (scenario "later" "omega.cases");
@@ -551,13 +563,13 @@ let build_refusals () =
     with_fixture name (fun f ->
       let stderr = "error graph consumer omega: unknown target tool:unknown\n" in
       declarations f "omega"
-        [scenario ~runner:"tool:unknown" "later" "omega.cases"; scenario "first" "omega.cases"];
+        [scenario ~runner:"tool:unknown" "later" "omega.cases"; scenario "early" "omega.cases"];
       write (source f "omega") (standard_module "omega.cases");
       script f [Exit (1, stderr); normal_report "omega"; second stderr];
-      reject ~stdout:hits ~stderr:(errors stderr) f ["omega:later"; "omega:first"]
+      reject ~stdout:hits ~stderr:(errors stderr) f ["omega:later"; "omega:early"]
         (expected_error f)
         [build f "omega" "omega.report" ["tool:run"; "tool:unknown"];
-         build f "omega" "omega.first.report" ["tool:run"];
+         build f "omega" "omega.early.report" ["tool:run"];
          build f "omega" "omega.later.report" ["tool:unknown"]]))
     ["P5 unknown target located after ordered retries", (fun err -> Exit (1, err)),
        (fun f -> later_error f "hlab-build refused its labels or could not build them"),
@@ -572,10 +584,10 @@ let build_refusals () =
   with_fixture "P5 retry cannot start and refusal is unlocated" (fun f ->
     let stderr = "error graph consumer omega: unknown target tool:unknown\n" in
     declarations f "omega"
-      [scenario "first" "omega.cases"; scenario ~runner:"tool:unknown" "later" "omega.cases"];
+      [scenario "early" "omega.cases"; scenario ~runner:"tool:unknown" "later" "omega.cases"];
     write (source f "omega") (standard_module "omega.cases");
     script f [Unlink_exit stderr];
-    reject ~stderr f ["omega:later"; "omega:first"]
+    reject ~stderr f ["omega:later"; "omega:early"]
       ("error build cannot run " ^ f.request.hlab_build ^ ": No such file or directory\n")
       [build f "omega" "omega.report" ["tool:run"; "tool:unknown"]])
 
@@ -641,7 +653,7 @@ let first_candidate = package_line "tool:a" pkg_a ^ candidate_line candidate_a
 let package_refusals () =
   let setup f =
     declarations f "alpha"
-      [scenario ~env:(environment [root_content "base" "a-linux" ["tool:a"]]) "first" "alpha.cases"];
+      [scenario ~env:(environment [root_content "base" "a-linux" ["tool:a"]]) "early" "alpha.cases"];
     write (source f "alpha") (standard_module "alpha.cases");
     declarations f "omega"
       [scenario ~env:(environment [root_content "base" "z-linux" ["tool:z"]]) "later" "omega.cases"];
@@ -684,7 +696,7 @@ let contents_ref () = Store.hash_bytes contents_bytes
 let scenario_source = {|(ns alpha.cases (:require [sexp-lang.test :refer [deftest]]
                               [alpha.helper :as h] [test.native :as n]))
 (deftest good [box clock log] (n/probe log))
-(deftest second [box] h/value)
+(deftest verify-helper [box] h/value)
 (deftest spare [] nil)
 |}
 let dependency_source = "(ns alpha.helper)\n(def value 17)\n"
@@ -812,7 +824,7 @@ let rec listing base path =
 
 let check_tree f test run host_bytes =
   let declaration = Printf.sprintf
-    "{:backend \"process\" :environments [\"box\" \"z\"] :grace-ms 41 :limits {:depth 37 :memory-bytes 123456 :processor-ms 71} :namespace \"alpha.cases\" :scenario \"alpha:first\" :soft-deadline-ms 303 :test %S}\n"
+    "{:backend \"process\" :environments [\"box\" \"z\"] :grace-ms 41 :limits {:depth 37 :memory-bytes 123456 :processor-ms 71} :namespace \"alpha.cases\" :scenario \"alpha:early\" :soft-deadline-ms 303 :test %S}\n"
     test in
   let directories mode paths = List.map (fun path -> path, mode, None) paths in
   let files = [
@@ -855,7 +867,7 @@ let successful_request f store =
   declarations f "alpha"
     [scenario ~tests:"[\"spare\"]" "unasked" "alpha.cases";
      scenario ~env:(environment [root_content "." "a-linux" ["tool:a"; "tool:z"]]) "later" "alpha.cases";
-     scenario ~env:primary_env ~tests:"[\"second\" \"good\"]" "first" "alpha.cases"];
+     scenario ~env:primary_env ~tests:"[\"verify-helper\" \"good\"]" "early" "alpha.cases"];
   write (source f "alpha") scenario_source;
   let helper = Filename.dirname (source f "alpha") / "helper.sexp" in
   write helper dependency_source;
@@ -882,7 +894,7 @@ let successful_request f store =
      candidate f "a-linux" ["tool:a"; "tool:z"];
      candidate f "a-linux" ["tool:z"];
      candidate f "b-linux" ["tool:a"]] in
-  let labels = ["omega:later"; "alpha:later"; "alpha:first"; "alpha:first"] in
+  let labels = ["omega:later"; "alpha:later"; "alpha:early"; "alpha:early"] in
   let call capabilities =
     let result, output, errors = capture f (fun () -> plan ~capabilities f labels) in
     let runs = planned result in
@@ -898,12 +910,12 @@ let successful_request f store =
   write (work f / "requests/stale.report") "before the second request";
   let again = call ["linux-process", false] in
   commands f (args @ args);
-  let first = expected_scenario f "alpha" "first" 4
+  let first = expected_scenario f "alpha" "early" 4
     ["box", [F.File {path = "chosen/item"; target = "tool:files"; artifact = "data"};
              F.Directory {directory = "kit"; target = "tool:files"};
              F.Root {directory = "installed"; platform = "a-linux"; packages = ["tool:a"; "tool:z"]};
              F.Directory {directory = "unused"; target = "tool:empty"}];
-     "z", []] ["second"; "good"] in
+     "z", []] ["verify-helper"; "good"] in
   let later = expected_scenario f "alpha" "later" 3
     ["box", [F.Root {directory = "."; platform = "a-linux"; packages = ["tool:a"; "tool:z"]}]] ["good"] in
   let omega = expected_scenario f "omega" "later" 2
@@ -913,7 +925,7 @@ let successful_request f store =
                artifact_file "environments/box/kit/data" false (contents_ref ());
                artifact_file "environments/box/kit/exec" true (sidecar_ref ())] in
   let wanted =
-    [expected_plan f first "second" "[\"box\" \"z\"]" files
+    [expected_plan f first "verify-helper" "[\"box\" \"z\"]" files
        [root "environments/box/installed" candidate_a [pkg_a; pkg_z]];
      expected_plan f first "good" "[\"box\" \"z\"]" files
        [root "environments/box/installed" candidate_a [pkg_a; pkg_z]];
@@ -938,7 +950,7 @@ let successful_request f store =
       let result = match result with Ok r -> r | Error (code, message) -> failwith (code ^ ": " ^ message) in
       text "" output;
       text "" errors;
-      check_tree f "second" directory host_bytes |> check_materialized result;
+      check_tree f "verify-helper" directory host_bytes |> check_materialized result;
       install_calls := !install_calls @ [install f candidate_a root_path];
       commands f (args @ args @ !install_calls))
   in
@@ -990,8 +1002,7 @@ let blob_path f ref_ =
 let materialization_error code message = function
   | Ok _ -> failwith ("materialization accepted: expected " ^ code ^ " " ^ message)
   | Error (actual_code, actual_message) ->
-    text code actual_code;
-    text message actual_message
+    text (code ^ " " ^ message) (actual_code ^ " " ^ actual_message)
 
 let store_refusals () =
   List.iter (fun (name, damage, status, code, suffix) ->
@@ -1004,7 +1015,7 @@ let store_refusals () =
         let result, output, errors = capture f (fun () -> plan f later_labels) in
         let run = match planned result with
           | [first; later] ->
-            text "alpha:first" first.scenario.label;
+            text "alpha:early" first.scenario.label;
             text "omega:later" later.scenario.label;
             later
           | _ -> failwith "expected two planned runs" in
@@ -1073,7 +1084,7 @@ let install_refusals () =
      "materialize refuses a root input path beyond 4089 bytes",
        Some (Install (`Long_path, package_line "tool:a" pkg_a ^ installed_line candidate_a)), "test",
        (fun _ _ ->
-         let path = "environments/box/base/" ^ String.concat "/" (List.init 16 (fun _ -> String.make 255 'a')) ^ "/leaf" in
+         let path = "environments/box/base/" ^ String.concat "/" long_directories ^ "/leaf" in
          Printf.sprintf "omega:later good: invalid input path %S" path), ""];
   with_fixture "materialize an empty installed root without a file input" (fun f ->
     store f (fun store ->
