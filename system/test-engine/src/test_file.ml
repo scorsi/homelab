@@ -1,6 +1,5 @@
 module B = Sexp_budget
 module E = Sexp_eval
-module M = Sexp_module
 module N = Sexp_number
 module P = Test_projects
 module V = Sexp_value
@@ -72,9 +71,11 @@ let fields =
   ["backend"; "environments"; "grace-ms"; "limits"; "namespace"; "runner"; "runner-memory-bytes";
    "soft-deadline-ms"; "tests"]
 
-(* An integer from 1. One that an OCaml integer does not hold is out of range. *)
-let positive = function
-  | V.Number (N.Integer n) -> Option.bind (N.Integer.to_int n) (fun n -> if n >= 1 then Some n else None)
+(* An integer from 1 to the largest of the product, which is that of OCaml; [Error] has an integer
+   above it, in decimal. *)
+let positive budget = function
+  | V.Number (N.Integer n) when N.Integer.sign n > 0 ->
+      Some (Option.to_result (N.Integer.to_int n) ~none:(N.Integer.to_decimal budget n))
   | _ -> None
 
 (* The entries of a map whose keys are keywords without namespace, in canonical order, which is
@@ -157,8 +158,8 @@ let limits budget value =
              integers from 1, the depth at most 10000" in
   match entries budget value with
   | ["depth", depth; "memory-bytes", memory; "processor-ms", processor] ->
-      (match positive depth, positive memory, positive processor with
-       | Some depth, Some memory_bytes, Some processor_ms when depth <= 10_000 ->
+      (match positive budget depth, positive budget memory, positive budget processor with
+       | Some (Ok depth), Some (Ok memory_bytes), Some (Ok processor_ms) when depth <= 10_000 ->
            {depth; memory_bytes; processor_ms}
        | _ -> refuse ())
   | _ -> refuse ()
@@ -204,6 +205,7 @@ let declaration_length budget scenario =
 
 let check ~project ~name ~defined_at budget value =
   try
+    if not (is_name name) then invalid "this is not the name of a scenario";
     let map = match value with
       | V.Map (map, _) -> map
       | _ -> invalid "expected a map of fields" in
@@ -219,8 +221,9 @@ let check ~project ~name ~defined_at budget value =
     let text name accepts what = match field name with
       | V.String text when accepts text -> text
       | _ -> invalid "field :%s: expected %s" name what in
-    let integer name = match positive (field name) with
-      | Some n -> n
+    let integer name = match positive budget (field name) with
+      | Some (Ok n) -> n
+      | Some (Error n) -> invalid "field :%s: %s is above %d" name n max_int
       | None -> invalid "field :%s: expected an integer from 1" name in
     let backend = text "backend" is_name "a name" in
     let environments = environments budget (field "environments") in
@@ -246,195 +249,68 @@ let check ~project ~name ~defined_at budget value =
 
 (* Diagnostics *)
 
-let limit file kind =
+exception Refused of P.diagnostic
+let refuse ?file ?location ?(chain = []) code message =
+  raise (Refused {P.code; file; location; message; chain})
+
+(* A refusal of the first form or of a check: its chain is its last line alone. *)
+let refuse_form file location message =
+  refuse ~file ~location ~chain:[P.Evaluating file] "evaluation-invalid" message
+
+(* A limit exceeded before there is an evaluation. *)
+let refuse_limit file kind =
   let name = match kind with
     | B.Time -> "time"
     | B.Memory -> "memory"
     | B.Depth -> "depth"
     | B.Grace -> invalid_arg "Test_file: the host asks for no cancellation" in
-  {P.code = "evaluation-" ^ name ^ "-limit"; file = Some file; location = None;
-   message = Printf.sprintf "evaluation exceeded its %s limit" name; chain = []}
+  refuse ~file ("evaluation-" ^ name ^ "-limit")
+    (Printf.sprintf "evaluation exceeded its %s limit" name)
 
-(* A chain follows a location only. *)
-let located code file location message chain =
-  let chain = match location with Some _ -> chain @ [P.Evaluating file] | None -> [] in
-  {P.code; file = Some file; location; message; chain}
-
-let index_refusal message =
-  {P.code = "index"; file = None; location = None; message; chain = []}
+(* Evaluation *)
 
 let budget index =
   let limits : P.limits = P.limits index in
   B.start ~now:Test_linux.monotonic_time ~time_ms:limits.time_ms
     ~memory_bytes:limits.memory_bytes ~max_depth:limits.max_depth
 
-(* The language names a source LAYER/PROJECT/PATH, which does not say where the project lies; a
-   diagnostic names the file. *)
-let here index (at : V.location) =
-  match String.split_on_char '/' at.source with
-  | _ :: name :: path ->
-      (match P.project index name with
-       | Some project ->
-           {at with source = Filename.concat project.directory (String.concat "/" path)}
-       | None -> at)
-  | _ -> at
-
 let loaded = "test"
 
-(* The chain is built under a budget of its own: that of the evaluation may be spent. *)
-
-let frames budget here trace =
-  List.map (fun (frame : V.frame) ->
-      B.tick budget;
-      let site = Option.map here frame.site in
-      match frame.kind with
-      | V.Call -> P.Call (frame.label, site)
-      | V.Expansion -> P.Expansion (frame.label, site)) trace
-
-let causes budget here (error : V.error) =
-  let rec go links (error : V.error) =
-    B.tick budget;
-    match error.cause with
-    | Some cause -> go (P.Cause (Option.map here cause.location, cause.message) :: links) cause
-    | None -> List.rev links in
-  go [] error
-
-(* The requires by which the load of [test] first reached [failing], from it back to [test]. The
-   resolver keeps no location of a require: the [ns] forms are read again, in the order of the
-   load. *)
-let requires budget here found failing =
-  let seen = Hashtbl.create 16 in
-  let declared namespace =
-    match List.assoc_opt namespace found with
-    | None -> None
-    | Some ({source; bytes; _} : E.found) ->
-        match Sexp_reader.next (Sexp_reader.start budget Sexp_reader.Code ~source bytes) with
-        | Some (at, form) when M.is_ns form -> Some (M.declaration budget at form)
-        | Some _ | None -> None
-        (* The load went no further than this module, which is then the failing one. *)
-        | exception (Sexp_reader.Error _ | M.Refused _) -> None in
-  let rec visit namespace =
-    B.tick budget;
-    if Hashtbl.mem seen namespace then None
-    else begin
-      Hashtbl.add seen namespace ();
-      match declared namespace with
-      | None -> None
-      | Some (declared : M.declaration) ->
-          let implicit =
-            if declared.implicit_core then
-              [M.core, P.Required_implicitly_by (namespace, here declared.at)]
-            else [] in
-          let specs = List.map (fun (spec : M.spec) ->
-              spec.required, P.Required_by (namespace, here spec.at)) declared.specs in
-          List.find_map (fun (required, link) ->
-              if String.equal required failing then Some [link]
-              else Option.map (fun links -> links @ [link]) (visit required))
-            (implicit @ specs)
-    end in
-  if String.equal failing loaded then [] else Option.value (visit loaded) ~default:[]
-
-(* The module whose source holds a location. *)
-let holding found (at : V.location) =
-  match List.find_opt (fun (_, (source : E.found)) -> source.source = at.source) found with
-  | Some (namespace, _) -> namespace
-  | None -> loaded
-
-(* The module being evaluated: the last whose evaluation started. *)
-let current e = match List.rev (E.namespaces e) with
-  | namespace :: _ :: _ -> namespace
-  | [_] | [] -> loaded
-
-(* The error that defscenario raises, in modules/core.sexp. *)
-let is_malformed_scenario (error : V.error) =
-  error.category = {V.namespace = None; name = "syntax"} &&
-  error.message = "defscenario: expected (defscenario name fields)"
-
-let failure index e found file (outcome : E.outcome) =
-  let budget = budget index and here = here index in
-  let requires = requires budget here found in
-  let held location = match location with Some at -> requires (holding found at) | None -> [] in
-  let located code location message chain =
-    located code file (Option.map here location) message chain in
-  match outcome with
-  | E.Reader_refusal {location; message} ->
-      located "evaluation-syntax" (Some location) message (held (Some location))
-  | E.Load_refusal {location; message} ->
-      located "evaluation-load" location message (held location)
-  | E.Analysis_refusal {location; message; expansions} ->
-      located "evaluation-analysis" (Some location) message
-        (frames budget here expansions @ requires (current e))
-  | E.Error error ->
-      let code =
-        if is_malformed_scenario error then "evaluation-invalid" else "evaluation-runtime" in
-      located code error.location error.message
-        (frames budget here error.trace @ causes budget here error @ requires (current e))
-  | E.Limit kind -> limit file kind
-  | E.Cancelled -> invalid_arg "Test_file: the host asks for no cancellation"
-  | E.Value _ -> invalid_arg "Test_file: a value is no failure"
-
-(* Evaluation *)
-
-exception Refused of P.diagnostic
-
-(* The content of the test file, of which at most the memory limit and one byte are read. *)
 let read index (project : P.project) file =
-  let memory = (P.limits index).memory_bytes in
-  let bound =
-    if memory >= float_of_int Sys.max_string_length then Sys.max_string_length
-    else int_of_float memory + 1 in
-  let refuse message = raise (Refused (index_refusal message)) in
-  let irregular () =
-    refuse (Filename.concat project.where "test.sexp" ^ ": test file is not a regular file") in
-  let closing descriptor use =
-    match use descriptor with
-    | result -> Unix.close descriptor; result
-    | exception cause ->
-        (try Unix.close descriptor with Unix.Unix_error _ -> ());
-        raise cause in
-  let content descriptor =
-    if (Unix.fstat descriptor).st_kind <> Unix.S_REG then irregular ();
-    let data = Buffer.create 4096 in
-    let rec go () =
-      let offset = Buffer.length data in
-      let length = min 65536 (bound - offset) in
-      let chunk = Test_linux.read_at descriptor ~offset ~length in
-      Buffer.add_string data chunk;
-      if length > 0 && String.length chunk = length then go () in
-    go ();
-    if float_of_int (Buffer.length data) > memory then raise (Refused (limit file B.Memory));
-    Buffer.contents data in
-  try
-    if (Unix.lstat file).st_kind <> Unix.S_REG then irregular ();
-    let directory = Unix.openfile project.directory [Unix.O_RDONLY; Unix.O_CLOEXEC] 0 in
-    let descriptor = closing directory (fun directory ->
-        Test_linux.open_beneath directory (Filename.basename file) ~read:true) in
-    closing descriptor content
-  with Unix.Unix_error (code, _, _) -> refuse (file ^ ": " ^ Unix.error_message code)
+  match P.read index file with
+  | Ok bytes -> bytes
+  | Error Too_long -> refuse_limit file B.Memory
+  | Error Not_regular ->
+      refuse "index"
+        (Filename.concat project.where "test.sexp" ^ ": test file is not a regular file")
+  | Error (System message) -> refuse "index" (file ^ ": " ^ message)
 
 let known_attributes = [keyword "doc"; V.Keyword {namespace = Some "sexp-lang"; name = "core"}]
 
 let check_first_form index file bytes =
-  let budget = budget index in
-  let refuse at message =
-    raise (Refused (located "evaluation-invalid" file (Some at) message [])) in
-  let expected at = refuse at "a test file starts with (ns test (:require ...))" in
-  B.check budget;
-  (match Sexp_reader.next (Sexp_reader.start budget Sexp_reader.Code ~source:file bytes) with
-   | None -> expected {source = file; line = 1; column = 1}
-   | Some (at, V.List (V.Symbol ({namespace = None; name = "ns"}, _) ::
-                       V.Symbol ({namespace = None; name = "test"}, _) :: parts, _)) ->
-       (match (match parts with V.String _ :: parts -> parts | parts -> parts) with
-        | V.Map (attributes, annotation) :: _ ->
-            List.iter (fun (key, _) ->
-                if not (List.exists (V.equal budget key) known_attributes) then
-                  refuse (Option.value annotation.location ~default:at)
-                    (Printf.sprintf "unknown attribute %s of a test file"
-                       (Sexp_printer.to_string budget key)))
-              (V.Map.bindings budget attributes)
-        | _ -> ())
-   | Some (at, _) -> expected at);
-  B.check budget
+  let expected at = refuse_form file at "a test file starts with (ns test (:require ...))" in
+  try
+    let budget = budget index in
+    B.check budget;
+    (match Sexp_reader.next (Sexp_reader.start budget Sexp_reader.Code ~source:file bytes) with
+     | None -> expected {source = file; line = 1; column = 1}
+     | Some (at, V.List (V.Symbol ({namespace = None; name = "ns"}, _) ::
+                         V.Symbol ({namespace = None; name = "test"}, _) :: parts, _)) ->
+         (match (match parts with V.String _ :: parts -> parts | parts -> parts) with
+          | V.Map (attributes, annotation) :: _ ->
+              List.iter (fun (key, _) ->
+                  if not (List.exists (V.equal budget key) known_attributes) then
+                    refuse_form file (Option.value annotation.location ~default:at)
+                      (Printf.sprintf "unknown attribute %s of a test file"
+                         (Sexp_printer.to_string budget key)))
+                (V.Map.bindings budget attributes)
+          | _ -> ())
+     | Some (at, _) -> expected at);
+    B.check budget
+  with
+  | B.Exhausted kind -> refuse_limit file kind
+  | Sexp_reader.Error {location; message} ->
+      refuse ~file ~location ~chain:[P.Evaluating file] "evaluation-syntax" message
 
 (* The scenarios that the definitions of the test file are marked as, in definition order. *)
 let collect index budget e (project : P.project) file =
@@ -442,27 +318,32 @@ let collect index budget e (project : P.project) file =
       B.tick budget;
       match Option.bind definition.metadata (V.Map.find budget (keyword "scenario")) with
       | Some (V.Bool true) ->
-          let defined_at = here index definition.defined_at in
+          let defined_at = P.absolute index definition.defined_at in
           let value = Option.value definition.value ~default:V.Nil in
           (match check ~project:project.name ~name:definition.name ~defined_at budget value with
            | Ok scenario -> Some scenario
            | Error text ->
-               let message = Printf.sprintf "scenario %s: %s" definition.name text in
-               raise (Refused (located "evaluation-invalid" file (Some defined_at) message [])))
+               refuse_form file defined_at
+                 (Printf.sprintf "scenario %s: %s" definition.name text))
       | Some _ | None -> None) (E.definitions e ~namespace:loaded)
 
 let load index modules project file bytes =
   let budget = budget index in
   let serving = P.of_test_file modules budget project bytes in
-  let e = E.create budget ~namespace:"hlab-test"
+  let e = E.create budget ~namespace:"test-command"
       {resolver = P.resolver serving; interfaces = [Sexp_kernel.interface]} in
+  let failure outcome =
+    raise (Refused (P.failure index serving e ~loaded ~file ~unlocated:None
+                      ~last:(P.Evaluating file) outcome)) in
   match E.load e loaded with
   | E.Value _ ->
-      B.check budget;
-      let scenarios = collect index budget e project file in
-      B.check budget;
-      scenarios
-  | outcome -> raise (Refused (failure index e (P.found serving) file outcome))
+      (try
+         B.check budget;
+         let scenarios = collect index budget e project file in
+         B.check budget;
+         scenarios
+       with B.Exhausted kind -> failure (E.Limit kind))
+  | outcome -> failure outcome
 
 let evaluate index modules (project : P.project) =
   match project.test_file with
@@ -472,8 +353,4 @@ let evaluate index modules (project : P.project) =
         let bytes = read index project file in
         check_first_form index file bytes;
         Ok (load index modules project file bytes)
-      with
-      | Refused diagnostic -> Error diagnostic
-      | B.Exhausted kind -> Error (limit file kind)
-      | Sexp_reader.Error {location; message} ->
-          Error (located "evaluation-syntax" file (Some location) message [])
+      with Refused diagnostic -> Error diagnostic
