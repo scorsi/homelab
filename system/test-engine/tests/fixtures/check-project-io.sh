@@ -27,13 +27,13 @@ printf '%s\n' '(ns build {:project "kit" :product "kit"})' > "$kit/build.sexp"
 printf '%s\n' '(ns test)' > "$kit/test.sexp"
 touch "$kit/listed-entry"
 
-trace_calls=read,pread64,newfstatat,getdents64
+trace_calls=read,pread64,newfstatat,getdents64,open,openat,openat2
 control() {
     strace -y -v -s 1024 -e "trace=$trace_calls" -o "$work/$1.trace" \
         "$exe" --trace-workspace "$1" "$root" > "$work/$1.stdout"
 }
 control index
-printf '%s\n' 'index accepted' > "$work/index.expected"
+printf '%s\n' 'index accepted: lexicon, kit' > "$work/index.expected"
 cmp "$work/index.expected" "$work/index.stdout"
 control test-file
 printf '%s\n' 'test file accepted' > "$work/test-file.expected"
@@ -59,6 +59,8 @@ site() {
                 $match = $call eq "newfstatat" &&
                     ($line =~ /^newfstatat\([^,]+, "\Q$path\E",/ ||
                      $line =~ /^newfstatat\(\d+<\Q$parent\E>, "\Q$leaf\E",/);
+            } elsif ($kind eq "directory-open") {
+                $match = $line =~ /^open(?:at2?)?\((?:[^,]+, )?"\Q$path\E",.*\bO_DIRECTORY\b/;
             } elsif ($call eq "getdents64" && $line =~ /^getdents64\(\d+<\Q$path\E>,/) {
                 $match = $batch;
                 $batch ||= $line =~ /d_name="listed-entry".* = [1-9]\d*$/;
@@ -96,7 +98,13 @@ inject() {
 }
 
 inject listed-entry-disappears index entry "$kit/listed-entry" error=ENOENT "(INJECTED)" \
-    "error index $kit/listed-entry: No such file or directory"
+    'index accepted: lexicon, kit'
+inject listed-build-file-disappears index entry "$kit/build.sexp" error=ENOENT "(INJECTED)" \
+    "error index $kit/build.sexp: No such file or directory"
+inject directory-disappears-before-open index directory-open "$kit" error=ENOENT "(INJECTED)" \
+    'index accepted: lexicon'
+inject root-disappears-before-lookup index entry "$root" error=ENOENT "(INJECTED)" \
+    "error index $root is not a directory"
 inject directory-read-error-after-batch index batch "$kit" error=EIO "(INJECTED)" \
     "error index $kit: Input/output error"
 # The control demonstrates a 500 ms evaluation budget is sufficient without

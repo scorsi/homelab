@@ -709,11 +709,18 @@ let module_cache () =
       | Error reason -> failwith reason))
 
 let reserved_native () =
-  test "a scenario without the runner interface gets case 6 even without a test product" (fun () ->
+  test "a scenario without the runner interface gets case 3 when there is no test product" (fun () ->
     fixture (fun _ root kit ->
       local_file kit "probe.sexp" (module_requires "kit.probe" "test.native");
       let idx = ok_index (index root) in
       check "no project of product test" (List.for_all (fun (p : P.project) -> p.product <> "test") (P.projects idx));
+      refusal "namespace test.native cannot be found: no project of product test"
+        (site "system/kit/tests/modules/probe.sexp" 2 13) (as_scenario idx "kit" "kit.probe")));
+  test "a scenario without the runner interface gets case 6 when the test product exists" (fun () ->
+    fixture (fun _ root kit ->
+      ignore (project root "system" "vocabulary" "test");
+      local_file kit "probe.sexp" (module_requires "kit.probe" "test.native");
+      let idx = ok_index (index root) in
       refusal "namespace test.native cannot be found: no project of product test has modules/native.sexp"
         (site "system/kit/tests/modules/probe.sexp" 2 13) (as_scenario idx "kit" "kit.probe")));
   test "test.native is reserved despite a regular module candidate" (fun () ->
@@ -942,7 +949,9 @@ let trace_workspace root subject =
   match index ~limits root with
   | Error d -> print_string (P.render d)
   | Ok idx ->
-    if subject = "index" then print_endline "index accepted"
+    if subject = "index" then
+      Printf.printf "index accepted: %s\n"
+        (String.concat ", " (List.map (fun (p : P.project) -> p.name) (P.projects idx)))
     else match Test_file.evaluate idx (P.modules idx) (lookup idx "kit") with
       | Ok [] -> print_endline "test file accepted"
       | Ok _ -> failwith "expected an empty fixture test file"
