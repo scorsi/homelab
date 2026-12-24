@@ -104,14 +104,16 @@ let guard use = match use () with
   | exception Store.Error (code, message) ->
       Error ((if code = Store.err_corrupt then "store-corrupt" else "store"), message)
 
-(* [attempt path call] makes a system call, again as long as a signal interrupts it. [path] is
-   the one that a diagnostic names. *)
-let rec attempt path call =
-  try call () with
-  | Unix.Unix_error (Unix.EINTR, _, _) -> attempt path call
-  | Unix.Unix_error (code, _, _) -> fail path (Unix.error_message code)
+(* Makes a system call, again as long as a signal interrupts it: any call but a [close]. *)
+let rec retry call = try call () with Unix.Unix_error (Unix.EINTR, _, _) -> retry call
 
-let quietly call = try call () with Unix.Unix_error _ -> ()
+(* The same, whose failure is reported: [path] is the one that the diagnostic names. *)
+let attempt path call =
+  try retry call with Unix.Unix_error (code, _, _) -> fail path (Unix.error_message code)
+
+(* Makes a call whose failure is not reported, because another one is. *)
+let quietly call = try retry call with Unix.Unix_error _ -> ()
+let close_quietly descriptor = try Unix.close descriptor with Unix.Unix_error _ -> ()
 
 (* Runs [undo] when [act] raises, whatever it raises. *)
 let or_undo undo act = try act () with failure -> undo (); raise failure
@@ -127,7 +129,7 @@ let close ~report descriptor =
 (* [use descriptor], which is then closed. When [use] fails, its failure is the one reported. *)
 let using ~report descriptor use =
   let result =
-    or_undo (fun () -> quietly (fun () -> Unix.close descriptor)) (fun () -> use descriptor) in
+    or_undo (fun () -> close_quietly descriptor) (fun () -> use descriptor) in
   close ~report descriptor;
   result
 
@@ -169,7 +171,7 @@ let is_directory (found : Unix.stats) = found.st_kind = Unix.S_DIR
 (* Why the file [name] of the index was not opened, by what is there, looked at from the index
    down: none when nothing there explains it, and the failure of the call is then the answer. *)
 let inspect index directory name =
-  let kind_at name = Test_linux.mode_at directory name land 0o170000 in
+  let kind_at name = retry (fun () -> Test_linux.mode_at directory name) land 0o170000 in
   let rec below path = function
     | [] -> None
     | [last] -> if kind_at (path ^ last) = 0o100000 then None else Some Not_regular
@@ -178,7 +180,8 @@ let inspect index directory name =
         if kind_at path = 0o040000 then below (path ^ "/") rest
         else Some (Not_directory (index / path)) in
   try
-    if is_directory (Unix.fstat directory) then below "" (String.split_on_char '/' name)
+    if is_directory (retry (fun () -> Unix.fstat directory)) then
+      below "" (String.split_on_char '/' name)
     else Some (Not_directory index)
   with Unix.Unix_error _ -> None
 
@@ -205,7 +208,7 @@ let read_file index name ~limit =
     try Ok (Unix.openfile index [Unix.O_RDONLY; Unix.O_NONBLOCK; Unix.O_CLOEXEC] 0) with
     | Unix.Unix_error (Unix.ENOENT, _, _) -> Error Absent
     | Unix.Unix_error (code, _, _) as failure when code <> Unix.EINTR ->
-        (match Unix.stat index with
+        (match retry (fun () -> Unix.stat index) with
          | found when not (is_directory found) -> Error (Not_directory index)
          | _ | exception Unix.Unix_error _ -> raise failure) in
   let open_file directory () =
@@ -349,7 +352,7 @@ let publish index store key files =
                             try Test_linux.make_directory_at shards shard_name 0o700; true
                             with Unix.Unix_error (Unix.EEXIST, _, _) -> false) in
                       let shard = open_below shards shard_name shard_path in
-                      or_undo (fun () -> quietly (fun () -> Unix.close shard)) (fun () ->
+                      or_undo (fun () -> close_quietly shard) (fun () ->
                           attempt (shard_path / name) (fun () ->
                               Test_linux.rename_at staging staged shard name));
                       made, shard) in
