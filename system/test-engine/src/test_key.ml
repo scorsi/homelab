@@ -35,6 +35,15 @@ let prefix = "homelab-test-run-key\000"
 
 let path_of = function File {path; _} | Root {path; _} -> path
 
+(* Whether the size in the 42 bytes of a reference is a number of the product. *)
+let has_size wire = Option.is_some (Int64.unsigned_to_int (String.get_int64_le wire 1))
+
+let wire_of_node node = Cas_ref.any_wire (Cas_ref.Node node)
+
+let has_sizes = function
+  | File {reference; _} -> has_size (Cas_ref.wire reference)
+  | Root {packages; _} -> List.for_all (fun node -> has_size (wire_of_node node)) packages
+
 (* What the decoder looks at once every input is read, and the encoder before it writes. *)
 
 let is_program program = function
@@ -70,7 +79,7 @@ let write_input out = function
       Buffer.add_uint8 out root_tag;
       write_bstr out path;
       write_list out
-        (fun out node -> Buffer.add_string out (Cas_ref.any_wire (Cas_ref.Node node))) packages
+        (fun out node -> Buffer.add_string out (wire_of_node node)) packages
 
 let encode run =
   let refuse what = invalid_arg ("Test_key.encode: " ^ what) in
@@ -83,6 +92,7 @@ let encode run =
     check items;
     items in
   if run.deadline_ms < 0 || run.memory_bytes < 0 then refuse "negative number";
+  if not (List.for_all has_sizes run.inputs) then refuse "number too large";
   if not (List.for_all String.is_valid_utf_8 run.result_files) then
     refuse "invalid UTF-8 in the name of a result file";
   let result_files = sorted Fun.id "result files of one name" run.result_files in
@@ -150,7 +160,11 @@ let ascending message =
     Option.iter (fun before -> require (String.compare before name < 0) message) !previous;
     previous := Some name
 
-let read_reference r = Cas_ref.any_of_wire (bytes r Cas_ref.wire_size)
+(* A reference is one field: it is judged once its bytes are read, its size first. *)
+let read_reference r =
+  let wire = bytes r Cas_ref.wire_size in
+  require (has_size wire) "number too large";
+  Cas_ref.any_of_wire wire
 
 let read_result_file ascend r =
   let name = bstr r in

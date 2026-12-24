@@ -77,13 +77,14 @@ let read_entry data =
   let summed = String.sub data 0 !pos in
   require (String.equal (bytes Blake3_digest.wire_size) (checksum summed)) "checksum mismatch";
   require (!pos = String.length data) "trailing bytes";
-  (* The names and the references last: whatever was altered since the entry was written is a
-     mismatch of the checksum, and only an entry that was written wrong comes here. *)
+  (* The names and the references last, whose sizes are numbers of the product: whatever was
+     altered since the entry was written is a mismatch of the checksum, and only an entry that was
+     written wrong comes here. *)
   require (are_names (List.map fst files)) foreign;
   let files = List.map (fun (name, reference) ->
       match Cas_ref.blob_of_wire reference with
-      | Some blob -> name, blob
-      | None -> raise (Refused foreign)) files in
+      | Some blob when Option.is_some (Int64.unsigned_to_int (Cas_ref.size blob)) -> name, blob
+      | Some _ | None -> raise (Refused foreign)) files in
   key, files
 
 let decode data = match read_entry data with
