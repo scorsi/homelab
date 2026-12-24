@@ -304,7 +304,7 @@ run_kills() {
         case "$step" in
             C7|H6|S7) call=clone;;
             C12) selected=C12.W2; call=openat;;
-            X6) call=write;; # Before x, not the unspecified interval before execve.
+            X6) call=write;; # Before x; the separate execve-entry case is after x.
         esac
         test_case "$step: SIGKILL at entry" kill_step "$step" "$selected" "$call"
     done
@@ -321,11 +321,133 @@ run_kills() {
     test_case 'S12: kill the supervisor after its report and before exit' \
         kill_step S12-after-report S12 exit_group
     test_case 'kill the program before execve in a run that states no class' plain_preexec
+    test_case 'kill after x at execve entry: the program was not started' \
+        kill_step after-exec-marker X6 execve
+    test_case 'S11 kills and reaps after Not_started' not_started_cleanup
 }
 
 plain_preexec() {
     selector=$(anchor run X4 chdir) || die 'no matched X4 chdir stop'
     kill_case plain-preexec "$selector" signal '' plain
+}
+
+not_started_cleanup() {
+    new_case not-started-cleanup
+    set -- $(anchor run X4 chdir)
+    [ "$#" -eq 3 ] || die 'no matched X4 chdir stop'
+    injected signal "$@" run run "$case_work" plain
+    equals 0 "$status"
+    equals not-started "$(field ending "$evidence/out")"
+    equals 'program: was killed by signal 9 before execve' "$(field reason "$evidence/out")"
+    awk '$1 == "cleanup-kill" { killed = 1 }
+         $1 == "cleanup-wait" && killed { reaped = 1 }
+         END { exit !reaped }' "$evidence/injected" || die 'S11 did not kill and wait after Not_started'
+    no_start
+    no_tracees || die 'tracee survived Not_started'
+    no_processes "$case_work/run/supervision"
+    reacquire
+}
+
+deadline_result() {
+    equals timeout "$(field class "$evidence/out")"
+    equals deadline "$(field ending "$evidence/out")"
+    equals 'the program had not ended after 1500 ms' "$(field reason "$evidence/out")"
+    equals 'test-outcome 1
+deadline' "$(cat "$case_work/run/outcome")"
+}
+
+late_exit_deadline() {
+    new_case late-exit-deadline
+    # Delay the supervisor beyond both the deadline and the fixture's exit.
+    # Its ready pidfd is then evidence of exit, but not of exit by the deadline.
+    timeout 20 strace -ff -qq -ttt -o "$evidence/trace" \
+        -e trace=clone,execve,exit_group,pidfd_open -e inject=pidfd_open:delay_enter=3s \
+        "$driver" drive run "$case_work" late-exit > "$evidence/out" 2> "$evidence/err" ||
+        die 'trace a late exit'
+    supervisor=$(awk '$1 == "supervisor" {print $2}' "$case_work/run/supervision")
+    [ -n "$supervisor" ] || die 'missing supervisor identity'
+    program=$(awk '/execve\("\.\.\/in\/bin\/probe"/ {print FILENAME; exit}' "$evidence"/trace.*)
+    [ -n "$program" ] || die 'missing program trace'
+    start=$(awk '/clone\(.*= [1-9][0-9]*$/ {print $1; exit}' "$evidence/trace.$supervisor")
+    awk -v start="$start" '/exit_group\(0\)/ && start && $1 - start > 1.75 { exited = 1 }
+        END { exit !exited }' "$program" || die 'the fixture did not exit after the 1500 ms deadline'
+    deadline_result
+    no_processes "$case_work/run/supervision"
+    reacquire
+}
+
+shared_deadline() {
+    new_case shared-deadline
+    timeout 15 strace -ff -qq -ttt -s 256 -o "$evidence/trace" \
+        -e inject=chdir:delay_enter=850ms \
+        "$driver" drive run "$case_work" deadline-sleep > "$evidence/out" 2> "$evidence/err" ||
+        die 'trace deadline after delayed startup'
+    deadline_result
+    supervisor=$(awk '$1 == "supervisor" {print $2}' "$case_work/run/supervision")
+    [ -n "$supervisor" ] || die 'missing supervisor identity'
+    program=$(awk '/execve\("\.\.\/in\/bin\/probe"/ {print FILENAME; exit}' "$evidence"/trace.*)
+    [ -n "$program" ] && grep -q 'chdir(.*(DELAYED)' "$program" ||
+        die 'the program did not spend the injected time in startup'
+    # 1500 ms minus 850 ms startup, plus 150 ms for tracing/accounting.
+    # The kernel timeout is the oracle; delayed scheduling can only consume
+    # more budget. Allow five seconds of scheduling margin for S11 itself.
+    awk '
+        /clone\(.*= [1-9][0-9]*$/ { start = $1 }
+        /pidfd_open\(/ { in_s9 = 1 }
+        in_s9 && /pselect6\(/ {
+            if (!match($0, /tv_sec=0, tv_nsec=[0-9]+/) ||
+                substr($0, RSTART + 18, RLENGTH - 18) + 0 > 800000000) {
+                print "S9 did not use the remaining deadline:", $0; exit 1
+            }
+            if ($0 ~ /= 0 \(Timeout\)$/) timed_out = 1
+            next
+        }
+        timed_out {
+            if ($2 ~ /^(mmap|munmap|mprotect|madvise|brk|futex|sigaltstack|rt_sigreturn)\(/) next
+            if ($0 !~ /kill\(-1, SIGKILL\)/) {
+                print "unexpected syscall between deadline and S11:", $0; exit 1
+            }
+            if ($1 - start > 6.5) { print "S11 exceeded the scheduling margin"; exit 1 }
+            killed = 1; exit
+        }
+        END { if (!killed) exit 1 }
+    ' "$evidence/trace.$supervisor" || die 'S9/S11: budget restarted, explicit grace, or no timeout witness'
+    no_processes "$case_work/run/supervision"
+    reacquire
+}
+
+closed_stream_fault() {
+    new_case closed-stream-fault
+    set -- $(anchor run C14 fchmod)
+    [ "$#" -eq 3 ] || die 'no matched C14 fchmod stop'
+    injected error "$@" run run "$case_work" closed-stdout
+    equals 0 "$status"
+    equals infrastructure-error "$(field class "$evidence/out")"
+    equals "command: fchmod $case_work/run/stdout: Input/output error" "$(field reason "$evidence/out")"
+    stream=$(field stdout "$evidence/out")
+    if [ -n "$stream" ]; then
+        equals "$case_work/run/stdout" "$stream"
+        bytes=$(cat "$stream") || die 'C14 handed back a stdout path the caller cannot open'
+        equals 'stdout witness' "$bytes"
+    fi
+    no_processes "$case_work/run/supervision"
+    reacquire
+}
+
+large_argv_startup() {
+    new_case large-argv-startup
+    trace_driver run "$case_work" large-argv || die 'trace startup with a large argument vector'
+    actual=$(field reason "$evidence/out")
+    [ "$(field ending "$evidence/out")" = signaled ] ||
+        die "a one-byte data limit must end the started program by signal: $actual"
+    equals failure "$(field class "$evidence/out")"
+    signal=$(awk '$1 == "signaled" && $2 ~ /^[1-9][0-9]*$/ { print $2 }' "$case_work/run/outcome")
+    [ -n "$signal" ] || die 'missing signal in the outcome record'
+    equals "the program was killed by signal $signal" "$actual"
+    equals "test-outcome 1
+signaled $signal" "$(cat "$case_work/run/outcome")"
+    no_processes "$case_work/run/supervision"
+    reacquire
 }
 
 start_deadline() {
@@ -602,6 +724,10 @@ matrix() {
     live_checks
     test_case 'a live supervisor is waited for without being killed on the word of its record' wait_passive
     test_case 'the deadline covers the program paused before execve' start_deadline
+    test_case 'a pidfd that becomes ready after the deadline cannot give a pass' late_exit_deadline
+    test_case 'S9 spends the remaining deadline and S11 adds no grace' shared_deadline
+    test_case 'failed C14 mode restoration does not hand back unreadable stdout' closed_stream_fault
+    test_case 'a short data limit still starts a program with a large argument vector' large_argv_startup
     test_case 'a reported failure defeats a command-side collection error' precedence
     test_case 'H9 preserves the S4 report when reading a vanished namespace' \
         prefer_start_report H9 readlink pair-report

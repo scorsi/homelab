@@ -105,6 +105,13 @@ let allocate kind =
 let as_program = function
   | ["exit"; status] -> exit (int_of_string status)
   | ["signal"] -> Unix.kill (Unix.getpid ()) Sys.sigterm; failwith "SIGTERM did not end the program"
+  | "large-argv" :: _ -> exit 0
+  | ["late-exit"] -> Unix.sleepf 2.25; exit 0
+  | ["statement-boundary"; extra] ->
+    let prefix = "test-statement 1\nclass failure\nreason " in
+    let reason = String.make (4096 - String.length prefix - 1) 'a' in
+    write "../out/statement" (prefix ^ reason ^ "\n" ^ extra);
+    exit 1
   | ["state"; class_name; status] ->
     statement class_name (if class_name = "failure" then Some "wrong answer" else None);
     exit (int_of_string status)
@@ -218,6 +225,17 @@ let run_case ?(place = fun directory -> copy_probe directory "probe")
       invalid_argument (fun () -> Test_run.run run specification)))
 
 let role args = fields ("as-program" :: args)
+
+let statement_read_boundary () =
+  test "run refuses a valid 4096-byte statement with a 4097th byte" (fun () ->
+    run_case { (role ["statement-boundary"; "x"]) with states_class = true } (fun path result _ ->
+      check "statement fixture did not write 4097 bytes"
+        ((Unix.stat (path / "out" / "statement")).st_size = 4097);
+      check "program did not exit with status 1" (result.ending = Exited 1);
+      outcome Infrastructure_error
+        (Some "the program exited with status 1 with a malformed statement: longer than 4096 bytes") result;
+      check "the statement reader missed the 4097th byte"
+        (result.statement = Malformed "longer than 4096 bytes")))
 
 let run_classes () =
   let cases = [
@@ -697,6 +715,10 @@ let drive = function
       | "raising-handler", [] -> ["exit"; "0"], false, [], 5000
       | "preflight", [] -> ["matrix"], true, ["z"; "a"], 5000
       | "plain", [] -> ["matrix"], false, [], 1500
+      | "late-exit", [] -> ["late-exit"], false, [], 1500
+      | "deadline-sleep", [] -> ["state-and-sleep"], false, [], 1500
+      | "closed-stdout", [] -> ["permissions"; "stdout"], false, [], 5000
+      | "large-argv", [] -> "large-argv" :: List.init 10 (fun _ -> String.make 100_000 'a'), false, [], 5000
       | ("live" | "clean-live" | "group-live"), [] -> ["live"], false, [], 30000
       | "remove-record", [form; file] ->
         let bytes = read file in
@@ -719,6 +741,7 @@ let drive = function
       (role args) with program = "bin/probe";
       inputs = [{ path = "bin/probe"; executable = true }];
       states_class; result_files; deadline_ms;
+      memory_bytes = (if kind = "large-argv" then 1 else (role args).memory_bytes);
     }) in
     if kind = "raising-handler" then (
       let path = Test_work.run_path run in
@@ -842,6 +865,7 @@ let () =
   | _ :: "drive" :: args -> drive args
   | [_] ->
     run_classes ();
+    statement_read_boundary ();
     record_removal ();
     replaced_entries ();
     permissions ();

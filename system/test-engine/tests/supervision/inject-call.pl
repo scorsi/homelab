@@ -13,7 +13,7 @@ use constant {
     TRACE_OPTIONS => 0x10001f, WALL => 0x40000000,
     SIGTRAP_SYSCALL => 0x85, SIGSTOP => 19, SIGKILL => 9, SIGTERM => 15,
     ORIG_RAX => 120, RAX => 80, SYS_WRITE => 1, SYS_CLOSE => 3, SYS_FLOCK => 73,
-    SYS_OPENAT => 257, SYS_PSELECT6 => 270,
+    SYS_WAIT4 => 61, SYS_KILL => 62, SYS_OPENAT => 257, SYS_PSELECT6 => 270,
 };
 
 my ($operation, $target, $number, $when, $phase, undef, $log, @command) = @ARGV;
@@ -221,6 +221,13 @@ while (keys %roles) {
             my $marked = $pid == $command && $syscall == SYS_WRITE && $args[0] == 1
                 && marker($pid, @args[1, 2]);
             my $rank = !$marked && $active ? ++$seen{$pid}{$syscall} : 0;
+            if ($rank && ($roles{$pid} // '') eq 'S' && ($args[0] & 0xffffffff) == 0xffffffff) {
+                if ($syscall == SYS_KILL && $args[1] == SIGKILL) {
+                    print {$evidence} "cleanup-kill S $pid\n";
+                } elsif ($syscall == SYS_WAIT4) {
+                    print {$evidence} "cleanup-wait S $pid\n";
+                }
+            }
             if ($rank && !$fired && ($roles{$pid} // '') eq $target && $syscall == $number && $rank == $when) {
                 print {$evidence} "injected $operation $target $pid $number $when\n";
                 $fired = 1;
