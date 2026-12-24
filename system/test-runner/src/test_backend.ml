@@ -47,15 +47,11 @@ type opened = {
 
 type t = { name : string; capability : string; open_ : context -> (opened, string) result }
 
-let is_name text =
-  let is_letter c = c >= 'a' && c <= 'z' in
-  text <> "" && String.length text <= 64 && is_letter text.[0]
-  && String.for_all (fun c -> is_letter c || (c >= '0' && c <= '9') || c = '-') text
-
 let check backends =
   let fault earlier {name; capability; _} =
-    if not (is_name name) then Some (Printf.sprintf "invalid backend name %S" name)
-    else if not (is_name capability) then
+    if not (Test_declaration.is_name name) then
+      Some (Printf.sprintf "invalid backend name %S" name)
+    else if not (Test_declaration.is_name capability) then
       Some (Printf.sprintf "invalid capability name %S of backend %s" capability name)
     else if List.mem name earlier then Some (Printf.sprintf "backend %s is given twice" name)
     else None in
