@@ -62,8 +62,10 @@ type failure =
 (** A started environment. [until] is a time of [Test_linux.monotonic_time]: a function does
     not go on past it, and returns [Expired] when it is not done, once it has ended what it
     had started. Called with [until] in the past, each of the five functions that take it
-    returns [Expired] and starts nothing. A call of the system that a signal interrupts is
-    made again. *)
+    returns [Expired] and starts nothing. {b A result says that [until] had not come when the
+    work was done}: [start], [run], [read] and [export] look at the time a last time, after
+    everything else, and return [Expired] when it has come, although the work is whole. A call
+    of the system that a signal interrupts is made again. *)
 type environment = {
   run :
     command ->

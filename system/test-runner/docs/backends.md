@@ -55,8 +55,18 @@ Five functions are given `until`: `start`, `run`, `read`, `export` and `stop`. I
 
 - **A function does not go on past `until`**: when the time comes and it is not done, it ends
   what it had started for this call and returns `Expired`. It returns later than `until` by the
-  time that this ending takes and by no more: a backend ends a command by killing it, never by
+  time that this ending takes, and by that of the one call of the system that was in progress,
+  which nothing cuts short, and by no more: a backend ends a command by killing it, never by
   asking, so that the time does not depend on what the command does.
+- **A result says that `until` had not come when the work was done.** `start`, `run`, `read`
+  and `export` look at the time once more when everything else is done, the last thing before
+  they return, and return `Expired` when it has come, although the work is whole: what they
+  had made is then abandoned as for any `Expired`.
+  - **The limit is on one side only.** Work that was done in time, with a last look that
+    came late, is `Expired`: nobody can tell it from work that was done late. Work that was
+    done after `until` is never a result.
+  - What is not promised: that the caller has the result before `until`. Time passes between
+    the last look and the return, and it is not looked at again.
 - Each of the five, called when the time has passed, starts nothing and returns `Expired`:
   `stop` too, which has then ended nothing.
 - **A signal ends no call.** The timer of the soft deadline may fire during any call of a
@@ -173,7 +183,9 @@ environment all the same, and the end of the run ends what is left.
    process is a descendant of the runner, so that the end of the
    [supervisor](../../test-engine/docs/runs.md#the-processes) ends it. A backend talks to no
    process that the run did not start, leaves no process behind a call that returned, and
-   detaches none.
+   detaches none. A process of its own that has ended is collected before the call returns:
+   when the system refuses even that, the call is `Lost`, and what is left runs nothing and is
+   collected by the supervisor.
 2. **Every file that it creates is under its `directory`**, or inside what only the run can see:
    a mount namespace or a guest that ends with its processes.
 3. **No cleanup rests on it**: a backend that is killed with the runner at any instruction
