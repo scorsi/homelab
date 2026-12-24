@@ -205,11 +205,14 @@ let rec meet_soft_deadline session =
 let operate session operation ms ~late work =
   (* A cancellation that was asked for is met before anything begins. *)
   B.check session.budget;
-  let own_end = Test_linux.monotonic_time () +. (float_of_int ms /. 1000.) in
+  (* Read before the clock of the session: whatever time passes between the two, the end is never
+     past the soft deadline. *)
+  let called = Test_linux.monotonic_time () in
+  let own_end = called +. (float_of_int ms /. 1000.) in
   let in_grace = B.cancelled session.budget in
   (* The clock counts whole milliseconds: one less is never past the deadline. *)
   let left = float_of_int (session.soft_deadline_ms - session.now () - 1) /. 1000. in
-  let soft_end = if in_grace then infinity else Test_linux.monotonic_time () +. left in
+  let soft_end = if in_grace then infinity else called +. left in
   session.operations <- session.operations + 1;
   let ordinal = session.operations in
   let finish outcome = R.write session.report (R.Done (ordinal, outcome)) in
