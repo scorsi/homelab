@@ -31,10 +31,10 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
 - **Product**: `test`, three projects in `system/`, in OCaml as test runners (HOMELAB-ADR-0005),
   with C only as stubs for the Linux calls that OCaml's library lacks, and no third-party
   package. `test-manager` is a library: what plans, runs, supervises, classifies and records
-  test runs. `test-runner` is a library: the scenario runner (TEST-ADR-0002). `test-cli`
-  assembles them into two executables, the test command and the scenario runner, which the
-  engine builds, nothing installs and no `hlab-` name designates. No project exists for the
-  vocabulary alone.
+  test runs. `test-runner` is a library: the runner, which executes a scenario, and the first
+  backend (TEST-ADR-0002). `test-cli` assembles them into two executables, the test command and
+  the runner, which the engine builds, nothing installs and no `hlab-` name designates. No
+  project exists for the vocabulary alone.
 - **Who runs tests**: the test command plans and runs test runs itself. The build engine knows
   no class, no host capability and no test file; it keeps its native tests (BUILD-ADR-0003).
 - **One resolution**: the test command contains no build engine and no rule backend. It runs
@@ -43,8 +43,13 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
   builds what is missing and reports each artifact with its reference. The test product resolves
   no label and reads no source of a target. It never reads or writes the engine's action index
   and derives nothing from the engine's state: what it knows of a build is that report.
-- **Testkits**: an artifact built for tests and never installed, such as a tool that drives what
-  is tested or a fixture, is a target that a test requires by label, like what is tested.
+- **Projects of tests**: two names mark what exists for tests and is never installed.
+  - `<product>-systemtest`, a project of the product, holds its system tests: a test file, the
+    scenario namespaces and the fixtures, and no compiled code. It may require the product's
+    `:product` exports. A test file in another project holds tests of that project alone.
+  - `<product>-testkit`, a project of the product, holds compiled tooling built for tests, such
+    as a tool that drives what is tested: one language, one main artifact, exported. It exists
+    as soon as such a tool does, whoever uses it. A test requires it by label, like what it tests.
 - **Test run**: one test program, run once.
   - In: the program, an executable artifact by reference; its argument vector; its runtime
     inputs, each an artifact by reference or bytes that the test command read; its exact
@@ -59,8 +64,7 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
   - Processes and their mounts live in that namespace; files live under the run directory only.
     When the supervisor is killed, the kernel ends the namespace.
   - The test command removes the run directory once the supervisor has ended, however it ended.
-    A command that is killed leaves it; the next command on that work directory removes it
-    before it starts anything.
+    A killed command leaves it; the next one on that work directory removes it first.
 - **Classes**, exactly one for a run:
 
   | Class | Meaning |
@@ -89,16 +93,15 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
     files go to the output directory of the request, where those of a pass are restored.
 - **Host capabilities**: a capability is a name for something that the host must provide for a
   run to happen; the project that needs it defines the name. The test command's configuration
-  states each one present or absent, and nothing probes.
-  - A required capability that the configuration does not state is a configuration error.
+  states each one present or absent, and nothing probes. A required one left unstated is a
+  configuration error.
   - On a miss, one stated absent makes the run unavailable: the diagnostic names it and nothing
     is materialized or started. One stated present that the host lacks is an infrastructure
     error of the run that finds out.
   - A statement enters no key, and a recorded pass is reused whatever is stated: it says where
     a run can happen, not what it showed.
-- **Host paths**: the paths that what is tested must not see are those of the request (the
-  workspace, the store, the indexes, the work directories) and those that the configuration
-  states. They enter no key.
+- **Host paths**: what is tested must not see the paths of the request (workspace, store,
+  indexes, work directories) nor those that the configuration states. They enter no key.
 
 ## Rejected alternatives
 
@@ -115,13 +118,13 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
 - An absent capability that skips the run and lets the request succeed: it passes without its test.
 - An absent capability that refuses a recorded pass: the pass was shown on the same inputs.
 - The supervisor in the command's process: nothing would outlive it to classify and clean up.
+- A test tool in the project of the library it drives: a library project would export a binary.
+- System tests in a project that they exercise: a test of a whole product has no such project.
 
 ## Consequences
 
 - `hlab-build` gains neither a rule nor a format, and its seed lists nothing new.
-- Running tests needs `hlab-build` beside the test command, and a store that both use.
-- Losing the index of passes costs runs, not correctness. Nothing collects the blobs of evicted
-  passes until the store has collection.
+- Losing the index of passes costs runs, not correctness; nothing collects its blobs yet.
 - A test that passes one time in two runs again until it passes; once recorded, that is hidden.
 - Every run needs unprivileged user and process namespaces, itself a host capability.
 - The index of projects and the namespace resolver exist a third time, beside the engine's and
@@ -129,14 +132,11 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
 
 ## Open questions
 
-- Whether the test product also runs the tests native to a language, the engine building their
-  executables only (such an executable is a test program that states no class), and one command
-  line over the build, package and test products: not decided.
-- Whether a target is marked as a testkit, and what the mark forbids: a BUILD decision, with the
-  first testkit that must not reach a package.
-- Whether the test command is installed on hosts and under which name; an index of passes shared
-  between hosts; one implementation of the index of projects for the hosts that do not link the
-  engine: each with its first need.
+- Whether the test product also runs the tests native to a language, whose executables are test
+  programs that state no class, and one command line over the three products: not decided.
+- When an existing test tool moves to a testkit project: with the first scenario that needs it.
+- Whether the test command is installed and under which name; an index of passes shared between
+  hosts; one index of projects for the hosts that do not link the engine: each with its need.
 
 ## Verification
 
