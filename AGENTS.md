@@ -73,6 +73,19 @@ The owner talks with agents in French; everything written into the repository is
   credentials, and never contact its machines.
 - A README or an ADR does not prove that a feature exists. Check the code.
 
+## Orchestration
+
+The agent session that owns a task is its orchestrator: it splits the work, delegates units to
+sub-agents, judges their reports and commits the result. It reads little code and runs few commands,
+Git aside, and keeps the conversation with the owner and every decision that belongs to the owner.
+[ORCHESTRATION.md](./ORCHESTRATION.md) gives the model and the effort of each kind of task.
+
+- Delegate a unit only when its brief can say how to tell that it is done. Any other unit is a decision.
+- `medium` is the default effort; a brief that asks for more says why.
+- `claude-agent` and `openai` carry the routine work. Free models serve small tasks, a model of
+  `opencode-go` that is not free only cross-checks a result, and the models of `opencode` that are not
+  free are avoided.
+
 ## Reporting
 
 - Cite facts as `revision:path[:lines]`. Distinguish code that exists, tests that exist, tests you actually
