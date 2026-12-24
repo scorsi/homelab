@@ -2,7 +2,7 @@
   {:project "test-engine" :product "test"}
   (:require [build.c :refer [strict-flags]]
             [build.core :refer [deftarget glob]]
-            [build.ocaml :refer [ocaml-library library-fields]]))
+            [build.ocaml :refer [ocaml-library ocaml-test library-fields test-fields]]))
 
 ; The libraries of the OCaml distribution that the library uses, and so every program that
 ; contains it.
@@ -16,3 +16,36 @@
        :c-flags strict-flags
        :stdlib-libraries toolchain-libraries
        :links []})))
+
+(def engine-test-fields
+  (merge test-fields
+    {:executable :internal
+     :links [library]
+     :stdlib-libraries toolchain-libraries
+     :c-link-flags []}))
+
+(defn engine-test [source fixtures]
+  (ocaml-test
+    (merge engine-test-fields
+      {:srcs [source]
+       :run-srcs fixtures})))
+
+(deftarget statement
+  (engine-test "tests/statement_test.ml"
+    ["tests/vectors/statement-accepted.tsv" "tests/vectors/statement-refused.tsv"]))
+
+(defn reliability-test [source executable]
+  (ocaml-test
+    (merge engine-test-fields
+      {:srcs ["tests/test_support.ml" source]
+       :executable executable
+       :run-srcs []})))
+
+(deftarget classification
+  (reliability-test "tests/classification_test.ml" :internal))
+
+(deftarget work
+  (reliability-test "tests/work_test.ml" :internal))
+
+(deftarget supervision
+  (reliability-test "tests/supervision_test.ml" :restorable))
