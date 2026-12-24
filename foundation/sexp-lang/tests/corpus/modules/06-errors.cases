@@ -118,16 +118,16 @@ error :user boom
 at c:2:18
 trace f@b:2:30 ^m@a:2:1
 
-case error-of-an-argument-count-in-another-module
+case error-of-an-argument-count-through-a-value-from-another-module
 module b
 in (ns b {:sexp-lang/core false})\n
 in (def f (fn* f [x] x))
 module a
 in (ns a {:sexp-lang/core false} (:require [b :as b]))\n
-in [(b/f)]
+in [(let* [g b/f] (g))]
 load a
 error :arity wrong number of arguments (0) passed to f
-at a:2:2
+at a:2:16
 trace
 
 case error-caught-by-another-module

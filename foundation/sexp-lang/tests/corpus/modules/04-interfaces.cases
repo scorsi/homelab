@@ -101,14 +101,14 @@ run
 in a/r
 value [(1) (1 2 3) (1 2 3 4 5) :none]
 
-case arity-between
+case arity-between-through-a-value
 native test.host
 module a
 in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
-in [(h/probe (record! 1) (record! 2))]
+in [(let* [probe h/probe] (probe (record! 1) (record! 2)))]
 load a
 error :arity wrong number of arguments (2) passed to probe
-at a:2:2
+at a:2:24
 trace
 log 1
 log 2
@@ -119,9 +119,7 @@ module a
 in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
 in [(h/probe)]
 load a
-error :arity wrong number of arguments (0) passed to probe
-at a:2:2
-trace
+refused a:2:2 wrong number of arguments (0) passed to probe
 
 case arity-of-a-native-without-argument
 native test.host
@@ -129,25 +127,23 @@ module a
 in (ns a {:sexp-lang/core false} (:require [test.host :refer [none]]))\n
 in (none 1)
 load a
-error :arity wrong number of arguments (1) passed to none
-at a:2:1
-trace
+refused a:2:1 wrong number of arguments (1) passed to none
 
-case arity-of-the-kernel
+case arity-of-the-kernel-through-a-value
 module a
 in (ns a {:sexp-lang/core false})\n
-in (def f (fn* f [x] (list (+ x))))\n
+in (def f (fn* f [x] (list (let* [add +] (add x)))))\n
 in [(f 1)]
 load a
 error :arity wrong number of arguments (1) passed to +
-at a:2:25
+at a:2:39
 trace f@a:3:2
 
-case arity-is-an-ordinary-error
+case arity-through-a-value-is-an-ordinary-error
 native test.host
 module a
 in (ns a {:sexp-lang/core false} (:require [test.host :as h]))\n
-in (def r (try (h/probe 1 2) (catch :arity e (ex-message e))))
+in (def r (try (let* [probe h/probe] (probe 1 2)) (catch :arity e (ex-message e))))
 load a
 run
 in a/r
