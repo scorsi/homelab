@@ -43,15 +43,13 @@ let run = function
   | _ -> assert false
 
 let () =
-  temporary "fake-conformance" (fun work ->
-    let run_directory = work / "run" in
-    List.iter mkdir [run_directory / "work"; run_directory / "out"];
-    let backend, _ = F.create {F.script with run} in
-    let failures =
+  let failures = temporary "fake-conformance" (fun work ->
+      let run_directory = work / "run" in
+      List.iter mkdir [run_directory / "work"; run_directory / "out"];
+      let backend, _ = F.create {F.script with run} in
       Conformance.run backend
         ~groups:[Conformance.Start; Read_and_export; Time_and_loss]
         ~run_directory ~helper_executable:(Unix.realpath Sys.executable_name)
-        ~hidden:[]
-    in
-    Printf.printf "%d conformance failures\n%!" failures;
-    if failures <> 0 then exit 1)
+        ~hidden:[]) in
+  Printf.printf "%d conformance failures\n%!" failures;
+  if failures <> 0 then exit 1
