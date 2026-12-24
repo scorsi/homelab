@@ -3,9 +3,22 @@ open Test_backend
 external descriptor_of_number : int -> Unix.file_descr = "%identity"
 external number_of_descriptor : Unix.file_descr -> int = "%identity"
 
-(* [prctl] with [PR_SET_NO_NEW_PRIVS]: a program of the host that carries capabilities gives
-   none to the command. *)
-external gain_no_privilege : unit -> unit = "htp_gain_no_privilege"
+(* Stubs of [test_process_linux_stubs.c] that [Test_process_linux] does not declare. *)
+
+(* [SIGKILL] to the process of a descriptor ([pidfd_send_signal]). *)
+external pidfd_kill : Unix.file_descr -> unit = "htp_pidfd_kill"
+
+(* Opens an entry of an open directory to read it, and refuses it with [EINVAL] when it is no
+   regular file ([openat], [fstat]). *)
+external open_regular_at : Unix.file_descr -> string -> Unix.file_descr = "htp_open_regular_at"
+
+(* The calling process has no capability any more ([capset]). *)
+external drop_capabilities : unit -> unit = "htp_drop_capabilities"
+
+(* Whether the runtime noted a signal whose handler it has not called, and the call of these
+   handlers, but those of the signals that are blocked. Neither makes a system call of its own. *)
+external signals_noted : unit -> bool = "htp_signals_noted"
+external handle_noted_signals : unit -> unit = "htp_handle_noted_signals"
 
 let ( / ) = Filename.concat
 
@@ -17,24 +30,37 @@ let lost text = raise (Stop (Lost (String.map (fun c -> if c = '\n' then ' ' els
 let refuse refusal = raise (Stop (Refused refusal))
 let guard call = match call () with value -> Ok value | exception Stop failure -> Error failure
 
-(* [attempt call] makes a call again as long as a signal interrupts it. [name] is given for a
-   function that [Unix] names otherwise than the C library does, [path] for a call that was given
-   a path from an open directory. *)
-let rec attempt ?name ?path call =
+(* The system call that a function of [Unix] makes, when it does not bear its name. *)
+let system_call = function
+  | "fork" -> "clone"
+  | "waitpid" -> "wait4"
+  | "pipe" -> "pipe2"
+  | "dup2" -> "dup3"
+  | "select" -> "pselect6"
+  | "open" -> "openat"
+  | "single_write" -> "write"
+  | "set_nonblock" -> "fcntl"
+  | name -> name
+
+(* [attempt call] makes a call again as long as a signal interrupts it. [path] is given when what
+   the call works on is not the path that it was given. [closed] is the refusal of a call that
+   permissions stop, when they are not a failure. *)
+let rec attempt ?path ?closed call =
   try call () with
-  | Unix.Unix_error (Unix.EINTR, _, _) -> attempt ?name ?path call
-  | Unix.Unix_error (code, its_name, argument) ->
-      let call = Option.value name ~default:its_name in
+  | Unix.Unix_error (Unix.EINTR, _, _) -> attempt ?path ?closed call
+  | Unix.Unix_error (Unix.EACCES, _, _) when Option.is_some closed -> refuse (Option.get closed)
+  | Unix.Unix_error (code, name, argument) ->
       let words = match Option.value path ~default:argument with
-        | "" -> call
-        | path -> call ^ " " ^ path in
+        | "" -> system_call name
+        | path -> system_call name ^ " " ^ path in
       lost (words ^ ": " ^ Unix.error_message code)
 
-let is_late until = attempt Test_linux.monotonic_time >= until
+let is_late until = Test_linux.monotonic_time () >= until
 let check_time until = if is_late until then raise (Stop Expired)
 
 (* Descriptors *)
 
+(* Nothing rests on the end of what was only read. *)
 let close_quietly descriptor = try Unix.close descriptor with Unix.Unix_error _ -> ()
 
 let using descriptor use =
@@ -57,7 +83,7 @@ let write ?path ?until descriptor text =
     if at < length then begin
       Option.iter check_time until;
       let count =
-        attempt ~name:"write" ?path (fun () ->
+        attempt ?path (fun () ->
             Unix.single_write_substring descriptor text at (min chunk (length - at))) in
       from (at + count)
     end in
@@ -82,47 +108,51 @@ let regular = 0o100000
 let directory = 0o040000
 let link = 0o120000
 
-(* A directory that is copied from or to: open, with its path. *)
-type tree = { top : Unix.file_descr; path : string }
+(* A directory that is copied from or to: open, with its path, and the refusal of a call that the
+   permissions of an entry stop, if it is one. *)
+type tree = { top : Unix.file_descr; path : string; closed : string list -> refusal option }
 
 (* A path below a tree is the list of its names, the last one first: the paths of a deep tree
    share what they have in common. *)
 let shown names = String.concat "/" (List.rev names)
 let path_in tree names = if names = [] then tree.path else tree.path / shown names
 
+(* A call on an entry of a tree. *)
+let attempt_in tree names call =
+  attempt ~path:(path_in tree names) ?closed:(tree.closed names) call
+
 (* The most bytes of a path given to one call. *)
 let max_path = 4095
 
 (* However deep the directory is, no path is too long and two descriptors are open. *)
 let open_below tree names =
-  let path = path_in tree names in
   let rec gather gathered length = function
     | name :: rest when length + String.length name <= max_path ->
         gather (name :: gathered) (length + String.length name + 1) rest
     | rest -> shown gathered, rest in
-  let rec go parent names =
-    let part, rest = gather [] 0 names in
-    let opened = attempt ~path (fun () -> Test_linux.open_directory_at parent part) in
+  let rec go parent left =
+    let part, rest = gather [] 0 left in
+    let opened = attempt_in tree names (fun () -> Test_linux.open_directory_at parent part) in
     if rest = [] then opened else using opened (fun parent -> go parent rest) in
   go tree.top (if names = [] then ["."] else List.rev names)
 
-let copy_file source source_path target target_path name ~mode ~until =
-  using (attempt ~path:source_path (fun () -> Test_linux.open_regular_at source name)) (fun input ->
+let copy_file source from target into entry ~mode ~until =
+  let name = List.hd entry in
+  using (attempt_in source entry (fun () -> open_regular_at from name)) (fun input ->
       let mode = if mode land 0o100 <> 0 then 0o755 else 0o644 in
-      let output =
-        attempt ~path:target_path (fun () -> Test_linux.create_at target name mode) in
+      let output = attempt_in target entry (fun () -> Test_linux.create_at into name mode) in
+      let path = path_in target entry in
       (try
          let buffer = Bytes.create chunk in
          let rec go () =
-           let count =
-             attempt ~path:source_path (fun () -> Unix.read input buffer 0 chunk) in
+           let count = attempt_in source entry (fun () -> Unix.read input buffer 0 chunk) in
            if count > 0 then begin
-             write ~path:target_path ~until output (Bytes.sub_string buffer 0 count);
+             write ~path ~until output (Bytes.sub_string buffer 0 count);
              go ()
            end in
          go ()
        with failure -> close_quietly output; raise failure);
-      close ~path:target_path output)
+      close ~path output)
 
 (* Copies what is in one tree into the other. [other] is called for an entry that is neither a
    directory nor a regular file, with the open directories that hold it and are to hold it. *)
@@ -131,27 +161,25 @@ let copy_tree source target ~other ~until =
     let directories =
       using (open_below source names) (fun from ->
           using (open_below target names) (fun into ->
-              let entries =
-                attempt ~path:(path_in source names) (fun () -> Test_linux.names from) in
+              let entries = attempt_in source names (fun () -> Test_linux.names from) in
               List.filter (fun name ->
                   check_time until;
                   let entry = name :: names in
-                  let source_path = path_in source entry and target_path = path_in target entry in
-                  let mode =
-                    attempt ~path:source_path (fun () -> Test_linux.mode_at from name) in
+                  let mode = attempt_in source entry (fun () -> Test_linux.mode_at from name) in
                   if kind mode = directory then
-                    attempt ~path:target_path (fun () ->
+                    attempt_in target entry (fun () ->
                         Test_linux.make_directory_at into name 0o755)
                   else if kind mode = regular then
-                    copy_file from source_path into target_path name ~mode ~until
+                    copy_file source from target into entry ~mode ~until
                   else other ~from ~into ~entry ~mode;
                   kind mode = directory)
                 (List.sort String.compare entries))) in
     List.iter (fun name -> copy (name :: names)) directories in
   copy []
 
-let with_tree path use =
-  using (attempt (fun () -> Test_linux.open_directory path)) (fun top -> use {top; path})
+let with_tree ?(closed = fun _ -> None) path use =
+  using (attempt ?closed:(closed []) (fun () -> Test_linux.open_directory path))
+    (fun top -> use {top; path; closed})
 
 (* The backend *)
 
@@ -196,6 +224,12 @@ let place root path staged =
 
 (* What the processes of a command are given *)
 
+(* A descriptor that the runner opened, and whether it still is: the system gives its number again
+   once it is closed. *)
+type owned = { descriptor : Unix.file_descr; mutable is_open : bool }
+
+type pipe = { read_end : Unix.file_descr; write_end : Unix.file_descr; writer : owned }
+
 (* Everything is made before the first process is: a child allocates little. *)
 type plan = {
   uid : int;
@@ -205,27 +239,18 @@ type plan = {
   empty : string;
   root_path : string;
   input : string;
-  output : Unix.file_descr;
-  errors : Unix.file_descr;
-  report_read : Unix.file_descr;
-  report : Unix.file_descr;
-  go_read : Unix.file_descr;
-  go : Unix.file_descr;
+  report : pipe;
+  go : pipe;
+  output : pipe;
+  errors : pipe;
   working_directory : string;
   program : string;
   argument_vector : string array;
   environment_vector : string array;
 }
 
-(* The report of a command is a pipe that its processes write and the runner reads: records, each a
-   word, a space and a text, ended by a NUL byte, which no path and no message holds.
-
-   first PID          the first process exists; written by the helper
-   failed TEXT        a call of one of the three processes failed
-   killed SIGNAL      the first process was killed; written by the helper
-   not-started TEXT   the program could not be executed; written by the command
-   exited STATUS
-   signaled SIGNAL    how the command ended; written by the first process *)
+(* The report of a command: records, each a word, a space and a text, ended by a NUL byte, which no
+   path and no message holds. *)
 let tell report word text = write report (word ^ " " ^ text ^ "\000")
 
 (* What a process that failed says of it, before it ends. *)
@@ -245,26 +270,22 @@ let rec wait_child pid =
 let report_number = 3
 
 let start_command plan input =
-  let report = ref plan.report in
+  let report = ref plan.report.write_end in
   (try
-     (* The descriptors that [run] was given may be those that the command has. *)
-     let above descriptor =
-       if number_of_descriptor descriptor > 2 then descriptor
-       else attempt (fun () -> Unix.dup ~cloexec:true descriptor) in
-     let output = above plan.output in
-     let errors = above plan.errors in
      let duplicate source target =
        attempt (fun () -> Unix.dup2 ~cloexec:false source target) in
      duplicate input Unix.stdin;
-     duplicate output Unix.stdout;
-     duplicate errors Unix.stderr;
-     if number_of_descriptor plan.report <> report_number then
-       attempt (fun () -> Test_linux.duplicate_closing plan.report report_number);
+     duplicate plan.output.write_end Unix.stdout;
+     duplicate plan.errors.write_end Unix.stderr;
+     if number_of_descriptor !report <> report_number then
+       attempt (fun () -> Test_linux.duplicate_closing !report report_number);
      report := descriptor_of_number report_number;
      attempt (fun () -> Test_linux.close_from (report_number + 1));
      ignore (Unix.umask 0o022);
      attempt Test_process_linux.lift_data_limit;
-     attempt gain_no_privilege;
+     attempt Test_process_linux.no_new_privileges;
+     (* With those of the first process, it would enter directories that are closed to it. *)
+     attempt drop_capabilities;
      let rec start call =
        try call () with
        | Unix.Unix_error (Unix.EINTR, _, _) -> start call
@@ -281,41 +302,47 @@ let start_command plan input =
 
 let is_under above path = String.starts_with ~prefix:(above ^ "/") path
 
+(* Hides what a path leads to, unless it lies in one of the directories [hidden], which are hidden
+   already. The result is the directories hidden then. *)
+let hide plan empty hidden path =
+  match attempt (fun () ->
+      try Some (Test_process_linux.open_path ~follow:true path)
+      with Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR | Unix.ELOOP | Unix.EACCES), _, _) ->
+        None) with
+  | None -> hidden
+  | Some found ->
+      using found (fun found ->
+          let kind = (attempt ~path (fun () -> Unix.fstat found)).st_kind in
+          let name = Printf.sprintf "/proc/self/fd/%d" (number_of_descriptor found) in
+          let real = attempt (fun () -> Unix.readlink name) in
+          if List.exists (fun above -> above = real || is_under above real) hidden then hidden
+          else if kind = Unix.S_DIR then begin
+            attempt (fun () -> Test_process_linux.mount_empty_directory real);
+            if is_under real plan.root_path then begin
+              let start = String.length real + 1 in
+              let below = String.sub plan.root_path start (String.length plan.root_path - start) in
+              let make name =
+                attempt (fun () -> Test_process_linux.make_directory_in_empty real name) in
+              String.iteri (fun at c -> if c = '/' then make (String.sub below 0 at)) below;
+              make below
+            end;
+            real :: hidden
+          end
+          else begin
+            attempt (fun () -> Test_process_linux.bind empty real ~writable:false);
+            hidden
+          end)
+
 let prepare plan =
   attempt Test_process_linux.make_mounts_private;
   attempt Test_process_linux.make_all_read_only;
   (* Opened here and not by the runner: through its standard input too, the command reaches a
      read-only mount. *)
   let input = attempt (fun () -> Unix.openfile plan.input [Unix.O_RDONLY; Unix.O_CLOEXEC] 0) in
-  let empty = attempt (fun () -> Test_process_linux.open_path plan.empty) in
-  let root = attempt (fun () -> Test_process_linux.open_path plan.root_path) in
-  (* A hidden path may lead to the root through a symbolic link, and hide that link itself. *)
-  let real path = attempt (fun () -> Unix.realpath path) in
-  let real_root = real plan.root_path in
-  let hidden = ref [] in
-  let hide path =
-    if not (List.exists (fun above -> above = path || is_under above path) !hidden) then
-      match attempt (fun () ->
-          try Some (Unix.lstat path).st_kind
-          with Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) -> None) with
-      | None -> ()
-      | Some Unix.S_LNK -> lost (Printf.sprintf "hidden path %s is a symbolic link" path)
-      | Some Unix.S_DIR ->
-          let real_path = real path in
-          attempt ~path (fun () -> Test_process_linux.mount_empty_directory real_path);
-          if is_under real_path real_root then begin
-            let start = String.length real_path + 1 in
-            let below = String.sub real_root start (String.length real_root - start) in
-            let make name =
-              attempt ~path:(path / name) (fun () ->
-                  Test_process_linux.make_directory_in_empty real_path name) in
-            String.iteri (fun at c -> if c = '/' then make (String.sub below 0 at)) below;
-            make below
-          end;
-          hidden := path :: real_path :: !hidden
-      | Some _ -> attempt (fun () -> Test_process_linux.bind empty path ~writable:false) in
-  List.iter hide plan.hidden;
-  hide plan.run_path;
+  let named path = attempt (fun () -> Test_process_linux.open_path ~follow:false path) in
+  let empty = named plan.empty in
+  let root = named plan.root_path in
+  ignore (List.fold_left (hide plan empty) [] (plan.hidden @ [plan.run_path]));
   attempt (fun () -> Test_process_linux.bind root plan.root_path ~writable:true);
   attempt Test_process_linux.mount_proc;
   input
@@ -327,31 +354,34 @@ let rec wait_command pid =
   | _ -> wait_command pid
 
 let first_process plan =
+  let report = plan.report.write_end in
   (try
      attempt Test_linux.die_with_parent;
      (* Nothing is prepared before the runner holds this process. *)
-     if attempt (fun () -> Unix.read plan.go_read (Bytes.create 1) 0 1) = 0 then Unix._exit 1;
+     if attempt (fun () -> Unix.read plan.go.read_end (Bytes.create 1) 0 1) = 0 then
+       Unix._exit 1;
      let input = prepare plan in
      match attempt Unix.fork with
      | 0 -> start_command plan input
      | command ->
          (match wait_command command with
-          | Unix.WEXITED status -> tell plan.report "exited" (string_of_int status)
+          | Unix.WEXITED status -> tell report "exited" (string_of_int status)
           | Unix.WSIGNALED signal | Unix.WSTOPPED signal ->
-              tell plan.report "signaled" (string_of_int (Test_linux.signal_number signal)));
+              tell report "signaled" (string_of_int (Test_linux.signal_number signal)));
          Unix._exit 0
-   with failure -> tell_failure plan.report failure);
+   with failure -> tell_failure report failure);
   Unix._exit 1
 
 (* The helper *)
 
 let help plan =
+  let report = plan.report.write_end in
   (try
      (* No handler of the runner is ever called here. *)
-     attempt Test_linux.reset_signals;
-     close plan.report_read;
+     Test_linux.reset_signals ~ignore_pipe:false;
+     close plan.report.read_end;
      (* The end of this pipe tells the first process that the runner gave up. *)
-     close plan.go;
+     close plan.go.write_end;
      attempt Test_process_linux.unshare_namespaces;
      write_file "/proc/self/setgroups" [] 0 "deny";
      write_file "/proc/self/gid_map" [] 0 (Printf.sprintf "%d %d 1" plan.gid plan.gid);
@@ -359,143 +389,214 @@ let help plan =
      match attempt Unix.fork with
      | 0 -> first_process plan
      | first ->
-         tell plan.report "first" (string_of_int first);
+         tell report "first" (string_of_int first);
          (match wait_child first with
           | Unix.WEXITED 0 -> Unix._exit 0
           | Unix.WEXITED _ -> ()
           | Unix.WSIGNALED signal | Unix.WSTOPPED signal ->
-              tell plan.report "killed" (string_of_int (Test_linux.signal_number signal)))
-   with failure -> tell_failure plan.report failure);
+              tell report "killed" (string_of_int (Test_linux.signal_number signal)))
+   with failure -> tell_failure report failure);
   Unix._exit 1
 
 (* The runner *)
 
-(* A step without which a process could be left is made once more when it fails. *)
-let insist step = try step () with Stop _ -> step ()
+(* Blocks every signal. One that the runtime noted before, and whose handler was not called yet,
+   would be handled by the helper too, and the runtime calls no handler of a signal that is
+   blocked: the signals are let through again until none is noted. A signal that the caller itself
+   blocks may stay noted, so this ends. *)
+let rec block_signals tries =
+  let mask = Test_linux.block_signals () in
+  if tries > 0 && signals_noted () then begin
+    Test_linux.restore_signals mask;
+    handle_noted_signals ();
+    block_signals (tries - 1)
+  end
+  else mask
 
-(* A signal that OCaml noted and whose handler was not called yet would be handled by the child as
-   well: the handlers are called before the fork, and no signal comes until it is made.
-   [unblock ()] gives the runner its own mask again. *)
 let start_helper plan =
-  let mask how signals = attempt (fun () -> Unix.sigprocmask how signals) in
-  let before = mask Unix.SIG_BLOCK (List.init 64 succ) in
-  let unblock () = ignore (insist (fun () -> mask Unix.SIG_SETMASK before)) in
-  match attempt Unix.fork with
-  | 0 -> (try help plan with _ -> Unix._exit 1)
-  | helper -> helper, unblock
-  | exception failure -> unblock (); raise failure
+  let mask = block_signals 100 in
+  Fun.protect ~finally:(fun () -> Test_linux.restore_signals mask) (fun () ->
+      match attempt Unix.fork with
+      | 0 -> (try help plan with _ -> Unix._exit 1)
+      | helper -> helper)
+
+(* A command that the runner follows to its end. *)
+type session = {
+  mutable opened : owned list;  (* the last one first *)
+  mutable failure : failure option;  (* of the first failed call, or [Expired] *)
+  records : Buffer.t;
+}
+
+let note session failure = match session.failure, failure with
+  | None, _ | Some Expired, Lost _ -> session.failure <- Some failure
+  | Some _, _ -> ()
+
+let noting session step =
+  match step () with
+  | value -> Some value
+  | exception Stop failure -> note session failure; None
+
+(* A step without which a process could be left, or bytes lost, is made once more when it fails. *)
+let insist session step =
+  match noting session step with
+  | Some value -> Some value
+  | None -> noting session step
+
+let own session descriptor =
+  let owned = { descriptor; is_open = true } in
+  session.opened <- owned :: session.opened;
+  owned
+
+let keep session descriptor = (own session descriptor).descriptor
+let release owned = if owned.is_open then begin close owned.descriptor; owned.is_open <- false end
+
+let make_pipe session =
+  let read_end, write_end = attempt (Unix.pipe ~cloexec:true) in
+  let read_end = keep session read_end in
+  { read_end; write_end; writer = own session write_end }
 
 (* Those of the descriptors that can be read, none once the time has come. *)
 let rec wait_readable ?until descriptors =
   let left = match until with
     | None -> -1.
     (* A time far away is waited for in several calls. *)
-    | Some until -> Float.min 1e6 (Float.max 0. (until -. attempt Test_linux.monotonic_time)) in
-  match Unix.select descriptors [] [] left with
-  | [], _, _ when not (Option.fold until ~none:false ~some:is_late) ->
-      wait_readable ?until descriptors
-  | ready, _, _ -> ready
-  | exception Unix.Unix_error (Unix.EINTR, _, _) -> wait_readable ?until descriptors
-  | exception (Unix.Unix_error _ as failure) -> attempt (fun () -> raise failure)
+    | Some until -> Float.min 1e6 (Float.max 0. (until -. Test_linux.monotonic_time ())) in
+  match attempt (fun () ->
+      try Some (Unix.select descriptors [] [] left)
+      with Unix.Unix_error (Unix.EINTR, _, _) -> None) with
+  | Some ((_ :: _ as ready), _, _) -> ready
+  | Some ([], _, _) when Option.fold until ~none:false ~some:is_late -> []
+  | Some ([], _, _) | None -> wait_readable ?until descriptors
 
+type given = Bytes of string | Nothing_yet | End
 
-let records report = String.split_on_char '\000' (Buffer.contents report)
+let read_pipe descriptor =
+  let buffer = Bytes.create chunk in
+  match attempt (fun () ->
+      try Some (Unix.read descriptor buffer 0 chunk)
+      with Unix.Unix_error ((Unix.EAGAIN | Unix.EWOULDBLOCK), _, _) -> None) with
+  | None -> Nothing_yet
+  | Some 0 -> End
+  | Some count -> Bytes (Bytes.sub_string buffer 0 count)
 
-let find_record report word =
+let find_record session word =
   let prefix = word ^ " " in
   let start = String.length prefix in
-  (* What follows the last NUL byte is no record. *)
-  let whole = List.filteri (fun at _ -> at < List.length (records report) - 1) (records report) in
-  List.find_opt (String.starts_with ~prefix) whole
-  |> Option.map (fun record -> String.sub record start (String.length record - start))
+  let rec find = function
+    (* What follows the last NUL byte is no record. *)
+    | [] | [_] -> None
+    | record :: _ when String.starts_with ~prefix record ->
+        Some (String.sub record start (String.length record - start))
+    | _ :: rest -> find rest in
+  find (String.split_on_char '\000' (Buffer.contents session.records))
 
-let read_report descriptor report =
-  let buffer = Bytes.create 4096 in
-  let count = attempt (fun () -> Unix.read descriptor buffer 0 (Bytes.length buffer)) in
-  Buffer.add_subbytes report buffer 0 count;
-  count > 0
+(* Whether the pipe may give more. *)
+let read_report session plan =
+  match read_pipe plan.report.read_end with
+  | Bytes bytes -> Buffer.add_string session.records bytes; true
+  | Nothing_yet -> true
+  | End -> false
 
 (* The number of the first process, when the helper tells it. *)
-let rec first_of plan helper report ~until =
-  match find_record report "first" with
+let rec first_of session plan helper ~until =
+  match find_record session "first" with
   | Some pid -> Some (int_of_string pid)
   | None ->
-      let ready = wait_readable ~until [plan.report_read; helper] in
+      let ready = wait_readable ~until [plan.report.read_end; helper] in
       if ready = [] then raise (Stop Expired);
-      if List.mem plan.report_read ready && read_report plan.report_read report then
-        first_of plan helper report ~until
+      if List.mem plan.report.read_end ready && read_report session plan then
+        first_of session plan helper ~until
       else None
 
-let killed_by signal = Printf.sprintf "the command's helper was killed by signal %d" signal
+(* Copies what the pipes give until the helper has ended. A pipe that has reached its end, as that
+   of a stream that the command closed, is waited for no more. *)
+let rec follow session plan helper streams pipes ~until =
+  let ready = wait_readable ~until (pipes @ [helper]) in
+  let is_ready descriptor = List.mem descriptor ready in
+  let goes_on pipe =
+    not (is_ready pipe)
+    || if pipe = plan.report.read_end then read_report session plan
+       else match read_pipe pipe with
+         | Bytes bytes -> write (List.assoc pipe streams) bytes; true
+         | Nothing_yet -> true
+         | End -> false in
+  let pipes = List.filter goes_on pipes in
+  if not (is_ready helper) then begin
+    (* The pipes of a command that never stops writing are always ready. *)
+    check_time until;
+    follow session plan helper streams pipes ~until
+  end
 
-let ending_of report status =
-  let found = find_record report in
-  match found "failed", status, found "killed", found "not-started" with
-  | Some text, _, _, _ -> lost text
-  | None, Unix.WSIGNALED signal, _, _ -> lost (killed_by (Test_linux.signal_number signal))
-  | None, _, Some signal, _ -> lost (killed_by (int_of_string signal))
-  | None, _, None, Some text -> refuse (Not_started text)
-  | None, _, None, None ->
+let killed who signal = Printf.sprintf "the command's %s was killed by signal %d" who signal
+
+let ending_of session status =
+  let found = find_record session in
+  match session.failure, found "failed", status, found "killed", found "not-started" with
+  | Some failure, _, _, _, _ -> raise (Stop failure)
+  | None, Some text, _, _, _ -> lost text
+  | None, None, Some (Unix.WSIGNALED signal), _, _ ->
+      lost (killed "helper" (Test_linux.signal_number signal))
+  | None, None, _, Some signal, _ -> lost (killed "first process" (int_of_string signal))
+  | None, None, _, None, Some text -> refuse (Not_started text)
+  | None, None, _, None, None ->
       match found "exited", found "signaled", status with
       | Some status, _, _ -> Exited (int_of_string status)
       | None, Some signal, _ -> Signaled (int_of_string signal)
-      | None, None, (Unix.WEXITED status | Unix.WSTOPPED status | Unix.WSIGNALED status) ->
+      | None, None, Some (Unix.WEXITED status) ->
           lost (Printf.sprintf "the command's helper exited with status %d" status)
+      | None, None, (None | Some (Unix.WSIGNALED _ | Unix.WSTOPPED _)) -> assert false
 
 (* Every process of the command has ended when this returns or raises. *)
-let follow plan (pid, unblock) keep release ~until =
-  (* Closed first: the report has no end while the runner holds it. [go_read] stays open: a write
-     to a first process that has ended is then no signal. *)
-  let unclosed = match release plan.report with
-    | () -> None
-    | exception failure -> Some failure in
-  let report = Buffer.create 256 in
+let run_plan session plan ~stdout ~stderr ~until =
+  let pid = start_helper plan in
+  List.iter (fun pipe -> ignore (insist session (fun () -> release pipe.writer)))
+    [plan.report; plan.output; plan.errors];
+  let streams = [plan.output.read_end, stdout; plan.errors.read_end, stderr] in
   let first = ref None in
+  let hold number =
+    attempt (fun () ->
+        try Some (keep session (Test_linux.pidfd_open number))
+        (* It was killed, which the helper tells. *)
+        with Unix.Unix_error (Unix.ESRCH, _, _) -> None) in
+  if Option.is_none session.failure then
+    ignore (noting session (fun () ->
+        let helper = keep session (attempt (fun () -> Test_linux.pidfd_open pid)) in
+        first := Option.bind (first_of session plan helper ~until) hold;
+        if Option.is_some !first then begin
+          (* The runner holds the other end too: this is no [SIGPIPE] when the process ended. *)
+          write plan.go.write_end "!";
+          release plan.go.writer;
+          follow session plan helper streams (plan.report.read_end :: List.map fst streams) ~until
+        end));
+  (* A first process that was not let go ends when it reads the end of this pipe. *)
+  let closed = insist session (fun () -> release plan.go.writer) in
   let kill_first () =
+    insist session (fun () ->
+        Option.iter (fun first ->
+            attempt (fun () ->
+                try pidfd_kill first with Unix.Unix_error (Unix.ESRCH, _, _) -> ())) !first) in
+  if Option.is_none closed || Option.is_some session.failure && Option.is_none (kill_first ()) then
+    (* The first process is killed when its parent ends. *)
+    ignore (noting session (fun () -> attempt (fun () -> Unix.kill pid Sys.sigkill)));
+  let status = insist session (fun () -> wait_child pid) in
+  if status <> Some (Unix.WEXITED 0) then
     Option.iter (fun first ->
-        attempt (fun () ->
-            try Test_linux.pidfd_kill first with Unix.Unix_error (Unix.ESRCH, _, _) -> ()))
-      !first in
-  let failure =
-    match
-      unblock ();
-      Option.iter raise unclosed;
-      let helper = keep (attempt (fun () -> Test_linux.pidfd_open pid)) in
-      let hold number =
-        attempt (fun () ->
-            try Some (keep (Test_linux.pidfd_open number))
-            (* It was killed, which the helper tells. *)
-            with Unix.Unix_error (Unix.ESRCH, _, _) -> None) in
-      first := Option.bind (first_of plan helper report ~until) hold;
-      if Option.is_some !first then write plan.go "!";
-      release plan.go;
-      if wait_readable ~until [helper] = [] then raise (Stop Expired)
-    with
-    | () -> None
-    | exception failure -> Some failure in
-  let failure = match failure with
-    | None -> None
-    | Some _ ->
-        (* A first process that was not let go ends when it reads the end of this pipe. *)
-        match release plan.go; insist kill_first with
-        | () -> failure
-        | exception later ->
-            (* The first process is killed when its parent ends. *)
-            (try Unix.kill pid Sys.sigkill with Unix.Unix_error _ -> ());
-            Some later in
-  let status = insist (fun () -> wait_child pid) in
-  if status <> Unix.WEXITED 0 then begin
-    (* The helper did not wait for it, or it is gone already. *)
-    (try insist kill_first with Stop _ -> ());
-    Option.iter (fun first -> ignore (insist (fun () -> wait_readable [first]))) !first
-  end;
+        (* The helper did not wait for it, or it is gone already. *)
+        ignore (kill_first ());
+        ignore (insist session (fun () -> wait_readable [first]))) !first;
   (* To its end: a first process that the helper did not tell of is then ending. *)
-  let drain () =
-    if Option.is_none unclosed then
-      while insist (fun () -> read_report plan.report_read report) do () done in
-  match failure with
-  | Some failure -> (try drain () with Stop _ -> ()); raise failure
-  | None -> drain (); ending_of report status
+  let rec drain_report () = if read_report session plan then drain_report () in
+  if not plan.report.writer.is_open then ignore (insist session drain_report);
+  List.iter (fun (pipe, stream) ->
+      let rec drain () = match read_pipe pipe with
+        | Bytes bytes -> write stream bytes; drain ()
+        | Nothing_yet | End -> () in
+      ignore (insist session drain)) streams;
+  ending_of session status
+
+let close_all session =
+  List.iter (fun owned -> if owned.is_open then close_quietly owned.descriptor)
+    (List.rev session.opened)
 
 let run_command started (command : command) ~stdout ~stderr ~until =
   let context = started.backend.context in
@@ -506,80 +607,67 @@ let run_command started (command : command) ~stdout ~stderr ~until =
       write_file path [Unix.O_CREAT; Unix.O_TRUNC] 0o600 ~until command.input;
       path
     end in
-  let opened = ref [] in
-  let keep descriptor = opened := descriptor :: !opened; descriptor in
-  let release descriptor =
-    if List.mem descriptor !opened then begin
-      insist (fun () -> close descriptor);
-      opened := List.filter (fun other -> other <> descriptor) !opened
-    end in
-  let pipe () =
-    let read_end, write_end = attempt ~name:"pipe2" (Unix.pipe ~cloexec:true) in
-    keep read_end, keep write_end in
-  Fun.protect ~finally:(fun () -> List.iter close_quietly !opened) (fun () ->
-      let report_read, report = pipe () in
-      let go_read, go = pipe () in
+  let session = { opened = []; failure = None; records = Buffer.create 256 } in
+  Fun.protect ~finally:(fun () -> close_all session) (fun () ->
+      let report = make_pipe session in
+      let go = make_pipe session in
+      let output = make_pipe session in
+      let errors = make_pipe session in
+      List.iter (fun pipe -> attempt (fun () -> Unix.set_nonblock pipe.read_end)) [output; errors];
+      let uid = Unix.geteuid () in
+      let gid = Unix.getegid () in
       let plan =
-        { uid = Unix.geteuid (); gid = Unix.getegid (); run_path = context.run;
-          hidden = context.hidden; empty = empty_file context; root_path = started.root; input;
-          output = stdout; errors = stderr; report_read; report; go_read; go;
+        { uid; gid; run_path = context.run; hidden = context.hidden; empty = empty_file context;
+          root_path = started.root; input; report; go; output; errors;
           working_directory = command.directory;
           program = List.hd command.arguments;
           argument_vector = Array.of_list command.arguments;
           environment_vector =
             Array.of_list (List.map (fun (name, value) -> name ^ "=" ^ value) command.environment) }
       in
-      follow plan (start_helper plan) keep release ~until)
+      run_plan session plan ~stdout ~stderr ~until)
 
 (* What the runner reads itself *)
 
 let read_file started path ~max ~until =
-  with_tree started.root (fun root ->
-      let shown = root.path / path in
+  let closed = No_access path in
+  with_tree ~closed:(fun _ -> Some closed) started.root (fun root ->
+      let below = path in
+      let path = root.path / below in
       let file =
-        attempt ~path:shown (fun () ->
-            try Test_process_linux.open_beneath root.top path with
+        attempt ~path ~closed (fun () ->
+            try Test_process_linux.open_beneath root.top below with
             | Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) -> refuse No_file
             (* A symbolic link, a socket, and any other file that is not regular. *)
             | Unix.Unix_error ((Unix.ELOOP | Unix.ENXIO | Unix.EINVAL), "openat2", _) ->
                 refuse Not_a_file) in
       using file (fun file ->
-          let size = (attempt ~path:shown (fun () -> Unix.LargeFile.fstat file)).st_size in
+          let size = (attempt ~path (fun () -> Unix.LargeFile.fstat file)).st_size in
           let size = Int64.to_int size in
           if size > max then refuse (Too_large size);
-          let bytes = Buffer.create size in
-          let rec fill offset =
-            if offset < size then begin
-              check_time until;
-              let length = min (16 * chunk) (size - offset) in
-              let read =
-                attempt ~path:shown (fun () -> Test_linux.read_at file ~offset ~length) in
-              Buffer.add_string bytes read;
-              if String.length read = length then fill (offset + length)
-            end in
-          fill 0;
-          Buffer.contents bytes))
+          check_time until;
+          attempt ~path (fun () -> Test_linux.read_at file ~offset:0 ~length:size)))
 
 let export_directory started path ~into ~until =
-  with_tree started.root (fun root ->
+  let closed names = Some (No_access (if names = [] then "." else shown names)) in
+  with_tree ~closed started.root (fun root ->
       let source_path = if path = "." then root.path else root.path / path in
-      let source =
-        attempt ~path:source_path (fun () ->
+      let top =
+        attempt_in root [] (fun () ->
             try Test_linux.open_directory_at root.top path
             with Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR | Unix.ELOOP), _, _) ->
               refuse No_directory) in
-      using source (fun top ->
+      using top (fun top ->
+          let source = {top; path = source_path; closed} in
           attempt (fun () -> Unix.mkdir into 0o755);
           with_tree into (fun target ->
-              copy_tree {top; path = source_path} target ~until
-                ~other:(fun ~from ~into ~entry ~mode ->
-                    if kind mode <> link then refuse (Not_copied (shown entry));
-                    let name = List.hd entry in
-                    let link =
-                      attempt ~path:(source_path / shown entry) (fun () ->
-                          Test_process_linux.read_link_at from name) in
-                    attempt ~path:(path_in target entry) (fun () ->
-                        Test_process_linux.make_link_at into name link)))))
+              copy_tree source target ~until ~other:(fun ~from ~into ~entry ~mode ->
+                  if kind mode <> link then refuse (Not_copied (shown entry));
+                  let name = List.hd entry in
+                  let link =
+                    attempt_in source entry (fun () -> Test_process_linux.read_link_at from name) in
+                  attempt_in target entry (fun () ->
+                      Test_process_linux.make_link_at into name link)))))
 
 (* The functions of the contract *)
 
@@ -610,6 +698,9 @@ let start backend ~name ~directories ~until =
 
 let open_ (context : context) =
   let prepare () =
+    List.iter (fun path ->
+        if path = "/proc" || is_under "/proc" path then
+          lost (Printf.sprintf "hidden path %s is under /proc" path)) context.hidden;
     with_mask (fun () ->
         write_file (empty_file context) [Unix.O_CREAT; Unix.O_EXCL] 0o444 "";
         attempt (fun () -> Unix.mkdir (environments context) 0o755)) in

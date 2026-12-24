@@ -5,8 +5,10 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <linux/capability.h>
 #include <linux/openat2.h>
 #include <sched.h>
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/mount.h>
@@ -16,10 +18,15 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
+/* The signals that the runtime noted and has not handled. */
+#define CAML_INTERNALS
 #include <caml/alloc.h>
+#include <caml/domain_state.h>
 #include <caml/memory.h>
 #include <caml/mlvalues.h>
+#include <caml/signals.h>
 #include <caml/unixsupport.h>
+#undef CAML_INTERNALS
 
 /* Namespaces and mounts */
 
@@ -95,43 +102,78 @@ CAMLprim value htp_mount_proc(value unit) {
 
 CAMLprim value htp_lift_data_limit(value unit) {
     struct rlimit limit;
-    if (getrlimit(RLIMIT_DATA, &limit) < 0) caml_uerror("getrlimit", Nothing);
+    if (getrlimit(RLIMIT_DATA, &limit) < 0) caml_uerror("prlimit64", Nothing);
     limit.rlim_cur = limit.rlim_max;
-    if (setrlimit(RLIMIT_DATA, &limit) < 0) caml_uerror("setrlimit", Nothing);
+    if (setrlimit(RLIMIT_DATA, &limit) < 0) caml_uerror("prlimit64", Nothing);
     return unit;
 }
 
-CAMLprim value htp_gain_no_privilege(value unit) {
+CAMLprim value htp_no_new_privileges(value unit) {
     if (prctl(PR_SET_NO_NEW_PRIVS, 1UL, 0UL, 0UL, 0UL) < 0) caml_uerror("prctl", Nothing);
     return unit;
 }
 
+CAMLprim value htp_drop_capabilities(value unit) {
+    struct __user_cap_header_struct header = { .version = _LINUX_CAPABILITY_VERSION_3 };
+    const struct __user_cap_data_struct none[_LINUX_CAPABILITY_U32S_3] = {{0}};
+    if (syscall(SYS_capset, &header, none) < 0) caml_uerror("capset", Nothing);
+    return unit;
+}
+
+CAMLprim value htp_signals_noted(value unit) {
+    (void)unit;
+    return Val_bool(caml_check_pending_signals());
+}
+
+CAMLprim value htp_handle_noted_signals(value unit) {
+    caml_set_action_pending(Caml_state);
+    caml_process_pending_actions();
+    return unit;
+}
+
+CAMLprim value htp_pidfd_kill(value process) {
+    if (syscall(SYS_pidfd_send_signal, Int_val(process), SIGKILL, NULL, 0) < 0)
+        caml_uerror("pidfd_send_signal", Nothing);
+    return Val_unit;
+}
+
 /* Files */
 
-CAMLprim value htp_open_path(value path) {
-    int fd = open(String_val(path), O_PATH | O_NOFOLLOW | O_CLOEXEC);
-    if (fd < 0) caml_uerror("open", path);
+CAMLprim value htp_open_path(value follow, value path) {
+    int fd = open(String_val(path), O_PATH | O_CLOEXEC | (Bool_val(follow) ? 0 : O_NOFOLLOW));
+    if (fd < 0) caml_uerror("openat", path);
     return Val_int(fd);
 }
 
-CAMLprim value htp_open_beneath(value directory, value path) {
-    CAMLparam2(directory, path);
-    /* O_NONBLOCK: a FIFO is refused, not waited for. */
-    struct open_how how = {
-        .flags = O_RDONLY | O_NONBLOCK | O_CLOEXEC,
-        .resolve = RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_XDEV,
-    };
-    int fd = syscall(SYS_openat2, Int_val(directory), String_val(path), &how, sizeof how);
-    if (fd < 0) caml_uerror("openat2", path);
+/* The descriptor that the call [call] gave for [name], when it is of a regular file. */
+static value regular(int fd, const char *call, value name) {
+    if (fd < 0) caml_uerror(call, name);
     struct stat st;
     int looked = fstat(fd, &st);
     if (looked < 0 || !S_ISREG(st.st_mode)) {
         int error = looked < 0 ? errno : EINVAL;
         close(fd);
         errno = error;
-        caml_uerror(looked < 0 ? "fstat" : "openat2", path);
+        caml_uerror(looked < 0 ? "fstat" : call, name);
     }
-    CAMLreturn(Val_int(fd));
+    return Val_int(fd);
+}
+
+/* O_NONBLOCK, in the two that follow: a FIFO is refused, not waited for. */
+
+CAMLprim value htp_open_regular_at(value directory, value name) {
+    int fd = openat(Int_val(directory), String_val(name),
+                    O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    return regular(fd, "openat", name);
+}
+
+CAMLprim value htp_open_beneath(value directory, value path) {
+    struct open_how how = {
+        .flags = O_RDONLY | O_NONBLOCK | O_CLOEXEC,
+        .resolve = RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_XDEV,
+    };
+    int fd = syscall(SYS_openat2, Int_val(directory), String_val(path), &how, sizeof how);
+    return regular(fd, "openat2", path);
 }
 
 CAMLprim value htp_make_link_at(value directory, value name, value target) {
