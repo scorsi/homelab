@@ -618,8 +618,10 @@ let ask_package_manager request resolved =
   let pairs = List.sort_uniq compare_pairs pairs in
   if pairs <> [] then begin
     let path = request.work / "package" in
-    attempt path (fun () ->
-        try Unix.mkdir path 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ())
+    let is_there = attempt path (fun () ->
+        try Unix.mkdir path 0o700; false with Unix.Unix_error (Unix.EEXIST, _, _) -> true) in
+    if is_there && (attempt path (fun () -> Unix.stat path)).st_kind <> Unix.S_DIR then
+      refuse "system" "%s: %s" path (Unix.error_message Unix.ENOTDIR)
   end;
   List.map (fun pair -> pair, prepare_candidate request pair) pairs
 
