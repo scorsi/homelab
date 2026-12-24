@@ -94,8 +94,8 @@ let first f tests =
   write (source f "alpha") (standard_source "alpha" tests)
 
 let later f =
-  declare f "omega" [scenario "later" "omega.cases" ["last"]];
-  write (source f "omega") (standard_source "omega" ["last"])
+  declare f "omega" [scenario "later" "omega.cases" ["good"]];
+  write (source f "omega") (standard_source "omega" ["good"])
 
 let label = ["alpha:early"]
 let two_labels = ["omega:later"; "alpha:early"]
@@ -336,12 +336,12 @@ let ordered () =
     let out = call f (two_labels @ label) ~status:1
       ~stdout:(hits ^ hits ^ "failure alpha:early failing " ^ key f "failing" tests ^ "\n"
         ^ "pass alpha:early able " ^ key f "able" tests ^ "\n"
-        ^ "pass omega:later last " ^ encoded_key f "omega" "later" "last" ["last"] ^ "\n")
+        ^ "pass omega:later good " ^ encoded_key f "omega" "later" "good" ["good"] ^ "\n")
       ~stderr:"error test alpha:early failing: wrong answer\n" in
     output out (List.sort_uniq compare
       (run_output "alpha" "early" "failing" (streams_and_results "failing" @ ["statement", statement_failure])
-       @ pass_output "alpha" "early" "able" @ pass_output "omega" "later" "last"));
-    text "failing\nable\nlast\n" (read (runner_log f));
+       @ pass_output "alpha" "early" "able" @ pass_output "omega" "later" "good"));
+    text "failing\nable\ngood\n" (read (runner_log f));
     calls f [build_tool f "alpha"; build_tool f "omega"];
     clean f)
 
@@ -383,7 +383,7 @@ let planning_refusals () =
   with_fixture "unstated capability: planning config diagnostic and status 2" (fun f ->
     first f ["able"];
     later f;
-    declare f "omega" [scenario ~backend:"other" "later" "omega.cases" ["last"]];
+    declare f "omega" [scenario ~backend:"other" "later" "omega.cases" ["good"]];
     refused ~status:2 f two_labels
       ("error config " ^ f.request.configuration ^ ": missing capability other-host, which backend other requires\n");
     calls f [];
@@ -395,29 +395,29 @@ let planning_refusals () =
       write (source f "omega") body;
       refused f two_labels (expected f);
       calls f []))
-    ["unknown backend", scenario ~backend:"unknown" "later" "omega.cases" ["last"],
-       standard_source "omega" ["last"], (fun f -> located f "unknown backend \"unknown\"");
+    ["unknown backend", scenario ~backend:"unknown" "later" "omega.cases" ["good"],
+       standard_source "omega" ["good"], (fun f -> located f "unknown backend \"unknown\"");
      "undefined test", scenario "later" "omega.cases" ["missing"],
-       standard_source "omega" ["last"], (fun f -> located f "omega.cases defines no test missing");
-     "unheld test", scenario "later" "omega.cases" ["last"],
-       standard_source "omega" ["last"; "stray"], (fun f ->
+       standard_source "omega" ["good"], (fun f -> located f "omega.cases defines no test missing");
+     "unheld test", scenario "later" "omega.cases" ["good"],
+       standard_source "omega" ["good"; "stray"], (fun f ->
          "error test " ^ at (source f "omega") 3 10 ^ ": omega.cases/stray is a test that no scenario of omega holds\n");
-     "unknown parameter", scenario "later" "omega.cases" ["last"],
-       "(ns omega.cases (:require [sexp-lang.test :refer [deftest]]))\n(deftest last [wrong] nil)\n", (fun f ->
+     "unknown parameter", scenario "later" "omega.cases" ["good"],
+       "(ns omega.cases (:require [sexp-lang.test :refer [deftest]]))\n(deftest good [wrong] nil)\n", (fun f ->
          "error test " ^ at (source f "omega") 2 10
-         ^ ": omega.cases/last: the parameter wrong is neither an environment of the scenario later nor one of log, clock\n");
-     "unknown operation", scenario "later" "omega.cases" ["last"],
-       "(ns omega.cases (:require [test.native :as n :refer [probe]]))\n(def last (fn* [log] (n/unknown log)))\n",
+         ^ ": omega.cases/good: the parameter wrong is neither an environment of the scenario later nor one of log, clock\n");
+     "unknown operation", scenario "later" "omega.cases" ["good"],
+       "(ns omega.cases (:require [test.native :as n :refer [probe]]))\n(def good (fn* [log] (n/unknown log)))\n",
        (fun f -> "error evaluation-analysis " ^ at (source f "omega") 2 23
          ^ ": unresolved symbol: n/unknown\n  loading omega.cases for the scenario omega:later\n");
-     "wrong arity", scenario "later" "omega.cases" ["last"],
-       "(ns omega.cases (:require [test.native :as n :refer [probe]]))\n(def last (fn* [] (probe)))\n",
+     "wrong arity", scenario "later" "omega.cases" ["good"],
+       "(ns omega.cases (:require [test.native :as n :refer [probe]]))\n(def good (fn* [] (probe)))\n",
        (fun f -> "error evaluation-analysis " ^ at (source f "omega") 2 19
          ^ ": wrong number of arguments (0) passed to probe\n  loading omega.cases for the scenario omega:later\n")];
   with_fixture "build label refusal, with the tool's stderr first" (fun f ->
     first f ["able"];
     later f;
-    declare f "omega" [scenario ~runner:"tool:unknown" "later" "omega.cases" ["last"]];
+    declare f "omega" [scenario ~runner:"tool:unknown" "later" "omega.cases" ["good"]];
     let errors = "error graph consumer omega: unknown target tool:unknown\n" in
     script f [answer "alpha"; Tools.Exit (1, errors)];
     refused ~stdout:hits f two_labels (errors ^ located f "hlab-build refused its labels or could not build them");
@@ -481,9 +481,9 @@ let package_cases () =
       ~stdout:(hits ^ hits ^ candidate_output
         ^ "error test alpha:early able: input directory holds \"environments\", which no input names\n"
         ^ "infrastructure-error alpha:early able " ^ root_key ^ "\n"
-        ^ "pass omega:later last " ^ encoded_key f "omega" "later" "last" ["last"] ^ "\n") in
-    output out (run_output "alpha" "early" "able" [] @ pass_output "omega" "later" "last");
-    text "last\n" (read (runner_log f));
+        ^ "pass omega:later good " ^ encoded_key f "omega" "later" "good" ["good"] ^ "\n") in
+    output out (run_output "alpha" "early" "able" [] @ pass_output "omega" "later" "good");
+    text "good\n" (read (runner_log f));
     check "an empty-root run was published" (absent (entry f root_key));
     calls f [build_tool f "alpha"; build_tool f "omega"; candidate f; install f];
     clean f)
@@ -736,10 +736,10 @@ let closure_change () =
     seed f;
     script f [answer "alpha"; answer "omega"; answer "alpha"; answer "omega"];
     let alpha = key f "able" ["able"] in
-    let omega = encoded_key f "omega" "later" "last" ["last"] in
-    let expected = pass_output "alpha" "early" "able" @ pass_output "omega" "later" "last" in
+    let omega = encoded_key f "omega" "later" "good" ["good"] in
+    let expected = pass_output "alpha" "early" "able" @ pass_output "omega" "later" "good" in
     let out = call f two_labels ~status:0
-      ~stdout:(hits ^ hits ^ "pass alpha:early able " ^ alpha ^ "\npass omega:later last " ^ omega ^ "\n") ~stderr:"" in
+      ~stdout:(hits ^ hits ^ "pass alpha:early able " ^ alpha ^ "\npass omega:later good " ^ omega ^ "\n") ~stderr:"" in
     output out expected;
     clean f;
     let module_bytes = standard_source "alpha" ["able"] ^ "; the closure's bytes changed\n" in
@@ -747,9 +747,9 @@ let closure_change () =
     let changed = encoded_key ~module_bytes f "alpha" "early" "able" ["able"] in
     check "edited module fixture did not change the key" (changed <> alpha);
     let out = call ~out_name:"again" f two_labels ~status:0
-      ~stdout:(hits ^ hits ^ "pass alpha:early able " ^ changed ^ "\nhit omega:later last " ^ omega ^ "\n") ~stderr:"" in
+      ~stdout:(hits ^ hits ^ "pass alpha:early able " ^ changed ^ "\nhit omega:later good " ^ omega ^ "\n") ~stderr:"" in
     output out expected;
-    text "able\nlast\nable\n" (read (runner_log f));
+    text "able\ngood\nable\n" (read (runner_log f));
     calls f [build_tool f "alpha"; build_tool f "omega"; build_tool f "alpha"; build_tool f "omega"];
     clean f)
 
@@ -823,12 +823,12 @@ let publication_case ~fault =
     seed f;
     script f [answer "alpha"; answer "omega"; answer "alpha"];
     let key = key f "able" ["able"] in
-    let later_key = encoded_key f "omega" "later" "last" ["last"] in
+    let later_key = encoded_key f "omega" "later" "good" ["good"] in
     let shard = Filename.dirname (entry f key) in
     let status, stdout, stderr, expected_tree, log =
       if fault then 1, hits ^ hits, "error pass-index " ^ shard ^ ": Input/output error\n", [], "able\n"
-      else 0, hits ^ hits ^ "pass alpha:early able " ^ key ^ "\npass omega:later last " ^ later_key ^ "\n",
-        "", pass_output "alpha" "early" "able" @ pass_output "omega" "later" "last", "able\nlast\n" in
+      else 0, hits ^ hits ^ "pass alpha:early able " ^ key ^ "\npass omega:later good " ^ later_key ^ "\n",
+        "", pass_output "alpha" "early" "able" @ pass_output "omega" "later" "good", "able\ngood\n" in
     let out = call f two_labels ~status ~stdout ~stderr in
     output out expected_tree;
     text log (read (runner_log f));
