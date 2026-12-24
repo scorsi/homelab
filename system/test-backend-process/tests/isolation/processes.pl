@@ -99,12 +99,22 @@ if ($action eq 'list') {
     print "$_ $started{$_}\n" for sort { $a <=> $b } keys %member;
 } elsif ($action eq 'kill' || $action eq 'idle') {
     die "recorded supervisor is no longer live\n" unless $same_supervisor && $member{$supervisor};
-    my $runner = child($supervisor);
     if ($action eq 'idle') {
-        die "a command process survived run: ", join(' ', sort keys %member), "\n"
-            unless keys(%member) == 3 && $member{$holder} && $member{$runner};
+        # A first process orphaned by a killed helper may already be dead and
+        # adopted by the supervisor. Its identity is checked again after the
+        # supervisor has collected its children. The runner must have no
+        # children at all, including zombies.
+        my @runners = grep { $parent{$_} == $supervisor && $state{$_} !~ /\A[ZX]\z/ } keys %member;
+        die "expected one live runner, found @runners\n" unless @runners == 1;
+        my @left = grep {
+            $_ != $holder && $_ != $supervisor && $_ != $runners[0] &&
+                !($parent{$_} == $supervisor && $state{$_} =~ /\A[ZX]\z/)
+        } keys %member;
+        die "a command process survived run: @left\n" if @left;
+        die "holder is missing\n" unless $member{$holder};
         exit 0;
     }
+    my $runner = child($supervisor);
     my $target = $runner;
     if ($role ne 'runner') {
         my $helper = child($runner);
