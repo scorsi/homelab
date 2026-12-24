@@ -659,6 +659,22 @@ let wait_for_end session (holder, liveness_read, liveness) =
   end;
   status
 
+(* A stream is given only when its name still leads to the file that the program wrote. *)
+let find_stream session name =
+  let path = session.run_path / name in
+  let same () =
+    let created =
+      attempt ~path Command "fstat" (fun () ->
+          Test_linux.identity (List.assoc name session.files)) in
+    let found =
+      attempt ~path Command "newfstatat" (fun () ->
+          try Some (Test_linux.identity_at session.directory name)
+          with Unix.Unix_error (Unix.ENOENT, _, _) -> None) in
+    if found <> Some created then
+      raise (Broken (path ^ " is no longer the file that was created"));
+    path in
+  noting session same
+
 let ending_of session status recorded =
   match status, recorded, session.failure with
   | Some (Unix.WEXITED 1), Some (Failed _ as ending), _ -> ending
@@ -746,17 +762,16 @@ let run directory (run : t) =
     { directory = Test_work.descriptor directory; run_path = Test_work.run_path directory;
       opened = []; files = []; failure = None } in
   claim directory;
-  let result ending statement result_files =
-    let created name =
-      if List.mem_assoc name session.files then Some (session.run_path / name) else None in
-    let stdout = created "stdout" and stderr = created "stderr" in
+  let result ending statement ~stdout ~stderr result_files =
     let class_, reason = classify run ending statement result_files in
     List.iter close_quietly (List.rev session.opened);
     { class_; reason; ending; statement; stdout; stderr; result_files } in
   match start_holder session run with
   | exception Broken reason ->
       (* Nothing was started: RUN/out is still empty. *)
-      result (Refused reason) Not_read
+      let created name =
+        if List.mem_assoc name session.files then Some (session.run_path / name) else None in
+      result (Refused reason) Not_read ~stdout:(created "stdout") ~stderr:(created "stderr")
         (List.map (fun name -> name, Absent) run.result_files)
   | holder ->
       let status = wait_for_end session holder in
@@ -765,10 +780,12 @@ let run directory (run : t) =
         noting session (fun () ->
             attempt ~path:(session.run_path / "outcome") Command "pread64" (fun () ->
                 Test_linux.read_at outcome ~offset:0 ~length:(max_outcome + 1))) in
+      let stdout = find_stream session "stdout" in
+      let stderr = find_stream session "stderr" in
       let ending = ending_of session status (Option.bind recorded read_outcome) in
       let statement = match ending with
         | (Exited _ | Signaled _) when run.states_class -> read_statement session
         | _ -> Not_read in
       let result_files =
         List.map (fun name -> name, look_at_result session name) run.result_files in
-      result ending statement result_files
+      result ending statement ~stdout ~stderr result_files
