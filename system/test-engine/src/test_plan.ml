@@ -28,6 +28,7 @@ type runner = {
 }
 
 type request = {
+  configuration : string;
   workspace : string;
   revision : string;
   hlab_build : string;
@@ -62,9 +63,9 @@ type planned = {
 
 exception Refused of P.diagnostic
 
-let refuse code fmt =
+let refuse ?file code fmt =
   Printf.ksprintf (fun message ->
-      raise (Refused {P.code; file = None; location = None; message; chain = []})) fmt
+      raise (Refused {P.code; file; location = None; message; chain = []})) fmt
 
 (* A refusal of the code [test], on one line, at a place. *)
 let refuse_at place fmt =
@@ -168,11 +169,11 @@ let capability_of runner (scenario : F.scenario) =
   | Some capability -> capability
   | None -> refuse_scenario scenario "unknown backend %s" (quoted scenario.backend)
 
-(* The path of the configuration is the command's: it is not known here. *)
-let check_backend runner capabilities {scenario; _} =
+let check_backend runner capabilities request {scenario; _} =
   let capability = capability_of runner scenario in
   if not (List.mem_assoc capability capabilities) then
-    refuse "config" "missing capability %s, which backend %s requires" capability scenario.backend
+    refuse ~file:request.configuration "config"
+      "missing capability %s, which backend %s requires" capability scenario.backend
 
 (* Scenario namespaces *)
 
@@ -245,7 +246,8 @@ let load index modules runner {project; scenario; _} =
              {P.code = "evaluation-" ^ kind ^ "-limit"; file = Some file; location = Some place;
               message = Printf.sprintf "evaluation exceeded its %s limit" kind; chain = [last]})
 
-let check_namespace runner {project; scenario; siblings} loaded =
+(* Everything of a scenario but the tests that no scenario holds. *)
+let check_scenario runner ({project; scenario; _}, loaded) =
   let namespace = scenario.namespace in
   if not loaded.local then
     refuse_scenario scenario "%s is not under tests/modules of %s" namespace project.name;
@@ -267,13 +269,6 @@ let check_namespace runner {project; scenario; siblings} loaded =
               "%s/%s: the parameter %s is neither an environment of the scenario %s nor one of %s"
               namespace name parameter scenario.name (String.concat ", " runner.handed))
         parameters) tests;
-  let is_held name =
-    List.exists (fun (sibling : F.scenario) ->
-        String.equal sibling.namespace namespace && List.mem name sibling.tests) siblings in
-  List.iter (fun {at; name; is_test; _} ->
-      if is_test && not (is_held name) then
-        refuse_at at "%s/%s is a test that no scenario of %s holds" namespace name project.name)
-    loaded.definitions;
   (* The resolver finds files whose names the formats of the runner do not have. *)
   List.iter (fun (name, _) ->
       match runner.module_path name with
@@ -281,10 +276,22 @@ let check_namespace runner {project; scenario; siblings} loaded =
       | exception Invalid_argument _ ->
           refuse_scenario scenario "%s is not a namespace name" name) loaded.closure
 
-(* Loads each namespace once for a project, and gives each scenario with what was loaded. *)
+let check_held ({project; scenario; siblings}, loaded) =
+  let namespace = scenario.namespace in
+  let is_held name =
+    List.exists (fun (sibling : F.scenario) ->
+        String.equal sibling.namespace namespace && List.mem name sibling.tests) siblings in
+  List.iter (fun {at; name; is_test; _} ->
+      if is_test && not (is_held name) then
+        refuse_at at "%s/%s is a test that no scenario of %s holds" namespace name project.name)
+    loaded.definitions
+
+(* Loads each namespace once for a project, and gives each scenario with what was loaded. Every
+   namespace is loaded before any scenario is checked, and every scenario is checked before any
+   test that none holds is looked for. *)
 let load_namespaces index modules runner asked =
   let namespaces = Hashtbl.create 16 in
-  List.map (fun ({project; scenario; _} as one) ->
+  let loaded = List.map (fun ({project; scenario; _} as one) ->
       let key = project.name, scenario.namespace in
       let loaded = match Hashtbl.find_opt namespaces key with
         | Some loaded -> loaded
@@ -292,8 +299,10 @@ let load_namespaces index modules runner asked =
             let loaded = load index modules runner one in
             Hashtbl.add namespaces key loaded;
             loaded in
-      check_namespace runner one loaded;
-      one, loaded) asked
+      one, loaded) asked in
+  List.iter (check_scenario runner) loaded;
+  List.iter check_held loaded;
+  loaded
 
 (* The build engine *)
 
@@ -661,7 +670,7 @@ let plan ~runner ~capabilities index request labels =
   try
     let modules = P.modules index in
     let asked = find_scenarios index modules (List.sort_uniq String.compare labels) in
-    List.iter (check_backend runner capabilities) asked;
+    List.iter (check_backend runner capabilities request) asked;
     let loaded = load_namespaces index modules runner asked in
     let reports = ask_engine request asked in
     let resolved = List.map (resolve reports) loaded in
