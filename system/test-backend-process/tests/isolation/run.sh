@@ -197,9 +197,10 @@ check kill-export-runner death kill-export-runner export runner
 
 role_trace() {
     operation=$1 variant=$2 selection=$3
-    drain=''
+    drain='' unkillable=''
     if [ "$variant" = drain ]; then drain=1; fi
-    PROCESS_TRACE_DRAIN=$drain PROCESS_TRACE_RUN=$run \
+    case $variant in unkillable|unkillable-timeout) unkillable=1 ;; esac
+    PROCESS_TRACE_DRAIN=$drain PROCESS_TRACE_UNKILLABLE=$unkillable PROCESS_TRACE_RUN=$run \
         perl "$here/trace-call.pl" "$operation" "$case_dir/calls" "$selection" \
         "$exe" --drive "$case_dir/work" "$operation" "$variant" "$fixtures" \
         > "$case_dir/output" 2> "$case_dir/error"
@@ -302,13 +303,34 @@ check helper-killed-before-report baseline helper-killed-before-report run norma
     "result Lost the command's helper was killed by signal 9"
 check helper-exits-before-report baseline helper-exits-before-report run normal H:write:4:exit37 \
     "result Lost the command's helper exited with status 37"
+check helper-cannot-report-failure baseline helper-cannot-report-failure run normal H:write:4:EIO,H:write:5:EIO \
+    "result Lost the command's helper exited with status 1"
+check command-reports-failed-not-started baseline command-reports-failed-not-started run missing K:write:1:EIO \
+    'result Lost write: Input/output error'
+check command-cannot-report-not-started baseline command-cannot-report-not-started run missing-report \
+    K:execve:1:EIO,K:write:1:EIO,K:write:2:EIO 'result Ok'
 check retry-close-before-go baseline retry-close-before-go run normal R:pidfd_open:2:EIO,R:close:5:EIO \
     'result Lost pidfd_open: Input/output error'
 check fallback-kill-helper baseline fallback-kill-helper run timeout R:pidfd_send_signal:1:EIO,R:pidfd_send_signal:2:EIO \
     'result Lost pidfd_send_signal: Input/output error'
-check fail-fallback-kill-helper baseline fail-fallback-kill-helper run timeout \
-    R:pidfd_send_signal:1:EIO,R:pidfd_send_signal:2:EIO,R:kill:1:EIO \
-    'result Lost pidfd_send_signal: Input/output error'
+
+cannot_end() (
+    label=$1 variant=$2 trigger=$3
+    setup "$label" || exit 1
+    status=0
+    role_trace run "$variant" "${trigger}R:pidfd_send_signal:*:EIO,R:kill:*:EIO" || status=1
+    result_is run 'result Lost the command could not be ended: pidfd_send_signal: Input/output error' || status=1
+    printf 'ready\n' > "$case_dir/ready"
+    cmp "$case_dir/ready" "$run/out/environment-sample.stdout" || status=1
+    awk -F '\t' -v variant="$variant" '
+        $1=="call" && $2=="R" && ($4=="pidfd_send_signal" || $4=="kill" ||
+            $4=="wait4" || $4=="clock_nanosleep") { print $4 }
+    ' "$case_dir/calls" > "$case_dir/retries"
+    clean || status=1
+    exit "$status"
+)
+check cannot-end-after-fault cannot_end cannot-end-after-fault unkillable R:pselect6:3:EIO,
+check cannot-end-after-until cannot_end cannot-end-after-until unkillable-timeout ''
 
 strace_helper_unshare() (
     setup strace-helper-unshare || exit 1

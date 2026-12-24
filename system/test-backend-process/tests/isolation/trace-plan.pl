@@ -2,7 +2,7 @@
 use strict;
 use warnings;
 
-# Transcription of process.md, "What a tracer sees" (01f51b5).
+# Transcription of process.md, "What a tracer sees".
 # A call site is a row of this plan, never a syscall discovered in a trace.
 # Repeated waits and stream copies are expanded by matching the named block.
 my ($operation, $variant, $run, $host, $trace) = @ARGV;
@@ -83,6 +83,12 @@ sub hide {
 }
 
 if ($operation eq 'open') {
+    calls('open.hidden', ['openat', "$host/absent", 'open_error']);
+    for my $name ('hidden-directory', 'hidden-file') {
+        my $path = "$host/$name";
+        calls('open.hidden', ['openat', $path, 'open_error'],
+            ['readlink', '/proc/self/fd/*', 'open_error'], read_close($path));
+    }
     calls('open', 'umask', ['openat', "$backend/empty", 'open_error'],
         ['close', "$backend/empty", 'open_error'], ['mkdir', "$backend/environments", 'open_error'], 'umask');
 } elsif ($operation eq 'start') {
@@ -94,9 +100,10 @@ if ($operation eq 'open') {
         ['mkdirat', "$environment/incoming"], ['newfstatat', "$environment/incoming/staged"],
         ['rename', "$environment/incoming/staged"], read_close($environment), 'umask');
 } elsif ($operation eq 'read') {
-    my $file = "$environment/change";
-    calls('read', ['openat', $environment], ['openat2', $file], ['fstat', $file], ['fstat', $file],
-        ['pread64', $file], read_close($file), read_close($environment));
+    my $file = "$environment/" . ($variant eq 'empty' ? 'empty' : 'change');
+    calls('read', ['openat', $environment], ['openat2', $file], ['fstat', $file], ['fstat', $file]);
+    calls('read', ['pread64', $file]) unless $variant eq 'empty';
+    calls('read', read_close($file), read_close($environment));
 } elsif ($operation eq 'export') {
     my $source = "$environment/tree";
     calls('export', 'umask', ['openat', $environment], ['openat2', $source], ['mkdir', $into], ['openat', $into]);
@@ -110,7 +117,10 @@ if ($operation eq 'open') {
     calls('R1', ['openat', "$backend/input"], ['write', "$backend/input"], ['close', "$backend/input"]) unless $empty;
     calls('R2', ('pipe2') x 4, ('fcntl') x 4);
     calls('R3', 'geteuid', 'getegid');
-    calls('R4', 'rt_sigprocmask', fork_parent(), 'rt_sigprocmask');
+    calls('R4.block', 'rt_sigprocmask');
+    push @{$plan{$role}}, { step=>'R4.handler', name=>'rt_sigprocmask', repeat=>2,
+        policy=>'outside', path=>'-' };
+    calls('R4', fork_parent(), 'rt_sigprocmask');
     calls('R5', ('close') x 3);
     calls('R6', 'pidfd_open');
     calls('R7', 'pselect6', 'read');
@@ -169,7 +179,7 @@ if ($operation eq 'open') {
         calls('K1', 'close_range');
         calls('K2', 'umask');
         calls('K3', 'prlimit64', 'prlimit64');
-        calls('K4', 'prctl');
+        calls('K4', 'prctl', 'capset');
         calls('K5', ['chdir', $environment, 'not_started'], ['chdir', "$environment/sub", 'not_started']);
         calls('K6', ['execve', "$environment/sub/../helper", 'not_started']);
     }
@@ -257,8 +267,11 @@ for my $who (qw(R H F K)) {
             if ($i < @want) {
                 my $row = $want[$i];
                 if ($j < @got && matches($row, $got[$j])) {
-                    my $next = $row->{repeat} ? $i : $i + 1;
-                    push @candidates, [$distance[$next][$j+1], $row->{repeat} ? 'repeated' : 'matched'];
+                    my $count = $row->{repeat} || 1;
+                    if ($j + $count <= @got && matches($row, $got[$j + $count - 1])) {
+                        my $next = $row->{repeat} ? $i : $i + 1;
+                        push @candidates, [$distance[$next][$j+$count], $row->{repeat} ? 'repeated' : 'matched'];
+                    }
                 }
                 push @candidates, [$distance[$i+1][$j] + ($row->{repeat} || $row->{optional} ? 0 : 1),
                     $row->{repeat} || $row->{optional} ? 'empty' : 'missing'];
@@ -272,6 +285,7 @@ for my $who (qw(R H F K)) {
         my $move = $move[$i][$j];
         if ($move eq 'matched' || $move eq 'repeated') {
             report_match($who, $want[$i], $got[$j++]);
+            ++$j if ($want[$i]{repeat} // 0) == 2;
             ++$i if $move eq 'matched';
         } elsif ($move eq 'extra') {
             my $call = $got[$j++];

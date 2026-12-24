@@ -210,13 +210,34 @@ let process_checks root =
         [directory_link root; root / "link-target-directory"];
       text "absent\n" (command first ["observe"; root / "nowhere"]);
       text "inaccessible\n" (command first ["probe-inaccessible"; blocked root / "marker"]));
-    case "process.refuses-hidden-proc" (fun () ->
-      List.iteri (fun index path ->
-        let directory = run / "work" / Printf.sprintf "proc-probe-%d" index in
+    let hidden_targets = ["/", " leads to /"; "/proc", " is under /proc";
+      "/proc/self/status", " is under /proc"] in
+    case "process.refuses-hidden-targets-at-open" (fun () ->
+      List.iteri (fun index (target, suffix) ->
+        let link = root / Printf.sprintf "open-link-%d" index in
+        Unix.symlink target link;
+        List.iteri (fun kind path ->
+          let directory = run / "work" / Printf.sprintf "open-probe-%d-%d" index kind in
+          Unix.mkdir directory 0o755;
+          match backend.open_ (backend_context directory [path]) with
+          | Error message -> text ("hidden path " ^ path ^ suffix) message
+          | Ok _ -> failwith ("open_ accepted " ^ path)) [target; link])
+        hidden_targets);
+    case "process.rechecks-turned-hidden-links" (fun () ->
+      List.iteri (fun index (target, suffix) ->
+        let link = root / Printf.sprintf "turned-link-%d" index in
+        Unix.symlink "nonexistent" link;
+        let directory = run / "work" / Printf.sprintf "turned-probe-%d" index in
         Unix.mkdir directory 0o755;
-        match backend.open_ (backend_context directory [path]) with
-        | Error message -> text ("hidden path " ^ path ^ " is under /proc") message
-        | Ok _ -> failwith ("open_ accepted " ^ path)) ["/proc"; "/proc/self/status"]);
+        let opened = ok (backend.open_ (backend_context directory [link])) in
+        let environment = start opened in
+        text "" (command environment ["write"; "probe"; "visible\n"]);
+        text "visible\n" (command environment ["read"; "probe"]);
+        Unix.unlink link;
+        Unix.symlink target link;
+        text ("Lost hidden path " ^ link ^ suffix)
+          (outcome (invoke environment ["./helper"; "status"; "0"])))
+        hidden_targets);
     case "process.hidden-work-chain" (fun () ->
       List.iter (fun (path, entry) ->
         text (entry ^ "\n") (command first ["list"; path]);
@@ -285,6 +306,28 @@ let process_checks root =
       check "run did not refuse the closed root"
         (invoke environment ["./helper"; "status"; "0"] = Error (Refused (Not_started "Permission denied")));
       check "backend changed the root mode" ((Unix.stat cwd).st_perm = 0);
+      stop environment);
+    case "process.export-reports-entry-under-unsearchable-directory" (fun () ->
+      let environment = start opened in
+      let cwd = String.trim (command environment ["cwd"]) in
+      let folder = cwd / "folder" and nested = cwd / "folder/nested" in
+      Unix.mkdir folder 0o700;
+      Unix.mkdir nested 0o700;
+      write (nested / "first") "first entry\n";
+      write (nested / "second") "second entry\n";
+      let export path name expected =
+        text ("Refused No_access " ^ expected)
+          (outcome (environment.export path ~into:(run / "work" / name) ~until:(until ())))
+      in
+      Unix.chmod nested 0o600;
+      export "folder/nested" "closed-asked" "first";
+      export "folder" "closed-deeper" "nested/first";
+      text "Refused No_access folder/nested/first"
+        (outcome (environment.read "folder/nested/first" ~max:4096 ~until:(until ())));
+      Unix.chmod nested 0o700;
+      Unix.chmod cwd 0o600;
+      (* Opening the requested "." can itself fail before any entry is named. *)
+      export "." "closed-root" ".";
       stop environment));
   in
   stop second;
@@ -416,19 +459,24 @@ let driver operation variant root =
         let args = match variant with
           | "hold" -> ["./helper"; "probe-hold"; root / "outside" / "write"]
           | "missing" -> ["./missing"]
-          | "timeout" -> ["../helper"; "hold"]
+          | "timeout" | "unkillable" | "unkillable-timeout" -> ["../helper"; "hold"]
           | "drain" -> ["../helper"; "binary-streams"]
           | _ -> ["../helper"; "streams"; "131072"]
         in
         let cwd = if variant = "hold" || variant = "missing" then "." else "sub" in
         let input = if variant = "empty" then "" else "input bytes\n" in
-        let timeout = if variant = "timeout" then 1.5 else 20. in
-        Result.map (fun ending -> check "expected the command to exit 0" (ending = Exited 0))
+        let timeout = if variant = "timeout" || variant = "unkillable-timeout" then 1.5 else 20. in
+        let expected = if variant = "missing-report" then Exited 127 else Exited 0 in
+        Result.map (fun ending -> check "unexpected command ending" (ending = expected))
           (invoke ~instrument:true ~input ~directory:cwd ~timeout environment args)
     | "read" ->
         let environment = start opened in
+        let file, expected =
+          if variant = "empty" then (write (environment_root 1 / "empty") ""; "empty", "")
+          else "change", "change\n"
+        in
         let until = until () in
-        Result.map (text "change\n") (phase "read" (fun () -> environment.read "change" ~max:4096 ~until))
+        Result.map (text expected) (phase "read" (fun () -> environment.read file ~max:4096 ~until))
     | "export" ->
         let environment = start opened in
         let source = environment_root 1 / "tree" in

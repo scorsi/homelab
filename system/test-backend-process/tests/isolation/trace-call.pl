@@ -39,8 +39,10 @@ my @requests;
 if ($selection ne '-') {
     for (split /,/, $selection) {
         my ($role, $call, $rank, $action, $stream_site) =
-            /\A([RHFK]):([a-z0-9_]+):([1-9][0-9]*):(EIO|EACCES|kill|exit37)(?::(R(?:7|10|12)\.(?:report|output|error)))?\z/
+            /\A([RHFK]):([a-z0-9_]+):(\*|[1-9][0-9]*):(EIO|EACCES|kill|exit37)(?::(R(?:7|10|12)\.(?:report|output|error)))?\z/
             or die "invalid selection $_\n";
+        $rank ne '*' || ($role eq 'R' && $action eq 'EIO' && $call =~ /\A(?:pidfd_send_signal|kill)\z/)
+            or die "wildcard is only for the runner's unkillable fixture\n";
         push @requests, { role=>$role, call=>$call, rank=>$rank, action=>$action, site=>$stream_site };
     }
 }
@@ -207,7 +209,14 @@ while (keys %roles) {
             } elsif ($mark eq "end $phase\n") {
                 print {$out} "end\t$phase\t$pid\n";
                 my @left = grep { $roles{$_} =~ /\A[HFKD]\z/ && alive($_) } keys %roles;
-                die "backend returned with live tracees: @left\n" if @left;
+                if ($ENV{PROCESS_TRACE_UNKILLABLE}) {
+                    for my $expected (qw(H F K)) {
+                        grep($roles{$_} eq $expected, @left)
+                            or die "$expected was not alive at unkillable return\n";
+                    }
+                } else {
+                    die "backend returned with live tracees: @left\n" if @left;
+                }
                 $active = 0;
                 $returned = 1;
             } elsif ($active && $role =~ /\A[RHFK]\z/ && !$executed{$pid}) {
@@ -224,10 +233,11 @@ while (keys %roles) {
                 $entry{$pid} = [$call, $rank, $args[0], $path, writes_file($pid, $call, @args)];
                 $go = 1 if $role eq 'R' && $call eq 'write' && $channel eq 'go';
                 for my $request (@requests) {
-                    next if $request->{hit} || $request->{role} ne $role || $request->{call} ne $call;
+                    next if ($request->{hit} && $request->{rank} ne '*') ||
+                        $request->{role} ne $role || $request->{call} ne $call;
                     next if defined $request->{site}
                         ? ($request->{site} ne $site || $request->{rank} != $named_rank)
-                        : $request->{rank} != $rank;
+                        : ($request->{rank} ne '*' && $request->{rank} != $rank);
                     my $action = $request->{action};
                     print {$out} join("\t", 'selected', $role, $pid, $call, $rank, $action, $path, $channel), "\n";
                     $request->{hit} = 1;
@@ -240,6 +250,16 @@ while (keys %roles) {
                         # Linux retires an fd even when close reports EIO.
                         ptrace(POKEUSER, $pid, ORIG_RAX, -1) unless $call eq 'close';
                         $pending{$pid} = $action eq 'EIO' ? -5 : -13;
+                    }
+                }
+                if ($ENV{PROCESS_TRACE_UNKILLABLE} && $role eq 'R') {
+                    if ($call eq 'wait4') {
+                        die "unkillable wait4 can block\n" unless $args[2] == 1; # WNOHANG
+                    } elsif ($call eq 'clock_nanosleep') {
+                        my $duration = memory($pid, $args[2], 16);
+                        die "unkillable retry did not sleep for 10 ms\n"
+                            unless length($duration) == 16 && unpack('q', $duration) == 0 &&
+                                unpack('x8q', $duration) == 10_000_000;
                     }
                 }
                 if ($ENV{PROCESS_TRACE_DRAIN} && $role eq 'R' && $call eq 'pselect6' && $go && !$helper_exited) {
