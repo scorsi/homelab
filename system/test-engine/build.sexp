@@ -91,6 +91,16 @@
                   "tests/fixtures/sexp-lang/test.sexp"
                   "modules/core.sexp"]})))
 
+(deftarget request
+  (ocaml-test
+    (merge engine-test-fields
+      {:srcs ["tests/test_support.ml" "tests/request_test.ml"]
+       :executable :restorable
+       :run-srcs ["tests/fixtures/sexp-lang/core.sexp"
+                  "tests/fixtures/sexp-lang/test.sexp"
+                  "tests/fixtures/request/runner.sh"
+                  "modules/core.sexp"]})))
+
 ; Restore the trace driver even when the pass unit suite reports a failure.
 (deftarget passes-probe
   (ocaml-binary

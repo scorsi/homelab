@@ -140,3 +140,84 @@ let outcome expected_class expected_reason (result : Test_run.result) =
   | Some expected, Some actual -> text expected actual
   | None, Some reason -> failwith ("unexpected reason: " ^ reason)
   | Some reason, None -> failwith ("missing reason: " ^ reason)
+
+(* Subprocess fixtures following plan_test.ml: one scripted response per exec, and a
+   separate record of the arguments, environment and stdin actually passed to it. *)
+module Request_tools = struct
+  let list_text items = String.concat " " (List.map (Printf.sprintf "%S") items)
+
+  type answer =
+    | Report of string
+    | Exit of int * string
+    | Output of string
+    | Empty_install
+
+  let invocation args env input =
+    Printf.sprintf "%s\n  environment: %s\n  stdin: %S\n" (list_text args) (list_text env) input
+
+  let helper () =
+    let args = Array.to_list Sys.argv in
+    let control = Filename.dirname Sys.argv.(0) in
+    let log = control / "calls" in
+    let previous = read log in
+    let count = Int.div (List.length (String.split_on_char '\n' previous)) 3 in
+    let record = invocation args (Array.to_list (Unix.environment ()))
+        (Unix.readlink "/proc/self/fd/0") in
+    write log (previous ^ record);
+    let answer : answer =
+      In_channel.with_open_bin (control / string_of_int count) Marshal.from_channel in
+    let rec option name = function
+      | key :: value :: _ when key = name -> value
+      | _ :: rest -> option name rest
+      | [] -> failwith ("missing fixture option " ^ name) in
+    let report bytes =
+      write (option "--emit" args) bytes;
+      print_endline "hit fixture" in
+    match answer with
+    | Report bytes -> report bytes
+    | Exit (status, diagnostic) -> prerr_string diagnostic; exit status
+    | Output bytes -> print_string bytes; flush stdout
+    | Empty_install ->
+      Unix.mkdir (option "--root" args) 0o555;
+      print_endline "install output is private"
+
+  let script control answers =
+    List.iteri (fun i answer ->
+      Out_channel.with_open_bin (control / string_of_int i) (fun out ->
+        Marshal.to_channel out answer [])) answers
+
+  let commands control expected =
+    text (String.concat "" (List.map (fun args -> invocation args [] "/dev/null") expected))
+      (read (control / "calls"))
+
+  let capture ?(merge = false) directory run =
+    let redirect fd replace =
+      let original = Unix.dup ~cloexec:true fd in
+      replace ();
+      fun () -> Unix.dup2 original fd; Unix.close original in
+    let file path fd () =
+      let file = Unix.openfile path [Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC] 0o600 in
+      Unix.dup2 file fd;
+      Unix.close file in
+    let output = directory / "stdout" and errors = directory / "stderr" in
+    flush_all ();
+    let restore_stdout = redirect Unix.stdout (file output Unix.stdout) in
+    let result = Fun.protect ~finally:restore_stdout (fun () ->
+      let replace = if merge then (fun () -> Unix.dup2 Unix.stdout Unix.stderr)
+        else file errors Unix.stderr in
+      let restore_stderr = redirect Unix.stderr replace in
+      Fun.protect ~finally:(fun () -> flush_all (); restore_stderr ()) run) in
+    result, read output, (if merge then "" else read errors)
+
+  (* HBLD 7/1: the format's writer, independent of the report decoder. *)
+  let uint bytes value =
+    String.init bytes (fun i -> Char.chr ((value lsr (8 * i)) land 255))
+  let bstr s = uint 4 (String.length s) ^ s
+  let array l = uint 4 (List.length l) ^ String.concat "" l
+
+  let report consumer target runner =
+    let artifact = bstr "run" ^ "\001" ^ bstr "fixture" ^ "\000\001"
+      ^ Cas_ref.wire runner ^ array [] in
+    let target = bstr target ^ "\001" ^ bstr "fixture" ^ bstr "x86_64-linux" ^ array [artifact] in
+    "HBLD\007\001" ^ bstr consumer ^ array [target]
+end
