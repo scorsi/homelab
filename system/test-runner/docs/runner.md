@@ -158,6 +158,11 @@ each, in order:
      the soft deadline, so its backend ends what it had started and returns; the runner writes
      `done … interrupted`, and the operation raises the cancellation;
   4. an evaluation that is computing notices at its next check.
+- **An operation whose backend had returned is done, not interrupted.** When the deadline is
+  noticed while the result of the operation is being made, the runner writes the `done` of
+  what the backend returned, after `soft-deadline`, and the operation then raises the
+  cancellation in the place of its result: the report says what happened in the environment,
+  and the procedure never sees the result.
 - **The deadline is the clock's, and the signal only one way to meet it.** Whoever first finds
   the runner's clock at or past `:soft-deadline-ms` does 1 and 2, once for the run:
   - the handler of the signal;
@@ -265,15 +270,22 @@ statement and from how the runner ended:
 
 ### When the runner cannot report
 
-A failure to create or to write the report, a stream file or the statement leaves the runner
-nothing to say it with. It writes `error report PATH: MESSAGE` on its standard error, with the
-system's message, and exits with status 2, whatever it had found: `test-engine` then gives an
-infrastructure error, since the runner did not end as its statement, or the absence of one,
-asks.
+A failure to create or to write the report or the statement, or to create a stream file,
+leaves the runner nothing to say it with. It writes `error report PATH: MESSAGE` on its
+standard error, with the system's message, and exits with status 2, whatever it had found:
+`test-engine` then gives an infrastructure error, since the runner did not end as its
+statement, or the absence of one, asks.
 
 **The runner exits where the write failed**: in an operation, in a step or in the handler of
 the soft deadline as anywhere else. The evaluation does not go on to its next event, and no
 further operation reaches the backend.
+
+**A failed write to a stream file is not of these: it is the backend's `Lost`.** The backend
+is what [writes the streams](backends.md#run), and a call of its own that fails is a
+[loss](backends.md#failures), with its diagnostic. The runner has its report to say it with:
+`done … lost`, the `lost` event, `end infrastructure-error`, the statement, and the exit that
+the class asks. When the report cannot be written either, as on a file system that is full,
+that second failure is the runner's and ends it as above.
 
 ## Checks
 
