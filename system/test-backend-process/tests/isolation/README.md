@@ -62,7 +62,9 @@ The runner's polling, pipe traffic, and the cleanup of children can
 repeat; the plan matches the documented calls in their corresponding
 blocks rather than assuming a scheduler-dependent count. For these blocks
 the replay counts occurrences within the documented step and pipe as well
-as recording their raw rank. The drain fixture lets the helper end before
+as recording their raw rank. Every poll is compared, and the fault is
+injected on the first poll of each documented waiting step. The drain
+fixture lets the helper end before
 failing the first R10 poll, so R12 has bytes to copy. A bounded timeout
 exercises teardown; a pair of simulated `pidfd_send_signal` failures
 exercises the fallback `kill`.

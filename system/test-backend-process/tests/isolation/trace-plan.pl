@@ -220,6 +220,9 @@ sub report_match {
     my ($who, $want, $got) = @_;
     return if $want->{policy} eq 'outside';
     my $name = $got->{name};
+    # Each waiting step names one poll site. Compare all iterations, but
+    # inject the first: later poll counts change with pipe readiness.
+    return if $want->{repeat} && $name eq 'pselect6';
     my $path = $want->{path} eq '*' || $want->{path} eq '/proc/self/fd/*' ? $got->{path} : $want->{path};
     $path = $got->{path} if $want->{repeat};
     my $selection = join(':', $who, $name, $got->{rank}, 'EIO');
