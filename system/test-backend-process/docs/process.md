@@ -42,6 +42,11 @@ Under the `directory` of the [context](../../test-runner/docs/backends.md#contex
 
 - `open_` creates `empty` and `environments`. Its errors are those of [a failed
   call](#failed-calls).
+- **`environments` has the mode `0755`, exactly**: `open_` gives it that mode once it is made
+  (`chmod`). The directory of the backend may lie under one that has a set-group-ID bit, which
+  every directory made there inherits, with the group of its parent: without this, the root
+  of an environment and the files that a command creates would depend on where the work
+  directory of the request lies. Nothing below `environments` inherits the bit.
 - **`N` counts the calls of `start` from 1, whatever they return**: a call that is refused,
   that expires or that is lost has used its number. It is the backend's own number, and not the
   [start number](../../test-runner/docs/formats.md#events) of the report.
@@ -98,8 +103,9 @@ CALL PATH: MESSAGE
   is `Lost`: a [failed call](#failed-calls), or `contents of NAME hold PATH, which is neither a
   file nor a directory`, `PATH` being relative to the contents directory.
 - `until` is looked at once the number is taken, then before each entry of the contents,
-  before each 64 KiB of a file and before each staged directory: `Expired` abandons the
-  environment likewise.
+  before each 64 KiB of a file and before each staged directory, and [a last
+  time](../../test-runner/docs/backends.md#time) when the last directory is moved: `Expired`
+  abandons the environment likewise.
 - **Each start has its own copy**, so two starts share no file, and nothing that a command does
   reaches the contents: a command cannot even [see them](#what-a-command-sees).
 
@@ -208,6 +214,11 @@ How `run` ends, by the first case that applies:
   with `SIGKILL` and nothing before it. A call without which a process could be left, that
   kill, a wait or the close of a pipe, is made a second time when it fails; when the first
   process cannot be killed, the helper is, and the kernel kills the first process with it.
+- **A wait for the helper that failed twice is followed by the wait of the last resort**: a
+  `wait4` of the helper that does not wait, every 10 ms, a hundred times at most, until one
+  gives the helper. `run` is `Lost` either way, with the diagnostic of the first wait that
+  failed. Only when the hundred fail is the helper left: it has ended or is ending, runs
+  nothing of the command, and the supervisor collects it when the runner has exited.
 - <a id="when-nothing-can-be-killed"></a>**When neither can be killed**, both kills are made
   again every 10 ms, a hundred times, with a `wait4` of the helper that does not wait. If the
   helper has not ended then, `run` returns **`Lost`, `the command could not be ended:` and the
@@ -307,7 +318,8 @@ and crossing no mount, and reads the file.
 - The cases are told from the error of the call that opens: "No such file or directory" and
   "Not a directory" are the first row; "Too many levels of symbolic links", "No such device or
   address" and a file that is not regular the second; "Permission denied" the third.
-- `until` is looked at before the root is opened and before the file is read.
+- `until` is looked at before the root is opened, before the file is read, and a last time
+  when it is read and closed.
 
 ## `export`
 
@@ -331,8 +343,10 @@ directory is read to its end; no link is followed and no mount crossed.
   The directory asked itself, when it is so, is `.`: the copy opens it first by that name, the
   root of the environment as any other.
 - `until` is looked at before the directory is opened, then before each entry and before each
-  64 KiB of a file.
-- `into` is created with mode `0755`.
+  64 KiB of a file, and a last time when the copy is done and closed.
+- **`into` is created with mode `0755`, exactly**: it is given that mode again once it is
+  opened (`fchmod`), so that a set-group-ID bit of the directory in which it is made neither
+  stays on it nor passes to what is copied into it.
 
 ## `stop`
 
@@ -380,6 +394,7 @@ write end.** Every other call of the tables is failed in turn by the tests.
 |---|---|
 | a `write` to a stream file fails | `readlink` of its name under `/proc/self/fd`, to name the file in the diagnostic; when it fails, the diagnostic has no path |
 | [nothing can be killed](#when-nothing-can-be-killed) | `pidfd_send_signal`, `kill`, `wait4` and `clock_nanosleep`, in turn, a hundred times at most |
+| a wait for the helper failed twice | `wait4` and `clock_nanosleep`, in turn, a hundred times at most |
 | the runtime had noted signals at R4 | `rt_sigprocmask`, twice for each, around its handler |
 | a directory of a copy lies at a path of more than 4,095 bytes from the one that was opened | `openat2` once for each part of 4,095 bytes at most, and `close` of the directories passed |
 | `read` of a file without a byte | no `pread64` |
@@ -400,7 +415,8 @@ holds before the next.
 
 The runner, in `open_`: for each hidden path, `openat`, which names what it leads to, then
 `readlink` of that name under `/proc/self/fd` and `close`, the last two only when something is
-there; then `umask`; `openat`, `close`, for `empty`; `mkdir`, for `environments`; `umask`.
+there; then `umask`; `openat`, `close`, for `empty`; `mkdir`, then `chmod`, for `environments`;
+`umask`.
 
 The runner, in `start`:
 
@@ -450,7 +466,9 @@ The runner, in `run`:
   and R13. A failed call of this list is made a second time; a `pidfd_send_signal` that fails
   twice is followed by `kill` of the helper.
 - `until` is looked at before R1 and before each `write` of R1; from R7 on it bounds each
-  `pselect6`.
+  `pselect6`; and it is looked at a last time after R13. A command that ended in time and
+  whose collection, R11 to R13, ended after `until` is `Expired`: case 2, with nothing left to
+  kill.
 
 The helper:
 
@@ -526,7 +544,8 @@ size is read; `close`, twice. The second `fstat` gives the size; the first, with
 refuses what is no regular file, without blocking.
 
 The runner, in `export`: `umask`; `openat`, of the root; `openat2`, of the directory; `mkdir`,
-of `into`; `openat`, of `into`; the calls of a copy; `close`, three times; `umask`.
+of `into`; `openat`, then `fchmod`, of `into`; the calls of a copy; `close`, three times;
+`umask`.
 
 ## Checks
 
