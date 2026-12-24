@@ -1,0 +1,258 @@
+# Formats
+
+The formats that the [runner](runner.md) reads and writes: the declaration of a run and the host
+paths, which it is given; the report, which it writes. Each has one encoding for one value.
+
+The conventions are those of the [formats of `test-engine`](../../test-engine/docs/formats.md):
+`LF`, `SP`, decimal numbers without sign or leading zero, checks made in the order written, the
+first failure reported, messages given exactly. `NUL` is the byte `0x00`.
+
+## Names
+
+| Name | Is |
+|---|---|
+| a **name** | A lowercase letter, then lowercase letters, digits and `-`: 1 to 64 bytes. |
+| an **environment name** | A name other than `log` and `clock`. |
+| a **namespace name** | Two or more parts separated by `.`, each a name: at most 255 bytes. |
+| an **environment path** | One or more components separated by `/`, or `.` alone. A component has 1 to 255 bytes, none of them `NUL` or `/`, and is neither `.` nor `..`. The path is valid UTF-8 of at most 4,000 bytes. |
+
+`.` is the root of an environment. A path never starts or ends with `/`.
+
+## Declaration of a run
+
+`../in/declaration.sexp`: what the runner runs. It is a data file of the common language
+(SEXP-LANG-ADR-0001), never evaluated: **one map, in its [canonical
+printing](../../../foundation/sexp-lang/docs/language.md#canonical-printing-of-data), on one
+line ended by `LF`**. Whoever prepares a run writes it; its bytes are an input of the run like
+any other, and so belong to what the key of the run covers.
+
+```
+{:backend "BACKEND" :environments ["NAME" …] :grace-ms N :limits {:depth N :memory-bytes N
+:processor-ms N} :namespace "NAMESPACE" :scenario "PROJECT:SCENARIO" :soft-deadline-ms N
+:test "TEST"}
+```
+
+shown here on three lines. The keys are in this order, which is the canonical order.
+
+| Key | Value | Is |
+|---|---|---|
+| `:backend` | a string, a name | The [backend](backends.md) that provides the environments. |
+| `:environments` | a vector of strings, environment names, strictly ascending bytewise | The environments of the scenario. |
+| `:grace-ms` | an integer from 1 | The grace period, in milliseconds. |
+| `:limits` | a map of exactly three keys | The limits of the evaluation. |
+| `:limits` `:depth` | an integer from 1 to 10,000 | Its depth. |
+| `:limits` `:memory-bytes` | an integer from 1 | Its memory, in bytes. |
+| `:limits` `:processor-ms` | an integer from 1 | Its processor time, in milliseconds. |
+| `:namespace` | a string, a namespace name | The scenario namespace. |
+| `:scenario` | a string, two names separated by `:` | The label of the scenario. The runner only reports it. |
+| `:soft-deadline-ms` | an integer from 1 | The soft deadline, in milliseconds. |
+| `:test` | a string of 1 to 255 bytes | The name of the test in the namespace. |
+
+- An integer is at most 9,223,372,036,854,775,807. A number that is a ratio or a double is no
+  integer.
+- The declaration holds no path of the host, no reference and no content: the files of an
+  environment are [where the runner finds them](runner.md#inputs), and the paths to hide are in
+  [their own file](#host-paths).
+- The file has at most 65,536 bytes.
+
+`Test_declaration.read` is given the bytes. Its checks, in order:
+
+| # | Check | Message |
+|---|---|---|
+| 1 | There are at most 65,536 bytes. | `longer than 65536 bytes` |
+| 2 | The data profile reads the bytes. | `SOURCE:LINE:COLUMN: MESSAGE`, the reader's refusal, `SOURCE` being `declaration.sexp` |
+| 3 | They hold exactly one value. | `expected one value, found N` |
+| 4 | The value is a map. | `expected a map` |
+| 5 | The map has exactly the eight keys. | `missing key KEY`, for the first absent in the order above; then `unknown key KEY`, for the first other key in canonical order |
+| 6 | Each value is of its kind, in the order of the table. | `KEY: expected WHAT`, `WHAT` being `a string`, `a vector of strings`, `an integer` or `a map` |
+| 7 | `:limits` has exactly its three keys, each an integer. | as checks 5 and 6, the key written `:limits :depth` |
+| 8 | Each value is in its range or of its form, in the order of the table. | `KEY: MESSAGE`, see below |
+| 9 | The bytes are the canonical printing of the value, with its `LF`. | `not in canonical form` |
+
+`KEY` is the keyword as written. The messages of check 8:
+
+| Case | `MESSAGE` |
+|---|---|
+| a string that is not a name, an environment name, a namespace name, a label or a test name | `"TEXT" is not a name`, `"TEXT" is not an environment name`, `"TEXT" is not a namespace name`, `"TEXT" is not a label`, `not a test name` |
+| environment names that are not strictly ascending | `"TEXT" is out of order` for the first that does not follow its predecessor, a repeated one included |
+| an integer out of its range | `N is out of range` |
+
+`"TEXT"` is the string in its canonical printing. `Test_declaration.print` writes the bytes of
+a value; what `read` accepts is printed back to the same bytes.
+
+## Host paths
+
+`../in/host-paths`: the paths of the host that [what is tested must not
+see](backends.md#hidden-host-paths) (TEST-ADR-0001, "Host paths"). They depend on where a
+command runs, so **they are not in the declaration and enter no key**: whoever prepares a run
+leaves this file out of what it keys.
+
+```
+file := "test-host-paths 1" LF { PATH NUL }
+```
+
+- A `PATH` is absolute: `/` followed by components separated by `/`. A component has 1 to 255
+  bytes, none of them `NUL` or `/`, and is neither `.` nor `..`. `/` alone is no path, and a
+  path does not end with `/`. A path has at most 4,095 bytes, of any value but `NUL`.
+- The paths are strictly ascending, bytewise. There may be none.
+- The file has at most 1,048,576 bytes.
+
+`Test_declaration.read_host_paths`, in order:
+
+| # | Check | Message |
+|---|---|---|
+| 1 | There are at most 1,048,576 bytes. | `longer than 1048576 bytes` |
+| 2 | The first line is `test-host-paths` and one space, then a decimal number. | `not a list of host paths` |
+| 3 | That number is `1`. | `unknown host paths version V` |
+| 4 | The bytes after the first line are empty or end with `NUL`. | `truncated` |
+| 5 | Each path is one, in order. | `path N is not an absolute path`, `N` counting from 1 |
+| 6 | Each path follows its predecessor. | `path N is out of order` |
+
+## Report
+
+`../out/report`: what happened in a run, **written as it happens**. The runner appends each
+event with one `write` when the event occurs, so that the file holds what ran when the runner
+dies. Anyone reads it: the format is for the test command, for a person and for a harness that
+shares nothing with the product.
+
+```
+report := "test-report 1" LF { event }
+event  := TIME SP NAME { SP FIELD } LF
+```
+
+- `TIME` is a decimal number: the milliseconds between the [start of the runner's
+  clock](runner.md#deadlines) and the event. It never decreases from one event to the next.
+- `NAME` says which event it is. Its fields are fixed in count and in kind by the table below.
+
+A field is one of:
+
+| Kind | Is written |
+|---|---|
+| `NUMBER` | A decimal number. |
+| `WORD` | One of the words that the table lists for the field. |
+| `KEYWORD` | A keyword of the language in its canonical printing: `:type`, `:test/failure`. |
+| `TEXT` | A string in the canonical printing of the language: between `"`, with `\"`, `\\`, `\n`, `\t`, `\r`, and `\u00xx` for the other control characters. |
+| `PLACE` | A `TEXT` that holds `SOURCE:LINE:COLUMN`, or the word `-` for no location. |
+
+- **A text is cut at 4,096 bytes**: one that is longer is written as its longest prefix of whole
+  characters that has at most 4,093 bytes, followed by `…` (U+2026). The bound is counted before
+  escaping. It keeps a line that a person reads within reach, and an event within one `write`.
+- A `TEXT` never holds a raw `LF`: an event is one line, whatever it reports.
+
+### Events
+
+| Event | Fields | Says |
+|---|---|---|
+| `start` | `TEXT` scenario, `TEXT` namespace, `TEXT` test, `TEXT` backend | The declaration was read. |
+| `refused` | `TEXT` | The run was [refused before the test](runner.md#before-the-test) was called. |
+| `called` | | The procedure is called: what precedes it is loading. |
+| `step-begin` | `TEXT` name | A [step](native-interface.md#steps) begins. |
+| `step-end` | `TEXT` name, `WORD` `returned` or `raised` | The innermost step ends. |
+| `log` | `TEXT` | The procedure logged a message. |
+| `operation` | `NUMBER` ordinal, then by operation, see below | An operation that reaches an environment or waits begins. |
+| `done` | `NUMBER` ordinal, then by outcome, see below | That operation ended. |
+| `soft-deadline` | | The soft deadline was reached. **Every event after it is of the grace period.** |
+| `returned` | | The procedure returned. |
+| `error` | `KEYWORD` category, `TEXT` message, `TEXT` data, `PLACE` | The procedure ended on this error, which no `try` caught. |
+| `frame` | `WORD` `call` or `expansion`, `TEXT` label, `PLACE` site | One frame of the trace of the error or cause above, innermost first. |
+| `frames-omitted` | `NUMBER` | That many frames follow the 64 that were written. |
+| `cause` | `KEYWORD` category, `TEXT` message, `TEXT` data, `PLACE` | The cause of the error or cause above; its frames follow. |
+| `causes-omitted` | `NUMBER` | That many causes follow the 8 that were written. |
+| `limit` | `WORD` `time`, `memory`, `depth` or `grace` | The evaluation exhausted a limit. |
+| `lost` | `TEXT` environment, `NUMBER` start, `TEXT` diagnostic | An environment was [lost](backends.md#failures). |
+| `defect` | `TEXT` | A native or the runner failed in a way that is not the procedure's. |
+| `end` | `WORD` `pass`, `failure`, `infrastructure-error` or `timeout` | The class that the runner states. It is the last event. |
+
+- The `TEXT` data of an error is the canonical printing of its data map.
+- The ordinal of an operation counts the `operation` events from 1. A start counts the starts of
+  environments from 1, whatever their names: `NAME` and that number name one started environment.
+
+The fields of `operation` after the ordinal:
+
+| Operation | Fields |
+|---|---|
+| `start` | `WORD` `start`, `TEXT` environment |
+| `run` | `WORD` `run`, `TEXT` environment, `NUMBER` start, `TEXT` the argument vector in its canonical printing |
+| `read-file`, `read-bytes` | the `WORD`, `TEXT` environment, `NUMBER` start, `TEXT` path |
+| `end` | `WORD` `end`, `TEXT` environment, `NUMBER` start |
+| `sleep` | `WORD` `sleep`, `NUMBER` milliseconds |
+
+The fields of `done` after the ordinal:
+
+| Outcome | Fields | For |
+|---|---|---|
+| `started` | `WORD`, `NUMBER` start | a `start` that gave an environment |
+| `exited` | `WORD`, `NUMBER` status, then four `NUMBER`: offset and length in the standard output file of the environment, offset and length in its standard error file | a `run` whose command exited |
+| `signaled` | `WORD`, `NUMBER` signal, then the same four | a `run` whose command a signal ended |
+| `ok` | `WORD`, `NUMBER` bytes | a `read-file` or `read-bytes`, with the size of the file |
+| `ok` | `WORD` | an `end` or a `sleep` |
+| `error` | `WORD`, `KEYWORD` category, `TEXT` message | an operation that raised an ordinary error |
+| `interrupted` | `WORD` | an operation that the soft deadline ended |
+| `lost` | `WORD` | an operation whose environment was lost; a `lost` event follows |
+
+### Reading a report
+
+A report is cut wherever its writer died. `Test_report.read`:
+
+1. The first line must be whole: `test-report`, one space and a decimal number, else
+   `not a test report`; the number `1`, else `unknown report version V`.
+2. Bytes after the last `LF` are an event that was being written: they are dropped.
+3. Each line is an event of the tables: else `line N: MESSAGE`, `N` counting the lines of the
+   file from 1, the first being the version line.
+4. No event follows an `end`: else `line N: event after the end`.
+
+| `MESSAGE` | When |
+|---|---|
+| `no time` | the line does not start with a decimal number and one space |
+| `time goes back` | the time is below that of the line before |
+| `unknown event` | the name is not one of the table |
+| `wrong fields` | the fields are not those of the event: their count, a kind, a word, or a space too many |
+| `malformed text` | a `TEXT` is not a string as the language prints it, or is longer than the bound |
+
+The result is the events, and whether the report is **finished**: its last event is `end`. An
+unfinished report is what a runner that was killed leaves; it is not an error.
+
+The reader checks each line alone. It does not check that events follow one another as a runner
+writes them.
+
+### Streams of an environment
+
+The standard output and the standard error of every command of an environment named `NAME`,
+whichever start it ran in, are appended as they are written to two result files:
+
+| File | Holds |
+|---|---|
+| `../out/environment-NAME.stdout` | The standard output of each command, one after the other, with nothing between. |
+| `../out/environment-NAME.stderr` | The same for standard error. |
+
+The bytes of one command are those from the offset, for the length, that its `done` event gives.
+The bytes of a command that had not ended when the runner died are those after the last range
+that the report gives.
+
+## Known-answer vectors
+
+`tests/vectors/` holds the vectors and the encoder that made them, which shares no code with
+`src/` and writes the bytes from this document. The files have the form of the [vectors of
+`test-engine`](../../test-engine/docs/formats.md#known-answer-vectors): ASCII, one vector on each
+line, fields separated by one tab, sorted by name, bytes in lowercase hexadecimal, `-` for none.
+
+| File | Line | Checked |
+|---|---|---|
+| `declaration-accepted.tsv` | `NAME TAB BYTES` | `read` accepts the bytes and `print` gives them back. |
+| `declaration-refused.tsv` | `NAME TAB BYTES TAB MESSAGE` | `read` gives the message. |
+| `host-paths-accepted.tsv` | `NAME TAB BYTES TAB COUNT` | `read_host_paths` gives that many paths and `print_host_paths` gives the bytes back. |
+| `host-paths-refused.tsv` | `NAME TAB BYTES TAB MESSAGE` | `read_host_paths` gives the message. |
+| `report-accepted.tsv` | `NAME TAB BYTES TAB COUNT TAB FINISHED` | `Test_report.read` gives that many events, and `finished` or `unfinished`; `Test_report.print` of those events gives the bytes back, up to the last `LF`. |
+| `report-refused.tsv` | `NAME TAB BYTES TAB MESSAGE` | `Test_report.read` gives the message. |
+
+They cover at least:
+
+- declarations: no environment, one and several; each message of the tables, each by the
+  smallest change to an accepted declaration; among them a comment, two spaces, a missing `LF`,
+  keys out of order, a ratio and a double for an integer, the environment names `log` and
+  `clock`, a repeated environment, a ninth key;
+- host paths: none, one, several; each message; a path with a byte above `0x7f`; a relative
+  path, `/`, a final `/`, a `..`, a repeated path, a missing final `NUL`;
+- reports: each event of the tables and each form of `operation` and `done`; a text with each
+  escape; a text of exactly 4,096 bytes, and the cut of one of 4,097 that ends inside a
+  character of several bytes; a report cut after each byte of a short report; each message.
