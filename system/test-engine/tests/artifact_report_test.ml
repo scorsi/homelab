@@ -75,6 +75,10 @@ let () =
       "truncated string", header ^ u32 3 ^ "ab", "truncated";
       "truncated list count", header ^ str "consumer" ^ "\001\000\000", "truncated";
       "impossible list count", header ^ str "consumer" ^ "\255\255\255\255", "truncated";
+      "impossible target count precedes invalid label",
+      (let invalid_target = target "!" [] in
+       header ^ str "consumer" ^ u32 (String.length invalid_target + 1) ^ invalid_target),
+      "truncated";
       "truncated reference", String.sub simple 0 (String.length simple - 5), "truncated";
       "truncated requirement path", one [artifact "log" ~requirements:["\002" ^ str "x" ^ u32 3 ^ "/"]],
       "truncated";
