@@ -156,11 +156,10 @@ Partial evidence: it records where the work starts; no criterion is complete.
 - Prerequisite "M0006 closed": its entry has `status: closed`, `closed: 2026-12-24`.
 - Prerequisite "a TEST ADR, accepted at opening": not held at the start. No `TEST-ADR-*` existed
   on `adr` at `c3209d7`. `TEST-ADR-0001` (test runs: contract, result classes and reuse) and
-  `TEST-ADR-0002` (scenarios: declarations, planning and the runner) are proposed at `adr`
+  `TEST-ADR-0002` (scenarios: declarations, planning and the runner) were proposed at `adr`
   `aa5479c`, written by an agent from *Contracts to settle*, the accepted ADRs, the owner's
-  decisions recorded under Divergences and the code at `01fb19a`; neither is accepted. No code
-  of the test product, and no change that the language needs for it, is written before the
-  owner accepts them.
+  decisions recorded under Divergences and the code at `01fb19a`. The owner accepted both on
+  2026-12-24 (Divergences); no code of the test product was written before.
 - Ran by the orchestrator: from the clean checkout at `01fb19a`,
   `bootstrap/tests/handoff-replay.sh WORK` exited 0 with 23 `PASS` lines, their durations summing
   to 1,191 s: engine 0 built on the restricted `PATH`; engines 1 and 2 executed 123 actions each
@@ -178,19 +177,20 @@ Partial evidence: it records where the work starts; no criterion is complete.
 
 ## Divergences
 
-The frozen text above is unchanged. `TEST-ADR-0001` and `TEST-ADR-0002` are proposals at `adr`
-`aa5479c`: every reading below that rests on them is not yet reviewed by the owner.
+The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST-ADR-0002` on
+2026-12-24 and reviewed the revisions made in place since (`adr` `cf866fc`).
 
 - **Prerequisite "A TEST ADR, accepted at opening"**: the milestone was opened without it. Two
-  ADRs are proposed; nothing that they decide is implemented before the owner accepts them.
+  ADRs were proposed by an agent, revised with the owner and accepted by the owner on
+  2026-12-24, before any code of the test product. The owner's edit of the two files was
+  committed with `adr` `98858f3`, whose message names another change only.
 - **The test product runs scenarios, not the build engine**: owner's decision, 2026-12-24. The
   sentence of HOMELAB-ADR-0005 that made each scenario run a cached build action was a slip,
   corrected in place and reviewed by the owner (`adr` `c9eb5a5`): the test product runs
   scenarios and asks the build engine for the artifacts they test, as the package manager asks
-  it for what it packages. The build engine keeps the tests native to a language and builds
-  testkits, artifacts made for tests and never installed. The test product keeps its own record
-  of what passed, through the store's library and never from the engine's data. In the frozen
-  text:
+  it for what it packages. The build engine keeps the tests native to a language. The test
+  product keeps its own record of what passed, through the store's library and never from the
+  engine's data. In the frozen text:
   - "each run is a cached build action" (goal) reads: each run is recorded by the test product
     and reused when its inputs are unchanged;
   - "a `scenario` rule" and "its run action" (scope) have no object: no rule is registered, and
@@ -198,73 +198,88 @@ The frozen text above is unchanged. `TEST-ADR-0001` and `TEST-ADR-0002` are prop
   - "a second build hits the run" (criterion 2) reads "a second request"; "the action directory,
     which the engine removes" (criterion 9, contracts) reads as the run directory, which the
     test product removes;
-  - "a run's key covers its import closure" (invariants) has the TEST ADR as its source, not
+  - "a run's key covers its import closure" (invariants) has TEST-ADR-0001 as its source, not
     BUILD-ADR-0002;
   - "a hung runner hangs the build" (known limitations) no longer describes scenarios.
 
   Rejected: scenarios as actions of the engine, which would learn result classes, host
   capabilities and results that are no outputs.
-- **No `system/test-lang`, and one `deftest`**: owner's decision, 2026-12-24: no project holds
-  code in the common language alone. The test vocabulary is the `test.*` namespaces under
-  `modules/` of projects of the `test` product (register, 2026-12-22). "`system/test-lang`" in
-  *Language, product and deferrals*, the scope and step 2, and "a `test-lang` macro" in
-  criterion 4, read as those namespaces. The standard library already has `deftest`, `is` and
-  `testing` (`sexp-lang.test`), and the owner asks that the clash be handled. Consequence, not
-  yet reviewed by the owner: `TEST-ADR-0002` proposes one `deftest`, the library's, with an
-  optional parameter vector naming what the procedure needs from its host; `is` and `testing`
-  are the library's, and `test.*` adds only what rests on the runner's native interface.
-  Rejected: a project for the vocabulary alone; a second `deftest`; the library's tests moved to
+- **No `system/test-lang`, and one `deftest`**: owner's decisions, 2026-12-24: no project holds
+  code in the common language alone, and the clash with the `deftest` that the standard library
+  already has is resolved by keeping one. The test vocabulary is the `test.*` namespaces under
+  `modules/` of a project of the `test` product (register, 2026-12-22), which add only what
+  rests on the runner's native interface; `deftest`, `is` and `testing` are those of
+  `sexp-lang.test`, and `deftest` always takes a parameter vector naming what the procedure
+  needs from its host (TEST-ADR-0002), a change that converts every existing test of the
+  library. "`system/test-lang`" in *Language, product and deferrals*, the scope and step 2, and
+  "a `test-lang` macro" in criterion 4, read as those namespaces. Rejected: a project for the
+  vocabulary alone; a second `deftest`; an optional vector; the library's tests moved to
   `system/`, where a host built only on the core could not evaluate them (SEXP-LANG-ADR-0002).
-- **Projects of the product, of system tests and of testkits**: owner's decisions, 2026-12-24:
-  the product separates its libraries from the executables that assemble them, as the build and
-  package products do; the system tests of a whole product live in a project of that product,
-  `<product>-systemtest`, while a test file in another project holds tests of that project
-  alone; a library's project does not hold a tool built for tests. Consequences, not yet
-  reviewed by the owner: `TEST-ADR-0001` proposes `test-manager` (plans, supervises, classifies
-  and records runs), `test-runner` (the runner and the first backend) and `test-cli` (the test
-  command and the runner, two executables), and `<product>-testkit` for compiled tooling built
-  for tests; this milestone creates `system/build-systemtest` and moves no existing tool.
-  Rejected: one project for the whole product; system tests in a project they exercise.
+- **Projects**: owner's decisions, 2026-12-24 (TEST-ADR-0001): the product is `test-engine`
+  (plans, supervises, classifies and records runs), `test-runner` (executes a scenario),
+  `test-backend-process` (the first backend) and `test-cli` (the test command and the runner,
+  two executables); "`system/test-runner`" in the scope reads as these. The system tests of a
+  whole product live in a project of that product, `<product>-systemtest`, while a test file in
+  another project holds tests of that project alone; compiled tooling built for tests lives in
+  `<product>-testkit`, which the tests of another product may require when it is public. This
+  milestone creates `system/build-systemtest`. Outside the frozen scope, on the owner's word
+  that a library's project holds no tool built for tests: the store's test tool moves to
+  `foundation/content-addressed-store-testkit`.
 - **Tests belong to the system wherever they lie**: owner's decision, 2026-12-24: a test file, a
   scenario and what they load are inputs of the test system, with the allowance of declaration
   files, so a project of `foundation/` may hold scenarios that load `test.*`. HOMELAB-ADR-0010
-  is revised in place (`adr` `c530ab4`, wording pending the owner's review).
-- **`deftest` says what, `defscenario` says how**: owner's decision, 2026-12-24: a scenario is
-  declared by `defscenario` in a test file, `test.sexp`, at the root of a project, and holds one
-  or several tests; what a procedure sees works whatever the backend. The runner is what
-  executes a scenario's test; a backend provides its environments, `process` first. "A
-  `scenario` target names the tests it runs" (contracts) reads as a `defscenario`; "`deftest`
-  marks definitions that the runner discovers" (scope) reads, not yet reviewed by the owner, as
-  the mark that lets planning refuse a test that no scenario holds; "requirements are data
+  is revised in place and reviewed by the owner (`adr` `c530ab4`, `98858f3`).
+- **`deftest` says what, `defscenario` says how**: owner's decision, 2026-12-24 (TEST-ADR-0002):
+  a scenario is declared by `defscenario` in a test file, `test.sexp`, at the root of a project,
+  and holds one or several tests; what a procedure sees works whatever the backend. The runner
+  is what executes a scenario's test; a backend provides its environments, `process` first, and
+  has one host capability. "A `scenario` target names the tests it runs" (contracts) reads as a
+  `defscenario`; "`deftest` marks definitions that the runner discovers" (scope) reads as the
+  mark that lets planning refuse a test that no scenario holds; "requirements are data
   (environments by target label, capabilities, deadline)" lists no capability, which follows
   from the backend that the scenario names.
-- **Criterion 8, a build file that requires a scenario namespace**: not yet reviewed by the
-  owner. The engine serves no `tests/modules/` and provides no native namespace of the test
-  product, so such a build file is refused before evaluation (SEXP-LANG-ADR-0002) where the
-  criterion says that it evaluates without effect; a build file that requires a `test.*`
-  namespace using no operation evaluates without effect. The criterion's invariant, no
-  capability during build evaluation, holds. Rejected: a stand-in for the runner's native
-  interface inside the engine.
+- **Criterion 8, a build file that requires a scenario namespace**: the engine serves no
+  `tests/modules/` and provides no native namespace of the test product, so such a build file is
+  refused before evaluation (SEXP-LANG-ADR-0002; TEST-ADR-0002, Verification) where the
+  criterion says that it evaluates without effect. The criterion's invariant, no capability
+  during build evaluation, holds. The criterion's own wording is not yet reviewed by the owner
+  against that reading. Rejected: a stand-in for the runner's native interface inside the
+  engine.
 - **Criterion 11, the faults of the shell case `distribution`**: not yet reviewed by the owner.
   The shell case also checks the engine itself: a missing `:distribution` is refused, a fresh
   output directory restores from the index, and two cold builds on different scratch roots,
   stores and indexes give identical bytes. Those need the engine to build with a toolchain
-  inside an environment, and a toolchain root is a host path that no key covers. Proposed
-  reading: the scenario takes over every check of the distribution's files and of its relocated
-  run, and the checks of the engine stay a shell case until toolchains are packages. Rejected:
-  toolchain roots visible inside a process environment.
+  inside an environment, which TEST-ADR-0002 leaves open until toolchains are packages.
+  Proposed reading: the scenario takes over every check of the distribution's files and of its
+  relocated run, and the checks of the engine stay a shell case. Rejected: toolchain roots
+  visible inside a process environment.
 - **Criterion 12, "native Rust, OCaml and C tests are unchanged"**: holds for their actions and
-  results. Not yet reviewed by the owner: the arity check below changes the cases of the
-  language's own tests that expect a direct call with a wrong count to raise when it runs.
+  results. The two changes to the language below change test sources of the library: every
+  `deftest` writes its vector, and the cases that expect a direct call with a wrong count to
+  raise when it runs go through a value or expect the refusal.
 - **"Its versioned native interface"** (scope): native interfaces carry no version
   (SEXP-LANG-ADR-0002); read as an interface defined by conformance tests. The report, the
   result statement and the key encoding are versioned formats.
-- **A change to the language**, reported and not applied before the owner decides: the analysis
-  would refuse a direct call whose count of arguments no arity accepts, which is today an
-  `:arity` error when the call runs. Criterion 1 needs it; no sentence of a SEXP-LANG ADR
-  forbids it, and the language reference changes.
-- **`products: [BUILD, TEST]`**: under the proposals the build product changes only by an
-  acceptance case, and the language's product changes by the arity check.
+- **A change to the language's analysis** (TEST-ADR-0002): a direct call whose count of
+  arguments no arity accepts is refused during analysis, where it was an `:arity` error when
+  the call ran. Criterion 1 needs it. Not yet reviewed by the owner: the check also covers a
+  call of the self name of an enclosing `fn*`, and does not cover a name without a value yet
+  (a call inside its own `def` through the definition's name, mutual recursion through a
+  declared name), so it is no proof that no call miscounts.
+- **Supervision as specified** (`system/test-engine/docs/runs.md`), not yet reviewed by the
+  owner, against sentences of TEST-ADR-0001:
+  - "a child process of its own program and the first process of a process namespace": the
+    supervisor is a grandchild of the test command. A holder process creates the namespaces
+    and forks it, because a process cannot become the first process of the namespace it
+    creates. Rejected: a `clone` with namespace flags from a stub, which bypasses what the
+    OCaml runtime does at a fork.
+  - the "In" list of a test run gains a bound on the memory of the program's process, a
+    resource limit on its data segment: an address-space limit stops an OCaml 5 program before
+    its first allocation.
+  - "files live under the run directory only" holds for what the library writes; a test
+    program may write wherever its user may.
+- **`products: [BUILD, TEST]`**: the build product changes only by an acceptance case; the
+  language's product and the store's change as said above.
 
 ## Known limitations
 
