@@ -6,7 +6,8 @@ module R = Test_report
 module F = Fake_backend
 module Backend = Test_backend
 
-let budget () = B.start ~now:Sys.time ~time_ms:60_000. ~memory_bytes:256_000_000. ~max_depth:1000
+let budget ?(now = Sys.time) () =
+  B.start ~now ~time_ms:60_000. ~memory_bytes:256_000_000. ~max_depth:1000
 let show v = Sexp_printer.to_string (budget ()) v
 let integer n = V.Number (Sexp_number.of_int n)
 let string s = V.String s
@@ -47,7 +48,8 @@ let with_fd path use =
   let fd = Unix.openfile path [Unix.O_CREAT; Unix.O_EXCL; Unix.O_RDWR; Unix.O_APPEND] 0o600 in
   Fun.protect ~finally:(fun () -> Unix.close fd) (fun () -> use fd)
 
-let world ?(script = F.script) ?(live = false) f =
+let world ?(script = F.script) ?(live = false) ?(soft = 5000) ?(grace = 1000)
+    ?(processor = Sys.time) ?(body = "") f =
   temporary "native" (fun root ->
     let contents = root / "contents" in
     let directory = root / "backend" in
@@ -56,8 +58,8 @@ let world ?(script = F.script) ?(live = false) f =
     let backend, calls = F.create script in
     let opened = ok (backend.open_
       { run = root; directory; contents = (function "box" -> Some contents | _ -> None); hidden = [] }) in
-    let limits = budget () in
-    let eval = host limits using in
+    let limits = budget ~now:processor () in
+    let eval = host limits (using ^ body) in
     (match E.load eval "probe.native" with
      | E.Value _ -> ()
      | _ -> failwith "cannot load test.native bindings");
@@ -72,7 +74,7 @@ let world ?(script = F.script) ?(live = false) f =
           in
           let writer = R.create report_fd ~now:(fun () -> !clock_ms) in
           let session = Test_native.session ~budget:limits ~opened ~report:writer ~now:clock
-            ~soft_deadline_ms:5000 ~staging ~streams:(fun _ -> out, err) in
+            ~soft_deadline_ms:soft ~grace_ms:grace ~staging ~streams:(fun _ -> out, err) in
           let events () = fst (ok (R.read (read report))) |> List.map snd in
           f { eval; session; calls; events; report; stdout; stderr; contents; clock_ms; live_clock;
               environment = Test_native.environment session "box";
@@ -245,22 +247,13 @@ let value_checks () =
                          Step_begin "outer"; Step_begin "inner";
                          Step_end ("inner", Raised); Step_end ("outer", Returned)])))
 
-let write_stream fd bytes =
-  let rec append offset =
-    if offset < String.length bytes then
-      let n = Unix.write_substring fd bytes offset (String.length bytes - offset) in
-      if n = 0 then failwith "zero-byte stream write" else append (offset + n)
-  in
-  append 0
-
 let results () =
   test "operations, arguments, numbered events, stream ranges and byte-for-byte report" (fun () ->
     let run = function
-      | F.Run { command = { input = "input\n"; _ }; stdout; stderr; _ } ->
-        write_stream stdout "one\n"; write_stream stderr "err"; Ok (Backend.Exited 7)
-      | F.Run { stdout; stderr; _ } ->
-        write_stream stdout "\255"; write_stream stderr (String.make 1_048_577 'x');
-        Ok (Backend.Signaled 9)
+      | F.Run { command = { input = "input\n"; _ }; _ } ->
+        F.reply ~stdout:"one\n" ~stderr:"err" (Ok (Backend.Exited 7))
+      | F.Run _ ->
+        F.reply ~stdout:"\255" ~stderr:(String.make 1_048_577 'x') (Ok (Backend.Signaled 9))
       | _ -> assert false
     in
     world ~script:{F.script with run} (fun w ->
@@ -316,7 +309,7 @@ let results () =
                       directory="below"; environment=["Z","last"; "a","lower"]; input="input\n"});
         check "nil input and explicit empty environment"
           (second = {Backend.arguments=["program"]; directory="."; environment=[]; input=""});
-        check "stop removed the environment" (stat root = None)
+        check "fake stop altered the stored contents" (read (root / "f") = "hé")
       | _ -> failwith "wrong backend calls"));
   test "exact read and log size bounds and non-text file handling" (fun () ->
     world (fun w ->
@@ -354,11 +347,9 @@ let results () =
   test "run accepts exactly 1048576 input and stream bytes" (fun () ->
     let bytes = String.make 1_048_576 'b' in
     let run = function
-      | F.Run {command; stdout; stderr; _} ->
+      | F.Run {command; _} ->
         text bytes command.input;
-        write_stream stdout bytes;
-        write_stream stderr "";
-        Ok (Backend.Exited 255)
+        F.reply ~stdout:bytes (Ok (Backend.Exited 255))
       | _ -> assert false
     in
     world ~script:{F.script with run} (fun w ->
@@ -396,8 +387,8 @@ let failures_and_time () =
   test "backend refusals, expiration and revocation" (fun () ->
     let run = function
       | F.Run {command = {arguments=["program"]; _}; _} ->
-        Error (Backend.Refused (Not_started "scripted refusal"))
-      | F.Run {until; _} -> wait_until until; Error Backend.Expired
+        F.reply (Error (Backend.Refused (Not_started "scripted refusal")))
+      | F.Run {until; _} -> wait_until until; F.reply (Error Backend.Expired)
       | _ -> assert false
     in
     let stop call _ = match call with
@@ -456,14 +447,11 @@ let failures_and_time () =
       | [
           R.Operation (1, Start {environment="box"});
           Done (1, Error {category=":test/timeout"; message="start: not done after 50 ms"});
-          Operation (2, Start {environment="box"}); Done (2, Started {start});
-          Operation (3, Read_file {environment="box"; start=file_start; path="f"});
+          Operation (2, Start {environment="box"}); Done (2, Started {start=1});
+          Operation (3, Read_file {environment="box"; start=1; path="f"});
           Done (3, Error {category=":test/timeout"; message="read-file: not done after 50 ms"});
-          Operation (4, Read_bytes {environment="box"; start=bytes_start; path="f"});
-          Done (4, Error {category=":test/timeout"; message="read-bytes: not done after 50 ms"})] ->
-        (* The reference does not say whether an expired start consumes a start
-           number. It does require each event to identify the same environment. *)
-        check "reads name a different start" ((start = 1 || start = 2) && start = file_start && start = bytes_start)
+          Operation (4, Read_bytes {environment="box"; start=1; path="f"});
+          Done (4, Error {category=":test/timeout"; message="read-bytes: not done after 50 ms"})] -> ()
       | _ -> failwith ("wrong expiration report:\n" ^ Runner_test_support.read w.report)));
   test "session end revokes every capability kind" (fun () ->
     world (fun w ->
@@ -479,6 +467,9 @@ let failures_and_time () =
         in
         no_effect w (fun () -> error ":capability" ("capability " ^ capability ^ " is revoked")
           (fun () -> call w name args))) (arguments w fresh);
+      no_effect w (fun () ->
+        error ":capability" "capability log is revoked"
+          (fun () -> call w "read-file" [w.log; string "f"; timeout]));
       (* Use a live destination capability so its earlier validation cannot hide the
          revoked directory. *)
       let destination = Test_native.environment w.session "other" in
@@ -506,13 +497,13 @@ let failures_and_time () =
          check "read did not receive the remaining time before the deadline"
            (abs_float (until -. soft) <= spent +. 0.001)
        | _ -> failwith "missing backend read");
-      Test_native.soft_deadline w.session ~grace_ms:1000;
-      Test_native.soft_deadline w.session ~grace_ms:1000;
+      Test_native.soft_deadline w.session;
+      Test_native.soft_deadline w.session;
       check "session did not record soft deadline" (Test_native.soft_deadline_came w.session);
       check "soft deadline duplicated or absent"
         (List.filter ((=) R.Soft_deadline) (w.events ()) = [R.Soft_deadline])));
   test "loss is uncatchable and reported after done lost" (fun () ->
-    let run _ = Error (Backend.Lost "scripted loss") in
+    let run _ = F.reply (Error (Backend.Lost "scripted loss")) in
     world ~script:{F.script with run} (fun w ->
       let e = start w in
       (match call w "run" [e; simple_command; timeout] with
@@ -523,4 +514,91 @@ let failures_and_time () =
           Operation (2, Run {environment="box"; start=1; arguments={|["program"]|}});
           Done (2, Lost); Lost_event {environment="box"; start=1; diagnostic="scripted loss"}])))
 
-let () = argument_checks (); value_checks (); results (); failures_and_time (); finish ()
+let permissions () =
+  test "read and export permission refusals are ordinary no-access errors" (fun () ->
+    world (fun w ->
+      mkdir (w.contents / "folder");
+      write (w.contents / "folder/item") "item";
+      let e = start w in
+      let root = match w.calls () with
+        | [Open _; Start {root; _}] -> root
+        | _ -> failwith "no environment to change"
+      in
+      let read name path =
+        fun () -> call w name [e; string path; timeout]
+      in
+      let from path () =
+        let directory = call w "directory" [e; string path] in
+        call w "start" [w.environment; with_directory "copy" directory; timeout]
+      in
+      Unix.chmod (root / "folder/item") 0;
+      error ":test/no-access" "read-file: \"folder/item\" is closed by its permissions"
+        (read "read-file" "folder/item");
+      error ":test/no-access" "start: folder of box#1 holds \"item\", which its permissions close"
+        (from "folder");
+      Unix.chmod (root / "folder") 0;
+      error ":test/no-access" "read-bytes: \"folder/item\" is closed by its permissions"
+        (read "read-bytes" "folder/item");
+      error ":test/no-access" "start: folder of box#1 holds \".\", which its permissions close"
+        (from "folder");
+      let no_access message = R.Error {category=":test/no-access"; message} in
+      check "permission refusal report" (w.events () = [
+        R.Operation (1, Start {environment="box"}); Done (1, Started {start=1});
+        Operation (2, Read_file {environment="box"; start=1; path="folder/item"});
+        Done (2, no_access "read-file: \"folder/item\" is closed by its permissions");
+        Operation (3, Start {environment="box"});
+        Done (3, no_access "start: folder of box#1 holds \"item\", which its permissions close");
+        Operation (4, Read_bytes {environment="box"; start=1; path="folder/item"});
+        Done (4, no_access "read-bytes: \"folder/item\" is closed by its permissions");
+        Operation (5, Start {environment="box"});
+        Done (5, no_access "start: folder of box#1 holds \".\", which its permissions close")]);
+      check "backend changed the directory mode" ((Unix.lstat (root / "folder")).st_perm = 0);
+      Unix.chmod (root / "folder") 0o700;
+      check "backend changed the file mode" ((Unix.lstat (root / "folder/item")).st_perm = 0)))
+
+let operation_deadline () =
+  List.iter (fun (grace, long_enough) ->
+    test (Printf.sprintf "backend expiration declares the soft deadline with %d ms grace" grace) (fun () ->
+      let processor = ref 0. in
+      let run = function
+        | F.Run {until; _} -> wait_until until; F.reply (Error Backend.Expired)
+        | _ -> assert false
+      in
+      let read _ proceed = processor := 0.150; proceed () in
+      let body = {|(def use-grace (fn* [started log clock]
+        (try (n/run started {:arguments ["wait"] :directory "." :environment {} :input nil} 5000)
+          (catch :default e (n/log log "caught"))
+          (finally
+            (n/log log "cleanup")
+            (n/read-file started "f" 5000)
+            (if (= (n/now clock) 1000) (n/log log "after read") (n/log log "bad time"))))))
+|} in
+      world ~body ~processor:(fun () -> !processor) ~soft:1000 ~grace ~live:true
+        ~script:{F.script with run; read} (fun w ->
+          write (w.contents / "f") "text";
+          let e = start w in
+          (* This host arms no signal. The only possible request is the native
+             operation's. Its cleanup simulates 150 ms of processor time. *)
+          (match call w "grace" [e; w.log; w.clock] with
+           | exception B.Cancelled when long_enough -> ()
+           | exception B.Exhausted B.Grace when not long_enough -> ()
+           | _ -> failwith "expected the session's cancellation and grace");
+          check "session did not mark the soft deadline" (Test_native.soft_deadline_came w.session);
+          let expected = [
+            R.Operation (1, Start {environment="box"}); Done (1, Started {start=1});
+            Operation (2, Run {environment="box"; start=1; arguments={|["wait"]|}});
+            Soft_deadline; Done (2, Interrupted); Log "cleanup";
+            Operation (3, Read_file {environment="box"; start=1; path="f"})] in
+          if long_enough then
+            check "wrong cancelled-operation or grace report"
+              (w.events () = expected @ [Done (3, Read {bytes=4}); Log "after read"])
+          else
+            check "short grace continued after the read"
+              (match w.events () with
+               | events when events = expected -> true
+               | events -> events = expected @ [Done (3, Read {bytes=4})]))))
+    [300, true; 100, false]
+
+let () =
+  argument_checks (); value_checks (); results (); failures_and_time ();
+  permissions (); operation_deadline (); finish ()

@@ -161,8 +161,8 @@ let strip_times bytes =
         String.sub line (index + 1) (String.length line - index - 1)) lines)
   | [] -> assert false
 
-let refused root ~started message =
-  run root 1;
+let refused ?role root ~started message =
+  run ?role root 1;
   verdict root S.Infrastructure_error (Some ("before the test: " ^ message));
   finished root (started @ [R.Refused message; End_of_run Infrastructure_error]);
   check "refused run started an environment" (stat (root / "work/start-seen") = None);
@@ -170,6 +170,31 @@ let refused root ~started message =
     List.iter (fun stream -> text "" (output root stream))
       ["environment-box.stderr"; "environment-box.stdout";
        "environment-unused.stderr"; "environment-unused.stdout"]
+
+let format_checks () =
+  test "declaration and report numbers fit exactly in an OCaml int" (fun () ->
+    let maximum = 4_611_686_018_427_387_903 in
+    let value = ok (Test_declaration.read (declaration ~grace:maximum "witness")) in
+    check "wrong greatest grace value" (value.grace_ms = maximum);
+    let too_large =
+      {|{:backend "fake" :environments [] :grace-ms 4611686018427387904 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "test.checks" :scenario "test-runner:checks" :soft-deadline-ms 1 :test "witness"}|}
+      ^ "\n" in
+    check "oversized declaration integer has the wrong refusal"
+      (Test_declaration.read too_large = Error ":grace-ms: 4611686018427387904 is out of range");
+    check "the largest report time or ordinal was refused"
+      (R.read "test-report 1\n4611686018427387903 operation 4611686018427387903 sleep 1\n" =
+       Ok ([(maximum, Operation (maximum, Sleep {milliseconds=1}))], false));
+    check "oversized time did not give no time"
+      (R.read "test-report 1\n4611686018427387904 called\n" = Error "line 2: no time");
+    check "oversized ordinal did not give wrong fields"
+      (R.read "test-report 1\n0 operation 4611686018427387904 sleep 1\n" = Error "line 2: wrong fields"));
+  test "a cut report place preserves its line and column" (fun () ->
+    let prefix = "source:" ^ String.make 4079 'x' in
+    let event place = R.Frame {kind=Call; label="witness"; site=Some (place, 12, 34)} in
+    let expected = "0 frame call \"witness\" \"" ^ prefix ^ "…:12:34\"\n" in
+    text expected (R.line ~time:0 (event (prefix ^ "é:tail")));
+    check "reader did not preserve the cut source and coordinates"
+      (R.read ("test-report 1\n" ^ expected) = Ok ([(0, event (prefix ^ "…"))], false)))
 
 let basic () =
   test "argument refused before creating outputs" (fun () ->
@@ -267,6 +292,16 @@ end pass
       "unknown parameter", (fun root ->
         core root; program_with root (standard ^ "(deftest witness [unknown] nil)\n")), true,
       "test.checks/witness: nothing is handed for the parameter unknown" ];
+  List.iter (fun directory ->
+    test ("step 8 refuses an existing " ^ directory) (fun () ->
+      temporary "mkdir-refusal" (fun root ->
+        prepare root (declaration "witness");
+        ordinary root;
+        let path = root / "work" / directory in
+        mkdir path;
+        refused ~role:"check-setup" root ~started:[start "witness"] ("mkdir " ^ path ^ ": File exists");
+        check "backend opened before step 8 finished" (stat (root / "work/open-seen") = None))))
+    ["backend"; "staging"];
   List.iter (fun (name, setup, path) ->
     test name (fun () -> temporary "cannot-report" (fun root ->
       prepare root (declaration "witness");
@@ -282,6 +317,52 @@ end pass
       "cannot create statement", (fun root -> mkdir (root / "out/.statement")), "../out/.statement" ]
 
 let classify_errors () =
+  test "an empty error message is a failure without a statement reason" (fun () ->
+    temporary "empty-reason" (fun root ->
+      prepare root (declaration "witness");
+      program_with root (kernel_only ^ "(def ^:test witness (fn* witness [] (throw (ex-info \"\" {}))))\n");
+      run root 1;
+      verdict root S.Failure None;
+      finished root [
+        start "witness"; Called;
+        Error_event {category=":user"; message=""; data="{}"; place=Some (unit_path,2,37)};
+        Frame {kind=Call; label="witness"; site=None}; End_of_run Failure]));
+  test "an error with 65 frames reports 64 and one omitted" (fun () ->
+    temporary "frame-bound" (fun root ->
+      prepare root (declaration "witness");
+      program_with root (kernel_only ^ {|
+(def descend (fn* descend [n]
+  (if (= n 0) (throw (ex-info "at the bottom" {})) [(descend (- n 1))])))
+(def ^:test witness (fn* witness [] (descend 64)))
+|});
+      run root 1;
+      verdict root S.Failure (Some "at the bottom");
+      let frame = R.Frame {kind=Call; label="descend"; site=Some (unit_path,4,53)} in
+      finished root ([
+        start "witness"; Called;
+        Error_event {category=":user"; message="at the bottom"; data="{}"; place=Some (unit_path,4,15)}]
+        @ List.init 64 (fun _ -> frame)
+        @ [Frames_omitted 1; End_of_run Failure])));
+  test "an error with nine causes reports eight and one omitted" (fun () ->
+    temporary "cause-bound" (fun root ->
+      prepare root (declaration "witness");
+      program_with root (kernel_only ^ {|
+(def ^:test witness
+  (fn* witness []
+    (loop* [n 1 previous nil]
+      (if (= n 10)
+        (throw (ex-info "outer cause" {} previous))
+        (recur (+ n 1) (ex-info "cause" {:ordinal n} previous))))))
+|});
+      run root 1;
+      verdict root S.Failure (Some "outer cause");
+      let causes = List.init 8 (fun index -> R.Cause {category=":user"; message="cause";
+        data=Printf.sprintf "{:ordinal %d}" (9 - index); place=None}) in
+      finished root ([
+        start "witness"; Called;
+        Error_event {category=":user"; message="outer cause"; data="{}"; place=Some (unit_path,7,9)};
+        Frame {kind=Call; label="witness"; site=None}]
+        @ causes @ [Causes_omitted 1; End_of_run Failure])));
   test "failing is reports the assertion, data and retained call site" (fun () ->
     temporary "assertion" (fun root ->
       prepare root (declaration "witness");
@@ -498,7 +579,7 @@ let library_checks () =
            check "unexpected succeeded call frame" (not (List.exists (function
              | R.Frame {kind=Call; label="succeeded"; _} -> true
              | _ -> false) rest))
-         | _ -> failwith ("first frame is not the succeeded expansion:\n" ^ output root "report"))
+         | _ -> failwith "first frame is not the succeeded expansion")
       | _ -> failwith "expected a succeeded error"))
     [ "succeeded-status", "the command exited with status 12",
       {|{:result {:exit 12 :signal nil :stderr ""}}|}, 94;
@@ -657,22 +738,6 @@ let deadlines () =
       "deadline-start", [operation 1 (Start {environment="box"}); Soft_deadline;
         done_ 1 Interrupted; Log "start finally"];
       "deadline-compute", [R.Soft_deadline; Log "compute finally"] ];
-  test "grace deadline belongs to the supervisor; the runner leaves an unfinished report" (fun () ->
-    scenario_fixture ~soft:1500 "deadline-hard" (fun root ->
-      let expected = [library_start "deadline-hard"; R.Called; sleep 1 86400000;
-                      Soft_deadline; done_ 1 Interrupted; Log "hard finally"; sleep 2 86400000] in
-      (* Give the runner its nominal 1.5 s + 2 s and another 750 ms for
-         launch/scheduling. It must still be alive; this harness kills it. *)
-      launch root (fun ~exited ~wait ~kill ->
-        check "runner ended its own grace period" (not (exited 4.25));
-        unfinished root expected;
-        kill ();
-        check "expected supervisor signal" (wait () = Unix.WSIGNALED Sys.sigkill));
-      unfinished root expected;
-      let bytes = output root "report" in
-      let original = timed_report root in
-      check "reader did not drop the partly written event"
-        (ok (R.read (bytes ^ "3500 log \"cut")) = original)));
   test "the soft deadline is armed during loading" (fun () ->
     temporary "load-deadline" (fun root ->
       prepare root (declaration ~soft:1500 ~processor:6000 "witness");
@@ -680,6 +745,15 @@ let deadlines () =
       run root 1;
       verdict root S.Timeout (Some timeout_reason);
       finished root [start "witness"; Soft_deadline; End_of_run Timeout]));
+  test "with SIGALRM blocked, backend expiration interrupts the operation" (fun () ->
+    scenario_fixture ~soft:1500 ~processor:6000 "deadline-run" (fun root ->
+      run ~role:"blocked-alarm" root 1;
+      verdict root S.Timeout (Some timeout_reason);
+      text "deadline-run" (read (root / "work/backend/waited"));
+      check "interrupted backend left a pending operation" (stat (root / "work/backend/pending") = None);
+      finished root ([library_start "deadline-run"; Called] @ start_box 1 1 @
+        [run_box 2 1 {|["wait"]|}; Soft_deadline; done_ 2 Interrupted; Log "run finally"] @
+        end_box 3 1 @ [End_of_run Timeout])));
   test "a successful backend result at the soft-deadline boundary is a timeout" (fun () ->
     temporary "deadline-boundary" (fun root ->
       prepare root (declaration ~soft:1500 ~processor:6000 "witness");
@@ -720,7 +794,8 @@ let deadlines () =
       "defect", {|defect: Failure("scripted defect")|}, [R.Defect {|Failure("scripted defect")|}] ]
 
 let memory_body =
-  "(loop* [s \"0123456789\"] (recur (str s s)))"
+  {|(loop* [n 0 held ()]
+      (recur (+ n 1) (conj held [(str n) (str n) (str n) (str n)])))|}
 
 let limits () =
   List.iter (fun (name, kind, body, depth, memory, processor) ->
@@ -795,7 +870,11 @@ let supervised_checks () =
           (result.Test_run.class_ = Timeout && result.ending = Deadline &&
            result.reason = Some "the program had not ended after 3500 ms");
         unfinished root [library_start "deadline-hard"; Called; sleep 1 86400000;
-                         Soft_deadline; done_ 1 Interrupted; Log "hard finally"; sleep 2 86400000]));
+                         Soft_deadline; done_ 1 Interrupted; Log "hard finally"; sleep 2 86400000];
+        let bytes = output root "report" in
+        let original = timed_report root in
+        check "reader did not drop the partly written event"
+          (ok (R.read (bytes ^ "3500 log \"cut")) = original)));
   test "the process memory bound is infrastructure error, not evaluation failure" (fun () ->
     supervised ~deadline_ms:8000 ~memory_bytes:48_000_000 ~modules:[unit_path]
       (fun root ->
@@ -812,50 +891,12 @@ let supervised_checks () =
           absent root "statement"
         | _ -> failwith ("did not observe OCaml allocation failure:\n" ^ output root "report")))
 
-let kill_checks () =
-  List.iter (fun (kind, body, suffix) ->
-    test ("runner killed during " ^ kind) (fun () ->
-      temporary "kill" (fun root ->
-        prepare root (declaration ~soft:15_000 ~processor:8000 "witness");
-        program_with root (direct_native ^ body);
-        let expected = start "witness" :: suffix in
-        let status =
-          launch ~role:("kill-" ^ kind) root (fun ~exited ~wait ~kill ->
-            let limit = now () +. 6. in
-            let rec wait_for_prefix () =
-              match stat (root / "out/report") with
-              | Some _ when (match R.read (output root "report") with
-                  | Ok (events, false) -> List.map snd events = expected
-                  | _ -> false)
-                && (kind <> "run" || output root "environment-box.stdout" = "partial output")
-                && (kind = "run" || kind = "sleep" || stat (root / "work/kill-ready") <> None) ->
-                (* Loading is a kernel-only infinite loop. Give it time to enter
-                   after the backend-open marker, then require a live runner. *)
-                if kind = "load" then wait_until (now () +. 0.250);
-                absent root "statement"
-              | _ ->
-                check ("did not reach " ^ kind) (now () < limit && not (exited 0.));
-                wait_until (now () +. 0.010);
-                wait_for_prefix ()
-            in
-            wait_for_prefix ();
-            kill ();
-            wait ())
-        in
-        check "runner exited instead of being killed" (status = Unix.WSIGNALED Sys.sigkill);
-        unfinished root expected;
-        if kind = "run" then text "partial output" (output root "environment-box.stdout");
-        let observed = "report", Test_run.Present (root / "out/report") in
-        let streams = ["environment-box.stderr"; "environment-box.stdout";
-                       "environment-unused.stderr"; "environment-unused.stdout"] in
-        let files = List.map (fun path -> path, Test_run.Present (root / "out" / path)) streams @ [observed] in
-        check "unexpected classification for external SIGKILL"
-          (Test_run.classify (fields ~deadline_ms:15000 ~memory_bytes:256_000_000 ())
-             (Signaled 9) Missing files =
-           (Infrastructure_error, Some "the program was killed by signal 9 without a statement")))))
-    (let native body =
-       "(def ^{:test true :arglists '([box clock])} witness (fn* witness [box clock] " ^ body ^ "))\n" in
+let kill_case kind =
+  let cases =
+    let native body =
+       "(def ^{:test true :arglists '([box clock log])} witness (fn* witness [box clock log] " ^ body ^ "))\n" in
      let live after = native ("(let* [e (n/start box {} 86400000)] " ^ after ^ ")") in
+     let after events = native ("(do " ^ events ^ " (loop* [] (recur)))") in
      [ "load", "(loop* [] (recur))\n", [];
        "start", native "(n/start box {} 86400000)", [Called; operation 1 (Start {environment="box"})];
        "run", live {|(n/run e {:arguments ["reply"] :directory "." :environment {} :input nil} 86400000)|},
@@ -868,7 +909,64 @@ let kill_checks () =
        [R.Called] @ start_box 1 1 @ [operation 2 (Start {environment="box"})];
        "stop", live "(n/end e 86400000)",
        [R.Called] @ start_box 1 1 @ [operation 2 (End {environment="box"; start=1})];
-       "sleep", native "(n/sleep clock 86400000)", [Called; sleep 1 86400000] ])
+       "sleep", native "(n/sleep clock 86400000)", [Called; sleep 1 86400000];
+       "hard", native {|(try (n/sleep clock 86400000)
+          (finally (n/log log "hard finally") (n/sleep clock 86400000)))|},
+       [Called; sleep 1 86400000; Soft_deadline; done_ 1 Interrupted; Log "hard finally"; sleep 2 86400000];
+       "log", after {|(n/log log "last log")|}, [Called; Log "last log"];
+       "step-begin", after {|(n/begin-step log "paused")|}, [Called; Step_begin "paused"];
+       "step-end", after {|(n/begin-step log "paused") (n/end-step log "paused" :returned)|},
+       [Called; Step_begin "paused"; Step_end ("paused", Returned)] ]
+  in
+  let _, body, suffix = List.find (fun (name, _, _) -> kind = name) cases in
+  body, start "witness" :: suffix
+
+let write_fault_source = direct_native ^ {|
+(def ^{:test true :arglists '([box clock log])} witness
+  (fn* witness [box clock log]
+    (try
+      (n/begin-step log "fault")
+      (n/start box {} 1000)
+      (n/sleep clock 86400000)
+      (finally (n/start box {} 1000)))))
+|}
+
+let external_prepare kind root =
+  if kind = "write-fault" then (
+    prepare root (declaration ~soft:1500 "witness");
+    program_with root write_fault_source)
+  else (
+    let body, _ = kill_case kind in
+    let soft = if kind = "hard" then 1500 else 30_000 in
+    prepare root (declaration ~soft ~processor:20_000 "witness");
+    program_with root (direct_native ^ body))
+
+let external_killed kind root =
+  let _, expected = kill_case kind in
+  unfinished root expected;
+  if kind = "run" then text "partial output" (output root "environment-box.stdout");
+  let paths = ["environment-box.stderr"; "environment-box.stdout";
+               "environment-unused.stderr"; "environment-unused.stdout"; "report"] in
+  let files = List.map (fun path -> path, Test_run.Present (root / "out" / path)) paths in
+  check "unexpected classification for external SIGKILL"
+    (Test_run.classify (fields ~deadline_ms:30000 ~memory_bytes:256_000_000 ())
+       (Signaled 9) Missing files =
+     (Infrastructure_error, Some "the program was killed by signal 9 without a statement"))
+
+let external_write_failure event root =
+  let before = [start "witness"; Called] in
+  let expected, starts = match event with
+    | "step-begin" -> before, []
+    | "operation" -> before @ [Step_begin "fault"], []
+    | "soft-deadline" -> before @ [Step_begin "fault"] @ start_box 1 1 @ [sleep 2 86400000],
+                         ["backend-start-environment-1"]
+    | _ -> failwith ("unknown fault site: " ^ event)
+  in
+  unfinished root expected;
+  text "error report ../out/report: No space left on device\n" (read (root / "stderr"));
+  let markers = names (root / "work") |> List.filter (String.starts_with ~prefix:"backend-start-")
+    |> List.sort String.compare in
+  check "a backend operation reached setup after the failed write" (markers = starts)
 
 let append descriptor bytes =
   let rec write offset =
@@ -904,29 +1002,33 @@ let child role =
       check "incorrect path for box contents"
         (context.contents "box" = Some (context.run / "in/environments/box"));
       check "incorrect path for empty contents" (context.contents "unused" = None);
+      if role = "check-setup" then write "open-seen" "";
       if role = "kill-load" then write "kill-ready" "";
       Ok ())
   in
   let start call proceed : (unit, B.failure) result =
     match call with
     | F.Start {root; until; _} ->
+      if role = "write-fault" then write ("backend-start-" ^ Filename.basename root) "called";
       write "../work/start-seen" "";
       if role = "kill-start" then park until
       else if role = "deadline-start" then parked_operation root "deadline-start" until
       else proceed ()
     | _ -> assert false
   in
-  let run call : (B.ending, B.failure) result =
+  let run call : F.command_reply =
     match call with
-    | F.Run {root; command; stdout; stderr; until} ->
+    | F.Run {root; command; until; _} ->
       let exited out err =
-        append stdout out; append stderr err; Result.Ok (B.Exited 0)
+        F.reply ~stdout:out ~stderr:err (Result.Ok (B.Exited 0))
       in
       (match role, command.arguments with
-       | "kill-run", _ -> append stdout "partial output"; wait_until until; Error B.Expired
-       | "lose-run", _ -> Error (B.Lost "scripted loss")
+       | "kill-run", _ ->
+         {stdout_bytes="partial output"; stderr_bytes="";
+          finish=(fun () -> wait_until until; Error B.Expired)}
+       | "lose-run", _ -> F.reply (Error (B.Lost "scripted loss"))
        | "defect", _ -> failwith "scripted defect"
-       | "expire-run", _ -> wait_until until; Error B.Expired
+       | "expire-run", _ -> wait_until until; F.reply (Error B.Expired)
        | _, ["reply"] -> exited "ok" ""
        | _, ["slow-reply"] -> wait_until (min until (now () +. 1.3)); exited "ok" ""
        | _, ["at-deadline"] ->
@@ -937,7 +1039,7 @@ let child role =
           | exception Unix.Unix_error (Unix.EINTR, _, _) ->
             write (Filename.dirname root / "boundary") "success at alarm";
             exited "ok" "")
-       | _, ["wait"] -> parked_operation root "deadline-run" until
+       | _, ["wait"] -> F.reply (parked_operation root "deadline-run" until)
        | _, ["mutate"] -> write (root / "sample") "changed"; exited "one" "e"
        | _, ["again"] -> write (root / "sample") "again"; exited "!" "two!"
        | _, ["other"] -> exited "them" "err"
@@ -963,6 +1065,7 @@ let child role =
   let backend, _ = F.create {open_; start; run; read; export; stop} in
   let extra, _ = F.create ~name:"aaa" F.script in
   if role = "trace-child" then append Unix.stderr "runner trace starts here\n";
+  if role = "blocked-alarm" then ignore (Unix.sigprocmask Unix.SIG_BLOCK [Sys.sigalrm]);
   Test_runner.main ~backends:[backend; extra] (if role = "usage" then ["extra"] else [])
 
 (* This check takes the tracer explicitly: native build-test actions have no
@@ -1065,10 +1168,13 @@ let trace runner_tracer =
 
 let () =
   match Array.to_list Sys.argv with
+  | [_; "external-prepare"; kind; root] -> external_prepare kind root
+  | [_; "external-killed"; kind; root] -> external_killed kind root
+  | [_; "external-write-failure"; event; root] -> external_write_failure event root
   | [_; "trace-check"; tracer] -> test "trace run file accesses and publication order" (fun () -> trace tracer); finish ()
   | [_; role] -> child role
   | [_] ->
-    basic (); classify_errors (); library_checks (); environment_checks ();
-    exceptional_operations (); namespaces (); deadlines (); limits (); kill_checks ();
+    format_checks (); basic (); classify_errors (); library_checks (); environment_checks ();
+    exceptional_operations (); namespaces (); deadlines (); limits ();
     supervised_checks (); finish ()
   | _ -> failwith "expected a test role or trace-check STRACE"

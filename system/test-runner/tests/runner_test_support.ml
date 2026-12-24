@@ -33,14 +33,17 @@ let temporary name f =
   Fun.protect ~finally:(fun () -> remove path) (fun () -> f path)
 
 let failures = ref 0
+let passes = ref 0
 let test name f =
   match f () with
-  | () -> Printf.printf "PASS %s\n%!" name
+  | () -> incr passes; Printf.printf "PASS %s\n%!" name
   | exception ex ->
     incr failures;
     Printf.eprintf "FAIL %s: %s\n%!" name (Printexc.to_string ex)
 
-let finish () = if !failures <> 0 then exit 1
+let finish () =
+  Printf.printf "%d passed, %d failed\n%!" !passes !failures;
+  if !failures <> 0 then exit 1
 let check message condition = if not condition then failwith message
 let text expected actual =
   if expected <> actual then failwith (Printf.sprintf "expected %S, got %S" expected actual)
