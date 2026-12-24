@@ -14,7 +14,7 @@ service exists. Naming, ownership and lifecycle rules are set by
 | [HOMELAB-ADR-0002](./HOMELAB-ADR-0002-vision-scope-and-non-goals.md) | Vision, scope and non-goals | accepted | structural |
 | [HOMELAB-ADR-0003](./HOMELAB-ADR-0003-project-model-identity-and-visibility.md) | Project model, naming, identity and visibility | accepted | structural |
 | [HOMELAB-ADR-0004](./HOMELAB-ADR-0004-repository-layout.md) | Repository layout — layer, project | accepted | structural |
-| [HOMELAB-ADR-0005](./HOMELAB-ADR-0005-languages-and-toolchains.md) | Languages, toolchains and cross-language interfaces (revised 2026-12-24, pending the owner's review) | accepted | structural |
+| [HOMELAB-ADR-0005](./HOMELAB-ADR-0005-languages-and-toolchains.md) | Languages, toolchains and cross-language interfaces | accepted | structural |
 | [HOMELAB-ADR-0006](./HOMELAB-ADR-0006-bootstrap.md) | Bootstrap of the repository and offline recovery | accepted | structural |
 | [HOMELAB-ADR-0007](./HOMELAB-ADR-0007-secrets-principles.md) | Secrets — principles | accepted | structural |
 | [HOMELAB-ADR-0008](./HOMELAB-ADR-0008-definition-of-done.md) | Definition of Done for milestones | accepted | structural |
