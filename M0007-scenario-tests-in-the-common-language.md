@@ -221,6 +221,29 @@ product, which that range holds as documents and interfaces only.
 - Known and not corrected: `Sexp_eval.create` validates the arities that a host declares
   without spending a budget.
 
+### Data kind of the `files` rule — `main` `240b9fb`
+
+Partial evidence: what the fixtures of the system tests of build are exported with
+(criteria 2 and 5 need it). `41ff76f..240b9fb` is 6 commits: 4 by the model that specified and
+implemented the change, 2 by the model that wrote its tests from the specification.
+
+- Specified and implemented (`240b9fb`): the `files` rule takes `:kind :data`, plain files that
+  no target links, restored non-executable (`system/build-engine/docs/build-files.md`,
+  `docs/rules.md`); the identity of its backend is `files 2`. Two targets export modules as
+  data: `sexp-lang:library-modules` (public) and `build-engine:vocabulary-modules` (product).
+  No format changes: the artifact report encodes the kind as a named kind.
+- Tests that exist (`240b9fb`): `system/build-engine/tests/corpus/native/01-files-and-c.cases`,
+  `system/build-engine/tests/boundary.ml` (the eight rules that link refuse a data target) and
+  the acceptance case `data-files` of `system/build-cli/tests/acceptance/run.sh`, which also
+  fails when a module under `modules/` is missing from either target.
+- Ran by the orchestrator on `shosai` (x86-64 Linux, NixOS), from the clean tree of `240b9fb`:
+  `bootstrap/tests/handoff-replay.sh WORK` exited 0 with 23 `PASS` lines, their durations summing
+  to 1,484 s, with no change to its lists. The same six changes before a rebase onto `41ff76f`
+  (`697d564`, not kept) gave 23 `PASS` lines too.
+- Reported by the test author, not run again by the orchestrator: native corpus 711 cases,
+  boundary 67 `PASS` lines, host 121 checks, `data-files` 37 checks, none failing.
+- Not reviewed by a third model yet.
+
 ## Divergences
 
 The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST-ADR-0002` on
@@ -324,8 +347,12 @@ The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST
     its first allocation.
   - "files live under the run directory only" holds for what the library writes; a test
     program may write wherever its user may.
-- **`products: [BUILD, TEST]`**: the build product changes only by an acceptance case; the
-  language's product and the store's change as said above.
+- **`products: [BUILD, TEST]`**: the language's product and the store's change as said above. The
+  build product changes by an acceptance case and, not yet reviewed by the owner, by a data kind
+  of its `files` rule (`:kind :data`, backend identity `files 2`) with two targets that export
+  modules as data: the fixture workspace of a scenario needs the modules of the language and of
+  the build vocabulary as artifacts, and the rule exported C headers only. Rejected: fixtures
+  declared as headers, which states a false kind, and a copy of the modules under the tests.
 
 ## Known limitations
 
