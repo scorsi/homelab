@@ -946,7 +946,9 @@ found another namespace.
 - While the supervisor of the record exists, by its number and its start time, a process is of
   the run when its namespace reads as the record says.
 - **Once no process has that number with that start time, no process of its namespace exists**:
-  the kernel ended them before the supervisor's end could be seen.
+  the kernel ended them before the supervisor's end could be seen. A supervisor that has ended
+  may stay an instant with both, as a terminated process that nobody collected yet, state `Z`
+  in its `/proc/PID/stat`: it counts as gone.
 - **Once the observer holds the lock of the work directory**, taken as `acquire` takes it, the
   command, the holder and the supervisor that used the directory have ended: each kept it open
   to its end.

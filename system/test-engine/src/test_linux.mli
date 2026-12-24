@@ -112,7 +112,7 @@ val open_beneath : Unix.file_descr -> string -> read:bool -> Unix.file_descr
 
 (** [open_no_follow path] opens what is at a path to read it, without blocking: its last
     component is not followed when it is a symbolic link, which is [ELOOP], and what the path
-    is mounted on is not looked at ([open] with [O_RDONLY], [O_NOFOLLOW], [O_NONBLOCK] and
+    is mounted on is not looked at ([openat] with [O_RDONLY], [O_NOFOLLOW], [O_NONBLOCK] and
     [O_CLOEXEC]). The type of what was opened is the caller's to look at. It is how a file of
     a workspace is opened ([docs/test-files.md], "Projects and the index"). *)
 val open_no_follow : string -> Unix.file_descr

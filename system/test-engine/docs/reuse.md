@@ -301,7 +301,8 @@ What L1 finds, by the first case that applies from `PASSES` down:
 `Test_passes.restore` writes each file of a pass from the store, verified as it is written, in
 bytewise order of the names, under its name in a directory that exists and holds none of them.
 It stops at its first failure, `store` or `store-corrupt`, and leaves the files that it wrote:
-the directory is the caller's to remove or to report.
+the directory is the caller's. [A request](../../test-cli/docs/cli.md#a-run) ends there and
+leaves them.
 
 ### Eviction
 
@@ -329,7 +330,7 @@ Every error of `Test_passes` is a code and a text.
 | `store`, `store-corrupt` | A call of the store fails; the store detected corruption. | the store's message |
 
 - In a `pass-index` text, `PATH` is the file or the directory of the call that failed, absolute;
-  for `rename`, the destination. For every call of a creation it is `PASSES`.
+  for `renameat2`, the destination. For every call of a creation it is `PASSES`.
 - `ENTRY` is the absolute path `PASSES/entries/HH/KEY`.
 - `pass-index-corrupt` is of a lookup only: `open_` and `publish` never give it.
 
