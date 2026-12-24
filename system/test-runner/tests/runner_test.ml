@@ -299,6 +299,14 @@ end pass
         refused ~role:"check-setup" root ~started:[start "witness"] ("mkdir " ^ path ^ ": File exists");
         check "backend opened before step 8 finished" (stat (root / "work/open-seen") = None))))
     ["backend"; "staging"];
+  test "both step 8 directories are private before opening the backend" (fun () ->
+    temporary "mkdir-modes" (fun root ->
+      prepare root (declaration "witness");
+      ordinary root;
+      run ~role:"check-setup" root 0;
+      text "opened" (read (root / "work/open-seen"));
+      verdict root S.Pass None;
+      finished root [start "witness"; Called; Returned_event; End_of_run Pass]));
   List.iter (fun (name, setup, path) ->
     test name (fun () -> temporary "cannot-report" (fun root ->
       prepare root (declaration "witness");
@@ -1015,7 +1023,12 @@ let child role =
       check "incorrect path for box contents"
         (context.contents "box" = Some (context.run / "in/environments/box"));
       check "incorrect path for empty contents" (context.contents "unused" = None);
-      if role = "check-setup" then write "open-seen" "";
+      if role = "check-setup" then (
+        write "open-seen" "opened";
+        List.iter (fun path ->
+          let info = Unix.lstat path in
+          check (path ^ " is not a private directory") (info.st_kind = Unix.S_DIR && info.st_perm = 0o700))
+          [context.directory; context.run / "work/staging"]);
       if role = "kill-load" then write "kill-ready" "";
       Ok ())
   in
