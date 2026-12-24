@@ -112,8 +112,12 @@ result_is() {
 normal() (
     label=$1 operation=$2 expected=$3 variant=${4-normal}
     setup "$label" || exit 1
-    trace_run "$operation" "$variant" || exit 1
-    result_is "$operation" "$expected" && clean && audit
+    status=0
+    trace_run "$operation" "$variant" || status=1
+    result_is "$operation" "$expected" || status=1
+    clean || status=1
+    audit || status=1
+    exit "$status"
 )
 
 for operation in open start run read export; do
@@ -195,16 +199,28 @@ role_trace() {
     operation=$1 variant=$2 selection=$3
     drain=''
     if [ "$variant" = drain ]; then drain=1; fi
-    PROCESS_TRACE_DRAIN=$drain perl "$here/trace-call.pl" "$operation" "$case_dir/calls" "$selection" \
+    PROCESS_TRACE_DRAIN=$drain PROCESS_TRACE_RUN=$run \
+        perl "$here/trace-call.pl" "$operation" "$case_dir/calls" "$selection" \
         "$exe" --drive "$case_dir/work" "$operation" "$variant" "$fixtures" \
         > "$case_dir/output" 2> "$case_dir/error"
+}
+
+drained_streams() {
+    printf '\000\377\rO' > "$case_dir/expected.stdout"
+    printf '\376\000E\n' > "$case_dir/expected.stderr"
+    cmp "$case_dir/expected.stdout" "$run/out/environment-sample.stdout" &&
+        cmp "$case_dir/expected.stderr" "$run/out/environment-sample.stderr"
 }
 
 baseline() (
     label=$1 operation=$2 variant=$3 selection=$4 expected=$5
     setup "$label" || exit 1
-    role_trace "$operation" "$variant" "$selection" || exit 1
-    result_is "$operation" "$expected" && clean
+    status=0
+    role_trace "$operation" "$variant" "$selection" || status=1
+    result_is "$operation" "$expected" || status=1
+    if [ "$variant" = drain ]; then drained_streams || status=1; fi
+    clean || status=1
+    exit "$status"
 )
 
 compare() (
@@ -225,18 +241,27 @@ fault() (
         open_error) expected="result Open_error $diagnostic: Input/output error" ;;
         no_access) expected="result Refused No_access $path" ;;
         not_started) expected='result Refused Not_started Input/output error' ;;
+        expired) expected='result Expired' ;;
         helper_status_0) expected="result Lost the command's helper exited with status 0" ;;
         helper_status_1) expected="result Lost the command's helper exited with status 1" ;;
         *) exit 2 ;;
     esac
     case $variant in first-killed) selection=F:mount:1:kill,$selection; variant=normal ;; esac
-    role_trace "$operation" "$variant" "$selection" || exit 1
+    if [ "$variant" = drain ]; then
+        selection=R:pselect6:2:EIO,$selection
+        expected='result Lost pselect6: Input/output error'
+    fi
+    status=0
+    role_trace "$operation" "$variant" "$selection" || status=1
     if [ "$channel" != - ]; then
         awk -F '\t' -v channel="$channel" '
             $1 == "selected" && $6 != "kill" { found = $8 == channel }
-            END { exit !found }' "$case_dir/calls" || exit 1
+            END { exit !found }' "$case_dir/calls" || status=1
     fi
-    result_is "$operation" "$expected" && clean
+    result_is "$operation" "$expected" || status=1
+    if [ "$variant" = drain ]; then drained_streams || status=1; fi
+    clean || status=1
+    exit "$status"
 )
 
 matrix() {
@@ -247,7 +272,7 @@ matrix() {
     tab=$(printf '\t')
     while IFS="$tab" read -r row selector syscall path policy channel; do
         case "$mode:$row" in
-            empty:F-F4-openat-1|timeout:R-cleanup-*|timeout:H-H8-*|first-killed:H-H8-*|drain:R-R12-*|normal:*) ;;
+            empty:F-F4-openat-1|timeout:R-cleanup-*|timeout:H-H8-*|first-killed:H-H8-*|drain:R-R12.*|normal:*) ;;
             *) continue ;;
         esac
         check "inject-$base-$row" fault "inject-$base-$row" "$phase" "$mode" "$work/$base" \
@@ -259,14 +284,14 @@ for operation in open start read export run; do
     matrix "calls-$operation" "$operation" normal - 'result Ok'
 done
 matrix calls-empty-input run empty - 'result Ok'
-matrix calls-drain run drain - 'result Ok'
+matrix calls-drain run drain R:pselect6:2:EIO 'result Lost pselect6: Input/output error'
 matrix calls-expired run timeout - 'result Expired'
 matrix calls-first-killed run first-killed F:mount:1:kill "result Lost the command's first process was killed by signal 9"
 check helper-killed-before-report baseline helper-killed-before-report run normal H:write:4:kill \
     "result Lost the command's helper was killed by signal 9"
 check helper-exits-before-report baseline helper-exits-before-report run normal H:write:4:exit37 \
     "result Lost the command's helper exited with status 37"
-check retry-close-before-go baseline retry-close-before-go run normal R:pidfd_open:2:EIO,R:close:4:EIO \
+check retry-close-before-go baseline retry-close-before-go run normal R:pidfd_open:2:EIO,R:close:5:EIO \
     'result Lost pidfd_open: Input/output error'
 check fallback-kill-helper baseline fallback-kill-helper run timeout R:pidfd_send_signal:1:EIO,R:pidfd_send_signal:2:EIO \
     'result Lost pidfd_send_signal: Input/output error'

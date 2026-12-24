@@ -16,9 +16,9 @@ my %plan;
 sub calls {
     my ($step, @calls) = @_;
     for (@calls) {
-        my ($name, $path, $policy) = ref($_) ? @$_ : ($_, '-', '');
+        my ($name, $path, $policy, $channel) = ref($_) ? @$_ : ($_, '-', '');
         push @{$plan{$role}}, {
-            step => $step, name => $name, path => $path,
+            step => $step, name => $name, path => $path, channel => $channel,
             policy => $policy || ($name =~ /\A(?:umask|get[eg]uid|getegid|lseek|rt_sigaction|rt_sigprocmask|set_robust_list)\z/
                 ? 'outside' : 'lost'),
         };
@@ -31,6 +31,16 @@ sub optional {
 sub block {
     my ($step, @verbs) = @_;
     push @{$plan{$role}}, { step=>$step, name=>join('|', @verbs), repeat=>1, policy=>'lost', path=>'*' };
+}
+sub drain_pipe {
+    my ($channel, $has_bytes) = @_;
+    my $step = "R12.$channel";
+    calls($step, ['read', '-', 'lost', $channel]);
+    calls($step, ['write', '*', 'lost', $channel]) if $has_bytes;
+    push @{$plan{$role}}, {
+        step=>$step, name=>$channel eq 'report' ? 'read' : 'read|write',
+        repeat=>1, policy=>'lost', path=>'*', channel=>$channel,
+    };
 }
 sub read_close { return ['close', $_[0], 'outside']; }
 sub fork_parent { return ('rt_sigprocmask', 'clone', 'rt_sigprocmask'); }
@@ -96,6 +106,7 @@ if ($operation eq 'open') {
     my $timeout = $variant eq 'timeout';
     my $killed_first = $variant eq 'first-killed';
     my $empty = $variant eq 'empty';
+    my $drain = $variant eq 'drain';
     calls('R1', ['openat', "$backend/input"], ['write', "$backend/input"], ['close', "$backend/input"]) unless $empty;
     calls('R2', ('pipe2') x 4, ('fcntl') x 4);
     calls('R3', 'geteuid', 'getegid');
@@ -107,13 +118,14 @@ if ($operation eq 'open') {
     calls('R8', 'pidfd_open');
     calls('R9', 'write', 'close');
     calls('R10', 'pselect6');
-    block('R10', 'pselect6', 'read', 'write');
-    calls('cleanup', 'pidfd_send_signal') if $timeout;
+    block('R10', 'pselect6', 'read', 'write') unless $drain;
+    calls('cleanup', 'pidfd_send_signal') if $timeout || $drain;
     calls('R11', 'wait4');
     calls('cleanup', 'pidfd_send_signal', 'pselect6') if $timeout || $killed_first;
-    calls('R12', 'read', 'read', 'read');
-    block('R12', 'read', 'write');
-    calls('R13', ('close') x 6);
+    drain_pipe('report', 0);
+    drain_pipe('output', $drain);
+    drain_pipe('error', $drain);
+    calls('R13', ('close') x 4, ['close', '-', 'outside'], ['close', '-', 'outside']);
 
     $role = 'H';
     fork_child();
@@ -125,9 +137,9 @@ if ($operation eq 'open') {
         calls('H4', ['openat', $path], ['write', $path], ['close', $path]);
     }
     calls('H5', fork_parent());
-    calls('H6', ['write', '-', 'helper_status_1']);
+    calls('H6', 'write');
     calls('H7', 'wait4');
-    calls('H8', ['write', '-', 'helper_status_1']) if $timeout || $killed_first;
+    calls('H8', ['write', '-', $timeout ? 'expired' : 'helper_status_1']) if $timeout || $killed_first;
 
     $role = 'F';
     fork_child();
@@ -178,19 +190,23 @@ open my $data, '<', $trace or die "open $trace: $!\n";
 my %actual;
 while (<$data>) {
     chomp;
-    my ($tag, $who, $pid, $name, $rank, $path, $channel) = split /\t/;
+    my ($tag, $who, $pid, $name, $rank, $path, $channel, $site, $named_rank) = split /\t/;
     next unless $tag eq 'call';
     # The reference excludes runtime allocation, signal returns and exit.
     next if $name =~ /\A(?:mmap|mprotect|munmap|brk|mremap|madvise|rt_sigreturn|exit|exit_group)\z/;
     my $licensed = $path =~ m{\A/} ? $path : '-';
     $licensed =~ s{\A/proc/\d+/(setgroups|gid_map|uid_map)\z}{/proc/self/$1};
-    push @{$actual{$who}}, { name=>$name, rank=>$rank, path=>$licensed, pid=>$pid, channel=>$channel // '-' };
+    push @{$actual{$who}}, { name=>$name, rank=>$rank, path=>$licensed, pid=>$pid,
+        channel=>$channel // '-', site=>$site // '-', named_rank=>$named_rank // '-' };
 }
 close $data or die "close $trace: $!\n";
 
 sub matches {
     my ($want, $got) = @_;
     return 0 unless grep { $_ eq $got->{name} } split /\|/, $want->{name};
+    return 0 if defined $want->{channel} && $want->{channel} ne $got->{channel};
+    return 0 if $want->{step} =~ /\AR(?:7|10|12)(?:\.|\z)/ && $got->{site} ne '-' &&
+        index($got->{site}, (split /\./, $want->{step})[0] . '.') != 0;
     my $name = $want->{path};
     # Outside the matrix, the table names two read-only closes without
     # specifying which directory goes first.
@@ -207,6 +223,9 @@ sub report_match {
     my $path = $want->{path} eq '*' || $want->{path} eq '/proc/self/fd/*' ? $got->{path} : $want->{path};
     $path = $got->{path} if $want->{repeat};
     my $selection = join(':', $who, $name, $got->{rank}, 'EIO');
+    if ($got->{site} ne '-') {
+        $selection = join(':', $who, $name, $got->{named_rank}, 'EIO', $got->{site});
+    }
     print join("\t", "$who-$want->{step}-$name-$got->{rank}", $selection, $name, $path,
         $want->{policy}, $got->{channel}), "\n";
     # The same failed permission lookup on the destination is Lost, never

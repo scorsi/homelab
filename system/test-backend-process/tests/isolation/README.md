@@ -60,10 +60,12 @@ runs exercise empty input, timeout teardown, the first process killed
 before mount preparation, and draining after the helper has ended.
 The runner's polling, pipe traffic, and the cleanup of children can
 repeat; the plan matches the documented calls in their corresponding
-blocks rather than assuming a scheduler-dependent count. It also checks
-which pipe the selected call uses on replay. A bounded timeout exercises
-teardown; a pair of simulated `pidfd_send_signal` failures exercises the
-fallback `kill`.
+blocks rather than assuming a scheduler-dependent count. For these blocks
+the replay counts occurrences within the documented step and pipe as well
+as recording their raw rank. The drain fixture lets the helper end before
+failing the first R10 poll, so R12 has bytes to copy. A bounded timeout
+exercises teardown; a pair of simulated `pidfd_send_signal` failures
+exercises the fallback `kill`.
 
 The matrix uses `EIO` for general faults and `EACCES` on the source side
 of `export`. The latter must give `No_access` with the relative path.
@@ -85,6 +87,9 @@ or how many poll and read calls a particular scheduling produces. The
 matcher compares the close calls in place and leaves their path order
 unspecified. It checks the optional fourth `dup3` of K1. The two
 signal-mask calls written in R4 are in addition to the libc calls around
-`clone` described above the tables. The fallback assumptions are explicit
-in the plan: H6/H8 cannot report their own failed write; F10 still ends
-with status zero where its write cannot report itself.
+`clone` described above the tables. The plan treats the R13 pidfds as
+read-only handles; their closes are compared and are not injected.
+The fallback assumptions are explicit in the plan: H6 is covered by the
+rule for H1–H7 failures; H8 and F10 cannot report their own failed write.
+F10 still ends with status zero, and an expired run takes precedence over
+the helper's diagnostic.

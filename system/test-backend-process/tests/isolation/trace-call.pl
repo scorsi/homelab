@@ -38,16 +38,16 @@ my ($phase, $log, $selection, @command) = @ARGV;
 my @requests;
 if ($selection ne '-') {
     for (split /,/, $selection) {
-        my ($role, $call, $rank, $action) =
-            /\A([RHFK]):([a-z0-9_]+):([1-9][0-9]*):(EIO|EACCES|kill|exit37)\z/
+        my ($role, $call, $rank, $action, $stream_site) =
+            /\A([RHFK]):([a-z0-9_]+):([1-9][0-9]*):(EIO|EACCES|kill|exit37)(?::(R(?:7|10|12)\.(?:report|output|error)))?\z/
             or die "invalid selection $_\n";
-        push @requests, { role=>$role, call=>$call, rank=>$rank, action=>$action };
+        push @requests, { role=>$role, call=>$call, rank=>$rank, action=>$action, site=>$stream_site };
     }
 }
 open my $out, '>', $log or die "open $log: $!\n";
 $out->autoflush(1);
-my (%roles, %seen, %entry, %pending, %early, %new, %executed, %pipes);
-my ($active, $returned, $status, $go, $held_poll, $helper_exited);
+my (%roles, %seen, %named, %entry, %pending, %early, %new, %executed, %pipes);
+my ($active, $returned, $status, $go, $held_poll, $helper_exited, $joined_helper, $foreign_write);
 my %child = (outer=>'holder', holder=>'supervisor', supervisor=>'R', R=>'H', H=>'F', F=>'K', K=>'D', D=>'D');
 
 sub ptrace {
@@ -111,6 +111,33 @@ sub alive {
     my ($pid) = @_;
     open my $stat, '<', "/proc/$pid/stat" or return;
     return (<$stat> // '') =~ /^\d+ \(.*\) [^ZX] /;
+}
+
+sub writes_file {
+    my ($pid, $call, @args) = @_;
+    my $flags;
+    if ($call eq 'open') { $flags = $args[1]; }
+    if ($call eq 'openat') { $flags = $args[2]; }
+    if ($call eq 'openat2') {
+        my $how = memory($pid, $args[2], 8);
+        $flags = unpack 'Q', $how if length($how) == 8;
+    }
+    return ($flags & (3 | 64 | 512)) != 0 if defined $flags;
+    return $call =~ /\A(?:write|mkdir(?:at)?|rename(?:at2?)?|symlinkat|unlink(?:at)?|chmod|fchmod|fchmodat)\z/;
+}
+
+sub inside_fixture {
+    my ($role, $path, $run) = @_;
+    return 1 unless $path =~ m{\A/};
+    return 1 if $path eq '/dev/null';
+    return 1 if $role eq 'H' && $path =~ m{\A/proc/(?:self|[0-9]+)/(?:setgroups|uid_map|gid_map)\z};
+    my @normal;
+    for (split '/', $path) {
+        next if $_ eq '' || $_ eq '.';
+        $_ eq '..' ? pop @normal : push @normal, $_;
+    }
+    my $resolved = '/' . join '/', @normal;
+    return $resolved eq $run || index($resolved, "$run/") == 0;
 }
 
 my $root = fork // die "fork tracee: $!\n";
@@ -183,13 +210,20 @@ while (keys %roles) {
                 my $rank = ++$seen{$pid}{$call};
                 my $path = object($pid, $call, @args);
                 $path =~ tr/\n\t/  /;
-                my $channel = $pipes{$path} // '-';
-                print {$out} join("\t", 'call', $role, $pid, $call, $rank, $path, $channel), "\n";
-                $entry{$pid} = [$call, $rank, $args[0]];
+                my $channel = $path =~ /\/environment-sample\.stdout\z/ ? 'output'
+                    : $path =~ /\/environment-sample\.stderr\z/ ? 'error' : ($pipes{$path} // '-');
+                my $wait = $joined_helper ? 'R12' : $go ? 'R10' : 'R7';
+                my $site = $role eq 'R' && $channel =~ /\A(?:report|output|error)\z/
+                    && $call =~ /\A(?:read|write)\z/ ? "$wait.$channel" : '-';
+                my $named_rank = $site eq '-' ? '-' : ++$named{$call}{$site};
+                print {$out} join("\t", 'call', $role, $pid, $call, $rank, $path, $channel, $site, $named_rank), "\n";
+                $entry{$pid} = [$call, $rank, $args[0], $path, writes_file($pid, $call, @args)];
                 $go = 1 if $role eq 'R' && $call eq 'write' && $channel eq 'go';
                 for my $request (@requests) {
-                    next if $request->{hit} || $request->{role} ne $role ||
-                        $request->{call} ne $call || $request->{rank} != $rank;
+                    next if $request->{hit} || $request->{role} ne $role || $request->{call} ne $call;
+                    next if defined $request->{site}
+                        ? ($request->{site} ne $site || $request->{rank} != $named_rank)
+                        : $request->{rank} != $rank;
                     my $action = $request->{action};
                     print {$out} join("\t", 'selected', $role, $pid, $call, $rank, $action, $path, $channel), "\n";
                     $request->{hit} = 1;
@@ -216,7 +250,16 @@ while (keys %roles) {
                 ptrace(POKEUSER, $pid, RAX, $result);
             }
             if (my $entry = delete $entry{$pid}) {
-                my ($call, $rank, $address) = @$entry;
+                my ($call, $rank, $address, $path, $mutates) = @$entry;
+                my $run = $ENV{PROCESS_TRACE_RUN};
+                if ($mutates && $result >= 0 && defined $run) {
+                    $path = fd_path($pid, $result) if $call =~ /\Aopen(?:at2?)?\z/;
+                    if (!inside_fixture($role, $path, $run)) {
+                        print {$out} join("\t", 'outside', $role, $pid, $call, $rank, $path), "\n";
+                        $foreign_write = 1;
+                    }
+                }
+                $joined_helper = 1 if $role eq 'R' && $call eq 'wait4' && $result > 0;
                 if ($role eq 'R' && $call eq 'pipe2' && $result == 0 && $rank <= 4) {
                     my $fds = memory($pid, $address, 8);
                     die "could not see the named pipe descriptors\n" unless length($fds) == 8;
@@ -233,4 +276,5 @@ while (keys %roles) {
 alarm 0;
 $_->{hit} or die "requested $_->{role}:$_->{call}:$_->{rank} never reached\n" for @requests;
 $returned or die "no matched operation returned in $log\n";
+!$foreign_write or die "operation wrote outside the run (inspect $log)\n";
 exit($status // die "no command exit status\n");

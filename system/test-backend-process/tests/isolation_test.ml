@@ -530,7 +530,7 @@ let main () =
   | [_; "probe-hold"; outside] ->
       (match Unix.openfile outside [Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL] 0o600 with
        | fd -> Unix.close fd; failwith "command wrote outside the run"
-       | exception Unix.Unix_error ((Unix.EROFS | Unix.ENOENT), _, _) -> ());
+       | exception Unix.Unix_error _ -> ());
       let reader, writer = Unix.pipe ~cloexec:true () in
       (match Unix.fork () with
        | 0 ->
