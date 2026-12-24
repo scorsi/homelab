@@ -149,21 +149,25 @@ let seed f =
     write path (Lazy.force runner_bytes);
     check "runner fixture reference differs" (Cas_ref.equal (runner_ref ()) (Store.put_file store path)))
 
+type tree_entry = Directory of int | File of int * string
+
 let rec listing base prefix =
   let path = if prefix = "" then base else base / prefix in
   directory_names path |> sorted |> List.concat_map (fun name ->
     let relative = if prefix = "" then name else prefix / name in
     let full = base / relative in
     match Unix.lstat full with
-    | {st_kind = Unix.S_DIR; _} -> (relative, None) :: listing base relative
-    | {st_kind = Unix.S_REG; st_perm; _} -> [relative, Some (st_perm, read full)]
+    | {st_kind = Unix.S_DIR; st_perm; _} -> (relative, Directory st_perm) :: listing base relative
+    | {st_kind = Unix.S_REG; st_perm; _} -> [relative, File (st_perm, read full)]
     | _ -> failwith ("unexpected non-regular entry " ^ full))
 
 let output out expected =
+  let mode = (Unix.lstat out).st_perm in
+  check (Printf.sprintf "%s: expected directory mode 0700, got %04o" out mode) (mode = 0o700);
   let show entries =
     List.map (function
-      | path, None -> Printf.sprintf "directory %S\n" path
-      | path, Some (mode, bytes) -> Printf.sprintf "file %04o %S %S\n" mode path bytes)
+      | path, Directory mode -> Printf.sprintf "directory %04o %S\n" mode path
+      | path, File (mode, bytes) -> Printf.sprintf "file %04o %S %S\n" mode path bytes)
       (List.sort compare entries)
     |> String.concat "" in
   text (show expected) (show (listing out ""))
@@ -171,8 +175,12 @@ let output out expected =
 let run_output project scenario test files =
   let mid = project / scenario in
   let path = mid / test in
-  [project, None; mid, None; path, None]
-  @ List.map (fun (name, bytes) -> path / name, Some (0o644, bytes)) files
+  [project, Directory 0o700; mid, Directory 0o700; path, Directory 0o700]
+  @ List.map (fun (name, bytes) -> path / name, File (0o644, bytes)) files
+
+let empty_pass_index =
+  ["entries", Directory 0o700; "tmp", Directory 0o700;
+   "format", File (0o600, "test-engine-pass-index 1\n")]
 
 let streams_and_results name =
   ["stdout", "stdout of " ^ name ^ "\000\n"; "stderr", "stderr of " ^ name ^ "\n";
@@ -301,7 +309,7 @@ let not_passed () =
         let out = call ~out_name f label ~status:1 ~stdout ~stderr in
         output out (run_output "alpha" "early" name (streams_and_results name @ ["statement", statement]));
         text (String.concat "" (List.init (i + 1) (fun _ -> name ^ "\n"))) (read (runner_log f));
-        output f.passes ["entries", None; "tmp", None; "format", Some (0o600, "test-engine-pass-index 1\n")];
+        output f.passes empty_pass_index;
         check "a non-pass changed the store" (listing f.request.store "" = before);
         clean f) ["out"; "again"];
       calls f [build_tool f "alpha"; build_tool f "alpha"]))
@@ -323,7 +331,7 @@ let no_capability () =
       ~stdout:(hits ^ "unavailable alpha:early able " ^ key f "able" ["able"] ^ " linux-process\n")
       ~stderr:"error test alpha:early able: host capability linux-process is stated absent\n" in
     output out (run_output "alpha" "early" "able" []);
-    output f.passes ["entries", None; "tmp", None; "format", Some (0o600, "test-engine-pass-index 1\n")];
+    output f.passes empty_pass_index;
     check "unavailable changed the store" (listing f.request.store "" = before);
     text "" (read (runner_log f));
     calls f [build_tool f "alpha"];
@@ -680,7 +688,7 @@ let root_host_path_cases () =
         else "error config " ^ request.configuration ^ ": hidden path " ^ hidden ^ " leads to /\n" in
       let out = call ~configuration {f with request} label ~status:2 ~stdout ~stderr in
       output out [];
-      output f.passes ["entries", None; "tmp", None; "format", Some (0o600, "test-engine-pass-index 1\n")];
+      output f.passes empty_pass_index;
       text "" (read (runner_log f));
       calls f [build_tool {f with request} "alpha"];
       clean f))
@@ -745,6 +753,32 @@ let make_index f =
   mkdir f.passes;
   write (f.passes / "format") "test-engine-pass-index 1\n";
   mkdir (f.passes / "entries")
+
+let output_modes () =
+  with_fixture "OUT and every run output directory are 0700 under umask 0400" (fun f ->
+    first f ["able"];
+    create_store f;
+    make_index f;
+    mkdir (f.passes / "tmp");
+    script f [answer "alpha"];
+    write (f.directory / "stdout") "";
+    write (f.directory / "stderr") "";
+    write (f.control / "ordinary-mask") "";
+    let configuration = config ~capabilities:[capability, false] () in
+    let out =
+      let mask = Unix.umask 0o400 in
+      Fun.protect ~finally:(fun () -> ignore (Unix.umask mask)) (fun () ->
+        call ~configuration f label ~status:1
+          ~stdout:(hits ^ "unavailable alpha:early able " ^ key f "able" ["able"] ^ " linux-process\n")
+          ~stderr:"error test alpha:early able: host capability linux-process is stated absent\n") in
+    (* Stat the known paths first: the mask can make a broken output directory
+       unlistable even while all its descendants are still reachable. *)
+    let paths = ["."; "alpha"; "alpha/early"; "alpha/early/able"] in
+    let modes = List.map (fun path ->
+      Printf.sprintf "%s %04o\n" path (Unix.lstat (out / path)).st_perm) paths in
+    text ". 0700\nalpha 0700\nalpha/early 0700\nalpha/early/able 0700\n" (String.concat "" modes);
+    output out (run_output "alpha" "early" "able" []);
+    clean f)
 
 let index_cases () =
   with_fixture "pass-index open refuses an existing empty directory" (fun f ->
@@ -938,8 +972,8 @@ let store_cases () =
     seed f;
     script f [answer "alpha"; answer "omega"];
     let seeded_files = ("stdout", large_stdout) :: List.filter_map (function
-      | path, Some (_, bytes) -> Some (Filename.basename path, bytes)
-      | _, None -> None) earlier_results in
+      | path, File (_, bytes) -> Some (Filename.basename path, bytes)
+      | _, Directory _ -> None) earlier_results in
     let inputs = List.map (fun (name, bytes) ->
       let path = f.directory / ("seed-" ^ name) in
       write path bytes;
@@ -956,9 +990,7 @@ let store_cases () =
       "restore-fixture"; executable; "--limited-restore-child"; f.directory|] in
     reap (Unix.create_process "/bin/sh" args Unix.stdin Unix.stdout Unix.stderr))
 
-(* A real W7 failure needs a tracer. Run the restorable executable with
-   --publication-baseline to locate its first fsync of passes/entries/HH,
-   then inject EIO there on a fresh --publication-fsync-error invocation. *)
+(* trace.sh locates the W7 call and injects its failure. *)
 let publication_case ~fault =
   with_fixture (if fault then "post-commit publication error stops request; retry hits"
                 else "post-commit trace baseline") (fun f ->
@@ -988,8 +1020,7 @@ let publication_case ~fault =
     calls f [build_tool f "alpha"; build_tool f "omega"; build_tool f "alpha"];
     clean f)
 
-(* Inject EIO into the close of the first lookup's ENTRY descriptor
-   (the second request here), using the baseline to identify its ordinal. *)
+(* trace.sh locates the lookup entry's close and injects its failure. *)
 let lookup_close_case ~fault =
   with_fixture (if fault then "failed close of a lookup is pass-index" else "lookup close trace baseline") (fun f ->
     first f ["able"];
@@ -1012,6 +1043,69 @@ let lookup_close_case ~fault =
     text "able\n" (read (runner_log f));
     calls f [build_tool f "alpha"; build_tool f "alpha"; build_tool f "alpha"];
     clean f)
+
+let cleanup_diagnostic f =
+  "command: unlinkat " ^ work_run f ^ ": Input/output error"
+
+let prepare_cleanup_case phase =
+  let name = match phase with
+    | `Baseline -> "prepare and remove trace baseline"
+    | `Prepare_error -> "prepare failure with successful removal"
+    | `Both_errors -> "partial prepare retries removal and retains the work lock" in
+  with_fixture name (fun f ->
+    first f ["able"];
+    seed f;
+    script f [answer "alpha"];
+    match phase with
+    | `Baseline ->
+      let out = call f label ~status:0
+        ~stdout:(hits ^ "pass alpha:early able " ^ key f "able" ["able"] ^ "\n") ~stderr:"" in
+      output out (pass_output "alpha" "early" "able");
+      clean f
+    | `Prepare_error ->
+      refused ~stdout:hits f label
+        ("error work command: mkdirat " ^ work_run f / "in" ^ ": Input/output error\n")
+    | `Both_errors ->
+      let out = f.directory / "out" in
+      let status, stdout, stderr = Tools.capture f.directory (fun () ->
+        Request.run ~runner (config ()) f.request {passes = f.passes; out} label) in
+      check "partial WORK/run did not remain after the injected failures" (not (absent (work_run f)));
+      (* An independent process tries a new lock while this caller is alive.
+         Nonblocking flock distinguishes a held lock from a stalled observer. *)
+      let args = [|"flock"; "-n"; "-E"; "42"; f.request.work; "/bin/sh"; "-c"; "exit 0"|] in
+      let pid = Unix.create_process "flock" args Unix.stdin Unix.stdout Unix.stderr in
+      let _, lock = Unix.waitpid [] pid in
+      let cleanup = cleanup_diagnostic f in
+      let expected = "error work command: mkdirat " ^ work_run f / "in" ^ ": Input/output error; " ^ cleanup
+        ^ "\nerror work " ^ cleanup ^ "\n" in
+      check (Printf.sprintf "partial WORK/run remains but the work lock was not held (%s); stderr was %S"
+          (match lock with Unix.WEXITED n -> "exit " ^ string_of_int n | _ -> "observer interrupted") stderr)
+        (lock = Unix.WEXITED 42);
+      check "request did not return status 1" (status = 1);
+      text hits stdout;
+      text expected stderr;
+      output out [];
+      text "" (read (runner_log f));
+      calls f [build_tool f "alpha"])
+
+let materialization_cleanup_case ~fault =
+  with_fixture (if fault then "materialization error is followed by the cleanup diagnostic"
+                else "materialization cleanup trace baseline") (fun f ->
+    first f ["able"];
+    create_store f;
+    script f [answer "alpha"];
+    let diagnostic = Store.with_store f.request.store (fun store ->
+      store_diagnostic ((=) Store.err_missing) (fun () ->
+        Store.materialize store (runner_ref ()) (f.directory / "probe") true)) in
+    let stderr = "error store " ^ diagnostic ^ "\n" in
+    if not fault then refused ~stdout:hits f label stderr
+    else begin
+      let out = call f label ~status:1 ~stdout:hits
+        ~stderr:(stderr ^ "error work " ^ cleanup_diagnostic f ^ "\n") in
+      output out [];
+      text "" (read (runner_log f));
+      calls f [build_tool f "alpha"]
+    end)
 
 (* Only the guarded child constructs a request with these arguments. Its three
    standard descriptors are the fixture's files (stdin is /dev/null). It does
@@ -1104,11 +1198,18 @@ let () =
   match Filename.basename Sys.argv.(0), Array.to_list Sys.argv with
   | "hlab-package", _ :: "install" :: _ when not (absent (Filename.dirname Sys.argv.(0) / "long-install")) ->
     long_install ()
-  | ("hlab-build" | "hlab-package"), _ -> Tools.helper ()
+  | ("hlab-build" | "hlab-package"), _ ->
+    if not (absent (Filename.dirname Sys.argv.(0) / "ordinary-mask")) then ignore (Unix.umask 0o022);
+    Tools.helper ()
   | _, [_; "--publication-baseline"] -> publication_case ~fault:false; finish ()
   | _, [_; "--publication-fsync-error"] -> publication_case ~fault:true; finish ()
   | _, [_; "--lookup-close-baseline"] -> lookup_close_case ~fault:false; finish ()
   | _, [_; "--lookup-close-error"] -> lookup_close_case ~fault:true; finish ()
+  | _, [_; "--prepare-cleanup-baseline"] -> prepare_cleanup_case `Baseline; finish ()
+  | _, [_; "--prepare-error"] -> prepare_cleanup_case `Prepare_error; finish ()
+  | _, [_; "--prepare-cleanup-error"] -> prepare_cleanup_case `Both_errors; finish ()
+  | _, [_; "--materialization-cleanup-baseline"] -> materialization_cleanup_case ~fault:false; finish ()
+  | _, [_; "--materialization-cleanup-error"] -> materialization_cleanup_case ~fault:true; finish ()
   | _, [_; "--limited-restore-child"; directory] -> limited_restore_child directory
   | _, [_; "--root-preflight"] -> root_preflight_cases (); finish ()
   | _, [_; "--root-guard-child"; directory; work; passes; out] ->
@@ -1128,6 +1229,7 @@ let () =
     work_contents_cases ();
     host_path_cases ();
     root_host_path_cases ();
+    output_modes ();
     index_cases ();
     store_cases ();
     eviction ();
