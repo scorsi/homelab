@@ -481,6 +481,13 @@ let outcome_of_report report (status : Unix.process_status) =
   | Some (Failed _ as outcome), _ | Some outcome, WEXITED 0 -> outcome
   | _ -> Failed ("supervisor: " ^ ended status)
 
+(* What the holder does once the supervisor is ready: it lets it go, when nothing failed. *)
+let let_go plan supervisor start_write =
+  let record = supervision_record supervisor in
+  write ~path:plan.supervision_path Holder plan.supervision record;
+  write Holder plan.liveness record;
+  write Holder start_write go
+
 let supervised plan =
   Test_linux.reset_signals ~ignore_pipe:true;
   attempt Holder "prctl" Test_linux.die_with_parent;
@@ -498,16 +505,15 @@ let supervised plan =
       close Holder report_write;
       close Holder start_read;
       let first = read_byte Holder report_read in
-      if first = ready then begin
-        let record = supervision_record supervisor in
-        write ~path:plan.supervision_path Holder plan.supervision record;
-        write Holder plan.liveness record;
-        write Holder start_write go;
-        close Holder start_write
-      end;
-      let rest = read_to_end (fun buffer -> read_some Holder report_read buffer 0) in
-      let report = if first = ready then rest else first ^ rest in
-      outcome_of_report report (wait_child Holder supervisor)
+      let read_report () = read_to_end (fun buffer -> read_some Holder report_read buffer 0) in
+      let finish report = outcome_of_report report (wait_child Holder supervisor) in
+      if first <> ready then finish (first ^ read_report ())
+      else
+        begin
+          let_go plan supervisor start_write;
+          close Holder start_write;
+          finish (read_report ())
+        end
 
 let hold plan =
   (* A signal that the command had received when it forked may still run its handler here, which
@@ -653,7 +659,7 @@ let wait_for_end session (holder, liveness_read, liveness) =
     | No_record | Other_version _ -> ()
     | Record record ->
         ignore (twice session (fun () ->
-            match Test_work.wait_for_supervisor record with
+            match Test_work.wait_for_supervisor record ~at_most_ms:None with
             | Ok () -> ()
             | Error text -> raise (Broken text)))
   end;
@@ -662,10 +668,9 @@ let wait_for_end session (holder, liveness_read, liveness) =
 (* A stream is given only when its name still leads to the file that the program wrote. *)
 let find_stream session name =
   let path = session.run_path / name in
+  let file = List.assoc name session.files in
   let same () =
-    let created =
-      attempt ~path Command "fstat" (fun () ->
-          Test_linux.identity (List.assoc name session.files)) in
+    let created = attempt ~path Command "fstat" (fun () -> Test_linux.identity file) in
     let found =
       attempt ~path Command "newfstatat" (fun () ->
           try Some (Test_linux.identity_at session.directory name)

@@ -137,7 +137,26 @@ let is_supervisor record =
           | Some count ->
               start_time path (Bytes.sub_string buffer 0 count) = record.supervisor_start)
 
-let wait_for record =
+(* The longest wait, in seconds, given to one call, which takes no more than 31 bits of them. *)
+let longest_wait = 1e9
+
+(* Whether a process ended before the time given. *)
+let rec ended_before process until =
+  let left = Float.max 0. (until -. Test_linux.monotonic_time ()) in
+  match Unix.select [process] [] [] (Float.min longest_wait (left +. 1e-6)) with
+  | [], _, _ when left > longest_wait -> ended_before process until
+  | ready, _, _ -> ready <> []
+  | exception Unix.Unix_error (Unix.EINTR, _, _) -> ended_before process until
+
+let wait_for_end process ~at_most_ms =
+  let wait () = match at_most_ms with
+    | None -> ignore (Unix.select [process] [] [] (-1.))
+    | Some ms ->
+        let until = Test_linux.monotonic_time () +. float_of_int ms /. 1000. in
+        ignore (ended_before process until) in
+  attempt "pselect6" wait
+
+let wait_for record ~at_most_ms =
   if boot_identifier () = record.boot then
     match attempt "pidfd_open" (fun () ->
         try Some (Test_linux.pidfd_open record.supervisor)
@@ -145,19 +164,19 @@ let wait_for record =
     | None -> ()
     | Some supervisor ->
         using supervisor (fun supervisor ->
-            if is_supervisor record then
-              ignore
-                (attempt "pselect6" (fun () -> Unix.select [supervisor] [] [] (-1.))))
+            if is_supervisor record then wait_for_end supervisor ~at_most_ms)
 
-let wait_for_supervisor record = guard (fun () -> wait_for record)
+let wait_for_supervisor record ~at_most_ms = guard (fun () -> wait_for record ~at_most_ms)
 
-(* The bytes of a stale record; none for anything that is not a regular file. The errors are
-   those of a name that is absent, a symbolic link, a mount and a socket. *)
+(* The bytes of a stale record; none for anything that is not a regular file, or that its
+   permissions close. The errors are those of a name that is absent, a symbolic link, a mount, a
+   socket and a closed file. *)
 let stale_record directory path =
   match attempt_on path "openat2" (fun () ->
       try Some (Test_linux.open_beneath directory "supervision" ~read:true) with
       | Unix.Unix_error
-          ((Unix.ENOENT | Unix.ENOTDIR | Unix.ELOOP | Unix.EXDEV | Unix.ENXIO), _, _) -> None) with
+          ( ( Unix.ENOENT | Unix.ENOTDIR | Unix.ELOOP | Unix.EXDEV | Unix.ENXIO
+            | Unix.EACCES ), _, _ ) -> None) with
   | None -> ""
   | Some file ->
       using file (fun file ->
@@ -171,13 +190,14 @@ let stale_record directory path =
             if count = 0 then Bytes.sub_string buffer 0 filled else fill (filled + count) in
           if found.st_kind = Unix.S_REG then fill 0 else "")
 
+(* A test program can have written the record, to name any process: the wait is bounded. The
+   supervisor of a true record is ending and needs far less. *)
+let stale_wait_ms = 10_000
+
 let wait_for_stale directory ~run_path =
-  let path = run_path / "supervision" in
-  match read_supervision (stale_record directory path) with
-  | No_record -> ()
-  | Other_version other ->
-      raise (Failed (Printf.sprintf "%s: unknown supervision version %s" path other))
-  | Record record -> wait_for record
+  match read_supervision (stale_record directory (run_path / "supervision")) with
+  | No_record | Other_version _ -> ()
+  | Record record -> wait_for record ~at_most_ms:(Some stale_wait_ms)
 
 (* Removal *)
 
