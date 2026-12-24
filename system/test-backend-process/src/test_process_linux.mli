@@ -1,7 +1,7 @@
 (** The Linux calls of the [process] backend that neither OCaml's library nor [Test_linux]
     gives: the stubs of [test_process_linux_stubs.c]. A failure of the system is
-    [Unix.Unix_error], whose function name is the name of the call. Every function is for the
-    process that prepares one command ([docs/process.md], "A command"). *)
+    [Unix.Unix_error], whose function name is the name of the call. The functions are for the
+    processes of one command ([docs/process.md], "A command"). *)
 
 (** Makes a user namespace, a mount namespace and a process namespace ([unshare] with
     [CLONE_NEWUSER], [CLONE_NEWNS] and [CLONE_NEWPID]). The calling process enters the first
@@ -30,9 +30,11 @@ val make_directory_in_empty : string -> string -> unit
     mount now hides. *)
 val bind : Unix.file_descr -> string -> writable:bool -> unit
 
-(** Opens a file or a directory to name it, not to read it, without following a symbolic link
-    ([open] with [O_PATH] and [O_NOFOLLOW]). *)
-val open_path : string -> Unix.file_descr
+(** [open_path ~follow path] opens a file or a directory to name it, not to read it ([open]
+    with [O_PATH]). With [follow], it is what the path leads to through its symbolic links,
+    the last component included; without, a last component that is a link is refused
+    ([O_NOFOLLOW]). *)
+val open_path : follow:bool -> string -> Unix.file_descr
 
 (** Mounts the [/proc] of the calling process's process namespace on [/proc] ([mount] of
     [proc]). *)
@@ -41,6 +43,11 @@ val mount_proc : unit -> unit
 (** Sets the soft limit of the data size of the calling process to its hard limit
     ([getrlimit], [setrlimit] of [RLIMIT_DATA]). *)
 val lift_data_limit : unit -> unit
+
+(** Makes the calling process, and what it executes, gain no privilege from a program that
+    carries capabilities or sets its user on execution ([prctl] with [PR_SET_NO_NEW_PRIVS]).
+    It is for the command, before its [execve]. *)
+val no_new_privileges : unit -> unit
 
 (** [open_beneath directory path] opens a regular file below an open directory to read it,
     following no symbolic link in any component and crossing no mount ([openat2] with
