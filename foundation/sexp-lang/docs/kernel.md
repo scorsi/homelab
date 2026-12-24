@@ -68,7 +68,8 @@ An argument of the wrong kind is a `:type` error with the text
 "items" and "characters" are always plural. In the two-argument forms of `subs` and `subvec`,
 END is the count. Among several non-orderable values, the first met left to right is reported.
 
-Arity errors are the evaluator's, from the declared [arities](#natives).
+The evaluator checks the count of arguments against the declared [arities](#natives)
+([calls](language.md#calls)).
 
 ### Purity, limits and callbacks
 

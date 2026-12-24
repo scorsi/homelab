@@ -267,7 +267,7 @@ The last step of `as->`, `some->`, `some->>`, `cond->` and `cond->>` is in tail 
 | `zipmap` | `[ks vs]` | The map from the items of ks to those of vs, side by side. |
 
 - `map` and `mapv` with several collections stop at the end of the shortest. There is no
-  transducer arity: `(map f)` is an `:arity` error.
+  transducer arity: `(map f)` is [refused during analysis](language.md#direct-calls).
 - `take-nth`, `partition` and `partition-all` need positive integers. `range` refuses a step of
   zero, a `:type` error, and a step too small to change the double that it is added to, an
   `:arithmetic` error.

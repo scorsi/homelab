@@ -482,8 +482,8 @@ its name and, for each native, its name, arities and implementation. It has no v
 (SEXP-LANG-ADR-0002).
 
 - The arities are fixed counts and at most one variadic minimum, and no two accept one count.
-  The core checks the count of arguments against them before it calls a native; another count is
-  an `:arity` error.
+  The core checks the count of arguments against them: another count is refused or an `:arity`
+  error ([calls](#calls)).
 - Every native of an interface is public.
 - A module requires a host's native namespace like any other: `[host.ns :as h :refer [f]]`.
 - A provided native namespace wins: the resolver is not asked for its name, and loading it by
@@ -730,13 +730,63 @@ expression of an unquote unless an inner syntax-quote encloses them.
   arguments ran.
 - Only functions, closures and natives, are callable. Calling a keyword, a map, a set, a vector
   or any other value is a `:not-callable` error.
-- A count no arity accepts is an `:arity` error naming the function and the count. For a native of
-  an interface, the core checks its declared arities before calling it. When a fixed arity and the
-  variadic arity both accept a count, the fixed one is called.
+- A count no arity accepts is refused during analysis in a [direct call](#direct-calls) that is
+  checked there. In any other call, one made by a native included, it is an `:arity` error naming
+  the function and the count. For a native of an interface, the core checks its declared arities
+  before calling it. When a fixed arity and the variadic arity both accept a count, the fixed one is
+  called.
 - A call in tail position of a function body is a tail call: it consumes no nesting depth,
   whatever it calls. `recur` is the explicit, checked form of it.
 - A call that a native makes back into language code (`Sexp_eval.apply`) is not a tail call: it
   counts one level of depth.
+
+### Direct calls
+
+A direct call is a call whose head is a symbol that resolves to a definition, to a native or to the
+self name of an enclosing `fn*`. Analysis checks its count of arguments against what the name is
+known to be at that point:
+
+| Head | Check |
+|---|---|
+| a definition whose value is a function written in the language | against the arities of the function |
+| a native of an interface, or a definition whose value is one | against the declared arities |
+| the self name of an enclosing `fn*`, as in a recursive call in a `defn` | against all the arities of that `fn*`, whichever body the call stands in |
+| a name whose value is a function made with `Sexp_eval.native` | none: it declares no arity |
+| a name whose value is not a function | none: the call is a `:not-callable` error when it runs |
+| a definition without a value yet: only declared, or used inside its own `def` | none: such calls are listed below |
+
+A call with any other head is not a direct call, and analysis does not check its count. The self name
+is the only local that is checked: a binding, a parameter or a `catch` name is not, even when it
+shadows a definition or a self name. Nor is a head that is not a symbol, a macro call that expands to
+one included.
+
+- A count that no arity accepts is [refused](#analysis-refusals). A definition may be of the
+  namespace, referred by it or by the host, or named by a qualified symbol.
+- A self name is known in every body of its `fn*`, in the functions nested there included, except
+  where a parameter, a binding, a `catch` name or the self name of an inner `fn*` shadows it.
+- The message names a self name as the `fn*` writes it, which for a `defn` is the name defined; a
+  [generated symbol](#generated-symbols) is written in full. It names a definition or a native by
+  its unqualified name, whatever the source writes and whatever name the function has: after
+  `(def f (fn* [x] x))`, `(f)` is refused with `wrong number of arguments (0) passed to f`.
+- The check is the same wherever the call stands in code and whether or not it would run: in a
+  function body, in a branch never taken, in the metadata of a `def`, in the expression of an unquote,
+  in the result of an expansion. A list under `quote` or in a [syntax-quote](#syntax-quote) template
+  is data.
+- Each argument form counts as one argument, a macro call included.
+- A macro call is not a direct call: a wrong count is an
+  [error of its expansion](#expansion-limits-and-errors).
+- A name is defined once and a self name is always its own function, so the function checked is the
+  one that the call would enter: a count checked against arities is refused exactly when the call,
+  once its arguments have run, would be an `:arity` error, and a call that passed is never one.
+- The check does not prove that no call miscounts. A call that is not direct is not checked: a wrong
+  count is the `:arity` error when it runs. Nor are the direct calls of a definition without a value
+  yet; when one runs, a wrong count for the value defined since is the `:arity` error, and the lack
+  of a value the `:undefined` error. They are:
+  - a call of a definition by its name inside its own `def`, where that name is not the self name of
+    an enclosing `fn*`: `(def f (fn* [x] (f)))`, or `(my.ns/f)` in the `defn` of `f` in `my.ns`;
+  - a call of a name that is only declared, as in mutual recursion.
+- The refusal reaches the host as every analysis refusal does
+  ([outcomes](host-interface.md#outcomes)). No option of the host changes the check.
 
 ## Errors
 
@@ -965,6 +1015,9 @@ decimal; `TYPE` as in [Errors the core raises](#errors-the-core-raises)); `...` 
   parameter lists and `recur` counts) before its parts are analyzed: `(if nope 1 2 3)` is the
   malformed `if`, `(let* [a nope b] 1)` the odd bindings, and a `recur` with a wrong count is
   refused for the count whatever its arguments contain.
+- A [direct call](#direct-calls) resolves its head, then checks its count, before its arguments are
+  analyzed and the macro calls among them expanded: `(f (g nope))` with a wrong count for `f` is
+  refused for that count.
 - When a top-level form has several refusals, the first one met depth-first, left to right, is
   reported.
 
@@ -991,6 +1044,7 @@ decimal; `TYPE` as in [Errors the core raises](#errors-the-core-raises)); `...` 
 | `recur` without a target | `recur has no enclosing loop* or function` | the `recur` list |
 | `recur` with a wrong count | `recur takes N arguments here, not M` | the `recur` list |
 | `recur` across `try` | `recur cannot cross try` | the `recur` list |
+| direct call with a count that no arity accepts | `wrong number of arguments (N) passed to NAME` | the call's list |
 | `catch` not a clause of a `try` | `catch is only allowed inside try` | the `catch` list |
 | `finally` not a clause of a `try` | `finally is only allowed inside try` | the `finally` list |
 | shape of `quote` | `malformed quote: expected (quote form)` | the special form's list |
