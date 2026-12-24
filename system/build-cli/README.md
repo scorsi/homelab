@@ -28,7 +28,7 @@ the checkout and `RUN`. From the checkout root:
 system/build-cli/tests/verify.sh "$run/build-engine/hlab-build" "$run" "$work"
 ```
 
-The verifier builds `--product build` and `content-addressed-store:test-tool` with a fresh store
+The verifier builds `--product build` and `content-addressed-store-testkit:tool` with a fresh store
 and index, then replays the restored boundary test with real toolchains and runs the full
 [acceptance suite](tests/acceptance/) against the rebuilt engine and restored `cas-test-tool`.
 Acceptance uses Perl to inspect index entries, archives the checkout's committed `HEAD` and

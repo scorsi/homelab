@@ -30,10 +30,10 @@ mkdir "$work/traces"
 "$engine" store-create --store "$work/store" --layout-version 1 --algorithm b3 --encoding none
 "$engine" build --config "$work/config" --workspace "$repo" --store "$work/store" \
     --index "$work/index" --scratch "$work/scratch" --trace "$work/traces/build" \
-    --out "$work/out" --product build content-addressed-store:test-tool
+    --out "$work/out" --product build content-addressed-store-testkit:tool
 
 out=$work/out
-store_tool=$out/content-addressed-store/test-tool/cas-test-tool
+store_tool=$out/content-addressed-store-testkit/tool/cas-test-tool
 rebuilt_engine=$out/build-cli/hlab-build/hlab-build
 printf 'Rebuilt engine: %s\nStore test tool: %s\n' "$rebuilt_engine" "$store_tool"
 cat "$out/build-engine/boundary/stdout"

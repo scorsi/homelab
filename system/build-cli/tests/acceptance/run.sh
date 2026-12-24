@@ -2950,13 +2950,13 @@ case_read_only_toolchains() {
         exec "$@"
     ' sh "$run" "$engine" build --config "$c/config" --workspace "$c/ws" --store "$c/store" \
         --index "$c/index" --scratch "$c/scratch" --trace "$c/traces/cold.trace" --out "$c/cold.outdir" \
-        sexp-lang:eval content-addressed-store:test-tool > "$c/cold.out" 2> "$c/cold.err"; then
+        sexp-lang:eval content-addressed-store-testkit:tool > "$c/cold.out" 2> "$c/cold.err"; then
         cat "$c/cold.err" >&2
         fail 'cold build under a read-only toolchain root'
         return
     fi
     check 'OCaml link executed with the root mounted read-only' verb cold executed sexp-lang:eval link
-    check 'Rust link executed with the root mounted read-only' verb cold executed content-addressed-store:test-tool compile
+    check 'Rust link executed with the root mounted read-only' verb cold executed content-addressed-store-testkit:tool compile
 }
 
 # ---------------------------------------------------------------- graph summaries
