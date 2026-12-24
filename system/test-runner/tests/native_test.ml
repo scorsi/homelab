@@ -6,8 +6,8 @@ module R = Test_report
 module F = Fake_backend
 module Backend = Test_backend
 
-let budget ?(now = Sys.time) () =
-  B.start ~now ~time_ms:60_000. ~memory_bytes:256_000_000. ~max_depth:1000
+let budget ?(now = Sys.time) ?(memory = 256_000_000.) () =
+  B.start ~now ~time_ms:60_000. ~memory_bytes:memory ~max_depth:1000
 let show v = Sexp_printer.to_string (budget ()) v
 let integer n = V.Number (Sexp_number.of_int n)
 let string s = V.String s
@@ -50,7 +50,7 @@ let with_fd path use =
 let elapsed_ms started_at = int_of_float ((now () -. started_at) *. 1000.)
 
 let world ?(script = F.script) ?(soft = 5000) ?(grace = 1000)
-    ?(processor = Sys.time) ?(body = "") f =
+    ?(processor = Sys.time) ?memory ?(body = "") ?(sample_clock = fun sample -> sample ()) f =
   temporary "native" (fun root ->
     let contents = root / "contents" in
     let directory = root / "backend" in
@@ -59,7 +59,7 @@ let world ?(script = F.script) ?(soft = 5000) ?(grace = 1000)
     let backend, calls = F.create script in
     let opened = ok (backend.open_
       { run = root; directory; contents = (function "box" -> Some contents | _ -> None); hidden = [] }) in
-    let limits = budget ~now:processor () in
+    let limits = budget ~now:processor ?memory () in
     let eval = host limits (using ^ body) in
     (match E.load eval "probe.native" with
      | E.Value _ -> ()
@@ -69,7 +69,7 @@ let world ?(script = F.script) ?(soft = 5000) ?(grace = 1000)
       with_fd stdout (fun out ->
         with_fd stderr (fun err ->
           let started_at = now () in
-          let clock () = elapsed_ms started_at in
+          let clock () = sample_clock (fun () -> elapsed_ms started_at) in
           (* Fixed timestamps for the byte-for-byte report fixture only. *)
           let writer = R.create report_fd ~now:(fun () -> 250) in
           let session = Test_native.session ~budget:limits ~opened ~report:writer ~now:clock
@@ -525,7 +525,61 @@ let failures_and_time () =
       check "loss report"
         (w.events () = [R.Operation (1, Start {environment="box"}); Done (1, Started {start=1});
           Operation (2, Run {environment="box"; start=1; arguments={|["program"]|}});
-          Done (2, Lost); Lost_event {environment="box"; start=1; diagnostic="scripted loss"}])))
+      Done (2, Lost); Lost_event {environment="box"; start=1; diagnostic="scripted loss"}])))
+
+let operation_boundaries () =
+  test "a memory limit in the read-bytes result writes no done" (fun () ->
+    let exercise ?memory inspect =
+      world ?memory (fun w ->
+        write (w.contents / "full") (String.make 1_048_576 'a');
+        let e = start w in
+        let prefix = [
+          R.Operation (1, Start {environment="box"}); Done (1, Started {start=1});
+          Operation (2, Read_bytes {environment="box"; start=1; path="full"})] in
+        let read () = call w "read-bytes" [e; string "full"; timeout] in
+        inspect w prefix read)
+    in
+    exercise (fun w prefix read ->
+      check "control did not produce the full hexadecimal result"
+        (match read () with V.String bytes -> String.length bytes = 2_097_152 | _ -> false);
+      check "wrong control report" (w.events () = prefix @ [Done (2, Read {bytes=1_048_576})]));
+    exercise ~memory:2_800_000. (fun w prefix read ->
+      (match read () with
+       | exception B.Exhausted B.Memory -> ()
+       | _ -> failwith "read-bytes did not exhaust the memory limit");
+      check "read-bytes wrote done despite exhausting memory in its result" (w.events () = prefix)));
+  test "a delayed clock sample does not extend the backend soft deadline" (fun () ->
+    let delay_next = ref false and delayed = ref false in
+    let sample_clock sample =
+      let value = sample () in
+      if !delay_next then (
+        delay_next := false;
+        (* Pause across the 500 ms soft deadline after sampling, before
+           handing the timestamp to the session. *)
+        wait_until (now () +. 0.800);
+        delayed := true);
+      value
+    in
+    world ~soft:500 ~sample_clock (fun w ->
+      write (w.contents / "sample") "bytes";
+      let e = start w in
+      let soft = w.started_at +. 0.500 in
+      check "fixture missed the deadline before the delayed sample" (now () < soft);
+      delay_next := true;
+      let cancelled =
+        match call w "read-file" [e; string "sample"; timeout] with
+        | exception B.Cancelled -> true
+        | _ -> false
+      in
+      check "the clock sample was not delayed across the deadline" !delayed;
+      List.iter (function
+        | F.Read {until; _} ->
+          (* The host supplies whole milliseconds. Allow a millisecond
+             for the boundary, rather than for the pause after sampling. *)
+          check (Printf.sprintf "backend until exceeded the soft deadline by %.0f ms" ((until -. soft) *. 1000.))
+            (until <= soft +. 0.001)
+        | _ -> ()) (w.calls ());
+      check "read-file did not cancel after the soft deadline" cancelled))
 
 let permissions () =
   test "read and export permission refusals are ordinary no-access errors" (fun () ->
@@ -573,11 +627,18 @@ let operation_deadline () =
   List.iter (fun (grace, long_enough) ->
     test (Printf.sprintf "backend expiration declares the soft deadline with %d ms grace" grace) (fun () ->
       let processor = ref 0. in
+      let evaluation_budget = ref None in
       let run = function
         | F.Run {until; _} -> wait_until until; F.reply (Error Backend.Expired)
         | _ -> assert false
       in
-      let read _ proceed = processor := 0.150; proceed () in
+      let read _ proceed =
+        processor := 0.150;
+        (* Make the budget check inside this operation, before it has a
+           backend result. The short grace expires at this check. *)
+        B.check (Option.get !evaluation_budget);
+        proceed ()
+      in
       let body = {|(def use-grace (fn* [started log clock]
         (try (n/run started {:arguments ["wait"] :directory "." :environment {} :input nil} 5000)
           (catch :default e (n/log log "caught"))
@@ -588,6 +649,7 @@ let operation_deadline () =
 |} in
       world ~body ~processor:(fun () -> !processor) ~soft:1000 ~grace
         ~script:{F.script with run; read} (fun w ->
+          evaluation_budget := Some (E.budget w.eval);
           write (w.contents / "f") "text";
           let e = start w in
           (* This host arms no signal. The only possible request is the native
@@ -606,12 +668,9 @@ let operation_deadline () =
             check "wrong cancelled-operation or grace report"
               (w.events () = expected @ [Done (3, Read {bytes=4}); Log "after read"])
           else
-            check "short grace continued after the read"
-              (match w.events () with
-               | events when events = expected -> true
-               | events -> events = expected @ [Done (3, Read {bytes=4})]))))
+            check "the read ended by the short grace must have no done" (w.events () = expected))))
     [300, true; 100, false]
 
 let () =
   argument_checks (); value_checks (); results (); failures_and_time ();
-  permissions (); operation_deadline (); finish ()
+  operation_boundaries (); permissions (); operation_deadline (); finish ()
