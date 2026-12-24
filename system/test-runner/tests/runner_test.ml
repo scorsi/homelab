@@ -998,6 +998,11 @@ let append descriptor bytes =
   write 0
 
 let child role =
+  let check_held_alarm () =
+    if role = "blocked-alarm" then
+      check "runner unblocked the deliberately held SIGALRM"
+        (List.mem Sys.sigalrm (Unix.sigprocmask Unix.SIG_BLOCK []))
+  in
   let park until =
     write "kill-ready" "";
     wait_until until;
@@ -1015,6 +1020,7 @@ let child role =
   let open_ (context : B.context) : (unit, string) result =
     if context.hidden = ["/refuse-open"] then Error "scripted open refusal"
     else (
+      check_held_alarm ();
       check "backend context has wrong root" (context.run = Unix.realpath "..");
       check "backend context has wrong work directory"
         (context.directory = Unix.realpath "." / "backend");
@@ -1043,6 +1049,7 @@ let child role =
     | _ -> assert false
   in
   let run call : F.command_reply =
+    check_held_alarm ();
     match call with
     | F.Run {root; command; until; _} ->
       let exited out err =
@@ -1159,7 +1166,8 @@ let trace runner_tracer =
     let lines = List.tl lines in
     List.iter (fun line ->
       if starts ["open"; "openat"; "openat2"; "creat"] line then (
-        let writing = starts ["creat"] line || List.exists (fun flag -> has flag line) ["O_WRONLY"; "O_RDWR"; "O_CREAT"] in
+        let writing = starts ["creat"] line ||
+          List.exists (fun flag -> has flag line) ["O_WRONLY"; "O_RDWR"; "O_CREAT"; "O_TRUNC"] in
         let allowed path =
           if writing then may_write path && path <> root / "out/statement" else may_read path
         in
@@ -1187,6 +1195,16 @@ let trace runner_tracer =
         check ("out-of-run path mutation: " ^ line)
           (paths <> [] && List.for_all may_write paths)))
       lines;
+    List.iter (fun stream ->
+      let path = root / "out" / stream in
+      let opens = List.filter (fun line ->
+        starts ["open"; "openat"; "openat2"; "creat"] line && paths line = [path]) lines in
+      match opens with
+      | [line] -> check ("stream was not opened to read and append: " ^ line)
+                    (has "O_RDWR" line && has "O_APPEND" line)
+      | _ -> failwith ("expected one open of " ^ stream))
+      ["environment-box.stderr"; "environment-box.stdout";
+       "environment-unused.stderr"; "environment-unused.stdout"];
     let from_end = List.drop_while (fun line -> not (starts ["write";"writev"] line &&
       descriptor_path line = Some (root / "out/report") && has " end pass\\n" line)) lines in
     check "no final report write in trace" (from_end <> []);
