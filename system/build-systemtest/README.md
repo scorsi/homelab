@@ -35,6 +35,18 @@ whoever writes them from the specifications of the test product.
 - A command needs absolute paths where `hlab-build` asks for them. A procedure knows no path of
   the host: it runs `/bin/sh` with a command that uses `$PWD`, which the shell sets to the
   working directory of the command, the root of its environment.
+- **An environment brings no tool, and the host promises one: `/bin/sh`.** The environment of a
+  command is exactly what the scenario states, so there is no `PATH`. A command is `/bin/sh`
+  with what the shell does by itself (`printf`, `test`, `read`, redirections, `$PWD`), or a
+  program that the contents place, started by its path.
+- **The scenario namespaces** are `build.NAME` or deeper, each a file under `tests/modules/`,
+  and none has the name of a namespace that a project of the product holds under `modules/`
+  (`build.core`, `build.engine`, `build.files`, `build.c`, `build.ocaml`, `build.rust`). A part
+  of a name is a name: lowercase letters, digits and `-`. **Every `deftest` of a scenario
+  namespace is held by a scenario**: what several namespaces share and is no test goes in a
+  namespace without `deftest`.
+- An assertion on a part of a stream uses `sexp-lang.string`: `includes?`, `starts-with?`,
+  `ends-with?`.
 
 ## The scenarios
 
@@ -55,6 +67,13 @@ workspace, each writing its bundle in the environment; it reads both bundles bac
 - **The oracle is the engine as built**: the bundle that the build gives for the same workspace
   from the same sources. No digest is computed: the bytes are compared, in hexadecimal. A
   bundle of this fixture is far below the bound of a file that is read back.
+- The two engines are `installed/hlab-build` and `built/hlab-build`: the package places every
+  output of its target at the root of what it installs. The platform of the root is that of the
+  pinned toolchains, `x86_64-unknown-linux-gnu`.
+- Each is run as `hlab-build evaluate --config FILE --workspace DIR --emit FILE`, `--emit`
+  naming a file that does not exist. [`evaluate` opens neither the toolchain catalog nor a
+  toolchain root](../build-cli/docs/cli.md#configuration): the configuration states the three
+  limits and the language library, and no toolchain.
 - The environment hides the checkout, the toolchains and the stores: they are the host paths of
   the request and of its configuration. The installed engine starts through its launcher,
   `/bin/sh` and its own loader and libraries.
@@ -104,18 +123,22 @@ Criterion 11: what moves from the shell case `distribution` of the [acceptance s
 
 | Check of the shell case | Becomes |
 |---|---|
-| the bundle runs from a path with spaces and separators, with the build paths masked | a directory content at such a path; the host paths hide the checkout, the toolchains and the stores |
-| it receives its arguments unchanged and prints the path it was started by | a command with those arguments, and an assertion on `:stdout` |
-| the loader initializes the bundled `libc.so.6` and `libm.so.6`, not the host's | `LD_DEBUG=libs` in the environment of the command, and assertions on `:stderr` |
-| without its `libm.so.6`, the launcher refuses and names the missing file | a second environment whose contents place four of the five files, and an assertion on `:exit` and `:stderr` |
+| the bundle runs from a path with spaces and separators, with the build paths masked | an environment `moved` with one directory content, `build-testkit:witness` at `moved bundle :;`; the host paths hide the checkout, the toolchains and the stores |
+| it receives its arguments unchanged and prints the path it was started by | the command `moved bundle :;/witness`, `two words` and an empty argument, at the root; `:stdout` is the three lines that the [witness](../build-testkit/README.md#the-witness) prints for them, and `:exit` is 0 |
+| the loader initializes the bundled `libc.so.6` and `libm.so.6`, not the host's | `LD_DEBUG` set to `libs` in the environment of that command; `:stderr` includes `calling init: ` followed by a path that ends with `/moved bundle :;/libc.so.6`, and the same for `libm.so.6` |
+| without its `libm.so.6`, the launcher refuses and names the missing file | an environment `incomplete` with four file contents, `witness`, `witness-real`, `ld-linux-x86-64.so.2` and `libc.so.6` of the target, under `bundle/`; the command `bundle/witness` has `:exit` 1, an empty `:stdout`, and `:stderr` that is `bundle/witness: missing distribution file: libm.so.6` and a line feed |
 | `:distribution` must be explicit; a fresh output restores without a request; two cold builds on different scratch roots, stores and indexes give identical files | **stays in shell**: it makes the engine build with a toolchain, which a scenario cannot be given |
 | the five files, their types and modes; the runtime files equal to the pinned toolchain's; the ELF headers; no build path in any file | **stays in shell**: it compares with the toolchain and with paths of the host |
 
-- The subject is a relocatable program that prints its arguments: the witness that the shell
-  case builds from a fixture. For a scenario it must be a target of the workspace: **a project
-  `build-testkit`**, which holds it as compiled tooling built for tests.
-- The shell case keeps its name for what stays, and the acceptance documentation of
-  `hlab-build` lists the scenario beside it.
+- **The subject is `build-testkit:witness`**, the relocatable program of
+  [`build-testkit`](../build-testkit/README.md), which says what it prints and what its
+  launcher says. The scenario names the target and builds nothing itself.
+- The directory of the bundle is known to the test by its path in the environment only: the
+  loader writes it absolute, which is why the assertion on `:stderr` is on how a path ends. With
+  `LD_DEBUG` the loader writes much else there: the test asserts that the two lines are
+  included, not what the stream is.
+- The shell case keeps its name for what stays, goes on building its own witness from its
+  fixture, and the acceptance documentation of `hlab-build` lists the scenario beside it.
 
 ## The known-bad corpus
 
