@@ -41,7 +41,7 @@ layer. Anything a project installs on a host starts with `hlab-` (HOMELAB-ADR-00
 | `system/` | [`package-manager`](./system/package-manager/README.md) | A library that declares packages, prepares candidates in a store and installs them into a root. |
 | `system/` | [`test-backend-process`](./system/test-backend-process/README.md) | The `process` backend of tests: environments as directories of a run, commands as processes in namespaces of their own; so far its specification. |
 | `system/` | [`test-cli`](./system/test-cli/README.md) | Assembles the test product's libraries into the test command and the runner; so far its specification. |
-| `system/` | [`test-engine`](./system/test-engine/README.md) | A library that plans, runs, supervises, classifies and records test runs; so far the specification of supervised runs. |
+| `system/` | [`test-engine`](./system/test-engine/README.md) | A library that plans, runs, supervises, classifies and records test runs, with the vocabulary of test files: supervised runs, the index of projects, test files, keys and the index of passes; planning and the request are specified only. |
 | `system/` | [`test-runner`](./system/test-runner/README.md) | A library that executes one test of a scenario with the capabilities it asks for, and the contract of backends; so far its specification. |
 
 Recipes for software from outside the monorepo live in `packages/<name>/`.
