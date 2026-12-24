@@ -221,7 +221,8 @@ native namespace, so any namespace may require it. Build files use it through th
 - A rule function or a native namespace that the binary does not register does not exist: its
   use is the language's refusal, located, before anything of the file is evaluated:
   `unresolved symbol: …` for a name, `namespace … cannot be found: REASON` for a namespace.
-- A wrong count of arguments is the language's `:arity` error.
+- A wrong count of arguments is reported by the language, as for any native
+  ([calls](../../../foundation/sexp-lang/docs/language.md#calls)).
 - An argument of the wrong kind is a `:type` error `NAME: argument N: expected WHAT, got TYPE`,
   as for the [kernel](../../../foundation/sexp-lang/docs/kernel.md#argument-errors). Every other
   refusal of the interface is an error of category `:build/invalid`.
@@ -1076,9 +1077,9 @@ What the corpus checks:
 
 - the interface described: one native for each registered rule, under the rule's name, with the
   arity 1; `glob` with 1 and `target` with 2; nothing else;
-- for each rule function: the `:arity` error for no argument and for two; an argument that is
-  not a map; a key that is not a keyword without namespace; an unknown field; each field
-  missing in turn; a complete call, which returns `#<build/target RULE>`;
+- for each rule function: a call without argument and one with two, reported as a wrong count; an
+  argument that is not a map; a key that is not a keyword without namespace; an unknown field; each
+  field missing in turn; a complete call, which returns `#<build/target RULE>`;
 - for each field of each rule: a value of the wrong type and a `nil`; an invalid value for each
   kind of text that the schema takes (an enumeration, a path, a leaf name, an identifier, a
   setting); a glob where none is valid; for a set, a duplicate, and equal values from a vector

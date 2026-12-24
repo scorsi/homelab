@@ -275,7 +275,8 @@ package file being evaluated. A `:require` of `hlab-package` is the language's r
 |---|---|---|
 | `package` | 2 | a [package value](#package-values) |
 
-- A wrong count of arguments is the language's `:arity` error.
+- A wrong count of arguments is reported by the language, as for any native
+  ([calls](../../../foundation/sexp-lang/docs/language.md#calls)).
 - An argument of the wrong kind is a `:type` error `package: argument N: expected WHAT, got
   TYPE`, as for the [kernel](../../../foundation/sexp-lang/docs/kernel.md#argument-errors).
   Every other refusal of the interface is an error of category `:package/invalid`.
@@ -615,7 +616,7 @@ that are written from it, not from the implementation (SEXP-LANG-ADR-0002).
   product `case`. Its value is that of its definition `result`. A case expects `value TEXT`,
   `error :CATEGORY MESSAGE` with `at LINE:COLUMN`, or `refused LINE:COLUMN MESSAGE`.
 - **Coverage**: the interface described (`Sexp_describe.interface`): `package` with the arity
-  2, and nothing else; the `:arity` errors; each check of [`package`](#checks) with its
+  2, and nothing else; the wrong counts of arguments; each check of [`package`](#checks) with its
   message, and their order with two faults in one call; `:fetch` refused with and without the
   other fields; lists given as vectors, as lists from `concat` and as sets; normalization (two
   orders and two computations giving `=` values); a target and a package of the own project
