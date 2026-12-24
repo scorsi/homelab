@@ -279,21 +279,24 @@ sub host_bound {
         push @parents, $parents[-1] . '/' . ('d' x 100);
         mkdir $parents[-1] or die "$parents[-1]: $!\n";
     }
+    # Include the separating slash and NUL in each contribution. The
+    # possible lengths at adjacent depths overlap, so every length from
+    # the shortest to the longest fits. Leave a representable remainder.
+    my $min = length($parents[0]) + 22;
+    my $max = length($parents[-1]) + 252;
     my $number = 0;
     while ($remaining) {
-        my $min_final = length($base) + 22;
-        my $parent = $parents[-1];
-        my $block = length($parent) + 202;
-        my $length = $remaining > $block + $min_final ? $block : $remaining;
-        for my $candidate (@parents) {
-            my $suffix = $length - length($candidate) - 2;
-            if ($suffix >= 20 && $suffix <= 250) {
-                $parent = $candidate;
-                last;
-            }
+        my $length = $remaining;
+        if ($remaining > $max) {
+            $length = $remaining - $min;
+            $length = $max if $length > $max;
         }
+        my ($parent) = grep {
+            my $suffix = $length - length($_) - 2;
+            $suffix >= 20 && $suffix <= 250
+        } @parents;
+        die "cannot fill precisely $bound bytes of host paths\n" unless defined $parent;
         my $suffix = $length - length($parent) - 2;
-        die "cannot fill precisely $bound bytes of host paths\n" unless $suffix >= 20 && $suffix <= 250;
         my $name = sprintf('%020d', $number++) . 'x' x ($suffix - 20);
         my $path = "$parent/$name";
         open my $out, '>:raw', $path or die "$path: $!\n";

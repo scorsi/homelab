@@ -314,7 +314,7 @@ case_config() {
     preflight "config $configuration: malformed or duplicate line 9"
 
     for problem in version time-malformed time-zero memory-overflow depth-overflow library-parent \
-                   namespace-relative hidden-relative hidden-slash capability-name capability-state \
+                   namespace-relative hidden-relative hidden-dot-dot capability-name capability-state \
                    unknown blank comment nul utf8; do
         cp "$c/config.valid" "$configuration"
         line=8
@@ -327,14 +327,14 @@ case_config() {
             library-parent) line=5; sed '5s| foundation/sexp-lang$| ../escape|' "$c/config.valid" > "$configuration" ;;
             namespace-relative) printf 'namespace-project system/check\n' >> "$configuration" ;;
             hidden-relative) printf 'hidden-path relative\n' >> "$configuration" ;;
-            hidden-slash) printf 'hidden-path /\n' >> "$configuration" ;;
+            hidden-dot-dot) printf 'hidden-path %s/directory/../bad\n' "$c" >> "$configuration" ;;
             capability-name) printf 'capability 2bad present\n' >> "$configuration" ;;
             capability-state) printf 'capability some-feature maybe\n' >> "$configuration" ;;
             unknown) printf 'unknown thing\n' >> "$configuration" ;;
             blank) printf '\n' >> "$configuration" ;;
             comment) printf '# comment\n' >> "$configuration" ;;
-            nul) printf 'hidden-path /prefix\000suffix\n' >> "$configuration" ;;
-            utf8) printf 'hidden-path /prefix\377suffix\n' >> "$configuration" ;;
+            nul) printf 'hidden-path %s/prefix\000suffix\n' "$c" >> "$configuration" ;;
+            utf8) printf 'hidden-path %s/prefix\377suffix\n' "$c" >> "$configuration" ;;
         esac
         request "$problem" corpus-systemtest:passes
         preflight "config $configuration: malformed or duplicate line $line"
