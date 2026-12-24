@@ -86,12 +86,12 @@ create_store() {
 }
 
 build() {
-    # build accepts only one --product. Request every target of the store
-    # explicitly so the shared archive is executed only once in a cold build.
+    # build accepts only one --product. Request every target of the store's
+    # product explicitly so the shared archive is executed only once in a cold build.
     # The warm store-product check below guards against omissions from this list.
     run_build --product build \
         content-addressed-store:archive content-addressed-store:caller content-addressed-store:lib \
-        content-addressed-store:test content-addressed-store:test-tool \
+        content-addressed-store:test content-addressed-store-testkit:tool \
         content-addressed-store:ocaml-binding content-addressed-store:ocaml-binding-test "$@"
 }
 run_build() {
@@ -304,7 +304,7 @@ pass 'package product warm: all hits and identical restoration'
 start
 logged "$t/package-acceptance.log" "$t/verifier/system/package-cli/tests/acceptance/run.sh" \
     "$engine1" "$hlab_package" "$run" \
-    "$t/generation-1.out/content-addressed-store/test-tool/cas-test-tool" "$t/suites"
+    "$t/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool" "$t/suites"
 pass 'package acceptance suite with restored engine 1 and hlab-package, injection matrix included'
 
 start
@@ -341,6 +341,8 @@ observed_processes
 test ! -s "$t/$stage.executed"
 compare_outputs "$t/generation-2.out/content-addressed-store" \
     "$t/$stage.out/content-addressed-store" store-product > "$t/$stage.comparison"
+compare_outputs "$t/generation-2.out/content-addressed-store-testkit" \
+    "$t/$stage.out/content-addressed-store-testkit" store-product-testkit > "$t/$stage-testkit.comparison"
 pass 'the explicit store targets cover the complete store product'
 
 expected_actions() {

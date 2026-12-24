@@ -81,7 +81,7 @@ build_products() {
         --store "$2" --index "$3" --scratch "$e/scratch" \
         --trace "$e/traces/$4" --out "$e/$4.out" --product build \
         content-addressed-store:archive content-addressed-store:caller content-addressed-store:header \
-        content-addressed-store:lib content-addressed-store:test content-addressed-store:test-tool \
+        content-addressed-store:lib content-addressed-store:test content-addressed-store-testkit:tool \
         content-addressed-store:ocaml-binding content-addressed-store:ocaml-binding-test
 }
 
@@ -108,7 +108,7 @@ build_package package
 build_package package-warm
 "$e/verifier/system/package-cli/tests/acceptance/run.sh" "$engine1" \
     "$e/package.out/package-cli/hlab-package/hlab-package" "$run" \
-    "$e/generation-1.out/content-addressed-store/test-tool/cas-test-tool" "$e/suites"
+    "$e/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool" "$e/suites"
 
 build_products "$engine2" "$e/S2" "$e/I2" warm
 ```
@@ -116,8 +116,9 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
 - The seed (`engine0`) builds the two products from manifests, including the tests and its own
   replacement. `build` itself restores each requested output into the new `--out`; it is not an
   installation step. The CLI currently accepts one `--product`, so the replay explicitly names
-  the seven targets of the store. A subsequent `--product content-addressed-store` build checks
-  that this list covered the whole product.
+  the eight targets of the store's product, those of the store and the tool of its testkit. A
+  subsequent `--product content-addressed-store` build checks that this list covered the whole
+  product.
 - The restored launcher and its four siblings (`hlab-build-real`, `ld-linux-x86-64.so.2`,
   `libc.so.6`, `libm.so.6`) form `engine1`. It rebuilds the same targets with an independent, empty
   store and absent index. The engine's reports and request/result trace must show that every
