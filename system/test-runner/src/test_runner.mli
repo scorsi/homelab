@@ -23,7 +23,7 @@ val main : backends:Test_backend.t list -> string list -> 'a
 val resolver : inputs:string -> Sexp_budget.t -> Sexp_eval.resolver
 
 (** The parameters of a test, from the metadata of its definition: the names of the items of
-    the first vector of [:arglists], none without such a vector. *)
+    the first item of [:arglists] when that item is a vector, and none otherwise. *)
 val parameters : Sexp_eval.definition -> string list
 
 (** What a statement can hold of a reason: the text with each control character replaced by one

@@ -98,7 +98,9 @@ type planned = {
     [WORK/requests] and [WORK/package], runs the engine again to locate a refusal of labels at
     its scenario, and opens neither the engine's index nor its scratch directory.
 
-    Raises [Invalid_argument] for a text that is not a label. *)
+    Raises [Invalid_argument] for a text that is not a label, and [Unix.Unix_error] when the
+    wait for one of the two programs fails, which happens to a process that ignores
+    [SIGCHLD]: the caller reports it as a failure of the system. *)
 val plan :
   runner:runner ->
   capabilities:(string * bool) list ->

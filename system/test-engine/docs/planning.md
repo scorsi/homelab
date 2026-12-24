@@ -47,8 +47,9 @@ For a request that names scenarios by label:
 | P7 | For each scenario asked, and each of its tests: the [run](test-files.md#from-a-scenario-to-its-runs), its inputs and its [key](reuse.md#the-key-of-a-run). | |
 
 - The first refusal ends the request, with exit status 1, or 2 for `config`. Each step is done
-  for every scenario asked before the next step begins, so a mistake in any scenario of a
-  request is found before anything is built for any of them.
+  for every scenario asked before the next step begins: a mistake that P2 to P4 find, in any
+  scenario of a request, is found before anything is built for any of them. One that P5 or P6
+  finds comes after builds, whose results stay.
 - The scenarios are taken in bytewise order of their labels; a label given twice is one.
 - What `hlab-build` built and indexed at P5 and P6 stays when a later step refuses: those are
   build results, valid on their own.
@@ -133,8 +134,9 @@ diagnostic of the code `test` has no chain, located or not.
   require](test-files.md#visibility-and-layers).
 - **Each of checks 3 to 6 covers every test of `:tests`, in order, before the next begins**:
   a test that is no function is reported before a parameter of an earlier test.
-- For check 6, the parameters are read as the runner reads them: the items of the first item
-  of `:arglists` when it is a vector, and none otherwise.
+- For check 6, the parameters are read [as the runner reads
+  them](../../test-runner/docs/runner.md#what-a-test-is-handed): the items of the first item of
+  `:arglists` when that item is a vector, and none otherwise.
 - Check 7 is why a file that the resolver finds may still be refused: `kit.a_b` is a file of
   the workspace and no namespace name of the formats, and the run could not be given it.
 - Check 8 looks at every scenario of the test file, asked or not, whose `:namespace` is this
@@ -158,7 +160,9 @@ HLAB-BUILD artifacts --config BUILD-CONFIG --workspace WORKSPACE --store STORE -
 ```
 
 - The arguments are exactly these, in this order, the values being those of the options of the
-  [request](../../test-cli/docs/cli.md#command-line), unchanged.
+  [request](../../test-cli/docs/cli.md#command-line), unchanged. `WORK` alone is not the value
+  as given: it is the path that the work directory [resolved
+  to](../../test-cli/docs/cli.md#a-request) when it was taken, here and for `hlab-package`.
 - The `LABEL`s are, each once and in bytewise order: the `:runner` of each scenario asked of the
   project, and the `:target` of each content of their environments.
 - `REPORT` is `WORK/requests/PROJECT.report`. The command removes `WORK/requests`, with what it
@@ -267,7 +271,7 @@ Refusals, code `package`, by the first case that applies:
 | its output cannot be read | `hlab-package candidate: ` and the system's message |
 | it is ended by a signal | `hlab-package candidate was killed by signal N` |
 | it exits with a status other than 0 | `hlab-package candidate exited with status N` |
-| its output has no `candidate` line, more than one, a `package` or `candidate` line that is not a label and a reference of a node, or no `package` line | `hlab-package candidate: unexpected output` |
+| its output has no `candidate` line, more than one, or no `package` line; a `package` line that is not `package LABEL REF`, a label and the reference of a node; a `candidate` line that is not `candidate REF`, the reference of a node | `hlab-package candidate: unexpected output` |
 
 - The program is waited for in every case; a failure to read its output is reported before
   how it ended.
@@ -314,14 +318,19 @@ What a run takes in, written under [`Test_work.inputs`](runs.md#the-run-director
     then the infrastructure error by which [`Test_run`](runs.md#inputs) refuses a directory
     that no input needs, and the request goes on. `hlab-package` installs no empty directory
     but the root of a candidate whose packages have no file.
-- The directories are created as needed, with mode `0700`; a file that is not executable has
-  the mode `0644`, an executable one `0755`, a file of bytes `0644`.
+- **What the command writes itself**: the directories are created as needed, with mode `0700`;
+  a file that is not executable has the mode `0644`, an executable one `0755`, a file of bytes
+  `0644`. **What `hlab-package` installed keeps the modes that it gave**, directories and
+  files: "as installed", in the table.
 - **The host paths** are, each resolved with its symbolic links followed, and in bytewise order
   without repetition: the workspace, the store, the engine's index, the index of passes, the
   scratch directory, the work directory, the output directory, the directory of the trace, and
   each `hidden-path` of the configuration. They are resolved once for a request, when planning
   has ended and the index of passes is open, before the first run. A path that does not exist
-  then is left out: there is nothing to hide. They depend on where the request runs: they are an
+  then, or that leads through something that is no directory, is left out: there is nothing to
+  hide. Another failure to resolve one is `error system PATH: ` and the system's message. **One
+  that leads to `/` is [refused](../../test-cli/docs/cli.md#errors-and-exit-status)**: no file
+  of host paths can hold the root. They depend on where the request runs: they are an
   input of the run and **no part of its key**. A list whose file would be longer than the
   [format](../../test-runner/docs/formats.md#host-paths) allows ends the request before any
   run: `error config FILE: the host paths are longer than 1048576 bytes`, `FILE` being the

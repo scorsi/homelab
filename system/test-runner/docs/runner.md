@@ -127,8 +127,9 @@ backend was opened or the namespace loaded: the [classes](#classes) put it befor
 ### What a test is handed
 
 The [parameters of a test](../../../foundation/sexp-lang/docs/library.md#sexp-langtest) are read
-from the metadata of its definition, as `deftest` records them: the items of the first vector of
-`:arglists`, none when there is no such vector. The procedure is called with one argument for
+from the metadata of its definition, as `deftest` records them: the items of the first item of
+`:arglists` when that item is a vector, and none otherwise. The procedure is called with one
+argument for
 each, in order:
 
 | Parameter | Argument |
