@@ -85,6 +85,11 @@ CAMLprim value hte_die_with_parent(value unit) {
     return unit;
 }
 
+CAMLprim value hte_leave_process_group(value unit) {
+    if (setpgid(0, 0) < 0) caml_uerror("setpgid", Nothing);
+    return unit;
+}
+
 CAMLprim value hte_unshare_namespaces(value unit) {
     if (unshare(CLONE_NEWUSER | CLONE_NEWPID | CLONE_NEWIPC) < 0) caml_uerror("unshare", Nothing);
     return unit;

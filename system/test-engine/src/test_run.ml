@@ -481,6 +481,8 @@ let outcome_of_report report (status : Unix.process_status) =
   | Some (Failed _ as outcome), _ | Some outcome, WEXITED 0 -> outcome
   | _ -> Failed ("supervisor: " ^ ended status)
 
+external leave_process_group : unit -> unit = "hte_leave_process_group"
+
 (* What the holder does once the supervisor is ready: it lets it go, when nothing failed. *)
 let let_go plan supervisor start_write =
   let record = supervision_record supervisor in
@@ -496,6 +498,7 @@ let reported_failure start_write read_report =
   | Some _ | None | exception Broken _ -> None
 
 let supervised plan =
+  attempt Holder "setpgid" leave_process_group;
   Test_linux.reset_signals ~ignore_pipe:true;
   attempt Holder "prctl" Test_linux.die_with_parent;
   if Unix.getppid () <> plan.command then Unix._exit 1;
