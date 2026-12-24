@@ -142,7 +142,9 @@ let read_target ascend r =
         | 1 -> true
         | _ -> refuse "invalid executable flag" in
       let reference = match Cas_ref.blob_of_wire (bytes r Cas_ref.wire_size) with
-        | Some reference -> reference
+        | Some reference when Option.is_some (Int64.unsigned_to_int (Cas_ref.size reference)) ->
+            reference
+        | Some _ -> refuse "number too large"
         | None -> refuse "invalid reference" in
       let invalid = invalid_requirements name in
       let ascend = ascending compare_requirement invalid in
