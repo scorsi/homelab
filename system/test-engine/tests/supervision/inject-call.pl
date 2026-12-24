@@ -1,7 +1,8 @@
 #!/usr/bin/env perl
 use strict;
 use warnings;
-use Errno qw(EINTR ESRCH);
+use Errno qw(ECHILD EINTR ESRCH);
+use POSIX qw(WNOHANG);
 use Time::HiRes qw(sleep clock_gettime CLOCK_MONOTONIC);
 
 # x86-64 Linux. strace's when= counter is per tracee, but its rule applies to
@@ -30,8 +31,9 @@ if ($paired || $operation eq 'both-error') {
 }
 open my $evidence, '>', $log or die "$log: $!\n";
 $evidence->autoflush(1);
-my (%roles, %identity, %seen, %pending_error, %new_child, %early_stop, %gate_exit, %ending, %signal_exit);
+my (%roles, %identity, %seen, %pending_error, %new_child, %early_stop, %early_exit, %gate_exit, %ending, %signal_exit);
 my ($active, $fired, $gate_fired, $command_status, $held_pid, $gate_pid, $exit_pid, $resume_pid);
+my $lost_forks = 0;
 
 sub ptrace {
     my $answer = syscall(SYS_PTRACE, $_[0], $_[1], $_[2], $_[3]);
@@ -112,8 +114,8 @@ sub start_time {
 }
 
 sub report_process {
-    my ($pid, $role) = @_;
-    my $start = start_time($pid) // die "could not read identity of traced $role $pid\n";
+    my ($pid, $role, $start) = @_;
+    $start //= start_time($pid) // die "could not read identity of traced $role $pid\n";
     $identity{$pid} = [$role, $start];
     print {$evidence} "tracee $role $pid $start\n";
 }
@@ -161,13 +163,31 @@ $roles{$command} = 'C';
 report_process($command, 'C');
 ptrace(SETOPTIONS, $command, 0, TRACE_OPTIONS);
 ptrace(SYSCALL, $command, 0, 0);
-while (keys %roles) {
-    my $pid = waitpid(-1, WALL);
+while (1) {
+    my $may_release = $lost_forks && keys %early_stop;
+    my $pid = waitpid(-1, WALL | ($may_release ? WNOHANG : 0));
     next if $pid < 0 && $! == EINTR;
+    last if $pid < 0 && $! == ECHILD && !keys %roles;
+    if ($pid == 0 && $may_release) {
+        # Consume queued parent events first, so regular early stops can
+        # still get their named role. A child left without its event PID
+        # must nevertheless be resumed and reaped, even after C has exited.
+        my ($child) = sort { $a <=> $b } keys %early_stop;
+        delete $early_stop{$child};
+        --$lost_forks;
+        print {$evidence} "unattributed-fork-child $child\n";
+        $roles{$child} = 'D';
+        my $birth = start_time($child);
+        report_process($child, 'D', $birth) if defined $birth;
+        resume($child, 0);
+        next;
+    }
     $pid > 0 or die "wait for tracee: $!\n";
     my $status = ${^CHILD_ERROR_NATIVE};
     if (($status & 255) != 127) {
         print {$evidence} "ended $pid $status\n";
+        $early_exit{$pid} = 1 unless exists $roles{$pid};
+        delete $early_stop{$pid};
         $command_status = ($status & 127) ? 128 + ($status & 127) : $status >> 8 if $pid == $command;
         delete $roles{$pid};
         !$pending_error{$pid} or die "tracee $pid ended before its injected error was returned\n";
@@ -188,13 +208,23 @@ while (keys %roles) {
     my $signal = ($status >> 8) & 255;
     if ($event >= 1 && $event <= 3) {
         my $value = pack 'Q', 0;
-        ptrace(GETEVENTMSG, $pid, 0, $value);
+        my $message = syscall(SYS_PTRACE, GETEVENTMSG, $pid, 0, $value);
+        if ($message < 0 && $! == ESRCH) {
+            $ending{$pid} = 1;
+            ++$lost_forks;
+            print {$evidence} "fork-stop-during-death $pid\n";
+            next;
+        }
+        $message >= 0 or die "read fork event for $pid: $!\n";
         my $child = unpack 'Q', $value;
         my %child_role = (C => 'H', H => 'S', S => 'X', X => 'D', D => 'D');
-        $roles{$child} = $child_role{$roles{$pid} // ''} // die "unknown tracee parent $pid\n";
-        report_process($child, $roles{$child});
-        if (delete $early_stop{$child}) { ptrace(SYSCALL, $child, 0, 0) }
-        else { $new_child{$child} = 1 }
+        unless (delete $early_exit{$child}) {
+            my $already_resumed = exists $roles{$child};
+            $roles{$child} = $child_role{$roles{$pid} // ''} // die "unknown tracee parent $pid\n";
+            report_process($child, $roles{$child});
+            if (delete $early_stop{$child}) { resume($child, 0) }
+            elsif (!$already_resumed) { $new_child{$child} = 1 }
+        }
         $signal = 0;
     } elsif ($event) {
         print {$evidence} "exec X $pid\n" if ($roles{$pid} // '') eq 'X' && $event == 4;
