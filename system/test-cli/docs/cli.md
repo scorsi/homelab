@@ -84,7 +84,10 @@ hidden-path ABSOLUTE_PATH
   rest of the line. It names a path of the host that what is tested must not see, beside [those
   of the request](../../test-engine/docs/planning.md#materialization): a toolchain directory,
   for example. It is a path as the [format of the host
-  paths](../../test-runner/docs/formats.md#host-paths) has them.
+  paths](../../test-runner/docs/formats.md#host-paths) has them. A backend may be unable to
+  hide a path, and then refuses the run when it is opened, an infrastructure error:
+  [`process`](../../test-backend-process/docs/process.md#the-backends-directory) refuses
+  `/proc` and what lies under it.
 - The file is not the configuration of the build engine nor that of the package manager: no
   line of one file is read by another program.
 
