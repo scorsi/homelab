@@ -201,7 +201,7 @@ let is_decimal text =
 let is_host_path path =
   String.length path <= 4095
   && match String.split_on_char '/' path with
-     | "" :: components -> List.for_all is_component components
+     | "" :: (_ :: _ as components) -> List.for_all is_component components
      | _ -> false
 
 let host_paths_start = "test-host-paths "
