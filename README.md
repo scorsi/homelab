@@ -36,9 +36,11 @@ layer. Anything a project installs on a host starts with `hlab-` (HOMELAB-ADR-00
 | `system/` | [`build-rules-c`](./system/build-rules-c/README.md) | Translates C ABI test declarations into artifact specifications and action recipes. |
 | `system/` | [`build-rules-ocaml`](./system/build-rules-ocaml/README.md) | Translates OCaml declarations, including their C stubs, into artifact specifications and action recipes. |
 | `system/` | [`build-rules-rust`](./system/build-rules-rust/README.md) | Translates Rust build declarations into artifact specifications and action recipes. |
+| `system/` | [`build-systemtest`](./system/build-systemtest/README.md) | The system tests of the build product: scenarios, their namespaces and their fixtures; so far their description. |
 | `system/` | [`package-cli`](./system/package-cli/README.md) | Assembles the package product's library into the `hlab-package` command. |
 | `system/` | [`package-manager`](./system/package-manager/README.md) | A library that declares packages, prepares candidates in a store and installs them into a root. |
 | `system/` | [`test-backend-process`](./system/test-backend-process/README.md) | The `process` backend of tests: environments as directories of a run, commands as processes in namespaces of their own; so far its specification. |
+| `system/` | [`test-cli`](./system/test-cli/README.md) | Assembles the test product's libraries into the test command and the runner; so far its specification. |
 | `system/` | [`test-engine`](./system/test-engine/README.md) | A library that plans, runs, supervises, classifies and records test runs; so far the specification of supervised runs. |
 | `system/` | [`test-runner`](./system/test-runner/README.md) | A library that executes one test of a scenario with the capabilities it asks for, and the contract of backends; so far its specification. |
 
