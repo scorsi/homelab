@@ -25,8 +25,8 @@ no migration is provided.
 - [`include/hlab-cas.h`](include/hlab-cas.h): the C ABI for non-Rust consumers.
 - [`ocaml/`](ocaml/): the OCaml binding of the C ABI (see [below](#ocaml-binding)).
 - [`tests/`](tests/): canonical vectors, Rust unit and process tests, a C caller, the test of the
-  OCaml binding, source replay, and `cas-test-tool`, the executable that drives the library for
-  those tests. It is never installed.
+  OCaml binding and source replay. The executable that drives the library for those tests is in
+  [`content-addressed-store-testkit`](../content-addressed-store-testkit/README.md).
 
 ## Build and check
 
@@ -47,7 +47,7 @@ The engine caches the Rust tests (`content-addressed-store:test`), the C ABI cal
 local `archive` target that the project exports to other projects. The verifier then replays the
 caller and checks its store, checks the published canonical table and fixture digests, runs the
 process tests, replays the source tree and replays the binding's test. The black-box checks of the
-documentation, processes and sources use the restored `content-addressed-store:test-tool`,
+documentation, processes and sources use the restored `content-addressed-store-testkit:tool`,
 whose absolute path is printed as `Store test tool:`. The tool is not installed and needs the
 pinned glibc runtime at its original path in `RUN`. The two user-namespace process checks
 report a skip if their ownership or mount prerequisites are unavailable.
@@ -133,16 +133,5 @@ exhaustion.
 
 ## Test tool
 
-Commands do not discover an instance or change a pin. A reference (`REF`) is one argument:
-`kind,decimal-size,b3:lowercase-hex`. Sizes count canonical bytes.
-
-| Invocation after `cas-test-tool` | Result |
-|---|---|
-| `create ROOT 1 b3 none` | Create a new instance with all configuration values explicit. |
-| `put-blob ROOT FILE` | Publish file bytes; print the typed reference. |
-| `import ROOT DIR` | Publish a directory bottom-up; print the root tree reference. |
-| `read ROOT REF` | Write verified canonical bytes to stdout. |
-| `materialize ROOT REF DEST writable\|readonly` | Recreate a tree at a new destination. |
-| `closure ROOT REF` | Print one reference per reachable typed object, root included, in unspecified order. |
-| `verify ROOT check\|quarantine` | Check the instance, reporting inconsistencies and temporary leftovers. Only `quarantine` requests mutation. |
-| `hash-blob` | Read stdin and print its plain blob id without an instance. |
+[`content-addressed-store-testkit`](../content-addressed-store-testkit/README.md) provides
+`cas-test-tool`, the executable that drives the library for tests, and documents its commands.

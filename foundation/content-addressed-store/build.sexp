@@ -2,7 +2,7 @@
   {:project "content-addressed-store" :product "content-addressed-store"}
   (:require [build.core :refer [deftarget glob]]
             [build.files :refer [files]]
-            [build.rust :refer [rust-library rust-staticlib rust-binary rust-test
+            [build.rust :refer [rust-library rust-staticlib rust-test
                                 optimized-fields test-fields archive-link-flags]]
             [build.c :refer [c-test strict-flags]]
             [build.ocaml :refer [ocaml-library ocaml-test compile-flags library-fields]]))
@@ -20,7 +20,7 @@
      :role "content_addressed_store"
      :srcs ["include/hlab-cas.h"]}))
 
-(deftarget lib
+(deftarget ^{:export :product} lib
   (rust-library
     (merge optimized-fields crate
       {:flags ["-Cpanic=unwind"]
@@ -43,16 +43,6 @@
        :c-flags strict-flags
        :stdlib-libraries []
        :links [header]})))
-
-(deftarget ^{:export :public} test-tool
-  (rust-binary
-    (merge optimized-fields
-      {:crate "cas_test_tool"
-       :flags ["-Cpanic=abort"]
-       :root "tests/tool.rs"
-       :srcs ["tests/tool.rs"]
-       :links [lib]
-       :output "cas-test-tool"})))
 
 (deftarget test
   (rust-test
