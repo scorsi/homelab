@@ -151,25 +151,31 @@ let look deadline = if deadline.early || deadline.now () >= deadline.soft_ms the
 
 (* The sequence *)
 
+let make_directory path =
+  match uninterrupted (fun () -> Unix.mkdir path 0o700) with
+  | () -> ()
+  | exception Unix.Unix_error (code, _, _) ->
+      refuse "mkdir %s: %s" (readable path) (Unix.error_message code)
+
+(* The backend, open, and the directory where a session stages what a start receives. *)
 let open_backend (backend : Test_backend.t) (declaration : D.t) ~hidden =
   let work = Unix.getcwd () in
   let run = Filename.dirname work in
-  let directory = work / "backend" in
-  let failed text = refuse "backend %s: %s" backend.name (readable text) in
-  (match uninterrupted (fun () -> Unix.mkdir directory 0o700) with
-   | () -> ()
-   | exception Unix.Unix_error (code, _, _) ->
-       failed (Printf.sprintf "mkdir %s: %s" directory (Unix.error_message code)));
+  let directory = work / "backend" and staging = work / "staging" in
+  make_directory directory;
+  make_directory staging;
   let contents_of name =
     let path = run / "in" / "environments" / name in
     match Unix.lstat path with
-    | _ -> Some (name, path)
-    | exception Unix.Unix_error (Unix.ENOENT, _, _) -> None in
+    | { Unix.st_kind = Unix.S_DIR; _ } -> Some (name, path)
+    | _ | exception Unix.Unix_error (Unix.ENOENT, _, _) -> None in
   let contents = List.filter_map contents_of declaration.environments in
   let context =
     { Test_backend.run; directory; hidden;
       contents = (fun name -> List.assoc_opt name contents) } in
-  match backend.open_ context with Ok opened -> opened | Error text -> failed text
+  match backend.open_ context with
+  | Ok opened -> opened, staging
+  | Error text -> refuse "backend %s: %s" backend.name (readable text)
 
 let find_test evaluation (declaration : D.t) =
   let namespace = declaration.namespace and name = declaration.test in
@@ -193,9 +199,7 @@ let find_test evaluation (declaration : D.t) =
       procedure, List.map handed (parameters definition)
 
 let run_test (declaration : D.t) deadline ~hidden ~backend ~report ~streams =
-  let opened = open_backend backend declaration ~hidden in
-  let staging = Unix.getcwd () / "staging" in
-  uninterrupted (fun () -> Unix.mkdir staging 0o700);
+  let opened, staging = open_backend backend declaration ~hidden in
   let { D.processor_ms; memory_bytes; depth } = declaration.limits in
   let budget =
     B.start ~now:Sys.time ~time_ms:(float_of_int processor_ms)
