@@ -722,6 +722,21 @@ let namespaces () =
 
 let timeout_reason = "the soft deadline of 1500 ms was reached"
 
+let loss_source = direct_native ^ {|
+(def ^{:test true :arglists '([box])} witness
+  (fn* witness [box]
+    (n/run (n/start box {} 1000)
+      {:arguments ["reply"] :directory "." :environment {} :input nil} 86400000)))
+|}
+
+let loss_reason = "environment box#1 was lost: scripted loss"
+
+let loss_events =
+  [start "witness"; Called] @ start_box 1 1 @
+  [run_box 2 1 {|["reply"]|}; done_ 2 Lost;
+   Lost_event {environment="box"; start=1; diagnostic="scripted loss"};
+   End_of_run Infrastructure_error]
+
 let deadlines () =
   List.iter (fun (name, role, class_, report_class, reason, outcome) ->
     test name (fun () ->
@@ -743,18 +758,10 @@ let deadlines () =
   test "a loss returned past the deadline writes no soft-deadline event" (fun () ->
     temporary "loss-deadline" (fun root ->
       prepare root (declaration ~soft:1500 "witness");
-      program_with root (direct_native ^ {|
-(def ^{:test true :arglists '([box])} witness
-  (fn* witness [box]
-    (n/run (n/start box {} 1000)
-      {:arguments ["reply"] :directory "." :environment {} :input nil} 86400000)))
-|});
+      program_with root loss_source;
       run ~role:"lose-at-deadline" root 1;
-      verdict root S.Infrastructure_error (Some "environment box#1 was lost: scripted loss");
-      finished root ([start "witness"; Called] @ start_box 1 1 @
-        [run_box 2 1 {|["reply"]|}; done_ 2 Lost;
-         Lost_event {environment="box"; start=1; diagnostic="scripted loss"};
-         End_of_run Infrastructure_error])));
+      verdict root S.Infrastructure_error (Some loss_reason);
+      finished root loss_events));
   List.iter (fun (name, body) ->
     test name (fun () ->
       scenario_fixture ~soft:1500 ~processor:6000 name (fun root ->
@@ -833,8 +840,10 @@ let deadlines () =
       "defect", {|defect: Failure("scripted defect")|}, [R.Defect {|Failure("scripted defect")|}] ]
 
 let memory_body =
-  {|(loop* [n 0 held ()]
-      (recur (+ n 1) (conj held [(str n) (str n) (str n) (str n)])))|}
+  (* Retain successively double-sized strings so memory grows in a few
+     calls rather than racing the processor limit through a long loop. *)
+  {|(loop* [chunk "0123456789" held ()]
+      (recur (str chunk chunk) (conj held chunk)))|}
 
 let limits () =
   test "evaluation creation can exhaust memory before the load" (fun () ->
@@ -859,7 +868,7 @@ let limits () =
         verdict root S.Infrastructure_error (Some ("the evaluation exhausted its " ^ name ^ " limit"));
         finished root [start "witness"; Called; Limit kind; End_of_run Infrastructure_error])))
     [ "time", R.Time, "(loop* [] (recur))", 1000, 100_000_000, 125;
-      "memory", R.Memory, memory_body, 1000, 8_000_000, 5000;
+      "memory", R.Memory, memory_body, 1000, 8_000_000, 60_000;
       "depth", R.Depth, "(recurse)", 80, 100_000_000, 5000 ];
   test "waiting on a command is not evaluation processor time" (fun () ->
     temporary "processor-clock" (fun root ->
@@ -925,7 +934,7 @@ let supervised_checks () =
   test "the process memory bound is infrastructure error, not evaluation failure" (fun () ->
     supervised ~deadline_ms:8000 ~memory_bytes:48_000_000 ~modules:[unit_path]
       (fun root ->
-        prepare root (declaration ~memory:1_000_000_000 ~processor:7000 "witness");
+        prepare root (declaration ~memory:1_000_000_000 ~processor:60_000 "witness");
         program_with root (kernel_only ^ "(def ^:test witness (fn* witness [] " ^ memory_body ^ "))\n"))
       (fun root result ->
         check "expected infrastructure error from process memory" (result.Test_run.class_ = Infrastructure_error);
@@ -985,6 +994,9 @@ let external_prepare kind root =
   else if kind = "load-refusal" then (
     prepare root (declaration ~soft:1500 "witness");
     program_with root (kernel_only ^ "missing\n"))
+  else if kind = "loss-signal" then (
+    prepare root (declaration ~soft:1500 "witness");
+    program_with root loss_source)
   else (
     let body, _ = kill_case kind in
     let soft = if kind = "hard" then 1500 else 30_000 in
@@ -1028,6 +1040,10 @@ let external_load_refusal moment root =
   verdict root S.Infrastructure_error (Some ("before the test: " ^ message));
   finished root ([start "witness"] @ deadline @ [Refused message; End_of_run Infrastructure_error]);
   check "refused load started an environment" (stat (root / "work/start-seen") = None)
+
+let external_loss root =
+  verdict root S.Infrastructure_error (Some loss_reason);
+  finished root loss_events
 
 let append descriptor bytes =
   let rec write offset =
@@ -1274,6 +1290,7 @@ let () =
   | [_; "external-killed"; kind; root] -> external_killed kind root
   | [_; "external-write-failure"; event; root] -> external_write_failure event root
   | [_; "external-load-refusal"; moment; root] -> external_load_refusal moment root
+  | [_; "external-loss"; root] -> external_loss root
   | [_; "trace-check"; tracer] -> test "trace run file accesses and publication order" (fun () -> trace tracer); finish ()
   | [_; role] -> child role
   | [_] ->

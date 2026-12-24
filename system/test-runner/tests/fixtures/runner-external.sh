@@ -74,16 +74,16 @@ kill_case() {
     "$driver" external-killed "$kind" "$root"
 }
 
-traced_fault() {
-    root=$1; shift
+trace_writes() {
+    root=$1 role=$2; shift 2
     (cd "$root/work" && timeout 15 strace -qq -yy -s 512 -e trace=write "$@" \
-        -o "$root/trace" "$driver" write-fault) > "$root/stdout" 2> "$root/stderr"
+        -o "$root/trace" "$driver" "$role") > "$root/stdout" 2> "$root/stderr"
 }
 control=$work/write-control
 fault_control() {
     "$driver" external-prepare write-fault "$control" || return 1
     status=0
-    traced_fault "$control" || status=$?
+    trace_writes "$control" write-fault || status=$?
     [ "$status" = 1 ] && [ -f "$control/work/backend-start-environment-2" ] &&
         grep -qx 'class timeout' "$control/out/statement"
 }
@@ -102,7 +102,7 @@ write_failure() {
     root=$work/fault-$event
     "$driver" external-prepare write-fault "$root" || return 1
     status=0
-    traced_fault "$root" -e "inject=write:error=ENOSPC:when=$ordinal" || status=$?
+    trace_writes "$root" write-fault -e "inject=write:error=ENOSPC:when=$ordinal" || status=$?
     [ "$status" = 2 ] || die "write failure at $event: exit $status, expected 2"
     grep -F '/out/report>' "$root/trace" | grep -F 'ENOSPC (No space left on device) (INJECTED)' >/dev/null ||
         die "write failure at $event did not reach the report descriptor"
@@ -137,6 +137,32 @@ late_load_refusal() {
     "$driver" external-load-refusal after "$after"
 }
 
+alarm_after_loss() {
+    before=$work/loss-control after=$work/loss-delayed
+    for root in "$before" "$after"; do "$driver" external-prepare loss-signal "$root" || return 1; done
+    status=0
+    trace_writes "$before" lose-run || status=$?
+    [ "$status" = 1 ] || die "control loss exit $status, expected 1"
+    "$driver" external-loss "$before" || return 1
+    ordinal=$(awk '
+        /^write\(/ { n++ }
+        /\/out\/report>/ && / lost / { print n }
+    ' "$before/trace")
+    case "$ordinal" in ''|*[!0-9]*) die 'no unique write of the lost event';; esac
+    # Stop on the way out of the lost write, after it has reached the file.
+    # Two seconds spans the 1.5 s timer, even if the loss was immediate.
+    status=0
+    trace_writes "$after" lose-run -e "inject=write:delay_exit=2s:when=$ordinal" || status=$?
+    [ "$status" = 1 ] || die "delayed loss exit $status, expected 1"
+    awk '
+        /\/out\/report>/ && / lost / && /\(DELAYED\)/ { loss = NR }
+        /^--- SIGALRM / { alarm = NR }
+        /\/out\/report>/ && / end infrastructure-error/ { ending = NR }
+        END { exit !(loss && loss < alarm && alarm < ending) }
+    ' "$after/trace" || die 'SIGALRM was not delivered between the lost and end writes'
+    "$driver" external-loss "$after"
+}
+
 test_case 'runner file-access and publication trace' sh -c 'cd "$1" && exec "$2" trace-check "$3"' \
     trace "$work" "$driver" "$(command -v strace)"
 for kind in load start run read read-bytes export stop sleep hard log step-begin step-end; do
@@ -147,5 +173,6 @@ for event in step-begin operation soft-deadline; do
     test_case "runner exits at failed $event write" write_failure "$event"
 done
 test_case 'a refusal after the soft deadline during loading still states infrastructure error' late_load_refusal
+test_case 'a delivered SIGALRM after lost cannot write a soft-deadline event' alarm_after_loss
 printf '%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
