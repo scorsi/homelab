@@ -8,7 +8,7 @@ die() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 repo=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd -P)
 work=$(realpath -m -- "$1")
 case "$work/" in "$repo/"*) die 'WORK must be outside the checkout';; esac
-for tool in git strace perl unshare mount; do
+for tool in git strace perl unshare mount timeout flock; do
     command -v "$tool" >/dev/null || die "missing prerequisite: $tool"
 done
 umask 077
@@ -100,7 +100,8 @@ run_build() {
         --index "$index" --scratch "$scratch" --trace "$t/traces/$stage" --out "$t/$stage.out" "$@"
     case "$stage" in
         generation-1|generation-2) ;;
-        *) set -- strace -f -qq -s 4096 -e trace=execve,execveat,link,linkat -o "$t/$stage.syscalls" "$@";;
+        *) set -- strace -f -qq -s 4096 \
+            -e trace=execve,execveat,clone,clone3,fork,vfork,link,linkat -o "$t/$stage.syscalls" "$@";;
     esac
     logged "$t/$stage.report" "$@"
 
@@ -197,7 +198,11 @@ for dir in "${engine1%/*}" "${engine2%/*}"; do
 done
 compare_outputs "$t/generation-1.out" "$t/generation-2.out" cold > "$t/cold.comparison"
 grep -v '^identical ' "$t/cold.comparison"
-pass 'cold restorations agree, including all five distribution files byte for byte'
+# The other relocatable distribution of the product: its check holds the list of
+# its five files, and runs the restored program.
+logged "$t/witness.log" "$ws/system/build-testkit/tests/witness.sh" \
+    "$t/generation-1.out/build-testkit/witness" "$t/witness"
+pass 'cold restorations agree, including all five distribution files byte for byte, and the restored witness runs'
 
 # The acceptance verifier itself uses git archive HEAD. Give it a checkout of
 # the pinned revision without any ignored files from the original checkout.
@@ -219,11 +224,21 @@ pass 'action vectors with restored engine 1'
 
 observed_processes() {
     # Count the actual first-level launcher and test executables. Zig, the ELF
-    # loader and other subprocesses underneath a launcher do not count twice.
+    # loader and other subprocesses underneath a launcher do not count twice, nor
+    # does a test that starts its own executable again, as those of the test
+    # product do: only the processes that the engine itself created count. The
+    # engine is the first process of the trace; a first reading of the trace
+    # collects its children, since a child can run before its creation returns.
     # Match the pathname argument to execve, not an occurrence in argv.
     perl -ne '
-        BEGIN { ($run, $scratch) = splice @ARGV, 0, 2 }
-        if (/execve\("((?:[^"\\]|\\.)*)",/) {
+        BEGIN { ($run, $scratch) = splice @ARGV, 0, 2; $reading = 1 }
+        /^(\d+) +(.*)/ or die "trace line without a process: $_";
+        ($pid, $call) = ($1, $2);
+        $engine //= $pid;
+        if ($reading == 1) {
+            $child{$1} = 1 if $pid == $engine &&
+                $call =~ /^(?:<\.\.\. )?(?:clone3?|v?fork)\b.* = (\d+)$/;
+        } elsif ($child{$pid} && $call =~ /^execve\("((?:[^"\\]|\\.)*)",/) {
             $p = $1;
             $p =~ s/\\(?:([0-7]{1,3})|(.))/defined($1) ? chr(oct($1)) : $2/eg;
             print "ocaml\n" if $p eq "$run/ocaml/run.sh";
@@ -231,12 +246,13 @@ observed_processes() {
             print "c\n" if $p eq "$run/zig/c-run.sh";
             print "test\n" if $p eq "$scratch/action/test";
         }
-    ' "$run" "$scratch" "$t/$stage.syscalls" > "$t/$stage.processes"
+        $reading++ if eof;
+    ' "$run" "$scratch" "$t/$stage.syscalls" "$t/$stage.syscalls" > "$t/$stage.processes"
 
     # A test run is its own process. The archive of a library with C stubs, the
-    # engine's, the store's OCaml binding or the package manager's, launches
-    # ocamlopt and then the archiver, through the same launcher, in one action
-    # request.
+    # engine's, the store's OCaml binding, the package manager's, the test
+    # engine's or the process backend's, launches ocamlopt and then the archiver,
+    # through the same launcher, in one action request.
     awk '
         NR == FNR { if ($1 == "executed") label[$4] = $2; next }
         $2 == "test-run" {print "test"; next}
@@ -246,7 +262,9 @@ observed_processes() {
             if ($2 == "ocaml-archive" &&
                     (label[$1] == "build-engine:library" ||
                      label[$1] == "content-addressed-store:ocaml-binding" ||
-                     label[$1] == "package-manager:library")) print "ocaml";
+                     label[$1] == "package-manager:library" ||
+                     label[$1] == "test-backend-process:library" ||
+                     label[$1] == "test-engine:library")) print "ocaml";
             next
         }
         $2 == "test-compile" || $2 == "rlib" || $2 == "staticlib" || $2 == "bin" {
@@ -306,6 +324,52 @@ logged "$t/package-acceptance.log" "$t/verifier/system/package-cli/tests/accepta
     "$engine1" "$hlab_package" "$run" \
     "$t/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool" "$t/suites"
 pass 'package acceptance suite with restored engine 1 and hlab-package, injection matrix included'
+
+# The test product, built by the restored engine 1 on the store and the index of
+# the package stage, which hold what test-engine links. `--product test` covers
+# every target of test-engine, test-runner, test-backend-process and test-cli.
+start
+stage=test-product engine=$engine1
+store=$t/S-package index=$t/I-package
+run_build --product test
+[ -s "$t/$stage.executed" ] || die "$stage executed nothing"
+# Each hit must reuse a key of the package stage or one that this build has
+# already executed.
+awk 'NR == FNR {if ($1 == "executed" || $1 == "hit") ran[$4] = 1; next}
+    $1 == "executed" {ran[$4] = 1} $1 == "hit" && !($4 in ran) {exit 1}' \
+    "$t/package.report" "$t/$stage.report" ||
+    die "$stage reused a result from outside this build and the package stage"
+# The suites are the test targets of the build files of the product.
+{
+    printf 'test-backend-process:%s run\n' isolation
+    printf 'test-engine:%s run\n' artifact-report classification passes plan projects request run-key \
+        statement supervision test-file work
+    printf 'test-runner:%s run\n' declaration fake-conformance native report runner
+} > "$t/$stage.expected-runs"
+grep ' run$' "$t/$stage.executed" | diff -u "$t/$stage.expected-runs" -
+test_command=$t/$stage.out/test-cli/command/test-command
+test -x "$test_command" || die 'test-command was not restored'
+observed_processes
+pass "test product built by engine 1: $(wc -l < "$t/$stage.executed") executions, $(wc -l < "$t/$stage.hit-keys") hits within the build and the package stage, $(wc -l < "$t/$stage.expected-runs") unit suites run"
+
+start
+stage=test-product-warm
+run_build --product test
+observed_processes
+test ! -s "$t/$stage.executed"
+cmp "$t/test-product.actions" "$t/$stage.actions"
+compare_outputs "$t/test-product.out" "$t/$stage.out" test-product-warm > "$t/$stage.comparison"
+pass 'test product warm: all hits and identical restoration'
+
+# The acceptance suite of the test command, with its known-bad corpus, from the
+# verification checkout: it archives HEAD too. It drives the command alone: the
+# external suites of the supervision, the index of passes, planning, the runner
+# and the backend, with their fault matrices, are not of the replay.
+start
+logged "$t/test-acceptance.log" "$t/verifier/system/test-cli/tests/acceptance/run.sh" \
+    "$engine1" "$hlab_package" "$test_command" "$run" \
+    "$t/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool" "$t/suites"
+pass 'test acceptance suite with restored engine 1, hlab-package and test-command, known-bad corpus included'
 
 start
 stage=warm engine=$engine2
@@ -528,6 +592,18 @@ EOF
     esac
 }
 
+affected_test_product() {
+    # Every target of the test product: test-engine:library is built from
+    # library-fields and links the store's binding, and every other target of
+    # the product links it, directly or through a library that does.
+    printf 'affected test-backend-process:%s\n' isolation library relocatable-probe
+    printf 'affected test-cli:%s\n' command runner
+    printf 'affected test-engine:%s\n' artifact-report classification library passes passes-probe plan \
+        projects request run-key statement supervision test-file work
+    printf 'affected test-runner:%s\n' conformance declaration fake-backend fake-conformance library \
+        native report runner
+}
+
 expected_convention_changes() {
     case "$1" in
         rust-test-convention) cat <<'EOF'
@@ -539,11 +615,13 @@ EOF
             ;;
         ocaml-library-convention)
             # One require reaches build.ocaml/library-fields: build-engine, the
-            # store's binding and the package manager use it directly, while
-            # sexp-lang and the rule backends use it through pure-library-fields
-            # in that same module.
-            # The package product and the sexp-lang tests are outside --product build but
-            # in the full graph, the test targets of both included.
+            # store's binding, the package manager, the test engine and the
+            # process backend use it directly, while sexp-lang, the rule backends
+            # and the three libraries of test-runner use it through
+            # pure-library-fields in that same module.
+            # The package and test products and the sexp-lang tests are outside
+            # --product build but in the full graph, their test targets included.
+            # The witness of build-testkit takes compile-flags and links nothing.
             cat <<'EOF'
 declared build-engine:library
 declared build-rules-c:library
@@ -552,6 +630,11 @@ declared build-rules-rust:library
 declared content-addressed-store:ocaml-binding
 declared package-manager:library
 declared sexp-lang:library
+declared test-backend-process:library
+declared test-engine:library
+declared test-runner:conformance
+declared test-runner:fake-backend
+declared test-runner:library
 affected build-cli:hlab-build
 affected build-engine:boundary
 affected build-engine:host
@@ -587,6 +670,7 @@ affected sexp-lang:numbers
 affected sexp-lang:reader
 affected sexp-lang:values
 EOF
+            affected_test_product
             ;;
     esac
 }
@@ -613,8 +697,8 @@ EOF
             # library and boundary already occur above; the other consumers are
             # the OCaml binding, whose stubs include the header, with its test, the
             # package manager's library and tests and the executable of its command
-            # line, which link the binding, and the C caller. The Rust archive does
-            # not consume the header.
+            # line, which link the binding, the test product, whose engine links it,
+            # and the C caller. The Rust archive does not consume the header.
             if [ "$1" != interface ]; then
                 printf '%s\n' 'affected content-addressed-store:caller' 'affected content-addressed-store:header' \
                     'affected content-addressed-store:ocaml-binding' \
@@ -623,6 +707,7 @@ EOF
                     'affected package-manager:host' 'affected package-manager:installation' \
                     'affected package-manager:library' 'affected package-manager:native' \
                     'affected package-manager:node-formats'
+                affected_test_product
             fi
             ;;
     esac
@@ -651,9 +736,9 @@ stub_outputs() (
 )
 
 # The edits request what the generations do, `--product build` and the store's
-# targets, and not the package product. Which package targets an edit affects is
-# checked by the `affected` lists, which cover the whole graph; the product
-# itself is built and tested above.
+# targets, and not the package and test products. Which of their targets an edit
+# affects is checked by the `affected` lists, which cover the whole graph; the
+# products themselves are built and tested above.
 awk '$1 == "executed" {print $2, $3, $4}' "$t/generation-2.report" | sort > "$t/baseline.keys"
 stub_outputs "$t/generation-2.report" "$t/I2" > "$t/baseline.stubs"
 test "$(wc -l < "$t/baseline.stubs")" -eq 3
@@ -757,4 +842,4 @@ done
 status > "$t/after"
 cmp "$t/before" "$t/after"
 test "$(git -C "$repo" rev-parse HEAD)" = "$revision" || die 'HEAD changed during the replay'
-echo 'PASS handoff replay: three generations, restored suites, package product, warm verification and seven edit variants'
+echo 'PASS handoff replay: three generations, restored suites, package and test products, warm verification and seven edit variants'

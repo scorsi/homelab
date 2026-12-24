@@ -54,10 +54,11 @@ bootstrap/tests/handoff-replay.sh "$work"
 ```
 
 In addition to the bootstrap prerequisites, the replay uses Git, GNU file and text utilities
-(including `find`, `diff` and `cmp`), Perl, `strace` with tracing of child processes permitted,
-and `mount` and `unshare` with unprivileged user and mount namespaces available for the build
-and package acceptance suites. `strace` is needed to check the replay's own stages and for the
-package suite's system call fault matrix, which the replay never skips. Allow several GiB for
+(including `find`, `diff`, `cmp` and `timeout`), Perl, `flock`, `strace` with tracing of child
+processes permitted, and `mount` and `unshare` with unprivileged user and mount namespaces
+available for the acceptance suites and the `process` backend. `strace` is needed to check the
+replay's own stages, the restored witness and the test acceptance suite, and for the package
+suite's system call fault matrix, which the replay never skips. Allow several GiB for
 toolchains, stores, outputs and suite fixtures. The bootstrap may fetch pinned archives; it
 verifies them even when reusing `WORK/bootstrap/cache`.
 
@@ -110,6 +111,18 @@ build_package package-warm
     "$e/package.out/package-cli/hlab-package/hlab-package" "$run" \
     "$e/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool" "$e/suites"
 
+build_test() {
+    env -i "$engine1" build --config "$e/config" --workspace "$workspace" \
+        --store "$e/S-package" --index "$e/I-package" --scratch "$e/scratch" \
+        --trace "$e/traces/$1" --out "$e/$1.out" --product test
+}
+build_test test-product
+build_test test-product-warm
+"$e/verifier/system/test-cli/tests/acceptance/run.sh" "$engine1" \
+    "$e/package.out/package-cli/hlab-package/hlab-package" \
+    "$e/test-product.out/test-cli/command/test-command" "$run" \
+    "$e/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool" "$e/suites"
+
 build_products "$engine2" "$e/S2" "$e/I2" warm
 ```
 
@@ -130,7 +143,8 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   files, without rewriting artifact bytes. If `content-addressed-store/test/stdout` differs, it
   compares a copy with only the final Rust libtest `finished in N.NNs` value normalized. The
   Rust runner uses one test thread; no test lines are reordered. Original logs and an inventory
-  of comparison results remain in the evidence directory.
+  of comparison results remain in the evidence directory. The restored
+  [witness](../system/build-testkit/README.md) is then checked and run on its own.
 - The verifiers run from a separate checkout of the archived revision (`verifier`). The build
   verifier rebuilds from `engine1`, then runs its acceptance suite with the engine it rebuilt.
   The store verifier runs its Rust and C suites and replays its restored C caller. The vector
@@ -146,6 +160,13 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   installation, runs the installed `hlab-build` with the checkout, workspace, bootstrap run and
   building store hidden, and checks that `hlab-build` gives the same bundles, summaries, actions
   and outputs with and without package files.
+- `engine1` then builds the `test` product on the store and index of the package stage: every
+  unit suite of its four projects must run and pass, and a hit may only reuse an action of the
+  package stage or of the same build. A second request executes nothing and restores identical
+  files. The [test acceptance suite](../system/test-cli/docs/verification.md#the-acceptance-suite)
+  runs from the verification checkout with `engine1`, the restored `hlab-package` and
+  `test-command`, its known-bad corpus included. The external suites of `test-engine`,
+  `test-runner` and `test-backend-process`, with their fault matrices, are run on their own.
 - The warm build uses `engine2` and the second store and index. No action may execute, restored
   files must match exactly, and the set of object names must be unchanged. Counting objects
   alone cannot detect a deduplicated write, so a syscall trace of the store's publication links
@@ -159,8 +180,8 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   archives, links and test runs to hit. A volatile read of the same ABI version changes the
   relevant generated code without introducing an incompatible ABI; affected archives, links
   and test runs execute again. The edits request the build product and the store's targets, not
-  the `package` product: which package targets an edit affects is checked by the `affected`
-  lists below.
+  the `package` and `test` products: which of their targets an edit affects is checked by the
+  `affected` lists below.
 - The last two edits change a convention that build files share, in a module of the build
   vocabulary, and no build file. `rust-test-convention` changes the optimization level that
   `build.rust` gives to Rust tests: the store's test is compiled and run again.
@@ -173,14 +194,15 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
 - For each edit, `engine2` writes the graph summary of the edited workspace, and the replay checks
   that `affected` on the two summaries and `affected` on the two workspaces both give the expected
   list. For convention edits it also checks which targets' declarations changed with an independent
-  decoder. The OCaml convention's affected list includes the language tests and the `package`
-  product, its tests included, which are outside `--product build`.
+  decoder. The OCaml convention's affected list includes the language tests and the `package` and
+  `test` products, their tests included, which are outside `--product build`.
 - For each edit, the replay compares the exact action set against its expected set. It
   independently checks `strace` process launches of the pinned launchers and top-level mounted
-  test executables against the requests. A test does not invoke a compiler launcher, and the
-  archive of an OCaml library with C stubs, the engine's, the store's binding or the package
-  manager's, invokes the OCaml launcher twice. The two requests for the `package` product are
-  checked in the same way.
+  test executables against the requests. Only the processes that the engine creates itself count:
+  a test may start its own executable again. A test does not invoke a compiler launcher, and the
+  archive of an OCaml library with C stubs, the engine's, the store's binding, the package
+  manager's, the test engine's or the `process` backend's, invokes the OCaml launcher twice. The
+  requests for the `package` and `test` products are checked in the same way.
 
 This demonstrates a process-level handoff on the running host, not the offline recovery VM or
 power-loss resilience. A restricted `PATH` is not a filesystem sandbox and the engine is not
@@ -334,7 +356,7 @@ candidate before adoption: authentication alone does not establish runtime compa
 | `tests/rust-replay.sh WORK` | Rust compiles, links and runs a program and a test on a restricted `PATH`. |
 | `tests/ocaml-replay.sh WORK` | OCaml compiles and runs a native program on a restricted `PATH`. |
 | `tests/build-replay.sh WORK` | The whole chain from a clean checkout, with containment checks. |
-| `tests/handoff-replay.sh WORK` | Three-generation handoff, restored suites, the package product and its acceptance suite, warm reuse and targeted invalidation. |
+| `tests/handoff-replay.sh WORK` | Three-generation handoff, restored suites, the package and test products and their acceptance suites, warm reuse and targeted invalidation. |
 | `tests/rust-update-replay.sh WORK GPGV` | The Rust pin reproduction and its refusals. |
 
 Restricted `PATH` holds only the prerequisites and failing `zig`, `rustc`, `ocamlopt`, `cc` and
