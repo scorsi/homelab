@@ -761,6 +761,8 @@ let export_directory started path ~into ~until =
           let source = {top; path = source_path; again; closed} in
           attempt (fun () -> Unix.mkdir into 0o755);
           with_tree into (fun target ->
+              (* Without the set-group-ID bit that it may have inherited. *)
+              attempt ~path:into (fun () -> Unix.fchmod target.top 0o755);
               copy_tree source target ~until ~other:(fun ~from ~into ~entry ~mode ->
                   if kind mode <> link then refuse (Not_copied (shown entry));
                   let name = List.hd entry in
@@ -808,7 +810,9 @@ let open_ (context : context) =
           (open_hidden path)) context.hidden;
     with_mask (fun () ->
         write_file (empty_file context) [Unix.O_CREAT; Unix.O_EXCL] 0o444 "";
-        attempt (fun () -> Unix.mkdir (environments context) 0o755)) in
+        attempt (fun () -> Unix.mkdir (environments context) 0o755);
+        (* Without the set-group-ID bit that it may have inherited: no root has it then. *)
+        attempt (fun () -> Unix.chmod (environments context) 0o755)) in
   match guard prepare with
   | Ok () -> let backend = {context; starts = 0} in Ok {start = (fun ~name -> start backend ~name)}
   | Error (Lost text) -> Error text
