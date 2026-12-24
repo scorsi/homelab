@@ -131,11 +131,44 @@ in   ([] (self false))))\n
 in (f true)
 value :done
 
+case direct-self-just-below-variadic-minimum
+in (fn* f\n
+in   ([] (f 1))\n
+in   ([a b & r] [a b r]))
+refused 2:7 wrong number of arguments (1) passed to f
+
+case direct-self-at-variadic-minimum
+in ((fn* f\n
+in    ([] (f 1 2))\n
+in    ([a b & r] [a b r])))
+value [1 2 nil]
+
+case direct-self-just-above-variadic-minimum
+in ((fn* f\n
+in    ([] (f 1 2 3))\n
+in    ([a b & r] [a b r])))
+value [1 2 (3)]
+
 case direct-self-in-nested-function
 in (def f (fn* self [x]\n
 in   (fn* [] (self))))\n
 in ((f 1))
 refused 2:11 wrong number of arguments (0) passed to self
+
+case direct-outer-self-in-differently-named-function
+in (fn* f [x]\n
+in   (fn* g [] (f)))
+refused 2:13 wrong number of arguments (0) passed to f
+
+case direct-self-in-vector-item
+in (fn* f [x]\n
+in   [(f)])
+refused 2:4 wrong number of arguments (0) passed to f
+
+case direct-self-in-init-before-shadowing
+in (fn* f [x]\n
+in   (let* [f (f)] f))
+refused 2:12 wrong number of arguments (0) passed to f
 
 case direct-inner-self-shadows-outer
 in ((fn* same [x]\n
@@ -215,6 +248,11 @@ case indirect-local-shadows-self
 in ((fn* f [x] (let* [f (fn* [] :local)] (f))) 1)
 value :local
 
+case indirect-nested-binding-shadows-outer-self
+in ((fn* f [x]\n
+in    ((fn* [] (let* [f (fn* [] :local)] (f))))) 1)
+value :local
+
 case indirect-parameter
 in ((fn* [f] (f)) (fn* [x] x))
 error :arity wrong number of arguments (0) passed to fn
@@ -229,6 +267,16 @@ value :parameter
 case indirect-parameter-shadows-self
 in ((fn* f [f] (f)) (fn* [] :parameter))
 value :parameter
+
+case indirect-nested-parameter-shadows-outer-self
+in ((fn* f [x]\n
+in    ((fn* [f] (f)) (fn* [] 42))) 1)
+value 42
+
+case indirect-captured-parameter-shadows-outer-self
+in (((fn* f [x]\n
+in     ((fn* [f] (fn* [] (f))) (fn* [] 42))) 1))
+value 42
 
 case indirect-catch-name
 in (try (throw (ex-info "boom" {}))\n
