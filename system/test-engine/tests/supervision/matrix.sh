@@ -173,7 +173,7 @@ result-a	absent' "$(grep '^result-' "$evidence/out")"
     case "$policy" in
         holder-lost) equals 'no outcome: the holder exited with status 1' "$(field "$key" "$evidence/out")";;
         supervisor-exit) equals 'supervisor: exited with status 1' "$(field "$key" "$evidence/out")";;
-        *) check_diagnostic "$key" "$who" "$fault_call" "$path";;
+        *) check_diagnostic "$key" "$who" "$fault_call" "$path" || return 1;;
     esac
     case "$step" in
         C15) equals "$(field reason "$evidence/out")" "$(field statement-error "$evidence/out")";;
