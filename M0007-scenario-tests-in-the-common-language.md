@@ -145,11 +145,100 @@ suite and the handoff replay.
 
 ## Evidence
 
-None yet.
+Platform: `shosai`, NixOS, Linux 6.18.66 x86_64, pinned toolchains only.
+
+### Prerequisites and starting state — `main` `01fb19a`
+
+Partial evidence: it records where the work starts; no criterion is complete.
+
+- Revisions at the start: `main` `01fb19a`, `milestones` `6320507`, `adr` `c3209d7`, `docs`
+  `20f071f`.
+- Prerequisite "M0006 closed": its entry has `status: closed`, `closed: 2026-12-24`.
+- Prerequisite "a TEST ADR, accepted at opening": not held at the start. No `TEST-ADR-*` existed
+  on `adr` at `c3209d7`. `TEST-ADR-0001` (test runs: contract, result classes and reuse) and
+  `TEST-ADR-0002` (scenarios, their runner and its supervisor) are proposed at `adr` `6d706c1`,
+  written by an agent from *Contracts to settle*, the accepted ADRs and the code at `01fb19a`;
+  neither is accepted. No code of the test product, of the `scenario` rule or of what the engine
+  and the language need for them is written before the owner accepts them.
+- Ran by the orchestrator: from the clean checkout at `01fb19a`,
+  `bootstrap/tests/handoff-replay.sh WORK` exited 0 with 23 `PASS` lines, their durations summing
+  to 1,191 s: engine 0 built on the restricted `PATH`; engines 1 and 2 executed 123 actions each
+  with no hit and restored byte-identical files (151 compared, one libtest duration normalised);
+  the build suite, the store suite and the action vectors passed with the restored engine 1; the
+  package product was built by engine 1 (97 executions) and its acceptance suite passed, the
+  injection matrix included; the warm builds and the seven edits executed their expected lists.
+- Ran by the orchestrator: with the engine restored from generation 1 of that replay, its
+  configuration and its toolchain roots, `build --product build` of the tree of `01fb19a` on an
+  empty store and index exited 0 with 112 `executed` lines. That engine, configuration and
+  toolchain directory are what later steps build with.
+- Checked by the orchestrator on the host, with `unshare` from the base system: an unprivileged
+  process creates user, mount and process namespaces and mounts a `tmpfs` inside
+  (`unshare -Urmpf --mount-proc`). Nothing of the repository ran in them.
 
 ## Divergences
 
-None identified.
+The frozen text above is unchanged. `TEST-ADR-0001` and `TEST-ADR-0002` are proposals at `adr`
+`6d706c1`: every reading below that rests on them is not yet reviewed by the owner.
+
+- **Prerequisite "A TEST ADR, accepted at opening"**: the milestone was opened without it. Two
+  ADRs are proposed; nothing that they decide is implemented before the owner accepts them.
+- **No `system/test-lang`**: owner's decision, 2026-12-24: no project holds code in the common
+  language alone. The test vocabulary is the `test.*` namespaces under `modules/` of a project of
+  the `test` product (register, 2026-12-22). "`system/test-lang`" in *Language, product and
+  deferrals*, the scope and step 2, and "a `test-lang` macro" in criterion 4, read as those
+  namespaces. Rejected: a project for the vocabulary alone.
+- **A library and a command line**: owner's decision, 2026-12-24: the product separates its
+  library from the executable that assembles it, as the build and package products do, and large
+  logical blocks may be projects of their own. "`system/test-runner`" in the scope reads as the
+  projects of the product. Consequence, not yet reviewed by the owner: `TEST-ADR-0002` proposes
+  `test-runner`, `test-supervisor`, `test-environment-process` and `test-cli`, and the rule in a
+  rules project of the build product, `build-rules-scenario`. Rejected: one project for the
+  whole runner.
+- **Criterion 8, a build file that requires a scenario namespace**: not yet reviewed by the
+  owner. *Contracts to settle* proposes requirements as data beside the procedure, which a build
+  file would read by requiring the scenario namespace. `TEST-ADR-0002` proposes instead that the
+  `scenario` target declares them: the engine then provides no native namespace of the runner,
+  and a build file that requires a scenario namespace is refused before evaluation
+  (SEXP-LANG-ADR-0002) where the criterion says that it evaluates without effect. The criterion's
+  invariant, no capability during build evaluation, holds under both. Alternative kept open: the
+  engine provides the names and arities of the runner's native interface with no capability, so
+  that the criterion holds as written and the engine depends on that interface.
+- **Criterion 2 and the goal, "the `hlab-build` package installed by M0006"**: not yet reviewed
+  by the owner. A package is not a target and a candidate is not an output of the build graph
+  (PACKAGE-ADR-0001), so a `scenario` target cannot require an installed candidate. Proposed
+  reading: the process environment lays out the exports of `build-cli:hlab-build`, the files
+  that the package's tree places; requiring an installed candidate is left to the root file
+  system environment. Rejected: preparing and installing a candidate inside the scenario, which
+  needs the engine, a workspace and the toolchain roots in the environment that must hide them.
+- **Criterion 11, the faults of the shell case `distribution`**: not yet reviewed by the owner.
+  The shell case also checks the engine itself: a missing `:distribution` is refused, a fresh
+  output directory restores from the index, and two cold builds on different scratch roots,
+  stores and indexes give identical bytes. A scenario receives outputs of targets and cannot run
+  those builds. Proposed reading: the scenario takes over every check of the distribution's files
+  and of its relocated run, and the checks of the engine stay a shell case. Rejected: toolchain
+  roots inside a process environment.
+- **"Its versioned native interface"** (scope): native interfaces carry no version
+  (SEXP-LANG-ADR-0002); read as an interface defined by conformance tests. The report and the
+  result statement are versioned formats.
+- **"Bootstrap: unchanged"**: the procedure is unchanged, but a `scenario` rule registered by
+  `hlab-build` adds its module to the seed's list, as each rules project does. Not yet reviewed
+  by the owner.
+- **Accepted ADRs that the proposals would change**, reported and not applied; the owner
+  decides whether to revise them in place:
+  - BUILD-ADR-0003, "A failed step, a signal or a missing declared output is an execution
+    error": a test run that ends without a pass would be a classified result, restored with the
+    request's outputs and never indexed (`TEST-ADR-0001`).
+  - BUILD-ADR-0003, "A test has two cacheable actions": true of native tests; a scenario has one
+    run action for each named test and no compilation.
+  - BUILD-ADR-0003, "Steps take their arguments and exact environment from the action": a test
+    run would also receive, outside its key, the host paths that its environments must hide.
+  - BUILD-ADR-0002, "Rules are backends (Rust, OCaml and C)": the list would gain `scenario`.
+  - HOMELAB-ADR-0005, "Between processes: protobuf …": the supervisor and the interpreter would
+    be one program forked from one executable, whose channel is read as no interface between
+    programs.
+  - The language's analysis would refuse a direct call whose count of arguments no arity
+    accepts, which is today an `:arity` error when the call runs; no sentence of a SEXP-LANG ADR
+    forbids it, and the language reference changes.
 
 ## Known limitations
 
