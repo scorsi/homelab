@@ -16,6 +16,12 @@ external kill_all : unit -> unit = "hte_kill_all"
 external close_from : int -> unit = "hte_close_from"
 external duplicate_closing : Unix.file_descr -> int -> unit = "hte_duplicate_closing"
 external set_data_limit : int -> unit = "hte_set_data_limit"
+(* The address of the copy, which is out of the heap. *)
+type execution = nativeint
+
+external prepare_execution : string -> string array -> string array -> execution
+  = "hte_prepare_execution"
+external execute : execution -> unit = "hte_execute"
 external flock_exclusive : Unix.file_descr -> unit = "hte_flock_exclusive"
 external open_directory : string -> Unix.file_descr = "hte_open_directory"
 external open_directory_at : Unix.file_descr -> string -> Unix.file_descr = "hte_open_directory_at"
