@@ -109,6 +109,45 @@ write_failure() {
     "$driver" external-write-failure "$event" "$root"
 }
 
+stream_control=$work/stream-control
+stream_write_control() {
+    "$driver" external-prepare reply "$stream_control" || return 1
+    status=0
+    trace_writes "$stream_control" child || status=$?
+    [ "$status" = 0 ] || die "control stream write: exit $status, expected 0"
+    "$driver" external-stream-write control "$stream_control"
+}
+
+stream_write_failure() {
+    mode=$1
+    ordinal=$(awk '
+        /^write\(/ { n++ }
+        /^write\([^,]*\/out\/environment-box\.stdout>/ { print n }
+    ' "$stream_control/trace") || return 1
+    case "$ordinal" in ''|*[!0-9]*) die 'no unique write to environment-box.stdout';; esac
+    case "$mode" in
+        stream-only) expected=1;;
+        # Fail both file writes, leaving standard error able to tell the failure.
+        stream-and-report) ordinal=$ordinal..$((ordinal + 1)); expected=2;;
+    esac
+    root=$work/$mode
+    "$driver" external-prepare reply "$root" || return 1
+    status=0
+    trace_writes "$root" child -e "inject=write:error=ENOSPC:when=$ordinal" || status=$?
+    awk -v mode="$mode" '
+        /ENOSPC .* \(INJECTED\)/ {
+            if (/^write\([^,]*\/out\/environment-box\.stdout>/) stream = NR
+            if (/^write\([^,]*\/out\/report>/) report = NR
+        }
+        END {
+            if (mode == "stream-only") exit !(stream && !report)
+            exit !(stream && stream < report)
+        }
+    ' "$root/trace" || die "$mode: ENOSPC did not reach the expected file descriptors"
+    [ "$status" = "$expected" ] || die "$mode: exit $status, expected $expected"
+    "$driver" external-stream-write "$mode" "$root"
+}
+
 late_load_refusal() {
     before=$work/load-control after=$work/load-delayed
     for root in "$before" "$after"; do "$driver" external-prepare load-refusal "$root" || return 1; done
@@ -139,7 +178,7 @@ late_load_refusal() {
 
 alarm_after_loss() {
     before=$work/loss-control after=$work/loss-delayed
-    for root in "$before" "$after"; do "$driver" external-prepare loss-signal "$root" || return 1; done
+    for root in "$before" "$after"; do "$driver" external-prepare reply "$root" || return 1; done
     status=0
     trace_writes "$before" lose-run || status=$?
     [ "$status" = 1 ] || die "control loss exit $status, expected 1"
@@ -172,6 +211,9 @@ test_case 'report write control reaches cleanup' fault_control
 for event in step-begin operation soft-deadline; do
     test_case "runner exits at failed $event write" write_failure "$event"
 done
+test_case 'stream write control publishes a pass statement' stream_write_control
+test_case 'a failed stream write is reported as a lost environment' stream_write_failure stream-only
+test_case 'a failed stream write followed by a failed report write exits 2' stream_write_failure stream-and-report
 test_case 'a refusal after the soft deadline during loading still states infrastructure error' late_load_refusal
 test_case 'a delivered SIGALRM after lost cannot write a soft-deadline event' alarm_after_loss
 printf '%s passed, %s failed\n' "$passed" "$failed"

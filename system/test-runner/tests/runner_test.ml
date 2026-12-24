@@ -731,11 +731,15 @@ let loss_source = direct_native ^ {|
 
 let loss_reason = "environment box#1 was lost: scripted loss"
 
-let loss_events =
+let loss_prefix =
   [start "witness"; Called] @ start_box 1 1 @
-  [run_box 2 1 {|["reply"]|}; done_ 2 Lost;
-   Lost_event {environment="box"; start=1; diagnostic="scripted loss"};
+  [run_box 2 1 {|["reply"]|}]
+
+let loss_ending diagnostic =
+  [done_ 2 Lost; Lost_event {environment="box"; start=1; diagnostic};
    End_of_run Infrastructure_error]
+
+let loss_events = loss_prefix @ loss_ending "scripted loss"
 
 let deadlines () =
   List.iter (fun (name, role, class_, report_class, reason, outcome) ->
@@ -994,7 +998,7 @@ let external_prepare kind root =
   else if kind = "load-refusal" then (
     prepare root (declaration ~soft:1500 "witness");
     program_with root (kernel_only ^ "missing\n"))
-  else if kind = "loss-signal" then (
+  else if kind = "reply" then (
     prepare root (declaration ~soft:1500 "witness");
     program_with root loss_source)
   else (
@@ -1044,6 +1048,22 @@ let external_load_refusal moment root =
 let external_loss root =
   verdict root S.Infrastructure_error (Some loss_reason);
   finished root loss_events
+
+let external_stream_write mode root =
+  match mode with
+  | "control" ->
+    verdict root S.Pass None;
+    finished root (loss_prefix @ [reply 2; Returned_event; End_of_run Pass]);
+    text "ok" (output root "environment-box.stdout")
+  | "stream-only" ->
+    verdict root S.Infrastructure_error
+      (Some "environment box#1 was lost: write: No space left on device");
+    finished root (loss_prefix @ loss_ending "write: No space left on device");
+    text "" (read (root / "stderr"))
+  | "stream-and-report" ->
+    unfinished root loss_prefix;
+    text "error report ../out/report: No space left on device\n" (read (root / "stderr"))
+  | _ -> failwith ("unknown stream write case: " ^ mode)
 
 let append descriptor bytes =
   let rec write offset =
@@ -1291,6 +1311,7 @@ let () =
   | [_; "external-write-failure"; event; root] -> external_write_failure event root
   | [_; "external-load-refusal"; moment; root] -> external_load_refusal moment root
   | [_; "external-loss"; root] -> external_loss root
+  | [_; "external-stream-write"; mode; root] -> external_stream_write mode root
   | [_; "trace-check"; tracer] -> test "trace run file accesses and publication order" (fun () -> trace tracer); finish ()
   | [_; role] -> child role
   | [_] ->
