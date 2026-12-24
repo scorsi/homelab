@@ -588,6 +588,60 @@ let namespace_checks () =
           | exception Invalid_argument _ -> ())
         [ "no.such.namespace"; journal_name; kernel_name ])
 
+(* ---- direct calls through the host and the real core macros *)
+
+let place (l : V.location) = Printf.sprintf "%s:%d:%d" l.V.source l.V.line l.V.column
+
+let direct_call_checks () =
+  let expect_refusal ~location ~message outcome =
+    expect_outcome ("analysis refusal: " ^ message) outcome;
+    match outcome with
+    | E.Analysis_refusal r ->
+      expect "refusal location" ~expected:location ~received:(place r.E.location);
+      r.E.expansions
+    | _ -> assert false
+  in
+  List.iter
+    (fun name ->
+       check ("direct call of a function referred by the host: " ^ name) (fun () ->
+           let e = evaluation () in
+           let f = value_of e "(fn* internal [x] x)" in
+           E.refer e ~namespace:"host-test.referred" "handed" f;
+           expect_outcome "value :ok" (run e ("(" ^ name ^ " :ok)"));
+           let frames =
+             expect_refusal ~location:"root.sexp:1:1"
+               ~message:"wrong number of arguments (0) passed to handed" (run e ("(" ^ name ^ ")"))
+           in
+           expect_true "no expansion frames" (frames = [])))
+    [ "handed"; "host-test.referred/handed" ];
+  List.iter
+    (fun (macro, source, self, site) ->
+       check ("direct call of the self name in " ^ macro) (fun () ->
+           let e = evaluation ~modules:[ ("probe.direct", source) ] () in
+           let frames =
+             expect_refusal ~location:"probe.direct.sexp:3:3"
+               ~message:("wrong number of arguments (0) passed to " ^ self)
+               (E.load e "probe.direct")
+           in
+           (* The outer macro and the retained body form have specified sites.
+              The reference does not prescribe intermediate library expansions. *)
+           match List.rev frames with
+           | { V.kind = V.Expansion; label; site = Some location } :: _ ->
+             expect "outer expansion label" ~expected:macro ~received:label;
+             expect "outer expansion site" ~expected:site ~received:(place location)
+           | _ -> fail "no located outer expansion"))
+    [ ("defn", "(ns probe.direct)\n(defn f [x]\n  (f))\n(f 1)", "f", "probe.direct.sexp:2:1");
+      ("fn", "(ns probe.direct)\n(def f (fn self [x]\n  (self)))\n(f 1)", "self", "probe.direct.sexp:2:8") ];
+  check "qualified name inside its own defn is checked at run time" (fun () ->
+      let source = "(ns probe.direct)\n(defn f [x]\n  (probe.direct/f))\n(f 1)" in
+      let e = evaluation ~modules:[ ("probe.direct", source) ] () in
+      let outcome = E.load e "probe.direct" in
+      expect_outcome "error :arity wrong number of arguments (0) passed to f" outcome;
+      match outcome with
+      | E.Error { V.location = Some location; _ } ->
+        expect "error location" ~expected:"probe.direct.sexp:3:3" ~received:(place location)
+      | _ -> fail "no error location")
+
 (* ---- measurement *)
 
 let measure_load () =
@@ -617,6 +671,7 @@ let () =
   interface_checks journal [ "no-such-native"; "clear!" ];
   arity_order_check ();
   namespace_checks ();
+  direct_call_checks ();
   measure_load ();
   if !failures = 0 then Printf.printf "PASS host (%d checks)\n" !checks
   else Printf.printf "FAIL host (%d of %d checks failed)\n" !failures !checks;
