@@ -431,6 +431,19 @@ let driver operation variant root =
     Unix.mkdir (path / "sub") 0o755;
     write (path / "sub/item") "nested bytes\n"
   in
+  let deep_component = String.make 255 'd' in
+  let deep_leaf path visit leaf =
+    let rec descend fd remaining =
+      if remaining = 0 then leaf fd
+      else begin
+        visit fd;
+        let next = Test_linux.open_directory_at fd deep_component in
+        Fun.protect ~finally:(fun () -> Unix.close next) (fun () -> descend next (remaining - 1))
+      end
+    in
+    let fd = Test_linux.open_directory path in
+    Fun.protect ~finally:(fun () -> Unix.close fd) (fun () -> descend fd 17)
+  in
   let context =
     if operation <> "start" then context else begin
       small_tree contents;
@@ -480,11 +493,28 @@ let driver operation variant root =
     | "export" ->
         let environment = start opened in
         let source = environment_root 1 / "tree" in
-        small_tree source;
-        Unix.symlink "file" (source / "link");
-        if variant = "fifo" then Unix.mkfifo (source / "pipe") 0o644;
+        let path = if variant = "closed-root" then "." else "tree" in
+        if variant = "closed-root" then Unix.chmod (environment_root 1) 0o600
+        else if variant = "deep" then begin
+          Unix.mkdir source 0o755;
+          deep_leaf source (fun fd -> Test_linux.make_directory_at fd deep_component 0o755)
+            (fun fd ->
+              let file = Test_linux.create_at fd "leaf" 0o644 in
+              Fun.protect ~finally:(fun () -> Unix.close file) (fun () ->
+                check "short fixture write" (Unix.write_substring file "leaf\n" 0 5 = 5)))
+        end else begin
+          small_tree source;
+          Unix.symlink "file" (source / "link");
+          if variant = "fifo" then Unix.mkfifo (source / "pipe") 0o644
+        end;
         let until = until () in
-        phase "export" (fun () -> environment.export "tree" ~into:destination ~until)
+        let result = phase "export" (fun () -> environment.export path ~into:destination ~until) in
+        if variant = "deep" && result = Ok () then
+          deep_leaf destination (fun _ -> ()) (fun fd ->
+            let file = Test_linux.open_beneath fd "leaf" ~read:true in
+            Fun.protect ~finally:(fun () -> Unix.close file) (fun () ->
+              text "leaf\n" (Test_linux.read_at file ~offset:0 ~length:6)));
+        result
     | _ -> failwith ("unknown operation " ^ operation))
   in
   Printf.printf "result %s\n%!" result;

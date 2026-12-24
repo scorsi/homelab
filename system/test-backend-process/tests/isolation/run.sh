@@ -268,6 +268,9 @@ fault() (
                     $1 == "selected" && $6 != "kill" { found = $8 == channel }
                     END { exit !found }' "$case_dir/calls" || status=1
             fi
+            case $label in
+                *-R13-close-*) perl "$here/trace-special.pl" close "$case_dir/calls" || status=1 ;;
+            esac
             ;;
     esac
     result_is "$operation" "$expected" || status=1
@@ -296,6 +299,7 @@ for operation in open start read export run; do
     matrix "calls-$operation" "$operation" normal - 'result Ok'
 done
 matrix calls-empty-input run empty - 'result Ok'
+matrix calls-empty-read read empty - 'result Ok'
 matrix calls-drain run drain R:pselect6:2:EIO 'result Lost pselect6: Input/output error'
 matrix calls-expired run timeout - 'result Expired'
 matrix calls-first-killed run first-killed F:mount:1:kill "result Lost the command's first process was killed by signal 9"
@@ -309,6 +313,19 @@ check command-reports-failed-not-started baseline command-reports-failed-not-sta
     'result Lost write: Input/output error'
 check command-cannot-report-not-started baseline command-cannot-report-not-started run missing-report \
     K:execve:1:EIO,K:write:1:EIO,K:write:2:EIO 'result Ok'
+check stream-write-names-file baseline stream-write-names-file run normal \
+    R:write:1:EIO:R10.output \
+    "result Lost write $work/stream-write-names-file/work/run/out/environment-sample.stdout: Input/output error"
+check stream-write-without-file-name baseline stream-write-without-file-name run normal \
+    R:write:1:EIO:R10.output,R:readlink:1:EIO 'result Lost write: Input/output error'
+check compare-stream-write-name perl "$here/trace-special.pl" stream "$work/stream-write-names-file/calls"
+check compare-stream-write-no-name perl "$here/trace-special.pl" stream "$work/stream-write-without-file-name/calls"
+check calls-deep-export baseline calls-deep-export export deep - 'result Ok'
+check compare-deep-export perl "$here/trace-special.pl" deep "$work/calls-deep-export/calls" \
+    "$work/calls-deep-export/work/run"
+check export-unsearchable-root baseline export-unsearchable-root export closed-root - 'result Refused No_access .'
+check compare-unsearchable-root perl "$here/trace-special.pl" closed-root \
+    "$work/export-unsearchable-root/calls" "$work/export-unsearchable-root/work/run/work/backend/environments/1"
 check retry-close-before-go baseline retry-close-before-go run normal R:pidfd_open:2:EIO,R:close:5:EIO \
     'result Lost pidfd_open: Input/output error'
 check fallback-kill-helper baseline fallback-kill-helper run timeout R:pidfd_send_signal:1:EIO,R:pidfd_send_signal:2:EIO \
@@ -318,14 +335,11 @@ cannot_end() (
     label=$1 variant=$2 trigger=$3
     setup "$label" || exit 1
     status=0
-    role_trace run "$variant" "${trigger}R:pidfd_send_signal:*:EIO,R:kill:*:EIO" || status=1
+    role_trace run "$variant" "${trigger}R:pidfd_send_signal:1:EIO,R:pidfd_send_signal:*:EACCES,R:kill:*:EACCES" || status=1
     result_is run 'result Lost the command could not be ended: pidfd_send_signal: Input/output error' || status=1
     printf 'ready\n' > "$case_dir/ready"
     cmp "$case_dir/ready" "$run/out/environment-sample.stdout" || status=1
-    awk -F '\t' -v variant="$variant" '
-        $1=="call" && $2=="R" && ($4=="pidfd_send_signal" || $4=="kill" ||
-            $4=="wait4" || $4=="clock_nanosleep") { print $4 }
-    ' "$case_dir/calls" > "$case_dir/retries"
+    perl "$here/trace-special.pl" "$variant" "$case_dir/calls" || status=1
     clean || status=1
     exit "$status"
 )

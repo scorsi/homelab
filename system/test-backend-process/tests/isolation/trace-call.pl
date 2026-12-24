@@ -41,7 +41,7 @@ if ($selection ne '-') {
         my ($role, $call, $rank, $action, $stream_site) =
             /\A([RHFK]):([a-z0-9_]+):(\*|[1-9][0-9]*):(EIO|EACCES|kill|exit37)(?::(R(?:7|10|12)\.(?:report|output|error)))?\z/
             or die "invalid selection $_\n";
-        $rank ne '*' || ($role eq 'R' && $action eq 'EIO' && $call =~ /\A(?:pidfd_send_signal|kill)\z/)
+        $rank ne '*' || ($role eq 'R' && $action =~ /\A(?:EIO|EACCES)\z/ && $call =~ /\A(?:pidfd_send_signal|kill)\z/)
             or die "wildcard is only for the runner's unkillable fixture\n";
         push @requests, { role=>$role, call=>$call, rank=>$rank, action=>$action, site=>$stream_site };
     }
@@ -229,7 +229,14 @@ while (keys %roles) {
                 my $site = $role eq 'R' && $channel =~ /\A(?:report|output|error)\z/
                     && $call =~ /\A(?:read|write)\z/ ? "$wait.$channel" : '-';
                 my $named_rank = $site eq '-' ? '-' : ++$named{$call}{$site};
-                print {$out} join("\t", 'call', $role, $pid, $call, $rank, $path, $channel, $site, $named_rank), "\n";
+                my $descriptor = $call eq 'openat2' || $call eq 'close' ? $args[0] : '-';
+                my $length = '-';
+                if ($call eq 'openat2') {
+                    my ($arg) = split /\0/, memory($pid, $args[1], 4096), 2;
+                    $length = length($arg // '');
+                }
+                print {$out} join("\t", 'call', $role, $pid, $call, $rank, $path,
+                    $channel, $site, $named_rank, $descriptor, $length), "\n";
                 $entry{$pid} = [$call, $rank, $args[0], $path, writes_file($pid, $call, @args)];
                 $go = 1 if $role eq 'R' && $call eq 'write' && $channel eq 'go';
                 for my $request (@requests) {
@@ -251,6 +258,7 @@ while (keys %roles) {
                         ptrace(POKEUSER, $pid, ORIG_RAX, -1) unless $call eq 'close';
                         $pending{$pid} = $action eq 'EIO' ? -5 : -13;
                     }
+                    last;
                 }
                 if ($ENV{PROCESS_TRACE_UNKILLABLE} && $role eq 'R') {
                     if ($call eq 'wait4') {
