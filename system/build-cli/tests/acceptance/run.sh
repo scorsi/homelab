@@ -4317,6 +4317,95 @@ EOF
         'error graph graph-fault:broken: unknown project absent in absent:target'
 }
 
+data_artifact_line() (
+    label=$1 role=$2 source=$3
+    digest=$("$store_tool" hash-blob < "$source")
+    size=$(wc -c < "$source")
+    printf 'artifact\t%s\t"%s"\tspecific "files" "data"\t"%s"\t-\t0\tblob,%s,%s\n' \
+        "$label" "${source##*/}" "$role" "$size" "$digest"
+)
+
+case_data_files() {
+    start data-files
+    fixture=$c/ws/foundation/payload
+    mkdir -p "$fixture/a" "$fixture/b"
+    cat > "$fixture/build.sexp" <<'EOF'
+(ns build {:project "payload" :product "payload"}
+  (:require [build.core :refer [deftarget]] [build.files :refer [files]]))
+(deftarget fixture
+  (files {:kind :data :role "fixtures" :srcs ["a/z" "b/B.h"]}))
+EOF
+    printf 'A\000\377\n' > "$fixture/b/B.h"
+    printf 'unchanged\n' > "$fixture/a/z"
+    chmod 700 "$fixture/b/B.h"
+    printf 'B.h\tf\nz\tf\n' > "$c/names.expected"
+    for version in cold warm edited; do
+        if [ "$version" = edited ]; then printf 'B\000\377\n' > "$fixture/b/B.h"; fi
+        build "$version" payload:fixture
+        check "$version: building the data target succeeds" status "$version" 0
+        check "$version: building the data target executes nothing" nreq "$version" 0
+        if ! status "$version" 0; then cat "$c/$version.err" >&2; return 0; fi
+        restored=$c/$version.outdir/payload/fixture
+        find "$restored" -mindepth 1 -maxdepth 1 -printf '%f\t%y\n' > "$c/$version.names"
+        LC_ALL=C sort "$c/$version.names" > "$c/$version.sorted"
+        check "$version: exactly the two regular files are restored under their base names" \
+            same "$c/names.expected" "$c/$version.sorted"
+        check "$version: B.h is restored byte for byte" same "$fixture/b/B.h" "$restored/B.h"
+        check "$version: z is restored byte for byte" same "$fixture/a/z" "$restored/z"
+        find "$restored" -type f -perm /111 -print > "$c/$version.executable"
+        check "$version: restored files have no execute bits" test ! -s "$c/$version.executable"
+
+        [ "$version" != warm ] || continue
+        {
+            printf 'consumer\tpayload\ntarget\tpayload:fixture\t-\n'
+            data_artifact_line payload:fixture fixtures "$fixture/b/B.h"
+            data_artifact_line payload:fixture fixtures "$fixture/a/z"
+        } > "$c/$version.expected"
+        artifact_command "$version-artifacts" none payload payload:fixture
+        check "$version: artifacts succeeds" status "$version-artifacts" 0
+        check "$version: artifacts executes nothing" nreq "$version-artifacts" 0
+        record_command "$version-decoded" perl "$here/decode-artifacts.pl" "$c/$version-artifacts.report"
+        check "$version: artifact report is canonical" status "$version-decoded" 0
+        check "$version: report matches the expected data metadata and source references" \
+            diff -u "$c/$version.expected" "$c/$version-decoded.out"
+    done
+    summarize_workspace graph "$c/ws"
+    check 'data workspace summarizes' status graph 0
+    record_command graph-identity perl "$here/decode-summary.pl" \
+        --implementation payload:fixture 'files 2' "$c/graph.summary"
+    check 'data target has a decodable summary entry' status graph-identity 0
+    check 'writing the documented files 2 identity leaves that entry unchanged' \
+        same "$c/graph.summary" "$c/graph-identity.out"
+
+    # Read the live module trees independently of the explicit source lists in build.sexp.
+    namespace_location=workspace
+    config "$c/repository.config" "$run"
+    engine repository artifacts --config "$c/repository.config" --workspace "$repo" --store "$c/store" \
+        --index "$c/index" --scratch "$c/scratch" --trace "$c/traces/repository.trace" \
+        --consumer build-cli --emit "$c/repository.report" \
+        sexp-lang:library-modules build-engine:vocabulary-modules
+    check 'repository module exports are visible to build-cli' status repository 0
+    record_command repository-decoded perl "$here/decode-artifacts.pl" "$c/repository.report"
+    check 'repository module artifact report is canonical' status repository-decoded 0
+    printf 'consumer\tbuild-cli\n' > "$c/repository.expected"
+    for module_target in build-engine:vocabulary-modules sexp-lang:library-modules; do
+        project_name=${module_target%:*}
+        case "$project_name" in
+            build-engine) module_root=$repo/system/build-engine/modules ;;
+            sexp-lang) module_root=$repo/foundation/sexp-lang/modules ;;
+        esac
+        find "$module_root" -type f -name '*.sexp' > "$c/$project_name.paths"
+        check "$module_target: found modules to compare" test -s "$c/$project_name.paths"
+        while IFS= read -r module; do
+            data_artifact_line "$module_target" modules "$module"
+        done < "$c/$project_name.paths" > "$c/$project_name.expected"
+        printf 'target\t%s\t-\n' "$module_target" >> "$c/repository.expected"
+        LC_ALL=C sort "$c/$project_name.expected" >> "$c/repository.expected"
+    done
+    check 'repository module targets export exactly the .sexp modules of their projects as data' \
+        diff -u "$c/repository.expected" "$c/repository-decoded.out"
+}
+
 case_artifacts() {
     artifact_distribution
     artifact_consumer
@@ -4336,7 +4425,7 @@ EOF
     check 'failed action leaves no emit file' test ! -e "$c/compile-failure.report"
 }
 
-all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap write-paths directory-listing-errors scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains summarize common-language affected-summary reader-limits describe evaluate-effects artifacts'
+all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap write-paths directory-listing-errors scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native distribution read-only-toolchains summarize common-language affected-summary reader-limits describe evaluate-effects artifacts data-files'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in
