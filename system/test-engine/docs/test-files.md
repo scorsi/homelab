@@ -42,6 +42,11 @@ that is named twice is refused where it is met, and a refusal of the reader has 
   exactly `build.sexp`, which must be a regular file. Discovery enters no directory named
   `.git` and follows no symbolic link. A directory is read to its end: an error of the system
   in between is a directory that cannot be read, not its end.
+  - **An entry that is gone when it is looked at is no entry**, and a directory that is gone
+    when it is opened holds none: the workspace is read as it would have been an instant
+    later, and a file that an editor removes while the workspace is listed refuses nothing.
+  - **But a `build.sexp` that was listed and is gone is refused**, `PATH: No such file or
+    directory`: a project does not leave the index silently.
 - **First form**: the index reads the first form of each build file with the reader's code
   profile, one form only, and takes the keys `:project` and `:product` of its attribute map as
   they are read: nothing is evaluated. The attribute map is where the language looks for it,
@@ -72,6 +77,12 @@ that is named twice is refused where it is met, and a refusal of the reader has 
 - **Files**: a file is opened by its name in its directory, without following a symbolic link
   (`Test_linux.open_no_follow`). What it is mounted on is not looked at: no file of a workspace
   is refused for its mount.
+- **No link is followed in a tree that does not change during the command, and no more is
+  promised.** The directories that lead to a file are looked at by name, one after the other,
+  and nothing holds them between the look and the opening: one that becomes a link in between
+  is followed. Only the last name is opened without following a link. It is the limit that
+  [the build engine states](../../build-engine/docs/build-files.md#finding-a-module), for
+  discovery, for a build file, for a test file and for a module alike.
 
 **What this index does not check is the build engine's to refuse.** An attribute of a build
 file that the engine does not know, a product in two layers and everything else that the engine
@@ -102,7 +113,7 @@ The reading of the workspace:
 | Case | Text after `error index ` |
 |---|---|
 | the root does not exist, or is not a directory | `ROOT is not a directory` |
-| a directory cannot be read, or an entry of it looked at | `PATH: ` and the system's message |
+| a directory cannot be read, or an entry of it looked at; "No such file or directory" only for an entry named `build.sexp` | `PATH: ` and the system's message |
 | an entry named `build.sexp` that is not a regular file | `PATH: build file is not a regular file` |
 
 The reading of one build file, of the workspace or of an external project:
@@ -204,7 +215,9 @@ file.
   a file `modules/native.sexp` of a project of the product `test` is never read, there or in
   the evaluation of a scenario, where the native namespace is the one that has the name. The
   language asks no resolver for a native namespace: a host that serves the evaluation of a
-  scenario without that interface gets case 6 for the name, which has no candidate.
+  scenario without that interface gets, for the name, what the table gives a name without
+  candidate: case 6, or **case 3 when no project of the index is of the product `test`**. The
+  order of the table holds here as everywhere.
 - A test file, a build file, a package file, the toolchain catalog and any file outside a
   `modules/` directory are never modules: no namespace name maps to them.
 - The resolver keeps, for each namespace looked for, the paths of its candidates, and asks the
