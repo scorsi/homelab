@@ -64,3 +64,6 @@ matrices have their own harnesses in the engine and backend projects. The
 command suite exercises their externally visible contract with the restored
 executables. It does not duplicate the handoff replay or the distribution
 checks that [stay in the build shell suite](../../../build-systemtest/README.md#distribution).
+It also does not exercise writable options that resolve to `/`, or the
+unexpected-exception handler, which has no deterministic trigger in the
+command's interface.

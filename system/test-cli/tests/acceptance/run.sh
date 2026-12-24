@@ -1623,6 +1623,9 @@ EOF
     empty "$c/$tag.err"
     runs 'pass corpus-systemtest:installed-root wait-for-release'
     outside_run "$c/$tag.live"
+    # The package manager seals this flat oracle root. Its original modes
+    # were already compared above; make the directory removable by the suite.
+    chmod u+w "$c/oracle-root"
 }
 
 case_output_copy() {
