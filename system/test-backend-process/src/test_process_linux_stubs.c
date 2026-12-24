@@ -18,15 +18,10 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
-/* The signals that the runtime noted and has not handled. */
-#define CAML_INTERNALS
 #include <caml/alloc.h>
-#include <caml/domain_state.h>
 #include <caml/memory.h>
 #include <caml/mlvalues.h>
-#include <caml/signals.h>
 #include <caml/unixsupport.h>
-#undef CAML_INTERNALS
 
 /* Namespaces and mounts */
 
@@ -117,17 +112,6 @@ CAMLprim value htp_drop_capabilities(value unit) {
     struct __user_cap_header_struct header = { .version = _LINUX_CAPABILITY_VERSION_3 };
     const struct __user_cap_data_struct none[_LINUX_CAPABILITY_U32S_3] = {{0}};
     if (syscall(SYS_capset, &header, none) < 0) caml_uerror("capset", Nothing);
-    return unit;
-}
-
-CAMLprim value htp_signals_noted(value unit) {
-    (void)unit;
-    return Val_bool(caml_check_pending_signals());
-}
-
-CAMLprim value htp_handle_noted_signals(value unit) {
-    caml_set_action_pending(Caml_state);
-    caml_process_pending_actions();
     return unit;
 }
 
