@@ -4,6 +4,7 @@ use warnings;
 use Errno qw(ENOENT ESRCH);
 use Fcntl qw(:flock O_DIRECTORY O_RDONLY);
 use File::Spec;
+use JSON::PP qw(decode_json);
 
 sub bytes {
     my ($path, $optional) = @_;
@@ -82,6 +83,34 @@ sub report {
         next if $event =~ /\Aframe (?:call|expansion) /;
         print "$event\n";
     }
+}
+
+sub evaluation_engines {
+    my ($path) = @_;
+    my $string = qr/"(?:[^"\\]|\\.)*"/;
+    my ($pending, $engine);
+    for my $line (lines($path)) {
+        if ($line =~ /\Aoperation [1-9][0-9]* run /) {
+            die "$path: overlapping commands\n" if defined $pending;
+            my ($ordinal, $arguments) =
+                $line =~ /\Aoperation ([1-9][0-9]*) run "host" [1-9][0-9]* ($string)\z/
+                or die "$path: wrong evaluation operation: $line\n";
+            # TEXT escapes the entire canonical argument vector. Decode it,
+            # then decode the three individual strings of this fixture's argv.
+            my ($shell, $flag, $script) = decode_json($arguments) =~ /\A\[($string) ($string) ($string)\]\z/;
+            die "$path: expected a shell command: $line\n"
+                unless defined $script && decode_json($shell) eq '/bin/sh' && decode_json($flag) eq '-c';
+            ($engine) = decode_json($script) =~ m{\Aexec "\$PWD/(installed|built)/hlab-build" evaluate(?: |\z)};
+            die "$path: expected an engine invocation: $line\n" unless defined $engine;
+            $pending = $ordinal;
+        } elsif (defined $pending && $line =~ /\Adone \Q$pending\E /) {
+            die "$path: evaluation command did not exit successfully: $line\n"
+                unless $line =~ /\Adone \Q$pending\E exited 0(?: [0-9]+){4}\z/;
+            print "$engine\n";
+            undef $pending;
+        }
+    }
+    die "$path: unfinished evaluation command\n" if defined $pending;
 }
 
 sub proc_stat {
@@ -309,6 +338,7 @@ sub host_bound {
 my ($mode, @args) = @ARGV;
 if ($mode eq 'runs') { check_runs(@args) }
 elsif ($mode eq 'report') { report(@args) }
+elsif ($mode eq 'evaluation-engines') { evaluation_engines(@args) }
 elsif ($mode eq 'snapshot') { run_snapshot(@args) }
 elsif ($mode eq 'signal') { signal_run(@args) }
 elsif ($mode eq 'ended') { ended(@args) }

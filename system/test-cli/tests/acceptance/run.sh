@@ -790,8 +790,9 @@ case_installed_evaluates() {
     statement "$result" pass
     result_files "$result" stdout stderr statement report environment-host.stdout environment-host.stderr
     report "$result"
-    grep -Eq '^operation [1-9][0-9]* run "host" [1-9][0-9]* .*installed/hlab-build' "$c/$tag.events-read"
-    grep -Eq '^operation [1-9][0-9]* run "host" [1-9][0-9]* .*built/hlab-build' "$c/$tag.events-read"
+    observe evaluation-engines "$c/$tag.events-read" > "$c/evaluation-engines"
+    printf 'installed\nbuilt\n' > "$c/expected-evaluation-engines"
+    diff -u "$c/expected-evaluation-engines" "$c/evaluation-engines"
     grep -Eq '^request ' "$trace"
     # P5, P6, install; only then may the holder start. The engine is the
     # command's first child, and the observer checks the command's own opens.
@@ -835,11 +836,15 @@ case_ordered_steps() {
     build_scenario ordered-steps pass
     statement "$result" pass
     report "$result"
-    grep '^step-' "$c/$tag.events-read" > "$c/steps"
+    grep -E '^(step-|log )' "$c/$tag.events-read" > "$c/steps"
+    # Each body reports its own marker, so swapping or moving the logs
+    # outside their steps fails even if the four step events stay in order.
     cat > "$c/expected-steps" <<'EOF'
 step-begin "zeta"
+log "inside zeta"
 step-end "zeta" returned
 step-begin "alpha"
+log "inside alpha"
 step-end "alpha" returned
 EOF
     diff -u "$c/expected-steps" "$c/steps"
