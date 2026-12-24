@@ -39,6 +39,8 @@ let run arguments =
           | Ok () -> Test_request.run ~runner configuration request places labels
 
 let () =
+  (* An ignored one, inherited from the caller, would make every wait fail. *)
+  Sys.set_signal Sys.sigchld Sys.Signal_default;
   (* A closed pipe is an error of the write and not the end of the command. A handler, where an
      ignored signal would stay ignored in hlab-build and hlab-package: execve resets a handler. *)
   Sys.set_signal Sys.sigpipe (Sys.Signal_handle ignore);
