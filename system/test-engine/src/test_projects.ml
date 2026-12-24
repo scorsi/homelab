@@ -145,11 +145,9 @@ let discover root =
   (* What is gone since it was listed is no entry, and a directory that is gone holds none; but a
      build file, for a project does not leave the index silently. *)
   let names where =
-    try
-      match Test_linux.open_directory (start // where) with
-      | directory -> closing directory Test_linux.names
-      | exception Unix.Unix_error (Unix.ENOENT, _, _) when where <> "" -> []
-    with Unix.Unix_error (code, _, _) -> system (root // where) code in
+    try closing (Test_linux.open_directory (start // where)) Test_linux.names with
+    | Unix.Unix_error (Unix.ENOENT, _, _) when where <> "" -> []
+    | Unix.Unix_error (code, _, _) -> system (root // where) code in
   let rec walk found where =
     List.fold_left (fun found name ->
         let entry = where // name in
