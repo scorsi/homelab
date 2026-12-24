@@ -73,7 +73,9 @@ let read_entry data =
         let name = bytes (u32 ()) in
         let reference = bytes Cas_ref.wire_size in
         read_files ((name, reference) :: files) (left - 1) in
-  let files = read_files [] (u32 ()) in
+  let count = u32 () in
+  require (count <= String.length data - !pos) "truncated";
+  let files = read_files [] count in
   let summed = String.sub data 0 !pos in
   require (String.equal (bytes Blake3_digest.wire_size) (checksum summed)) "checksum mismatch";
   require (!pos = String.length data) "trailing bytes";
