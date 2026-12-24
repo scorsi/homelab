@@ -1,8 +1,5 @@
 (* The test command ([docs/cli.md]): step 1 of a request, then [Test_request.run]. *)
 
-(* The same list as in [runner.ml]. *)
-let backends = [Test_backend_process.backend]
-
 let declaration (run : Test_plan.declaration) =
   let {Test_file.depth; memory_bytes; processor_ms} = run.limits in
   Test_declaration.print {
@@ -14,7 +11,8 @@ let declaration (run : Test_plan.declaration) =
 let runner = {
   Test_plan.interface = Test_native.interface;
   handed = ["log"; "clock"];
-  backends = List.map (fun (backend : Test_backend.t) -> backend.name, backend.capability) backends;
+  backends =
+    List.map (fun (backend : Test_backend.t) -> backend.name, backend.capability) Backends.all;
   declaration;
   host_paths = Test_declaration.print_host_paths;
   module_path = Test_declaration.module_path;

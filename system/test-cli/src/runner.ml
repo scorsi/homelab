@@ -1,6 +1,3 @@
-(* The runner ([system/test-runner/docs/runner.md]) with its backends: the list is the same as in
-   [command.ml]. *)
+(* The runner ([system/test-runner/docs/runner.md]) with its backends. *)
 
-let backends = [Test_backend_process.backend]
-
-let () = Test_runner.main ~backends (List.tl (Array.to_list Sys.argv))
+let () = Test_runner.main ~backends:Backends.all (List.tl (Array.to_list Sys.argv))

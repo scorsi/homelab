@@ -10,7 +10,7 @@
      :distribution :relocatable
      :srcs ["src/arguments.ml" "src/arguments.mli"
             "src/configuration.ml" "src/configuration.mli"
-            "src/command.ml"]
+            "src/backends.ml" "src/command.ml"]
      :flags compile-flags
      ; The OCaml libraries in initialisation order, then the archive of the store.
      :links ["sexp-lang:library" "content-addressed-store:ocaml-binding" "test-engine:library"
@@ -24,7 +24,7 @@
   (ocaml-binary
     {:output "test-runner"
      :distribution :relocatable
-     :srcs ["src/runner.ml"]
+     :srcs ["src/backends.ml" "src/runner.ml"]
      :flags compile-flags
      :links ["sexp-lang:library" "test-engine:library" "test-runner:library"
              "test-backend-process:library"]
