@@ -5,9 +5,9 @@ witness, which the scenario [`distribution`](../build-systemtest/README.md#distr
 in an environment and runs.
 
 The project is the testkit of the product `build` (TEST-ADR-0001, "Projects of tests"), in
-`system/` with the rest of the product. It is never installed and has no package. Nothing is
-written yet: this document says what the project holds and what its program does, for whoever
-writes it and for whoever tests it.
+`system/` with the rest of the product. It is never installed and has no package. This document
+says what the project holds and what its program does, for whoever changes it and for whoever
+tests it.
 
 ## The target
 
