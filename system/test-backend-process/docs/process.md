@@ -45,9 +45,13 @@ Under the `directory` of the [context](../../test-runner/docs/backends.md#contex
 - **`N` counts the calls of `start` from 1, whatever they return**: a call that is refused,
   that expires or that is lost has used its number. It is the backend's own number, and not the
   [start number](../../test-runner/docs/formats.md#events) of the report.
-- `open_` refuses a hidden path that is `/proc` or lies under it, `hidden path PATH is under
-  /proc`: the backend mounts a `/proc` for each command, and reaches through it what it holds
-  open.
+- **`open_` refuses a hidden path that cannot be hidden**, by what it leads to through its
+  symbolic links, once: `/proc` or something under it, `hidden path PATH is under /proc`, since
+  the backend mounts a `/proc` for each command and reaches through it what it holds open; and
+  `/`, `hidden path PATH leads to /`, since a mount over the root hides nothing from a process
+  that is already there. A path that leads nowhere, or that the user cannot reach, is not
+  refused. The first process looks again when it [hides the path](#hidden-paths): a link that
+  was turned since is `Lost`, with the same text.
 
 ## Failed calls
 
@@ -121,7 +125,9 @@ runner ── helper ── first ── command ── what the command starts
 - **The command** is process 2. It has the user of the runner and **no capability, and can gain
   none**: it is started with `no_new_privs`, so that a program of the host that carries
   capabilities, or sets its user on execution, gives it nothing. It can neither unmount nor
-  remount what was prepared.
+  remount what was prepared. **It drops the capabilities of the first process before it enters
+  its root** (`capset`): with them it would enter a directory that its permissions close, where
+  `run` owes `Not_started`.
 - The helper and the first process are the runner's own program, after `fork`: nothing is
   executed but the command. They end with `_exit`. They hold capabilities of the user
   namespace, which the command lacks: **the kernel gives the command no way to what they hold**,
@@ -201,6 +207,15 @@ How `run` ends, by the first case that applies:
   with `SIGKILL` and nothing before it. A call without which a process could be left, that
   kill, a wait or the close of a pipe, is made a second time when it fails; when the first
   process cannot be killed, the helper is, and the kernel kills the first process with it.
+- <a id="when-nothing-can-be-killed"></a>**When neither can be killed**, both kills are made
+  again every 10 ms, a hundred times, with a `wait4` of the helper that does not wait. If the
+  helper has not ended then, `run` returns **`Lost`, `the command could not be ended:` and the
+  diagnostic of the first kill that failed, whatever else happened before, `until` included**:
+  never `Expired`, after which the environment would be used again. **It is the one case in
+  which `run` returns while a process of the command may live.** The runner ends the
+  evaluation, as for any `Lost`, and calls nothing more on the backend; the process is of the
+  run's process namespace, and the supervisor ends it when the runner has exited. The pipes
+  are closed as at R13 and are not read to their end.
 - **No command can cause cases 4, 5 and 8**: it cannot signal the helper, which it does not
   see, and the kernel delivers no signal that a process of the namespace sends to its
   process 1.
@@ -248,6 +263,7 @@ path leads to, by any name.
 |---|---|
 | a directory | a new, empty, read-only file system mounted on it |
 | anything else | the file `empty` bound over it, read-only |
+| `/`, `/proc`, or something under `/proc` | nothing: it cannot be hidden. [`open_` refused it](#the-backends-directory); a link that was turned since is `Lost` |
 | nothing, or what the user of the runner cannot reach | nothing: there is nothing to see |
 | a directory hidden before it, or something under one | nothing: it is hidden already |
 
@@ -309,6 +325,8 @@ directory is read to its end; no link is followed and no mount crossed.
 
 - `ENTRY` is told from the call that failed with "Permission denied": one that opens, lists or
   looks at something of the environment. A failure of a call on `into` is never this row.
+  **It is the path that the call names**: for a directory that can be listed and not entered,
+  one of mode `0600`, the first entry of it that could not be looked at, not the directory.
 - `until` is looked at before the directory is opened, then before each entry and before each
   64 KiB of a file.
 - `into` is created with mode `0755`.
@@ -350,7 +368,18 @@ makes no system call.
 
 **Outside the matrix**, because their failure is not looked at: `umask`, `geteuid`, `getegid`,
 `lseek`, `rt_sigaction`, `rt_sigprocmask`, `set_robust_list`, and the `close` of what was only
-read. Every other call of the tables is failed in turn by the tests.
+read, a descriptor of a process included. **The `close` of an end of a pipe counts, read end or
+write end.** Every other call of the tables is failed in turn by the tests.
+
+**Calls of special cases**, which the tables do not repeat:
+
+| When | Calls |
+|---|---|
+| a `write` to a stream file fails | `readlink` of its name under `/proc/self/fd`, to name the file in the diagnostic; when it fails, the diagnostic has no path |
+| [nothing can be killed](#when-nothing-can-be-killed) | `pidfd_send_signal`, `kill`, `wait4` and `clock_nanosleep`, in turn, a hundred times at most |
+| the runtime had noted signals at R4 | `rt_sigprocmask`, twice for each, around its handler |
+| a directory of a copy lies at a path of more than 4,095 bytes from the one that was opened | `openat2` once for each part of 4,095 bytes at most, and `close` of the directories passed |
+| `read` of a file without a byte | no `pread64` |
 
 A directory is **copied** by the same calls in `start` and in `export`: for the directory, then
 for each directory that it holds, in bytewise order of their names, each with those that it
@@ -366,8 +395,9 @@ holds before the next.
 | an entry that is a symbolic link, in `export` | `readlinkat`, `symlinkat` |
 | close the two | `close`, twice |
 
-The runner, in `open_`: `umask`; `openat`, `close`, for `empty`; `mkdir`, for `environments`;
-`umask`.
+The runner, in `open_`: for each hidden path, `openat`, which names what it leads to, then
+`readlink` of that name under `/proc/self/fd` and `close`, the last two only when something is
+there; then `umask`; `openat`, `close`, for `empty`; `mkdir`, for `environments`; `umask`.
 
 The runner, in `start`:
 
@@ -386,7 +416,7 @@ The runner, in `run`:
 | R1 | Write the input to `input`, when it has bytes. | `openat`; `write`, 64 KiB at most each; `close` |
 | R2 | Make the report pipe, the go pipe, the output pipe and the error pipe; make the read ends of the last two not block. | `pipe2`, four times; `fcntl`, twice for each of the two |
 | R3 | Read the effective user and group. | `geteuid`, `getegid` |
-| R4 | Block every signal, start the helper, give the runner its mask back. | `rt_sigprocmask`; `clone`; `rt_sigprocmask` |
+| R4 | Block every signal, run the handlers of the signals that the runtime had noted, start the helper, give the runner its mask back. | `rt_sigprocmask`; `clone`; `rt_sigprocmask` |
 | R5 | Close the write ends of the report, output and error pipes. | `close`, three times |
 | R6 | Open a descriptor of the helper. | `pidfd_open` |
 | R7 | Read the report until it names the first process, or the helper ends. | `pselect6` and `read`, in turn |
@@ -397,10 +427,13 @@ The runner, in `run`:
 | R12 | Read the report to its end. Read the output pipe, then the error pipe, until each gives nothing, and write it. | `read`; `read`, `write` |
 | R13 | Close what R2, R6 and R8 opened and is still open, in the order in which it was opened. | `close` |
 
-- R4 is as the command of `test-engine` [starts its
-  holder](../../test-engine/docs/runs.md#the-processes): a signal that the runtime of the
-  runner had noted has its handler run in the runner, before the `clone`; none runs in the
-  helper.
+- **R4 is the method of `test-engine`**, by the same function
+  ([`Test_linux.run_noted_handlers`](../../test-engine/docs/runs.md#the-processes)): with every
+  signal blocked, the runner itself runs the handler of each signal that the runtime had
+  noted. None runs in the helper. A runner does not block, look, unblock and block again: a
+  signal that stays noted would let that go on without end.
+- At R13, a failed `close` of an end of a pipe is made a second time and is then a failure,
+  `Lost`; that of a descriptor of a process is none.
 - The runner keeps the read end of the go pipe open until R13: its `write` of R9 to a first
   process that has ended is then no signal.
 - At R7, a helper that ends before it named the first process skips R8 and R9: the go pipe is
@@ -430,7 +463,10 @@ The helper:
 | H8 | Tell the signal that ended it, if one did. End: with status 0 when it exited with status 0, with status 1 otherwise. | `write` |
 
 A failed call of H1 to H7 is told, `failed`, with one `write`, and ends the helper with
-status 1. A failed `write` to the report is told to nobody.
+status 1. **The `write` of H6 is told like the others**: the helper tries the `failed` record
+all the same. When that `write` fails too, nobody is told, and the status of the helper says
+it: [case 8](#who-tells-what). A failed `write` of H8 is not told: the helper ends with
+status 1.
 
 The first process:
 
@@ -454,6 +490,7 @@ F5, for one path:
 | open what the path leads to, to name it | `openat` |
 | nothing there, a component that is no directory, a link that leads nowhere, or no permission on the way | nothing more |
 | look at its type and at its path | `fstat`, `readlink` of its name under `/proc/self/fd` |
+| it leads to `/`, to `/proc` or under `/proc` | told `failed`, with the text of [`open_`](#the-backends-directory) |
 | it is, or lies under, a directory hidden before | `close` |
 | a directory | `mount`, `mount_setattr`; then, when the root of the environment lies under it, for each directory that leads to the root and for the root: `mount_setattr`, `mkdir`, `mount_setattr`; `close` |
 | anything else | `mount`, `mount_setattr`; `close` |
@@ -468,13 +505,16 @@ The command, before it is started:
 | K1 | Put its input on descriptor 0, the write ends of the output and error pipes on 1 and 2, the report pipe on 3, closed on execution; close every descriptor from 4. | `dup3`, four times; `close_range` |
 | K2 | Set the file mode mask to `022`. | `umask` |
 | K3 | Set the soft limit of its data size to the hard one. | `prlimit64`, twice |
-| K4 | Gain no privilege from what it executes. | `prctl` |
+| K4 | Gain no privilege from what it executes, and drop every capability. | `prctl`, `capset` |
 | K5 | Enter the root of the environment, then the directory of the command. | `chdir`, twice |
 | K6 | Start the program. | `execve` |
 
 - The report pipe is not duplicated when it is descriptor 3 already: `dup3`, three times.
 - A failed call of K1 to K4 is told, `failed`; one of K5 or K6, `not-started`; each with one
   `write`, and the process ends with status 127.
+- **A failed `write` of `not-started` is told `failed`**, as a failed call. When that `write`
+  fails too, nothing says that the program was not started, and the command reads as one that
+  exited with status 127: it is the one failure of the report that shows as an ending.
 - The signals of the command are those that the helper set at H1: every action the default,
   none blocked.
 

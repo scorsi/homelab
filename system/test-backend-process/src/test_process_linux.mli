@@ -49,6 +49,20 @@ val lift_data_limit : unit -> unit
     It is for the command, before its [execve]. *)
 val no_new_privileges : unit -> unit
 
+(** Drops every capability of the calling process, in each of its sets ([capset]). It is for
+    the command, before it enters its root: it must have no more than the program that it
+    executes will. *)
+val drop_capabilities : unit -> unit
+
+(** Sends [SIGKILL] to the process of a descriptor that [Test_linux.pidfd_open] gave
+    ([pidfd_send_signal]). *)
+val pidfd_kill : Unix.file_descr -> unit
+
+(** [open_regular_at directory name] opens an entry of an open directory to read it, without
+    following a symbolic link and without blocking, and refuses with [EINVAL] what is no
+    regular file ([openat], [fstat]). It is how a file is opened to be copied. *)
+val open_regular_at : Unix.file_descr -> string -> Unix.file_descr
+
 (** [open_beneath directory path] opens a regular file below an open directory to read it,
     following no symbolic link in any component and crossing no mount ([openat2] with
     [RESOLVE_BENEATH], [RESOLVE_NO_SYMLINKS] and [RESOLVE_NO_XDEV]). A file of another type is
