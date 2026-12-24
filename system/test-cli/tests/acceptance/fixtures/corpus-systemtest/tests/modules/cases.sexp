@@ -50,11 +50,11 @@
 (deftest wait-for-release [box]
   (let [e (t/start box {} 10000)
         r (t/run e gate-command 25000)]
-    (is (= 0 (:exit r)))))
+    (is (= 0 (get r :exit)))))
 
 (deftest exhaust-memory [box log]
   (let [e (t/start box {} 10000)]
-    (is (= 0 (:exit (t/run e gate-command 25000))))
+    (is (= 0 (get (t/run e gate-command 25000) :exit)))
     (t/log log "allocating")
     (loop* [retained []]
       (recur (conj retained (vec (range 65536)))))))

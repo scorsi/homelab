@@ -69,7 +69,7 @@ setup() {
     omit=
     replace_option=
     replace_value=
-    mkdir -p "$ws" "$private" "$c/traces" "$scratch"
+    mkdir -p "$ws" "$private" "$c/traces" "$c/syscalls" "$scratch"
     tar -xf "$suite/workspace.tar" -C "$ws"
     cp -R "$here/fixtures/corpus-systemtest" "$project"
     mv "$project/build.fixture" "$project/build.sexp"
@@ -113,6 +113,7 @@ places() {
     tag=$1
     output=$c/$tag.output
     trace=$c/traces/$tag
+    syscalls=$c/syscalls/$tag
 }
 invoke() {
     # Even invalid relative options must resolve only in a disposable directory.
@@ -133,9 +134,9 @@ invoke() {
     case "$traced" in
         no) exec timeout -k 5s 110s env -i "$@" ;;
         yes) exec timeout -k 5s 110s env -i "$strace" -ff -q -s 4096 -yy \
-                 -e trace=%process,%file,unshare,flock -o "$c/$tag.sys" "$@" ;;
+                 -e trace=%process,%file,unshare,flock -o "$syscalls" "$@" ;;
         live) exec timeout -k 5s 110s env -i "$strace" -ff -q -s 512 -yy \
-                  -e trace=%process,%file,unshare,write -o "$c/$tag.sys" "$@" ;;
+                  -e trace=%process,%file,unshare,write -o "$syscalls" "$@" ;;
     esac
 }
 invoke_request() {
@@ -422,7 +423,7 @@ case_work_directory() {
     empty "$c/$tag.out"
     absent "$output"
     absent "$trace"
-    if grep -q '^flock(' "$c/$tag.sys".*; then die "$tag: the command tried to lock the work directory"; fi
+    if grep -q '^flock(' "$syscalls".*; then die "$tag: the command tried to lock the work directory"; fi
     snapshot_tree "$private" > "$c/after"
     cmp "$c/before" "$c/after"
 
@@ -443,6 +444,15 @@ case_work_directory() {
     absent "$trace"
     printf 'regular file\n' > "$c/file.expected"
     cmp "$c/file.expected" "$replace_value"
+
+    replace_value=$c/missing-work
+    request missing-directory corpus-systemtest:passes
+    expect_status 1
+    diagnostic "error work command: realpath $replace_value: No such file or directory"
+    empty "$c/$tag.out"
+    absent "$output"
+    absent "$trace"
+    absent "$replace_value"
 }
 
 runs() {
@@ -457,7 +467,7 @@ runs() {
     diff -u "$c/$tag.expected-verdicts" "$c/$tag.verdicts"
 }
 trace_events() {
-    observe trace "$c/$tag.sys" "$command" "$builder" "$packager" "$private" \
+    observe trace "$syscalls" "$command" "$builder" "$packager" "$private" \
         "$index" "$scratch" "$trace" > "$c/$tag.events"
 }
 events() {
@@ -600,7 +610,7 @@ EOF
                 diagnostic "error evaluation-analysis $loc: unresolved symbol: t/unknown" "$chain" ;;
             arity)
                 loc=$(site "$source" '(t/start')
-                diagnostic "error evaluation-analysis $loc: wrong number of arguments (0) passed to t/start" "$chain" ;;
+                diagnostic "error evaluation-analysis $loc: wrong number of arguments (0) passed to start" "$chain" ;;
             missing-namespace)
                 diagnostic "error evaluation-load $at: namespace corpus.plan cannot be found: no project of product corpus has modules/plan.sexp" "$chain" ;;
             misplaced-namespace)
@@ -950,7 +960,7 @@ wait_live() {
     # the pipe. Only the main shell is released in a successful retry.
     mkfifo "$private/run/$gate/release" "$private/run/$gate/child-gate"
     cp "$private/run/supervision" "$c/$tag.supervision"
-    observe snapshot "$private/run/supervision" "$job" "$c/$tag.sys" command > "$c/$tag.live"
+    observe snapshot "$private/run/supervision" "$job" "$syscalls" command > "$c/$tag.live"
     grep -q '^mount ' "$c/$tag.live"
     cp "$private/run/out/report" "$c/$tag.live-report"
     find "$private/run" -printf '%y %m %P\n' | sort > "$c/$tag.live-files"
@@ -978,7 +988,7 @@ wait_runner() {
         sleep .02
     done
     cp "$private/run/supervision" "$c/$tag.supervision"
-    observe snapshot "$private/run/supervision" "$job" "$c/$tag.sys" runner > "$c/$tag.live"
+    observe snapshot "$private/run/supervision" "$job" "$syscalls" runner > "$c/$tag.live"
 }
 check_corpus_refs() {
     name=$1 test_name=$2 class=$3

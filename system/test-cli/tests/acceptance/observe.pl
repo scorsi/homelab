@@ -33,16 +33,18 @@ sub check_runs {
     my $test = qr/(?:[^ \\\t\n]|\\[ n\\])+/;
     my $in_runs = 0;
     for my $line (lines($path)) {
-        if ($line =~ m{\A(hit|executed|failed) $name:$name $name $key\z} &&
-            $1 ne 'hit') {
+        if ($line =~ m{\A(?:executed|failed) $name:$name $name $key\z}) {
             die "$path: engine output after a run: $line\n" if $in_runs;
             next;
         }
-        # A build hit has the same wire shape as a scenario hit; the build
-        # vocabulary gives the action IDs below, and the fixtures use other test names.
-        if ($line =~ m{\Ahit $name:$name (?:compile|discover|archive|link|run|mli-.+|ml-.+|c-.+) $key\z}) {
-            die "$path: engine hit after a run: $line\n" if $in_runs;
-            next;
+        if ($line =~ m{\Ahit ($name):($name) $name $key\z}) {
+            # The two interfaces use the same shape. Only two projects are
+            # asked for scenarios here, and probe is their only build target
+            # with actions; the other targets in those projects export files.
+            if (($1 ne 'build-systemtest' && $1 ne 'corpus-systemtest') || $2 eq 'probe') {
+                die "$path: engine hit after a run: $line\n" if $in_runs;
+                next;
+            }
         }
         if ($line =~ /\A(?:pass|hit|failure|timeout|infrastructure-error) $name:$name $test $key\z/ ||
             $line =~ /\Aunavailable $name:$name $test $key $name\z/) {

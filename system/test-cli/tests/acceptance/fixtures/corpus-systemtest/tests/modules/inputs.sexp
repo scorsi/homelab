@@ -9,4 +9,4 @@
 (deftest check-package [box log]
   (let [e (t/start box {} 10000)
         r (t/succeeded (t/run e (merge t/plain-fields {:arguments ["./hlab-probe"]}) 10000))]
-    (t/log log (:stdout r))))
+    (t/log log (get r :stdout))))
