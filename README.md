@@ -31,7 +31,7 @@ service exists. Naming, ownership and lifecycle rules are set by
 | [BUILD-ADR-0003](./BUILD-ADR-0003-action-execution.md) | Execute actions inside the build engine | accepted | architectural |
 | [PACKAGE-ADR-0001](./PACKAGE-ADR-0001-packages-candidates-and-installation.md) | Packages, candidates and installation | accepted | architectural |
 | [TEST-ADR-0001](./TEST-ADR-0001-test-runs-classes-and-reuse.md) | Test runs — contract, result classes and reuse | proposed | architectural |
-| [TEST-ADR-0002](./TEST-ADR-0002-scenarios-runner-and-supervisor.md) | Scenarios, their runner and its supervisor | proposed | architectural |
+| [TEST-ADR-0002](./TEST-ADR-0002-scenarios-declarations-planning-and-runner.md) | Scenarios — declarations, planning and the runner | proposed | architectural |
 
 ## Register of minor decisions
 

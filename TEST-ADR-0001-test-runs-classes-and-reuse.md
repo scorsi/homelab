@@ -8,34 +8,59 @@ created: 2026-12-24
 accepted:
 supersedes: []
 superseded-by:
-related: [HOMELAB-ADR-0005, HOMELAB-ADR-0008, BUILD-ADR-0002, BUILD-ADR-0003, PACKAGE-ADR-0001, TEST-ADR-0002]
+related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSED-STORE-ADR-0001, CONTENT-ADDRESSED-STORE-ADR-0004, BUILD-ADR-0002, BUILD-ADR-0003, PACKAGE-ADR-0001, TEST-ADR-0002]
 ---
 
 # TEST-ADR-0001 — Test runs: contract, result classes and reuse
 
 ## Context
 
-- The build engine runs tests as actions, and their results are validated and reused like any
-  other (BUILD-ADR-0002, BUILD-ADR-0003). A test native to a language is a compile action and a
-  run action; a system scenario is a run action (HOMELAB-ADR-0005). One contract must serve both.
+- The test product runs system scenarios and asks the build engine for the artifacts they test
+  (HOMELAB-ADR-0005). One planner sees the whole build graph and validates every build the same
+  way (BUILD-ADR-0002, BUILD-ADR-0003); a second resolver of labels would drift from it.
+- A product that is wrong, a run that broke, a deadline that passed and a host that cannot run
+  the test are four different facts. A reader must tell them apart without reading logs.
 - A run that did not pass must never be returned later as a result, yet what it wrote must stay
-  readable: a failure that leaves nothing behind cannot be diagnosed.
-- A product that is wrong, a run that broke, a deadline that passed and a host that cannot run the
-  test are four different facts. A reader must tell them apart without reading logs.
-- Some runs need something that not every host has, such as kernel namespaces or virtualisation.
-  A required choice is never implied; what a result needs where it runs never enters an action
-  key (PACKAGE-ADR-0001).
-- The cache and the executor never interpret the semantics of a rule backend (BUILD-ADR-0002).
+  readable. A test whose inputs did not change must not run again.
+- Nothing of a run may outlive it, whatever ends it. Some runs need what not every host has,
+  such as kernel namespaces or virtualisation. A required choice is never implied, and test
+  executables are never installed (HOMELAB-ADR-0003).
 
 ## Decision
 
-- **Test run**: an action of one step that runs one test program, once. The `test` product
-  (TEST-ADR-0002) owns this contract and the format of the result statement; the build engine
-  executes it; every rule backend that runs a test emits it.
-- **In**: the program, an executable output consumed by reference; its argument vector; its
-  runtime inputs; its exact environment; its deadline; the host capabilities it requires.
-  Everything but the capabilities is in the action's canonical bytes, hence in its key.
-- **Out**: one class, the program's two streams and the result files that the run declares.
+- **Product**: `test`, three projects in `system/`, in OCaml as test runners (HOMELAB-ADR-0005),
+  with C only as stubs for the Linux calls that OCaml's library lacks, and no third-party
+  package. `test-manager` is a library: what plans, runs, supervises, classifies and records
+  test runs. `test-runner` is a library: the scenario runner (TEST-ADR-0002). `test-cli`
+  assembles them into two executables, the test command and the scenario runner, which the
+  engine builds, nothing installs and no `hlab-` name designates. No project exists for the
+  vocabulary alone.
+- **Who runs tests**: the test command plans and runs test runs itself. The build engine knows
+  no class, no host capability and no test file; it keeps its native tests (BUILD-ADR-0003).
+- **One resolution**: the test command contains no build engine and no rule backend. It runs
+  `hlab-build`, named explicitly, as a process, once for each project whose tests are asked: the
+  engine resolves the labels as dependencies of that project (exports, visibility, layers),
+  builds what is missing and reports each artifact with its reference. The test product resolves
+  no label and reads no source of a target. It never reads or writes the engine's action index
+  and derives nothing from the engine's state: what it knows of a build is that report.
+- **Testkits**: an artifact built for tests and never installed, such as a tool that drives what
+  is tested or a fixture, is a target that a test requires by label, like what is tested.
+- **Test run**: one test program, run once.
+  - In: the program, an executable artifact by reference; its argument vector; its runtime
+    inputs, each an artifact by reference or bytes that the test command read; its exact
+    environment; its deadline; the host capabilities it requires.
+  - Out: one class, the program's two streams and the result files that the run declares.
+- **Supervision**: each run has a run directory of its own, under a work directory that the
+  request names, in which the test command materializes the inputs from the store. A run reads
+  nothing else, so what ran is what its key covers and nothing is measured again.
+  - The test command starts a supervisor, a child process of its own program and the first
+    process of a process namespace. The supervisor starts the test program, ends it at the
+    deadline and, when it ends for any reason, ends every process left in the namespace.
+  - Processes and their mounts live in that namespace; files live under the run directory only.
+    When the supervisor is killed, the kernel ends the namespace.
+  - The test command removes the run directory once the supervisor has ended, however it ended.
+    A command that is killed leaves it; the next command on that work directory removes it
+    before it starts anything.
 - **Classes**, exactly one for a run:
 
   | Class | Meaning |
@@ -43,85 +68,87 @@ related: [HOMELAB-ADR-0005, HOMELAB-ADR-0008, BUILD-ADR-0002, BUILD-ADR-0003, PA
   | pass | The run reached its verdict, and what it tested holds. |
   | failure | The run reached its verdict, and what it tested does not hold. |
   | infrastructure error | The run broke before a verdict: nothing is known of what it tested. |
-  | timeout | The deadline ended the run. |
+  | timeout | A deadline ended the run. |
   | unavailable | A host capability that the run requires is stated absent; nothing started. |
 
-- **Result statement**: a result file of the contract in which a program states its own class,
-  in a versioned text format laid out in a format document. A run declares it or not.
-  - Without one, exit status 0 is a pass and every other end is a failure.
-  - With one, the class is the stated one. A missing or malformed statement, or one that
-    disagrees with the exit status, is an infrastructure error. The engine reads nothing else
-    that a test program writes.
-- **Reuse**: only a pass is validated and indexed (BUILD-ADR-0002). Every other class publishes
-  no index entry, fails the request that asked for the run and leaves earlier results of the
-  target, such as the compilation of a native test, reusable.
-- **A run that did not pass is a result, not an execution error**: the engine reports its class
-  and restores its streams and the result files that exist with the outputs of the request, as
-  for a pass. A declared output that a pass lacks is still an execution error.
+- **Result statement**: a result file in which a test program states its own class, in a
+  versioned text format laid out in a format document. A kind of test program states one or not.
+  With one, a missing or malformed statement, or one that disagrees with how the program ended,
+  is an infrastructure error. Without one, exit status 0 is a pass and any other end a failure.
+- **Reuse**: only a pass is recorded. Its key is a hash of a canonical encoding of everything a
+  run takes in: the names, executable flags and references of the artifacts, the bytes of the
+  other inputs, the arguments, the environment and the deadline. It holds no path, no time and
+  nothing of the host.
+  - The streams and result files of a pass are blobs of the store instance that the request
+    names, the one the artifacts are read from, written through the store's own library
+    (CONTENT-ADDRESSED-STORE-ADR-0004).
+  - The record that a key passed is an entry of an evictable index that the test product owns,
+    in a directory that the request names; it holds those references. A hit needs the entry and
+    its blobs: anything missing is a miss, corruption is an error, never a miss.
+  - A run of any other class records nothing and fails the request; its streams and result
+    files go to the output directory of the request, where those of a pass are restored.
 - **Host capabilities**: a capability is a name for something that the host must provide for a
-  run to happen. The project that needs it defines the name.
-  - The engine's configuration states each one as present or absent. A run that requires a
-    capability that the configuration does not state is a configuration error.
-  - The engine never probes. A capability stated present that the host lacks is an
-    infrastructure error of the run that finds out.
-  - On a miss, a required capability stated absent makes the run unavailable: the diagnostic
-    names it, and nothing is materialised or started.
-  - Capabilities accompany the action outside its canonical bytes and change no key. A pass in
-    the index is reused whatever is stated: the statement says where a run can happen, not what
-    it showed.
-- **Deadline**: a duration after which the run must have ended, teardown and reporting included.
-  It is an input like the arguments. A program that states its class enforces it on everything
-  it starts, and states a timeout itself.
-- **Host paths**: the engine gives each test run, outside its key, the paths of the host that
-  what is tested must not see: the workspaces, the store, the index, the toolchain roots and the
-  roots that namespaces are read from. They change what a run may reach, never what a pass means.
+  run to happen; the project that needs it defines the name. The test command's configuration
+  states each one present or absent, and nothing probes.
+  - A required capability that the configuration does not state is a configuration error.
+  - On a miss, one stated absent makes the run unavailable: the diagnostic names it and nothing
+    is materialized or started. One stated present that the host lacks is an infrastructure
+    error of the run that finds out.
+  - A statement enters no key, and a recorded pass is reused whatever is stated: it says where
+    a run can happen, not what it showed.
+- **Host paths**: the paths that what is tested must not see are those of the request (the
+  workspace, the store, the indexes, the work directories) and those that the configuration
+  states. They enter no key.
 
 ## Rejected alternatives
 
-- Indexing a run that did not pass, with its class: a broken host would be remembered as a result.
-- A failed run as an execution error with the end of one stream: its report would be lost.
-- Classes as exit statuses reserved by the contract: native test frameworks own their statuses.
-- The engine reading a scenario's report: the executor would interpret one backend's format.
+- Scenarios as actions of the build engine: the executor would learn classes, host capabilities
+  and results that are no outputs, and its seed would carry a rule that builds nothing.
+- The test command linking the engine or resolving labels itself: one executable would contain
+  another product, or visibility would be checked twice.
+- Reading the engine's action index to know what changed: a format and a state the engine owns.
+- A key on labels or on the engine's action keys: a rebuild to identical bytes would rerun tests.
+- A store instance of its own for results: a second instance to create, protect and collect.
+- A store node as the record of a pass: lookup is by key, and the record must stay evictable.
+- Recording a run that did not pass: a broken host would be remembered as a result.
 - Probing the host for a capability: the same request would do different things silently.
-- Capabilities in the action key: identical bytes and an identical pass would get several keys.
-- An absent capability that skips the run and lets the request succeed: a request would pass
-  without its tests.
-- An absent capability that refuses an indexed pass: the pass was shown on the same inputs.
-- The deadline outside the key: a pass under a long deadline would be returned for a short one.
-- A separate result store for runs that did not pass: a second place to collect and protect.
+- An absent capability that skips the run and lets the request succeed: it passes without its test.
+- An absent capability that refuses a recorded pass: the pass was shown on the same inputs.
+- The supervisor in the command's process: nothing would outlive it to classify and clean up.
 
 ## Consequences
 
-- The engine gains what executes the contract: classes in its reports, results restored for a
-  run that did not pass, capability statements in its configuration and the host paths. Its rule
-  that every failed step is an execution error (BUILD-ADR-0003) no longer covers test runs.
-- A test that passes one time in two is run again at each request until it passes; once
-  indexed, its flakiness is hidden.
-- A native test ended by a signal is a failure: without a statement, nothing tells a crash of
-  the test from a negative verdict.
-- What a run that did not pass wrote exists only in the output directory of its request.
-- Two hosts whose configurations differ on a capability share keys, and so share passes.
+- `hlab-build` gains neither a rule nor a format, and its seed lists nothing new.
+- Running tests needs `hlab-build` beside the test command, and a store that both use.
+- Losing the index of passes costs runs, not correctness. Nothing collects the blobs of evicted
+  passes until the store has collection.
+- A test that passes one time in two runs again until it passes; once recorded, that is hidden.
+- Every run needs unprivileged user and process namespaces, itself a host capability.
+- The index of projects and the namespace resolver exist a third time, beside the engine's and
+  the package manager's, written from the same documents.
 
 ## Open questions
 
-- The engine ending a test program that outlives its deadline, and with it the deadlines of
-  native tests, which nothing bounds until then: with the first milestone that needs a watchdog
-  in the engine.
-- Native tests that state their class, to tell a crash from a failure: with that same milestone.
-- Whether a remote or shared index needs the capability statements of the host that passed:
-  with the first index shared between hosts.
+- Whether the test product also runs the tests native to a language, the engine building their
+  executables only (such an executable is a test program that states no class), and one command
+  line over the build, package and test products: not decided.
+- Whether a target is marked as a testkit, and what the mark forbids: a BUILD decision, with the
+  first testkit that must not reach a package.
+- Whether the test command is installed on hosts and under which name; an index of passes shared
+  between hosts; one implementation of the index of projects for the hosts that do not link the
+  engine: each with its first need.
 
 ## Verification
 
-- A known-bad corpus yields each class; a harness that does not link the test product reads the
-  classes from the result statements and from the engine's report.
-- Fail a run, then ask again with unchanged inputs: it runs again. Pass it, then ask again: a hit.
-- State a required capability absent: no execution request appears in the trace, the request
-  fails naming the capability, and nothing is indexed; state it present: the run executes.
-  Remove the statement: a configuration error.
-- Change a capability statement or a host path: no action key changes.
-- Remove or corrupt the statement of a run that declares one, or make it disagree with the exit
-  status: an infrastructure error, never a pass.
-- A run that did not pass restores its streams and result files, and publishes no index entry.
-- The format of the result statement matches known-answer vectors written without the test
-  product.
+- A known-bad corpus yields each class, read by a harness that links nothing of the product.
+- Fail a run, then ask again with unchanged inputs: it runs again. Pass it, then ask again: a
+  hit, with no process started. Remove a blob of the pass: a miss. Corrupt the entry: an error.
+  Rebuild an artifact to identical bytes: a hit. Change one byte of an input: that run alone.
+- The test command reads the engine's index in no case, traced by its system calls; the engine
+  builds a workspace identically with and without its test files.
+- State a required capability absent: nothing starts, the request fails naming it and nothing is
+  recorded; present: the run executes; unstated: a configuration error. No key changes.
+- At each step of a run in turn, kill the test program, kill the supervisor and fail each system
+  call of setup and teardown: an independent listing finds no process, namespace or mount of
+  the run, and the run directory is gone. Kill the test command: the next command removes it.
+- Keys and result statements match known-answer vectors written without the test product.
