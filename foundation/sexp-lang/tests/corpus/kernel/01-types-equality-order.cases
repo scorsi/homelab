@@ -3,13 +3,11 @@
 
 case type-arity-below
 in (def result (type))
-error :arity wrong number of arguments (0) passed to type
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to type
 
 case type-arity-above
 in (def result (type nil nil))
-error :arity wrong number of arguments (2) passed to type
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to type
 
 case type-of-nil
 in (def result (type nil))
@@ -97,8 +95,7 @@ value :integer
 
 case equal-arity-below
 in (def result (=))
-error :arity wrong number of arguments (0) passed to =
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to =
 
 case equal-one-nil
 in (def result (= nil))
@@ -267,13 +264,11 @@ value false
 
 case compare-arity-below
 in (def result (compare nil))
-error :arity wrong number of arguments (1) passed to compare
-at 2:13
+refused 2:13 wrong number of arguments (1) passed to compare
 
 case compare-arity-above
 in (def result (compare nil nil nil))
-error :arity wrong number of arguments (3) passed to compare
-at 2:13
+refused 2:13 wrong number of arguments (3) passed to compare
 
 case compare-nil-nil
 in (def result (compare nil nil))
@@ -460,13 +455,11 @@ at 2:13
 
 case identical-arity-below
 in (def result (identical? nil))
-error :arity wrong number of arguments (1) passed to identical?
-at 2:13
+refused 2:13 wrong number of arguments (1) passed to identical?
 
 case identical-arity-above
 in (def result (identical? nil nil nil))
-error :arity wrong number of arguments (3) passed to identical?
-at 2:13
+refused 2:13 wrong number of arguments (3) passed to identical?
 
 case identical-same-function
 in (def f (fn* [] 1))\n

@@ -270,13 +270,11 @@ at 2:13
 
 case minus-arity-below
 in (def result (-))
-error :arity wrong number of arguments (0) passed to -
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to -
 
 case divide-arity-below
 in (def result (/))
-error :arity wrong number of arguments (0) passed to /
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to /
 
 case minus-negate
 in (def result (- 5))
@@ -638,13 +636,11 @@ at 2:13
 
 case quot-arity-below
 in (def result (quot nil))
-error :arity wrong number of arguments (1) passed to quot
-at 2:13
+refused 2:13 wrong number of arguments (1) passed to quot
 
 case quot-arity-above
 in (def result (quot nil nil nil))
-error :arity wrong number of arguments (3) passed to quot
-at 2:13
+refused 2:13 wrong number of arguments (3) passed to quot
 
 case quot-0
 in (def result (quot 7 2))
@@ -857,13 +853,11 @@ error :type quot: argument 1: expected an integer, got double
 
 case rem-arity-below
 in (def result (rem nil))
-error :arity wrong number of arguments (1) passed to rem
-at 2:13
+refused 2:13 wrong number of arguments (1) passed to rem
 
 case rem-arity-above
 in (def result (rem nil nil nil))
-error :arity wrong number of arguments (3) passed to rem
-at 2:13
+refused 2:13 wrong number of arguments (3) passed to rem
 
 case rem-0
 in (def result (rem 7 2))
@@ -1076,13 +1070,11 @@ error :type rem: argument 1: expected an integer, got double
 
 case mod-arity-below
 in (def result (mod nil))
-error :arity wrong number of arguments (1) passed to mod
-at 2:13
+refused 2:13 wrong number of arguments (1) passed to mod
 
 case mod-arity-above
 in (def result (mod nil nil nil))
-error :arity wrong number of arguments (3) passed to mod
-at 2:13
+refused 2:13 wrong number of arguments (3) passed to mod
 
 case mod-0
 in (def result (mod 7 2))
@@ -1295,8 +1287,7 @@ error :type mod: argument 1: expected an integer, got double
 
 case lt-arity-below
 in (def result (<))
-error :arity wrong number of arguments (0) passed to <
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to <
 
 case lt-one
 in (def result (< 1))
@@ -1466,8 +1457,7 @@ at 2:13
 
 case le-arity-below
 in (def result (<=))
-error :arity wrong number of arguments (0) passed to <=
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to <=
 
 case le-one
 in (def result (<= 1))
@@ -1637,8 +1627,7 @@ at 2:13
 
 case gt-arity-below
 in (def result (>))
-error :arity wrong number of arguments (0) passed to >
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to >
 
 case gt-one
 in (def result (> 1))
@@ -1808,8 +1797,7 @@ at 2:13
 
 case ge-arity-below
 in (def result (>=))
-error :arity wrong number of arguments (0) passed to >=
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to >=
 
 case ge-one
 in (def result (>= 1))
@@ -1979,8 +1967,7 @@ at 2:13
 
 case numeq-arity-below
 in (def result (==))
-error :arity wrong number of arguments (0) passed to ==
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to ==
 
 case numeq-one
 in (def result (== 1))
@@ -2222,13 +2209,11 @@ value true
 
 case double-arity-below
 in (def result (double))
-error :arity wrong number of arguments (0) passed to double
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to double
 
 case double-arity-above
 in (def result (double nil nil))
-error :arity wrong number of arguments (2) passed to double
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to double
 
 case double-of-integer
 in (def result (double 1))
@@ -2351,13 +2336,11 @@ at 2:13
 
 case numerator-arity-below
 in (def result (numerator))
-error :arity wrong number of arguments (0) passed to numerator
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to numerator
 
 case numerator-arity-above
 in (def result (numerator nil nil))
-error :arity wrong number of arguments (2) passed to numerator
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to numerator
 
 case numerator-ratio
 in (def result (numerator 3/4))
@@ -2453,13 +2436,11 @@ at 2:13
 
 case denominator-arity-below
 in (def result (denominator))
-error :arity wrong number of arguments (0) passed to denominator
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to denominator
 
 case denominator-arity-above
 in (def result (denominator nil nil))
-error :arity wrong number of arguments (2) passed to denominator
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to denominator
 
 case denominator-ratio
 in (def result (denominator 3/4))
@@ -2555,13 +2536,11 @@ at 2:13
 
 case floor-arity-below
 in (def result (floor))
-error :arity wrong number of arguments (0) passed to floor
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to floor
 
 case floor-arity-above
 in (def result (floor nil nil))
-error :arity wrong number of arguments (2) passed to floor
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to floor
 
 case floor-integer
 in (def result (floor 5))
@@ -2691,13 +2670,11 @@ at 2:13
 
 case nan-arity-below
 in (def result (nan?))
-error :arity wrong number of arguments (0) passed to nan?
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to nan?
 
 case nan-arity-above
 in (def result (nan? nil nil))
-error :arity wrong number of arguments (2) passed to nan?
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to nan?
 
 case nan-0
 in (def result (nan? ##NaN))
@@ -2788,13 +2765,11 @@ at 2:13
 
 case infinite-arity-below
 in (def result (infinite?))
-error :arity wrong number of arguments (0) passed to infinite?
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to infinite?
 
 case infinite-arity-above
 in (def result (infinite? nil nil))
-error :arity wrong number of arguments (2) passed to infinite?
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to infinite?
 
 case infinite-0
 in (def result (infinite? ##NaN))
@@ -2885,13 +2860,11 @@ at 2:13
 
 case parse-number-arity-below
 in (def result (parse-number))
-error :arity wrong number of arguments (0) passed to parse-number
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to parse-number
 
 case parse-number-arity-above
 in (def result (parse-number nil nil))
-error :arity wrong number of arguments (2) passed to parse-number
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to parse-number
 
 case parse-number-ok-0
 in (def result (parse-number "0"))

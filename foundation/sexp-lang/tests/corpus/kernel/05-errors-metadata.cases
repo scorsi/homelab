@@ -3,23 +3,19 @@
 
 case error-arity-below
 in (def result (error nil nil))
-error :arity wrong number of arguments (2) passed to error
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to error
 
 case error-arity-above
 in (def result (error nil nil nil nil nil))
-error :arity wrong number of arguments (5) passed to error
-at 2:13
+refused 2:13 wrong number of arguments (5) passed to error
 
 case ex-info-arity-below
 in (def result (ex-info nil))
-error :arity wrong number of arguments (1) passed to ex-info
-at 2:13
+refused 2:13 wrong number of arguments (1) passed to ex-info
 
 case ex-info-arity-above
 in (def result (ex-info nil nil nil nil))
-error :arity wrong number of arguments (4) passed to ex-info
-at 2:13
+refused 2:13 wrong number of arguments (4) passed to ex-info
 
 case error-parts
 in (def result (let* [e (error :k "m" {:a 1})] [(ex-category e) (ex-message e) (ex-data e) (ex-cause e) (ex-location e) (ex-trace e)]))
@@ -529,13 +525,11 @@ at 2:13
 
 case ex-message-arity-below
 in (def result (ex-message))
-error :arity wrong number of arguments (0) passed to ex-message
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to ex-message
 
 case ex-message-arity-above
 in (def result (ex-message nil nil))
-error :arity wrong number of arguments (2) passed to ex-message
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to ex-message
 
 case ex-message-arg1-nil
 in (def result (ex-message nil))
@@ -604,13 +598,11 @@ at 2:13
 
 case ex-data-arity-below
 in (def result (ex-data))
-error :arity wrong number of arguments (0) passed to ex-data
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to ex-data
 
 case ex-data-arity-above
 in (def result (ex-data nil nil))
-error :arity wrong number of arguments (2) passed to ex-data
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to ex-data
 
 case ex-data-arg1-nil
 in (def result (ex-data nil))
@@ -679,13 +671,11 @@ at 2:13
 
 case ex-category-arity-below
 in (def result (ex-category))
-error :arity wrong number of arguments (0) passed to ex-category
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to ex-category
 
 case ex-category-arity-above
 in (def result (ex-category nil nil))
-error :arity wrong number of arguments (2) passed to ex-category
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to ex-category
 
 case ex-category-arg1-nil
 in (def result (ex-category nil))
@@ -754,13 +744,11 @@ at 2:13
 
 case ex-cause-arity-below
 in (def result (ex-cause))
-error :arity wrong number of arguments (0) passed to ex-cause
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to ex-cause
 
 case ex-cause-arity-above
 in (def result (ex-cause nil nil))
-error :arity wrong number of arguments (2) passed to ex-cause
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to ex-cause
 
 case ex-cause-arg1-nil
 in (def result (ex-cause nil))
@@ -829,13 +817,11 @@ at 2:13
 
 case ex-location-arity-below
 in (def result (ex-location))
-error :arity wrong number of arguments (0) passed to ex-location
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to ex-location
 
 case ex-location-arity-above
 in (def result (ex-location nil nil))
-error :arity wrong number of arguments (2) passed to ex-location
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to ex-location
 
 case ex-location-arg1-nil
 in (def result (ex-location nil))
@@ -904,13 +890,11 @@ at 2:13
 
 case ex-trace-arity-below
 in (def result (ex-trace))
-error :arity wrong number of arguments (0) passed to ex-trace
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to ex-trace
 
 case ex-trace-arity-above
 in (def result (ex-trace nil nil))
-error :arity wrong number of arguments (2) passed to ex-trace
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to ex-trace
 
 case ex-trace-arg1-nil
 in (def result (ex-trace nil))
@@ -1017,23 +1001,19 @@ value [{:kind :call :label "quot" :site {:column 31 :line 2 :source "kernel-test
 
 case meta-arity-below
 in (def result (meta))
-error :arity wrong number of arguments (0) passed to meta
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to meta
 
 case meta-arity-above
 in (def result (meta nil nil))
-error :arity wrong number of arguments (2) passed to meta
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to meta
 
 case with-meta-arity-below
 in (def result (with-meta nil))
-error :arity wrong number of arguments (1) passed to with-meta
-at 2:13
+refused 2:13 wrong number of arguments (1) passed to with-meta
 
 case with-meta-arity-above
 in (def result (with-meta nil nil nil))
-error :arity wrong number of arguments (3) passed to with-meta
-at 2:13
+refused 2:13 wrong number of arguments (3) passed to with-meta
 
 case meta-none-nil
 in (def result (meta nil))
@@ -1314,13 +1294,11 @@ at 2:13
 
 case macroexpand-1-arity-below
 in (def result (macroexpand-1))
-error :arity wrong number of arguments (0) passed to macroexpand-1
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to macroexpand-1
 
 case macroexpand-1-arity-above
 in (def result (macroexpand-1 nil nil))
-error :arity wrong number of arguments (2) passed to macroexpand-1
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to macroexpand-1
 
 case macroexpand-1-not-a-macro-call-0
 in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n
@@ -1429,13 +1407,11 @@ error :user boom
 
 case macroexpand-arity-below
 in (def result (macroexpand))
-error :arity wrong number of arguments (0) passed to macroexpand
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to macroexpand
 
 case macroexpand-arity-above
 in (def result (macroexpand nil nil))
-error :arity wrong number of arguments (2) passed to macroexpand
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to macroexpand
 
 case macroexpand-not-a-macro-call-0
 in (def ^:macro m1 (fn* [x] (list (quote if) x 1 2)))\n

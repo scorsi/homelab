@@ -128,13 +128,11 @@ at 2:13
 
 case seq-arity-below
 in (def result (seq))
-error :arity wrong number of arguments (0) passed to seq
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to seq
 
 case seq-arity-above
 in (def result (seq nil nil))
-error :arity wrong number of arguments (2) passed to seq
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to seq
 
 case seq-arg1-boolean
 in (def result (seq true))
@@ -183,13 +181,11 @@ at 2:13
 
 case first-arity-below
 in (def result (first))
-error :arity wrong number of arguments (0) passed to first
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to first
 
 case first-arity-above
 in (def result (first nil nil))
-error :arity wrong number of arguments (2) passed to first
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to first
 
 case first-arg1-boolean
 in (def result (first true))
@@ -238,13 +234,11 @@ at 2:13
 
 case rest-arity-below
 in (def result (rest))
-error :arity wrong number of arguments (0) passed to rest
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to rest
 
 case rest-arity-above
 in (def result (rest nil nil))
-error :arity wrong number of arguments (2) passed to rest
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to rest
 
 case rest-arg1-boolean
 in (def result (rest true))
@@ -293,13 +287,11 @@ at 2:13
 
 case vec-arity-below
 in (def result (vec))
-error :arity wrong number of arguments (0) passed to vec
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to vec
 
 case vec-arity-above
 in (def result (vec nil nil))
-error :arity wrong number of arguments (2) passed to vec
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to vec
 
 case vec-arg1-boolean
 in (def result (vec true))
@@ -532,13 +524,11 @@ value :list
 
 case cons-arity-below
 in (def result (cons nil))
-error :arity wrong number of arguments (1) passed to cons
-at 2:13
+refused 2:13 wrong number of arguments (1) passed to cons
 
 case cons-arity-above
 in (def result (cons nil nil nil))
-error :arity wrong number of arguments (3) passed to cons
-at 2:13
+refused 2:13 wrong number of arguments (3) passed to cons
 
 case cons-nil
 in (def result (cons 1 nil))
@@ -615,13 +605,11 @@ at 2:13
 
 case count-arity-below
 in (def result (count))
-error :arity wrong number of arguments (0) passed to count
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to count
 
 case count-arity-above
 in (def result (count nil nil))
-error :arity wrong number of arguments (2) passed to count
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to count
 
 case count-nil
 in (def result (count nil))
@@ -705,13 +693,11 @@ at 2:13
 
 case nth-arity-below
 in (def result (nth nil))
-error :arity wrong number of arguments (1) passed to nth
-at 2:13
+refused 2:13 wrong number of arguments (1) passed to nth
 
 case nth-arity-above
 in (def result (nth nil nil nil nil))
-error :arity wrong number of arguments (4) passed to nth
-at 2:13
+refused 2:13 wrong number of arguments (4) passed to nth
 
 case nth-vector
 in (def result (nth [10 20] 0))
@@ -971,13 +957,11 @@ at 2:13
 
 case get-arity-below
 in (def result (get nil))
-error :arity wrong number of arguments (1) passed to get
-at 2:13
+refused 2:13 wrong number of arguments (1) passed to get
 
 case get-arity-above
 in (def result (get nil nil nil nil))
-error :arity wrong number of arguments (4) passed to get
-at 2:13
+refused 2:13 wrong number of arguments (4) passed to get
 
 case get-map
 in (def result (get {:a 1} :a))
@@ -1061,13 +1045,11 @@ value nil
 
 case contains-arity-below
 in (def result (contains? nil))
-error :arity wrong number of arguments (1) passed to contains?
-at 2:13
+refused 2:13 wrong number of arguments (1) passed to contains?
 
 case contains-arity-above
 in (def result (contains? nil nil nil))
-error :arity wrong number of arguments (3) passed to contains?
-at 2:13
+refused 2:13 wrong number of arguments (3) passed to contains?
 
 case contains-map
 in (def result (contains? {:a 1} :a))
@@ -1257,8 +1239,7 @@ at 2:13
 
 case assoc-arity-below
 in (def result (assoc nil nil))
-error :arity wrong number of arguments (2) passed to assoc
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to assoc
 
 case assoc-map
 in (def result (assoc {} :a 1))
@@ -1407,13 +1388,11 @@ at 2:13
 
 case dissoc-arity-below
 in (def result (dissoc))
-error :arity wrong number of arguments (0) passed to dissoc
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to dissoc
 
 case disj-arity-below
 in (def result (disj))
-error :arity wrong number of arguments (0) passed to disj
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to disj
 
 case dissoc-none
 in (def result (dissoc {:a 1}))
@@ -1595,8 +1574,7 @@ at 2:13
 
 case conj-arity-below
 in (def result (conj))
-error :arity wrong number of arguments (0) passed to conj
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to conj
 
 case conj-vector-none
 in (def result (conj [1]))
@@ -1743,13 +1721,11 @@ at 2:13
 
 case keys-arity-below
 in (def result (keys))
-error :arity wrong number of arguments (0) passed to keys
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to keys
 
 case keys-arity-above
 in (def result (keys nil nil))
-error :arity wrong number of arguments (2) passed to keys
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to keys
 
 case keys-nil
 in (def result (keys nil))
@@ -1825,13 +1801,11 @@ value :list
 
 case vals-arity-below
 in (def result (vals))
-error :arity wrong number of arguments (0) passed to vals
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to vals
 
 case vals-arity-above
 in (def result (vals nil nil))
-error :arity wrong number of arguments (2) passed to vals
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to vals
 
 case vals-nil
 in (def result (vals nil))
@@ -1947,13 +1921,11 @@ value (0 -0.0 0.0 1/2 1 1.0)
 
 case peek-arity-below
 in (def result (peek))
-error :arity wrong number of arguments (0) passed to peek
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to peek
 
 case peek-arity-above
 in (def result (peek nil nil))
-error :arity wrong number of arguments (2) passed to peek
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to peek
 
 case peek-vector
 in (def result (peek [1 2 3]))
@@ -2032,13 +2004,11 @@ at 2:13
 
 case pop-arity-below
 in (def result (pop))
-error :arity wrong number of arguments (0) passed to pop
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to pop
 
 case pop-arity-above
 in (def result (pop nil nil))
-error :arity wrong number of arguments (2) passed to pop
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to pop
 
 case pop-vector
 in (def result (pop [1 2 3]))
@@ -2127,13 +2097,11 @@ at 2:13
 
 case subvec-arity-below
 in (def result (subvec nil))
-error :arity wrong number of arguments (1) passed to subvec
-at 2:13
+refused 2:13 wrong number of arguments (1) passed to subvec
 
 case subvec-arity-above
 in (def result (subvec nil nil nil nil))
-error :arity wrong number of arguments (4) passed to subvec
-at 2:13
+refused 2:13 wrong number of arguments (4) passed to subvec
 
 case subvec-from
 in (def result (subvec [1 2 3] 1))
@@ -2400,13 +2368,11 @@ at 2:13
 
 case reduce-arity-below
 in (def result (reduce nil))
-error :arity wrong number of arguments (1) passed to reduce
-at 2:13
+refused 2:13 wrong number of arguments (1) passed to reduce
 
 case reduce-arity-above
 in (def result (reduce nil nil nil nil))
-error :arity wrong number of arguments (4) passed to reduce
-at 2:13
+refused 2:13 wrong number of arguments (4) passed to reduce
 
 case reduce-sum
 in (def result (reduce + 0 [1 2 3]))
@@ -2586,13 +2552,11 @@ at 2:13
 
 case sort-arity-below
 in (def result (sort))
-error :arity wrong number of arguments (0) passed to sort
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to sort
 
 case sort-arity-above
 in (def result (sort nil nil nil))
-error :arity wrong number of arguments (3) passed to sort
-at 2:13
+refused 2:13 wrong number of arguments (3) passed to sort
 
 case sort-vector
 in (def result (sort [3 1 2]))
@@ -2909,8 +2873,7 @@ at 2:13
 
 case apply-arity-below
 in (def result (apply nil))
-error :arity wrong number of arguments (1) passed to apply
-at 2:13
+refused 2:13 wrong number of arguments (1) passed to apply
 
 case apply-vector
 in (def result (apply + [1 2]))

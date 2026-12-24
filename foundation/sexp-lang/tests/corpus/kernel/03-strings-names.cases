@@ -99,13 +99,11 @@ value "#<fn f>"
 
 case subs-arity-below
 in (def result (subs nil))
-error :arity wrong number of arguments (1) passed to subs
-at 2:13
+refused 2:13 wrong number of arguments (1) passed to subs
 
 case subs-arity-above
 in (def result (subs nil nil nil nil))
-error :arity wrong number of arguments (4) passed to subs
-at 2:13
+refused 2:13 wrong number of arguments (4) passed to subs
 
 case subs-from
 in (def result (subs "hello" 1))
@@ -405,13 +403,11 @@ at 2:13
 
 case index-of-arity-below
 in (def result (index-of nil))
-error :arity wrong number of arguments (1) passed to index-of
-at 2:13
+refused 2:13 wrong number of arguments (1) passed to index-of
 
 case index-of-arity-above
 in (def result (index-of nil nil nil nil))
-error :arity wrong number of arguments (4) passed to index-of
-at 2:13
+refused 2:13 wrong number of arguments (4) passed to index-of
 
 case index-of-first
 in (def result (index-of "hello" "l"))
@@ -686,13 +682,11 @@ at 2:13
 
 case codepoints-arity-below
 in (def result (codepoints))
-error :arity wrong number of arguments (0) passed to codepoints
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to codepoints
 
 case codepoints-arity-above
 in (def result (codepoints nil nil))
-error :arity wrong number of arguments (2) passed to codepoints
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to codepoints
 
 case codepoints-mixed
 in (def result (codepoints "aé😀"))
@@ -773,13 +767,11 @@ at 2:13
 
 case from-codepoints-arity-below
 in (def result (from-codepoints))
-error :arity wrong number of arguments (0) passed to from-codepoints
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to from-codepoints
 
 case from-codepoints-arity-above
 in (def result (from-codepoints nil nil))
-error :arity wrong number of arguments (2) passed to from-codepoints
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to from-codepoints
 
 case from-codepoints-vector
 in (def result (from-codepoints [97 233 128512]))
@@ -929,23 +921,19 @@ at 2:13
 
 case symbol-arity-below
 in (def result (symbol))
-error :arity wrong number of arguments (0) passed to symbol
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to symbol
 
 case symbol-arity-above
 in (def result (symbol nil nil nil))
-error :arity wrong number of arguments (3) passed to symbol
-at 2:13
+refused 2:13 wrong number of arguments (3) passed to symbol
 
 case keyword-arity-below
 in (def result (keyword))
-error :arity wrong number of arguments (0) passed to keyword
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to keyword
 
 case keyword-arity-above
 in (def result (keyword nil nil nil))
-error :arity wrong number of arguments (3) passed to keyword
-at 2:13
+refused 2:13 wrong number of arguments (3) passed to keyword
 
 case symbol-string
 in (def result (symbol "a"))
@@ -1748,13 +1736,11 @@ at 2:13
 
 case name-arity-below
 in (def result (name))
-error :arity wrong number of arguments (0) passed to name
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to name
 
 case name-arity-above
 in (def result (name nil nil))
-error :arity wrong number of arguments (2) passed to name
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to name
 
 case name-keyword
 in (def result (name :k))
@@ -1841,13 +1827,11 @@ at 2:13
 
 case namespace-arity-below
 in (def result (namespace))
-error :arity wrong number of arguments (0) passed to namespace
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to namespace
 
 case namespace-arity-above
 in (def result (namespace nil nil))
-error :arity wrong number of arguments (2) passed to namespace
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to namespace
 
 case namespace-keyword
 in (def result (namespace :k))
@@ -1935,8 +1919,7 @@ at 2:13
 
 case gensym-arity-above
 in (def result (gensym nil nil))
-error :arity wrong number of arguments (2) passed to gensym
-at 2:13
+refused 2:13 wrong number of arguments (2) passed to gensym
 
 case gensym-default
 in (def result (gensym))
