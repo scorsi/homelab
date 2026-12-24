@@ -56,3 +56,7 @@ val check :
 (** Whether a text is a label, and a test name. *)
 val is_label : string -> bool
 val is_test_name : string -> bool
+
+(** A test name as one field of a line of the command, on either stream: a space, a line feed
+    and a backslash are written [\ ], [\n] and [\\]. *)
+val test_field : string -> string

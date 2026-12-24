@@ -103,13 +103,16 @@ hidden-path ABSOLUTE_PATH
 | no `language-library` | `FILE: missing language-library` |
 | a scenario asked needs a capability that is not stated | `FILE: missing capability CAPABILITY, which backend BACKEND requires`, found while [planning](../../test-engine/docs/planning.md#backend-and-capability) |
 | the host paths do not fit their file | `FILE: the host paths are longer than 1048576 bytes`, found [before the first run](../../test-engine/docs/planning.md#materialization) |
+| a `hidden-path` leads to `/` | `FILE: hidden path PATH leads to /`, `PATH` as the line writes it, found with the host paths |
 
 ## A request
 
 1. Read the command line and the configuration; check [the paths](#the-paths-of-a-request).
 2. Take the work directory: `Test_work.acquire`. It waits while another command holds it, and
-   removes the run directory that a killed command left.
-3. Create `--out`.
+   removes the run directory that a killed command left. **`WORK` is from here on the path
+   that the work directory resolved to**: it is that path which planning uses and gives to
+   `hlab-package`.
+3. Create `--out`, with one `mkdir`, which is also the check that it does not exist.
 4. [Plan](../../test-engine/docs/planning.md#sequence): every scenario asked, down to the key
    of each of its runs. A refusal ends the request here: **nothing of a test was started**.
 5. Open the store, then the index of passes; resolve the [host
@@ -118,11 +121,23 @@ hidden-path ABSOLUTE_PATH
    of a scenario in the order in which it holds them. Runs are never made at once.
 7. Release the work directory.
 
+- **Step 1 is the command's; steps 2 to 7 are the request's** (`Test_request.run`), which
+  writes every line and every diagnostic of theirs and gives the exit status. What needs the
+  lock, planning or the resolved paths is refused by the request, with the status of its code:
+  `--out` at step 3, a capability that is not stated at step 4, the host paths at step 5.
 - A request goes on after a run that did not pass: every run asked is made or looked up.
 - A failure of the command itself, at any step, ends the request: a store that cannot be
   opened, an object that is missing or corrupt, an index of passes that cannot be written, a
   directory that cannot be created or removed. The run directory, if one exists, is removed and
   the work directory released first; when that fails too, its diagnostic follows.
+- **A run directory that cannot be removed ends the request**, code `work`. The removal is
+  tried once more when the request ends: a cause that lasts gives the same line a second time.
+  The work directory is then not released, since a run directory is left in it: its lock lasts
+  until the command exits, and the next command on it removes the run directory first.
+- A failure to write a line of a run, on either stream, ends the request: `error system ` and
+  the system's message, without a path.
+- The command must leave `SIGCHLD` at its default action: a wait that fails, for the two
+  programs as for a run, is `error system ` and the system's message.
 - The command never opens the engine's index, its scratch directory or its trace.
 
 ### A run
@@ -141,7 +156,10 @@ For a planned run, with its key:
 
 - **A recorded pass is reused whatever the capability is stated**: step 1 comes before step 3.
 - A pass is in the output only as the store gives it back: what is restored is what a later
-  hit restores.
+  hit restores. **A restoration that fails ends the request**, `store` or `store-corrupt`, and
+  the files that it had written stay in the output directory, which is then not to be used.
+- The statement of a run is `RUN/out/statement`. It is copied whole, also when it is longer
+  than the 4,097 bytes that were read of it.
 
 ### The output directory
 
@@ -157,7 +175,10 @@ OUT/PROJECT/SCENARIO/TEST/NAME         each result file: for a scenario, `report
 - For another class, a file is there when the [result](../../test-engine/docs/runs.md#the-result)
   of the run gives it: a stream that was created, a statement that was read, whether it was
   well formed or not, a result file that is a regular file. Each is copied with mode `0644`.
-- An unavailable run has a directory and no file. A run that planning refused has nothing.
+- An unavailable run has a directory there, `OUT/PROJECT/SCENARIO/TEST`, and no file in it; it
+  has no run directory, `WORK/run`, which is never made for it. A run that planning refused has
+  nothing.
+- `OUT` and the directories under it are created with mode `0700`.
 - **The class of a run is in its line**, not in a file: the statement is what the program said,
   which the class of the run may differ from. The
   [report](../../test-runner/docs/formats.md#report) of a scenario run says what happened in it.
@@ -186,7 +207,9 @@ error test LABEL TEST: REASON
 
 `REASON` is the reason of the [class](../../test-engine/docs/runs.md#classification), `no
 reason` when it has none, or `host capability CAPABILITY is stated absent` for an unavailable
-run; a line feed in it is written as the two characters `\n`.
+run; a line feed in it is written as the two characters `\n`. **`TEST` is written as on
+standard output**, with `\ `, `\n` and `\\`, here and in every line of the command that names a
+test (`Test_file.test_field`).
 
 ### What a second request does
 
@@ -216,7 +239,7 @@ text is written as the two characters `\n`. A diagnostic of an evaluation has mo
 |---|---|
 | `0` | Every run asked is a hit or a pass. |
 | `1` | A run is of another class or unavailable; planning was refused; or the command failed. |
-| `2` | A `usage` or `config` error. |
+| `2` | A `usage` or `config` error, whoever finds it: the command, before the request, or the request. |
 
 | Code | When |
 |---|---|
@@ -244,11 +267,20 @@ The texts of the `usage` errors:
 | an argument that is not a label | `unexpected argument VALUE` |
 | no label | `expected a scenario label` |
 | a path that [it must be outside of](#the-paths-of-a-request) | `--NAME PATH is inside --OPTION DIR` |
-| `--out` that exists, or whose parent does not | `--out PATH already exists`, `--out PATH: ` and the system's message |
+| `--out` that exists, or whose parent does not exist or is no directory | `--out PATH already exists`, `--out PATH: ` and the system's message |
+| a path of the request that leads to `/` | `--NAME PATH leads to /`; for `--trace`, whose directory is what is hidden, `--trace PATH lies in /` |
 
 Options are read left to right: the first fault in that order is reported, and a missing option
-is found once every argument is read. The last two cases are found once the configuration is
-read.
+is found once every argument is read. The path that must be outside another is checked by the
+command, once the configuration is read. **The last two rows are the request's**:
+
+- `--out` is refused at step 3, by the `mkdir` that creates it, once the lock is held. Another
+  failure of that `mkdir` is `error system PATH: ` and the system's message.
+- **A host path that leads to `/` is refused at step 5, when the host paths are resolved**:
+  nothing hides the root, and a request that names it would run what is tested with the host in
+  full view. The first at fault is reported, in the order of [the
+  list](../../test-engine/docs/planning.md#materialization), the paths of the request before
+  those of the configuration, each named as it was given.
 
 ## Checks
 
