@@ -89,7 +89,10 @@ let export_directory root path into until =
   match lookup root (components path) with
   | Closed -> Error (Refused (No_access "."))
   | Found { Unix.st_kind = Unix.S_DIR; _ } ->
-    (match copy ~until ~entry:"." (root / path) into with
+    (* Looking up [root/.] would require search permission in [root] even
+       before [copy] can inspect the mode of the root itself. *)
+    let source = if path = "." then root else root / path in
+    (match copy ~until ~entry:"." source into; check_time until with
      | () -> Ok ()
      | exception Access_closed entry -> Error (Refused (No_access entry))
      | exception Unsupported_entry entry -> Error (Refused (Not_copied entry)))
@@ -176,7 +179,10 @@ let create ?(name = "fake") (script : script) =
           let read path ~max ~until =
             let call = Read { root; path; max; until } in
             record call;
-            guarded until (fun () -> script.read call (fun () -> read_file root path max))
+            guarded until (fun () -> script.read call (fun () ->
+              let result = read_file root path max in
+              check_time until;
+              result))
           in
           let export path ~into ~until =
             let call = Export { root; path; into; until } in

@@ -6,7 +6,7 @@ module B = Test_backend
    interpreter. Only the roles used in the fake's conformance groups belong here. *)
 let run = function
   | F.Run {root; command; _} ->
-    let cwd = root / command.directory in
+    let cwd = if command.directory = "." then root else root / command.directory in
     let succeeded ?stdout () = F.reply ?stdout (Ok (B.Exited 0)) in
     (match stat cwd with
      | Some {Unix.st_kind=Unix.S_DIR; st_perm; _} when st_perm land 0o100 <> 0 ->
