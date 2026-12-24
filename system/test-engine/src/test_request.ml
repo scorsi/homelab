@@ -245,6 +245,36 @@ let resolve_host_paths (runner : Plan.runner) configuration (request : Plan.requ
       (Printf.sprintf "the host paths are longer than %d bytes" max_host_paths);
   paths
 
+(* The look before the lock *)
+
+(* What the command makes in a work directory. *)
+let work_names = ["package"; "requests"; "run"]
+
+(* A path that cannot be resolved leads nowhere: what is wrong with it is told later. *)
+let leads_to_root path =
+  try uninterrupted (fun () -> Unix.realpath path) = "/" with Unix.Unix_error _ -> false
+
+(* Taking the work directory removes whatever is at [run] in it, and the request writes under
+   these three paths: so this comes before anything is locked, made or removed. *)
+let look_before_lock (request : Plan.request) places =
+  List.iter (fun (name, path) ->
+      if leads_to_root path then fail "usage" (Printf.sprintf "--%s %s leads to /" name path))
+    ["work", request.work; "passes", places.passes; "out", places.out];
+  (* One that does not exist is left to the lock to refuse. *)
+  Option.iter (fun resolved ->
+      let names =
+        attempt request.work (fun () ->
+            let directory = Test_linux.open_directory resolved in
+            Fun.protect ~finally:(fun () -> close_quietly directory)
+              (fun () -> Test_linux.names directory)) in
+      List.sort String.compare names
+      |> List.find_opt (fun name -> not (List.mem name work_names))
+      |> Option.iter (fun name ->
+             fail "usage"
+               (Printf.sprintf "--work %s holds %s, which the test command did not make"
+                  request.work name)))
+    (resolve request.work)
+
 (* The request *)
 
 let is_good = function
@@ -285,7 +315,8 @@ let report refusals =
   try List.iter (fun refusal -> write_to Unix.stderr (P.render refusal)) refusals
   with Unix.Unix_error _ -> ()
 
-let run ~runner configuration (request : Plan.request) places labels =
+(* The steps 2 to 7, from the lock on. *)
+let run_locked ~runner configuration (request : Plan.request) places labels =
   match Test_work.acquire request.work with
   | Error text -> let refusal = diagnostic "work" text in report [refusal]; status_of refusal
   | Ok work ->
@@ -306,3 +337,8 @@ let run ~runner configuration (request : Plan.request) places labels =
       | Ok true, [] -> 0
       | Ok _, left -> report left; 1
       | Error refusal, left -> report (refusal :: left); status_of refusal
+
+let run ~runner configuration (request : Plan.request) places labels =
+  match look_before_lock request places with
+  | () -> run_locked ~runner configuration request places labels
+  | exception Failed refusal -> report [refusal]; status_of refusal
