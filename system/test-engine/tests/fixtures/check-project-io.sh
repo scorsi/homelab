@@ -62,8 +62,9 @@ site() {
             } elsif ($kind eq "directory-open") {
                 $match = $line =~ /^open(?:at2?)?\((?:[^,]+, )?"\Q$path\E",.*\bO_DIRECTORY\b/;
             } elsif ($call eq "getdents64" && $line =~ /^getdents64\(\d+<\Q$path\E>,/) {
-                $match = $batch;
-                $batch ||= $line =~ /d_name="listed-entry".* = [1-9]\d*$/;
+                $match = $kind eq "first-batch" || $batch;
+                # The late fault must discard a build.sexp the kernel already listed.
+                $batch ||= $line =~ /d_name="build\.sexp".* = [1-9]\d*$/;
             }
             next unless $match;
             if ($observed ne "") {
@@ -105,6 +106,12 @@ inject directory-disappears-before-open index directory-open "$kit" error=ENOENT
     'index accepted: lexicon'
 inject root-disappears-before-lookup index entry "$root" error=ENOENT "(INJECTED)" \
     "error index $root is not a directory"
+inject directory-disappears-on-first-read index first-batch "$kit" error=ENOENT "(INJECTED)" \
+    'index accepted: lexicon'
+inject directory-disappears-after-batch index batch "$kit" error=ENOENT "(INJECTED)" \
+    'index accepted: lexicon'
+inject root-disappears-during-read index first-batch "$root" error=ENOENT "(INJECTED)" \
+    "error index $root: No such file or directory"
 inject directory-read-error-after-batch index batch "$kit" error=EIO "(INJECTED)" \
     "error index $kit: Input/output error"
 # The control demonstrates a 500 ms evaluation budget is sufficient without
