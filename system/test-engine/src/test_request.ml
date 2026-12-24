@@ -88,8 +88,14 @@ let tell outcome (planned : Plan.planned) =
 
 (* The output directory *)
 
+(* Runs [create] under a mask that takes nothing from the mode 0700, and gives the command its mask
+   back, also when a call fails: the two programs and the runs have that of the command. *)
+let with_exact_modes create =
+  let mask = Unix.umask 0o077 in
+  Fun.protect ~finally:(fun () -> ignore (Unix.umask mask)) create
+
 let create_out out =
-  try uninterrupted (fun () -> Unix.mkdir out 0o700) with
+  try with_exact_modes (fun () -> uninterrupted (fun () -> Unix.mkdir out 0o700)) with
   | Unix.Unix_error (Unix.EEXIST, _, _) ->
       fail "usage" (Printf.sprintf "--out %s already exists" out)
   | Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR) as code, _, _) ->
@@ -102,11 +108,12 @@ let create_output places (planned : Plan.planned) =
     attempt path (fun () ->
         try Unix.mkdir path 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
     path in
-  let above = List.fold_left (fun above name -> shared (above / name)) places.out
-      (String.split_on_char ':' planned.scenario.label) in
-  let path = above / planned.test in
-  attempt path (fun () -> Unix.mkdir path 0o700);
-  path
+  with_exact_modes (fun () ->
+      let above = List.fold_left (fun above name -> shared (above / name)) places.out
+          (String.split_on_char ':' planned.scenario.label) in
+      let path = above / planned.test in
+      attempt path (fun () -> Unix.mkdir path 0o700);
+      path)
 
 (* Copies a file that a run left, of any length. *)
 let copy source target =
