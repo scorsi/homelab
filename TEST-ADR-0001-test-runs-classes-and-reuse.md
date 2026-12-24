@@ -28,13 +28,13 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
 
 ## Decision
 
-- **Product**: `test`, three projects in `system/`, in OCaml as test runners (HOMELAB-ADR-0005),
-  with C only as stubs for the Linux calls that OCaml's library lacks, and no third-party
-  package. `test-manager` is a library: what plans, runs, supervises, classifies and records
-  test runs. `test-runner` is a library: the runner, which executes a scenario, and the first
-  backend (TEST-ADR-0002). `test-cli` assembles them into two executables, the test command and
-  the runner, which the engine builds, nothing installs and no `hlab-` name designates. No
-  project exists for the vocabulary alone.
+- **Product**: `test`, four projects in `system/`, in OCaml as test runners (HOMELAB-ADR-0005), with
+  C only as stubs for the Linux calls that OCaml's library lacks, and no third-party package.
+  `test-manager` is a library: what plans, runs, supervises, classifies and records test runs.
+  `test-runner` is a library: the runner, which executes a scenario. `test-backend-process` is a
+  library: the first backend (TEST-ADR-0002). `test-cli` assembles them into two executables, the
+  test command and the runner, which the engine builds, nothing installs and no `hlab-` name
+  designates. No project exists for the vocabulary alone.
 - **Who runs tests**: the test command plans and runs test runs itself. The build engine knows
   no class, no host capability and no test file; it keeps its native tests (BUILD-ADR-0003).
 - **One resolution**: the test command contains no build engine and no rule backend. It runs
@@ -48,8 +48,8 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
     scenario namespaces and the fixtures, and no compiled code. It may require the product's
     `:product` exports. A test file in another project holds tests of that project alone.
   - `<product>-testkit`, a project of the product, holds compiled tooling built for tests, such
-    as a tool that drives what is tested: one language, one main artifact, exported. It exists
-    as soon as such a tool does, whoever uses it. A test requires it by label, like what it tests.
+    as a tool that drives what is tested: one language, one main artifact, as soon as such a
+    tool exists. It exports to its product alone, whose tests require it by label.
 - **Test run**: one test program, run once.
   - In: the program, an executable artifact by reference; its argument vector; its runtime
     inputs, each an artifact by reference or bytes that the test command read; its exact
@@ -94,7 +94,7 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
 - **Host capabilities**: a capability is a name for something that the host must provide for a
   run to happen; the project that needs it defines the name. The test command's configuration
   states each one present or absent, and nothing probes. A required one left unstated is a
-  configuration error.
+  configuration error. A scenario requires one, that of its backend (TEST-ADR-0002).
   - On a miss, one stated absent makes the run unavailable: the diagnostic names it and nothing
     is materialized or started. One stated present that the host lacks is an infrastructure
     error of the run that finds out.
@@ -120,21 +120,21 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
 - The supervisor in the command's process: nothing would outlive it to classify and clean up.
 - A test tool in the project of the library it drives: a library project would export a binary.
 - System tests in a project that they exercise: a test of a whole product has no such project.
+- A testkit required by another product: its tests would rest on test tooling it does not own.
 
 ## Consequences
 
 - `hlab-build` gains neither a rule nor a format, and its seed lists nothing new.
 - Losing the index of passes costs runs, not correctness; nothing collects its blobs yet.
 - A test that passes one time in two runs again until it passes; once recorded, that is hidden.
-- Every run needs unprivileged user and process namespaces, itself a host capability.
-- The index of projects and the namespace resolver exist a third time, beside the engine's and
-  the package manager's, written from the same documents.
+- The index of projects and the namespace resolver exist a third time, from the same documents.
 
 ## Open questions
 
 - Whether the test product also runs the tests native to a language, whose executables are test
   programs that state no class, and one command line over the three products: not decided.
-- When an existing test tool moves to a testkit project: with the first scenario that needs it.
+- A test tool that other products use today cannot become a testkit until they stop using it; what
+  they use instead is not decided.
 - Whether the test command is installed and under which name; an index of passes shared between
   hosts; one index of projects for the hosts that do not link the engine: each with its need.
 

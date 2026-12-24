@@ -22,9 +22,8 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
 - A test file, a scenario and every namespace loaded while evaluating or running one belong to
   the test system, wherever they lie (HOMELAB-ADR-0010). A library edit must rerun what loads it
   and rebuild no host (SEXP-LANG-ADR-0002).
-- A mistake in a scenario must be found before anything that it would start exists. The same
-  test must run unchanged whatever provides its environments: processes of the host first, a
-  container or a virtual machine later.
+- A mistake in a scenario must be found before anything that it would start exists. The same test
+  must run unchanged whatever provides its environments: processes, containers, virtual machines.
 - The standard library already has tests in the language, which a host built only on the core
   must evaluate (SEXP-LANG-ADR-0002). What a host runs is what a package installs
   (PACKAGE-ADR-0001). A required choice is never implied.
@@ -33,12 +32,12 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
 
 - **Two forms**: `deftest` says what a test does; `defscenario` says how it is run. A scenario
   holds one or several tests, and several scenarios may hold the same test.
-- **Tests**: there is one `deftest`, that of `sexp-lang.test`. It takes an optional parameter
-  vector whose names say what the procedure needs from its host, none for a pure test, and
+- **Tests**: there is one `deftest`, that of `sexp-lang.test`. It always takes a parameter vector,
+  as `defn` does, whose names say what the procedure needs from its host, none for a pure test, and
   records them as data on the definition it marks. `is` and `testing` are the library's; the
-  `test.*` namespaces add only what rests on the runner's native interface. A test is identified
-  by its namespace and its name; a run by its scenario and its test, each reported and reused on
-  its own. A scenario namespace lives under `tests/modules/` of its project, private to it.
+  `test.*` namespaces add only what rests on the runner's native interface. A test is identified by
+  its namespace and its name; a run by its scenario and its test, each reported and reused on its
+  own. A scenario namespace lives under `tests/modules/` of its project, private to it.
 - **Test files**: a project that has scenarios holds one `test.sexp`, beside its build file and
   discovered by that exact name. Its first form is `(ns test (:require …))`, a namespace that
   can never be required. The test command evaluates it, without capability and under explicit
@@ -58,13 +57,13 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
   - a refusal of the language, located at its form: a name that does not resolve, an operation
     that the native interface lacks included, or a call of a definition or of a native with a
     count of arguments that no arity accepts;
-  - a parameter that names neither an environment of the scenario nor something the runner
-    hands, or a `deftest` of the namespace that no scenario of the project holds, located at
-    the `deftest`;
+  - a parameter that names neither an environment of the scenario nor something the runner hands, or
+    a `deftest` that no scenario of the project holds, located at the `deftest`;
   - a test that the namespace does not define, or a label that the engine refuses, located at
     the `defscenario`, with the engine's own diagnostic.
-- **Backends**: a backend provides environments to the runner. A scenario names one; each has a
-  host capability of its own (TEST-ADR-0001), which its scenarios thereby require.
+- **Backends**: a backend provides environments to the runner and is a project of its own,
+  `test-backend-<name>`. A scenario names one. Each has one host capability (TEST-ADR-0001), which
+  covers all that its runs need of the host, supervision included: its scenarios require it alone.
   - Every backend provides the same operations: start an environment from the contents that its
     scenario states, run in it a command given as an argument vector with an exact environment,
     read a file back, receive at a start a directory passed explicitly, and end it.
@@ -104,9 +103,12 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
 ## Rejected alternatives
 
 - A second `deftest` in `test.*`: two marks for one thing, and no namespace could refer both.
+- An optional parameter vector: two shapes for one form, and a body whose first form is a vector
+  would be read as parameters.
 - `sexp-lang.test` moved to the test product: a host built only on the core must evaluate it.
 - Requirements on each `deftest`: another backend would need each test declared again.
 - An operation that one backend alone provides: its tests would run on that backend only.
+- A backend inside `test-runner`: each later backend would grow the runner.
 - A `deftest` that no scenario holds left alone: a test would be written and never run, silently.
 - Scenarios declared in build files: `hlab-build` would know the test vocabulary.
 - A test file that names tests by value: evaluating a declaration would load what runs.
@@ -117,19 +119,17 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
 
 ## Consequences
 
-- The language's analysis gains the arity check of direct calls, and `deftest` its parameter
-  vector; a host that hands nothing refuses a test that asks for something.
+- The language's analysis gains the arity check of direct calls, and every `deftest` a parameter
+  vector, the library's included; a host that hands nothing refuses a test that asks for something.
 - The engine and the package manager provide no native namespace of `test`: a declaration file
   of theirs that requires a namespace using the operations is refused before evaluation.
-- The test command and the runner come from one revision: planning checks against the native
-  interface that the command links.
+- The test command and the runner come from one revision: planning uses the command's interface.
 - With `process`, the host's kernel and file system are shared: paths are hidden, not absent.
 
 ## Open questions
 
 - A `direct` backend, without isolation, for tests that need none: with its first use.
-- Scenarios that need a toolchain, such as one that makes the engine build: with toolchains as
-  packages.
+- Scenarios that need a toolchain, as one that makes the engine build: with toolchains as packages.
 - Networks between environments, snapshots and parallel runs: with their first scenario.
 
 ## Verification
