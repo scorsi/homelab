@@ -31,7 +31,7 @@ for tool in perl strace timeout flock; do
 done
 strace=$(command -v strace)
 perl=$(command -v perl)
-all='usage config overlaps planning effects installed-evaluates ordered-steps fresh-environments capability corpus cleanup host-paths materialization output-copy reuse distribution'
+all='usage config overlaps work-directory signals planning effects installed-evaluates ordered-steps fresh-environments build-systemtest capability corpus cleanup host-paths materialization output-copy reuse distribution'
 if [ "$#" -eq 0 ]; then
     # The names above are shell words with no wildcards.
     set -- $all
@@ -65,6 +65,7 @@ setup() {
     builder=$engine
     packager=$package
     traced=no
+    inherited=
     omit=
     replace_option=
     replace_value=
@@ -114,12 +115,27 @@ places() {
     trace=$c/traces/$tag
 }
 invoke() {
+    # Even invalid relative options must resolve only in a disposable directory.
+    cd "$c"
+    set -- "$command" "$@"
+    case "$inherited" in
+        ignored-child)
+            set -- "$perl" -e '$SIG{CHLD} = "IGNORE"; exec @ARGV or die "exec: $!\n"' "$@" ;;
+        broken-pipe)
+            set -- "$perl" -e '
+                pipe my $read, my $write or die "pipe: $!\n";
+                close $read or die "close: $!\n";
+                open STDOUT, ">&", $write or die "dup: $!\n";
+                close $write or die "close: $!\n";
+                exec @ARGV or die "exec: $!\n";
+            ' "$@" ;;
+    esac
     case "$traced" in
-        no) exec timeout -k 5s 110s env -i "$command" "$@" ;;
+        no) exec timeout -k 5s 110s env -i "$@" ;;
         yes) exec timeout -k 5s 110s env -i "$strace" -ff -q -s 4096 -yy \
-                 -e trace=%process,%file,unshare -o "$c/$tag.sys" "$command" "$@" ;;
+                 -e trace=%process,%file,unshare,flock -o "$c/$tag.sys" "$@" ;;
         live) exec timeout -k 5s 110s env -i "$strace" -ff -q -s 512 -yy \
-                  -e trace=%process,%file,unshare,write -o "$c/$tag.sys" "$command" "$@" ;;
+                  -e trace=%process,%file,unshare,write -o "$c/$tag.sys" "$@" ;;
     esac
 }
 invoke_request() {
@@ -266,7 +282,11 @@ case_config() {
     setup config
     rm "$configuration"
     request unreadable corpus-systemtest:passes
-    preflight 'config No such file or directory'
+    preflight "config $configuration: No such file or directory"
+    mkdir "$configuration"
+    request config-is-directory corpus-systemtest:passes
+    preflight 'config Is a directory'
+    rmdir "$configuration"
     printf 'test-config 1' > "$configuration"
     request missing-final-lf corpus-systemtest:passes
     preflight "config $configuration: missing final LF"
@@ -327,7 +347,8 @@ case_overlaps() {
     store=$c/local-store index=$c/local-index scratch=$c/local-scratch
     for name in workspace store index scratch work passes out; do
         place=$c/overlap-$name
-        mkdir -p "$place/child"
+        mkdir "$place"
+        if [ "$name" != work ]; then mkdir "$place/child"; fi
         ln -s "$place" "$place-alias"
         case $name in
             workspace) ws=$place ;;
@@ -371,6 +392,57 @@ case_overlaps() {
             done
         done
     done
+    replace_option=out replace_value=$c/overlap-workspace-alias/new-out
+    request unborn-out corpus-systemtest:passes
+    preflight "usage --out $replace_value is inside --workspace $ws"
+    absent "$ws/new-out"
+    replace_option=passes replace_value=$c/overlap-store-alias/new-passes
+    request unborn-passes corpus-systemtest:passes
+    preflight "usage --passes $replace_value is inside --store $store"
+    absent "$store/new-passes"
+
+    printf 'test-config 1' > "$configuration"
+    request configuration-before-overlap corpus-systemtest:passes
+    preflight "config $configuration: missing final LF"
+    request command-line-before-configuration bad-label
+    preflight 'usage unexpected argument bad-label'
+}
+
+case_work_directory() {
+    setup work-directory
+    traced=yes
+    mkdir "$private/run" "$private/requests" "$private/package"
+    printf 'keep this run\n' > "$private/run/owned"
+    printf 'the first foreign file\n' > "$private/a-foreign"
+    printf 'another foreign file\n' > "$private/z-foreign"
+    snapshot_tree "$private" > "$c/before"
+    request foreign-file corpus-systemtest:passes
+    expect_status 2
+    diagnostic "error usage --work $private holds a-foreign, which the test command did not make"
+    empty "$c/$tag.out"
+    absent "$output"
+    absent "$trace"
+    if grep -q '^flock(' "$c/$tag.sys".*; then die "$tag: the command tried to lock the work directory"; fi
+    snapshot_tree "$private" > "$c/after"
+    cmp "$c/before" "$c/after"
+
+    rm "$private/a-foreign" "$private/z-foreign"
+    request only-command-entries corpus-systemtest:passes
+    expect_status 0
+    empty "$c/$tag.err"
+    runs 'pass corpus-systemtest:passes passes'
+    outside_run
+
+    replace_option=work replace_value=$c/not-directory
+    printf 'regular file\n' > "$replace_value"
+    request not-directory corpus-systemtest:passes
+    expect_status 1
+    diagnostic "error system $replace_value: Not a directory"
+    empty "$c/$tag.out"
+    absent "$output"
+    absent "$trace"
+    printf 'regular file\n' > "$c/file.expected"
+    cmp "$c/file.expected" "$replace_value"
 }
 
 runs() {
@@ -419,6 +491,35 @@ site() {
     ' "$1"
 }
 
+case_signals() {
+    setup signals
+    inherited=ignored-child
+    # A cold run exercises waits for the build, candidate, install and holder.
+    request ignored-sigchld build-systemtest:installed-evaluates
+    expect_status 0
+    empty "$c/$tag.err"
+    runs 'pass build-systemtest:installed-evaluates installed-evaluates'
+    outside_run
+
+    inherited=broken-pipe
+    request broken-pipe-build corpus-systemtest:passes
+    expect_status 1
+    empty "$c/$tag.out"
+    diagnostic 'error build hlab-build artifacts for project corpus-systemtest was killed by signal 13'
+    outside_run
+
+    make_proxy quiet-build
+    builder=$wrapper
+    : > "$wrapper.quiet"
+    request broken-pipe-outcome corpus-systemtest:passes
+    expect_status 1
+    empty "$c/$tag.out"
+    diagnostic 'error system Broken pipe'
+    result=$output/corpus-systemtest/passes/passes
+    statement "$result" pass
+    outside_run
+}
+
 case_planning() {
     setup planning
     traced=yes
@@ -427,7 +528,7 @@ case_planning() {
     cp "$testfile" "$c/valid-test"
     for problem in missing-scenario unknown-backend missing-test unheld parameter operation arity \
                    missing-namespace misplaced-namespace exporting-namespace top-level \
-                   unknown-target private-target nonexistent-artifact missing-package; do
+                   unknown-target private-target engine-failure nonexistent-artifact missing-package; do
         cp "$c/valid-test" "$testfile"
         rm -f "$project/modules/plan.sexp"
         cat > "$source" <<'EOF'
@@ -469,7 +570,18 @@ EOF
         fi
         # Reverse request order. The first, valid scenario would otherwise
         # pass and publish, which must not happen when the second is refused.
-        request "$problem" corpus-systemtest:z-refuse corpus-systemtest:reuse-control
+        if [ "$problem" = engine-failure ]; then
+            builder=$c/failing-builder
+            cat > "$builder" <<'EOF'
+#!/bin/sh
+printf '%s\n' 'error execution: fixture engine failure' >&2
+exit 1
+EOF
+            chmod 0755 "$builder"
+            request "$problem" corpus-systemtest:z-refuse
+        else
+            request "$problem" corpus-systemtest:z-refuse corpus-systemtest:reuse-control
+        fi
         expect_status 1
         no_planned_runs
         chain='  loading corpus.plan for the scenario corpus-systemtest:z-refuse'
@@ -503,11 +615,17 @@ EOF
                 if [ "$problem" = unknown-target ]; then
                     graph='error graph consumer corpus-systemtest: unknown target corpus-systemtest:missing'
                 else
-                    graph='error graph consumer corpus-systemtest: dependency build-cli:hlab-build is not exported'
+                    graph='error graph consumer corpus-systemtest: dependency build-cli:hlab-build has product visibility (build, not corpus)'
                 fi
                 diagnostic "$graph" "$graph" \
                     "error test $at: scenario z-refuse: hlab-build refused its labels or could not build them"
                 events 'child build' 'child build' 'child build'
+                continue ;;
+            engine-failure)
+                diagnostic 'error execution: fixture engine failure' \
+                    "error test $at: scenario z-refuse: hlab-build refused its labels or could not build them"
+                events 'child build'
+                builder=$engine
                 continue ;;
             nonexistent-artifact)
                 diagnostic "error test $at: scenario z-refuse: environment \"box\": content 1: target corpus-systemtest:data exports no artifact \"missing\""
@@ -687,6 +805,17 @@ case_installed_evaluates() {
     snapshot_tree "$first" > "$c/cold.tree"
     snapshot_tree "$output" > "$c/warm.tree"
     cmp "$c/cold.tree" "$c/warm.tree"
+
+    scratch=$c/other-scratch
+    mkdir "$scratch"
+    request other-scratch build-systemtest:installed-evaluates
+    expect_status 0
+    empty "$c/$tag.err"
+    build_scenario installed-evaluates hit
+    diff -u "$c/warm.expected-lines" "$c/$tag.runs"
+    events 'child build' 'child package'
+    grep -Eq '^request ' "$trace"
+    diff -r "$first" "$output"
 }
 case_ordered_steps() {
     setup ordered-steps
@@ -719,6 +848,28 @@ case_fresh_environments() {
     diff -u "$c/expected-starts" "$c/starts"
     grep -Eq '^done [0-9]+ error :test/no-file ' "$c/$tag.events-read"
     grep -Eq '^operation [0-9]+ (read-file|read-bytes) "box" 3 "received/' "$c/$tag.events-read"
+}
+
+case_build_systemtest() {
+    setup build-systemtest
+    for ending in pass hit; do
+        request "$ending" build-systemtest:ordered-steps build-systemtest:installed-evaluates \
+            build-systemtest:fresh-environments build-systemtest:distribution
+        expect_status 0
+        empty "$c/$tag.err"
+        runs "$ending build-systemtest:distribution distribution" \
+             "$ending build-systemtest:fresh-environments fresh-environments" \
+             "$ending build-systemtest:installed-evaluates installed-evaluates" \
+             "$ending build-systemtest:ordered-steps ordered-steps"
+        output_modes
+        outside_run
+        traced=yes
+    done
+    no_actions
+    events 'child build' 'child package'
+    sed 's/^pass /hit /' "$c/pass.runs" > "$c/expected-hit"
+    cmp "$c/expected-hit" "$c/hit.runs"
+    diff -r "$c/pass.output" "$c/hit.output"
 }
 
 case_capability() {

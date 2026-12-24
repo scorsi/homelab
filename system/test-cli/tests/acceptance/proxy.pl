@@ -31,6 +31,9 @@ for my $path ("$0.engine", "$0.trace") {
 
 my $engine = read_bytes("$0.engine");
 chomp $engine;
+if (-f "$0.quiet") {
+    open STDOUT, '>:raw', "$0.build-output" or die "$0.build-output: $!\n";
+}
 my $status = system { $engine } $engine, @ARGV;
 die "start $engine: $!\n" if $status == -1;
 die "$engine ended by a signal\n" if $status & 127;
