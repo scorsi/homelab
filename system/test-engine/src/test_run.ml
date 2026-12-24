@@ -307,6 +307,7 @@ type plan = {
 
 let ready = "!"
 let go = "!"
+let starting = "x"
 
 (* The program, before it is started *)
 
@@ -330,6 +331,7 @@ let start_program plan exec_pipe =
      attempt Program ~path:plan.working_directory "chdir" (fun () ->
          Unix.chdir plan.working_directory);
      attempt Program "prlimit64" (fun () -> Test_linux.set_data_limit plan.data_limit);
+     write Program !report starting;
      attempt Program ~path:plan.started_as "execve" (fun () ->
          (* The memory bound applies to the copy of the arguments already. *)
          try Unix.execve plan.started_as plan.argument_vector plan.environment_vector
@@ -376,11 +378,15 @@ let observe plan =
           read_to_end (fun buffer ->
               before_deadline read_end; read_some Supervisor read_end buffer 0) in
         if said = "" then
+          Not_started (Printf.sprintf "program: %s before execve" (ended (status ())))
+        else if said = starting then
           match status () with
           | Unix.WEXITED status -> Exited status
           | Unix.WSIGNALED signal | Unix.WSTOPPED signal ->
               Signaled (Test_linux.signal_number signal)
-        else Not_started said
+        else
+          let skipped = if String.starts_with ~prefix:starting said then 1 else 0 in
+          Not_started (String.sub said skipped (String.length said - skipped))
       with At_deadline -> Deadline
 
 let end_everything () =
