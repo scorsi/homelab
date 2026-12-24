@@ -488,6 +488,13 @@ let let_go plan supervisor start_write =
   write Holder plan.liveness record;
   write Holder start_write go
 
+(* What the supervisor reported, when it failed and ended before it was let go: the holder then
+   met its absence, and what it reported says why. *)
+let reported_failure start_write read_report =
+  match close Holder start_write; read_outcome (read_report ()) with
+  | Some (Failed _ as outcome) -> Some outcome
+  | Some _ | None | exception Broken _ -> None
+
 let supervised plan =
   Test_linux.reset_signals ~ignore_pipe:true;
   attempt Holder "prctl" Test_linux.die_with_parent;
@@ -509,11 +516,12 @@ let supervised plan =
       let finish report = outcome_of_report report (wait_child Holder supervisor) in
       if first <> ready then finish (first ^ read_report ())
       else
-        begin
-          let_go plan supervisor start_write;
-          close Holder start_write;
-          finish (read_report ())
-        end
+        match let_go plan supervisor start_write with
+        | () -> close Holder start_write; finish (read_report ())
+        | exception (Broken _ as failure) ->
+            (match reported_failure start_write read_report with
+             | Some outcome -> outcome
+             | None -> raise failure)
 
 let hold plan =
   (* A signal that the command had received when it forked may still run its handler here, which
