@@ -48,7 +48,18 @@
 
 (deftarget native (runner-test "tests/native_test.ml" []))
 
+(deftarget fake-conformance
+  (ocaml-test
+    (merge runner-test-fields
+      {:srcs ["tests/fixtures/fake_conformance_test.ml"]
+       :links (conj runner-links conformance fake-backend)
+       :run-srcs []})))
+
 (deftarget runner
-  (runner-test "tests/runner_test.ml"
-    [(glob "tests/modules/*.sexp") (glob "tests/fixtures/sexp-lang/*.sexp")
-     (glob "modules/*.sexp")]))
+  (ocaml-test
+    (merge runner-test-fields
+      {:executable :restorable
+       :srcs ["tests/runner_test.ml"]
+       :links (conj runner-links fake-backend)
+       :run-srcs [(glob "tests/modules/*.sexp") (glob "tests/fixtures/sexp-lang/*.sexp")
+                  (glob "modules/*.sexp")]})))
