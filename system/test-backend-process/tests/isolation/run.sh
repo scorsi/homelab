@@ -252,8 +252,8 @@ fault() (
         expected='result Lost pselect6: Input/output error'
     fi
     status=0
-    case $variant:$selection in
-        normal:F:mount:*:EIO|normal:F:mount_setattr:*:EIO)
+    case $variant:$call:$selection in
+        normal:mount:F:mount:*:EIO|normal:mount_setattr:F:mount_setattr:*:EIO)
             rank=${selection#F:"$call":}
             rank=${rank%:EIO}
             trace_run "$operation" "$variant" -e "inject=$call:error=EIO:when=$rank" || status=1
