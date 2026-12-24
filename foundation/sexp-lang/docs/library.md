@@ -463,14 +463,15 @@ Functions that rebuild nested collections.
 ### Writing a test
 
 A test is a definition whose name carries `:test true` in its metadata and whose value is a
-function of no argument. It passes when the call returns and fails when it raises: the error is
-the report. Loading a test namespace only defines names.
+function. Its [parameters](#parameters-of-a-test) say what it needs from the host that runs it;
+the language gives their names no meaning. It passes when the call returns and fails when it
+raises: the error is the report. Loading a test namespace only defines names.
 
 ```
 (ns sexp-lang.core-test
   (:require [sexp-lang.test :refer [deftest is testing]]))
 
-(deftest second-test
+(deftest second-test []
   (testing "vectors"
     (is (= 2 (second [1 2 3])))
     (is (thrown? :type (second "abc")) "a string is not a sequence")))
@@ -482,10 +483,53 @@ the report. Loading a test namespace only defines names.
 | `described-failure` | `[description e]` | The :test/failure error e with description before its message, for the expansions of testing. |
 | `is` (macro) | `[form]` `[form message]` | The value of form when it is true, else a :test/failure error. (is (= expected actual)) reports both values; (is (thrown? :category body...)) is the error of that category that body raises. |
 | `testing` (macro) | `[description & body]` | The value of body; a :test/failure raised inside is raised again with description before its message. |
-| `deftest` (macro) | `[name & body]` | Defines name as a test: a function of no argument that evaluates body. |
+| `deftest` (macro) | `[name [params*] & body]` | Defines name as a test: a function of params, what the test needs from its host, that evaluates body. |
 
 `failure` and `described-failure` are public for the expansions of `is` and `testing`. They are
 support for expansions.
+
+### Definition of a test
+
+`(deftest name [parameter…] body…)` always has its parameter vector: `[]` is a pure test, which
+needs nothing.
+
+- The value is a function named `name`, with one arity of exactly those parameters, in that
+  order. It returns the value of the last body form, or `nil` without any: an empty body passes.
+- A parameter is a symbol without namespace. There is no `&` and no destructuring; `_` is an
+  ordinary name. [`fn*`](language.md#fn) then applies its own refusals, such as that of a
+  [reserved name](language.md#reserved-names-and-bindings), during analysis.
+- The metadata of the definition is that written on the name, `:doc` for example, with `:test`
+  and `:arglists` set by `deftest`, which replace those written there. `:test` is `true`.
+  `:arglists` has the shape that `defn` gives it: the list of the one parameter vector as written,
+  `([host log])` for `[host log]` and `([])` for `[]`.
+- There is no docstring or attribute map after the name.
+
+A malformed `deftest` is a `:syntax` error whose data is `{:form FORM}`. The checks are made in
+the order of this table, the last three on each parameter in turn, from left to right; the first
+that fails is reported.
+
+| Refused | Message | `FORM` |
+|---|---|---|
+| a name that is not a symbol without namespace | `deftest: the name must be a symbol without namespace` | the name |
+| a form after the name that is missing or is not a vector | `deftest: expected a vector of parameters after the name, [] for none` | that form, or `nil` when it is missing |
+| a parameter that is not a symbol without namespace | `deftest: a parameter must be a symbol without namespace` | the parameter |
+| the parameter `&` | `deftest: & cannot be a parameter` | `&` |
+| a parameter equal to an earlier one | `deftest: duplicate parameter NAME` | the second occurrence |
+
+The macro raises these errors while it expands, so they are located at its `throw`, in
+`modules/test.sexp`; the `deftest` call is the site of the `Expansion` frame `deftest` of the
+trace ([locations through expansions](language.md#locations-and-traces-through-expansions)).
+`(deftest)`, without a name, is the `:arity` error of the macro.
+
+### Parameters of a test
+
+A host reads the parameters of a test from the metadata of its definition, without calling it:
+
+- when `:arglists` is a list whose first item is a vector, they are the items of that vector;
+- otherwise, `:arglists` being absent included, the test has none.
+
+A host calls a test with one argument per parameter, in order. A host that cannot hand one of
+them reports the test as a failure without calling it.
 
 ### Assertions
 
@@ -498,8 +542,6 @@ support for expansions.
   definition: it is a symbol that `is` recognizes, written without namespace, and is not referred.
   Without a category keyword it is a `:syntax` error,
   `is: expected (thrown? :category body...)`.
-- `deftest` refuses a name that is not a symbol without namespace:
-  `deftest: the name must be a symbol without namespace`.
 
 ### Failures
 
@@ -527,6 +569,8 @@ core. It writes its tests with special forms and raises with `throw`:
 (def ^:test name (fn* [] …))
 ```
 
+Such a definition records no `:arglists`, so that a host takes it as a test without parameters.
+
 ## Running the tests
 
 ### The test host
@@ -544,19 +588,24 @@ is a test namespace of the product `sexp-lang`, by the same mapping as the libra
 then in the library root, and allows every require. It resolves only namespaces of the product;
 another one is refused with `namespace N is not of the product sexp-lang`. Each namespace is
 loaded in an evaluation of its own, with the kernel as the only interface, then each of its
-definitions marked `:test` is called, in definition order. The limits of one namespace are 60 s
-of processor time, 1 GiB and a depth of 10000.
+definitions marked `:test` is run, in definition order. The limits of one namespace are 60 s of
+processor time, 1 GiB and a depth of 10000.
+
+This host hands nothing. It calls a test without [parameters](#parameters-of-a-test) with no
+argument. A test with parameters is not called: it is a failure, and the later tests of the
+namespace still run. A value that is not a function is reported first, whatever the parameters.
 
 | Output line | Meaning |
 |---|---|
 | `PASS NAMESPACE (N tests)` | every test of the namespace passed |
 | `FAIL NAMESPACE/TEST: MESSAGE at SOURCE:L:C` | a test failed; the trace follows as `in NAME (…)` and `expanding NAME (…)` lines, then each cause as `caused by: …` |
+| `FAIL NAMESPACE/TEST: the test has parameters, which this host does not hand: [NAME …] at SOURCE:L:C` | the test has parameters: the vector printed, then the location of the definition (`defined_at`), the name in the `deftest`; no other line follows |
 | `FAIL NAMESPACE: …` | the namespace did not load, or has no test |
 | `N namespaces, M tests, K failures` | the last line |
 
 The exit status is 0 without failure, 1 otherwise, and 2 for wrong arguments. A missing test
-file, a namespace without any test, a test that is not a function and a path that cannot name a
-namespace are failures. A limit ends the tests of its namespace.
+file, a namespace without any test, a test that is not a function, a test with parameters and a
+path that cannot name a namespace are failures. A limit ends the tests of its namespace.
 
 The build has one test target per library namespace: `sexp-lang:lang-kernel`, `lang-core`,
 `lang-string`, `lang-set`, `lang-walk` and `lang-test`. Each has as run sources its test file and

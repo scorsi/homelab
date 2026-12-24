@@ -137,3 +137,5 @@ that specifies it.
   ([`sexp-lang.walk`](library.md#sexp-langwalk))
 - Tests are definitions marked `:test`, run by a host; `thrown?` takes a category keyword.
   ([`sexp-lang.test`](library.md#sexp-langtest))
+- `deftest` takes a vector of parameters after the name, always written: what the test needs from
+  its host. ([Definition of a test](library.md#definition-of-a-test))
