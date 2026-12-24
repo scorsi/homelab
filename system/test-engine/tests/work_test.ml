@@ -99,6 +99,21 @@ let stale_directories () =
         Test_work.release handle;
         check "stale run survived acquire" (absent run))))
     ["no record file", None; "empty record", Some ""; "cut-short record", Some "test-supervision 1\nboot "];
+  List.iter (fun (name, create) ->
+    test ("acquire ignores a non-regular supervision record: " ^ name) (fun () ->
+      temporary "record-kind" (fun work ->
+        let run = work / "run" in
+        let target = work / "outside" in
+        Unix.mkdir run 0o700;
+        (* Following this link would make removal refuse an unknown version. *)
+        write target "test-supervision 2\n";
+        create (run / "supervision");
+        let handle = ok (Test_work.acquire work) in
+        Test_work.release handle;
+        check "non-regular record prevented removal" (absent run);
+        text "test-supervision 2\n" (read target))))
+    ["directory", (fun path -> Unix.mkdir path 0o700);
+     "symlink", (fun path -> Unix.symlink "../outside" path)];
   test "acquire refuses a stale RUN with another record version and leaves it untouched" (fun () ->
     temporary "version" (fun work ->
       let run = work / "run" in

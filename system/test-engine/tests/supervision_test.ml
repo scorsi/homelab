@@ -66,6 +66,8 @@ let report_inheritance () =
   let catches = Int64.of_string ("0x" ^ get "SigCgt") in
   let usr1 = Int64.shift_left 1L 9 in
   report "usr1-default" (string_of_bool (Int64.logand (Int64.logor ignores catches) usr1 = 0L));
+  (* SIGTERM is also the command's installed OCaml handler in this fixture. *)
+  Unix.kill 1 Sys.sigterm;
   report "umask" (Printf.sprintf "%03o" mask);
   report "pid" (string_of_int (Unix.getpid ()));
   report "parent" (string_of_int (Unix.getppid ()));
@@ -122,6 +124,27 @@ let as_program = function
   | ["result-file"] ->
     write "../out/z" "file bytes"; write "../out/extra" "not declared";
     print_endline "output"; prerr_endline "error"; exit 0
+  | ["replace"; entry; kind] ->
+    let path = "../" ^ entry in
+    (match entry with
+     | "out" -> Unix.rmdir path
+     | "stdout" | "supervision" -> Unix.unlink path
+     | _ -> ());
+    (match kind with
+     | "directory" -> Unix.mkdir path 0o700
+     | "file" -> write path "replacement inode"
+     | "link" ->
+       let target =
+         if entry = "out" then "../outside-dir"
+         else if entry = "supervision" then "../outside-record"
+         else if String.starts_with ~prefix:"out/" entry then "../../outside-file"
+         else "../outside-file"
+       in
+       Unix.symlink target path
+     | _ -> failwith "unknown replacement kind");
+    if List.mem entry ["stdout"; "supervision"] then write "../out/z" "result";
+    if List.mem entry ["out/z"; "stdout"; "supervision"] then statement "pass" None;
+    exit 0
   | ["report"; _; _] -> report_inheritance (); exit 0
   | ["leave-child"] -> leave_child (); exit 0
   | ["sleep-ignoring-signals"] ->
@@ -143,6 +166,7 @@ let as_program = function
     exit 0
   | ["live"] ->
     leave_child ();
+    Unix.kill 1 Sys.sigterm;
     write "program" (child_identity ());
     (* The shell can release this program through a fixture file. A finite
        fallback bounds a broken run even if the command is killed. *)
@@ -156,7 +180,8 @@ let copy_probe directory path =
   write destination (read Sys.executable_name);
   Unix.chmod destination 0o700
 
-let run_case ?(place = fun directory -> copy_probe directory "probe") fields verify =
+let run_case ?(place = fun directory -> copy_probe directory "probe")
+    ?(supervise = fun _ run -> run ()) fields verify =
   let specification = ok (make fields) in
   temporary "supervise" (fun work ->
     let handle = ok (Test_work.acquire work) in
@@ -169,8 +194,9 @@ let run_case ?(place = fun directory -> copy_probe directory "probe") fields ver
       place (Test_work.inputs run);
       flush_all ();
       let start = Unix.gettimeofday () in
-      let result = Test_run.run run specification in
-      verify path result (Unix.gettimeofday () -. start)))
+      let result = supervise path (fun () -> Test_run.run run specification) in
+      verify path result (Unix.gettimeofday () -. start);
+      invalid_argument (fun () -> Test_run.run run specification)))
 
 let role args = fields ("as-program" :: args)
 
@@ -212,7 +238,7 @@ let run_classes () =
         text ("test-outcome 1\n" ^ expected ^ "\n") (read (path / "outcome"))))) cases;
   test "run: a symlink is an unreadable statement, even with readable valid bytes at its target"
     (fun () -> run_case { (role ["statement-link"]) with states_class = true } (fun path result _ ->
-      let reason = "command: openat " ^ path / "out" / "statement" ^ ": not a regular file" in
+       let reason = "command: openat2 " ^ path / "out" / "statement" ^ ": not a regular file" in
       outcome Infrastructure_error (Some reason) result;
       check "symlink statement was not recorded as unreadable" (result.statement = Unreadable reason)));
   List.iter (fun (name, args, expected_reason, expected_file) ->
@@ -237,6 +263,55 @@ let run_classes () =
       text "output\n" (read (path / "stdout"));
       text "error\n" (read (path / "stderr"));
       text "file bytes" (read (path / "out" / "z"))))
+
+let outside_files work =
+  let valid_pass = "test-statement 1\nclass pass\n" in
+  write (work / "outside-file") valid_pass;
+  write (work / "outside-record") "test-supervision 2\n";
+  Unix.mkdir (work / "outside-dir") 0o700;
+  write (work / "outside-dir" / "statement") valid_pass;
+  write (work / "outside-dir" / "z") "outside result"
+
+let replaced_entries () =
+  let place directory =
+    copy_probe directory "probe";
+    outside_files (Filename.dirname (Filename.dirname directory))
+  in
+  List.iter (fun (entry, kind, states_class, result_files, verify) ->
+    test ("replace " ^ entry ^ " with " ^ kind) (fun () ->
+      run_case ~place { (role ["replace"; entry; kind]) with states_class; result_files }
+        (fun path result _ ->
+          let parent = Filename.dirname path in
+          text "test-statement 1\nclass pass\n" (read (parent / "outside-file"));
+          text "test-supervision 2\n" (read (parent / "outside-record"));
+          text "outside result" (read (parent / "outside-dir" / "z"));
+          verify path result)))
+    (List.concat_map (fun kind -> [
+      "out/statement", kind, true, [], (fun path result ->
+        let reason = "command: openat2 " ^ path / "out" / "statement" ^ ": not a regular file" in
+        outcome Infrastructure_error (Some reason) result;
+        check "replacement was not unreadable" (result.statement = Unreadable reason));
+      "out/z", kind, false, ["z"], (fun _ result ->
+        outcome Infrastructure_error (Some "result file z is not a regular file") result;
+        check "wrong result entries" (result.result_files = ["z", Not_regular]));
+      "stdout", kind, false, [], (fun path result ->
+        let reason = path / "stdout" ^ " is no longer the file that was created" in
+        outcome Infrastructure_error (Some reason) result;
+        check "replaced stream was returned" (result.stdout = None && result.stderr = Some (path / "stderr")));
+      "supervision", kind, false, [], (fun _ result ->
+        outcome Pass None result;
+        check "replaced on-disk supervision changed the ending" (result.ending = Exited 0));
+    ]) ["link"; "directory"] @ [
+      "stdout", "file", false, [], (fun path result ->
+        let reason = path / "stdout" ^ " is no longer the file that was created" in
+        outcome Infrastructure_error (Some reason) result;
+        check "replaced regular stream was returned" (result.stdout = None));
+      "out", "link", true, ["z"], (fun path result ->
+        let reason = "command: openat2 " ^ path / "out" / "statement" ^ ": not a regular file" in
+        outcome Infrastructure_error (Some reason) result;
+        check "linked out was followed for statement or result"
+          (result.statement = Unreadable reason && result.result_files = ["z", Not_regular]));
+    ])
 
 let input_checks () =
   List.iter (fun (name, place, reason) ->
@@ -263,7 +338,30 @@ let input_checks () =
         check "invalid executable started" (result.ending = Not_started reason);
         text ("test-outcome 1\nnot-started " ^ reason ^ "\n") (read (path / "outcome"));
         text "" (read (path / "stdout"));
-        text "" (read (path / "stderr"))))
+        text "" (read (path / "stderr"))));
+  test "an exec diagnostic preserves a line feed in the input path" (fun () ->
+    let program = "bad\nprobe" in
+    run_case ~place:(fun dir -> let path = dir / program in
+      write path "not an executable image"; Unix.chmod path 0o700)
+      { (role ["exit"; "0"]) with program; inputs = [{path = program; executable = true}] }
+      (fun path result _ ->
+        let reason = "program: execve ../in/bad\nprobe: Exec format error" in
+        outcome Infrastructure_error (Some reason) result;
+        check "multiline diagnostic lost its ending" (result.ending = Not_started reason);
+        text ("test-outcome 1\nnot-started " ^ reason ^ "\n") (read (path / "outcome"))));
+  test "input validation walks bytewise and depth first before reporting absence" (fun () ->
+    run_case
+      ~place:(fun directory ->
+        write (directory / "z-extra") "unexpected";
+        Unix.mkdir (directory / "a") 0o700;
+        write (directory / "a" / "extra") "first unexpected entry")
+      { (role ["exit"; "0"]) with inputs = [
+          {path = "probe"; executable = true}; {path = "a/data"; executable = false};
+        ] }
+      (fun _ result _ ->
+        let reason = {|input directory holds "a/extra", which no input names|} in
+        outcome Infrastructure_error (Some reason) result;
+        check "input walk did not refuse at the first unexpected entry" (result.ending = Refused reason)))
 
 let inheritance () =
   test "program receives only the specified arguments, environment, paths, descriptors and process state"
@@ -278,8 +376,18 @@ let inheritance () =
         ignore (Unix.umask saved_mask);
         Sys.set_signal Sys.sigusr1 saved_signal;
         ignore (Unix.sigprocmask Unix.SIG_SETMASK saved_blocked)) (fun () ->
-        let environment = ["Z", "one=two"; "A", "line\nbreak"] in
-        run_case { (role ["report"; ""; "a b"]) with environment } (fun path result _ ->
+         let environment = ["Z", "one=two"; "A", "line\nbreak"] in
+         let supervise path run =
+           let witness = path / "work" / "handler" in
+           let previous = Sys.signal Sys.sigterm (Sys.Signal_handle (fun _ -> write witness "handled")) in
+           Fun.protect ~finally:(fun () -> Sys.set_signal Sys.sigterm previous) (fun () ->
+             let result = run () in
+             check "the command's handler ran in a tracee" (absent witness);
+             Unix.kill (Unix.getpid ()) Sys.sigterm;
+             text "handled" (read witness);
+             result)
+         in
+         run_case ~supervise { (role ["report"; ""; "a b"]) with environment } (fun path result _ ->
           outcome Pass None result;
           let session = List.nth (stat_fields (read "/proc/self/stat")) (6 - 3) in
           let report = String.split_on_char '\n' (read (path / "stdout")) in
@@ -293,13 +401,22 @@ let inheritance () =
             "fd 0 /dev/null"; "fd 1 " ^ path / "stdout"; "fd 2 " ^ path / "stderr";
             "signal-mask 0000000000000000"; "usr1-default true"; "umask 022";
             "pid 2"; "parent 1"; "terminal 0";
-            Printf.sprintf "uid %d %d" (Unix.getuid ()) (Unix.getuid ());
-            Printf.sprintf "gid %d %d" (Unix.getgid ()) (Unix.getgid ());
-            "CapInh 0000000000000000"; "CapPrm 0000000000000000";
-            "CapEff 0000000000000000"; "CapAmb 0000000000000000"; "";
-          ] in
-          text (String.concat "\n" expected) (String.concat "\n" report);
-          text "stderr witness\n" (read (path / "stderr")))))
+             Printf.sprintf "uid %d %d" (Unix.geteuid ()) (Unix.geteuid ());
+             Printf.sprintf "gid %d %d" (Unix.getegid ()) (Unix.getegid ());
+           ] in
+           let caps, report = List.partition (String.starts_with ~prefix:"Cap") report in
+           text (String.concat "\n" (expected @ [""])) (String.concat "\n" report);
+           if Unix.geteuid () <> 0 then
+             check "program inherited capabilities" (caps = List.map (fun key -> key ^ " 0000000000000000")
+               ["CapInh"; "CapPrm"; "CapEff"; "CapAmb"]);
+           text "stderr witness\n" (read (path / "stderr")))));
+  test "a command ignoring SIGCHLD gets the wait4 infrastructure error" (fun () ->
+    let supervise _ run =
+      let previous = Sys.signal Sys.sigchld Sys.Signal_ignore in
+      Fun.protect ~finally:(fun () -> Sys.set_signal Sys.sigchld previous) run
+    in
+    run_case ~supervise (role ["exit"; "0"]) (fun _ result _ ->
+      outcome Infrastructure_error (Some "command: wait4: No child processes") result))
 
 let child_gone path =
   let pid, started =
@@ -371,53 +488,120 @@ let memory_bound () =
         check_limit "134217728" path;
         outcome Pass None result;
         check "under-limit program did not exit normally" (result.ending = Exited 0))))
-    ["large"; "small"]
+    ["large"; "small"];
+  List.iter (fun states_class ->
+    test (Printf.sprintf "memory: even startup exceeds the data limit (states class: %b)" states_class) (fun () ->
+      run_case { (role ["exit"; "0"]) with memory_bytes = 1; states_class } (fun path result _ ->
+        match result.ending with
+        | Signaled signal ->
+          let reason = Printf.sprintf "the program was killed by signal %d%s" signal
+              (if states_class then " without a statement" else "") in
+          outcome (if states_class then Infrastructure_error else Failure) (Some reason) result;
+          text (Printf.sprintf "test-outcome 1\nsignaled %d\n" signal) (read (path / "outcome"))
+        | _ -> failwith "the runtime did not end by a signal after execve")))
+    [false; true]
 
 let drive = function
-  | ["run"; work; ("matrix" | "live" | "clean-live" as kind)] ->
+  | "run" :: work :: kind :: replacements ->
     let handle = ok (Test_work.acquire work) in
     let run = ok (Test_work.prepare handle) in
     let directory = Test_work.inputs run in
     Unix.mkdir (directory / "bin") 0o700;
     copy_probe directory ("bin" / "probe");
-    let states_class = kind = "matrix" in
-    let result_files = if states_class then ["z"] else [] in
+    let args, states_class, result_files, deadline_ms =
+      match kind, replacements with
+      | "matrix", [] -> ["matrix"], true, ["z"], 5000
+      | "plain", [] -> ["matrix"], false, [], 1500
+      | ("live" | "clean-live"), [] -> ["live"], false, [], 30000
+      | "replace", [entry; replacement] ->
+        outside_files work;
+        ["replace"; entry; replacement], true, ["z"], 5000
+      | _ -> failwith "unknown drive run fixture"
+    in
     let specification = ok (make {
-      (role [if kind = "clean-live" then "live" else kind]) with program = "bin/probe";
+      (role args) with program = "bin/probe";
       inputs = [{ path = "bin/probe"; executable = true }];
-      states_class; result_files; deadline_ms = if states_class then 5000 else 30000;
+      states_class; result_files; deadline_ms;
     }) in
+    let previous = Sys.signal Sys.sigterm (Sys.Signal_handle (fun _ -> write (work / "handler") "handled")) in
+    let previous_ignore = Sys.signal Sys.sigusr1 Sys.Signal_ignore in
+    let previous_mask = Unix.sigprocmask Unix.SIG_BLOCK [Sys.sigusr2] in
     Printf.printf "run\t%s\nphase\trun\n%!" (Test_work.run_path run);
     let result = Test_run.run run specification in
     Printf.printf "phase\treturned\n%!";
+    Sys.set_signal Sys.sigterm previous;
+    Sys.set_signal Sys.sigusr1 previous_ignore;
+    ignore (Unix.sigprocmask Unix.SIG_SETMASK previous_mask);
     let class_name = match result.class_ with
       | Pass -> "pass" | Failure -> "failure" | Infrastructure_error -> "infrastructure-error"
       | Timeout -> "timeout"
     in
     Printf.printf "class\t%s\n%!" class_name;
+    let ending = match result.ending with
+      | Refused _ -> "refused" | Lost _ -> "lost" | Failed _ -> "failed"
+      | Not_started _ -> "not-started" | Deadline -> "deadline"
+      | Exited _ -> "exited" | Signaled _ -> "signaled"
+    in
+    Printf.printf "ending\t%s\n%!" ending;
     Option.iter (Printf.printf "reason\t%s\n%!") result.reason;
+    (match result.statement with
+     | Unreadable reason -> Printf.printf "statement-error\t%s\n%!" reason
+     | _ -> ());
+    List.iter (fun (name, (file : result_file)) ->
+      let kind = match file with
+        | Present _ -> "present" | Absent -> "absent"
+        | Not_regular -> "not-regular" | Unreadable _ -> "unreadable"
+      in
+      Printf.printf "result-%s\t%s\n%!" name kind;
+      match file with
+      | Unreadable reason -> Printf.printf "result-%s-error\t%s\n%!" name reason
+      | _ -> ()) result.result_files;
     Option.iter (Printf.printf "stdout\t%s\n%!") result.stdout;
     Option.iter (Printf.printf "stderr\t%s\n%!") result.stderr;
     if kind = "clean-live" then (ok (Test_work.remove handle); Test_work.release handle)
   | ["acquire"; work] ->
-    (match Test_work.acquire work with
+    Printf.printf "phase\tacquire\n%!";
+    let acquired = Test_work.acquire work in
+    Printf.printf "phase\treturned\n%!";
+    (match acquired with
      | Error reason -> Printf.printf "remove-error\t%s\n%!" reason; exit 1
      | Ok handle -> Printf.printf "acquired\t%s\n%!" (Test_work.path handle); Test_work.release handle)
+  | ["prepare"; work] ->
+    let handle = ok (Test_work.acquire work) in
+    Printf.printf "phase\tprepare\n%!";
+    let prepared = Test_work.prepare handle in
+    Printf.printf "phase\treturned\n%!";
+    (match prepared with
+     | Error reason -> Printf.printf "prepare-error\t%s\n%!" reason; exit 1
+     | Ok run ->
+       Printf.printf "prepared\t%s\n%!" (Test_work.run_path run);
+       ok (Test_work.remove handle);
+       Test_work.release handle)
   | ["wait"; path] ->
-    let descriptor = Test_linux.open_directory path in
+    let record =
+      match Test_work.read_supervision (read (path / "supervision")) with
+      | Record record -> record
+      | _ -> failwith "wait fixture requires a complete supervision record"
+    in
     Printf.printf "phase\twait\n%!";
-    let result = Test_work.wait_for_supervisor descriptor ~run_path:path in
+    let result = Test_work.wait_for_supervisor record in
+    Printf.printf "phase\treturned\n%!";
     (match result with
      | Error reason -> Printf.printf "wait-error\t%s\n%!" reason; exit 1
-     | Ok () -> Printf.printf "waited\t%s\n%!" path);
-    Unix.close descriptor
+     | Ok () -> Printf.printf "waited\t%s\n%!" path)
   | ["remove"; work; ("small" | "wide" | "deep" | "gate" as kind)] ->
     let handle = ok (Test_work.acquire work) in
     let run = ok (Test_work.prepare handle) in
     let path = Test_work.run_path run in
     let directory = path / "work" in
     write (directory / "sentinel") "keep on a failed directory read\n";
-    (if kind = "wide" then
+    (if kind = "small" then (
+      write (path / "supervision") "test-supervision 1\n";
+      let closed = directory / "closed" in
+      Unix.mkdir closed 0o700;
+      write (closed / "leaf") "fixture";
+      Unix.chmod closed 0)
+    else if kind = "wide" then
       for i = 1 to 1500 do
         write (directory / Printf.sprintf "%04d-%s" i (String.make 100 'w')) ""
       done
@@ -427,11 +611,13 @@ let drive = function
       Printf.printf "phase\tmount-ready\n%!";
       if input_line stdin <> "remove" then failwith "expected remove gate"));
     Printf.printf "phase\tremove\n%!";
-    (match Test_work.remove handle with
+    let removed = Test_work.remove handle in
+    Printf.printf "phase\treturned\n%!";
+    (match removed with
      | Error reason -> Printf.printf "remove-error\t%s\n%!" reason; exit 1
      | Ok () -> Printf.printf "removed\t%s\n%!" path);
     Test_work.release handle
-  | _ -> failwith "usage: drive run WORK matrix|live|clean-live | acquire WORK | wait RUN | remove WORK small|wide|deep|gate"
+  | _ -> failwith "usage: drive run WORK FIXTURE | acquire WORK | prepare WORK | wait RUN | remove WORK small|wide|deep|gate"
 
 let () =
   match Array.to_list Sys.argv with
@@ -439,6 +625,7 @@ let () =
   | _ :: "drive" :: args -> drive args
   | [_] ->
     run_classes ();
+    replaced_entries ();
     input_checks ();
     inheritance ();
     deadlines ();

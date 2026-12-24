@@ -107,8 +107,8 @@ let classify_checks () =
       Some "the program was killed by signal 15 without a statement";
     "8 malformed", yes, Exited 1, Malformed "truncated", [], Infrastructure_error,
       Some "the program exited with status 1 with a malformed statement: truncated";
-    "9 unreadable", yes, Exited 0, Unreadable "command: openat /work/run/out/statement: not a regular file",
-      [], Infrastructure_error, Some "command: openat /work/run/out/statement: not a regular file";
+    "9 unreadable", yes, Exited 0, Unreadable "command: openat2 /work/run/out/statement: not a regular file",
+      [], Infrastructure_error, Some "command: openat2 /work/run/out/statement: not a regular file";
     "10 stated pass", yes, Exited 0, pass, [], Pass, None;
     "11 stated failure", yes, Exited 1, failure, [], Failure, Some "test failed";
     "11 stated timeout", yes, Exited 1, stated Timeout None, [], Timeout, None;
@@ -129,6 +129,12 @@ let classify_checks () =
       Infrastructure_error, Some "result file z is missing";
     "14 non-regular result", results, Exited 0, pass, ["z", Not_regular; "a", Absent],
       Infrastructure_error, Some "result file z is not a regular file";
+    "15 unreadable result", results, Exited 0, pass,
+      ["z", Unreadable "command: fstat /work/run/out/z: Input/output error"; "a", Absent],
+      Infrastructure_error, Some "command: fstat /work/run/out/z: Input/output error";
+    "13 first absent result beats a later unreadable result", results, Exited 0, pass,
+      ["z", Absent; "a", Unreadable "command: openat2 /work/run/out/a: Input/output error"],
+      Infrastructure_error, Some "result file z is missing";
     "11 failing runs retain their class despite missing results", results, Exited 1, failure,
       ["z", Absent; "a", Not_regular], Failure, Some "test failed";
     "10 present result", results, Exited 0, pass,
@@ -141,6 +147,10 @@ let classify_checks () =
     (plain @ files);
   test "classify: inconsistent arguments are refused" (fun () ->
     invalid_argument (fun () -> classify raw (Exited 0) Missing []);
+    invalid_argument (fun () -> classify yes (Exited 0) Not_read []);
+    invalid_argument (fun () -> classify yes (Signaled 15) Not_read []);
+    invalid_argument (fun () -> classify yes Deadline pass []);
+    invalid_argument (fun () -> classify yes (Not_started "program: was killed by signal 9 before execve") Missing []);
     invalid_argument (fun () -> classify results (Exited 0) pass []);
     invalid_argument (fun () -> classify results (Exited 0) pass ["a", Absent; "z", Absent]))
 
