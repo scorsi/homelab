@@ -68,8 +68,10 @@ setup() {
 
 fixture_state() (
     cd "$fixtures" || return 1
-    find . -printf '%P\t%m\t%T@\t%C@\n' | sort
-    find . -type f -exec cksum {} \; | sort
+    find . -printf '%P\t%m\t%T@\t%C@\n' > "$case_dir/entries" &&
+        sort "$case_dir/entries" &&
+        find . -type f -exec cksum {} + > "$case_dir/checksums" &&
+        sort "$case_dir/checksums"
 )
 
 trace_run() {
@@ -82,6 +84,10 @@ trace_run() {
 }
 
 clean() {
+    if [ -f "$run/work/child-left-after-run" ]; then
+        cat "$run/work/child-left-after-run" >&2
+        return 1
+    fi
     if [ -f "$case_dir/processes.before" ]; then
         perl "$here/processes.pl" gone "$run/supervision" "$case_dir/processes.before" || return 1
     else
@@ -89,7 +95,9 @@ clean() {
     fi
     cat /proc/self/mountinfo > "$case_dir/mountinfo.after" &&
         cmp "$case_dir/mountinfo.before" "$case_dir/mountinfo.after" &&
-        test "$(ls -A "$case_dir/work")" = run &&
+        ls -A "$case_dir/work" > "$case_dir/entries" &&
+        printf 'run\n' > "$case_dir/expected-entries" &&
+        cmp "$case_dir/expected-entries" "$case_dir/entries" &&
         fixture_state > "$case_dir/fixtures.after" &&
         cmp "$case_dir/fixtures.before" "$case_dir/fixtures.after"
 }
@@ -198,7 +206,7 @@ check kill-export-runner death kill-export-runner export runner
 role_trace() {
     operation=$1 variant=$2 selection=$3
     drain='' unkillable=''
-    if [ "$variant" = drain ]; then drain=1; fi
+    if [ "$variant" = drain ] || [ "$operation:$variant" = run:late ]; then drain=1; fi
     case $variant in unkillable|unkillable-timeout) unkillable=1 ;; esac
     PROCESS_TRACE_DRAIN=$drain PROCESS_TRACE_UNKILLABLE=$unkillable PROCESS_TRACE_RUN=$run \
         perl "$here/trace-call.pl" "$operation" "$case_dir/calls" "$selection" \
@@ -355,6 +363,44 @@ strace_helper_unshare() (
         result_is run 'result Lost unshare: Input/output error' && clean
 )
 check strace-helper-unshare strace_helper_unshare
+
+# Delay the last piece of useful work across until, rather than starting
+# with a deadline already in the past.
+check start-work-past-until baseline start-work-past-until start late R:getdents64:1:delay 'result Expired'
+check read-work-past-until baseline read-work-past-until read late R:pread64:1:delay 'result Expired'
+check export-work-past-until baseline export-work-past-until export late R:getdents64:1:delay 'result Expired'
+check run-work-past-until baseline run-work-past-until run late R:pselect6:1:delay:R10.poll 'result Expired'
+check reap-helper-after-two-failed-waits baseline reap-helper-after-two-failed-waits run normal \
+    R:wait4:1:EIO,R:wait4:2:EIO 'result Lost wait4: Input/output error'
+
+interrupted_stream_name() (
+    label=retry-interrupted-stream-name
+    status=0
+    baseline "$label" run normal R:write:1:EIO:R10.output,R:readlink:1:EINTR \
+        "result Lost write $work/$label/work/run/out/environment-sample.stdout: Input/output error" || status=1
+    perl "$here/trace-special.pl" stream-interrupted "$work/$label/calls" || status=1
+    exit "$status"
+)
+check retry-interrupted-stream-name interrupted_stream_name
+
+mode_is() {
+    actual=$(stat -c '%a' "$1") || return 1
+    [ "$actual" = "$2" ] || {
+        printf 'mode of %s: expected %s, got %s\n' "$1" "$2" "$actual" >&2
+        return 1
+    }
+}
+
+setgid_directory_mode() (
+    label=$1 operation=$2 parent=$3 leaf=$4
+    baseline "$label" "$operation" setgid - 'result Ok' &&
+        mode_is "$parent" 2755 &&
+        mode_is "$parent/$leaf" 755
+)
+check start-root-mode-under-setgid setgid_directory_mode start-root-mode-under-setgid start \
+    "$work/start-root-mode-under-setgid/work/run/work/backend/environments" 1
+check export-mode-under-setgid setgid_directory_mode export-mode-under-setgid export \
+    "$work/export-mode-under-setgid/work/run/work/setgid" exported
 
 [ "$failures" -eq 0 ] || die "$failures isolation checks failed"
 rm -rf "$work"

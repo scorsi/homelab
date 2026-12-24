@@ -446,13 +446,23 @@ let driver operation variant root =
   in
   let context =
     if operation <> "start" then context else begin
-      small_tree contents;
+      if variant = "late" then Unix.mkdir contents 0o755 else small_tree contents;
       { context with contents = (fun _ -> Some contents) }
     end
   in
   let opened = phase "open" (fun () -> backend.open_ context) in
   let staged = Sys.getcwd () / "staged" in
-  let destination = Sys.getcwd () / "exported" in
+  let destination =
+    if operation = "export" && variant = "setgid" then begin
+      let parent = Sys.getcwd () / "setgid" in
+      Unix.mkdir parent 0o755;
+      Unix.chmod parent 0o2755;
+      parent / "exported"
+    end else Sys.getcwd () / "exported"
+  in
+  let call_until () =
+    if variant = "late" then Test_linux.monotonic_time () +. 1.5 else until ()
+  in
   let result =
     match opened, operation with
     | Error message, "open" -> "Open_error " ^ message
@@ -460,12 +470,17 @@ let driver operation variant root =
     | Error message, _ -> failwith ("open_: " ^ message)
     | Ok opened, operation -> outcome (match operation with
     | "start" ->
-        Unix.mkdir staged 0o755;
-        write (staged / "marker") "staged\n";
         let path = if variant = "exists" then "file" else "incoming/staged" in
-        let until = until () in
+        let directories =
+          if variant = "late" then [] else begin
+            Unix.mkdir staged 0o755;
+            write (staged / "marker") "staged\n";
+            [path, staged]
+          end
+        in
+        if variant = "setgid" then Unix.chmod (directory / "environments") 0o2755;
         Result.map (fun _ -> ()) (phase "start" (fun () ->
-          opened.start ~name:"sample" ~directories:[path, staged] ~until))
+          opened.start ~name:"sample" ~directories ~until:(call_until ())))
     | "run" ->
         let environment = start opened in
         Unix.mkdir (environment_root 1 / "sub") 0o755;
@@ -473,28 +488,39 @@ let driver operation variant root =
           | "hold" -> ["./helper"; "probe-hold"; root / "outside" / "write"]
           | "missing" -> ["./missing"]
           | "timeout" | "unkillable" | "unkillable-timeout" -> ["../helper"; "hold"]
-          | "drain" -> ["../helper"; "binary-streams"]
+          | "drain" | "late" -> ["../helper"; "binary-streams"]
           | _ -> ["../helper"; "streams"; "131072"]
         in
         let cwd = if variant = "hold" || variant = "missing" then "." else "sub" in
         let input = if variant = "empty" then "" else "input bytes\n" in
-        let timeout = if variant = "timeout" || variant = "unkillable-timeout" then 1.5 else 20. in
+        let timeout = match variant with
+          | "timeout" | "unkillable-timeout" | "late" -> 1.5
+          | _ -> 20.
+        in
         let expected = if variant = "missing-report" then Exited 127 else Exited 0 in
-        Result.map (fun ending -> check "unexpected command ending" (ending = expected))
-          (invoke ~instrument:true ~input ~directory:cwd ~timeout environment args)
+        let result = invoke ~instrument:true ~input ~directory:cwd ~timeout environment args in
+        (match variant with
+         | "unkillable" | "unkillable-timeout" -> ()
+         | _ ->
+             match Unix.waitpid [Unix.WNOHANG] (-1) with
+             | exception Unix.Unix_error (Unix.ECHILD, _, _) -> ()
+             | 0, _ -> write "child-left-after-run" "a child is still running\n"
+             | pid, _ -> write "child-left-after-run" (Printf.sprintf "unreaped child: %d\n" pid));
+        Result.map (fun ending -> check "unexpected command ending" (ending = expected)) result
     | "read" ->
         let environment = start opened in
         let file, expected =
           if variant = "empty" then (write (environment_root 1 / "empty") ""; "empty", "")
           else "change", "change\n"
         in
-        let until = until () in
-        Result.map (text expected) (phase "read" (fun () -> environment.read file ~max:4096 ~until))
+        Result.map (text expected)
+          (phase "read" (fun () -> environment.read file ~max:4096 ~until:(call_until ())))
     | "export" ->
         let environment = start opened in
         let source = environment_root 1 / "tree" in
         let path = if variant = "closed-root" then "." else "tree" in
         if variant = "closed-root" then Unix.chmod (environment_root 1) 0o600
+        else if variant = "late" then Unix.mkdir source 0o755
         else if variant = "deep" then begin
           Unix.mkdir source 0o755;
           deep_leaf source (fun fd -> Test_linux.make_directory_at fd deep_component 0o755)
@@ -507,8 +533,9 @@ let driver operation variant root =
           Unix.symlink "file" (source / "link");
           if variant = "fifo" then Unix.mkfifo (source / "pipe") 0o644
         end;
-        let until = until () in
-        let result = phase "export" (fun () -> environment.export path ~into:destination ~until) in
+        let result =
+          phase "export" (fun () -> environment.export path ~into:destination ~until:(call_until ()))
+        in
         if variant = "closed-root" then begin
           let root = environment_root 1 in
           check "export changed the unsearchable root mode" ((Unix.stat root).st_perm = 0o600);

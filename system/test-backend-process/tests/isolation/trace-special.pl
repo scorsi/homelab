@@ -38,7 +38,7 @@ if ($mode =~ /\Aunkillable(?:-timeout)?\z/) {
     die "expected the permission refusal to name the root directory itself\n"
         unless @denied == 1 && $denied[0][3] eq 'openat2' &&
             $denied[0][5] eq $root && $denied[0][10] == 1;
-} elsif ($mode eq 'stream') {
+} elsif ($mode eq 'stream' || $mode eq 'stream-interrupted') {
     my ($fault) = grep { $_->[3] eq 'write' && $_->[7] eq 'output' } @selected;
     die "no injected stream write\n" unless $fault;
     my @tail = @calls;
@@ -46,6 +46,13 @@ if ($mode =~ /\Aunkillable(?:-timeout)?\z/) {
     die "no descriptor name lookup after the failed stream write\n"
         unless @tail >= 2 && $tail[1][3] eq 'readlink' &&
             $tail[1][5] =~ m{\A/proc/self/fd/[0-9]+\z};
+    if ($mode eq 'stream-interrupted') {
+        my ($lookup, $retry) = @tail[1, 2];
+        die "interrupted stream name lookup was not retried successfully\n"
+            unless ($returned{"readlink:$lookup->[4]"} // 0) == -4 &&
+                $retry && $retry->[3] eq 'readlink' && $retry->[5] eq $lookup->[5] &&
+                ($returned{"readlink:$retry->[4]"} // 0) > 0;
+    }
 } elsif ($mode eq 'close') {
     my ($fault) = grep { $_->[3] eq 'close' } @selected;
     die "no injected close of a pipe\n" unless $fault && $fault->[7] ne '-';

@@ -2,6 +2,7 @@
 use strict;
 use warnings;
 use Errno qw(EINTR ESRCH);
+use Time::HiRes qw(sleep);
 
 # Same Linux ptrace interface as test-engine/tests/supervision/inject-call.pl.
 # Trace only the fixture launched here. strace's per-tracee counters alone
@@ -39,7 +40,7 @@ my @requests;
 if ($selection ne '-') {
     for (split /,/, $selection) {
         my ($role, $call, $rank, $action, $stream_site) =
-            /\A([RHFK]):([a-z0-9_]+):(\*|[1-9][0-9]*):(EIO|EACCES|kill|exit37)(?::(R(?:7|10|12)\.(?:report|output|error)))?\z/
+            /\A([RHFK]):([a-z0-9_]+):(\*|[1-9][0-9]*):(EIO|EACCES|EINTR|kill|exit37|delay)(?::(R(?:7|10|12)\.(?:report|output|error)|R10\.poll))?\z/
             or die "invalid selection $_\n";
         $rank ne '*' || ($role eq 'R' && $action =~ /\A(?:EIO|EACCES)\z/ && $call =~ /\A(?:pidfd_send_signal|kill)\z/)
             or die "wildcard is only for the runner's unkillable fixture\n";
@@ -48,7 +49,7 @@ if ($selection ne '-') {
 }
 open my $out, '>', $log or die "open $log: $!\n";
 $out->autoflush(1);
-my (%roles, %seen, %named, %entry, %pending, %early, %new, %executed, %pipes);
+my (%roles, %seen, %named, %entry, %pending, %delay, %early, %new, %executed, %pipes);
 my ($active, $returned, $status, $go, $held_poll, $helper_exited, $joined_helper, $foreign_write);
 my %child = (outer=>'holder', holder=>'supervisor', supervisor=>'R', R=>'H', H=>'F', F=>'K', K=>'D', D=>'D');
 
@@ -228,6 +229,7 @@ while (keys %roles) {
                 my $wait = $joined_helper ? 'R12' : $go ? 'R10' : 'R7';
                 my $site = $role eq 'R' && $channel =~ /\A(?:report|output|error)\z/
                     && $call =~ /\A(?:read|write)\z/ ? "$wait.$channel" : '-';
+                $site = 'R10.poll' if $role eq 'R' && $call eq 'pselect6' && $wait eq 'R10';
                 my $named_rank = $site eq '-' ? '-' : ++$named{$call}{$site};
                 my $descriptor = $call eq 'openat2' || $call eq 'close' ? $args[0] : '-';
                 my $length = '-';
@@ -253,10 +255,12 @@ while (keys %roles) {
                     } elsif ($action eq 'exit37') {
                         ptrace(POKEUSER, $pid, ORIG_RAX, 231);
                         ptrace(POKEUSER, $pid, RDI, 37);
+                    } elsif ($action eq 'delay') {
+                        $delay{$pid} = 1;
                     } else {
                         # Linux retires an fd even when close reports EIO.
                         ptrace(POKEUSER, $pid, ORIG_RAX, -1) unless $call eq 'close';
-                        $pending{$pid} = $action eq 'EIO' ? -5 : -13;
+                        $pending{$pid} = { EIO => -5, EACCES => -13, EINTR => -4 }->{$action};
                     }
                     last;
                 }
@@ -277,6 +281,13 @@ while (keys %roles) {
             }
         } elsif ($kind == 2) {
             my $result = unpack 'x24q', $info;
+            if (delete $delay{$pid}) {
+                die "expected a successful call to delay\n"
+                    if $result < 0 || ($entry{$pid}[0] eq 'pselect6' && $result == 0);
+                # The driver gives the operation 1.5 s. Hold the successful
+                # syscall exit long enough to cross that deadline.
+                sleep 2.5;
+            }
             if (exists $pending{$pid}) {
                 $result = delete $pending{$pid};
                 ptrace(POKEUSER, $pid, RAX, $result);
