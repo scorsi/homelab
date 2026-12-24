@@ -402,5 +402,14 @@ check start-root-mode-under-setgid setgid_directory_mode start-root-mode-under-s
 check export-mode-under-setgid setgid_directory_mode export-mode-under-setgid export \
     "$work/export-mode-under-setgid/work/run/work/setgid" exported
 
+start_number_after_expiry() (
+    label=start-number-after-expiry
+    baseline "$label" start after-expired - 'result Ok' || exit 1
+    ls -A "$work/$label/work/run/work/backend/environments" > "$work/$label/environments" &&
+        printf '2\n' > "$work/$label/expected-environments" &&
+        cmp "$work/$label/expected-environments" "$work/$label/environments"
+)
+check start-number-after-expiry start_number_after_expiry
+
 [ "$failures" -eq 0 ] || die "$failures isolation checks failed"
 rm -rf "$work"

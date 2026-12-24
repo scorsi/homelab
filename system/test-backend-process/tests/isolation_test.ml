@@ -469,6 +469,11 @@ let driver operation variant root =
     | Ok _, "open" -> "Ok"
     | Error message, _ -> failwith ("open_: " ^ message)
     | Ok opened, operation -> outcome (match operation with
+    | "start" when variant = "after-expired" ->
+        let past = Test_linux.monotonic_time () -. 1. in
+        text "Expired" (outcome (opened.start ~name:"sample" ~directories:[] ~until:past));
+        Result.map (fun _ -> ())
+          (phase "start" (fun () -> opened.start ~name:"sample" ~directories:[] ~until:(until ())))
     | "start" ->
         let path = if variant = "exists" then "file" else "incoming/staged" in
         let directories =
