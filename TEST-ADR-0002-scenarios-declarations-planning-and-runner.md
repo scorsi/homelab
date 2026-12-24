@@ -1,11 +1,11 @@
 ---
 id: TEST-ADR-0002
 title: Scenarios — declarations, planning and the runner
-status: proposed
+status: accepted
 importance: architectural
 owner: TEST
 created: 2026-12-24
-accepted:
+accepted: 2026-12-24
 supersedes: []
 superseded-by:
 related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010, SEXP-LANG-ADR-0001, SEXP-LANG-ADR-0002, BUILD-ADR-0001, PACKAGE-ADR-0001, TEST-ADR-0001]

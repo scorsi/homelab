@@ -19,7 +19,7 @@ service exists. Naming, ownership and lifecycle rules are set by
 | [HOMELAB-ADR-0007](./HOMELAB-ADR-0007-secrets-principles.md) | Secrets — principles | accepted | structural |
 | [HOMELAB-ADR-0008](./HOMELAB-ADR-0008-definition-of-done.md) | Definition of Done for milestones | accepted | structural |
 | [HOMELAB-ADR-0009](./HOMELAB-ADR-0009-third-party-source-dependencies.md) | Third-party source dependencies | accepted | structural |
-| [HOMELAB-ADR-0010](./HOMELAB-ADR-0010-imports-and-artifact-dependencies.md) | Imports, declaration files and artifact dependencies (revised 2026-12-24, pending the owner's review) | accepted | structural |
+| [HOMELAB-ADR-0010](./HOMELAB-ADR-0010-imports-and-artifact-dependencies.md) | Imports, declaration files and artifact dependencies | accepted | structural |
 | [CONTENT-ADDRESSED-STORE-ADR-0001](./CONTENT-ADDRESSED-STORE-ADR-0001-object-model.md) | Object model, identity and canonical encoding | accepted | architectural |
 | [CONTENT-ADDRESSED-STORE-ADR-0002](./CONTENT-ADDRESSED-STORE-ADR-0002-durability-and-integrity.md) | On-disk instance, durability and integrity | accepted | architectural |
 | [CONTENT-ADDRESSED-STORE-ADR-0003](./CONTENT-ADDRESSED-STORE-ADR-0003-c-abi.md) | C ABI for non-Rust consumers | accepted | architectural |

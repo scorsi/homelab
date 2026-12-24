@@ -1,11 +1,11 @@
 ---
 id: TEST-ADR-0001
 title: Test runs — contract, result classes and reuse
-status: proposed
+status: accepted
 importance: architectural
 owner: TEST
 created: 2026-12-24
-accepted:
+accepted: 2026-12-24
 supersedes: []
 superseded-by:
 related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSED-STORE-ADR-0001, CONTENT-ADDRESSED-STORE-ADR-0004, BUILD-ADR-0002, BUILD-ADR-0003, PACKAGE-ADR-0001, TEST-ADR-0002]
