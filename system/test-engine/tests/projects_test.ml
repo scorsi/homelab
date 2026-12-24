@@ -202,6 +202,22 @@ let discovery () =
       index_refusal "language-library foundation/lexicon: no regular file modules/core.sexp" (index root)))
 
 let external_projects () =
+  test "inaccessible external language core names the library directory as written" (fun () ->
+    fixture (fun work root _ ->
+      let actual = project (work / "actual") "foundation" "alternate" "sexp-lang" in
+      let alias = work / "foundation/alternate" in
+      mkdir (Filename.dirname alias);
+      Unix.symlink actual alias;
+      let modules = actual / "modules" in
+      let file = modules / "core.sexp" in
+      put file core;
+      ignore (ok_index (index ~language_library:alias root));
+      (* The directory entry itself remains visible, but looking up core.sexp fails. *)
+      Unix.chmod modules 0o600;
+      probe_entry modules;
+      denied probe_entry file;
+      index_refusal (alias / "modules/core.sexp" ^ ": Permission denied")
+        (index ~language_library:alias root)));
   test "external library and namespace projects follow workspace projects in configured order" (fun () ->
     fixture (fun work root _ ->
       let external_core = project work "foundation" "alternate" "sexp-lang" in
@@ -517,6 +533,20 @@ let scenarios () =
      "namespace kit.local.tool cannot be found: kit.local.tool is both modules/local/tool.sexp of project alpha and tests/modules/local/tool.sexp of project kit";
      "local and regular namespace in one project", "kit",
      "namespace kit.local.tool cannot be found: kit.local.tool is both modules/local/tool.sexp of project kit and tests/modules/local/tool.sexp of project kit"];
+  List.iter (fun (case, providers, expected) ->
+    test case (fun () ->
+      fixture (fun _ root kit ->
+        local_file kit "probe.sexp" (module_requires "kit.probe" "kit.local.tool");
+        local_file kit "local/tool.sexp" "(ns kit.local.tool)\n";
+        List.iter (fun name ->
+          let provider = project root "system" name "kit" in
+          module_file provider "local/tool.sexp" "(ns kit.local.tool {:export :product})\n") providers;
+        refusal expected (site "system/kit/tests/modules/probe.sexp" 2 13)
+          (as_scenario (ok_index (index root)) "kit" "kit.probe"))))
+    ["case 7 uses the first two regular candidates despite a later local one", ["beta"; "alpha"],
+     "namespace kit.local.tool cannot be found: modules/local/tool.sexp is in projects alpha and beta of product kit";
+     "case 8 names the regular provider first even when the local candidate comes first", ["zebra"; "peer"],
+     "namespace kit.local.tool cannot be found: kit.local.tool is both modules/local/tool.sexp of project peer and tests/modules/local/tool.sexp of project kit"];
   test "a scenario has no test namespace" (fun () ->
     fixture (fun _ root kit ->
       put (test_file kit) "(ns test)\n";
@@ -632,7 +662,7 @@ let reserved_native () =
       let idx = ok_index (index root) in
       let context = P.of_scenario (P.modules idx) (budget ()) (lookup idx "kit") in
       (match (P.resolver context).find "test.native" with
-       | Error _ -> ()
+       | Error reason -> text "no project of product test has modules/native.sexp" reason
        | Ok _ -> failwith "resolver served a source for the reserved name test.native");
       check "no source for test.native" (P.found context = [])));
   test "a scenario uses its test.native interface without reading a source" (fun () ->
@@ -665,6 +695,7 @@ let mounted_workspace root =
     check "could not set up mounted modules directory"
       (read (kit / "modules/probe.sexp") = module_bytes);
     let idx = ok_index (index root) in
+    check "read returns the bind-mounted build file" (P.read idx (kit / "build.sexp") = Ok build);
     let b = budget () in
     let context = P.of_test_file (P.modules idx) b (lookup idx "kit") (requires "kit.probe") in
     loaded (load b context "test");
@@ -744,6 +775,21 @@ let exposed_interfaces () =
       check "regular origin" (P.origin context "kit.plain" = Some {P.owner = p; local = false; path});
       check "test has no origin" (P.origin context "test" = None);
       check "no export site when :export is absent" (P.states_export context "kit.plain" = None)));
+  test "states_export returns none when no ns form can be read" (fun () ->
+    fixture (fun _ root kit ->
+      let candidates = [
+        "kit.not-ns", "not-ns.sexp", "(other kit.not-ns {:export :public})\n";
+        "kit.bad-form", "bad-form.sexp", "(";
+        "kit.empty", "empty.sexp", "";
+      ] in
+      List.iter (fun (_, path, bytes) -> module_file kit path bytes) candidates;
+      let idx = ok_index (index root) in
+      let context = P.of_scenario (P.modules idx) (budget ()) (lookup idx "kit") in
+      List.iter (fun (name, _, bytes) ->
+        (match (P.resolver context).find name with
+         | Ok found -> text bytes found.bytes
+         | Error reason -> failwith ("could not find fixture " ^ name ^ ": " ^ reason));
+        check ("no export site for " ^ name) (P.states_export context name = None)) candidates));
   test "failure maps a load and its require chain to each workspace's absolute paths" (fun () ->
     let one () =
       fixture (fun _ root kit ->
