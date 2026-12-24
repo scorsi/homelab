@@ -694,12 +694,10 @@ let find_stream session name =
           with Unix.Unix_error (Unix.ENOENT, _, _) -> None) in
     if found <> Some created then
       raise (Broken (path ^ " is no longer the file that was created")) in
-  Option.map
-    (fun () ->
-      ignore (noting session (fun () ->
-          attempt ~path Command "fchmod" (fun () -> Unix.fchmod file 0o600)));
+  noting session (fun () ->
+      same ();
+      attempt ~path Command "fchmod" (fun () -> Unix.fchmod file 0o600);
       path)
-    (noting session same)
 
 let ending_of session status recorded =
   match status, recorded, session.failure with
