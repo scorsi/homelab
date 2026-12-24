@@ -46,7 +46,8 @@ related: [HOMELAB-ADR-0004, HOMELAB-ADR-0006, HOMELAB-ADR-0009, SEXP-LANG-ADR-00
     policies and system test scenarios. It is interpreted by OCaml hosts and needs no toolchain.
 - **Tests**: tests native to a language stay in it, as compile and run actions (BUILD-ADR-0003).
   System scenarios are written in the common language, or as OCaml programs when a product's ADR
-  argues for static typing; each run is a cached build action.
+  argues for static typing; the test product runs them and asks the build engine for the
+  artifacts they test.
 - **Each project argues its language** in its ADR against these criteria. A language outside this
   list needs a new ADR. Each project closes its list of third-party packages in its ADR.
 - **Platform-imposed code** (JavaScript in a browser, a device's plugin language) uses the language
