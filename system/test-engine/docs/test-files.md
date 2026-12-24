@@ -121,7 +121,8 @@ The value of a scenario is a map with exactly these keys. Every field is require
 | `:soft-deadline-ms` | an integer from 1 | The soft deadline. |
 | `:tests` | a vector of one or more strings, test names, each once | The tests of the namespace that the scenario holds, in the order in which they are run. |
 
-An integer is at most 9,223,372,036,854,775,807; the sum of `:soft-deadline-ms` and `:grace-ms`
+An integer is at most 4,611,686,018,427,387,903, [the largest of the
+formats](../../test-runner/docs/formats.md); the sum of `:soft-deadline-ms` and `:grace-ms`
 too.
 
 ### Contents
