@@ -1,5 +1,8 @@
 open Test_backend
 
+type group = Start | Run | Read_and_export | Isolation | Time_and_loss
+type hidden_path = Directory of string * string | File of string | Link_to_file of string
+
 let ( / ) = Filename.concat
 let now = Test_linux.monotonic_time
 let deadline () = now () +. 20.
@@ -51,6 +54,12 @@ let observation path =
 
 let wait_forever () = while true do Unix.sleep 60 done
 
+let ignore_signals () =
+  for number = 1 to 64 do
+    (* KILL and STOP are uncatchable; glibc reserves 32 and 33. *)
+    if not (List.mem number [9; 19; 32; 33]) then Sys.set_signal number Sys.Signal_ignore
+  done
+
 let leave_children marker delay stay =
   let spawn kind =
     let reader, writer = Unix.pipe ~cloexec:true () in
@@ -58,13 +67,7 @@ let leave_children marker delay stay =
     | 0 ->
         Unix.close reader;
         if kind = "session" then ignore (Unix.setsid ());
-        if kind = "ignored" then begin
-          for number = 1 to 64 do
-            (* KILL and STOP are uncatchable; glibc reserves 32 and 33. *)
-            if not (List.mem number [9; 19; 32; 33]) then
-              Sys.set_signal number Sys.Signal_ignore
-          done
-        end;
+        if kind = "ignored" then ignore_signals ();
         ignore (Unix.write_substring writer "!" 0 1);
         Unix.close writer;
         Unix.sleepf delay;
@@ -79,7 +82,7 @@ let leave_children marker delay stay =
         Printf.printf "%s %d\n%!" kind pid
   in
   List.iter spawn ["background"; "session"; "ignored"];
-  if stay then wait_forever ()
+  if stay then (ignore_signals (); wait_forever ())
 
 (* Unix.file_descr is a POSIX descriptor number on the supported Linux hosts.
    Probe it without opening /proc: other backends need not provide procfs. *)
@@ -87,6 +90,33 @@ let descriptor_open number =
   match Unix.fstat (Obj.magic number : Unix.file_descr) with
   | _ -> true
   | exception Unix.Unix_error (Unix.EBADF, _, _) -> false
+
+let refuses_access operation =
+  match operation () with
+  | () -> failwith "access succeeded"
+  | exception Unix.Unix_error _ -> ()
+
+let with_fd path flags body =
+  let descriptor = Unix.openfile path flags 0 in
+  Fun.protect ~finally:(fun () -> Unix.close descriptor) (fun () -> body descriptor)
+
+let try_stream_file descriptor number =
+  let path = "/proc/self/fd" / number in
+  check "standard stream is a regular file" ((Unix.fstat descriptor).st_kind <> Unix.S_REG);
+  Unix.set_nonblock descriptor;
+  Fun.protect ~finally:(fun () -> Unix.clear_nonblock descriptor) (fun () ->
+    refuses_access (fun () -> ignore (Unix.read descriptor (Bytes.create 1) 0 1)));
+  refuses_access (fun () -> Unix.ftruncate descriptor 0);
+  (* Reopening a pipe can succeed. Never consume a byte from the pipe the
+     runner is draining; a regular file here would be the forbidden access. *)
+  if Sys.file_exists "/proc/self/fd" then
+    List.iter (fun flags ->
+      match Unix.openfile path flags 0 with
+      | fd ->
+          Fun.protect ~finally:(fun () -> Unix.close fd) (fun () ->
+            check "reopened a stream file" ((Unix.fstat fd).st_kind <> Unix.S_REG))
+      | exception Unix.Unix_error _ -> ())
+      [[Unix.O_RDONLY; Unix.O_NONBLOCK]; [Unix.O_WRONLY; Unix.O_TRUNC; Unix.O_NONBLOCK]]
 
 let helper argv =
   let main = function
@@ -107,6 +137,26 @@ let helper argv =
     | ["binary-streams"] ->
         output_string stdout "\000\255\013O";
         output_string stderr "\254\000E\010"
+    | ["stream-access"] ->
+        print_endline "own output"; flush stdout;
+        prerr_endline "own error";
+        try_stream_file Unix.stdout "1";
+        try_stream_file Unix.stderr "2"
+    | ["close-output"] ->
+        print_string "before close\n"; flush stdout;
+        Unix.close Unix.stdout;
+        prerr_endline "after close"
+    | ["write-until-killed"] ->
+        ignore_signals ();
+        let rec emit count =
+          print_string "out\n"; flush stdout;
+          prerr_endline "err\n";
+          write "progress-next" (string_of_int count);
+          Unix.rename "progress-next" "progress";
+          Unix.sleepf 0.02;
+          emit (count + 1)
+        in
+        emit 1
     | ["descriptors"; inherited] ->
         for number = 0 to 63 do
           if descriptor_open number then Printf.printf "%d\n" number
@@ -136,6 +186,11 @@ let helper argv =
     | ["fifo"] -> Unix.mkfifo "tree/pipe" 0o644
     | ["write"; path; bytes] -> write path bytes
     | ["create"; path] -> try_create path
+    | ["write-existing"; path] -> refuses_access (fun () -> with_fd path [Unix.O_WRONLY] ignore)
+    | "chmod" :: paths -> List.iter (fun path -> Unix.chmod path 0) paths
+    | ["restore"; path] -> Unix.chmod path 0o755
+    | "modes" :: paths ->
+        List.iter (fun path -> Printf.printf "%04o\n" (Unix.stat path).st_perm) paths
     | ["children"; marker; delay; mode] ->
         leave_children marker (float_of_string delay) (mode = "stay")
     | ["hold"] -> print_endline "ready"; flush stdout; wait_forever ()
@@ -150,6 +205,7 @@ let helper argv =
 
 let refusal = function
   | Exists path -> "Exists " ^ path
+  | No_access path -> "No_access " ^ path
   | No_directory -> "No_directory"
   | Not_copied path -> "Not_copied " ^ path
   | Not_started diagnostic -> "Not_started " ^ diagnostic
@@ -173,7 +229,9 @@ let expect_not_started = function
   | Error error -> failwith ("expected Not_started, got " ^ failure error)
   | Ok _ -> failwith "expected Not_started, got success"
 
-let run backend ~run_directory ~helper_executable ~hidden =
+let hidden_name = function Directory (path, _) | File path | Link_to_file path -> path
+
+let run backend ~groups ~run_directory ~helper_executable ~hidden =
   let work = run_directory / "work" in
   let fixture = work / "conformance" in
   let directory = fixture / "backend" in
@@ -189,14 +247,23 @@ let run backend ~run_directory ~helper_executable ~hidden =
   in
   List.iter (fun (path, bytes) -> write (contents / path) bytes) originals;
   write report "test-report 1\n";
-  check "the fixture needs a hidden directory" (hidden <> []);
-  List.iter (fun (path, entry) ->
-    check ("host fixture missing: " ^ path / entry) ((Unix.stat (path / entry)).st_kind = Unix.S_REG);
-    check ("host listing misses " ^ entry) (List.mem entry (names path))) hidden;
+  if List.mem Isolation groups then begin
+    check "missing hidden directory fixture" (List.exists (function Directory _ -> true | _ -> false) hidden);
+    check "missing hidden file fixture" (List.exists (function File _ -> true | _ -> false) hidden);
+    check "missing hidden link fixture" (List.exists (function Link_to_file _ -> true | _ -> false) hidden);
+    List.iter (function
+      | Directory (path, entry) ->
+          check ("host fixture missing: " ^ path / entry) ((Unix.stat (path / entry)).st_kind = Unix.S_REG);
+          check ("host listing misses " ^ entry) (List.mem entry (names path))
+      | File path -> check ("invalid file fixture: " ^ path) ((Unix.lstat path).st_kind = Unix.S_REG)
+      | Link_to_file path ->
+          check ("invalid link fixture: " ^ path)
+            ((Unix.lstat path).st_kind = Unix.S_LNK && (Unix.stat path).st_kind = Unix.S_REG)) hidden
+  end;
   let context = {
     run = run_directory; directory;
     contents = (function "sample" -> Some contents | _ -> None);
-    hidden = List.map fst hidden;
+    hidden = List.sort String.compare (List.map hidden_name hidden);
   } in
   let opened = match backend.open_ context with
     | Ok value -> value
@@ -209,12 +276,11 @@ let run backend ~run_directory ~helper_executable ~hidden =
   let read_file ?(max = 4096) environment path = environment.read path ~max ~until:(deadline ()) in
   let export environment path into = environment.export path ~into ~until:(deadline ()) in
   let invoke ?(program = "./helper") ?(cwd = ".") ?(variables = []) ?(input = "")
-      ?(prefix = "") ?until environment arguments =
+      ?(prefix = "") ?(reset = true) ?until environment arguments =
     let command = { arguments = program :: arguments; directory = cwd; environment = variables; input } in
     let out = fixture / "stdout" and err = fixture / "stderr" in
-    write out prefix;
-    write err prefix;
-    let append path = Unix.openfile path [Unix.O_WRONLY; Unix.O_APPEND; Unix.O_CLOEXEC] 0 in
+    if reset then (write out prefix; write err prefix);
+    let append path = Unix.openfile path [Unix.O_RDWR; Unix.O_APPEND; Unix.O_CLOEXEC] 0 in
     let status =
       let stdout = append out in
       Fun.protect ~finally:(fun () -> Unix.close stdout) (fun () ->
@@ -232,9 +298,18 @@ let run backend ~run_directory ~helper_executable ~hidden =
   in
   let command environment arguments = output (invoke environment arguments) in
   let failures = ref 0 in
+  let passed = ref 0 in
   let test name body =
-    match body () with
-    | () -> Printf.printf "PASS %s\n%!" name
+    let group = match String.split_on_char '.' name with
+      | "start" :: _ -> Start
+      | "run" :: _ -> Run
+      | ("read" | "export" | "read-export") :: _ -> Read_and_export
+      | "isolation" :: _ -> Isolation
+      | "time" :: _ -> Time_and_loss
+      | _ -> invalid_arg ("unknown group for " ^ name)
+    in
+    if List.mem group groups then match body () with
+    | () -> incr passed; Printf.printf "PASS %s\n%!" name
     | exception error ->
         incr failures;
         Printf.printf "FAIL %s: %s\n%!" name (Printexc.to_string error)
@@ -251,10 +326,10 @@ let run backend ~run_directory ~helper_executable ~hidden =
   test "start.contents-and-empty-root" (fun () ->
     with_environment (fun environment ->
       unchanged environment;
-      text "change\nempty\nhelper\nremove\nreplace\nsub\n" (command environment ["list"; "."]);
-      text "data\n" (command environment ["list"; "sub"]);
       let copy = fixture / "initial" in
       ok (export environment "." copy);
+      check "contents names differ" (names copy = ["change"; "empty"; "helper"; "remove"; "replace"; "sub"]);
+      check "subdirectory names differ" (names (copy / "sub") = ["data"]);
       text helper_bytes (read (copy / "helper"));
       check "helper lost its execute bit" ((Unix.stat (copy / "helper")).st_perm land 0o100 <> 0);
       check "data gained an execute bit" ((Unix.stat (copy / "sub/data")).st_perm land 0o100 = 0));
@@ -288,21 +363,21 @@ let run backend ~run_directory ~helper_executable ~hidden =
       ok (export source "tree" stage);
       ignore (command source ["write"; "tree/sub/item"; "changed later"]);
       let target = start ~directories:["received/tree", stage] () in
-      text "link\nsub\n" (command target ["list"; "received/tree"]);
       text "exported\n" (ok (read_file target "received/tree/sub/item"));
       let copy = fixture / "staged-copy" in
       ok (export target "received/tree" copy);
+      check "staged names differ" (names copy = ["link"; "sub"]);
       text "../change" (Unix.readlink (copy / "link"));
       check "staged file lost its execute bit" ((Unix.stat (copy / "sub/item")).st_perm land 0o100 <> 0);
       stop target));
   test "start.staged-conflict" (fun () ->
-    List.iter (fun path ->
-      let stage = fixture / ("conflict-" ^ path) in
+    List.iteri (fun index path ->
+      let stage = fixture / Printf.sprintf "conflict-%d" index in
       Unix.mkdir stage 0o755;
       write (stage / "marker") "staged";
       expect_error (Refused (Exists path))
         (opened.start ~name:"sample" ~directories:[path, stage] ~until:(deadline ())))
-      ["change"; "sub"];
+      ["change"; "sub"; "change/below"];
     with_environment unchanged);
   test "run.arguments" (fun () ->
     with_environment (fun environment ->
@@ -349,6 +424,22 @@ let run backend ~run_directory ~helper_executable ~hidden =
       check "binary-stream command status" (ok ended = Exited 0);
       text "\000\255\013O" out;
       text "\254\000E\010" err));
+  test "run.streams-cannot-reach-the-record" (fun () ->
+    with_environment (fun environment ->
+      let ended, out, err = invoke environment ["binary-streams"] in
+      check "first command did not exit 0" (ok ended = Exited 0);
+      text "\000\255\013O" out;
+      text "\254\000E\010" err;
+      let ended, out, err = invoke ~reset:false environment ["stream-access"] in
+      check "stream access probe did not exit 0" (ok ended = Exited 0);
+      text "\000\255\013Oown output\n" out;
+      text "\254\000E\010own error\n" err));
+  test "run.close-output-early" (fun () ->
+    with_environment (fun environment ->
+      let ended, out, err = invoke environment ["close-output"] in
+      check "closing stdout changed the ending" (ok ended = Exited 0);
+      text "before close\n" out;
+      text "after close\n" err));
   test "run.descriptors-terminal-and-signals" (fun () ->
     with_environment (fun environment ->
       let inherited = Unix.openfile report [Unix.O_RDONLY] 0 in
@@ -399,19 +490,36 @@ let run backend ~run_directory ~helper_executable ~hidden =
       expect_not_started status;
       text "" out;
       text "" err));
+  let check_deadline until =
+    let returned = now () in
+    check "returned before until" (returned >= until);
+    check "returned more than 2,000 ms after until" (returned <= until +. 2.)
+  in
   test "run.deadline-and-reuse" (fun () ->
     with_environment (fun environment ->
       let until = now () +. 4. in
       let marker = Printf.sprintf "expired-%d" (Unix.getpid ()) in
       let status, out, err = invoke ~until environment ["children"; marker; "9"; "stay"] in
-      (* Allow five seconds for reaping and scheduling on a loaded host. *)
-      let returned = now () in
-      check "returned before until" (returned >= until);
-      check "returned too late after until" (returned <= until +. 5.);
+      check_deadline until;
       expect_error Expired status;
       text "" err;
       children_started out;
       children_gone environment marker 10.));
+  test "run.deadline-while-writing" (fun () ->
+    with_environment (fun environment ->
+      let until = now () +. 4. in
+      let status, out, err = invoke ~until environment ["write-until-killed"] in
+      check_deadline until;
+      expect_error Expired status;
+      let count = int_of_string (ok (read_file environment "progress")) in
+      check "the command did not keep writing" (count > 1);
+      List.iter (fun (line, bytes) ->
+        let complete = String.concat "" (List.init count (fun _ -> line)) in
+        check "a complete write was lost" (String.starts_with ~prefix:complete bytes);
+        let tail = String.sub bytes (String.length complete) (String.length bytes - String.length complete) in
+        check "unexpected output after the last complete pair" (String.starts_with ~prefix:tail line))
+        ["out\n", out; "err\n", err];
+      text "" (command environment ["status"; "0"])));
   test "read.bounds" (fun () ->
     with_environment (fun environment ->
       text "abc" (ok (read_file environment "sub/data"));
@@ -422,6 +530,7 @@ let run backend ~run_directory ~helper_executable ~hidden =
     with_environment (fun environment ->
       ignore (command environment ["tree"]);
       expect_error (Refused No_file) (read_file environment "absent");
+      expect_error (Refused No_file) (read_file environment "change/below");
       List.iter (fun path -> expect_error (Refused Not_a_file) (read_file environment path))
         ["sub"; "file-link"; "dir-link/sub/item"]));
   test "export.tree-and-refusals" (fun () ->
@@ -439,12 +548,36 @@ let run backend ~run_directory ~helper_executable ~hidden =
       List.iter (fun path ->
         expect_error (Refused No_directory) (export environment path (fixture / "no-directory")))
         ["missing"; "change"; "dir-link/sub"]));
+  test "read-export.no-access-and-reuse" (fun () ->
+    with_environment (fun environment ->
+      ignore (command environment ["tree"]);
+      ignore (command environment ["chmod"; "tree/sub/item"; "sub"]);
+      List.iter (fun path -> expect_error (Refused (No_access path)) (read_file environment path))
+        ["tree/sub/item"; "sub/data"];
+      expect_error (Refused (No_access "sub/item"))
+        (export environment "tree" (fixture / "forbidden-item"));
+      (* Restore the first file before trying the export that reaches [sub].
+         The traversal can otherwise encounter either permission refusal. *)
+      text "0000\n0000\n" (command environment ["modes"; "tree/sub/item"; "sub"]);
+      ignore (command environment ["restore"; "tree/sub/item"]);
+      expect_error (Refused (No_access "sub"))
+        (export environment "." (fixture / "forbidden-directory"));
+      expect_error (Refused (No_access "."))
+        (export environment "sub" (fixture / "forbidden-root"));
+      text "0000\n" (command environment ["modes"; "sub"]);
+      ignore (command environment ["chmod"; "."]);
+      expect_error (Refused (No_access "change")) (read_file environment "change");
+      expect_error (Refused (No_access ".")) (export environment "." (fixture / "forbidden-environment"));
+      let status, out, err = invoke environment ["status"; "0"] in
+      expect_not_started status;
+      text "" out;
+      text "" err));
   test "isolation.run-directory" (fun () ->
     with_environment (fun first ->
       with_environment (fun second ->
         let other = String.trim (command first ["cwd"]) in
         List.iter (fun path -> text "absent\n" (command second ["observe"; path]))
-          [contents / "change"; report; other / "change"];
+          [contents / "change"; report; other / "change"; fixture / "stdout"; fixture / "stderr"];
         let cwd = String.trim (command second ["cwd"]) in
         let expected =
           if String.starts_with ~prefix:(directory ^ "/") cwd then
@@ -456,13 +589,21 @@ let run backend ~run_directory ~helper_executable ~hidden =
         text expected (command second ["observe"; directory]))));
   test "isolation.hidden-host-paths" (fun () ->
     with_environment (fun environment ->
-      List.iter (fun (path, entry) ->
-        text "absent\n" (command environment ["observe"; path / entry]);
-        let listing = command environment ["observe"; path] in
-        check ("hidden path still has a listing: " ^ listing)
-          (listing = "absent\n" || listing = "directory:\n");
-        check ("write to hidden path succeeded: " ^ path)
-          (command environment ["create"; path / "conformance-write"] <> "created\n")) hidden));
+      let file path =
+        let visible = command environment ["observe"; path] in
+        check ("a hidden file is still visible: " ^ path) (visible = "absent\n" || visible = "file:\n");
+        text "" (command environment ["write-existing"; path])
+      in
+      List.iter (function
+        | Directory (path, entry) ->
+            text "absent\n" (command environment ["observe"; path / entry]);
+            let listing = command environment ["observe"; path] in
+            check ("hidden path still has a listing: " ^ listing)
+              (listing = "absent\n" || listing = "directory:\n");
+            check ("write to hidden path succeeded: " ^ path)
+              (command environment ["create"; path / "conformance-write"] <> "created\n")
+        | File path -> file path
+        | Link_to_file path -> file (Unix.realpath path)) hidden));
   test "isolation.stop" (fun () ->
     let environment = start () in
     let marker = Printf.sprintf "stopped-%d" (Unix.getpid ()) in
@@ -476,7 +617,7 @@ let run backend ~run_directory ~helper_executable ~hidden =
     write (stage / "marker") "unconsumed";
     expect_error Expired (opened.start ~name:"sample" ~directories:["never", stage] ~until);
     text "unconsumed" (read (stage / "marker"));
-    with_environment (fun environment ->
+    let environment = start () in
       let status, out, err =
         invoke ~prefix:"unchanged" ~until environment ["write"; "never"; "unexpected"]
       in
@@ -487,7 +628,8 @@ let run backend ~run_directory ~helper_executable ~hidden =
       let into = fixture / "past-export" in
       expect_error Expired (environment.export "." ~into ~until);
       check "expired export created its destination" (absent into);
-      expect_error Expired (environment.stop ~until);
       expect_error (Refused No_file) (read_file environment "never");
-      unchanged environment));
+      unchanged environment;
+      expect_error Expired (environment.stop ~until));
+  Printf.printf "conformance: %d passed, %d failed\n%!" !passed !failures;
   !failures
