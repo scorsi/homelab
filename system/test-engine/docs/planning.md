@@ -202,6 +202,11 @@ standard error, which the command does not read: the command finds the scenario.
 5. A run of step 2 that cannot be started, or that a signal ends, ends the search: it is the
    refusal of that case, unlocated, of the code `build`.
 
+**Whatever makes the engine exit with status 1 is reported so.** A failure of its own that is
+no fault of a label, as a standard output that it cannot write, comes under the same text,
+after the engine's own diagnostic, which says what it was: the command reads none of it and
+cannot tell them apart.
+
 ### Checks
 
 Once the reports are read, for each scenario asked, in this order:
