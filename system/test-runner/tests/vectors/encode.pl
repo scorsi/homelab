@@ -709,8 +709,9 @@ sub event_failure {
                 $text = read_string(\$raw);
                 pos($raw) == length($raw);
             };
-            $malformed = 1 unless $decoded && length($text) <= $text_bound && quoted($text) eq $raw;
-            if ($decoded && $kind eq 'place') {
+            if (!$decoded || length($text) > $text_bound || quoted($text) ne $raw) {
+                $malformed = 1;
+            } elsif ($kind eq 'place') {
                 return ('wrong fields') unless $text =~ /\A(.+):([1-9][0-9]*):([1-9][0-9]*)\z/s
                     && unsigned_compare($2, $number_bound) <= 0
                     && unsigned_compare($3, $number_bound) <= 0;
@@ -975,6 +976,12 @@ refuse_report('wrong-place', 'wrong fields', $report_header . "0 frame call \"\"
 refuse_report('wrong-place-zero-line', 'wrong fields', $report_header . "0 frame call \"\" \"source:0:1\"\n");
 refuse_report('wrong-place-zero-column', 'wrong fields', $report_header . "0 frame call \"\" \"source:1:0\"\n");
 refuse_report('wrong-place-empty-source', 'wrong fields', $report_header . "0 frame call \"\" \":1:1\"\n");
+refuse_report('place-malformed-escape-and-zero-line', 'malformed text',
+    $report_header . "0 frame call \"frame\" \"\\q:0:1\"\n");
+refuse_report('place-noncanonical-escape-and-zero-line', 'malformed text',
+    $report_header . "0 frame call \"frame\" \"\\u0078:0:1\"\n");
+refuse_report('place-too-long-without-coordinates', 'malformed text',
+    $report_header . '0 frame call "frame" ' . quoted('x' x 4097) . "\n");
 refuse_report('place-4097-bytes-uncut', 'malformed text',
     $report_header . '0 frame call "frame" ' . quoted("$place_above_bound:12:345") . "\n");
 for my $event (grep { $_->[1] eq 'frame' || $_->[1] eq 'error' || $_->[1] eq 'cause' } @large_events) {
