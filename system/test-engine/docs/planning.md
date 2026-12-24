@@ -41,7 +41,7 @@ For a request that names scenarios by label:
 | P1 | Build the [index of projects](test-files.md#projects-and-the-index). | `index` |
 | P2 | For each label, in bytewise order: find its project and its test file, [evaluate](test-files.md#test-file) the file, once for the request, check its scenarios, find the scenario. | `test`, `evaluation-…` |
 | P3 | For each scenario asked: check its backend and the statement of its host capability. | `test`, `config` |
-| P4 | For each scenario asked: [load its namespace](#loading-a-scenario-namespace) and check its tests. | `evaluation-…`, `test` |
+| P4 | [Load the namespace](#loading-a-scenario-namespace) of every scenario asked; then check each scenario; then check that every test is held. | `evaluation-…`, `test` |
 | P5 | For each project that has a scenario asked: [ask the build engine](#asking-the-build-engine) for its labels, and check what it reports. | `build`, `test` |
 | P6 | For each candidate that a scenario asked needs: [ask the package manager](#asking-the-package-manager). | `package` |
 | P7 | For each scenario asked, and each of its tests: the [run](test-files.md#from-a-scenario-to-its-runs), its inputs and its [key](reuse.md#the-key-of-a-run). | |
@@ -74,6 +74,10 @@ with `FILE:LINE:COLUMN: `, `FILE` being the absolute path of the file.
 A capability that is stated absent refuses nothing here: its runs are
 [unavailable](../../test-cli/docs/cli.md#a-request) unless a pass is recorded.
 
+**The request gives planning the path of the configuration** (`Test_plan.request`,
+`configuration`): the `config` diagnostic is whole when `plan` returns it, with that path as
+its file, and whoever calls has nothing to add.
+
 ## Loading a scenario namespace
 
 The namespace of each scenario asked is loaded with `Sexp_eval.load`, in an
@@ -103,9 +107,14 @@ evaluation](test-files.md#diagnostics), with two differences:
   `error evaluation-load SCENARIO: namespace N cannot be found: REASON`, and a limit
   `error evaluation-KIND-limit SCENARIO: evaluation exceeded its KIND limit`.
 
-Then, for each scenario asked, in the order of the table. `DEFINED` is the place of the
-definition of the test; `SCENARIO` is the place of the `defscenario`; `NS` is the place of the
-`ns` form of the namespace. Each is one line.
+**P4 goes in three rounds**, each over the scenarios asked in bytewise order of their labels:
+every namespace is loaded; then checks 1 to 7 are made for each scenario; then check 8 for
+each. A mistake in the `:tests` of any scenario asked is so reported as what it is, by check 3,
+before check 8 could report the test that it leaves unheld.
+
+`DEFINED` is the place of the definition of the test; `SCENARIO` is the place of the
+`defscenario`; `NS` is the place of the `ns` form of the namespace. Each is one line: a
+diagnostic of the code `test` has no chain, located or not.
 
 | # | Check | Text after `error test `, and its place |
 |---|---|---|
@@ -115,15 +124,24 @@ definition of the test; `SCENARIO` is the place of the `defscenario`; `NS` is th
 | 4 | It is marked `:test true`. | `DEFINED: NAMESPACE/TEST is not a test` |
 | 5 | Its value is a function. | `DEFINED: NAMESPACE/TEST is not a function` |
 | 6 | Each of its [parameters](../../test-runner/docs/runner.md#what-a-test-is-handed), in order, is an environment of the scenario or a name of `handed`. | `DEFINED: NAMESPACE/TEST: the parameter PARAMETER is neither an environment of the scenario NAME nor one of log, clock` |
-| 7 | Each definition of the namespace that is marked `:test true`, in definition order, is held by a scenario of the project. | `DEFINED: NAMESPACE/TEST is a test that no scenario of PROJECT holds` |
+| 7 | Each namespace of the import closure, in the order in which the load found them, has a name that the [formats of the runner](../../test-runner/docs/formats.md#names) have. | `SCENARIO: scenario NAME: NAMESPACE is not a namespace name` |
+| 8 | Each definition of the namespace that is marked `:test true`, in definition order, is held by a scenario of the project. | `DEFINED: NAMESPACE/TEST is a test that no scenario of PROJECT holds` |
 
 - **Checks 1 and 2 are what no require covers**: the language asks the resolver about the
   requires that are written, and the host names this namespace itself. A namespace under
   `tests/modules/` that another one requires is checked [as a
   require](test-files.md#visibility-and-layers).
-- Check 7 looks at every scenario of the test file, asked or not, whose `:namespace` is this
+- **Each of checks 3 to 6 covers every test of `:tests`, in order, before the next begins**:
+  a test that is no function is reported before a parameter of an earlier test.
+- For check 6, the parameters are read as the runner reads them: the items of the first item
+  of `:arglists` when it is a vector, and none otherwise.
+- Check 7 is why a file that the resolver finds may still be refused: `kit.a_b` is a file of
+  the workspace and no namespace name of the formats, and the run could not be given it.
+- Check 8 looks at every scenario of the test file, asked or not, whose `:namespace` is this
   one: a test is held when one of them names it in `:tests`.
 - The names after `one of` are those of `handed`, in their order.
+- What planning reads of a loaded namespace, its definitions, their parameters and its `ns`
+  form, is read once, under the budget of its load, and serves every scenario that names it.
 
 ## Asking the build engine
 
@@ -143,9 +161,16 @@ HLAB-BUILD artifacts --config BUILD-CONFIG --workspace WORKSPACE --store STORE -
   [request](../../test-cli/docs/cli.md#command-line), unchanged.
 - The `LABEL`s are, each once and in bytewise order: the `:runner` of each scenario asked of the
   project, and the `:target` of each content of their environments.
-- `REPORT` is `WORK/requests/PROJECT.report`. The command removes `WORK/requests`, as [a run
-  directory is removed](runs.md#removal), and creates it empty before the first run of the
-  engine. It is left when the request ends.
+- `REPORT` is `WORK/requests/PROJECT.report`. The command removes `WORK/requests`, with what it
+  holds, and creates it empty before the first run of the engine. It is left when the request
+  ends.
+  - The removal follows no symbolic link and reads every directory to its end, as [that of a
+    run directory](runs.md#removal) does, but it keeps one directory open for each level: the
+    directory holds reports and nothing deep, and `Test_work` gives no removal of another
+    directory.
+  - A failure to remove or to create it, an entry of that name that is no directory included,
+    is `error system PATH: ` and the system's message; so is a failure to create
+    `WORK/package`.
 - The program is started by its path, which is also its first argument, with an **empty
   environment**; its standard input is `/dev/null`; it inherits the standard output and the
   standard error of the command, where its own lines and diagnostics appear unchanged.
@@ -170,6 +195,8 @@ standard error, which the command does not read: the command finds the scenario.
    not build them`, `SCENARIO` being the place of the `defscenario`.
 4. When no run of step 2 fails, the refusal is the package manager's, unlocated:
    `error build hlab-build artifacts for project PROJECT exited with status 1`.
+5. A run of step 2 that cannot be started, or that a signal ends, ends the search: it is the
+   refusal of that case, unlocated, of the code `build`.
 
 ### Checks
 
@@ -181,14 +208,27 @@ Once the reports are read, for each scenario asked, in this order:
 | 2 | Each file content names an artifact of its target; the environments in bytewise order, their contents in order. | `environment "E": content N: target LABEL exports no artifact "ARTIFACT"` |
 | 3 | In each environment, no two contents place something at one path, and none places a file where another needs a directory. | `environment "E": "PATH" is placed twice` or `environment "E": "PATH" is both a file and a directory` |
 
+- For check 1, an executable is an artifact of the kind `executable` whose executable flag is
+  set: `N` counts those. A `files` target exports none, whatever its files are.
 - For check 3, a root holds every path under its directory, and its directory must not hold
-  anything else: a root in `installed` and a file at `installed/note` meet.
-- `PATH` is the bytewise first path at fault.
+  anything else: a root in `installed` and a file at `installed/note` meet. The paths are
+  looked at in bytewise order, and for one path `placed twice` comes first:
+
+  | At one path | Text |
+  |---|---|
+  | two files, two roots, or anything below the directory of a root | `"PATH" is placed twice` |
+  | a file where a root is installed, or where another content needs a directory | `"PATH" is both a file and a directory` |
+
+- `PATH` is the bytewise first path at fault. `"PATH"`, `"ARTIFACT"` and `"E"` are the strings
+  in their canonical printing.
+- A directory content whose target exports no artifact places nothing: no directory is made
+  for it.
 
 ### The runner's artifacts
 
-The target of `:runner` exports the runner: one artifact of the kind `executable`, the program,
-and whatever must lie beside it, as a relocatable distribution has. **Every artifact of the
+The target of `:runner` exports the runner: one artifact of the kind `executable` with its
+executable flag, the program, and whatever must lie beside it, as a relocatable distribution
+has. **Every artifact of the
 target is an input of the run, at `runner/NAME`** with its executable flag, and the program of
 the run is `runner/` followed by the name of the one that is of the kind `executable`. A runtime
 requirement of an artifact that names a capability of the platform is not looked at.
@@ -219,15 +259,22 @@ HLAB-PACKAGE candidate --config PACKAGE-CONFIG --workspace WORKSPACE --revision 
 - The revision is that of the request: whoever asks answers for it, as for [any
   candidate](../../package-manager/docs/candidates.md#the-source-revision).
 
-Refusals, code `package`:
+Refusals, code `package`, by the first case that applies:
 
 | Case | Text |
 |---|---|
 | the program cannot be started | `cannot run HLAB-PACKAGE: ` and the system's message |
-| it exits with a status other than 0 | `hlab-package candidate exited with status N` |
-| it is ended by a signal | `hlab-package candidate was killed by signal N` |
 | its output cannot be read | `hlab-package candidate: ` and the system's message |
+| it is ended by a signal | `hlab-package candidate was killed by signal N` |
+| it exits with a status other than 0 | `hlab-package candidate exited with status N` |
 | its output has no `candidate` line, more than one, a `package` or `candidate` line that is not a label and a reference of a node, or no `package` line | `hlab-package candidate: unexpected output` |
+
+- The program is waited for in every case; a failure to read its output is reported before
+  how it ended.
+- **A last line without its line feed** is passed on as it is. When it starts with `package` or
+  `candidate` and one space it is `unexpected output`: a line that was cut is not trusted.
+- A failure to write a line on the standard output of the command is `error system ` and the
+  system's message, without a path.
 
 A package is named on the command line of `hlab-package`, which checks no visibility for a
 named package: a scenario may name any package of the workspace.
@@ -260,7 +307,13 @@ What a run takes in, written under [`Test_work.inputs`](runs.md#the-run-director
   read and not written. The command then walks the root, reading each directory to its end, and
   takes each regular file with its owner-execute bit as an input of the run; an entry that is
   neither a directory nor a regular file is the failure `ROOT holds PATH, which is neither a
-  file nor a directory`, of the code `package`.
+  file nor a directory`, of the code `package`, `PATH` being relative to `ROOT`.
+  - The lines of `install` are read and not looked at: its exit status is its answer. A root
+    that is not there after a status 0 is `error system ROOT: ` and the system's message.
+  - **A root that holds no file, or an empty directory, gives no input for it**: the run is
+    then the infrastructure error by which [`Test_run`](runs.md#inputs) refuses a directory
+    that no input needs, and the request goes on. `hlab-package` installs no empty directory
+    but the root of a candidate whose packages have no file.
 - The directories are created as needed, with mode `0700`; a file that is not executable has
   the mode `0644`, an executable one `0755`, a file of bytes `0644`.
 - **The host paths** are, each resolved with its symbolic links followed, and in bytewise order
@@ -272,7 +325,9 @@ What a run takes in, written under [`Test_work.inputs`](runs.md#the-run-director
   input of the run and **no part of its key**. A list whose file would be longer than the
   [format](../../test-runner/docs/formats.md#host-paths) allows ends the request before any
   run: `error config FILE: the host paths are longer than 1048576 bytes`, `FILE` being the
-  configuration.
+  configuration. **The request owes `materialize` a list that the format takes**: absolute
+  paths of the format, in strictly ascending order, within that bound. It checks them once,
+  when it resolves them; `materialize` checks nothing of them.
 
 A failure of materialization ends the request, after the run directory is removed:
 

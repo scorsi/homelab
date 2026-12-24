@@ -31,9 +31,12 @@ type runner = {
   module_path : string -> string;  (** the path, under the inputs, of a namespace's source *)
 }
 
-(** The paths and the values of a request that planning passes on, unchanged, to the two
-    programs: every one is an option of the command. *)
+(** The paths and the values of a request: every one is an option of the command. Planning
+    passes them on, unchanged, to the two programs, but [configuration], which it only names
+    in a diagnostic. *)
 type request = {
+  configuration : string;
+      (** the configuration of the test command: named by a [config] diagnostic, never read *)
   workspace : string;
   revision : string;
   hlab_build : string;
@@ -87,6 +90,10 @@ type planned = {
     configuration states, each present or absent. The runs are in the order in which they are
     made: the scenarios in bytewise order of labels, the tests of each in its order.
 
+    Every namespace is loaded before any scenario is checked, and every scenario is checked
+    before any test is looked for that no scenario holds. A diagnostic of the code [config]
+    has the configuration of the request as its file: nothing is left for the caller to add.
+
     It writes the lines of the two programs on standard output as they come, creates
     [WORK/requests] and [WORK/package], runs the engine again to locate a refusal of labels at
     its scenario, and opens neither the engine's index nor its scratch directory.
@@ -108,7 +115,11 @@ val plan :
     and then walked.
 
     The error is [code, text] of the reference: [store], [store-corrupt], [package], [system] or
-    [test]. The run directory is left for the caller to remove. *)
+    [test]. The run directory is left for the caller to remove.
+
+    [host_paths] is the caller's to check: absolute paths of the format of the runner, in
+    strictly ascending order, whose file is within its bound. Raises [Invalid_argument]
+    otherwise, as the writer of the runner's side does. *)
 val materialize :
   runner:runner ->
   request ->

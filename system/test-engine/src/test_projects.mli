@@ -28,8 +28,9 @@ type link =
       location: the test file being evaluated, or the build file whose first form was being
       read, for a refusal of that form and for a limit. It is absent for the other refusals of
       the index, whose [message] holds the path that they name.
-    - [chain] is empty exactly when [location] is absent. A refusal of the reader in the index
-      has a location, and the chain [Evaluating BUILD-FILE]. *)
+    - [chain] is empty when [location] is absent, and for every diagnostic of the code [test],
+      which is one line, located or not. Any other located diagnostic has a chain: a refusal
+      of the reader in the index has [Evaluating BUILD-FILE]. *)
 type diagnostic = {
   code : string;
   file : string option;
