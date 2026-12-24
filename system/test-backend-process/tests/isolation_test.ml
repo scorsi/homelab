@@ -509,6 +509,11 @@ let driver operation variant root =
         end;
         let until = until () in
         let result = phase "export" (fun () -> environment.export path ~into:destination ~until) in
+        if variant = "closed-root" then begin
+          let root = environment_root 1 in
+          check "export changed the unsearchable root mode" ((Unix.stat root).st_perm = 0o600);
+          Unix.chmod root 0o700
+        end;
         if variant = "deep" && result = Ok () then
           deep_leaf destination (fun _ -> ()) (fun fd ->
             let file = Test_linux.open_beneath fd "leaf" ~read:true in
