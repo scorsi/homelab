@@ -4,8 +4,11 @@ type t = {
   path : string;
   directory : Unix.file_descr;
   mutable released : bool;
-  mutable present : run option;
+  mutable present : present;
 }
+
+(* What a work directory has at [WORK/run]. [Partial] is what a [prepare] that failed left. *)
+and present = Nothing | Partial | Whole of run
 
 and run = { work : t; opened : Unix.file_descr; mutable removed : bool }
 
@@ -336,7 +339,7 @@ let acquire given =
         raise (Failed (given ^ ": not an absolute path"));
       let path = attempt_on given "realpath" (fun () -> Unix.realpath given) in
       let directory = attempt_on path "openat" (fun () -> Test_linux.open_directory path) in
-      let work = {path; directory; released = false; present = None} in
+      let work = {path; directory; released = false; present = Nothing} in
       try
         attempt_on path "flock" (fun () -> Test_linux.lock_exclusive directory);
         if not (is_unchanged given path directory) then raise (changed path);
@@ -349,20 +352,23 @@ let path work = work.path
 let check_held name work =
   if work.released then invalid_arg ("Test_work." ^ name ^ ": released work directory")
 
+let has_run work = match work.present with Nothing -> false | Partial | Whole _ -> true
+
 let release work =
   check_held "release" work;
-  if Option.is_some work.present then invalid_arg "Test_work.release: a run directory is left";
+  if has_run work then invalid_arg "Test_work.release: a run directory is left";
   work.released <- true;
   close_quietly work.directory
 
 let prepare work =
   check_held "prepare" work;
-  if Option.is_some work.present then invalid_arg "Test_work.prepare: a run directory is left";
+  if has_run work then invalid_arg "Test_work.prepare: a run directory is left";
   let run_path = work.path / run_name in
   let make parent name path =
     attempt_on path "mkdirat" (fun () -> Test_linux.make_directory_at parent name 0o700) in
   guard (fun () ->
       make work.directory run_name run_path;
+      work.present <- Partial;
       try
         let opened =
           attempt_on run_path "openat2" (fun () ->
@@ -370,11 +376,11 @@ let prepare work =
         (try List.iter (fun name -> make opened name (run_path / name)) ["in"; "work"; "out"]
          with failure -> close_quietly opened; raise failure);
         let run = {work; opened; removed = false} in
-        work.present <- Some run;
+        work.present <- Whole run;
         run
       with Failed first ->
         match remove_from work with
-        | () -> raise (Failed first)
+        | () -> work.present <- Nothing; raise (Failed first)
         | exception Failed second -> raise (Failed (first ^ "; " ^ second)))
 
 let check_present name run =
@@ -388,10 +394,11 @@ let descriptor run = check_present "descriptor" run; run.opened
 let remove work =
   check_held "remove" work;
   match work.present with
-  | None -> Ok ()
-  | Some run ->
+  | Nothing -> Ok ()
+  | Partial -> guard (fun () -> remove_from work; work.present <- Nothing)
+  | Whole run ->
       guard (fun () ->
           remove_from work;
           close_quietly run.opened;
           run.removed <- true;
-          work.present <- None)
+          work.present <- Nothing)
