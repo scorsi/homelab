@@ -75,6 +75,13 @@ created or removed**, the request looks, in this order, and refuses with a `usag
 - For case 1 a path that does not exist, or cannot be resolved, leads nowhere and is not
   refused here. For case 2 a failure to read the directory is `error system PATH: ` and the
   system's message, and a work directory that does not exist is left to step 2 to refuse.
+  **A `--work` that is no directory, a regular file for one, is that failure**:
+  `error system PATH: Not a directory`, with status 1, `PATH` as given.
+- **Case 1 is not seen through the command.** Its check of step 1 counts every path as inside
+  `/`: `--work /` is refused there as `--passes PATH is inside --work /`, and `--passes /` and
+  `--out /` as `--work PATH is inside --passes /` and `--work PATH is inside --out /`. The
+  status is 2 either way. Case 1 is what another caller of `Test_request.run` gets, and what
+  the tests of the request show.
 - Nothing is locked for the look: another command may hold the directory, and what it makes
   there has one of the three names.
 - A work directory is therefore a directory made for the purpose, empty the first time.
@@ -260,6 +267,11 @@ diagnostic writes `\n`.
 A request with the same inputs as one that passed starts nothing of a test: `hlab-build`
 executes no action, every run is a hit, and the output directory holds the same bytes.
 
+**The same inputs include the same `--scratch`, by the path that it resolves to.** The engine
+[keys the scratch root](../../build-engine/docs/formats.md#action) of its actions: with another
+scratch directory it executes them again, to the same bytes, and every run is a hit all the
+same, since the key of a run holds references and no path.
+
 | Change between two requests | Runs that are made again |
 |---|---|
 | none | none |
@@ -344,8 +356,9 @@ suite](verification.md).
 
 - each `usage` and `config` error, with its text and status 2; each path that must be outside
   another;
-- `installed-evaluates` passes; a second request executes no action, starts no process of a
-  test and prints `hit` (`M0007 2`);
+- `installed-evaluates` passes; a second request with the same scratch directory executes no
+  action, starts no process of a test and prints `hit`; one with another scratch directory
+  starts no process of a test and prints `hit` (`M0007 2`);
 - the steps of `ordered-steps` are in its report in the order in which they ran (`M0007 3`);
 - each row of [what a second request does](#what-a-second-request-does): the runs that are made
   again are exactly those of the row, and no OCaml target is rebuilt for a change of a
