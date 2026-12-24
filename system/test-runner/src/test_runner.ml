@@ -26,8 +26,7 @@ let read_file path ~admit =
 
 let create path flags =
   uninterrupted (fun () ->
-      Unix.openfile path
-        (Unix.O_WRONLY :: Unix.O_CREAT :: Unix.O_EXCL :: Unix.O_CLOEXEC :: flags) 0o600)
+      Unix.openfile path (Unix.O_CREAT :: Unix.O_EXCL :: Unix.O_CLOEXEC :: flags) 0o600)
 
 (* The evaluation *)
 
@@ -321,7 +320,7 @@ let state class_ why =
   let bytes = S.print { S.class_; reason } in
   let hidden = outputs / ".statement" and path = outputs / "statement" in
   reporting hidden (fun () ->
-      let file = create hidden [] in
+      let file = create hidden [Unix.O_WRONLY] in
       ignore (uninterrupted (fun () -> Unix.write_substring file bytes 0 (String.length bytes)));
       Unix.close file);
   reporting path (fun () -> Unix.rename hidden path)
@@ -353,7 +352,7 @@ let execute backends =
   let started = Test_linux.monotonic_time () in
   let now () = int_of_float ((Test_linux.monotonic_time () -. started) *. 1000.) in
   let path = outputs / "report" in
-  let report = reporting path (fun () -> R.create (create path [Unix.O_APPEND]) ~now) in
+  let report = reporting path (fun () -> R.create (create path [Unix.O_WRONLY; Unix.O_APPEND]) ~now) in
   let write event = reporting path (fun () -> R.write report event) in
   let conclude ending ~late ~revoke =
     List.iter write (events ending);
@@ -367,7 +366,7 @@ let execute backends =
   | Ok (declaration, hidden, backend) ->
       let stream name extension =
         let path = outputs / Printf.sprintf "environment-%s.%s" name extension in
-        reporting path (fun () -> create path [Unix.O_APPEND]) in
+        reporting path (fun () -> create path [Unix.O_RDWR; Unix.O_APPEND]) in
       let streams =
         List.map
           (fun name ->

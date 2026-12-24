@@ -401,23 +401,14 @@ let command_of command =
       {Test_backend.arguments; directory; environment; input}
   | _ -> invalid "command: expected exactly :arguments, :directory, :environment and :input"
 
-external number_of_descriptor : Unix.file_descr -> int = "%identity"
-
 let size descriptor = (Unix.fstat descriptor).Unix.st_size
 
-(* The bytes of a range of a stream file. A command that is given the descriptor must not read with
-   it what others wrote: it writes only, and the file is opened again to read. *)
-let bytes_of descriptor { R.offset; length } =
-  let path = Printf.sprintf "/proc/self/fd/%d" (number_of_descriptor descriptor) in
-  let file = uninterrupted (fun () -> Unix.openfile path [Unix.O_RDONLY; Unix.O_CLOEXEC] 0) in
-  Fun.protect ~finally:(fun () -> Unix.close file) (fun () ->
-      uninterrupted (fun () -> Test_linux.read_at file ~offset ~length))
-
-let stream budget descriptor (range : R.range) =
-  if range.length > max_string then V.Nil
+(* What a command wrote to a stream file, when a string may hold it. *)
+let stream budget descriptor { R.offset; length } =
+  if length > max_string then V.Nil
   else begin
-    B.reserve budget (float_of_int range.length);
-    let bytes = bytes_of descriptor range in
+    B.reserve budget (float_of_int length);
+    let bytes = uninterrupted (fun () -> Test_linux.read_at descriptor ~offset ~length) in
     if String.is_valid_utf_8 bytes then V.String bytes else V.Nil
   end
 
