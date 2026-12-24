@@ -27,8 +27,23 @@ let test_file f project = f.request.workspace / "system" / project / "test.sexp"
 let work_run f = f.request.work / "run"
 let runner_log f = f.directory / "runner-calls"
 
+let request_in directory : Plan.request =
+  { configuration = directory / "test config"; workspace = directory / "workspace";
+    hlab_build = directory / "tools/hlab-build"; hlab_package = directory / "tools/hlab-package";
+    revision = String.make 40 'a';
+    build_config = directory / "build config"; package_config = directory / "package config";
+    store = directory / "store"; index = directory / "engine index";
+    scratch = directory / "engine scratch"; trace = directory / "engine trace";
+    work = directory / "work" }
+
+let fixture_in directory =
+  { directory; request = request_in directory; control = directory / "tools";
+    passes = directory / "passes"; core = read "tests/fixtures/sexp-lang/core.sexp";
+    testing = read "tests/fixtures/sexp-lang/test.sexp" }
+
 let setup directory =
-  let workspace = directory / "workspace" and control = directory / "tools" in
+  let f = fixture_in directory in
+  let workspace = f.request.workspace and control = f.control in
   List.iter (fun path -> mkdir (directory / path))
     ["workspace"; "workspace/foundation"; "workspace/foundation/lexicon";
      "workspace/foundation/lexicon/modules"; "workspace/system"; "workspace/system/vocabulary";
@@ -42,25 +57,13 @@ let setup directory =
     ["foundation/lexicon", "lexicon", "sexp-lang"; "system/vocabulary", "vocabulary", "test";
      "system/alpha", "alpha", "alpha"; "system/omega", "omega", "omega";
      "system/plain", "plain", "plain"];
-  let core = read "tests/fixtures/sexp-lang/core.sexp" in
-  let testing = read "tests/fixtures/sexp-lang/test.sexp" in
-  write (workspace / "foundation/lexicon/modules/core.sexp") core;
-  write (workspace / "foundation/lexicon/modules/test.sexp") testing;
+  write (workspace / "foundation/lexicon/modules/core.sexp") f.core;
+  write (workspace / "foundation/lexicon/modules/test.sexp") f.testing;
   write (workspace / "system/vocabulary/modules/core.sexp") (read "modules/core.sexp");
-  let hlab_build = control / "hlab-build" and hlab_package = control / "hlab-package" in
   let executable = Unix.realpath Sys.executable_name in
-  Unix.symlink executable hlab_build;
-  Unix.symlink executable hlab_package;
+  Unix.symlink executable f.request.hlab_build;
+  Unix.symlink executable f.request.hlab_package;
   write (control / "calls") "";
-  let request : Plan.request = {
-    configuration = directory / "test config"; workspace; hlab_build; hlab_package;
-    revision = String.make 40 'a';
-    build_config = directory / "build config"; package_config = directory / "package config";
-    store = directory / "store"; index = directory / "engine index";
-    scratch = directory / "engine scratch"; trace = directory / "engine trace";
-    work = directory / "work";
-  } in
-  let f = {directory; request; control; passes = directory / "passes"; core; testing} in
   write (runner_log f) "";
   f
 
@@ -439,10 +442,10 @@ let root_package = node '3'
 let node_text ref_ = Cas_ref.any_text (Cas_ref.Node ref_)
 let candidate_output = "package tool:a " ^ node_text root_package ^ "\ncandidate " ^ node_text root_candidate ^ "\n"
 
-let root_scenario f =
+let root_scenario ?(test = "able") f =
   let environment = "[{:directory \"base\" :platform \"a-linux\" :packages [\"tool:a\"]}]" in
-  declare f "alpha" [scenario ~environment "early" "alpha.cases" ["able"]];
-  write (source f "alpha") (standard_source "alpha" ["able"])
+  declare f "alpha" [scenario ~environment "early" "alpha.cases" [test]];
+  write (source f "alpha") (standard_source "alpha" [test])
 
 let candidate f =
   let r = f.request in
@@ -454,6 +457,60 @@ let candidate f =
 let install f =
   [f.request.hlab_package; "install"; "--store"; f.request.store; "--candidate"; node_text root_candidate;
    "--root"; work_run f / "in/environments/box/base"]
+
+let long_directories = List.init 15 (fun _ -> String.make 255 'a') @ [String.make 223 'a']
+
+let long_install () =
+  let rec root = function
+    | "--root" :: path :: _ -> path
+    | _ :: rest -> root rest
+    | [] -> failwith "fixture install has no --root" in
+  let path = root (Array.to_list Sys.argv) in
+  Tools.helper ();
+  Unix.chmod path 0o700;
+  Unix.chdir path;
+  List.iter (fun name -> mkdir name; Unix.chdir name) long_directories;
+  write "leaf" "overlong input path\n"
+
+let escaped_test_cases () =
+  let name = "one two\nthree\\four" in
+  (* The test-name format is wider than source-code symbols. Let the stand-in
+     native supply the symbol to a macro rather than writing it as a token. *)
+  let native : Sexp_eval.native_definition =
+    {name = "fixture-name"; arities = [Exactly 0]; call = (fun _ _ ->
+       Sexp_value.Symbol ({namespace = None; name}, Sexp_value.no_annotation))} in
+  let runner = {runner with interface = {runner.interface with natives = native :: runner.interface.natives}} in
+  let module_bytes =
+    "(ns alpha.cases (:require [test.native :refer [fixture-name]] [sexp-lang.test :refer [deftest]]))\n"
+    ^ "(defmacro define-fixture [] (list 'def (with-meta (fixture-name) {:test true}) '(fn* [] nil)))\n"
+    ^ "(define-fixture)\n" in
+  with_fixture "H6: both run streams escape the test name" (fun f ->
+    first f [name];
+    write (source f "alpha") module_bytes;
+    create_store f;
+    script f [answer "alpha"];
+    let configuration = config ~capabilities:[capability, false] () in
+    let key = encoded_key ~module_bytes f "alpha" "early" name [name] in
+    let out = call ~runner ~configuration f label ~status:1
+      ~stdout:(hits ^ "unavailable alpha:early one\\ two\\nthree\\\\four " ^ key ^ " linux-process\n")
+      ~stderr:"error test alpha:early one\\ two\\nthree\\\\four: host capability linux-process is stated absent\n" in
+    output out (run_output "alpha" "early" name []);
+    text "" (read (runner_log f));
+    calls f [build_tool f "alpha"];
+    clean f);
+  with_fixture "H6: a materialization refusal escapes the test name" (fun f ->
+    root_scenario ~test:name f;
+    write (source f "alpha") module_bytes;
+    seed f;
+    write (f.control / "long-install") "";
+    script f [answer "alpha"; Tools.Output candidate_output; Tools.Empty_install];
+    let path = "environments/box/base/" ^ String.concat "/" long_directories ^ "/leaf" in
+    let out = call ~runner f label ~status:1 ~stdout:(hits ^ candidate_output)
+      ~stderr:(Printf.sprintf "error test alpha:early one\\ two\\nthree\\\\four: invalid input path %S\n" path) in
+    output out [];
+    text "" (read (runner_log f));
+    calls f [build_tool f "alpha"; candidate f; install f];
+    clean f)
 
 let package_cases () =
   with_fixture "package planning diagnostic and tool stderr are passed on" (fun f ->
@@ -560,6 +617,76 @@ let work_cases () =
     check "system failure left a run" (absent (work / "run"));
     calls f [];
     clean {f with request = {f.request with work}})
+
+let work_contents_cases () =
+  with_fixture "M1b: the first foreign work entry is refused before the lock" (fun f ->
+    let run = work_run f in
+    mkdir run;
+    write (run / "personal-file") "leave this run alone\n";
+    write (f.request.work / "z-foreign") "z\n";
+    write (f.request.work / "a-foreign") "a\n";
+    let before = listing f.request.work "" in
+    let fd = Test_linux.open_directory f.request.work in
+    Test_linux.lock_exclusive fd;
+    let pending, ready = Unix.pipe ~cloexec:true () in
+    flush_all ();
+    match Unix.fork () with
+    | 0 ->
+      Unix.close pending;
+      Unix.close fd;
+      (try
+         let out = call f label ~status:2 ~stdout:""
+           ~stderr:("error usage --work " ^ f.request.work ^ " holds a-foreign, which the test command did not make\n") in
+         check "work refusal created OUT" (absent out);
+         check "work refusal created PASSES" (absent f.passes);
+         check "work refusal changed a user entry" (listing f.request.work "" = before);
+         calls f [];
+         send ready;
+         Unix._exit 0
+       with e -> Printf.eprintf "request child: %s\n%!" (Printexc.to_string e); Unix._exit 1)
+    | pid ->
+      Unix.close ready;
+      Fun.protect ~finally:(fun () -> stop pid; Unix.close pending; Unix.close fd) (fun () ->
+        receive pending;
+        reap pid));
+  with_fixture "M1b: work with only run, requests and package is accepted" (fun f ->
+    List.iter (fun name -> mkdir (f.request.work / name)) ["run"; "requests"; "package"];
+    write (work_run f / "stale") "left from an earlier request\n";
+    first f ["able"];
+    seed f;
+    script f [answer "alpha"];
+    let out = call f label ~status:0
+      ~stdout:(hits ^ "pass alpha:early able " ^ key f "able" ["able"] ^ "\n") ~stderr:"" in
+    output out (pass_output "alpha" "early" "able");
+    text "able\n" (read (runner_log f));
+    calls f [build_tool f "alpha"];
+    clean f)
+
+let root_host_path_cases () =
+  List.iter (fun (name, trace_at_root, hidden_at_root) ->
+    with_fixture name (fun f ->
+      first f ["able"];
+      seed f;
+      script f [answer "alpha"];
+      let trace = if trace_at_root then "/t" else f.request.trace in
+      let hidden = f.directory / "hidden-root" in
+      let hidden_paths =
+        if hidden_at_root then (Unix.symlink "/" hidden; [hidden]) else [] in
+      let configuration = config ~hidden_paths () in
+      let request = {f.request with trace} in
+      let stdout = hits in
+      let stderr =
+        if trace_at_root then "error usage --trace /t lies in /\n"
+        else "error config " ^ request.configuration ^ ": hidden path " ^ hidden ^ " leads to /\n" in
+      let out = call ~configuration {f with request} label ~status:2 ~stdout ~stderr in
+      output out [];
+      output f.passes ["entries", None; "tmp", None; "format", Some (0o600, "test-engine-pass-index 1\n")];
+      text "" (read (runner_log f));
+      calls f [build_tool {f with request} "alpha"];
+      clean f))
+    ["H3: trace parent is root", true, false;
+     "H3: configured hidden path resolves to root", false, true;
+     "H3: trace parent takes precedence over a configured hidden path", true, true]
 
 let host_path_cases () =
   List.iter (fun (limit, expected_status) ->
@@ -758,6 +885,27 @@ let corrupt_blob path =
   Unix.chmod path 0o600;
   write path (String.sub bytes 0 (String.length bytes - 1) ^ "!")
 
+let large_stdout = String.make (1024 * 1024) 'x'
+let earlier_results =
+  List.filter (fun (path, _) -> Filename.basename path <> "stdout") (pass_output "alpha" "early" "able")
+
+let limited_restore_child directory =
+  let f = fixture_in directory in
+  Sys.set_signal Sys.sigxfsz Sys.Signal_ignore;
+  let diagnostic = Store.with_store f.request.store (fun store ->
+    let ref_ = Store.hash_bytes large_stdout in
+    check "large fixture blob must be usable by lookup" (Store.contains store ref_);
+    store_diagnostic ((=) Store.err_io) (fun () ->
+      Store.materialize store ref_ (f.directory / "probe") false)) in
+  check ("the store probe did not report EFBIG: " ^ diagnostic)
+    (String.ends_with ~suffix:"File too large (os error 27)" diagnostic);
+  let out = call f two_labels ~status:1 ~stdout:(hits ^ hits)
+    ~stderr:("error store " ^ diagnostic ^ "\n") in
+  output out earlier_results;
+  text "" (read (runner_log f));
+  calls f [build_tool f "alpha"; build_tool f "omega"];
+  clean f
+
 let store_cases () =
   with_fixture "opening the store fails before opening the pass index" (fun f ->
     first f ["able"];
@@ -784,33 +932,29 @@ let store_cases () =
       calls f [build_tool f "alpha"; build_tool f "omega"]))
     ["store artifact missing", "store", Unix.unlink, Store.err_missing;
      "store artifact corrupt", "store-corrupt", corrupt_blob, Store.err_corrupt];
-  with_fixture "store corruption of a recorded pass is an error, never a miss" (fun f ->
+  with_fixture "K4: failed restoration stops the request and keeps the restored files" (fun f ->
     first f ["able"];
+    later f;
     seed f;
-    script f [answer "alpha"; answer "alpha"];
-    let key = key f "able" ["able"] in
-    let out = call f label ~status:0 ~stdout:(hits ^ "pass alpha:early able " ^ key ^ "\n") ~stderr:"" in
-    output out (pass_output "alpha" "early" "able");
-    clean f;
-    (* The last file restored in bytewise order; earlier files may remain when
-       restore reports the error, depending on where the store detects it. *)
-    let ref_ = Store.hash_bytes "stdout of able\000\n" in
-    corrupt_blob (blob_path f ref_);
-    let lookup_succeeded = ref false in
-    let diagnostic = Store.with_store f.request.store (fun store ->
-      store_diagnostic ((=) Store.err_corrupt) (fun () ->
-        check "corrupt fixture blob is missing" (Store.contains store ref_);
-        lookup_succeeded := true;
-        Store.materialize store ref_ (f.directory / "probe") false)) in
-    let out = call ~out_name:"corrupt-hit" f label ~status:1 ~stdout:hits
-      ~stderr:("error store-corrupt " ^ diagnostic ^ "\n") in
-    let earlier = List.filter (fun (path, _) -> not (Filename.basename path = "stdout"))
-        (pass_output "alpha" "early" "able") in
-    if !lookup_succeeded && directory_names out <> [] then output out earlier
-    else output out [];
-    text "able\n" (read (runner_log f));
-    calls f [build_tool f "alpha"; build_tool f "alpha"];
-    clean f)
+    script f [answer "alpha"; answer "omega"];
+    let seeded_files = ("stdout", large_stdout) :: List.filter_map (function
+      | path, Some (_, bytes) -> Some (Filename.basename path, bytes)
+      | _, None -> None) earlier_results in
+    let inputs = List.map (fun (name, bytes) ->
+      let path = f.directory / ("seed-" ^ name) in
+      write path bytes;
+      name, path) seeded_files in
+    let index_ok = function Ok value -> value | Error (code, message) -> failwith (code ^ ": " ^ message) in
+    let index = index_ok (Test_passes.open_ f.passes) in
+    Store.with_store f.request.store (fun store ->
+      let key = Option.get (Test_key.of_hex (key f "able" ["able"])) in
+      ignore (index_ok (Test_passes.publish index store key inputs)));
+    (* The valid, large stdout sorts last. Limit only the child so its earlier
+       restorations and the lookup's reads succeed, but writing stdout fails. *)
+    let executable = Unix.realpath Sys.executable_name in
+    let args = [|"/bin/sh"; "-c"; "ulimit -f 64 || exit; exec \"$@\"";
+      "restore-fixture"; executable; "--limited-restore-child"; f.directory|] in
+    reap (Unix.create_process "/bin/sh" args Unix.stdin Unix.stdout Unix.stderr))
 
 (* A real W7 failure needs a tracer. Run the restorable executable with
    --publication-baseline to locate its first fsync of passes/entries/HH,
@@ -869,13 +1013,106 @@ let lookup_close_case ~fault =
     calls f [build_tool f "alpha"; build_tool f "alpha"; build_tool f "alpha"];
     clean f)
 
+(* Only the guarded child constructs a request with these arguments. Its three
+   standard descriptors are the fixture's files (stdin is /dev/null). It does
+   not open any writable descriptors itself, even if request preflight regresses. *)
+let root_guard_child directory work passes out =
+  let tracer =
+    String.split_on_char '\n' (read "/proc/self/status")
+    |> List.find_map (fun line ->
+      let field = "TracerPid:" in
+      if String.starts_with ~prefix:field line then
+        let length = String.length field in
+        Some (int_of_string (String.trim (String.sub line length (String.length line - length))))
+      else None) in
+  check "refusing to test root paths without a tracer" (Option.value ~default:0 tracer > 0);
+  (* Let the dynamic loader open libraries first. Consume the remaining
+     openat allowance on harmless reads, and require EPERM before going on. *)
+  let rec await_open_denial left =
+    check "refusing to test root paths without openat injection" (left > 0);
+    match Unix.openfile "/dev/null" [Unix.O_RDONLY; Unix.O_CLOEXEC] 0 with
+    | exception Unix.Unix_error (Unix.EPERM, _, _) -> ()
+    | fd -> Unix.close fd; await_open_denial (left - 1) in
+  await_open_denial 256;
+  let blocked probe =
+    match probe () with
+    | exception Unix.Unix_error (Unix.EPERM, _, _) -> ()
+    | _ -> failwith "refusing to test root paths without syscall injection" in
+  blocked (fun () -> mkdir (directory / "mkdir-probe"));
+  blocked (fun () ->
+    Unix.close (Unix.openfile (directory / "open-probe") [Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL] 0o600));
+  let request = { (request_in directory) with work } in
+  exit (Request.run ~runner (config ()) request {passes; out} label)
+
+let root_preflight_cases () =
+  let executable = Unix.realpath Sys.executable_name in
+  (* Forbid locks, new processes, and pathname or metadata mutation. The
+     guarded child exhausts the dynamic loader's openat allowance before
+     invoking the request. Its resolver can still use readlink. *)
+  let denied = String.concat "," [
+    "flock"; "clone"; "clone3"; "fork"; "vfork"; "open"; "openat2"; "creat"; "mkdir"; "mkdirat"; "rmdir"; "unlink"; "unlinkat";
+    "rename"; "renameat"; "renameat2"; "link"; "linkat"; "symlink"; "symlinkat"; "mknod"; "mknodat";
+    "chmod"; "fchmod"; "fchmodat"; "fchmodat2"; "chown"; "lchown"; "fchown"; "fchownat";
+    "truncate"; "ftruncate"; "mount"; "umount2";
+  ] in
+  List.iter (fun (name, work_at_root, passes_at_root, out_at_root, first) ->
+    with_fixture name (fun f ->
+      let safe_out = f.directory / "out" in
+      let root_path option kind path =
+        match kind with
+        | `Safe -> path
+        | `Root -> "/"
+        | `Link ->
+          let link = f.directory / (option ^ "-root-link") in
+          Unix.symlink "/" link;
+          link in
+      let work = root_path "work" work_at_root f.request.work in
+      let passes = root_path "passes" passes_at_root f.passes in
+      let out = root_path "out" out_at_root safe_out in
+      let trace = f.directory / "strace" in
+      let args = [|"strace"; "-f"; "-qq"; "-o"; trace; "-e"; "trace=flock,mkdir,openat";
+        "-e"; "inject=" ^ denied ^ ":error=EPERM"; "-e"; "inject=openat:error=EPERM:when=256+";
+        executable;
+        "--root-guard-child"; f.directory; work; passes; out|] in
+      let status, stdout, stderr = Tools.capture f.directory (fun () ->
+        let input = Unix.openfile "/dev/null" [Unix.O_RDONLY; Unix.O_CLOEXEC] 0 in
+        Fun.protect ~finally:(fun () -> Unix.close input) (fun () ->
+          let pid = Unix.create_process "strace" args input Unix.stdout Unix.stderr in
+          snd (Unix.waitpid [] pid))) in
+      let expected_path = List.assoc first ["work", work; "passes", passes; "out", out] in
+      text "" stdout;
+      text ("error usage --" ^ first ^ " " ^ expected_path ^ " leads to /\n") stderr;
+      check "guarded child did not exit with status 2" (status = Unix.WEXITED 2);
+      let syscalls = String.split_on_char '\n' (read trace) in
+      let flock line =
+        match words line with
+        | _ :: syscall :: _ -> String.starts_with ~prefix:"flock(" syscall
+        | _ -> false in
+      check "request tried to flock before refusing the root path" (not (List.exists flock syscalls));
+      check "OUT was created" (absent safe_out);
+      check "PASSES was created" (absent f.passes);
+      output f.request.work [];
+      calls f []))
+    ["M1a: --work is root", `Root, `Safe, `Safe, "work";
+     "M1a: --work resolves to root", `Link, `Safe, `Safe, "work";
+     "M1a: --passes resolves to root", `Safe, `Link, `Safe, "passes";
+     "M1a: --out resolves to root", `Safe, `Safe, `Link, "out";
+     "M1a: --work precedes --passes and --out", `Link, `Link, `Link, "work";
+     "M1a: --passes precedes --out", `Safe, `Link, `Link, "passes"]
+
 let () =
   match Filename.basename Sys.argv.(0), Array.to_list Sys.argv with
+  | "hlab-package", _ :: "install" :: _ when not (absent (Filename.dirname Sys.argv.(0) / "long-install")) ->
+    long_install ()
   | ("hlab-build" | "hlab-package"), _ -> Tools.helper ()
   | _, [_; "--publication-baseline"] -> publication_case ~fault:false; finish ()
   | _, [_; "--publication-fsync-error"] -> publication_case ~fault:true; finish ()
   | _, [_; "--lookup-close-baseline"] -> lookup_close_case ~fault:false; finish ()
   | _, [_; "--lookup-close-error"] -> lookup_close_case ~fault:true; finish ()
+  | _, [_; "--limited-restore-child"; directory] -> limited_restore_child directory
+  | _, [_; "--root-preflight"] -> root_preflight_cases (); finish ()
+  | _, [_; "--root-guard-child"; directory; work; passes; out] ->
+    root_guard_child directory work passes out
   | _, [_] ->
     Unix.putenv "REQUEST_FIXTURE_AMBIENT" "must not reach tools";
     ignore (Unix.umask 0o022);
@@ -886,8 +1123,11 @@ let () =
     ordered ();
     planning_refusals ();
     package_cases ();
+    escaped_test_cases ();
     work_cases ();
+    work_contents_cases ();
     host_path_cases ();
+    root_host_path_cases ();
     index_cases ();
     store_cases ();
     eviction ();
