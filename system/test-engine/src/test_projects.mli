@@ -148,7 +148,9 @@ val origin : evaluation -> string -> origin option
     has the absolute path of its file.
 
     It serves the namespace that a host loads itself, about which the language asks the
-    resolver nothing ([docs/planning.md], "Loading a scenario namespace"). *)
+    resolver nothing ([docs/planning.md], "Loading a scenario namespace"). It is none as well
+    for a namespace that the evaluation did not find, and for one whose first form does not
+    read as an [ns] form: a load that ended with a value has read it. *)
 val states_export : evaluation -> string -> Sexp_value.location option
 
 (** {1 The diagnostic of an evaluation} *)

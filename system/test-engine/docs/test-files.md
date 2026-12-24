@@ -69,8 +69,9 @@ that is named twice is refused where it is met, and a refusal of the reader has 
   `modules/core.sexp`.
 - **Index order**: the workspace projects in bytewise order of their directories, then the
   external language library, then the namespace projects in configuration order.
-- **Files**: a file is opened by its name in its directory, without following a symbolic link.
-  What it is mounted on is not looked at: no file of a workspace is refused for its mount.
+- **Files**: a file is opened by its name in its directory, without following a symbolic link
+  (`Test_linux.open_no_follow`). What it is mounted on is not looked at: no file of a workspace
+  is refused for its mount.
 
 **What this index does not check is the build engine's to refuse.** An attribute of a build
 file that the engine does not know, a product in two layers and everything else that the engine
@@ -138,7 +139,8 @@ The checks:
 | 2 | two projects of one name | `duplicate project NAME at WHERE and WHERE`, in index order |
 | 3 | a relative `language-library` that is not a project directory of the workspace | `language-library PATH: not a project of the workspace` |
 | 4 | a language library of another product | `language-library PATH: project NAME is of product PRODUCT, not sexp-lang` |
-| 5 | a language library without the file | `language-library PATH: no regular file modules/core.sexp` |
+| 5 | a language library without the file: `modules` or `modules/core.sexp` is absent or of another type | `language-library PATH: no regular file modules/core.sexp` |
+| 6 | a language library whose `modules` or `modules/core.sexp` cannot be looked at for another reason | `FILE: ` and the system's message, `FILE` being that entry, under the root as given or under the directory as written |
 
 ## Evaluations
 
@@ -200,7 +202,9 @@ file.
   the other, then the file, which is opened without following a link.
 - **`test.native` is reserved.** In the evaluation of a test file no namespace has that name:
   a file `modules/native.sexp` of a project of the product `test` is never read, there or in
-  the evaluation of a scenario, where the native namespace is the one that has the name.
+  the evaluation of a scenario, where the native namespace is the one that has the name. The
+  language asks no resolver for a native namespace: a host that serves the evaluation of a
+  scenario without that interface gets case 6 for the name, which has no candidate.
 - A test file, a build file, a package file, the toolchain catalog and any file outside a
   `modules/` directory are never modules: no namespace name maps to them.
 - The resolver keeps, for each namespace looked for, the paths of its candidates, and asks the
@@ -221,8 +225,8 @@ the host loads, it has no location. `REASON`, by the first case that applies:
 | 4 | in a candidate, a component that exists is not a directory, or the file is not a regular file: the first candidate in their order | `PATH is not a directory`, `PATH is not a regular file`, `PATH` absolute |
 | 5 | in a candidate, a component cannot be looked at: the first in their order | `PATH: ` and the system's message, `PATH` being the component |
 | 6 | no candidate is there | `no project of product PRODUCT has modules/a/b.sexp` |
-| 7 | two candidates are there, both under `modules/`: the first two | `modules/a/b.sexp is in projects P and Q of product PRODUCT` |
-| 8 | two candidates are there, the second under `tests/modules/`: the first two | `PRODUCT.a.b is both modules/a/b.sexp of project P and tests/modules/a/b.sexp of project Q`, `P` being `Q` when one project holds both |
+| 7 | two candidates or more are there, and the first two are both under `modules/` | `modules/a/b.sexp is in projects P and Q of product PRODUCT` |
+| 8 | two candidates or more are there, and one of the first two is under `tests/modules/`, whichever comes first | `PRODUCT.a.b is both modules/a/b.sexp of project P and tests/modules/a/b.sexp of project Q`: `P` holds the one under `modules/`, and is `Q` when one project holds both |
 | 9 | the file cannot be read | `PATH: ` and the system's message |
 
 A requirer that is a test file gets case 1 through whatever it requires: a test file that
@@ -292,6 +296,9 @@ FORM*
 - The namespace is `test`. The project is named by its build file: a test file states neither.
   The attribute map may hold `:doc` and `:sexp-lang/core`, which the language reads, and
   nothing else: a test file states no `:export`, since nothing can require it.
+- `{:sexp-lang/core false}` is the language's: such a test file may not require a namespace
+  that uses the core, `test.core` among them, which is the language's refusal of the require.
+  It declares its scenarios with `def` and the mark.
 - **The host is the test command.** It [evaluates](#evaluations) the file with the kernel as
   its only native namespace and no capability: a test file that requires a namespace that uses
   the operations of the runner is [refused](#finding-a-module) before anything is evaluated.
@@ -332,6 +339,8 @@ marked, in definition order; nothing else declares.
 - The forms of the expansion carry no location of `test.core`: what the language refuses of the
   `def` is located at the name when it is a symbol, at the `defscenario` call otherwise.
 - `defscenario` sets the mark last: a `:scenario` written on the name is replaced.
+- **The mark is `:scenario true`.** A `:scenario` of any other value is no mark: the definition
+  is not a scenario, and nothing is checked of it.
 - A name that is not a symbol without namespace, a special form name, a second definition of a
   name and a name that the namespace refers are the language's refusals of `def`. **That the
   name is a name is checked by the host**, for every definition that bears the mark, written
