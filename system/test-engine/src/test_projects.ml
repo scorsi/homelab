@@ -153,7 +153,7 @@ let discover root =
         | _ when name = build_name ->
             refuse "%s: build file is not a regular file" (root // entry)
         | Unix.S_DIR when name <> ".git" -> walk found entry
-        | _ | exception Unix.Unix_error (Unix.ENOENT, _, _) -> found
+        | _ -> found
         | exception Unix.Unix_error (code, _, _) -> system (root // entry) code)
       found (List.sort String.compare (names where)) in
   List.sort String.compare (walk [] "")
