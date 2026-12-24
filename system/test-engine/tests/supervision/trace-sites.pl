@@ -39,7 +39,7 @@ while (<$spec>) {
     } elsif ($section eq 'Waiting for the supervisor') {
         if (/^\| ([1-5])(?:, for `remove`)? \| (.*?) \| .* \|$/) { $wait{"W$1"} = $2 }
     } elsif ($section eq 'Removal') {
-        if (/^\| (`WORK\/run`|a directory(?: without permission)?|each entry) \| (.*) \|$/) {
+        if (/^\| (`WORK\/run`|a directory(?: without permission)?|each entry|the descriptor of `RUN` that `prepare` kept, when the command made the directory itself) \| (.*) \|$/) {
             $removal{$1} = $2;
         }
     }
@@ -194,7 +194,7 @@ if ($phase eq 'links' || $phase eq 'links-acquire') {
 }
 defined $by_role{C} or die "FAIL C position 1: missing $marker phase marker\n";
 
-my ($role, $position, @events, %rank, %fds, $prepared_closed);
+my ($role, $position, @events, %rank, %fds);
 sub phase_stream {
     ($role) = @_;
     $position = 0;
@@ -202,15 +202,7 @@ sub phase_stream {
     %rank = ();
     %fds = ();
 }
-sub retire_prepared_descriptor {
-    return if $prepared_closed || !defined $prepared_fd || $marker ne 'remove';
-    my $next = $events[0] or return;
-    return unless $next->{call} eq 'close' && $next->{args} =~ /\A\Q$prepared_fd\E</;
-    $prepared_closed = 1;
-    take('R4.prepared', 'close', $run);
-}
 sub next_call {
-    retire_prepared_descriptor();
     return $events[0] ? $events[0]{call} : '';
 }
 sub fault_policy {
@@ -224,7 +216,6 @@ sub fault_policy {
 }
 sub take {
     my ($step, $call, $expected_path) = @_;
-    retire_prepared_descriptor();
     my $event = shift @events;
     ++$position;
     my $rank = ++$rank{$call};
@@ -523,9 +514,10 @@ if ($phase eq 'run') {
         }
         take('R1', (names($removal{'`WORK/run`'}))[0], $run);
         removal_directory($run, \%tree, 0);
-        retire_prepared_descriptor();
+        my ($close) = names($removal{'the descriptor of `RUN` that `prepare` kept, when the command made the directory itself'});
+        my $retired = take('R4.prepared', $close, $run);
         warn "FAIL C position $position R4.prepared close: expected prepared RUN descriptor\n"
-            unless $prepared_closed;
+            unless defined $prepared_fd && $retired && $retired->{args} =~ /\A\Q$prepared_fd\E</;
     } else { die "unknown phase: $phase\n" }
     rest();
 }
