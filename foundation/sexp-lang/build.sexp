@@ -1,6 +1,7 @@
 (ns build
   {:project "sexp-lang" :product "sexp-lang"}
   (:require [build.core :refer [deftarget glob]]
+            [build.files :refer [files]]
             [build.ocaml :refer [ocaml-library ocaml-test pure-library-fields test-fields]]))
 
 (deftarget ^{:export :public} library
@@ -8,6 +9,18 @@
     (merge pure-library-fields
       {:archive "sexp_lang"
        :links []})))
+
+; The modules of the language as files, for the workspaces that tests make. The files rule takes
+; paths and no glob: a module added under modules/ is added here.
+(deftarget ^{:export :public} library-modules
+  (files
+    {:kind :data
+     :role "modules"
+     :srcs ["modules/core.sexp"
+            "modules/set.sexp"
+            "modules/string.sexp"
+            "modules/test.sexp"
+            "modules/walk.sexp"]}))
 
 (defn library-test
   "The target value of a test of the library: the program, a path, run with run-srcs present."

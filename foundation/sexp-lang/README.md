@@ -41,3 +41,7 @@ Each test target is an OCaml test. Their logs are `OUT/sexp-lang/<target>/stdout
 | `sexp-lang:core-order` | the order of `sexp-lang.core` | `modules/core.sexp` |
 | `sexp-lang:lang-kernel`, `lang-core`, `lang-test`, `lang-string`, `lang-set`, `lang-walk` | the tests written in the language | a test namespace and the modules it loads |
 | `sexp-lang:host` | the second host and the descriptions | `modules/core.sexp` |
+
+Two targets are exported to every project: `sexp-lang:library`, and `sexp-lang:library-modules`,
+the files of `modules/` as [data](../../system/build-engine/docs/build-files.md#rules-and-fields),
+for the workspaces that tests make. Its sources are listed one by one in the build file.
