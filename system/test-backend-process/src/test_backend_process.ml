@@ -579,14 +579,14 @@ let close_pipe_ends session =
 (* When neither the first process nor the helper could be killed, both are tried again every 10 ms,
    as many times as [tries]. The result is how the helper ended, if it did. *)
 let rec end_by_force ~first pid tries =
-  let try_to call = try call () with Unix.Unix_error _ -> () in
+  let try_to call = try attempt call with Stop _ -> () in
   if tries = 0 then None
   else begin
     try_to (fun () -> Option.iter Test_process_linux.pidfd_kill first);
     try_to (fun () -> Unix.kill pid Sys.sigkill);
-    match Unix.waitpid [Unix.WNOHANG] pid with
+    match attempt (fun () -> Unix.waitpid [Unix.WNOHANG] pid) with
     | ended, status when ended = pid -> Some status
-    | _ | exception Unix.Unix_error _ ->
+    | _ | exception Stop _ ->
         try_to (fun () -> Unix.sleepf 0.01);
         end_by_force ~first pid (tries - 1)
   end
