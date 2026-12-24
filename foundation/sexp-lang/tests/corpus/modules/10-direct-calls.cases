@@ -1,0 +1,74 @@
+# Counts of direct calls through a namespace or a native interface.
+
+case direct-referred-definition
+module lib
+in (ns lib {:sexp-lang/core false})\n
+in (def f (fn* internal [x] x))
+module app
+in (ns app {:sexp-lang/core false} (:require [lib :refer [f]]))\n
+in (f)
+load app
+refused app:2:1 wrong number of arguments (0) passed to f
+
+case direct-aliased-definition
+module lib
+in (ns lib {:sexp-lang/core false})\n
+in (def f (fn* internal [x] x))
+module app
+in (ns app {:sexp-lang/core false} (:require [lib :as l]))\n
+in (l/f)
+load app
+refused app:2:1 wrong number of arguments (0) passed to f
+
+case direct-qualified-definition
+module lib
+in (ns lib {:sexp-lang/core false})\n
+in (def f (fn* internal [x] x))
+load lib
+run
+in (lib/f)
+refused root:1:1 wrong number of arguments (0) passed to f
+
+case direct-native-at-fixed-and-at-or-above-minimum
+native test.host
+run
+in [(test.host/probe 1) (test.host/probe 1 2 3) (test.host/probe 1 2 3 4)]
+value [(1) (1 2 3) (1 2 3 4)]
+
+case direct-native-below-fixed-and-minimum
+native test.host
+run
+in (test.host/probe)
+refused root:1:1 wrong number of arguments (0) passed to probe
+
+case direct-native-between-fixed-and-minimum
+native test.host
+module app
+in (ns app {:sexp-lang/core false} (:require [test.host :as h]))\n
+in (h/probe (record! :arg1) (record! :arg2))
+load app
+refused app:2:1 wrong number of arguments (2) passed to probe
+
+case direct-native-interface-value-in-a-definition
+native test.host
+run
+in (def saved test.host/probe)\n
+in (saved 1 2)
+refused root:2:1 wrong number of arguments (2) passed to saved
+
+case direct-native-interface-value-in-a-definition-through-a-value
+native test.host
+run
+in (def saved test.host/probe)\n
+in (let* [f saved]\n
+in   [(try (f) (catch :arity e (sexp-lang.kernel/ex-message e))) (f 1)\n
+in    (try (f 1 2) (catch :arity e (sexp-lang.kernel/ex-message e))) (f 1 2 3) (f 1 2 3 4)])
+value ["wrong number of arguments (0) passed to probe" (1) "wrong number of arguments (2) passed to probe" (1 2 3) (1 2 3 4)]
+
+case direct-refusal-stops-later-top-level-definitions
+run
+in (do (def before (fn* before [x] x))\n
+in     [(sexp-lang.kernel/record! :inside) (before)]\n
+in     (def after :never))
+refused root:2:41 wrong number of arguments (0) passed to before
+defs test.user before

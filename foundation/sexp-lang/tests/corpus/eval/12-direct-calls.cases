@@ -1,0 +1,368 @@
+# Counts of direct calls, from the language reference, Calls > Direct calls.
+# Compare the direct and value calls at the bounds and gaps of the same arities.
+
+case direct-single-below
+in (def f (fn* [x] x))\n
+in (f)
+refused 2:1 wrong number of arguments (0) passed to f
+
+case direct-single-at
+in (def f (fn* [x] x))\n
+in (f :one)
+value :one
+
+case direct-single-above
+in (def f (fn* internal [x] x))\n
+in (test.user/f 1 2)
+refused 2:1 wrong number of arguments (2) passed to f
+
+case direct-definition-with-a-computed-function-value
+in (def identity (fn* [x] x))\n
+in (def chosen (identity (fn* internal [x y] [x y])))\n
+in (chosen 1)
+refused 3:1 wrong number of arguments (1) passed to chosen
+
+case direct-multiple-below
+in (def f (fn* f ([a] :one) ([a b c] :three)))\n
+in (f)
+refused 2:1 wrong number of arguments (0) passed to f
+
+case direct-multiple-at-both
+in (def f (fn* f ([a] :one) ([a b c] :three)))\n
+in [(f 1) (f 1 2 3)]
+value [:one :three]
+
+case direct-multiple-in-the-gap
+in (def f (fn* f ([a] :one) ([a b c] :three)))\n
+in (f 1 2)
+refused 2:1 wrong number of arguments (2) passed to f
+
+case direct-multiple-above
+in (def f (fn* f ([a] :one) ([a b c] :three)))\n
+in (f 1 2 3 4)
+refused 2:1 wrong number of arguments (4) passed to f
+
+case direct-variadic-below-fixed-and-minimum
+in (def f (fn* f ([a] :one) ([a b c] :fixed) ([a b c & more] more)))\n
+in (f)
+refused 2:1 wrong number of arguments (0) passed to f
+
+case direct-variadic-just-below-minimum
+in (def f (fn* f ([a] :one) ([a b c] :fixed) ([a b c & more] more)))\n
+in (f 1 2)
+refused 2:1 wrong number of arguments (2) passed to f
+
+case direct-variadic-at-fixed-and-above-minimum
+in (def f (fn* f ([a] :one) ([a b c] :fixed) ([a b c & more] more)))\n
+in [(f 1) (f 1 2 3) (f 1 2 3 4)]
+value [:one :fixed (4)]
+
+case direct-variadic-only-below-minimum
+in (def f (fn* [a b & more] more))\n
+in (f 1)
+refused 2:1 wrong number of arguments (1) passed to f
+
+case direct-variadic-only-at-and-above-minimum
+in (def f (fn* [a b & more] more))\n
+in [(f 1 2) (f 1 2 3)]
+value [nil (3)]
+
+case direct-single-through-a-value
+in (def f (fn* [x] x))\n
+in (let* [g f]\n
+in   [(try (g) (catch :arity e (ex-message e)))\n
+in    (g :one)\n
+in    (try (g 1 2) (catch :arity e (ex-message e)))])
+value ["wrong number of arguments (0) passed to fn" :one "wrong number of arguments (2) passed to fn"]
+
+case direct-multiple-through-a-value
+in (def f (fn* f ([a] :one) ([a b c] :three)))\n
+in (let* [g f]\n
+in   [(try (g) (catch :arity e (ex-message e)))\n
+in    (g 1)\n
+in    (try (g 1 2) (catch :arity e (ex-message e)))\n
+in    (g 1 2 3)\n
+in    (try (g 1 2 3 4) (catch :arity e (ex-message e)))])
+value ["wrong number of arguments (0) passed to f" :one "wrong number of arguments (2) passed to f" :three "wrong number of arguments (4) passed to f"]
+
+case direct-variadic-through-a-value
+in (def f (fn* f ([a] :one) ([a b c] :fixed) ([a b c & more] more)))\n
+in (let* [g f]\n
+in   [(try (g) (catch :arity e (ex-message e)))\n
+in    (g 1)\n
+in    (try (g 1 2) (catch :arity e (ex-message e)))\n
+in    (g 1 2 3)\n
+in    (g 1 2 3 4)])
+value ["wrong number of arguments (0) passed to f" :one "wrong number of arguments (2) passed to f" :fixed (4)]
+
+case direct-variadic-only-through-a-value
+in (def f (fn* [a b & more] more))\n
+in (let* [g f]\n
+in   [(try (g 1) (catch :arity e (ex-message e))) (g 1 2) (g 1 2 3)])
+value ["wrong number of arguments (1) passed to fn" nil (3)]
+
+# Only the self name is checked among locals, and its arities are shared across bodies.
+
+case direct-self-first-body
+in (def f (fn* self\n
+in   ([x] (self 1 2))\n
+in   ([x y z] :three)))\n
+in (f 1)
+refused 2:8 wrong number of arguments (2) passed to self
+
+case direct-self-second-body
+in (def f (fn* self\n
+in   ([x] :one)\n
+in   ([x y z] (self 1 2))))\n
+in (f 1 2 3)
+refused 3:12 wrong number of arguments (2) passed to self
+
+case direct-self-variadic-body
+in (def f (fn* self\n
+in   ([x y] :two)\n
+in   ([x y & more] (self 1))))\n
+in (f 1 2 3)
+refused 3:17 wrong number of arguments (1) passed to self
+
+case direct-self-crosses-arities
+in (def f (fn* self\n
+in   ([x] (if x (self) :done))\n
+in   ([] (self false))))\n
+in (f true)
+value :done
+
+case direct-self-in-nested-function
+in (def f (fn* self [x]\n
+in   (fn* [] (self))))\n
+in ((f 1))
+refused 2:11 wrong number of arguments (0) passed to self
+
+case direct-inner-self-shadows-outer
+in ((fn* same [x]\n
+in   ((fn* same ([] (same :inner :self)) ([a b] [a b]))))\n
+in  :outer)
+value [:inner :self]
+
+case direct-inner-self-supplies-the-check
+in ((fn* same [x]\n
+in   ((fn* same [] (same x))))\n
+in  :outer)
+refused 2:17 wrong number of arguments (1) passed to same
+
+case direct-generated-self
+in (def ^:macro bad-self (fn* [] `(fn* self# [x#] (self#))))\n
+in ((bad-self) :one)
+refused 1:48 wrong number of arguments (0) passed to test.user/self#1
+trace ^bad-self@2:2
+
+case direct-host-native-without-arity
+in (try (test.natives/record!)\n
+in   (catch :type e [(ex-category e) (ex-location e) (ex-trace e)]))
+value [:type ["eval-test" 1 6] ["record!"]]
+
+case direct-non-function
+in (def f :not-a-function)\n
+in (f (record! :arg))
+error :not-callable cannot call a keyword
+at 2:1
+trace
+log :arg
+
+case direct-declared-then-defined-with-another-arity
+in (def later)\n
+in (def f (fn* f [] (later)))\n
+in (def later (fn* later [x] x))\n
+in (f)
+error :arity wrong number of arguments (0) passed to later
+at 2:18
+trace f@4:1
+
+case direct-declared-then-defined-with-a-matching-arity
+in (def later)\n
+in (def f (fn* [] (later :arg)))\n
+in (def later (fn* [x] x))\n
+in (f)
+value :arg
+
+case direct-declared-without-a-value
+in (def later)\n
+in (later)
+error :undefined later is declared but not defined yet
+at 2:2
+trace
+
+case direct-own-def-with-anonymous-fn
+in (def f (fn* [x] (f)))\n
+in (f 1)
+error :arity wrong number of arguments (0) passed to fn
+at 1:17
+trace fn@2:1
+
+# These are calls through values even where a checked name would otherwise be in scope.
+
+case indirect-local
+in (let* [f (fn* [x] x)] (f))
+error :arity wrong number of arguments (0) passed to fn
+at 1:23
+trace
+
+case indirect-local-shadows-definition
+in (def f (fn* [x] x))\n
+in (let* [f (fn* [] :local)] (f))
+value :local
+
+case indirect-local-shadows-self
+in ((fn* f [x] (let* [f (fn* [] :local)] (f))) 1)
+value :local
+
+case indirect-parameter
+in ((fn* [f] (f)) (fn* [x] x))
+error :arity wrong number of arguments (0) passed to fn
+at 1:11
+trace fn@1:1
+
+case indirect-parameter-shadows-definition
+in (def f (fn* [x] x))\n
+in ((fn* [f] (f)) (fn* [] :parameter))
+value :parameter
+
+case indirect-parameter-shadows-self
+in ((fn* f [f] (f)) (fn* [] :parameter))
+value :parameter
+
+case indirect-catch-name
+in (try (throw (ex-info "boom" {}))\n
+in   (catch :user e (e)))
+error :not-callable cannot call a error
+at 2:18
+trace
+
+case indirect-catch-name-shadows-definition
+in (def f (fn* [x] x))\n
+in (try (throw (ex-info "boom" {}))\n
+in   (catch :user f (f)))
+error :not-callable cannot call a error
+at 3:18
+trace
+
+case indirect-catch-name-shadows-self
+in ((fn* f [x]\n
+in    (try (throw (ex-info "boom" {}))\n
+in      (catch :user f (f)))) 1)
+error :not-callable cannot call a error
+at 3:21
+trace f@1:1
+
+case indirect-non-symbol-head
+in (def f (fn* [x] x))\n
+in ((if true f))
+error :arity wrong number of arguments (0) passed to fn
+at 2:1
+trace
+
+case indirect-head-macro-expands-to-symbol
+in (def f (fn* [x] x))\n
+in (def ^:macro choose (fn* [] 'f))\n
+in ((choose))
+error :arity wrong number of arguments (0) passed to fn
+at 3:1
+trace
+
+# The check runs before evaluation of the enclosing top-level form.
+
+case direct-in-dead-branch
+in (def f (fn* f [x] x))\n
+in (record! :earlier)\n
+in (if (record! true) :taken\n
+in   (f))
+refused 4:3 wrong number of arguments (0) passed to f
+log :earlier
+
+case direct-in-uncalled-function
+in (def f (fn* f [x] x))\n
+in (def never (fn* []\n
+in   (f)))\n
+in :done
+refused 3:3 wrong number of arguments (0) passed to f
+
+case direct-in-definition-metadata
+in (def f (fn* f [x] x))\n
+in (def ^{:doc (f)} x (record! :init))
+refused 2:13 wrong number of arguments (0) passed to f
+
+case direct-in-unquote-expression
+in (def f (fn* f [x] x))\n
+in `[~(f)]
+refused 2:4 wrong number of arguments (0) passed to f
+
+case direct-in-nested-expansion-template
+in (def f (fn* f [x] x))\n
+in (def ^:macro inner (fn* [] `(f)))\n
+in (def ^:macro outer (fn* [] `[(inner)]))\n
+in (outer)
+refused 2:29 wrong number of arguments (0) passed to f
+trace ^inner@3:30 ^outer@4:1
+
+case direct-in-unlocated-expansion
+in (def f (fn* f [x] x))\n
+in (def ^:macro build-call (fn* [] (list 'f)))\n
+in [(build-call)]
+refused 3:2 wrong number of arguments (0) passed to f
+trace ^build-call@3:2
+
+case direct-in-unquoted-macro-argument
+in (def f (fn* f [x] x))\n
+in (def ^:macro keep (fn* [form] `[~form]))\n
+in (keep (f))
+refused 3:7 wrong number of arguments (0) passed to f
+trace ^keep@3:1
+
+case direct-looking-lists-as-data
+in (def f (fn* f [x] x))\n
+in ['(f) `(f)]
+value [(f) (test.user/f)]
+
+case direct-counts-a-macro-argument-once
+in (def f (fn* [x] x))\n
+in (def ^:macro pair (fn* [] `[1 2]))\n
+in (f (pair))
+value [1 2]
+
+case direct-check-before-argument-analysis
+in (def f (fn* f [a b] a))\n
+in (def g (fn* g [] :zero))\n
+in (f (g nope))
+refused 3:1 wrong number of arguments (1) passed to f
+
+case direct-check-before-argument-macro-expansion
+in (def f (fn* f [a b] a))\n
+in (def ^:macro arg (fn* arg [x] x))\n
+in (f (arg))
+refused 3:1 wrong number of arguments (1) passed to f
+
+case direct-check-after-resolution-of-head
+in (missing nope)
+refused 1:2 unresolved symbol: missing
+
+case direct-check-first-depth-first
+in (def f (fn* [x] x))\n
+in [[(f)] nope]
+refused 2:3 wrong number of arguments (0) passed to f
+
+case direct-check-later-depth-first
+in (def f (fn* [x] x))\n
+in [[nope] (f)]
+refused 2:3 unresolved symbol: nope
+
+case direct-macro-miscount-is-an-expansion-error
+in (def ^:macro m (fn* transformer [x] x))\n
+in (try (record! :before) (m) (catch :arity e :caught))
+error :arity wrong number of arguments (0) passed to transformer
+at 2:24
+trace ^m@2:24
+
+case direct-refusal-in-try-under-a-host-limit
+max-depth 100
+in (def f (fn* f [x] x))\n
+in (try (record! :before) (f) (catch :arity e :caught) (finally (record! :finally)))
+refused 2:24 wrong number of arguments (0) passed to f
