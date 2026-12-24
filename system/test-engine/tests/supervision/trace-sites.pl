@@ -2,81 +2,81 @@
 use strict;
 use warnings;
 
-# Read the coverage oracle from runs.md. A strace -ff -n -yy recording is
-# only an address book: it translates C-library names to syscall numbers and
-# supplies occurrences for repeated calls in this fixture.
-@ARGV == 4 or die "usage: trace-sites.pl RUNS.md TRACE-PREFIX WORK run|wait|remove\n";
+# The document supplies the sequence, including non-injectable calls. A
+# matched trace supplies Linux numbers and descriptor paths, not the ranks.
+@ARGV == 4 or die "usage: trace-sites.pl RUNS.md TRACE-PREFIX WORK run|wait|remove|wide|acquire|prepare|links|links-acquire\n";
 my ($reference, $prefix, $work, $phase) = @ARGV;
-my (%table, %rows, %minimum, %count);
+my $run = "$work/run";
+my (%steps, %wait, %removal, %excluded, %runtime, %terminal);
+my ($section, $actor) = ('', '');
 open my $spec, '<', $reference or die "$reference: $!\n";
-my $section = '';
 while (<$spec>) {
-    if (/^\| ([CHSX][0-9]+) \| .* \| (.*) \|/) {
-        my ($step, $calls) = ($1, $2);
-        $rows{$step} = 1;
-        my @calls = $calls =~ /`([^`]+)`/g;
-        for my $call (@calls) {
-            $table{$step}{$call} = 1;
-            $minimum{$step}{$call} = 1;
+    $section = $1 if /^## (.*)$/;
+    if ($section eq 'What a tracer sees') {
+        $actor = 'A' if /^The command, in `Test_work.acquire`:/;
+        $actor = 'C' if /^The command, in `Test_run.run`:/;
+        $actor = 'H' if /^The holder:/;
+        $actor = 'S' if /^The supervisor:/;
+        $actor = 'X' if /^The program, before it is started:/;
+        if (/^\|\s*(\d+|[CHSX]\d+(?:, C\d+)?|)\s*\|\s*(.+?)\s*\|$/) {
+            my ($key, $text) = ($1, $2);
+            $key = "A$key" if $actor eq 'A';
+            $key = "${actor}0" if $key eq '';
+            $steps{$key} = $text;
         }
-        $minimum{$step}{$calls[0]} = 3 if $calls =~ /three times;/; # dup2 in X1
-        $minimum{$step}{openat} = 4 if $step eq 'C2';
-        if ($step eq 'H3') { $minimum{$step}{$_} = 3 for @calls }
-        if ($step eq 'H7') {
-            $minimum{$step}{$_} = 2 for qw(open read close);
-            $minimum{$step}{readlink} = 3;
+        $steps{P1} = $1 if /^The command, in `Test_work.prepare`: (.*)\.$/;
+        if (/^ *and its signals at any moment |^ *`sigaltstack`, `rt_sigreturn`/) {
+            $runtime{$_} = 1 for /`([^`]+)`/g;
+        }
+        if (/^ *calls\]\(#failed-calls\)\):|^ *`rt_sigaction`, `rt_sigprocmask`/) {
+            $excluded{$_} = 1 for /`([^`]+)`/g;
+        }
+    } elsif ($section eq 'Sequence of a run') {
+        if (/^\| (H15|S12) \| .*\| (.*) \|$/) {
+            my ($step, $text) = ($1, $2);
+            ($terminal{$step}) = $text =~ /`(exit_group)`/;
+        }
+    } elsif ($section eq 'Waiting for the supervisor') {
+        if (/^\| ([1-5])(?:, for `remove`)? \| (.*?) \| .* \|$/) { $wait{"W$1"} = $2 }
+    } elsif ($section eq 'Removal') {
+        if (/^\| (`WORK\/run`|a directory(?: without permission)?|each entry) \| (.*) \|$/) {
+            $removal{$1} = $2;
         }
     }
-    $section = $1 if /^## (.*)$/;
-    if ($section eq 'Waiting for the supervisor' && /^([1-6])\. /) { $rows{"W$1"} = 1 }
-    if ($section eq 'Removal' && /^([1-4])\. /) { $rows{"R$1"} = 1 }
 }
 close $spec or die "$reference: $!\n";
-for my $step (qw(C1 C13 H1 H11 S1 S10 X1 X6 W1 W6 R1 R4)) {
-    $rows{$step} or die "$reference: missing step $step\n";
+delete $runtime{exit_group}; # explicitly check the disposition at the end of H and S
+$excluded{exit_group} = 1;
+
+sub names { return $_[0] =~ /`([a-z][a-z0-9_]*)`/g }
+sub fixed {
+    my ($key) = @_;
+    my $text = $steps{$key} // die "$reference: no tracer step $key\n";
+    my %times = (twice => 2, three => 3, four => 4, five => 5);
+    my @calls;
+    for my $group (split /;\s*/, $text) {
+        my @group_calls = names($group);
+        my ($count) = $group =~ /,\s*(twice|three|four|five|[0-9]+)(?: times)?\z/;
+        $count = defined $count ? ($times{$count} // $count) : 1;
+        push @calls, (@group_calls) x $count;
+    }
+    return @calls;
 }
 
-# Wait/removal specify operations in prose rather than table cells. These
-# signatures anchor them to the pathname, descriptor or argument in that prose.
-sub wait_step {
-    my ($call, $args) = @_;
-    return 'W1' if $args =~ m{(?:/|")supervision(?:[">])};
-    return 'W2' if $args =~ m{/proc/sys/kernel/random/boot_id};
-    return 'W3' if $call eq 'pidfd_open';
-    return 'W4' if $args =~ m{/proc/[0-9]+/stat};
-    return 'W5' if $call eq 'pidfd_send_signal';
-    return 'W6' if $call eq 'select' || ($call eq 'close' && $args =~ /pidfd/);
-    return;
-}
-
-sub libc_call {
-    my ($syscall, $args) = @_;
-    my %aliases = (
-        clone => 'fork', clone3 => 'fork', wait4 => 'waitpid', pread64 => 'pread',
-        pselect6 => 'select', _newselect => 'select', rt_sigaction => 'sigaction',
-        rt_sigprocmask => 'sigprocmask', exit_group => '_exit', exit => '_exit',
-        readlinkat => 'readlink', fchmodat2 => 'fchmodat',
-    );
-    return $args =~ /AT_EMPTY_PATH/ ? 'fstat' : 'fstatat' if $syscall eq 'newfstatat';
-    return $args =~ /RLIMIT_DATA, NULL/ ? 'getrlimit' : 'setrlimit'
-        if $syscall eq 'prlimit64' && $args =~ /RLIMIT_DATA/;
-    return $aliases{$syscall} // $syscall;
+sub literal {
+    my ($args) = @_;
+    return unless $args =~ /"((?:[^"\\]|\\.)*)"/;
+    my ($path, $start) = ($1, $-[0]);
+    $path =~ s/\\([0-7]{3}|["\\])/length($1) == 3 ? chr(oct($1)) : $1/ge;
+    return ($path, substr($args, 0, $start));
 }
 
 sub path_argument {
     my ($args) = @_;
-    return unless $args =~ /"((?:[^"\\]|\\.)*)"/;
-    my ($literal, $start) = ($1, $-[0]);
-    $literal =~ s/\\([0-7]{3}|["\\])/length($1) == 3 ? chr(oct($1)) : $1/ge;
-    return $literal if $literal =~ m{\A/|\A\.\./in/};
-    my $base = substr($args, 0, $start);
-    return "$1/$literal" if $base =~ m{<(/[^<>]+)>,\s*\z};
-    return;
-}
-
-sub descriptor_path {
-    my ($args) = @_;
-    return $1 if $args =~ m{\A[0-9]+<(/[^<>]+)>};
+    my ($path, $base) = literal($args);
+    return unless defined $path;
+    return $path if $path =~ m{\A/|\A\.\./in/};
+    return "$1/$path" if $base =~ m{<(/[^<>]+)>,\s*\z};
     return;
 }
 
@@ -92,200 +92,365 @@ sub absolute_path {
     return '/' . join '/', @parts;
 }
 
-my (%trace, %by_role, %state, @streams, @mappings);
-my $escaped_phase = quotemeta("phase\\t$phase\\n");
+sub stdout_write { return $_[0] eq 'write' && $_[1] =~ /^1(?:<.*?>)?, "/ }
+
+my (%trace, %by_role);
+my $marker = $phase eq 'wide' ? 'remove' : $phase eq 'links' ? 'run'
+    : $phase eq 'links-acquire' ? 'acquire' : $phase;
+my $escaped_marker = quotemeta("phase\\t$marker\\n");
 my ($trace_dir, $trace_base) = $prefix =~ m{\A(.*)/([^/]+)\z}
-    or die "expected a trace prefix including a directory\n";
+    or die "trace prefix requires a directory\n";
 opendir my $directory, $trace_dir or die "$trace_dir: $!\n";
 my @files = sort grep { /^\Q$trace_base\E\.\d+\z/ } readdir $directory;
 closedir $directory or die "$trace_dir: $!\n";
 for my $name (@files) {
     my ($pid) = $name =~ /\.(\d+)\z/;
-    my $file = "$trace_dir/$name";
-    open my $in, '<', $file or die "$file: $!\n";
+    open my $in, '<', "$trace_dir/$name" or die "$name: $!\n";
     while (<$in>) {
         chomp;
         next unless /^\[\s*(\d+)\]\s+([a-z0-9_]+)\((.*)\)\s+=\s+(.*)$/;
-        my ($number, $syscall, $args, $answer) = ($1, $2, $3, $4);
-        push @{$trace{$pid}}, [$number, $syscall, $args, $answer, $_];
-        $by_role{C} = $pid if $syscall eq 'write' && $args =~ /^1(?:<[^>]*>)?, ".*$escaped_phase/;
-        $by_role{H} = $pid if $phase eq 'run' && $syscall eq 'unshare' && $args =~ /CLONE_NEWPID/;
-        $by_role{X} = $pid if $phase eq 'run' && $syscall eq 'execve' && $args =~ m{\A"\.\./in/};
+        my ($number, $call, $args, $answer) = ($1, $2, $3, $4);
+        push @{$trace{$pid}}, {number => $number, call => $call, args => $args, answer => $answer};
+        $by_role{C} = $pid if stdout_write($call, $args) && $args =~ /$escaped_marker/;
+        $by_role{X} = $pid if $call eq 'execve' && $args =~ m{\A"\.\./in/};
     }
-    close $in or die "$file: $!\n";
+    close $in or die "$name: $!\n";
 }
-exists $by_role{C} or die "no command $phase marker in $prefix.*\n";
-if ($phase eq 'run' && exists $by_role{H}) {
-    for my $call (@{$trace{$by_role{H}}}) {
-        my (undef, $syscall, undef, $answer) = @$call;
-        $by_role{S} = $1 if $syscall =~ /^(?:clone3?|fork)$/ && $answer =~ /^([1-9]\d*)/;
+
+my %stream;
+if (defined $by_role{C}) {
+    my $active;
+    for my $event (@{$trace{$by_role{C}}}) {
+        my ($call, $args, $answer) = @{$event}{qw(call args answer)};
+        if (stdout_write($call, $args)) {
+            if ($args =~ /$escaped_marker/) { $active = 1; next }
+            last if $active && $args =~ /phase\\treturned\\n/;
+        }
+        next unless $active;
+        push @{$stream{C}}, $event;
+        $by_role{H} //= $1 if $call eq 'clone' && $answer =~ /^([1-9]\d*)/;
+    }
+}
+if (exists $by_role{H}) {
+    for my $event (@{$trace{$by_role{H}} // []}) {
+        $by_role{S} //= $1 if $event->{call} eq 'clone' && $event->{answer} =~ /^([1-9]\d*)/;
+    }
+}
+for my $role (qw(H S X)) {
+    next unless exists $by_role{$role};
+    for my $event (@{$trace{$by_role{$role}} // []}) {
+        push @{$stream{$role}}, $event;
+        last if $role eq 'X' && $event->{call} eq 'execve';
     }
 }
 
-sub run_step {
-    my ($role, $call, $args, $answer) = @_;
-    if ($role eq 'C') {
-        $state{pipe} = $1 if $call eq 'pipe2' && $answer =~ /^0/ && $args =~ /pipe:\[([0-9]+)\]/;
-        if ($call eq 'openat' && $args =~ /O_CREAT/) {
-            push @streams, absolute_path(path_argument($args)) // '?';
-            warn "FAIL C2 open is missing O_EXCL or mode 0600: $args\n"
-                unless $args =~ /O_EXCL/ && $args =~ /,\s*0?600\s*\z/;
-            return 'C2';
-        }
-        return 'C3' if $call =~ /^open(?:at)?$/ && $args =~ m{"/dev/null"};
-        return 'C4' if $call eq 'pipe2';
-        return 'C5' if $call eq 'fork';
-        return 'C6' if $call eq 'close' && !$state{waited} && defined $state{pipe}
-            && $args =~ /pipe:\[\Q$state{pipe}\E\]/;
-        if ($call eq 'waitpid') { $state{waited} = 1; return 'C7' }
-        return 'C8' if $call eq 'read' && defined $state{pipe} && $args =~ /pipe:\[\Q$state{pipe}\E\]/;
-        if ($call eq 'pread' && $args =~ m{/outcome>}) { $state{outcome} = 1; return 'C10' }
-        if ($state{waited} && !$state{outcome}) {
-            my $wait = wait_step($call, $args);
-            return "C9.$wait" if defined $wait;
-        }
-        return 'C13' if $state{outcome} && $call eq 'close' && $args !~ m{/out/statement>};
-        return 'C11' if $state{outcome} && $args =~ m{(?:/|")statement[">]};
-        return 'C12' if $state{outcome} && $call eq 'fstatat';
-        return 'C1' if !$state{waited} && $call =~ /^(?:openat2|getdents64|fstatat)$/;
-    } elsif ($role eq 'H') {
-        return 'H1' if $call =~ /^(?:prctl|getppid)$/;
-        return 'H2' if $call eq 'unshare';
-        if ($args =~ m{/proc/(?:self|\d+)/(setgroups|uid_map|gid_map)}) {
-            push @mappings, $1 if $call =~ /^open(?:at)?$/;
-            return 'H3';
-        }
-        return 'H4' if $call eq 'pipe2';
-        if ($call eq 'fork') { $state{holder_fork} = 1; return 'H5' }
-        return 'H7' if $args =~ m{/proc/(?:sys/kernel/random/boot_id|\d+/(?:stat|ns/))};
-        if ($call eq 'write' && $args =~ /test-supervision/) { $state{record} = 1; return 'H8' }
-        return 'H9' if $state{record} && $call =~ /^(?:close|write)$/;
-        return 'H6' if $state{holder_fork} && $call eq 'close' && $args =~ /pipe:\[/;
-        return 'H10' if $call eq 'waitpid';
-        return 'H11' if $call eq '_exit';
-    } elsif ($role eq 'S') {
-        return 'S1' if $call eq 'prctl';
-        if ($call eq 'setsid') { $state{session} = 1; return 'S3' }
-        return ($state{session} ? 'S6' : 'S2') if $call =~ /^(?:close|read)$/ && $args =~ /pipe:\[/;
-        return 'S4' if $call eq 'pipe2';
-        if ($call eq 'fork') { $state{program_fork} = 1; return 'S5' }
-        return ($state{program_fork} ? 'S7' : 'S5') if $call eq 'clock_gettime';
-        return 'S7' if $call =~ /^(?:pidfd_open|select)$/;
-        return ($args =~ /^-1,/ ? 'S9' : 'S8') if $call eq 'waitpid';
-        return 'S9' if $call eq 'kill';
-        return 'S10' if $call eq '_exit' || ($call eq 'write' && $args =~ /test-outcome/);
-    } elsif ($role eq 'X') {
-        return 'X1' if $call =~ /^(?:dup2|dup3|close_range)$/;
-        return 'X2' if $call =~ /^(?:sigaction|sigprocmask)$/;
-        return 'X3' if $call eq 'umask';
-        return 'X4' if $call eq 'chdir';
-        return 'X5' if $call =~ /^(?:getrlimit|setrlimit)$/;
-        return 'X6' if $call eq 'execve';
-    }
-    return;
+sub creation {
+    my ($event) = @_;
+    my ($call, $args) = @{$event}{qw(call args)};
+    return $call =~ /^(?:mkdir(?:at)?|(?:creat|mknod|symlink|link|rename)(?:at2?)?|mount)$/ ||
+        ($call =~ /^open(?:at2?)?$/ && $args =~ /O_CREAT|O_TMPFILE/);
 }
+if ($phase eq 'run') {
+    for my $pid (sort keys %trace) {
+        my $position = 0;
+        for my $event (@{$trace{$pid}}) {
+            ++$position;
+            next unless creation($event);
+            my $path = absolute_path(path_argument($event->{args}));
+            if (!defined $path || $path !~ m{\A\Q$run\E(?:/|\z)}
+                || $event->{call} =~ /^(?:mount|(?:symlink|link|rename)(?:at2?)?)$/) {
+                warn "FAIL PID $pid position $position $event->{call}: creation outside RUN or unresolved path: $event->{args}\n";
+            }
+        }
+    }
+}
+if ($phase eq 'links' || $phase eq 'links-acquire') {
+    warn "FAIL C position 1: missing $marker phase marker\n" unless defined $by_role{C};
+    for my $role (qw(C H S X)) {
+        my $position = 0;
+        for my $event (@{$stream{$role} // []}) {
+            ++$position;
+            my ($call, $args, $answer) = @{$event}{qw(call args answer)};
+            if ($role eq 'H' && $call eq 'write' && $args =~ m{^\d+<\Q$run\E/supervision>}) {
+                my ($record) = literal($args);
+                if (defined $record && $record =~ /^test-supervision 1\\n/) {
+                    $record =~ s/\\n/\n/g;
+                    print $record;
+                }
+            }
+            # A descriptor resolving to an outside fixture also proves that an
+            # otherwise plausible openat2 call followed the link in RUN.
+            if ("$args $answer" =~ m{\Q$work\E/outside-(?:dir|file|record)(?:[/">]|\z)}) {
+                warn "FAIL $role position $position $call: inspected an outside link target\n";
+            }
+        }
+    }
+    exit;
+}
+defined $by_role{C} or die "FAIL C position 1: missing $marker phase marker\n";
 
+my ($role, $position, @events, %rank, %fds);
+sub phase_stream {
+    ($role) = @_;
+    $position = 0;
+    @events = grep { !$runtime{$_->{call}} } @{$stream{$role} // []};
+    %rank = ();
+    %fds = ();
+}
+sub next_call { return $events[0] ? $events[0]{call} : '' }
 sub fault_policy {
     my ($step, $call) = @_;
-    return 'unspecified' if $step =~ /^(?:C13|S2)$/ || ($step eq 'S9' && $call eq 'waitpid');
-    return 'no-error' if $call =~ /^(?:sigaction|umask|getppid|_exit)$/;
-    return 'lost' if $step eq 'H10' || $step eq 'S10';
+    return 'outside' if $excluded{$call};
+    return 'outside' if $call eq 'close' && $step !~ /^(?:C9|H4|H7|H11|S2|S8)$/;
+    return 'holder-lost' if $step eq 'H14';
+    return 'supervisor-exit' if $step eq 'S12';
     return 'diagnostic';
 }
+sub take {
+    my ($step, $call, $expected_path) = @_;
+    my $event = shift @events;
+    ++$position;
+    my $rank = ++$rank{$call};
+    my $actual = $event ? $event->{call} : 'end of trace';
+    if ($actual ne $call) {
+        warn "FAIL $role position $position $step: expected $call ($rank), got $actual\n";
+        return;
+    }
+    my ($args, $answer) = @{$event}{qw(args answer)};
+    my $path;
+    if ($call =~ /^(?:open(?:at2?)?|newfstatat|fchmodat|readlink|unlinkat|mkdirat|chdir|execve)$/) {
+        $path = path_argument($args);
+    } elsif ($call =~ /^(?:read|pread64|write|fstat|fchmod|getdents64|flock|close)$/ && $args =~ /\A(\d+)/) {
+        $path = $fds{$1};
+        $path //= $1 if $args =~ m{\A\d+<(/[^<>]+)(?:<[^>]+>)?>};
+    }
+    if (defined $expected_path && (!defined $path || $path ne $expected_path)) {
+        warn "FAIL $role position $position $step $call: expected path $expected_path, got "
+            . ($path // 'no path') . "\n";
+    }
+    if ($call =~ /^open(?:at2?)?$/ && $answer =~ /^(\d+)/ && defined $path) {
+        $fds{$1} = $path;
+    }
+    delete $fds{$1} if $call eq 'close' && $args =~ /^(\d+)/;
+    $path = $work if $step eq 'A1' || ($step eq 'A4' && $call eq 'readlink');
+    $path =~ s{\A/proc/\d+/}{/proc/\@PID\@/} if defined $path;
+    $path =~ s{\A\Q$work\E(?=/|\z)}{\@WORK\@} if defined $path;
+    my $detail = $call eq 'getdents64' && $answer =~ /^[1-9]\d*/ ? 'batch' : '-';
+    print join("\t", $step, $role, $event->{number}, $rank, $call,
+        fault_policy($step, $call), $path // '-', $detail), "\n";
+    return $event;
+}
+sub rest {
+    for my $event (@events) {
+        warn "FAIL $role position " . ++$position . ": unexpected $event->{call} after the documented sequence\n";
+    }
+}
+sub sequence {
+    my ($step, @calls) = @_;
+    take($step, $_) for @calls;
+}
+sub pipe_byte {
+    my ($step, $event, $expected) = @_;
+    return unless $event;
+    my ($bytes) = literal($event->{args});
+    warn "FAIL $role position $position $step $event->{call}: expected byte $expected on a pipe\n"
+        unless defined $bytes && $bytes eq $expected && $event->{args} =~ /^(\d+)<pipe:/;
+}
+sub repeated {
+    my ($step, $call, $stop, $path) = @_;
+    while (my $event = take($step, $call, $path)) {
+        return if $event->{answer} =~ $stop;
+        if ($event->{answer} =~ /^-1 EINTR/ && next_call() ne $call) {
+            warn "FAIL $role position $position $step $call: interruption not retried\n";
+            return;
+        }
+        if ($event->{answer} =~ /^-1 / && $event->{answer} !~ /^-1 EINTR/) {
+            warn "FAIL $role position $position $step $call: expected end of stream, got $event->{answer}\n";
+            return;
+        }
+    }
+}
+sub wait_calls {
+    my ($parent, $live) = @_;
+    my @w2 = names($wait{W2});
+    my @w3 = names($wait{W3});
+    my @w4 = names($wait{W4});
+    my @w5 = names($wait{W5});
+    take("${parent}W2", $_, '/proc/sys/kernel/random/boot_id') for @w2;
+    my $pidfd = take("${parent}W3", $w3[0]);
+    return if !$live && $pidfd && $pidfd->{answer} =~ /^-1 ESRCH/;
+    sequence("${parent}W4", @w4);
+    sequence("${parent}W5", @w5);
+}
+sub input_directory {
+    my ($dir, $entry, @nested) = @_;
+    my ($open, $seek, $read, $close, $stat) = fixed('C1');
+    take('C1', $open, $dir);
+    take('C1', $seek);
+    repeated('C1', $read, qr/^0(?:\s|\z)/, $dir);
+    take('C1', $close, $dir);
+    take('C1', $stat, "$dir/$entry");
+    input_directory("$dir/$entry", @nested) if @nested;
+}
+sub normal_run {
+    phase_stream('C');
+    input_directory("$run/in", 'bin', 'probe');
+    my @opens = fixed('C2, C3');
+    for my $entry (qw(supervision outcome stdout stderr)) {
+        my $opened = take('C2', shift(@opens), "$run/$entry");
+        warn "FAIL C position $position C2 openat: expected new file with mode 0600\n"
+            if $opened && $opened->{args} !~ /O_CREAT.*O_EXCL.*,\s*0?600\s*\z/;
+    }
+    take('C3', shift(@opens), '/dev/null');
+    sequence($_, fixed($_)) for map { "C$_" } 4..10;
+    repeated('C11', (fixed('C11'))[0], qr/^0(?:\s|\z)/);
+    wait_calls('C12.', 0);
+    repeated('C13', (fixed('C13'))[0], qr/^0(?:\s|\z)/, "$run/outcome");
+    my ($stream_stat, $path_stat) = fixed('C14');
+    for my $entry (qw(stdout stderr)) {
+        take('C14', $stream_stat, "$run/$entry");
+        take('C14', $path_stat, "$run/$entry");
+    }
+    my ($open, $stat, $read, $close) = fixed('C15');
+    take('C15', $open, "$run/out/statement");
+    take('C15', $stat, "$run/out/statement");
+    repeated('C15', $read, qr/^0(?:\s|\z)/, "$run/out/statement");
+    take('C15', $close, "$run/out/statement");
+    take('C16', $_, "$run/out/z") for fixed('C16');
+    # Four C2 files, /dev/null, and the still-open C5 pipe read end.
+    take('C17', (fixed('C17'))[0], $_) for (map { "$run/$_" } qw(supervision outcome stdout stderr)), '/dev/null', undef;
+    rest();
 
-sub action_creates {
-    my ($syscall, $args) = @_;
-    return $syscall =~ /^(?:mkdir(?:at)?|(?:creat|mknod|symlink|link|rename)(?:at2?)?|mount)$/ ||
-        ($syscall =~ /^open(?:at2?)?$/ && $args =~ /O_CREAT|O_TMPFILE/);
+    phase_stream('H');
+    sequence($_, fixed($_)) for map { "H$_" } 0..3;
+    my @maps = fixed('H4');
+    for my $file (qw(setgroups gid_map uid_map)) {
+        take('H4', shift(@maps), "/proc/self/$file") for 1..3;
+    }
+    sequence($_, fixed($_)) for map { "H$_" } 5..7;
+    pipe_byte('H8', take('H8', (fixed('H8'))[0]), '!');
+    sequence('H9', fixed('H9'));
+    my ($record, $relay) = fixed('H10');
+    my $disk = take('H10', $record, "$run/supervision");
+    my $pipe = take('H10', $relay);
+    if ($disk && $pipe) {
+        my ($disk_bytes) = literal($disk->{args});
+        my ($pipe_bytes) = literal($pipe->{args});
+        warn "FAIL H position $position H10 write: disk and pipe supervision differ\n"
+            unless defined $disk_bytes && defined $pipe_bytes && $disk_bytes eq $pipe_bytes &&
+                $disk_bytes =~ /^test-supervision 1\\n/;
+    }
+    my ($start_write, $start_close) = fixed('H11');
+    pipe_byte('H11', take('H11', $start_write), '!');
+    take('H11', $start_close);
+    repeated('H12', (fixed('H12'))[0], qr/^0(?:\s|\z)/);
+    sequence('H13', fixed('H13'));
+    my $outcome = take('H14', (fixed('H14'))[0], "$run/outcome");
+    if ($outcome) {
+        my ($bytes) = literal($outcome->{args});
+        warn "FAIL H position $position H14 write: expected the ordinary outcome bytes\n"
+            unless defined $bytes && $bytes eq 'test-outcome 1\nexited 0\n';
+    }
+    take('H15', $terminal{H15});
+    rest();
+
+    phase_stream('S');
+    sequence($_, fixed($_)) for map { "S$_" } 0..2;
+    pipe_byte('S3', take('S3', (fixed('S3'))[0]), '!');
+    pipe_byte('S4', take('S4', (fixed('S4'))[0]), '!');
+    sequence($_, fixed($_)) for map { "S$_" } 5..7;
+    my ($close_exec, $select_exec, $read_exec) = fixed('S8');
+    take('S8', $close_exec);
+    while (take('S8', $select_exec)) {
+        my $read = take('S8', $read_exec) or last;
+        last if $read->{answer} =~ /^0(?:\s|\z)/;
+    }
+    sequence('S9', fixed('S9'));
+    sequence('S10', fixed('S10'));
+    my ($kill, $wait) = fixed('S11');
+    take('S11', $kill);
+    repeated('S11', $wait, qr/^-1 ECHILD/);
+    my $report = take('S12', (fixed('S12'))[0]);
+    pipe_byte('S12', $report, 'test-outcome 1\nexited 0\n');
+    take('S12', $terminal{S12});
+    rest();
+
+    phase_stream('X');
+    sequence($_, fixed($_)) for map { "X$_" } 0..5;
+    my ($mark, $exec) = fixed('X6');
+    pipe_byte('X6', take('X6', $mark), 'x');
+    take('X6', $exec, '../in/bin/probe');
+    rest();
 }
 
-my $run = "$work/run";
+sub removal_directory {
+    my ($path, $tree, $root) = @_;
+    my ($open, $chmod, $seek, $dents, $close, $unlink) = names($removal{'a directory'});
+    my ($stat, $unlink_entry) = names($removal{'each entry'});
+    if ($path eq "$run/work/closed") {
+        take('R4', $_, $path) for names($removal{'a directory without permission'});
+    }
+    take('R4', $open, $path);
+    # The wait needs an open RUN. The prose does not order fchmod against the record read.
+    my $chmod_before_wait = $root && next_call() eq $chmod;
+    take('R4', $chmod, $path) unless $root && !$chmod_before_wait;
+    if ($root) {
+        my ($open_record, $stat_record, $read_record, $close_record) = names($wait{W1});
+        take('R3.W1', $open_record, "$run/supervision");
+        if ($phase eq 'remove') {
+            take('R3.W1', $stat_record, "$run/supervision");
+            repeated('R3.W1', $read_record, qr/^0(?:\s|\z)/, "$run/supervision");
+            take('R3.W1', $close_record, "$run/supervision");
+        }
+        take('R4', $chmod, $path) unless $chmod_before_wait;
+    }
+    take('R4', $seek);
+    repeated('R4', $dents, qr/^0(?:\s|\z)/, $path);
+    my %remaining = %$tree;
+    for (1 .. keys %remaining) {
+        my $entry = take('R4', $stat) or last;
+        my ($name) = literal($entry->{args});
+        unless (defined $name && exists $remaining{$name}) {
+            warn "FAIL C position $position R4 $stat: unexpected entry " . ($name // '?') . " in $path\n";
+            last;
+        }
+        my $child = delete $remaining{$name};
+        my $child_path = "$path/$name";
+        if (defined $child) { removal_directory($child_path, $child, 0) }
+        else { take('R4', $unlink_entry, $child_path) }
+    }
+    if (keys %remaining) {
+        warn "FAIL C position $position R4 $stat: entries missing in $path: " . join(', ', sort keys %remaining) . "\n";
+    }
+    take('R4', $close, $path);
+    take('R4', $unlink, $path);
+}
+
 if ($phase eq 'run') {
-    # All apply to a trace with no mount/program-directed filesystem fixture.
-    # Relative fixture paths are annotated by strace's directory arguments
-    # (including AT_FDCWD); fail closed when a creator's path cannot be resolved.
-    for my $pid (sort keys %trace) {
-        for my $entry (@{$trace{$pid}}) {
-            my (undef, $syscall, $args, undef, $line) = @$entry;
-            next unless action_creates($syscall, $args);
-            my $path = absolute_path(path_argument($args));
-            if (!defined $path || $path !~ m{\A\Q$run\E(?:/|\z)}
-                || $syscall =~ /^(?:mount|(?:symlink|link|rename)(?:at2?)?)$/) {
-                # The fixture has no link/rename/mount: its use cannot be
-                # justified by testing the source argument instead of the destination.
-                warn "FAIL file creation: $pid $line\n";
-            }
-        }
-    }
-}
-
-for my $role ($phase eq 'run' ? qw(C H S X) : 'C') {
-    unless (exists $by_role{$role} && exists $trace{$by_role{$role}}) {
-        warn "FAIL $phase trace has no process for role $role\n";
-        next;
-    }
-    my (%ordinals, $active);
-    $active = $role ne 'C';
-    for my $entry (@{$trace{$by_role{$role}}}) {
-        my ($number, $syscall, $args, $answer, $line) = @$entry;
-        unless ($active) {
-            $active = 1 if $syscall eq 'write' && $args =~ /^1(?:<[^>]*>)?, ".*$escaped_phase/;
-            next;
-        }
-        last if $role eq 'C' && $syscall eq 'write' && $args =~ /^1(?:<[^>]*>)?, "(?:phase|waited|removed|remove-error|wait-error)\\t/;
-        my $ordinal = ++$ordinals{$number};
-        my $call = libc_call($syscall, $args);
-        my $step;
-        if ($phase eq 'run') {
-            $step = run_step($role, $call, $args, $answer);
-            $call = 'open' if $syscall eq 'openat' && ($step // '') =~ /^(?:C3|H3|H7)$/;
-        } elsif ($phase eq 'wait') {
-            $step = wait_step($call, $args);
-        } else {
-            my $wait = wait_step($call, $args);
-            $step = defined $wait ? "R3.$wait" : $call eq 'fstatat' && $args =~ /"run"/ ? 'R1'
-                : $call =~ /^(?:openat2?|fstatat|fchmodat|getdents64|mkdirat|unlinkat|close)$/ ? 'R4' : undef;
-        }
-        unless (defined $step && ($step =~ /^(?:W|R|C9\.)/ || $table{$step}{$call})) {
-            warn "FAIL undocumented $role syscall at " . ($step // $phase) . ": $line\n";
-            next;
-        }
-        ++$count{$step}{$call};
-        my $policy = fault_policy($step, $call);
-        my $path;
-        $path = path_argument($args) if $call =~ /^(?:open(?:at2?)?|fstatat|fchmodat|readlink|unlinkat|mkdirat|chdir|execve)$/;
-        $path //= descriptor_path($args) if $call eq 'getdents64' || $phase eq 'remove' || $step =~ /^(?:C9|W)/;
-        # A trace PID is not necessarily the actual PID in the next fixture.
-        $path =~ s{\A/proc/\d+/}{/proc/\@PID\@/} if defined $path;
-        $path =~ s{\A\Q$work\E}{\@WORK\@} if defined $path;
-        my $detail = $call eq 'getdents64' && $answer =~ /^[1-9]\d*/ ? 'batch' : '-';
-        print join("\t", $step, $role, $number, $ordinal, $call, $policy, $path // '-', $detail), "\n";
-        last if $role eq 'X' && $step eq 'X6';
-    }
-}
-
-if ($phase eq 'run') {
-    warn "FAIL C2 does not create exactly supervision, outcome, stdout, stderr in that order\n"
-        unless join("\n", @streams) eq join("\n", map { "$run/$_" } qw(supervision outcome stdout stderr));
-    warn "FAIL H3 does not open setgroups, gid_map, uid_map in that order\n"
-        unless join(' ', @mappings) eq 'setgroups gid_map uid_map';
-    for my $step (sort keys %minimum) {
-        for my $call (sort keys %{$minimum{$step}}) {
-            my $actual = $count{$step}{$call} // 0;
-            next unless $actual < $minimum{$step}{$call};
-            if ($call eq 'clock_gettime') {
-                warn "UNOBSERVABLE $step $call: $actual traced; a vDSO call has no syscall stop\n";
-            } else {
-                warn "FAIL unobserved $step $call: $actual of $minimum{$step}{$call}\n";
-            }
-        }
-    }
-    warn "FAIL unobserved C9 wait\n" unless grep { /^C9\./ } keys %count;
-} elsif ($phase eq 'wait') {
-    for my $step (map { "W$_" } 1 .. 6) { warn "FAIL unobserved $step\n" unless $count{$step} }
+    normal_run();
 } else {
-    for my $step (qw(R1 R3.W1 R4)) { warn "FAIL unobserved $step\n" unless $count{$step} }
-    for my $call (qw(openat2 fchmodat getdents64 unlinkat)) {
-        warn "FAIL unobserved removal $call\n" unless $count{R4}{$call};
-    }
+    phase_stream('C');
+    if ($phase eq 'wait') { wait_calls('', 1) }
+    elsif ($phase eq 'prepare') {
+        my @calls = fixed('P1');
+        take('P1', shift(@calls), $_) for ($run, $run, map { "$run/$_" } qw(in work out));
+    } elsif ($phase eq 'acquire') {
+        my $components = grep { length } split m{/}, $work;
+        sequence('A1', (fixed('A1')) x $components);
+        sequence($_, fixed($_)) for qw(A2 A3);
+        my ($stat, $resolve, $entry) = fixed('A4');
+        take('A4', $stat);
+        take('A4', $resolve) for 1..$components;
+        take('A4', $entry);
+        take('A5.R1', (names($removal{'`WORK/run`'}))[0], $run);
+    } elsif ($phase eq 'remove' || $phase eq 'wide') {
+        my %entries = (sentinel => undef);
+        if ($phase eq 'wide') { $entries{sprintf '%04d-%s', $_, 'w' x 100} = undef for 1..1500 }
+        else { $entries{closed} = {leaf => undef} }
+        my %tree = (in => {}, out => {}, work => \%entries);
+        $tree{supervision} = undef if $phase eq 'remove';
+        take('R1', (names($removal{'`WORK/run`'}))[0], $run);
+        removal_directory($run, \%tree, 1);
+    } else { die "unknown phase: $phase\n" }
+    rest();
 }
