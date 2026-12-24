@@ -54,11 +54,12 @@ val inputs : run -> string
 (** [RUN], open, for [Test_run]. The descriptor is closed by {!remove}. *)
 val descriptor : run -> Unix.file_descr
 
-(** [remove work] removes the run directory of the work directory: it waits for the supervisor
-    that the record of [RUN/supervision] names, when that file is a regular file that holds a
-    complete record, then removes everything under [WORK/run], following no
-    symbolic link, crossing no mount and reading every directory to its end, then the directory
-    itself. With no run directory it does nothing.
+(** [remove work] removes the run directory of the work directory: it waits, for 10 seconds at
+    most, for the supervisor that the record of [RUN/supervision] names, when that file is a
+    regular file that can be read and holds a complete record of this version, then removes
+    everything under [WORK/run], following no symbolic link, crossing no mount and reading
+    every directory to its end, then the directory itself. With no run directory it does
+    nothing. Nothing that a test program left in the run directory stops it.
 
     The error is the first failure of the reference; what was removed stays removed, and the
     work directory still has its run directory: a later {!remove}, or the next {!acquire},
@@ -82,7 +83,8 @@ type supervision = {
 type supervision_file =
   | Record of supervision
   | No_record  (** empty, cut short, or anything else that is not a record *)
-  | Other_version of string  (** the number after [test-supervision] and one space *)
+  | Other_version of string
+      (** the number after [test-supervision] and one space: no record to wait on *)
 
 (** The bytes of a record, and what bytes read as. [read_supervision (print_supervision r)] is
     [Record r]. [print_supervision] raises [Invalid_argument] for a field that the format
@@ -90,9 +92,12 @@ type supervision_file =
 val print_supervision : supervision -> string
 val read_supervision : string -> supervision_file
 
-(** [wait_for_supervisor record] waits for the end of the supervisor that a supervision record
-    names: steps 2 to 5 of the reference. It kills nothing. It returns at once when the record
-    is of another boot, or when its process no longer exists or is another.
+(** [wait_for_supervisor record ~at_most_ms] waits for the end of the supervisor that a
+    supervision record names: steps 2 to 5 of the reference. It kills nothing. It returns at
+    once when the record is of another boot, or when its process no longer exists or is
+    another. [at_most_ms] bounds the wait of step 5, after which it returns [Ok ()] as well:
+    none for the record that a holder gave through the liveness pipe, [Some 10_000] for one
+    that was read from [RUN/supervision], which a test program can have written.
 
     The error is the diagnostic of a failed call. *)
-val wait_for_supervisor : supervision -> (unit, string) result
+val wait_for_supervisor : supervision -> at_most_ms:int option -> (unit, string) result

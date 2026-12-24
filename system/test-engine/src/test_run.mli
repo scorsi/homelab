@@ -57,8 +57,9 @@ type statement =
 
 (** A declared result file. *)
 type result_file =
-  | Present of string  (** a regular file, at this absolute path, reached without a link *)
-  | Absent
+  | Present of string
+      (** a regular file, at this absolute path, reached without a link and opened to read *)
+  | Absent  (** also every result file of a run that was refused before it started *)
   | Not_regular  (** something else, or a symbolic link in the way *)
   | Unreadable of string  (** the diagnostic of the call that could not look at it *)
 

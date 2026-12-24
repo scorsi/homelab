@@ -119,14 +119,16 @@ record := "test-supervision 1" LF
   `write` and never changes it. A record has at most 512 bytes. The holder sends the same bytes
   to the command through a pipe: the command waits on those, not on the file, which a test
   program can alter.
-- A record is read from the file only by a command that removes the run directory of another,
-  and only to wait: **nothing is killed on its word**. Anything at `RUN/supervision` that is not
-  a regular file is no record.
+- A record is read from the file only by a command that removes a run directory, and only to
+  wait, for a bounded time: **nothing is killed on its word**, and nothing that the file holds
+  stops the removal. Anything at `RUN/supervision` that is not a regular file, or that its
+  permissions close, is no record.
 - **A record is complete when it is exactly these seven lines.** A file that is empty, shorter or
   different is no record: [what it means](runs.md#waiting-for-the-supervisor) is that no test
   program started.
 - A file whose first line is `test-supervision`, one space and a decimal number other than `1`
-  is a record of another version. It is not read further, and nothing is removed on its word.
+  is a record of another version. It is not read further and is no record for this version:
+  nothing is waited for on its word.
 - Boot, process number and start time together name one process: after a reboot, or once the
   number names another process, the supervisor of the record no longer exists.
 - A process is of the run when `readlink` of its `/proc/PID/ns/pid` or of its

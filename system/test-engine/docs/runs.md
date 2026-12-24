@@ -58,8 +58,10 @@ Three rules hold for every call of every process:
 
 - `EINTR` is never a failure: the call is made again.
 - **A failed `close` of a file or of a directory that was only read, or of anything when a
-  process is about to return or to end, is not a failure**: nothing rests on it. The `close`
-  calls that are failures are those of the ends of pipes, which the tables name.
+  process is about to return or to end, is not a failure**: nothing rests on it. Neither is the
+  `close` of the three files of `/proc` that the holder writes at H4: what was written there
+  took effect, or failed, at its `write`. The `close` calls that are failures are those of the
+  ends of pipes, which the tables name.
 - A call that the tables do not show as able to fail has its failure ignored: `getpid`,
   `getppid`, `geteuid`, `getegid`, `umask`, `lseek`, `rt_sigaction`, `rt_sigprocmask` and
   `set_robust_list`.
@@ -188,7 +190,8 @@ Before anything is started, `run` walks `RUN/in`, reading each directory to its 
 - every input is there.
 
 The walk is depth first, and takes the entries of each directory in bytewise order of their
-names: a directory is walked when its name is met. It stops at the first entry that is not
+names: a directory is walked when its name is met. Each entry is looked at, with `newfstatat`,
+before it is judged, one that no input names included. It stops at the first entry that is not
 expected; the inputs that are absent are looked for once the walk is done. A failure is the
 [infrastructure error](#classification) of the run, with one of these reasons; no process was
 started.
@@ -243,6 +246,16 @@ command ── holder ── supervisor ── program ── what the program s
   command ignores is not ignored there. The supervisor is process 1 of its namespace: a signal
   that a process of the run sends it has no effect, and from outside only `SIGKILL` and
   `SIGSTOP` reach it.
+- **A signal that the command had noted is handled by the command.** A runtime that defers its
+  handlers, as OCaml's does, may hold a signal that came just before C6 and whose handler has
+  not run. With every signal blocked, the command lets those handlers run before C7: none is
+  left to run in the holder, whatever comes during the fork.
+- **The holder leaves the process group of the command** (H1): a signal that is sent to that
+  group, as a terminal does for an interrupt, reaches the command and not the run. What the
+  command does about it is the command's; when it ends, the holder ends with it (H2). The
+  supervisor leaves the session at S5. A signal that the group received before the holder left
+  it waits, blocked, and ends the holder when H1 unblocks it: the run is then the infrastructure
+  error of a killed holder.
 - The holder and the supervisor are the command's own program, after `fork`: nothing is
   executed but the test program. They end with `_exit`, write nothing to the streams of the
   command and run none of its exit functions.
@@ -288,7 +301,7 @@ call of `run`, whatever its result: a second call raises `Invalid_argument`.
 | C11 | Read the liveness pipe to its end: the supervision record, or nothing. | `read` |
 | C12 | [Wait for the supervisor](#waiting-for-the-supervisor) of that record. | see there |
 | C13 | Read the outcome record, from the descriptor of C2. | `pread64` |
-| C14 | Check that `RUN/stdout` and `RUN/stderr` are still the files of C2. | `fstat`, `newfstatat`, twice |
+| C14 | Check that `RUN/stdout` and `RUN/stderr` are still the files of C2, and give each its mode again. | `fstat`, `newfstatat`, `fchmod`, twice |
 | C15 | Read the statement, when the program states its class and ended. | `openat2`, `fstat`, `read`, `close` |
 | C16 | Look at each result file. | `openat2`, `fstat`, `close` |
 | C17 | [Classify](#classification), close what was opened, return. | `close` |
@@ -297,21 +310,27 @@ call of `run`, whatever its result: a second call raises `Invalid_argument`.
 - The holder and the supervisor hold the write end of the liveness pipe and the program does
   not: its end, in step C11, says that both have ended or are ending.
 - **A failure of C1 to C7** is the infrastructure error of the run, with the diagnostic of the
-  call as its reason; no process was started. The command goes to C17. C6 and C8 do not fail.
+  call as its reason; no process was started. The command goes to C17: C16 is not made, and
+  each result file of the result is absent, which it is. C6 and C8 do not fail.
 - **A failure of C9 to C12** does not stop the command: the call that failed is made a second
-  time, and the command goes on whatever that gives. C11 is made only when the write end was
+  time, and the command goes on whatever that gives. For C12 it is the whole wait that is made
+  again, from its first step: it gives one result. C11 is made only when the write end was
   closed, since it would not end otherwise. When a call failed twice, the command may return
   before the processes of the run have ended: they are ending, by the kernel.
 - **A failure of C9 to C14** makes the run an infrastructure error whose reason is the
   diagnostic of the first call that failed, the first time it failed, or, for C14,
-  `RUN/NAME is no longer the file that was created`: see [the ending](#classification).
+  `RUN/NAME is no longer the file that was created`: see [the ending](#classification). A name
+  at which nothing is any more, "No such file or directory" from the `newfstatat` of C14, is
+  that case and no failed call.
+- **C14 gives each of the two files the mode `0600` again**, by its descriptor: a program
+  cannot leave its streams closed to the caller that the result hands them to.
 - A failure of C15 is the statement `Unreadable`, and one of C16 the result file `Unreadable`.
 
 ### In the holder
 
 | # | Step | Calls |
 |---|---|---|
-| H1 | Give every signal its default action, ignore `SIGPIPE`, block none. | `rt_sigaction`, `rt_sigprocmask` |
+| H1 | Leave the process group of the command. Give every signal its default action, ignore `SIGPIPE`, block none. | `setpgid`, `rt_sigaction`, `rt_sigprocmask` |
 | H2 | Ask to be killed when the command ends; end with status 1, writing nothing, if the command already has. | `prctl`, `getppid` |
 | H3 | Make the namespaces. | `unshare` |
 | H4 | Write `deny` to `/proc/self/setgroups`, then `GID GID 1` to `/proc/self/gid_map`, then `UID UID 1` to `/proc/self/uid_map`. | `openat`, `write`, `close`, three times |
@@ -332,6 +351,14 @@ call of `run`, whatever its result: a second call raises `Invalid_argument`.
   diagnostic of the call, as H14, and ends with status 1. It waits for nothing: a supervisor
   that was not let go ends at S4, having done nothing, and one that was is killed by the kernel
   when the holder ends.
+- **A call of H9, of H10 or the `write` of H11 may fail because the supervisor is gone**: one
+  that failed at S4 has reported and ended, and the holder meets its absence in `/proc` or on
+  the start pipe. After such a failure, and before H14, the holder closes the write end of the
+  start pipe, when it is open, and reads the report pipe to its end, as H12. **When the report
+  is an outcome record `failed`, the holder writes that record**, which says what failed, in
+  the place of its own diagnostic. The supervisor was not let go: the report ends at once. A
+  failure of that `close` or of that `read` changes nothing: the holder writes its own
+  diagnostic.
 - At H8, a byte other than `!`, or none, is not a failure: the supervisor is not ready and will
   not be. The holder skips H9 to H11 and goes on at H12, with that byte as the start of the
   report.
@@ -385,7 +412,7 @@ call of `run`, whatever its result: a second call raises `Invalid_argument`.
   |---|---|---|
   | `x` and nothing else | was started: `execve` succeeded | by S9 and S10 |
   | `x` and a diagnostic, or a diagnostic alone | was not started: the call failed | `not-started` with the diagnostic |
-  | nothing | **ended before it called `execve`**: something killed it | `not-started program: ENDED before execve`, `ENDED` being `exited with status N` or `was killed by signal N`, from S10 |
+  | nothing | **ended before it called `execve`**: something killed it | `not-started program: ENDED before execve`, `ENDED` being `exited with status N` or `was killed by signal N`, from S9 and S10: the wait of S9 is made as for a program that was started, so that the deadline bounds it |
   | not its end at the deadline | is still being started | `deadline` |
 
 ### In the program, before it is started
@@ -481,21 +508,26 @@ The record comes from one of two places:
 | Waited by | The record is |
 |---|---|
 | `run`, at C12 | what the holder wrote to the liveness pipe, read at C11. The file is not read: a test program cannot alter what the command waits on. |
-| `remove`, and so `acquire` | the bytes of `RUN/supervision`, opened from `RUN` without following a symbolic link and read only when it is a regular file: at most 513 bytes. |
+| `remove`, and so `acquire` | the bytes of `RUN/supervision`, opened from `RUN` without following a symbolic link and read only when it is a regular file: at most 513 bytes. **A test program can have written them**: nothing that they hold stops the removal or makes it wait for long. |
 
 Then:
 
 1. Bytes that are [no record](formats.md#supervision-record) end the wait: nothing, a cut or
-   altered text, a file that is absent or is not a regular file. **No test program started**:
-   the supervisor is let go only after the record is written, and neither the holder nor a
+   altered text, a record of another version, a file that is absent, is not a regular file or
+   is closed by its permissions. When the holder left them so, **no test program started**: the
+   supervisor is let go only after the record is written, and neither the holder nor a
    supervisor that was not let go creates, renames or removes any file.
 2. Read `/proc/sys/kernel/random/boot_id`. A boot other than the record's ends the wait.
 3. Open a descriptor of the supervisor's process with `pidfd_open`. "No such process" ends the
    wait.
 4. Read field 22 of `/proc/PID/stat`. A start time other than the record's, or a file that is no
    longer there, ends the wait: the number names another process.
-5. Wait until the descriptor is readable, with `pselect6` and no time limit: the supervisor has
-   ended, and the kernel has ended and waited for every process of its namespace before that.
+5. Wait until the descriptor is readable, with `pselect6`: the supervisor has ended, and the
+   kernel has ended and waited for every process of its namespace before that. For `run`,
+   whose record the holder gave, there is no time limit. **For `remove`, the wait lasts at most
+   10 seconds**, and ends without an error when they have passed: a supervisor that a true
+   record names is ending already, and needs far less; a process that still lives then is not
+   one, and the record was not the holder's.
 
 | Step | Calls | Path in a diagnostic |
 |---|---|---|
@@ -507,13 +539,15 @@ Then:
 
 | Case | Text |
 |---|---|
-| a record of another version | `RUN/supervision: unknown supervision version V` |
 | a failed call | `command: CALL PATH: MESSAGE`, or without a path, as the table says |
 
 - A supervisor that already ended is the usual case: after a run whose holder ended by itself,
   step 3 ends the wait.
-- A record of another version is refused by `remove` only. From the liveness pipe it is no
-  record: the holder is the command's own program.
+- "Closed by its permissions" is "Permission denied" from the `openat2` of step 1; "absent" is
+  "No such file or directory", and "not a regular file" as [for the
+  statement](#links-and-replaced-entries). None is a failed call.
+- A record of another version is no record, from the file as from the liveness pipe: the
+  removal does not wait on it, and does not stop for it.
 - A supervisor that has ended may stay, an instant, as a terminated process that the host has
   not collected, when its holder ended before it. It runs nothing and holds no namespace.
 
@@ -636,14 +670,18 @@ be a regular file reached without a link.
 | What is read | How | A link, or something else, in the way |
 |---|---|---|
 | the statement, `out/statement` | `openat2` from the descriptor of `RUN`, with `RESOLVE_BENEATH`, `RESOLVE_NO_SYMLINKS` and `RESOLVE_NO_XDEV`, to read and without blocking; then `fstat` | `out` or `statement` a symbolic link, or `statement` not a regular file: `Unreadable`, an infrastructure error |
-| a result file, `out/NAME` | `openat2` likewise, with `O_PATH`; then `fstat` | `out` or `NAME` a symbolic link, or `NAME` not a regular file: `Not_regular` |
+| a result file, `out/NAME` | `openat2` likewise, to read and without blocking; then `fstat` | `out` or `NAME` a symbolic link, or `NAME` not a regular file: `Not_regular`. A file that its permissions close, or those of `out`: `Unreadable`, with the diagnostic of the `openat2` |
 | the outcome and the supervision record of the run | the descriptors of C2, and the liveness pipe | nothing: the names are not looked at |
 | the streams | `fstat` of the descriptors of C2 and `newfstatat` of `stdout` and `stderr` in `RUN`, without following a link: the same device and file number | `RUN/NAME is no longer the file that was created`: an infrastructure error |
 | the supervision record of a stale run | `openat2` likewise; then `fstat` | [no record](#waiting-for-the-supervisor) |
 
 - "Nothing at the path" is "No such file or directory" or "Not a directory" from `openat2`; a
-  symbolic link in any component is "Too many levels of symbolic links", and a mount "Invalid
-  cross-device link": both are "not a regular file".
+  symbolic link in any component is "Too many levels of symbolic links", a mount "Invalid
+  cross-device link", and a socket "No such device or address": all three are "not a regular
+  file".
+- **A result file that the result gives can be opened by the caller**: it was opened to read. A
+  program that takes the permissions of a result file away has a run that is no pass (row 15
+  of the [classification](#classification)).
 - No process of the run is left when these are looked at, so a path that was found to be a
   regular file is still that file when the caller opens it.
 
@@ -672,11 +710,16 @@ In step 4:
   opened for lack of permission is opened first with `O_PATH`, which needs none and refuses a
   mount and a link as above, then given the mode by its name (`fchmodat`), then opened again.
 - The depth of the tree is not bounded, and the removal holds a bounded number of descriptors
-  open whatever the depth.
+  open whatever the depth: the 32 deepest directories of the path that it is on, and `RUN`.
+  When it comes back to a directory above those, it opens it again from `RUN`, by its path
+  there in as few calls as paths of 4,095 bytes allow, then each directory down to the one it
+  needs: `openat2` and `close` more, for a tree deeper than 32 directories only.
+- `RUN` is opened and given its mode at step 3, before the wait, which reads `supervision` from
+  that descriptor; it is listed at step 4.
 
 | For | Calls |
 |---|---|
-| `WORK/run` | `newfstatat` (step 1), then as a directory below |
+| `WORK/run` | `newfstatat` (step 1); `openat2`, `fchmod`; the calls of the wait (step 3); then `lseek`, `getdents64` and what follows, as a directory below |
 | a directory | `openat2`, `fchmod`, `lseek`, `getdents64` until it gives nothing, then its entries, then `close`, and `unlinkat` from its parent |
 | a directory without permission | `openat2`, which fails; `openat2` with `O_PATH`, `fchmodat`, `close`; then as a directory |
 | each entry | `newfstatat`, then `unlinkat` unless it is a directory |
@@ -688,7 +731,7 @@ later removal starts again.
 |---|---|
 | `WORK/run` is not a directory | `WORK/run is not a directory` |
 | the wait fails | the text of [the wait](#waiting-for-the-supervisor) |
-| a call fails | `command: CALL PATH: MESSAGE`, `PATH` being the directory for `openat2`, `fchmod`, `lseek` and `getdents64`, and the entry otherwise |
+| a call fails | `command: CALL PATH: MESSAGE`, `PATH` being the directory for `openat2`, `fchmod` and `getdents64`, and the entry otherwise. A failed `lseek` is [not looked at](#failed-calls) |
 
 ### Stale run directories
 
@@ -698,9 +741,18 @@ once the holder and the supervisor of the killed command have closed the work di
 they do as they end. The wait of step 3 then covers the instant in which the kernel still ends
 the processes of that supervisor's namespace.
 
-A program can leave anything at `RUN/supervision`. What is not a complete record is no record,
-and the removal goes on at once; what names a process that is not the supervisor of that record
-does not match its start time.
+**Nothing that a program leaves in its run directory stops its removal.** At `RUN/supervision`
+in particular:
+
+| The program left | The removal |
+|---|---|
+| nothing, something cut or altered, a record of another version, a directory, a link, a pipe | goes on at once: it is no record |
+| a file that its permissions close | goes on at once: it is no record |
+| a record that names a process that does not exist, or one whose start time differs | goes on at once, the wait ending at its step 3 or 4 |
+| a record made to name a process of the host that lives | goes on after the 10 seconds of the wait; that process is not touched |
+
+Everything else of `RUN` is removed as [removal](#removal) says, whatever its type and its
+permissions.
 
 ## Failures
 
@@ -717,6 +769,7 @@ What a failure gives and what it leaves. In every row the processes of the run h
 | the supervisor's `write` of S12 | an infrastructure error, `supervisor: exited with status 1` | S11 was made |
 | the supervisor killed, once it was let go | an infrastructure error, `supervisor: was killed by signal N` | the kernel ended the namespace |
 | the supervisor killed before it was let go | an infrastructure error: `supervisor: was killed by signal N` when the holder was at H8, else the diagnostic of the holder's call that met its absence, `holder: readlink /proc/PID/ns/…: No such file or directory` at H9 or `holder: write: Broken pipe` at H11 | no program was started |
+| the supervisor's `read` of S4 | an infrastructure error, `supervisor: read: MESSAGE`, whichever call of the holder met its absence | no program was started |
 | a call made for the program (X1 to X6) | an infrastructure error, the diagnostic of the call | the program was not started |
 | the program killed before its `execve` | an infrastructure error, `program: was killed by signal N before execve` | the program was not started |
 | the program killed, by anything, once started | the class of its ending | S11 was made |
@@ -804,7 +857,7 @@ The command, in `Test_run.run`:
 | C11 | `read` until it gives nothing |
 | C12 | `openat`, `read`, `close`; `pidfd_open`; `openat`, `read`, `close`; `pselect6`; `close`: as far as [the wait](#waiting-for-the-supervisor) goes |
 | C13 | `pread64` until it gives nothing |
-| C14 | `fstat`, `newfstatat`, for `stdout`; the same for `stderr` |
+| C14 | `fstat`, `newfstatat`, `fchmod`, for `stdout`; the same for `stderr` |
 | C15 | `openat2`, `fstat`, `read` until it gives nothing or 4,097 bytes are read, `close` |
 | C16 | for each result file: `openat2`, `fstat`, `close` |
 | C17 | `close`, for each descriptor that is still open, in the order in which they were opened |
@@ -814,7 +867,7 @@ The holder:
 | Step | System calls, in order |
 |---|---|
 | | `set_robust_list`, `rt_sigprocmask` |
-| H1 | `rt_sigaction`, 62 times; `rt_sigprocmask` |
+| H1 | `setpgid`; `rt_sigaction`, 62 times; `rt_sigprocmask` |
 | H2 | `prctl`, `getppid` |
 | H3 | `unshare` |
 | H4 | `openat`, `write`, `close`, three times |
@@ -860,8 +913,9 @@ The program, before it is started:
 | X6 | `write`, `execve` |
 
 A process that fails leaves its list where the sequence says, and then makes the calls of what
-it does about it: the holder its `write` of H14, the supervisor S11 and S12, the program a
-`write` on the exec pipe.
+it does about it: the holder its `write` of H14, after `close` and `read` until it gives
+nothing when the failure is of H9, of H10 or of the `write` of H11; the supervisor S11 and S12;
+the program a `write` on the exec pipe.
 
 ## Checks
 
@@ -927,6 +981,12 @@ each system call of setup and teardown"):
   reaches the holder, the supervisor or the program, and a program that signals process 1 of
   its namespace changes nothing; a command that ignores `SIGCHLD` gets the infrastructure error
   of its `wait4`;
+- a command that receives its handled signal without pause while it runs many programs: the
+  handler runs in the command only, never in a holder;
+- a signal sent to the process group of a command that handles it, during a run: the run goes
+  on to its class, and the holder is in a group of its own;
+- the supervisor's `read` of S4 failed: the reason of the run is that call's diagnostic, each
+  time, without a tracer;
 - a program that replaces `out`, `out/statement`, a result file, `stdout` or `supervision` by a
   symbolic link to a file outside `RUN`, or by a directory, is an infrastructure error or a
   result file that is not regular, and nothing outside `RUN` is read, traced by its calls;
@@ -943,7 +1003,15 @@ command removes it"):
 - a command killed during a run, then `acquire` at once: the run directory is removed and no
   process of the killed run is left when `acquire` returns;
 - a stale directory whose record is empty, cut short, of another version, of another boot, not
-  a regular file, or whose process number now names another process, which is not killed;
+  a regular file, of mode `0`, or whose process number now names another process, which is not
+  killed: each is removed at once;
+- **a program that leaves each of these at `RUN/supervision`**, and a record made with the
+  boot, the number and the start time of a process of the host that lives: `remove` returns
+  without an error, within its 10 seconds for the last, that process is untouched, and the next
+  `acquire` finds no run directory;
+- a program that takes every permission from `RUN/out`, from a result file and from its
+  streams: the run is no pass for the first two, the streams are handed readable, and the
+  removal goes on;
 - `WORK/run` that is a file or a symbolic link is refused and untouched.
 
 **Concurrent commands** (`ADR-1` "Supervision"):
