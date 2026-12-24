@@ -67,6 +67,10 @@ Five functions are given `until`: `start`, `run`, `read`, `export` and `stop`. I
     done after `until` is never a result.
   - What is not promised: that the caller has the result before `until`. Time passes between
     the last look and the return, and it is not looked at again.
+  - **The last look comes before a result only.** A refusal is true whenever it is found: in
+    `start`, `read` and `export` one that is found after `until` is still the refusal. `run`
+    has the order of [its own cases](../../test-backend-process/docs/process.md#a-command),
+    where `until` comes before a command that was not started: that one is `Expired`.
 - Each of the five, called when the time has passed, starts nothing and returns `Expired`:
   `stop` too, which has then ended nothing.
 - **A signal ends no call.** The timer of the soft deadline may fire during any call of a
