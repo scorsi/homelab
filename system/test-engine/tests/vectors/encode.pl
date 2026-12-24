@@ -1,11 +1,14 @@
 #!/usr/bin/env perl
-# Independent fixture encoder for docs/formats.md.
+# Independent fixture encoder for docs/formats.md and docs/reuse.md.
 use strict;
 use warnings;
 use FindBin qw($Bin);
+use IPC::Open2 qw(open2);
 
-die "usage: perl encode.pl [OUTPUT_DIR]\n" unless @ARGV <= 1;
-my $output_dir = $ARGV[0] // $Bin;
+my ($store, $output_dir) = @ARGV;
+die "usage: perl encode.pl /absolute/path/to/cas-test-tool [OUTPUT_DIR]\n"
+    unless (@ARGV == 1 || @ARGV == 2) && $store =~ m{\A/};
+$output_dir //= $Bin;
 
 my $lf = "\x0a";
 my $sp = "\x20";
@@ -288,3 +291,182 @@ sub write_vectors {
 
 write_vectors('statement-accepted.tsv', \%accepted);
 write_vectors('statement-refused.tsv', \%refused);
+
+# HTST 1/1 and 2/1. Unlike the public encoders, these layout functions do not
+# validate or sort fields: a malformed fixture can use the same byte layout.
+sub digest {
+    my ($bytes) = @_;
+    my $pid = open2(my $answer, my $input, $store, 'hash-blob');
+    binmode $input, ':raw';
+    print {$input} $bytes or die "hash-blob input: $!";
+    close $input or die "hash-blob input: $!";
+    my $line = <$answer> // '';
+    die "hash-blob gave extra output\n" if defined <$answer>;
+    close $answer or die "hash-blob output: $!";
+    waitpid($pid, 0) == $pid && $? == 0 && $line =~ /\Ab3:([0-9a-f]{64})\n\z/
+        or die "hash-blob failed\n";
+    return $1;
+}
+
+sub tag { return pack('C', $_[0]); }
+sub bstr { return pack('V', length($_[0])) . $_[0]; }
+sub list { return pack('V', scalar @_) . join('', @_); }
+sub reference { return pack('C Q< C H*', @_); }
+sub file_input {
+    my ($path, $executable, $reference) = @_;
+    return tag(1) . bstr($path) . tag($executable) . $reference;
+}
+sub root_input {
+    my ($path, @packages) = @_;
+    return tag(2) . bstr($path) . list(@packages);
+}
+sub run_bytes {
+    my (%run) = @_;
+    return "HTST\x01\x01" . bstr($run{program}) .
+        list(map { bstr($_) } @{$run{arguments}}) .
+        list(map { bstr($_->[0]) . bstr($_->[1]) } @{$run{environment}}) .
+        pack('Q< Q< C', @run{qw(deadline memory states_class)}) .
+        list(map { bstr($_) } @{$run{results}}) . list(@{$run{inputs}});
+}
+sub pass_file { return bstr($_[0]) . $_[1]; }
+sub pass_entry {
+    my ($key, @files) = @_;
+    return seal("HTST\x02\x01" . pack('H*', $key) . list(@files));
+}
+sub seal { return $_[0] . pack('H*', digest($_[0])); }
+
+# The references are independent fixture values. Distinct bytes and lengths
+# catch swapping references, losing a kind tag, or narrowing an integer.
+my $runner = reference(1, 72623859790382856, 1, '12' x 32);
+my $data = reference(1, 17, 1, '34' x 32);
+my $changed = reference(1, 17, 1, '35' x 32);
+my $node_a = reference(3, 80, 1, 'fe' x 32);
+my $node_b = reference(3, 81, 1, '23' x 32);
+my $declaration = file_input('declaration.sexp', 0, $data);
+my $installed = root_input('environments/e/root', $node_a, $node_b);
+my $program = file_input('runner/main', 1, $runner);
+my $other_program = file_input('runner/other', 1, $data);
+my %minimal = (
+    program => 'runner/main', arguments => [], environment => [], deadline => 1,
+    memory => 2, states_class => 0, results => [], inputs => [$program],
+);
+my %scenario = (
+    program => 'runner/main', arguments => ['', "\xff\x80"],
+    environment => [['Z', ''], ["\x81", "\xfe"]], deadline => 0x04030201,
+    memory => 4294967298, states_class => 1, results => ['log', 'report'],
+    inputs => [$declaration, $installed, $program, $other_program],
+);
+
+my %runs = (
+    'minimal' => \%minimal,
+    'scenario' => \%scenario,
+    'root-prefix-neighbour' => {
+        %scenario,
+        inputs => [$declaration, $installed, file_input('environments/e/rootish/note', 0, $data),
+                   $program, $other_program],
+    },
+);
+for my $variant (
+    ['program', program => 'runner/other'],
+    ['arguments', arguments => ['', "\xfe\x80"]],
+    ['argument-order', arguments => [reverse @{$scenario{arguments}}]],
+    ['variable-name', environment => [['Y', ''], $scenario{environment}[1]]],
+    ['variable-value', environment => [['Z', "\xfd"], $scenario{environment}[1]]],
+    ['variable-order', environment => [reverse @{$scenario{environment}}]],
+    ['deadline', deadline => $scenario{deadline} + 1],
+    ['memory', memory => $scenario{memory} + 1],
+    ['states-class', states_class => 0],
+    ['result-name', results => ['log', 'trace']],
+    ['file-path', inputs => [file_input('description.sexp', 0, $data), $installed, $program, $other_program]],
+    ['file-flag', inputs => [file_input('declaration.sexp', 1, $data), $installed, $program, $other_program]],
+    ['file-reference', inputs => [file_input('declaration.sexp', 0, $changed), $installed, $program, $other_program]],
+    ['root-path', inputs => [$declaration, root_input('environments/e/new', $node_a, $node_b), $program, $other_program]],
+    ['root-package', inputs => [$declaration, root_input('environments/e/root', $node_a), $program, $other_program]],
+    ['package-order', inputs => [$declaration, root_input('environments/e/root', $node_b, $node_a), $program, $other_program]],
+    ['input-tag', inputs => [root_input('declaration.sexp', $node_a), $installed, $program, $other_program]],
+) {
+    my ($name, $field, $value) = @$variant;
+    $runs{"scenario-$name"} = { %scenario, $field => $value };
+}
+my (%key_vectors, %keys_seen);
+for my $name (sort keys %runs) {
+    my $bytes = run_bytes(%{$runs{$name}});
+    my $key = digest("homelab-test-run-key\0" . $bytes);
+    die "duplicate key for $name\n" if $keys_seen{$key}++;
+    $key_vectors{$name} = [unpack('H*', $bytes), $key];
+}
+write_vectors('key.tsv', \%key_vectors);
+
+sub write_refusals {
+    my ($filename, @cases) = @_;
+    my %rows;
+    for my $case (@cases) {
+        my ($name, $bytes, $message) = @$case;
+        die "duplicate refusal $name\n" if exists $rows{$name};
+        $rows{$name} = [length($bytes) ? unpack('H*', $bytes) : '-', $message];
+    }
+    write_vectors($filename, \%rows);
+}
+
+my $run = run_bytes(%minimal);
+write_refusals('key-refused.tsv',
+    ['short-header', substr($run, 0, 5), 'truncated'],
+    ['short-reference', substr($run, 0, -1), 'truncated'],
+    ['short-string', substr($run, 0, 12), 'truncated'],
+    ['wrong-magic', edit($run, 0, 1, '?'), 'not a run'],
+    ['wrong-kind', edit($run, 4, 1, tag(2)), 'not a run'],
+    ['wrong-version', edit($run, 5, 1, tag(255)), 'unknown run version 255'],
+    ['flag-states-class', run_bytes(%minimal, states_class => 2), 'invalid flag'],
+    ['flag-executable', run_bytes(%minimal, inputs => [file_input('runner/main', 255, $runner)]), 'invalid flag'],
+    ['input-tag', run_bytes(%minimal, inputs => [tag(254) . substr($program, 1)]), 'unknown input tag 254'],
+    ['blob-kind', run_bytes(%minimal, inputs => [file_input('runner/main', 1, $node_a)]), 'invalid reference'],
+    ['blob-algorithm', run_bytes(%minimal, inputs => [file_input('runner/main', 1, edit($runner, 9, 1, tag(2)))]), 'invalid reference'],
+    ['root-reference', run_bytes(%scenario, inputs => [$declaration, root_input('environments/e/root', $runner), $program]), 'invalid reference'],
+    ['result-utf8', run_bytes(%minimal, results => ["\xc0\xaf"]), 'invalid UTF-8'],
+    ['result-order', run_bytes(%minimal, results => ['report', 'log']), 'result files are not in order'],
+    ['result-duplicate', run_bytes(%minimal, results => ['log', 'log']), 'result files are not in order'],
+    ['input-order', run_bytes(%minimal, inputs => [$program, $declaration]), 'inputs are not in order'],
+    ['input-duplicate', run_bytes(%minimal, inputs => [$program, $program]), 'inputs are not in order'],
+    ['program-absent', run_bytes(%minimal, program => 'runner/other'), 'program is not an executable input'],
+    ['program-root', run_bytes(%minimal, program => 'environments/e/root', inputs => [$installed, $program]), 'program is not an executable input'],
+    ['program-not-executable', run_bytes(%minimal, inputs => [file_input('runner/main', 0, $runner)]), 'program is not an executable input'],
+    ['file-under-root', run_bytes(%minimal, inputs => [$installed, file_input('environments/e/root/a', 0, $data), $program]), 'an input lies under a root'],
+    ['order-before-program-check', run_bytes(%minimal, program => 'absent', inputs => [$program, $declaration]), 'inputs are not in order'],
+    ['trailing', $run . "\0", 'trailing bytes'],
+);
+
+my $minimal_key = $key_vectors{minimal}[1];
+my $scenario_key = $key_vectors{scenario}[1];
+my $stderr = pass_file('stderr', $data);
+my $stdout = pass_file('stdout', $runner);
+my $plain_pass = pass_entry($minimal_key, $stderr, $stdout);
+my $scenario_pass = pass_entry($scenario_key, pass_file('log', $data),
+    pass_file('report', $changed), pass_file('statement', $runner), $stderr, $stdout);
+my $publication_key = '1' x 64;
+my $publication_pass = pass_entry($publication_key, map {
+    my ($name, $bytes) = @$_;
+    pass_file($name, reference(1, length($bytes), 1, digest($bytes)));
+} (['result', "\0\xffpayload"], ['statement', "test-statement 1\nclass pass\n"], ['stderr', ''], ['stdout', "ok\n"]));
+write_vectors('pass-entry.tsv', {
+    'publication' => [unpack('H*', $publication_pass), $publication_key, 4],
+    'with-statement' => [unpack('H*', $scenario_pass), $scenario_key, 5],
+    'without-statement' => [unpack('H*', $plain_pass), $minimal_key, 2],
+});
+
+my $pass_body = substr($plain_pass, 0, -32);
+write_refusals('pass-entry-refused.tsv',
+    ['short-header', substr($plain_pass, 0, 5), 'truncated'],
+    ['short-key', substr($plain_pass, 0, 37), 'truncated'],
+    ['short-reference', seal(substr($pass_body, 0, -1)), 'truncated'],
+    ['short-checksum', substr($plain_pass, 0, -1), 'truncated'],
+    ['wrong-magic', seal(edit($pass_body, 0, 1, '?')), 'not a pass entry'],
+    ['wrong-kind', seal(edit($pass_body, 4, 1, tag(1))), 'not a pass entry'],
+    ['wrong-version', seal(edit($pass_body, 5, 1, tag(255))), 'unknown pass entry version 255'],
+    ['checksum', edit($plain_pass, -1, 1, substr($plain_pass, -1) ^ "\x01"), 'checksum mismatch'],
+    ['file-kind', pass_entry($minimal_key, $stderr, pass_file('stdout', $node_a)), 'not a pass entry'],
+    ['file-algorithm', pass_entry($minimal_key, $stderr, pass_file('stdout', edit($runner, 9, 1, tag(2)))), 'not a pass entry'],
+    ['file-utf8', pass_entry($minimal_key, pass_file("\x80", $data)), 'not a pass entry'],
+    ['file-order', pass_entry($minimal_key, $stdout, $stderr), 'not a pass entry'],
+    ['file-duplicate', pass_entry($minimal_key, $stderr, $stderr), 'not a pass entry'],
+    ['trailing', $plain_pass . "\0", 'trailing bytes'],
+);

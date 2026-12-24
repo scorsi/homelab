@@ -1,23 +1,30 @@
-# Result statement vectors
+# Test engine vectors
 
-These are the known-answer vectors specified in [Formats](../../docs/formats.md#known-answer-vectors).
+These are the known-answer vectors specified in [Formats](../../docs/formats.md#known-answer-vectors)
+and [Reuse](../../docs/reuse.md#known-answer-vectors).
 
 - `statement-accepted.tsv` records 30 canonical statements, their classes and their reasons
   (or `-` for no reason).
 - `statement-refused.tsv` records 107 byte strings and the exact message of the first failed check.
-- `encode.pl` writes both files from the format document. It shares no code with the library and
+- `key.tsv` records a minimal run, a scenario run and single-field variants, with their keys.
+- `key-refused.tsv` records malformed run encodings with their exact diagnostics.
+- `pass-entry.tsv` records entries with and without a statement, with their keys and file counts.
+- `pass-entry-refused.tsv` records malformed entry encodings with their exact diagnostics. Entry
+  diagnostics that depend on the filename or the run's expected file names are tested at lookup.
+- `encode.pl` writes all six files from the format documents. It shares no code with the library,
+  uses the store's `cas-test-tool hash-blob` for the two BLAKE3 digests, and
   applies the document's ordered checks to its mutations of accepted statements.
-- `check.sh` regenerates both files in a temporary directory, compares both byte for byte with the
-  committed copies, and fails if either differs.
+- `check.sh` regenerates the files in a temporary directory, compares each byte for byte with
+  the committed copy, and fails if any differs.
 
-From the repository root, with Perl:
+From the repository root, with Perl and the restored `content-addressed-store-testkit:tool`:
 
 ```sh
-perl system/test-engine/tests/vectors/encode.pl
-sh system/test-engine/tests/vectors/check.sh
+perl system/test-engine/tests/vectors/encode.pl /absolute/path/to/cas-test-tool
+sh system/test-engine/tests/vectors/check.sh /absolute/path/to/cas-test-tool
 ```
 
-The refused vectors are counted by the check they reach first. Some checks share a message.
+The refused statement vectors are counted by the check they reach first. Some checks share a message.
 
 | Check | First failure | Vectors |
 |---:|---|---:|
