@@ -139,10 +139,13 @@ new_case() {
 }
 
 trace_driver() {
-    {
-        timeout 15 strace -f -qq -yy -s 256 -o "$d/trace" -e trace=%file,%desc "$@" \
+    (
+        # A mask different from 077 makes an incorrect restoration visible.
+        umask 027
+        # Trace all calls: a filtered trace could hide a call before restoration.
+        timeout 15 strace -f -qq -yy -s 256 -o "$d/trace" "$@" \
             "$driver" drive "$operation" "$fixture"
-    } > "$d/trace.out" 2> "$d/trace.err"
+    ) > "$d/trace.out" 2> "$d/trace.err"
 }
 
 after_lookup() {

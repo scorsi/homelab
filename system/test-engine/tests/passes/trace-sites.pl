@@ -77,7 +77,7 @@ sub classify {
 }
 
 open my $in, '<', $trace or die "$trace: $!\n";
-my (%ordinal, @sites, $pid, $end, $killed, $opening_step);
+my (%ordinal, @sites, $pid, $end, $killed, $opening_step, $mask_calls, $publication_opened);
 while (<$in>) {
     chomp;
     $killed = 1 if defined($pid) && /^\Q$pid\E\s+\+\+\+ killed by SIGKILL \+\+\+$/;
@@ -101,10 +101,21 @@ while (<$in>) {
     # later root open/fsync/close after the two mkdirs.
     $opening_step = 'O5' if $step eq 'O4';
     $step = $opening_step // 'O3' if $step eq 'index-root';
+    $publication_opened = 1 if $step eq 'W2';
+    if ($call eq 'umask') {
+        if ($phase eq 'opening') {
+            $step = ++$mask_calls == 1 ? 'O1' : 'O4';
+        } elsif ($phase eq 'publication' && $publication_opened) {
+            $step = ++$mask_calls == 1 ? 'W3' : 'W5';
+        } elsif ($phase eq 'lookup') {
+            $step = 'unexpected-mask';
+        }
+    }
     my $spelling = $call eq 'newfstatat' && $args =~ /\bAT_EMPTY_PATH\b/ ? 'fstat' : $call;
     push @sites, {
         call => $call, n => $n, step => $step, path => $path,
         answer => $answer, args => $args, spelling => $spelling, paths => \@paths,
+        position => scalar @sites,
     };
 }
 close $in or die "$trace: $!\n";
@@ -146,24 +157,44 @@ sub bounded_read {
 }
 
 my @mapped = grep { $_->{step} ne '-' } @sites;
+my @masks = grep { $_->{call} eq 'umask' } @mapped;
+
+sub changes_mask {
+    my ($site, $new, $previous) = @_;
+    return defined($site) && $site->{call} eq 'umask' &&
+        $site->{args} eq $new && $site->{answer} eq $previous;
+}
+
+sub check_mask_after_error {
+    my ($failed) = @_;
+    return unless $failed->{step} =~ /\A(?:N[1-6]|O[34]|W[345])\z/;
+    my $next = $sites[$failed->{position} + 1];
+    my $observed = defined($next) ? "$next->{call}($next->{args})" : 'no call';
+    die "$failed->{step}/$failed->{call}: expected umask(027) immediately after EIO, observed $observed in $trace\n"
+        unless @masks == 2 && changes_mask($masks[0], '077', '027') &&
+            $masks[0]{position} < $failed->{position} &&
+            changes_mask($next, '027', '077') && $next == $masks[1];
+}
+
 if ($mode eq 'baseline') {
     die "$phase did not return in $trace\n" unless $end;
-    print join("\t", @{$_}{qw(call n step path)}), "\n" for @mapped;
+    print join("\t", @{$_}{qw(call n step path)}), "\n" for grep { $_->{call} ne 'umask' } @mapped;
     my @problems;
     my @o3 = qw(O3/openat O3/openat2 O3/fstat O3/read O3/close O3/close);
     my @expected = $case eq 'create' ?
-        qw(O1/newfstatat N1/mkdir N1/mkdir N2/openat N2/write N2/fsync N2/close
+        qw(O1/newfstatat O1/umask N1/mkdir N1/mkdir N2/openat N2/write N2/fsync N2/close
            N3/mkdir N3/mkdir N4/openat N4/fsync N4/close N5/rename N6/openat N6/fsync N6/close)
       : $case eq 'open' ?
-        ('O1/newfstatat', @o3, qw(O4/mkdir O4/mkdir O5/openat O5/fsync O5/close))
+        (qw(O1/newfstatat O1/umask), @o3, qw(O4/mkdir O4/mkdir O4/umask O5/openat O5/fsync O5/close))
       : $case eq 'lookup' ?
         qw(L1/openat L1/openat2 L2/fstat L2/read L2/close L2/close)
-      : qw(W2/openat W2/openat2 W2/openat2 W3/openat W3/openat W4/write W4/fsync W4/close
-           W5/mkdirat W5/openat2 W6/renameat2 W7/fsync);
+      : qw(W2/openat W2/openat2 W2/openat2 W3/umask W3/openat W3/openat W4/write W4/fsync W4/close
+           W5/mkdirat W5/openat2 W5/umask W6/renameat2 W7/fsync);
     # O2 does not state whether successful creation returns directly or
     # continues with opening the newly created index at O3.
     push @expected, @o3, qw(O4/mkdir O4/mkdir)
         if $case eq 'create' && grep { $_->{step} eq 'O3' } @mapped;
+    push @expected, 'O4/umask' if $case eq 'create';
     push @expected, 'W8/fsync' if $case eq 'publish';
     push @expected, ('W9/close') x 4 if $case eq 'publish' || $case eq 'replace';
     my $observed = step_calls(@mapped);
@@ -172,6 +203,11 @@ if ($mode eq 'baseline') {
     my $normalized = $observed;
     $normalized =~ s/((O3|L2)\/read)(?: \2\/read)+/$1/g;
     push @problems, 'expected: ' . join(' ', @expected) if $normalized ne join(' ', @expected);
+    if ($phase ne 'lookup') {
+        push @problems, 'expected umask(077) to save 027 and umask(027) to restore it'
+            unless @masks == 2 && changes_mask($masks[0], '077', '027') &&
+                changes_mask($masks[1], '027', '077');
+    }
     if ($case eq 'lookup') {
         push @problems, 'L1 did not open the entry without blocking and without following links'
             unless grep { $_->{step} eq 'L1' && $_->{call} eq 'openat2' &&
@@ -201,13 +237,13 @@ if ($mode eq 'baseline') {
             unless @opened == 3 && $opened[0]{path} eq $index &&
                 opens_at_without_links($opened[1], $index, 'tmp') &&
                 opens_at_without_links($opened[2], $index, 'entries');
-        my @attempts = grep { $_->{step} eq 'W3' } @mapped;
+        my @attempts = grep { $_->{step} eq 'W3' && $_->{call} ne 'umask' } @mapped;
         push @problems, 'W3 did not try the occupied KEY.0 and then exclusively create KEY.1 in tmp'
             unless @attempts == 2 && from_directory($attempts[0], $tmp, "$key.0") &&
                 $attempts[0]{answer} =~ /\bEEXIST\b/ &&
                 from_directory($attempts[1], $tmp, "$key.1") &&
                 $attempts[1]{args} =~ /\bO_EXCL\b/ && $attempts[1]{answer} =~ /\A\d+/;
-        my @made = grep { $_->{step} eq 'W5' } @mapped;
+        my @made = grep { $_->{step} eq 'W5' && $_->{call} ne 'umask' } @mapped;
         my $mkdir_outcome = $case eq 'publish' ? qr/\A0\z/ : qr/\bEEXIST\b/;
         push @problems, 'W5 did not make and open HH from entries without following links'
             unless @made == 2 && from_directory($made[0], $entries, '11') &&
@@ -248,6 +284,7 @@ if ($mode eq 'baseline') {
         die "EINTR did not interrupt the removal after W4 failed in $trace\n"
             unless @injected == 2 && @cleanup && $cleanup[0] == $interrupted &&
                 $interrupted->{n} == $target && $interrupted->{answer} =~ /\A-1 EINTR\b/;
+        check_mask_after_error($sync);
     }
 } elsif ($mode eq 'error' || $mode eq 'signal') {
     my @target = grep { $_->{call} eq $target && $_->{n} == $when && $_->{step} eq $expected_step } @mapped;
@@ -257,12 +294,14 @@ if ($mode eq 'baseline') {
         die "expected one injected EIO at $target/$when in $trace\n"
             unless $end && @injected == 1 && $injected[0] == $target[0] &&
                 $target[0]{answer} =~ /\A-1 EIO\b/;
+        check_mask_after_error($target[0]);
     } else {
         die "SIGKILL did not stop $phase at $target/$when in $trace\n"
             unless $killed && !$end && $sites[-1] == $target[0] && $target[0]{answer} =~ /\A\?(?:\s|\z)/;
     }
     my $committed = grep { $_->{step} =~ /\A(?:N5|W6)\z/ && $_->{answer} eq '0' } @mapped;
-    my $staged = grep { $_->{step} =~ /\A(?:N1|W3)\z/ && $_->{answer} =~ /\A\d/ } @mapped;
+    my $staged = grep { $_->{answer} =~ /\A\d/ &&
+        ($_->{step} eq 'N1' || ($_->{step} eq 'W3' && $_->{call} eq 'openat')) } @mapped;
     print $committed ? "committed\n" : "uncommitted\n";
     print $mode eq 'signal' && $staged && !$committed ? "abandoned\n" : "clean\n";
     print "$target[0]{path}\n";

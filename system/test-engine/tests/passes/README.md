@@ -23,7 +23,7 @@ A mismatch is reported even though the suite can still interrupt the sites it id
 |---|---|
 | An absent index, with an abandoned `.init.0` | O1 and N1–N6. Before the commit rename, `PASSES` is absent. After it, opening the index works. The abandoned directories remain unchanged across retry. |
 | An index with both `entries` and `tmp` evicted | O1, O3–O5. Opening again recreates both directories. The `format` read is bounded to 26 bytes. |
-| A cold publication and a replacement, with an abandoned `tmp/KEY.0` | W2–W7, with W7 applicable only to a new shard. A separate process sees only a miss or the complete old/new entry appropriate to the commit point. Failed post-commit calls still return an error. |
+| A cold publication and a replacement, with an abandoned `tmp/KEY.0` | W2–W9, with W8 applicable only to a new shard. A separate process sees only a miss or the complete old/new entry appropriate to the commit point. Failed post-commit calls still return an error. |
 | A lookup of an existing entry | The index syscalls of L1/L2. After an interrupted lookup, a new process still sees the same complete entry. L3–L5 and L7 have no index syscalls. |
 
 The matrix injects EIO and SIGKILL once per selected syscall occurrence. It verifies
@@ -32,6 +32,9 @@ and are outside this matrix. The layout check verifies the modes and contents in
 of lookup, including the complete committed entry against its known-answer vector. It
 compares the abandoned files and directories (identity and bytes) before and after retry.
 An interrupted creation may leave a `format` that was already written before its rename.
+For opening, creation and publication, the trace checks both `umask` calls without injecting
+faults into them. The caller starts with `027`; restoring it must be the next syscall after
+a failed call between the two.
 
 Separate checks make two creators compete at N5, refuse a shard bind-mounted inside
 the index, and trace L2 against a 64 MiB sparse entry. The latter requires `trailing bytes`
