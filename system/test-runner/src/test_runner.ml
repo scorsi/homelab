@@ -102,9 +102,15 @@ type ending =
   | Uncaught of V.error
   | Returned
 
+let report_path = outputs / "report"
+
 let reporting path write =
   try write ()
   with Unix.Unix_error (code, _, _) -> raise (Unreportable (path, Unix.error_message code))
+
+let give_up path message =
+  prerr_endline (Printf.sprintf "error report %s: %s" path message);
+  exit 2
 
 (* What is no outcome of the language ends a run too, wherever it comes from. *)
 let guarded work =
@@ -134,14 +140,17 @@ let came deadline =
 let tell deadline =
   if not deadline.over then
     match deadline.session with
-    | Some session -> Test_native.soft_deadline session
+    | Some session -> reporting report_path (fun () -> Test_native.soft_deadline session)
     | None -> deadline.early <- true
 
 let set_timer seconds =
   ignore (Unix.setitimer Unix.ITIMER_REAL { Unix.it_interval = 0.; it_value = seconds })
 
 let arm deadline =
-  Sys.set_signal Sys.sigalrm (Sys.Signal_handle (fun _ -> tell deadline));
+  (* What the handler would raise could pass through a backend, which may take it for a failure of
+     its own: a report that cannot be written ends the runner here. *)
+  let ring _ = try tell deadline with Unreportable (path, message) -> give_up path message in
+  Sys.set_signal Sys.sigalrm (Sys.Signal_handle ring);
   (* A timer of no time is none. It rings a little late, never before the clock has the time. *)
   let left = float_of_int (deadline.soft_ms - deadline.now ()) /. 1000. in
   set_timer (Float.max 0. left +. 0.0001)
@@ -229,7 +238,7 @@ let run_test (declaration : D.t) deadline ~hidden ~backend ~report ~streams =
   | E.Value _ ->
       let procedure, handed = find_test evaluation declaration in
       let arguments = List.map (fun hand -> hand session) handed in
-      reporting (outputs / "report") (fun () -> R.write report R.Called);
+      reporting report_path (fun () -> R.write report R.Called);
       match E.apply evaluation procedure arguments with
       | _ -> Returned
       | exception E.Raised error -> Uncaught error
@@ -355,9 +364,10 @@ let prepare backends =
 let execute backends =
   let started = Test_linux.monotonic_time () in
   let now () = int_of_float ((Test_linux.monotonic_time () -. started) *. 1000.) in
-  let path = outputs / "report" in
-  let report = reporting path (fun () -> R.create (create path [Unix.O_WRONLY; Unix.O_APPEND]) ~now) in
-  let write event = reporting path (fun () -> R.write report event) in
+  let report =
+    reporting report_path (fun () ->
+        R.create (create report_path [Unix.O_WRONLY; Unix.O_APPEND]) ~now) in
+  let write event = reporting report_path (fun () -> R.write report event) in
   let conclude ending ~late ~revoke =
     List.iter write (events ending);
     revoke ();
@@ -388,7 +398,7 @@ let execute backends =
             run_test declaration deadline ~hidden ~backend ~report
               ~streams:(fun name -> List.assoc name streams)) in
       (* How a lost environment ended the run is written already. *)
-      (match ending with Error (Lost _) -> () | _ -> reporting path (fun () -> look deadline));
+      (match ending with Error (Lost _) -> () | _ -> look deadline);
       deadline.over <- true;
       set_timer 0.;
       (* There was no session to write it: the backend was not opened. *)
@@ -407,6 +417,4 @@ let main ~backends arguments =
   end;
   match execute backends with
   | class_ -> exit (S.exit_status class_)
-  | exception Unreportable (path, message) ->
-      prerr_endline (Printf.sprintf "error report %s: %s" path message);
-      exit 2
+  | exception Unreportable (path, message) -> give_up path message
