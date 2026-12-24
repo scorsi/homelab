@@ -1,0 +1,284 @@
+# Command line
+
+The test command runs the scenarios that a request names (TEST-ADR-0001, TEST-ADR-0002). It is
+the executable `test-command`, which `test-cli` builds and nothing installs. Every option shown
+is required: nothing has a default. An option given twice, an unknown option, a missing option
+or a relative path is a `usage` error.
+
+```
+test-command run --config FILE --workspace DIR --revision REVISION
+                 --hlab-build FILE --build-config FILE
+                 --hlab-package FILE --package-config FILE
+                 --store DIR --index DIR --passes DIR --scratch DIR --trace FILE
+                 --work DIR --out DIR LABEL...
+```
+
+- Every `FILE` and `DIR` is an absolute path without NUL.
+- A `LABEL` is `PROJECT:SCENARIO`, two [names](../../test-engine/docs/test-files.md#names). The
+  command takes at least one; a label given several times is one request.
+- An option is never the value of another: a value that starts with `--` is a `usage` error.
+- `run` is the only command.
+
+| Option | Meaning |
+|---|---|
+| `--config FILE` | The [configuration](#configuration) of the test command. |
+| `--workspace DIR` | The workspace root: the test files, the build files and the sources. |
+| `--revision REVISION` | The [source revision](../../package-manager/docs/candidates.md#the-source-revision) that the candidates of the request record. Nothing verifies it. |
+| `--hlab-build FILE` | The executable `hlab-build` to run. |
+| `--build-config FILE` | The configuration of the build engine, given to `hlab-build` as its `--config`. |
+| `--hlab-package FILE` | The executable `hlab-package` to run. |
+| `--package-config FILE` | The configuration of the package manager, given to `hlab-package` as its `--config`. |
+| `--store DIR` | An existing store instance: `hlab-build` publishes the build outputs there, `hlab-package` its nodes, and the test command the files of the passes. It is never created. |
+| `--index DIR` | The action index of the build engine. The test command only passes it on. |
+| `--passes DIR` | The [index of passes](../../test-engine/docs/reuse.md#the-index-of-passes). It is created when nothing is there; its parent directory must exist. |
+| `--scratch DIR` | The scratch directory of the build engine. The test command only passes it on. |
+| `--trace FILE` | The execution trace that the build engine appends to. |
+| `--work DIR` | An existing directory, the [work directory](../../test-engine/docs/runs.md#the-work-directory): the command holds its lock for the whole request, makes its run directories there, the reports of the engine in `WORK/requests` and the private directories of `hlab-package` under `WORK/package`. |
+| `--out DIR` | A directory that must not exist, whose parent does: it is created and receives [what each run wrote](#the-output-directory). |
+
+### The paths of a request
+
+- `--work`, `--passes` and `--out` may each be neither the directory of `--workspace`,
+  `--store`, `--index` or `--scratch` nor a directory inside it, and none of the three may be
+  another of the three or lie inside it.
+- This is checked first, before anything is read or written, in the order `--work`, `--passes`,
+  `--out`, and for each against `--workspace`, `--store`, `--index`, `--scratch`, then the two
+  others, on paths whose symbolic links are followed. The refusal is a `usage` error:
+  `--NAME PATH is inside --OPTION DIR`, both as given. A path that cannot be resolved, one that
+  does not exist yet included, is compared as it is given.
+- `--store`, `--index`, `--scratch` and `--trace` are given to `hlab-build` and to
+  `hlab-package` unchanged. The constraints between them are theirs, and they report them when
+  they are run.
+
+## Configuration
+
+A text file of lines `KEYWORD SP ARGUMENTS LF`, in any order, with no comment or blank line.
+
+```
+test-config 1
+eval-time-limit-ms MILLISECONDS
+eval-memory-limit-bytes BYTES
+eval-depth-limit DEPTH
+language-library PATH
+namespace-project ABSOLUTE_PATH
+capability NAME present
+capability NAME absent
+hidden-path ABSOLUTE_PATH
+```
+
+- `test-config 1` appears exactly once. Another version is a malformed line.
+- The three limits bound each evaluation of a test file, each reading of a first form and each
+  [load of a scenario namespace](../../test-engine/docs/planning.md#loading-a-scenario-namespace)
+  while planning. Each appears exactly once, with the forms and the ranges of the [package
+  manager's](../../package-cli/docs/cli.md#configuration). They are not the limits of a test,
+  which its scenario states.
+- `language-library` appears exactly once and `namespace-project` any number of times, each path
+  once: they name the projects that the
+  [index](../../test-engine/docs/test-files.md#projects-and-the-index) reads, as in the engine's
+  configuration.
+- **`capability NAME present` and `capability NAME absent` state a host capability**
+  (TEST-ADR-0001, "Host capabilities"). `NAME` is a name. A capability is stated at most once.
+  A request whose scenarios need a capability that no line states is refused: nothing is
+  implied, and nothing probes the host.
+- `hidden-path ABSOLUTE_PATH` may appear any number of times, each path once; the path is the
+  rest of the line. It names a path of the host that what is tested must not see, beside [those
+  of the request](../../test-engine/docs/planning.md#materialization): a toolchain directory,
+  for example. It is a path as the [format of the host
+  paths](../../test-runner/docs/formats.md#host-paths) has them.
+- The file is not the configuration of the build engine nor that of the package manager: no
+  line of one file is read by another program.
+
+`config` errors, the first that applies:
+
+| Case | Text |
+|---|---|
+| the file cannot be read | the system's message |
+| the file does not end with LF | `FILE: missing final LF` |
+| a line with NUL, with invalid UTF-8, with an unknown keyword, a malformed number or one out of range, a capability whose name is no name or whose state is neither word, a path that is not of its form, or a line that repeats a limit, the header, `language-library`, a `namespace-project` path, a capability or a `hidden-path` | `FILE: malformed or duplicate line N`, `N` counting from 1 |
+| no header | `FILE: missing test-config 1` |
+| a limit is missing, the first of the three in their order above | `FILE: missing KEYWORD` |
+| no `language-library` | `FILE: missing language-library` |
+| a scenario asked needs a capability that is not stated | `FILE: missing capability CAPABILITY, which backend BACKEND requires`, found while [planning](../../test-engine/docs/planning.md#backend-and-capability) |
+| the host paths do not fit their file | `FILE: the host paths are longer than 1048576 bytes`, found [before the first run](../../test-engine/docs/planning.md#materialization) |
+
+## A request
+
+1. Read the command line and the configuration; check [the paths](#the-paths-of-a-request).
+2. Take the work directory: `Test_work.acquire`. It waits while another command holds it, and
+   removes the run directory that a killed command left.
+3. Create `--out`.
+4. [Plan](../../test-engine/docs/planning.md#sequence): every scenario asked, down to the key
+   of each of its runs. A refusal ends the request here: **nothing of a test was started**.
+5. Open the store, then the index of passes; resolve the [host
+   paths](../../test-engine/docs/planning.md#materialization).
+6. Make each [run](#a-run), in order: the scenarios in bytewise order of their labels, the tests
+   of a scenario in the order in which it holds them. Runs are never made at once.
+7. Release the work directory.
+
+- A request goes on after a run that did not pass: every run asked is made or looked up.
+- A failure of the command itself, at any step, ends the request: a store that cannot be
+  opened, an object that is missing or corrupt, an index of passes that cannot be written, a
+  directory that cannot be created or removed. The run directory, if one exists, is removed and
+  the work directory released first; when that fails too, its diagnostic follows.
+- The command never opens the engine's index, its scratch directory or its trace.
+
+### A run
+
+For a planned run, with its key:
+
+| # | Step | Then |
+|---|---|---|
+| 1 | [Look the key up](../../test-engine/docs/reuse.md#the-index-of-passes) in the index of passes. | a hit: step 2; a miss: step 3 |
+| 2 | **Hit.** Create the directory of the run in the output and restore the files of the pass into it. Write the line `hit`. | done: nothing was started |
+| 3 | **Miss.** Look at the statement of the host capability of the scenario's backend. Absent: write the line `unavailable`; nothing is materialized or started. | done, or step 4 |
+| 4 | Make the run directory, [materialize](../../test-engine/docs/planning.md#materialization) what the run takes in, and run the program under supervision. | the [class](../../test-engine/docs/runs.md#classification) of the run |
+| 5 | **A pass**: [publish](../../test-engine/docs/reuse.md#the-index-of-passes) it, then create the directory of the run in the output and restore its files from the store, as a hit does. | step 7 |
+| 6 | **Another class**: create the directory of the run in the output and copy into it what the run left. | step 7 |
+| 7 | Remove the run directory. Write the line of the class. | done |
+
+- **A recorded pass is reused whatever the capability is stated**: step 1 comes before step 3.
+- A pass is in the output only as the store gives it back: what is restored is what a later
+  hit restores.
+
+### The output directory
+
+```
+OUT/PROJECT/SCENARIO/TEST/stdout       the standard output of the program
+OUT/PROJECT/SCENARIO/TEST/stderr       its standard error
+OUT/PROJECT/SCENARIO/TEST/statement    its result statement
+OUT/PROJECT/SCENARIO/TEST/NAME         each result file: for a scenario, `report`,
+                                       `environment-E.stdout` and `environment-E.stderr`
+```
+
+- For a hit and for a pass, every file is there, restored from the store with mode `0644`.
+- For another class, a file is there when the [result](../../test-engine/docs/runs.md#the-result)
+  of the run gives it: a stream that was created, a statement that was read, whether it was
+  well formed or not, a result file that is a regular file. Each is copied with mode `0644`.
+- An unavailable run has a directory and no file. A run that planning refused has nothing.
+- **The class of a run is in its line**, not in a file: the statement is what the program said,
+  which the class of the run may differ from. The
+  [report](../../test-runner/docs/formats.md#report) of a scenario run says what happened in it.
+
+### Standard output and standard error
+
+Standard output, in this order:
+
+```
+(the lines of hlab-build and of hlab-package, as they write them)
+VERB LABEL TEST KEY
+unavailable LABEL TEST KEY CAPABILITY
+```
+
+- One line for each run, written when the run is done, in the order of the runs. `VERB` is
+  `hit`, `pass`, `failure`, `infrastructure-error` or `timeout`; `KEY` is the 64 hexadecimal
+  digits of the key of the run.
+- The fields are separated by one space. A label and a key hold none; a test name that holds a
+  space, a line feed or a backslash is written with `\ `, `\n` and `\\` for them.
+
+Standard error, for each run that is neither a hit nor a pass, before its line:
+
+```
+error test LABEL TEST: REASON
+```
+
+`REASON` is the reason of the [class](../../test-engine/docs/runs.md#classification), `no
+reason` when it has none, or `host capability CAPABILITY is stated absent` for an unavailable
+run; a line feed in it is written as the two characters `\n`.
+
+### What a second request does
+
+A request with the same inputs as one that passed starts nothing of a test: `hlab-build`
+executes no action, every run is a hit, and the output directory holds the same bytes.
+
+| Change between two requests | Runs that are made again |
+|---|---|
+| none | none |
+| a comment in a test file, or anything that leaves the values of its scenarios equal | none |
+| a namespace that a scenario's import closure holds: a helper, `test.scenario`, `sexp-lang.core` | the runs of the scenarios whose closure holds it, and no other |
+| a field of a scenario | the runs of that scenario |
+| a source of an artifact that a scenario places, or of a package of its candidate, that changes its bytes | the runs of the scenarios that place it |
+| a source that leaves every artifact as it was | none |
+| the runner rebuilt to other bytes | every run |
+| the work directory, the output directory, a hidden path, a capability stated present again | none |
+| an entry of the index of passes removed, or one of its blobs | that run |
+| a run that did not pass | that run |
+
+## Errors and exit status
+
+A failure is written to standard error as `error CODE TEXT`, on one line: a line feed in the
+text is written as the two characters `\n`. A diagnostic of an evaluation has more lines
+([diagnostics](../../test-engine/docs/test-files.md#diagnostics)).
+
+| Exit status | When |
+|---|---|
+| `0` | Every run asked is a hit or a pass. |
+| `1` | A run is of another class or unavailable; planning was refused; or the command failed. |
+| `2` | A `usage` or `config` error. |
+
+| Code | When |
+|---|---|
+| `usage`, `config` | Command line or configuration. |
+| `index` | The [index of projects](../../test-engine/docs/test-files.md#projects-and-the-index) refuses the workspace or an external project. |
+| `evaluation-syntax`, `evaluation-analysis`, `evaluation-load`, `evaluation-invalid`, `evaluation-runtime`, `evaluation-time-limit`, `evaluation-memory-limit`, `evaluation-depth-limit` | The evaluation of a test file, the reading of a first form, or the load of a scenario namespace. |
+| `test` | A [check of planning](../../test-engine/docs/planning.md) fails, or a run is not a pass. |
+| `build` | `hlab-build` could not be run, failed, or wrote a report that cannot be used. |
+| `package` | `hlab-package` could not be run, failed, or wrote what cannot be used. |
+| `work` | The work directory could not be taken, or a run directory made or removed: the text of [`Test_work`](../../test-engine/docs/runs.md#the-work-directory). |
+| `pass-index`, `pass-index-corrupt` | The [index of passes](../../test-engine/docs/reuse.md#errors). |
+| `store`, `store-corrupt` | A store operation failed; the store detected corruption. |
+| `system` | A failure of the system that no other code covers: `PATH: ` and the system's message, or the message alone. |
+
+The texts of the `usage` errors:
+
+| Case | Text |
+|---|---|
+| no command, or another word | `expected run` |
+| an option that the command does not take, or given twice | `unknown or duplicate option --NAME` |
+| an option without a value, or whose value starts with `--` | `missing value for --NAME` |
+| a required option that is absent, the first in the order of the synopsis | `missing --NAME` |
+| a path option whose value is not absolute or holds NUL | `expected absolute path for --NAME` |
+| `--revision` that is not a revision | `invalid revision` |
+| an argument that is not a label | `unexpected argument VALUE` |
+| no label | `expected a scenario label` |
+| a path that [it must be outside of](#the-paths-of-a-request) | `--NAME PATH is inside --OPTION DIR` |
+| `--out` that exists, or whose parent does not | `--out PATH already exists`, `--out PATH: ` and the system's message |
+
+Options are read left to right: the first fault in that order is reported, and a missing option
+is found once every argument is read. The last two cases are found once the configuration is
+read.
+
+## Checks
+
+What the acceptance of the command shows, with the real `hlab-build` and `hlab-package`. Each
+line names what it serves: a criterion of the milestone M0007 (`M0007 n`) or a line of the
+Verification of TEST-ADR-0001 (`ADR-1`) or TEST-ADR-0002 (`ADR-2`). The scenarios are those of
+[`build-systemtest`](../../build-systemtest/README.md) and of the [fixture workspaces of the
+suite](verification.md).
+
+- each `usage` and `config` error, with its text and status 2; each path that must be outside
+  another;
+- `installed-evaluates` passes; a second request executes no action, starts no process of a
+  test and prints `hit` (`M0007 2`);
+- the steps of `ordered-steps` are in its report in the order in which they ran (`M0007 3`);
+- each row of [what a second request does](#what-a-second-request-does): the runs that are made
+  again are exactly those of the row, and no OCaml target is rebuilt for a change of a
+  namespace (`M0007 4`, `ADR-2` "Edit a helper");
+- `fresh-environments` passes (`M0007 5`);
+- with the capability of `process` stated absent and an empty index of passes: every run is
+  `unavailable`, names the capability, starts nothing, makes no run directory, records nothing,
+  and the request fails; stated present: the runs are made; not stated: a `config` error;
+  stated absent after a pass: `hit` (`M0007 6`, `ADR-1` "State a required capability absent");
+- the [known-bad corpus](verification.md#the-known-bad-corpus) gives its classes, read by a
+  harness that links nothing of the product from the lines of the command, the statements and
+  the reports (`M0007 7`, `ADR-1` "A known-bad corpus");
+- a request whose planning is refused, for each refusal of criterion 1, prints no line of a
+  run, makes no run directory and starts no process of a test (`M0007 1`);
+- the command killed during a run, then the same request: the run directory of the first is
+  removed, the run is made and no process of the first is left (`M0007 9`, `ADR-1` "Kill the
+  test command");
+- the command opens no file of the engine's index and of its scratch directory, traced over a
+  request that builds, runs, publishes and hits (`ADR-1` "reads the engine's index in no case");
+- the output directory of a pass and of a later hit hold the same bytes; that of each other
+  class holds what the run left;
+- `distribution` passes, and fails on each fault of the shell case that [moved to
+  it](../../build-systemtest/README.md#distribution) (`M0007 11`).
