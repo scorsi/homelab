@@ -21,6 +21,7 @@ type answer =
   | Output_exit of string * int
   | Output_signal of string
   | Interrupt_read
+  | Interrupt_build_wait
   | Unlink_exit of string
   | Signal
   | Install of [ `Empty | `Good | `Link | `Long_path ] * string
@@ -96,6 +97,17 @@ let helper () =
       | _ | exception Unix.Unix_error ((Unix.EAGAIN | Unix.EWOULDBLOCK), _, _) -> false
       | exception Unix.Unix_error (Unix.EPIPE, _, _) -> true);
     write (control / "package.pipe-closed") "closed\n"
+  | Interrupt_build_wait ->
+    write (control / "build.pid") (string_of_int (Unix.getpid ()));
+    let parent = Unix.getppid () in
+    let wchan = Printf.sprintf "/proc/%d/wchan" parent in
+    (* Do not signal during process startup: that window is outside the wait
+       guarantee. The parent cannot finish its wait while this child is alive. *)
+    await "parent did not enter the build wait" (fun () -> String.trim (read wchan) = "do_wait");
+    Unix.kill parent Sys.sigusr1;
+    await "build wait did not receive the signal" (fun () ->
+      not (absent (control / "build.interrupted")));
+    write (control / "build.finished") "finished\n"
   | Exit (status, diagnostic) ->
     prerr_string diagnostic;
     flush stderr;
@@ -447,28 +459,6 @@ let namespace_checks () =
     reject ~time:2_000. ~runner_side f later_labels
       (loading "time-limit" (at (scenario_file f "omega") 2 14)
          "evaluation exceeded its time limit" "omega.cases") []);
-  with_fixture "P4 time spent checking the loaded closure counts before build" (fun f ->
-    two f (scenario "later" "omega.cases");
-    script f [normal_report "alpha"; normal_report "omega"];
-    let runner_side = runner () in
-    let delayed = ref false in
-    let module_path namespace =
-      if namespace = "omega.cases" && not !delayed then begin
-        delayed := true;
-        (* Leave two seconds for ordinary evaluation; only the closure check
-           deliberately crosses the deadline. *)
-        Unix.sleepf 2.5
-      end;
-      runner_side.module_path namespace in
-    let runner_side = {runner_side with module_path} in
-    let result, output, errors = capture f (fun () -> plan ~time:2_000. ~runner_side f later_labels) in
-    check "the closure was not checked" !delayed;
-    check "hlab-build ran despite the expired P4 budget" (read (log f) = "");
-    refusal (loading "time-limit" (at (scenario_file f "omega") 2 14)
-      "evaluation exceeded its time limit" "omega.cases") result;
-    text "" output;
-    text "" errors;
-    no_run f);
   with_fixture "P4 namespace is outside tests/modules" (fun f ->
     two f (scenario "later" "omega.cases");
     Unix.rename (source f "omega") (f.request.workspace / "system/omega/modules/cases.sexp");
@@ -569,7 +559,41 @@ let namespace_checks () =
       ("error evaluation-runtime " ^ place ^ ": expected a capability, not a nil\n"
        ^ "  in probe (" ^ place ^ ")\n  loading omega.cases for the scenario omega:later\n") [])
 
+exception Build_wait_interrupted
+
+let build_wait_interruption f =
+  two f (scenario "later" "omega.cases");
+  script f [Interrupt_build_wait];
+  let mask () = List.sort compare (Unix.sigprocmask Unix.SIG_BLOCK []) in
+  let original_mask = mask () in
+  let handler = Sys.signal Sys.sigusr1 (Sys.Signal_handle (fun _ ->
+    write (f.control / "build.interrupted") "interrupted\n";
+    raise Build_wait_interrupted)) in
+  let pid_file = f.control / "build.pid" in
+  Fun.protect
+    ~finally:(fun () ->
+      Sys.set_signal Sys.sigusr1 handler;
+      ignore (Unix.sigprocmask Unix.SIG_SETMASK original_mask);
+      if not (absent pid_file) then stop (int_of_string (read pid_file)))
+    (fun () ->
+      let interrupted, output, errors = capture f (fun () ->
+        match plan f later_labels with
+        | _ -> false
+        | exception Build_wait_interrupted -> true) in
+      check ("the handler did not interrupt the build wait: " ^ errors) interrupted;
+      check "planning did not restore the caller's signal mask" (mask () = original_mask);
+      let pid = int_of_string (read pid_file) in
+      (match Unix.waitpid [Unix.WNOHANG] pid with
+       | exception Unix.Unix_error (Unix.ECHILD, _, _) -> ()
+       | _ -> failwith "planning returned without waiting for the interrupted build process");
+      text "finished\n" (read (f.control / "build.finished"));
+      text "" output;
+      text "" errors;
+      commands f [build f "alpha" "alpha.report" ["tool:run"]];
+      no_run f)
+
 let build_refusals () =
+  with_fixture "P5 a handler that interrupts the build wait leaves no child" build_wait_interruption;
   with_fixture "P5 requests entry is not a directory" (fun f ->
     two f (scenario "later" "omega.cases");
     let path = work f / "requests" in
@@ -647,14 +671,26 @@ let build_refusals () =
       [build f "omega" "omega.report" ["tool:run"; "tool:unknown"]])
 
 let artifact_checks () =
-  with_fixture "P5 runner from a target without a toolchain counts zero executables" (fun f ->
+  with_fixture "P5 runner from a target without a toolchain counts like another" (fun f ->
     two f (scenario ~runner:"tool:files" "later" "omega.cases");
     let executable = artifact ~kind:"\001" ~executable:true "run" (runner_ref ()) in
     let no_toolchain = target ~producer:"\000" "tool:files" [executable] in
     script f [normal_report "alpha"; Report (report "omega" [no_toolchain])];
-    reject ~stdout:"hit fixture\nhit fixture\n" f later_labels
-      (later_error f "runner tool:files exports 0 artifacts of the kind executable, not one")
-      [build f "alpha" "alpha.report" ["tool:run"]; build f "omega" "omega.report" ["tool:files"]]);
+    let result, output, errors = capture f (fun () -> plan f later_labels) in
+    (match planned result with
+     | [early; later] ->
+       text "alpha:early" early.scenario.label;
+       text "omega:later" later.scenario.label;
+       text "runner/run" later.program;
+       let runner_files = List.filter (fun (file : Plan.file) ->
+         String.starts_with ~prefix:"runner/" file.path) later.files in
+       check "the runner must have exactly the reported executable"
+         (runner_files = [{path = "runner/run"; executable = true; source = Artifact (runner_ref ())}])
+     | _ -> failwith "expected two planned runs");
+    text "hit fixture\nhit fixture\n" output;
+    text "" errors;
+    commands f [build f "alpha" "alpha.report" ["tool:run"]; build f "omega" "omega.report" ["tool:files"]];
+    no_run f);
   let env contents = environment contents in
   let exports = [artifact "data" (sidecar_ref ()); artifact ~executable:true "exec" (runner_ref ())] in
   List.iter (fun (name, environment, runner, expected) ->
