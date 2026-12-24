@@ -201,7 +201,8 @@ let rec meet_soft_deadline session =
 (* [operate session operation ms ~late work] writes that an operation begins, does [work] until
    its own end, [ms] from now, or until the soft deadline when it comes first, and writes how it
    ended. [work] gives the outcome and what makes the result, which may meet a limit of the
-   evaluation. [late] is what the operation gives at its own end. *)
+   evaluation: the operation then has no end in the report. [late] is what the operation gives at
+   its own end. *)
 let operate session operation ms ~late work =
   (* A cancellation that was asked for is met before anything begins. *)
   B.check session.budget;
@@ -222,7 +223,11 @@ let operate session operation ms ~late work =
     | Error Out_of_time when not (soft_end <= own_end || (session.came && not in_grace)) -> late ()
     | ended -> ended in
   match ended with
-  | Ok (outcome, result) -> finish outcome; result ()
+  | Ok (outcome, result) ->
+      (match result () with
+       | value -> finish outcome; value
+       (* The operation was done: its result is made again, under the grace, before it is said. *)
+       | exception B.Cancelled -> ignore (result ()); finish outcome; raise B.Cancelled)
   | Error (Fault error) ->
       let category = Sexp_printer.to_string unlimited (V.Keyword error.V.category) in
       finish (R.Error {category; message = error.V.message});
