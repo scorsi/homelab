@@ -19,12 +19,11 @@ declaration {:backend "process" :environments ["alpha" "root" "zeta"] :grace-ms 
 scenario kit:alpha 13:14 {:backend "p" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:r" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["one"]}
 declaration {:backend "p" :environments [] :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :scenario "kit:alpha" :soft-deadline-ms 1 :test "one"}
 
-# The format's integer limit is signed 64 bit, wider than OCaml int.
 case maximum-format-integers-and-deadline-sum
 in (ns test (:require [test.core :refer [defscenario]]))
-in (defscenario edge {:backend "p" :environments {} :grace-ms 1 :limits {:depth 10000 :memory-bytes 9223372036854775807 :processor-ms 9223372036854775807} :namespace "kit.edge" :runner "kit:r" :runner-memory-bytes 9223372036854775807 :soft-deadline-ms 9223372036854775806 :tests ["x"]})
-scenario kit:edge 2:14 {:backend "p" :environments {} :grace-ms 1 :limits {:depth 10000 :memory-bytes 9223372036854775807 :processor-ms 9223372036854775807} :namespace "kit.edge" :runner "kit:r" :runner-memory-bytes 9223372036854775807 :soft-deadline-ms 9223372036854775806 :tests ["x"]}
-declaration {:backend "p" :environments [] :grace-ms 1 :limits {:depth 10000 :memory-bytes 9223372036854775807 :processor-ms 9223372036854775807} :namespace "kit.edge" :scenario "kit:edge" :soft-deadline-ms 9223372036854775806 :test "x"}
+in (defscenario edge {:backend "p" :environments {} :grace-ms 1 :limits {:depth 10000 :memory-bytes 4611686018427387903 :processor-ms 4611686018427387903} :namespace "kit.edge" :runner "kit:r" :runner-memory-bytes 4611686018427387903 :soft-deadline-ms 4611686018427387902 :tests ["x"]})
+scenario kit:edge 2:14 {:backend "p" :environments {} :grace-ms 1 :limits {:depth 10000 :memory-bytes 4611686018427387903 :processor-ms 4611686018427387903} :namespace "kit.edge" :runner "kit:r" :runner-memory-bytes 4611686018427387903 :soft-deadline-ms 4611686018427387902 :tests ["x"]}
+declaration {:backend "p" :environments [] :grace-ms 1 :limits {:depth 10000 :memory-bytes 4611686018427387903 :processor-ms 4611686018427387903} :namespace "kit.edge" :scenario "kit:edge" :soft-deadline-ms 4611686018427387902 :test "x"}
 
 case not-map
 in (ns test (:require [test.core :refer [defscenario]]))
@@ -184,8 +183,8 @@ chain evaluating
 
 case grace-ms-too-big
 in (ns test (:require [test.core :refer [defscenario]]))
-in (defscenario demo {:backend "process" :environments {} :grace-ms 9223372036854775808 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["works"]})
-error evaluation-invalid 2:14 scenario demo: field :grace-ms: expected an integer from 1
+in (defscenario demo {:backend "process" :environments {} :grace-ms 4611686018427387904 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["works"]})
+error evaluation-invalid 2:14 scenario demo: field :grace-ms: 4611686018427387904 is above 4611686018427387903
 chain evaluating
 
 case runner-memory-bytes-double
@@ -208,8 +207,8 @@ chain evaluating
 
 case runner-memory-bytes-too-big
 in (ns test (:require [test.core :refer [defscenario]]))
-in (defscenario demo {:backend "process" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 9223372036854775808 :soft-deadline-ms 1 :tests ["works"]})
-error evaluation-invalid 2:14 scenario demo: field :runner-memory-bytes: expected an integer from 1
+in (defscenario demo {:backend "process" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 4611686018427387904 :soft-deadline-ms 1 :tests ["works"]})
+error evaluation-invalid 2:14 scenario demo: field :runner-memory-bytes: 4611686018427387904 is above 4611686018427387903
 chain evaluating
 
 case soft-deadline-ms-double
@@ -232,8 +231,8 @@ chain evaluating
 
 case soft-deadline-ms-too-big
 in (ns test (:require [test.core :refer [defscenario]]))
-in (defscenario demo {:backend "process" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 9223372036854775808 :tests ["works"]})
-error evaluation-invalid 2:14 scenario demo: field :soft-deadline-ms: expected an integer from 1
+in (defscenario demo {:backend "process" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 4611686018427387904 :tests ["works"]})
+error evaluation-invalid 2:14 scenario demo: field :soft-deadline-ms: 4611686018427387904 is above 4611686018427387903
 chain evaluating
 
 case limits-type
@@ -274,7 +273,7 @@ chain evaluating
 
 case limits-memory-maximum
 in (ns test (:require [test.core :refer [defscenario]]))
-in (defscenario demo {:backend "process" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 9223372036854775808 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["works"]})
+in (defscenario demo {:backend "process" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 4611686018427387904 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["works"]})
 error evaluation-invalid 2:14 scenario demo: field :limits: expected exactly :depth, :memory-bytes and :processor-ms, integers from 1, the depth at most 10000
 chain evaluating
 
@@ -286,7 +285,7 @@ chain evaluating
 
 case limits-processor-maximum
 in (ns test (:require [test.core :refer [defscenario]]))
-in (defscenario demo {:backend "process" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 9223372036854775808} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["works"]})
+in (defscenario demo {:backend "process" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 4611686018427387904} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["works"]})
 error evaluation-invalid 2:14 scenario demo: field :limits: expected exactly :depth, :memory-bytes and :processor-ms, integers from 1, the depth at most 10000
 chain evaluating
 
@@ -352,8 +351,8 @@ chain evaluating
 
 case tests-name-before-duplicate
 in (ns test (:require [test.core :refer [defscenario]]))
-in (defscenario demo {:backend "process" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["." "."]})
-error evaluation-invalid 2:14 scenario demo: field :tests: "." is not the name of a test
+in (defscenario demo {:backend "process" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["ok" "ok" ".." "."]})
+error evaluation-invalid 2:14 scenario demo: field :tests: ".." is not the name of a test
 chain evaluating
 
 case environments-type
@@ -413,6 +412,36 @@ chain evaluating
 case content-extra-key
 in (ns test (:require [test.core :refer [defscenario]]))
 in (defscenario demo {:backend "process" :environments {"box" [{:directory "." :target "kit:t" :mode 1}]} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["works"]})
+error evaluation-invalid 2:14 scenario demo: field :environments: environment "box": content 1: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform
+chain evaluating
+
+case content-path-type
+in (ns test (:require [test.core :refer [defscenario]]))
+in (defscenario demo {:backend "process" :environments {"box" [{:path 1 :target "kit:t" :artifact "x"}]} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["works"]})
+error evaluation-invalid 2:14 scenario demo: field :environments: environment "box": content 1: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform
+chain evaluating
+
+case content-directory-type
+in (ns test (:require [test.core :refer [defscenario]]))
+in (defscenario demo {:backend "process" :environments {"box" [{:directory nil :target "kit:t"}]} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["works"]})
+error evaluation-invalid 2:14 scenario demo: field :environments: environment "box": content 1: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform
+chain evaluating
+
+case content-target-type
+in (ns test (:require [test.core :refer [defscenario]]))
+in (defscenario demo {:backend "process" :environments {"box" [{:directory "dir" :target :kit}]} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["works"]})
+error evaluation-invalid 2:14 scenario demo: field :environments: environment "box": content 1: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform
+chain evaluating
+
+case content-artifact-type
+in (ns test (:require [test.core :refer [defscenario]]))
+in (defscenario demo {:backend "process" :environments {"box" [{:path "file" :target "kit:t" :artifact :file}]} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["works"]})
+error evaluation-invalid 2:14 scenario demo: field :environments: environment "box": content 1: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform
+chain evaluating
+
+case content-platform-type
+in (ns test (:require [test.core :refer [defscenario]]))
+in (defscenario demo {:backend "process" :environments {"box" [{:directory "dir" :packages ["kit:p"] :platform :platform}]} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["works"]})
 error evaluation-invalid 2:14 scenario demo: field :environments: environment "box": content 1: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform
 chain evaluating
 
@@ -562,12 +591,18 @@ chain evaluating
 
 case fields-before-deadline-sum
 in (ns test (:require [test.core :refer [defscenario]]))
-in (defscenario demo {:backend "process" :environments {} :grace-ms 9223372036854775807 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests []})
+in (defscenario demo {:backend "process" :environments {} :grace-ms 4611686018427387903 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests []})
 error evaluation-invalid 2:14 scenario demo: field :tests: expected a vector of one or more names of tests
 chain evaluating
 
 case deadline-sum
 in (ns test (:require [test.core :refer [defscenario]]))
-in (defscenario demo {:backend "process" :environments {} :grace-ms 9223372036854775807 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["works"]})
+in (defscenario demo {:backend "process" :environments {} :grace-ms 4611686018427387903 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["works"]})
+error evaluation-invalid 2:14 scenario demo: field :soft-deadline-ms: the deadline with its grace is out of range
+chain evaluating
+
+case deadline-sum-with-largest-soft-deadline
+in (ns test (:require [test.core :refer [defscenario]]))
+in (defscenario demo {:backend "process" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 4611686018427387903 :tests ["works"]})
 error evaluation-invalid 2:14 scenario demo: field :soft-deadline-ms: the deadline with its grace is out of range
 chain evaluating

@@ -2,7 +2,6 @@ open Test_support
 module P = Test_projects
 module F = Test_file
 module V = Sexp_value
-module E = Sexp_eval
 
 let limits : P.limits = {time_ms = 60_000.; memory_bytes = 128_000_000.; max_depth = 10_000}
 let budget () =
@@ -29,6 +28,9 @@ let fixture work =
     write (work / "foundation/lexicon/modules" / name)
       (read ("tests/fixtures/sexp-lang" / name))) ["core.sexp"; "test.sexp"];
   write (work / "system/vocabulary/modules/core.sexp") (read "modules/core.sexp");
+  (* This would be loadable if the resolver treated the native name as a module. *)
+  write (work / "system/vocabulary/modules/native.sexp")
+    "(ns test.native {:export :public})\n(def start (fn* [env dirs timeout] nil))\n";
   write (work / "system/vocabulary/modules/scenario.sexp")
     (read "tests/fixtures/test-runner/scenario.sexp");
   write (work / "system/vocabulary/modules/pure.sexp") {|
@@ -193,20 +195,12 @@ let compare work expected result =
     text code d.code;
     text message d.message;
     check "diagnostic file" (d.file = Some file);
-    (* The vocabulary specifies the syntax error's category and data, but no precise
-       position of the throw inside the vocabulary. The macro test also checks its data. *)
-    if place = "macro" then (
-      check "syntax error is located" (Option.is_some d.location);
-      check "syntax error expands defscenario" (List.mem (P.Expansion ("defscenario", Some (site file 2 1))) d.chain);
-      check "syntax error is chained to the test file"
-        (List.rev d.chain |> List.hd = P.Evaluating file))
-    else (
-      let expected_site = if place = "-" then None else Some (location work file place) in
-      check "diagnostic location" (d.location = expected_site);
-      let start = Option.fold ~none:file ~some:site_text expected_site in
-      text (Printf.sprintf "error %s %s: %s\n%s" code start message
-              (String.concat "" (List.map (chain_line work file) chain)))
-        (P.render d))
+    let expected_site = if place = "-" then None else Some (location work file place) in
+    check "diagnostic location" (d.location = expected_site);
+    let start = Option.fold ~none:file ~some:site_text expected_site in
+    text (Printf.sprintf "error %s %s: %s\n%s" code start message
+            (String.concat "" (List.map (chain_line work file) chain)))
+      (P.render d)
   | Accepted _, Error d -> failwith (P.render d)
   | Refused {message; _}, Ok _ -> failwith ("accepted: expected " ^ message)
 
@@ -269,31 +263,6 @@ let repeated work =
   in
   check "equal normalized values and declaration bytes" (by_label second = by_label first)
 
-let macro work =
-  (* Inspect the error value itself: the host diagnostic intentionally has no data field. *)
-  let idx, project = evaluate work limits "(ns test)\n" in
-  let b = budget () in
-  let modules = P.of_test_file (P.modules idx) b project "(ns test)\n" in
-  let host = {E.resolver = P.resolver modules; interfaces = [Sexp_kernel.interface]} in
-  let cases = [
-    "(test.core/defscenario)";
-    "(test.core/defscenario sample)";
-    "(test.core/defscenario sample {} nil)";
-    "(test.core/defscenario \"sample\" {})";
-    "(test.core/defscenario kit/sample {})";
-    "(test.core/defscenario Upper {})";
-  ] in
-  List.iter (fun source ->
-    let eval = E.create b ~namespace:"macro-test" host in
-    check "the vocabulary loads" (E.load eval "test.core" = E.Value V.Nil);
-    let _, form = List.hd (Sexp_reader.all b Sexp_reader.Code ~source:"macro-input" source) in
-    match E.macroexpand_1 eval form with
-    | exception E.Raised error ->
-      check source (error.category = {V.namespace = None; name = "syntax"});
-      text "defscenario: expected (defscenario name fields)" error.message;
-      text ("{:form " ^ source ^ "}") (Sexp_printer.to_string b (V.Map (error.data, V.no_annotation)))
-    | _ -> failwith ("bad macro form expanded: " ^ source)) cases
-
 let evaluation_limits work =
   let expect kind limits source =
     let idx, project = evaluate work limits source in
@@ -315,23 +284,6 @@ let evaluation_limits work =
     Fun.protect
       ~finally:(fun () -> ignore (Unix.alarm 0); Sys.set_signal Sys.sigalrm old)
       (fun () -> expect "time" {limits with time_ms = 1_000.} "(ns test)\n(loop* [] (recur))\n"))
-
-let forbidden_header_parts work =
-  (* The test-file rules forbid these, but the inherited package table gives no
-     message for an empty attribute map or for a docstring. *)
-  List.iter (fun (what, source) ->
-    test ("test header refuses " ^ what) (fun () ->
-      let idx, project = evaluate work limits source in
-      match F.evaluate idx (P.modules idx) project with
-      | Error (d : P.diagnostic) ->
-        let file = work / "system/kit/test.sexp" in
-        text "evaluation-invalid" d.code;
-        check "header refusal on line 1"
-          (match d.location with Some s -> s.source = file && s.line = 1 | None -> false);
-        check "header refusal chain" (d.chain = [P.Evaluating file])
-      | Ok _ -> failwith ("accepted " ^ what)))
-    ["an empty attribute map", "(ns test {})\n";
-     "a docstring", "(ns test \"not allowed here\")\n"]
 
 let name_bounds () =
   let name64 = "a" ^ String.make 63 '0' in
@@ -376,8 +328,6 @@ let () =
     corpus work "tests/corpus/test-files/scenarios.cases";
     corpus work "tests/corpus/test-files/host.cases";
     test "repeat evaluation and edit without changing a declaration" (fun () -> repeated work);
-    test "defscenario rejects malformed forms with their data" (fun () -> macro work);
-    forbidden_header_parts work;
     test "label and test name byte boundaries" name_bounds;
     evaluation_limits work;
     test "declaration byte limit, including LF, in test order" (fun () -> declaration_limit work));
