@@ -55,10 +55,12 @@ bootstrap/tests/handoff-replay.sh "$work"
 
 In addition to the bootstrap prerequisites, the replay uses Git, GNU file and text utilities
 (including `find`, `diff`, `cmp` and `timeout`), Perl, `flock`, `strace` with tracing of child
-processes permitted, and `mount` and `unshare` with unprivileged user and mount namespaces
-available for the acceptance suites and the `process` backend. `strace` is needed to check the
-replay's own stages, the restored witness and the test acceptance suite, and for the package
-suite's system call fault matrix, which the replay never skips. Allow several GiB for
+processes, also into new namespaces, permitted, and `mount`, `umount` and `unshare` with
+unprivileged user, PID, IPC and private mount namespaces available for the acceptance suites,
+the `process` backend and the external suites of the test product. The replay checks these
+before it builds anything. `strace` is needed to check the replay's own stages, the restored
+witness and the test acceptance suite, and for the system call fault matrices of the package
+and test products, which the replay never skips. Allow several GiB for
 toolchains, stores, outputs and suite fixtures. The bootstrap may fetch pinned archives; it
 verifies them even when reusing `WORK/bootstrap/cache`.
 
@@ -122,6 +124,8 @@ build_test test-product-warm
     "$e/package.out/package-cli/hlab-package/hlab-package" \
     "$e/test-product.out/test-cli/command/test-command" "$run" \
     "$e/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool" "$e/suites"
+# then the external suites of the test product, with the arguments given in
+# system/test-cli/docs/verification.md
 
 build_products "$engine2" "$e/S2" "$e/I2" warm
 ```
@@ -165,8 +169,13 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   package stage or of the same build. A second request executes nothing and restores identical
   files. The [test acceptance suite](../system/test-cli/docs/verification.md#the-acceptance-suite)
   runs from the verification checkout with `engine1`, the restored `hlab-package` and
-  `test-command`, its known-bad corpus included. The external suites of `test-engine`,
-  `test-runner` and `test-backend-process`, with their fault matrices, are run on their own.
+  `test-command`, its known-bad corpus included.
+- The eight [external suites of the `test` product](../system/test-cli/docs/verification.md#the-handoff-replay)
+  follow, one step each and none skipped, from the verification checkout: supervision, the index
+  of passes, the reading of the workspace, a mount under a `modules/` directory, the request, the
+  reading of a candidate, the runner and the `process` backend. They fail and kill at each system
+  call that the product documents, and look for what a run leaves behind. Four build what they
+  trace with `engine1`; the others use the test executables restored with the product.
 - The warm build uses `engine2` and the second store and index. No action may execute, restored
   files must match exactly, and the set of object names must be unchanged. Counting objects
   alone cannot detect a deduplicated write, so a syscall trace of the store's publication links

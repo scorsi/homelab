@@ -8,9 +8,16 @@ die() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 repo=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd -P)
 work=$(realpath -m -- "$1")
 case "$work/" in "$repo/"*) die 'WORK must be outside the checkout';; esac
-for tool in git strace perl unshare mount timeout flock; do
+for tool in git strace perl unshare mount umount timeout flock; do
     command -v "$tool" >/dev/null || die "missing prerequisite: $tool"
 done
+# What the external suites of the test product need of the host; none is skipped.
+[ "$(uname -m)" = x86_64 ] || die 'missing prerequisite: an x86-64 host'
+unshare -Urpfi true || die 'missing prerequisite: unprivileged user, PID and IPC namespaces'
+unshare -Urm --propagation private true ||
+    die 'missing prerequisite: unprivileged private mount namespaces'
+strace -qq -o /dev/null -e trace=unshare unshare -Urpfi true ||
+    die 'missing prerequisite: strace of a child that creates namespaces'
 umask 077
 mkdir -p -- "$work"
 t=$(mktemp -d -- "$work/handoff-replay.XXXXXXXX")
@@ -362,14 +369,43 @@ compare_outputs "$t/test-product.out" "$t/$stage.out" test-product-warm > "$t/$s
 pass 'test product warm: all hits and identical restoration'
 
 # The acceptance suite of the test command, with its known-bad corpus, from the
-# verification checkout: it archives HEAD too. It drives the command alone: the
-# external suites of the supervision, the index of passes, planning, the runner
-# and the backend, with their fault matrices, are not of the replay.
+# verification checkout: it archives HEAD too. It has no fault matrix: those are
+# the external suites below.
 start
 logged "$t/test-acceptance.log" "$t/verifier/system/test-cli/tests/acceptance/run.sh" \
     "$engine1" "$hlab_package" "$test_command" "$run" \
     "$t/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool" "$t/suites"
 pass 'test acceptance suite with restored engine 1, hlab-package and test-command, known-bad corpus included'
+
+# The external suites of the test product, from the verification checkout, one
+# step each and none skipped (system/test-cli/docs/verification.md, "The handoff
+# replay"). They hold the fault matrices of the product. Some build what they
+# trace from HEAD, on a store of their own; the others take a test executable
+# that the test-product stage restored. sh runs them: not all are executable.
+external_suite() {
+    start
+    suite=$1; shift
+    logged "$t/external/$(printf '%s' "$suite" | tr / -).log" \
+        sh "$t/verifier/system/$suite" "$@"
+    pass "external suite $suite"
+}
+# work/NAME is absent until its suite creates it; the suites that take SCRATCH
+# make a directory of their own in it.
+external=$t/external/work external_scratch=$t/external/scratch
+mkdir "$t/external" "$external" "$external_scratch"
+restored_tests=$t/test-product.out/test-engine
+checked_out_engine=$t/verifier/system/test-engine
+external_suite test-engine/tests/supervision/run.sh "$engine1" "$config" "$external/supervision"
+external_suite test-engine/tests/passes/run.sh "$engine1" "$config" \
+    "$t/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool" "$external/passes"
+external_suite test-engine/tests/fixtures/check-project-io.sh "$restored_tests/projects/test" "$external_scratch"
+external_suite test-engine/tests/fixtures/check-project-mount.sh "$restored_tests/projects/test" "$external_scratch"
+external_suite test-engine/tests/fixtures/request/trace.sh "$restored_tests/request/test" \
+    "$checked_out_engine" "$external_scratch"
+external_suite test-engine/tests/fixtures/plan/candidate-read.sh "$restored_tests/plan/test" \
+    "$checked_out_engine" "$external_scratch"
+external_suite test-runner/tests/fixtures/runner-external.sh "$engine1" "$config" "$external/runner"
+external_suite test-backend-process/tests/isolation/run.sh "$engine1" "$config" "$external/isolation"
 
 start
 stage=warm engine=$engine2
@@ -842,4 +878,4 @@ done
 status > "$t/after"
 cmp "$t/before" "$t/after"
 test "$(git -C "$repo" rev-parse HEAD)" = "$revision" || die 'HEAD changed during the replay'
-echo 'PASS handoff replay: three generations, restored suites, package and test products, warm verification and seven edit variants'
+echo 'PASS handoff replay: three generations, restored suites, package and test products with their suites, warm verification and seven edit variants'
