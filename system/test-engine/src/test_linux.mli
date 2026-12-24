@@ -32,12 +32,27 @@ val block_signals : unit -> signal_mask
 (** Gives the process a mask back ([rt_sigprocmask]). *)
 val restore_signals : signal_mask -> unit
 
+(** Runs the handlers of the signals that the runtime noted and has not handled, in the order
+    of their numbers, each taken off the runtime's table first, whether its signal is blocked
+    or not. It is for a process that has blocked every signal and is about to fork: none is
+    then left for the child to handle, and none can be noted before the fork. The runtime
+    blocks a signal around its handler ([rt_sigprocmask], twice for each).
+
+    A handler that raises ends the call with its exception: the signals that were not handled
+    yet stay noted. It reads the runtime's own table ([caml_pending_signals]) and calls
+    [caml_execute_signal_res]: it is tied to the pinned runtime. *)
+val run_noted_handlers : unit -> unit
+
 (** {1 Processes and namespaces} *)
 
 (** Asks that the calling process be killed, with [SIGKILL], when the thread that created it
     ends ([prctl] with [PR_SET_PDEATHSIG]). It changes nothing for a parent that already
     ended. *)
 val die_with_parent : unit -> unit
+
+(** Makes the calling process the leader of a process group of its own ([setpgid] of itself to
+    itself): a signal that is sent to the group that it leaves no longer reaches it. *)
+val leave_process_group : unit -> unit
 
 (** Makes a user namespace, a process namespace and an IPC namespace ([unshare] with
     [CLONE_NEWUSER], [CLONE_NEWPID] and [CLONE_NEWIPC]). The calling process enters the user
@@ -94,6 +109,18 @@ val open_directory_path_at : Unix.file_descr -> string -> Unix.file_descr
     link in the way is [ELOOP], a mount [EXDEV]. The type of what was opened is the caller's to
     look at, with [Unix.fstat]. *)
 val open_beneath : Unix.file_descr -> string -> read:bool -> Unix.file_descr
+
+(** [open_no_follow path] opens what is at a path to read it, without blocking: its last
+    component is not followed when it is a symbolic link, which is [ELOOP], and what the path
+    is mounted on is not looked at ([open] with [O_RDONLY], [O_NOFOLLOW], [O_NONBLOCK] and
+    [O_CLOEXEC]). The type of what was opened is the caller's to look at. It is how a file of
+    a workspace is opened ([docs/test-files.md], "Projects and the index"). *)
+val open_no_follow : string -> Unix.file_descr
+
+(** [rename_at source name target new_name] renames an entry of an open directory to an entry
+    of another, which it replaces ([renameat2] without flag). Neither name is followed when it
+    is a symbolic link. *)
+val rename_at : Unix.file_descr -> string -> Unix.file_descr -> string -> unit
 
 (** Every name of a directory but [.] and [..], in no order, from its start whatever was read
     before ([getdents64]). An error while reading is raised, never taken for the end. *)
