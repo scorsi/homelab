@@ -5,6 +5,11 @@ Assembles the build product components into the `hlab-build` command.
 [`src/cli.ml`](src/cli.ml) explicitly registers the generic files, Rust, OCaml and C glue
 backends. See the [command reference](docs/cli.md) for commands, options and configuration.
 
+The target `build-cli:hlab-build` is exported to its product: the [system tests of the
+product](../build-systemtest/README.md#installed-evaluates) place the engine as it is built in
+an environment, beside the one that its package installs. The export adds no target, no action
+and no restored file: `--product build` requests every target, exported or not.
+
 Use `toolchain-root rust RUN`, `toolchain-root ocaml RUN` or `toolchain-root c RUN` in the
 [local configuration](docs/cli.md#configuration) to locate the toolchains used by the rules
 in an absolute bootstrap run directory (`RUN`). Build declarations name neither the
