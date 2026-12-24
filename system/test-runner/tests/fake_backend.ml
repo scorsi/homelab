@@ -157,6 +157,7 @@ let create ?(name = "fake") (script : script) =
         let root = context.directory / Printf.sprintf "environment-%d" !next in
         let call = Start { name; directories; root; until } in
         record call;
+        if now () >= until then Error Expired else
         let result = guarded until (fun () ->
           script.start call (fun () -> install context name root directories until)) in
         List.iter (fun (_, staged) -> remove staged) directories;

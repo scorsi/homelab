@@ -31,10 +31,13 @@ let run = function
           succeeded ()
         | [_; "fifo"] -> Unix.mkfifo (cwd / "tree/pipe") 0o600; succeeded ()
         | [_; "write"; path; bytes] -> write (cwd / path) bytes; succeeded ()
-        | [_; "chmod"; path; mode] ->
-          let octal = if String.starts_with ~prefix:"0o" mode then mode else "0o" ^ mode in
-          Unix.chmod (cwd / path) (int_of_string octal);
+        | _ :: "chmod" :: paths ->
+          List.iter (fun path -> Unix.chmod (cwd / path) 0) paths;
           succeeded ()
+        | [_; "restore"; path] -> Unix.chmod (cwd / path) 0o755; succeeded ()
+        | _ :: "modes" :: paths ->
+          let modes = List.map (fun path -> Printf.sprintf "%04o\n" (Unix.stat (cwd / path)).st_perm) paths in
+          succeeded ~stdout:(String.concat "" modes) ()
         | arguments -> failwith ("unscripted conformance command: " ^ String.concat " " arguments))
      | _ -> F.reply (Error (B.Refused (Not_started "working directory is not accessible"))))
   | _ -> assert false
@@ -42,15 +45,13 @@ let run = function
 let () =
   temporary "fake-conformance" (fun work ->
     let run_directory = work / "run" in
-    let hidden = work / "hidden" in
-    List.iter mkdir [run_directory / "work"; run_directory / "out"; hidden];
-    write (hidden / "entry") "fixture";
+    List.iter mkdir [run_directory / "work"; run_directory / "out"];
     let backend, _ = F.create {F.script with run} in
     let failures =
       Conformance.run backend
-        ~groups:[Conformance.Start; Read_and_export; Past_until]
+        ~groups:[Conformance.Start; Read_and_export; Time_and_loss]
         ~run_directory ~helper_executable:(Unix.realpath Sys.executable_name)
-        ~hidden:[hidden, "entry"]
+        ~hidden:[]
     in
     Printf.printf "%d conformance failures\n%!" failures;
     if failures <> 0 then exit 1)
