@@ -121,7 +121,7 @@ let or_undo undo act = try act () with failure -> undo (); raise failure
 
 (* Files and directories. [report] is the path that a diagnostic names. *)
 
-(* Makes a new directory; false when something has that name. *)
+(* Makes a directory; false when something has that name. *)
 let make_directory ~report path =
   attempt report (fun () ->
       try Unix.mkdir path 0o700; true with Unix.Unix_error (Unix.EEXIST, _, _) -> false)
@@ -153,35 +153,66 @@ let fill ~report file bytes =
   | Unix.Unix_error (Unix.EINTR, _, _) -> ()
   | Unix.Unix_error (code, _, _) -> fail report (Unix.error_message code)
 
-type found = Absent | Not_regular | Bytes of string
+(* What is found at a name of the index. [Not_directory] has the path of the first directory on
+   the way, the index itself or one below it, that is something else. *)
+type found = Absent | Not_directory of string | Not_regular | Bytes of string
 
-(* The bytes of a file of the index, reached from the index without a symbolic link. A link in
-   the way, a file where a directory must be and a socket are not regular files. *)
-let read_file index name =
+let is_directory (found : Unix.stats) = found.st_kind = Unix.S_DIR
+
+(* Why the file [name] of the index was not opened, by what is there, looked at from the index
+   down: none when nothing there explains it, and the failure of the call is then the answer. *)
+let inspect index directory name =
+  let kind_at name = Test_linux.mode_at directory name land 0o170000 in
+  let rec below path = function
+    | [] -> None
+    | [last] -> if kind_at (path ^ last) = 0o100000 then None else Some Not_regular
+    | component :: rest ->
+        let path = path ^ component in
+        if kind_at path = 0o040000 then below (path ^ "/") rest
+        else Some (Not_directory (index / path)) in
+  try
+    if is_directory (Unix.fstat directory) then below "" (String.split_on_char '/' name)
+    else Some (Not_directory index)
+  with Unix.Unix_error _ -> None
+
+(* At most [limit] bytes of an open file. The size that it has says where it ends: one read is
+   enough, unless the system gives a part. *)
+let read_start path file ~size ~limit =
+  let buffer = Bytes.create limit in
+  let rec go filled =
+    let count = attempt path (fun () -> Unix.read file buffer filled (limit - filled)) in
+    let filled = filled + count in
+    if count = 0 || filled = limit || filled >= size then Bytes.sub_string buffer 0 filled
+    else go filled in
+  go 0
+
+(* The first bytes, [limit] at most, of a file of the index, reached from the index without a
+   symbolic link. The index itself may be reached by one. *)
+let read_file index name ~limit =
   let path = index / name in
   let read file =
     let found = attempt path (fun () -> Unix.fstat file) in
-    if found.st_kind <> Unix.S_REG then Not_regular
-    else
-      let buffer = Bytes.create 4096 in
-      let out = Buffer.create 4096 in
-      let rec go () =
-        match attempt path (fun () -> Unix.read file buffer 0 (Bytes.length buffer)) with
-        | 0 -> Bytes (Buffer.contents out)
-        | count -> Buffer.add_subbytes out buffer 0 count; go () in
-      go () in
+    if found.st_kind = Unix.S_REG then Bytes (read_start path file ~size:found.st_size ~limit)
+    else Not_regular in
   let open_index () =
-    try Some (Unix.openfile index [Unix.O_RDONLY; Unix.O_NONBLOCK; Unix.O_CLOEXEC] 0)
-    with Unix.Unix_error (Unix.ENOENT, _, _) -> None in
+    try Ok (Unix.openfile index [Unix.O_RDONLY; Unix.O_NONBLOCK; Unix.O_CLOEXEC] 0) with
+    | Unix.Unix_error (Unix.ENOENT, _, _) -> Error Absent
+    | Unix.Unix_error (code, _, _) as failure when code <> Unix.EINTR ->
+        (match Unix.stat index with
+         | found when not (is_directory found) -> Error (Not_directory index)
+         | _ | exception Unix.Unix_error _ -> raise failure) in
+  let open_file directory () =
+    try Ok (Test_linux.open_beneath directory name ~read:true) with
+    | Unix.Unix_error (Unix.ENOENT, _, _) -> Error Absent
+    | Unix.Unix_error (code, _, _) as failure when code <> Unix.EINTR ->
+        (match inspect index directory name with
+         | Some found -> Error found
+         | None -> raise failure) in
   match attempt index open_index with
-  | None -> Absent
-  | Some directory ->
+  | Error found -> found
+  | Ok directory ->
       using directory (fun directory ->
-          match attempt path (fun () ->
-              try Ok (Test_linux.open_beneath directory name ~read:true) with
-              | Unix.Unix_error (Unix.ENOENT, _, _) -> Error Absent
-              | Unix.Unix_error ((Unix.ELOOP | Unix.ENOTDIR | Unix.ENXIO), _, _) ->
-                  Error Not_regular) with
+          match attempt path (open_file directory) with
           | Error found -> found
           | Ok file -> using file read)
 
@@ -211,9 +242,12 @@ let create index =
     List.iter (fun path -> quietly (fun () -> Unix.rmdir path))
       [staging / entries; staging / provisional; staging] in
   let renamed = or_undo remove (fun () ->
-      Option.iter (fun file -> fill ~report file format)
-        (create_file ~report (staging / format_name));
-      List.iter (fun name -> ignore (make_directory ~report (staging / name)))
+      (* Nothing else writes there: a name that is taken is a failure here. *)
+      let taken () = fail report (Unix.error_message Unix.EEXIST) in
+      (match create_file ~report (staging / format_name) with
+       | Some file -> fill ~report file format
+       | None -> taken ());
+      List.iter (fun name -> if not (make_directory ~report (staging / name)) then taken ())
         [entries; provisional];
       sync_directory ~report staging;
       attempt report (fun () ->
@@ -225,9 +259,9 @@ let create index =
 let open_ index =
   guard (fun () ->
       if is_absent index then create index;
-      (match read_file index format_name with
+      (match read_file index format_name ~limit:(String.length format + 1) with
        | Bytes bytes when String.equal bytes format -> ()
-       | Bytes _ | Absent | Not_regular -> fail index "not an index of passes");
+       | Bytes _ | Absent | Not_directory _ | Not_regular -> fail index "not an index of passes");
       (* Either may have been removed, with what it held. *)
       let make name = let path = index / name in make_directory ~report:path path in
       let made = List.map make [entries; provisional] in
@@ -240,12 +274,21 @@ let location key =
   let directory = entries / String.sub name 0 2 in
   directory, directory / name
 
+(* The length of the entry that has these names. *)
+let entry_length names =
+  let around = String.length magic + 2 + Blake3_digest.wire_size + 4 + Blake3_digest.wire_size in
+  List.fold_left (fun length name -> length + 4 + String.length name + Cas_ref.wire_size)
+    around names
+
 let lookup index store key ~names =
   guard (fun () ->
       let _, name = location key in
       let refuse message = corrupt (index / name) message in
-      match read_file index name with
+      match read_file index name ~limit:(entry_length names + 1) with
       | Absent -> Miss
+      | Not_directory path when String.equal path index ->
+          fail index (Unix.error_message Unix.ENOTDIR)
+      | Not_directory path -> corrupt path "not a directory"
       | Not_regular -> refuse "not a regular file"
       | Bytes bytes ->
           let found, files = match decode bytes with
