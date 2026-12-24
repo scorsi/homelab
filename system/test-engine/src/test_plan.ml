@@ -752,5 +752,6 @@ let materialize ~runner request store run planned ~host_paths =
          deadline_ms = planned.deadline_ms; memory_bytes = planned.memory_bytes;
          states_class = true; result_files = planned.result_files} with
     | Ok run -> Ok run
-    | Error refusal -> refuse "test" "%s %s: %s" planned.scenario.label planned.test refusal
+    | Error refusal ->
+        refuse "test" "%s %s: %s" planned.scenario.label (F.test_field planned.test) refusal
   with Refused {code; message; _} -> Error (code, message)

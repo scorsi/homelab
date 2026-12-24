@@ -58,22 +58,12 @@ let class_name : R.class_ -> string = function
   | Infrastructure_error -> "infrastructure-error"
   | Timeout -> "timeout"
 
-(* A test name as one field of a line. *)
-let field test =
-  let escaped = Buffer.create (String.length test) in
-  String.iter (function
-      | ' ' -> Buffer.add_string escaped "\\ "
-      | '\n' -> Buffer.add_string escaped "\\n"
-      | '\\' -> Buffer.add_string escaped "\\\\"
-      | c -> Buffer.add_char escaped c) test;
-  Buffer.contents escaped
-
 let line outcome ~label ~test key =
   let verb, more = match outcome with
     | Hit -> "hit", []
     | Ran (class_, _) -> class_name class_, []
     | Unavailable capability -> "unavailable", [capability] in
-  String.concat " " (verb :: label :: field test :: Test_key.hex key :: more) ^ "\n"
+  String.concat " " (verb :: label :: Test_file.test_field test :: Test_key.hex key :: more) ^ "\n"
 
 (* Why a run is neither a hit nor a pass. *)
 let reason_of = function
@@ -90,8 +80,8 @@ let tell outcome (planned : Plan.planned) =
   let label = planned.scenario.label and test = planned.test in
   try
     Option.iter (fun reason ->
-        write_to Unix.stderr
-          (P.render (diagnostic "test" (Printf.sprintf "%s %s: %s" label (field test) reason))))
+        let message = Printf.sprintf "%s %s: %s" label (Test_file.test_field test) reason in
+        write_to Unix.stderr (P.render (diagnostic "test" message)))
       (reason_of outcome);
     write_to Unix.stdout (line outcome ~label ~test planned.key)
   with Unix.Unix_error (code, _, _) -> fail "system" (Unix.error_message code)
@@ -222,19 +212,37 @@ let resolve path =
       try Some (Unix.realpath path)
       with Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) -> None)
 
-let resolve_host_paths (runner : Plan.runner) configuration (request : Plan.request) places =
-  let given =
-    [request.workspace; request.store; request.index; places.passes; request.scratch;
-     request.work; places.out; Filename.dirname request.trace] @ configuration.hidden_paths in
-  let paths = List.sort_uniq String.compare (List.filter_map resolve given) in
-  let refuse message = fail ~file:request.configuration "config" message in
-  (* The one resolved path that the format does not have. *)
-  if List.mem "/" paths then refuse "a host path leads to /";
+(* [given_work] is the value of [--work]; that of the request is what it resolved to. *)
+let resolve_host_paths (runner : Plan.runner) configuration (request : Plan.request) places
+    ~given_work =
+  (* A path to resolve, and the refusal if it leads to the root: its file, code and text. *)
+  let option ?(path_of = Fun.id) ?(leads = "leads to") name path =
+    path_of path, (None, "usage", Printf.sprintf "--%s %s %s /" name path leads) in
+  let hidden path =
+    path, (Some request.configuration, "config", "hidden path " ^ path ^ " leads to /") in
+  let listed =
+    [option "workspace" request.workspace;
+     option "store" request.store;
+     option "index" request.index;
+     option "passes" places.passes;
+     option "scratch" request.scratch;
+     option "work" given_work ~path_of:(fun _ -> request.work);
+     option "out" places.out;
+     (* It is the directory of the trace that is hidden. *)
+     option "trace" request.trace ~path_of:Filename.dirname ~leads:"lies in"]
+    @ List.map hidden configuration.hidden_paths in
+  (* The root is the one resolved path that the format does not have. *)
+  let visible (path, (file, code, text)) =
+    match resolve path with
+    | Some "/" -> fail ?file code text
+    | resolved -> resolved in
+  let paths = List.sort_uniq String.compare (List.filter_map visible listed) in
   let fits = match runner.host_paths paths with
     | bytes -> String.length bytes <= max_host_paths
     | exception Invalid_argument _ -> false in
   if not fits then
-    refuse (Printf.sprintf "the host paths are longer than %d bytes" max_host_paths);
+    fail ~file:request.configuration "config"
+      (Printf.sprintf "the host paths are longer than %d bytes" max_host_paths);
   paths
 
 (* The request *)
@@ -244,7 +252,7 @@ let is_good = function
   | Ran ((R.Failure | R.Infrastructure_error | R.Timeout), _) | Unavailable _ -> false
 
 (* The steps 3 to 6 of the reference: whether every run is a hit or a pass. *)
-let make ~runner configuration (request : Plan.request) places labels work =
+let make ~runner configuration (request : Plan.request) places labels work ~given_work =
   let planned_of = function Ok value -> value | Error refusal -> raise (Failed refusal) in
   create_out places.out;
   let projects =
@@ -256,7 +264,7 @@ let make ~runner configuration (request : Plan.request) places labels work =
                   labels) in
   Store.with_store request.store (fun store ->
       let index = succeed (Test_passes.open_ places.passes) in
-      let host_paths = resolve_host_paths runner configuration request places in
+      let host_paths = resolve_host_paths runner configuration request places ~given_work in
       let session =
         {runner; configuration; request; places; work; store; index; host_paths} in
       (* Every run is made, also after one that did not pass. *)
@@ -284,7 +292,7 @@ let run ~runner configuration (request : Plan.request) places labels =
       let made =
         try
           Ok (make ~runner configuration {request with work = Test_work.path work} places labels
-                work)
+                work ~given_work:request.work)
         with
         | Failed refusal -> Error refusal
         | Store.Error (code, message) ->

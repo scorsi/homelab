@@ -48,6 +48,15 @@ let is_artifact_name text =
 
 let is_test_name text = is_artifact_name text && String.length text <= 255
 
+let test_field test =
+  let escaped = Buffer.create (String.length test) in
+  String.iter (function
+      | ' ' -> Buffer.add_string escaped "\\ "
+      | '\n' -> Buffer.add_string escaped "\\n"
+      | '\\' -> Buffer.add_string escaped "\\\\"
+      | c -> Buffer.add_char escaped c) test;
+  Buffer.contents escaped
+
 (* A component of a path is what a test name is. *)
 let is_file_path text =
   String.length text <= 4000 && List.for_all is_test_name (String.split_on_char '/' text)
