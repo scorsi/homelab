@@ -15,7 +15,7 @@
        :c-stubs [(glob "src/*_stubs.c")]
        :c-flags strict-flags
        :stdlib-libraries toolchain-libraries
-       :links []})))
+       :links ["sexp-lang:library" "content-addressed-store:ocaml-binding"]})))
 
 (def engine-test-fields
   (merge test-fields

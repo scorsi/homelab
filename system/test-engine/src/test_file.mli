@@ -1,0 +1,57 @@
+(** Test files and scenarios ([docs/test-files.md]): the host that evaluates a [test.sexp], the
+    checks of its scenarios and what a scenario is. Nothing here starts a process or looks at a
+    build graph. *)
+
+(** A content of an environment. A label is [PROJECT:NAME]. *)
+type content =
+  | File of { path : string; target : string; artifact : string }
+  | Directory of { directory : string; target : string }
+  | Root of { directory : string; packages : string list; platform : string }
+      (** the packages in bytewise order *)
+
+type limits = { depth : int; memory_bytes : int; processor_ms : int }
+
+(** A scenario that passed the checks of the reference. [environments] is in bytewise order of
+    names, each with its contents in their order; [tests] is in the order written.
+    [defined_at] is the place of the name of its [defscenario], its source being the absolute
+    path of the test file. *)
+type scenario = {
+  name : string;
+  label : string;  (** [PROJECT:NAME] *)
+  backend : string;
+  environments : (string * content list) list;
+  grace_ms : int;
+  limits : limits;
+  namespace : string;
+  runner : string;
+  runner_memory_bytes : int;
+  soft_deadline_ms : int;
+  tests : string list;
+  defined_at : Sexp_value.location;
+}
+
+(** [evaluate index modules project] evaluates the test file of a project, without capability
+    and under the limits of the index, and checks each scenario that it defines: the scenarios
+    in definition order, or the first diagnostic of the reference.
+
+    Raises [Invalid_argument] for a project without test file. *)
+val evaluate :
+  Test_projects.t ->
+  Test_projects.modules ->
+  Test_projects.project ->
+  (scenario list, Test_projects.diagnostic) result
+
+(** [check ~project ~name ~defined_at value] is the scenario that a value is, or the text of
+    the first check of the reference that fails, without [scenario NAME: ] before it. It is a
+    function of its arguments. *)
+val check :
+  project:string ->
+  name:string ->
+  defined_at:Sexp_value.location ->
+  Sexp_budget.t ->
+  Sexp_value.t ->
+  (scenario, string) result
+
+(** Whether a text is a label, and a test name. *)
+val is_label : string -> bool
+val is_test_name : string -> bool
