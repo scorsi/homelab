@@ -156,10 +156,11 @@ Partial evidence: it records where the work starts; no criterion is complete.
 - Prerequisite "M0006 closed": its entry has `status: closed`, `closed: 2026-12-24`.
 - Prerequisite "a TEST ADR, accepted at opening": not held at the start. No `TEST-ADR-*` existed
   on `adr` at `c3209d7`. `TEST-ADR-0001` (test runs: contract, result classes and reuse) and
-  `TEST-ADR-0002` (scenarios, their runner and its supervisor) are proposed at `adr` `6d706c1`,
-  written by an agent from *Contracts to settle*, the accepted ADRs and the code at `01fb19a`;
-  neither is accepted. No code of the test product, of the `scenario` rule or of what the engine
-  and the language need for them is written before the owner accepts them.
+  `TEST-ADR-0002` (scenarios: declarations, planning and the runner) are proposed at `adr`
+  `c058d08`, written by an agent from *Contracts to settle*, the accepted ADRs, the owner's
+  decisions recorded under Divergences and the code at `01fb19a`; neither is accepted. No code
+  of the test product, and no change that the language needs for it, is written before the
+  owner accepts them.
 - Ran by the orchestrator: from the clean checkout at `01fb19a`,
   `bootstrap/tests/handoff-replay.sh WORK` exited 0 with 23 `PASS` lines, their durations summing
   to 1,191 s: engine 0 built on the restricted `PATH`; engines 1 and 2 executed 123 actions each
@@ -178,67 +179,74 @@ Partial evidence: it records where the work starts; no criterion is complete.
 ## Divergences
 
 The frozen text above is unchanged. `TEST-ADR-0001` and `TEST-ADR-0002` are proposals at `adr`
-`6d706c1`: every reading below that rests on them is not yet reviewed by the owner.
+`c058d08`: every reading below that rests on them is not yet reviewed by the owner.
 
 - **Prerequisite "A TEST ADR, accepted at opening"**: the milestone was opened without it. Two
   ADRs are proposed; nothing that they decide is implemented before the owner accepts them.
+- **The test product runs scenarios, not the build engine**: owner's decision, 2026-12-24. The
+  sentence of HOMELAB-ADR-0005 that made each scenario run a cached build action was a slip,
+  corrected in place and reviewed by the owner (`adr` `c9eb5a5`): the test product runs
+  scenarios and asks the build engine for the artifacts they test, as the package manager asks
+  it for what it packages. The build engine keeps the tests native to a language and builds
+  testkits, artifacts made for tests and never installed. The test product keeps its own record
+  of what passed, through the store's library and never from the engine's data. In the frozen
+  text:
+  - "each run is a cached build action" (goal) reads: each run is recorded by the test product
+    and reused when its inputs are unchanged;
+  - "a `scenario` rule" and "its run action" (scope) have no object: no rule is registered, and
+    the seed and the engine's formats do not change;
+  - "a second build hits the run" (criterion 2) reads "a second request"; "the action directory,
+    which the engine removes" (criterion 9, contracts) reads as the run directory, which the
+    test product removes;
+  - "a run's key covers its import closure" (invariants) has the TEST ADR as its source, not
+    BUILD-ADR-0002;
+  - "a hung runner hangs the build" (known limitations) no longer describes scenarios.
+
+  Rejected: scenarios as actions of the engine, which would learn result classes, host
+  capabilities and results that are no outputs.
 - **No `system/test-lang`**: owner's decision, 2026-12-24: no project holds code in the common
-  language alone. The test vocabulary is the `test.*` namespaces under `modules/` of a project of
+  language alone. The test vocabulary is the `test.*` namespaces under `modules/` of projects of
   the `test` product (register, 2026-12-22). "`system/test-lang`" in *Language, product and
   deferrals*, the scope and step 2, and "a `test-lang` macro" in criterion 4, read as those
   namespaces. Rejected: a project for the vocabulary alone.
 - **A library and a command line**: owner's decision, 2026-12-24: the product separates its
-  library from the executable that assembles it, as the build and package products do, and large
-  logical blocks may be projects of their own. "`system/test-runner`" in the scope reads as the
-  projects of the product. Consequence, not yet reviewed by the owner: `TEST-ADR-0002` proposes
-  `test-runner`, `test-supervisor`, `test-environment-process` and `test-cli`, and the rule in a
-  rules project of the build product, `build-rules-scenario`. Rejected: one project for the
-  whole runner.
+  libraries from the executables that assemble them, as the build and package products do, and
+  large logical blocks may be projects of their own. Consequence, not yet reviewed by the owner:
+  `TEST-ADR-0001` proposes `test-manager` (plans, supervises, classifies and records runs),
+  `test-runner` (the host of scenarios) and `test-cli` (the test command and the scenario
+  runner, two executables). Rejected: one project for the whole product.
+- **Where scenarios are declared**: not yet reviewed by the owner. "A `scenario` target names
+  the tests it runs" (contracts) reads, in `TEST-ADR-0002`, as a `defscenario` of a test file,
+  `test.sexp`, beside the build file, which the test command evaluates as the package manager
+  evaluates package files; procedures are `deftest` definitions under `tests/modules/`.
+  Alternative kept open: requirements on each `deftest`, the request naming namespaces.
 - **Criterion 8, a build file that requires a scenario namespace**: not yet reviewed by the
-  owner. *Contracts to settle* proposes requirements as data beside the procedure, which a build
-  file would read by requiring the scenario namespace. `TEST-ADR-0002` proposes instead that the
-  `scenario` target declares them: the engine then provides no native namespace of the runner,
-  and a build file that requires a scenario namespace is refused before evaluation
-  (SEXP-LANG-ADR-0002) where the criterion says that it evaluates without effect. The criterion's
-  invariant, no capability during build evaluation, holds under both. Alternative kept open: the
-  engine provides the names and arities of the runner's native interface with no capability, so
-  that the criterion holds as written and the engine depends on that interface.
-- **Criterion 2 and the goal, "the `hlab-build` package installed by M0006"**: not yet reviewed
-  by the owner. A package is not a target and a candidate is not an output of the build graph
-  (PACKAGE-ADR-0001), so a `scenario` target cannot require an installed candidate. Proposed
-  reading: the process environment lays out the exports of `build-cli:hlab-build`, the files
-  that the package's tree places; requiring an installed candidate is left to the root file
-  system environment. Rejected: preparing and installing a candidate inside the scenario, which
-  needs the engine, a workspace and the toolchain roots in the environment that must hide them.
+  owner. The engine serves no `tests/modules/` and provides no native namespace of the test
+  product, so such a build file is refused before evaluation (SEXP-LANG-ADR-0002) where the
+  criterion says that it evaluates without effect; a build file that requires a `test.*`
+  namespace using no operation evaluates without effect. The criterion's invariant, no
+  capability during build evaluation, holds. Rejected: a stand-in for the runner's native
+  interface inside the engine.
 - **Criterion 11, the faults of the shell case `distribution`**: not yet reviewed by the owner.
   The shell case also checks the engine itself: a missing `:distribution` is refused, a fresh
   output directory restores from the index, and two cold builds on different scratch roots,
-  stores and indexes give identical bytes. A scenario receives outputs of targets and cannot run
-  those builds. Proposed reading: the scenario takes over every check of the distribution's files
-  and of its relocated run, and the checks of the engine stay a shell case. Rejected: toolchain
-  roots inside a process environment.
+  stores and indexes give identical bytes. Those need the engine to build with a toolchain
+  inside an environment, and a toolchain root is a host path that no key covers. Proposed
+  reading: the scenario takes over every check of the distribution's files and of its relocated
+  run, and the checks of the engine stay a shell case until toolchains are packages. Rejected:
+  toolchain roots visible inside a process environment.
+- **Criterion 12, "native Rust, OCaml and C tests are unchanged"**: holds for their actions and
+  results. Not yet reviewed by the owner: the arity check below changes the cases of the
+  language's own tests that expect a direct call with a wrong count to raise when it runs.
 - **"Its versioned native interface"** (scope): native interfaces carry no version
-  (SEXP-LANG-ADR-0002); read as an interface defined by conformance tests. The report and the
-  result statement are versioned formats.
-- **"Bootstrap: unchanged"**: the procedure is unchanged, but a `scenario` rule registered by
-  `hlab-build` adds its module to the seed's list, as each rules project does. Not yet reviewed
-  by the owner.
-- **Accepted ADRs that the proposals would change**, reported and not applied; the owner
-  decides whether to revise them in place:
-  - BUILD-ADR-0003, "A failed step, a signal or a missing declared output is an execution
-    error": a test run that ends without a pass would be a classified result, restored with the
-    request's outputs and never indexed (`TEST-ADR-0001`).
-  - BUILD-ADR-0003, "A test has two cacheable actions": true of native tests; a scenario has one
-    run action for each named test and no compilation.
-  - BUILD-ADR-0003, "Steps take their arguments and exact environment from the action": a test
-    run would also receive, outside its key, the host paths that its environments must hide.
-  - BUILD-ADR-0002, "Rules are backends (Rust, OCaml and C)": the list would gain `scenario`.
-  - HOMELAB-ADR-0005, "Between processes: protobuf …": the supervisor and the interpreter would
-    be one program forked from one executable, whose channel is read as no interface between
-    programs.
-  - The language's analysis would refuse a direct call whose count of arguments no arity
-    accepts, which is today an `:arity` error when the call runs; no sentence of a SEXP-LANG ADR
-    forbids it, and the language reference changes.
+  (SEXP-LANG-ADR-0002); read as an interface defined by conformance tests. The report, the
+  result statement and the key encoding are versioned formats.
+- **A change to the language**, reported and not applied before the owner decides: the analysis
+  would refuse a direct call whose count of arguments no arity accepts, which is today an
+  `:arity` error when the call runs. Criterion 1 needs it; no sentence of a SEXP-LANG ADR
+  forbids it, and the language reference changes.
+- **`products: [BUILD, TEST]`**: under the proposals the build product changes only by an
+  acceptance case, and the language's product changes by the arity check.
 
 ## Known limitations
 
