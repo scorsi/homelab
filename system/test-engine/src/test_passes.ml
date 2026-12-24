@@ -30,9 +30,14 @@ let key_of_raw raw =
 
 let checksum bytes = Blake3_digest.wire (Store.blake3 bytes)
 
+(* Whether the size of a reference is a number of the product. *)
+let has_size reference = Option.is_some (Int64.unsigned_to_int (Cas_ref.size reference))
+
 let encode key files =
   if not (are_names (List.map fst files)) then
     invalid_arg "Test_passes.encode: names are not UTF-8 in strictly ascending order";
+  if not (List.for_all (fun (_, reference) -> has_size reference) files) then
+    invalid_arg "Test_passes.encode: a size is above the largest number";
   let out = Buffer.create 512 in
   let u32 n = Buffer.add_int32_le out (Int32.of_int n) in
   Buffer.add_string out magic;
@@ -85,7 +90,7 @@ let read_entry data =
   require (are_names (List.map fst files)) foreign;
   let files = List.map (fun (name, reference) ->
       match Cas_ref.blob_of_wire reference with
-      | Some blob when Option.is_some (Int64.unsigned_to_int (Cas_ref.size blob)) -> name, blob
+      | Some blob when has_size blob -> name, blob
       | Some _ | None -> raise (Refused foreign)) files in
   key, files
 
