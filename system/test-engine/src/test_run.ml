@@ -111,7 +111,7 @@ type statement =
   | Malformed of string
   | Stated of Test_statement.t
 
-type result_file = Present of string | Absent | Not_regular
+type result_file = Present of string | Absent | Not_regular | Unreadable of string
 type class_ = Pass | Failure | Infrastructure_error | Timeout
 
 let class_of_statement : Test_statement.class_ -> class_ = function
@@ -120,23 +120,27 @@ let class_of_statement : Test_statement.class_ -> class_ = function
   | Infrastructure_error -> Infrastructure_error
   | Timeout -> Timeout
 
-let classify run ending statement result_files =
+let classify run ending (statement : statement) result_files =
   if List.map fst result_files <> run.result_files then
     invalid_arg "Test_run.classify: not the result files of the run";
-  if statement <> Not_read && not run.states_class then
-    invalid_arg "Test_run.classify: a statement of a program that states no class";
+  let read = run.states_class && match ending with
+    | Exited _ | Signaled _ -> true
+    | Refused _ | Lost _ | Failed _ | Not_started _ | Deadline -> false in
+  if read <> (statement <> Not_read) then
+    invalid_arg "Test_run.classify: not a statement that the run reads";
   let broken text = Infrastructure_error, Some text in
   let pass () =
-    let fault = function
+    let fault : string * result_file -> string option = function
       | _, Present _ -> None
       | name, Absent -> Some (Printf.sprintf "result file %s is missing" name)
-      | name, Not_regular -> Some (Printf.sprintf "result file %s is not a regular file" name) in
+      | name, Not_regular -> Some (Printf.sprintf "result file %s is not a regular file" name)
+      | _, Unreadable text -> Some text in
     match List.find_map fault result_files with
     | None -> Pass, None
     | Some text -> broken text in
   let stated ending_text status =
     match statement with
-    | Not_read -> invalid_arg "Test_run.classify: the statement was not read"
+    | Not_read -> assert false (* refused above *)
     | Missing -> broken (Printf.sprintf "the program %s without a statement" ending_text)
     | Malformed message ->
         broken (Printf.sprintf "the program %s with a malformed statement: %s" ending_text message)
@@ -166,60 +170,70 @@ exception Broken of string
 
 type who = Command | Holder | Supervisor | Program
 
-let who_name = function
-  | Command -> "command"
-  | Holder -> "holder"
-  | Supervisor -> "supervisor"
-  | Program -> "program"
+let diagnostic who ?path name message =
+  let who = match who with
+    | Command -> "command"
+    | Holder -> "holder"
+    | Supervisor -> "supervisor"
+    | Program -> "program" in
+  Printf.sprintf "%s: %s: %s" who (String.concat " " (name :: Option.to_list path)) message
 
-(* [attempt who call] makes a call again as long as a signal interrupts it. [name] is given for
-   a function that [Unix] names otherwise than the reference does, [path] for a call that is
-   given one. *)
-let rec attempt ?name ?path who call =
+(* [attempt who name call] makes a system call, again as long as a signal interrupts it. [name]
+   is that of the system call, which [Unix] names otherwise, and [path] that of what the call
+   works on. *)
+let rec attempt ?path who name call =
   try call () with
-  | Unix.Unix_error (Unix.EINTR, _, _) -> attempt ?name ?path who call
-  | Unix.Unix_error (code, its_name, _) ->
-      let words = Option.value name ~default:its_name :: Option.to_list path in
-      raise
-        (Broken
-           (Printf.sprintf "%s: %s: %s" (who_name who) (String.concat " " words)
-              (Unix.error_message code)))
+  | Unix.Unix_error (Unix.EINTR, _, _) -> attempt ?path who name call
+  | Unix.Unix_error (code, _, _) ->
+      raise (Broken (diagnostic who ?path name (Unix.error_message code)))
+
+let unexpected ~path who name = raise (Broken (diagnostic who ~path name "unexpected text"))
 
 (* The system closes a descriptor although it says that a signal interrupted it. *)
 let close who descriptor =
   let interrupted = ref false in
-  attempt who (fun () ->
+  attempt who "close" (fun () ->
       try Unix.close descriptor with
       | Unix.Unix_error (Unix.EINTR, _, _) as failure -> interrupted := true; raise failure
       | Unix.Unix_error (Unix.EBADF, _, _) when !interrupted -> ())
 
+(* Nothing rests on the end of what was only read, nor of what a process closes as it returns. *)
 let close_quietly descriptor = try Unix.close descriptor with Unix.Unix_error _ -> ()
 
 (* One call, unless the system takes a part of the bytes only: the next one says why. *)
-let write who descriptor text =
+let write ?path who descriptor text =
   let length = String.length text in
   let rec from at =
     let count =
-      attempt ~name:"write" who (fun () ->
+      attempt ?path who "write" (fun () ->
           Unix.single_write_substring descriptor text at (length - at)) in
     if at + count < length then from (at + count) in
   from 0
 
-let read_some who descriptor buffer at =
-  attempt who (fun () -> Unix.read descriptor buffer at (Bytes.length buffer - at))
+let read_some ?path who descriptor buffer at =
+  attempt ?path who "read" (fun () -> Unix.read descriptor buffer at (Bytes.length buffer - at))
 
-let read_to_end who descriptor =
+(* What a pipe gives until its end. [read] fills a buffer from its start. *)
+let read_to_end read =
   let text = Buffer.create 256 and buffer = Bytes.create 4096 in
   let rec go () =
-    match read_some who descriptor buffer 0 with
+    match read buffer with
     | 0 -> Buffer.contents text
     | count -> Buffer.add_subbytes text buffer 0 count; go () in
   go ()
 
-let rec wait_child who pid =
-  match attempt who (fun () -> Unix.waitpid [] pid) with
-  | _, (Unix.WEXITED _ | Unix.WSIGNALED _ as status) -> status
-  | _, Unix.WSTOPPED _ -> wait_child who pid
+(* One byte of a pipe, or nothing at its end. *)
+let read_byte who descriptor =
+  let buffer = Bytes.create 1 in
+  Bytes.sub_string buffer 0 (read_some who descriptor buffer 0)
+
+let wait_child who pid = snd (attempt who "wait4" (fun () -> Unix.waitpid [] pid))
+
+(* How a process ended. *)
+let ended : Unix.process_status -> string = function
+  | WEXITED status -> Printf.sprintf "exited with status %d" status
+  | WSIGNALED signal | WSTOPPED signal ->
+      Printf.sprintf "was killed by signal %d" (Test_linux.signal_number signal)
 
 (* The outcome record *)
 
@@ -264,6 +278,9 @@ let read_outcome bytes =
     | "failed", Some text when text <> "" -> Some (Failed text)
     | _ -> None
 
+(* The holder and the supervisor end with status 0, but after a failure of supervision. *)
+let status_of_outcome = function Failed _ -> 1 | _ -> 0
+
 (* What the processes of a run are given *)
 
 (* Everything is made before the first process is: a child allocates little and reads nothing of
@@ -273,10 +290,13 @@ type plan = {
   uid : int;
   gid : int;
   supervision : Unix.file_descr;
+  supervision_path : string;
   outcome : Unix.file_descr;
+  outcome_path : string;
   output : Unix.file_descr;
   errors : Unix.file_descr;
   null : Unix.file_descr;
+  liveness : Unix.file_descr;  (* the end that is written *)
   working_directory : string;
   started_as : string;
   argument_vector : string array;
@@ -284,6 +304,9 @@ type plan = {
   deadline : float;  (* in seconds *)
   data_limit : int;
 }
+
+let ready = "!"
+let go = "!"
 
 (* The program, before it is started *)
 
@@ -294,19 +317,20 @@ let exec_pipe_number = 3
 let start_program plan exec_pipe =
   let report = ref exec_pipe in
   let duplicate source target =
-    attempt Program (fun () -> Unix.dup2 ~cloexec:false source target) in
+    attempt Program "dup3" (fun () -> Unix.dup2 ~cloexec:false source target) in
   (try
      duplicate plan.null Unix.stdin;
      duplicate plan.output Unix.stdout;
      duplicate plan.errors Unix.stderr;
-     attempt Program (fun () -> Test_linux.duplicate_closing exec_pipe exec_pipe_number);
+     attempt Program "dup3" (fun () -> Test_linux.duplicate_closing exec_pipe exec_pipe_number);
      report := descriptor_of_number exec_pipe_number;
-     attempt Program (fun () -> Test_linux.close_from (exec_pipe_number + 1));
-     attempt Program Test_linux.reset_signals;
+     attempt Program "close_range" (fun () -> Test_linux.close_from (exec_pipe_number + 1));
+     Test_linux.reset_signals ~ignore_pipe:false;
      ignore (Unix.umask 0o022);
-     attempt Program ~path:plan.working_directory (fun () -> Unix.chdir plan.working_directory);
-     attempt Program (fun () -> Test_linux.set_data_limit plan.data_limit);
-     attempt Program ~path:plan.started_as (fun () ->
+     attempt Program ~path:plan.working_directory "chdir" (fun () ->
+         Unix.chdir plan.working_directory);
+     attempt Program "prlimit64" (fun () -> Test_linux.set_data_limit plan.data_limit);
+     attempt Program ~path:plan.started_as "execve" (fun () ->
          (* The memory bound applies to the copy of the arguments already. *)
          try Unix.execve plan.started_as plan.argument_vector plan.environment_vector
          with Out_of_memory -> raise (Unix.Unix_error (Unix.ENOMEM, "execve", "")))
@@ -317,146 +341,174 @@ let start_program plan exec_pipe =
 
 (* The supervisor *)
 
-let wait_until_deadline pid deadline =
-  let process = attempt Supervisor (fun () -> Test_linux.pidfd_open pid) in
-  let now () = attempt Supervisor Test_linux.monotonic_time in
-  let rec wait left =
-    let ended =
-      attempt Supervisor (fun () ->
-          match Unix.select [process] [] [] (Float.max 0. left) with
-          | ready, _, _ -> ready <> []
-          (* Made again below, for the time that is left. *)
-          | exception Unix.Unix_error (Unix.EINTR, _, _) -> false) in
-    if ended then true
-    else
-      let left = deadline -. now () in
-      left > 0. && wait left in
-  wait (deadline -. now ())
+(* The longest wait, in seconds, given to one call, which takes no more than 31 bits of them. *)
+let longest_wait = 1e9
+
+(* Whether a descriptor is readable before the deadline. *)
+let rec readable descriptor deadline =
+  let left = Float.max 0. (deadline -. Test_linux.monotonic_time ()) in
+  (* The call takes whole microseconds: one more, not to wait less than what is left. *)
+  match Unix.select [descriptor] [] [] (Float.min longest_wait (left +. 1e-6)) with
+  | [], _, _ -> left > longest_wait && readable descriptor deadline
+  | _ -> true
+  | exception Unix.Unix_error (Unix.EINTR, _, _) -> readable descriptor deadline
+
+let wait_readable descriptor deadline =
+  attempt Supervisor "pselect6" (fun () -> readable descriptor deadline)
+
+exception At_deadline
 
 let observe plan =
-  ignore (attempt Supervisor Unix.setsid);
-  let read_end, write_end = attempt ~name:"pipe2" Supervisor (Unix.pipe ~cloexec:true) in
-  let deadline = attempt Supervisor Test_linux.monotonic_time +. plan.deadline in
-  match attempt Supervisor Unix.fork with
+  ignore (attempt Supervisor "setsid" Unix.setsid);
+  let read_end, write_end = attempt Supervisor "pipe2" (Unix.pipe ~cloexec:true) in
+  let deadline = Test_linux.monotonic_time () +. plan.deadline in
+  match attempt Supervisor "clone" Unix.fork with
   | 0 -> start_program plan write_end
   | pid ->
       close Supervisor write_end;
-      match read_to_end Supervisor read_end with
-      | "" when wait_until_deadline pid deadline ->
-          (match wait_child Supervisor pid with
-           | Unix.WEXITED status -> Exited status
-           | Unix.WSIGNALED signal | Unix.WSTOPPED signal ->
-               Signaled (Test_linux.signal_number signal))
-      | "" -> Deadline
-      | text -> Not_started text
+      let before_deadline descriptor =
+        if not (wait_readable descriptor deadline) then raise At_deadline in
+      let status () =
+        before_deadline (attempt Supervisor "pidfd_open" (fun () -> Test_linux.pidfd_open pid));
+        wait_child Supervisor pid in
+      try
+        let said =
+          read_to_end (fun buffer -> read_some Supervisor read_end buffer 0) in
+        if said = "" then
+          match status () with
+          | Unix.WEXITED status -> Exited status
+          | Unix.WSIGNALED signal | Unix.WSTOPPED signal ->
+              Signaled (Test_linux.signal_number signal)
+        else Not_started said
+      with At_deadline -> Deadline
 
 let end_everything () =
-  attempt Supervisor Test_linux.kill_all;
+  attempt Supervisor "kill" Test_linux.kill_all;
   let rec collect () =
-    let left = attempt Supervisor (fun () ->
+    let left = attempt Supervisor "wait4" (fun () ->
         try ignore (Unix.waitpid [] (-1)); true
         with Unix.Unix_error (Unix.ECHILD, _, _) -> false) in
     if left then collect () in
   collect ()
 
-let supervise plan start_read start_write =
-  (* A failure is told only once the holder has let the supervisor go: until then the outcome is
-     the holder's to write. *)
-  let bound = match attempt Supervisor Test_linux.die_with_parent with
-    | () -> None
-    | exception Broken text -> Some (Failed text) in
-  let let_go =
-    try close Supervisor start_write; read_some Supervisor start_read (Bytes.create 1) 0 = 1
-    with Broken _ -> false in
-  if not let_go then Unix._exit 1;
-  let observed = match bound with
-    | Some failure -> failure
-    | None -> (try observe plan with Broken text -> Failed text) in
-  let outcome = match end_everything (), observed with
-    | (), _ -> observed
-    | exception Broken text ->
-        (match observed with Failed _ | Not_started _ -> observed | _ -> Failed text) in
-  write Supervisor plan.outcome (print_outcome outcome);
-  Unix._exit (match outcome with Failed _ -> 1 | _ -> 0)
+let supervise plan ~start:(start_read, start_write) ~report:(report_read, report) =
+  let tell outcome = write Supervisor report (print_outcome outcome) in
+  match
+    attempt Supervisor "prctl" Test_linux.die_with_parent;
+    close Supervisor start_write;
+    close Supervisor report_read;
+    write Supervisor report ready;
+    read_byte Supervisor start_read
+  with
+  | exception Broken text -> tell (Failed text); Unix._exit 1
+  | "" -> Unix._exit 1
+  | _ ->
+      let observed = try observe plan with Broken text -> Failed text in
+      let outcome = match end_everything (), observed with
+        | (), _ -> observed
+        | exception Broken text ->
+            (match observed with Failed _ | Not_started _ -> observed | _ -> Failed text) in
+      tell outcome;
+      Unix._exit (status_of_outcome outcome)
 
 (* The holder *)
 
-let write_file who path text =
-  let file = attempt ~path who (fun () -> Unix.openfile path [Unix.O_WRONLY; Unix.O_CLOEXEC] 0) in
-  write who file text;
-  close who file
+let write_file path text =
+  let file =
+    attempt ~path Holder "openat" (fun () ->
+        Unix.openfile path [Unix.O_WRONLY; Unix.O_CLOEXEC] 0) in
+  write ~path Holder file text;
+  close_quietly file
 
 (* A file of /proc, which one read gives whole. *)
-let read_proc who path =
-  let file = attempt ~path who (fun () -> Unix.openfile path [Unix.O_RDONLY; Unix.O_CLOEXEC] 0) in
+let read_proc path =
+  let file =
+    attempt ~path Holder "openat" (fun () ->
+        Unix.openfile path [Unix.O_RDONLY; Unix.O_CLOEXEC] 0) in
   let buffer = Bytes.create 4096 in
-  let count = read_some who file buffer 0 in
-  close who file;
+  let count = read_some ~path Holder file buffer 0 in
+  close_quietly file;
   Bytes.sub_string buffer 0 count
 
 let supervision_record supervisor =
-  let unexpected path =
-    raise (Broken (Printf.sprintf "holder: read: unexpected text in %s" path)) in
-  let boot_path = "/proc/sys/kernel/random/boot_id" in
-  let boot = read_proc Holder boot_path in
-  let boot = match String.index_opt boot '\n' with
-    | Some at -> String.sub boot 0 at
-    | None -> unexpected boot_path in
   let process = Printf.sprintf "/proc/%d" supervisor in
-  let stat_path = process / "stat" in
-  let stat = read_proc Holder stat_path in
+  let boot_path = "/proc/sys/kernel/random/boot_id" and stat_path = process / "stat" in
+  (* The record takes its fields one after the other, and refuses a text that is not one. *)
+  let taken ~path name (record : Test_work.supervision) =
+    match Test_work.print_supervision record with
+    | _ -> record
+    | exception Invalid_argument _ -> unexpected ~path Holder name in
+  let boot = match String.split_on_char '\n' (read_proc boot_path) with
+    | [boot; ""] -> boot
+    | _ -> unexpected ~path:boot_path Holder "read" in
+  let record =
+    taken ~path:boot_path "read"
+      { Test_work.boot; holder = 1; supervisor; supervisor_start = "0"; pid_namespace = "0";
+        user_namespace = "0"; ipc_namespace = "0" } in
+  let stat = read_proc stat_path in
   let supervisor_start =
     (* Field 22. The second one, in parentheses, may hold spaces and parentheses. *)
-    match Option.bind (String.rindex_opt stat ')') (fun at ->
+    Option.bind (String.rindex_opt stat ')') (fun at ->
         let rest = String.sub stat (at + 1) (String.length stat - at - 1) in
-        List.nth_opt (String.split_on_char ' ' rest) 20) with
-    | Some start -> start
-    | None -> unexpected stat_path in
-  let namespace name =
+        List.nth_opt (String.split_on_char ' ' rest) 20)
+    |> Option.value ~default:"" in
+  let record = taken ~path:stat_path "read" { record with supervisor_start } in
+  let namespace name record_with =
     let path = process / "ns" / name in
-    let text = attempt ~path Holder (fun () -> Unix.readlink path) in
+    let text = attempt ~path Holder "readlink" (fun () -> Unix.readlink path) in
     let start = name ^ ":[" in
     let before = String.length start in
-    if String.starts_with ~prefix:start text && String.ends_with ~suffix:"]" text then
-      String.sub text before (String.length text - before - 1)
-    else unexpected path in
-  let pid_namespace = namespace "pid" in
-  let user_namespace = namespace "user" in
-  let ipc_namespace = namespace "ipc" in
-  let record =
-    { Test_work.boot; holder = Unix.getpid (); supervisor; supervisor_start; pid_namespace;
-      user_namespace; ipc_namespace } in
-  try Test_work.print_supervision record with Invalid_argument _ -> unexpected process
+    let number =
+      if String.starts_with ~prefix:start text && String.ends_with ~suffix:"]" text then
+        String.sub text before (String.length text - before - 1)
+      else "" in
+    taken ~path "readlink" (record_with number) in
+  let record = namespace "pid" (fun pid_namespace -> { record with pid_namespace }) in
+  let record = namespace "user" (fun user_namespace -> { record with user_namespace }) in
+  let record = namespace "ipc" (fun ipc_namespace -> { record with ipc_namespace }) in
+  Test_work.print_supervision { record with holder = Unix.getpid () }
 
-let start_supervisor plan =
-  attempt Holder Test_linux.die_with_parent;
+(* The bytes of the outcome: what the supervisor reported, when its end agrees with it. *)
+let outcome_of_report report (status : Unix.process_status) =
+  match read_outcome report, status with
+  | Some (Failed _ as outcome), _ | Some outcome, WEXITED 0 -> outcome
+  | _ -> Failed ("supervisor: " ^ ended status)
+
+let supervised plan =
+  Test_linux.reset_signals ~ignore_pipe:true;
+  attempt Holder "prctl" Test_linux.die_with_parent;
   if Unix.getppid () <> plan.command then Unix._exit 1;
-  attempt Holder Test_linux.unshare_namespaces;
-  write_file Holder "/proc/self/setgroups" "deny";
-  write_file Holder "/proc/self/gid_map" (Printf.sprintf "%d %d 1" plan.gid plan.gid);
-  write_file Holder "/proc/self/uid_map" (Printf.sprintf "%d %d 1" plan.uid plan.uid);
-  let start_read, start_write = attempt ~name:"pipe2" Holder (Unix.pipe ~cloexec:true) in
-  match attempt Holder Unix.fork with
-  | 0 -> (try supervise plan start_read start_write with _ -> Unix._exit 1)
+  attempt Holder "unshare" Test_linux.unshare_namespaces;
+  write_file "/proc/self/setgroups" "deny";
+  write_file "/proc/self/gid_map" (Printf.sprintf "%d %d 1" plan.gid plan.gid);
+  write_file "/proc/self/uid_map" (Printf.sprintf "%d %d 1" plan.uid plan.uid);
+  let pipe () = attempt Holder "pipe2" (Unix.pipe ~cloexec:true) in
+  let report_read, report_write as report = pipe () in
+  let start_read, start_write as start = pipe () in
+  match attempt Holder "clone" Unix.fork with
+  | 0 -> (try supervise plan ~start ~report with _ -> Unix._exit 1)
   | supervisor ->
+      close Holder report_write;
       close Holder start_read;
-      write Holder plan.supervision (supervision_record supervisor);
-      write Holder start_write "!";
-      close Holder start_write;
-      supervisor
+      let first = read_byte Holder report_read in
+      if first = ready then begin
+        let record = supervision_record supervisor in
+        write ~path:plan.supervision_path Holder plan.supervision record;
+        write Holder plan.liveness record;
+        write Holder start_write go;
+        close Holder start_write
+      end;
+      let rest = read_to_end (fun buffer -> read_some Holder report_read buffer 0) in
+      let report = if first = ready then rest else first ^ rest in
+      outcome_of_report report (wait_child Holder supervisor)
 
 let hold plan =
-  (* A signal handler of the command may call [exit], in the supervisor too: none of the exit
-     functions of the command is then reached. *)
+  (* A signal that the command had received when it forked may still run its handler here, which
+     may call [exit]: none of the exit functions of the command is then reached. *)
   at_exit (fun () -> Unix._exit 1);
-  match start_supervisor plan with
-  | exception Broken text ->
-      (try write Holder plan.outcome (print_outcome (Failed text)) with _ -> ());
-      Unix._exit 1
-  | supervisor ->
-      Unix._exit (match wait_child Holder supervisor with
-          | Unix.WEXITED 0 -> 0
-          | Unix.WEXITED _ | Unix.WSIGNALED _ | Unix.WSTOPPED _ -> 1)
+  let outcome = try supervised plan with Broken text -> Failed text in
+  write ~path:plan.outcome_path Holder plan.outcome (print_outcome outcome);
+  Unix._exit (status_of_outcome outcome)
 
 (* The command *)
 
@@ -472,31 +524,30 @@ let check_inputs opened run_path run =
   let needed = needed_directories run.inputs in
   let found = Hashtbl.create 16 in
   let refuse format = Printf.ksprintf (fun text -> raise (Broken text)) format in
-  let unnamed path = refuse "input directory holds %S, which no input names" path in
   let rec walk below =
     let here = if below = "" then "in" else "in" / below in
     let path = run_path / here in
-    let directory = attempt ~path Command (fun () -> Test_linux.open_directory_at opened here) in
+    let directory =
+      attempt ~path Command "openat2" (fun () -> Test_linux.open_directory_at opened here) in
     let names =
       Fun.protect ~finally:(fun () -> close_quietly directory)
-        (fun () -> attempt ~path Command (fun () -> Test_linux.names directory)) in
+        (fun () -> attempt ~path Command "getdents64" (fun () -> Test_linux.names directory)) in
     List.iter (fun name -> look (if below = "" then name else below / name))
       (List.sort String.compare names)
   and look path =
-    let mode () =
-      attempt ~path:(run_path / "in" / path) Command (fun () ->
+    let mode =
+      attempt ~path:(run_path / "in" / path) Command "newfstatat" (fun () ->
           Test_linux.mode_at opened ("in" / path)) in
     match Hashtbl.find_opt executable path with
     | Some expected ->
-        let mode = mode () in
         if kind mode <> regular then refuse "input %S is not a regular file" path;
         let is_executable = mode land 0o100 <> 0 in
         if is_executable <> expected then
           refuse "input %S is %sexecutable" path (if is_executable then "" else "not ");
         Hashtbl.replace found path ()
     | None ->
-        if Hashtbl.mem needed path && kind (mode ()) = directory then walk path
-        else unnamed path in
+        if Hashtbl.mem needed path && kind mode = directory then walk path
+        else refuse "input directory holds %S, which no input names" path in
   walk "";
   List.iter
     (fun {path; _} -> if not (Hashtbl.mem found path) then refuse "input %S is missing" path)
@@ -504,123 +555,163 @@ let check_inputs opened run_path run =
 
 (* What the command has made of a run so far. *)
 type session = {
-  mutable opened : Unix.file_descr list;
-  mutable outcome_file : Unix.file_descr option;
-  mutable stdout_path : string option;
-  mutable stderr_path : string option;
-  mutable liveness : (Unix.file_descr * Unix.file_descr) option;
-  mutable failure : string option;  (* of the first failed call *)
+  directory : Unix.file_descr;  (* RUN *)
+  run_path : string;
+  mutable opened : Unix.file_descr list;  (* the last one first *)
+  mutable files : (string * Unix.file_descr) list;  (* those of C2 *)
+  mutable failure : string option;  (* of the first failed call since the holder exists *)
 }
 
-let start_holder session run_directory run_path run =
-  let keep file = session.opened <- file :: session.opened; file in
-  check_inputs run_directory run_path run;
+let keep session descriptor = session.opened <- descriptor :: session.opened
+
+let close_kept session descriptor =
+  session.opened <- List.filter (fun kept -> kept <> descriptor) session.opened
+
+(* The steps C1 to C8: the holder, and the two ends of the liveness pipe. *)
+let start_holder session (run : t) =
+  let in_run name = session.run_path / name in
+  check_inputs session.directory session.run_path run;
+  let opened descriptor = keep session descriptor; descriptor in
   let create name =
-    let path = run_path / name in
-    keep (attempt ~path Command (fun () -> Test_linux.create_at run_directory name 0o600)) in
+    let file =
+      opened (attempt ~path:(in_run name) Command "openat" (fun () ->
+          Test_linux.create_at session.directory name 0o600)) in
+    session.files <- (name, file) :: session.files;
+    file in
   let supervision = create "supervision" in
   let outcome = create "outcome" in
-  session.outcome_file <- Some outcome;
   let output = create "stdout" in
-  session.stdout_path <- Some (run_path / "stdout");
   let errors = create "stderr" in
-  session.stderr_path <- Some (run_path / "stderr");
   let null =
-    keep (attempt ~path:"/dev/null" Command (fun () ->
+    opened (attempt ~path:"/dev/null" Command "openat" (fun () ->
         Unix.openfile "/dev/null" [Unix.O_RDONLY; Unix.O_CLOEXEC] 0)) in
+  let gid = Unix.getegid () in
+  let uid = Unix.geteuid () in
+  let command = Unix.getpid () in
+  let liveness_read, liveness = attempt Command "pipe2" (Unix.pipe ~cloexec:true) in
+  keep session liveness_read;
+  keep session liveness;
   let started_as = "../in/" ^ run.program in
   let plan =
-    { command = Unix.getpid (); uid = Unix.geteuid (); gid = Unix.getegid ();
-      supervision; outcome; output; errors; null; started_as;
-      working_directory = run_path / "work";
+    { command; uid; gid; supervision; supervision_path = in_run "supervision"; outcome;
+      outcome_path = in_run "outcome"; output; errors; null; liveness; started_as;
+      working_directory = in_run "work";
       argument_vector = Array.of_list (started_as :: run.arguments);
       environment_vector =
         Array.of_list (List.map (fun (name, value) -> name ^ "=" ^ value) run.environment);
       deadline = float_of_int run.deadline_ms /. 1000.;
       data_limit = run.memory_bytes } in
-  session.liveness <- Some (attempt ~name:"pipe2" Command (Unix.pipe ~cloexec:true));
-  match attempt Command Unix.fork with
+  let mask = Test_linux.block_signals () in
+  match attempt Command "clone" Unix.fork with
   | 0 -> (try hold plan with _ -> Unix._exit 1)
-  | holder -> holder
+  | holder -> Test_linux.restore_signals mask; holder, liveness_read, liveness
+  | exception failure -> Test_linux.restore_signals mask; raise failure
 
 let note session text = if Option.is_none session.failure then session.failure <- Some text
 
-let noting session step =
-  match step () with
+let noting session call =
+  match call () with
   | value -> Some value
   | exception Broken text -> note session text; None
 
-(* The steps that wait for the end of the run are made once more after a failure: the run is not
-   over before they are. *)
-let insist session step =
-  match noting session step with
+(* A call that waits for the end of the run is made a second time when it fails: the run is not
+   over before it is made. *)
+let twice session call =
+  match noting session call with
   | Some value -> Some value
-  | None -> (try Some (step ()) with Broken _ -> None)
+  | None -> noting session call
 
-let close_liveness session descriptor =
-  match noting session (fun () -> close Command descriptor) with
-  | Some () -> true
-  | None ->
-      (match Unix.close descriptor with
-       | () | exception Unix.Unix_error (Unix.EBADF, _, _) -> true
-       | exception Unix.Unix_error _ -> false)
+(* A descriptor whose closing failed may be closed. *)
+let close_liveness session liveness =
+  let closed =
+    match noting session (fun () -> close Command liveness) with
+    | Some () -> true
+    | None ->
+        (match Unix.close liveness with
+         | () | exception Unix.Unix_error (Unix.EBADF, _, _) -> true
+         | exception Unix.Unix_error _ -> false) in
+  if closed then close_kept session liveness;
+  closed
 
-let wait_for_end session run_directory run_path holder =
-  (* Without it, the pipe has no end to wait for. *)
-  let ends = match session.liveness with
-    | None -> None
-    | Some (read_end, write_end) ->
-        let closed = close_liveness session write_end in
-        session.liveness <- None;
-        session.opened <- read_end :: session.opened;
-        if closed then Some read_end else None in
-  Option.bind holder (fun holder ->
-      let status = insist session (fun () -> wait_child Command holder) in
-      Option.iter
-        (fun read_end -> ignore (insist session (fun () -> read_to_end Command read_end))) ends;
-      ignore (insist session (fun () ->
-          match Test_work.wait_for_supervisor run_directory ~run_path with
-          | Ok () -> ()
-          | Error text -> raise (Broken text)));
-      status)
+(* The steps C9 to C12: the status of the holder. *)
+let wait_for_end session (holder, liveness_read, liveness) =
+  let closed = close_liveness session liveness in
+  let status = twice session (fun () -> wait_child Command holder) in
+  if closed then begin
+    let sent =
+      read_to_end (fun buffer ->
+          twice session (fun () -> read_some Command liveness_read buffer 0)
+          |> Option.value ~default:0) in
+    match Test_work.read_supervision sent with
+    | No_record | Other_version _ -> ()
+    | Record record ->
+        ignore (twice session (fun () ->
+            match Test_work.wait_for_supervisor record with
+            | Ok () -> ()
+            | Error text -> raise (Broken text)))
+  end;
+  status
 
-let read_statement run_directory run_path =
+let ending_of session status recorded =
+  match status, recorded, session.failure with
+  | Some (Unix.WEXITED 1), Some (Failed _ as ending), _ -> ending
+  | Some (Unix.WEXITED 0), Some (Not_started _ | Deadline | Exited _ | Signaled _ as ending), None
+    -> ending
+  | Some (Unix.WEXITED 0), _, Some text | None, _, Some text -> Lost text
+  | Some status, _, _ -> Lost ("no outcome: the holder " ^ ended status)
+  | None, _, None -> assert false (* the call that would have given it failed *)
+
+(* What a program left below RUN/out. *)
+type left = Nothing | Other | Regular of Unix.file_descr
+
+(* The errors of a link and of a mount in the way, and that of a socket, are those of an entry
+   that is not a regular file. *)
+let open_left session path name ~read =
+  match
+    attempt ~path Command "openat2" (fun () ->
+        try Ok (Test_linux.open_beneath session.directory name ~read) with
+        | Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) -> Error Nothing
+        | Unix.Unix_error ((Unix.ELOOP | Unix.EXDEV | Unix.ENXIO), _, _) -> Error Other)
+  with
+  | Error left -> left
+  | Ok file ->
+      (match attempt ~path Command "fstat" (fun () -> Unix.fstat file) with
+       | {st_kind = Unix.S_REG; _} -> Regular file
+       | _ -> close_quietly file; Other
+       | exception failure -> close_quietly file; raise failure)
+
+let read_statement session : statement =
   let name = "out/statement" in
-  let path = run_path / name in
-  match Test_linux.open_regular_at run_directory name with
-  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Missing
-  (* A symbolic link, a socket, and any other file that is not regular. *)
-  | exception Unix.Unix_error ((Unix.ELOOP | Unix.ENXIO | Unix.EINVAL), "openat", _) ->
-      Unreadable (Printf.sprintf "command: openat %s: not a regular file" path)
-  | exception Unix.Unix_error (code, call, _) ->
-      let words = if call = "openat" then call ^ " " ^ path else call in
-      Unreadable (Printf.sprintf "command: %s: %s" words (Unix.error_message code))
-  | file ->
+  let path = session.run_path / name in
+  match open_left session path name ~read:true with
+  | exception Broken text -> Unreadable text
+  | Nothing -> Missing
+  | Other -> Unreadable (diagnostic Command ~path "openat2" "not a regular file")
+  | Regular file ->
       let buffer = Bytes.create (Test_statement.max_length + 1) in
       let rec fill filled =
-        match read_some Command file buffer filled with
-        | 0 -> filled
-        | count when filled + count < Bytes.length buffer -> fill (filled + count)
-        | count -> filled + count in
-      Fun.protect ~finally:(fun () -> close_quietly file) (fun () ->
-          match fill 0 with
-          | exception Broken text -> Unreadable text
-          | length ->
-              (match Test_statement.parse (Bytes.sub_string buffer 0 length) with
-               | Ok statement -> Stated statement
-               | Error message -> Malformed message))
+        if filled = Bytes.length buffer then filled
+        else
+          match read_some ~path Command file buffer filled with
+          | 0 -> filled
+          | count -> fill (filled + count) in
+      let read () : statement =
+        match fill 0 with
+        | exception Broken text -> Unreadable text
+        | length ->
+            (match Test_statement.parse (Bytes.sub_string buffer 0 length) with
+             | Ok statement -> Stated statement
+             | Error message -> Malformed message) in
+      Fun.protect ~finally:(fun () -> close_quietly file) read
 
-let look_at_result session run_directory run_path name =
+let look_at_result session name : result_file =
   let entry = "out" / name in
-  let path = run_path / entry in
-  let mode () =
-    attempt ~path Command (fun () ->
-        try Some (Test_linux.mode_at run_directory entry)
-        with Unix.Unix_error (Unix.ENOENT, _, _) -> None) in
-  match noting session mode with
-  | Some None -> Absent
-  | Some (Some mode) when kind mode = regular -> Present path
-  | Some (Some _) | None -> Not_regular
+  let path = session.run_path / entry in
+  match open_left session path entry ~read:false with
+  | Regular file -> close_quietly file; Present path
+  | Other -> Not_regular
+  | Nothing -> Absent
+  | exception Broken text -> Unreadable text
 
 type result = {
   class_ : class_;
@@ -631,25 +722,6 @@ type result = {
   stderr : string option;
   result_files : (string * result_file) list;
 }
-
-let ending_of session refused status =
-  let recorded = match session.outcome_file with
-    | None -> Ok None
-    | Some file ->
-        (match attempt Command (fun () ->
-             Test_linux.read_at file ~offset:0 ~length:(max_outcome + 1)) with
-         | bytes -> Ok (read_outcome bytes)
-         | exception Broken text -> note session text; Error text) in
-  match refused, recorded, status with
-  | Some reason, _, _ -> Refused reason
-  | None, Error reason, _ -> Lost reason
-  | None, Ok (Some ending), _ -> ending
-  | None, Ok None, Some (Unix.WEXITED status) ->
-      Lost (Printf.sprintf "no outcome: the holder exited with status %d" status)
-  | None, Ok None, Some (Unix.WSIGNALED signal | Unix.WSTOPPED signal) ->
-      Lost (Printf.sprintf "no outcome: the holder was killed by signal %d"
-          (Test_linux.signal_number signal))
-  | None, Ok None, None -> Lost (Option.get session.failure)
 
 (* The run directories that a run was made in and that are still there. *)
 let used = ref []
@@ -663,28 +735,33 @@ let claim directory =
   used := directory :: !used
 
 let run directory (run : t) =
-  let run_directory = Test_work.descriptor directory in
-  let run_path = Test_work.run_path directory in
-  claim directory;
   let session =
-    { opened = []; outcome_file = None; stdout_path = None; stderr_path = None; liveness = None;
-      failure = None } in
-  let holder = noting session (fun () -> start_holder session run_directory run_path run) in
-  let refused = if Option.is_none holder then session.failure else None in
-  let status = wait_for_end session run_directory run_path holder in
-  let ending = ending_of session refused status in
-  let statement = match ending with
-    | (Exited _ | Signaled _) when run.states_class -> read_statement run_directory run_path
-    | _ -> Not_read in
-  (match statement with Unreadable text -> note session text | _ -> ());
-  let result_files =
-    List.map (fun name -> name, look_at_result session run_directory run_path name)
-      run.result_files in
-  let class_, reason = match ending, session.failure with
-    (* What failed in the other processes failed before the command went on. *)
-    | (Refused _ | Failed _ | Not_started _), _ | _, None ->
-        classify run ending statement result_files
-    | _, Some text -> Infrastructure_error, Some text in
-  List.iter close_quietly session.opened;
-  { class_; reason; ending; statement; stdout = session.stdout_path; stderr = session.stderr_path;
-    result_files }
+    { directory = Test_work.descriptor directory; run_path = Test_work.run_path directory;
+      opened = []; files = []; failure = None } in
+  claim directory;
+  let result ending statement result_files =
+    let created name =
+      if List.mem_assoc name session.files then Some (session.run_path / name) else None in
+    let stdout = created "stdout" and stderr = created "stderr" in
+    let class_, reason = classify run ending statement result_files in
+    List.iter close_quietly (List.rev session.opened);
+    { class_; reason; ending; statement; stdout; stderr; result_files } in
+  match start_holder session run with
+  | exception Broken reason ->
+      (* Nothing was started: RUN/out is still empty. *)
+      result (Refused reason) Not_read
+        (List.map (fun name -> name, Absent) run.result_files)
+  | holder ->
+      let status = wait_for_end session holder in
+      let outcome = List.assoc "outcome" session.files in
+      let recorded =
+        noting session (fun () ->
+            attempt ~path:(session.run_path / "outcome") Command "pread64" (fun () ->
+                Test_linux.read_at outcome ~offset:0 ~length:(max_outcome + 1))) in
+      let ending = ending_of session status (Option.bind recorded read_outcome) in
+      let statement = match ending with
+        | (Exited _ | Signaled _) when run.states_class -> read_statement session
+        | _ -> Not_read in
+      let result_files =
+        List.map (fun name -> name, look_at_result session name) run.result_files in
+      result ending statement result_files

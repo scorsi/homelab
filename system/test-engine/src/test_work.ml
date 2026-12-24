@@ -25,19 +25,23 @@ type supervision_file = Record of supervision | No_record | Other_version of str
 
 exception Failed of string
 
-let located path call = "command: " ^ call ^ " " ^ path
-
-(* [attempt shown call] makes a call again as long as a signal interrupts it. [shown] writes who
-   made the call, its name and its path. *)
-let rec attempt shown call =
+(* [attempt name call] makes a system call, again as long as a signal interrupts it. [name] is
+   that of the system call, which [Unix] names otherwise. [path] gives the path of what the call
+   works on, and is asked only for a diagnostic: it may be very long. *)
+let rec attempt ?path name call =
   try call () with
-  | Unix.Unix_error (Unix.EINTR, _, _) -> attempt shown call
-  | Unix.Unix_error (code, name, _) ->
-      raise (Failed (shown name ^ ": " ^ Unix.error_message code))
+  | Unix.Unix_error (Unix.EINTR, _, _) -> attempt ?path name call
+  | Unix.Unix_error (code, _, _) ->
+      let words = match path with None -> [name] | Some path -> [name; path ()] in
+      raise
+        (Failed
+           (Printf.sprintf "command: %s: %s" (String.concat " " words) (Unix.error_message code)))
+
+let attempt_on path name call = attempt ~path:(fun () -> path) name call
 
 let guard use = match use () with value -> Ok value | exception Failed text -> Error text
 
-(* Nothing is lost when the descriptor of a file that was read is not closed cleanly. *)
+(* Nothing rests on the end of what was only read. *)
 let close_quietly descriptor = try Unix.close descriptor with Unix.Unix_error _ -> ()
 
 let using descriptor use =
@@ -90,89 +94,119 @@ let read_supervision bytes =
 
 (* Waiting for the supervisor *)
 
-(* A file of /proc is read whole by one read; none when it, or its process, is not there. *)
-let proc_file path =
-  let shown = located path in
-  let unless_gone call = attempt shown (fun () ->
-      try Some (call ()) with Unix.Unix_error ((Unix.ENOENT | Unix.ESRCH), _, _) -> None) in
-  match unless_gone (fun () -> Unix.openfile path [Unix.O_RDONLY; Unix.O_CLOEXEC] 0) with
-  | None -> None
-  | Some descriptor ->
-      using descriptor (fun descriptor ->
-          let buffer = Bytes.create 4096 in
-          unless_gone (fun () -> Unix.read descriptor buffer 0 (Bytes.length buffer))
-          |> Option.map (Bytes.sub_string buffer 0))
+(* A file of /proc, which one read gives whole. *)
+let read_proc path =
+  let on name call = attempt_on path name call in
+  let file =
+    on "openat" (fun () -> Unix.openfile path [Unix.O_RDONLY; Unix.O_CLOEXEC] 0) in
+  using file (fun file ->
+      let buffer = Bytes.create 4096 in
+      let count = on "read" (fun () -> Unix.read file buffer 0 (Bytes.length buffer)) in
+      Bytes.sub_string buffer 0 count)
+
+let unexpected path = raise (Failed (Printf.sprintf "command: read %s: unexpected text" path))
+
+let boot_identifier () =
+  let path = "/proc/sys/kernel/random/boot_id" in
+  match String.split_on_char '\n' (read_proc path) with
+  | [boot; ""] when is_boot boot -> boot
+  | _ -> unexpected path
 
 (* Field 22: the second, a name in parentheses, may hold spaces and parentheses. *)
-let start_time stat =
-  Option.bind (String.rindex_opt stat ')') (fun at ->
+let start_time path stat =
+  match Option.bind (String.rindex_opt stat ')') (fun at ->
       let rest = String.sub stat (at + 1) (String.length stat - at - 1) in
-      List.nth_opt (String.split_on_char ' ' rest) 20)
+      List.nth_opt (String.split_on_char ' ' rest) 20) with
+  | Some start when is_number start -> start
+  | Some _ | None -> unexpected path
 
-let kill_and_wait record =
-  let bare call = "command: " ^ call in
-  match attempt bare (fun () ->
-      try Some (Test_linux.pidfd_open record.supervisor)
-      with Unix.Unix_error (Unix.ESRCH, _, _) -> None) with
-  | None -> ()
-  | Some supervisor ->
-      using supervisor (fun supervisor ->
-          let stat = proc_file (Printf.sprintf "/proc/%d/stat" record.supervisor) in
-          if Option.bind stat start_time = Some record.supervisor_start then begin
-            (* It may have been collected since: the descriptor is then readable. *)
-            attempt bare (fun () ->
-                try Test_linux.pidfd_kill supervisor
-                with Unix.Unix_error (Unix.ESRCH, _, _) -> ());
-            ignore (attempt bare (fun () -> Unix.select [supervisor] [] [] (-1.)))
-          end)
+(* The process that had the number of the supervisor may have ended since it was opened. *)
+let is_supervisor record =
+  let path = Printf.sprintf "/proc/%d/stat" record.supervisor in
+  match attempt_on path "openat" (fun () ->
+      try Some (Unix.openfile path [Unix.O_RDONLY; Unix.O_CLOEXEC] 0)
+      with Unix.Unix_error (Unix.ENOENT, _, _) -> None) with
+  | None -> false
+  | Some file ->
+      using file (fun file ->
+          let buffer = Bytes.create 4096 in
+          match attempt_on path "read" (fun () ->
+              try Some (Unix.read file buffer 0 (Bytes.length buffer))
+              with Unix.Unix_error (Unix.ESRCH, _, _) -> None) with
+          | None -> false
+          | Some count ->
+              start_time path (Bytes.sub_string buffer 0 count) = record.supervisor_start)
 
-let wait_for directory ~run_path =
+let wait_for record =
+  if boot_identifier () = record.boot then
+    match attempt "pidfd_open" (fun () ->
+        try Some (Test_linux.pidfd_open record.supervisor)
+        with Unix.Unix_error (Unix.ESRCH, _, _) -> None) with
+    | None -> ()
+    | Some supervisor ->
+        using supervisor (fun supervisor ->
+            if is_supervisor record then
+              ignore
+                (attempt "pselect6" (fun () -> Unix.select [supervisor] [] [] (-1.))))
+
+let wait_for_supervisor record = guard (fun () -> wait_for record)
+
+(* The bytes of a stale record; none for anything that is not a regular file. The errors are
+   those of a name that is absent, a symbolic link, a mount and a socket. *)
+let stale_record directory path =
+  match attempt_on path "openat2" (fun () ->
+      try Some (Test_linux.open_beneath directory "supervision" ~read:true) with
+      | Unix.Unix_error
+          ((Unix.ENOENT | Unix.ENOTDIR | Unix.ELOOP | Unix.EXDEV | Unix.ENXIO), _, _) -> None) with
+  | None -> ""
+  | Some file ->
+      using file (fun file ->
+          let found = attempt_on path "fstat" (fun () -> Unix.fstat file) in
+          let buffer = Bytes.create (max_record + 1) in
+          let rec fill filled =
+            let left = Bytes.length buffer - filled in
+            let count =
+              if left = 0 then 0
+              else attempt_on path "read" (fun () -> Unix.read file buffer filled left) in
+            if count = 0 then Bytes.sub_string buffer 0 filled else fill (filled + count) in
+          if found.st_kind = Unix.S_REG then fill 0 else "")
+
+let wait_for_stale directory ~run_path =
   let path = run_path / "supervision" in
-  let shown = located path in
-  let bytes =
-    match attempt shown (fun () ->
-        try Some (Test_linux.open_regular_at directory "supervision")
-        with Unix.Unix_error (Unix.ENOENT, _, _) -> None) with
-    | None -> ""
-    | Some file ->
-        using file (fun file ->
-            attempt shown (fun () ->
-                Test_linux.read_at file ~offset:0 ~length:(max_record + 1))) in
-  match read_supervision bytes with
+  match read_supervision (stale_record directory path) with
   | No_record -> ()
   | Other_version other ->
       raise (Failed (Printf.sprintf "%s: unknown supervision version %s" path other))
-  | Record record ->
-      if proc_file "/proc/sys/kernel/random/boot_id" = Some (record.boot ^ "\n") then
-        kill_and_wait record
-
-let wait_for_supervisor directory ~run_path = guard (fun () -> wait_for directory ~run_path)
+  | Record record -> wait_for record
 
 (* Removal *)
 
 let kind mode = mode land 0o170000
 let directory_kind = 0o040000
 
-(* Opens a directory that its own user may not be able to read, and gives it the mode 0700. It is
-   opened first: what is mounted on it is then refused before its mode is changed, because the
-   system looks at the mount before the permission. [path ()] is its path. *)
+(* Opens a directory and gives it the mode 0700, through its descriptor. One that its own user may
+   not open is first given that mode by its name, once it was opened without a permission: that
+   refuses a link and a mount, which would be changed otherwise. [path ()] is its path. *)
 let open_private parent name path =
-  let shown call = located (path ()) call in
-  let make_private () = attempt shown (fun () -> Test_linux.chmod_at parent name 0o700) in
+  let on name call = attempt ~path name call in
   let open_it () = Test_linux.open_directory_at parent name in
-  match attempt shown (fun () ->
-      try Some (open_it ()) with Unix.Unix_error (Unix.EACCES, _, _) -> None) with
-  | None -> make_private (); attempt shown open_it
-  | Some directory ->
-      (try make_private () with failure -> close_quietly directory; raise failure);
-      directory
+  let directory =
+    match on "openat2" (fun () ->
+        try Some (open_it ()) with Unix.Unix_error (Unix.EACCES, _, _) -> None) with
+    | Some directory -> directory
+    | None ->
+        using (on "openat2" (fun () -> Test_linux.open_directory_path_at parent name)) (fun _ ->
+            on "fchmodat" (fun () -> Test_linux.chmod_at parent name 0o700));
+        on "openat2" open_it in
+  try on "fchmod" (fun () -> Unix.fchmod directory 0o700); directory
+  with failure -> close_quietly directory; raise failure
 
 (* One directory from the top of the removal to the one being emptied. *)
 type level = { name : string; mutable opened : Unix.file_descr option; mutable left : string list }
 
 (* The deepest directories that stay open. One above them is opened again, from the top, once
    what is below it is removed. *)
-let open_levels = 64
+let open_levels = 32
 
 (* The most bytes of a path given to one call. *)
 let max_path = 4095
@@ -187,12 +221,12 @@ let empty top top_path =
     let level = {name; opened = Some directory; left = []} in
     Dynarray.add_last levels level;
     level.left <-
-      attempt (fun call -> located (path_of (Dynarray.length levels) []) call)
+      attempt ~path:(fun () -> path_of (Dynarray.length levels) []) "getdents64"
         (fun () -> Test_linux.names directory);
     let far = Dynarray.length levels - 1 - open_levels in
     if far > 0 then close (Dynarray.get levels far) in
   let open_below parent path at =
-    attempt (fun call -> located (path_of (at + 1) []) call)
+    attempt ~path:(fun () -> path_of (at + 1) []) "openat2"
       (fun () -> Test_linux.open_directory_at parent path) in
   (* The directory of level [at], from that of level [from]; [parent] is closed when it is one
      opened on the way. *)
@@ -221,7 +255,7 @@ let empty top top_path =
     end;
     Option.get level.opened in
   let remove parent name count ~directory =
-    attempt (fun call -> located (path_of count [name]) call)
+    attempt ~path:(fun () -> path_of count [name]) "unlinkat"
       (fun () -> Test_linux.unlink_at parent name ~directory) in
   let rec go () =
     let count = Dynarray.length levels in
@@ -230,7 +264,7 @@ let empty top top_path =
     | name :: left ->
         let parent = directory (count - 1) in
         let mode =
-          attempt (fun call -> located (path_of count [name]) call)
+          attempt ~path:(fun () -> path_of count [name]) "newfstatat"
             (fun () -> Test_linux.mode_at parent name) in
         level.left <- left;
         if kind mode = directory_kind then
@@ -249,28 +283,29 @@ let run_name = "run"
 
 let remove_from work =
   let path = work.path / run_name in
-  let shown = located path in
-  match attempt shown (fun () ->
+  match attempt_on path "newfstatat" (fun () ->
       try Some (Test_linux.mode_at work.directory run_name)
       with Unix.Unix_error (Unix.ENOENT, _, _) -> None) with
   | None -> ()
   | Some mode when kind mode <> directory_kind -> raise (Failed (path ^ " is not a directory"))
   | Some _ ->
       let top = open_private work.directory run_name (fun () -> path) in
-      (try wait_for top ~run_path:path with failure -> close_quietly top; raise failure);
+      (try wait_for_stale top ~run_path:path with failure -> close_quietly top; raise failure);
       empty top path;
-      attempt shown (fun () -> Test_linux.unlink_at work.directory run_name ~directory:true)
+      attempt_on path "unlinkat" (fun () ->
+          Test_linux.unlink_at work.directory run_name ~directory:true)
 
 (* The work directory *)
 
 let changed path = Failed (path ^ " changed while its lock was waited for")
 
-let is_at_its_path directory path =
-  let opened = attempt (fun call -> "command: " ^ call) (fun () -> Test_linux.identity directory) in
-  let there call = attempt (located path) (fun () ->
+(* Whether [given] still leads to [path], and [path] to the open directory. *)
+let is_unchanged given path directory =
+  let unless_gone path name call = attempt_on path name (fun () ->
       try Some (call path) with Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) -> None) in
-  there Unix.realpath = Some path
-  && match there Unix.lstat with
+  let opened = attempt_on path "fstat" (fun () -> Test_linux.identity directory) in
+  unless_gone given "realpath" Unix.realpath = Some path
+  && match unless_gone path "newfstatat" Unix.lstat with
   | Some found -> (found.st_dev, found.st_ino) = opened
   | None -> false
 
@@ -278,13 +313,12 @@ let acquire given =
   guard (fun () ->
       if Filename.is_relative given || String.contains given '\000' then
         raise (Failed (given ^ ": not an absolute path"));
-      let path = attempt (located given) (fun () -> Unix.realpath given) in
-      let shown = located path in
-      let directory = attempt shown (fun () -> Test_linux.open_directory path) in
+      let path = attempt_on given "realpath" (fun () -> Unix.realpath given) in
+      let directory = attempt_on path "openat" (fun () -> Test_linux.open_directory path) in
       let work = {path; directory; released = false; present = None} in
       try
-        attempt shown (fun () -> Test_linux.lock_exclusive directory);
-        if not (is_at_its_path directory path) then raise (changed path);
+        attempt_on path "flock" (fun () -> Test_linux.lock_exclusive directory);
+        if not (is_unchanged given path directory) then raise (changed path);
         remove_from work;
         work
       with failure -> close_quietly directory; raise failure)
@@ -305,12 +339,12 @@ let prepare work =
   if Option.is_some work.present then invalid_arg "Test_work.prepare: a run directory is left";
   let run_path = work.path / run_name in
   let make parent name path =
-    attempt (located path) (fun () -> Test_linux.make_directory_at parent name 0o700) in
+    attempt_on path "mkdirat" (fun () -> Test_linux.make_directory_at parent name 0o700) in
   guard (fun () ->
       make work.directory run_name run_path;
       try
         let opened =
-          attempt (located run_path) (fun () ->
+          attempt_on run_path "openat2" (fun () ->
               Test_linux.open_directory_at work.directory run_name) in
         (try List.iter (fun name -> make opened name (run_path / name)) ["in"; "work"; "out"]
          with failure -> close_quietly opened; raise failure);
