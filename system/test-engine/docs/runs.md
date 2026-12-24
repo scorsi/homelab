@@ -98,6 +98,10 @@ Refusals, in this order. Each is the error of `acquire`; nothing was created.
 - A second command on one work directory waits. It does not fail and it is not told: whoever
   starts two commands on one directory gets them one after the other.
 - The library owns `WORK/run` and nothing else of `WORK`. It never looks at another entry.
+  **It removes whatever directory is at `WORK/run`**, and cannot tell one that it did not make:
+  the caller gives a directory that is its own. The test command [refuses one that is
+  not](../../test-cli/docs/cli.md#the-work-directory-is-the-commands-alone) before it calls
+  `acquire`.
 - `release` raises `Invalid_argument` while the work directory has a run directory that
   `prepare` made and `remove` did not remove.
 

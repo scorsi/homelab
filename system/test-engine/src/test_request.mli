@@ -36,6 +36,11 @@ type outcome =
     When a run directory could not be removed, the work directory is not released: its lock
     lasts until the process ends.
 
+    {b It refuses by itself, before the lock and before anything is created or removed}, a
+    [work], a [passes] or an [out] that leads to [/], and a work directory that holds an entry
+    other than [run], [requests] and [package]: the request removes whatever is at [WORK/run].
+    Both are [usage] refusals, status [2]. No caller needs to make these checks.
+
     It never raises for what the system, the two programs or a test does. *)
 val run :
   runner:Test_plan.runner ->

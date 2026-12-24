@@ -33,7 +33,7 @@ test-command run --config FILE --workspace DIR --revision REVISION
 | `--passes DIR` | The [index of passes](../../test-engine/docs/reuse.md#the-index-of-passes). It is created when nothing is there; its parent directory must exist. |
 | `--scratch DIR` | The scratch directory of the build engine. The test command only passes it on. |
 | `--trace FILE` | The execution trace that the build engine appends to. |
-| `--work DIR` | An existing directory, the [work directory](../../test-engine/docs/runs.md#the-work-directory): the command holds its lock for the whole request, makes its run directories there, the reports of the engine in `WORK/requests` and the private directories of `hlab-package` under `WORK/package`. |
+| `--work DIR` | An existing directory, the [work directory](../../test-engine/docs/runs.md#the-work-directory): the command holds its lock for the whole request, makes its run directories there, the reports of the engine in `WORK/requests` and the private directories of `hlab-package` under `WORK/package`. **It is the test command's alone, and [holds nothing else](#the-work-directory-is-the-commands-alone)**: whatever is at `WORK/run` is removed. |
 | `--out DIR` | A directory that must not exist, whose parent does: it is created and receives [what each run wrote](#the-output-directory). |
 
 ### The paths of a request
@@ -49,6 +49,28 @@ test-command run --config FILE --workspace DIR --revision REVISION
 - `--store`, `--index`, `--scratch` and `--trace` are given to `hlab-build` and to
   `hlab-package` unchanged. The constraints between them are theirs, and they report them when
   they are run.
+
+#### The work directory is the command's alone
+
+A request locks its work directory and **removes whatever directory is at `WORK/run`**, as the
+run directory that a killed command left. On the wrong directory that is a loss: `/run` of a
+host holds the files of its user. So, **before the lock is taken and before anything is
+created or removed**, the request looks, in this order, and refuses with a `usage` error:
+
+| # | Case | Text |
+|---|---|---|
+| 1 | `--work`, `--passes` or `--out` leads to `/`, in that order, with its symbolic links followed | `--NAME PATH leads to /` |
+| 2 | the work directory holds an entry other than `run`, `requests` and `package`: the first in bytewise order | `--work PATH holds NAME, which the test command did not make` |
+
+- These are the request's own, `Test_request.run`, whoever calls it: it is the request that
+  removes. The command adds no check of its own for them, and they come after its checks of
+  step 1.
+- For case 1 a path that does not exist, or cannot be resolved, leads nowhere and is not
+  refused here. For case 2 a failure to read the directory is `error system PATH: ` and the
+  system's message, and a work directory that does not exist is left to step 2 to refuse.
+- Nothing is locked for the look: another command may hold the directory, and what it makes
+  there has one of the three names.
+- A work directory is therefore a directory made for the purpose, empty the first time.
 
 ## Configuration
 
@@ -108,8 +130,10 @@ hidden-path ABSOLUTE_PATH
 ## A request
 
 1. Read the command line and the configuration; check [the paths](#the-paths-of-a-request).
-2. Take the work directory: `Test_work.acquire`. It waits while another command holds it, and
-   removes the run directory that a killed command left. **`WORK` is from here on the path
+2. Check that [the work directory is the command's
+   alone](#the-work-directory-is-the-commands-alone), then take it: `Test_work.acquire`. It
+   waits while another command holds it, and removes the run directory that a killed command
+   left. **`WORK` is from here on the path
    that the work directory resolved to**: it is that path which planning uses and gives to
    `hlab-package`.
 3. Create `--out`, with one `mkdir`, which is also the check that it does not exist.
@@ -208,8 +232,11 @@ error test LABEL TEST: REASON
 `REASON` is the reason of the [class](../../test-engine/docs/runs.md#classification), `no
 reason` when it has none, or `host capability CAPABILITY is stated absent` for an unavailable
 run; a line feed in it is written as the two characters `\n`. **`TEST` is written as on
-standard output**, with `\ `, `\n` and `\\`, here and in every line of the command that names a
-test (`Test_file.test_field`).
+standard output**, with `\ `, `\n` and `\\`, in every line of a run: the line of its outcome
+and each `error test LABEL TEST: …`, that of a refused materialization included
+(`Test_file.test_field`). **A refusal of planning is prose and names a test as it is**:
+`NAMESPACE defines no test TEST` and the like escape nothing but the line feed that every
+diagnostic writes `\n`.
 
 ### What a second request does
 
@@ -269,10 +296,14 @@ The texts of the `usage` errors:
 | a path that [it must be outside of](#the-paths-of-a-request) | `--NAME PATH is inside --OPTION DIR` |
 | `--out` that exists, or whose parent does not exist or is no directory | `--out PATH already exists`, `--out PATH: ` and the system's message |
 | a path of the request that leads to `/` | `--NAME PATH leads to /`; for `--trace`, whose directory is what is hidden, `--trace PATH lies in /` |
+| a work directory that holds what the command did not make | `--work PATH holds NAME, which the test command did not make` |
 
 Options are read left to right: the first fault in that order is reported, and a missing option
 is found once every argument is read. The path that must be outside another is checked by the
-command, once the configuration is read. **The last two rows are the request's**:
+command, once the configuration is read. **The last three rows are the request's**:
+
+- `--work`, `--passes` and `--out` that lead to `/`, and a work directory that holds something
+  else, are refused [before the lock](#the-work-directory-is-the-commands-alone).
 
 - `--out` is refused at step 3, by the `mkdir` that creates it, once the lock is held. Another
   failure of that `mkdir` is `error system PATH: ` and the system's message.
@@ -280,7 +311,11 @@ command, once the configuration is read. **The last two rows are the request's**
   nothing hides the root, and a request that names it would run what is tested with the host in
   full view. The first at fault is reported, in the order of [the
   list](../../test-engine/docs/planning.md#materialization), the paths of the request before
-  those of the configuration, each named as it was given.
+  those of the configuration, each named as it was given. **Each path is resolved and looked
+  at in its turn**: the first at fault is reported whichever its fault is, a path that leads to
+  `/` or one that cannot be resolved (`error system PATH: ` and the system's message). The
+  three paths of the look before the lock are in the list too, and are found here only if they
+  came to lead to `/` since.
 
 ## Checks
 
