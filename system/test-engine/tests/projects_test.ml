@@ -286,6 +286,16 @@ let external_projects () =
         index_refusal (path ^ ": build file is not a regular file") (index ~namespace_projects:[helper] root);
         remove path)
         [(fun p -> Unix.mkdir p 0o700), Unix.rmdir; Unix.symlink "actual.sexp", Unix.unlink]));
+  test "an external build directory is refused as non-regular before reading" (fun () ->
+    fixture (fun work root _ ->
+      let external_dir = project work "system" "external" "external" in
+      let file = external_dir / "build.sexp" in
+      Unix.unlink file;
+      Unix.mkdir file 0o000;
+      check "fixture entry is a directory" ((Unix.lstat file).st_kind = Unix.S_DIR);
+      denied probe_file file;
+      index_refusal (file ^ ": build file is not a regular file")
+        (index ~namespace_projects:[external_dir] root)));
   test "missing external directory and inaccessible external build file" (fun () ->
     fixture (fun work root _ ->
       let missing = work / "system/missing" in
@@ -406,6 +416,18 @@ let finding () =
       denied probe_entry path;
       let result = as_test idx "kit" (requires "kit.ops.tool") in
       from_test result "kit.ops.tool" (path ^ ": Permission denied")));
+  test "resolver case 4 precedes case 5 even when case 5's candidate comes first" (fun () ->
+    fixture (fun _ root kit ->
+      let alpha = project root "system" "alpha" "kit" in
+      module_file alpha "ops/tool.sexp" "(ns kit.ops.tool)\n";
+      let bad = kit / "modules/ops" in
+      put bad "";
+      put (test_file kit) "(ns test)\n";
+      let idx = ok_index (index root) in
+      Unix.chmod (alpha / "modules/ops") 0o000;
+      denied probe_entry (alpha / "modules/ops/tool.sexp");
+      from_test (as_test idx "kit" (requires "kit.ops.tool")) "kit.ops.tool"
+        (bad ^ " is not a directory")));
   test "unreadable module file is not absence" (fun () ->
     fixture (fun _ root kit ->
       module_file kit "probe.sexp" "(ns kit.probe)\n";
@@ -629,6 +651,44 @@ let module_cache () =
       | exception Sexp_budget.Exhausted Sexp_budget.Memory ->
         check "no module found on budget exhaustion" (P.found context = [])
       | _ -> failwith "expected candidate-path memory exhaustion"));
+  test "candidate paths exhaust memory after the namespace itself fits" (fun () ->
+    fixture (fun _ root _ ->
+      let idx = ok_index (index root) in
+      let p = lookup idx "kit" in
+      let find product =
+        let b = budget ~memory:24_576. () in
+        let context = P.of_scenario (P.modules idx) b p in
+        (P.resolver context).find (product ^ "." ^ String.concat "." (List.init 100 (fun _ -> "a")))
+      in
+      (* The same namespace length and depth fit when there are no candidate paths. *)
+      check "the initial namespace reservation fits" (find "bad" = Error "no project of product bad");
+      match find "kit" with
+      | exception Sexp_budget.Exhausted Sexp_budget.Memory -> ()
+      | _ -> failwith "candidate path reservation did not exhaust memory"));
+  test "a module within the file size cap exceeds the remaining evaluation budget" (fun () ->
+    fixture (fun _ root kit ->
+      let bytes = String.make 131_072 ' ' in
+      module_file kit "large.sexp" bytes;
+      let memory = 262_144. in
+      let idx = ok_index (index ~limits:{limits with memory_bytes = memory} root) in
+      let p = lookup idx "kit" in
+      let context b = P.of_scenario (P.modules idx) b p in
+      let control = context (budget ~memory ()) in
+      (match (P.resolver control).find "kit.large" with
+       | Ok found -> text bytes found.bytes
+       | Error reason -> failwith ("a fresh evaluation could not read the fixture: " ^ reason));
+      let b = budget ~memory () in
+      let evaluation = context b in
+      let retained = Bytes.make 185_000 'x' in
+      Sexp_budget.check b;
+      let exhausted =
+        match (P.resolver evaluation).find "kit.large" with
+        | exception Sexp_budget.Exhausted Sexp_budget.Memory -> true
+        | _ -> false
+      in
+      check "the allocation stayed live during the read" (Bytes.get (Sys.opaque_identity retained) 0 = 'x');
+      check "the resolver must stop before returning bytes over the remaining memory budget" exhausted;
+      check "no source was served" (P.found evaluation = [])));
   test "a source longer than the resolver's budget is refused" (fun () ->
     fixture (fun _ root kit ->
       let prefix = "(ns kit.oversize)\n;" in
@@ -649,6 +709,13 @@ let module_cache () =
       | Error reason -> failwith reason))
 
 let reserved_native () =
+  test "a scenario without the runner interface gets case 6 even without a test product" (fun () ->
+    fixture (fun _ root kit ->
+      local_file kit "probe.sexp" (module_requires "kit.probe" "test.native");
+      let idx = ok_index (index root) in
+      check "no project of product test" (List.for_all (fun (p : P.project) -> p.product <> "test") (P.projects idx));
+      refusal "namespace test.native cannot be found: no project of product test has modules/native.sexp"
+        (site "system/kit/tests/modules/probe.sexp" 2 13) (as_scenario idx "kit" "kit.probe")));
   test "test.native is reserved despite a regular module candidate" (fun () ->
     fixture (fun _ root kit ->
       let vocabulary = project root "system" "vocabulary" "test" in
@@ -718,9 +785,7 @@ let exposed_interfaces () =
       write path "this is a readable file";
       let link = kit / "linked" in
       Unix.symlink "data" link;
-      (match P.read idx link with
-       | Error (P.Not_regular | P.System "Too many levels of symbolic links") -> ()
-       | _ -> failwith "read must refuse a link to a readable regular file");
+      check "a link is not a regular file" (P.read idx link = Error P.Not_regular);
       Unix.chmod path 0o000;
       denied probe_file path;
       check "unreadable file" (P.read idx path = Error (P.System "Permission denied"))));
@@ -871,11 +936,26 @@ let exposed_interfaces () =
       invalid_argument (fun () -> failure value);
       invalid_argument (fun () -> failure E.Cancelled)))
 
+(* Run without the native suite so the syscall fixtures can trace one operation. *)
+let trace_workspace root subject =
+  let limits = {limits with time_ms = 500.} in
+  match index ~limits root with
+  | Error d -> print_string (P.render d)
+  | Ok idx ->
+    if subject = "index" then print_endline "index accepted"
+    else match Test_file.evaluate idx (P.modules idx) (lookup idx "kit") with
+      | Ok [] -> print_endline "test file accepted"
+      | Ok _ -> failwith "expected an empty fixture test file"
+      | Error d -> print_string (P.render d)
+
 let () =
   (match Array.to_list Sys.argv with
    | [_] ->
      discovery (); external_projects (); finding (); scenarios (); implicit_core (); module_cache ();
      reserved_native (); exposed_interfaces ()
    | [_; "--mounted-workspace"; root] -> mounted_workspace root
-   | _ -> failwith "usage: projects [--mounted-workspace ABSOLUTE_PATH]");
+   | [_; "--trace-workspace"; ("index" | "test-file" as subject); root] ->
+     trace_workspace root subject;
+     exit 0
+   | _ -> failwith "usage: projects [--mounted-workspace ABSOLUTE_PATH | --trace-workspace index|test-file ABSOLUTE_PATH]");
   finish ()
