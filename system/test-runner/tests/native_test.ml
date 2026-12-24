@@ -579,7 +579,38 @@ let operation_boundaries () =
           check (Printf.sprintf "backend until exceeded the soft deadline by %.0f ms" ((until -. soft) *. 1000.))
             (until <= soft +. 0.001)
         | _ -> ()) (w.calls ());
-      check "read-file did not cancel after the soft deadline" cancelled))
+      check "read-file did not cancel after the soft deadline" cancelled));
+  test "a deadline during result making reports the successful read before cancellation" (fun () ->
+    let on_result_clock = ref (fun () -> ()) in
+    let result_clock = ref (fun () -> ()) in
+    let processor () =
+      let notify = !result_clock in
+      result_clock := (fun () -> ());
+      notify ();
+      Sys.time ()
+    in
+    let read _ proceed =
+      let answer = proceed () in
+      (* Arm the notification only after the backend has obtained its answer.
+         The result's allocation check samples the evaluation clock. *)
+      result_clock := !on_result_clock;
+      answer
+    in
+    let soft = 500 in
+    world ~soft ~processor ~script:{F.script with read} (fun w ->
+      write (w.contents / "sample") "bytes";
+      let e = start w in
+      on_result_clock := (fun () ->
+        wait_until (w.started_at +. float_of_int soft /. 1000.);
+        Test_native.soft_deadline w.session);
+      (match call w "read-bytes" [e; string "sample"; timeout] with
+       | exception B.Cancelled -> ()
+       | _ -> failwith "read-bytes returned instead of raising cancellation");
+      check "expected soft-deadline followed by the real read result"
+        (w.events () = [
+          R.Operation (1, Start {environment="box"}); Done (1, Started {start=1});
+          Operation (2, Read_bytes {environment="box"; start=1; path="sample"});
+          Soft_deadline; Done (2, Read {bytes=5})])))
 
 let permissions () =
   test "read and export permission refusals are ordinary no-access errors" (fun () ->
