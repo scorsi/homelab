@@ -49,3 +49,6 @@
 
 (deftarget supervision
   (reliability-test "tests/supervision_test.ml" :restorable))
+
+(deftarget projects
+  (reliability-test "tests/projects_test.ml" :internal))
