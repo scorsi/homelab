@@ -37,9 +37,17 @@ let evaluate input =
   | E.Cancelled | E.Limit _ -> failwith "unexpected evaluation limit"
 
 let location text =
+  let invalid () = failwith ("invalid corpus location " ^ text) in
+  let positive part =
+    let decimal = function '0' .. '9' -> true | _ -> false in
+    if part = "" || not (String.for_all decimal part) then invalid ();
+    match int_of_string_opt part with
+    | Some n when n > 0 -> n
+    | _ -> invalid ()
+  in
   match String.split_on_char ':' text with
-  | [line; column] -> Some {V.source; line=int_of_string line; column=int_of_string column}
-  | _ -> failwith ("invalid corpus location " ^ text)
+  | [line; column] -> Some {V.source; line=positive line; column=positive column}
+  | _ -> invalid ()
 
 let corpus path =
   let lines = String.split_on_char '\n' (read path)
@@ -52,16 +60,26 @@ let corpus path =
       let expected, site, rest =
         if String.starts_with ~prefix:"value " expectation then expectation, None, rest
         else if String.starts_with ~prefix:"error " expectation then
-          match rest with
-          | at :: rest when String.starts_with ~prefix:"at " at -> expectation, location (after "at " at), rest
-          | _ -> failwith "error without an at line"
+          (match rest with
+           | at :: rest when String.starts_with ~prefix:"at " at -> expectation, location (after "at " at), rest
+           | _ -> failwith "error without an at line")
+        else if String.starts_with ~prefix:"refused " expectation then
+          let text = after "refused " expectation in
+          let separator =
+            match String.index_opt text ' ' with
+            | Some i when i + 1 < String.length text -> i
+            | _ -> failwith "refused needs a location and a message"
+          in
+          let place = String.sub text 0 separator in
+          let message = String.sub text (separator + 1) (String.length text - separator - 1) in
+          "refused " ^ message, location place, rest
         else failwith "malformed expectation"
       in
       test (after "case " name) (fun () ->
         let input = after "in " input in
         let first = evaluate input and second = evaluate input in
         text expected (fst first);
-        check "error location" (site = snd first);
+        check "outcome location" (site = snd first);
         check "fresh evaluation has the same outcome" (first = second));
       cases rest
     | _ -> failwith "malformed native corpus case"

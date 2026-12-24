@@ -9,13 +9,11 @@ value #<package/package app>
 
 case package.arity-empty
 in (def result (n/package))
-error :arity wrong number of arguments (0) passed to package
-at 2:13
+refused 2:13 wrong number of arguments (0) passed to package
 
 case package.arity-extra
 in (def result (n/package "app" {} nil))
-error :arity wrong number of arguments (3) passed to package
-at 2:13
+refused 2:13 wrong number of arguments (3) passed to package
 
 case package.name-type-before-map-type
 in (def result (n/package 1 nil))
