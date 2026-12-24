@@ -12,6 +12,9 @@ resolved edges and takes the action platform from the rule's toolchain catalog e
 [`modules/`](modules/) holds the engine's part of the build vocabulary, the namespaces
 `build.core` and `build.files`, and `build.engine`, what the engine, the rule backends and the
 programs that contain the engine link.
+`build-engine:vocabulary-modules` exports these files as [data](docs/build-files.md#rules-and-fields)
+to the projects of the product, for the workspaces that tests make. Its sources are listed one by
+one in the build file.
 
 - [`docs/build-files.md`](docs/build-files.md): build files, the build host, the build vocabulary
   and how the engine resolves declarations.

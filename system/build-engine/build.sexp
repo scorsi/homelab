@@ -3,6 +3,7 @@
   (:require [build.c :refer [strict-flags]]
             [build.core :refer [deftarget glob]]
             [build.engine :refer [program-links toolchain-libraries]]
+            [build.files :refer [files]]
             [build.ocaml :refer [ocaml-library ocaml-test
                                  compile-flags library-fields test-fields]]
             [build.rust :refer [archive-link-flags]]))
@@ -15,6 +16,16 @@
        :c-flags strict-flags
        :stdlib-libraries toolchain-libraries
        :links ["sexp-lang:library" "content-addressed-store:ocaml-binding"]})))
+
+; The modules of this project as files, for the workspaces that tests make. The files rule takes
+; paths and no glob: a module added under modules/ is added here.
+(deftarget ^{:export :product} vocabulary-modules
+  (files
+    {:kind :data
+     :role "modules"
+     :srcs ["modules/core.sexp"
+            "modules/engine.sexp"
+            "modules/files.sexp"]}))
 
 ; The modules that the tests evaluate: those of this project and the copies of the others.
 (def module-inputs
