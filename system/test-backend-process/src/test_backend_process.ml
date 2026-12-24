@@ -576,20 +576,26 @@ let close_pipe_ends session =
       end)
     (List.rev session.opened)
 
-(* When neither the first process nor the helper could be killed, both are tried again every 10 ms,
-   as many times as [tries]. The result is how the helper ended, if it did. *)
-let rec end_by_force ~first pid tries =
-  let try_to call = try attempt call with Stop _ -> () in
+let try_to call = try attempt call with Stop _ -> ()
+
+(* The wait of the last resort for the helper: one that does not block, after [before], every
+   10 ms, as many times as [tries]. The result is how the helper ended, if it did. *)
+let rec collect ~before pid tries =
   if tries = 0 then None
   else begin
-    try_to (fun () -> Option.iter Test_process_linux.pidfd_kill first);
-    try_to (fun () -> Unix.kill pid Sys.sigkill);
+    before ();
     match attempt (fun () -> Unix.waitpid [Unix.WNOHANG] pid) with
     | ended, status when ended = pid -> Some status
     | _ | exception Stop _ ->
         try_to (fun () -> Unix.sleepf 0.01);
-        end_by_force ~first pid (tries - 1)
+        collect ~before pid (tries - 1)
   end
+
+(* When neither the first process nor the helper could be killed, both are tried again. *)
+let end_by_force ~first pid =
+  collect pid 100 ~before:(fun () ->
+      try_to (fun () -> Option.iter Test_process_linux.pidfd_kill first);
+      try_to (fun () -> Unix.kill pid Sys.sigkill))
 
 let killed who signal = Printf.sprintf "the command's %s was killed by signal %d" who signal
 
@@ -658,8 +664,10 @@ let run_plan session plan ~stdout ~stderr ~until =
     || Option.is_some
          (noting session (fun () -> killing (fun () -> Unix.kill pid Sys.sigkill))) in
   let status =
-    if ends then insist session (fun () -> wait_child pid)
-    else end_by_force ~first:!first pid 100 in
+    if not ends then end_by_force ~first:!first pid
+    else match insist session (fun () -> wait_child pid) with
+      | Some status -> Some status
+      | None -> collect pid 100 ~before:ignore in
   if ends || Option.is_some status then begin
     if status <> Some (Unix.WEXITED 0) then
       Option.iter (fun first ->
