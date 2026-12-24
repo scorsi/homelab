@@ -2,7 +2,8 @@
   {:project "test-engine" :product "test"}
   (:require [build.c :refer [strict-flags]]
             [build.core :refer [deftarget glob]]
-            [build.ocaml :refer [ocaml-library ocaml-test library-fields test-fields]]))
+            [build.ocaml :refer [ocaml-library ocaml-test library-fields test-fields]]
+            [build.rust :refer [archive-link-flags]]))
 
 ; The libraries of the OCaml distribution that the library uses, and so every program that
 ; contains it.
@@ -20,9 +21,10 @@
 (def engine-test-fields
   (merge test-fields
     {:executable :internal
-     :links [library]
+     :links ["sexp-lang:library" "content-addressed-store:ocaml-binding" library
+             "content-addressed-store:archive"]
      :stdlib-libraries toolchain-libraries
-     :c-link-flags []}))
+     :c-link-flags archive-link-flags}))
 
 (defn engine-test [source fixtures]
   (ocaml-test
@@ -61,3 +63,19 @@
                   (glob "tests/fixtures/sexp-lang/*.sexp")
                   "tests/fixtures/test-runner/scenario.sexp"
                   "modules/core.sexp"]})))
+
+(deftarget run-key
+  (ocaml-test
+    (merge engine-test-fields
+      {:srcs ["tests/test_support.ml" "tests/vectors/vector_support.ml" "tests/key_test.ml"]
+       :run-srcs ["tests/vectors/key.tsv" "tests/vectors/key-refused.tsv"]})))
+
+(deftarget passes
+  (ocaml-test
+    (merge engine-test-fields
+      {:srcs ["tests/test_support.ml" "tests/vectors/vector_support.ml" "tests/passes_test.ml"]
+       :executable :restorable
+       :run-srcs ["tests/vectors/pass-entry.tsv" "tests/vectors/pass-entry-refused.tsv"]})))
+
+(deftarget artifact-report
+  (reliability-test "tests/artifact_report_test.ml" :internal))
