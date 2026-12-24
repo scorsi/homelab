@@ -5,7 +5,9 @@
    with the name of its product, which the paths do not repeat: [sexp-lang.a.b]
    is the file [a/b.sexp] under a root. Every [*.sexp] file under the tests
    root is a test namespace: it is loaded in an evaluation of its own, then
-   each of its definitions marked [^:test] is called with no argument.
+   each of its definitions marked [^:test] is run. This host hands nothing: it
+   calls a test without parameters with no argument, and reports a test with
+   parameters as a failure without calling it.
 
    The host opens only the directories under the tests root and the files its
    resolver returns. *)
@@ -134,9 +136,21 @@ let is_test budget (definition : E.definition) =
     let key = V.Keyword { V.namespace = None; name = "test" } in
     (match V.Map.find budget key metadata with Some (V.Bool true) -> true | _ -> false)
 
-(* Call the tests in order. A limit or a cancellation ends the evaluation, so
+(* The parameters of a test, read from the [:arglists] of its definition; [None]
+   when it has none. *)
+let parameters budget (definition : E.definition) =
+  match definition.E.metadata with
+  | None -> None
+  | Some metadata ->
+    let key = V.Keyword { V.namespace = None; name = "arglists" } in
+    (match V.Map.find budget key metadata with
+     | Some (V.List ((V.Vector (items, _) as vector) :: _, _)) when V.Vector.length items > 0 ->
+       Some vector
+     | _ -> None)
+
+(* Run the tests in order. A limit or a cancellation ends the evaluation, so
    no later test of the namespace can run. *)
-let rec run_tests evaluation namespace = function
+let rec run_tests budget evaluation namespace = function
   | [] -> ()
   | (definition : E.definition) :: more ->
     let subject = namespace ^ "/" ^ definition.E.name in
@@ -144,8 +158,15 @@ let rec run_tests evaluation namespace = function
     let continue =
       match definition.E.value with
       | Some (V.Function _ as f) ->
-        (match E.apply evaluation f [] with
-         | _ -> true
+        (match
+           match parameters budget definition with
+           | None -> ignore (E.apply evaluation f [])
+           | Some vector ->
+             failure ~location:definition.E.defined_at subject
+               ("the test has parameters, which this host does not hand: "
+                ^ Sexp_printer.to_string budget vector)
+         with
+         | () -> true
          | exception E.Raised e -> report subject (E.Error e); true
          | exception B.Exhausted kind -> report subject (E.Limit kind); false
          | exception B.Cancelled -> report subject E.Cancelled; false
@@ -154,7 +175,7 @@ let rec run_tests evaluation namespace = function
       | Some _ | None ->
         failure ~location:definition.E.defined_at subject "the test is not a function";
         true in
-    if continue then run_tests evaluation namespace more
+    if continue then run_tests budget evaluation namespace more
 
 let run_namespace host namespace =
   incr namespaces;
@@ -166,7 +187,7 @@ let run_namespace host namespace =
     if found = [] then failure namespace "no test"
     else begin
       let before = !failures in
-      run_tests evaluation namespace found;
+      run_tests budget evaluation namespace found;
       if !failures = before then Printf.printf "PASS %s (%d tests)\n%!" namespace (List.length found)
     end
   | outcome -> report namespace outcome

@@ -270,7 +270,9 @@ type definition = {
 - `Sexp_eval.definition e ~namespace name` gives one.
 
 Reading definitions is how a host finds what a module declares: nothing is registered by language
-code. The test host calls, with `apply`, every definition whose metadata has `:test true`.
+code. The test host runs every definition whose metadata has `:test true`: it calls, with `apply`,
+a test without parameters, and reports one with
+[parameters](library.md#parameters-of-a-test) as a failure without calling it.
 
 ## Descriptions
 
