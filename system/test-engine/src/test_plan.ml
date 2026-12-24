@@ -307,6 +307,7 @@ let load_namespaces index modules runner asked =
 (* The build engine *)
 
 let is_directory mode = mode land 0o170000 = 0o040000
+let is_regular mode = mode land 0o170000 = 0o100000
 
 (* Removes what a directory holds: no link is followed and no mount crossed. *)
 let rec empty directory path =
@@ -706,23 +707,23 @@ let write_file path bytes =
 (* The files of an installed root, [directory] being its path under the inputs. *)
 let walk inputs directory =
   let root = inputs / directory in
-  let rec go found inside =
+  (* Each entry is reached from its open directory: its whole path may be longer than the system
+     takes, and [Test_run.make] is what refuses it then. *)
+  let rec go found inside opened =
     let path = if inside = "" then root else root / inside in
-    let opened = attempt path (fun () -> Test_linux.open_directory path) in
-    using opened (fun opened ->
-        let names = attempt path (fun () -> Test_linux.names opened) in
-        List.fold_left (fun found name ->
-            let inside = if inside = "" then name else inside / name in
-            let entry = root / inside in
-            let {Unix.st_kind; st_perm; _} = attempt entry (fun () -> Unix.lstat entry) in
-            match st_kind with
-            | Unix.S_DIR -> go found inside
-            | Unix.S_REG ->
-                {Test_run.path = directory / inside; executable = st_perm land 0o100 <> 0} :: found
-            | _ ->
-                refuse "package" "%s holds %s, which is neither a file nor a directory" root inside)
-          found (List.sort String.compare names)) in
-  List.rev (go [] "")
+    let names = attempt path (fun () -> Test_linux.names opened) in
+    List.fold_left (fun found name ->
+        let inside = if inside = "" then name else inside / name in
+        let entry = root / inside in
+        let mode = attempt entry (fun () -> Test_linux.mode_at opened name) in
+        if is_directory mode then
+          using (attempt entry (fun () -> Test_linux.open_directory_at opened name))
+            (go found inside)
+        else if is_regular mode then
+          {Test_run.path = directory / inside; executable = mode land 0o100 <> 0} :: found
+        else refuse "package" "%s holds %s, which is neither a file nor a directory" root inside)
+      found (List.sort String.compare names) in
+  List.rev (using (attempt root (fun () -> Test_linux.open_directory root)) (go [] ""))
 
 let install request made inputs {directory; candidate; _} =
   lead_to made inputs directory;
