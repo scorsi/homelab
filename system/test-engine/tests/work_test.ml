@@ -75,37 +75,35 @@ let directories () =
      "symbolic link", (fun path -> Unix.symlink "nothing" path),
        (fun path -> text "nothing" (Unix.readlink path))]
 
-let ns_number pid kind =
-  let link = Unix.readlink (Printf.sprintf "/proc/%d/ns/%s" pid kind) in
-  let bracket = String.index link '[' + 1 in
-  String.sub link bracket (String.length link - bracket - 1)
-
 let stale_directories () =
-  let boot = String.trim (read "/proc/sys/kernel/random/boot_id") in
-  let record boot pid start =
-    Printf.sprintf
-      "test-supervision 1\nboot %s\nholder %d\nsupervisor %d %s\npid-namespace %s\nuser-namespace %s\nipc-namespace %s\n"
-      boot (Unix.getpid ()) pid start (ns_number pid "pid") (ns_number pid "user")
-      (ns_number pid "ipc")
-  in
-  List.iter (fun (name, bytes) ->
+  let boot = boot_id () in
+  List.iter (fun (name, create) ->
     test ("acquire removes stale RUN: " ^ name) (fun () ->
       temporary "stale" (fun work ->
         let run = work / "run" in
         Unix.mkdir run 0o700;
-        Option.iter (write (run / "supervision")) bytes;
+        create (run / "supervision");
         write (run / "leftover") "stale";
         let handle = ok (Test_work.acquire work) in
         Test_work.release handle;
         check "stale run survived acquire" (absent run))))
-    ["no record file", None; "empty record", Some ""; "cut-short record", Some "test-supervision 1\nboot "];
+    ["no record file", ignore;
+     "empty record", (fun file -> write file "");
+     "cut-short record", (fun file -> write file "test-supervision 1\nboot ");
+     "another version", (fun file -> write file "test-supervision 2\n");
+     "permissions close the record", (fun file ->
+       write file (supervision_record ~boot ~pid:(Unix.getpid ())
+         ~start:(start_time (read "/proc/self/stat")));
+       Unix.chmod file 0;
+       match Unix.openfile file [Unix.O_RDONLY] 0 with
+       | exception Unix.Unix_error (Unix.EACCES, _, _) -> ()
+       | descriptor -> Unix.close descriptor; failwith "mode-000 fixture can be opened")];
   List.iter (fun (name, create) ->
     test ("acquire ignores a non-regular supervision record: " ^ name) (fun () ->
       temporary "record-kind" (fun work ->
         let run = work / "run" in
         let target = work / "outside" in
         Unix.mkdir run 0o700;
-        (* Following this link would make removal refuse an unknown version. *)
         write target "test-supervision 2\n";
         create (run / "supervision");
         let handle = ok (Test_work.acquire work) in
@@ -113,17 +111,8 @@ let stale_directories () =
         check "non-regular record prevented removal" (absent run);
         text "test-supervision 2\n" (read target))))
     ["directory", (fun path -> Unix.mkdir path 0o700);
+     "pipe", (fun path -> Unix.mkfifo path 0o600);
      "symlink", (fun path -> Unix.symlink "../outside" path)];
-  test "acquire refuses a stale RUN with another record version and leaves it untouched" (fun () ->
-    temporary "version" (fun work ->
-      let run = work / "run" in
-      Unix.mkdir run 0o700;
-      let record = "test-supervision 2\n" in
-      write (run / "supervision") record;
-      write (run / "leftover") "keep";
-      refuses (run / "supervision" ^ ": unknown supervision version 2") (Test_work.acquire work);
-      text record (read (run / "supervision"));
-      text "keep" (read (run / "leftover"))));
   List.iter (fun (name, identity) ->
     test ("acquire ignores a stale supervisor identity: " ^ name) (fun () ->
       temporary "stale-identity" (fun work ->
@@ -140,7 +129,7 @@ let stale_directories () =
           Unix.close wait;
           Fun.protect ~finally:(fun () -> Unix.close release; stop child) (fun () ->
             let use_boot, use_start = identity boot (start_time (proc_stat child)) in
-            write (run / "supervision") (record use_boot child use_start);
+            write (run / "supervision") (supervision_record ~boot:use_boot ~pid:child ~start:use_start);
             let handle = ok (Test_work.acquire work) in
             Test_work.release handle;
             check "stale run survived acquire" (absent run);

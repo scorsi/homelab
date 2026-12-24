@@ -59,12 +59,12 @@ let temporary name run =
   let cwd = Sys.getcwd () in
   Fun.protect ~finally:(fun () -> Unix.chdir cwd; erase path) (fun () -> run path)
 
-let create_deep_tree directory =
+let create_deep_tree ?(levels = 320) directory =
   let component = String.make 64 'd' in
   let cwd = Sys.getcwd () in
   Fun.protect ~finally:(fun () -> Unix.chdir cwd) (fun () ->
     Unix.chdir directory;
-    for _ = 1 to 320 do
+    for _ = 1 to levels do
       Unix.mkdir component 0o700;
       Unix.chdir component
     done;
@@ -92,6 +92,18 @@ let stat_fields line =
 let start_time line = List.nth (stat_fields line) (22 - 3)
 
 let proc_stat pid = read (Printf.sprintf "/proc/%d/stat" pid)
+
+let boot_id () = String.trim (read "/proc/sys/kernel/random/boot_id")
+
+let supervision_record ~boot ~pid ~start =
+  let namespace kind =
+    let link = Unix.readlink (Printf.sprintf "/proc/%d/ns/%s" pid kind) in
+    let bracket = String.index link '[' + 1 in
+    String.sub link bracket (String.length link - bracket - 1)
+  in
+  Printf.sprintf
+    "test-supervision 1\nboot %s\nholder %d\nsupervisor %d %s\npid-namespace %s\nuser-namespace %s\nipc-namespace %s\n"
+    boot (Unix.getpid ()) pid start (namespace "pid") (namespace "user") (namespace "ipc")
 
 let wait_readable fd seconds =
   let ready, _, _ = Unix.select [fd] [] [] seconds in
