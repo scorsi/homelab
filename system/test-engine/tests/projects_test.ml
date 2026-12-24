@@ -50,15 +50,21 @@ let reader_refusal expected location = function
     text expected d.message;
     check "indexed build file" (d.file = Some location.V.source);
     check "reader location" (d.location = Some location);
-    let first = Printf.sprintf "error index %s:%d:%d: %s"
-      location.source location.line location.column expected in
-    text first (List.hd (String.split_on_char '\n' (P.render d)))
+    check "reader chain" (d.chain = [P.Evaluating location.source]);
+    text (Printf.sprintf "error index %s:%d:%d: %s\n  evaluating %s\n"
+            location.source location.line location.column expected location.source) (P.render d)
   | Ok _ -> failwith ("accepted: expected " ^ expected)
 
 let denied probe path =
   match probe path with
   | exception Unix.Unix_error (Unix.EACCES, _, _) -> ()
-  | _ -> failwith ("fixture permission check did not give EACCES: " ^ path)
+  | exception failure ->
+    failwith ("could not set up an inaccessible fixture at " ^ path ^ ": " ^ Printexc.to_string failure)
+  | () -> failwith ("could not set up an inaccessible fixture: access succeeded for " ^ path)
+
+let probe_directory path = Unix.close (Test_linux.open_directory path)
+let probe_file path = Unix.close (Unix.openfile path [Unix.O_RDONLY; Unix.O_CLOEXEC] 0)
+let probe_entry path = ignore (Unix.lstat path)
 
 let discovery () =
   test "index exact build and test names, and only the first build form" (fun () ->
@@ -113,18 +119,20 @@ let discovery () =
       let directory = root / "system/blocked" in
       mkdir directory;
       Unix.chmod directory 0o000;
-      denied Test_linux.open_directory directory;
+      denied probe_directory directory;
       index_refusal (directory ^ ": Permission denied") (index root)));
   test "an inaccessible build file is not absence" (fun () ->
     fixture (fun _ root kit ->
       let file = kit / "build.sexp" in
       Unix.chmod file 0o000;
-      denied open_in_bin file;
+      denied probe_file file;
       index_refusal (file ^ ": Permission denied") (index root)));
   test "absent workspace root and regular file roots are refused" (fun () ->
     fixture (fun work _ kit ->
       List.iter (fun path -> index_refusal (path ^ " is not a directory") (index path))
         [work / "missing"; kit / "build.sexp"]));
+  test "index requires an absolute workspace root" (fun () ->
+    invalid_argument (fun () -> index "relative-workspace"));
   List.iter (fun (name, source, message) ->
     test name (fun () ->
       fixture (fun _ root kit ->
@@ -175,6 +183,12 @@ let discovery () =
       write file "(ns build {:project \"kit\"})";
       index_refusal (file ^ ": attribute :product must be a name")
         (index ~language_library:"missing" root)));
+  test "a project first form is checked before its test entry" (fun () ->
+    fixture (fun _ root kit ->
+      let file = kit / "build.sexp" in
+      write file "(ns build {:project \"kit\"})";
+      mkdir (kit / "test.sexp");
+      index_refusal (file ^ ": attribute :product must be a name") (index root)));
   test "language library is an indexed project of sexp-lang with a regular core file" (fun () ->
     fixture (fun _ root _ ->
       index_refusal "language-library foundation/missing: not a project of the workspace"
@@ -238,6 +252,14 @@ let external_projects () =
       let external_kit = project work "system" "kit" "other" in
       index_refusal ("duplicate project kit at system/kit and " ^ external_kit)
         (index ~namespace_projects:[external_kit] root)));
+  test "a repeated external directory is refused before checking the second path's layout" (fun () ->
+    fixture (fun work root _ ->
+      let first = project (work / "actual") "system" "helper" "helper" in
+      let second = work / "system/wrong-name" in
+      mkdir (Filename.dirname second);
+      Unix.symlink first second;
+      index_refusal ("duplicate project helper at " ^ first ^ " and " ^ second)
+        (index ~namespace_projects:[first; second] root)));
   test "external build file cannot be a directory or link" (fun () ->
     fixture (fun work root _ ->
       let helper = project work "system" "helper" "helper" in
@@ -255,8 +277,13 @@ let external_projects () =
       let helper = project work "system" "helper" "helper" in
       let path = helper / "build.sexp" in
       Unix.chmod path 0o000;
-      denied open_in_bin path;
+      denied probe_file path;
       index_refusal (path ^ ": Permission denied") (index ~namespace_projects:[helper] root)));
+  test "an external path to a regular file is not a directory" (fun () ->
+    fixture (fun work root _ ->
+      let path = work / "system/helper" in
+      put path "";
+      index_refusal (path ^ ": Not a directory") (index ~namespace_projects:[path] root)));
   test "external reader locations refer to the resolved build file" (fun () ->
     fixture (fun work root _ ->
       let provider = project (work / "actual") "system" "provider" "provider" in
@@ -278,9 +305,11 @@ let budget ?(memory = limits.memory_bytes) () =
   Sexp_budget.start ~now:Test_linux.monotonic_time ~time_ms:limits.time_ms
     ~memory_bytes:memory ~max_depth:limits.max_depth
 
-let load b evaluation name =
-  let host = {E.resolver = P.resolver evaluation; interfaces = [Sexp_kernel.interface]} in
-  E.load (E.create b ~namespace:"resolver-test" host) name
+let start b evaluation interfaces =
+  let host = {E.resolver = P.resolver evaluation; interfaces = Sexp_kernel.interface :: interfaces} in
+  E.create b ~namespace:"test-command" host
+
+let load b evaluation name = E.load (start b evaluation []) name
 
 let as_test idx kit bytes =
   let b = budget () in
@@ -301,8 +330,9 @@ let refusal message location = function
     check "load refusal location" (refusal.location = Some location)
   | _ -> failwith ("expected a load refusal: " ^ message)
 
-let from_test result kit namespace reason =
-  refusal ("namespace " ^ namespace ^ " cannot be found: " ^ reason) (site (test_file kit) 1 20) result
+let from_test result namespace reason =
+  refusal ("namespace " ^ namespace ^ " cannot be found: " ^ reason)
+    (site "system/kit/test.sexp" 1 20) result
 
 let test_require root kit namespace =
   put (test_file kit) "(ns test)\n";
@@ -314,7 +344,7 @@ let finding () =
       fixture (fun _ root kit ->
         put (kit / "toolchains.sexp") "(ns kit.toolchains)\n";
         let result = test_require root kit namespace in
-        from_test result kit namespace reason)))
+        from_test result namespace reason)))
     ["module needs a product prefix", "bare", "a namespace is PRODUCT.NAME";
      "unknown namespace product", "absent.tool", "no project of product absent";
      "build file is not a module", "kit.build", "no project of product kit has modules/build.sexp";
@@ -327,7 +357,7 @@ let finding () =
       loaded (test_require root kit path);
       module_file kit "ops/deep/tool.sexp" "(ns kit.other)\n";
       refusal "the source resolved for kit.ops.deep.tool declares namespace kit.other"
-        (site (test_file kit) 1 20) (test_require root kit path)));
+        (site "system/kit/test.sexp" 1 20) (test_require root kit path)));
   List.iter (fun (name, path, create, reason) ->
     test name (fun () ->
       fixture (fun _ root kit ->
@@ -336,7 +366,7 @@ let finding () =
         mkdir (Filename.dirname path);
         create path;
         let result = test_require root kit "kit.ops.tool" in
-        from_test result kit "kit.ops.tool" (path ^ reason))))
+        from_test result "kit.ops.tool" (path ^ reason))))
     ["module file is a directory", "ops/tool.sexp", mkdir, " is not a regular file";
      "module file is a symbolic link", "ops/tool.sexp", Unix.symlink "../other/tool.sexp", " is not a regular file";
      "module directory is a regular file", "ops", (fun path -> write path ""), " is not a directory";
@@ -349,7 +379,7 @@ let finding () =
       mkdir (alpha / "modules/probe.sexp");
       module_file kit "probe.sexp" "(ns kit.probe)\n";
       let result = test_require root kit "kit.probe" in
-      from_test result kit "kit.probe" (alpha / "modules/probe.sexp" ^ " is not a regular file")));
+      from_test result "kit.probe" (alpha / "modules/probe.sexp" ^ " is not a regular file")));
   test "read error through an inaccessible module directory is not absence" (fun () ->
     fixture (fun _ root kit ->
       module_file kit "ops/tool.sexp" "(ns kit.ops.tool)\n";
@@ -357,23 +387,23 @@ let finding () =
       let idx = ok_index (index root) in
       let path = kit / "modules/ops/tool.sexp" in
       Unix.chmod (Filename.dirname path) 0o000;
-      denied Unix.lstat path;
+      denied probe_entry path;
       let result = as_test idx "kit" (requires "kit.ops.tool") in
-      from_test result kit "kit.ops.tool" (path ^ ": Permission denied")));
+      from_test result "kit.ops.tool" (path ^ ": Permission denied")));
   test "unreadable module file is not absence" (fun () ->
     fixture (fun _ root kit ->
       module_file kit "probe.sexp" "(ns kit.probe)\n";
       let path = kit / "modules/probe.sexp" in
       Unix.chmod path 0o000;
-      denied open_in_bin path;
-      from_test (test_require root kit "kit.probe") kit "kit.probe" (path ^ ": Permission denied")));
+      denied probe_file path;
+      from_test (test_require root kit "kit.probe") "kit.probe" (path ^ ": Permission denied")));
   test "first two providers are reported in bytewise project order" (fun () ->
     fixture (fun _ root kit ->
       let zebra = project root "system" "zebra" "kit" in
       let alpha = project root "system" "alpha" "kit" in
       List.iter (fun p -> module_file p "ops/tool.sexp" "(ns kit.ops.tool)\n") [zebra; kit; alpha];
       let result = test_require root kit "kit.ops.tool" in
-      from_test result kit "kit.ops.tool" "modules/ops/tool.sexp is in projects alpha and kit of product kit"));
+      from_test result "kit.ops.tool" "modules/ops/tool.sexp is in projects alpha and kit of product kit"));
   test "external resolution follows the original directory after retargeting its link" (fun () ->
     fixture (fun work root kit ->
       let first = project (work / "first") "system" "provider" "provider" in
@@ -392,7 +422,7 @@ let finding () =
       let context = P.of_test_file (P.modules idx) b (lookup idx "kit") (requires "provider.probe") in
       loaded (load b context "test");
       let found = List.assoc "provider.probe" (P.found context) in
-      text (first / "modules/probe.sexp") found.source;
+      text "system/provider/modules/probe.sexp" found.source;
       text original found.bytes))
 
 let scenarios () =
@@ -414,7 +444,7 @@ let scenarios () =
         local_file leaf "probe.sexp" (module_requires "leaf.probe" "kit.bridge");
         let result = as_scenario (ok_index (index root)) "leaf" "leaf.probe" in
         refusal ("namespace other.probe cannot be required from kit.bridge: " ^ reason)
-          (site file 2 13) result)))
+          (site "system/kit/modules/bridge.sexp" 2 13) result)))
     [ "invalid export is refused before layers", "infrastructure", "{:export :unknown}",
       "other.probe states an :export that is neither :product nor :public";
       "higher layer in a scenario closure precedes visibility", "infrastructure", "",
@@ -423,6 +453,15 @@ let scenarios () =
       "other.probe is private to project other";
       "product export cannot serve a different product", "system", "{:export :product}",
       "other.probe has product visibility (other, not kit)" ];
+  test "the layer of the requiring module controls a require in a higher scenario" (fun () ->
+    fixture (fun _ root kit ->
+      let app = project root "infrastructure" "service" "service" in
+      module_file app "api.sexp" "(ns service.api {:export :public})\n";
+      module_file kit "bridge.sexp" "(ns kit.bridge {:export :public}\n  (:require [service.api]))\n";
+      local_file app "probe.sexp" (module_requires "service.probe" "kit.bridge");
+      refusal "namespace service.api cannot be required from kit.bridge: service.api is in layer infrastructure, above what project kit in system may require"
+        (site "system/kit/modules/bridge.sexp" 2 13)
+        (as_scenario (ok_index (index root)) "service" "service.probe")));
   test "product export is visible to sibling projects" (fun () ->
     fixture (fun _ root kit ->
       let peer = project root "system" "peer" "kit" in
@@ -449,44 +488,42 @@ let scenarios () =
       let idx = ok_index (index root) in
       loaded (as_scenario idx "kit" "kit.probe");
       refusal "namespace kit.local.tool cannot be found: no project of product kit has modules/local/tool.sexp"
-        (site (peer / "tests/modules/probe.sexp") 2 13) (as_scenario idx "peer" "kit.probe");
-      from_test (as_test idx "kit" (requires "kit.local.tool")) kit "kit.local.tool"
+        (site "system/peer/tests/modules/probe.sexp" 2 13) (as_scenario idx "peer" "kit.probe");
+      from_test (as_test idx "kit" (requires "kit.local.tool")) "kit.local.tool"
         "no project of product kit has modules/local/tool.sexp";
       module_file peer "api.sexp" "(ns kit.api {:export :product}\n  (:require [kit.local.tool]))\n";
       local_file kit "probe.sexp" (module_requires "kit.probe" "kit.api");
       refusal "namespace kit.local.tool cannot be required from kit.api: kit.local.tool is private to project kit"
-        (site (peer / "modules/api.sexp") 2 13) (as_scenario (ok_index (index root)) "kit" "kit.probe")));
+        (site "system/peer/modules/api.sexp" 2 13) (as_scenario (ok_index (index root)) "kit" "kit.probe")));
   test "local namespace cannot state any export" (fun () ->
     fixture (fun _ root kit ->
       local_file kit "probe.sexp" (module_requires "kit.probe" "kit.local");
       List.iter (fun export ->
         local_file kit "local.sexp" ("(ns kit.local {:export " ^ export ^ "})\n");
         refusal "namespace kit.local cannot be required from kit.probe: kit.local is under tests/modules and states an :export"
-          (site (kit / "tests/modules/probe.sexp") 2 13)
+          (site "system/kit/tests/modules/probe.sexp" 2 13)
           (as_scenario (ok_index (index root)) "kit" "kit.probe"))
         [":public"; ":product"; ":wrong"]));
-  test "a namespace cannot be both scenario-local and product-wide" (fun () ->
-    fixture (fun _ root kit ->
-      let alpha = project root "system" "alpha" "kit" in
-      local_file kit "probe.sexp" (module_requires "kit.probe" "kit.local.tool");
-      local_file kit "local/tool.sexp" "(ns kit.local.tool)\n";
-      module_file alpha "local/tool.sexp" "(ns kit.local.tool {:export :product})\n";
-      let idx = ok_index (index root) in
-      refusal "namespace kit.local.tool cannot be found: modules/local/tool.sexp is in projects alpha and kit of product kit"
-        (site (kit / "tests/modules/probe.sexp") 2 13) (as_scenario idx "kit" "kit.probe");
-      (* The product-wide provider may also be the project of the scenario. *)
-      Unix.unlink (alpha / "modules/local/tool.sexp");
-      module_file kit "local/tool.sexp" "(ns kit.local.tool)\n";
-      refusal "namespace kit.local.tool cannot be found: modules/local/tool.sexp is in projects kit and kit of product kit"
-        (site (kit / "tests/modules/probe.sexp") 2 13)
-        (as_scenario (ok_index (index root)) "kit" "kit.probe")));
+  List.iter (fun (case, provider, expected) ->
+    test case (fun () ->
+      fixture (fun _ root kit ->
+        let regular = if provider = "kit" then kit else project root "system" provider "kit" in
+        local_file kit "probe.sexp" (module_requires "kit.probe" "kit.local.tool");
+        local_file kit "local/tool.sexp" "(ns kit.local.tool)\n";
+        module_file regular "local/tool.sexp" "(ns kit.local.tool {:export :product})\n";
+        refusal expected (site "system/kit/tests/modules/probe.sexp" 2 13)
+          (as_scenario (ok_index (index root)) "kit" "kit.probe"))))
+    ["local and regular namespace in two projects", "alpha",
+     "namespace kit.local.tool cannot be found: kit.local.tool is both modules/local/tool.sexp of project alpha and tests/modules/local/tool.sexp of project kit";
+     "local and regular namespace in one project", "kit",
+     "namespace kit.local.tool cannot be found: kit.local.tool is both modules/local/tool.sexp of project kit and tests/modules/local/tool.sexp of project kit"];
   test "a scenario has no test namespace" (fun () ->
     fixture (fun _ root kit ->
       put (test_file kit) "(ns test)\n";
       local_file kit "probe.sexp" (module_requires "kit.probe" "test");
       let idx = ok_index (index root) in
       refusal "namespace test cannot be found: a namespace is PRODUCT.NAME"
-        (site (kit / "tests/modules/probe.sexp") 2 13) (as_scenario idx "kit" "kit.probe")));
+        (site "system/kit/tests/modules/probe.sexp" 2 13) (as_scenario idx "kit" "kit.probe")));
   test "a scenario namespace cannot change product by its path" (fun () ->
     fixture (fun _ root kit ->
       let peer = project root "system" "peer" "peer" in
@@ -497,7 +534,7 @@ let scenarios () =
       let b = budget () in
       let context = P.of_scenario (P.modules idx) b (lookup idx "kit") in
       loaded (load b context "kit.probe");
-      text (peer / "modules/api.sexp") (List.assoc "peer.api" (P.found context)).source))
+      text "system/peer/modules/api.sexp" (List.assoc "peer.api" (P.found context)).source))
 
 let implicit_core () =
   test "implicit core layer is checked for a test file and for each module" (fun () ->
@@ -510,7 +547,7 @@ let implicit_core () =
       let idx = ok_index (index ~language_library:lexicon root) in
       let reason = "sexp-lang.core is in layer infrastructure, above what project kit in system may require" in
       refusal ("namespace sexp-lang.core cannot be found: " ^ reason)
-        (site (test_file kit) 1 1) (as_test idx "kit" "(ns test)\n");
+        (site "system/kit/test.sexp" 1 1) (as_test idx "kit" "(ns test)\n");
       (* A high-layer namespace may load; the low-layer namespace it explicitly requires
          cannot use that same core, even though its requiring namespace already loaded it. *)
       let app = project root "infrastructure" "app" "app" in
@@ -518,7 +555,7 @@ let implicit_core () =
       module_file kit "leaf.sexp" "(ns kit.leaf {:export :public})\n";
       let idx = ok_index (index ~language_library:lexicon root) in
       refusal ("namespace kit.leaf cannot be required from app.probe: " ^ reason)
-        (site (app / "tests/modules/probe.sexp") 2 13) (as_scenario idx "app" "app.probe");
+        (site "infrastructure/app/tests/modules/probe.sexp" 2 13) (as_scenario idx "app" "app.probe");
       module_file kit "leaf.sexp" "(ns kit.leaf {:export :public :sexp-lang/core false})\n";
       let idx = ok_index (index ~language_library:lexicon root) in
       loaded (as_scenario idx "app" "app.probe")))
@@ -545,12 +582,12 @@ let module_cache () =
         List.map (fun (name, (s : E.found)) -> name, s.source, s.bytes) (P.found in_scenario)
       in
       check "names, sources and original bytes in first request order" (found = [
-        "kit.probe", kit / "tests/modules/probe.sexp", probe;
-        "sexp-lang.core", root / library / "modules/core.sexp", core;
-        "kit.shared", kit / "modules/shared.sexp", original;
+        "kit.probe", "system/kit/tests/modules/probe.sexp", probe;
+        "sexp-lang.core", "foundation/lexicon/modules/core.sexp", core;
+        "kit.shared", "system/kit/modules/shared.sexp", original;
       ]);
       refusal "the source resolved for kit.shared declares namespace kit.wrong"
-        (site (kit / "tests/modules/probe.sexp") 2 13)
+        (site "system/kit/tests/modules/probe.sexp" 2 13)
         (as_scenario (ok_index (index root)) "kit" "kit.probe")));
   test "a resolver request with too many candidate path components exhausts memory" (fun () ->
     fixture (fun _ root _ ->
@@ -564,20 +601,235 @@ let module_cache () =
       | _ -> failwith "expected candidate-path memory exhaustion"));
   test "a source longer than the resolver's budget is refused" (fun () ->
     fixture (fun _ root kit ->
-      module_file kit "oversize.sexp" ("(ns kit.oversize)\n;" ^ String.make 65_536 ' ');
-      let idx = ok_index (index root) in
-      let modules = P.modules idx in
-      let p = lookup idx "kit" in
-      let small = P.of_scenario modules (budget ~memory:16_384. ()) p in
+      let prefix = "(ns kit.oversize)\n;" in
+      let exact = prefix ^ String.make (65_536 - String.length prefix) ' ' in
+      module_file kit "oversize.sexp" (exact ^ " ");
+      let idx = ok_index (index ~limits:{limits with memory_bytes = 65_536.} root) in
+      (* An ample evaluation budget cannot raise the index's file-size bound. *)
+      let small = P.of_scenario (P.modules idx) (budget ()) (lookup idx "kit") in
       (match (P.resolver small).find "kit.oversize" with
        | exception Sexp_budget.Exhausted Sexp_budget.Memory ->
          check "no module found on budget exhaustion" (P.found small = [])
        | _ -> failwith "expected module source memory exhaustion");
-      let large = P.of_scenario modules (budget ()) p in
-      match (P.resolver large).find "kit.oversize" with
-      | Ok found -> text (read (kit / "modules/oversize.sexp")) found.bytes
+      module_file kit "oversize.sexp" exact;
+      let idx = ok_index (index ~limits:{limits with memory_bytes = 65_536.} root) in
+      let boundary = P.of_scenario (P.modules idx) (budget ()) (lookup idx "kit") in
+      match (P.resolver boundary).find "kit.oversize" with
+      | Ok found -> text exact found.bytes
       | Error reason -> failwith reason))
 
+let reserved_native () =
+  test "test.native is reserved despite a regular module candidate" (fun () ->
+    fixture (fun _ root kit ->
+      let vocabulary = project root "system" "vocabulary" "test" in
+      module_file vocabulary "native.sexp" "(ns test.native {:export :public})\n";
+      let result = test_require root kit "test.native" in
+      from_test result "test.native" "test.native is native to the runner: a test file has no such namespace"));
+  test "the scenario resolver itself never serves a test.native file" (fun () ->
+    fixture (fun _ root _ ->
+      let vocabulary = project root "system" "vocabulary" "test" in
+      module_file vocabulary "native.sexp" "(ns test.native {:export :public})\n";
+      let idx = ok_index (index root) in
+      let context = P.of_scenario (P.modules idx) (budget ()) (lookup idx "kit") in
+      (match (P.resolver context).find "test.native" with
+       | Error _ -> ()
+       | Ok _ -> failwith "resolver served a source for the reserved name test.native");
+      check "no source for test.native" (P.found context = [])));
+  test "a scenario uses its test.native interface without reading a source" (fun () ->
+    fixture (fun _ root kit ->
+      let vocabulary = project root "system" "vocabulary" "test" in
+      module_file vocabulary "native.sexp" ")";
+      local_file kit "probe.sexp" {|(ns kit.probe (:require [test.native :as n]))
+(def witness (n/probe))
+|};
+      let idx = ok_index (index root) in
+      let b = budget () in
+      let context = P.of_scenario (P.modules idx) b (lookup idx "kit") in
+      let native : E.interface = {
+        namespace = "test.native";
+        natives = [{name = "probe"; arities = [E.Exactly 0]; call = (fun _ _ -> V.String "native")}];
+      } in
+      let e = start b context [native] in
+      loaded (E.load e "kit.probe");
+      let witness = Option.get (E.definition e ~namespace:"kit.probe" "witness") in
+      check "native operation called" (witness.value = Some (V.String "native"));
+      check "native namespace has no source" (not (List.mem_assoc "test.native" (P.found context)))))
+
+let mounted_workspace root =
+  test "index and resolver can read across workspace mount points" (fun () ->
+    let kit = root / "system/kit" in
+    let build = "(ns build {:project \"kit\" :product \"kit\"})\n" in
+    let module_bytes = "(ns kit.probe)\n" in
+    check "could not set up mounted build.sexp"
+      (read (kit / "build.sexp") = build);
+    check "could not set up mounted modules directory"
+      (read (kit / "modules/probe.sexp") = module_bytes);
+    let idx = ok_index (index root) in
+    let b = budget () in
+    let context = P.of_test_file (P.modules idx) b (lookup idx "kit") (requires "kit.probe") in
+    loaded (load b context "test");
+    text module_bytes (List.assoc "kit.probe" (P.found context)).bytes)
+
+let exposed_interfaces () =
+  test "read refuses non-regular and inaccessible entries and bounds bytes by the index" (fun () ->
+    fixture (fun _ root kit ->
+      let limit = 65_536 in
+      let idx = ok_index (index ~limits:{limits with memory_bytes = float_of_int limit} root) in
+      let path = kit / "data" in
+      let exact = String.make (limit - 2) 'x' ^ "\000\n" in
+      write path exact;
+      check "file of exactly the limit" (P.read idx path = Ok exact);
+      write path (exact ^ "x");
+      check "one byte over the limit" (P.read idx path = Error P.Too_long);
+      check "directory" (P.read idx kit = Error P.Not_regular);
+      let missing = kit / "missing" in
+      check "missing file" (P.read idx missing = Error (P.System "No such file or directory"));
+      write path "this is a readable file";
+      let link = kit / "linked" in
+      Unix.symlink "data" link;
+      (match P.read idx link with
+       | Error (P.Not_regular | P.System "Too many levels of symbolic links") -> ()
+       | _ -> failwith "read must refuse a link to a readable regular file");
+      Unix.chmod path 0o000;
+      denied probe_file path;
+      check "unreadable file" (P.read idx path = Error (P.System "Permission denied"))));
+  test "source names are stable, and absolute uses the written root and resolved external directory" (fun () ->
+    fixture (fun work root kit ->
+      let first = project (work / "first") "foundation" "helper" "helper" in
+      let second = project (work / "second") "foundation" "helper" "helper" in
+      let written = work / "system/helper" in
+      mkdir (Filename.dirname written);
+      Unix.symlink first written;
+      put (kit / "test.sexp") "(ns test)\n";
+      local_file kit "a/b.sexp" "(ns kit.a.b)\n";
+      module_file first "a/b.sexp" "(ns helper.a.b)\n";
+      let root_as_given = root / "." in
+      let idx = ok_index (index ~namespace_projects:[written] root_as_given) in
+      Unix.unlink written;
+      Unix.symlink second written;
+      let check_mapping project path source absolute =
+        text source (P.source (lookup idx project) path);
+        check "absolute path preserves coordinates" (P.absolute idx (site source 2 7) = site absolute 2 7)
+      in
+      check_mapping "kit" "test.sexp" "system/kit/test.sexp" (root_as_given / "system/kit/test.sexp");
+      check_mapping "kit" "tests/modules/a/b.sexp" "system/kit/tests/modules/a/b.sexp"
+        (root_as_given / "system/kit/tests/modules/a/b.sexp");
+      check_mapping "helper" "modules/a/b.sexp" "system/helper/modules/a/b.sexp" (first / "modules/a/b.sexp");
+      let unknown = site "system/unknown/modules/a/b.sexp" 3 2 in
+      check "unknown source passes through" (P.absolute idx unknown = unknown)));
+  test "origin and export site distinguish local, regular, unseen and test namespaces" (fun () ->
+    fixture (fun _ root kit ->
+      let prefix = "; first line\n  " in
+      let local = prefix ^ "(ns kit.local {:export :product})\n" in
+      local_file kit "local.sexp" local;
+      module_file kit "plain.sexp" "(ns kit.plain)\n";
+      put (test_file kit) "(ns test)\n";
+      let idx = ok_index (index root) in
+      let modules = P.modules idx and p = lookup idx "kit" in
+      let b = budget () in
+      let context = P.of_scenario modules b p in
+      check "not yet found" (P.origin context "kit.plain" = None);
+      check "no export site for an unseen namespace" (P.states_export context "kit.plain" = None);
+      loaded (load b context "kit.local");
+      let path = kit / "tests/modules/local.sexp" in
+      check "local origin" (P.origin context "kit.local" = Some {P.owner = p; local = true; path});
+      (* The source is re-read from the evaluation's bytes, not from disk. *)
+      write path "(ns kit.local)\n";
+      check "location of a stated :export is the absolute ns site"
+        (P.states_export context "kit.local" = Some (site path 2 3));
+      let b = budget () in
+      let context = P.of_test_file modules b p (requires "kit.plain") in
+      loaded (load b context "test");
+      let path = kit / "modules/plain.sexp" in
+      check "regular origin" (P.origin context "kit.plain" = Some {P.owner = p; local = false; path});
+      check "test has no origin" (P.origin context "test" = None);
+      check "no export site when :export is absent" (P.states_export context "kit.plain" = None)));
+  test "failure maps a load and its require chain to each workspace's absolute paths" (fun () ->
+    let one () =
+      fixture (fun _ root kit ->
+        let bytes = requires "kit.bridge" in
+        put (test_file kit) bytes;
+        module_file kit "bridge.sexp" (module_requires "kit.bridge" "missing.probe");
+        let idx = ok_index (index root) in
+        let b = budget () in
+        let context = P.of_test_file (P.modules idx) b (lookup idx "kit") bytes in
+        let e = start b context [] in
+        let outcome = E.load e "test" in
+        let message = "namespace missing.probe cannot be found: no project of product missing" in
+        refusal message (site "system/kit/modules/bridge.sexp" 2 13) outcome;
+        let file = test_file kit and bridge = kit / "modules/bridge.sexp" in
+        let d = P.failure idx context e ~loaded:"test" ~file ~unlocated:None ~last:(P.Evaluating file) outcome in
+        check "absolute failure and chain"
+          (d.location = Some (site bridge 2 13) &&
+           d.chain = [P.Required_by ("test", site file 1 20); P.Evaluating file]);
+        text (Printf.sprintf
+                "error evaluation-load %s:2:13: %s\n  required by test (%s:1:20)\n  evaluating %s\n"
+                bridge message file file) (P.render d))
+    in
+    one (); one ());
+  test "failure uses the defscenario site for an unlocated load or limit" (fun () ->
+    fixture (fun _ root kit ->
+      module_file kit "large.sexp" ("(ns kit.large)\n;" ^ String.make 65_536 ' ');
+      let idx = ok_index (index ~limits:{limits with memory_bytes = 65_536.} root) in
+      let check_failure name code message =
+        let b = budget () in
+        let context = P.of_scenario (P.modules idx) b (lookup idx "kit") in
+        let e = start b context [] in
+        let file = test_file kit and label = "kit:demo" in
+        let last = P.Loading (name, label) in
+        let outcome = E.load e name in
+        let make unlocated = P.failure idx context e ~loaded:name ~file ~unlocated ~last outcome in
+        let d = make None in
+        check "file for an unlocated diagnostic" (d.file = Some file && d.location = None && d.chain = []);
+        text (Printf.sprintf "error %s %s: %s\n" code file message) (P.render d);
+        let location = site file 4 14 in
+        let d = make (Some location) in
+        check "fallback location and chain" (d.location = Some location && d.chain = [last]);
+        text (Printf.sprintf "error %s %s:4:14: %s\n  loading %s for the scenario %s\n"
+                code file message name label) (P.render d)
+      in
+      check_failure "kit.missing" "evaluation-load"
+        "namespace kit.missing cannot be found: no project of product kit has modules/missing.sexp";
+      check_failure "kit.large" "evaluation-memory-limit" "evaluation exceeded its memory limit"));
+  test "failure reports an implicit require chain and an absolute analysis site" (fun () ->
+    fixture (fun _ root kit ->
+      let core_path = root / library / "modules/core.sexp" in
+      write core_path (core ^ "missing\n");
+      local_file kit "probe.sexp" "(ns kit.probe)\n";
+      let idx = ok_index (index root) in
+      let b = budget () in
+      let context = P.of_scenario (P.modules idx) b (lookup idx "kit") in
+      let e = start b context [] in
+      let outcome = E.load e "kit.probe" in
+      let path = kit / "tests/modules/probe.sexp" in
+      let last = P.Loading ("kit.probe", "kit:demo") in
+      let d = P.failure idx context e ~loaded:"kit.probe" ~file:(test_file kit)
+          ~unlocated:(Some (site (test_file kit) 4 14)) ~last outcome in
+      check "the actual site takes precedence over the fallback" (d.location = Some (site core_path 2 1));
+      check "implicit chain" (d.chain = [P.Required_implicitly_by ("kit.probe", site path 1 1); last]);
+      text (Printf.sprintf
+              "error evaluation-analysis %s:2:1: unresolved symbol: missing\n  required implicitly by kit.probe (%s:1:1)\n  loading kit.probe for the scenario kit:demo\n"
+              core_path path) (P.render d)));
+  test "failure rejects a value and a cancellation" (fun () ->
+    fixture (fun _ root kit ->
+      local_file kit "probe.sexp" "(ns kit.probe)\n";
+      let idx = ok_index (index root) in
+      let b = budget () in
+      let context = P.of_scenario (P.modules idx) b (lookup idx "kit") in
+      let e = start b context [] in
+      let value = E.load e "kit.probe" in
+      loaded value;
+      let file = test_file kit in
+      let failure = P.failure idx context e ~loaded:"kit.probe" ~file ~unlocated:None
+          ~last:(P.Loading ("kit.probe", "kit:demo")) in
+      invalid_argument (fun () -> failure value);
+      invalid_argument (fun () -> failure E.Cancelled)))
+
 let () =
-  discovery (); external_projects (); finding (); scenarios (); implicit_core (); module_cache ();
+  (match Array.to_list Sys.argv with
+   | [_] ->
+     discovery (); external_projects (); finding (); scenarios (); implicit_core (); module_cache ();
+     reserved_native (); exposed_interfaces ()
+   | [_; "--mounted-workspace"; root] -> mounted_workspace root
+   | _ -> failwith "usage: projects [--mounted-workspace ABSOLUTE_PATH]");
   finish ()

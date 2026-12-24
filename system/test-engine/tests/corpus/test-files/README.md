@@ -13,8 +13,8 @@
   from the record using the documented mapping; planning supplies the actual run inputs.
 - `empty` expects no scenarios.
 - `error CODE SITE MESSAGE` gives a refusal. `SITE` is `LINE:COLUMN` in `test.sexp`,
-  `WORKSPACE-RELATIVE-PATH@LINE:COLUMN` in a module, `-` for no location, or `macro` for the
-  vocabulary's own syntax throw (its internal location is not specified).
+  `WORKSPACE-RELATIVE-PATH@LINE:COLUMN` in a module, or `-` for no location. The runner
+  compares diagnostic locations against the absolute paths of these files.
 - Each `chain LABEL SITE` gives a line of the rendered diagnostic chain, in order, or
   `chain evaluating` for its last line. All text is literal, including backslashes and quotes.
 
@@ -32,3 +32,13 @@ cmp system/test-runner/modules/scenario.sexp \
 
 Refresh a fixture with `cp` when its original changes, keeping the refusal locations for
 `test.scenario` in step with its `:require` of `test.native`.
+
+The mount check is run separately from the native test action. Give it the restored
+`test-engine:projects` executable and an existing scratch directory, both absolute:
+
+```sh
+sh system/test-engine/tests/fixtures/check-project-mount.sh "$PROJECTS_EXECUTABLE" "$SCRATCH"
+```
+
+It bind-mounts a build file and a module directory inside a private user and mount
+namespace. A host that cannot set up the mounts reports a fixture failure.
