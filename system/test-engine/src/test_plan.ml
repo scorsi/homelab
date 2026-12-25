@@ -465,25 +465,47 @@ let within directory path = if directory = "." then path else directory / path
 (* A path of the format of the runner, given one whose components are names of the system. *)
 let is_environment_path path = String.length path <= 4000 && String.is_valid_utf_8 path
 
-(* A path with its symbolic links followed, as far as it exists. *)
-let rec resolved path =
-  match uninterrupted (fun () -> Unix.realpath path) with
-  | path -> path
-  | exception Unix.Unix_error _ ->
-      let above = Filename.dirname path in
-      if above = path then path else resolved above / Filename.basename path
+(* The most links followed one by one, as the system does for a path. *)
+let max_links = 40
+
+(* Where a path leads, its symbolic links followed as far as it exists, as the build engine resolves
+   the paths that it is given. A link that leads to nothing yet is followed too: what is written
+   there appears where it leads. *)
+let resolved path =
+  let rec follow links path =
+    match uninterrupted (fun () -> Unix.realpath path) with
+    | path -> path
+    | exception Unix.Unix_error _ ->
+        match uninterrupted (fun () -> Unix.readlink path) with
+        | target when links < max_links ->
+            follow (links + 1)
+              (if Filename.is_relative target then Filename.dirname path / target else target)
+        | _ | exception Unix.Unix_error _ ->
+            let above = Filename.dirname path in
+            if above = path then path
+            else
+              let above = follow links above in
+              match Filename.basename path with
+              | "." -> above
+              | ".." -> Filename.dirname above
+              | name -> above / name in
+  follow 0 path
 
 (* A copy must not take what the request itself writes. *)
 let check_outside_workspace request scenario =
   let root = resolved request.workspace in
   let prefix = if root = "/" then root else root ^ "/" in
+  (* The file of the trace may be a link: the directory of what it leads to counts as well as the
+     one that it is named in. *)
+  let trace = resolved request.trace in
+  let trace_directory = if trace = root then root else Filename.dirname trace in
   List.iter (fun (name, directory) ->
-      let directory = resolved directory in
       if directory = root || String.starts_with ~prefix directory then
         refuse_scenario scenario "the workspace holds --%s %s, which a copy would take"
           name directory)
-    ["store", request.store; "index", request.index; "scratch", request.scratch;
-     "trace", Filename.dirname request.trace]
+    ["store", resolved request.store; "index", resolved request.index;
+     "scratch", resolved request.scratch; "trace", resolved (Filename.dirname request.trace);
+     "trace", trace_directory]
 
 (* Each regular file under a root, with its owner-execute bit, and each entry that a copy cannot
    have, by their paths from it. What Git keeps, an entry named [.git], is not looked at. *)
