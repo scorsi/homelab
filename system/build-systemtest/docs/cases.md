@@ -54,19 +54,24 @@ were. It has one owner; a case uses it and does not copy it. `e` is a started en
 |---|---|
 | `(root e)` | `ROOT`: what `box root` printed. |
 | `(box e arguments)` | The result of `box/box` with these arguments, which must have exited with status 0. |
-| `(listing e paths)` | The lines of `box list`, each as `[path kind]`, `kind` being the rest of the line. |
+| `(listing e paths)` | The lines of `box list`, each as `[path kind]`. A line is cut where its end is one of the five things that the box says: a path may hold spaces, but not the text ` link `. |
+| `(inspector e arguments)` | The result of `tools/inspector` with these arguments, which must have exited with status 0. |
+| `(relative case path)` | An absolute path of the environment as a path from its root, which is what `read-file` takes. |
+| `(action-environment e case)` | The environment of an action of the case: `PATH`, as its configuration has it, and `LC_ALL`. |
+| `(object-path case reference)` | Where the store of the case keeps an object: `STORE/objects/KIND/HH/b3:HEX`, from its reference. |
+| `(present? e path)` | Whether something is at the path. |
 | `(start-case e name)` | Creates `ROOT/NAME/` with `ws/`, `scratch/` and `traces/`, and gives the case: a map of the absolute paths `:dir`, `:ws`, `:store`, `:index`, `:scratch`, `:traces`, `:config`, `:toolchain`, `:launches`, `:host`. Nothing else is created: no store, no index. |
 | `(add-fixture e case fixture)` | Overlays the fixture of that name on `ws/`, then renames each `build.sexp.in` of `ws/` to `build.sexp`. |
-| `(stand-in-toolchain e case lines)` | Makes [the stand-in toolchain](#the-stand-in-toolchain) of the case, the plan of its launcher having `lines` before its `exec`, and writes its catalog as `ws/toolchains.sexp`. Called again, it writes the plan again and nothing else. |
+| `(stand-in-toolchain e case lines)` | Makes [the stand-in toolchain](#the-stand-in-toolchain) of the case, the plan of its launcher having `lines` before its `exec`, and writes its catalog as `ws/toolchains.sexp`. Called again, when `:toolchain` is there, it writes the plan again and nothing else. |
 | `(write-config e case fields)` | Writes the configuration of the case. `fields` has every key: `:time-ms`, `:memory-bytes`, `:depth`, each a number or `nil` for a line that is left out; `:namespaces`, `:fixture` or `:workspace`; `:toolchain-root`, a path. |
 | `(create-store e case)` | `cas-test-tool create STORE 1 b3 none`. |
-| `(engine e case arguments timeout)` | The result of `built/hlab-build` with these arguments, an empty environment and no input. It asserts nothing. |
-| `(build e case tag options labels timeout)` | A build of the labels with a trace and an output directory of its own, `traces/TAG.trace` and `TAG.out`, and [what every build is held to](#what-every-build-is-held-to). It gives `:run`, the result; `:trace`, the text of the trace, empty when there is none; `:requests`, the keys of its `request` lines in order; `:launches`, the lines that the build added to the count; `:out`, the path. |
+| `(engine e case arguments timeout)` | The result of `built/hlab-build` with these arguments, an empty environment and no input, started at the root. It asserts nothing; the case is taken so that every definition has it. |
+| `(build e case tag options labels timeout)` | A build of the labels with a trace and an output directory of its own, `traces/TAG.trace` and `TAG.out`, and [what every build is held to](#what-every-build-is-held-to). It gives `:run`, the result; `:trace`, the text of the trace, empty when there is none; `:requests`, the keys of its `request` lines in order; `:launches`, the number of lines that the build added to the count; `:out`, the path. |
 | `(actions run)` | The lines `executed`, `hit`, `failed` and `rejected` of a report, each as `[verb label action key]`. |
 | `(key-of run verb label action)` | The key of that line, or `nil`. For a plan, `verb` is `action`. |
 | `(diagnostic run)` | The first line of standard error. |
 | `(error-code run)` | The word after `error ` in that line, or `nil`. |
-| `(reproduce e case compiler package files arguments)` | [An independent compilation](#an-independent-compilation), and its result. |
+| `(reproduce e case compiler package files arguments)` | [An independent compilation](#an-independent-compilation), and its result. `compiler` is `:uncounted` or `:pinned`; its time is that of a build. |
 
 - **`:namespaces :fixture`** writes `language-library ROOT/repo/foundation/sexp-lang` and one
   `namespace-project` line for each of `build-engine`, `build-rules-c`, `build-rules-ocaml`
@@ -78,6 +83,14 @@ were. It has one owner; a case uses it and does not copy it. `e` is a started en
 - **`:host` holds two stand-ins, `rustc` and `cc`**, whose plans are `count
   ROOT/NAME/host-tool-ran` and `exit 99`: a compiler of the host that an action would find
   on its `PATH` before the toolchain's. `start-case` makes them.
+
+### The deadline of a case
+
+**Two values, each one definition of `test.sexp`**: 60,000 ms for a scenario none of whose
+tests starts a compiler, and 240,000 ms for every other, whatever the number of its
+compilations. A deadline is a bound that a passing test does not come near, and it is not
+tuned for each case: three values had appeared in ten scenarios. A scenario that needs more
+states its own, with the reason, as those that build with the pinned toolchains do.
 
 ### The stand-in toolchain
 
@@ -97,6 +110,12 @@ were. It has one owner; a case uses it and does not copy it. `e` is a started en
   whatever becomes of it: the count does not rest on the engine.
 - A plan that differs by one `#` line is another launcher for the engine: its bytes are part
   of the identity of the toolchain.
+
+### Where a diagnostic is looked for
+
+**An error code is that of the first line of standard error**: `error-code` and `diagnostic`
+read that line. The script took a code on any line; the engine writes its diagnostic first,
+and a case that looks elsewhere says so in its row.
 
 ### What every build is held to
 
@@ -131,7 +150,10 @@ of the engine's `scratch/action` before it reproduces.
 ## Group 1: what the engine reads
 
 No compiler is started. Each case has the stand-in toolchain, since a plan reads the
-catalog, and requires no launch.
+catalog, and requires no launch. **`neighbours` is the exception**: its workspace is
+`repo/`, with the catalog of the repository, which an evaluation does not read; its
+configuration names the place of a stand-in that is not made. Of the six, `manifest-kind`
+alone creates a store, for its build.
 
 **`evaluation fails with CODE`**, in the tables below, is the script's `evaluation_fails`:
 `build bad:x` exits with status 1, its diagnostic has the code, and it makes no request;
@@ -200,6 +222,13 @@ An empty workspace with the project `bad`, line 6 empty unless said. Four tests.
 | `memory` | Line 6 is `(loop* [text "x"] (recur (str text text)))`; a time limit of 600,000 ms and a memory limit of 134,217,728 bytes | evaluation fails with `evaluation-memory-limit` |
 | `source-size` | `evaluate` to `small.bundle`. Then the build file gains a comment of 3 MiB, `;`, 3,145,728 times `x` and a line feed. With a memory limit of 1,048,576 bytes; then `evaluate` to `large.bundle` with one of 67,108,864 | status 0 first; evaluation fails with `evaluation-memory-limit`: **reading the source counts**; then status 0 and the bytes of `small.bundle` |
 
+**What `source-size` does not tell apart**: a source that is refused where it is read, at
+one byte more than the limit, from one that is read to that byte and refused when the heap
+is measured. Both are the same diagnostic, and no command line can show the difference: a
+source that is longer than the limit cannot be held under it. The bound of the read is
+shown from inside, by `build-engine:host`, "reading the file is bounded even when its first
+form is small" and "a module one byte longer than the memory limit".
+
 ### `language`
 
 An empty workspace with the project `bad`. Five tests; `FILE` is
@@ -251,8 +280,8 @@ test.
 |---|---|---|
 | `cold` | build `b1`; runs `b1.out/chain/app/app`; reproduces `chain:gen` with the toolchain uncounted: `gen.rs`, and `--edition=2024 --crate-name=chain_gen --crate-type=staticlib --target=TARGET -Copt-level=2 gen.rs -o ../out/libchain_gen.a` | status 0; three requests; the program exits with status 0; **the library of the build has the bytes of the independent one** |
 | `producer-changed` | Adds a comment line to `gen.rs`; build `b2` | status 0; one request; `chain:gen` executed under another key, with the same output bytes; `chain:app` and `chain:other` hit |
-| `hit-stores-nothing` | Removes from the store the object of `other.rs`, whose path the test makes from the size of the file and the hash that the test tool gives its bytes, and which was there; build `b2b` | status 0; no request; the object is still absent |
-| `miss-stores-first` | Adds a comment line to `other.rs`; build `b2c` | status 0; one request; `chain:other` executed; the object of the new bytes is in the store |
+| `hit-stores-nothing` | Removes from the store the object of `other.rs`, at its `object-path`, from the size of the file and the hash that the test tool gives its bytes, and which was there; build `b2b` | status 0; no request; the object is still absent |
+| `miss-stores` | Adds a comment line to `other.rs`; build `b2c` | status 0; one request; `chain:other` executed; the object of the new bytes is in the store. **That it is stored before the action runs is not seen here**: [`scratch`, `concurrent`](#scratch) sees it, where an input comes while its action still waits |
 | `runner-changed` | Writes the plan of the launcher again with a `#` line; build `b3` | status 0; **three requests**: the launcher is part of every key |
 
 ### `failure`
@@ -286,7 +315,7 @@ which the engine is killed.
 
 | Step | Does | Shows |
 |---|---|---|
-| `killed` | `build --test-fault index-kill=STEP:1 chain:other`, by `engine` | the command was ended by a signal; the trace has one request; standard output is empty: nothing is reported before the directories are synced |
+| `killed` | `build --test-fault index-kill=STEP:1 chain:other`, by `engine` | the command was ended by `SIGKILL`, as [the fault](../../build-cli/docs/cli.md#test-faults) says; the trace has one request; standard output is empty: nothing is reported before the directories are synced |
 | `next` | build `b2` of `chain:other`; reproduces it with the toolchain uncounted: `other.rs`, and `--edition=2024 --crate-name=chain_other --crate-type=staticlib --target=TARGET -Copt-level=2 other.rs -o ../out/libchain_other.a` | status 0; the library has the bytes of the independent one; `chain:other` is **hit after `renamed`, executed after `written` and `synced`**: the rename is the commit point |
 
 ## Group 3: paths, and what runs together
