@@ -64,9 +64,11 @@ deadline. Time spent waiting for cold builds is allowed separately: 85 seconds
 to find the gate and a 110-second watchdog for an invocation. The two deadline
 cases use a 3-second soft deadline plus a 3-second grace, with the
 [two-sided bounds](../../docs/verification.md#time) measured from observation of
-the supervision record. Success removes `WORK` if empty and reports why it
-could not remove it otherwise. A failure keeps the workspace, comparisons, reports,
-traces, listings and the case log under the printed evidence directory.
+the supervision record. When all cases pass, the suite removes its own
+directory, then removes `WORK` with `rmdir`. If `rmdir` fails, including when
+`WORK` still contains other files, the suite reports why and exits 1 even
+though every case passed. A case failure keeps the workspace, comparisons,
+reports, traces, listings and case log under the printed evidence directory.
 
 The exhaustive per-system-call supervision, pass index and process-backend
 matrices have their own harnesses in the engine and backend projects. The
