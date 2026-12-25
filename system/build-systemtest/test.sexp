@@ -183,13 +183,16 @@
    :tests ["nested"]
    :environments case-environments})
 
+; The deadline of a case that starts a compiler (docs/cases.md, "The deadline of a case"): a
+; bound, not an estimate of each case. A case that starts none keeps soft-deadline-ms.
+(def compiling-case-deadline-ms 240000)
+
 ; A copy of the workspace, then up to nine compilations by a cold compiler in one test.
-(def producer-deadline-ms 240000)
 
 (defscenario producer
   {:runner runner
    :backend backend
-   :soft-deadline-ms producer-deadline-ms
+   :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
    :limits evaluation-limits
    :runner-memory-bytes runner-memory-bytes
@@ -198,12 +201,11 @@
    :environments case-environments})
 
 ; Each test copies the workspace and makes one build of up to three compilations.
-(def failure-deadline-ms 150000)
 
 (defscenario failure
   {:runner runner
    :backend backend
-   :soft-deadline-ms failure-deadline-ms
+   :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
    :limits evaluation-limits
    :runner-memory-bytes runner-memory-bytes
@@ -233,10 +235,6 @@
    :namespace "build.case.language"
    :tests ["prohibited" "glob-iteration" "reader-extension" "first-form" "missing-field"]
    :environments case-environments})
-
-; The cases that compile start the pinned compiler in several cases of one test, eight times in
-; links:allowed, each time with a cold cache; three minutes leave room for them on a loaded host.
-(def compiling-case-deadline-ms 180000)
 
 (defscenario links
   {:runner runner
@@ -269,4 +267,16 @@
    :runner-memory-bytes runner-memory-bytes
    :namespace "build.case.crash"
    :tests ["written" "synced" "renamed"]
+   :environments case-environments})
+
+; Three compilations that succeed, one of them by the test itself, each with cold compiler caches.
+(defscenario test-stages
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms compiling-case-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.test-stages"
+   :tests ["test-stages"]
    :environments case-environments})
