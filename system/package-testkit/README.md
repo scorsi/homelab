@@ -9,7 +9,6 @@ package manager and no library of the workspace.
 The project is the testkit of the product `package` (TEST-ADR-0001, "Projects of tests"), in
 `system/` with the rest of the product. It is never installed and has no package.
 
-**It is specified and not written.** This document is what its first unit applies.
 
 ## The target
 
@@ -17,7 +16,7 @@ The project is the testkit of the product `package` (TEST-ADR-0001, "Projects of
 |---|---|
 | Label | `package-testkit:tool` |
 | Rule | `ocaml-binary`, output `tool`, with `:distribution :relocatable` |
-| Source | `src/tool.ml`, the command line, and one file for each verb in `src/tool/` |
+| Source | `src/tool.ml`, the command line; in `src/tool/`, one file for each verb, and two that they share: the layout of the objects, and the starting of the store's test tool |
 | Links | nothing of the workspace; the `unix` library of the toolchain |
 | Export | `^{:export :product}`: `package-systemtest` names it in a content |
 
@@ -31,6 +30,10 @@ tool vectors CAS-TEST-TOOL DIRECTORY
   an object of a store, which it verifies, and to hash bytes. The tool has no hash of its
   own and links no store.
 - Every path is absolute, or relative to the working directory.
+- **A `REF` that is no reference in its text form is a wrong command line**, for every verb.
+- **When the test tool fails**, what it wrote on standard error is passed on, then `tool:
+  PATH VERB exited with status N`, `PATH` being the test tool and `VERB` what it was asked;
+  the status is 1.
 - **The exit status** is 0 when the verb did what it says; 1 for what it refuses, with
   `tool: ` and the reason on standard error; 2 for a command line that is none of its verbs,
   with one line for each verb on standard error, in the order above.
@@ -77,6 +80,13 @@ requires	LABEL	REF
   in the envelope or in the payload; `unknown requirement tag`; `an artifact without
   requirement`; `invalid reference`, for a kind or an algorithm that the place does not
   take; `reference count mismatch`. The reason is followed by `: ` and `REF`.
+- **A payload of fewer than six bytes is `not a package manager payload`**, as an envelope
+  of fewer than six is `not a canonical store node`; and the kind is judged before the
+  version: the order of [the format
+  document](../package-manager/docs/formats.md#decoding-a-package-payload), which the Perl
+  decoder did not have.
+- A name is printed as it is: one that holds a tab or a line feed makes a line that reads
+  two ways, and a test writes no such name.
 - It judges nothing that the package manager judges beyond the layout: a command without its
   prefix is printed, not refused. What the product refuses is the product's to show.
 
@@ -104,7 +114,11 @@ each package, unless the case says otherwise.
 
 - A `CASE` that is none of these, a second `REF` where the case takes none or none where it
   takes one, and a `REF` of the wrong kind are wrong command lines.
-- An object that exists already with its bytes is left; it is no failure.
+- An object that exists already with its bytes is left; it is no failure. One that exists
+  with other bytes is: `tool: PATH exists with other bytes`, with the status 1.
+- **The objects are written for a store of a test**: with the mode that the store gives its
+  own, `600`, in one write, with no temporary file and no sync. The store is one that the
+  test made and that nothing else uses.
 
 ## `vectors`: the known-answer vectors, made again
 
