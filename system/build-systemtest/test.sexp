@@ -181,3 +181,31 @@
    :namespace "build.case.nested"
    :tests ["nested"]
    :environments case-environments})
+
+; A copy of the workspace, then up to nine compilations by a cold compiler in one test.
+(def producer-deadline-ms 240000)
+
+(defscenario producer
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms producer-deadline-ms
+   :grace-ms grace-ms
+   :limits limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.producer"
+   :tests ["producer"]
+   :environments case-environments})
+
+; Each test copies the workspace and makes one build of up to three compilations.
+(def failure-deadline-ms 150000)
+
+(defscenario failure
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms failure-deadline-ms
+   :grace-ms grace-ms
+   :limits limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.failure"
+   :tests ["failing-tool" "signalled-tool"]
+   :environments case-environments})
