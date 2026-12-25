@@ -363,10 +363,15 @@ let clock_tests () =
     check "nothing" (Host_clock.look ~every_ms:20 ~until never = None);
     check "the last look" (!last >= until))
 
+(* The modes are set after the creation, on which the mask of whoever starts the test acts. Some
+   are wider than the mask 077 lets through, under which the copy is made. *)
 let make_tree directory =
-  Unix.mkdir directory 0o755;
-  Unix.mkdir (directory / "sub") 0o750;
+  Unix.mkdir directory 0o700;
+  Unix.chmod directory 0o755;
+  Unix.mkdir (directory / "sub") 0o700;
+  Unix.chmod (directory / "sub") 0o750;
   write (directory / "sub" / "deep") "12345";
+  Unix.chmod (directory / "sub" / "deep") 0o644;
   write (directory / "sub.x") "";
   Unix.chmod (directory / "sub.x") 0o440;
   Unix.symlink "nowhere" (directory / "link")
@@ -406,11 +411,9 @@ let file_tests () =
       | Socket -> entry.path ^ " socket"
       | Device -> entry.path ^ " device"
     in
-    Unix.chmod (root / "sub" / "deep") 0o600;
-    Unix.chmod (root / "sub") 0o750;
     lines "entries"
       ["fifo fifo"; "link link nowhere"; "sub directory 750"; "sub.x file 440 0";
-       "sub/deep file 600 5"]
+       "sub/deep file 644 5"]
       (List.map show (Host_files.list root)));
   test "a directory that cannot be read is an error, not an empty one" (fun dir ->
     let refused what path =
