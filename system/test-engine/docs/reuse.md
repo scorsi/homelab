@@ -373,7 +373,8 @@ Every error of `Test_passes` is a code and a text.
 
 ## Known-answer vectors
 
-`tests/vectors/` holds the vectors and the encoder that made them, `encode.pl`, which shares no
+`tests/vectors/` holds the vectors. Their encoder, in
+[`test-testkit/src/vectors/`](../../test-testkit/src/vectors/), shares no
 code with `src/` and writes the bytes from this document. It computes BLAKE3 with the store's
 test tool, as the engine's vectors do. The files have the form of the [vectors of the
 statement](formats.md#known-answer-vectors): one vector on each line, fields separated by one

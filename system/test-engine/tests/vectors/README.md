@@ -14,18 +14,32 @@ and [Reuse](../../docs/reuse.md#known-answer-vectors).
 - `pass-entry.tsv` records entries with and without a statement, with their keys and file counts.
 - `pass-entry-refused.tsv` records malformed entry encodings with their exact diagnostics. Entry
   diagnostics that depend on the filename or the run's expected file names are tested at lookup.
-- `encode.pl` writes all six files from the format documents. It shares no code with the library,
-  uses the store's `cas-test-tool hash-blob` for the two BLAKE3 digests, and
-  applies the document's ordered checks to its mutations of accepted statements.
-- `check.sh` regenerates the files in a temporary directory, compares each byte for byte with
-  the committed copy, and fails if any differs.
 
-From the repository root, with Perl and the restored `content-addressed-store-testkit:tool`:
+## The binary formats: an encoder
+
+`key.tsv`, `key-refused.tsv`, `pass-entry.tsv` and `pass-entry-refused.tsv` are made by an
+encoder that shares no code with the library. It is in
+[`test-testkit/src/vectors/`](../../../test-testkit/src/vectors/): the table at the head of
+`vectors_key.ml` states what each vector of the run key is made of, and that of
+`vectors_pass.ml` each vector of the pass entry. It computes BLAKE3 with the store's
+`cas-test-tool hash-blob`.
+
+[`checks vectors`](../../../test-testkit/docs/checks.md#vectors) makes the files again and
+compares each byte for byte with the committed copy. A vector is added or changed in the
+table of its module; the case then fails, and the file that the encoder made is in the
+directory of the case under `WORK`, to review and to commit.
 
 ```sh
-perl system/test-engine/tests/vectors/encode.pl /absolute/path/to/cas-test-tool
-sh system/test-engine/tests/vectors/check.sh /absolute/path/to/cas-test-tool
+"$CHECKS" vectors /absolute/path/to/cas-test-tool "$PWD/system" "$WORK"
 ```
+
+## The statement: data
+
+`statement-accepted.tsv` and `statement-refused.tsv` have no encoder: a vector of a text format
+is its own oracle. A new one is written by hand, its bytes in lowercase hexadecimal, at its
+place in the order of the names, with its class and reason or its message taken from the
+[format document](../../docs/formats.md#known-answer-vectors), and reviewed against it. The
+table below is updated with it.
 
 The refused statement vectors are counted by the check they reach first. Some checks share a message.
 

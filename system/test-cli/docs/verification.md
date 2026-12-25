@@ -295,7 +295,7 @@ this step starts each subcommand once.
 | the external shell suite of the runner, **removed**: [the verifier's table](../../test-testkit/docs/checks.md#removals) | `checks runner TRACER RUNNER-TEST WORK` |
 | `test-backend-process/tests/isolation/run.sh` | `checks isolation TRACER TABLES ISOLATION-TEST RELOCATABLE-PROBE TOOLCHAINS WORKSPACE STORE WORK` |
 | the acceptance suite of step 3 | `checks acceptance HLAB-BUILD HLAB-PACKAGE TEST-COMMAND TOOLCHAINS CAS-TEST-TOOL TRACER WORKSPACE WORK` |
-| the two `vectors/check.sh`, which the replay does not run today | `checks vectors CAS-TEST-TOOL SOURCES WORK` |
+| the two shell checkers of vectors, which the replay did not run, **removed** with their Perl encoders: [the verifier's table](../../test-testkit/docs/checks.md#removals) | `checks vectors CAS-TEST-TOOL SOURCES WORK` |
 | nothing: they are new | `checks formats CAS-TEST-TOOL SOURCES WORK`, the testkit's readers over the product's vectors; `checks tracer TRACER WORK`, the tracer by its command line |
 
 - While a shell suite and its replacement both exist, the replay runs both.

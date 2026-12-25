@@ -10,7 +10,8 @@ say what the project holds, for whoever
 writes it. Until each part is written and has found the errors that its [removal
 rule](docs/checks.md#when-a-shell-suite-is-removed) names, the shell and Perl suites that it
 replaces stay where they are and are what runs. [Removed so far](docs/checks.md#removals): the
-external shell suite of the runner, the four traced shell scripts of the test engine.
+external shell suite of the runner, the four traced shell scripts of the test engine, and the
+Perl encoders of vectors with their shell checkers.
 
 The project is the testkit of the product `test` (TEST-ADR-0001, "Projects of tests"), in
 `system/` with the rest of the product, in OCaml with C stubs for the Linux calls that OCaml's

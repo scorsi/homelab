@@ -457,8 +457,9 @@ build is not given a built executable. The traced program is `/bin/sh` with a co
 checks vectors CAS-TEST-TOOL SOURCES WORK [CASE...]
 ```
 
-Replaces `encode.pl` and `check.sh` of `system/test-engine/tests/vectors/` and of
-`system/test-runner/tests/vectors/`. `SOURCES` is `system/` of the revision under test.
+Replaced the Perl encoders of vectors and their shell checkers, one pair in
+`system/test-engine/tests/vectors/` and one in `system/test-runner/tests/vectors/`,
+[removed](#when-a-shell-suite-is-removed). `SOURCES` is `system/` of the revision under test.
 
 **The rule**: a format keeps an independent encoder when no person can write its vectors by
 hand. A vector of a text format is its own oracle; an encoder as long as the format added
@@ -479,13 +480,13 @@ nothing but a second place for the same mistake.
 - **The fixtures are data, apart from the code that encodes them**: for each format, one
   table at the head of its module of `src/vectors/`, with the name of each vector and the
   values that it is made of. The `README.md` beside the vector files names that module as
-  where the vectors of that format are described, once the Perl that described them is gone.
+  where the vectors of that format are described.
 - The encoder writes the bytes from the documents and computes BLAKE3 with `CAS-TEST-TOOL`, as
-  the Perl did. It shares nothing with `src/formats/`: one writes, the other reads, and the
+  the Perl encoders did. It shares nothing with `src/formats/`: one writes, the other reads, and the
   suite `formats` runs the reader over the committed files that the encoder must give again.
 - The native tests of the product go on reading all twelve files; nothing changes for them.
-- The two `README.md` of the vector directories say, once this is written, which files have
-  an encoder and how a text vector is added.
+- The two `README.md` of the vector directories say which files have an encoder and how a text
+  vector is added.
 
 ## When a shell suite is removed
 
@@ -503,7 +504,7 @@ finds is recorded and removes nothing from the bar.
 | `runner` | The external shell suite of the runner: **removed** | The one of `reviews/runner.md` that no case found: `session.lost` dropped from the condition that writes `soft-deadline`. Then: a report write whose failure is ignored, a kill at an operation that leaves a statement. |
 | `small` | The four traced shell scripts of `test-engine/tests/fixtures/`: **removed** | From `reviews/projects.md`: an empty listing returned on `EIO`; a listed entry skipped on `ENOENT` when it is a `build.sexp`. From `reviews/plan-request.md`: the cleanup diagnostic dropped when the request already failed; a failed read of the package tool reported only when it exits 0. |
 | `acceptance` | `test-cli/tests/acceptance/run.sh`, `observe.pl`, `proxy.pl`; `build-testkit/tests/witness.sh` | The 21 of `reviews/acceptance.md`, the 12 that the first shell harness missed included, and those of `reviews/command-witness-scenarios.md`. For `witness.sh`: a launcher that starts the program before it looks for its files. |
-| `vectors` | The two `encode.pl` and `check.sh` | One byte changed in each of the six committed files; one field written wrong in the encoder, for each of the three formats. |
+| `vectors` | The two Perl encoders and their shell checkers: **removed** | One byte changed in each of the six committed files; one field written wrong in the encoder, for each of the three formats. |
 
 The verifier's table, error by error with the two verdicts, is the evidence of the removal.
 
@@ -522,3 +523,7 @@ Both found every error below. Without an error, both passed every case.
 | `small` | a listed `build.sexp` skipped on `ENOENT` | `listed-build-file-disappears` |
 | `small` | the cleanup diagnostic dropped when the request already failed | `partial prepare retries removal and retains the work lock`; `materialization error is followed by the cleanup diagnostic` |
 | `small` | a failed read of the package tool reported only when it exits 0 | `P6 candidate read error precedes nonzero exit` |
+| `vectors` | one byte changed in each of the six committed files | the case of that file (the shell: its comparison) |
+| `vectors` | version 2 of the run key written by the encoder | the cases of `key.tsv`, `key-refused.tsv`, `pass-entry.tsv`, `pass-entry-refused.tsv` |
+| `vectors` | version 2 of the pass entry written by the encoder | the cases of `pass-entry.tsv`, `pass-entry-refused.tsv` |
+| `vectors` | the host path `/A` encoded as `/B` | the case of `host-paths-accepted.tsv` |

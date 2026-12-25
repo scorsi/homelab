@@ -280,10 +280,14 @@ change them: [it holds no descriptor of them](backends.md#run).
 
 ## Known-answer vectors
 
-`tests/vectors/` holds the vectors and the encoder that made them, which shares no code with
-`src/` and writes the bytes from this document. The files have the form of the [vectors of
-`test-engine`](../../test-engine/docs/formats.md#known-answer-vectors): one vector on each
-line, fields separated by one tab, sorted by name, bytes in lowercase hexadecimal, `-` for none.
+`tests/vectors/` holds the vectors. Those of the host paths, a binary format, are made by an
+encoder that shares no code with `src/` and writes the bytes from this document,
+[`test-testkit/src/vectors/vectors_host_paths.ml`](../../test-testkit/src/vectors/vectors_host_paths.ml).
+Those of the declaration and of the report, text formats, are reviewed data with no encoder: a
+new one is written by hand and reviewed against this document.
+The files have the form of the [vectors of
+`test-engine`](../../test-engine/docs/formats.md#known-answer-vectors): one vector on each line,
+fields separated by one tab, sorted by name, bytes in lowercase hexadecimal, `-` for none.
 A message is written as the function gives it, in UTF-8: it holds no tab and no line feed.
 
 | File | Line | Checked |

@@ -185,16 +185,14 @@ OUTCOME := "exited" SP STATUS
 
 ## Known-answer vectors
 
-`tests/vectors/` holds the vectors of the result statement and the encoder that made them. The
-encoder is independent of the library: it writes the bytes from this document and shares no code
-with `src/`.
+`tests/vectors/` holds the vectors of the result statement. The statement is a text format, and
+its vectors are reviewed data with no encoder: a new one is written by hand and reviewed against
+this document.
 
 | File | Holds |
 |---|---|
 | `tests/vectors/statement-accepted.tsv` | One line for each statement that `parse` accepts. |
 | `tests/vectors/statement-refused.tsv` | One line for each byte string that `parse` refuses. |
-| `tests/vectors/encode.pl` | The independent encoder, which writes both files. |
-| `tests/vectors/check.sh` | Writes both files again in a temporary directory and compares them with these. |
 
 Both files are ASCII text, one vector on each line, fields separated by one tab, lines ended by
 `LF`, no header line, no empty line, sorted by vector name, bytewise. No two vectors of a file

@@ -10,17 +10,25 @@ hexadecimal. A refused row gives the exact UTF-8 message of its first failed che
 | `host-paths-accepted.tsv`, `host-paths-refused.tsv` | 8 | 23 | The bytes and path count |
 | `report-accepted.tsv`, `report-refused.tsv` | 147 | 338 | The bytes, event count and finished flag |
 
-`encode.pl` writes all six files from the format document and the common language reference.
-It shares no code with the runner or language libraries. It checks each mutation against the
-ordered rules before recording its message. `check.sh` regenerates the files in a temporary
-directory and compares them byte for byte with the committed copies.
-
-From the repository root, with Perl:
+The host paths are a binary format: `host-paths-accepted.tsv` and `host-paths-refused.tsv` are
+made by an encoder that shares no code with the runner,
+[`test-testkit/src/vectors/vectors_host_paths.ml`](../../../test-testkit/src/vectors/vectors_host_paths.ml),
+whose table at its head states what each vector is made of.
+[`checks vectors`](../../../test-testkit/docs/checks.md#vectors) makes both files again and
+compares them byte for byte with the committed copies. A vector is added or changed in that
+table; the case then fails, and the file that the encoder made is in the directory of the case
+under `WORK`, to review and to commit.
 
 ```sh
-perl system/test-runner/tests/vectors/encode.pl
-sh system/test-runner/tests/vectors/check.sh
+"$CHECKS" vectors /absolute/path/to/cas-test-tool "$PWD/system" "$WORK"
 ```
+
+The declarations and the reports are text formats, and their four files are data without an
+encoder: a vector of a text format is its own oracle. A new one is written by hand, its bytes
+in lowercase hexadecimal, at its place in the order of the names, with its message or its
+counts taken from the [format document](../../docs/formats.md#known-answer-vectors) and the
+common language reference, and reviewed against them. The tables of counts are updated with
+it.
 
 The refused vectors are counted below by the first check they fail.
 
