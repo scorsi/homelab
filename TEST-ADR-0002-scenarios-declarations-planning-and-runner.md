@@ -72,12 +72,24 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
   - Every start gives a new environment that shares no state with another. Everything a backend
     starts lives in the run's process namespace: no cleanup rests on it or on a `finally` block.
   - `process`, the first backend: a fresh directory, an empty environment and a private mount
-    namespace in which the host paths (TEST-ADR-0001) show nothing.
+    namespace in which the host paths (TEST-ADR-0001) show nothing and the rest of the host, its
+    toolchains included, is read-only.
 - **Contents**: an environment's files are artifacts placed at stated paths, or a root that
   `hlab-package` installs from a candidate of named packages. The test command runs it, named
   explicitly, as a process, to prepare the candidate while planning and to install it into the
   run directory; it contains no package manager. A candidate's source revision is stated by the
   request and its platform by the scenario.
+  - A scenario that makes a tool of the homelab work on a workspace may place two things of the
+    request: a copy of its workspace, whose files are inputs of the run, and its build
+    configuration, which locates the toolchains and enters no key. It still names no path.
+- **Toolchains**: until toolchains are packages, those of the host are part of what an
+  environment has, as they are for the build engine and the package manager: a configuration
+  locates them, no scenario declares them, and none is a host capability. An environment sees
+  them where the host has them, and cannot change them.
+  - They enter no key by themselves. A run that builds takes the toolchain declaration and the
+    pins of its workspace with the copy, so its key covers them, and the engine that it runs
+    refuses a root that those pins do not vouch for: the identity of a toolchain is, as for a
+    build action, what its installer vouches for.
 - **Runner**: what executes a scenario's test, the test program of its run. Its inputs are the
   normalized declaration, the files of the import closure as planning read them, and the
   contents; it resolves namespaces among those files alone. The key of the run therefore covers
@@ -125,11 +137,14 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
   of theirs that requires a namespace using the operations is refused before evaluation.
 - The test command and the runner come from one revision: planning uses the command's interface.
 - With `process`, the host's kernel and file system are shared: paths are hidden, not absent.
+- A pass of a run that built is reused while the copy of its workspace is unchanged: what a
+  toolchain root holds beyond its pins is its installer's to keep, as for a build.
 
 ## Open questions
 
 - A `direct` backend, without isolation, for tests that need none: with its first use.
-- Scenarios that need a toolchain, as one that makes the engine build: with toolchains as packages.
+- How a scenario states the toolchains that it needs, and how they reach an environment: with
+  toolchains as packages, when the test package states them at its installation.
 - Networks between environments, snapshots and parallel runs: with their first scenario.
 
 ## Verification
@@ -147,6 +162,9 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
   library's tests and refuses one with parameters.
 - Two starts from one declaration do not see each other's writes; a directory given explicitly
   is seen. A command in a `process` environment finds the host paths empty.
+- A scenario makes the installed engine build a copy of the workspace inside an environment,
+  with the host's toolchains, and cannot write under a toolchain root. Change a pin of the
+  workspace: its run is made again.
 - Steps named out of alphabetical order are reported in the order they ran. Kill the runner or
   exhaust its memory at each operation in turn: an infrastructure error, with the events so far.
 - A scenario cancelled at its soft deadline reports what its `finally` blocks logged within the

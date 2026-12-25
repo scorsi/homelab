@@ -58,7 +58,9 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
   - Out: one class, the program's two streams and the result files that the run declares.
 - **Supervision**: each run has a run directory of its own, under a work directory that the
   request names, in which the test command materializes the inputs from the store. A run reads
-  nothing else, so what ran is what its key covers and nothing is measured again.
+  nothing else of the request, and of the host what the host provides to every run, as its
+  toolchains (TEST-ADR-0002): what the request gave it is what its key covers, and nothing is
+  measured again.
   - The test command starts a supervisor, a child process of its own program and the first
     process of a process namespace. The supervisor starts the test program, ends it at the
     deadline and, when it ends for any reason, ends every process left in the namespace.
