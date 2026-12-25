@@ -4,3 +4,4 @@
 val root : unit -> unit
 val list : string -> unit  (* one PATH *)
 val same_tree : string -> string -> unit  (* A B *)
+val alive : string -> unit  (* FILE *)
