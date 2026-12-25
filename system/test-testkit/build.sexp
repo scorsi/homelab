@@ -61,7 +61,8 @@
             (glob "src/acceptance/*.ml") (glob "src/acceptance/*.mli")
             (glob "src/vectors/*.ml") (glob "src/vectors/*.mli")
             (glob "src/readers/*.ml") (glob "src/readers/*.mli")
-            (glob "src/tracing/*.ml") (glob "src/tracing/*.mli")]
+            (glob "src/tracing/*.ml") (glob "src/tracing/*.mli")
+            (glob "src/labels/*.ml")]
      :flags compile-flags
      :links [trace-library]
      :stdlib-libraries toolchain-libraries
