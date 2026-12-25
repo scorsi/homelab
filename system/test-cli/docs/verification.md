@@ -17,9 +17,9 @@ are listed where each part is specified:
 product, as the suites of [`hlab-build`](../../build-cli/tests/acceptance/README.md) and of
 `hlab-package` do.
 
-**It is to be replaced by a compiled harness**, [`checks acceptance` of
-`test-testkit`](../../test-testkit/docs/checks.md#acceptance), which is specified and not
-written yet: no test code stays in shell or Perl (the owner, 2026-12-25). Everything that this
+**A compiled harness replaces it**, [`checks acceptance` of
+`test-testkit`](../../test-testkit/docs/checks.md#acceptance), written with its nineteen
+cases: no test code stays in shell or Perl (the owner, 2026-12-25). Everything that this
 document asks of "the harness" binds that program as it binds the script, the cases keep
 their names, and the script stays until the program has found [what the script
 finds](../../test-testkit/docs/checks.md#when-a-shell-suite-is-removed). **"Independent of the
@@ -35,8 +35,14 @@ run.sh HLAB-BUILD HLAB-PACKAGE TEST-COMMAND TOOLCHAINS CAS-TEST-TOOL WORK [CASE.
   directory of the pinned toolchains, which the build configurations name. **The test
   configuration hides it only for the requests whose scenarios build nothing**: a scenario
   that makes the engine build, as `build-systemtest:distribution`, [needs it
-  seen](cli.md#toolchains). `CAS-TEST-TOOL` is the store's test tool, to create a store and to
-  hash; `WORK` is a directory for everything the suite writes.
+  seen](cli.md#toolchains). **The test configuration of a case has one `hidden-path`,
+  `TOOLCHAINS`, and none in the two cases whose requests hold that scenario**,
+  `build-systemtest` and `distribution`: its second test builds inside an environment, and
+  fails with `error toolchain` where the root is hidden. That a program runs with the
+  toolchains hidden is shown by `host-paths` and by [`checks
+  isolation`](../../test-testkit/docs/checks.md#isolation). `CAS-TEST-TOOL` is the store's
+  test tool, to create a store and to hash; `WORK` is a directory for everything the suite
+  writes.
 - It archives `HEAD` into a workspace, as the other suites do, and adds its fixture projects to
   copies of it. A fixture project is a directory of `tests/acceptance/fixtures/`, whose build
   file and test file are kept under other names, since a file named `build.sexp` marks a project
@@ -65,7 +71,7 @@ cases of [criterion 9](#where-each-criterion-is-shown) name.
 | namespaces | A namespace lasts while a process is in it or a mount holds it. The first is the listing of processes. For the second, and for a process that would have joined one: the identities of the user, process, IPC and mount namespaces that the live snapshot recorded, from the supervision record and from `/proc/PID/ns` of each process of the run, are looked for in `/proc/PID/ns` of every process that the harness can read; and the `nsfs` lines of `/proc/self/mountinfo` are compared with those before the request. | No process is in a namespace of the run, and no `nsfs` mount was added. |
 | mounts | The lines of `/proc/self/mountinfo` whose mount point or whose root lies under the directory of the suite, before and after. | The same lines. |
 | files | An exact listing, by `find`, of every directory that the request names and that is the test product's: `--work`, `--passes` with its parent, `--out`, and the directory of the case that holds them. | `--work` holds `requests` and `package`, the second empty, and no `run`. `--passes` holds `format`, `tmp`, empty, and under `entries` exactly one entry for each key that a line `pass` of the suite printed for this index; its parent holds no `NAME.init.N`. `--out` holds exactly the files that the [layout](cli.md#the-output-directory) gives the runs of the request. The directory of the case holds no name that the case did not make. |
-| files elsewhere | In a traced request: every call of the command, of the holder and of the supervisor that creates a name and succeeds (`openat` with `O_CREAT`, `mkdir`, `mkdirat`, `symlink`, `symlinkat`, `link`, `linkat`, `mknodat`, `rename`, `renameat2`), with its path as the tracer resolves it. | Each of these paths lies under `--work`, `--passes`, its parent or `--out`, or under `--store`, where the store's library publishes the files of a pass. |
+| files elsewhere | In a traced request: every call of the command, of the holder and of the supervisor that creates a name and succeeds (`openat` with `O_CREAT`; `openat2` whose flags create, truncate or open to write, or are not given by the trace; `mkdir`, `mkdirat`, `symlink`, `symlinkat`, `link`, `linkat`, `mknodat`, `rename`, `renameat2`), with its path as the tracer resolves it. | Each of these paths lies under `--work`, `--passes`, its parent or `--out`, or under `--store`, where the store's library publishes the files of a pass. |
 
 - **How the listing reads the host**, so that it says what it claims:
   - **A process whose first thread has ended while others run is alive**: the system shows it
@@ -107,7 +113,7 @@ margins below.
 
 | Scenario of the corpus | Declared | The harness asserts |
 |---|---|---|
-| `exceeded-deadline` | soft 3,000 ms, grace 3,000 ms | the line `soft-deadline` is in `WORK/run/out/report` no sooner than `T0` + 2,500 ms and no later than `T0` + 4,500 ms; its own time in the report is from 3,000 to 3,500; the runner of the snapshot has ended before `T0` + 5,500 ms, with its statement, the `log` of its `finally` and `end timeout`: it ended by itself within the grace |
+| `exceeded-deadline` | soft 3,000 ms, grace 3,000 ms | the line `soft-deadline` is in `WORK/run/out/report` no sooner than `T0` + 2,500 ms and no later than `T0` + 4,500 ms; its own time in the report is from 3,000 to 3,500; the runner of the snapshot has ended no sooner than `T0` + 2,500 ms and before `T0` + 5,500 ms, with its statement, the `log` of its `finally` and `end timeout`: it ended by itself within the grace |
 | `outlasted-grace` | the same | the runner of the snapshot is alive at `T0` + 5,500 ms and has ended at `T0` + 9,000 ms; there is no statement and no `end` |
 | a command killed, in `cleanup` | | every process of the snapshot has ended within 5,000 ms of the kill, before any other command is started on the work directory |
 | a request that planning refuses | evaluation time limit 20,000 ms | the request ends within 10,000 ms: see [criterion 1](#where-each-criterion-is-shown) |
@@ -243,13 +249,22 @@ for the package product, with the restored engine 1 and the restored `hlab-packa
 
 1. **Build the `test` product**: `run_build --product test`, on the store and the index of the
    package stage, which hold what `test-engine` links. Every target of `test-engine`,
-   `test-runner`, `test-backend-process` and `test-cli` is built and every unit suite run; the
-   expected runs are the test targets of their build files, written as the script writes those
-   of `package-manager`.
+   `test-runner`, `test-backend-process`, `test-cli` and `test-testkit` is built and every
+   unit suite run; the expected runs are the test targets of their build files, written as
+   the script writes those of `package-manager`.
+   - **It is two requests.** `test-testkit:tracer-units` traces its own children, and a
+     process has one tracer: it cannot run under the `strace` of the replay. The first
+     request, traced, names every target of the product but that one. The second, not
+     traced, is the product, and may execute that target alone.
+   - **The launches of that target are not counted**: the limit of the replay's count of
+     launches for this product. What it runs is the tracer on fixtures in C, whose own
+     processes are what the test judges.
 2. **A second build of the product executes nothing** and restores the same files.
 3. **Run the acceptance suite** of this document, from the verification checkout, with the
    engine, `hlab-package`, the `test-command` that step 1 restored, the toolchains and the
-   store's test tool. It has no injection matrix: those are the suites of step 4.
+   store's test tool. It has no injection matrix: those are the suites of step 4. **One
+   harness is run**: the script until it is removed, `checks acceptance` after. Each takes
+   about twenty minutes, and whoever verifies the removal runs the two.
 4. **Run the external suites of the product**, each from the verification checkout, in the
    order of the table below. None is skipped: a suite that cannot run fails the replay.
 
@@ -264,6 +279,9 @@ these suites, and nothing else runs them again when the code changes.
 | `test-testkit:checks`, `small` | `TRACER PROJECTS-TEST REQUEST-TEST PLAN-TEST SOURCES WORK` | the reading of the workspace under failed calls; a mount under a `modules/` directory; the removal and the lock of a request under failed calls; a failed read of the package manager's output |
 | `test-testkit:checks`, `runner` | `TRACER RUNNER-TEST WORK` | the runner when it cannot report, and its signals |
 | `test-testkit:checks`, `isolation` | `TRACER TABLES ISOLATION-TEST RELOCATABLE-PROBE TOOLCHAINS WORKSPACE STORE WORK` | what a command sees, and a failure at each call of the backend |
+| `test-testkit:checks`, `vectors` | `CAS-TEST-TOOL SOURCES WORK` | that the committed vectors of the product are what the encoders write |
+| `test-testkit:checks`, `formats` | `CAS-TEST-TOOL SOURCES WORK` | the readers and the writers of the testkit, held to those vectors |
+| `test-testkit:checks`, `tracer` | `TRACER WORK` | the tracer, by its command line |
 
 - `CAS-TEST-TOOL` is the restored test tool of the store, and
   [`DRIVER`](../../test-testkit/docs/checks.md#supervision) is
@@ -281,31 +299,25 @@ these suites, and nothing else runs them again when the code changes.
   the targets `test-engine:projects`, `test-engine:request` and `test-engine:plan`, whose rule [exports
   the test executable](../../build-engine/docs/rules.md#ocaml-archives-links-and-tests) under
   the name `test`: `OUT/test-engine/TARGET/test`.
-- `SOURCES` is `system/test-engine` of the verification checkout.
+- `SOURCES` is `system/test-engine` of the verification checkout for `small`, and `system`
+  for `vectors` and `formats`.
 - `WORK` is, for each suite, a path of its own at which nothing exists: the suite creates it.
   All lie under the work directory of the replay, and every path is absolute.
 - A suite passes when it exits with status 0; the replay keeps its output in a log, as it does
   for the acceptance suites.
 
-**What replaces these suites, specified and not written yet.** Each becomes a subcommand of
-[`checks`](../../test-testkit/docs/checks.md), which builds nothing: step 1 restores
+**Each suite of the testkit is a subcommand of
+[`checks`](../../test-testkit/docs/checks.md), which builds nothing**: step 1 restores
 `test-testkit:tracer`, `test-testkit:checks` and the test executables that they drive, and
-this step starts each subcommand once.
+this step starts each subcommand once. They replaced the shell suites of the product, whose
+[removals](../../test-testkit/docs/checks.md#removals) have each the table of their
+verifier. **One is left in shell**: `test-cli/tests/acceptance/run.sh`, the suite of step 3,
+which the replay runs alone until its removal; `checks acceptance HLAB-BUILD HLAB-PACKAGE
+TEST-COMMAND TOOLCHAINS CAS-TEST-TOOL TRACER WORKSPACE WORK` then takes its place there.
 
-| Suite today | Becomes |
-|---|---|
-| the external shell suite of supervision, **removed**: [the verifier's table](../../test-testkit/docs/checks.md#removals) | `checks supervision TRACER TABLES DRIVER WORK` |
-| the external shell suite of the index of passes, **removed**: [the verifier's table](../../test-testkit/docs/checks.md#removals) | `checks passes TRACER TABLES PROBE CAS-TEST-TOOL WORK` |
-| the four traced shell scripts of `test-engine`, **removed**: [the verifier's table](../../test-testkit/docs/checks.md#removals) | `checks small TRACER PROJECTS-TEST REQUEST-TEST PLAN-TEST SOURCES WORK` |
-| the external shell suite of the runner, **removed**: [the verifier's table](../../test-testkit/docs/checks.md#removals) | `checks runner TRACER RUNNER-TEST WORK` |
-| the external shell suite of the `process` backend, **removed**: [the verifier's table](../../test-testkit/docs/checks.md#removals) | `checks isolation TRACER TABLES ISOLATION-TEST RELOCATABLE-PROBE TOOLCHAINS WORKSPACE STORE WORK` |
-| the acceptance suite of step 3 | `checks acceptance HLAB-BUILD HLAB-PACKAGE TEST-COMMAND TOOLCHAINS CAS-TEST-TOOL TRACER WORKSPACE WORK` |
-| the two shell checkers of vectors, which the replay did not run, **removed** with their Perl encoders: [the verifier's table](../../test-testkit/docs/checks.md#removals) | `checks vectors CAS-TEST-TOOL SOURCES WORK` |
-| nothing: they are new | `checks formats CAS-TEST-TOOL SOURCES WORK`, the testkit's readers over the product's vectors; `checks tracer TRACER WORK`, the tracer by its command line |
-
-- While a shell suite and its replacement both exist, the replay runs both.
-- The host then needs no `strace` and no Perl for the test product: the
-  [tracer](../../test-testkit/docs/tracer.md) is the project's own.
+- Once it is gone, the test product needs no `strace` and no Perl of the host: the
+  [tracer](../../test-testkit/docs/tracer.md) is the project's own. The replay keeps them
+  for its own observation of the builds.
 
 **What these suites need of the host**, which the replay checks with its other prerequisites,
 before anything is built:
@@ -317,6 +329,7 @@ before anything is built:
 | an unprivileged private mount namespace, in which a bind mount can be made and removed | `unshare -Urm --propagation private true`, then a `mount --bind` of a directory on itself and its `umount`, in such a namespace |
 | `strace` that follows a child into such namespaces and ends what it traces when it ends | `strace -f --kill-on-exit` of `unshare -Urpfi true` |
 | `strace` that fails a call of a child | the same with an injected `EIO` at the child's `unshare`: the child must see it |
+| Linux 6.9 or later, for `checks supervision`, which signals a process group by a descriptor | `uname -r` |
 
 The script has the exact commands. The capability of the host that the `process` backend
 needs is the second and the third rows. `strace` and Perl are needed for the shell suites
@@ -333,5 +346,5 @@ What changes in the lists of the script, by its own rules:
 | the generations, `--product build` | `build-systemtest` is of the product `build`: its `files` targets are requested, execute no action and restore their files, so the lists of executed actions do not change and the compared outputs gain those files. |
 | the edits | An edit that the script makes to a source of the engine or of the store reruns no test of the `test` product, which the edits do not request. |
 
-The script's count of `PASS` lines grows by eight: one for each of steps 1 to 3, and one for
-each suite of step 4, which names it.
+**The script prints 34 `PASS` lines**: 23 outside the test product, one for each of steps 1
+to 3, and one for each of the eight suites of step 4, which names it.
