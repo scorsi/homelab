@@ -60,7 +60,8 @@ unprivileged user, PID, IPC and private mount namespaces available for the accep
 the `process` backend and the external suites of the test product. Before it builds anything,
 the replay checks that the programs named here are present, and tries the rest: each kind of
 namespace, a bind mount in a private one, and `strace` with the options that it is given
-it, following a child into new namespaces and failing one of its calls. `strace` and Perl are
+it, following a child into new namespaces and failing one of its calls, and an unprivileged
+`seccomp` filter, which `checks supervision` sets. `strace` and Perl are
 needed by the replay's own observation of the builds and by the suites of the products `build` and
 `package`, which are in shell. The suites of the test product start neither: they have a tracer of
 their own, and need the namespaces and the permission to trace a child. `flock` is for a test

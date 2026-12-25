@@ -39,6 +39,16 @@ probe_tracer unshare -Urpfi true ||
 probed=0
 probe_tracer -e inject=unshare:error=EIO:when=1 sh -c 'unshare -Ur true 2>/dev/null || exit 7' || probed=$?
 [ "$probed" -eq 7 ] || die 'missing prerequisite: strace that fails a call of a child'
+# An unprivileged seccomp filter, which checks supervision sets to fail one read:
+# a process sets one that fails getppid (110) with EIO (5), and calls it. 157 is
+# prctl, 38 PR_SET_NO_NEW_PRIVS, and 22, 2 PR_SET_SECCOMP with a filter.
+perl -e '
+    my $filter = join "", map { pack "SCCL", @$_ }
+        [0x20, 0, 0, 0], [0x15, 0, 1, 110], [0x06, 0, 0, 0x50000 | 5], [0x06, 0, 0, 0x7fff0000];
+    syscall(157, 38, 1, 0, 0, 0) == 0 or exit 1;
+    syscall(157, 22, 2, pack("S x6 P", 4, $filter)) == 0 or exit 1;
+    exit !(syscall(110) == -1 && $! == 5);
+' || die 'missing prerequisite: unprivileged seccomp filters'
 umask 077
 mkdir -p -- "$work"
 t=$(mktemp -d -- "$work/handoff-replay.XXXXXXXX")
