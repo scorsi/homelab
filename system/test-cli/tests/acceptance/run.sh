@@ -108,6 +108,10 @@ EOF
     cp "$configuration" "$c/config.valid"
 }
 
+show_toolchains() {
+    grep -Fvx "hidden-path $toolchains" "$c/config.valid" > "$configuration"
+}
+
 # Every invocation has its own output/trace. A timeout is a harness failure,
 # regardless of the status the case expects from the command.
 places() {
@@ -1012,13 +1016,18 @@ EOF
 
 case_build_systemtest() {
     setup build-systemtest
+    show_toolchains
     for ending in pass hit; do
         request "$ending" build-systemtest:ordered-steps build-systemtest:installed-evaluates \
-            build-systemtest:fresh-environments build-systemtest:distribution
+            build-systemtest:inspector build-systemtest:fresh-environments build-systemtest:distribution
         expect_status 0
         empty "$c/$tag.err"
         runs "$ending build-systemtest:distribution distribution" \
+             "$ending build-systemtest:distribution distribution-builds" \
              "$ending build-systemtest:fresh-environments fresh-environments" \
+             "$ending build-systemtest:inspector inspector-same" \
+             "$ending build-systemtest:inspector inspector-elf" \
+             "$ending build-systemtest:inspector inspector-find" \
              "$ending build-systemtest:installed-evaluates installed-evaluates" \
              "$ending build-systemtest:ordered-steps ordered-steps"
         output_modes
@@ -1859,15 +1868,23 @@ init_traces() {
         END { exit !(seen && !wrong) }
     ' "$result/environment-moved.stderr"
 }
+distribution_runs() {
+    runs "$1 build-systemtest:distribution distribution" \
+         'pass build-systemtest:distribution distribution-builds'
+    result=$output/build-systemtest/distribution/distribution
+    outside_run
+}
 case_distribution() {
     setup distribution
+    show_toolchains
     request original build-systemtest:distribution
     expect_status 0
     empty "$c/$tag.err"
-    build_scenario distribution pass
+    distribution_runs pass
     statement "$result" pass
     result_files "$result" stdout stderr statement report environment-moved.stdout \
-        environment-moved.stderr environment-incomplete.stdout environment-incomplete.stderr
+        environment-moved.stderr environment-incomplete.stdout environment-incomplete.stderr \
+        environment-builds.stdout environment-builds.stderr
     report "$result"
     observe streams "$c/$tag.events-read" "$result" moved "$c/$tag.moved"
     awk '$2 != 1 || $3 != 0 {bad = 1} END {exit !(NR == 3 && !bad)}' "$c/$tag.moved.runs"
@@ -1952,7 +1969,7 @@ EOF
         observe scenario-fault "$c/distribution.original" "$definition" "$@" > "$source"
         request "$fault" build-systemtest:distribution
         expect_status 1
-        build_scenario distribution failure
+        distribution_runs failure
         report "$result"
         observe assertion "$c/$tag.events-read" "$source" "$message"
     done

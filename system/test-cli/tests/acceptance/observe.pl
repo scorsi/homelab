@@ -173,7 +173,8 @@ sub scenario_fault {
     } elsif ($definition eq 'bundle-listing-command') {
         # Add a hidden entry inside the moved directory, then run its real
         # listing unchanged. It has no effect on the witness or its loader.
-        $count = $text =~ s/(^\(def bundle-listing-command\n(?:[^\n]+\n)*?[ \t]*\(str )/$1": > .unexpected\\n"\n                /m;
+        my $arguments = '["/bin/sh" "-ec" listing-script "sh" "."]';
+        $count = $text =~ s{\Q$arguments\E}{["/bin/sh" "-ec" (str ": > .unexpected\\n" listing-script) "sh" "."]};
     } else {
         my $fields = '{:arguments [' . join(' ', map { encode_json($_) } @argv) . ']';
         $fields .= ' :environment {"LD_DEBUG" "libs"}' if $definition eq 'moved-command';
@@ -696,9 +697,13 @@ sub filesystem {
             my $text = bytes("$out/$run_dir/report");
             $environments{$1} = 1 while $text =~ /^[0-9]+ operation [0-9]+ start "([a-z][a-z0-9-]*)"$/mg;
         }
-        # A distribution assertion can throw before starting the second
-        # environment. Both of its declared pairs of streams still exist.
-        @environments{qw(moved incomplete)} = (1, 1) if "$project:$scenario" eq 'build-systemtest:distribution';
+        # A test can leave a declared environment unstarted. The runner
+        # still reserves its pair of streams, including for the other test
+        # of distribution, which uses a different set of environments.
+        if ($project eq 'build-systemtest') {
+            @environments{qw(moved incomplete builds)} = (1, 1, 1) if $scenario eq 'distribution';
+            $environments{probe} = 1 if $scenario eq 'inspector';
+        }
         for my $environment (keys %environments) {
             $expected_out{"f 644 $run_dir/environment-$environment.$_"} = 1 for qw(stdout stderr);
         }
