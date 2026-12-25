@@ -379,6 +379,8 @@ given, so that an encoder computes it; none needs a store.
 | `TREE-ONE` | The tree with one executable file `hlab-one` that references `BLOB-A`. |
 | `TREE-TWO` | The tree with two executable files, `hlab-one` and `hlab-two`, that each reference `BLOB-A`. |
 | `TREE-BIN` | The tree with one directory `bin` that references `TREE-ONE`. |
+| `TREE-CASED-COMMANDS` | The tree with two directories: `A`, which references the tree with one executable file `hlab-z` that references `BLOB-A`; and `a`, which references the tree with one executable file `hlab-a` that references `BLOB-B`. |
+| `TREE-CASED-ARTIFACTS` | The tree with two files that are not executable: `A`, which references `BLOB-A`, and `a`, which references `BLOB-B`. |
 | `TREE-DATA` | The tree with one directory `données` (the name as UTF-8, `é` being `c3 a9`) that references `TREE-ONE`. |
 | `TREE-FIVE` | The tree with the five files of the [table below](#accepted-package-vectors), each referencing `BLOB-A` when it is executable and `BLOB-B` otherwise. |
 
@@ -403,6 +405,8 @@ given, so that an encoder computes it; none needs a store.
 | `package-commands` | `TREE-TWO` | name `kit:pair`, platform `P`, no required package; the commands `hlab-one` then `hlab-two`; no artifact. |
 | `package-distribution` | `TREE-FIVE` | name `build-cli:hlab-build`, platform `P`, no required package; one command `hlab-build`; one artifact `hlab-build` with the five requirements below. |
 | `package-artifacts` | `TREE-FIVE` | name `kit:several`, platform `P`, no required package; one command `hlab-build`; the artifact `hlab-build` with the requirement beside `libc.so.6`, then the artifact `hlab-build-real` with the requirements beside `libm.so.6` and capability `tls-roots` at `/etc/ssl/certs`, in that order. |
+| `package-command-case-order` | `TREE-CASED-COMMANDS` | name `kit:cased-commands`, platform `P`, no required package; the commands `A/hlab-z` then `a/hlab-a`; no artifact. **The order is that of the bytes**: `A` is `41` and comes before `a`, `61`, although `hlab-z` comes after `hlab-a`. |
+| `package-artifact-case-order` | `TREE-CASED-ARTIFACTS` | name `kit:cased-artifacts`, platform `P`, no required package; no command; the artifact `A` with the requirement beside `a`, then the artifact `a` with the requirement capability `posix-shell` at `/bin/sh`. |
 | `package-requires` | `TREE-ONE`, then the node of `package-empty`, then the node of `package-directory` | name `kit:top`, platform `P`; requires `kit:empty` then `kit:nested`; no command; no artifact. |
 | `package-platform` | `TREE-ONE` | as `package-one`, with the platform `aarch64-unknown-linux-gnu`. |
 | `package-capabilities` | `TREE-ONE` | name `kit:caps`, platform `P`, no required package; one command `hlab-one`; one artifact `hlab-one` with the requirements capability `posix-shell` at `/bin/sh`, capability `posix-shell` at `/usr/bin/sh` and capability `tls-roots` at `/etc/ssl/certs`, in that order. |
@@ -464,11 +468,13 @@ Package payloads, from `package-distribution` unless another vector is named:
 | `refused-command-prefix` | the command is `ld-linux-x86-64.so.2` | `command ld-linux-x86-64.so.2 of a built package does not start with hlab-` |
 | `refused-command-name` | from `package-one`, the command is `hlab-` | `invalid command name hlab-` |
 | `refused-command-order` | from `package-commands`, the two commands exchanged | `commands are not in canonical order` |
+| `refused-command-case-order` | from `package-command-case-order`, the two commands exchanged: `a/hlab-a` then `A/hlab-z` | `commands are not in canonical order` |
 | `refused-command-same` | from `package-commands`, the commands are `hlab-one` twice | `commands are not in canonical order` |
 | `refused-command-twice` | from `package-directory`, the commands are `bin/hlab-one` then `hlab-one` | `command hlab-one is named twice` |
 | `refused-artifact-path` | the path of the artifact is `lib/../hlab-build` | `invalid artifact path` |
 | `refused-artifact-absolute` | the path of the artifact is `/hlab-build` | `invalid artifact path` |
 | `refused-artifact-order` | from `package-artifacts`, the two artifacts exchanged | `artifacts are not in canonical order` |
+| `refused-artifact-case-order` | from `package-artifact-case-order`, the two artifacts exchanged, each with its requirement: `a` then `A` | `artifacts are not in canonical order` |
 | `refused-artifact-twice` | from `package-artifacts`, the artifact `hlab-build` written twice in a row, before `hlab-build-real` | `artifacts are not in canonical order` |
 | `refused-artifact-empty` | the five requirements of the artifact removed: its count of requirements is `0` | `hlab-build states no requirement` |
 | `refused-requirement-tag` | the tag of the first requirement of the artifact is `3` | `unknown requirement tag 3` |
