@@ -889,8 +889,9 @@ library gives a program nowhere else to write; it does not stop it.
 
 ## What a tracer sees
 
-The tests fail a call by its name and its rank in a process, and trace what they start: a tracer
-cannot attach to a process of another on every host. This section fixes those ranks. Every call
+[`checks supervision`](../../test-testkit/docs/checks.md#supervision) fails a call by its name
+and its rank in a process, and traces what it starts: a tracer cannot attach to a process of
+another on every host. This section fixes those ranks. Every call
 is a system call of x86-64 Linux, as the pinned OCaml compiler and C library make them.
 
 - **Around a `clone`**: the parent makes `rt_sigprocmask`, `clone`, `rt_sigprocmask`; the child
@@ -1003,7 +1004,9 @@ the program a `write` on the exec pipe.
 What the tests of this part show. Each line names what it serves: a criterion of the milestone
 M0007 (`M0007 n`) or a line of the Verification of TEST-ADR-0001 (`ADR-1`) or TEST-ADR-0002
 (`ADR-2`). The listing of processes is made by a program that shares nothing with the library,
-from the supervision record alone.
+from the supervision record alone. The failure of each call and the kills are shown from
+outside by [`checks supervision`](../../test-testkit/docs/checks.md#supervision); the tests of
+the project show the rest.
 
 **What an outside observer may rely on.** The numbers of the namespaces name them only while
 the run lives: the kernel gives a number again, and a listing that finds one after a run has

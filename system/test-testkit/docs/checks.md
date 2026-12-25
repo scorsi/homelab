@@ -168,9 +168,9 @@ that a table describes: the runtime's, the driver's, the program's own.
 checks supervision TRACER TABLES DRIVER WORK [CASE...]
 ```
 
-Replaces `system/test-engine/tests/supervision/` (`run.sh`, `matrix.sh` and five Perl files).
+Replaced the external shell suite of supervision, [removed](#when-a-shell-suite-is-removed).
 `DRIVER` is the restored test executable of `test-engine:supervision`, whose `drive`
-subcommands the suite uses as the shell does. The suite no longer builds it.
+subcommands the suite uses, as the shell suite did; the suite does not build it.
 
 | Case, by its name | Count |
 |---|---|
@@ -204,7 +204,7 @@ subcommands the suite uses as the shell does. The suite no longer builds it.
   tracer it shows
   that a rule on a call that one process alone makes is applied.
 - **The untraced S4 cases keep no tracer**: the filter of the kernel that fails one `read` is
-  set by the suite itself, in the process that it starts, as `fail-start-read.pl` did.
+  set by the suite itself, in the process that it starts, as a script of the removed suite did.
 - The roles are `command 0`, `holder 0.1`, `supervisor 0.1.1`, `program 0.1.1.1`.
 - **What the tables take from `runs.md` for their fixtures**: C1 has its directory calls
   twice, the input of the fixture being `in/bin/probe`; the phase `wait` holds steps 2 to 5,
@@ -221,7 +221,8 @@ subcommands the suite uses as the shell does. The suite no longer builds it.
 - The flags, the mode and the resolution of an `openat2` are read in the trace, and required
   where `runs.md` gives them: the directories of C1, the statement and the results (C15, C16),
   the directory that `prepare` opens, and in a removal the record and every directory.
-- **260 cases**, where the shell suite had 281: a line of `+` is one case.
+- **260 cases**, where the shell suite had 283 in the verifier's run (its count depends on the
+  length of its paths): a line of `+` is one case.
 - It needs Linux 6.9 or later: a signal is sent to a process group by a descriptor.
 - No case is dropped.
 
@@ -608,7 +609,7 @@ finds is recorded and removes nothing from the bar.
 
 | Replacement | Shell suite removed | Errors to inject |
 |---|---|---|
-| `supervision` | `test-engine/tests/supervision/` | The 15 of `reviews/supervision.md`: the 10 that its suite found, and 3, 8, 9, 12 and 15, which it did not. **15 must be found**: a diagnostic that names `chmod` for `fchmod` was printed as a mismatch and counted as a pass. Then one for each family of the table of cases: a step whose kill is not survived, a site whose error is swallowed, a wait that kills. |
+| `supervision` | The external shell suite of supervision: **removed** | The 15 of `reviews/supervision.md`: the 10 that its suite found, and 3, 8, 9, 12 and 15, which it did not. **15 must be found**: a diagnostic that names `chmod` for `fchmod` was printed as a mismatch and counted as a pass. Then one for each family of the table of cases: a step whose kill is not survived, a site whose error is swallowed, a wait that kills. |
 | `passes` | The external shell suite of the index of passes: **removed** | Those of `reviews/passes.md` that concern the index (16 of 17 were found; the one that was not is of the artifact report, a native test's). Then: a publication without its `fsync`, a rename before the write is whole, a mode that follows the mask, a mount taken for a type. |
 | `isolation` | The external shell suite of the `process` backend: **removed** | The seven of `reviews/backend.md` that the unit target does not find: `empty` created `0400`; the start number taken after the look at the time; the root created `0700`; the last drain of the streams skipped; the destination of an export `0700`; the helper waited for once on error; a pipe closed once on error. Then a hidden path left visible. |
 | `runner` | The external shell suite of the runner: **removed** | The one of `reviews/runner.md` that no case found: `session.lost` dropped from the condition that writes `soft-deadline`. Then: a report write whose failure is ignored, a kill at an operation that leaves a statement. |
@@ -672,3 +673,30 @@ call where the shell had two.
 The errors of `isolation` were injected on revision `88c497f`, by the same method. Without an
 error, the shell suite passed 293 cases and the replacement 262; the difference is stated
 [above](#isolation).
+
+The 19 errors of `supervision` were injected on revision `7e958910`, by the same method.
+Without an error, the shell suite passed 283 cases and the replacement 260. No error was found
+by the shell suite alone.
+
+| Suite | Error injected in `test-engine` | Found by |
+|---|---|---|
+| `supervision` | an exit with status 0 not required of a success-like outcome of the holder | both: `H15: SIGKILL at entry` |
+| `supervision` | S11 skipped when the program is `Not_started` | both: `S11 kills and reaps after Not_started` |
+| `supervision` | the S11 collector not called after `kill` | both: `run trace agrees call by call with runs.md` |
+| `supervision` | a partial listing returned when `getdents64` fails | both: `EIO on the second directory batch does not remove any entries`, and the case of the site |
+| `supervision` | the wait on a stale record shortened from 10 s to 1 s | both: `a forged live identity delays removal for at most 10 seconds` |
+| `supervision` | the descriptors of deep ancestors not closed | both: `deep removal works with only 64 available descriptors` |
+| `supervision` | the whole time given again at S9 | both: `a pidfd that becomes ready after the deadline cannot give a pass`; `S9 spends the remaining deadline and S11 adds no grace` |
+| `supervision` | a sleep before S11 once the deadline has come | both: `S9 spends the remaining deadline and S11 adds no grace` |
+| `supervision` | `RLIMIT_AS` set for `RLIMIT_DATA` | both: `trace the run fixture` |
+| `supervision` | a failed removal by `fchmod` named `chmod` | both: the cases of the `fchmod` sites of `remove` |
+| `supervision` | the report of a supervisor that was killed at S12 accepted | both: `S12: kill the supervisor after its report and before exit` |
+| `supervision` | the error of the `fchmod` of C14 swallowed | both: `failed C14 mode restoration does not hand back unreadable stdout` |
+| `supervision` | `SIGKILL` sent to the supervisor during a wait without bound | both: `a live supervisor is waited for without being killed on the word of its record` |
+| `supervision` | a failure of the `close` at S8 ignored | the replacement alone: `run S8 supervisor close occurrence 1: EIO`; the shell suite failed no `close` |
+
+Neither side of `supervision` found five errors. The native tests of
+`test-engine:supervision` find three: an exit with status 1 accepted with a statement `pass`,
+the hard data limit lowered too, and at most 4,096 bytes of a statement read. The two others
+are of the reading of a statement, which `test-engine:statement`, which stays, finds: the
+reason trimmed before it is judged, and a control byte named before invalid UTF-8.

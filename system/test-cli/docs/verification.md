@@ -194,8 +194,8 @@ command level need not repeat it, and says why.
 | 6 | `capability`, `corpus`. | | |
 | 7 | `corpus`: the line, the statement and the last event of each row, and [the time](#time) of the two deadlines. | `test-engine:classification`. | |
 | 8 | `effects`. | | |
-| 9 | `corpus`, `cleanup`: [the listing](#the-listing-after-a-request) after each ending, and the endings below. | `test-engine/tests/supervision/run.sh`: `kill the program during C10`, `kill the supervisor during C10`, `kill the holder during C10`, `second acquire waits during a run and removes it immediately after command death`; its matrix, a kill at each step. | Files at paths that no option names: [the limit](#the-listing-after-a-request). |
-| 10 | `corpus`: `exceeded-deadline` and `outlasted-grace`, by [the time](#time) of the harness. | `test-engine/tests/supervision`: `S9 spends the remaining deadline and S11 adds no grace`, `the deadline covers the program paused before execve`; `test-runner:runner`, `the soft deadline is armed during loading`. | |
+| 9 | `corpus`, `cleanup`: [the listing](#the-listing-after-a-request) after each ending, and the endings below. | `checks supervision`: `real record lists a live run; kill the program during C10`, `kill the supervisor during C10`, `kill the holder during C10`, `second acquire waits during a run and removes it immediately after command death`; `STEP: SIGKILL at entry`, a kill at each step. | Files at paths that no option names: [the limit](#the-listing-after-a-request). |
+| 10 | `corpus`: `exceeded-deadline` and `outlasted-grace`, by [the time](#time) of the harness. | `checks supervision`: `S9 spends the remaining deadline and S11 adds no grace`, `the deadline covers the program paused before execve`; `test-runner:runner`, `the soft deadline is armed during loading`. | |
 | 11 | `distribution`: [a fault for each assertion](#a-fault-for-each-assertion). | The shell case `distribution` of `hlab-build`, for what stays. | |
 
 **The endings of criterion 9**, each from a live run whose snapshot the harness took:
@@ -259,16 +259,15 @@ these suites, and nothing else runs them again when the code changes.
 
 | Suite, under `system/` | Arguments | Shows |
 |---|---|---|
-| `test-engine/tests/supervision/run.sh` | `ENGINE CONFIG WORK` | a failure and a kill at each call of a run |
+| `test-testkit:checks`, `supervision` | `TRACER TABLES DRIVER WORK` | a failure and a kill at each call of a run |
 | `test-testkit:checks`, `passes` | `TRACER TABLES PROBE CAS-TEST-TOOL WORK` | the same for the index of passes; its modes and its mounts |
 | `test-testkit:checks`, `small` | `TRACER PROJECTS-TEST REQUEST-TEST PLAN-TEST SOURCES WORK` | the reading of the workspace under failed calls; a mount under a `modules/` directory; the removal and the lock of a request under failed calls; a failed read of the package manager's output |
 | `test-testkit:checks`, `runner` | `TRACER RUNNER-TEST WORK` | the runner when it cannot report, and its signals |
 | `test-testkit:checks`, `isolation` | `TRACER TABLES ISOLATION-TEST RELOCATABLE-PROBE TOOLCHAINS WORKSPACE STORE WORK` | what a command sees, and a failure at each call of the backend |
 
-- `ENGINE` is the restored engine 1 and `CONFIG` the build configuration of the replay, the
-  one that `run_build` gives; `CAS-TEST-TOOL` is the restored test tool of the store.
-  `supervision/run.sh`, which takes `ENGINE`, archives `HEAD` of the checkout and builds what
-  it traces, on a store and an index of its own under `WORK`.
+- `CAS-TEST-TOOL` is the restored test tool of the store, and
+  [`DRIVER`](../../test-testkit/docs/checks.md#supervision) is
+  `OUT/test-engine/supervision/test`.
 - `TRACER` and `checks` are the restored `test-testkit:tracer` and `test-testkit:checks`, and
   [`RUNNER-TEST`](../../test-testkit/docs/checks.md#runner) is `OUT/test-runner/runner/test`.
 - [`PROBE`](../../test-testkit/docs/checks.md#passes) is the restored `test-engine:passes-probe`,
@@ -295,7 +294,7 @@ this step starts each subcommand once.
 
 | Suite today | Becomes |
 |---|---|
-| `test-engine/tests/supervision/run.sh` | `checks supervision TRACER TABLES DRIVER WORK` |
+| the external shell suite of supervision, **removed**: [the verifier's table](../../test-testkit/docs/checks.md#removals) | `checks supervision TRACER TABLES DRIVER WORK` |
 | the external shell suite of the index of passes, **removed**: [the verifier's table](../../test-testkit/docs/checks.md#removals) | `checks passes TRACER TABLES PROBE CAS-TEST-TOOL WORK` |
 | the four traced shell scripts of `test-engine`, **removed**: [the verifier's table](../../test-testkit/docs/checks.md#removals) | `checks small TRACER PROJECTS-TEST REQUEST-TEST PLAN-TEST SOURCES WORK` |
 | the external shell suite of the runner, **removed**: [the verifier's table](../../test-testkit/docs/checks.md#removals) | `checks runner TRACER RUNNER-TEST WORK` |
