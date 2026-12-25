@@ -36,6 +36,57 @@ fn published_canonical_vectors() {
     }
 }
 
+const TABLE_HEADER: &str = "| Object | Canonical hex | Id |";
+
+#[test]
+fn published_table_matches_fixture() {
+    // The table is each line from its header to the next empty line, as sed prints it.
+    let document = fs::read_to_string("docs/canonical.md").expect("read docs/canonical.md");
+    let mut published: Vec<(usize, &str)> = Vec::new();
+    let mut inside = false;
+    for (index, line) in document.lines().enumerate() {
+        inside |= line == TABLE_HEADER;
+        if inside {
+            published.push((index + 1, line));
+            inside = !line.is_empty();
+        }
+    }
+    // Trailing empty lines are not part of the table.
+    while published.last().is_some_and(|(_, line)| line.is_empty()) {
+        published.pop();
+    }
+
+    let mut expected = vec![TABLE_HEADER.to_string(), "|---|---|---|".to_string()];
+    expected.extend(VECTORS.lines().map(|row| {
+        let [name, hex, id]: [&str; 3] =
+            row.split('\t').collect::<Vec<_>>().try_into().expect("expected three vector fields");
+        format!("| {name} | `{hex}` | `{id}` |")
+    }));
+    for index in 0..expected.len().max(published.len()) {
+        let want = expected.get(index).map(String::as_str);
+        let found = published.get(index).copied();
+        if want != found.map(|(_, line)| line) {
+            // The first differing line; past the end of the table, the line after its last one.
+            let number = found.map_or_else(|| published.last().map_or(1, |(n, _)| n + 1), |(n, _)| n);
+            panic!("docs/canonical.md:{number}: known-answer table differs from tests/canonical.tsv: \
+                    expected {:?}, found {:?}", want.unwrap_or("<end of table>"),
+                    found.map_or("<end of table>", |(_, line)| line));
+        }
+    }
+
+    // Each fixture id is the BLAKE3 digest of the bytes it names, decoded here from the hex.
+    for row in VECTORS.lines() {
+        let [name, hex, id]: [&str; 3] =
+            row.split('\t').collect::<Vec<_>>().try_into().expect("expected three vector fields");
+        let well_formed = hex == "-"
+            || (!hex.is_empty() && hex.len() % 2 == 0
+                && hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+        assert!(well_formed, "tests/canonical.tsv: {name}: hex is not lowercase byte pairs or '-'");
+        let digest = object::hex(&hash(&unhex(hex)));
+        assert_eq!(id, format!("b3:{digest}"), "tests/canonical.tsv: hash disagrees with known answer for {name}");
+    }
+}
+
 #[test]
 fn official_blake3_vectors() {
     const SEED: u64 = 0x31a7_4be2_9c6f_083d;
