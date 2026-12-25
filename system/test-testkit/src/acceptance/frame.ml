@@ -662,11 +662,21 @@ let created events place =
 let o_creat = 0o100L
 let o_excl = 0o200L
 
-(* Whether a call that opens has a flag: its flags are its first number, before the mode. *)
-let flag bit (call : Reader.call) =
+(* Whether a call that opens has one of these flags: its flags are its first number, before the
+   mode. *)
+let flag bits (call : Reader.call) =
   match List.find_map (function Reader.Number flags -> Some flags | _ -> None) call.arguments with
-  | Some flags -> Int64.logand flags bit <> 0L
+  | Some flags -> Int64.logand flags bits <> 0L
   | None -> false
+
+(* Whether an openat2 may create or write. One whose flags the tracer could not read may. *)
+let may_write (call : Reader.call) =
+  let o_accmode = 0o3L and o_trunc = 0o1000L in
+  let writing = Int64.logor o_accmode (Int64.logor o_creat o_trunc) in
+  match List.find_map (function Reader.Open_how { flags; _ } -> Some flags | _ -> None)
+          call.arguments with
+  | Some flags -> Int64.logand flags writing <> 0L
+  | None -> true
 
 (* "files elsewhere": what the command, the holder and the supervisor create. *)
 let check_creations c events arguments places ~evidence =
@@ -694,8 +704,8 @@ let check_creations c events arguments places ~evidence =
       let creates =
         List.mem call.name naming
         || call.name = "creat"
-        || call.name = "openat2"  (* its flags are not in the trace: it is taken for a creation *)
-        || List.mem call.name opening && flag o_creat call in
+        || (if call.name = "openat2" then may_write call
+            else List.mem call.name opening && flag o_creat call) in
       if creates && succeeded call then begin
         let path =
           match call.returned, List.rev (paths directory call) with
@@ -724,10 +734,12 @@ type live = {
   command_ : Host_process.identity;
   limit_ : Host_clock.instant;
   syscalls : string;
+  beside_ : unit -> Host_process.t list;
 }
 
 let command live = live.command_
 let limit live = live.limit_
+let beside live = live.beside_ ()
 let run_directory live = Unix.realpath live.case.work / "run"
 
 (* The tracer holds the command for this time before it starts, so that the harness, which looks
@@ -760,15 +772,16 @@ let start_command c tag arguments ~killed f =
             | None ->
                 failed ~evidence:err_file ~expected:"the command under the tracer" "no process"
         in
-        let given = f { case = c; tag_ = tag; command_; limit_; syscalls } in
+        let beside_ () =
+          if c.traced then Host_reaper.others reaper else Host_reaper.descendants reaper in
+        let given = f { case = c; tag_ = tag; command_; limit_; syscalls; beside_ } in
         let ended =
           match Host_process.wait_end command_ ~until:limit_ with
           | Some seen -> seen.seen
           | None -> failed ~evidence:err_file ~expected:(tag ^ " to end") "it still runs"
         in
         (* At the end of the command, not of the tracer, which waits for what was left. *)
-        let left =
-          if c.traced then Host_reaper.others reaper else Host_reaper.descendants reaper in
+        let left = beside_ () in
         write (c.evidence / (tag ^ ".left")) (text (List.map Host_process.describe left));
         if left <> [] && not killed then
           failed ~evidence:(c.evidence / (tag ^ ".left"))

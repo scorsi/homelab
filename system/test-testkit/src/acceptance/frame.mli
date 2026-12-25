@@ -191,6 +191,10 @@ val during : case -> string -> string list -> killed:bool -> (live -> 'a) -> res
 val command : live -> Host_process.identity
 val limit : live -> Host_clock.instant
 
+(* What lives now of the request, in whatever session or group: every descendant of the reaper but
+   the tracer, the command included while it lives. For [f] only. *)
+val beside : live -> Host_process.t list
+
 (* The files of the live run: WORK/run. *)
 val run_directory : live -> string
 
