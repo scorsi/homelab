@@ -50,6 +50,15 @@ tests"). It holds a test file, scenario namespaces and fixtures, and no compiled
   namespace without `deftest`.
 - An assertion on a part of a stream uses `sexp-lang.string`: `includes?`, `starts-with?`,
   `ends-with?`.
+- **The cases of the engine's command line have a document of their own**,
+  [`docs/cases.md`](docs/cases.md): the scenarios that take the place of the acceptance
+  script of `hlab-build`, one for each of its cases, with the environment that they share
+  and the namespace `build.cases` that they use. A command of theirs is an argument vector,
+  of the engine or of a tool, and never a line of `/bin/sh`: [the
+  box](../test-testkit/docs/box.md) does what the shell was asked for.
+- **A scenario is in the gate when its label is in the gate's list**, or it is in the list of
+  those that are asked for on demand: [`checks
+  labels`](../test-testkit/docs/checks.md#labels) fails for a scenario that is in neither.
 
 ## The scenarios
 
