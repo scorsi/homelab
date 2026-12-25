@@ -274,6 +274,7 @@ absent() {
 outside_run() {
     observe gone "$private" "$@" > "$c/$tag.remaining"
     empty "$c/$tag.remaining"
+    if [ "$#" -gt 0 ]; then release_snapshot; fi
     find "$private" -mindepth 1 -maxdepth 1 -printf '%f\n' > "$c/$tag.work-files"
     if grep -Ev '^(requests|package|run)$' "$c/$tag.work-files"; then
         die "$tag: unexpected entry of work directory"
@@ -1097,6 +1098,24 @@ gate=work/backend/environments/1
 monotonic_seconds() {
     perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e 'print int clock_gettime(CLOCK_MONOTONIC)'
 }
+take_snapshot() {
+    snapshot_pin=$c/observation/$tag.namespaces
+    "$perl" "$here/observe.pl" snapshot "$private/run/supervision" "$job" "$syscalls" "$1" \
+        "$snapshot_pin" > "$c/$tag.live" 2> "$snapshot_pin.err" &
+    snapshot_job=$!
+    while [ ! -f "$snapshot_pin.ready" ]; do
+        if ! kill -0 "$snapshot_job" 2>/dev/null; then
+            cat "$snapshot_pin.err" >&2
+            die "$tag: could not pin the live namespace identities"
+        fi
+        sleep .02
+    done
+}
+release_snapshot() {
+    : > "$snapshot_pin.release"
+    wait "$snapshot_job"
+    snapshot_job=
+}
 wait_live() {
     previous=${1-}
     deadline=$(( $(monotonic_seconds) + 85 ))
@@ -1122,7 +1141,7 @@ wait_live() {
     # the pipe. Only the main shell is released in a successful retry.
     mkfifo "$private/run/$gate/release" "$private/run/$gate/child-gate"
     cp "$private/run/supervision" "$c/$tag.supervision"
-    observe snapshot "$private/run/supervision" "$job" "$syscalls" command > "$c/$tag.live"
+    take_snapshot command
     grep -q '^mount ' "$c/$tag.live"
     cp "$private/run/out/report" "$c/$tag.live-report"
     find "$private/run" -printf '%y %m %P\n' | sort > "$c/$tag.live-files"
@@ -1138,6 +1157,7 @@ stop_case_children() {
     # A fixture might fail before the observer can identify a target. Let
     # the bounded invocation collect it, rather than signalling an unverified PID.
     if [ -n "${job-}" ]; then wait "$job" 2>/dev/null || :; fi
+    if [ -n "${snapshot_job-}" ]; then release_snapshot || :; fi
 }
 wait_runner() {
     deadline=$(( $(monotonic_seconds) + 85 ))
@@ -1150,7 +1170,7 @@ wait_runner() {
         sleep .02
     done
     cp "$private/run/supervision" "$c/$tag.supervision"
-    observe snapshot "$private/run/supervision" "$job" "$syscalls" runner > "$c/$tag.live"
+    take_snapshot runner
 }
 check_corpus_refs() {
     name=$1 test_name=$2 class=$3
@@ -1341,6 +1361,7 @@ case_cleanup() {
     absent "$output/corpus-systemtest"
     find "$private/run" -printf '%y %m %P\n' | sort > "$c/$tag.stale-files"
     cmp "$c/$tag.live-files" "$c/$tag.stale-files"
+    release_snapshot
     # Only now let recovery remove the stale directory.
     start_request recovered corpus-systemtest:interrupted-command
     wait_live "$c/command-killed.supervision"
@@ -1359,7 +1380,6 @@ case_cleanup() {
     statement "$result" pass
     printf 'gate stdout\nreleased\n' > "$c/released.stdout"
     cmp "$c/released.stdout" "$result/environment-box.stdout"
-    outside_run "$c/command-killed.live"
     outside_run "$c/recovered.live"
 
     start_request supervisor-killed corpus-systemtest:interrupted-supervisor

@@ -353,7 +353,8 @@ sub namespaces_gone {
 }
 
 sub run_snapshot {
-    my ($record, $launcher, $trace, $stage) = @_;
+    my ($record, $launcher, $trace, $stage, $pin) = @_;
+    my $owner = getppid();
     my $text = bytes($record);
     my $number = qr/(?:0|[1-9][0-9]{0,19})/;
     my ($boot, $holder, $sup, $birth, @ns) = $text =~
@@ -404,12 +405,26 @@ sub run_snapshot {
         die "$role disappeared while recording a live run\n" unless defined $start && $state !~ /[ZX]/;
         print "process $role $roles{$role} $start\n";
         for my $kind (qw(user pid ipc mnt)) {
-            my $identity = readlink "/proc/$roles{$role}/ns/$kind";
+            my $path = "/proc/$roles{$role}/ns/$kind";
+            my $identity = readlink $path;
             my $host = readlink "/proc/self/ns/$kind";
-            $identities{$identity} = 1 if defined $identity && $identity ne $host;
+            next unless defined $identity && $identity ne $host;
+            next if exists $identities{$identity};
+            open my $namespace, '<', $path or die "$path: $!\n";
+            my $pinned = readlink '/proc/self/fd/' . fileno($namespace);
+            die "$path: namespace changed while recording the snapshot\n"
+                unless defined $pinned && $pinned eq $identity;
+            $identities{$identity} = $namespace;
         }
     }
     print "identity $_\n" for sort keys %identities;
+    close STDOUT or die "close snapshot: $!\n";
+    write_lines("$pin.ready");
+    # Namespace numbers can be reused as soon as the last reference is
+    # dropped. Keep descriptors until the harness has checked membership.
+    while (getppid() == $owner && !-e "$pin.release") {
+        sleep .020;
+    }
 }
 
 sub snapshot_pids {

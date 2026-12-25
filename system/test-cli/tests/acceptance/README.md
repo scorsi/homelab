@@ -49,8 +49,10 @@ live parent/child links in `/proc`. The helper has to have emitted its own
 time again after opening a PID descriptor, and signals through that descriptor.
 In particular it never signals processes selected by command name. `strace`
 starts its own tracees and never attaches to an existing host process.
-The observer compares file and mount listings on every request. With a live
-snapshot it also looks for the recorded namespaces in readable processes.
+The observer compares file and mount listings on every request. For a live
+snapshot it keeps namespace descriptors until it has checked membership in
+readable processes, so the kernel cannot reuse the recorded identities in
+the meantime.
 Traced requests check successful creations by the command, holder and supervisor;
 publication to the CAS is checked against the store's documented temporary and
 blob paths.
