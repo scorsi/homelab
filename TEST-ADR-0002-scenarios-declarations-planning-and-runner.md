@@ -81,7 +81,8 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
   request and its platform by the scenario.
   - A scenario that makes a tool of the homelab work on a workspace may place two things of the
     request: a copy of its workspace, whose files are inputs of the run, and its build
-    configuration, which locates the toolchains and enters no key. It still names no path.
+    configuration, which locates the toolchains: where a run has it is in its key, and its
+    bytes, which are the host's, are not. It still names no path.
 - **Toolchains**: until toolchains are packages, those of the host are part of what an
   environment has, as they are for the build engine and the package manager: a configuration
   locates them, no scenario declares them, and none is a host capability. An environment sees
