@@ -26,6 +26,8 @@ shell or Perl: the outside is this project.
 | Target | Rule | Is | Export |
 |---|---|---|---|
 | `test-testkit:tracer` | `ocaml-binary`, output `tracer`, `:distribution :relocatable` | The [tracer](docs/tracer.md): runs a command, records the system calls of its processes and makes one fail, wait or die where it is told. The main artifact of the testkit. | `:public`: a scenario of any product may place it in an environment |
+| `test-testkit:box` | `ocaml-binary`, output `box`, `:distribution :relocatable`, with the `unix` library of the toolchain and no C stub | The [box](docs/box.md): what a scenario does in an environment that `/bin/sh` would otherwise be asked for, and a stand-in for another program. | `:public`, as the tracer |
+| `test-testkit:box-units` | `ocaml-test` | The box, verb by verb, by a test program that is the box when it starts itself again: `tests/box_test.ml`. | none |
 | `test-testkit:checks` | `ocaml-binary`, output `checks`, `:distribution :relocatable` | The [checks](docs/checks.md): the acceptance harness of the test command, the four fault matrices, the small traced checks and the encoders of vectors, one subcommand each. | none: it is started by its path |
 | `test-testkit:trace-library` | `ocaml-library`, with every C stub of the project | What the two executables share: the tracer's engine and the reader of its output. | none |
 | `test-testkit:units` | `ocaml-test` | The rule of linking, read in `build.sexp`: `tests/linking_test.ml`. | none |
@@ -91,6 +93,7 @@ the contract between them.
 |---|---|
 | `src/trace/` | The tracer's engine and its C stubs; the reader of its output |
 | `src/tracer.ml` | The executable `tracer`: its command line |
+| `src/box/` | The [box](docs/box.md): its verbs and the stand-in, in a module that `src/box.ml`, the executable, and the test both call. It shares nothing with the other directories |
 | `src/sites/` | The reader of the [tables of sites](docs/checks.md#the-tables-of-sites) and of what a matrix makes of them |
 | `src/formats/` | The readers of the product's formats: report, statement, supervision and outcome records, pass entry, run key, host paths, the lines of the command |
 | `src/host/` | What the harness observes of the host by itself: the reaper, the listings of processes, namespaces, mounts and files, the clock, the copy of a workspace; and the one way that a suite signals a process, by a descriptor of it once its number and its start time are checked |
@@ -111,8 +114,10 @@ the contract between them.
 - **Started by whoever holds the gate of `main`**: today the handoff replay, in the step that
   runs the external suites of the test product; later `bootstrap/gate.sh`. Each subcommand is
   started once, with its arguments, and its exit status is its whole answer.
-- **Never by a run**: no `test.sexp` names these targets as what a scenario runs. The tracer
-  alone may be placed in an environment, as a tool, by the scenarios of other products.
+- **Never by a run**: no `test.sexp` names these targets as what a scenario runs. **The
+  tracer and the box are the two that a scenario places in an environment**, as tools, by a
+  content: those of other products, since the test product is [not tested by
+  itself](#why-it-exists).
 - **A test target leaves its directory as its owner can empty it**: a test that the engine
   runs, and that makes a directory without the right to write or to search, gives the right
   back before it ends, also when it fails. The engine clears its scratch before the next
@@ -132,4 +137,5 @@ the contract between them.
 | Document | Says |
 |---|---|
 | [`docs/tracer.md`](docs/tracer.md) | The tracer: its command line, its rules, its output, its limits |
+| [`docs/box.md`](docs/box.md) | The box: its verbs, the stand-in and its plan, and what is to come |
 | [`docs/checks.md`](docs/checks.md) | The frame of a suite; the tables of sites; each subcommand with its arguments and its cases; the readers of formats; the vectors; when a shell suite is removed |
