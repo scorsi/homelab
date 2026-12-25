@@ -43,6 +43,7 @@ run      := header(1, 1) | program:bstr | arguments:list<bstr> | environment:lis
 variable := name:bstr | value:bstr                       in the order of the run
 input    := 1:u8 | path:bstr | executable:u8 | ref       (a file)
           | 2:u8 | path:bstr | packages:list<ref>        (a root)
+          | 3:u8 | path:bstr                             (a file that the request gives)
 
 key      := BLAKE3-256(prefix | run)
 ```
@@ -60,6 +61,14 @@ written as 64 lowercase hexadecimal digits. It is not a store reference.
   and the references of the candidate's package nodes, of the kind node, in the order in which
   `hlab-package` gives them. It stands for every file under that path: **no input lies under
   the path of a root**, neither a file nor another root.
+- **A file that the request gives** is an input by its path alone: the [build
+  configuration](planning.md#what-the-request-gives) of the request, whose bytes are the
+  host's. **That it is there, and where, is what the run takes in**: a scenario that gains the
+  content, loses it or moves it has another key, and one whose host changes a toolchain root
+  or a limit has the same. It is never the program, and none lies under a root.
+- The kind and the version of the structure do not change for the third tag: a run without
+  such an input has the bytes that it had, and no entry was written before it by anything that
+  left the milestone.
 - The program is the path of a file input whose flag is `1`.
 - **The encoding judges neither the paths nor the packages**: a path is a `bstr` of any bytes,
   and a root may have no package. That a path is an [input path](runs.md#the-test-run) is
@@ -81,7 +90,8 @@ For the run of a test of a scenario, what TEST-ADR-0002 says the key covers is i
 | the contents | the file inputs `environments/…` |
 | a candidate | the root input, with the references of its package nodes |
 | a copy of the workspace of the request | one file input `environments/…` for each of its files |
-| the build configuration of the request, the toolchains of the host | **nothing**: see [what the request gives](planning.md#what-the-request-gives) |
+| the build configuration of the request | an input of the third tag: its path, and nothing of its bytes |
+| the toolchains of the host | **nothing**: see [what the request gives](planning.md#what-the-request-gives) |
 
 ### Reading a run
 
@@ -94,7 +104,7 @@ For the run of a test of a scenario, what TEST-ADR-0002 says the key covers is i
 | 3 | Each number is at most the largest. | `number too large` |
 | 4 | Each flag is `0` or `1`. | `invalid flag` |
 | 5 | Each name of a result file is UTF-8, then follows its predecessor. | `invalid UTF-8`, `result files are not in order` |
-| 6 | Each input has a known tag; its path follows that of its predecessor; its references are of its kind, a blob for a file and nodes for a root. | `unknown input tag N`, `inputs are not in order`, `invalid reference` |
+| 6 | Each input has a known tag, 1, 2 or 3; its path follows that of its predecessor; its references are of its kind, a blob for a file and nodes for a root. | `unknown input tag N`, `inputs are not in order`, `invalid reference` |
 | 7 | The program is an executable file input. | `program is not an executable input` |
 | 8 | No input lies under a root. | `an input lies under a root` |
 | 9 | No byte is left. | `trailing bytes` |
@@ -385,7 +395,9 @@ a scenario run with a root; arguments and values that are empty and that hold by
 both orders, with different keys; each message of [the two](#reading-a-run)
 [tables](#pass-entry), among them a header of four wrong bytes and one of three right ones, a
 number at the largest and at one more, a count larger than the bytes that remain, an input
-under a root before a truncation, a root under a root, a reference whose kind and whose size
+under a root before a truncation, a root under a root, a run with a file that the request
+gives, the same without it and the same with it at another path, with three keys, such a file
+under a root, a reference whose kind and whose size
 are both wrong, and each of the four faults of check 5 of an entry; an entry with and without
 a statement.
 

@@ -7,6 +7,9 @@ type input =
   | Root of { path : string; packages : Cas_ref.node list }
       (** the directory that a candidate is installed as, and its package nodes in the order
           in which the package manager gives them *)
+  | Given of { path : string }
+      (** a file that the request gives and whose bytes are the host's, as its build
+          configuration: that it is there, and where, without what it holds *)
 
 (** What a run takes in. [inputs] leaves out what is no part of the key: the host paths. The
     two numbers are at most [max_int], the largest of the product, which the [u64] of the
@@ -30,8 +33,8 @@ val of_hex : string -> t option
 val equal : t -> t -> bool
 
 (** The canonical bytes of a run: the result files and the inputs are sorted here. Raises
-    [Invalid_argument] for a run that the format refuses: two inputs of one path, an input, a
-    file or a root, under a root, a program that is not an executable file input, a negative
+    [Invalid_argument] for a run that the format refuses: two inputs of one path, an input of
+    any kind under a root, a program that is not an executable file input, a negative
     number, a reference whose size is above the largest of the product, two result files of one
     name, a name of a result file that is not UTF-8. It judges neither the form of a path nor
     the count of the packages of a root. *)
