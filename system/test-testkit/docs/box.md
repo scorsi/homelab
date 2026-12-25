@@ -25,6 +25,9 @@ box VERB ARGUMENT...
 - **What a verb creates has a mode that the box sets**, whatever the file mode mask: `0755`
   for a directory and for a file that is executable, `0644` for another file.
 - It reads nothing on standard input.
+- **No argument of a verb is `;` alone**: that argument [ends a verb](#several-verbs-in-one-start),
+  for every verb, `write PATH ;` included: a text that is one `;` is not something that a verb
+  can be given.
 
 | Exit status | When |
 |---|---|
@@ -202,10 +205,17 @@ is the box when it starts itself again, under the name `box` or under another:
   to one file; `when-argument` met and not met; a signal; each failure of its own, with the
   status 125; a plan written again between two starts.
 
+**Two things of this document are not checked there**, and were shown once by the box's
+author: that `count` is one write, which a test of the build cannot see without tracing
+itself; and that `remove` crosses no mount, which is the frame's stub, checked by the
+frame's own case. The messages of the system are compared as the C library gives them in
+the C locale.
+
 ## For group 3 of the engine's cases: what runs together
 
 The first two rows of [what is to come](#what-is-to-come), specified. They are a second unit
-for whoever wrote the box and its tests: nothing above this line changes with it.
+for whoever wrote the box and its tests. One thing above this line changes with it: [no
+argument is `;` alone](#command-line).
 
 **Nothing that a command of an environment starts outlives the command.** Two engines at
 once, an engine that is killed while its compiler waits, a file that changes while it is
@@ -247,6 +257,27 @@ program of one start.
 | `limit-address-space BYTES` | The programs that this start of the box starts after it have that limit of address space (`RLIMIT_AS`), which they pass on. The box itself keeps its own. | |
 
 - A `MS` is a number of milliseconds from 1; the time is that of a clock that does not jump.
+- **The four files of a `NAME` are looked for before the program is started**: one that
+  exists is "File exists", and nothing was started. `NAME.out` is created, empty, for a
+  `start-blocked` too, and `drain` fills it. A program that cannot be started leaves
+  `NAME.out` and `NAME.err`, empty, and no `NAME.pid`.
+- **What a diagnostic names**: `start`, `start-blocked` and `run` say `box: start PROGRAM: `
+  for a program that cannot be started; `run` says `box: wait NAME: ` when the time is over.
+- **A `NAME` that this start of the box does not have, or whose program was collected**, is
+  "No such process", for `wait`, for `signal` and for `await-blocked`; so is, for
+  `await-blocked`, a program that has ended. `drain` of a program that was not started
+  blocked, or a second `drain`, is "Invalid argument".
+- **A signal that is neither `SIGTERM` nor `SIGKILL` is a wrong command line**, with the
+  status 2, as in a plan.
+- **A program has the file mode mask that the box was started with**, not the box's own,
+  which is 0 for what the box creates. Its environment is the box's.
+- **`limit-address-space` sets the soft and the hard limit.** One that is too small for a
+  program to start, or above the hard limit that the box was started with, is the failure of
+  that `start`, with the system's message.
+- **`await-blocked` sees the first thread of the program, in the call `write`**: a program
+  that writes its standard output from another thread, or with `writev`, is never seen
+  blocked. It reads `/proc/PID/syscall`, which the system lets a process read of one that it
+  started.
 - **`wait` is the one verb that gives a status**, and it gives it in a file: a test reads
   `NAME.status`, `NAME.out` and `NAME.err` back after the command. The status of the start of
   the box says whether its verbs could be done, never what a program answered.
@@ -255,9 +286,9 @@ Two verbs more that change files, and one that looks:
 
 | Verb | Does |
 |---|---|
-| `resize PATH SIZE` | Gives the regular file `PATH` the length `SIZE`, in bytes: shorter, or longer with a hole that takes no room. It fails when `PATH` is not a regular file. |
-| `replace FROM TO` | Renames `FROM` to `TO` over the regular file that is there, in one step. It fails, "No such file or directory", when `TO` is not there, and "Invalid argument" when it is no regular file. |
-| `alive FILE` | Prints `alive` or `gone`, and a line feed, for the process whose number `FILE` holds, as a `start` or a plan wrote it. A process that has ended and that nobody collected yet is `gone`. |
+| `resize PATH SIZE` | Gives the regular file `PATH` the length `SIZE`, in bytes: shorter, or longer with a hole that takes no room. It fails when `PATH` is not a regular file, [as `write` does](#what-each-refusal-says). |
+| `replace FROM TO` | Renames `FROM` to `TO` over the regular file that is there, in one step. It fails, "No such file or directory", when `TO` is not there, and "Invalid argument" when it is no regular file: both name `TO`. Another failure names `FROM`. |
+| `alive FILE` | Prints `alive` or `gone`, and a line feed, for the process whose number `FILE` holds, as a `start` or a plan wrote it. A process that has ended and that nobody collected yet is `gone`. A file that does not hold a number and a line feed is the failure "Invalid argument". |
 
 ### Plan lines that wait and that write
 
@@ -279,7 +310,18 @@ changes it itself.
 - `once` and `when-file` are blocks as `when-argument` is: closed by `end`, not nested in one
   another, and an `exec` or an `exit` inside one ends the stand-in there.
 - A failed call of one of these lines is the stand-in's own failure, with the status 125:
-  `NAME: LINE-KEY PATH: ` and the system's message.
+  `NAME: LINE-KEY PATH: ` and the system's message. So is a program of `run` that cannot be
+  started: `NAME: run PROGRAM: ` and the message.
+- **How a value with two parts is cut**: for `wait`, `MS` is what follows the last space,
+  and the path may hold spaces; for `append` and for `link`, the first part ends at the
+  first space, so the `PATH` of an `append` and the `TARGET` of a `link` hold none.
+- **The reasons of a plan that is refused**, more than [those of the first
+  part](#standing-for-another-program): `not a number of milliseconds from 1`; `not a
+  name`, for `here`; `not a path, a space and a number of milliseconds`; `not a path, a
+  space and a text`; `not a target, a space and a path`; `once without end` and `when-file
+  without end`, at the line that opens; `a KEY inside another`, for a block in a block;
+  `not a key, a space and a value: KEY`, for a key that is alone on its line and is not
+  `end`.
 
 ### Checks, for group 3
 
