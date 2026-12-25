@@ -6,9 +6,8 @@ let order =
     "installed-evaluates"; "ordered-steps"; "fresh-environments"; "build-systemtest"; "capability";
     "corpus"; "cleanup"; "host-paths"; "reuse"; "materialization"; "output-copy"; "distribution" ]
 
-(* The files of cases, each a list of a name and of what the case does once it is laid out.
-   The ten cases of runs.ml are added here: [Contract.cases @ Runs.cases]. *)
-let written : (string * (Frame.case -> unit)) list = Contract.cases
+(* The files of cases, each a list of a name and of what the case does once it is laid out. *)
+let written : (string * (Frame.case -> unit)) list = Contract.cases @ Runs.cases
 
 let suite : Suite.t =
   { name = "acceptance";
