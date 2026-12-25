@@ -108,11 +108,19 @@ let strings budget = function
 
 let quoted budget text = Sexp_printer.to_string budget (V.String text)
 
+(* What a content takes from the request is not of the build graph: it has, in the place of the label
+   of a target, a text that is no label, which [Test_plan] knows. *)
+let request_workspace = ":workspace"
+let request_build_config = ":build-config"
+
 let content budget ~where value =
   let refuse text = invalid "%s%s" where text in
   let check accepts text what = if not (accepts text) then refuse (quoted budget text ^ what) in
   let is_target text = check is_label text " is not a label" in
   let is_directory text = check is_directory_path text " is not a path of a directory" in
+  let is_requested request name =
+    if not (V.equal budget request (keyword name)) then
+      refuse "expected :request :workspace with :directory, or :request :build-config with :path" in
   match entries budget value with
   | ["artifact", V.String artifact; "path", V.String path; "target", V.String target] ->
       check is_file_path path " is not a path of a file";
@@ -123,6 +131,14 @@ let content budget ~where value =
       is_directory directory;
       is_target target;
       Directory {directory; target}
+  | ["directory", V.String directory; "request", request] ->
+      is_requested request "workspace";
+      is_directory directory;
+      Directory {directory; target = request_workspace}
+  | ["path", V.String path; "request", request] ->
+      is_requested request "build-config";
+      check is_file_path path " is not a path of a file";
+      File {path; target = request_build_config; artifact = request_build_config}
   | ["directory", V.String directory; "packages", packages; "platform", V.String platform] ->
       is_directory directory;
       let written = strings budget packages in
@@ -134,7 +150,8 @@ let content budget ~where value =
       Root {directory; packages; platform}
   | _ ->
       refuse "expected :path, :target and :artifact; or :directory and :target; \
-              or :directory, :packages and :platform"
+              or :directory, :packages and :platform; or :directory and :request; \
+              or :path and :request"
 
 let environments budget value =
   let written = match value with
