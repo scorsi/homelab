@@ -19,7 +19,7 @@
   (ocaml-binary
     {:output "inspector"
      :distribution :relocatable
-     :srcs ["src/inspector.ml"]
+     :srcs ["src/inspector.ml" "src/inspector/files.ml" "src/inspector/index_entry.ml"]
      :flags compile-flags
      :links []
      :stdlib-libraries []
