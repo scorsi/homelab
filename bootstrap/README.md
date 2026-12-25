@@ -166,8 +166,9 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   and outputs with and without package files.
 - `engine1` then builds the `test` product on the store and index of the package stage: every
   unit suite of its four projects must run and pass, and a hit may only reuse an action of the
-  package stage or of the same build. A second request executes nothing and restores identical
-  files. The [test acceptance suite](../system/test-cli/docs/verification.md#the-acceptance-suite)
+  package stage or of the same build. Both this build and a second request must restore exactly
+  the targets that the four build files declare. The second request executes nothing and restores
+  identical files. The [test acceptance suite](../system/test-cli/docs/verification.md#the-acceptance-suite)
   runs from the verification checkout with `engine1`, the restored `hlab-package` and
   `test-command`, its known-bad corpus included.
 - The eight [external suites of the `test` product](../system/test-cli/docs/verification.md#the-handoff-replay)

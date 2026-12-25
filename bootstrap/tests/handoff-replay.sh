@@ -335,11 +335,32 @@ pass 'package acceptance suite with restored engine 1 and hlab-package, injectio
 # The test product, built by the restored engine 1 on the store and the index of
 # the package stage, which hold what test-engine links. `--product test` covers
 # every target of test-engine, test-runner, test-backend-process and test-cli.
+test_product_targets() {
+    # The complete product: one label for each deftarget of the four build files.
+    # A build that omits one, or a target that this list lacks, is a failure.
+    printf 'test-backend-process:%s\n' isolation library relocatable-probe
+    printf 'test-cli:%s\n' command runner
+    printf 'test-engine:%s\n' artifact-report classification library passes passes-probe plan \
+        projects request run-key statement supervision test-file work
+    printf 'test-runner:%s\n' conformance declaration fake-backend fake-conformance library \
+        native report runner
+}
+check_test_product_targets() {
+    # What the build restored, a directory PROJECT/TARGET for each target that was
+    # requested, and what it reports on, since every target of the product has
+    # actions: those of other products are the dependencies.
+    test_product_targets > "$t/$stage.expected-targets"
+    (cd "$t/$stage.out" && find . -mindepth 2 -maxdepth 2 -printf '%P\n') | sed 's|/|:|' | sort |
+        diff -u "$t/$stage.expected-targets" - || die "$stage did not restore exactly the targets of the product"
+    awk '{print $1}' "$t/$stage.actions" | grep '^test-' | sort -u |
+        diff -u "$t/$stage.expected-targets" - || die "$stage does not report on exactly the targets of the product"
+}
 start
 stage=test-product engine=$engine1
 store=$t/S-package index=$t/I-package
 run_build --product test
 [ -s "$t/$stage.executed" ] || die "$stage executed nothing"
+check_test_product_targets
 # Each hit must reuse a key of the package stage or one that this build has
 # already executed.
 awk 'NR == FNR {if ($1 == "executed" || $1 == "hit") ran[$4] = 1; next}
@@ -362,6 +383,7 @@ pass "test product built by engine 1: $(wc -l < "$t/$stage.executed") executions
 start
 stage=test-product-warm
 run_build --product test
+check_test_product_targets
 observed_processes
 test ! -s "$t/$stage.executed"
 cmp "$t/test-product.actions" "$t/$stage.actions"
@@ -633,12 +655,7 @@ affected_test_product() {
     # Every target of the test product: test-engine:library is built from
     # library-fields and links the store's binding, and every other target of
     # the product links it, directly or through a library that does.
-    printf 'affected test-backend-process:%s\n' isolation library relocatable-probe
-    printf 'affected test-cli:%s\n' command runner
-    printf 'affected test-engine:%s\n' artifact-report classification library passes passes-probe plan \
-        projects request run-key statement supervision test-file work
-    printf 'affected test-runner:%s\n' conformance declaration fake-backend fake-conformance library \
-        native report runner
+    test_product_targets | sed 's/^/affected /'
 }
 
 expected_convention_changes() {
