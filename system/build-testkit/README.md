@@ -119,9 +119,10 @@ inspector find NEEDLE... -- FILE...
 | `find` | one line `FILE: NEEDLE at OFFSET` for the first place of each needle in each file, in the order of the files then of the needles; nothing when none is found. A needle is the bytes of its argument, and is not empty |
 
 - The exit status is 0 when it could look, whatever it saw. It is 2 for a command line that is
-  none of the verbs, with one line for each verb on standard error, in the order of this
-  document: the three above, then that of each verb of [the engine's
-  formats](#what-the-engine-wrote-read-a-second-time).
+  none of the verbs, with one line for each verb on standard error, **in the order in which
+  this document has them**: `same`, `elf`, `find`, `index-entry`, `action`,
+  `reencode-action`, `vectors`, `data`, `definitions`. A verb that is not written yet has no
+  line, and takes its place when it comes.
 - A file that cannot be read is exit status 1 and `inspector: PATH: MESSAGE` on standard error,
   with the system's message. For `elf`, a file that is no ELF64, little-endian, of version 1,
   for x86-64, with program and section headers, or whose headers lead outside the file, is
@@ -269,6 +270,18 @@ separated by tabs.
   order`, for a key that is no keyword or that is not above the one before it, bytewise:
   the description is canonical, and a test need not sort it; `unreadable form`; `no line
   feed at the end`.
+- **Every map is held to that order, at every depth**; a key that comes twice is out of
+  order.
+- **`unreadable form`** is a map with an odd count of entries; a bracket or a string that is
+  not closed; text after the map; a form that starts with `#`, a set included, or with `'`;
+  one of `^`, `@`, `~`, `\` or `;` outside a string; bytes that are not UTF-8.
+- The lines are read in order, and the first that is wrong is the one reported: **nothing is
+  printed on standard output when one is refused**. A last line without its line feed is
+  reported so, and not read.
+- An empty file prints nothing, with the status 0. A line that is `{}` prints its number, an
+  empty path and `{}`.
+- Commas, tabs and carriage returns between forms are space. A tab inside a string is
+  printed as it is written: a test that cuts a line at its tabs writes no such string.
 
 **`definitions`** reads a source module of the common language and prints, for each public
 definition at its top level, in the order of the file, its name, the line and the column of
@@ -279,6 +292,13 @@ the name, from 1, separated by tabs.
   true` in a map, is not printed.
 - It reads tokens and not the language: a comment and a string hide what they hold, and
   nothing is evaluated.
+- **Those three words and no other, directly at the top level**: a `defn-`, and a definition
+  inside another form, `(comment …)` included, are not printed; nor is the form that `#_`
+  discards. `:private` counts when it is a key of the metadata map itself with the value
+  `true`, or the short form.
+- **It checks nothing**: brackets that do not match and a string that is not closed are not
+  refused. A file that cannot be read is `inspector: PATH: ` and the system's message.
+- A column counts characters, not bytes; a tab is one.
 
 ### What is to come
 
