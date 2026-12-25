@@ -54,8 +54,8 @@ and process = {
   mutable pid : int;
   rules : rule list;  (* those of this place *)
   made : (int, int) Hashtbl.t;  (* the occurrences of each call, one that is in progress too *)
-  mutable interrupted : (int * int64 array) option;
-  (* the call of the last exit that had a restart code, and its six arguments *)
+  mutable interrupted : (int * int64 list) option;
+  (* the call of the last exit that had a restart code, and its arguments *)
   mutable alive : bool;
   mutable executed : bool;  (* a program was executed; before it, the root is the tracer's *)
   mutable children : int;
@@ -66,7 +66,7 @@ and process = {
 
 and call = {
   of_number : int;
-  counted : int * int64 array;  (* the call that this entry is an occurrence of: for one entered
+  counted : int * int64 list;  (* the call that this entry is an occurrence of: for one entered
     again through [restart_syscall], the interrupted one *)
   again : bool;  (* no new occurrence *)
   recorded : bool;
@@ -316,17 +316,30 @@ let close_that_fails call =
   | Some (Fail _) -> call.of_number = Calls.close
   | _ -> false
 
+(* What the kernel reads of the six registers: the arguments that the call takes, and the low half
+   of those of 32 bits. The rest is what the program left there, and may differ in a retry. All
+   six for a call that the table lacks. *)
+let taken number registers =
+  match Hashtbl.find_opt Calls.by_number number with
+  | None -> Array.to_list registers
+  | Some call ->
+    List.mapi (fun i (kind : Calls.kind) ->
+      match kind with
+      | Descriptor | Signed_32 | Unsigned_32 -> Int64.logand registers.(i) 0xffff_ffffL
+      | Text | Buffer | Signed_64 | Unsigned_64 | Undecoded -> registers.(i)) call.arguments
+
 (* What an entry is an occurrence of, and whether it is the interrupted call entered again: by the
    kernel, or by the program after EINTR. With other arguments it is a new call, and the
    interrupted one is forgotten; a call of another name may be a handler's. *)
 let occurrence p number registers =
+  let entry = number, taken number registers in
   match p.interrupted with
-  | Some interrupted when number = Calls.restart_syscall || interrupted = (number, registers) ->
+  | Some interrupted when number = Calls.restart_syscall || interrupted = entry ->
     interrupted, true
   | Some (other, _) ->
     if other = number then p.interrupted <- None;
-    (number, registers), false
-  | None -> (number, registers), false
+    entry, false
+  | None -> entry, false
 
 let entered t p number registers =
   if p.executed || number = Calls.execve then begin
