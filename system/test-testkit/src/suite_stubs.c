@@ -16,6 +16,7 @@
 #include <caml/fail.h>
 #include <caml/memory.h>
 #include <caml/mlvalues.h>
+#include <caml/unixsupport.h>
 
 struct entry {
   uint64_t inode;
@@ -30,21 +31,22 @@ static void raise_error(const char *call, int error)
   caml_raise_sys_error(caml_alloc_sprintf("%s: %s", call, strerror(error)));
 }
 
-value hlab_testkit_entries(value path)
+/* The names in the directory; [raise] is how a failed call is raised, and does not return. */
+static value list_entries(value path, void (*raise)(const char *, int))
 {
   CAMLparam1(path);
   CAMLlocal3(list, name, cell);
   _Alignas(struct entry) char buffer[8192];
   int fd = open(String_val(path), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
   if (fd < 0)
-    raise_error("open", errno);
+    raise("open", errno);
   list = Val_emptylist;
   for (;;) {
     long count = syscall(SYS_getdents64, fd, buffer, sizeof buffer);
     if (count < 0) {
       int error = errno;
       close(fd);
-      raise_error("getdents64", error);
+      raise("getdents64", error);
     }
     if (count == 0)
       break;
@@ -61,8 +63,24 @@ value hlab_testkit_entries(value path)
     }
   }
   if (close(fd) != 0)
-    raise_error("close", errno);
+    raise("close", errno);
   CAMLreturn(list);
+}
+
+value hlab_testkit_entries(value path)
+{
+  return list_entries(path, raise_error);
+}
+
+static void raise_unix(const char *call, int error)
+{
+  caml_unix_error(error, call, Nothing);
+}
+
+/* The same, a failed call being a [Unix_error]. */
+value hlab_testkit_names(value path)
+{
+  return list_entries(path, raise_unix);
 }
 
 /* The removal of a tree of any depth. Every name that the system is given below the top is one
@@ -125,18 +143,17 @@ failed:
   return -1;
 }
 
-/* "CALL PATH", the path being that of [name] in the directory at [depth], for a message; NULL
-   without memory. */
-static char *describe(const char *call, const char *parent, const char *top,
-                      const struct level *levels, size_t depth, const char *name)
+/* The path of [name] in the directory at [depth]; NULL without memory. */
+static char *describe(const char *parent, const char *top, const struct level *levels,
+                      size_t depth, const char *name)
 {
-  size_t size = strlen(call) + strlen(parent) + strlen(top) + strlen(name) + 4;
+  size_t size = strlen(parent) + strlen(top) + strlen(name) + 3;
   for (size_t i = 0; i < depth; i++)
     size += strlen(levels[i].name) + 1;
   char *text = malloc(size);
   if (text == NULL)
     return NULL;
-  char *end = text + sprintf(text, "%s %s", call, parent);
+  char *end = stpcpy(text, parent);
   if (end[-1] != '/')
     *end++ = '/';
   end = stpcpy(end, top);
@@ -152,8 +169,8 @@ static char *describe(const char *call, const char *parent, const char *top,
 }
 
 /* The removal of the tree [top] of the directory [parent]. 0, or -1 with errno set, the failed
-   call in [*call] and, when it names a directory, the call and its path in [*where], which the
-   caller frees. */
+   call in [*call] and, when it names a directory, its path in [*where], which the caller
+   frees. */
 static int remove_tree(const char *parent, const char *top, const char **call, char **where)
 {
   struct level *levels = NULL;
@@ -170,7 +187,7 @@ static int remove_tree(const char *parent, const char *top, const char **call, c
   fd = open_directory(above, top, call);
   if (fd < 0) {
     error = errno;
-    *where = describe(*call, parent, top, levels, 0, top);
+    *where = describe(parent, top, levels, 0, top);
     errno = error;
     goto failed;
   }
@@ -239,7 +256,7 @@ static int remove_tree(const char *parent, const char *top, const char **call, c
       int child = open_directory(fd, entry->name, call);
       if (child < 0) {
         error = errno;
-        *where = describe(*call, parent, top, levels, depth, entry->name);
+        *where = describe(parent, top, levels, depth, entry->name);
         errno = error;
         goto failed;
       }
@@ -267,17 +284,19 @@ failed:
   return -1;
 }
 
+/* A failure is a [Unix_error] of the error, the call and the path: the path of the directory
+   that could not be opened, or "" when the failure is not of one. */
 value hlab_testkit_remove(value parent, value name)
 {
   CAMLparam2(parent, name);
-  CAMLlocal1(message);
+  CAMLlocal1(path);
   const char *call;
   char *where;
   if (remove_tree(String_val(parent), String_val(name), &call, &where) != 0) {
     int error = errno;
-    message = caml_alloc_sprintf("%s: %s", where != NULL ? where : call, strerror(error));
+    path = caml_copy_string(where != NULL ? where : "");
     free(where);
-    caml_raise_sys_error(message);
+    caml_unix_error(error, call, path);
   }
   CAMLreturn(Val_unit);
 }

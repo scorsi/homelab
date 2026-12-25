@@ -62,8 +62,10 @@ let run_cases work cases =
     1
   end else
     try remove (Filename.dirname work) (Filename.basename work); 0
-    with Sys_error reason ->
-      Printf.eprintf "checks: cannot remove the work directory: %s\nevidence: %s\n%!" reason work;
+    with Unix.Unix_error (error, call, path) ->
+      let call = if path = "" then call else call ^ " " ^ path in
+      Printf.eprintf "checks: cannot remove the work directory: %s: %s\nevidence: %s\n%!" call
+        (Unix.error_message error) work;
       1
 
 let split count list =
