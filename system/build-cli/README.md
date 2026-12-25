@@ -37,8 +37,11 @@ The verifier builds `--product build` and `content-addressed-store-testkit:tool`
 and index, then replays the restored boundary test with real toolchains and runs the full
 [acceptance suite](tests/acceptance/) against the rebuilt engine and restored `cas-test-tool`.
 Acceptance uses Perl to inspect index entries, archives the checkout's committed `HEAD` and
-retains its own compiler, counters and known-answer oracles. Its `distribution` case needs
-`mount` and `unshare -Urm` to verify relocation in a private mount namespace.
+retains its own compiler, counters and known-answer oracles. It has no `distribution` case:
+the relocation of a distribution is a [scenario](../build-systemtest/README.md#distribution),
+and the files of one are checked by the [handoff
+replay](../../bootstrap/README.md#the-relocatable-distributions). Its `read-only-toolchains`
+case needs `mount` and `unshare -Urm`.
 
 Separately, on a dedicated bootstrap run, use `system/build-cli/tests/hidden-runs.sh "$run" "$work"`
 to check that the seed can plan using a fixture toolchain when the rest of `RUN` is hidden. It
