@@ -52,15 +52,15 @@
      :stdlib-libraries toolchain-libraries
      :c-link-flags []}))
 
-; The tests that read this project's own files. A test file is named by its path: a glob would
-; skip a missing one without a word.
+; The tests that read this project's own files, and those of the frame of the checks. A test
+; file is named by its path: a glob would skip a missing one without a word.
 (deftarget units
   (ocaml-test
     (merge test-fields
-      {:srcs ["tests/linking_test.ml"]
+      {:srcs ["tests/linking_test.ml" "tests/frame_test.ml" "src/suite.ml" "src/suite.mli"]
        :run-srcs ["build.sexp" (glob "tables/*")]
        :executable :internal
-       :links []
+       :links [trace-library]
        :stdlib-libraries toolchain-libraries
        :c-link-flags []})))
 

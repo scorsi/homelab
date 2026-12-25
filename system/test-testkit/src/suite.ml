@@ -3,19 +3,15 @@ type t = { name : string; arguments : string list; cases : string list -> case l
 
 exception Failed of string
 
+let () = Printexc.register_printer (function Failed reason -> Some reason | _ -> None)
+
 let fail ~expected ~seen ~evidence =
   raise (Failed (Printf.sprintf "expected %s, saw %s; evidence: %s" expected seen evidence))
 
 external entries : string -> string list = "hlab_testkit_entries"
 
-(* A case may leave a directory that its owner cannot search or write. A link is not followed. *)
-let rec remove path =
-  match (Unix.lstat path).st_kind with
-  | S_DIR ->
-      Unix.chmod path 0o700;
-      List.iter (fun name -> remove (Filename.concat path name)) (entries path);
-      Unix.rmdir path
-  | _ -> Unix.unlink path
+(* A case may leave a directory that its owner cannot search or write. No link is followed. *)
+external remove : string -> unit = "hlab_testkit_remove"
 
 let synopsis suite =
   String.concat " " (("checks " ^ suite.name) :: suite.arguments @ ["WORK"; "[CASE...]"])
@@ -37,7 +33,7 @@ let directory_name name =
 let message = function
   | Failed text -> text
   | Unix.Unix_error (error, call, argument) ->
-      Printf.sprintf "%s %s: %s" call argument (Unix.error_message error)
+      Printf.sprintf "Unix_error: %s %s: %s" call argument (Unix.error_message error)
   | exception_ -> Printexc.to_string exception_
 
 let run_case work shared (case : case) =
@@ -65,9 +61,8 @@ let run_cases work cases =
     1
   end else
     try remove work; 0
-    with exception_ ->
-      Printf.eprintf "checks: cannot remove the work directory: %s\nevidence: %s\n%!"
-        (message exception_) work;
+    with Sys_error reason ->
+      Printf.eprintf "checks: cannot remove the work directory: %s\nevidence: %s\n%!" reason work;
       1
 
 let split count list =
