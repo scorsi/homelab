@@ -1436,6 +1436,7 @@ absent $private/run/in
 EOF
     request prewarm corpus-systemtest:passes
     expect_status 0
+    printf 'visible on the host\n' > "$c/traces/sentinel"
     for path in "$ws" "$store" "$index" "$passes" "$scratch" "$c/traces" "$toolchains"; do
         test -n "$(find "$path" -mindepth 1 -maxdepth 1 -print -quit)" ||
             die "host path must be populated for the probe: $path"

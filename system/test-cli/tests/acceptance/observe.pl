@@ -593,8 +593,11 @@ sub filesystem {
 
     my %before = map { $_ => [lines("$record.before.$_")] } keys %listing;
     my %harness_names = map { ("$tag.$_", 1) } qw(command-pid processes supervision live live-report
-                                                    live-files trigger timing expected-host-paths);
-    @harness_names{qw(root.actual root.expected runner.actual runner.expected)} = (1) x 4
+                                                    live-files trigger timing expected-host-paths ended mounts);
+    @harness_names{qw(gate.stdout gate.stderr)} = (1) x 2 if $tag =~ /^(?:crashed-environment|killed-runner|
+        resolved|live-inputs|command-killed|recovered|supervisor-killed|runner-memory)$/x;
+    @harness_names{qw(root.actual root.expected runner.actual runner.expected declaration.expected
+                       inputs.top inputs.expected)} = (1) x 7
         if $tag eq 'live-inputs';
     if (under($builder, $case)) {
         $harness_names{basename($builder) . $_} = 1 for qw(.args .build-output);
@@ -677,6 +680,9 @@ sub filesystem {
             my $text = bytes("$out/$run_dir/report");
             $environments{$1} = 1 while $text =~ /^[0-9]+ operation [0-9]+ start "([a-z][a-z0-9-]*)"$/mg;
         }
+        # A distribution assertion can throw before starting the second
+        # environment. Both of its declared pairs of streams still exist.
+        @environments{qw(moved incomplete)} = (1, 1) if "$project:$scenario" eq 'build-systemtest:distribution';
         for my $environment (keys %environments) {
             $expected_out{"f 644 $run_dir/environment-$environment.$_"} = 1 for qw(stdout stderr);
         }
