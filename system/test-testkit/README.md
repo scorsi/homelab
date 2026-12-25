@@ -1,0 +1,99 @@
+# test-testkit
+
+The compiled tooling of the test product that exists for tests: a tracer of system calls, and
+the checks that judge the test product from outside it.
+
+**Nothing is written yet.** This document and those of `docs/` say what the project holds, for
+whoever writes it. Until each part is written and has found the errors that its [removal
+rule](docs/checks.md#when-a-shell-suite-is-removed) names, the shell and Perl suites that it
+replaces stay where they are and are what runs.
+
+The project is the testkit of the product `test` (TEST-ADR-0001, "Projects of tests"), in
+`system/` with the rest of the product, in OCaml with C stubs for the Linux calls that OCaml's
+library lacks. It is never installed.
+
+## Why it exists
+
+The test product cannot be tested by itself: a runner that passes everything would pass a
+scenario about itself. HOMELAB-ADR-0008 asks that a framework be checked from outside, and the
+milestone M0007 that the known-bad corpus be checked by a harness independent of the runner.
+Until now that outside was shell and Perl. By the owner's decision of 2026-12-25 no test code
+stays in shell or Perl: the outside is this project.
+
+## The targets
+
+| Target | Rule | Is | Export |
+|---|---|---|---|
+| `test-testkit:tracer` | `ocaml-binary`, output `tracer`, `:distribution :relocatable` | The [tracer](docs/tracer.md): runs a command, records the system calls of its processes and makes one fail, wait or die where it is told. The main artifact of the testkit. | `:public`: a scenario of any product may place it in an environment |
+| `test-testkit:checks` | `ocaml-binary`, output `checks`, `:distribution :relocatable` | The [checks](docs/checks.md): the acceptance harness of the test command, the four fault matrices, the small traced checks and the encoders of vectors, one subcommand each. | none: it is started by its path |
+| `test-testkit:trace-library` | `ocaml-library`, with the C stubs | What the two executables share: the tracer's engine and the reader of its output. | none |
+| `test-testkit:units` | `ocaml-test` | The tests of what the checks are made of: the readers of formats against the committed vectors of the product, the tables of sites, the reader of traces, the listing of processes on a fixture tree. | none |
+| `test-testkit:tracer-units` | `ocaml-test` | The tracer on fixture programs of the testkit, written in C: each record and each action of [its reference](docs/tracer.md#checks). | none |
+
+TEST-ADR-0001 gives a testkit one language and one main artifact. The language is OCaml. The
+main artifact is the tracer, the tool that others may require; `checks` is what the product
+needs for itself, and is one executable so that one rule of linking covers all of it.
+
+## What it may link, and what it may not
+
+**The rule is what makes the checks an outside.** It binds every source of this project.
+
+| | |
+|---|---|
+| **May link** | The OCaml standard library and `unix`; the C stubs of this project. Nothing else of the workspace: `:links` names `trace-library` and no other label. |
+| **May not link** | `test-engine:library`, `test-runner:library`, `test-backend-process:library`, any source of `test-cli`; `sexp-lang:library`; the store's binding. |
+| **May not share** | A source file, a module or a generated table with a project of the product `test`. A reader of a format of the product is written here, from the format document. |
+| **May run, as processes** | What it is given by path: the test command, `hlab-build`, `hlab-package`, the store's test tool, the tracer, and the test executables of the product that a matrix drives. `/bin/sh`, for a fixture. Nothing found on a `PATH`. |
+| **May read** | The documents, the committed vectors and the fixtures of the product, as data. |
+| **Decides by** | What it observes: a trace, a listing of `/proc`, a file, a clock of its own, a status. A class that the product printed is a thing to check, never the verdict. |
+| **Is never** | A scenario, a test that a run of the test product starts, or a program that a runner executes. |
+
+- **The build file shows the rule**: `checks` and `tracer` have `:links` of this project
+  alone, and `:srcs` under this project alone. A reviewer reads it there; `units` has a case
+  that reads `build.sexp` and fails on any label of another project of the product.
+- The tracer is under the same rule though it judges nothing: it is what the matrices see
+  with.
+- What the checks do not need a library for: the report, the statement and the records of the
+  product are lines of text; a run key and a pass entry are a few fixed fields; a digest is
+  asked of the store's test tool, by a process.
+
+## Sources
+
+One directory for each part, so that each has one owner while it is written: the layout is
+the contract between them.
+
+| Path | Holds |
+|---|---|
+| `src/trace/` | The tracer's engine and its C stubs; the reader of its output |
+| `src/tracer.ml` | The executable `tracer`: its command line |
+| `src/sites/` | The reader of the [tables of sites](docs/checks.md#the-tables-of-sites) and of what a matrix makes of them |
+| `src/formats/` | The readers of the product's formats: report, statement, supervision and outcome records, pass entry, run key, host paths, the lines of the command |
+| `src/host/` | What the harness observes of the host by itself: the reaper, the listings of processes, namespaces, mounts and files, the clock, the copy of a workspace |
+| `src/supervision/`, `src/passes/`, `src/isolation/`, `src/runner/`, `src/small/` | One matrix each; `small` has the four small traced checks |
+| `src/acceptance/` | The acceptance harness: one file for the frame, one for each group of cases |
+| `src/vectors/` | The encoders of the binary vectors |
+| `src/suite.ml` | The [frame of a suite](docs/checks.md#the-frame-of-a-suite): its cases, its directory, its lines and its status |
+| `src/checks.ml` | The executable `checks`: its subcommands, each a suite of one of the directories above |
+| `tables/` | The tables of sites, one file for each documented sequence |
+| `tests/` | The sources of `units` and `tracer-units`, and their fixtures |
+
+## How it is built and run
+
+- **Built by the engine**, as every target: `hlab-build build … test-testkit:tracer
+  test-testkit:checks` restores the two executables, each with its four siblings.
+- **Started by whoever holds the gate of `main`**: today the handoff replay, in the step that
+  runs the external suites of the test product; later `bootstrap/gate.sh`. Each subcommand is
+  started once, with its arguments, and its exit status is its whole answer.
+- **Never by a run**: no `test.sexp` names these targets as what a scenario runs. The tracer
+  alone may be placed in an environment, as a tool, by the scenarios of other products.
+- **What the host must provide**: x86-64 Linux; unprivileged user, process, IPC and mount
+  namespaces; permission for a process to trace its own children (`ptrace`), which is the
+  default; unprivileged `seccomp` filters, for one case of the supervision matrix. No `strace`,
+  no Perl, no shell utility.
+
+## Documents
+
+| Document | Says |
+|---|---|
+| [`docs/tracer.md`](docs/tracer.md) | The tracer: its command line, its rules, its output, its limits |
+| [`docs/checks.md`](docs/checks.md) | The frame of a suite; the tables of sites; each subcommand with its arguments and its cases; the readers of formats; the vectors; when a shell suite is removed |
