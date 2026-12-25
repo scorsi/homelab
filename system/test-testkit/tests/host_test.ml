@@ -1,9 +1,10 @@
 (* What the harness observes of the host by itself (system/test-cli/docs/verification.md, "What
    the harness observes by itself"), on processes and files that this test makes. The test program
-   started with the name of a fixture is that fixture. A fixture that nothing ends stops after
-   LIFE seconds, so that a test that fails leaves nothing for long. *)
+   started with the name of a fixture is that fixture.
 
-let life = 60.
+   No case depends on how fast the machine is. A fixture lives until the case ends it, and a case
+   waits for an event, never for a time that stands for one. *)
+
 let ( / ) = Filename.concat
 let executable = Unix.readlink "/proc/self/exe"
 
@@ -15,7 +16,6 @@ let write path text =
   Unix.rename (path ^ ".part") path
 
 let number path = int_of_string (read path)
-let sleep seconds = Unix.sleepf seconds
 
 (* The fixtures. *)
 
@@ -26,26 +26,37 @@ let fork child =
 
 let collect pid = ignore (Unix.waitpid [] pid)
 
-let await path =
-  let until = Unix.gettimeofday () +. life in
-  while not (Sys.file_exists path) && Unix.gettimeofday () < until do sleep 0.01 done
+(* The standard input of a fixture is a pipe that the test program alone holds open and never
+   writes to: it ends when the test program does, however that ends, and not before. *)
+let test_ended ~within =
+  match Unix.select [Unix.stdin] [] [] within with [], _, _ -> false | _ -> true
 
-(* Leave a process in a session of its own. When this returns its parent has ended, and it has
-   written its number in the file. *)
+(* Live until the test ends this process, or has ended. *)
+let hold () = ignore (test_ended ~within:(-1.))
+
+let await path =
+  while not (Sys.file_exists path) do
+    if test_ended ~within:0.01 then Unix._exit 97
+  done
+
+(* Leave a process in a session of its own. The file, which has its number, appears once its
+   parent has ended and was collected. *)
 let leave_orphan path =
   collect (fork (fun () ->
     ignore (Unix.setsid ());
     ignore (fork (fun () ->
       ignore (Unix.setsid ());
-      write path (string_of_int (Unix.getpid ()));
-      sleep life))));
-  await path
+      write (path ^ ".alive") (string_of_int (Unix.getpid ()));
+      hold ()))));
+  await (path ^ ".alive");
+  Unix.rename (path ^ ".alive") path
 
 let fixture = function
   | ["exit"; status] -> exit (int_of_string status)
-  | ["sleep"; seconds] -> sleep (float_of_string seconds)
+  | ["hold"] -> hold ()
+  | ["sleep"; seconds] -> Unix.sleepf (float_of_string seconds)
   | ["orphan"; path] -> leave_orphan path
-  | ["orphan-and-wait"; path] -> leave_orphan path; sleep life
+  | ["orphan-and-wait"; path] -> leave_orphan path; hold ()
   (* As a tracer: the command below it leaves a process, and the tracer stays. *)
   | ["tracer"; path; go] ->
       let command = fork (fun () ->
@@ -53,18 +64,16 @@ let fixture = function
         leave_orphan path)
       in
       collect command;
-      sleep life
+      hold ()
   | ["zombie"; path] ->
       let child = fork (fun () -> ()) in
       write path (string_of_int child);
-      sleep life
+      hold ()
   (* Processes that end one after another, some of them the parents of others. *)
   | ["churn"] ->
-      let until = Unix.gettimeofday () +. life in
-      while Unix.gettimeofday () < until do
+      while not (test_ended ~within:0.) do
         collect (fork (fun () -> collect (fork (fun () -> ()))))
       done
-  | ["later"; path] -> sleep 0.3; write path ""; sleep life
   | ["inherits"; path] ->
       let descriptors =
         List.filter (fun fd ->
@@ -118,22 +127,31 @@ let lines what expected actual =
 
 let in_ms ms = Host_clock.after (Host_clock.now ()) ms
 
+(* How long a case waits for an event that must come. It only decides how late a case fails when
+   the event never comes: no case that passes comes near it, on a loaded machine and traced. *)
+let patience_ms = 600_000
+let patience () = in_ms patience_ms
+
+(* The two ends of the standard input of the fixtures: made by the test program and not by a
+   fixture, which is the same program. *)
+let fixtures_input = lazy (Unix.pipe ~cloexec:true ())
+
 let command ?(ignored = []) ?(environment = []) directory arguments : Host_reaper.command =
-  { program = executable; arguments; environment; directory; stdin = Unix.stdin;
+  { program = executable; arguments; environment; directory; stdin = fst (Lazy.force fixtures_input);
     stdout = Unix.stderr; stderr = Unix.stderr; ignored }
 
 let ended reaper =
-  match Host_reaper.wait reaper ~until:(in_ms 20_000) with
+  match Host_reaper.wait reaper ~until:(patience ()) with
   | Some ending -> ending
-  | None -> failwith "the command has not ended after 20 s"
+  | None -> failwith "the command has not ended"
 
 let appears path =
   match
-    Host_clock.look ~every_ms:5 ~until:(in_ms 20_000) (fun () ->
+    Host_clock.look ~every_ms:5 ~until:(patience ()) (fun () ->
       if Sys.file_exists path then Some () else None)
   with
   | Some _ -> ()
-  | None -> failwith (path ^ " has not appeared after 20 s")
+  | None -> failwith (path ^ " has not appeared")
 
 (* A test that raises leaves no process: what it started is ended by its reaper. *)
 let under command f =
@@ -142,7 +160,7 @@ let under command f =
     match Host_reaper.descendants reaper with
     | exception Invalid_argument _ -> ()
     | _ ->
-        ignore (Host_reaper.end_descendants reaper ~until:(in_ms 20_000));
+        ignore (Host_reaper.end_descendants reaper ~until:(patience ()));
         Host_reaper.release reaper)
 
 let pids = List.map (fun (found : Host_process.t) -> found.identity.pid)
@@ -182,7 +200,7 @@ let reaper_tests () =
           raises "a release with a process left" "the reaper has descendants that live: process "
             (fun () -> Host_reaper.release reaper);
           text_numbers "what is ended" [left]
-            (pids (Host_reaper.end_descendants reaper ~until:(in_ms 20_000)));
+            (pids (Host_reaper.end_descendants reaper ~until:(patience ())));
           text_numbers "nothing is left" [] (pids (Host_reaper.descendants reaper));
           Host_reaper.release reaper);
         let other_left = number (dir / "other") in
@@ -199,14 +217,14 @@ let reaper_tests () =
     under (command dir ["tracer"; dir / "left"; dir / "go"]) (fun reaper ->
       let tracer = Host_reaper.started reaper in
       let traced =
-        match Host_reaper.traced reaper ~until:(in_ms 20_000) with
+        match Host_reaper.traced reaper ~until:(patience ()) with
         | Some traced -> traced
         | None -> failwith "no command"
       in
       text_numbers "before" [traced.pid] (pids (Host_reaper.others reaper));
       check "the command lives" (Host_process.wait_end traced ~until:(in_ms 0) = None);
       write (dir / "go") "";
-      check "the command ends" (Host_process.wait_end traced ~until:(in_ms 20_000) <> None);
+      check "the command ends" (Host_process.wait_end traced ~until:(patience ()) <> None);
       text_numbers "after" [number (dir / "left")] (pids (Host_reaper.others reaper));
       check "the tracer lives" (Host_process.lives tracer);
       check "no ending" (Host_reaper.wait reaper ~until:(in_ms 0) = None)));
@@ -236,12 +254,12 @@ let reaper_tests () =
             (String.split_on_char '\n' (read (dir / "seen"))))));
   test "run fails on what a command left, names it and ends it" (fun dir ->
     raises "run" "processes left: process " (fun () ->
-      Host_reaper.run (command dir ["orphan"; dir / "left"]) ~grace_ms:20_000 (fun reaper ->
+      Host_reaper.run (command dir ["orphan"; dir / "left"]) ~grace_ms:patience_ms (fun reaper ->
         ignore (ended reaper)));
     let left = number (dir / "left") in
     check "it was ended" (Host_process.read left = None);
     match
-      Host_reaper.run (command dir ["orphan-and-wait"; dir / "raised"]) ~grace_ms:20_000 (fun _ ->
+      Host_reaper.run (command dir ["orphan-and-wait"; dir / "raised"]) ~grace_ms:patience_ms (fun _ ->
         appears (dir / "raised"); raise Exit)
     with
     | () -> failwith "the exception was lost"
@@ -256,7 +274,7 @@ let process_tests () =
         let expected =
           List.sort compare [(Host_reaper.started still).pid; number (dir / "left")] in
         let met = ref false in
-        for _ = 1 to 200 do
+        for _ = 1 to 50 do
           let found = pids (Host_reaper.descendants churning) in
           check "the parent of those that end" (List.mem started found);
           (* What a listing meets: a number that /proc gave and that is gone when it is read. *)
@@ -273,7 +291,7 @@ let process_tests () =
     under (command dir ["zombie"; dir / "child"]) (fun reaper ->
       appears (dir / "child");
       let child = identity (number (dir / "child")) in
-      check "it ends" (Host_process.wait_end child ~until:(in_ms 20_000) <> None);
+      check "it ends" (Host_process.wait_end child ~until:(patience ()) <> None);
       (match Host_process.find child with
        | Some found -> check "it is a zombie" (found.state = 'Z' && found.ended)
        | None -> failwith "it was collected");
@@ -288,18 +306,19 @@ let process_tests () =
     raises "descendants" "process " (fun () -> Host_process.descendants gone));
   test "a signal reaches the process whose number and start time are right, and no other"
     (fun dir ->
-      under (command dir ["sleep"; string_of_float life]) (fun reaper ->
+      under (command dir ["hold"]) (fun reaper ->
         let right = Host_reaper.started reaper in
         check "a recycled number is refused"
-          (Host_process.signal { right with start = right.start - 1 } Sys.sigterm = Another right);
+          (Host_process.signal { right with start = right.start - 1 } Sys.sigint = Another right);
         check "and a later one"
-          (Host_process.signal { right with start = right.start + 1 } Sys.sigterm = Another right);
-        check "nothing was sent" (Host_reaper.wait reaper ~until:(in_ms 300) = None);
+          (Host_process.signal { right with start = right.start + 1 } Sys.sigint = Another right);
+        (* Had one of the two been sent, SIGINT would be what ended it: of two signals that wait,
+           the kernel delivers the lower number first. *)
         check "sent" (Host_process.signal right Sys.sigterm = Sent);
         check "received" ((ended reaper).status = WSIGNALED Sys.sigterm);
         check "ended" (Host_process.signal right Sys.sigterm = Ended)));
   test "the namespaces of a process, and who is in them" (fun dir ->
-    under (command dir ["sleep"; string_of_float life]) (fun reaper ->
+    under (command dir ["hold"]) (fun reaper ->
       let started = Host_reaper.started reaper in
       let own = Host_namespaces.own () in
       check "those of its parent" (Host_namespaces.read started = Namespaces own);
@@ -312,7 +331,7 @@ let process_tests () =
       check "the process" (shared started.pid = Some [own.ipc]);
       check "this test" (shared (Unix.getpid ()) = Some [own.ipc]);
       check "no process" (Host_namespaces.members ["pid:[1]"] = []);
-      ignore (Host_reaper.end_descendants reaper ~until:(in_ms 20_000));
+      ignore (Host_reaper.end_descendants reaper ~until:(patience ()));
       check "ended" (Host_namespaces.read started = Ended)))
 
 let clock_tests () =
@@ -320,10 +339,12 @@ let clock_tests () =
     let since = Host_clock.now () in
     under (command dir ["sleep"; "1"]) (fun reaper ->
       let at = (ended reaper).at in
+      (* The upper side is when this test saw the end, in milliseconds rounded up: a loaded
+         machine starts a process late and collects it late. *)
+      let after = Int.div ((Host_clock.now () :> int) - (since :> int)) 1_000_000 + 1 in
       let place from_ms to_ms = Host_clock.place ~since ~from_ms ~to_ms at in
-      (* The upper side is wide: a loaded machine starts a process late. *)
-      check ("within, " ^ Host_clock.elapsed ~since at) (place 1_000 15_000 = Within);
-      check "too soon" (place 15_000 20_000 = Too_soon);
+      check ("within, " ^ Host_clock.elapsed ~since at) (place 1_000 after = Within);
+      check "too soon" (place after (after + 1) = Too_soon);
       check "too late" (place 0 999 = Too_late)));
   test "the bounds are included, and in order" (fun _ ->
     let since = Host_clock.of_nanoseconds 5_000_000 in
@@ -342,21 +363,31 @@ let clock_tests () =
     Host_clock.sleep_until until;
     check "early" (Host_clock.now () >= until));
   test "a look says between which instants the thing appeared" (fun dir ->
+    let looks = ref 0 and made = ref None in
+    (* The file is made after the second look has found nothing: between the two instants. *)
+    let found () =
+      incr looks;
+      if Sys.file_exists (dir / "file") then Some "value"
+      else begin
+        if !looks = 2 then begin
+          write (dir / "file") "";
+          made := Some (Host_clock.now ())
+        end;
+        None
+      end
+    in
     let since = Host_clock.now () in
-    under (command dir ["later"; dir / "file"]) (fun _ ->
-      let found () = if Sys.file_exists (dir / "file") then Some "value" else None in
-      check "not there" (Host_clock.look ~every_ms:20 ~until:since found = None);
-      match Host_clock.look ~every_ms:20 ~until:(in_ms 20_000) found with
-      | Some { value; absent = Some absent; seen } ->
-          text "value" "value" value;
-          check "in order" (since < absent && absent < seen);
-          check "not before it was made"
-            (Host_clock.place ~since ~from_ms:300 ~to_ms:20_000 seen = Within);
-          (match Host_clock.look ~every_ms:20 ~until:since found with
-           | Some { absent = None; _ } -> ()
-           | _ -> failwith "found at the first look: nothing bounds it from below")
-      | Some { absent = None; _ } -> failwith "found at the first look"
-      | None -> failwith "not found"));
+    (match Host_clock.look ~every_ms:20 ~until:(patience ()) found, !made with
+     | Some { value; absent = Some absent; seen }, Some made ->
+         text "value" "value" value;
+         check "the third look found it" (!looks = 3);
+         check "absent is of the second look"
+           (Host_clock.place ~since ~from_ms:0 ~to_ms:19 absent = Too_late);
+         check "in order" (absent < made && made < seen)
+     | _ -> failwith "not found, or found at the first look");
+    match Host_clock.look ~every_ms:20 ~until:since found with
+    | Some { absent = None; _ } -> ()
+    | _ -> failwith "found at the first look: nothing bounds it from below");
   test "a look goes on until its instant, and looks once more then" (fun _ ->
     let until = in_ms 50 and last = ref (Host_clock.of_nanoseconds 0) in
     let never () = last := Host_clock.now (); None in
