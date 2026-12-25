@@ -605,7 +605,7 @@ sub filesystem {
 
     my %before = map { $_ => [lines("$record.before.$_")] } keys %listing;
     my %harness_names = map { ("$tag.$_", 1) } qw(command-pid processes supervision live live-report
-                                                    live-files trigger timing expected-host-paths ended mounts);
+                                                    live-files trigger timing expected-host-paths ended mounts old-processes);
     @harness_names{qw(gate.stdout gate.stderr)} = (1) x 2 if $tag =~ /^(?:crashed-environment|killed-runner|
         resolved|live-inputs|command-killed|recovered|supervisor-killed|runner-memory)$/x;
     @harness_names{qw(root.actual root.expected runner.actual runner.expected declaration.expected
