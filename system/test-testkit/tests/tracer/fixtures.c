@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/openat2.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -96,6 +97,29 @@ static void ranks(void)
     }
 }
 
+static void onward(void)
+{
+    check(syscall(SYS_getpgid, 0) > 0);
+    for (int n = 0; n < 2; ++n)
+        check(syscall(SYS_getpgid, 0) == -1 && errno == EIO);
+}
+
+static void open_how(const char *path)
+{
+    int parent = open(path, O_RDONLY | O_DIRECTORY);
+    check(parent >= 0);
+    const struct open_how how = {
+        .flags = O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC,
+        .mode = 0640,
+        .resolve = RESOLVE_NO_SYMLINKS | RESOLVE_BENEATH
+    };
+    long fd = syscall(SYS_openat2, parent, "data", &how, sizeof(how));
+    check(fd >= 0);
+    check(close((int)fd) == 0);
+    check(syscall(SYS_openat2, parent, "data", (void *)NULL, sizeof(how)) == -1 && errno == EFAULT);
+    check(close(parent) == 0);
+}
+
 static void await_gate(const char *path)
 {
     const struct timespec pause = { .tv_nsec = 10000000 };
@@ -124,10 +148,10 @@ static void handle_interrupt(int signal_number)
     handled = 1;
 }
 
-static long read_byte(int fd, char *byte)
+static long read_byte(int fd, char *byte, long unused)
 {
-    /* Supply all six kernel arguments, including the three read does not use. */
-    return syscall(SYS_read, fd, byte, 1, 0L, 0L, 0L);
+    /* On Linux x86-64, syscall forwards this unused fourth argument to the kernel. */
+    return syscall(SYS_read, fd, byte, 1, unused, 0L, 0L);
 }
 
 static void restarted_read(const char *path, const char *mode)
@@ -144,18 +168,19 @@ static void restarted_read(const char *path, const char *mode)
     int fd = openat(AT_FDCWD, path, O_RDWR);
     check(fd >= 0);
     char byte, other;
-    long count = read_byte(fd, &byte);
+    long count = read_byte(fd, &byte, 0L);
     check((handled != 0) == interrupted);
     if (interrupted && !kernel_restart) {
         check(count == -1 && errno == EINTR);
         if (changed) {
-            check(read_byte(fd, &other) == -1 && errno == EIO);
+            check(read_byte(fd, &other, 0L) == -1 && errno == EIO);
             return;
         }
-        count = read_byte(fd, &byte);
+        long unused = strcmp(mode, "unused-argument-retry") == 0 ? 123L : 0L;
+        count = read_byte(fd, &byte, unused);
     }
     check(count == 1 && byte == 'x');
-    check(read_byte(fd, &byte) == -1 && errno == EIO);
+    check(read_byte(fd, &byte, 0L) == -1 && errno == EIO);
 }
 
 CAMLprim value tracer_fixture(value executable, value name, value file)
@@ -212,8 +237,13 @@ CAMLprim value tracer_fixture(value executable, value name, value file)
         check(elapsed >= 0.120 && elapsed < 10.0);
     } else if (strcmp(fixture, "rank") == 0)
         ranks();
+    else if (strcmp(fixture, "onward") == 0)
+        onward();
+    else if (strcmp(fixture, "open-how") == 0)
+        open_how(path);
     else if (strcmp(fixture, "restart") == 0 || strcmp(fixture, "uninterrupted") == 0 ||
-             strcmp(fixture, "same-retry") == 0 || strcmp(fixture, "changed-retry") == 0) {
+              strcmp(fixture, "same-retry") == 0 || strcmp(fixture, "changed-retry") == 0 ||
+              strcmp(fixture, "unused-argument-retry") == 0) {
         pid_t pid = child();
         if (pid == 0) {
             restarted_read(path, fixture);
@@ -244,6 +274,19 @@ CAMLprim value tracer_fixture(value executable, value name, value file)
         await_gate(path);
         check(syscall(SYS_getpgid, 0) > 0);
         _exit(17);
+    } else if (strcmp(fixture, "short-lived-creators") == 0) {
+        for (int n = 0; n < 24; ++n) {
+            pid_t creator = child();
+            if (creator == 0) {
+                if (child() != 0)
+                    _exit(0);
+                await_gate(path);
+                check(syscall(SYS_getpgid, 0) > 0);
+                _exit(17);
+            }
+            wait_ok(creator);
+        }
+        _exit(23);
     } else
         _exit(94);
     _exit(0);

@@ -211,7 +211,58 @@ let unused dir =
     (match List.rev events with
      | Unused b :: Unused a :: End { place = "0"; ending = Exited 23 } :: _ ->
          List.sort compare [a; b] = List.sort compare [first; second]
-     | _ -> false)
+      | _ -> false)
+
+let onward_rules dir =
+  let entry = rule ~occurrence:(Reader.onward 2) "getpgid" (Error "EIO") in
+  let leave = rule ~occurrence:(Reader.onward 2) ~moment:At_exit "getpgid" (Delay 0) in
+  let unused = rule ~occurrence:(Reader.onward 4) "getpgid" Kill in
+  let events = observe ~calls:["getpgid"] ~rules:[entry; leave; unused] dir "onward" 0 in
+  match named events "0" "getpgid" with
+  | [first; second; third] ->
+      expect "occurrence before 2+ must succeed"
+        (match first.returned with Some (Value n) -> n > 0L | _ -> false);
+      List.iter (result (Some (Failed "EIO"))) [second; third];
+      let raw = lines (read (dir ^ "/trace")) in
+      let before = Printf.sprintf "exit 0 %d " first.index in
+      let effects = List.filter (fun line ->
+        String.starts_with ~prefix:"rule " line ||
+        (String.starts_with ~prefix:"exit " line && not (String.starts_with ~prefix:before line)) ||
+        String.starts_with ~prefix:"unused " line) raw in
+      let fault_lines call =
+        [ Printf.sprintf "rule 0 %d 0:getpgid:2+:error=EIO" call.index;
+          Printf.sprintf "exit 0 %d error EIO" call.index;
+          Printf.sprintf "rule 0 %d 0:getpgid:2+:delay=0@exit" call.index ] in
+      equal "onward rules and affected returns" (String.concat "\n")
+        (fault_lines second @ fault_lines third @ ["unused 0:getpgid:4+:kill"]) effects;
+      precedes events (ending "0" (Exited 0)) (Unused unused)
+  | _ -> failwith "expected three getpgid calls"
+
+let onward_hold dir =
+  let output = dir ^ "/trace" in
+  let hold = rule ~occurrence:(Reader.onward 2) "getpgid" (Hold "gate") in
+  (* Supply control so its absence cannot account for the refusal. *)
+  let control = Unix.openfile "/dev/null" [Unix.O_RDONLY; Unix.O_CLOEXEC] 0 in
+  Fun.protect ~finally:(fun () -> Unix.close control) (fun () ->
+    match run ~rules:[hold] ~control output "leaf" "" with
+    | _ -> failwith "hold with 2+ did not raise Invalid_argument"
+    | exception Invalid_argument _ -> ());
+  expect "invalid hold created output" (not (Sys.file_exists output))
+
+let open_how dir =
+  let output = dir ^ "/trace" in
+  equal "openat2 fixture status" string_of_int 0 (run ~calls:["openat2"] output "open-how" dir);
+  match named (Reader.read output) "0" "openat2" with
+  | [opened; unreadable] ->
+      (* Linux x86-64: O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0640,
+         RESOLVE_NO_SYMLINKS | RESOLVE_BENEATH. *)
+      let third = Open_how { flags = 524481L; mode = 416L; resolve = 12L } in
+      expect "openat2 third argument must be 524481/416/12" (List.nth opened.arguments 2 = third);
+      expect "successful openat2 did not name the created file"
+        (match opened.returned with Some (Opened (_, Some path)) -> path = data dir | _ -> false);
+      expect "unreadable open_how must be written as -" (List.nth unreadable.arguments 2 = Undecoded);
+      result (Some (Failed "EFAULT")) unreadable
+  | _ -> failwith "expected two openat2 calls"
 
 let snapshot output =
   match Unix.openfile output [Unix.O_RDONLY; Unix.O_CLOEXEC] 0 with
@@ -367,12 +418,13 @@ let outside_kill dir =
     result None target;
     require events (ending "0" (Signaled "SIGKILL")))
 
-type restart = Uninterrupted | Kernel | Same_arguments | Changed_arguments
+type restart = Uninterrupted | Kernel | Same_arguments | Unused_argument | Changed_arguments
 
 let read_restart mode dir =
     let fixture = match mode with
       | Uninterrupted -> "uninterrupted" | Kernel -> "restart"
-      | Same_arguments -> "same-retry" | Changed_arguments -> "changed-retry"
+       | Same_arguments -> "same-retry" | Unused_argument -> "unused-argument-retry"
+       | Changed_arguments -> "changed-retry"
     in
     let output = dir ^ "/" ^ fixture in
     let path = dir ^ "/" ^ fixture ^ "-fifo" in
@@ -411,7 +463,7 @@ let read_restart mode dir =
         end;
         let wanted = match mode with
           | Uninterrupted | Changed_arguments -> ["enter"; "enter"]
-          | Kernel | Same_arguments -> ["enter"; "again"; "enter"] in
+           | Kernel | Same_arguments | Unused_argument -> ["enter"; "again"; "enter"] in
         finish 0;
         let trace = lines (read output) in
         equal "read line kinds" (String.concat ", ") wanted (List.map fst (entries trace));
@@ -419,7 +471,8 @@ let read_restart mode dir =
         let first_index, successful, failed = match mode, List.map snd (entries trace) with
           | Uninterrupted, [successful; failed] -> successful, Some successful, failed
           | Changed_arguments, [first; failed] -> first, None, failed
-          | (Kernel | Same_arguments), [first; successful; failed] -> first, Some successful, failed
+           | (Kernel | Same_arguments | Unused_argument), [first; successful; failed] ->
+               first, Some successful, failed
           | _ -> assert false
         in
         if mode <> Uninterrupted then begin
@@ -459,6 +512,23 @@ let orphan dir =
     ignore (call events "0.1" "getpgid");
     precedes events (ending "0" (Exited 23)) (ending "0.1" (Exited 17)))
 
+let short_lived_creators dir =
+  let output = dir ^ "/trace" in
+  worker (fun () -> run ~calls:["getpgid"] output "short-lived-creators" (data dir)) (fun finish ->
+    ignore (await_line output ((=) "end 0 exited 23"));
+    (* All grandchildren are still waiting at the gate when the root ends. *)
+    write (data dir) "";
+    finish 23;
+    let events = Reader.read output in
+    let places = pick (function Process { place; _ } -> Some place | _ -> None) events in
+    let ends = pick (function End { place; ending } -> Some (place, ending) | _ -> None) events in
+    equal "root, 24 creators and 24 grandchildren" string_of_int 49 (List.length places);
+    equal "every reported process ended" (String.concat ", ")
+      (List.sort String.compare places) (List.sort String.compare (List.map fst ends));
+    let grandchildren = pick (function place, Exited 17 -> Some place | _ -> None) ends in
+    equal "all grandchildren passed the gate" string_of_int 24 (List.length grandchildren);
+    List.iter (fun place -> ignore (call events place "getpgid")) grandchildren)
+
 let invalid dir =
   let output = dir ^ "/trace" in
   (match run ~bytes:65537 output "leaf" "" with
@@ -483,6 +553,9 @@ let cases = [
   "delays at exit in rule order", delay At_exit;
   "place and occurrence", rank;
   "unused rules", unused;
+  "onward rules apply at entry and exit and can be unused", onward_rules;
+  "onward occurrence is invalid with hold", onward_hold;
+  "openat2 shows its third argument or an unreadable address", open_how;
   "release at entry", control At_entry (Live "release gate\n") 0;
   "release at exit when another call returns",
     control At_exit (Live "release gate when 0.1:getpgid:1@exit\n") 0;
@@ -499,9 +572,11 @@ let cases = [
   "uninterrupted read occurrences", read_restart Uninterrupted;
   "kernel-restarted read keeps its occurrence", read_restart Kernel;
   "EINTR retry with the same arguments keeps its occurrence", read_restart Same_arguments;
+  "EINTR retry changing an unused argument keeps its occurrence", read_restart Unused_argument;
   "EINTR retry with different arguments advances the occurrence", read_restart Changed_arguments;
   "outside kill inside a call", outside_kill;
   "wait for surviving child", orphan;
+  "collect the children of short-lived creators", short_lived_creators;
   "invalid request does not create output", invalid;
 ]
 
@@ -527,6 +602,7 @@ let () =
       let file = path ^ "/" ^ leaf in
       if Sys.file_exists file then Unix.unlink file)
       ["trace"; "data"; "all"; "filtered"; "commands"; "uninterrupted"; "uninterrupted-fifo";
-       "restart"; "restart-fifo"; "same-retry"; "same-retry-fifo"; "changed-retry"; "changed-retry-fifo"];
+         "restart"; "restart-fifo"; "same-retry"; "same-retry-fifo"; "changed-retry"; "changed-retry-fifo";
+         "unused-argument-retry"; "unused-argument-retry-fifo"];
     Unix.rmdir path) cases;
   Unix.rmdir directory
