@@ -444,75 +444,6 @@ case_store_layout() {
         grep -q '^error execution open store: store directory .*/objects/blob:' "$c/broken.err"
 }
 
-# Evaluated declarations do not depend on other files found beside a build file.
-case_neighbours() {
-    start neighbours store
-    engine e1 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/clean.bundle"
-    mkdir -p "$(store_dir)/cache" "$(store_dir)/.git/build.sexp" "$c/outside" "$c/ws/mixed" "$c/ws/upper"
-    printf '(ns build {:project "other" :product "other"})\n' > "$(store_dir)/build.sexp.orig"
-    printf '(ns build {:project "other" :product "other"})\n' > "$(store_dir)/build.sexp~"
-    printf 'not a build file' > "$(store_dir)/cache/build.sexp.bin"
-    cp "$(store_dir)/build.sexp" "$(store_dir)/BUILD"
-    cp "$(store_dir)/build.sexp" "$(store_dir)/Build.sexp"
-    cp "$(store_dir)/build.sexp" "$c/ws/mixed/Build.sexp"
-    cp "$(store_dir)/build.sexp" "$c/ws/upper/BUILD.SEXP"
-    cp "$(store_dir)/build.sexp" "$c/outside/build.sexp"
-    ln -s "$c/outside" "$(store_dir)/linked-directory"
-    engine e2 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/planted.bundle"
-    check 'evaluate succeeds' status e1 0
-    check 'planted neighbour files ignored' status e2 0
-    check 'identical declarations' same "$c/clean.bundle" "$c/planted.bundle"
-    sed -i '2i; a comment shifts the source locations' "$(store_dir)/build.sexp"
-    engine e3 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/comment.bundle"
-    check 'comment change evaluates' status e3 0
-    check 'comment change preserves identical bundle bytes' same "$c/clean.bundle" "$c/comment.bundle"
-}
-
-case_manifest_name() {
-    start manifest-name
-    engine e1 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/empty.bundle"
-    mkdir -p "$c/ws/foundation/p"
-    {
-        rust_manifest_header p rust-library
-        link_target old rust-library BUILD ''
-    } > "$c/ws/foundation/p/BUILD"
-    engine e2 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/planted.bundle"
-    check 'evaluate succeeds on an empty workspace' status e1 0
-    check 'evaluate succeeds with BUILD only' status e2 0
-    check 'BUILD alone adds no package' same "$c/empty.bundle" "$c/planted.bundle"
-
-    cp "$c/ws/foundation/p/BUILD" "$c/ws/foundation/p/build.sexp"
-    engine p1 plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" --emit-actions "$c/p1.actions" p:old
-    check 'BUILD can be selected as a regular input' status p1 0
-    check 'target using BUILD as its source has an action' test -n "$(key p1 action p:old)"
-}
-
-case_manifest_kind() {
-    for kind in symlink directory fifo; do
-        start "manifest-$kind" producer
-        mkdir "$c/ws/foundation/bad"
-        manifest=$c/ws/foundation/bad/build.sexp
-        case "$kind" in
-            symlink) ln -s ../chain/build.sexp "$manifest" ;;
-            directory) mkdir "$manifest" ;;
-            fifo) mkfifo "$manifest" ;;
-        esac
-
-        engine e1 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/bad.bundle"
-        engine p1 plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" --emit-actions "$c/p1.actions" chain:other
-        engine a1 affected --config "$c/config" --base "$c/ws" --head "$c/ws"
-        build b1 chain:other
-        for attempt in e1 p1 a1 b1; do
-            check "$attempt rejects the $kind" status "$attempt" 1
-            check "$attempt reports a graph error naming the $kind" \
-                grep -qxF "error graph $manifest: build file is not a regular file" "$c/$attempt.err"
-        done
-        check 'invalid manifest: no bundle emitted' test ! -e "$c/bad.bundle"
-        check 'invalid manifest: no plan emitted' test ! -e "$c/p1.actions"
-        check 'invalid manifest: no request' nreq b1 0
-    done
-}
-
 # ---------------------------------------------------------------- producer and runner
 case_producer() {
     start producer producer
@@ -560,30 +491,6 @@ case_producer() {
     check 'runner changed: every action requested' nreq b3 3
 }
 
-# ---------------------------------------------------------------- criterion 4 and glob resolution
-case_nested() {
-    start nested nested/base
-    mkdir "$c/head"
-    cp -R "$c/ws/." "$c/head/"
-    cp -R "$here/fixtures/nested/head-overlay/." "$c/head/"
-    mv "$c/head/foundation/p/lib/sub/build.sexp.in" "$c/head/foundation/p/lib/sub/build.sexp"
-    engine a1 affected --config "$c/config" --base "$c/ws" --head "$c/head"
-    check 'affected rejects a nested project' status a1 1
-    check 'nested project: diagnostic names the misplaced manifest' \
-        grep -qxF 'error graph foundation/p/lib/sub/build.sexp: project sub must be at <layer>/sub' "$c/a1.err"
-
-    engine e1 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/before.bundle"
-    engine p1 plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" --emit-actions "$c/p1.actions" p:lib
-    printf 'pub const ADDED: u32 = 2;\n' > "$c/ws/foundation/p/lib/added.rs"
-    engine e2 evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/after.bundle"
-    engine p2 plan --config "$c/config" --workspace "$c/ws" --scratch "$c/scratch" --emit-actions "$c/p2.actions" p:lib
-    check 'glob: same declared pattern after adding a match' same "$c/before.bundle" "$c/after.bundle"
-    check 'glob: resolved inputs differ' test "$(key p1 action p:lib)" != "$(key p2 action p:lib)"
-    check 'glob: plan succeeds' test -n "$(key p2 action p:lib)"
-}
-
-# ---------------------------------------------------------------- tool failure in one process
-# ---------------------------------------------------------------- linkable rules
 rust_manifest_header() { # PROJECT RULES
     printf '(ns build {:project "%s" :product "%s"}\n' "$1" "$1"
     printf '  (:require [build.core :refer [deftarget]] [build.rust :refer [%s]]))\n' "$2"
@@ -1843,117 +1750,6 @@ case_crash() {
         else
             check "after $step: unpublished entry is a miss" verb b2 executed chain:other
         fi
-    done
-}
-
-# ---------------------------------------------------------------- evaluation limits and language
-bad_build() { # BODY: a package "bad" declaring one target, then BODY
-    mkdir -p "$c/ws/foundation/bad"
-    {
-        cat <<'EOF'
-(ns build {:project "bad" :product "bad"}
-  (:require [build.core :refer [deftarget glob]] [build.rust :refer [rust-staticlib]]))
-(deftarget x
-  (rust-staticlib {:edition "2024" :optimize "0" :crate "bad_x"
-                  :flags [] :features [] :cfgs [] :root "x.rs" :srcs ["x.rs"] :links []}))
-EOF
-        printf '%s\n' "$1"
-    } > "$c/ws/foundation/bad/build.sexp"
-    printf 'pub fn x() {}\n' > "$c/ws/foundation/bad/x.rs"
-}
-evaluation_fails() { # TAG CODE
-    build "$1" bad:x
-    check "$2: build fails" status "$1" 1
-    check "$2: error code" error "$1" "$2"
-    check "$2: no request" nreq "$1" 0
-    engine "$1-eval" evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/$1.bundle"
-    check "$2: evaluate fails" status "$1-eval" 1
-    check "$2: evaluate error code" error "$1-eval" "$2"
-    check "$2: no declarations emitted" test ! -e "$c/$1.bundle"
-}
-case_limits() {
-    start limits
-    bad_build ''
-    config "$c/config" "$root/launcher-a" omit-time
-    evaluation_fails no-time evaluation-limit-missing
-    check 'missing configuration limit has no build file position' \
-        diagnostic no-time 'error evaluation-limit-missing configuration requires every evaluation limit'
-    config "$c/config" "$root/launcher-a" omit-memory
-    evaluation_fails no-memory evaluation-limit-missing
-
-    start limit-time
-    bad_build '(loop* [n 0] (recur (+ n 1)))'
-    config "$c/config" "$root/launcher-a" none 1000 1073741824
-    evaluation_fails time evaluation-time-limit
-    check 'time limit names the build file without a position' \
-        grep -qxF "error evaluation-time-limit $c/ws/foundation/bad/build.sexp: evaluation exceeded its time limit" "$c/time.err"
-
-    start limit-memory
-    bad_build '(loop* [text "x"] (recur (str text text)))'
-    config "$c/config" "$root/launcher-a" none 600000 134217728
-    evaluation_fails memory evaluation-memory-limit
-
-    start limit-source
-    bad_build ''
-    engine small evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/small.bundle"
-    check 'original manifest evaluates' status small 0
-    {
-        printf ';'
-        dd if=/dev/zero bs=1048576 count=3 2>/dev/null | tr '\000' x
-        printf '\n'
-    } >> "$c/ws/foundation/bad/build.sexp"
-    config "$c/config" "$root/launcher-a" none 60000 1048576
-    evaluation_fails oversized evaluation-memory-limit
-
-    config "$c/config" "$root/launcher-a" none 60000 67108864
-    engine large evaluate --config "$c/config" --workspace "$c/ws" --emit "$c/large.bundle"
-    check 'same manifest evaluates with a larger memory limit' status large 0
-    check 'large comment does not change the bundle' same "$c/small.bundle" "$c/large.bundle"
-}
-case_language() {
-    for form in '(require system)' '(open-input-file "x.rs")' '(current-seconds)' \
-        '(eval (quote (+ 1 2)))'; do
-        start "prohibited-$(echo "$form" | tr -cd 'a-z-' | cut -c1-24)"
-        bad_build "$form"
-        symbol=${form#\(}
-        symbol=${symbol%%[ \)]*}
-        case "$symbol" in
-            require|eval) message="$symbol is not supported: code is loaded only by the ns form" ;;
-            *) message="unresolved symbol: $symbol" ;;
-        esac
-        evaluation_fails b evaluation-analysis
-        for attempt in b b-eval; do
-            check "$attempt locates the unavailable $symbol" diagnostic "$attempt" \
-                "error evaluation-analysis $c/ws/foundation/bad/build.sexp:6:2: $message"
-        done
-    done
-    for form in '(count (glob "*.rs"))' '(map (fn [p] p) (glob "*.rs"))'; do
-        start "glob-iteration-$(echo "$form" | cut -c2-4)"
-        bad_build "$form"
-        evaluation_fails b evaluation-runtime
-    done
-    start reader-extension
-    bad_build '#reader base (+ 1 2)'
-    evaluation_fails b evaluation-syntax
-    for attempt in b b-eval; do
-        check "$attempt syntax diagnostic names the path, line and column" \
-            diagnostic "$attempt" "error evaluation-syntax $c/ws/foundation/bad/build.sexp:6:1: tagged literals are not supported: #reader"
-    done
-    start invalid-first-form
-    bad_build ''
-    sed -i '1,2c(ns other {:project "bad" :product "bad"})' "$c/ws/foundation/bad/build.sexp"
-    evaluation_fails b evaluation-invalid
-    for attempt in b b-eval; do
-        check "$attempt locates the wrong first form" diagnostic "$attempt" \
-            "error evaluation-invalid $c/ws/foundation/bad/build.sexp:1:1: a build file starts with (ns build {:project \"NAME\" :product \"NAME\"} ...)"
-    done
-    start missing-field
-    bad_build ''
-    sed -i 's/ :crate "bad_x"//' "$c/ws/foundation/bad/build.sexp"
-    evaluation_fails b evaluation-invalid
-    for attempt in b b-eval; do
-        check "$attempt locates the missing field" diagnostic "$attempt" \
-            "error evaluation-invalid $c/ws/foundation/bad/build.sexp:4:3: rust-staticlib: missing field :crate"
     done
 }
 
@@ -4310,7 +4106,7 @@ EOF
     check 'failed action leaves no emit file' test ! -e "$c/compile-failure.report"
 }
 
-all='vectors store c-abi exports store-create store-layout neighbours manifest-name manifest-kind producer nested links products crate-chain test-stages failure live live-mmap write-paths directory-listing-errors scratch blocked-report index-size crash limits language toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native read-only-toolchains summarize common-language affected-summary reader-limits describe evaluate-effects artifacts data-files'
+all='vectors store c-abi exports store-create store-layout producer links products crate-chain test-stages failure live live-mmap write-paths directory-listing-errors scratch blocked-report index-size crash toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native read-only-toolchains summarize common-language affected-summary reader-limits describe evaluate-effects artifacts data-files'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in

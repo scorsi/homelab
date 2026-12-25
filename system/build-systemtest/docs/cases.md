@@ -31,9 +31,10 @@ one definition that each scenario names.
   the command. What an installed engine does is
   [`installed-evaluates`](../README.md#installed-evaluates).
 - **`repo/` gives three things**: the fixtures, under
-  `repo/system/build-cli/tests/acceptance/fixtures/`, where they stay while the script uses
-  them; the language library and the vocabulary projects, which a fixture workspace names by
-  their absolute paths; and, for the cases that build the repository itself, the workspace.
+  `repo/system/build-cli/tests/acceptance/fixtures/`, where they stay until the last group
+  leaves the script; the language library and the vocabulary projects, which a fixture
+  workspace names by their absolute paths; and, for the cases that build the repository
+  itself, the workspace.
 - **`host-config` gives two**: the root of the pinned Rust toolchain, the value of its line
   `toolchain-root rust`, called `RUN` below; and the `PATH` of an action, the value of its
   line `environment PATH`.
@@ -155,7 +156,7 @@ catalog, and requires no launch. **`neighbours` is the exception**: its workspac
 configuration names the place of a stand-in that is not made. Of the six, `manifest-kind`
 alone creates a store, for its build.
 
-**`evaluation fails with CODE`**, in the tables below, is the script's `evaluation_fails`:
+**`evaluation fails with CODE`** means:
 `build bad:x` exits with status 1, its diagnostic has the code, and it makes no request;
 `evaluate --emit FILE` exits with status 1, with the code, and `FILE` is absent.
 
@@ -940,3 +941,13 @@ README](../../build-testkit/README.md#what-is-to-come), before its scenarios are
 4. The fixtures stay under `system/build-cli/tests/acceptance/fixtures/` until the last
    group is gone. They then move to `system/build-systemtest/fixtures/acceptance/`, and
    `build.cases` is the one place that names their directory.
+
+### Removed groups
+
+| Group | Verified revision | Both | Shell alone | Scenario alone | Neither | Shell `PASS` lines removed |
+|---|---|---:|---:|---|---|---:|
+| [1](#group-1-what-the-engine-reads) | `afff491d80abc33afd2f5bd184670c6ac484f3aa`; the two source-size probes were rerun on `2056be2e0df2cf2a38d579d348e7b2677db68e82` with the fixture correction from `2983bb78ef1c70d0f87fa8fd7d9f2e4cbd52204b` | 21 | 0 | 1: `nested-before` | 1: `limits-source-size` | 168 |
+
+For `limits-source-size`, the bounded read mistakenly accepted an oversized source.
+The evaluation budget still refused it with the same diagnostic, so neither test could
+tell which limit refused it.
