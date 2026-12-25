@@ -20,6 +20,16 @@
      :stdlib-libraries toolchain-libraries
      :links []}))
 
+(deftarget ^{:export :public} tracer
+  (ocaml-binary
+    {:output "tracer"
+     :distribution :relocatable
+     :srcs ["src/tracer.ml"]
+     :flags compile-flags
+     :links [trace-library]
+     :stdlib-libraries toolchain-libraries
+     :c-link-flags []}))
+
 (deftarget checks
   (ocaml-binary
     {:output "checks"
