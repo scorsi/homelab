@@ -334,6 +334,15 @@ witness-real file plain
   `transferring control` record identifies the witness process. The launcher's `/bin/sh` can
   initialize host libraries before it executes the loader; those earlier records describe the
   shell, even when it has the same process number as the witness.
+- The companion scenario `witness-starts` reads the launcher and checks that its first line
+  names `/bin/sh`. It runs the witness by both a relative and an absolute path, without loader diagnostics, with no
+  argument, an empty argument, spaces, a line feed, a double quote, a single non-UTF-8 byte,
+  and six arguments. Each run checks status, exact output, empty standard error, and the
+  standard input left at the shared file offset after the witness exits. With diagnostics
+  enabled, both path forms must report each bundled library exactly once.
+- The incomplete bundle check observes the launcher's status and streams. These observations
+  cannot exclude an otherwise silent launch of the program; that check needs to observe
+  executions directly.
 - The acceptance documentation of `hlab-build` lists the scenario beside the shell case, and
   in its place once the case is removed.
 - **The scenario is written so that a fault can be put in it from outside**, one for [each

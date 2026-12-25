@@ -63,6 +63,7 @@
    :environments {"box" [{:directory "state" :target "build-systemtest:fresh-state"}]}})
 
 (def witness "build-testkit:witness")
+(def moved-witness {:directory "moved bundle :;" :target witness})
 (def inspector-target "build-testkit:inspector")
 ; Allow time for materializing two workspaces and for two cold builds under load.
 (def distribution-deadline-ms 110000)
@@ -77,7 +78,7 @@
    :namespace "build.distribution"
    :tests ["distribution" "distribution-builds"]
    :environments
-   {"moved" [{:directory "moved bundle :;" :target witness}
+   {"moved" [moved-witness
              {:path "apart-c/libc.so.6" :target witness :artifact "libc.so.6"}
              {:path "apart-m/libm.so.6" :target witness :artifact "libm.so.6"}]
     "incomplete" [{:path "bundle/witness" :target witness :artifact "witness"}
@@ -95,6 +96,17 @@
                :target "build-systemtest:distribution-field" :artifact "main.ml"}
               {:path "traces/README" :target "build-systemtest:traces" :artifact "README"}
               {:directory "tools" :target inspector-target}]}})
+
+(defscenario witness-starts
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.distribution"
+   :tests ["witness-starts"]
+   :environments {"moved" [moved-witness]}})
 
 (defscenario inspector
   {:runner runner
