@@ -244,6 +244,61 @@ implemented the change, 2 by the model that wrote its tests from the specificati
   boundary 67 `PASS` lines, host 121 checks, `data-files` 37 checks, none failing.
 - Not reviewed by a third model yet.
 
+### The test product as it stands — `main` `2a81122`
+
+Step 1 of the migration that the owner asked for on 2026-12-25 (see Divergences): the test
+product, written, reviewed and corrected, with its outside tests still in shell and Perl. Partial
+evidence: criterion 11 is not met at this revision (the shell case `distribution` of
+`hlab-build` is still there with 60 checks; what replaces it is written on a later branch), and
+the criteria below rest on suites that this milestone must still migrate.
+`240b9fb..2a81122` is 287 commits, each attributed: 103 by the model that implemented, 123 by
+the model that wrote the tests and the reviews' cases from the specifications, 56 by the model
+that wrote the specifications, 3 and 2 by two models that made small edits.
+
+- Exists (`2a81122`): the product `test`: `system/test-engine` (supervision of a run, statement,
+  key, index of passes, artifact report, index of projects, test files, planning, a request end
+  to end), `system/test-runner`, `system/test-backend-process`, `system/test-cli` (the test
+  command and the runner, not installed). In the product `build`: `system/build-testkit` (the
+  relocatable witness) and `system/build-systemtest` (the scenarios `installed-evaluates`,
+  `ordered-steps`, `fresh-environments`, `distribution`), and the export of
+  `build-cli:hlab-build` to its product. Specifications in each project's `docs/`.
+- Tests that exist (`2a81122`): 17 unit targets of the product `test`; eight external suites in
+  shell and Perl (fault matrices of supervision, of the index of passes and of the `process`
+  backend; the runner's; four small traced scripts); the acceptance suite of the test command,
+  `system/test-cli/tests/acceptance/run.sh`, 19 cases with the known-bad corpus, which observes
+  by itself (a reaper of its own, exact listings, two-sided bounds of time, a host-side oracle
+  of the bundle for criterion 2).
+- Ran by the orchestrator on `shosai` (x86-64 Linux, NixOS), from the clean tree of `2a81122`:
+  `bootstrap/tests/handoff-replay.sh WORK` exited 0 with 34 `PASS` lines, their durations summing
+  to 2,059 s. Among them: the test product built by engine 1 (140 executions, 17 unit suites
+  run), its second build all hits with identical restoration, its acceptance suite, and each of
+  the eight external suites. The same replay on `6b6f6ff`, before four corrections of the
+  script, exited 0 with 34 `PASS` lines too.
+- Reported by their authors and not run again by the orchestrator outside the replay: the counts
+  of cases of each suite (supervision 287, passes 163, isolation 293, runner 23, acceptance 19);
+  the four scenarios pass, then hit with no build action; the bundle that the installed engine
+  writes equals, byte for byte, what the built engine gives on the host for the same fixture
+  workspace.
+- Reviews: eight cross-reviews by a model family other than the implementer's, each with
+  injected errors: supervision (5 defects confirmed, 10 of 15 injected errors found by the tests
+  as they were), keys and index of passes (4; 16 of 17), index of projects and test files (5;
+  18 of 22), runner (3; 15 of 16), `process` backend (4; 9 of 16 by its unit target), planning
+  and request (6; 19 of 25), command, witness and scenarios (0 in the code; scenarios whose
+  assertions a wrong behaviour passed), the acceptance suite (2 defects of the harness; 9 of 21),
+  and the change of the replay's script (4 findings). Each defect has a case that failed before
+  its fix; where the documents disagreed the designer decided and both followed; each injected
+  error that passed has a case now, but one of the acceptance suite (a scenario that compares the
+  built bundle with itself still exports the right bundle). The fixes were not reviewed again.
+- Limits of the reviews: the review of the `process` backend compared code, documents, failure
+  paths and tests, and did not search for a way around the confinement, which a provider's
+  content filter stopped twice; that rests on the project's isolation suite alone.
+- A hazard found and closed before anyone ran it: with `--work /` the request would have locked
+  `/` and removed a leftover `/run`. The request now refuses, before any lock, a work, output or
+  index directory that leads to `/`, and a work directory that holds anything it did not make.
+- Not as the rule of the repository asks: the lists of the handoff replay were brought up to date
+  in commits at the end of the range, not in each commit that added a target; only `2a81122`
+  and `6b6f6ff` are shown to pass the replay.
+
 ## Divergences
 
 The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST-ADR-0002` on
