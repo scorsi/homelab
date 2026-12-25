@@ -55,6 +55,6 @@
    :limits evaluation-limits
    :runner-memory-bytes runner-memory-bytes
    :namespace "package.case.tool"
-   :tests ["node" "candidate" "wrong-command-lines"]
+   :tests ["node" "candidate" "wrong-command-lines" "engine"]
    :environments (update case-environments "case" conj
                          {:directory "fixtures" :target "package-systemtest:tool-fixtures"})})
