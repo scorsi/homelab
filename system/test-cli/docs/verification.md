@@ -260,17 +260,19 @@ these suites, and nothing else runs them again when the code changes.
 | Suite, under `system/` | Arguments | Shows |
 |---|---|---|
 | `test-engine/tests/supervision/run.sh` | `ENGINE CONFIG WORK` | a failure and a kill at each call of a run |
-| `test-engine/tests/passes/run.sh` | `ENGINE CONFIG TOOL WORK` | the same for the index of passes; its modes and its mounts |
+| `test-testkit:checks`, `passes` | `TRACER TABLES PROBE CAS-TEST-TOOL WORK` | the same for the index of passes; its modes and its mounts |
 | `test-testkit:checks`, `small` | `TRACER PROJECTS-TEST REQUEST-TEST PLAN-TEST SOURCES WORK` | the reading of the workspace under failed calls; a mount under a `modules/` directory; the removal and the lock of a request under failed calls; a failed read of the package manager's output |
 | `test-testkit:checks`, `runner` | `TRACER RUNNER-TEST WORK` | the runner when it cannot report, and its signals |
 | `test-backend-process/tests/isolation/run.sh` | `ENGINE CONFIG WORK` | what a command sees, and a failure at each call of the backend |
 
 - `ENGINE` is the restored engine 1 and `CONFIG` the build configuration of the replay, the
-  one that `run_build` gives; `TOOL` is the restored test tool of the store. The three suites
-  that take them archive `HEAD` of the checkout and build what they trace, on a store and an
+  one that `run_build` gives; `CAS-TEST-TOOL` is the restored test tool of the store. The two suites
+  that take `ENGINE` archive `HEAD` of the checkout and build what they trace, on a store and an
   index of their own under `WORK`.
 - `TRACER` and `checks` are the restored `test-testkit:tracer` and `test-testkit:checks`, and
   [`RUNNER-TEST`](../../test-testkit/docs/checks.md#runner) is `OUT/test-runner/runner/test`.
+- [`PROBE`](../../test-testkit/docs/checks.md#passes) is the restored `test-engine:passes-probe`,
+  and `TABLES` is `system/test-testkit/tables` of the verification checkout.
 - `PROJECTS-TEST`, `REQUEST-TEST` and `PLAN-TEST` are the executables that step 1 restored for
   the targets `test-engine:projects`, `test-engine:request` and `test-engine:plan`, whose rule [exports
   the test executable](../../build-engine/docs/rules.md#ocaml-archives-links-and-tests) under
@@ -290,7 +292,7 @@ this step starts each subcommand once.
 | Suite today | Becomes |
 |---|---|
 | `test-engine/tests/supervision/run.sh` | `checks supervision TRACER TABLES DRIVER WORK` |
-| `test-engine/tests/passes/run.sh` | `checks passes TRACER TABLES PROBE CAS-TEST-TOOL WORK` |
+| the external shell suite of the index of passes, **removed**: [the verifier's table](../../test-testkit/docs/checks.md#removals) | `checks passes TRACER TABLES PROBE CAS-TEST-TOOL WORK` |
 | the four traced shell scripts of `test-engine`, **removed**: [the verifier's table](../../test-testkit/docs/checks.md#removals) | `checks small TRACER PROJECTS-TEST REQUEST-TEST PLAN-TEST SOURCES WORK` |
 | the external shell suite of the runner, **removed**: [the verifier's table](../../test-testkit/docs/checks.md#removals) | `checks runner TRACER RUNNER-TEST WORK` |
 | `test-backend-process/tests/isolation/run.sh` | `checks isolation TRACER TABLES ISOLATION-TEST RELOCATABLE-PROBE TOOLCHAINS WORKSPACE STORE WORK` |

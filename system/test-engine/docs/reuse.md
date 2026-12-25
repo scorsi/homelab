@@ -290,8 +290,8 @@ files are taken in bytewise order of their names.
 command died at any instant, a [lookup](#lookup) of its key by another process gives a hit,
 with a complete entry whose blobs are in the store, or a miss: never `pass-index-corrupt`, and
 no other error than that of a call of the lookup itself. The hit is the new pass, or the one
-that was there before. This is what the tests check at each call of W2 to W9, for a failure and
-for a kill. **W1 is outside that matrix**: it touches nothing of the index, so a lookup after
+that was there before. This is what [`checks passes`](../../test-testkit/docs/checks.md#passes)
+checks at each call of W2 to W9, for a failure and for a kill. **W1 is outside that matrix**: it touches nothing of the index, so a lookup after
 it is the lookup before it, and what the store leaves behind a failed or killed `put_file` is
 shown by the store's own suite (CONTENT-ADDRESSED-STORE-ADR-0004).
 

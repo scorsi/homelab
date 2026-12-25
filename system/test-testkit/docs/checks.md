@@ -205,7 +205,7 @@ subcommands the suite uses as the shell does. The suite no longer builds it.
 checks passes TRACER TABLES PROBE CAS-TEST-TOOL WORK [CASE...]
 ```
 
-Replaces `system/test-engine/tests/passes/` (`run.sh`, `check-layout.pl`, `trace-sites.pl`).
+Replaced the external shell suite of the index of passes, [removed](#when-a-shell-suite-is-removed).
 `PROBE` is the restored `test-engine:passes-probe`; `CAS-TEST-TOOL` hashes the fixtures and
 creates the store.
 
@@ -225,7 +225,7 @@ creates the store.
 - The one role is `probe 0`; its span is between its writes of `begin PHASE` and the end of
   the process.
 - The layout of the index after a case is read by the suite's own code
-  (`src/formats/`, the pass entry), as `check-layout.pl` did.
+  (`src/formats/`, the pass entry), as the removed shell suite did with a script of its own.
 - The optional fifth argument of the shell suite, a prepared workspace, is dropped: the suite
   builds nothing.
 - No case is dropped.
@@ -499,7 +499,7 @@ finds is recorded and removes nothing from the bar.
 | Replacement | Shell suite removed | Errors to inject |
 |---|---|---|
 | `supervision` | `test-engine/tests/supervision/` | The 15 of `reviews/supervision.md`: the 10 that its suite found, and 3, 8, 9, 12 and 15, which it did not. **15 must be found**: a diagnostic that names `chmod` for `fchmod` was printed as a mismatch and counted as a pass. Then one for each family of the table of cases: a step whose kill is not survived, a site whose error is swallowed, a wait that kills. |
-| `passes` | `test-engine/tests/passes/` | Those of `reviews/passes.md` that concern the index (16 of 17 were found; the one that was not is of the artifact report, a native test's). Then: a publication without its `fsync`, a rename before the write is whole, a mode that follows the mask, a mount taken for a type. |
+| `passes` | The external shell suite of the index of passes: **removed** | Those of `reviews/passes.md` that concern the index (16 of 17 were found; the one that was not is of the artifact report, a native test's). Then: a publication without its `fsync`, a rename before the write is whole, a mode that follows the mask, a mount taken for a type. |
 | `isolation` | `test-backend-process/tests/isolation/` | The seven of `reviews/backend.md` that the unit target does not find: `empty` created `0400`; the start number taken after the look at the time; the root created `0700`; the last drain of the streams skipped; the destination of an export `0700`; the helper waited for once on error; a pipe closed once on error. Then a hidden path left visible. |
 | `runner` | The external shell suite of the runner: **removed** | The one of `reviews/runner.md` that no case found: `session.lost` dropped from the condition that writes `soft-deadline`. Then: a report write whose failure is ignored, a kill at an operation that leaves a statement. |
 | `small` | The four traced shell scripts of `test-engine/tests/fixtures/`: **removed** | From `reviews/projects.md`: an empty listing returned on `EIO`; a listed entry skipped on `ENOENT` when it is a `build.sexp`. From `reviews/plan-request.md`: the cleanup diagnostic dropped when the request already failed; a failed read of the package tool reported only when it exits 0. |
@@ -527,3 +527,18 @@ Both found every error below. Without an error, both passed every case.
 | `vectors` | version 2 of the run key written by the encoder | the cases of `key.tsv`, `key-refused.tsv`, `pass-entry.tsv`, `pass-entry-refused.tsv` |
 | `vectors` | version 2 of the pass entry written by the encoder | the cases of `pass-entry.tsv`, `pass-entry-refused.tsv` |
 | `vectors` | the host path `/A` encoded as `/B` | the case of `host-paths-accepted.tsv` |
+| `passes` | the field reader compares with `<` for `<=` | `lookup baseline follows reuse.md` |
+| `passes` | no check of trailing bytes; the read of an entry capped at its expected length | `L2 reads at most 286 bytes of a 64 MiB entry` |
+| `passes` | W4 without its `fsync`, or without its `close`; W7 without its `fsync`; the rename before the `fsync`, or before the write | `publish baseline follows reuse.md`, `replace baseline follows reuse.md` |
+| `passes` | W8 without its `fsync` | `publish baseline follows reuse.md` |
+| `passes` | an interrupted cleanup not tried again | `publication retries interrupted removal of a provisional entry` |
+| `passes` | creation and publication under the caller's mask | `index creation sets exact modes with a restrictive umask`, `replacement sets the exact entry mode with a restrictive umask` |
+| `passes` | the mode of the provisional file alone following the mask | `replacement sets the exact entry mode with a restrictive umask` |
+| `passes` | a mount taken for a wrong type of file, in either of two ways | `lookup refuses a mount at the entry name` |
+
+Neither side of `passes` found five errors of the index (the checksum not compared, the key not
+compared with the file name, the expected file names not compared, the blobs not looked for
+past a missing one, an oversized blob reference accepted) and four of the run key. The native
+tests `test-engine:passes` and `test-engine:run-key`, which stay, find them. Without an error,
+the replacement had 6 cases fewer than the shell suite: one case covers both occurrences of a
+call where the shell had two.
