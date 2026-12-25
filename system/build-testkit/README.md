@@ -80,10 +80,12 @@ argument 2: ""
 now prints every argument. The `ocaml-native` acceptance case still uses its own fixture, with
 its `ABI …; clock …` line, libraries, C stub and the store's archive.
 
-[`build-systemtest:distribution`](../build-systemtest/README.md#distribution) runs the witness
-and also builds and inspects it inside an environment. [`tests/witness.sh`](tests/witness.sh)
-checks additional invocation paths and argument vectors, the launcher's shebang, standard
-streams, and that a missing `libm.so.6` prevents the program from being started.
+[`build-systemtest:distribution`](../build-systemtest/README.md#distribution) runs, builds and
+inspects the witness, and checks the status and streams of the incomplete bundle. The
+`witness-starts` test of `build-systemtest:witness-starts` checks the launcher's first line,
+both invocation paths, argument vectors, status, streams and loader diagnostics.
+[`tests/witness.sh`](tests/witness.sh) retains one check: when `libm.so.6` is missing, the
+exec trace shows only the launcher. The scenarios cannot observe which programs it starts.
 
 ## The inspector
 
