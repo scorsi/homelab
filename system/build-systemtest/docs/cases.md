@@ -344,7 +344,7 @@ is `case` with it:
 | `(build-command case config tag options labels)` | The argument vector of a build of the case, from `built/hlab-build` on, with `traces/TAG.trace` and `TAG.out`: what a verb `start` or `run` is given after its `--`. |
 | `(waiting-toolchain e case)` | A second stand-in toolchain, `:waiting-toolchain`, and a second configuration that names it, `:waiting-config`, beside those of the case. Its launcher has [the lines that hold it](#the-launcher-that-waits). |
 | `(launcher-plan e case toolchain before after)` | Writes the plan of the launcher of that toolchain so that it **runs** the compiler and goes on: `count`, `before`, the two `argument` lines, `run RUN/rust/run.sh`, then `after`. |
-| `(keep e path)`, `(kept? e path)` | Copies the tree `path` to `path.kept`; then says whether `same-tree` finds the two the same, after removing the copy. |
+| `(keep-tree e path)`, `(kept? e path)` | Copies the tree `path` to `path.kept`; then says whether `same-tree` finds the two the same, after removing the copy. |
 | `(held-to e case tag before)` | [What every build is held to](#what-every-build-is-held-to), for a build that a verb of the box ran: `before` is the count of `LAUNCHES` that the test read before the command. |
 
 - `(keep …)` compares names, kinds, bytes, the owner-execute bit and the targets of links.
