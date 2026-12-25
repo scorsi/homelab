@@ -488,11 +488,15 @@ let collected events status =
     | _ -> false)
     events
 
-let candidate_read ~tracer ~plan ~sources ~shared:_ directory =
-  let directory = Unix.realpath directory in
+(* The modes of the plan test read the fixtures of their project from their working directory. *)
+let plan_fixtures ~sources directory =
   make_directory (directory / "tests");
   Unix.symlink (sources / "modules") (directory / "modules");
-  Unix.symlink (sources / "tests/fixtures") (directory / "tests/fixtures");
+  Unix.symlink (sources / "tests/fixtures") (directory / "tests/fixtures")
+
+let candidate_read ~tracer ~plan ~sources ~shared:_ directory =
+  let directory = Unix.realpath directory in
+  plan_fixtures ~sources directory;
   let trace name ~rules mode =
     let trace = directory / (name ^ ".trace") in
     let stdout = directory / (name ^ ".stdout") and stderr = directory / (name ^ ".stderr") in
@@ -521,6 +525,47 @@ let candidate_read ~tracer ~plan ~sources ~shared:_ directory =
   check ~evidence:injected "a child of status 12 that the program collected" (collected events 12)
     "none"
 
+(* planning.md, "The workspace": a file that is read to be copied and cannot be is
+   `error system PATH: MESSAGE`. The read that fails comes after the open of the file. *)
+let workspace_read ~tracer ~plan ~sources ~shared:_ directory =
+  let directory = Unix.realpath directory in
+  plan_fixtures ~sources directory;
+  let trace name ~rules =
+    let fixture = directory / name in
+    Unix.mkdir fixture 0o700;
+    let trace = directory / (name ^ ".trace") in
+    let stdout = directory / (name ^ ".stdout") and stderr = directory / (name ^ ".stderr") in
+    let ended, events =
+      traced ~tracer ~trace ~calls:[ "read" ] ~bytes:0 ~rules ~program:plan
+        ~arguments:[ "--workspace-read"; fixture ] ~directory ~stdout ~stderr ~timeout_ms:60_000
+    in
+    let file = fixture / "workspace/000-readable" in
+    let of_file (_, call) = descriptor_path call = Some file in
+    let reads = List.filter of_file (occurrences events "read") in
+    ended, events, reads, file, trace, stdout, stderr
+  in
+  let ended, _, reads, _, baseline, _, stderr = trace "baseline" ~rules:[] in
+  status ~evidence:stderr (WEXITED 0) ended;
+  text ~evidence:stderr "" (read stderr);
+  let occurrence =
+    match reads with
+    | (occurrence, _) :: _ -> occurrence
+    | [] ->
+      Suite.fail ~expected:"a read of the workspace file" ~seen:"none" ~evidence:baseline
+  in
+  let ended, events, _, file, injected, stdout, stderr =
+    trace "injected" ~rules:[ rule "read" occurrence (Error "EIO") ]
+  in
+  (match applied events with
+   | [ _, call ]
+     when call.returned = Some (Failed "EIO") && descriptor_path call = Some file -> ()
+   | _ ->
+     Suite.fail ~expected:"one failed read of the workspace file" ~seen:"another call, or none"
+       ~evidence:injected);
+  text ~evidence:stderr ("error system " ^ file ^ ": Input/output error\n") (read stderr);
+  text ~evidence:stdout "" (read stdout);
+  status ~evidence:stderr (WEXITED 1) ended
+
 let suite : Suite.t =
   { name = "small";
     arguments = [ "TRACER"; "PROJECTS-TEST"; "REQUEST-TEST"; "PLAN-TEST"; "SOURCES" ];
@@ -532,5 +577,7 @@ let suite : Suite.t =
                 run = project_mount ~projects } ]
           @ request_cases ~tracer ~request ~sources
           @ [ { Suite.name = "P6 candidate read error precedes nonzero exit";
-                run = candidate_read ~tracer ~plan ~sources } ]
+                run = candidate_read ~tracer ~plan ~sources };
+              { Suite.name = "a workspace file that cannot be read is error system PATH";
+                run = workspace_read ~tracer ~plan ~sources } ]
         | _ -> invalid_arg "small takes five arguments") }

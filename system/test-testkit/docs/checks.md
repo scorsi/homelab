@@ -361,7 +361,7 @@ request and of planning read.
 | `listed-entry-disappears`; `listed-build-file-disappears`; `directory-disappears-before-open`; `root-disappears-before-lookup`; `directory-disappears-on-first-read`; `directory-disappears-after-batch`; `root-disappears-during-read`; `directory-read-error-after-batch`; `test-file-read-counts-toward-time-limit` | the reading of the workspace |
 | `a mount under a modules directory is not looked at` | a mount in the workspace |
 | `post-commit publication error stops request; retry hits`; `failed close of a lookup is pass-index`; `partial prepare retries removal and retains the work lock`; `materialization error is followed by the cleanup diagnostic`; `root paths are refused under the guarded tracer` | a request |
-| `P6 candidate read error precedes nonzero exit` | planning |
+| `P6 candidate read error precedes nonzero exit`; `a workspace file that cannot be read is error system PATH` | planning |
 
 - No case is dropped.
 - **`root paths are refused under the guarded tracer` does not use `--root-preflight`**,
