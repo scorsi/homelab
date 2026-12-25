@@ -319,7 +319,8 @@ let entered t p number registers =
       else None
     in
     let call =
-      { of_number = number; counted; again; recorded = t.records number;
+      (* What enters an interrupted call again is recorded as that call is, whatever its name. *)
+      { of_number = number; counted; again; recorded = t.records (fst counted);
         opens = Calls.opens number registers; program; instead = None }
     in
     p.call <- Some call;
