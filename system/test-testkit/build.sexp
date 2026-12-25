@@ -62,3 +62,17 @@
        :links []
        :stdlib-libraries toolchain-libraries
        :c-link-flags []})))
+
+; What the harness observes of the host, on a fixture tree of processes that the test makes
+; itself. It is a target of its own: the test program starts itself again as its fixtures, so
+; it cannot share an executable with another test's main.
+(deftarget host-units
+  (ocaml-test
+    (merge test-fields
+      {:srcs ["tests/host_test.ml"
+              (glob "src/host/*.ml") (glob "src/host/*.mli")]
+       :run-srcs []
+       :executable :internal
+       :links [trace-library]
+       :stdlib-libraries toolchain-libraries
+       :c-link-flags []})))
