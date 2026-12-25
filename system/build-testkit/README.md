@@ -134,6 +134,52 @@ inspector find NEEDLE... -- FILE...
     records after `DT_NULL` are not read.
 - It reads a file whole: the files of a distribution are a few megabytes.
 
+### What the engine wrote, read a second time
+
+The inspector is also where the formats of the engine are read **by a second hand**: from
+[`formats.md`](../build-engine/docs/formats.md), with no source of the engine and no library
+of the workspace. A scenario asks it what a file of the engine holds, and never asks the
+engine. One verb is specified; [the others](#what-is-to-come) come with the cases that need
+them.
+
+```
+inspector index-entry FILE
+```
+
+`FILE` is an [entry of the action index](../build-engine/docs/formats.md#index-entry),
+`INDEX/entries/HH/KEY`. Standard output:
+
+```
+key HEX
+output NAME executable|plain REF
+checksum HEX
+```
+
+- `HEX` is the key of the entry, 64 lowercase hexadecimal digits. There is one `output` line
+  for each result, in the order of the entry; `REF` is the reference in its text form,
+  `blob,SIZE,b3:HEX`, which the store's test tool takes.
+- `NAME` is written as it is. One with a space or a line feed is refused: no rule gives an
+  output such a name.
+- **An entry that is not one is exit status 1**, `inspector: FILE: ` and the first of: `not
+  an index entry` (the header); `truncated index entry`; `unused bytes`; `outputs out of
+  order`; `invalid reference`. **The checksum is printed and not checked**: the inspector
+  has no hash of its own, and the engine refuses an entry whose checksum differs, which a
+  case shows.
+- It does not look at the name of `FILE`: that the key is the name is the test's to compare.
+
+### What is to come
+
+| Verb | Reads | For |
+|---|---|---|
+| `report` | an [artifact report](../build-engine/docs/formats.md#artifact-report) | the cases `artifacts` and `data-files` |
+| `summary` | a [graph summary](../build-engine/docs/formats.md#graph-summary) | `summarize`, `affected-summary` |
+| `action`, and the encoder of the known-answer table | an [action](../build-engine/docs/formats.md#action) and its key | the scenario `vectors` |
+| `description` | the JSON text of `describe` | `describe` |
+
+Each is specified here before it is written. They replace the Perl decoders of
+`system/build-cli/tests/acceptance/` and of `system/build-engine/tests/`, which stay until
+[their cases are scenarios](../build-systemtest/docs/cases.md#the-order-of-the-groups).
+
 TEST-ADR-0001 gives a testkit one main artifact. This one has two targets, a specimen and a
 tool; the tool is the main one.
 
