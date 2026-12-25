@@ -1,0 +1,135 @@
+# package-testkit
+
+The compiled tooling of the package product that exists for tests: one program, the tool,
+which a scenario of [`package-systemtest`](../package-systemtest/README.md) places in an
+environment. It reads and writes the store objects of the package manager **by a second
+hand**: from [`formats.md`](../package-manager/docs/formats.md), with no source of the
+package manager and no library of the workspace.
+
+The project is the testkit of the product `package` (TEST-ADR-0001, "Projects of tests"), in
+`system/` with the rest of the product. It is never installed and has no package.
+
+**It is specified and not written.** This document is what its first unit applies.
+
+## The target
+
+| | |
+|---|---|
+| Label | `package-testkit:tool` |
+| Rule | `ocaml-binary`, output `tool`, with `:distribution :relocatable` |
+| Source | `src/tool.ml`, the command line, and one file for each verb in `src/tool/` |
+| Links | nothing of the workspace; the `unix` library of the toolchain |
+| Export | `^{:export :product}`: `package-systemtest` names it in a content |
+
+```
+tool node CAS-TEST-TOOL STORE REF
+tool candidate CAS-TEST-TOOL STORE CASE REF [REF]
+tool vectors CAS-TEST-TOOL DIRECTORY
+```
+
+- **`CAS-TEST-TOOL` is the store's test tool**, by its path, which the tool starts: to read
+  an object of a store, which it verifies, and to hash bytes. The tool has no hash of its
+  own and links no store.
+- Every path is absolute, or relative to the working directory.
+- **The exit status** is 0 when the verb did what it says; 1 for what it refuses, with
+  `tool: ` and the reason on standard error; 2 for a command line that is none of its verbs,
+  with one line for each verb on standard error, in the order above.
+- It takes the place of `decode-node.pl`, `make-invalid-candidate.pl` and `encode.pl`.
+
+## `node`: what a node holds
+
+It asks the test tool for the object `REF` of `STORE`, which must be a node, and prints what
+[its payload](../package-manager/docs/formats.md#package-node) says, one line for each
+thing, the fields of a line separated by one tab.
+
+For a candidate node:
+
+```
+candidate	PLATFORM	REVISION
+named	LABEL	REF
+```
+
+For a package node:
+
+```
+package	NAME	built	PLATFORM
+command	NAME
+artifact	PATH
+beside	NAME
+capability	NAME	PATH
+tree	REF
+requires	LABEL	REF
+```
+
+- The lines are in the order of the payload: the first line; one `command` line for each
+  command; for each artifact, its `artifact` line and then one line for each of its
+  requirements, `beside` or `capability`; then the references, in the order of the node:
+  `tree`, for a package, and one `requires` or `named` line for each label, the label of the
+  payload with the reference at its rank.
+- **It refuses**, with the status 1, a node that is not one: `not a canonical store node`
+  (the envelope); `not a package manager payload`; `unknown HPKG kind`; `unknown HPKG
+  version`; `not a built package`; `truncated node`; `invalid list count`; `trailing bytes`,
+  in the envelope or in the payload; `unknown requirement tag`; `an artifact without
+  requirement`; `invalid reference`, for a kind or an algorithm that the place does not
+  take; `reference count mismatch`. The reason is followed by `: ` and `REF`.
+- It judges nothing that the package manager judges beyond the layout: a command without its
+  prefix is printed, not refused. What the product refuses is the product's to show.
+
+## `candidate`: objects that the product did not write
+
+It writes objects straight into `STORE`, at the paths of [the store's
+layout](../../foundation/content-addressed-store/docs/store.md), each with the bytes of the
+canonical envelope and the name that the test tool's hash gives them. **Neither the package
+manager nor the store's library has a hand in it**: the store then verifies what was written,
+when a test asks it (`cas-test-tool verify STORE check`).
+
+It prints two lines: the reference of the candidate node, then that of its first package
+node. The platform is `x86_64-unknown-linux-gnu` and the revision `r1`. `REF` is the tree of
+each package, unless the case says otherwise.
+
+| `CASE` | Writes a candidate of |
+|---|---|
+| `valid` | one package, `build-cli:hlab-build`, version 1, without command and without artifact |
+| `version` | the same, with the format version 2 |
+| `prefix` | the same as `valid`, with one command, `build` |
+| `beside` | the same, with the command `bin/hlab-build` and an artifact `bin/hlab-build` that requires `runtime` beside it |
+| `collision` | two packages, `build-cli:hlab-build` and `build-cli:other`, each as `valid`, on the same tree |
+| `tree-entry-bound` | one package as `valid`, on a tree that the tool writes: 1,024 directories `d0001` to `d1024`, each the same tree of 1,023 files `f0001` to `f1023` whose content is the blob `REF`, and a link `z-link` to `target`. 1,048,577 entries, one above [the bound](../package-manager/docs/formats.md#bounds) |
+| `shared-directory` | two packages, `kit:one` with the command `bin/hlab-one` on the tree `REF`, and `kit:two` without command on the second `REF` |
+
+- A `CASE` that is none of these, a second `REF` where the case takes none or none where it
+  takes one, and a `REF` of the wrong kind are wrong command lines.
+- An object that exists already with its bytes is left; it is no failure.
+
+## `vectors`: the known-answer vectors, made again
+
+It writes `accepted.tsv` and `refused.tsv` in `DIRECTORY`, which exists and holds neither:
+the [known-answer vectors](../package-manager/docs/formats.md#known-answer-vectors) of the
+package and candidate nodes, encoded from that document. The scenario
+[`vectors`](../package-systemtest/docs/cases.md#vectors) compares them with the committed
+files of `system/package-manager/tests/vectors/`.
+
+- **The vectors are data, apart from the code that encodes them**: one table at the head of
+  the module, with the name of each vector and the values that it is made of. The
+  `README.md` beside the committed files names that module.
+- The package manager's own tests go on reading the committed files.
+
+## What is to come
+
+| Need | For |
+|---|---|
+| **The tool under the name `hlab-build`**, with a plan beside it, as [the box stands in](../test-testkit/docs/box.md#standing-for-another-program): an engine that answers `artifacts` with a report of its own making, or with a wrong one | the cases of `candidate` that are about what the package manager asks of the engine, and how it takes a wrong answer |
+
+It is specified here before it is written.
+
+## Checks
+
+The scenario [`tool`](../package-systemtest/docs/cases.md#tool) of `package-systemtest`, on
+objects that a test wrote and on fixtures written by hand:
+
+- `node`: a candidate node and a package node with commands, artifacts and both kinds of
+  requirement, line for line; each refusal, on a fixture of its own;
+- `candidate`: each case is written, the store verifies, and `node` reads it back to what
+  the table says; `tree-entry-bound` has its count of entries, by the size of its two trees;
+- `vectors`: the two files, with 15 and 53 lines;
+- each wrong command line has the status 2 and writes nothing.
