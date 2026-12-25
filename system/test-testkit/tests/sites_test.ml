@@ -23,12 +23,12 @@ let effect_text = function
 let inventories =
   ["acquire", command, ["acquire", 7, "d55a1e732d4a5c947cc5e6f34895241a"];
    "prepare", command, ["prepare", 3, "e1cf72a71a1cd13d893703f6d6f51dfa"];
-   "run", run_roles, ["run", 102, "14b867fa33a05242da62b916e8ed55fb"];
-   "wait", command, ["wait", 22, "1e0ec747fab75e89f0b1c3b545b6e97a"];
+   "run", run_roles, ["run", 107, "dedf68a375155bfb0da7f4f55c3792cf"];
+   "wait", command, ["wait", 9, "a264f1e6b15a83a4565358a0c9702499"];
    "remove", command,
-   ["remove", 33, "c0cea8e7cebd2bbd79fbf530c70478f2";
-    "wide", 10, "8161eef3985f36e3e0c8b00c09e5d4ad";
-    "reopen", 18, "34c668816c2f0e40c6d54d9a7027baf5"];
+   ["remove", 15, "87b71e5f9094a5090b6be2e4a6f6023c";
+    "wide", 11, "6e753dc941f4d17bc31debeb358000b7";
+    "reopen", 11, "36aae53508a522cb1520e14dd741f1f3"];
    "passes", ["probe", "0"],
    ["create", 22, "a1359b00068c9ff25c72e97e285c774e";
     "open", 12, "af29921fb22ac3a61cc85894f90f42d0";

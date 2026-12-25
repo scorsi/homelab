@@ -5,7 +5,14 @@ role supervisor 0.1.1
 role program 0.1.1.1
 
 # test-engine/docs/runs.md, "Sequence of a run" and "What a tracer sees"
-# One input at RUN/in, a statement and one result. The supervisor is reaped.
+# One input at RUN/in/bin/probe, a statement and one result. The supervisor is reaped.
+# C1, "for each directory, from RUN/in", its own calls, then the look at its entry: RUN/in and
+# its entry "bin", then RUN/in/bin and its entry "probe".
+run C1 command openat2 1 fails
+run C1 command lseek 1 outside
+run C1 command getdents64 + fails
+run C1 command close 1 ignored
+run C1 command newfstatat 1 fails
 run C1 command openat2 1 fails
 run C1 command lseek 1 outside
 run C1 command getdents64 + fails
