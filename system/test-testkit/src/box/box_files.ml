@@ -3,6 +3,11 @@ open Box_call
 let existing path = match lstat path with Some stats -> stats | None -> refuse path ENOENT
 let absent path = if lstat path <> None then refuse path EEXIST
 
+(* [f] works on the path without its final "/"; a refusal of that path names it as it was given. *)
+let as_given given f =
+  let path = last given in
+  try f path with Failed (failed, message) when failed = path -> raise (Failed (given, message))
+
 (* The descriptor is closed whatever [f] does, and a failure to close is one of the path. *)
 let with_file path flags permissions f =
   on path (fun () ->
@@ -21,8 +26,8 @@ let regular path (stats : Unix.LargeFile.stats) =
 
 let put path fd text = on path (fun () -> ignore (Unix.write_substring fd text 0 (String.length text)))
 
-let write path text =
-  let path = last path in
+let write given text =
+  as_given given @@ fun path ->
   let flags : Unix.open_flag list =
     match lstat path with
     | None -> [O_WRONLY; O_CREAT; O_EXCL]
@@ -30,8 +35,8 @@ let write path text =
   in
   with_file path flags 0o644 (fun fd -> put path fd text)
 
-let append path text count =
-  let path = last path in
+let append given text count =
+  as_given given @@ fun path ->
   regular path (existing path);
   (* Many copies to a write, so that a large count is not as many calls. *)
   let length = String.length text in
@@ -41,21 +46,30 @@ let append path text count =
     for _ = 1 to count / per_block do put path fd block done;
     put path fd (String.sub block 0 (count mod per_block * length)))
 
-(* A name that leads to the path may be a link to a directory; the last name may not. *)
-let rec directory ~final path =
-  match Unix.mkdir path 0o755 with
-  | () -> ()
-  | exception Unix.Unix_error (ENOENT, _, _) when Filename.dirname path <> path ->
-      directory ~final:false (Filename.dirname path);
-      on path (fun () -> Unix.mkdir path 0o755)
-  | exception Unix.Unix_error (EEXIST, _, _) ->
-      let stats =
-        on path (fun () -> if final then Unix.LargeFile.lstat path else Unix.LargeFile.stat path)
-      in
-      if stats.st_kind <> S_DIR then refuse path ENOTDIR
-  | exception Unix.Unix_error (error, _, _) -> refuse path error
-
-let mkdir path = directory ~final:true (last path)
+(* A name that leads to the path may be a link to a directory; the last name may not. Whatever
+   name is in the way, the refusal names the path as it was given. *)
+let mkdir given =
+  let blocked () = refuse given ENOTDIR in
+  let failed path : Unix.error -> 'a = function
+    | ENOTDIR | ELOOP -> blocked ()
+    | error -> refuse (if path = last given then given else path) error
+  in
+  let rec directory ~final path =
+    match Unix.mkdir path 0o755 with
+    | () -> ()
+    | exception Unix.Unix_error (ENOENT, _, _) when Filename.dirname path <> path ->
+        directory ~final:false (Filename.dirname path);
+        (try Unix.mkdir path 0o755 with Unix.Unix_error (error, _, _) -> failed path error)
+    | exception Unix.Unix_error (EEXIST, _, _) ->
+        (match if final then Unix.LargeFile.lstat path else Unix.LargeFile.stat path with
+         | { st_kind = S_DIR; _ } -> ()
+         | _ -> blocked ()
+         (* A link that leads nowhere. *)
+         | exception Unix.Unix_error (ENOENT, _, _) -> blocked ()
+         | exception Unix.Unix_error (error, _, _) -> failed path error)
+    | exception Unix.Unix_error (error, _, _) -> failed path error
+  in
+  directory ~final:true (last given)
 
 let copy_bytes source destination permissions =
   with_file source [O_RDONLY] 0 (fun input ->
@@ -100,26 +114,26 @@ let outside source destination =
   if parent = source || String.starts_with ~prefix:(Filename.concat source "") parent then
     refuse destination EINVAL
 
-let copy source destination =
-  let destination = last destination in
+let copy source given =
+  let destination = last given in
   let stats = existing source in
-  absent destination;
+  as_given given absent;
   if stats.st_kind = S_DIR then outside source destination;
   entry ~verb_overlays:false source destination stats
 
-let overlay source destination =
-  let destination = last destination in
+let overlay source given =
+  let destination = last given in
   if (existing source).st_kind <> S_DIR then refuse source ENOTDIR;
-  if (existing destination).st_kind <> S_DIR then refuse destination ENOTDIR;
+  if (as_given given existing).st_kind <> S_DIR then refuse given ENOTDIR;
   outside source (Filename.concat destination "_");
   List.iter (below ~verb_overlays:true source destination) (entries source)
 
 let rename source destination =
-  absent (last destination);
+  as_given destination absent;
   on source (fun () -> Unix.rename source destination)
 
-let remove path =
-  let path = last path in
+let remove given =
+  as_given given @@ fun path ->
   (* These name a directory by what is in it or above it, not by its own name. *)
   if List.mem (Filename.basename path) ["."; ".."; "/"] then refuse path EINVAL;
   if (existing path).st_kind = S_DIR then remove_tree path
@@ -129,7 +143,7 @@ let link target path = on path (fun () -> Unix.symlink target path)
 let fifo path = on path (fun () -> Unix.mkfifo path 0o644)
 
 (* The call that changes a mode follows a link. *)
-let mode permissions path =
-  let path = last path in
+let mode permissions given =
+  as_given given @@ fun path ->
   if (existing path).st_kind = S_LNK then refuse path ELOOP;
   on path (fun () -> Unix.chmod path permissions)
