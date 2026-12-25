@@ -73,6 +73,37 @@
   (t/with-environment [e probe {} operation-timeout-ms]
     (check-elf-refusal e "symbols-out-of-range.elf" truncated)))
 
+(deftest inspector-index-entry [probe]
+  (t/with-environment [e probe {} operation-timeout-ms]
+    (let [result (inspect e ["index-entry" "index-entry/valid.entry"])]
+      (is (= 0 (get result :exit)) "valid index entry is accepted")
+      (is (= (str "key 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\n"
+                  "output app executable blob,258,b3:202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f\n"
+                  "output bin plain tree,72623859790382856,b3:404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f\n"
+                  "checksum a85eb46a1c782ed42983b571362cb2c34d074eecb851b92baaa1036ff086aefb\n")
+             (get result :stdout))
+          "valid index entry prints its key, two ordered outputs and checksum")
+      (is (= "" (get result :stderr)) "valid index entry is silent on stderr"))
+    (for [[name diagnostic]
+          [["short-header.entry" "not an index entry"]
+           ["wrong-header.entry" "not an index entry"]
+           ["name-space.entry" "not an index entry"]
+           ["name-line-feed.entry" "not an index entry"]
+           ["bad-executable.entry" "not an index entry"]
+           ["truncated-checksum.entry" "truncated index entry"]
+           ["unused-bytes.entry" "unused bytes"]
+           ["out-of-order.entry" "outputs out of order"]
+           ["duplicate-name.entry" "outputs out of order"]
+           ["bad-kind.entry" "invalid reference"]
+           ["bad-algorithm.entry" "invalid reference"]
+           ["invalid-utf8.entry" "not an index entry"]]]
+      (let [path (str "index-entry/" name)
+            result (inspect e ["index-entry" path])]
+        (is (= 1 (get result :exit)) (str "index entry refusal status: " name))
+        (is (= "" (get result :stdout)) (str "index entry refusal stdout: " name))
+        (is (= (str "inspector: " path ": " diagnostic "\n") (get result :stderr))
+            (str "index entry refusal diagnostic: " name))))))
+
 (deftest inspector-find [probe]
   (t/with-environment [e probe {} operation-timeout-ms]
     (let [path (fixture "find.bin")
