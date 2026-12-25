@@ -8,7 +8,7 @@ type output =
   | Run of { verb : verb; label : string; test : string; key : string }
   (* "unavailable LABEL TEST KEY CAPABILITY" *)
   | Unavailable of { label : string; test : string; key : string; capability : string }
-  (* a line of hlab-build or of hlab-package: it starts with no verb of a run *)
+  (* a line that has not the form of a run: one of hlab-build or of hlab-package *)
   | Other of string
 
 type diagnostic =
@@ -19,8 +19,9 @@ type diagnostic =
   (* any other line, as the further lines of the diagnostic of an evaluation *)
   | Other_line of string
 
-(* The lines of a standard output, in order; [Error "line N: ..."] for a line that starts with
-   a verb and is not the line of a run, or for bytes that do not end with LF. *)
+(* The lines of a standard output, in order; [Error] for bytes that do not end with LF. Every
+   line that has the form of a run is given as one, a line of the build engine included
+   ("hit LABEL ACTION KEY"): whoever reads keeps the labels and tests that it asked for. *)
 val output : string -> (output list, string) result
 
 (* The lines of a standard error, in order; [Error] for bytes that do not end with LF. *)

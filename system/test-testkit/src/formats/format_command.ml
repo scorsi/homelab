@@ -50,31 +50,25 @@ let label_and_test text =
       | _ -> None)
   | _ -> None
 
+(* A line that has not the form of a run is one of the two programs'. *)
 let output_line line =
   match Format_text.cut ' ' line with
-  | Some (word, rest) when word = "unavailable" || List.mem_assoc word verbs -> (
+  | Some (word, rest) -> (
       match label_and_test rest with
-      | None -> None
+      | None -> Other line
       | Some (label, test, rest) -> (
           match List.assoc_opt word verbs, String.split_on_char ' ' rest with
-          | Some verb, [ key ] when is_key key -> Some (Run { verb; label; test; key })
-          | None, [ key; capability ] when is_key key && Format_text.is_name capability ->
-              Some (Unavailable { label; test; key; capability })
-          | _ -> None))
-  | _ -> Some (Other line)
+          | Some verb, [ key ] when is_key key -> Run { verb; label; test; key }
+          | None, [ key; capability ]
+            when word = "unavailable" && is_key key && Format_text.is_name capability ->
+              Unavailable { label; test; key; capability }
+          | _ -> Other line))
+  | None -> Other line
 
 let output bytes =
   match Format_text.lines bytes with
   | None -> Error "the last line has no LF"
-  | Some lines ->
-      let rec go number found = function
-        | [] -> Ok (List.rev found)
-        | line :: others -> (
-            match output_line line with
-            | Some read -> go (number + 1) (read :: found) others
-            | None -> Error (Printf.sprintf "line %d: not the line of a run: %S" number line))
-      in
-      go 1 [] lines
+  | Some lines -> Ok (List.map output_line lines)
 
 let codes =
   [ "usage"; "config"; "index"; "evaluation-syntax"; "evaluation-analysis";

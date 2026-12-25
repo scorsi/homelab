@@ -2,7 +2,7 @@ type record = {
   boot : string;
   holder : int;
   supervisor : int;
-  start : int;
+  start : string;
   pid_namespace : string;
   user_namespace : string;
   ipc_namespace : string;
@@ -42,7 +42,7 @@ let record bytes =
       let* supervisor = after "supervisor" supervisor in
       let* number, start = Format_text.cut ' ' supervisor in
       let* supervisor = pid number in
-      let* start = Option.bind (digits start) Format_text.number in
+      let* start = digits start in
       let* pid_namespace = Option.bind (after "pid-namespace" pid_ns) digits in
       let* user_namespace = Option.bind (after "user-namespace" user_ns) digits in
       let* ipc_namespace = Option.bind (after "ipc-namespace" ipc_ns) digits in

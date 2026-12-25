@@ -4,9 +4,9 @@ type record = {
   boot : string;  (* the 36 bytes of the boot identifier *)
   holder : int;
   supervisor : int;
-  start : int;  (* field 22 of /proc/PID/stat *)
-  (* The N of "pid:[N]", "user:[N]" and "ipc:[N]", as its digits: they name, they do not
-     count, and 20 digits pass an OCaml int. *)
+  start : string;  (* field 22 of /proc/PID/stat, as its digits *)
+  (* The N of "pid:[N]", "user:[N]" and "ipc:[N]". The start time and the three numbers are at
+     most 20 digits, kept and compared as digits: the largest integer does not bind them. *)
   pid_namespace : string;
   user_namespace : string;
   ipc_namespace : string;
