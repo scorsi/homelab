@@ -9,12 +9,17 @@ type program = {
      filled it with. *)
 }
 
-type t = { mask : int; mutable programs : program list; mutable limit : int option }
+type t = {
+  mask : int;
+  mutable programs : program list;
+  mutable address_space : int option;  (* the limits of the programs started from now on *)
+  mutable data : int option;
+}
 
 let create ~mask =
   (* A caller that ignores the end of its children would have the kernel collect them. *)
   Sys.set_signal Sys.sigchld Sys.Signal_default;
-  { mask; programs = []; limit = None }
+  { mask; programs = []; address_space = None; data = None }
 
 let new_file path =
   on path (fun () -> Unix.openfile path [O_WRONLY; O_CREAT; O_EXCL; O_CLOEXEC] 0o644)
@@ -63,7 +68,8 @@ let start t ~blocked name command =
     (* A name without a "/" is a file of the working directory, not one that is looked for. *)
     let path = if String.contains program '/' then program else "./" ^ program in
     match
-      Box_process.spawn ~program:path command ~input ~output ~error:err ~mask:t.mask ~limit:t.limit
+      Box_process.spawn ~program:path command ~input ~output ~error:err ~mask:t.mask
+        ~address_space:t.address_space ~data:t.data
     with
     | exception Unix.Unix_error (error, _, _) ->
         Option.iter (fun (read, _) -> Unix.close read) pipe;
@@ -147,7 +153,8 @@ let await_blocked t name ms =
   if not (Box_process.await ms blocked) then
     raise (Failed (name, Printf.sprintf "not blocked after %d ms" ms))
 
-let limit_address_space t bytes = t.limit <- Some bytes
+let limit_address_space t bytes = t.address_space <- Some bytes
+let limit_data t bytes = t.data <- Some bytes
 
 let finish t =
   List.iter (fun program ->

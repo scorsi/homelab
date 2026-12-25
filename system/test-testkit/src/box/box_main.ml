@@ -27,6 +27,18 @@ let signal = function
   | "SIGKILL" -> Sys.sigkill
   | _ -> raise Usage
 
+(* The bytes that pairs of hexadecimal digits name, of either case. *)
+let bytes hex =
+  let digit = function
+    | '0' .. '9' as c -> Char.code c - Char.code '0'
+    | 'a' .. 'f' as c -> Char.code c - Char.code 'a' + 10
+    | 'A' .. 'F' as c -> Char.code c - Char.code 'A' + 10
+    | _ -> raise Usage
+  in
+  if String.length hex mod 2 <> 0 then raise Usage;
+  String.init (String.length hex / 2) (fun i ->
+    Char.chr ((digit hex.[2 * i] * 16) + digit hex.[(2 * i) + 1]))
+
 let permissions text =
   let length = String.length text in
   if (length = 3 || length = 4) && digits 8 text then int_of_string ("0o" ^ text) else raise Usage
@@ -48,6 +60,24 @@ let verbs : (string * string * (string list -> Box_programs.t -> unit)) list =
       | [path; text; times] ->
           let times = count times in
           fun _ -> Box_files.append path text times
+      | _ -> raise Usage);
+    "write-bytes", "PATH HEX",
+    (function
+      | [path; hex] ->
+          let text = bytes hex in
+          fun _ -> Box_files.write path text
+      | _ -> raise Usage);
+    "append-bytes", "PATH HEX COUNT",
+    (function
+      | [path; hex; times] ->
+          let text = bytes hex and times = count times in
+          fun _ -> Box_files.append path text times
+      | _ -> raise Usage);
+    "patch", "PATH OFFSET HEX",
+    (function
+      | [path; offset; hex] ->
+          let offset = size offset and text = bytes hex in
+          fun _ -> Box_files.patch path offset text
       | _ -> raise Usage);
     "mkdir", "PATH...", several Box_files.mkdir;
     "copy", "FROM TO", two Box_files.copy;
@@ -114,6 +144,12 @@ let verbs : (string * string * (string list -> Box_programs.t -> unit)) list =
       | [bytes] ->
           let bytes = number bytes in
           fun programs -> Box_programs.limit_address_space programs bytes
+      | _ -> raise Usage);
+    "limit-data", "BYTES",
+    (function
+      | [bytes] ->
+          let bytes = number bytes in
+          fun programs -> Box_programs.limit_data programs bytes
       | _ -> raise Usage) ]
 
 let usage line = Printf.eprintf "box: usage: %s\n%!" line; 2

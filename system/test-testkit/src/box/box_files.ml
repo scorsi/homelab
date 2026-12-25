@@ -46,6 +46,17 @@ let append given text count =
     for _ = 1 to count / per_block do put path fd block done;
     put path fd (String.sub block 0 (count mod per_block * length)))
 
+(* Over bytes that the file has: it keeps its length. *)
+let patch given offset bytes =
+  as_given given @@ fun path ->
+  let stats = existing path in
+  regular path stats;
+  (* Written so that no offset overflows. *)
+  if offset > Int64.sub stats.st_size (Int64.of_int (String.length bytes)) then refuse path EINVAL;
+  with_file path [O_WRONLY] 0 (fun fd ->
+    ignore (Unix.LargeFile.lseek fd offset SEEK_SET);
+    put path fd bytes)
+
 (* A name that leads to the path may be a link to a directory; the last name may not. Whatever
    name is in the way, the refusal names the path as it was given. *)
 let mkdir given =

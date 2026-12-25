@@ -1,5 +1,5 @@
-/* The start of a program beside the box, or by a stand-in, with a limit of address space that the
-   caller does not take itself, and the collection of its end with the number of a signal. */
+/* The start of a program beside the box, or by a stand-in, with limits of address space and of
+   data that the caller does not take itself, and the collection of its end with the number of a signal. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -24,10 +24,20 @@ static _Noreturn void fail(int report)
   _exit(127);
 }
 
-/* (program, arguments, (input, output, error), mask, limit or -1) to the number of the child. */
-value hlab_box_spawn(value program, value arguments, value streams, value mask, value limit)
+/* The soft and the hard limit of [resource]; a negative number of bytes sets none. */
+static int limit_resource(int resource, long bytes)
 {
-  CAMLparam5(program, arguments, streams, mask, limit);
+  if (bytes < 0)
+    return 0;
+  struct rlimit limit = { (rlim_t)bytes, (rlim_t)bytes };
+  return setrlimit(resource, &limit);
+}
+
+/* (program, arguments, (input, output, error), mask, (address space, data), each in bytes or -1)
+   to the number of the child. */
+value hlab_box_spawn(value program, value arguments, value streams, value mask, value limits)
+{
+  CAMLparam5(program, arguments, streams, mask, limits);
   mlsize_t count = Wosize_val(arguments);
   /* The strings stay in OCaml's heap: nothing allocates there until the fork. */
   const char *path = String_val(program);
@@ -37,7 +47,8 @@ value hlab_box_spawn(value program, value arguments, value streams, value mask, 
   for (mlsize_t i = 0; i < count; i++)
     argv[i] = (char *)(uintptr_t)String_val(Field(arguments, i));
   argv[count] = NULL;
-  long bytes = Long_val(limit);
+  long address_space = Long_val(Field(limits, 0));
+  long data = Long_val(Field(limits, 1));
 
   int report[2];
   if (pipe2(report, O_CLOEXEC) != 0) {
@@ -60,11 +71,8 @@ value hlab_box_spawn(value program, value arguments, value streams, value mask, 
       if (dup2(copies[i], i) < 0)
         fail(failure);
     umask((mode_t)Int_val(mask));
-    if (bytes >= 0) {
-      struct rlimit space = { (rlim_t)bytes, (rlim_t)bytes };
-      if (setrlimit(RLIMIT_AS, &space) != 0)
-        fail(failure);
-    }
+    if (limit_resource(RLIMIT_AS, address_space) != 0 || limit_resource(RLIMIT_DATA, data) != 0)
+      fail(failure);
     execv(path, argv);
     fail(failure);
   }
