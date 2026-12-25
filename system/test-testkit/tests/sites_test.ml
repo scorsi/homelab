@@ -4,7 +4,8 @@ let command = ["command", "0"]
 let run_roles =
   ["command", "0"; "holder", "0.1"; "supervisor", "0.1.1"; "program", "0.1.1.1"]
 let process_roles =
-  ["runner", "0"; "helper", "0.1"; "first", "0.1.1"; "command", "0.1.1.1"]
+  ["runner", "0.1.1.1"; "helper", "0.1.1.1.1"; "first", "0.1.1.1.1.1";
+   "command", "0.1.1.1.1.1.1"]
 
 let count_text = function
   | Times n -> string_of_int n
@@ -35,16 +36,16 @@ let inventories =
     "replace", 13, "20793b85837e48b4d8e2ae906cf50241";
     "lookup", 5, "c02147a66ba78b336afcf75bfe2853f4"];
    "process", process_roles,
-   ["open", 9, "eb43524b1585037b7f06a856336f6617";
-    "start", 21, "477e67c5f9318761446537fe32cfac40";
+   ["open", 13, "999d973878ce9c35effb4909060aafb1";
+    "start", 37, "41a62d1a512e61009c8b55d2427cd9df";
     "read", 5, "3fc1d103eb918e4f5ff1d71fe6009e56";
-    "empty-read", 4, "7892129bdc7d968b9ddffe83d63e68e4";
-    "export", 29, "fc93215c4138059cf92723d0e2f85de9";
-    "run", 76, "a719a34796fe90b8d85e59f1be187761";
-    "empty-input", 71, "889b5f32a556a1c9ebdcc8677408d2bd";
-    "drain", 67, "5722e474196168f9999725d3fc320835";
-    "expired", 66, "09fb89f13b3d2b97bff46ab5feca72a5";
-    "first-killed", 32, "6d753156b33a13731fe9e739a9ec4731"]]
+    "empty-read", 4, "486bcb3875aeae23026ca8c830552a50";
+    "export", 37, "da9fc8116e077c71c45c659d7c5f6961";
+    "run", 91, "a5a1ff42578127fbf2eccf8681d1225d";
+    "empty-input", 89, "588541a7e483e98536fe6d49e0247064";
+    "drain", 90, "6c1176aa7e64d7bd2958285371ac7e7a";
+    "expired", 94, "c4b8aab4042273cb2f82a6e7d5e1dd95";
+    "first-killed", 45, "6c7bcd279490da9fd326fbe1aebb582a"]]
 
 let outside_inventory =
   ["brk"; "exit_group"; "futex"; "getegid"; "geteuid"; "getpid"; "getppid"; "lseek";

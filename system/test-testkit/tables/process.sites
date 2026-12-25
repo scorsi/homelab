@@ -1,11 +1,17 @@
 sites 1
-role runner 0
-role helper 0.1
-role first 0.1.1
-role command 0.1.1.1
+# The driver of the backend is the program of a supervised run: the command that is traced is
+# 0, its holder 0.1, its supervisor 0.1.1.
+role runner 0.1.1.1
+role helper 0.1.1.1.1
+role first 0.1.1.1.1.1
+role command 0.1.1.1.1.1.1
 
 # test-backend-process/docs/process.md, "What a tracer sees": open_
-# One hidden path, which exists.
+# Three hidden paths: one that does not exist, a directory and a file.
+open paths runner openat 1 fails
+open paths runner openat 1 fails
+open paths runner readlink 1 fails
+open paths runner close 1 outside
 open paths runner openat 1 fails
 open paths runner readlink 1 fails
 open paths runner close 1 outside
@@ -17,8 +23,8 @@ open environments runner chmod 1 fails
 open environments runner umask 1 outside
 
 # test-backend-process/docs/process.md, "What a tracer sees": start and copy
-# The contents are a directory with one regular file, and one staged
-# directory is moved below a missing parent directory.
+# The contents are the file "file" and the directory "sub", which holds the file "item". One
+# staged directory is moved below a parent that is missing.
 start 1 runner umask 1 outside
 start 1 runner mkdir 1 fails
 start 2 runner openat 2 fails
@@ -32,7 +38,23 @@ start 2 runner openat 1 fails
 start 2 runner read + fails
 start 2 runner write + fails
 start 2 runner close 1 fails
-start 2 runner close 3 outside
+start 2 runner close 1 outside
+start 2 runner newfstatat 1 fails
+start 2 runner mkdirat 1 fails
+start 2 runner close 2 outside
+start 2 runner openat2 2 fails
+start 2 runner lseek 1 outside
+start 2 runner getdents64 + fails
+start 2 runner newfstatat 1 fails
+start 2 runner openat 1 fails
+start 2 runner fstat 1 fails
+start 2 runner openat 1 fails
+start 2 runner read + fails
+start 2 runner write + fails
+start 2 runner close 1 fails
+start 2 runner close 1 outside
+start 2 runner close 2 outside
+start 2 runner close 2 outside
 start 3 runner openat 1 fails
 start 3 runner newfstatat 1 fails
 start 3 runner mkdirat 1 fails
@@ -48,15 +70,16 @@ read read runner fstat 2 fails
 read read runner pread64 + fails
 read read runner close 2 outside
 
-# test-backend-process/docs/process.md, "What a tracer sees": read without a byte
+# test-backend-process/docs/process.md, "What a tracer sees": read
+# A file without a byte: "no `pread64`". Nothing is tried here: the calls are those of "read".
 empty-read read runner openat 1 outside
 empty-read read runner openat2 1 outside
-empty-read read runner fstat 2 fails
+empty-read read runner fstat 2 outside
 empty-read read runner close 2 outside
 
 # test-backend-process/docs/process.md, "What a tracer sees": export and copy
-# The exported directory has a regular file, a symbolic link and an empty
-# directory, in that name order.
+# The exported directory has the file "file", the symbolic link "link" and the directory "sub",
+# which holds the file "item".
 export root runner umask 1 outside
 export root runner openat 1 fails
 export root runner openat2 1 fails
@@ -83,13 +106,22 @@ export copy runner close 2 outside
 export directory runner openat2 2 fails
 export directory runner lseek 1 outside
 export directory runner getdents64 + fails
+export directory runner newfstatat 1 fails
+export directory runner openat 1 fails
+export directory runner fstat 1 fails
+export directory runner openat 1 fails
+export directory runner read + fails
+export directory runner write + fails
+export directory runner close 1 fails
+export directory runner close 1 outside
 export directory runner close 2 outside
 export end runner close 3 outside
 export end runner umask 1 outside
 
 # test-backend-process/docs/process.md, "What a tracer sees": run
-# The command uses nonempty input and produces output while the runner waits.
-# There is one hidden file; the run directory is above environments/N.
+# The input has bytes. The command writes more than a pipe holds to each stream. The hidden paths
+# are one that does not exist, a directory, a file, then the run directory, from which four
+# directories lead to the root of the environment, that root included.
 run R1 runner openat 1 fails
 run R1 runner write + fails
 run R1 runner close 1 fails
@@ -137,6 +169,7 @@ run F3 first mount 1 fails
 run F3 first mount_setattr 1 fails
 run F4 first openat 3 fails
 run F5 first openat 1 fails
+run F5 first openat 1 fails
 run F5 first fstat 1 fails
 run F5 first readlink 1 fails
 run F5 first mount 1 fails
@@ -147,8 +180,22 @@ run F5 first fstat 1 fails
 run F5 first readlink 1 fails
 run F5 first mount 1 fails
 run F5 first mount_setattr 1 fails
+run F5 first close 1 outside
+run F5 first openat 1 fails
+run F5 first fstat 1 fails
+run F5 first readlink 1 fails
+run F5 first mount 1 fails
+run F5 first mount_setattr 1 fails
+run F5 first mount_setattr 1 fails
 run F5 first mkdir 1 fails
-run F5 first mount_setattr 2 fails
+run F5 first mount_setattr 1 fails
+run F5 first mount_setattr 1 fails
+run F5 first mkdir 1 fails
+run F5 first mount_setattr 1 fails
+run F5 first mount_setattr 1 fails
+run F5 first mkdir 1 fails
+run F5 first mount_setattr 1 fails
+run F5 first mount_setattr 1 fails
 run F5 first mkdir 1 fails
 run F5 first mount_setattr 1 fails
 run F5 first close 1 outside
@@ -167,13 +214,15 @@ run K4 command capset 1 fails
 run K5 command chdir 2 fails
 run K6 command execve 1 fails
 
-# test-backend-process/docs/process.md, "What a tracer sees": run, empty input
-# Same paths as run. Only the alternative stdin open is exercised here.
+# test-backend-process/docs/process.md, "What a tracer sees": run, the input without a byte
+# The fixture of "run" without R1. What is tried is the opening of /dev/null.
 empty-input R2 runner pipe2 4 outside
 empty-input R2 runner fcntl 4 outside
 empty-input R3 runner geteuid 1 outside
 empty-input R3 runner getegid 1 outside
+empty-input R4 runner rt_sigprocmask 1 outside
 empty-input R4 runner clone 1 outside
+empty-input R4 runner rt_sigprocmask 1 outside
 empty-input R5 runner close 3 outside
 empty-input R6 runner pidfd_open 1 outside
 empty-input R7 runner pselect6 + outside
@@ -187,7 +236,8 @@ empty-input R10 runner write * outside
 empty-input R11 runner wait4 1 outside
 empty-input R12 runner read + outside
 empty-input R12 runner write * outside
-empty-input R13 runner close 6 outside
+empty-input R13 runner close 4 outside
+empty-input R13 runner close 2 outside
 empty-input H1 helper rt_sigaction 62 outside
 empty-input H1 helper rt_sigprocmask 1 outside
 empty-input H2 helper close 2 outside
@@ -211,6 +261,7 @@ empty-input F3 first mount_setattr 1 outside
 empty-input F4 first openat 1 fails
 empty-input F4 first openat 2 outside
 empty-input F5 first openat 1 outside
+empty-input F5 first openat 1 outside
 empty-input F5 first fstat 1 outside
 empty-input F5 first readlink 1 outside
 empty-input F5 first mount 1 outside
@@ -221,8 +272,22 @@ empty-input F5 first fstat 1 outside
 empty-input F5 first readlink 1 outside
 empty-input F5 first mount 1 outside
 empty-input F5 first mount_setattr 1 outside
+empty-input F5 first close 1 outside
+empty-input F5 first openat 1 outside
+empty-input F5 first fstat 1 outside
+empty-input F5 first readlink 1 outside
+empty-input F5 first mount 1 outside
+empty-input F5 first mount_setattr 1 outside
+empty-input F5 first mount_setattr 1 outside
 empty-input F5 first mkdir 1 outside
-empty-input F5 first mount_setattr 2 outside
+empty-input F5 first mount_setattr 1 outside
+empty-input F5 first mount_setattr 1 outside
+empty-input F5 first mkdir 1 outside
+empty-input F5 first mount_setattr 1 outside
+empty-input F5 first mount_setattr 1 outside
+empty-input F5 first mkdir 1 outside
+empty-input F5 first mount_setattr 1 outside
+empty-input F5 first mount_setattr 1 outside
 empty-input F5 first mkdir 1 outside
 empty-input F5 first mount_setattr 1 outside
 empty-input F5 first close 1 outside
@@ -241,14 +306,20 @@ empty-input K4 command capset 1 outside
 empty-input K5 command chdir 2 outside
 empty-input K6 command execve 1 outside
 
-# test-backend-process/docs/process.md, "The streams" and "What a tracer sees"
-# Hold stream collection until R12 so that it has bytes to drain.
+# test-backend-process/docs/process.md, "What a tracer sees": run, and "The streams"
+# The first poll of R10 waits for the end of the helper, then fails: the two streams are still in
+# their pipes at R12, which is what is tried. The helper exits with status 0: the first process
+# is told to end once, "No such process" not being a failure.
 drain R1 runner openat 1 outside
 drain R1 runner write + outside
 drain R1 runner close 1 outside
 drain R2 runner pipe2 4 outside
 drain R2 runner fcntl 4 outside
+drain R3 runner geteuid 1 outside
+drain R3 runner getegid 1 outside
+drain R4 runner rt_sigprocmask 1 outside
 drain R4 runner clone 1 outside
+drain R4 runner rt_sigprocmask 1 outside
 drain R5 runner close 3 outside
 drain R6 runner pidfd_open 1 outside
 drain R7 runner pselect6 + outside
@@ -256,12 +327,15 @@ drain R7 runner read + outside
 drain R8 runner pidfd_open 1 outside
 drain R9 runner write 1 outside
 drain R9 runner close 1 outside
-drain R10 runner pselect6 + outside
-drain R10 runner read * outside
+drain R10 runner pselect6 1 outside
+drain cancel runner pidfd_send_signal 1 outside
 drain R11 runner wait4 1 outside
 drain R12 runner read + fails
 drain R12 runner write + fails
-drain R13 runner close 6 outside
+drain R13 runner close 4 outside
+drain R13 runner close 2 outside
+drain H1 helper rt_sigaction 62 outside
+drain H1 helper rt_sigprocmask 1 outside
 drain H2 helper close 2 outside
 drain H3 helper unshare 1 outside
 drain H4 helper openat 1 outside
@@ -282,6 +356,7 @@ drain F3 first mount 1 outside
 drain F3 first mount_setattr 1 outside
 drain F4 first openat 3 outside
 drain F5 first openat 1 outside
+drain F5 first openat 1 outside
 drain F5 first fstat 1 outside
 drain F5 first readlink 1 outside
 drain F5 first mount 1 outside
@@ -292,8 +367,22 @@ drain F5 first fstat 1 outside
 drain F5 first readlink 1 outside
 drain F5 first mount 1 outside
 drain F5 first mount_setattr 1 outside
+drain F5 first close 1 outside
+drain F5 first openat 1 outside
+drain F5 first fstat 1 outside
+drain F5 first readlink 1 outside
+drain F5 first mount 1 outside
+drain F5 first mount_setattr 1 outside
+drain F5 first mount_setattr 1 outside
 drain F5 first mkdir 1 outside
-drain F5 first mount_setattr 2 outside
+drain F5 first mount_setattr 1 outside
+drain F5 first mount_setattr 1 outside
+drain F5 first mkdir 1 outside
+drain F5 first mount_setattr 1 outside
+drain F5 first mount_setattr 1 outside
+drain F5 first mkdir 1 outside
+drain F5 first mount_setattr 1 outside
+drain F5 first mount_setattr 1 outside
 drain F5 first mkdir 1 outside
 drain F5 first mount_setattr 1 outside
 drain F5 first close 1 outside
@@ -305,18 +394,26 @@ drain F9 first wait4 + outside
 drain F10 first write 1 outside
 drain K1 command dup3 4 outside
 drain K1 command close_range 1 outside
+drain K2 command umask 1 outside
 drain K3 command prlimit64 2 outside
 drain K4 command prctl 1 outside
 drain K4 command capset 1 outside
 drain K5 command chdir 2 outside
 drain K6 command execve 1 outside
 
-# test-backend-process/docs/process.md, "What a tracer sees": run past until
-# A quiet command starts and is still alive at expiry. The helper collects the
-# first process killed by the runner, reports its signal and exits nonzero.
+# test-backend-process/docs/process.md, "What a tracer sees": run, a call that comes after `until`
+# The command writes a line and does not end. The helper tells the signal that ended the first
+# process and exits with status 1.
+expired R1 runner openat 1 outside
+expired R1 runner write + outside
+expired R1 runner close 1 outside
 expired R2 runner pipe2 4 outside
 expired R2 runner fcntl 4 outside
+expired R3 runner geteuid 1 outside
+expired R3 runner getegid 1 outside
+expired R4 runner rt_sigprocmask 1 outside
 expired R4 runner clone 1 outside
+expired R4 runner rt_sigprocmask 1 outside
 expired R5 runner close 3 outside
 expired R6 runner pidfd_open 1 outside
 expired R7 runner pselect6 + outside
@@ -326,12 +423,17 @@ expired R9 runner write 1 outside
 expired R9 runner close 1 outside
 expired R10 runner pselect6 + outside
 expired R10 runner read * outside
+expired R10 runner write * outside
 expired cancel runner pidfd_send_signal 1 fails
-expired R11 runner wait4 1 fails
+expired R11 runner wait4 1 outside
 expired collect runner pidfd_send_signal 1 fails
 expired collect runner pselect6 + fails
 expired R12 runner read + outside
-expired R13 runner close 6 outside
+expired R12 runner write * outside
+expired R13 runner close 4 outside
+expired R13 runner close 2 outside
+expired H1 helper rt_sigaction 62 outside
+expired H1 helper rt_sigprocmask 1 outside
 expired H2 helper close 2 outside
 expired H3 helper unshare 1 outside
 expired H4 helper openat 1 outside
@@ -353,6 +455,7 @@ expired F3 first mount 1 outside
 expired F3 first mount_setattr 1 outside
 expired F4 first openat 3 outside
 expired F5 first openat 1 outside
+expired F5 first openat 1 outside
 expired F5 first fstat 1 outside
 expired F5 first readlink 1 outside
 expired F5 first mount 1 outside
@@ -363,8 +466,22 @@ expired F5 first fstat 1 outside
 expired F5 first readlink 1 outside
 expired F5 first mount 1 outside
 expired F5 first mount_setattr 1 outside
+expired F5 first close 1 outside
+expired F5 first openat 1 outside
+expired F5 first fstat 1 outside
+expired F5 first readlink 1 outside
+expired F5 first mount 1 outside
+expired F5 first mount_setattr 1 outside
+expired F5 first mount_setattr 1 outside
 expired F5 first mkdir 1 outside
-expired F5 first mount_setattr 2 outside
+expired F5 first mount_setattr 1 outside
+expired F5 first mount_setattr 1 outside
+expired F5 first mkdir 1 outside
+expired F5 first mount_setattr 1 outside
+expired F5 first mount_setattr 1 outside
+expired F5 first mkdir 1 outside
+expired F5 first mount_setattr 1 outside
+expired F5 first mount_setattr 1 outside
 expired F5 first mkdir 1 outside
 expired F5 first mount_setattr 1 outside
 expired F5 first close 1 outside
@@ -375,17 +492,28 @@ expired F8 first clone 1 outside
 expired F9 first wait4 1 outside
 expired K1 command dup3 4 outside
 expired K1 command close_range 1 outside
+expired K2 command umask 1 outside
 expired K3 command prlimit64 2 outside
 expired K4 command prctl 1 outside
 expired K4 command capset 1 outside
 expired K5 command chdir 2 outside
 expired K6 command execve 1 outside
 
-# test-backend-process/docs/process.md, "What a tracer sees": a killed first process
-# The first process is killed after R9, before it prepares the mounts.
+# test-backend-process/docs/process.md, "What a tracer sees": run, a killed first process
+# It is killed at the entry of the `mount` of F3.
+# "In every case no process of the command is left when `run` returns": the helper did not exit
+# with status 0, so the descriptor of the first process tells it. The calls are those that the
+# document gives after R11 for a call that fails.
+first-killed R1 runner openat 1 outside
+first-killed R1 runner write + outside
+first-killed R1 runner close 1 outside
 first-killed R2 runner pipe2 4 outside
 first-killed R2 runner fcntl 4 outside
+first-killed R3 runner geteuid 1 outside
+first-killed R3 runner getegid 1 outside
+first-killed R4 runner rt_sigprocmask 1 outside
 first-killed R4 runner clone 1 outside
+first-killed R4 runner rt_sigprocmask 1 outside
 first-killed R5 runner close 3 outside
 first-killed R6 runner pidfd_open 1 outside
 first-killed R7 runner pselect6 + outside
@@ -396,8 +524,13 @@ first-killed R9 runner close 1 outside
 first-killed R10 runner pselect6 + outside
 first-killed R10 runner read * outside
 first-killed R11 runner wait4 1 outside
+first-killed collect runner pidfd_send_signal 1 outside
+first-killed collect runner pselect6 + outside
 first-killed R12 runner read + outside
-first-killed R13 runner close 6 outside
+first-killed R13 runner close 4 outside
+first-killed R13 runner close 2 outside
+first-killed H1 helper rt_sigaction 62 outside
+first-killed H1 helper rt_sigprocmask 1 outside
 first-killed H2 helper close 2 outside
 first-killed H3 helper unshare 1 outside
 first-killed H4 helper openat 1 outside
@@ -415,3 +548,4 @@ first-killed H7 helper wait4 1 outside
 first-killed H8 helper write 1 fails
 first-killed F1 first prctl 1 outside
 first-killed F2 first read 1 outside
+first-killed F3 first mount 1 outside
