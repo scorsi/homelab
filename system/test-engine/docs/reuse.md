@@ -80,6 +80,8 @@ For the run of a test of a scenario, what TEST-ADR-0002 says the key covers is i
 | the normalized declaration: the test, the backend, the environments, the deadlines, the limits | the file input `declaration.sexp`, `deadline_ms`, `memory_bytes`, `result_files` |
 | the contents | the file inputs `environments/…` |
 | a candidate | the root input, with the references of its package nodes |
+| a copy of the workspace of the request | one file input `environments/…` for each of its files |
+| the build configuration of the request, the toolchains of the host | **nothing**: see [what the request gives](planning.md#what-the-request-gives) |
 
 ### Reading a run
 

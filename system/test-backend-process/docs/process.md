@@ -260,6 +260,11 @@ What results:
   of its command.
 - The command sees the file system of the host, read-only, but the hidden paths: its dynamic
   loader, its libraries and `/bin/sh` are the host's unless its environment brings them.
+- **The toolchains of the host are of that file system** (TEST-ADR-0002, "Toolchains"): a
+  command reaches them at their paths, which the build configuration of the request names,
+  and cannot change them. A command that makes the engine build gives it a store, an index, a
+  scratch root, a trace and an output directory inside its environment, the one place where
+  anything can be written, a temporary directory for its tools included.
 - `/proc` shows the processes of the command and no other.
 - **The root of an environment is at its path on the host**, `…/environments/S` under the run
   directory, and that path is the working directory of a command. A command can learn where the

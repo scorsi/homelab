@@ -22,9 +22,11 @@ run.sh HLAB-BUILD HLAB-PACKAGE TEST-COMMAND TOOLCHAINS CAS-TEST-TOOL WORK [CASE.
 ```
 
 - `HLAB-BUILD`, `HLAB-PACKAGE` and `TEST-COMMAND` are restored executables; `TOOLCHAINS` is the
-  directory of the pinned toolchains, which the configurations name and the test configuration
-  hides; `CAS-TEST-TOOL` is the store's test tool, to create a store and to hash; `WORK` is a
-  directory for everything the suite writes.
+  directory of the pinned toolchains, which the build configurations name. **The test
+  configuration hides it only for the requests whose scenarios build nothing**: a scenario
+  that makes the engine build, as `build-systemtest:distribution`, [needs it
+  seen](cli.md#toolchains). `CAS-TEST-TOOL` is the store's test tool, to create a store and to
+  hash; `WORK` is a directory for everything the suite writes.
 - It archives `HEAD` into a workspace, as the other suites do, and adds its fixture projects to
   copies of it. A fixture project is a directory of `tests/acceptance/fixtures/`, whose build
   file and test file are kept under other names, since a file named `build.sexp` marks a project

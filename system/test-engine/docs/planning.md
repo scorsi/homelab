@@ -332,6 +332,8 @@ What a run takes in, written under [`Test_work.inputs`](runs.md#the-run-director
 | `environments/E/PATH` | as the artifact | a file content of the environment `E` | a file, by its reference |
 | `environments/E/DIRECTORY/NAME` | as the artifact | each artifact of the target of a directory content | a file, by its reference |
 | `environments/E/DIRECTORY/…` | as installed | the files of a root | a root, by the references of its package nodes |
+| `environments/E/DIRECTORY/PATH` | as the file | each file of [the copy of the workspace](#what-the-request-gives) | a file, by its reference |
+| `environments/E/PATH` | no | [the build configuration of the request](#what-the-request-gives) | **nothing** |
 
 - **An artifact is written from the store**, by the reference that the report gives, with
   `Store.materialize`, which verifies its bytes as it writes them. The store is the instance of
@@ -360,7 +362,8 @@ What a run takes in, written under [`Test_work.inputs`](runs.md#the-run-director
 - **The host paths** are, each resolved with its symbolic links followed, and in bytewise order
   without repetition: the workspace, the store, the engine's index, the index of passes, the
   scratch directory, the work directory, the output directory, the directory of the trace, and
-  each `hidden-path` of the configuration. They are resolved once for a request, when planning
+  each `hidden-path` of the configuration. **The roots of the toolchains are not among them**:
+  the command does not know them, and hides them only if a `hidden-path` says so. They are resolved once for a request, when planning
   has ended and the index of passes is open, before the first run. A path that does not exist
   then, or that leads through something that is no directory, is left out: there is nothing to
   hide. Another failure to resolve one is `error system PATH: ` and the system's message. **One
@@ -374,6 +377,54 @@ What a run takes in, written under [`Test_work.inputs`](runs.md#the-run-director
   configuration. **The request owes `materialize` a list that the format takes**: absolute
   paths of the format, in strictly ascending order, within that bound. It checks them once,
   when it resolves them; `materialize` checks nothing of them.
+
+### What the request gives
+
+Two contents come from the request itself, for a scenario that makes a tool of the homelab work
+on a workspace (TEST-ADR-0002, "Contents").
+
+**The copy of the workspace**, `:request :workspace`:
+
+- It holds each regular file under the root of the workspace, at its path from the root, with
+  its owner-execute bit, and the directories that lead to one. No entry named `.git` is
+  entered. An empty directory is not copied.
+- **The command reads the workspace once for a request**, at P5, before the checks, when a
+  scenario asked has such a content: it puts each file in the store (`Store.put_file`) and
+  keeps its reference. The copy is materialized from the store, as an artifact is: what a run
+  gets is what was read then, whatever the workspace has become.
+- **Each file is an input of the run, in its key by its reference**: such a run is made again
+  when any file of the workspace changes, the toolchain catalog and the pins among them, as an
+  acceptance suite that archives the workspace is run again for any change.
+- For [check 3](#checks), a copy holds the path of each of its files and nothing else: another
+  content may place a file inside its directory, at a path that the copy does not hold.
+- Refusals, of the code `test`, located at the `defscenario` of the first scenario asked that
+  has the content, in bytewise order of labels:
+
+  | Case | Text after `scenario NAME: ` |
+  |---|---|
+  | an entry that is neither a directory nor a regular file, a symbolic link included: the first in bytewise order of paths | `the workspace holds PATH, which is neither a file nor a directory` |
+  | a path that is no [environment path](../../test-runner/docs/formats.md#names) once under its directory | `the workspace holds PATH, which is no path of an environment` |
+  | `--store`, `--index`, `--scratch` or the directory of `--trace` is the workspace or lies inside it, in that order, on resolved paths | `the workspace holds --NAME PATH, which a copy would take` |
+
+  A failure of the system while it is read is `error system PATH: ` and the system's message;
+  one of the store is `error store` or `error store-corrupt`.
+
+**The build configuration**, `:request :build-config`:
+
+- It is the bytes of the file that `--build-config` names, read once for a request, at P5, and
+  written as they were read. A failure to read it is `error system PATH: ` and the system's
+  message.
+- **It is no part of a key**, as the host paths are not: it says where the toolchains of this
+  host lie and what the engine may spend, not what is tested. A scenario whose verdict would
+  depend on a line of it tests the host.
+- It names paths of the host: the roots of the toolchains, and what its `environment` lines
+  hold. [They are visible in an environment](../../test-backend-process/docs/process.md#a-command),
+  read-only, unless a `hidden-path` of the test configuration covers them.
+
+**The toolchains are in no content.** They are the host's, as for a build: the configuration
+above locates them, an environment sees them where the host has them, and no key holds
+anything of them but what the copy of a workspace carries, its catalog and its pins, which the
+engine that builds there checks against the roots.
 
 A failure of materialization ends the request, after the run directory is removed:
 

@@ -391,7 +391,7 @@ An integer is at most [the largest of the product](formats.md#conventions),
 
 ### Contents
 
-A content is a map of one of three shapes. Its paths are environment paths, from the root of
+A content is a map of one of five shapes. Its paths are environment paths, from the root of
 the environment.
 
 | Shape | Keys | Places |
@@ -399,6 +399,8 @@ the environment.
 | a file | `:path`, `:target`, `:artifact` | The artifact named `:artifact`, a string, of the target of the label `:target`, at `:path`, with the executable flag that the artifact has. |
 | a directory | `:directory`, `:target` | Every artifact of the target of the label `:target`, in `:directory`, each under its own name with its own executable flag. |
 | a root | `:directory`, `:packages`, `:platform` | The root that `hlab-package` installs from the candidate of the packages of `:packages`, a vector of one or more labels, each once, for `:platform`, as the directory `:directory`. |
+| the workspace | `:directory`, `:request` | With `:request` being `:workspace`: [a copy of the workspace of the request](planning.md#what-the-request-gives), as the directory `:directory`: each regular file under its root, at its path there, with its owner-execute bit. |
+| the build configuration | `:path`, `:request` | With `:request` being `:build-config`: the bytes of the [build configuration of the request](planning.md#what-the-request-gives), at `:path`. |
 
 - `:path` is never `.`. `:directory` may be `.`, the root of the environment; **a root at `.`
   is the only content of its environment**.
@@ -407,7 +409,11 @@ the environment.
   exports. A fixture is an export of a `files` target; compiled tooling for tests is an export
   of a target of a testkit.
 - **A scenario names no path of the workspace**: what an environment holds comes from the build
-  graph or from a candidate.
+  graph, from a candidate, or from the request, whole.
+- **The two contents of the request are for a scenario that makes a tool of the homelab work
+  on a workspace**, as one that makes the engine build (TEST-ADR-0002, "Contents",
+  "Toolchains"). Other contents may place files inside the directory of a copy, at paths that
+  the copy does not hold: a fixture project beside the real ones.
 
 ### Checks
 
@@ -451,7 +457,8 @@ an environment from 1.
 | `:environments` | not a map whose keys are strings and whose values are vectors | `expected a map from names of environments to vectors of contents` |
 | `:environments` | a key that is no name | `"NAME" is not the name of an environment` |
 | `:environments` | the key `log` or `clock` | `"NAME" is a name that the runner hands itself` |
-| `:environments` | a content that is not a map of one of the three shapes | `environment "NAME": content N: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform` |
+| `:environments` | a content that is not a map of one of the five shapes | `environment "NAME": content N: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory and :request; or :path and :request` |
+| `:environments` | `:request` that is not `:workspace` beside `:directory`, or not `:build-config` beside `:path` | `environment "NAME": content N: expected :request :workspace with :directory, or :request :build-config with :path` |
 | `:environments` | a path that is no environment path, or `:path` that is `.` | `environment "NAME": content N: "PATH" is not a path of a file` or `… is not a path of a directory` |
 | `:environments` | a label that is not one | `environment "NAME": content N: "TEXT" is not a label` |
 | `:environments` | an artifact name that is empty, `.`, `..`, or holds `/` or NUL | `environment "NAME": content N: "TEXT" is not the name of an artifact` |
@@ -462,7 +469,7 @@ an environment from 1.
 - The environments are checked in canonical order of their names, and the contents of one in
   their order.
 - **A content whose `:path`, `:directory`, `:target`, `:artifact` or `:platform` is no string
-  is of none of the three shapes**: `"TEXT"` shows a string only. For `:packages`, a value that
+  is of none of the five shapes**: `"TEXT"` shows a string only. For `:packages`, a value that
   is no vector of strings is the text of `:packages`.
 - In `:limits`, an integer above the largest is not in its range: the one text of the field.
 - What needs the build graph is checked by [planning](planning.md#checks): that a target

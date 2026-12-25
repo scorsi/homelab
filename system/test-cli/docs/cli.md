@@ -118,12 +118,22 @@ hidden-path ABSOLUTE_PATH
   implied, and nothing probes the host.
 - `hidden-path ABSOLUTE_PATH` may appear any number of times, each path once; the path is the
   rest of the line. It names a path of the host that what is tested must not see, beside [those
-  of the request](../../test-engine/docs/planning.md#materialization): a toolchain directory,
+  of the request](../../test-engine/docs/planning.md#materialization): the home of the user,
   for example. It is a path as the [format of the host
   paths](../../test-runner/docs/formats.md#host-paths) has them. A backend may be unable to
   hide a path, and then refuses the run when it is opened, an infrastructure error:
   [`process`](../../test-backend-process/docs/process.md#the-backends-directory) refuses
   `/proc` and what lies under it.
+- <a id="toolchains"></a>**No line states a toolchain.** The toolchains of the host are part of
+  what an environment has (TEST-ADR-0002, "Toolchains"): the build configuration of the
+  request locates them, as it does for `hlab-build` and for `hlab-package`, and an environment
+  sees them at their paths, read-only. Nothing states them present or absent, and nothing
+  probes: a scenario that needs one on a host that lacks it fails where its build does.
+  - **A `hidden-path` that covers a toolchain root hides it from every scenario of the
+    request**, and a scenario that makes the engine build then fails. Whoever writes the
+    configuration chooses: hidden, to show that what is tested runs without them; or seen.
+  - A scenario gets the build configuration, and so the roots, by [a content of the
+    request](../../test-engine/docs/test-files.md#contents).
 - The file is not the configuration of the build engine nor that of the package manager: no
   line of one file is read by another program.
 
