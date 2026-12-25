@@ -11,8 +11,15 @@ case "$work/" in "$repo/"*) die 'WORK must be outside the checkout';; esac
 for tool in git find diff cmp strace perl unshare mount umount timeout flock; do
     command -v "$tool" >/dev/null || die "missing prerequisite: $tool"
 done
-# What the external suites of the test product need of the host; none is skipped.
+# What the suites need of the host; none is skipped. strace and perl are for the
+# replay itself, for the suites of the products build and package and for the
+# acceptance suite of the test product. The external suites of that product have
+# a tracer of their own, and need what the probe of strace shows: that a process
+# may trace its children, into new namespaces.
 [ "$(uname -m)" = x86_64 ] || die 'missing prerequisite: an x86-64 host'
+# checks supervision signals a process group by a descriptor.
+uname -r | awk -F '[.-]' '{exit !($1 > 6 || ($1 == 6 && $2 >= 9))}' ||
+    die "missing prerequisite: Linux 6.9 or later, not $(uname -r)"
 unshare -Urpfi true || die 'missing prerequisite: unprivileged user, PID and IPC namespaces'
 unshare -Urm --propagation private true ||
     die 'missing prerequisite: unprivileged private mount namespaces'
@@ -119,7 +126,9 @@ run_build() {
     set -- env -i "$engine" build --config "$config" --workspace "$ws" --store "$store" \
         --index "$index" --scratch "$scratch" --trace "$t/traces/$stage" --out "$t/$stage.out" "$@"
     case "$stage" in
-        generation-1|generation-2) ;;
+        # A test of the tracer traces its own children, which one tracer alone may
+        # do: the stage test-product, which runs it, is not traced.
+        generation-1|generation-2|test-product) ;;
         *) set -- strace -f -qq -s 4096 --decode-pids=pidns \
             -e trace=execve,execveat,clone,clone3,fork,vfork,link,linkat -o "$t/$stage.syscalls" "$@";;
     esac
@@ -218,11 +227,11 @@ for dir in "${engine1%/*}" "${engine2%/*}"; do
 done
 compare_outputs "$t/generation-1.out" "$t/generation-2.out" cold > "$t/cold.comparison"
 grep -v '^identical ' "$t/cold.comparison"
-# The other relocatable distribution of the product: its check holds the list of
-# its five files, and runs the restored program.
+# What no scenario sees of the other distribution of the product: without its
+# libm.so.6, the launcher of the witness starts no other program.
 logged "$t/witness.log" "$ws/system/build-testkit/tests/witness.sh" \
     "$t/generation-1.out/build-testkit/witness" "$t/witness"
-pass 'cold restorations agree, including all five distribution files byte for byte, and the restored witness runs'
+pass 'cold restorations agree, including all five distribution files byte for byte, and the restored witness starts nothing without its libm'
 
 # The acceptance verifier itself uses git archive HEAD. Give it a checkout of
 # the pinned revision without any ignored files from the original checkout.
@@ -298,8 +307,9 @@ observed_processes() {
 
     # A test run is its own process. The archive of a library with C stubs, the
     # engine's, the store's OCaml binding, the package manager's, the test
-    # engine's or the process backend's, launches ocamlopt and then the archiver,
-    # through the same launcher, in one action request.
+    # engine's, the process backend's or the testkit's tracing library, launches
+    # ocamlopt and then the archiver, through the same launcher, in one action
+    # request.
     awk '
         NR == FNR { if ($1 == "executed") label[$4] = $2; next }
         $2 == "test-run" {print "test"; next}
@@ -311,7 +321,8 @@ observed_processes() {
                      label[$1] == "content-addressed-store:ocaml-binding" ||
                      label[$1] == "package-manager:library" ||
                      label[$1] == "test-backend-process:library" ||
-                     label[$1] == "test-engine:library")) print "ocaml";
+                     label[$1] == "test-engine:library" ||
+                     label[$1] == "test-testkit:trace-library")) print "ocaml";
             next
         }
         $2 == "test-compile" || $2 == "rlib" || $2 == "staticlib" || $2 == "bin" {
@@ -376,9 +387,12 @@ pass 'package acceptance suite with restored engine 1 and hlab-package, injectio
 
 # The test product, built by the restored engine 1 on the store and the index of
 # the package stage, which hold what test-engine links. `--product test` covers
-# every target of test-engine, test-runner, test-backend-process and test-cli.
+# every target of test-engine, test-runner, test-backend-process, test-cli and
+# test-testkit. Two builds make it. The first, traced, requests every target but
+# test-testkit:tracer-units, whose test traces its own children and cannot be
+# traced itself. The second is the product, and has that target left to execute.
 test_product_targets() {
-    # The complete product: one label for each deftarget of the four build files.
+    # The complete product: one label for each deftarget of the five build files.
     # A build that omits one, or a target that this list lacks, is a failure.
     printf 'test-backend-process:%s\n' isolation library relocatable-probe
     printf 'test-cli:%s\n' command runner
@@ -386,6 +400,8 @@ test_product_targets() {
         projects request run-key statement supervision test-file work
     printf 'test-runner:%s\n' conformance declaration fake-backend fake-conformance library \
         native report runner
+    printf 'test-testkit:%s\n' checks host-units reader-units sites-units trace-library tracer \
+        tracer-units units
 }
 check_test_product_targets() {
     # What the build restored, a directory PROJECT/TARGET for each target that was
@@ -398,29 +414,36 @@ check_test_product_targets() {
         diff -u "$t/$stage.expected-targets" - || die "$stage does not report on exactly the targets of the product"
 }
 start
-stage=test-product engine=$engine1
+stage=test-observed engine=$engine1
 store=$t/S-package index=$t/I-package
-run_build --product test
+run_build $(test_product_targets | grep -vx test-testkit:tracer-units)
 [ -s "$t/$stage.executed" ] || die "$stage executed nothing"
+observed_processes
+stage=test-product
+run_build --product test
 check_test_product_targets
-# Each hit must reuse a key of the package stage or one that this build has
-# already executed.
+awk '$1 != "test-testkit:tracer-units" {exit 1}' "$t/$stage.executed" ||
+    die "$stage executed more than the target that the traced build leaves out"
+# Each hit must reuse a key of the package stage or one that these two builds
+# have already executed.
+cat "$t/test-observed.report" "$t/$stage.report" > "$t/$stage.reports"
 awk 'NR == FNR {if ($1 == "executed" || $1 == "hit") ran[$4] = 1; next}
     $1 == "executed" {ran[$4] = 1} $1 == "hit" && !($4 in ran) {exit 1}' \
-    "$t/package.report" "$t/$stage.report" ||
-    die "$stage reused a result from outside this build and the package stage"
+    "$t/package.report" "$t/$stage.reports" ||
+    die "$stage reused a result from outside these builds and the package stage"
 # The suites are the test targets of the build files of the product.
 {
     printf 'test-backend-process:%s run\n' isolation
     printf 'test-engine:%s run\n' artifact-report classification passes plan projects request run-key \
         statement supervision test-file work
     printf 'test-runner:%s run\n' declaration fake-conformance native report runner
+    printf 'test-testkit:%s run\n' host-units reader-units sites-units tracer-units units
 } > "$t/$stage.expected-runs"
-grep ' run$' "$t/$stage.executed" | diff -u "$t/$stage.expected-runs" -
+cat "$t/test-observed.executed" "$t/$stage.executed" | grep ' run$' | sort |
+    diff -u "$t/$stage.expected-runs" - || die "$stage did not run exactly the unit suites of the product"
 test_command=$t/$stage.out/test-cli/command/test-command
 test -x "$test_command" || die 'test-command was not restored'
-observed_processes
-pass "test product built by engine 1: $(wc -l < "$t/$stage.executed") executions, $(wc -l < "$t/$stage.hit-keys") hits within the build and the package stage, $(wc -l < "$t/$stage.expected-runs") unit suites run"
+pass "test product built by engine 1: $(cat "$t/test-observed.executed" "$t/$stage.executed" | wc -l) executions, all traced but the $(wc -l < "$t/$stage.executed") of the target that traces, $(wc -l < "$t/$stage.expected-runs") unit suites run"
 
 start
 stage=test-product-warm
@@ -436,41 +459,50 @@ pass 'test product warm: all hits and identical restoration'
 # verification checkout: it archives HEAD too. It has no fault matrix: those are
 # the external suites below.
 # Its WORK is a path of its own: the suite removes it, and fails if it cannot.
+# To be replaced by: checks acceptance HLAB-BUILD HLAB-PACKAGE TEST-COMMAND
+# TOOLCHAINS CAS-TEST-TOOL TRACER WORKSPACE WORK, a testkit_suite.
 start
 logged "$t/test-acceptance.log" "$t/verifier/system/test-cli/tests/acceptance/run.sh" \
     "$engine1" "$hlab_package" "$test_command" "$run" \
     "$t/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool" "$t/test-acceptance"
 pass 'test acceptance suite with restored engine 1, hlab-package and test-command, known-bad corpus included'
 
-# The external suites of the test product, from the verification checkout, one
-# step each and none skipped (system/test-cli/docs/verification.md, "The handoff
-# replay"). They hold the fault matrices of the product. Some build what they
-# trace from HEAD, on a store of their own; the others take a test executable
-# that the test-product stage restored. sh runs them: not all are executable.
-external_suite() {
+# The external suites of the test product, one step each and none skipped
+# (system/test-cli/docs/verification.md, "The handoff replay"). They hold the
+# fault matrices of the product.
+#
+# Each is a subcommand of the restored test-testkit:checks, which builds
+# nothing: it is given the executables that the test-product stage restored, and
+# reads data of the revision in the verification checkout.
+testkit_suite() {
     start
     suite=$1; shift
-    logged "$t/external/$(printf '%s' "$suite" | tr / -).log" \
-        sh "$t/verifier/system/$suite" "$@"
-    pass "external suite $suite"
+    logged "$t/external/checks-$suite.log" \
+        "$t/test-product.out/test-testkit/checks/checks" "$suite" "$@"
+    pass "external suite test-testkit:checks $suite"
 }
-# work/NAME is absent until its suite creates it; the suites that take SCRATCH
-# make a directory of their own in it.
-external=$t/external/work external_scratch=$t/external/scratch
-mkdir "$t/external" "$external" "$external_scratch"
+# work/NAME is absent until its suite creates it.
+external=$t/external/work
+mkdir "$t/external" "$external"
+tracer=$t/test-product.out/test-testkit/tracer/tracer
 restored_tests=$t/test-product.out/test-engine
-checked_out_engine=$t/verifier/system/test-engine
-external_suite test-engine/tests/supervision/run.sh "$engine1" "$config" "$external/supervision"
-external_suite test-engine/tests/passes/run.sh "$engine1" "$config" \
-    "$t/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool" "$external/passes"
-external_suite test-engine/tests/fixtures/check-project-io.sh "$restored_tests/projects/test" "$external_scratch"
-external_suite test-engine/tests/fixtures/check-project-mount.sh "$restored_tests/projects/test" "$external_scratch"
-external_suite test-engine/tests/fixtures/request/trace.sh "$restored_tests/request/test" \
-    "$checked_out_engine" "$external_scratch"
-external_suite test-engine/tests/fixtures/plan/candidate-read.sh "$restored_tests/plan/test" \
-    "$checked_out_engine" "$external_scratch"
-external_suite test-runner/tests/fixtures/runner-external.sh "$engine1" "$config" "$external/runner"
-external_suite test-backend-process/tests/isolation/run.sh "$engine1" "$config" "$external/isolation"
+sources=$t/verifier/system
+tables=$sources/test-testkit/tables
+cas_test_tool=$t/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool
+testkit_suite supervision "$tracer" "$tables" "$restored_tests/supervision/test" "$external/supervision"
+testkit_suite passes "$tracer" "$tables" "$restored_tests/passes-probe/passes-probe" \
+    "$cas_test_tool" "$external/passes"
+testkit_suite small "$tracer" "$restored_tests/projects/test" "$restored_tests/request/test" \
+    "$restored_tests/plan/test" "$sources/test-engine" "$external/small"
+testkit_suite runner "$tracer" "$t/test-product.out/test-runner/runner/test" "$external/runner"
+# The three directories that a command must not see: the toolchains, and the
+# workspace and the store that the executables were built from and in.
+testkit_suite isolation "$tracer" "$tables" "$t/test-product.out/test-backend-process/isolation/test" \
+    "$t/test-product.out/test-backend-process/relocatable-probe" "$run" "$ws" "$t/S-package" \
+    "$external/isolation"
+testkit_suite vectors "$cas_test_tool" "$sources" "$external/vectors"
+testkit_suite formats "$cas_test_tool" "$sources" "$external/formats"
+testkit_suite tracer "$tracer" "$external/tracer"
 
 start
 stage=warm engine=$engine2
@@ -694,10 +726,11 @@ EOF
 }
 
 affected_test_product() {
-    # Every target of the test product: test-engine:library is built from
-    # library-fields and links the store's binding, and every other target of
-    # the product links it, directly or through a library that does.
-    test_product_targets | sed 's/^/affected /'
+    # test-engine:library is built from library-fields and links the store's
+    # binding, and every other target of the product links it, directly or
+    # through a library that does: every target is affected but those of
+    # test-testkit, which link that project alone and take compile-flags.
+    test_product_targets | grep -v '^test-testkit:' | sed 's/^/affected /'
 }
 
 expected_convention_changes() {
@@ -717,7 +750,7 @@ EOF
             # pure-library-fields in that same module.
             # The package and test products and the sexp-lang tests are outside
             # --product build but in the full graph, their test targets included.
-            # The witness of build-testkit takes compile-flags and links nothing.
+            # The programs of build-testkit take compile-flags and link nothing.
             cat <<'EOF'
 declared build-engine:library
 declared build-rules-c:library

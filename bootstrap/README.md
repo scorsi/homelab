@@ -60,11 +60,13 @@ unprivileged user, PID, IPC and private mount namespaces available for the accep
 the `process` backend and the external suites of the test product. Before it builds anything,
 the replay checks that the programs named here are present, and tries the rest: each kind of
 namespace, a bind mount in a private one, and `strace` with the options that the suites give
-it, following a child into new namespaces and failing one of its calls. `strace` is needed to
-check the replay's own stages, the restored witness and the test acceptance suite, and for the
-system call fault matrices of the package and test products, which the replay never skips. Allow
-several GiB for toolchains, stores, outputs and suite fixtures. The bootstrap may fetch pinned archives; it
-verifies them even when reusing `WORK/bootstrap/cache`.
+it, following a child into new namespaces and failing one of its calls. `strace` and Perl are
+needed by the replay itself, by the suites of the products `build` and `package` and by the
+acceptance suite of the test product. The external suites of the test product need neither: they
+have a tracer of their own, and need the namespaces and the permission to trace a child.
+`checks supervision` needs Linux 6.9 or later, to signal a process group by a descriptor. Allow
+several GiB for toolchains, stores, outputs and suite fixtures. The bootstrap may fetch pinned
+archives; it verifies them even when reusing `WORK/bootstrap/cache`.
 
 The script prints the evidence directory (`WORK/handoff-replay.*`), records the revision and
 platform, and archives `HEAD` into a fresh workspace. It uses `restrict-path.sh` to run the seed
@@ -116,18 +118,20 @@ build_package package-warm
     "$e/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool" "$e/suites"
 
 build_test() {
+    stage=$1; shift
     env -i "$engine1" build --config "$e/config" --workspace "$workspace" \
         --store "$e/S-package" --index "$e/I-package" --scratch "$e/scratch" \
-        --trace "$e/traces/$1" --out "$e/$1.out" --product test
+        --trace "$e/traces/$stage" --out "$e/$stage.out" "$@"
 }
-build_test test-product
-build_test test-product-warm
+build_test test-observed LABEL...  # each target of the product but test-testkit:tracer-units
+build_test test-product --product test
+build_test test-product-warm --product test
 "$e/verifier/system/test-cli/tests/acceptance/run.sh" "$engine1" \
     "$e/package.out/package-cli/hlab-package/hlab-package" \
     "$e/test-product.out/test-cli/command/test-command" "$run" \
     "$e/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool" "$e/test-acceptance"
-# then the external suites of the test product, with the arguments given in
-# system/test-cli/docs/verification.md
+# then the external suites of the test product, subcommands of the restored
+# test-testkit:checks
 
 build_products "$engine2" "$e/S2" "$e/I2" warm
 ```
@@ -149,8 +153,9 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   files, without rewriting artifact bytes. If `content-addressed-store/test/stdout` differs, it
   compares a copy with only the final Rust libtest `finished in N.NNs` value normalized. The
   Rust runner uses one test thread; no test lines are reordered. Original logs and an inventory
-  of comparison results remain in the evidence directory. The restored
-  [witness](../system/build-testkit/README.md) is then checked and run on its own.
+  of comparison results remain in the evidence directory. The launcher of the restored
+  [witness](../system/build-testkit/README.md) is then traced without its `libm.so.6`: it must
+  start no other program.
 - The verifiers run from a separate checkout of the archived revision (`verifier`). The build
   verifier rebuilds from `engine1`, then runs its acceptance suite with the engine it rebuilt.
   The store verifier runs its Rust and C suites and replays its restored C caller. The vector
@@ -166,31 +171,33 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   installation, runs the installed `hlab-build` with the checkout, workspace, bootstrap run and
   building store hidden, and checks that `hlab-build` gives the same bundles, summaries, actions
   and outputs with and without package files.
-- `engine1` then builds the `test` product on the store and index of the package stage: every
-  unit suite of its four projects must run and pass, and a hit may only reuse an action of the
-  package stage or of the same build. Both this build and a second request must restore exactly
-  the targets that the four build files declare. The second request executes nothing and restores
+- `engine1` then builds the `test` product on the store and index of the package stage, in two
+  requests: every target but `test-testkit:tracer-units`, under `strace`, then the product, which
+  has only that target left to execute. Its test traces its own children, and a process has one
+  tracer at most: the launches of that target are not counted. Every unit suite of the five
+  projects must run and pass, and a hit may only reuse an action of the package stage or of these
+  requests. The product and its repetition must each restore exactly the targets that the five build files declare; the repetition executes
+  nothing and restores
   identical files. The [test acceptance suite](../system/test-cli/docs/verification.md#the-acceptance-suite)
   runs from the verification checkout with `engine1`, the restored `hlab-package` and
   `test-command`, its known-bad corpus included.
-- The eight [external suites of the `test` product](../system/test-cli/docs/verification.md#the-handoff-replay)
-  follow, one step each and none skipped, from the verification checkout. Four build what they
-  trace with `engine1`; the others use the test executables restored with the product.
-  - `supervision/run.sh` fails each call of its matrix in turn, and kills the program, the
-    supervisor, the holder and the command at its steps; it looks for what is left behind.
-  - `passes/run.sh` fails each call of its matrix on the index of passes and kills the command there;
-    it also checks the modes and mounts in the index.
-  - `check-project-io.sh` fails or delays a read of the workspace, or makes an entry disappear.
-  - `check-project-mount.sh` reads a workspace with a mount under a `modules/` directory; it
-    injects nothing.
-  - `request/trace.sh` fails chosen calls of a request, in its publication, its lookup, and the
-    making and the removal of its run directory, and checks that a root path is refused.
-  - `plan/candidate-read.sh` fails one read of the output of `hlab-package` and checks the status
-    of that child.
-  - `runner-external.sh` kills the runner during its load and at each kind of operation, fails or
-    delays its writes, and delays a call of its load.
-  - `isolation/run.sh` checks what a command of the `process` backend sees, fails each call of its
-    matrix in turn, and kills the processes of the backend and the runner.
+- The [external suites of the `test` product](../system/test-cli/docs/verification.md#the-handoff-replay)
+  follow, one step each and none skipped. The eight are subcommands of the restored
+  [`test-testkit:checks`](../system/test-testkit/docs/checks.md), which build nothing: they take
+  the executables restored with the product, and read data in the verification checkout:
+  - `supervision` fails each call of its matrix in turn, and kills the program, the supervisor,
+    the holder and the command at its steps; it looks for what is left behind.
+  - `passes` fails each call of its matrix on the index of passes and kills the process there; it
+    also checks the modes and mounts in the index.
+  - `small` fails or delays a read of the workspace, and reads one with a mount under a `modules/`
+    directory; it fails chosen calls of a request, and one read of the output of `hlab-package`.
+  - `runner` kills the runner during its load and at each kind of operation, fails or delays its
+    writes, and delays a call of its load.
+  - `isolation` checks what a command of the `process` backend sees, fails each call of its matrix
+    in turn, and kills the processes of the backend and the runner.
+  - `vectors` encodes the binary vectors again and compares them with the committed files, and
+    `formats` reads the committed vectors with the readers of the suites.
+  - `tracer` checks the tracer that these suites use, by its command line.
 - The status of a suite is its whole contract: the replay keeps the log of each but reads no
   `PASS` or `FAIL` line in it, so a suite that ends with status 0 has passed.
 - The warm build uses `engine2` and the second store and index. No action may execute, restored
@@ -229,7 +236,8 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   that already runs the mounted test executable, or that descends from one, does not count. A
   test does not invoke a compiler launcher: that would count, and fail the check. The
   archive of an OCaml library with C stubs, the engine's, the store's binding, the package
-  manager's, the test engine's or the `process` backend's, invokes the OCaml launcher twice. The
+  manager's, the test engine's, the `process` backend's or the tracing library of the testkit,
+  invokes the OCaml launcher twice. The
   requests for the `package` and `test` products are checked in the same way.
 
 This demonstrates a process-level handoff on the running host, not the offline recovery VM or
