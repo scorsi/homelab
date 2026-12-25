@@ -98,15 +98,15 @@
             (is (= [] (get b2b :requests)) "hit-stores-nothing: no request")
             (is (not (present? e object))
                 "hit-stores-nothing: the object is still absent"))))
-      (step log "miss-stores-first"
+      (step log "miss-stores"
         (box e ["append" other "// comment\n" "1"])
         (let [b2c (build-all e c "b2c")]
-          (is (= 0 (exited b2c)) (str "miss-stores-first: status 0: " (errors-of b2c)))
-          (is (= 1 (count (get b2c :requests))) "miss-stores-first: one request")
+          (is (= 0 (exited b2c)) (str "miss-stores: status 0: " (errors-of b2c)))
+          (is (= 1 (count (get b2c :requests))) "miss-stores: one request")
           (is (some? (key-in b2c "executed" "chain:other"))
-              "miss-stores-first: chain:other executed")
+              "miss-stores: chain:other executed")
           (is (present? e (blob-object e c other))
-              "miss-stores-first: the object of the new bytes is in the store")))
+              "miss-stores: the object of the new bytes is in the store")))
       (step log "runner-changed"
         (stand-in-toolchain e c ["# another launcher"])
         (let [b3 (build-all e c "b3")]
