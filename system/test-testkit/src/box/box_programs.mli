@@ -16,6 +16,7 @@ val signal : t -> string -> int -> unit  (* NAME, then [Sys.sigterm] or [Sys.sig
 val await_file : string -> int -> unit  (* PATH MS *)
 val await_blocked : t -> string -> int -> unit  (* NAME MS *)
 val limit_address_space : t -> int -> unit
+val limit_data : t -> int -> unit
 
 (* End and collect every program that no [wait] collected. *)
 val finish : t -> unit

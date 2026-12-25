@@ -1,8 +1,9 @@
 (* The verbs that change files (docs/box.md, "Verbs that change files"). Each raises
    [Box_call.Failed]. The file mode mask of the process must be 0. *)
 
-val write : string -> string -> unit  (* PATH TEXT *)
-val append : string -> string -> int -> unit  (* PATH TEXT COUNT *)
+val write : string -> string -> unit  (* PATH, then the bytes: TEXT, or what HEX names *)
+val append : string -> string -> int -> unit  (* PATH, the bytes, COUNT *)
+val patch : string -> int64 -> string -> unit  (* PATH OFFSET, then the bytes *)
 val mkdir : string -> unit  (* one PATH *)
 val copy : string -> string -> unit  (* FROM TO *)
 val overlay : string -> string -> unit  (* FROM TO *)

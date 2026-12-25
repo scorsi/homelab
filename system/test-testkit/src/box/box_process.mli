@@ -6,11 +6,12 @@ val await : int -> (unit -> bool) -> bool
 
 (* Start the program, by its path, with these arguments, itself first, the environment of the
    caller, these three descriptors and no other of the caller's that closes on execution, the file
-   mode mask [mask] and, when [limit] is given, that many bytes of address space. Raises
+   mode mask [mask] and, when they are given, [address_space] bytes of address space
+   ([RLIMIT_AS]) and [data] bytes of data ([RLIMIT_DATA]). Raises
    [Unix_error] when it could not be started. The result is its number. *)
 val spawn :
   program:string -> string list -> input:Unix.file_descr -> output:Unix.file_descr ->
-  error:Unix.file_descr -> mask:int -> limit:int option -> int
+  error:Unix.file_descr -> mask:int -> address_space:int option -> data:int option -> int
 
 (* How a child ended; a signal by its number for Linux. *)
 type ending = Exited of int | Signaled of int
