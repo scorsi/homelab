@@ -10,10 +10,7 @@
    parameters as a failure without calling it.
 
    The host opens only the directories under the tests root and the files its
-   resolver returns.
-
-   The walk runs when the program ends, unless a test that links this program
-   has set [taken_over], to call [main] itself in the process that it chooses. *)
+   resolver returns. *)
 
 module B = Sexp_budget
 module V = Sexp_value
@@ -204,7 +201,7 @@ let run_namespace host namespace =
   (* A defect of a native. *)
   | exception x -> failure namespace ("defect: " ^ Printexc.to_string x)
 
-let main () =
+let () =
   let tests_root, library_root =
     match Sys.argv with
     | [| _ |] -> "tests/modules", "modules"
@@ -220,7 +217,3 @@ let main () =
    | found -> List.iter (run_namespace host) found);
   Printf.printf "%d namespaces, %d tests, %d failures\n" !namespaces !tests !failures;
   exit (if !failures = 0 then 0 else 1)
-
-let taken_over = ref false
-
-let () = at_exit (fun () -> if not !taken_over then main ())

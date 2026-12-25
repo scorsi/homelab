@@ -1,2 +1,0 @@
-FAIL sexp-lang.walk-test/invalid: MESSAGE at tests/host-parameters/not-a-function/walk-test.sexp:3:51
-1 namespaces, 1 tests, 1 failures

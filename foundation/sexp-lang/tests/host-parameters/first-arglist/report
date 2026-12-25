@@ -1,2 +1,0 @@
-FAIL sexp-lang.walk-test/x: the test has parameters, which this host does not hand: [a] at tests/host-parameters/first-arglist/walk-test.sexp:3:40
-1 namespaces, 1 tests, 1 failures

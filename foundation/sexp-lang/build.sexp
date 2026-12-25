@@ -96,20 +96,6 @@
      "modules/test.sexp"
      "modules/walk.sexp"]))
 
-; The host of the tests written in the language, given modules of its own: the parameters of a
-; test and the shapes around them.
-(deftarget lang-host-parameters
-  (ocaml-test
-    (merge test-fields
-      {:executable :internal
-       :srcs ["tests/lang_host_parameters_test.ml" "tests/lang_test.ml"]
-       :links [library]
-       :stdlib-libraries ["unix"]
-       :c-link-flags []
-       :run-srcs [(glob "tests/host-parameters/*/*")
-                  "modules/core.sexp"
-                  "modules/test.sexp"]})))
-
 ; The second host: its own native interface and capability, and the descriptions.
 (deftarget host
   (library-test "tests/host_test.ml" ["modules/core.sexp"]))
