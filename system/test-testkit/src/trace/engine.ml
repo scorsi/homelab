@@ -47,7 +47,13 @@ and command =
 
 and condition = { at : string; number : int; occurrence : int; moment : Reader.moment }
 
-and rule = { text : string; on : condition; deed : deed; mutable used : bool }
+and rule = {
+  text : string;
+  on : condition;
+  onward : bool;  (* N+: every later occurrence too *)
+  deed : deed;
+  mutable used : bool;
+}
 
 and process = {
   place : string;
@@ -316,8 +322,11 @@ let rec apply t p call rules go_on =
 
 let rules_at p number moment =
   let count = times p number in
-  List.filter (fun { on; _ } ->
-    on.number = number && on.occurrence = count && on.moment = moment) p.rules
+  let meets { on; onward; _ } =
+    on.number = number && on.moment = moment
+    && (on.occurrence = count || (onward && count > on.occurrence))
+  in
+  List.filter meets p.rules
 
 let make_call p call () =
   (match call.instead with
@@ -525,10 +534,10 @@ let call_number name =
   | None -> failf "unknown call: %s" name
 
 let condition (rule : Reader.rule) =
-  { at = rule.place; number = call_number rule.call; occurrence = rule.occurrence;
+  { at = rule.place; number = call_number rule.call; occurrence = Reader.first_occurrence rule;
     moment = rule.moment }
 
-(* PLACE:CALL:OCCURRENCE[@exit] is a rule without its action. *)
+(* PLACE:CALL:N[@exit] is a rule without its action. One call is waited for: N+ is refused. *)
 let condition_of_text text =
   let call, suffix =
     if String.ends_with ~suffix:"@exit" text then
@@ -536,8 +545,8 @@ let condition_of_text text =
     else text, ""
   in
   match Reader.rule_of_text (call ^ ":kill" ^ suffix) with
-  | rule -> condition rule
-  | exception Failure _ -> failf "not a call PLACE:CALL:OCCURRENCE[@exit]: %S" text
+  | rule when not (Reader.is_onward rule) -> condition rule
+  | _ | exception Failure _ -> failf "not a call PLACE:CALL:N[@exit]: %S" text
 
 let ask t label command =
   match List.find_opt (fun hold -> hold.label = label) t.holds with
@@ -694,7 +703,7 @@ let resolve_rule holds (rule : Reader.rule) =
     | Exit_with status -> failf "a status is at most 255: %d" status
     | Hold label -> Hold (List.find (fun hold -> hold.label = label) holds)
   in
-  { text; on = condition rule; deed; used = false }
+  { text; on = condition rule; onward = Reader.is_onward rule; deed; used = false }
 
 let labels rules =
   List.filter_map (fun (rule : Reader.rule) ->
