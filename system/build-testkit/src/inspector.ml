@@ -7,7 +7,9 @@ let usage () =
     "inspector same FILE FILE\n\
      inspector elf FILE\n\
      inspector find NEEDLE... -- FILE...\n\
-     inspector index-entry FILE\n";
+     inspector index-entry FILE\n\
+     inspector data FILE\n\
+     inspector definitions FILE\n";
   exit 2
 
 let rec split_needles needles = function
@@ -25,6 +27,8 @@ let () =
         if needles = [] || files = [] || List.mem "" needles then usage ();
         Files.find needles files
     | [ "index-entry"; path ] -> Index_entry.index_entry path
+    | [ "data"; path ] -> Data.data path
+    | [ "definitions"; path ] -> Definitions.definitions path
     | _ -> usage ()
   with Files.Failed (path, message) ->
     Printf.eprintf "inspector: %s: %s\n" path message;
