@@ -1,19 +1,18 @@
 extern crate content_addressed_store;
 
 use content_addressed_store::{Error, Ref, Store};
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::path::Path;
+use std::process::ExitCode;
 
-fn run() -> Result<(), Error> {
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
+fn run(args: &[OsString], mut stdout: impl Write) -> Result<(), Error> {
     let usage = || Error::Invalid("usage: cas-test-tool hash-blob | create ROOT 1 b3 none | \
         put-blob ROOT FILE | import ROOT DIR | read ROOT REF | closure ROOT REF | \
         materialize ROOT REF DEST writable|readonly | verify ROOT check|quarantine");
     let text = |i: usize| args.get(i).and_then(|s| s.to_str()).ok_or_else(usage);
     let reference = || Ref::parse(text(2)?).ok_or(Error::Invalid("invalid reference"));
     let command = text(0)?;
-    let mut stdout = io::stdout().lock();
     if command == "hash-blob" && args.len() == 1 {
         writeln!(stdout, "{}", content_addressed_store::hash_stream(io::stdin().lock())?.id())?;
         return Ok(());
@@ -42,12 +41,19 @@ fn run() -> Result<(), Error> {
     Ok(())
 }
 
-fn main() -> std::process::ExitCode {
-    match run() {
-        Ok(()) => std::process::ExitCode::SUCCESS,
+/// The whole program, but for where its arguments come from and its output goes: the test
+/// `tests/process.rs` is this tool too, when it starts itself again.
+pub fn tool(args: &[OsString], stdout: impl Write) -> ExitCode {
+    match run(args, stdout) {
+        Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("error: {e}");
-            std::process::ExitCode::FAILURE
+            ExitCode::FAILURE
         }
     }
+}
+
+fn main() -> ExitCode {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    tool(&args, io::stdout().lock())
 }
