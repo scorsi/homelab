@@ -1,79 +1,137 @@
-(* The vectors of the pass entry (test-engine/docs/reuse.md, "Pass entry"). As for the run key,
-   nothing is validated or sorted here. *)
+(* The vectors of the pass entry (test-engine/docs/reuse.md, "Pass entry"): first what each one
+   is made of, then the code that encodes it. The references and the runs are those of the
+   table of Vectors_key. *)
 
 open Vectors_layout
 
-let file name reference = bstr name ^ reference
+(* The fixtures. *)
 
-(* The bytes followed by their checksum. *)
+type content =
+  | Reference of Vectors_key.reference
+  | Blob of string  (* the reference of a real blob of these bytes, for a publication *)
+
+type key =
+  | Of_run of Vectors_key.run
+  | Repeated of int  (* 32 times this byte *)
+
+type entry = { key : key; files : (string * content) list }
+
+type source =
+  | Entry of entry
+  | Changed of change * entry  (* the entry changed, its checksum included *)
+  | Resealed of change * entry  (* what precedes the checksum changed, then summed again *)
+  | Last_flipped of entry  (* the last bit of the checksum *)
+  | Checksum_zeroed of entry
+  | Bytes of string
+
+type vector =
+  | Accepted of entry
+  | Refused of source * string  (* the message of the table of "Pass entry" *)
+
+let stderr_file = "stderr", Reference Vectors_key.data
+let stdout_file = "stdout", Reference Vectors_key.runner
+
+let without_statement = { key = Of_run Vectors_key.minimal; files = [stderr_file; stdout_file] }
+
+let publication result =
+  { key = Repeated 0x11;
+    files =
+      [ "result", Blob result; "statement", Blob "test-statement 1\nclass pass\n";
+        "stderr", Blob ""; "stdout", Blob "ok\n" ] }
+
+(* The entry without a statement, with its standard output replaced, or with other files. *)
+let second name content = { without_statement with files = [stderr_file; name, content] }
+let files files = { without_statement with files }
+
+let malformed_name = files ["\x80", Reference Vectors_key.data]
+let not_an_entry = "not a pass entry"
+
+let vectors =
+  [ "publication", Accepted (publication "\x00\xffpayload");
+    "publication-before-replacement", Accepted (publication "previous\n");
+    "with-statement",
+    Accepted
+      { key = Of_run Vectors_key.scenario;
+        files =
+          [ "log", Reference Vectors_key.data; "report", Reference Vectors_key.changed;
+            "statement", Reference Vectors_key.runner; stderr_file; stdout_file ] };
+    "without-statement", Accepted without_statement;
+
+    "short-magic", Refused (Bytes "HTS", "truncated");
+    "wrong-magic-only", Refused (Bytes "XXXX", not_an_entry);
+    "short-header", Refused (Changed (Take 5, without_statement), "truncated");
+    "short-key", Refused (Changed (Take 37, without_statement), "truncated");
+    "short-reference", Refused (Resealed (Cut 1, without_statement), "truncated");
+    "short-checksum", Refused (Changed (Cut 1, without_statement), "truncated");
+    "wrong-magic", Refused (Resealed (Overwrite (0, "?"), without_statement), not_an_entry);
+    "wrong-kind", Refused (Resealed (Overwrite (4, "\x01"), without_statement), not_an_entry);
+    "wrong-version",
+    Refused
+      (Resealed (Overwrite (5, "\xff"), without_statement), "unknown pass entry version 255");
+    "checksum", Refused (Last_flipped without_statement, "checksum mismatch");
+    "file-kind",
+    Refused (Entry (second "stdout" (Reference Vectors_key.node_a)), not_an_entry);
+    "file-size-too-large",
+    Refused
+      (Entry
+         { key = Repeated 0x11;
+           files =
+             [stderr_file; "stdout", Reference (Vectors_key.blob_of too_large 0x12)] },
+       not_an_entry);
+    "file-algorithm",
+    Refused
+      (Entry (second "stdout" (Reference { Vectors_key.runner with algorithm = 2 })),
+       not_an_entry);
+    "file-utf8", Refused (Entry malformed_name, not_an_entry);
+    "file-order", Refused (Entry (files [stdout_file; stderr_file]), not_an_entry);
+    "file-duplicate", Refused (Entry (files [stderr_file; stderr_file]), not_an_entry);
+    "checksum-before-malformed-name",
+    Refused (Checksum_zeroed malformed_name, "checksum mismatch");
+    "trailing", Refused (Changed (Append "\x00", without_statement), "trailing bytes") ]
+
+(* The encoding. As for the run key, nothing is validated or sorted. [digest] is BLAKE3. *)
+
+let key_of digest = function
+  | Of_run run -> Vectors_key.(key digest (encode run))
+  | Repeated byte -> repeated byte
+
+let encode_file digest (name, content) =
+  bstr name
+  ^ match content with
+    | Reference reference -> Vectors_key.encode_reference reference
+    | Blob bytes ->
+        let size = Int64.of_int (String.length bytes) in
+        reference ~kind:blob ~size ~algorithm:blake3 (digest bytes)
+
+(* All of an entry but its checksum. *)
+let body digest { key; files } =
+  "HTST" ^ u8 2 ^ u8 1 ^ key_of digest key ^ list (List.map (encode_file digest) files)
+
 let seal digest bytes = bytes ^ digest bytes
+let encode digest entry = seal digest (body digest entry)
 
-let entry digest key files = seal digest ("HTST" ^ u8 2 ^ u8 1 ^ key ^ list files)
-
-let publication_key = repeated 0x11
-
-let stderr_file = file "stderr" Vectors_key.data
-let stdout_file = file "stdout" Vectors_key.runner
-
-let minimal_key digest = Vectors_key.(key digest (encode minimal))
-
-let without_statement digest = entry digest (minimal_key digest) [stderr_file; stdout_file]
-
-(* An entry whose references are those of real blobs, for a publication. *)
-let publication digest result =
-  let blob_file (name, content) =
-    let size = Int64.of_int (String.length content) in
-    file name (reference ~kind:blob ~size ~algorithm:blake3 (digest content))
-  in
-  entry digest publication_key
-    (List.map blob_file
-       [ "result", result; "statement", "test-statement 1\nclass pass\n"; "stderr", "";
-         "stdout", "ok\n" ])
+let bytes_of digest = function
+  | Entry entry -> encode digest entry
+  | Changed (edit, entry) -> change edit (encode digest entry)
+  | Resealed (edit, entry) -> seal digest (change edit (body digest entry))
+  | Last_flipped entry ->
+      let bytes = encode digest entry in
+      let at = String.length bytes - 1 in
+      change (Overwrite (at, u8 (Char.code bytes.[at] lxor 1))) bytes
+  | Checksum_zeroed entry -> body digest entry ^ repeated 0
+  | Bytes bytes -> bytes
 
 let accepted digest =
-  let scenario_key = Vectors_key.(key digest (encode scenario)) in
-  let with_statement =
-    entry digest scenario_key
-      [ file "log" Vectors_key.data; file "report" Vectors_key.changed;
-        file "statement" Vectors_key.runner; stderr_file; stdout_file ]
-  in
-  List.map (fun (name, bytes, key, count) -> (name, [hex bytes; hex key; string_of_int count]))
-    [ "publication", publication digest "\x00\xffpayload", publication_key, 4;
-      "publication-before-replacement", publication digest "previous\n", publication_key, 4;
-      "with-statement", with_statement, scenario_key, 5;
-      "without-statement", without_statement digest, minimal_key digest, 2 ]
+  List.filter_map (function
+    | name, Accepted entry ->
+        Some
+          (name,
+           [ hex (encode digest entry); hex (key_of digest entry.key);
+             string_of_int (List.length entry.files) ])
+    | _, Refused _ -> None) vectors
 
-(* The messages are those of the table of "Pass entry", in the order of its checks. *)
 let refused digest =
-  let minimal_key = minimal_key digest in
-  let plain = without_statement digest in
-  let body = cut 32 plain in
-  let sealed = seal digest in
-  let entry = entry digest in
-  let second name reference = entry minimal_key [stderr_file; file name reference] in
-  let malformed_name = entry minimal_key [file "\x80" Vectors_key.data] in
-  let last = Char.code plain.[String.length plain - 1] in
-  List.map Vectors_layout.refused
-    [ "short-magic", "HTS", "truncated";
-      "wrong-magic-only", "XXXX", "not a pass entry";
-      "short-header", take 5 plain, "truncated";
-      "short-key", take 37 plain, "truncated";
-      "short-reference", sealed (cut 1 body), "truncated";
-      "short-checksum", cut 1 plain, "truncated";
-      "wrong-magic", sealed (overwrite 0 "?" body), "not a pass entry";
-      "wrong-kind", sealed (overwrite 4 (u8 1) body), "not a pass entry";
-      "wrong-version", sealed (overwrite 5 (u8 255) body), "unknown pass entry version 255";
-      "checksum", cut 1 plain ^ u8 (last lxor 1), "checksum mismatch";
-      "file-kind", second "stdout" Vectors_key.node_a, "not a pass entry";
-      "file-size-too-large",
-      entry publication_key
-        [stderr_file; file "stdout" (Vectors_key.blob_of too_large 0x12)],
-      "not a pass entry";
-      "file-algorithm",
-      second "stdout" (Vectors_key.blob_of ~algorithm:2 Vectors_key.runner_size 0x12),
-      "not a pass entry";
-      "file-utf8", malformed_name, "not a pass entry";
-      "file-order", entry minimal_key [stdout_file; stderr_file], "not a pass entry";
-      "file-duplicate", entry minimal_key [stderr_file; stderr_file], "not a pass entry";
-      "checksum-before-malformed-name", cut 32 malformed_name ^ repeated 0, "checksum mismatch";
-      "trailing", plain ^ "\x00", "trailing bytes" ]
+  List.filter_map (function
+    | name, Refused (source, message) ->
+        Some (Vectors_layout.refused (name, bytes_of digest source, message))
+    | _, Accepted _ -> None) vectors

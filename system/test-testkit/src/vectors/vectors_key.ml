@@ -1,7 +1,17 @@
-(* The vectors of the run key (test-engine/docs/reuse.md, "The key of a run"). Nothing is
-   validated or sorted here: a refused vector has the same layout as an accepted one. *)
+(* The vectors of the run key (test-engine/docs/reuse.md, "The key of a run"): first what each
+   one is made of, then the code that encodes it. *)
 
 open Vectors_layout
+
+(* The fixtures. *)
+
+type reference = { kind : int; size : int64; algorithm : int; digest : int (* 32 times *) }
+
+type input =
+  | File of string * int * reference  (* path, executable flag *)
+  | Root of string * reference list  (* path, packages *)
+  | Given of string
+  | Tagged of int * input  (* the input with its tag replaced *)
 
 type run = {
   program : string;
@@ -11,31 +21,23 @@ type run = {
   memory : int64;
   states_class : int;
   results : string list;
-  inputs : string list;  (* each encoded *)
+  inputs : input list;
 }
 
-(* All of a run but its inputs, which come last. *)
-let before_inputs run =
-  "HTST" ^ u8 1 ^ u8 1
-  ^ bstr run.program
-  ^ list (List.map bstr run.arguments)
-  ^ list (List.map (fun (name, value) -> bstr name ^ bstr value) run.environment)
-  ^ u64 run.deadline ^ u64 run.memory ^ u8 run.states_class
-  ^ list (List.map bstr run.results)
+type source =
+  | Run of run
+  | Changed of change * run
+  | Without_inputs of run * string  (* all that precedes the inputs, then these bytes *)
+  | Bytes of string
 
-let encode run = before_inputs run ^ list run.inputs
+type vector =
+  | Accepted of run
+  | Refused of source * string  (* the message of the table of "Reading a run" *)
 
-let key digest bytes = digest ("homelab-test-run-key\x00" ^ bytes)
-
-let file path executable reference = u8 1 ^ bstr path ^ u8 executable ^ reference
-let root path packages = u8 2 ^ bstr path ^ list packages
-let given path = u8 3 ^ bstr path
-
-(* The references are fixture values. Distinct bytes and lengths catch two references swapped,
-   a kind lost or an integer narrowed. *)
-let blob_of ?(algorithm = blake3) size byte = reference ~kind:blob ~size ~algorithm (repeated byte)
-let node_of size byte = reference ~kind:node ~size ~algorithm:blake3 (repeated byte)
-
+(* Distinct bytes and lengths of the references catch two of them swapped, a kind lost or an
+   integer narrowed. *)
+let blob_of size digest = { kind = blob; size; algorithm = blake3; digest }
+let node_of size digest = { kind = node; size; algorithm = blake3; digest }
 let runner_size = 0x0102030405060708L
 let runner = blob_of runner_size 0x12
 let data = blob_of 17L 0x34
@@ -43,10 +45,10 @@ let changed = blob_of 17L 0x35
 let node_a = node_of 80L 0xfe
 let node_b = node_of 81L 0x23
 
-let declaration = file "declaration.sexp" 0 data
-let installed = root "environments/e/root" [node_a; node_b]
-let program = file "runner/main" 1 runner
-let other_program = file "runner/other" 1 data
+let declaration = File ("declaration.sexp", 0, data)
+let installed = Root ("environments/e/root", [node_a; node_b])
+let program = File ("runner/main", 1, runner)
+let other_program = File ("runner/other", 1, data)
 
 let minimal =
   { program = "runner/main"; arguments = []; environment = []; deadline = 1L; memory = 2L;
@@ -58,114 +60,173 @@ let scenario =
     states_class = 1; results = ["log"; "report"];
     inputs = [declaration; installed; program; other_program] }
 
-(* The inputs of the scenario run with one of the first two replaced. *)
+(* The inputs of the scenario run with its first or its second replaced. *)
 let with_declaration input = { scenario with inputs = [input; installed; program; other_program] }
 let with_root input = { scenario with inputs = [declaration; input; program; other_program] }
 
-let runs =
-  let first = List.hd scenario.environment and second = List.nth scenario.environment 1 in
-  [ "minimal", minimal;
-    "maximum-deadline", { minimal with deadline = largest };
-    "maximum-memory", { minimal with memory = largest };
-    "scenario", scenario;
+(* The minimal run with other inputs, other result files, or another blob for its program. *)
+let inputs inputs = { minimal with inputs }
+let results results = { minimal with results }
+let main reference = inputs [File ("runner/main", 1, reference)]
+
+let under_root = "environments/e/root/a"
+let not_a_run = "not a run"
+let not_executable = "program is not an executable input"
+let under = "an input lies under a root"
+
+let vectors =
+  [ "minimal", Accepted minimal;
+    "maximum-deadline", Accepted { minimal with deadline = largest };
+    "maximum-memory", Accepted { minimal with memory = largest };
+    "scenario", Accepted scenario;
     "scenario-given",
-    { scenario with
-      inputs = [declaration; given "environments/e/config"; installed; program; other_program] };
+    Accepted
+      { scenario with
+        inputs =
+          [declaration; Given "environments/e/config"; installed; program; other_program] };
     "scenario-given-moved",
-    { scenario with
-      inputs = [declaration; installed; given "environments/e/settings"; program; other_program] };
+    Accepted
+      { scenario with
+        inputs =
+          [declaration; installed; Given "environments/e/settings"; program; other_program] };
     "root-prefix-neighbour",
-    { scenario with
-      inputs =
-        [declaration; installed; file "environments/e/rootish/note" 0 data; program;
-         other_program] };
-    "scenario-program", { scenario with program = "runner/other" };
-    "scenario-arguments", { scenario with arguments = [""; "\xfe\x80"] };
-    "scenario-argument-order", { scenario with arguments = List.rev scenario.arguments };
-    "scenario-variable-name", { scenario with environment = ["Y", ""; second] };
-    "scenario-variable-value", { scenario with environment = ["Z", "\xfd"; second] };
-    "scenario-variable-order", { scenario with environment = [second; first] };
-    "scenario-deadline", { scenario with deadline = Int64.succ scenario.deadline };
-    "scenario-memory", { scenario with memory = Int64.succ scenario.memory };
-    "scenario-states-class", { scenario with states_class = 0 };
-    "scenario-result-name", { scenario with results = ["log"; "trace"] };
-    "scenario-file-path", with_declaration (file "description.sexp" 0 data);
-    "scenario-file-flag", with_declaration (file "declaration.sexp" 1 data);
-    "scenario-file-reference", with_declaration (file "declaration.sexp" 0 changed);
-    "scenario-root-path", with_root (root "environments/e/new" [node_a; node_b]);
-    "scenario-root-package", with_root (root "environments/e/root" [node_a]);
-    "scenario-package-order", with_root (root "environments/e/root" [node_b; node_a]);
-    "scenario-input-tag", with_declaration (root "declaration.sexp" [node_a]) ]
+    Accepted
+      { scenario with
+        inputs =
+          [declaration; installed; File ("environments/e/rootish/note", 0, data); program;
+           other_program] };
+    "scenario-program", Accepted { scenario with program = "runner/other" };
+    "scenario-arguments", Accepted { scenario with arguments = [""; "\xfe\x80"] };
+    "scenario-argument-order", Accepted { scenario with arguments = ["\xff\x80"; ""] };
+    "scenario-variable-name",
+    Accepted { scenario with environment = ["Y", ""; "\x81", "\xfe"] };
+    "scenario-variable-value",
+    Accepted { scenario with environment = ["Z", "\xfd"; "\x81", "\xfe"] };
+    "scenario-variable-order",
+    Accepted { scenario with environment = ["\x81", "\xfe"; "Z", ""] };
+    "scenario-deadline", Accepted { scenario with deadline = 0x04030202L };
+    "scenario-memory", Accepted { scenario with memory = 4294967299L };
+    "scenario-states-class", Accepted { scenario with states_class = 0 };
+    "scenario-result-name", Accepted { scenario with results = ["log"; "trace"] };
+    "scenario-file-path", Accepted (with_declaration (File ("description.sexp", 0, data)));
+    "scenario-file-flag", Accepted (with_declaration (File ("declaration.sexp", 1, data)));
+    "scenario-file-reference",
+    Accepted (with_declaration (File ("declaration.sexp", 0, changed)));
+    "scenario-root-path",
+    Accepted (with_root (Root ("environments/e/new", [node_a; node_b])));
+    "scenario-root-package", Accepted (with_root (Root ("environments/e/root", [node_a])));
+    "scenario-package-order",
+    Accepted (with_root (Root ("environments/e/root", [node_b; node_a])));
+    "scenario-input-tag", Accepted (with_declaration (Root ("declaration.sexp", [node_a])));
+
+    "short-magic", Refused (Bytes "HTS", "truncated");
+    "wrong-magic-only", Refused (Bytes "XXXX", not_a_run);
+    "short-header", Refused (Changed (Take 5, minimal), "truncated");
+    "short-reference", Refused (Changed (Cut 1, minimal), "truncated");
+    "short-string", Refused (Changed (Take 12, minimal), "truncated");
+    "wrong-magic", Refused (Changed (Overwrite (0, "?"), minimal), not_a_run);
+    "wrong-kind", Refused (Changed (Overwrite (4, "\x02"), minimal), not_a_run);
+    "wrong-version",
+    Refused (Changed (Overwrite (5, "\xff"), minimal), "unknown run version 255");
+    "deadline-too-large",
+    Refused (Run { minimal with deadline = too_large }, "number too large");
+    "memory-too-large", Refused (Run { minimal with memory = too_large }, "number too large");
+    (* A count of 2^32 - 1 and one byte. *)
+    "impossible-input-count",
+    Refused (Without_inputs (minimal, "\xff\xff\xff\xff\xff"), "truncated");
+    "flag-states-class", Refused (Run { minimal with states_class = 2 }, "invalid flag");
+    "flag-executable",
+    Refused (Run (inputs [File ("runner/main", 255, runner)]), "invalid flag");
+    "input-tag", Refused (Run (inputs [Tagged (254, program)]), "unknown input tag 254");
+    "blob-kind", Refused (Run (main node_a), "invalid reference");
+    "blob-algorithm", Refused (Run (main { runner with algorithm = 2 }), "invalid reference");
+    "blob-size-too-large",
+    Refused (Run (main (blob_of too_large 0x12)), "number too large");
+    "size-before-wrong-reference-kind",
+    Refused (Run (main (node_of too_large 0x12)), "number too large");
+    "node-size-too-large",
+    Refused
+      (Run (inputs [Root ("environments/e/root", [node_of too_large 0xfe]); program]),
+       "number too large");
+    "root-reference",
+    Refused
+      (Run
+         { scenario with
+           inputs = [declaration; Root ("environments/e/root", [runner]); program] },
+       "invalid reference");
+    "result-utf8", Refused (Run (results ["\xc0\xaf"]), "invalid UTF-8");
+    "result-order",
+    Refused (Run (results ["report"; "log"]), "result files are not in order");
+    "result-duplicate",
+    Refused (Run (results ["log"; "log"]), "result files are not in order");
+    "input-order", Refused (Run (inputs [program; declaration]), "inputs are not in order");
+    "input-duplicate", Refused (Run (inputs [program; program]), "inputs are not in order");
+    "program-absent",
+    Refused (Run { minimal with program = "runner/other" }, not_executable);
+    "program-root",
+    Refused
+      (Run { minimal with program = "environments/e/root"; inputs = [installed; program] },
+       not_executable);
+    "program-not-executable",
+    Refused (Run (inputs [File ("runner/main", 0, runner)]), not_executable);
+    "file-under-root",
+    Refused (Run (inputs [installed; File (under_root, 0, data); program]), under);
+    "root-under-root",
+    Refused (Run (inputs [installed; Root (under_root, [node_a]); program]), under);
+    "given-under-root",
+    Refused (Run (inputs [installed; Given "environments/e/root/config"; program]), under);
+    "file-under-root-before-truncation",
+    Refused
+      (Changed (Cut 1, inputs [installed; File (under_root, 0, data); program]), "truncated");
+    "order-before-program-check",
+    Refused
+      (Run { minimal with program = "absent"; inputs = [program; declaration] },
+       "inputs are not in order");
+    "trailing", Refused (Changed (Append "\x00", minimal), "trailing bytes") ]
+
+(* The encoding. Nothing is validated or sorted: a refused vector has the same layout as an
+   accepted one. *)
+
+let encode_reference { kind; size; algorithm; digest } =
+  Vectors_layout.reference ~kind ~size ~algorithm (repeated digest)
+
+let rec encode_input = function
+  | File (path, executable, reference) ->
+      u8 1 ^ bstr path ^ u8 executable ^ encode_reference reference
+  | Root (path, packages) -> u8 2 ^ bstr path ^ list (List.map encode_reference packages)
+  | Given path -> u8 3 ^ bstr path
+  | Tagged (tag, input) ->
+      let bytes = encode_input input in
+      u8 tag ^ String.sub bytes 1 (String.length bytes - 1)
+
+(* All of a run but its inputs, which come last. *)
+let before_inputs run =
+  "HTST" ^ u8 1 ^ u8 1
+  ^ bstr run.program
+  ^ list (List.map bstr run.arguments)
+  ^ list (List.map (fun (name, value) -> bstr name ^ bstr value) run.environment)
+  ^ u64 run.deadline ^ u64 run.memory ^ u8 run.states_class
+  ^ list (List.map bstr run.results)
+
+let encode run = before_inputs run ^ list (List.map encode_input run.inputs)
+
+let key digest bytes = digest ("homelab-test-run-key\x00" ^ bytes)
+
+let bytes_of = function
+  | Run run -> encode run
+  | Changed (edit, run) -> change edit (encode run)
+  | Without_inputs (run, more) -> before_inputs run ^ more
+  | Bytes bytes -> bytes
 
 let accepted digest =
-  List.map (fun (name, run) ->
-    let bytes = encode run in
-    (name, [hex bytes; hex (key digest bytes)])) runs
+  List.filter_map (function
+    | name, Accepted run ->
+        let bytes = encode run in
+        Some (name, [hex bytes; hex (key digest bytes)])
+    | _, Refused _ -> None) vectors
 
-(* The messages are those of the table of "Reading a run", in the order of its checks. *)
 let refused () =
-  let run = encode minimal in
-  let inputs inputs = encode { minimal with inputs } in
-  let main reference = inputs [file "runner/main" 1 reference] in
-  let under_root = "environments/e/root/a" in
-  let results results = encode { minimal with results } in
-  List.map Vectors_layout.refused
-    [ "short-magic", "HTS", "truncated";
-      "wrong-magic-only", "XXXX", "not a run";
-      "short-header", take 5 run, "truncated";
-      "short-reference", cut 1 run, "truncated";
-      "short-string", take 12 run, "truncated";
-      "wrong-magic", overwrite 0 "?" run, "not a run";
-      "wrong-kind", overwrite 4 (u8 2) run, "not a run";
-      "wrong-version", overwrite 5 (u8 255) run, "unknown run version 255";
-      "deadline-too-large", encode { minimal with deadline = too_large }, "number too large";
-      "memory-too-large", encode { minimal with memory = too_large }, "number too large";
-      (* A count of 2^32 - 1 and one byte. *)
-      "impossible-input-count", before_inputs minimal ^ "\xff\xff\xff\xff\xff", "truncated";
-      "flag-states-class", encode { minimal with states_class = 2 }, "invalid flag";
-      "flag-executable", inputs [file "runner/main" 255 runner], "invalid flag";
-      "input-tag",
-      inputs [u8 254 ^ String.sub program 1 (String.length program - 1)],
-      "unknown input tag 254";
-      "blob-kind", main node_a, "invalid reference";
-      "blob-algorithm", main (blob_of ~algorithm:2 runner_size 0x12), "invalid reference";
-      "blob-size-too-large", main (blob_of too_large 0x12), "number too large";
-      "size-before-wrong-reference-kind", main (node_of too_large 0x12), "number too large";
-      "node-size-too-large",
-      inputs [root "environments/e/root" [node_of too_large 0xfe]; program],
-      "number too large";
-      "root-reference",
-      encode
-        { scenario with
-          inputs = [declaration; root "environments/e/root" [runner]; program] },
-      "invalid reference";
-      "result-utf8", results ["\xc0\xaf"], "invalid UTF-8";
-      "result-order", results ["report"; "log"], "result files are not in order";
-      "result-duplicate", results ["log"; "log"], "result files are not in order";
-      "input-order", inputs [program; declaration], "inputs are not in order";
-      "input-duplicate", inputs [program; program], "inputs are not in order";
-      "program-absent",
-      encode { minimal with program = "runner/other" },
-      "program is not an executable input";
-      "program-root",
-      encode { minimal with program = "environments/e/root"; inputs = [installed; program] },
-      "program is not an executable input";
-      "program-not-executable",
-      inputs [file "runner/main" 0 runner],
-      "program is not an executable input";
-      "file-under-root",
-      inputs [installed; file under_root 0 data; program],
-      "an input lies under a root";
-      "root-under-root",
-      inputs [installed; root under_root [node_a]; program],
-      "an input lies under a root";
-      "given-under-root",
-      inputs [installed; given "environments/e/root/config"; program],
-      "an input lies under a root";
-      "file-under-root-before-truncation",
-      cut 1 (inputs [installed; file under_root 0 data; program]),
-      "truncated";
-      "order-before-program-check",
-      encode { minimal with program = "absent"; inputs = [program; declaration] },
-      "inputs are not in order";
-      "trailing", run ^ "\x00", "trailing bytes" ]
+  List.filter_map (function
+    | name, Refused (source, message) ->
+        Some (Vectors_layout.refused (name, bytes_of source, message))
+    | _, Accepted _ -> None) vectors

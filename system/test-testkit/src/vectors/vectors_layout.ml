@@ -29,15 +29,22 @@ let blake3 = 1
 
 let repeated byte = String.make 32 (Char.chr byte)
 
-(* The bytes without their last [count]. *)
-let cut count bytes = String.sub bytes 0 (String.length bytes - count)
+(* What makes a refused vector from a well-formed one, as the tables write it. *)
+type change =
+  | Take of int  (* the first bytes alone *)
+  | Cut of int  (* without the last bytes *)
+  | Overwrite of int * string  (* the bytes at an offset replaced, the length kept *)
+  | Append of string
 
-let take count bytes = String.sub bytes 0 count
-
-(* The bytes with those at [at] replaced by [by], of the same length. *)
-let overwrite at by bytes =
-  let after = at + String.length by in
-  take at bytes ^ by ^ String.sub bytes after (String.length bytes - after)
+let change edit bytes =
+  let length = String.length bytes in
+  match edit with
+  | Take count -> String.sub bytes 0 count
+  | Cut count -> String.sub bytes 0 (length - count)
+  | Overwrite (at, by) ->
+      let after = at + String.length by in
+      String.sub bytes 0 at ^ by ^ String.sub bytes after (length - after)
+  | Append more -> bytes ^ more
 
 (* Lowercase hexadecimal, "-" for none (test-engine/docs/formats.md, "Known-answer vectors"). *)
 let hex bytes =

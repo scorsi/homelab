@@ -1,14 +1,73 @@
-(* The vectors of the host paths (test-runner/docs/formats.md, "Host paths"). *)
+(* The vectors of the host paths (test-runner/docs/formats.md, "Host paths"): first what each
+   one is made of, then the code that encodes it. *)
 
 open Vectors_layout
+
+(* The fixtures. *)
+
+type path =
+  | Path of string
+  | Long of string * int
+      (* a path of that many bytes, its first component starting with the string and each
+         component of at most 255 bytes *)
+
+type file =
+  | Paths of path list
+  | Of_length of int
+      (* a file of that many bytes: 255 paths of 4,095 bytes, "000" to "254", then "255" *)
+  | Bytes of string
+
+type vector =
+  | Accepted of file
+  | Refused of file * string  (* the message of the table of "Host paths" *)
+
+let paths names = Paths (List.map (fun name -> Path name) names)
+let header_and_path digits = Bytes ("test-host-paths " ^ digits ^ "\n/a\x00")
+let not_a_list = "not a list of host paths"
+let not_absolute_1 = "path 1 is not an absolute path"
+let unknown digits = Refused (header_and_path digits, "unknown host paths version " ^ digits)
+
+let vectors =
+  [ "none", Accepted (paths []);
+    "one", Accepted (paths ["/a"]);
+    "several", Accepted (paths ["/A"; "/a"; "/a\nb"; "/a/b"; "/\xff"]);
+    "component-255-bytes", Accepted (paths ["/" ^ String.make 255 'x']);
+    "path-4094-bytes", Accepted (Paths [Long ("a", 4094)]);
+    "path-4095-bytes", Accepted (Paths [Long ("a", 4095)]);
+    "1048575-bytes", Accepted (Of_length 1048575);
+    "1048576-bytes", Accepted (Of_length 1048576);
+
+    "1048577-bytes", Refused (Of_length 1048577, "longer than 1048576 bytes");
+    "empty", Refused (Bytes "", not_a_list);
+    "magic-byte", Refused (Bytes "?est-host-paths 1\n/a\x00", not_a_list);
+    "magic-space", Refused (Bytes "test-host-paths\t1\n/a\x00", not_a_list);
+    "magic-crlf", Refused (Bytes "test-host-paths 1\r\n/a\x00", not_a_list);
+    "magic-leading-zero", Refused (header_and_path "01", not_a_list);
+    "unknown-version", unknown "2";
+    "unknown-version-above-number-bound", unknown "4611686018427387904";
+    "unknown-version-many-digits", unknown (String.make 64 '9');
+    "without-final-nul", Refused (Bytes "test-host-paths 1\n/a", "truncated");
+    "empty-path", Refused (paths [""], not_absolute_1);
+    "root", Refused (paths ["/"], not_absolute_1);
+    "relative", Refused (paths ["a"], not_absolute_1);
+    "final-slash", Refused (paths ["/a/"], not_absolute_1);
+    "empty-component", Refused (paths ["//a"], not_absolute_1);
+    "dot", Refused (paths ["/."], not_absolute_1);
+    "dot-dot", Refused (paths ["/.."], not_absolute_1);
+    "component-256-bytes", Refused (paths ["/" ^ String.make 256 'x'], not_absolute_1);
+    "path-4096-bytes", Refused (Paths [Long ("a", 4096)], not_absolute_1);
+    "empty-path-after-path", Refused (paths ["/a"; ""], "path 2 is not an absolute path");
+    (* Every path is judged as one before any order is. *)
+    "invalid-later-path-before-order",
+    Refused (paths ["/b"; "/a"; "c"], "path 3 is not an absolute path");
+    "repeated-path", Refused (paths ["/a"; "/a"], "path 2 is out of order");
+    "descending-path", Refused (paths ["/b"; "/a"], "path 2 is out of order") ]
+
+(* The encoding. *)
 
 let header = "test-host-paths 1\n"
 let encode paths = header ^ String.concat "" (List.map (fun path -> path ^ "\x00") paths)
 
-let bound = 1048576
-
-(* A path of [length] bytes whose first component starts with [first], each component of at
-   most 255 bytes. *)
 let long_path first length =
   let buffer = Buffer.create length in
   Buffer.add_string buffer ("/" ^ first ^ String.make (255 - String.length first) 'x');
@@ -18,58 +77,31 @@ let long_path first length =
   Buffer.add_string buffer ("/" ^ String.make (length - Buffer.length buffer - 1) 'x');
   Buffer.contents buffer
 
-(* 255 paths of the longest length, then one that brings the file to the bound less [short]. *)
-let filling short =
-  let paths = List.init 255 (fun i -> long_path (Printf.sprintf "%03d" i) 4095) in
-  let last = bound - String.length (encode paths) - 1 - short in
-  paths @ [long_path "255" last]
+let expand = function
+  | Path path -> path
+  | Long (first, length) -> long_path first length
+
+(* The paths of a file that is a list of them, and its bytes. *)
+let contents = function
+  | Paths paths ->
+      let paths = List.map expand paths in
+      paths, encode paths
+  | Of_length length ->
+      let full = List.init 255 (fun i -> long_path (Printf.sprintf "%03d" i) 4095) in
+      let last = long_path "255" (length - String.length (encode full) - 1) in
+      let paths = full @ [last] in
+      paths, encode paths
+  | Bytes bytes -> [], bytes
 
 let accepted () =
-  List.map (fun (name, paths) ->
-    (name, [hex (encode paths); string_of_int (List.length paths)]))
-    [ "none", [];
-      "one", ["/a"];
-      "several", ["/A"; "/a"; "/a\nb"; "/a/b"; "/\xff"];
-      "component-255-bytes", ["/" ^ String.make 255 'x'];
-      "path-4094-bytes", [long_path "a" 4094];
-      "path-4095-bytes", [long_path "a" 4095];
-      "1048575-bytes", filling 1;
-      "1048576-bytes", filling 0 ]
+  List.filter_map (function
+    | name, Accepted file ->
+        let paths, bytes = contents file in
+        Some (name, [hex bytes; string_of_int (List.length paths)])
+    | _, Refused _ -> None) vectors
 
-(* The messages are those of the table of "Host paths", in the order of its checks. *)
 let refused () =
-  let one = encode ["/a"] in
-  let version digits = "test-host-paths " ^ digits ^ "\n/a\x00" in
-  let unknown digits = version digits, "unknown host paths version " ^ digits in
-  let not_a_list = "not a list of host paths" in
-  let not_absolute n = Printf.sprintf "path %d is not an absolute path" n in
-  let out_of_order n = Printf.sprintf "path %d is out of order" n in
-  let single (name, path) = name, encode [path], not_absolute 1 in
-  let too_long = cut 1 (encode (filling 0)) ^ "x\x00" in
-  List.map Vectors_layout.refused
-    ([ "1048577-bytes", too_long, "longer than 1048576 bytes";
-       "empty", "", not_a_list;
-       "magic-byte", overwrite 0 "?" one, not_a_list;
-       "magic-space", version "1" |> overwrite (String.length "test-host-paths") "\t", not_a_list;
-       "magic-crlf", "test-host-paths 1\r\n/a\x00", not_a_list;
-       "magic-leading-zero", version "01", not_a_list ]
-     @ List.map (fun (name, digits) -> let bytes, message = unknown digits in name, bytes, message)
-         [ "unknown-version", "2";
-           "unknown-version-above-number-bound", Int64.to_string too_large;
-           "unknown-version-many-digits", String.make 64 '9' ]
-     @ [ "without-final-nul", cut 1 one, "truncated" ]
-     @ List.map single
-         [ "empty-path", "";
-           "root", "/";
-           "relative", "a";
-           "final-slash", "/a/";
-           "empty-component", "//a";
-           "dot", "/.";
-           "dot-dot", "/..";
-           "component-256-bytes", "/" ^ String.make 256 'x';
-           "path-4096-bytes", long_path "a" 4096 ]
-     @ [ "empty-path-after-path", encode ["/a"; ""], not_absolute 2;
-         (* Every path is judged as one before any order is. *)
-         "invalid-later-path-before-order", encode ["/b"; "/a"; "c"], not_absolute 3;
-         "repeated-path", encode ["/a"; "/a"], out_of_order 2;
-         "descending-path", encode ["/b"; "/a"], out_of_order 2 ])
+  List.filter_map (function
+    | name, Refused (file, message) ->
+        Some (Vectors_layout.refused (name, snd (contents file), message))
+    | _, Accepted _ -> None) vectors
