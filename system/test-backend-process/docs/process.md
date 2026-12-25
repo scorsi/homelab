@@ -470,6 +470,11 @@ The runner, in `run`:
   first process, `pidfd_send_signal` again and `pselect6` until its descriptor is readable; R12
   and R13. A failed call of this list is made a second time; a `pidfd_send_signal` that fails
   twice is followed by `kill` of the helper.
+- **When the helper did not exit with status 0, in every other case too**: after R11, when
+  the runner holds the first process, it makes the same `pidfd_send_signal` and `pselect6`
+  until that descriptor is readable, then R12 and R13. A first process that something killed
+  is such a case: nothing came of `until` and no call failed, and the runner must still know
+  that [no process of the command is left](#a-command) before it returns.
 - `until` is looked at before R1 and before each `write` of R1; from R7 on it bounds each
   `pselect6`; and it is looked at a last time after R13. A command that ended in time and
   whose collection, R11 to R13, ended after `until` is `Expired`: case 2, with nothing left to

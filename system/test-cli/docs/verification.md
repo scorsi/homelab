@@ -311,11 +311,14 @@ before anything is built:
 |---|---|
 | `strace`, `perl`, `timeout`, `unshare`, `mount`, `umount`, `flock`, on x86-64 Linux | their presence, and `uname -m` |
 | unprivileged user, process and IPC namespaces | `unshare -Urpfi true` |
-| an unprivileged private mount namespace | `unshare -Urm --propagation private true` |
-| `strace` that follows a child into such namespaces, and injects failures | `strace -qq -e trace=unshare unshare -Urpfi true` |
+| an unprivileged private mount namespace, in which a bind mount can be made and removed | `unshare -Urm --propagation private true`, then a `mount --bind` of a directory on itself and its `umount`, in such a namespace |
+| `strace` that follows a child into such namespaces and ends what it traces when it ends | `strace -f --kill-on-exit` of `unshare -Urpfi true` |
+| `strace` that fails a call of a child | the same with an injected `EIO` at the child's `unshare`: the child must see it |
 
-These are the checks that `supervision/run.sh` makes for itself; the capability of the host
-that the `process` backend needs is the first two.
+The script has the exact commands. The capability of the host that the `process` backend
+needs is the second and the third rows. `strace` and Perl are needed for the shell suites
+that are left; [`test-testkit`](../../test-testkit/README.md#how-it-is-built-and-run) needs
+neither, and says what it needs.
 
 What changes in the lists of the script, by its own rules:
 

@@ -191,7 +191,9 @@ HLAB-BUILD artifacts --config BUILD-CONFIG --workspace WORKSPACE --store STORE -
   manager](#asking-the-package-manager) is, and never killed. When an exception leaves the
   wait, a handler of the caller that raised, the wait is made again with every signal blocked,
   then the mask is given back and the exception raised again: no program of planning is left
-  without a wait by an exception.
+  without a wait by an exception. A signal that came during that second wait is delivered
+  when the mask is given back: a handler of the caller may raise once more, just after the
+  first exception, and the caller sees the later one.
 - **The limit**: a handler that raises between the start of a program and the return of its
   number leaves a program that nothing waits for, the engine or the package manager, which
   goes on to its end by itself. The runtime runs a handler between the return of a call and
