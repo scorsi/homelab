@@ -37,7 +37,7 @@ Selectable case names are below; omit them to run all cases.
 | `materialization` | The build subprocess receives exact arguments, an empty environment and `/dev/null`. Edit a source after the build report and verify that the runner uses the previously read bytes. Remove or corrupt a named artifact after the build report; the request fails and removes its run directory. During a live run compare the declaration, sources, runner artifacts and installed package root. | 2, 4 |
 | `output-copy` | A synthetic runner writes an oversized statement, two streams, a declared report and an unlisted file. The class uses the bounded read; the copied files have all their original bytes, and the unlisted file is absent. | 7 |
 | `reuse` | Every row of the [reuse table](../../docs/cli.md#what-a-second-request-does) together with the repeated failure in `corpus`. This includes the expansion of `step` and changes to `:grace-ms` and `:runner-memory-bytes`. | 4, 6, 7 |
-| `distribution` | The relocated and incomplete bundles; repeat with one fault at a time and require exactly the named assertion at its authored place. For each library separately, load it from its copy outside the moved bundle with loader diagnostics enabled. | 11 |
+| `distribution` | The five bundle files and their executable flags, the relocated witness, and the incomplete launcher. Repeat with one fault at a time and require exactly the named assertion at its authored place. For each library separately, load it from its copy outside the moved bundle with loader diagnostics enabled. | 11 |
 
 `observe.pl` reads the wire formats and syscall logs independently of the
 product. Each request runs under the harness's child subreaper, which lists
@@ -68,8 +68,8 @@ traces, listings and the case log under the printed evidence directory.
 The exhaustive per-system-call supervision, pass index and process-backend
 matrices have their own harnesses in the engine and backend projects. The
 command suite exercises their externally visible contract with the restored
-executables. It does not duplicate the handoff replay or the distribution
-checks that [stay in the build shell suite](../../../build-systemtest/README.md#distribution).
+executables. It does not duplicate the [distribution checks of the handoff
+replay and the build rule corpus](../../../build-systemtest/README.md#distribution).
 It also does not exercise writable options that resolve to `/`, or the
 unexpected-exception handler, which has no deterministic trigger in the
 command's interface.

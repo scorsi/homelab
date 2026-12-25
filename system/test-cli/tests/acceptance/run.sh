@@ -195,7 +195,6 @@ invoke() (
     observe filesystem before "$before" "$c" "$suite" "$work_arg" "$passes_arg" "$out_arg" || exit 125
     request_status=0
     (invoke_observed "$@") || request_status=$?
-    if [ "$request_status" -eq 124 ] || [ "$request_status" -eq 125 ]; then exit "$request_status"; fi
     observe filesystem after "$before" "$c" "$suite" "$work_arg" "$passes_arg" "$out_arg" \
         "$request_status" "$builder" "$index_arg" "$scratch_arg" "$@" || exit 125
     if [ "$traced" != no ]; then
@@ -1871,16 +1870,23 @@ case_distribution() {
         environment-moved.stderr environment-incomplete.stdout environment-incomplete.stderr
     report "$result"
     observe streams "$c/$tag.events-read" "$result" moved "$c/$tag.moved"
-    test "$(wc -l < "$c/$tag.moved.runs")" -eq 2
-    case "$(cat "$c/$tag.moved.1")" in /*) ;; *) die 'expected an absolute environment root' ;; esac
-    reported_exit moved 0
+    awk '$2 != 1 || $3 != 0 {bad = 1} END {exit !(NR == 3 && !bad)}' "$c/$tag.moved.runs"
+    cat > "$c/bundle-listing.stdout" <<'EOF'
+ld-linux-x86-64.so.2 file executable
+libc.so.6 file plain
+libm.so.6 file plain
+witness file executable
+witness-real file plain
+EOF
+    diff -u "$c/bundle-listing.stdout" "$c/$tag.moved.1"
+    case "$(cat "$c/$tag.moved.2")" in /*) ;; *) die 'expected an absolute environment root' ;; esac
     reported_exit incomplete 1
     cat > "$c/witness.stdout" <<'EOF'
 argv0: moved bundle :;/witness
 argument 1: "two words"
 argument 2: ""
 EOF
-    cmp "$c/witness.stdout" "$c/$tag.moved.2"
+    cmp "$c/witness.stdout" "$c/$tag.moved.3"
     empty "$result/environment-incomplete.stdout"
     printf '%s\n' 'bundle/witness: missing distribution file: libm.so.6' > "$c/missing.stderr"
     cmp "$c/missing.stderr" "$result/environment-incomplete.stderr"
@@ -1889,11 +1895,15 @@ EOF
 
     source=$ws/system/build-systemtest/tests/modules/distribution.sexp
     cp "$source" "$c/distribution.original"
-    for fault in moved-status argv0 first-argument empty-argument absolute-root transfer \
+    for fault in extra-bundle-file moved-status argv0 first-argument empty-argument absolute-root transfer \
                  libc-init libm-init missing-status missing-stdout missing-diagnostic; do
         definition=moved-command
         message='the moved witness prints its original path and arguments'
         case "$fault" in
+            extra-bundle-file)
+                definition=bundle-listing-command
+                message='the moved bundle has exactly the five files with their expected executable flags'
+                set -- ;;
             moved-status)
                 message='the moved witness exits with status 0'
                 set -- /bin/sh -c 'LD_DEBUG=libs "moved bundle :;/witness" "two words" ""; exit 7' ;;

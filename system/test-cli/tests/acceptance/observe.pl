@@ -170,6 +170,10 @@ sub scenario_fault {
     if ($definition eq 'root') {
         my $probe = q~printf '%s' \"$PWD\"~;
         $count = $text =~ s/\Q$probe\E/printf '%s' relative/;
+    } elsif ($definition eq 'bundle-listing-command') {
+        # Add a hidden entry inside the moved directory, then run its real
+        # listing unchanged. It has no effect on the witness or its loader.
+        $count = $text =~ s/(^\(def bundle-listing-command\n(?:[^\n]+\n)*?[ \t]*\(str )/$1": > .unexpected\\n"\n                /m;
     } else {
         my $fields = '{:arguments [' . join(' ', map { encode_json($_) } @argv) . ']';
         $fields .= ' :environment {"LD_DEBUG" "libs"}' if $definition eq 'moved-command';
@@ -773,7 +777,7 @@ sub creations {
                     # Its documented objects and temporary stream names are
                     # the only allowed creations outside the test directories.
                     my $cas_publication = $level == 0 && length $store && (
-                        ($call eq 'openat' && $absolute =~ m{\A\Q$store\E/tmp/[0-9a-f]{31,32}\z}) ||
+                        ($call eq 'openat' && $line =~ /\bO_EXCL\b/ && $absolute =~ m{\A\Q$store\E/tmp/[^/]+\z}) ||
                         ($call eq 'mkdir' && $absolute =~ m{\A\Q$store\E/objects/blob/[0-9a-f]{2}\z}) ||
                         ($call eq 'linkat' && $absolute =~ m{\A\Q$store\E/objects/blob/([0-9a-f]{2})/b3:\1[0-9a-f]{62}\z})
                     );
