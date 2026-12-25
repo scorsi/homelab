@@ -161,6 +161,9 @@ let source f project = f.request.workspace / "system" / project / "tests/modules
 let work f = f.request.work
 let log f = f.control / "calls"
 
+let build_file project product =
+  Printf.sprintf "(ns build {:project %S :product %S})\n" project product
+
 let setup directory =
   let workspace = directory / "workspace" in
   let control = directory / "tools" in
@@ -172,8 +175,7 @@ let setup directory =
      "workspace/system/alpha/tests/modules"; "workspace/system/omega/tests/modules";
      "workspace/system/omega/modules"; "tools"; "work"; "out"];
   List.iter (fun (path, project, product) ->
-    write (workspace / path / "build.sexp")
-      (Printf.sprintf "(ns build {:project %S :product %S})\n" project product))
+    write (workspace / path / "build.sexp") (build_file project product))
     ["foundation/lexicon", "lexicon", "sexp-lang"; "system/vocabulary", "vocabulary", "test";
      "system/alpha", "alpha", "alpha"; "system/omega", "omega", "omega";
      "system/plain", "plain", "plain"];
@@ -977,6 +979,15 @@ let rec listing base path =
   | {st_kind = Unix.S_REG; st_perm; _} -> [path, st_perm, Some (read full)]
   | _ -> failwith ("unexpected non-regular entry " ^ full)
 
+let compare_listing entries actual =
+  let describe entries = List.map (fun (p, mode, bytes) ->
+    Printf.sprintf "%04o %s %s" mode p (if Option.is_some bytes then "file" else "directory")) entries
+    |> String.concat "\n" in
+  let entries = List.sort compare entries and actual = List.sort compare actual in
+  text (describe entries) (describe actual);
+  List.iter2 (fun (path, _, expected) (_, _, actual) ->
+    check ("wrong bytes for " ^ path) (expected = actual)) entries actual
+
 let check_tree f test run host_bytes =
   let declaration = Printf.sprintf
     "{:backend \"process\" :environments [\"box\" \"z\"] :grace-ms 41 :limits {:depth 37 :memory-bytes 123456 :processor-ms 71} :namespace \"alpha.cases\" :scenario \"alpha:early\" :soft-deadline-ms 303 :test %S}\n"
@@ -1005,13 +1016,7 @@ let check_tree f test run host_bytes =
     @ List.map (fun (path, mode, bytes) -> "in/" ^ path, mode, Some bytes) files in
   let actual = listing (Test_work.run_path run) "." |> List.tl
     |> List.map (fun (path, mode, bytes) -> String.sub path 2 (String.length path - 2), mode, bytes) in
-  let describe entries = List.map (fun (p, mode, bytes) ->
-    Printf.sprintf "%04o %s %s" mode p (if Option.is_some bytes then "file" else "directory")) entries
-    |> String.concat "\n" in
-  let entries = List.sort compare entries and actual = List.sort compare actual in
-  text (describe entries) (describe actual);
-  List.iter2 (fun (path, _, expected) (_, _, actual) ->
-    check ("wrong bytes for " ^ path) (expected = actual)) entries actual;
+  compare_listing entries actual;
   List.map (fun (path, mode, _) -> path, mode land 0o100 <> 0) files
 
 let successful_request f store =
@@ -1159,6 +1164,290 @@ let materialization_error code message = function
   | Error (actual_code, actual_message) ->
     text (code ^ " " ^ message) (actual_code ^ " " ^ actual_message)
 
+let workspace_content directory =
+  Printf.sprintf "{:directory %S :request :workspace}" directory
+
+let configuration_content path =
+  Printf.sprintf "{:path %S :request :build-config}" path
+
+let build_config_bytes = "build-engine-config 3\ntoolchain-root ocaml /outside/pinned/ocaml\n"
+let changed_config_bytes = "build-engine-config 3\ntoolchain-root ocaml /outside/other/ocaml\n"
+
+let request_fixture f contents =
+  let declaration = "(ns test (:require [test.core :refer [defscenario]]))\n"
+    ^ scenario ~env:(environment contents) "later" "omega.cases" in
+  write (scenario_file f "omega") declaration;
+  write (source f "omega") simple_source;
+  write f.request.build_config build_config_bytes;
+  declaration
+
+let request_plan f =
+  let result, output, errors = capture f (fun () -> plan f ["omega:later"]) in
+  let result = match planned result with
+    | [run] -> run
+    | _ -> failwith "expected one planned run" in
+  text "hit fixture\n" output;
+  text "" errors;
+  no_run f;
+  result
+
+let report_with_fixture () =
+  Report (report "omega"
+    [target "tool:files" [artifact "data" (contents_ref ())]; target "tool:run" (runner_exports ())])
+
+let request_snapshot directory f handle =
+  let into = if directory = "." then "environments/box" else "environments/box" / directory in
+  let injected = if directory = "." then "system/injected/build.sexp" else directory / "system/injected/build.sexp" in
+  let copy = request_fixture f
+      [workspace_content directory; file_content injected "data"; configuration_content "host/config"] in
+  let workspace = f.request.workspace in
+  List.iter (fun path -> mkdir (workspace / path))
+    ["empty"; ".git"; "bootstrap"; "bootstrap/pins"; "bootstrap/.git"; ".visible"];
+  write (workspace / ".git/must-not-copy") "git metadata";
+  Unix.symlink "/not-present" (workspace / "bootstrap/.git/must-not-follow");
+  write (workspace / ".visible/note") "ordinary dot directory\n";
+  write (workspace / "bootstrap/pins/checksum") "fixture-pin\n";
+  write (workspace / "toolchains.sexp") "fixture-catalog\n";
+  write (workspace / "launch") "run\000this\n";
+  Unix.chmod (workspace / "launch") 0o545;
+  write (workspace / "group-only") "not executable by its owner\n";
+  Unix.chmod (workspace / "group-only") 0o454;
+  let source_files = [
+    ".visible/note", false, "ordinary dot directory\n";
+    "bootstrap/pins/checksum", false, "fixture-pin\n";
+    "foundation/lexicon/build.sexp", false, build_file "lexicon" "sexp-lang";
+    "foundation/lexicon/modules/core.sexp", false, f.core;
+    "foundation/lexicon/modules/test.sexp", false, f.testing;
+    "group-only", false, "not executable by its owner\n";
+    "launch", true, "run\000this\n";
+    "system/alpha/build.sexp", false, build_file "alpha" "alpha";
+    "system/omega/build.sexp", false, build_file "omega" "omega";
+    "system/omega/test.sexp", false, copy;
+    "system/omega/tests/modules/cases.sexp", false, simple_source;
+    "system/plain/build.sexp", false, build_file "plain" "plain";
+    "system/vocabulary/build.sexp", false, build_file "vocabulary" "test";
+    "system/vocabulary/modules/core.sexp", false, read "modules/core.sexp";
+    "toolchains.sexp", false, "fixture-catalog\n";
+  ] in
+  let as_artifact (path, executable, bytes) =
+    artifact_file (into / path) executable (Store.hash_bytes bytes) in
+  let expected_files = artifact_file ("environments/box" / injected) false (contents_ref ())
+    :: List.map as_artifact source_files in
+  let expected = expected_plan f (expected_scenario f "omega" "later" 2 [] ["good"])
+      "good" "[\"box\"]" expected_files [] in
+  let configuration_path = "environments/box/host/config" in
+  let configuration = bytes_file configuration_path build_config_bytes in
+  let order (a : Plan.file) (b : Plan.file) = String.compare a.path b.path in
+  script f [report_with_fixture ()];
+  let run = request_plan f in
+  check "the planned run has roots" (run.roots = []);
+  let wanted_files = List.sort order (configuration :: expected.files) in
+  text (list_text (List.map (fun (file : Plan.file) -> file.path) wanted_files))
+    (list_text (List.map (fun (file : Plan.file) -> file.path) run.files));
+  List.iter2 (fun (want : Plan.file) (actual : Plan.file) ->
+    if want.path = configuration_path then
+      check "the build configuration must not be executable" (not actual.executable)
+    else check ("wrong reference, bytes or executable flag: " ^ want.path) (want = actual))
+    wanted_files run.files;
+  text (Test_key.hex expected.key) (Test_key.hex run.key);
+  List.iter (fun (path, _, bytes) ->
+    check ("workspace file not stored: " ^ path) (Store.contains handle (Store.hash_bytes bytes))) source_files;
+  commands f [build f "omega" "omega.report" ["tool:files"; "tool:run"]];
+  (* None of these live files may be consulted again during materialization. *)
+  write (workspace / "toolchains.sexp") "new catalog";
+  Unix.unlink (workspace / "bootstrap/pins/checksum");
+  write (workspace / "new-source") "after planning";
+  write f.request.build_config changed_config_bytes;
+  with_run f (fun directory ->
+    let result, output, errors = capture f (fun () -> materialize f handle directory run []) in
+    let result = match result with
+      | Ok result -> result
+      | Error (code, message) -> failwith (code ^ ": " ^ message) in
+    let files = List.map (fun (path, executable, bytes) -> into / path, executable, bytes) source_files @ [
+      "declaration.sexp", false,
+        "{:backend \"process\" :environments [\"box\"] :grace-ms 41 :limits {:depth 37 :memory-bytes 123456 :processor-ms 71} :namespace \"omega.cases\" :scenario \"omega:later\" :soft-deadline-ms 303 :test \"good\"}\n";
+      "environments/box" / injected, false, contents_bytes;
+      "environments/box/host/config", false, build_config_bytes;
+      "host-paths", false, "test-host-paths 1\n";
+      "modules/omega/cases.sexp", false, simple_source;
+      "modules/sexp-lang/core.sexp", false, f.core;
+      "modules/sexp-lang/test.sexp", false, f.testing;
+      "runner/run", true, runner_bytes;
+      "runner/sidecar", false, sidecar_bytes;
+    ] in
+    let rec parents path =
+      if path = "." then ["."] else path :: parents (Filename.dirname path) in
+    let dirs = "./out" :: "./work" :: List.concat_map (fun (path, _, _) ->
+      parents (Filename.dirname ("./in" / path))) files
+      |> List.sort_uniq String.compare in
+    let entries =
+      List.map (fun path -> path, 0o700, None) dirs
+      @ List.map (fun (path, executable, bytes) ->
+          "./in" / path, (if executable then 0o755 else 0o644), Some bytes) files in
+    compare_listing entries (listing (Test_work.run_path directory) ".");
+    let inputs = List.map (fun (input : Test_run.input) -> input.path, input.executable)
+        (Test_run.fields result).inputs in
+    check "materialized input paths or flags differ"
+      (List.sort compare inputs = List.sort compare (List.map (fun (p, x, _) -> p, x) files));
+    text "" output;
+    text "" errors;
+    commands f [build f "omega" "omega.report" ["tool:files"; "tool:run"]])
+
+let request_key_changes () =
+  List.iter (fun (name, mutate) ->
+    with_fixture name (fun f ->
+      ignore (request_fixture f [workspace_content "checkout"; configuration_content "config"]);
+      let payload = f.request.workspace / "input" in
+      write payload "old bytes";
+      script f [normal_report "omega"; normal_report "omega"];
+      store f (fun _ ->
+        let before = request_plan f in
+        mutate f payload;
+        let after = request_plan f in
+        check "the workspace change did not change the key" (not (Test_key.equal before.key after.key));
+        let call = build f "omega" "omega.report" ["tool:run"] in
+        commands f [call; call])))
+    ["workspace edit changes the run key", (fun _ path -> write path "new bytes");
+     "workspace addition changes the run key", (fun f _ -> write (f.request.workspace / "added") "new file");
+     "workspace removal changes the run key", (fun _ path -> Unix.unlink path);
+     "workspace owner-execute change changes the run key", (fun _ path -> Unix.chmod path 0o744)];
+  with_fixture "build configuration alone does not change the run key or cause a workspace copy" (fun f ->
+    ignore (request_fixture f [configuration_content "config"]);
+    Unix.symlink "missing" (f.request.workspace / "a-link");
+    script f [normal_report "omega"; normal_report "omega"];
+    store f (fun _ ->
+      let before = request_plan f in
+      write f.request.build_config changed_config_bytes;
+      let after = request_plan f in
+      check "the configuration change changed the key" (Test_key.equal before.key after.key);
+      let call = build f "omega" "omega.report" ["tool:run"] in
+      commands f [call; call]))
+
+(* The copy and the configuration are read before the P5 checks; the reference
+   does not put those reads on either side of the engine invocation. *)
+let reject_request_read ?project_index ?(labels = ["omega:later"]) f expected =
+  script f [normal_report "omega"];
+  let result, output, errors = capture f (fun () ->
+    match project_index with
+    | None -> plan f labels
+    | Some index ->
+      Plan.plan ~runner:(runner ()) ~capabilities:["linux-process", true] index f.request labels) in
+  refusal expected result;
+  (match read (log f) with
+   | "" -> text "" output
+   | _ ->
+     commands f [build f "omega" "omega.report" ["tool:run"]];
+     text "hit fixture\n" output);
+  text "" errors;
+  check "planning made a run directory" (absent (work f / "run"));
+  check "planning left output" (directory_names (f.directory / "out") = [])
+
+let workspace_refusals () =
+  let copy f = ignore (request_fixture f [workspace_content "checkout"]) in
+  with_fixture "workspace refuses the first special entry at the first asking scenario" (fun f ->
+    copy f;
+    let declare name = scenario ~env:(environment [workspace_content "checkout"]) name "omega.cases" in
+    declarations f "omega" [declare "later"; declare "early"];
+    mkdir (f.request.workspace / "a");
+    Unix.mkfifo (f.request.workspace / "z-fifo") 0o600;
+    Unix.symlink "missing" (f.request.workspace / "a/link");
+    store f (fun _ ->
+      reject_request_read ~labels:["omega:later"; "omega:early"] f
+        (located f "omega" 3 "early" "the workspace holds a/link, which is neither a file nor a directory")));
+  with_fixture "workspace refuses a FIFO rather than opening it" (fun f ->
+    copy f;
+    Unix.mkfifo (f.request.workspace / "a-fifo") 0o600;
+    store f (fun _ ->
+      reject_request_read f
+        (later_error f "the workspace holds a-fifo, which is neither a file nor a directory")));
+  with_fixture "workspace path is checked after prefixing its placement directory" (fun f ->
+    let directory = String.concat "/" (List.init 15 (fun _ -> String.make 255 'a'))
+        ^ "/" ^ String.make 160 'b' in
+    check "fixture placement is 4000 bytes" (String.length directory = 4000);
+    ignore (request_fixture f [workspace_content directory]);
+    write (f.request.workspace / "a") "short file";
+    store f (fun _ ->
+      reject_request_read f (later_error f "the workspace holds a, which is no path of an environment")));
+  List.iter (fun (option, primary) ->
+    with_fixture ("workspace refuses contained --" ^ option) (fun f ->
+      copy f;
+      let ws = f.request.workspace in
+      let at option = ws / ("local-" ^ option) in
+      let index = if primary <= 1 then at "index" else f.request.index in
+      let scratch = if primary <= 2 then at "scratch" else f.request.scratch in
+      let trace = at "traces" / "request.trace" in
+      let store_path = if primary = 0 then at "store" else f.request.store in
+      mkdir (at "traces");
+      if primary <= 1 then mkdir index;
+      if primary <= 2 then mkdir scratch;
+      let f = {f with request = {f.request with store = store_path; index; scratch; trace}} in
+      let path = List.assoc option ["store", store_path; "index", index; "scratch", scratch;
+                                    "trace", at "traces"] in
+      store f (fun _ ->
+        reject_request_read f (later_error f ("the workspace holds --" ^ option ^ " " ^ path ^
+          ", which a copy would take")))))
+    ["store", 0; "index", 1; "scratch", 2; "trace", 3];
+  with_fixture "workspace containment follows links and includes the workspace itself" (fun f ->
+    copy f;
+    let alias = f.directory / "workspace alias" in
+    Unix.symlink f.request.workspace alias;
+    let f = {f with request = {f.request with workspace = alias; trace = f.request.workspace / "trace"}} in
+    store f (fun _ ->
+      reject_request_read f (later_error f
+        ("the workspace holds --trace " ^ Filename.dirname f.request.trace ^ ", which a copy would take"))));
+  with_fixture "workspace directory read failure names its path" (fun f ->
+    copy f;
+    let path = f.request.workspace / "a-unreadable" in
+    mkdir path;
+    let project_index = index f in
+    Unix.chmod path 0;
+    Fun.protect ~finally:(fun () -> Unix.chmod path 0o700) (fun () ->
+      (match Unix.openfile path [Unix.O_RDONLY] 0 with
+       | exception Unix.Unix_error (Unix.EACCES, _, _) -> ()
+       | fd -> Unix.close fd; failwith "fixture directory is readable");
+      store f (fun _ ->
+        reject_request_read ~project_index f ("error system " ^ path ^ ": Permission denied\n"))));
+  with_fixture "workspace store failure relays the store diagnostic" (fun f ->
+    copy f;
+    let source = f.request.workspace / "a" in
+    write source "first source blob";
+    store f (fun handle ->
+      Unix.rename (f.request.store / "objects/blob") (f.directory / "original-blobs");
+      (* The planning reference delegates the message to the store. *)
+      let message = match Store.put_file handle source with
+        | _ -> failwith "fixture store still accepts blobs"
+        | exception Store.Error (code, message) ->
+          check "wrong fixture store status" (code = Store.err_io);
+          message in
+      reject_request_read f ("error store " ^ message ^ "\n")));
+  with_fixture "missing request build config names the file that could not be read" (fun f ->
+    ignore (request_fixture f [configuration_content "config"]);
+    Unix.unlink f.request.build_config;
+    reject_request_read f ("error system " ^ f.request.build_config ^ ": No such file or directory\n"))
+
+let request_collisions () =
+  List.iter (fun (name, contents, message) ->
+    with_fixture name (fun f ->
+      ignore (request_fixture f contents);
+      mkdir (f.request.workspace / "dir");
+      write (f.request.workspace / "dir/file") "workspace source";
+      script f [report_with_fixture ()];
+      store f (fun _ ->
+        reject ~stdout:"hit fixture\n" f ["omega:later"] (later_error f message)
+          [build f "omega" "omega.report" ["tool:files"; "tool:run"]])))
+    ["workspace file cannot be placed twice",
+       [workspace_content "copy"; file_content "copy/dir/file" "data"],
+       {|environment "box": "copy/dir/file" is placed twice|};
+     "workspace directory needed by a file cannot itself be a file",
+       [workspace_content "copy"; file_content "copy/dir" "data"],
+       {|environment "box": "copy/dir" is both a file and a directory|};
+     "build configuration cannot be placed twice",
+       [configuration_content "config"; file_content "config" "data"],
+       {|environment "box": "config" is placed twice|};
+     "build configuration cannot also be a directory",
+       [configuration_content "config"; file_content "config/note" "data"],
+       {|environment "box": "config" is both a file and a directory|}]
+
 let store_refusals () =
   List.iter (fun (name, damage, status, code, suffix) ->
     with_fixture name (fun f ->
@@ -1287,6 +1576,13 @@ let () =
     with_fixture "P7 ordered planned fields and whole materialized run, including edited sources and host paths"
       (fun f -> store f (successful_request f));
     with_fixture "P7 paths and bytes come from the runner's callbacks" runner_callbacks;
+    with_fixture "request files in a named workspace copy and whole materialization"
+      (fun f -> store f (request_snapshot "checkout" f));
+    with_fixture "request files in a workspace at dot and whole materialization"
+      (fun f -> store f (request_snapshot "." f));
+    request_key_changes ();
+    workspace_refusals ();
+    request_collisions ();
     store_refusals ();
     install_refusals ();
     finish ()
