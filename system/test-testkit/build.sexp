@@ -76,3 +76,26 @@
        :links [trace-library]
        :stdlib-libraries toolchain-libraries
        :c-link-flags []})))
+
+; The tables of sites, parsed and pinned row by row, and the readers of a table.
+(deftarget sites-units
+  (ocaml-test
+    (merge test-fields
+      {:srcs ["tests/sites_test.ml"
+              (glob "src/sites/*.ml") (glob "src/sites/*.mli")]
+       :run-srcs [(glob "tables/*")]
+       :executable :internal
+       :links [trace-library]
+       :stdlib-libraries toolchain-libraries
+       :c-link-flags []})))
+
+; The reader of the tracer's lines.
+(deftarget reader-units
+  (ocaml-test
+    (merge test-fields
+      {:srcs ["tests/reader_test.ml"]
+       :run-srcs []
+       :executable :internal
+       :links [trace-library]
+       :stdlib-libraries toolchain-libraries
+       :c-link-flags []})))
