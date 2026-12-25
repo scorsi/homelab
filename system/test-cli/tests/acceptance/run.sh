@@ -123,7 +123,7 @@ check_writable_paths() (
             case "$argument" in
                 --*) ;;
                 *)
-                    resolved=$(realpath -m -- "$argument")
+                    resolved=$(realpath -m -- "$argument") || die "cannot resolve $option: $argument"
                     case "$resolved" in
                         "$suite/"*) ;;
                         /t) test "$option:$tag" = --trace:trace-root &&
@@ -144,7 +144,6 @@ check_writable_paths() (
 invoke_observed() {
     # Even invalid relative options must resolve only in a disposable directory.
     cd "$c"
-    check_writable_paths "$@"
     set -- "$command" "$@"
     case "$inherited" in
         ignored-child)
@@ -173,27 +172,27 @@ invoke_observed() {
     exec "$perl" "$here/observe.pl" reap "$c/$tag" "$tracer" "$intentional_kill" "$@"
 }
 invoke() (
-    mkdir -p "$c/observation"
+    mkdir -p "$c/observation" || exit 125
     before=$c/observation/$tag
     work_arg= passes_arg= out_arg= store_arg= index_arg= scratch_arg=
     option=
     for argument do
         case "$option:$argument" in
-            work:/*) work_arg=$(realpath -m -- "$argument") ;;
-            passes:/*) passes_arg=$(realpath -m -- "$argument") ;;
-            out:/*) out_arg=$(realpath -m -- "$argument") ;;
-            store:/*) store_arg=$(realpath -m -- "$argument") ;;
-            index:/*) index_arg=$(realpath -m -- "$argument") ;;
-            scratch:/*) scratch_arg=$(realpath -m -- "$argument") ;;
+            work:/*) work_arg=$(realpath -m -- "$argument") || exit 125 ;;
+            passes:/*) passes_arg=$(realpath -m -- "$argument") || exit 125 ;;
+            out:/*) out_arg=$(realpath -m -- "$argument") || exit 125 ;;
+            store:/*) store_arg=$(realpath -m -- "$argument") || exit 125 ;;
+            index:/*) index_arg=$(realpath -m -- "$argument") || exit 125 ;;
+            scratch:/*) scratch_arg=$(realpath -m -- "$argument") || exit 125 ;;
         esac
         case "$argument" in
             --work|--passes|--out|--store|--index|--scratch) option=${argument#--} ;;
             *) option= ;;
         esac
     done
-    cd "$c"
-    check_writable_paths "$@"
-    observe filesystem before "$before" "$c" "$suite" "$work_arg" "$passes_arg" "$out_arg"
+    cd "$c" || exit 125
+    check_writable_paths "$@" || exit 125
+    observe filesystem before "$before" "$c" "$suite" "$work_arg" "$passes_arg" "$out_arg" || exit 125
     request_status=0
     (invoke_observed "$@") || request_status=$?
     if [ "$request_status" -eq 124 ] || [ "$request_status" -eq 125 ]; then exit "$request_status"; fi
@@ -1091,10 +1090,13 @@ monotonic_seconds() {
     perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e 'print int clock_gettime(CLOCK_MONOTONIC)'
 }
 wait_live() {
+    previous=${1-}
     deadline=$(( $(monotonic_seconds) + 85 ))
     # 85 seconds allows cold builds to finish; the gate itself gives the
     # observer 25 seconds under the scenario's 30-second soft deadline.
-    while ! { [ -f "$private/run/$gate/ready" ] &&
+    while ! { { [ -z "$previous" ] ||
+                   { [ -s "$private/run/supervision" ] && ! cmp -s "$previous" "$private/run/supervision"; }; } &&
+        [ -f "$private/run/$gate/ready" ] &&
         [ -s "$private/run/out/environment-box.stdout" ] &&
         [ -s "$private/run/out/environment-box.stderr" ]; }; do
         if ! kill -0 "$job" 2>/dev/null || [ "$(monotonic_seconds)" -ge "$deadline" ]; then
@@ -1333,7 +1335,7 @@ case_cleanup() {
     cmp "$c/$tag.live-files" "$c/$tag.stale-files"
     # Only now let recovery remove the stale directory.
     start_request recovered corpus-systemtest:interrupted-command
-    wait_live
+    wait_live "$c/command-killed.supervision"
     absent "$private/run/left-by-first"
     if cmp -s "$c/command-killed.supervision" "$c/$tag.supervision"; then
         die 'recovery reused the killed run directory'
@@ -1421,7 +1423,7 @@ dir $c/directory-link
 dir $c/hidden dir
 file $c/file-link
 file $c/hidden-file
-absent $c/dangling-link
+missing-target $c/dangling-link
 absent $c/missing
 dir $ws
 dir $store

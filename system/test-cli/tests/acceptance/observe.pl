@@ -474,10 +474,23 @@ sub deadlines {
         sleep .020 unless defined $runner_birth;
     }
     my ($soft_seen, $alive_at_lower);
+    my $live_stream;
     while (1) {
         my $elapsed = monotonic_ms() - $t0;
+        my $alive = alive($runner, $runner_birth);
         if ($soft && !defined $soft_seen) {
-            my $live_report = bytes($report, 1) // '';
+            # Keep the live report open: the command may copy and unlink it
+            # between two polls, even when the runner met its deadline.
+            if (!$live_stream && !open($live_stream, '<:raw', $report)) {
+                undef $live_stream;
+                die "$report: $!\n" unless $! == ENOENT;
+            }
+            my $live_report = '';
+            if ($live_stream) {
+                seek($live_stream, 0, 0) or die "$report: seek: $!\n";
+                local $/;
+                $live_report = <$live_stream> // '';
+            }
             if ($live_report =~ /^([0-9]+) soft-deadline\n/m) {
                 my $event_time = $1;
                 print "soft-seen-ms $elapsed\nsoft-report-ms $event_time\n";
@@ -488,7 +501,6 @@ sub deadlines {
                 die "$kind: no live soft-deadline at ${elapsed} ms (upper bound 4500 ms)\n";
             }
         }
-        my $alive = alive($runner, $runner_birth);
         unless ($alive) {
             print "runner-ended-ms $elapsed\n";
             die "$kind: runner ended outside the documented bounds\n"
