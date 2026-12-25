@@ -269,7 +269,8 @@ Replaced the external shell suite of the index of passes, [removed](#when-a-shel
 - That an `openat2` follows no link, crosses no mount and does not block is shown by what
   happens with a pipe or a link at the entry, and a link or a mount at `tmp`, `entries` and
   `entries/11`; and by the three numbers of each `openat2` of the sequence, which the baseline
-  case reads in [the third argument of the call](tracer.md#output) in its trace.
+  case reads in [the third argument of the call](tracer.md#output) in its trace; the same case
+  requires `O_CLOEXEC` of every `openat` and `openat2` of its sequence.
 - **157 cases**, where the shell suite had 163: `create N1 mkdir`, `publish W3 openat` and
   `replace W3 openat` are lines of `+`, one case each for `: EIO` and `: killed`.
 - The layout of the index after a case is read by the suite's own code

@@ -537,39 +537,57 @@ let bounded ~evidence ~limit reads =
 (* linux/openat2.h and fcntl.h. *)
 let resolve_no_xdev = 0x01L
 let resolve_no_symlinks = 0x04L
+let resolve_beneath = 0x08L
 let access_mode = 0o3L
 let o_nonblock = 0o4000L
+let o_directory = 0o200000L
+let o_cloexec = 0o2000000L
 
-(* reuse.md on how an openat2 of a step is asked. Of every one: "Under it no link is followed, by
-   a lookup or by a publication", and "A mount inside the index is the failure of the call that
-   meets it". O3 reads `format`; L1 opens "to read and without blocking". The mode is that of an
-   open that creates nothing. *)
+let has bits value = Int64.logand value bits = bits
+
+(* reuse.md, "The directory". "Every openat2 of this document asks the same of the kernel:
+   RESOLVE_BENEATH, RESOLVE_NO_SYMLINKS and RESOLVE_NO_XDEV, [...] and the mode 0". "A directory
+   is opened as one, with O_DIRECTORY: tmp, entries and entries/HH", which W2 and W5 open. "A file
+   is opened to read and without blocking, with O_NONBLOCK: format at O3 as an entry at L1". *)
 let asked_of_openat2 ~evidence step (call : Reader.call) =
-  let reads, without_blocking =
+  let directory =
     match step with
-    | "O3" -> true, false
-    | "L1" -> true, true
-    | "W2" | "W5" -> false, false
+    | "O3" | "L1" -> false
+    | "W2" | "W5" -> true
     | _ -> failwith ("reuse.md gives no openat2 to " ^ step)
   in
   match List.nth_opt call.arguments 2 with
   | Some (Reader.Open_how { flags; mode; resolve }) ->
-    let has bits value = Int64.logand value bits = bits in
-    let wanted =
-      (if reads then [ "flags to read" ] else [])
-      @ (if without_blocking then [ "flags with O_NONBLOCK" ] else [])
-      @ [ "mode 0"; "resolve with NO_XDEV and NO_SYMLINKS" ]
+    let resolution =
+      List.fold_left Int64.logor 0L [ resolve_beneath; resolve_no_symlinks; resolve_no_xdev ]
     in
     check ~evidence
-      ~expected:(step ^ " openat2: " ^ String.concat ", " wanted)
+      ~expected:
+        (step ^ " openat2: flags "
+         ^ (if directory then "with O_DIRECTORY" else "to read, with O_NONBLOCK")
+         ^ ", mode 0, resolve with BENEATH, NO_SYMLINKS and NO_XDEV")
       ~seen:(Printf.sprintf "%s asked as %Lu/%Lu/%Lu" (call_text call) flags mode resolve)
-      ((not reads || Int64.logand flags access_mode = 0L)
-       && (not without_blocking || has o_nonblock flags)
+      ((if directory then has o_directory flags
+        else Int64.logand flags access_mode = 0L && has o_nonblock flags)
        && mode = 0L
-       && has (Int64.logor resolve_no_xdev resolve_no_symlinks) resolve)
+       && has resolution resolve)
   | _ ->
     fail ~expected:(step ^ " openat2 with its flags, mode and resolution") ~seen:(call_text call)
       ~evidence
+
+(* "Every descriptor that Test_passes opens is closed on execution, O_CLOEXEC". *)
+let closed_on_execution ~evidence (call : Reader.call) =
+  let flags =
+    match call.name, List.nth_opt call.arguments 2 with
+    | "openat", Some (Reader.Number flags) -> Some flags
+    | "openat2", Some (Reader.Open_how { flags; _ }) -> Some flags
+    | _ -> None
+  in
+  check ~evidence ~expected:"a descriptor closed on execution (O_CLOEXEC)"
+    ~seen:(match flags with
+      | Some flags -> Printf.sprintf "%s with flags %Lu" (call_text call) flags
+      | None -> call_text call)
+    (match flags with Some flags -> has o_cloexec flags | None -> false)
 
 (* The paths, relative to the fixture, that reuse.md gives the calls of a step, in order. *)
 let paths_of step call =
@@ -722,7 +740,9 @@ let examine setting name (run : traced) ~fixture =
    | _ -> ());
   List.iter
     (fun (step, call) ->
-      if call = "openat2" then List.iter (asked_of_openat2 ~evidence step) (of_step step call))
+      if call = "openat2" then List.iter (asked_of_openat2 ~evidence step) (of_step step call);
+      if call = "openat" || call = "openat2" then
+        List.iter (closed_on_execution ~evidence) (of_step step call))
     steps;
   if of_step "O3" "read" <> [] then bounded ~evidence ~limit:26 (of_step "O3" "read");
   if name = "lookup" then
