@@ -337,10 +337,9 @@ let prepare ~tracer ~request ~runtime directory =
   let trace, events = mode "error" ~rules:[ fail_setup ] "--prepare-error" in
   injected ~evidence:trace events run_input 1;
   let removal = first_of ~evidence:trace events "unlinkat" run_directory in
-  (* Every removal from that one on fails: the shell's "when=N+". Sixteen are far past the two
-     that are expected, and a third would be counted. *)
-  let removals = List.init 16 (fun i -> rule "unlinkat" (removal + i) (Error "EIO")) in
-  let trace, events = mode "fault" ~rules:(fail_setup :: removals) "--prepare-cleanup-error" in
+  (* Every removal from that one on fails; a third one would be counted. *)
+  let removals = rule "unlinkat" (Reader.onward removal) (Error "EIO") in
+  let trace, events = mode "fault" ~rules:[ fail_setup; removals ] "--prepare-cleanup-error" in
   let found = applied events in
   let count wanted =
     List.length
@@ -360,11 +359,12 @@ let denied =
     "symlinkat"; "mknod"; "mknodat"; "chmod"; "fchmod"; "fchmodat"; "fchmodat2"; "chown"; "lchown";
     "fchown"; "fchownat"; "truncate"; "ftruncate"; "mount"; "umount2" ]
 
-(* The dynamic loader opens its libraries first; from the 256th on, each openat fails. The child
-   opens a harmless file until that happens, and requires the refusals, before it asks. *)
+(* Every one of those calls fails. The dynamic loader opens its libraries first, so openat fails
+   from the 256th on: the child opens a harmless file until that happens, and requires the
+   refusals, before it asks. *)
 let guard_rules =
-  List.concat_map (fun call -> List.init 32 (fun i -> rule call (i + 1) (Error "EPERM"))) denied
-  @ List.init 768 (fun i -> rule "openat" (256 + i) (Error "EPERM"))
+  List.map (fun call -> rule call (Reader.onward 1) (Error "EPERM")) denied
+  @ [ rule "openat" (Reader.onward 256) (Error "EPERM") ]
 
 type place = Safe | Root | Link
 

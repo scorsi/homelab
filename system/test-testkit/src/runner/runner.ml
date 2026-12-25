@@ -63,11 +63,12 @@ and o_creat = 0o100
 and o_trunc = 0o1000
 and o_append = 0o2000
 
-(* The flags of an open, where the trace has them: openat2 has them in a structure. *)
+(* The flags of an open, where the trace has them. *)
 let flags (call : Reader.call) =
   match call.name, call.arguments with
   | "open", _ :: Number flags :: _ | "openat", _ :: _ :: Number flags :: _ ->
     Some (Int64.to_int flags)
+  | "openat2", _ :: _ :: Open_how how :: _ -> Some (Int64.to_int how.flags)
   | "creat", _ -> Some o_creat
   | _ -> None
 
@@ -77,6 +78,7 @@ let line (call : Reader.call) =
     | Descriptor (number, path) -> Printf.sprintf "%d<%s>" number (Option.value ~default:"" path)
     | Text text -> Printf.sprintf "%S" text
     | Buffer (bytes, length) -> Printf.sprintf "%S/%d" bytes length
+    | Open_how { flags; mode; resolve } -> Printf.sprintf "%Ld/%Ld/%Ld" flags mode resolve
     | Undecoded -> "-"
   in
   Printf.sprintf "%s(%s)" call.name (String.concat ", " (List.map argument call.arguments))

@@ -367,7 +367,8 @@ request and of planning read.
 - **`root paths are refused under the guarded tracer` does not use `--root-preflight`**,
   which starts `strace` itself: the suite runs the mode `--root-guard-child` under the
   tracer, with the six variants of its own, and a rule of `1+` for each call that would
-  change the host, so that nothing is changed whatever the product does. `--root-preflight`
+  change the host, `256+` for `openat`, whose first calls are the loader's, so that nothing is
+  changed whatever the product does. `--root-preflight`
   is dead, and is removed likewise.
 - What the trace does not show, the suite has other evidence for: the call after the first
   batch that is not empty, for the entries of a directory; the pipe that a child writes a
