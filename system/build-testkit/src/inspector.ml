@@ -8,6 +8,9 @@ let usage () =
      inspector elf FILE\n\
      inspector find NEEDLE... -- FILE...\n\
      inspector index-entry FILE\n\
+     inspector action FILE\n\
+     inspector reencode-action FILE TO\n\
+     inspector vectors CAS-TEST-TOOL FIXTURES\n\
      inspector data FILE\n\
      inspector definitions FILE\n";
   exit 2
@@ -27,6 +30,9 @@ let () =
         if needles = [] || files = [] || List.mem "" needles then usage ();
         Files.find needles files
     | [ "index-entry"; path ] -> Index_entry.index_entry path
+    | [ "action"; path ] -> Action.action path
+    | [ "reencode-action"; path; target ] -> Action.reencode_action path target
+    | [ "vectors"; tool; fixtures ] -> Vectors.vectors tool fixtures
     | [ "data"; path ] -> Data.data path
     | [ "definitions"; path ] -> Definitions.definitions path
     | _ -> usage ()
