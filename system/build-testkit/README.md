@@ -123,6 +123,13 @@ inspector find NEEDLE... -- FILE...
   for x86-64, with program and section headers, or whose headers lead outside the file, is
   exit status 1 and `inspector: PATH: not a 64-bit x86-64 ELF file` or
   `inspector: PATH: truncated ELF structure`.
+  - **A header table at offset zero, or with no entry, is absent.** Extended numbering is
+    not read, so a file whose `e_shnum` is zero is refused as not a 64-bit x86-64 ELF file.
+  - **The bytes of every segment but `PT_NULL`, and of every section but `SHT_NULL` and
+    `SHT_NOBITS`, must lie within the file**, or it is a truncated ELF structure. A segment
+    or a section of size zero may start at the end of the file, not beyond it.
+  - A dynamic segment whose size is not a multiple of 16 is a truncated ELF structure; its
+    records after `DT_NULL` are not read.
 - It reads a file whole: the files of a distribution are a few megabytes.
 
 TEST-ADR-0001 gives a testkit one main artifact. This one has two targets, a specimen and a
