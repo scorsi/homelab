@@ -1,7 +1,7 @@
 (ns build.distribution-builds
   (:require [build.bundle-listing :refer [expected-listing listing-script]]
             [build.scenario-support :refer [operation-timeout-ms]]
-            [sexp-lang.string :refer [split split-lines starts-with?]]
+            [sexp-lang.string :refer [includes? join split split-lines starts-with?]]
             [sexp-lang.test :refer [is]]
             [test.scenario :as t :refer [step]]))
 
@@ -18,10 +18,15 @@
 (def build-script
   (str "\"$PWD/installed/hlab-build\" build --config \"$PWD/config\" "
        "--workspace \"$PWD/ws-$1\" --store \"$PWD/store-$1\" --index \"$PWD/index-$1\" "
-       "--scratch \"$PWD/scratch-$1\" --trace \"$PWD/$2.trace\" --out \"$PWD/$2.out\" \"$3\""))
+       "--scratch \"$PWD/scratch-$1\" --trace \"$PWD/traces/$2\" --out \"$PWD/$2.out\" \"$3\""))
+
+(def distribution-field-fixture "ws-1/system/distribution-field/build.sexp")
+
+(def write-fixture-command
+  ["/bin/sh" "-ec" "printf '%s' \"$1\" > \"$2\"" "sh"])
 
 (def missing-command
-  ["/bin/sh" "-ec" build-script "sh" "1" "missing" "no-distribution:program"])
+  ["/bin/sh" "-ec" build-script "sh" "1" "missing" "distribution-field:program"])
 
 (def cold-1-command
   ["/bin/sh" "-ec" build-script "sh" "1" "cold-1" "build-testkit:witness"])
@@ -36,8 +41,8 @@
 (def trace-command
   ["/bin/sh" "-ec"
    (str "for build do\n"
-        "  if [ -e \"$build.trace\" ]; then\n"
-        "    while IFS= read -r line; do printf '%s %s\\n' \"$build\" \"$line\"; done < \"$build.trace\"\n"
+        "  if [ -e \"traces/$build\" ]; then\n"
+        "    while IFS= read -r line; do printf '%s %s\\n' \"$build\" \"$line\"; done < \"traces/$build\"\n"
         "  fi\n"
         "done")
    "sh" "missing" "cold-1" "restored" "cold-2"])
@@ -97,7 +102,7 @@
         (split-lines text)))
 
 (defn read-trace [environment build]
-  (try (t/read-file environment (str build ".trace") operation-timeout-ms)
+  (try (t/read-file environment (str "traces/" build) operation-timeout-ms)
        (catch :test/no-file _ "")))
 
 (defn reports-agree? [build result traces]
@@ -115,18 +120,37 @@
          (= (count keys) (count requests) (count reported))
          (not (some (fn [key] (contains? keys key)) hits)))))
 
+(defn write-fixture [environment text]
+  (t/run environment
+         (assoc t/plain-fields :arguments (into write-fixture-command [text distribution-field-fixture]))
+         operation-timeout-ms))
+
+(defn check-missing [environment]
+  (let [original (t/read-file environment distribution-field-fixture operation-timeout-ms)
+        lines (split original "\n" -1)
+        remaining (remove (fn [line] (includes? line ":distribution")) lines)]
+    (is (= 1 (- (count lines) (count remaining))) "the fixture has one distribution field line")
+    (try
+      (is (= 0 (get (write-fixture environment (join "\n" remaining)) :exit))
+          "the fixture is written without its distribution field")
+      (let [result (t/run environment (assoc t/plain-fields :arguments missing-command) build-timeout-ms)]
+        (is (= 1 (get result :exit)) (str "missing :distribution is refused: " (get result :stderr)))
+        (is (starts-with? (get result :stderr) "error evaluation-invalid ")
+            "the refusal is evaluation-invalid")
+        (is (empty? (trace-requests (read-trace environment "missing")))
+            "the refusal requests no execution")
+        result)
+      (finally
+        (is (= 0 (get (write-fixture environment original) :exit))
+            "the original fixture is written back")
+        (is (= original (t/read-file environment distribution-field-fixture operation-timeout-ms))
+            "the restored fixture has its original bytes")))))
+
 (defn check-builds [builds log]
   (t/with-environment [e builds {} operation-timeout-ms]
     (step log "stores"
       (t/succeeded (t/run e (assoc t/plain-fields :arguments store-command) operation-timeout-ms)))
-    (let [missing (step log "missing"
-                    (let [result (t/run e (assoc t/plain-fields :arguments missing-command) build-timeout-ms)]
-                      (is (= 1 (get result :exit)) (str "missing :distribution is refused: " (get result :stderr)))
-                      (is (starts-with? (get result :stderr) "error evaluation-invalid ")
-                          "the refusal is evaluation-invalid")
-                      (is (empty? (trace-requests (read-trace e "missing")))
-                          "the refusal requests no execution")
-                      result))
+    (let [missing (step log "missing" (check-missing e))
           cold-1 (step log "cold-1"
                    (let [result (t/succeeded (t/run e (assoc t/plain-fields :arguments cold-1-command) build-timeout-ms))
                          actions (report-actions result)]
@@ -172,7 +196,7 @@
               [tag needed] (split (or dynamic "") " " 2)]
           (is (= 7 (count (split (get result :stdout) "\n" -1))) "the ELF inspection prints six lines")
           (is (= "class ELF64 little-endian x86-64" class) "the program is little-endian x86-64 ELF64")
-          (is (and (= "dynamic-dependencies" tag) (seq needed)
+          (is (and (= "dynamic-dependencies" tag) (string? needed) (not= "" needed)
                    (not (starts-with? needed "0"))
                    (every? (fn [digit] (contains? #{"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"} digit))
                            (split needed "")))

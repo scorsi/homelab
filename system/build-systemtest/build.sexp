@@ -22,8 +22,11 @@
 (deftarget fresh-state
   (files {:kind :data :role "state" :srcs ["fixtures/fresh/state/fixture.txt"]}))
 
-(deftarget no-distribution
+(deftarget distribution-field
   (files {:kind :data
           :role "project"
-          :srcs ["fixtures/no-distribution/project.sexp"
-                 "fixtures/no-distribution/main.ml"]}))
+          :srcs ["fixtures/distribution-field/project.sexp"
+                 "fixtures/distribution-field/main.ml"]}))
+
+(deftarget traces
+  (files {:kind :data :role "traces" :srcs ["fixtures/traces/README"]}))

@@ -89,10 +89,11 @@
               {:directory "ws-1" :request :workspace}
               {:directory "ws-2" :request :workspace}
               {:path "config" :request :build-config}
-              {:path "ws-1/system/no-distribution/build.sexp"
-               :target "build-systemtest:no-distribution" :artifact "project.sexp"}
-              {:path "ws-1/system/no-distribution/main.ml"
-               :target "build-systemtest:no-distribution" :artifact "main.ml"}
+              {:path "ws-1/system/distribution-field/build.sexp"
+               :target "build-systemtest:distribution-field" :artifact "project.sexp"}
+              {:path "ws-1/system/distribution-field/main.ml"
+               :target "build-systemtest:distribution-field" :artifact "main.ml"}
+              {:path "traces/README" :target "build-systemtest:traces" :artifact "README"}
               {:directory "tools" :target inspector-target}]}})
 
 (defscenario inspector
