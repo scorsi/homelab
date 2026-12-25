@@ -63,9 +63,7 @@ let vector item items = "[" ^ String.concat " " (List.map item items) ^ "]"
 let limits_text (l : F.limits) =
   Printf.sprintf "{:depth %d :memory-bytes %d :processor-ms %d}" l.depth l.memory_bytes l.processor_ms
 
-(* The corpus projection covers the three artifact and package forms.
-   The request cases below do not need constructors for their new forms. *)
-let[@warning "-8"] content_text = function
+let content_text = function
   | F.File {path; target; artifact} ->
     Printf.sprintf "{:artifact %s :path %s :target %s}" (quote artifact) (quote path) (quote target)
   | F.Directory {directory; target} ->
@@ -73,6 +71,10 @@ let[@warning "-8"] content_text = function
   | F.Root {directory; packages; platform} ->
     Printf.sprintf "{:directory %s :packages %s :platform %s}"
       (quote directory) (vector quote packages) (quote platform)
+  | F.Workspace {directory} ->
+    Printf.sprintf "{:directory %s :request :workspace}" (quote directory)
+  | F.Build_config {path} ->
+    Printf.sprintf "{:path %s :request :build-config}" (quote path)
 
 let normalized (s : F.scenario) =
   let environments =
@@ -229,24 +231,25 @@ let request_contents work =
 |} contents in
     let idx, project = evaluate work limits source in
     F.evaluate idx (P.modules idx) project in
-  List.iter (fun (name, contents, count) ->
+  List.iter (fun (name, contents, expected) ->
     test name (fun () ->
       match ok_host (run contents) with
       | [scenario] ->
         text "kit:demo" scenario.label;
         check "definition location" (scenario.defined_at = site (work / "system/kit/test.sexp") 2 14);
-        (match scenario.environments with
-         | ["host", contents] -> check "content count" (List.length contents = count)
-         | _ -> failwith "expected the environment host");
+        check "request content, path or order" (scenario.environments = ["host", expected]);
         text
           ("{:backend \"p\" :environments [\"host\"] :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace \"kit.probe\" :scenario \"kit:demo\" :soft-deadline-ms 1 :test \"probe\"}\n")
           (declaration scenario "probe");
         check "test names" (scenario.tests = ["probe"])
       | _ -> failwith "expected one scenario"))
-    ["request workspace at a directory", {|{:directory "checkout" :request :workspace}|}, 1;
-     "request build config at a path", {|{:path "config/build" :request :build-config}|}, 1;
+    ["request workspace at a directory", {|{:directory "checkout" :request :workspace}|},
+       [F.Workspace {directory = "checkout"}];
+     "request build config at a path", {|{:path "config/build" :request :build-config}|},
+       [F.Build_config {path = "config/build"}];
      "request workspace at dot can share the environment with the build config",
-       {|{:directory "." :request :workspace} {:path "config" :request :build-config}|}, 2];
+       {|{:directory "." :request :workspace} {:path "config" :request :build-config}|},
+       [F.Workspace {directory = "."}; F.Build_config {path = "config"}]];
   let shape = "expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory and :request; or :path and :request" in
   let request = "expected :request :workspace with :directory, or :request :build-config with :path" in
   List.iter (fun (name, contents, message) ->

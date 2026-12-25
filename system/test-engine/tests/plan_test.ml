@@ -875,7 +875,7 @@ let expected_scenario f project name line environments tests : F.scenario =
 
 (* A key oracle for this fixture from reuse.md: the values are hand-specified, and
    the encoder calls neither Test_plan nor Test_key. *)
-let expected_key files roots results =
+let expected_key ~given files roots results =
   let file (f : Plan.file) =
     let ref_ = match f.source with
       | Artifact ref_ -> ref_
@@ -885,14 +885,15 @@ let expected_key files roots results =
   let root (r : Plan.root) =
     let refs = List.map (fun ref_ -> Cas_ref.any_wire (Cas_ref.Node ref_)) r.packages in
     r.directory, "\002" ^ bstr r.directory ^ array refs in
-  let inputs = List.map file files @ List.map root roots |> List.sort compare |> List.map snd in
+  let given = List.map (fun path -> path, "\003" ^ bstr path) given in
+  let inputs = List.map file files @ List.map root roots @ given |> List.sort compare |> List.map snd in
   let bytes =
     "homelab-test-run-key\000HTST\001\001" ^ bstr "runner/run" ^ array [] ^ array []
     ^ uint 8 344 ^ uint 8 987654 ^ "\001" ^ array (List.map bstr (sorted results)) ^ array inputs in
   Blake3_digest.wire (Store.blake3 bytes)
   |> String.to_seq |> Seq.map (fun c -> Printf.sprintf "%02x" (Char.code c)) |> List.of_seq |> String.concat ""
 
-let expected_plan f (scenario : F.scenario) test environment_text content_files roots : Plan.planned =
+let expected_plan ?(given = []) f (scenario : F.scenario) test environment_text content_files roots : Plan.planned =
   let project, module_files =
     if scenario.namespace = "alpha.cases" then
       "alpha", [bytes_file "modules/alpha/cases.sexp" scenario_source;
@@ -912,7 +913,7 @@ let expected_plan f (scenario : F.scenario) test environment_text content_files 
       ["report"; "environment-box.stderr"; "environment-box.stdout"; "environment-z.stderr"; "environment-z.stdout"]
     | "[\"box\"]" -> ["report"; "environment-box.stderr"; "environment-box.stdout"]
     | _ -> ["report"] in
-  let key = Option.get (Test_key.of_hex (expected_key files roots result_files)) in
+  let key = Option.get (Test_key.of_hex (expected_key ~given files roots result_files)) in
   {scenario; test; capability = "linux-process"; program = "runner/run"; deadline_ms = 344;
    memory_bytes = 987654; result_files; files; roots; key}
 
@@ -1202,9 +1203,16 @@ let request_snapshot directory f handle =
       [workspace_content directory; file_content injected "data"; configuration_content "host/config"] in
   let workspace = f.request.workspace in
   List.iter (fun path -> mkdir (workspace / path))
-    ["empty"; ".git"; "bootstrap"; "bootstrap/pins"; "bootstrap/.git"; ".visible"];
-  write (workspace / ".git/must-not-copy") "git metadata";
-  Unix.symlink "/not-present" (workspace / "bootstrap/.git/must-not-follow");
+    ["empty"; "bootstrap"; "bootstrap/pins"; ".visible"];
+  if directory = "." then begin
+    write (workspace / ".git") "gitdir: /outside/root\n";
+    write (workspace / "bootstrap/.git") "gitdir: /outside/nested\n"
+  end else begin
+    mkdir (workspace / ".git");
+    mkdir (workspace / "bootstrap/.git");
+    write (workspace / ".git/must-not-copy") "git metadata";
+    Unix.symlink "/not-present" (workspace / "bootstrap/.git/must-not-follow")
+  end;
   write (workspace / ".visible/note") "ordinary dot directory\n";
   write (workspace / "bootstrap/pins/checksum") "fixture-pin\n";
   write (workspace / "toolchains.sexp") "fixture-catalog\n";
@@ -1233,9 +1241,9 @@ let request_snapshot directory f handle =
     artifact_file (into / path) executable (Store.hash_bytes bytes) in
   let expected_files = artifact_file ("environments/box" / injected) false (contents_ref ())
     :: List.map as_artifact source_files in
-  let expected = expected_plan f (expected_scenario f "omega" "later" 2 [] ["good"])
-      "good" "[\"box\"]" expected_files [] in
   let configuration_path = "environments/box/host/config" in
+  let expected = expected_plan ~given:[configuration_path] f
+      (expected_scenario f "omega" "later" 2 [] ["good"]) "good" "[\"box\"]" expected_files [] in
   let configuration = bytes_file configuration_path build_config_bytes in
   let order (a : Plan.file) (b : Plan.file) = String.compare a.path b.path in
   script f [report_with_fixture ()];
@@ -1314,18 +1322,27 @@ let request_key_changes () =
   with_fixture "build configuration alone does not change the run key or cause a workspace copy" (fun f ->
     ignore (request_fixture f [configuration_content "config"]);
     Unix.symlink "missing" (f.request.workspace / "a-link");
-    script f [normal_report "omega"; normal_report "omega"];
+    script f (List.init 4 (fun _ -> normal_report "omega"));
     store f (fun _ ->
       let before = request_plan f in
       write f.request.build_config changed_config_bytes;
       let after = request_plan f in
       check "the configuration change changed the key" (Test_key.equal before.key after.key);
+      let declare contents =
+        declarations f "omega" [scenario ~env:(environment contents) "later" "omega.cases"] in
+      declare [configuration_content "other/config"];
+      let moved = request_plan f in
+      check "moving the build configuration kept the key" (not (Test_key.equal after.key moved.key));
+      declare [];
+      let removed = request_plan f in
+      check "removing the build configuration kept its old key"
+        (not (Test_key.equal after.key removed.key || Test_key.equal moved.key removed.key));
       let call = build f "omega" "omega.report" ["tool:run"] in
-      commands f [call; call]))
+      commands f (List.init 4 (fun _ -> call))))
 
-(* The copy and the configuration are read before the P5 checks; the reference
-   does not put those reads on either side of the engine invocation. *)
-let reject_request_read ?project_index ?(labels = ["omega:later"]) f expected =
+(* A workspace copy is read before the engine. A configuration without a copy
+   is read at P5, with no specified order relative to the engine. *)
+let reject_request_read ?project_index ?(labels = ["omega:later"]) ?(before_engine = true) f expected =
   script f [normal_report "omega"];
   let result, output, errors = capture f (fun () ->
     match project_index with
@@ -1333,11 +1350,13 @@ let reject_request_read ?project_index ?(labels = ["omega:later"]) f expected =
     | Some index ->
       Plan.plan ~runner:(runner ()) ~capabilities:["linux-process", true] index f.request labels) in
   refusal expected result;
-  (match read (log f) with
-   | "" -> text "" output
-   | _ ->
-     commands f [build f "omega" "omega.report" ["tool:run"]];
-     text "hit fixture\n" output);
+  if before_engine || read (log f) = "" then begin
+    commands f [];
+    text "" output
+  end else begin
+    commands f [build f "omega" "omega.report" ["tool:run"]];
+    text "hit fixture\n" output
+  end;
   text "" errors;
   check "planning made a run directory" (absent (work f / "run"));
   check "planning left output" (directory_names (f.directory / "out") = [])
@@ -1409,21 +1428,20 @@ let workspace_refusals () =
         reject_request_read ~project_index f ("error system " ^ path ^ ": Permission denied\n"))));
   with_fixture "workspace store failure relays the store diagnostic" (fun f ->
     copy f;
-    let source = f.request.workspace / "a" in
-    write source "first source blob";
-    store f (fun handle ->
-      Unix.rename (f.request.store / "objects/blob") (f.directory / "original-blobs");
-      (* The planning reference delegates the message to the store. *)
-      let message = match Store.put_file handle source with
-        | _ -> failwith "fixture store still accepts blobs"
-        | exception Store.Error (code, message) ->
-          check "wrong fixture store status" (code = Store.err_io);
-          message in
-      reject_request_read f ("error store " ^ message ^ "\n")));
+    Store.create f.request.store ~layout_version:1l ~algorithm:"b3" ~encoding:"none";
+    Unix.rename (f.request.store / "objects/blob") (f.directory / "original-blobs");
+    (* Planning opens the damaged instance anew and relays the store's text. *)
+    let message = match Store.with_store f.request.store (fun _ -> ()) with
+      | () -> failwith "fixture store still opens"
+      | exception Store.Error (code, message) ->
+        check "wrong fixture store status" (code = Store.err_io);
+        message in
+    reject_request_read f ("error store " ^ message ^ "\n"));
   with_fixture "missing request build config names the file that could not be read" (fun f ->
     ignore (request_fixture f [configuration_content "config"]);
     Unix.unlink f.request.build_config;
-    reject_request_read f ("error system " ^ f.request.build_config ^ ": No such file or directory\n"))
+    reject_request_read ~before_engine:false f
+      ("error system " ^ f.request.build_config ^ ": No such file or directory\n"))
 
 let request_collisions () =
   List.iter (fun (name, contents, message) ->
