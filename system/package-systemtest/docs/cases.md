@@ -124,7 +124,9 @@ last.
 **`missing-or-corrupt`**: for each problem, a new store, `T`, and `tool candidate valid`,
 which gives `CANDIDATE` and `PACKAGE`. An installation of it to another root succeeds first,
 and its root is the same tree as `F`: the candidate is one that installs. Then one object of
-the store is removed, or its sixth byte is changed, and the installation is refused.
+the store is removed, or its sixth byte is changed, with [`patch` of the
+box](../../test-testkit/docs/box.md#for-group-4-of-the-engines-cases-bytes-and-a-limit-of-data),
+and the installation is refused.
 
 | Problem | The object | Standard error: one line, `error CODE `, then anything, then | Traced |
 |---|---|---|---|
