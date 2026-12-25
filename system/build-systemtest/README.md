@@ -91,7 +91,12 @@ outside.
   output of its target at the root of what it installs. The platform of the root is that of the
   pinned toolchains, `x86_64-unknown-linux-gnu`.
 - Each is run as `hlab-build evaluate --config FILE --workspace DIR --emit FILE`, `--emit`
-  naming a file that does not exist. [`evaluate` opens neither the toolchain catalog nor a
+  naming a file that does not exist. **The two commands are fixed whole**, as the export
+  above is, since whoever reads the run from outside compares their arguments in the report:
+  `/bin/sh`, `-c`, and the line `exec "$PWD/installed/hlab-build" evaluate --config
+  "$PWD/config" --workspace "$PWD/workspace" --emit "$PWD/installed.bundle"`, on one line with
+  single spaces, for the installed engine; and the same line with `built` in the two places
+  of `installed` for the other. [`evaluate` opens neither the toolchain catalog nor a
   toolchain root](../build-cli/docs/cli.md#configuration): the configuration states the three
   limits and the language library, and no toolchain.
 - The environment hides the checkout, the toolchains and the stores: they are the host paths of
@@ -289,7 +294,9 @@ the field away for one build and puts it back.
   launcher, with a toolchain root of its own that wraps the pinned one. An environment cannot
   wrap a toolchain that it sees read-only where the host has it. That count belongs to the
   tests of the engine's execution, which need a stand-in root for every build that they make;
-  this scenario compares the report with the trace.
+  this scenario compares the report with the trace. **The count of launches is checked by
+  the handoff replay**, for every stage that it traces, and by the acceptance suite of
+  `hlab-build`, for every build that it makes, until that suite is migrated.
 - Each `is` has a message of its own, and the arguments of each step are a definition of the
   namespace, as for the test `distribution`: a fault is put in one step from outside.
 - **The two tests have one scenario**, the one that the criterion names: a request for
