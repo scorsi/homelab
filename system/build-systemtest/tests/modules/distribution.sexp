@@ -1,8 +1,16 @@
 (ns build.distribution
   (:require [build.scenario-support :refer [operation-timeout-ms]]
             [sexp-lang.string :refer [ends-with? split split-lines starts-with? triml]]
-            [sexp-lang.test :refer [deftest is testing]]
+            [sexp-lang.test :refer [deftest is]]
             [test.scenario :as t]))
+
+(def moved-command
+  (merge t/plain-fields
+         {:arguments ["moved bundle :;/witness" "two words" ""]
+          :environment {"LD_DEBUG" "libs"}}))
+
+(def incomplete-command
+  (assoc t/plain-fields :arguments ["bundle/witness"]))
 
 (defn loader-record [line]
   ; glibc writes a decimal PID, right-aligned in ten columns, then a colon and a tab.
@@ -39,36 +47,43 @@
       (str root "/" (subs path (count prefix)))
       path)))
 
+(defn library-paths [root paths library]
+  (into #{}
+        (keep (fn [path]
+                (when (= library (last (split path "/" -1)))
+                  (without-leading-dot-component root path)))
+              paths)))
+
 (deftest distribution [moved incomplete]
-  (testing "the moved bundle runs with its original arguments and bundled libraries"
-    (t/with-environment [e moved {} operation-timeout-ms]
-      (let [root (get (t/succeeded
-                        (t/run e (assoc t/plain-fields :arguments ["/bin/sh" "-c" "printf '%s' \"$PWD\""])
-                               operation-timeout-ms))
-                      :stdout)
-            result (t/succeeded
-                     (t/run e (merge t/plain-fields
-                                     {:arguments ["moved bundle :;/witness" "two words" ""]
-                                      :environment {"LD_DEBUG" "libs"}})
-                            operation-timeout-ms))
-            records (keep loader-record (split-lines (get result :stderr)))
+  (t/with-environment [e moved {} operation-timeout-ms]
+    (let [root (get (t/succeeded
+                      (t/run e (assoc t/plain-fields :arguments ["/bin/sh" "-c" "printf '%s' \"$PWD\""])
+                             operation-timeout-ms))
+                    :stdout)
+          result (t/run e moved-command operation-timeout-ms)]
+      (is (= 0 (get result :exit)) "the moved witness exits with status 0")
+      (is (= "argv0: moved bundle :;/witness\nargument 1: \"two words\"\nargument 2: \"\"\n"
+             (get result :stdout))
+          "the moved witness prints its original path and arguments")
+      (is (starts-with? root "/") "the environment root is absolute")
+      (let [records (keep loader-record (split-lines (or (get result :stderr) "")))
             witness-pids (keep (fn [[pid message]]
                                  (when (= message "transferring control: moved bundle :;/witness") pid))
                                records)]
-        (is (= "argv0: moved bundle :;/witness\nargument 1: \"two words\"\nargument 2: \"\"\n"
-               (get result :stdout)))
-        (is (starts-with? root "/") "the environment root is absolute")
         (is (= 1 (count witness-pids)) "the loader transferred control to the witness")
         (let [messages (keep (fn [[pid message]]
                                (when (= pid (first witness-pids)) message))
                              records)
               paths (initialized-libraries messages)]
-          (is (= #{(str root "/moved bundle :;/libc.so.6")
-                   (str root "/moved bundle :;/libm.so.6")}
-                 (into #{} (map (fn [path] (without-leading-dot-component root path)) paths))))))))
-  (testing "the incomplete bundle refuses to start"
-    (t/with-environment [e incomplete {} operation-timeout-ms]
-      (let [result (t/run e (assoc t/plain-fields :arguments ["bundle/witness"]) operation-timeout-ms)]
-        (is (= 1 (get result :exit)))
-        (is (= "" (get result :stdout)))
-        (is (= "bundle/witness: missing distribution file: libm.so.6\n" (get result :stderr)))))))
+          (is (= #{(str root "/moved bundle :;/libc.so.6")}
+                 (library-paths root paths "libc.so.6"))
+              "libc.so.6 is initialized only from the moved bundle")
+          (is (= #{(str root "/moved bundle :;/libm.so.6")}
+                 (library-paths root paths "libm.so.6"))
+              "libm.so.6 is initialized only from the moved bundle")))))
+  (t/with-environment [e incomplete {} operation-timeout-ms]
+    (let [result (t/run e incomplete-command operation-timeout-ms)]
+      (is (= 1 (get result :exit)) "the incomplete launcher exits with status 1")
+      (is (= "" (get result :stdout)) "the incomplete launcher writes no standard output")
+      (is (= "bundle/witness: missing distribution file: libm.so.6\n" (get result :stderr))
+          "the incomplete launcher names the missing library"))))

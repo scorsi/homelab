@@ -190,7 +190,8 @@ Criterion 11: what moves from the shell case `distribution` of the [acceptance s
   assertion](../test-cli/docs/verification.md#a-fault-for-each-assertion):
   - each `is` of the test has a message of its own, which the report gives with the failure;
   - the arguments and the environment of the moved run, and those of the incomplete one, are
-    definitions of the namespace, each a form of its own, that an edit replaces whole;
+    in `moved-command` and `incomplete-command` respectively, each a form of its own that an
+    edit replaces whole;
   - the environment `moved` holds, beside the bundle, a copy of each library apart from it:
     two file contents of the target, `apart-c/libc.so.6` and `apart-m/libm.so.6`. The test
     that passes does not use them; the fault of a library from elsewhere does.

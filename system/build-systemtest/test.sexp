@@ -74,7 +74,9 @@
    :namespace "build.distribution"
    :tests ["distribution"]
    :environments
-   {"moved" [{:directory "moved bundle :;" :target witness}]
+   {"moved" [{:directory "moved bundle :;" :target witness}
+             {:path "apart-c/libc.so.6" :target witness :artifact "libc.so.6"}
+             {:path "apart-m/libm.so.6" :target witness :artifact "libm.so.6"}]
     "incomplete" [{:path "bundle/witness" :target witness :artifact "witness"}
                   {:path "bundle/witness-real" :target witness :artifact "witness-real"}
                   {:path "bundle/ld-linux-x86-64.so.2" :target witness :artifact "ld-linux-x86-64.so.2"}
