@@ -32,6 +32,22 @@ eight-byte integers. The single 64-byte section header at 152 is all zeroes (`SH
 | `invalid.elf` | 64 | Replace the entire file with 64 zero bytes, so `e_ident` lacks the ELF magic. |
 | `truncated.elf` | 215 | Omit the final zero byte; `e_shoff = 152` and `e_shentsize = 64` now describe a section header one byte longer than the file allows. |
 
+The following copies change only the indicated bytes. Byte values are hexadecimal.
+
+| File | From | Offset and old → new byte | Meaning |
+|---|---|---|---|
+| `load.elf` | `stripped.elf` | 64: `02` → `01` | Valid control with `PT_LOAD` instead of `PT_DYNAMIC`. |
+| `symbols-with-data.elf` | `symbols.elf` | 176: `00` → `78`; 184 and 208: `00` → `18` | Valid control with a symbol-table payload at offset 120, size and entry size 24. |
+| `dynamic-padding.elf` | `rpath.elf` | 136: `0f` → `00` | Valid control with `DT_NEEDED`, `DT_NULL`, then padding. |
+| `zero-version.elf` | `stripped.elf` | 20: `01` → `00` | `e_version` is zero; the identification version is still 1. |
+| `zero-section-offset.elf` | `stripped.elf` | 40: `98` → `00` | `e_shoff` is zero despite a nonzero section count. |
+| `load-out-of-range.elf` | `load.elf` | 72: `78` → `d9` | `PT_LOAD.p_offset` is 217 in a 216-byte file. |
+| `symbols-out-of-range.elf` | `symbols-with-data.elf` | 176: `78` → `d9` | `SHT_SYMTAB.sh_offset` is 217 in a 216-byte file. |
+| `wrong-byte-order.elf` | `stripped.elf` | 5: `01` → `02` | The identification says big-endian. |
+| `wrong-machine.elf` | `stripped.elf` | 18: `3e` → `03` | The machine says x86 rather than x86-64. |
+| `partial-dynamic-record.elf` | `stripped.elf` | 96: `20` → `1f` | `PT_DYNAMIC.p_filesz` is 31, not a multiple of the 16-byte record size. |
+| `needed-after-null.elf` | `dynamic-padding.elf` | 152: `00` → `01` | The padding looks like `DT_NEEDED`, but `DT_NULL` ended the dynamic list at offset 136. Only the record at 120 counts. |
+
 ## Byte files
 
 | File | Contents |

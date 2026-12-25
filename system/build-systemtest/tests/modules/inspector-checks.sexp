@@ -9,6 +9,17 @@
 (defn inspect [e args]
   (t/run e (assoc t/plain-fields :arguments (into ["tools/inspector"] args)) operation-timeout-ms))
 
+(def not-elf "not a 64-bit x86-64 ELF file")
+(def truncated "truncated ELF structure")
+
+(defn check-elf-refusal [environment name message]
+  (let [path (fixture name)
+        result (inspect environment ["elf" path])]
+    (is (= 1 (get result :exit)) (str "elf refusal status: " name))
+    (is (= "" (get result :stdout)) (str "elf refusal standard output: " name))
+    (is (= (str "inspector: " path ": " message "\n") (get result :stderr))
+        (str "elf refusal diagnostic: " name))))
+
 (deftest inspector-same [probe]
   (t/with-environment [e probe {} operation-timeout-ms]
     (for [[name expected] [["copy.bin" "same\n"]
@@ -25,6 +36,10 @@
              ["rpath.elf" 1 "absent" "present" "absent" "absent"]
              ["runpath.elf" 1 "absent" "absent" "present" "absent"]
              ["symbols.elf" 1 "absent" "absent" "absent" "present"]
+             ["symbols-with-data.elf" 1 "absent" "absent" "absent" "present"]
+             ["load.elf" 0 "absent" "absent" "absent" "absent"]
+             ["dynamic-padding.elf" 1 "absent" "absent" "absent" "absent"]
+             ["needed-after-null.elf" 1 "absent" "absent" "absent" "absent"]
              ["no-needed.elf" 0 "absent" "absent" "absent" "absent"]]]
       (let [result (t/succeeded (inspect e ["elf" (fixture name)]))]
         (is (= (str "class ELF64 little-endian x86-64\n"
@@ -35,14 +50,28 @@
                     "symbol-table " symbols "\n")
                (get result :stdout))
             (str "elf: " name))))
-    (for [[name message] [["invalid.elf" "not a 64-bit x86-64 ELF file"]
-                            ["truncated.elf" "truncated ELF structure"]]]
-      (let [path (fixture name)
-            result (inspect e ["elf" path])]
-        (is (= 1 (get result :exit)) (str "elf refusal status: " name))
-        (is (= "" (get result :stdout)) (str "elf refusal standard output: " name))
-        (is (= (str "inspector: " path ": " message "\n") (get result :stderr))
-            (str "elf refusal diagnostic: " name))))))
+    (for [[name message] [["invalid.elf" not-elf]
+                         ["truncated.elf" truncated]
+                         ["wrong-byte-order.elf" not-elf]
+                         ["wrong-machine.elf" not-elf]
+                         ["partial-dynamic-record.elf" truncated]]]
+      (check-elf-refusal e name message))))
+
+(deftest inspector-elf-version [probe]
+  (t/with-environment [e probe {} operation-timeout-ms]
+    (check-elf-refusal e "zero-version.elf" not-elf)))
+
+(deftest inspector-elf-section-offset [probe]
+  (t/with-environment [e probe {} operation-timeout-ms]
+    (check-elf-refusal e "zero-section-offset.elf" not-elf)))
+
+(deftest inspector-elf-load-range [probe]
+  (t/with-environment [e probe {} operation-timeout-ms]
+    (check-elf-refusal e "load-out-of-range.elf" truncated)))
+
+(deftest inspector-elf-symbol-range [probe]
+  (t/with-environment [e probe {} operation-timeout-ms]
+    (check-elf-refusal e "symbols-out-of-range.elf" truncated)))
 
 (deftest inspector-find [probe]
   (t/with-environment [e probe {} operation-timeout-ms]

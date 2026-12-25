@@ -116,7 +116,9 @@
    :limits limits
    :runner-memory-bytes runner-memory-bytes
    :namespace "build.inspector-checks"
-   :tests ["inspector-same" "inspector-elf" "inspector-find"]
+   :tests ["inspector-same" "inspector-elf" "inspector-elf-version"
+           "inspector-elf-section-offset" "inspector-elf-load-range"
+           "inspector-elf-symbol-range" "inspector-find"]
    :environments
    {"probe" [{:directory "tools" :target inspector-target}
              {:directory "checkout" :request :workspace}]}})
