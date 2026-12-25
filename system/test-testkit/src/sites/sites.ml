@@ -1,5 +1,5 @@
 type expectation = Fails | Ignored | Outside
-type count = Times of int | Many
+type count = Times of int | Optional | Some_ | Any
 
 type line = {
   number : int;
@@ -29,7 +29,10 @@ type site = {
   place : Reader.place;
   rank : int;
   index : int;
+  line : int;
 }
+
+type case = Baseline | Occurrence of line * int | Each of line
 
 type difference = { expected : string; seen : string }
 
@@ -87,11 +90,13 @@ let of_text ~file text =
       let count =
         let digit c = c >= '0' && c <= '9' in
         match count with
-        | "*" -> Many
+        | "?" -> Optional
+        | "+" -> Some_
+        | "*" -> Any
         | _ ->
           (match if String.for_all digit count then int_of_string_opt count else None with
            | Some n when n > 0 -> Times n
-           | _ -> fail "a count is a number from 1 or *, not %S" count)
+           | _ -> fail "a count is a number from 1, ?, + or *, not %S" count)
       in
       let expectation =
         match word with
@@ -138,19 +143,25 @@ let roles table ~phase =
       List.exists (fun (line : line) -> line.phase = phase && line.role = name) table.lines)
     table.roles
 
-(* What the lines ask for, in order: one call of one line, or the calls of a loop. *)
+(* What the lines ask for, in order: one call of one line, one that may be absent, or the calls
+   of a loop. *)
 type part =
   | One of line
+  | Maybe of line
   | Loop of line list
+
+let looping (line : line) =
+  match line.count with
+  | Some_ | Any -> true
+  | Times _ | Optional -> false
 
 let rec parts = function
   | [] -> []
-  | ({ count = Times n; _ } as line) :: rest ->
-    List.init n (fun _ -> One line) @ parts rest
-  | ({ count = Many; step; _ } as line) :: rest ->
+  | ({ count = Times n; _ } as line) :: rest -> List.init n (fun _ -> One line) @ parts rest
+  | ({ count = Optional; _ } as line) :: rest -> Maybe line :: parts rest
+  | ({ count = Some_ | Any; step; _ } as line) :: rest ->
     let rec loop taken = function
-      | ({ count = Many; _ } as next : line) :: rest when next.step = step ->
-        loop (next :: taken) rest
+      | (next : line) :: rest when looping next && next.step = step -> loop (next :: taken) rest
       | rest -> List.rev taken, rest
     in
     let lines, rest = loop [ line ] rest in
@@ -184,6 +195,13 @@ let matching (parts : part array) (calls : Reader.call array) =
           if at < total && calls.(at).name = line.call then
             Option.map (fun after -> line :: after) (from (part + 1) (at + 1))
           else (miss at (said line); None)
+        | Maybe line ->
+          let taken =
+            if at < total && calls.(at).name = line.call then
+              Option.map (fun after -> line :: after) (from (part + 1) (at + 1))
+            else (miss at (said line); None)
+          in
+          if taken = None then from (part + 1) at else taken
         | Loop lines ->
           let inside name = List.exists (fun (line : line) -> line.call = name) lines in
           let stop = ref at in
@@ -203,13 +221,14 @@ let matching (parts : part array) (calls : Reader.call array) =
               !n
             in
             let asked name =
-              List.length (List.filter (fun (line : line) -> line.call = name) lines)
+              List.length
+                (List.filter (fun (line : line) -> line.call = name && line.count = Some_) lines)
             in
             List.for_all (fun (line : line) -> made line.call >= asked line.call) lines
           in
           List.iter (fun line -> miss !stop (said line)) lines;
           let rec try_upto upto =
-            if upto <= at then None
+            if upto < at then None
             else if not (enough upto) then try_upto (upto - 1)
             else
               match from (part + 1) upto with
@@ -225,6 +244,9 @@ let matching (parts : part array) (calls : Reader.call array) =
   match from 0 0 with
   | Some answered -> Ok answered
   | None -> Error (!furthest, List.rev !wanted)
+
+let restart_codes =
+  [ "ERESTARTSYS"; "ERESTARTNOINTR"; "ERESTARTNOHAND"; "ERESTART_RESTARTBLOCK" ]
 
 let align table ~outside ~phase ~role ~span ~calls =
   let place =
@@ -245,14 +267,31 @@ let align table ~outside ~phase ~role ~span ~calls =
           refuse "%s:%d: %s is listed as outside every table" table.file line.number line.call)
       lines
   in
-  (* Each call with its rank, counted before any is left out. *)
+  (* Each call with its rank, counted before any is left out. A call that the kernel starts
+     again is one: the entry that follows an exit with a restart code is dropped. *)
   let counts = Hashtbl.create 32 in
+  let restarting = Hashtbl.create 8 in
+  let again (call : Reader.call) =
+    let restarted = Hashtbl.mem restarting call.name in
+    (match call.returned with
+     | Some (Reader.Failed code) when List.mem code restart_codes ->
+       Hashtbl.replace restarting call.name ()
+     | Some _ -> Hashtbl.remove restarting call.name
+     | None -> ());
+    restarted
+  in
   let count table key =
     let n = 1 + Option.value ~default:0 (Hashtbl.find_opt table key) in
     Hashtbl.replace table key n;
     n
   in
-  let ranked = List.map (fun (call : Reader.call) -> call, count counts call.name) calls in
+  let ranked =
+    List.rev
+      (List.fold_left
+         (fun ranked (call : Reader.call) ->
+           if again call then ranked else (call, count counts call.name) :: ranked)
+         [] calls)
+  in
   let within (call : Reader.call) =
     match span with
     | Whole -> true
@@ -274,7 +313,7 @@ let align table ~outside ~phase ~role ~span ~calls =
            { phase; step = line.step; role; call = call.name;
              occurrence = count occurrences (line.step, call.name);
              expectation = line.expectation;
-             place; rank; index = call.index })
+             place; rank; index = call.index; line = line.number })
          answered)
   | Error (at, wanted) ->
     let seen =
@@ -287,7 +326,65 @@ let align table ~outside ~phase ~role ~span ~calls =
     Error { expected = String.concat " or " wanted; seen }
 
 let name (site : site) =
-  Printf.sprintf "%s %s %s %s %d" site.phase site.step site.role site.call site.occurrence
+  Printf.sprintf "%s %s %s %s occurrence %d" site.phase site.step site.role site.call
+    site.occurrence
+
+let same_place (a : line) (b : line) =
+  a.phase = b.phase && a.role = b.role && a.step = b.step && a.call = b.call
+
+(* The occurrences that the numbered lines above [line] give its call in its step. *)
+let numbered_above table (line : line) =
+  List.fold_left
+    (fun sum (other : line) ->
+      match other.count with
+      | Times n when other.number < line.number && same_place other line -> sum + n
+      | _ -> sum)
+    0 table.lines
+
+let cases table ~phase =
+  let lines = List.filter (fun (line : line) -> line.phase = phase) table.lines in
+  if lines = [] then refuse "%s:1: no line of phase %s" table.file phase;
+  let given = Hashtbl.create 16 in
+  let of_line (line : line) =
+    let site = Printf.sprintf "%s %s %s %s" phase line.step line.role line.call in
+    if line.expectation = Outside then []
+    else
+      match line.count with
+      | Times n ->
+        let above = numbered_above table line in
+        List.init n (fun i ->
+            let k = above + i + 1 in
+            Occurrence (line, k), Printf.sprintf "%s occurrence %d" site k)
+      | Optional | Some_ | Any ->
+        let key = line.role, line.step, line.call, line.expectation in
+        if Hashtbl.mem given key then []
+        else begin
+          Hashtbl.add given key ();
+          [ Each line, site ^ " each occurrence" ]
+        end
+  in
+  (Baseline, phase ^ " trace agrees call by call") :: List.concat_map of_line lines
+
+let sites_of table case sites =
+  match case with
+  | Baseline -> []
+  | Occurrence (line, k) ->
+    let turn = k - numbered_above table line in
+    Option.to_list
+      (List.nth_opt (List.filter (fun (site : site) -> site.line = line.number) sites)
+         (turn - 1))
+  | Each line ->
+    let numbers =
+      List.filter_map
+        (fun (other : line) ->
+          match other.count with
+          | Times _ -> None
+          | _ when same_place other line && other.expectation = line.expectation ->
+            Some other.number
+          | _ -> None)
+        table.lines
+    in
+    List.filter (fun (site : site) -> List.mem site.line numbers) sites
 
 let rule (site : site) action moment : Reader.rule =
   { place = site.place; call = site.call; occurrence = site.rank; action; moment }

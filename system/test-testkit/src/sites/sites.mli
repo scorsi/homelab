@@ -7,8 +7,10 @@ type expectation =
   | Outside
 
 type count =
-  | Times of int  (* at least 1 *)
-  | Many  (* [*]: at least once, as often as the baseline shows *)
+  | Times of int  (* a number: exactly, at least 1 *)
+  | Optional  (* ?: once or not at all *)
+  | Some_  (* +: once or more *)
+  | Any  (* [*]: any number, none included *)
 
 type line = {
   number : int;  (* in the file, from 1 *)
@@ -60,6 +62,7 @@ type site = {
   place : Reader.place;  (* of the role *)
   rank : int;  (* among the calls of this name that the process made, from 1 *)
   index : int;  (* of the call in the baseline *)
+  line : int;  (* the [number] of the line that names it *)
 }
 
 type difference = {
@@ -71,11 +74,13 @@ type difference = {
    order, and give the sites in that order, those of effect "outside" included.
 
    [calls] are all the recorded calls of the process ([Reader.calls]): the rank is counted over
-   all of them, also over those before the span. A call of [outside] is skipped, and so is a
+   all of them, also over those before the span, and a call that the kernel starts again is
+   counted and compared once. A call of [outside] is skipped, and so is a
    line of effect "outside" that names one; a line of another effect that names one is refused
    ([Failure]), as is a role that the table does not declare or that has no line in the phase.
-   Consecutive [*] lines of one step are the calls of one loop: they may come in any order, each
-   name at least as often as it has lines there. *)
+   Lines of the role that follow one another, of one step, whose counts are + or [*], are the
+   calls of one loop: in any order and number, each name at least as often as it has + lines
+   there. *)
 val align :
   table ->
   outside:string list ->
@@ -85,8 +90,24 @@ val align :
   calls:Reader.call list ->
   (site list, difference) result
 
-(* "PHASE STEP ROLE CALL OCCURRENCE". *)
+(* "PHASE STEP ROLE CALL occurrence K". *)
 val name : site -> string
 
 (* The rule of the tracer that does [action] at the site. *)
 val rule : site -> Reader.action -> Reader.moment -> Reader.rule
+
+(* The cases of a phase, known from the table alone. *)
+type case =
+  | Baseline
+  | Occurrence of line * int  (* the int is the K of the name *)
+  | Each of line  (* a line of ?, + or [*]: every occurrence that the baseline shows *)
+
+(* In the order of the table, the baseline first; with each case its name before the ":", to
+   which a matrix adds ": EIO" and the like. Lines of effect "outside" have none. K counts the
+   numbered lines of one step, role and call together. [Each] lines of one step, role, call and
+   effect are one case. *)
+val cases : table -> phase:string -> (case * string) list
+
+(* The sites of the baseline that a case tries, among those that [align] gave for the role of
+   its line. None means that the baseline did not reach the case; [Baseline] has none. *)
+val sites_of : table -> case -> site list -> site list

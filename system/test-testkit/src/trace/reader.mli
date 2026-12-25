@@ -14,7 +14,7 @@ type argument =
 type returned =
   | Value of int64  (* ok VALUE *)
   | Opened of int * string option  (* ok N<TEXT> *)
-  | Failed of string  (* error ERRNO, by its name *)
+  | Failed of string  (* error ERRNO, by its name; the four restart codes included *)
 
 type ending =
   | Exited of int
