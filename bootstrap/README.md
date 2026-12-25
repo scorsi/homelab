@@ -123,7 +123,7 @@ build_test test-product-warm
 "$e/verifier/system/test-cli/tests/acceptance/run.sh" "$engine1" \
     "$e/package.out/package-cli/hlab-package/hlab-package" \
     "$e/test-product.out/test-cli/command/test-command" "$run" \
-    "$e/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool" "$e/suites"
+    "$e/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool" "$e/test-acceptance"
 # then the external suites of the test product, with the arguments given in
 # system/test-cli/docs/verification.md
 

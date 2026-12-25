@@ -371,10 +371,11 @@ pass 'test product warm: all hits and identical restoration'
 # The acceptance suite of the test command, with its known-bad corpus, from the
 # verification checkout: it archives HEAD too. It has no fault matrix: those are
 # the external suites below.
+# Its WORK is a path of its own: the suite removes it, and fails if it cannot.
 start
 logged "$t/test-acceptance.log" "$t/verifier/system/test-cli/tests/acceptance/run.sh" \
     "$engine1" "$hlab_package" "$test_command" "$run" \
-    "$t/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool" "$t/suites"
+    "$t/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool" "$t/test-acceptance"
 pass 'test acceptance suite with restored engine 1, hlab-package and test-command, known-bad corpus included'
 
 # The external suites of the test product, from the verification checkout, one
