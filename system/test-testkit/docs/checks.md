@@ -31,7 +31,14 @@ checks SUITE ARGUMENT... WORK [CASE...]
 - **A suite that cannot say what its cases are fails whole**: a table that cannot be read.
   Status 1, the reason on standard error, and no count line: there is no count to give.
 - **A `WORK` that cannot be removed after every case passed is a failure**: status 1, after
-  the count line, with the reason on standard error.
+  the count line, with the reason on standard error. **The frame removes a tree of any
+  depth**: it enters each directory and removes its entries by their names, so no path that
+  it gives the system is longer than a name, and one of more than 4,095 bytes is removed like
+  another.
+- **A case fails by one exception of the frame**, `Suite.Failed`, with its reason on one
+  line; `Suite.fail` raises it. The frame prints that reason for the case, and prints it also
+  when the exception is shown by the runtime. Any other exception fails the case too, with
+  its name.
 - **Standard output**: one line `PASS NAME` or `FAIL NAME` for each case, as it ends, then one
   line `N passed, M failed`. `NAME` is the name of this document, one line, with the values of
   a family in it. Nothing else is written there.
@@ -96,8 +103,10 @@ PHASE STEP ROLE CALL COUNT EFFECT
   that the kernel takes in parts, a wake without data.
 - **`tables/outside`**: one name of a call on each line, each once, blank lines and lines that
   start with `#` skipped, no first line. A call that is there is skipped by the comparison, and
-  so is a
-  line of the effect `outside` that names it. A line of another effect that names it is
+  so is a line of the effect `outside` that names it. **Such a line still says where its step
+  is**: a matrix that must find a step whose only calls are of that file, to end a process
+  there, finds it by that line in the trace, and requires the call to be there. A line of
+  another effect that names it is
   refused: a call that any table fails or ignores, as `close`, is not in that file.
 
 **Where a sequence lies in a trace.** A process makes calls before and after the sequence
@@ -118,7 +127,7 @@ that a table describes: the runtime's, the driver's, the program's own.
 
 | Case | For |
 |---|---|
-| `PHASE trace agrees call by call` | the phase: its baseline |
+| `PHASE trace agrees call by call` | the phase: its baseline. Each matrix has its own words for it, which its section gives: they name the document that the table comes from |
 | `PHASE STEP ROLE CALL occurrence K: EIO` | each `K` from 1 to the number, for a line of a number whose effect is `fails` |
 | `PHASE STEP ROLE CALL each occurrence: EIO` | a line of `?`, `+` or `*` whose effect is `fails`: every occurrence that the baseline shows, one after the other |
 | the same two with `: EIO is ignored` | a line whose effect is `ignored` |
@@ -134,7 +143,7 @@ that a table describes: the runtime's, the driver's, the program's own.
   those of its lines of a number.
 - **The baseline comes first**: the matrix traces the fixture of the phase without a rule and
   compares the calls of each role, in their span and in order, with the table. A call that the
-  table lacks, or lacks in that place, fails `PHASE trace agrees call by call`. The trace is
+  table lacks, or lacks in that place, fails the baseline case of the phase. The trace is
   kept in `WORK/shared`, for the cases of the sites of that phase; a phase whose baseline
   failed fails each of them.
 - **Every line that has a case is reached**: a line of the effect `fails` or `ignored` whose
@@ -197,6 +206,20 @@ subcommands the suite uses as the shell does. The suite no longer builds it.
 - **The untraced S4 cases keep no tracer**: the filter of the kernel that fails one `read` is
   set by the suite itself, in the process that it starts, as `fail-start-read.pl` did.
 - The roles are `command 0`, `holder 0.1`, `supervisor 0.1.1`, `program 0.1.1.1`.
+- **What the tables take from `runs.md` for their fixtures**: C1 has its directory calls
+  twice, the input of the fixture being `in/bin/probe`; the phase `wait` holds steps 2 to 5,
+  the driver's marks being around the wait alone, and step 1 is in `remove`; in `remove`,
+  `wide` and `reopen`, step 4 is one loop, with no order among the entries of a directory:
+  the suite walks the tree of the fixture and requires each call on its path, in its nesting
+  and its number; `wide` fails `getdents64` and the calls of steps 1 and 3 only.
+- **Every `close` is failed**: seven that must fail the run, seventeen that the document says
+  change nothing. The shell suite failed none, although it said that it did.
+- A step whose calls are all of `tables/outside`, C4, C6, C8, H15, X2 and X3, is found by its
+  line of the effect `outside`, for the case that ends a process there.
+- What the trace does not show, the suite reads while the process is held or asleep: the
+  limit of a `pselect6` and a mask of signals, from `/proc`.
+- **260 cases**, where the shell suite had 281: a line of `+` is one case.
+- It needs Linux 6.9 or later: a signal is sent to a process group by a descriptor.
 - No case is dropped.
 
 ## `passes`
@@ -206,8 +229,8 @@ checks passes TRACER TABLES PROBE CAS-TEST-TOOL WORK [CASE...]
 ```
 
 Replaced the external shell suite of the index of passes, [removed](#when-a-shell-suite-is-removed).
-`PROBE` is the restored `test-engine:passes-probe`; `CAS-TEST-TOOL` hashes the fixtures and
-creates the store.
+`PROBE` is the restored `test-engine:passes-probe`, whose `drive prepare` creates the store;
+`CAS-TEST-TOOL` hashes the fixtures.
 
 | Case, by its name | Count |
 |---|---|
@@ -222,8 +245,20 @@ creates the store.
 - `: EIO` is `error=EIO` at the site; `: killed` is the process killed at the entry of the
   call. After each, a lookup by another process gives what `reuse.md` guarantees. The shell
   named them `SEQUENCE error at STEP CALL[N]` and `SEQUENCE signal at STEP CALL[N]`.
-- The one role is `probe 0`; its span is between its writes of `begin PHASE` and the end of
-  the process.
+- The one role is `probe 0`. **Its span is the calls on the index**: for `create` and `open`,
+  those between its two marks, `begin PHASE` and `end`; for `publish`, `replace` and
+  `lookup`, from its first call on `PASSES` to its last before the next one on the store,
+  whose calls, W1 and L6, are no part of the table. Any other call on the index between the
+  marks fails the baseline.
+- **The expected entries are built by the writers of `src/formats/`**, and compared byte for
+  byte: the suite is given no vector. Those writers are held to the committed vectors by the
+  suite [`formats`](#formats), as the readers are.
+- That an `openat2` follows no link, crosses no mount and does not block is shown by what
+  happens with a pipe or a link at the entry, and a link or a mount at `tmp`, `entries` and
+  `entries/11`; and, the tracer now [decoding
+  it](tracer.md#output), by the three numbers of the call.
+- **157 cases**, where the shell suite had 163: `create N1 mkdir`, `publish W3 openat` and
+  `replace W3 openat` are lines of `+`, one case each for `: EIO` and `: killed`.
 - The layout of the index after a case is read by the suite's own code
   (`src/formats/`, the pass entry), as the removed shell suite did with a script of its own.
 - The optional fifth argument of the shell suite, a prepared workspace, is dropped: the suite
@@ -260,8 +295,20 @@ store that they were built in.
 | `start-root-mode-under-setgid`; `export-mode-under-setgid`; `open-empty-file-mode`; `start-root-mode`; `export-destination-mode` | 5 |
 | `start-number-after-expiry` | 1 |
 
-- The roles of `process.sites` are `runner 0`, `helper 0.1`, `first 0.1.1`, `command 0.1.1.1`,
-  under the letters `R`, `H`, `F` and `K` that the shell suite's faults use.
+- **The driver runs the backend as a supervised program**, so the roles of `process.sites`
+  are below it: `runner 0.1.1.1`, `helper 0.1.1.1.1`, `first 0.1.1.1.1.1`,
+  `command 0.1.1.1.1.1.1`, under the letters `R`, `H`, `F` and `K` that the shell suite's
+  faults use. The span of the runner is between its writes of `begin OPERATION` and
+  `end OPERATION`. The phases are tried in the order of the table.
+- **`export` has a second fault, `: EACCES`**, at every line of the effect `fails` on the side
+  of `into`: thirteen cases that the shell suite did not have.
+- The rounds of R10 are made the same from one run to the next by a rule that delays each
+  poll by 20 ms.
+- The suite does not take the lock of the work directory, which the shell took: it checks
+  that every descendant has ended. The length of a sleep is not shown by the trace: the suite
+  bounds the whole time. Every `openat2` must open inside the run.
+- **262 cases**, where the shell suite had 293: the two baseline cases of a phase are one;
+  227 cases of sites became 207, a line of `+` being one case, for 240 faults.
 - **Dropped**: `build and restore isolation executable`, the caller's now. **Renamed**:
   `strace-helper-unshare` is `tracer-helper-unshare`; the shell's `calls-NAME` and
   `compare-calls-NAME` are `NAME trace agrees call by call`, and its `inject-calls-NAME-SITE`
@@ -288,7 +335,13 @@ Replaced the external shell suite of the runner, [removed](#when-a-shell-suite-i
 | `stream write control publishes a pass statement`; `a failed stream write is reported as a lost environment`; `a failed stream write followed by a failed report write exits 2` | 3 |
 | `a refusal after the soft deadline during loading still states infrastructure error`; `a delivered SIGALRM after lost cannot write a soft-deadline event` | 2 |
 
-No case is dropped.
+- 22 cases. No case is dropped.
+- **The first case does not use the `trace-check` mode of the test executable**, which takes
+  the path of `strace` and reads its text: the suite makes the same check through the role
+  `trace-child`, with a reply that it prepares and a program and a soft deadline that it
+  overwrites. That mode is dead once the shell suite is gone, and [is
+  removed](#when-a-shell-suite-is-removed) from the product's test.
+- The test executable needs `/bin/sh`, for the fixture that stands for a runner.
 
 ## `small`
 
@@ -309,7 +362,17 @@ request and of planning read.
 | `post-commit publication error stops request; retry hits`; `failed close of a lookup is pass-index`; `partial prepare retries removal and retains the work lock`; `materialization error is followed by the cleanup diagnostic`; `root paths are refused under the guarded tracer` | a request |
 | `P6 candidate read error precedes nonzero exit` | planning |
 
-No case is dropped.
+- No case is dropped.
+- **`root paths are refused under the guarded tracer` does not use `--root-preflight`**,
+  which starts `strace` itself: the suite runs the mode `--root-guard-child` under the
+  tracer, with the six variants of its own, and a rule of `1+` for each call that would
+  change the host, so that nothing is changed whatever the product does. `--root-preflight`
+  is dead, and is removed likewise.
+- What the trace does not show, the suite has other evidence for: the call after the first
+  batch that is not empty, for the entries of a directory; the pipe that a child writes a
+  mark to; the line `end … exited 12` of a child, for a status.
+- The prepare mode of the request's test executable starts `flock`, which it finds on its
+  `PATH`: the host must have it.
 
 ## `acceptance`
 
@@ -380,7 +443,34 @@ criteria, the known-bad corpus.
     change that the shell harness asked of the script, under the name that the case gives it.
     The case `materialization` is the reference for what each change is.
   - No shell is written: the launcher is the one that the engine made for `checks`.
-- No case is dropped.
+  - **The changes** are `quiet`, `trace`, `refuse`, `replace-source`, `remove-object`,
+    `corrupt-object` and `replace-artifact`.
+  - **The environment that it records is compared with that of a start by the harness with
+    an empty one**, through the same launcher: the launcher is a script of `/bin/sh`, which
+    unsets `LD_LIBRARY_PATH`, `LD_AUDIT` and `LD_PRELOAD` and adds `PWD` and `SHLVL`. One of
+    those three that the command would give is not seen: the limit of this check.
+- **No path that the harness gives the command lies outside the directory of its case**: the
+  frame refuses to start a request otherwise. So `host-paths` gives no `--trace /t`: the
+  refusal `--trace PATH lies in /` is shown by [`small`](#small), where the request runs under
+  a tracer that fails every call that would change the host.
+- **The one use of a `PATH`**: the builds that the harness asks of the engine need the tools
+  of the host that the toolchain scripts start, `sh`, `cp`, `tar` and the like. The frame has
+  their names in one list, finds each on its own `PATH`, and links them into a directory of
+  the case, which is the `PATH` of the build configuration. No compiler is among them, and
+  the harness itself starts none of them.
+- **Each case has a store, an index and a scratch root of its own**, and `WORK/shared` holds
+  nothing: a case builds the runner cold, in about 8 s. The revision that it states is the
+  word `acceptance`: `WORKSPACE` has no history.
+- **A traced request starts with a rule that delays its first call by 250 ms**: a command
+  under the tracer can end between two looks of 20 ms, and a hold cannot help, since the
+  harness must first see it.
+- The lock of a work directory is read in `/proc/locks`.
+- **`output-copy` keeps a program of `/bin/sh` in the place of the runner**: a fixture, a file
+  of the fixtures as the one that stands for a runner in `test-engine` is, and no test code.
+- **One check of the shell harness is not made**: it found the helper of a command by the
+  write of its number that it saw in the trace. The helper is found by its place under the
+  runner's, which that write added nothing to.
+- No other case is dropped.
 
 ### The readers of formats
 
@@ -419,6 +509,10 @@ the vectors here would be a second statement of them.
 | `report reads its accepted vectors`; `report refuses its refused vectors` | `test-runner/tests/vectors/report-accepted.tsv`, `report-refused.tsv` |
 | `host paths reads its accepted vectors`; `host paths refuses its refused vectors` | `…/host-paths-accepted.tsv`, `host-paths-refused.tsv` |
 
+- **A writer of `src/formats/` is held to the same vectors**: for a run key and for a pass
+  entry, what the reader read of an accepted vector is written again, and gives its bytes.
+  Two more cases: `run key writes its vectors again`, `pass entry writes its vectors again`.
+  The matrix of the index of passes builds what it expects with those writers.
 - An accepted vector is read to the fields that its line gives after the bytes, each equal. A
   refused vector is refused; **the message of the product is not compared**: a reader of the
   testkit says that it refuses, in words of its own.
@@ -507,6 +601,14 @@ finds is recorded and removes nothing from the bar.
 | `vectors` | The two Perl encoders and their shell checkers: **removed** | One byte changed in each of the six committed files; one field written wrong in the encoder, for each of the three formats. |
 
 The verifier's table, error by error with the two verdicts, is the evidence of the removal.
+
+### What goes with the shell suites
+
+Two modes of the product's test executables existed for the shell suites and are started by
+nothing once those are gone: `trace-check`, of the test of `test-runner:runner`, and
+`--root-preflight`, of the test of `test-engine:request`. Both start `strace`. **They are
+removed by the authors of those two test files**, one commit each, after the last shell suite
+of step 3 is removed: until then a shell suite may still start one.
 
 ### Removals
 

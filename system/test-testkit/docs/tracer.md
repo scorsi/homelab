@@ -150,12 +150,29 @@ byte below `0x20` or above `0x7e`.
 - A call that returns a descriptor has `ok N<TEXT>`, the two forms of `fcntl` that duplicate
   one included. `pipe2` does not show its two descriptors; the third argument of `fcntl` is
   `-`.
+- **The third argument of `openat2` is decoded**: `FLAGS/MODE/RESOLVE`, the three numbers of
+  what the call was given, in decimal. It is how a check sees that a file is opened without
+  following a link, without crossing a mount, beneath its directory, or without blocking.
 - `exec` gives the path as the call was given it; for `execveat` with an empty path, what its
   descriptor leads to.
+
+**What is not decoded, and is the limit.** The tracer shows what a call was given in its
+registers and three things behind an address: a path, a buffer that is written, and the
+`openat2` above. It does not show:
+
+| Not shown | What a check uses in its place |
+|---|---|
+| what a call filled in: the bytes of a `read`, the entries of `getdents64`, the status of `wait4` | the next call of the process; the line `end … exited N` of the child; a mark that a process writes |
+| a time that a call was given: the limit of `pselect6`, of `ppoll`, the length of a sleep | a clock of the check, around the call |
+| a set of signals: a mask, what `rt_sigaction` was given | `/proc/PID/status`, read while the process is held |
+| the two descriptors of `pipe2`; the third argument of `fcntl` | the `N<TEXT>` of the calls that use them |
+
+A check that needs one of these has its other evidence, and says which in its case. Decoding
+more is a change of this document first.
 - A call that does not return (`exit_group`, a process killed inside a call) has an `enter`
   and no `exit`.
 - A line is written whole or not at all. The order of the lines of two processes is that in
-  which the tracer was told, which is the kernel's order of stops.
+  which the tracer was told, with [what that promises](#output) and no more.
 
 ### A call that the kernel starts again
 
@@ -173,7 +190,7 @@ the four codes.
 
 | The process then enters | The tracer writes | The occurrence |
 |---|---|---|
-| the same call, by its number, with the same six arguments as the kernel was given them | `again PLACE INDEX NAME ARGUMENT...`, in the place of `enter` | the same as the interrupted call's: it is not counted |
+| the same call, by its number, with the same arguments as the kernel was given them: those that the call takes, by the tracer's table, and all six for a call that the table lacks | `again PLACE INDEX NAME ARGUMENT...`, in the place of `enter` | the same as the interrupted call's: it is not counted |
 | `restart_syscall` | `again PLACE INDEX restart_syscall` | the same: it is the kernel's way to start some calls again |
 | the same call with other arguments | `enter`, as for any call | a new one; the interrupted call is forgotten |
 | another call | `enter` | its own; the interrupted call is still remembered, since a handler's calls come before the call is started again |
@@ -183,7 +200,13 @@ the four codes.
   `again` that exits with one of the four codes is interrupted in its turn.
 - An `again` line has a new `INDEX`, and its `exit` line answers it. A rule at the entry was
   applied at the first entry of its occurrence, and is not applied again; a rule `@exit` is
-  applied at the first exit of the occurrence that has none of the four codes.
+  applied at the first exit of the occurrence that has none of the four codes. **The `rule`
+  line of a rule `@exit` then has the index of that later entry**, not that of the `enter`:
+  a check that looks for it looks by the rule, not by the index.
+- **`--calls` chooses by the interrupted call**: an `again` line and the `exit` that answers
+  it are written when the interrupted call is recorded, whatever the name of the entry.
+  `--calls restart_syscall` alone does not write them. A `restart_syscall` that no
+  interrupted call comes before is an `enter` like any other, under its own name.
 - **A reader counts as the tracer writes**: a line `again` is no new call of its name. It does
   not compare names or arguments itself.
 
@@ -204,12 +227,15 @@ its counts move with the signal.
 ## Rules
 
 ```
-RULE := PLACE:CALL:OCCURRENCE:ACTION[@exit]
+RULE       := PLACE:CALL:OCCURRENCE:ACTION[@exit]
+OCCURRENCE := N | N+
 ```
 
-The rule applies to the `OCCURRENCE`th call named `CALL` that the process at `PLACE` makes,
-counted from 1 for that process and that call, [a call that is entered again counting
-once](#a-call-that-the-kernel-starts-again). `ACTION` is done when the call is entered, or
+The rule applies to the `N`th call named `CALL` that the process at `PLACE` makes, counted
+from 1 for that process and that call, [a call that is entered again counting
+once](#a-call-that-the-kernel-starts-again). **With `N+` it applies to that call and to every
+later one of that name**: a guard that fails every call of a kind is one rule, and has no
+last occurrence after which it stops guarding. `ACTION` is done when the call is entered, or
 when it returns with `@exit`.
 
 | Action | Does |
@@ -229,7 +255,8 @@ when it returns with `@exit`.
   writes it as one. `result` on `close` leaves the descriptor open, where `error` closes it.
 - A rule that was never applied is no error of the tracer: the last line of the output is
   `unused RULE` for each, after every `end`, so that a check can require that its fault was
-  met.
+  met. A rule of `N+` is used once it was applied once, and has a `rule` line each time.
+- `hold` takes no `N+`: a label is held once.
 - `ERRNO` is any name of `errno.h` for Linux on x86-64.
 
 ## Holding
@@ -277,7 +304,10 @@ a line `control: ` and the reason on standard error; the tracer goes on.
 - A process that is created with the flag that asks not to be traced is not traced, nor what
   it creates.
 - A process that is killed while it creates another may leave its child at a wrong place,
-  when several end at once.
+  when several end at once. **The child is traced and collected all the same**: every process
+  that a traced process created is the tracer's until it has ended and the tracer has
+  collected it, also one whose creator ended before the creation was reported. The tracer
+  does not end while one is left, and leaves none behind when it ends.
 - A tracer that is started with `SIGINT` ignored is not ended by it.
 - It traces what the root creates, never a process that exists already.
 - It reads the target of a descriptor at the entry of a call: a descriptor that another

@@ -3,11 +3,11 @@
 The compiled tooling of the test product that exists for tests: a tracer of system calls, and
 the checks that judge the test product from outside it.
 
-**The frame, the tracer, the reader of traces and of tables, the readers of formats and the
-encoders of vectors are written; the matrices and the acceptance harness are not.** `checks`
-has its subcommands, of which `vectors` has its cases. This document and those of `docs/`
-say what the project holds, for whoever
-writes it. Until each part is written and has found the errors that its [removal
+**Everything is written but ten cases of the acceptance harness**, those that make runs:
+the tracer, the four matrices, the small traced checks, the suites of the readers and of the
+vectors, and the nine cases of the harness that are about the command's contract. This
+document and those of `docs/` say what the project holds. Until each part is written and has
+found the errors that its [removal
 rule](docs/checks.md#when-a-shell-suite-is-removed) names, the shell and Perl suites that it
 replaces stay where they are and are what runs. [Removed so far](docs/checks.md#removals): the
 external shell suites of the runner and of the index of passes, the four traced shell scripts
@@ -69,7 +69,7 @@ needs for itself, and is one executable so that one rule of linking covers all o
 | **May link** | The OCaml standard library and `unix`; the C stubs of this project. Nothing else of the workspace: `:links` names `trace-library` and no other label. |
 | **May not link** | `test-engine:library`, `test-runner:library`, `test-backend-process:library`, any source of `test-cli`; `sexp-lang:library`; the store's binding. |
 | **May not share** | A source file, a module or a generated table with a project of the product `test`. A reader of a format of the product is written here, from the format document. |
-| **May run, as processes** | What it is given by path: the test command, `hlab-build`, `hlab-package`, the store's test tool, the tracer, and the test executables of the product that a matrix drives. `/bin/sh`, for a fixture. Nothing found on a `PATH`. |
+| **May run, as processes** | What it is given by path: the test command, `hlab-build`, `hlab-package`, the store's test tool, the tracer, and the test executables of the product that a matrix drives. `/bin/sh`, for a fixture. **Nothing found on a `PATH`**, with one exception that it does not start itself: [the tools of the host that a build needs](docs/checks.md#acceptance), which the acceptance harness links for the engine. |
 | **May read** | The documents, the committed vectors and the fixtures of the product, as data. |
 | **Decides by** | What it observes: a trace, a listing of `/proc`, a file, a clock of its own, a status. A class that the product printed is a thing to check, never the verdict. |
 | **Is never** | A scenario, a test that a run of the test product starts, or a program that a runner executes. |
@@ -119,8 +119,12 @@ the contract between them.
   alone may be placed in an environment, as a tool, by the scenarios of other products.
 - **What the host must provide**: x86-64 Linux; unprivileged user, process, IPC and mount
   namespaces; permission for a process to trace its own children (`ptrace`), which is the
-  default; unprivileged `seccomp` filters, for one case of the supervision matrix. No `strace`,
-  no Perl, no shell utility.
+  default; unprivileged `seccomp` filters, for one case of the supervision matrix; Linux 6.9
+  or later, for the same matrix. No `strace` and no Perl.
+- **What the product's own test executables need, which the suites start**: `/bin/sh`, for
+  the fixture programs that stand for a runner; `flock` on the `PATH`, for the prepare mode
+  of the request's test. And the builds of the acceptance harness need what the toolchain
+  scripts start.
 
 ## Documents
 
