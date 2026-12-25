@@ -441,7 +441,7 @@ criteria, the known-bad corpus.
 | `installed-evaluates` | Compare the installed engine's bundle exported on stdout, by bytes and digest, with the result of evaluating the same fixture workspace on the host. The report records the installed engine first, then the built engine. Both subsequent requests hit and restore the same tree; only the one on a different scratch path executes build actions. | 2 |
 | `ordered-steps` | The report has `zeta` before `alpha`, with each body's log between its own begin and end events. | 3 |
 | `fresh-environments` | Three starts; compare the bytes emitted by each command with the expected views of each start, using offsets from the report. Check the absent file in start 2 and the read of the transferred directory in start 3. | 5 |
-| `build-systemtest` | One request for all six build scenarios, including `witness-starts`, passes all thirteen tests in label and declaration order. A second request on the same scratch hits all thirteen and restores their files. | 2, 3, 5, 11 |
+| `build-systemtest` | One request for six named scenarios of `build-systemtest`, `distribution`, `fresh-environments`, `inspector`, `installed-evaluates`, `ordered-steps` and `witness-starts`, passes every test that they declare, in label and declaration order. A second request on the same scratch hits them all, executes no action and restores the same files. | 2, 3, 5, 11 |
 | `capability` | Absent on a miss, unstated, present, and absent on a hit; output layout, diagnostics, key equality and no supervision on a miss with capability absent or on a hit. | 6 |
 | `corpus` | All eight [known-bad corpus rows](../../test-cli/docs/verification.md#the-known-bad-corpus), including the exact assertion and cause, both deadlines, a sleeping command's helper and runner killed from outside, and a refused capability. Failed runs leave the existing pass index and store unchanged. A repeated failure still runs. | 6, 7, 9, 10 |
 | `cleanup` | Kill the command, check its processes and namespaces have ended within 5 seconds and its run directory still matches the live listing, then retry. Also kill the supervisor with the command alive and exhaust the runner's process memory. | 9 |
@@ -455,6 +455,13 @@ criteria, the known-bad corpus.
   criteria](../../test-cli/docs/verification.md#where-each-criterion-is-shown) that names the
   case**; "Command contract" is a case that no criterion of the milestone names, and that
   holds the command to [its own document](../../test-cli/docs/cli.md#checks).
+- **The tests of `build-systemtest` are read in its test file, not listed in the harness**:
+  for each of the six scenarios, the strings of the `:tests` vector of its `defscenario`,
+  in their order, as `system/build-systemtest/test.sexp` of `WORKSPACE` writes them. A
+  scenario of the six that the file lacks, or whose `:tests` is not a vector of strings on
+  the lines of its form, fails the case. A list of tests in the harness went out of date
+  each time a scenario gained one. The other scenarios of the project are asked for by the
+  gate, from its list.
 - The command suite does not repeat the [distribution checks of the handoff replay and the
   build rule corpus](../../build-systemtest/README.md#distribution). The unexpected-exception
   handler of the command has no deterministic trigger in its interface and is not exercised.
