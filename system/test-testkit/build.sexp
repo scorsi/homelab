@@ -30,6 +30,21 @@
      :stdlib-libraries toolchain-libraries
      :c-link-flags []}))
 
+(deftarget ^{:export :public} box
+  (ocaml-binary
+    {:output "box"
+     :distribution :relocatable
+     :srcs ["src/box.ml"
+            "src/box/box_call.ml" "src/box/box_call.mli"
+            "src/box/box_files.ml" "src/box/box_files.mli"
+            "src/box/box_look.ml" "src/box/box_look.mli"
+            "src/box/box_plan.ml" "src/box/box_plan.mli"
+            "src/box/box_main.ml" "src/box/box_main.mli"]
+     :flags compile-flags
+     :links [trace-library]
+     :stdlib-libraries toolchain-libraries
+     :c-link-flags []}))
+
 (deftarget checks
   (ocaml-binary
     {:output "checks"
