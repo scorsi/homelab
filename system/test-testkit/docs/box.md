@@ -387,3 +387,19 @@ More cases of `test-testkit:box-units`: `write-bytes` of every value of a byte, 
 `append-bytes` 1,000,000 times of four bytes, by its size; `patch` in the middle and at the
 end of a file, and beyond it; each wrong `HEX`; `limit-data`: a program that allocates more
 is refused the memory.
+
+## For the package manager's cases: a mask, and an output that fails
+
+Three verbs more, for programs [beside the box](#programs-beside-the-box). They are a
+fourth unit for whoever wrote the box and its tests.
+
+| Verb | Does |
+|---|---|
+| `mask MODE` | The programs that this start of the box starts after it have the file mode mask `MODE`, three or four octal digits. The box keeps its own. |
+| `start-full NAME -- PROGRAM ARGUMENT...` | As `start`, but the standard output of the program is `/dev/full`: every write there fails, "No space left on device". `NAME.out` is created and stays empty. |
+| `start-closed NAME -- PROGRAM ARGUMENT...` | As `start`, but the standard output of the program is a pipe that nobody reads and whose other end is closed: a write there is "Broken pipe", and the signal `SIGPIPE` unless the program ignores it. `NAME.out` is created and stays empty. |
+
+More cases of `test-testkit:box-units`: a program that creates a file under `mask 777` and
+under `mask 000`, by the mode of the file; a program that writes under `start-full` and
+reports the error of its write; one under `start-closed` that is ended by `SIGPIPE`, and one
+that ignores the signal and reports the error.
