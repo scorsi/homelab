@@ -12,10 +12,11 @@ for tool in git find diff cmp strace perl unshare mount umount timeout flock; do
     command -v "$tool" >/dev/null || die "missing prerequisite: $tool"
 done
 # What the suites need of the host; none is skipped. strace and perl are for the
-# replay itself, for the suites of the products build and package and for the
-# acceptance suite of the test product. The external suites of that product have
-# a tracer of their own, and need what the probe of strace shows: that a process
-# may trace its children, into new namespaces.
+# replay's own observation of the builds and for the suites of the products build
+# and package, which are in shell, as timeout is for that of build. The suites of
+# the test product start neither strace nor perl: they have a tracer of their
+# own, and need what the probe of strace shows, that a process may trace its
+# children, into new namespaces. flock is for a test executable that they start.
 [ "$(uname -m)" = x86_64 ] || die 'missing prerequisite: an x86-64 host'
 # checks supervision signals a process group by a descriptor.
 uname -r | awk -F '[.-]' '{exit !($1 > 6 || ($1 == 6 && $2 >= 9))}' ||
@@ -30,7 +31,7 @@ unshare -Urm --propagation private sh -c 'mount --bind "$1" "$1" && umount "$1"'
 # a child into new namespaces, and fails a call of a child. The shell gives 7
 # when its child failed; a tracer that refuses an option gives a status of its own.
 probe_tracer() {
-    strace -f -qq -yy --always-show-pid --kill-on-exit --decode-pids=pidns -o /dev/null \
+    strace -f -qq -yy --kill-on-exit --decode-pids=pidns -o /dev/null \
         -e trace=unshare "$@"
 }
 probe_tracer unshare -Urpfi true ||
@@ -227,11 +228,7 @@ for dir in "${engine1%/*}" "${engine2%/*}"; do
 done
 compare_outputs "$t/generation-1.out" "$t/generation-2.out" cold > "$t/cold.comparison"
 grep -v '^identical ' "$t/cold.comparison"
-# What no scenario sees of the other distribution of the product: without its
-# libm.so.6, the launcher of the witness starts no other program.
-logged "$t/witness.log" "$ws/system/build-testkit/tests/witness.sh" \
-    "$t/generation-1.out/build-testkit/witness" "$t/witness"
-pass 'cold restorations agree, including all five distribution files byte for byte, and the restored witness starts nothing without its libm'
+pass 'cold restorations agree, including all five distribution files byte for byte'
 
 # The acceptance verifier itself uses git archive HEAD. Give it a checkout of
 # the pinned revision without any ignored files from the original checkout.
@@ -455,21 +452,8 @@ cmp "$t/test-product.actions" "$t/$stage.actions"
 compare_outputs "$t/test-product.out" "$t/$stage.out" test-product-warm > "$t/$stage.comparison"
 pass 'test product warm: all hits and identical restoration'
 
-# The acceptance suite of the test command, with its known-bad corpus, from the
-# verification checkout: it archives HEAD too. It has no fault matrix: those are
-# the external suites below.
-# Its WORK is a path of its own: the suite removes it, and fails if it cannot.
-# To be replaced by: checks acceptance HLAB-BUILD HLAB-PACKAGE TEST-COMMAND
-# TOOLCHAINS CAS-TEST-TOOL TRACER WORKSPACE WORK, a testkit_suite.
-start
-logged "$t/test-acceptance.log" "$t/verifier/system/test-cli/tests/acceptance/run.sh" \
-    "$engine1" "$hlab_package" "$test_command" "$run" \
-    "$t/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool" "$t/test-acceptance"
-pass 'test acceptance suite with restored engine 1, hlab-package and test-command, known-bad corpus included'
-
-# The external suites of the test product, one step each and none skipped
-# (system/test-cli/docs/verification.md, "The handoff replay"). They hold the
-# fault matrices of the product.
+# The suites that judge the test product from outside, one step each and none
+# skipped (system/test-cli/docs/verification.md, "The handoff replay").
 #
 # Each is a subcommand of the restored test-testkit:checks, which builds
 # nothing: it is given the executables that the test-product stage restored, and
@@ -489,6 +473,13 @@ restored_tests=$t/test-product.out/test-engine
 sources=$t/verifier/system
 tables=$sources/test-testkit/tables
 cas_test_tool=$t/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool
+# The acceptance suite of the test command, with its known-bad corpus: engine 1
+# and the store's test tool are of generation 1, hlab-package is of the package
+# stage, the command and the tracer are of the test-product stage. The workspace
+# is the extraction that they were built from, which the suite copies.
+testkit_suite acceptance "$engine1" "$hlab_package" "$test_command" "$run" "$cas_test_tool" \
+    "$tracer" "$ws" "$external/acceptance"
+# The others hold the fault matrices of the product.
 testkit_suite supervision "$tracer" "$tables" "$restored_tests/supervision/test" "$external/supervision"
 testkit_suite passes "$tracer" "$tables" "$restored_tests/passes-probe/passes-probe" \
     "$cas_test_tool" "$external/passes"

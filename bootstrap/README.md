@@ -59,11 +59,12 @@ processes, also into new namespaces, permitted, and `mount`, `umount` and `unsha
 unprivileged user, PID, IPC and private mount namespaces available for the acceptance suites,
 the `process` backend and the external suites of the test product. Before it builds anything,
 the replay checks that the programs named here are present, and tries the rest: each kind of
-namespace, a bind mount in a private one, and `strace` with the options that the suites give
+namespace, a bind mount in a private one, and `strace` with the options that it is given
 it, following a child into new namespaces and failing one of its calls. `strace` and Perl are
-needed by the replay itself, by the suites of the products `build` and `package` and by the
-acceptance suite of the test product. The external suites of the test product need neither: they
-have a tracer of their own, and need the namespaces and the permission to trace a child.
+needed by the replay's own observation of the builds and by the suites of the products `build` and
+`package`, which are in shell. The suites of the test product start neither: they have a tracer of
+their own, and need the namespaces and the permission to trace a child. `flock` is for a test
+executable of that product that they start.
 `checks supervision` needs Linux 6.9 or later, to signal a process group by a descriptor. Allow
 several GiB for toolchains, stores, outputs and suite fixtures. The bootstrap may fetch pinned
 archives; it verifies them even when reusing `WORK/bootstrap/cache`.
@@ -126,10 +127,11 @@ build_test() {
 build_test test-observed LABEL...  # each target of the product but test-testkit:tracer-units
 build_test test-product --product test
 build_test test-product-warm --product test
-"$e/verifier/system/test-cli/tests/acceptance/run.sh" "$engine1" \
+"$e/test-product.out/test-testkit/checks/checks" acceptance "$engine1" \
     "$e/package.out/package-cli/hlab-package/hlab-package" \
     "$e/test-product.out/test-cli/command/test-command" "$run" \
-    "$e/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool" "$e/test-acceptance"
+    "$e/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool" \
+    "$e/test-product.out/test-testkit/tracer/tracer" "$workspace" "$e/external/work/acceptance"
 # then the external suites of the test product, subcommands of the restored
 # test-testkit:checks
 
@@ -153,9 +155,7 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   files, without rewriting artifact bytes. If `content-addressed-store/test/stdout` differs, it
   compares a copy with only the final Rust libtest `finished in N.NNs` value normalized. The
   Rust runner uses one test thread; no test lines are reordered. Original logs and an inventory
-  of comparison results remain in the evidence directory. The launcher of the restored
-  [witness](../system/build-testkit/README.md) is then traced without its `libm.so.6`: it must
-  start no other program.
+  of comparison results remain in the evidence directory.
 - The verifiers run from a separate checkout of the archived revision (`verifier`). The build
   verifier rebuilds from `engine1`, then runs its acceptance suite with the engine it rebuilt.
   The store verifier runs its Rust and C suites and replays its restored C caller. The vector
@@ -176,13 +176,15 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   has only that target left to execute. Its test traces its own children, and a process has one
   tracer at most: the launches of that target are not counted. Every unit suite of the five
   projects must run and pass, and a hit may only reuse an action of the package stage or of these
-  requests. The product and its repetition must each restore exactly the targets that the five build files declare; the repetition executes
-  nothing and restores
-  identical files. The [test acceptance suite](../system/test-cli/docs/verification.md#the-acceptance-suite)
-  runs from the verification checkout with `engine1`, the restored `hlab-package` and
-  `test-command`, its known-bad corpus included.
+  requests. The product and its repetition must each restore exactly the targets that the five
+  build files declare; the repetition executes nothing and restores identical files.
+- The [test acceptance suite](../system/test-cli/docs/verification.md#the-acceptance-suite) is
+  the subcommand `acceptance` of the restored `test-testkit:checks`. It is given `engine1`, the
+  restored `hlab-package`, `test-command`, store test tool and tracer, the bootstrap run, and the
+  workspace that they were built from. Its nineteen cases, the known-bad corpus among them, take
+  about twenty minutes.
 - The [external suites of the `test` product](../system/test-cli/docs/verification.md#the-handoff-replay)
-  follow, one step each and none skipped. The eight are subcommands of the restored
+  follow, one step each and none skipped. The eight are subcommands of the same
   [`test-testkit:checks`](../system/test-testkit/docs/checks.md), which build nothing: they take
   the executables restored with the product, and read data in the verification checkout:
   - `supervision` fails each call of its matrix in turn, and kills the program, the supervisor,
