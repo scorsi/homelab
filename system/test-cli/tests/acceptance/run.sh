@@ -4,7 +4,7 @@ set -eu
 export LC_ALL=C
 umask 022
 
-usage() { sed -n '2p' "$0" >&2; exit 2; }
+usage() { sed -n '2s/^# //p' "$0" >&2; exit 2; }
 die() { printf '%s\n' "$*" >&2; exit 1; }
 [ "$#" -ge 6 ] || usage
 for arg in "$1" "$2" "$3" "$4" "$5" "$6"; do
@@ -23,8 +23,8 @@ for executable in "$engine" "$package" "$command" "$cas"; do
     test -x "$executable" || die "not executable: $executable"
 done
 test -d "$toolchains"
-case "$work/" in
-    /|"$repo/"*|"$toolchains/"*) die 'WORK must be outside the checkout and toolchains' ;;
+case "$work" in
+    /|"$repo"|"$repo/"*|"$toolchains"|"$toolchains/"*) die 'WORK must be outside the checkout and toolchains, and cannot be /' ;;
 esac
 for tool in perl strace timeout flock; do
     command -v "$tool" >/dev/null || die "$tool is required"
@@ -48,6 +48,7 @@ mkdir -p "$work"
 suite=$(mktemp -d "$work/test-acceptance.XXXXXXXX")
 revision=$(git -C "$repo" rev-parse HEAD)
 git -C "$repo" archive "$revision" > "$suite/workspace.tar"
+"$repo/bootstrap/tests/restrict-path.sh" "$suite/build-path"
 "$cas" create "$suite/store" 1 b3 none
 
 observe() { perl "$here/observe.pl" "$@"; }
@@ -85,7 +86,7 @@ language-library foundation/sexp-lang
 toolchain-root c $toolchains
 toolchain-root ocaml $toolchains
 toolchain-root rust $toolchains
-environment PATH $PATH
+environment PATH $suite/build-path
 environment LC_ALL C
 EOF
     cat > "$c/package-config" <<'EOF'
@@ -115,9 +116,35 @@ places() {
     trace=$c/traces/$tag
     syscalls=$c/syscalls/$tag
 }
-invoke() {
+check_writable_paths() (
+    option=
+    for argument do
+        if [ -n "$option" ]; then
+            case "$argument" in
+                --*) ;;
+                *)
+                    resolved=$(realpath -m -- "$argument")
+                    case "$resolved" in
+                        "$suite/"*) ;;
+                        /t) test "$option:$tag" = --trace:trace-root &&
+                                test "$builder" = "$wrapper" && test -s "$wrapper.trace" ||
+                                die "unsafe $option: $argument" ;;
+                        *) die "unsafe $option: $argument" ;;
+                    esac
+                    option=
+                    continue ;;
+            esac
+        fi
+        case "$argument" in
+            --work|--passes|--out|--store|--index|--scratch|--trace) option=$argument ;;
+            *) option= ;;
+        esac
+    done
+)
+invoke_observed() {
     # Even invalid relative options must resolve only in a disposable directory.
     cd "$c"
+    check_writable_paths "$@"
     set -- "$command" "$@"
     case "$inherited" in
         ignored-child)
@@ -131,14 +158,50 @@ invoke() {
                 exec @ARGV or die "exec: $!\n";
             ' "$@" ;;
     esac
+    set -- "$perl" "$here/observe.pl" exec-request "$c/$tag.command-pid" "$@"
+    tracer=0
     case "$traced" in
-        no) exec timeout -k 5s 110s env -i "$@" ;;
-        yes) exec timeout -k 5s 110s env -i "$strace" -ff -q -s 4096 -yy \
+        yes) tracer=1
+             set -- "$strace" -ff -q -s 4096 -yy \
                  -e trace=%process,%file,unshare,flock -o "$syscalls" "$@" ;;
-        live) exec timeout -k 5s 110s env -i "$strace" -ff -q -s 512 -yy \
+        live) tracer=1
+              set -- "$strace" -ff -q -s 4096 -yy \
                   -e trace=%process,%file,unshare,write -o "$syscalls" "$@" ;;
     esac
+    intentional_kill=0
+    if [ "$tag" = command-killed ]; then intentional_kill=1; fi
+    exec "$perl" "$here/observe.pl" reap "$c/$tag" "$tracer" "$intentional_kill" "$@"
 }
+invoke() (
+    mkdir -p "$c/observation"
+    before=$c/observation/$tag
+    work_arg= passes_arg= out_arg=
+    option=
+    for argument do
+        case "$option:$argument" in
+            work:/*) work_arg=$(realpath -m -- "$argument") ;;
+            passes:/*) passes_arg=$(realpath -m -- "$argument") ;;
+            out:/*) out_arg=$(realpath -m -- "$argument") ;;
+        esac
+        case "$argument" in
+            --work|--passes|--out) option=${argument#--} ;;
+            *) option= ;;
+        esac
+    done
+    cd "$c"
+    check_writable_paths "$@"
+    observe filesystem before "$before" "$c" "$suite" "$work_arg" "$passes_arg" "$out_arg"
+    request_status=0
+    (invoke_observed "$@") || request_status=$?
+    if [ "$request_status" -eq 124 ] || [ "$request_status" -eq 125 ]; then exit "$request_status"; fi
+    observe filesystem after "$before" "$c" "$suite" "$work_arg" "$passes_arg" "$out_arg" \
+        "$request_status" "$builder" "$@" || exit 125
+    if [ "$traced" != no ]; then
+        observe creations "$syscalls" "$command" "$builder" "$packager" "$c" \
+            "$work_arg" "$passes_arg" "$out_arg" > "$before.creations" || exit 125
+    fi
+    exit "$request_status"
+)
 invoke_request() {
     # Prepend the option/value pairs in reverse synopsis order. Matrices may
     # omit or override one of them without shell evaluation of any argument.
@@ -176,6 +239,10 @@ await_request() {
     status=0
     wait "$job" || status=$?
     if [ "$status" -eq 124 ]; then die "$tag: harness timeout"; fi
+    if [ "$status" -eq 125 ]; then
+        cat "$c/$tag.err" "$c/$tag.processes" >&2
+        die "$tag: request observation failed"
+    fi
 }
 request() { start_request "$@"; await_request; }
 raw() {
@@ -651,6 +718,25 @@ EOF
         absent "$trace"
         events
     done
+    cp "$c/valid-test" "$testfile"
+    cat > "$source" <<'EOF'
+(ns corpus.plan (:require [sexp-lang.test :refer [deftest]]))
+(deftest never-returns [] (loop* [] (recur)))
+EOF
+    cat >> "$testfile" <<'EOF'
+(defscenario a-never (assoc corpus :namespace "corpus.plan" :tests ["never-returns"]))
+(defscenario z-refuse (assoc corpus :namespace "corpus.plan" :tests ["missing"]))
+EOF
+    sed -i 's/^eval-time-limit-ms .*/eval-time-limit-ms 20000/' "$configuration"
+    request no-procedure corpus-systemtest:a-never corpus-systemtest:z-refuse
+    expect_status 1
+    no_planned_runs
+    diagnostic "error test $(site "$testfile" z-refuse): scenario z-refuse: corpus.plan defines no test missing"
+    empty "$c/$tag.out"
+    absent "$trace"
+    events
+    awk '$1 == "elapsed-ms" {print; ok = $2 <= 10000} END {exit !ok}' "$c/$tag.processes" ||
+        die "$tag: planning took more than 10000 ms"
 }
 
 build_files() {
@@ -791,8 +877,32 @@ case_installed_evaluates() {
     result_files "$result" stdout stderr statement report environment-host.stdout environment-host.stderr
     report "$result"
     observe evaluation-engines "$c/$tag.events-read" > "$c/evaluation-engines"
-    printf 'installed\nbuilt\n' > "$c/expected-evaluation-engines"
+    printf 'installed\nbuilt\nexport\n' > "$c/expected-evaluation-engines"
     diff -u "$c/expected-evaluation-engines" "$c/evaluation-engines"
+    fixture=$ws/system/build-systemtest/fixtures/evaluation
+    oracle=$c/host-oracle
+    cp -R "$fixture/workspace" "$oracle"
+    for path in foundation/sexp-lang system/build-engine system/sample; do
+        mv "$oracle/$path/project.sexp" "$oracle/$path/build.sexp"
+    done
+    cp -R "$ws/foundation/sexp-lang/modules" "$oracle/foundation/sexp-lang/modules"
+    mkdir "$oracle/system/build-engine/modules"
+    for module in core engine files; do
+        cp "$ws/system/build-engine/modules/$module.sexp" "$oracle/system/build-engine/modules/"
+    done
+    env -i "$engine" evaluate --config "$fixture/config" --workspace "$oracle" --emit "$c/oracle.bundle"
+    observe streams "$c/$tag.events-read" "$result" host "$c/$tag.host"
+    observe bundle "$c/$tag.host.3" > "$c/exported.bundle"
+    cmp "$c/oracle.bundle" "$c/exported.bundle"
+    "$cas" hash-blob < "$c/oracle.bundle" > "$c/oracle.digest"
+    "$cas" hash-blob < "$c/exported.bundle" > "$c/exported.digest"
+    cmp "$c/oracle.digest" "$c/exported.digest"
+    size=$(wc -c < "$c/oracle.bundle")
+    awk -v size="$size" '
+        $1 == "operation" && $3 == "read-bytes" && $6 == "\"installed.bundle\"" {ordinal = $2; reads++}
+        $1 == "done" && ordinal != "" && $2 == ordinal && $3 == "ok" && $4 == size {matches++}
+        END {exit !(reads == 1 && matches == 1)}
+    ' "$c/$tag.events-read"
     grep -Eq '^request ' "$trace"
     # P5, P6, install; only then may the holder start. The engine is the
     # command's first child, and the observer checks the command's own opens.
@@ -863,6 +973,30 @@ case_fresh_environments() {
     diff -u "$c/expected-starts" "$c/starts"
     grep -Eq '^done [0-9]+ error :test/no-file ' "$c/$tag.events-read"
     grep -Eq '^operation [0-9]+ (read-file|read-bytes) "box" 3 "received/' "$c/$tag.events-read"
+    observe streams "$c/$tag.events-read" "$result" box "$c/$tag.box"
+    while read -r number start exit_code out_bytes err_bytes; do
+        test "$exit_code:$err_bytes" = 0:0
+        if [ "$out_bytes" -ne 0 ]; then
+            printf 'start %s\n' "$start"
+            cat "$c/$tag.box.$number"
+        fi
+    done < "$c/$tag.box.runs" > "$c/observed-views"
+    cat > "$c/expected-views" <<'EOF'
+start 1
+state/written.txt: written in first
+state/fixture.txt: changed fixture
+start 2
+state/written.txt: absent
+state/fixture.txt: original fixture
+start 1
+state/second.txt: absent
+start 3
+received/written.txt: written in first
+received/fixture.txt: changed fixture
+start 1
+state/fixture.txt: changed fixture
+EOF
+    diff -u "$c/expected-views" "$c/observed-views"
 }
 
 case_build_systemtest() {
@@ -1036,13 +1170,15 @@ case_corpus() {
             *)
                 class=timeout
                 start_request "$name" "corpus-systemtest:$name"
+                observe deadlines "$private" "$job" "$name" > "$c/$tag.timing" 2>&1 &
+                timing_job=$!
                 wait_runner
-                began=$(monotonic_seconds)
+                if ! wait "$timing_job"; then
+                    cat "$c/$tag.timing" >&2
+                    die "$tag: documented deadline bound failed"
+                fi
                 await_request
-                # The declared hard bound is 6 s. Allow 10 additional
-                # seconds for observation, scheduling, and collection.
-                [ "$(( $(monotonic_seconds) - began ))" -le 16 ] ||
-                    die "$tag: exceeded the hard deadline plus the observation margin" ;;
+                cat "$c/$tag.timing" ;;
         esac
         check_corpus_refs "$name" "$name" "$class"
         if [ "$name" = outlasted-grace ]; then report "$result" unfinished; else report "$result"; fi
@@ -1081,8 +1217,6 @@ case_corpus() {
         empty "$result/stderr"
         events 'child build' 'made run directory' 'child holder' 'exec runner'
         if [ "$class" = timeout ]; then
-            awk '$2 == "soft-deadline" {count++; if ($1 < 3000) early++}
-                 END {exit !(count == 1 && !early)}' "$result/report"
             outside_run "$c/$tag.live"
         else
             outside_run
@@ -1163,24 +1297,29 @@ case_cleanup() {
     request prewarm corpus-systemtest:passes
     expect_status 0
     traced=live
+    observe mounts "$suite" > "$c/before.mounts"
     start_request command-killed corpus-systemtest:interrupted-command
     wait_live
     printf 'first invocation only\n' > "$private/run/left-by-first"
+    find "$private/run" -printf '%y %m %P\n' | sort > "$c/$tag.live-files"
     kill_live cli
+    if ! observe await-ended "$c/$tag.live" "$c/$tag.trigger" > "$c/$tag.ended" 2>&1; then
+        cat "$c/$tag.ended" >&2
+        die "$tag: snapshot survived the command kill"
+    fi
+    test "$(wc -l < "$c/$tag.ended")" -eq 1
+    observe mounts "$suite" > "$c/$tag.mounts"
+    cmp "$c/before.mounts" "$c/$tag.mounts"
+    await_request
+    expect_status 137
+    runs
     test -d "$private/run"
     test -f "$private/run/$gate/ready"
     absent "$output/corpus-systemtest"
     find "$private/run" -printf '%y %m %P\n' | sort > "$c/$tag.stale-files"
-    # Start the same request without waiting for strace to reap the first
-    # command. The new output path is required by the command's interface.
-    killed_job=$job
+    cmp "$c/$tag.live-files" "$c/$tag.stale-files"
+    # Only now let recovery remove the stale directory.
     start_request recovered corpus-systemtest:interrupted-command
-    status=0
-    wait "$killed_job" || status=$?
-    places command-killed
-    expect_status 137
-    runs
-    places recovered
     wait_live
     absent "$private/run/left-by-first"
     if cmp -s "$c/command-killed.supervision" "$c/$tag.supervision"; then
@@ -1263,6 +1402,7 @@ case_host_paths() {
                 "$c/hidden-file/not-a-directory" "$c/missing"; do
         printf 'hidden-path %s\n' "$path" >> "$configuration"
     done
+    places resolved
     cat > "$project/host-input" <<EOF
 dir $c/directory-link
 dir $c/hidden dir
@@ -1270,12 +1410,27 @@ file $c/file-link
 file $c/hidden-file
 absent $c/dangling-link
 absent $c/missing
+dir $ws
+dir $store
+dir $index
+dir $passes
+dir $scratch
+dir $output
+dir $c/traces
+dir $toolchains
+absent $private/requests
+absent $private/run/in
 EOF
     request prewarm corpus-systemtest:passes
     expect_status 0
+    for path in "$ws" "$store" "$index" "$passes" "$scratch" "$c/traces" "$toolchains"; do
+        test -n "$(find "$path" -mindepth 1 -maxdepth 1 -print -quit)" ||
+            die "host path must be populated for the probe: $path"
+    done
     traced=live
     start_request resolved corpus-systemtest:host-paths
     wait_live
+    printf 'visible on the host\n' > "$output/sentinel"
     {
         printf 'test-host-paths 1\n'
         printf '%s\n' "$ws" "$store" "$index" "$passes" "$scratch" "$private" \
@@ -1290,6 +1445,7 @@ EOF
     expect_status 0
     empty "$c/$tag.err"
     runs 'pass corpus-systemtest:host-paths wait-for-release'
+    rm "$output/sentinel"
     outside_run "$c/$tag.live"
     absent "$c/hidden dir/unexpected-write"
     cmp "$c/hidden dir/sentinel" "$c/hidden-file"
@@ -1420,7 +1576,9 @@ case_reuse() {
     report "$output/corpus-systemtest/reuse-helper/check-helper"
     grep -Fxq 'log "after edit"' "$c/$tag.events-read"
 
-    printf '\n(defmacro acceptance-reuse-marker [form] form)\n' >> "$ws/system/test-runner/modules/scenario.sexp"
+    # Change the expansion of step while retaining its return value and events.
+    sed -i 's/`(let\* \[~the-log ~log/`(let* [~the-log (do ~log)/' "$ws/system/test-runner/modules/scenario.sexp"
+    grep -Fq '[~the-log (do ~log)' "$ws/system/test-runner/modules/scenario.sexp"
     reuse_request macro pass hit pass pass
     no_actions
     changes helper 'corpus-systemtest:reuse-artifact check-artifact' \
@@ -1438,10 +1596,15 @@ case_reuse() {
     no_actions
     changes core 'corpus-systemtest:reuse-control zeta' 'corpus-systemtest:reuse-control alpha'
 
+    sed -i 's/:grace-ms 6000 :tests/:grace-ms 6000 :runner-memory-bytes 268435456 :tests/' "$project/test.sexp"
+    reuse_request memory-field hit pass hit hit
+    no_actions
+    changes field 'corpus-systemtest:reuse-control zeta' 'corpus-systemtest:reuse-control alpha'
+
     printf 'fixture B\n' > "$project/sample"
     reuse_request artifact pass hit hit hit
     no_actions
-    changes field 'corpus-systemtest:reuse-artifact check-artifact'
+    changes memory-field 'corpus-systemtest:reuse-artifact check-artifact'
     report "$output/corpus-systemtest/reuse-artifact/check-artifact"
     grep -Fxq 'log "fixture B\n"' "$c/$tag.events-read"
 
@@ -1668,10 +1831,10 @@ case_output_copy() {
 
 reported_exit() {
     awk -v env="\"$1\"" -v exit_code="$2" '
-        $1 == "operation" && $3 == "run" && $4 == env { ordinal = $2; runs++ }
+        $1 == "operation" && $3 == "run" && $4 == env { ordinal = $2; ended = 0 }
         $1 == "done" && ordinal != "" && $2 == ordinal &&
             $3 == "exited" && $4 == exit_code { ended++ }
-        END { exit !(runs == 1 && ended == 1) }
+        END { exit !(ended == 1) }
     ' "$c/$tag.events-read"
 }
 init_traces() {
@@ -1690,12 +1853,18 @@ case_distribution() {
     statement "$result" pass
     result_files "$result" stdout stderr statement report environment-moved.stdout \
         environment-moved.stderr environment-incomplete.stdout environment-incomplete.stderr
+    report "$result"
+    observe streams "$c/$tag.events-read" "$result" moved "$c/$tag.moved"
+    test "$(wc -l < "$c/$tag.moved.runs")" -eq 2
+    case "$(cat "$c/$tag.moved.1")" in /*) ;; *) die 'expected an absolute environment root' ;; esac
+    reported_exit moved 0
+    reported_exit incomplete 1
     cat > "$c/witness.stdout" <<'EOF'
 argv0: moved bundle :;/witness
 argument 1: "two words"
 argument 2: ""
 EOF
-    cmp "$c/witness.stdout" "$result/environment-moved.stdout"
+    cmp "$c/witness.stdout" "$c/$tag.moved.2"
     empty "$result/environment-incomplete.stdout"
     printf '%s\n' 'bundle/witness: missing distribution file: libm.so.6' > "$c/missing.stderr"
     cmp "$c/missing.stderr" "$result/environment-incomplete.stderr"
@@ -1811,3 +1980,6 @@ if [ "$failed" -ne 0 ]; then
     exit 1
 fi
 rm -rf -- "$suite"
+if ! rmdir -- "$work"; then
+    die "suite removed; WORK remains because it could not be removed: $work"
+fi
