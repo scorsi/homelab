@@ -27,6 +27,7 @@ let failf format = Printf.ksprintf failwith format
 
 (* What a rule does, its names resolved. *)
 type deed =
+  | Fail of int64  (* the call returns this error, negative; it is not made, but for [close] *)
   | Give of int64  (* the call is not made and returns this *)
   | Leave of int  (* the call is replaced by exit_group *)
   | Send of int
@@ -71,7 +72,7 @@ and call = {
   recorded : bool;
   opens : bool;
   program : string option;  (* what it executes *)
-  mutable instead : deed option;  (* [Give] or [Leave] *)
+  mutable instead : deed option;  (* [Fail], [Give] or [Leave] *)
 }
 
 type t = {
@@ -265,7 +266,7 @@ let rec apply t p call rules go_on =
     rule.used <- true;
     line t "rule %s %d %s" p.place p.index rule.text;
     (match rule.deed with
-     | Give _ | Leave _ -> call.instead <- Some rule.deed; next ()
+     | Fail _ | Give _ | Leave _ -> call.instead <- Some rule.deed; next ()
      | Send signal -> send p.pid signal; if signal <> sigkill then next ()
      | Delay milliseconds -> t.delayed <- (clock () + milliseconds, p, next) :: t.delayed
      | Hold hold ->
@@ -286,10 +287,11 @@ let make_call p call () =
   p.creating <- call.instead = None && Calls.creates call.of_number;
   resume p.pid 0
 
-(* A failed [close] closes: the call is made and its result is changed at its return. *)
+(* A failed [close] closes: the call is made and its result is changed at its return. A [close]
+   that is given a result, an error or not, is not made. *)
 let close_that_fails call =
   match call.instead with
-  | Some (Give value) -> call.of_number = Calls.close && is_error value
+  | Some (Fail _) -> call.of_number = Calls.close
   | _ -> false
 
 (* What an entry is an occurrence of, and whether it is the interrupted call entered again: by the
@@ -334,7 +336,7 @@ let entered t p number registers =
 let returned_from t p call value =
   let value =
     match call.instead with
-    | Some (Give value) -> set_return p.pid value; value
+    | Some (Fail value | Give value) -> set_return p.pid value; value
     | _ -> value
   in
   p.call <- None;
@@ -662,7 +664,7 @@ let resolve_rule holds (rule : Reader.rule) =
   let text = Reader.rule_text rule in
   let deed =
     match rule.action with
-    | Error name -> Give (Int64.of_int (- (known "error" name (Calls.error_number name))))
+    | Error name -> Fail (Int64.of_int (- (known "error" name (Calls.error_number name))))
     | Result n -> Give (Int64.of_int n)
     | Kill -> Send sigkill
     | Send name -> Send (known "signal" name (Calls.signal_number name))
