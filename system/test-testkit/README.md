@@ -3,8 +3,9 @@
 The compiled tooling of the test product that exists for tests: a tracer of system calls, and
 the checks that judge the test product from outside it.
 
-**Nothing is written yet.** This document and those of `docs/` say what the project holds, for
-whoever writes it. Until each part is written and has found the errors that its [removal
+**The frame is written; the rest is not.** `checks` exists, with its subcommands, and each has
+no case yet. This document and those of `docs/` say what the project holds, for whoever
+writes it. Until each part is written and has found the errors that its [removal
 rule](docs/checks.md#when-a-shell-suite-is-removed) names, the shell and Perl suites that it
 replaces stay where they are and are what runs.
 
@@ -26,9 +27,24 @@ stays in shell or Perl: the outside is this project.
 |---|---|---|---|
 | `test-testkit:tracer` | `ocaml-binary`, output `tracer`, `:distribution :relocatable` | The [tracer](docs/tracer.md): runs a command, records the system calls of its processes and makes one fail, wait or die where it is told. The main artifact of the testkit. | `:public`: a scenario of any product may place it in an environment |
 | `test-testkit:checks` | `ocaml-binary`, output `checks`, `:distribution :relocatable` | The [checks](docs/checks.md): the acceptance harness of the test command, the four fault matrices, the small traced checks and the encoders of vectors, one subcommand each. | none: it is started by its path |
-| `test-testkit:trace-library` | `ocaml-library`, with the C stubs | What the two executables share: the tracer's engine and the reader of its output. | none |
-| `test-testkit:units` | `ocaml-test` | The tests of what the checks are made of: the readers of formats against the committed vectors of the product, the tables of sites, the reader of traces, the listing of processes on a fixture tree. | none |
-| `test-testkit:tracer-units` | `ocaml-test` | The tracer on fixture programs of the testkit, written in C: each record and each action of [its reference](docs/tracer.md#checks). | none |
+| `test-testkit:trace-library` | `ocaml-library`, with every C stub of the project | What the two executables share: the tracer's engine and the reader of its output. | none |
+| `test-testkit:units` | `ocaml-test` | The tests of what the checks are made of, on files of this project alone: the tables of sites, the reader of traces, the listing of processes on a fixture tree, the rule of linking read in `build.sexp`. | none |
+| `test-testkit:tracer-units` | `ocaml-test` | The tracer's engine, by its interface, on fixtures written in C that are linked into the test program: each record and each action of [its reference](docs/tracer.md#checks). | none |
+
+- **A target is declared when its first source exists**, and names each of its test files by
+  its path: the engine checks every target of a project, so one whose file is missing breaks
+  the others, and a glob would pass over a test file that is not there. Until then the
+  target is absent. `tracer` comes with `src/tracer.ml`, `tracer-units` with
+  `tests/tracer_test.ml`, `units` with the first of its test files, and gains the others one
+  by one.
+- **Every C stub of the project is compiled into `trace-library`**, wherever its file lies: an
+  executable of OCaml takes none. A stub file is named `NAME_stubs.c`, a name that no other
+  has in the project: `src/suite_stubs.c`, `src/trace/trace_stubs.c`, `src/host/host_stubs.c`.
+  The C fixtures of `tracer-units`, under `tests/tracer/`, are that target's own.
+- **A test of this project reads the files of this project only**: that is the engine's rule
+  for a test, and no rule links a data export. So nothing here that is built reads the
+  vectors of the product: a suite of `checks` does, [at the gate](docs/checks.md#formats),
+  where it is given the sources.
 
 TEST-ADR-0001 gives a testkit one language and one main artifact. The language is OCaml. The
 main artifact is the tracer, the tool that others may require; `checks` is what the product
@@ -51,6 +67,9 @@ needs for itself, and is one executable so that one rule of linking covers all o
 - **The build file shows the rule**: `checks` and `tracer` have `:links` of this project
   alone, and `:srcs` under this project alone. A reviewer reads it there; `units` has a case
   that reads `build.sexp` and fails on any label of another project of the product.
+- **After the frame, the build file and `src/checks.ml` have one hand**: whoever joins the
+  parts. A part that needs a target, a source added to one, a subcommand or an argument says
+  so when it is delivered, and does not edit either file.
 - The tracer is under the same rule though it judges nothing: it is what the matrices see
   with.
 - What the checks do not need a library for: the report, the statement and the records of the
@@ -68,14 +87,16 @@ the contract between them.
 | `src/tracer.ml` | The executable `tracer`: its command line |
 | `src/sites/` | The reader of the [tables of sites](docs/checks.md#the-tables-of-sites) and of what a matrix makes of them |
 | `src/formats/` | The readers of the product's formats: report, statement, supervision and outcome records, pass entry, run key, host paths, the lines of the command |
-| `src/host/` | What the harness observes of the host by itself: the reaper, the listings of processes, namespaces, mounts and files, the clock, the copy of a workspace |
+| `src/host/` | What the harness observes of the host by itself: the reaper, the listings of processes, namespaces, mounts and files, the clock, the copy of a workspace; and the one way that a suite signals a process, by a descriptor of it once its number and its start time are checked |
 | `src/supervision/`, `src/passes/`, `src/isolation/`, `src/runner/`, `src/small/` | One matrix each; `small` has the four small traced checks |
 | `src/acceptance/` | The acceptance harness: one file for the frame, one for each group of cases |
 | `src/vectors/` | The encoders of the binary vectors |
-| `src/suite.ml` | The [frame of a suite](docs/checks.md#the-frame-of-a-suite): its cases, its directory, its lines and its status |
+| `src/readers/` | The suite [`formats`](docs/checks.md#formats): the readers of `src/formats/` over the vectors of the product |
+| `src/tracing/` | The suite [`tracer`](docs/checks.md#tracer): the executable `tracer` by its command line |
+| `src/suite.ml`, `src/suite_stubs.c` | The [frame of a suite](docs/checks.md#the-frame-of-a-suite): its cases, its directory, its lines and its status |
 | `src/checks.ml` | The executable `checks`: its subcommands, each a suite of one of the directories above |
 | `tables/` | The tables of sites, one file for each documented sequence |
-| `tests/` | The sources of `units` and `tracer-units`, and their fixtures |
+| `tests/` | The sources of `units` and `tracer-units`; `tests/tracer/` has the C fixtures of the second |
 
 ## How it is built and run
 

@@ -277,13 +277,14 @@ this step starts each subcommand once.
 
 | Suite today | Becomes |
 |---|---|
-| `test-engine/tests/supervision/run.sh` | `checks supervision TRACER DRIVER WORK` |
-| `test-engine/tests/passes/run.sh` | `checks passes TRACER PROBE CAS-TEST-TOOL WORK` |
+| `test-engine/tests/supervision/run.sh` | `checks supervision TRACER TABLES DRIVER WORK` |
+| `test-engine/tests/passes/run.sh` | `checks passes TRACER TABLES PROBE CAS-TEST-TOOL WORK` |
 | `check-project-io.sh`, `check-project-mount.sh`, `request/trace.sh`, `plan/candidate-read.sh` | `checks small TRACER PROJECTS-TEST REQUEST-TEST PLAN-TEST SOURCES WORK` |
 | `test-runner/tests/fixtures/runner-external.sh` | `checks runner TRACER RUNNER-TEST WORK` |
-| `test-backend-process/tests/isolation/run.sh` | `checks isolation TRACER ISOLATION-TEST RELOCATABLE-PROBE TOOLCHAINS WORKSPACE STORE WORK` |
+| `test-backend-process/tests/isolation/run.sh` | `checks isolation TRACER TABLES ISOLATION-TEST RELOCATABLE-PROBE TOOLCHAINS WORKSPACE STORE WORK` |
 | the acceptance suite of step 3 | `checks acceptance HLAB-BUILD HLAB-PACKAGE TEST-COMMAND TOOLCHAINS CAS-TEST-TOOL TRACER WORKSPACE WORK` |
 | the two `vectors/check.sh`, which the replay does not run today | `checks vectors CAS-TEST-TOOL SOURCES WORK` |
+| nothing: they are new | `checks formats SOURCES WORK`, the testkit's readers over the product's vectors; `checks tracer TRACER WORK`, the tracer by its command line |
 
 - While a shell suite and its replacement both exist, the replay runs both.
 - The host then needs no `strace` and no Perl for the test product: the

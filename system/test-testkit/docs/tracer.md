@@ -4,7 +4,7 @@
 It can make a chosen call fail, wait or end its process. It replaces `strace` and the Perl
 controller of the supervision suite.
 
-**Nothing is written yet.**
+**Nothing of it is written yet.**
 
 ## Why the project's own
 
@@ -47,6 +47,22 @@ tracer --output FILE [--calls NAME,NAME...] [--bytes N] [--rule RULE]... [--cont
 
 The tracer ends when the root has ended **and** no traced process is left: a process that the
 root left behind keeps it. `--control` gives the way out: `detach`.
+
+## The engine
+
+The tracer is a module of `trace-library` and a command line over it.
+
+- **`src/trace/engine.mli` has one entry, `run`**, which takes what the command line takes:
+  the path of the output, the calls to record, the bound of a buffer, the rules, the program
+  and its arguments, and, for `--control`, a descriptor that the commands are read from. It
+  gives the status that the tracer exits with.
+- **`src/tracer.ml` reads the command line and calls it**, with its standard input as that
+  descriptor. Nothing of this document is in that file but the reading of the options and the
+  usage.
+- `tracer-units` is a test of the build: it is given no built executable, and compiles no
+  program of its own. It calls `run` on **itself**: its fixtures are C functions linked into
+  the test program, which, started with the name of one as its first argument, runs that
+  function and nothing else. [`checks tracer`](checks.md#tracer) shows the command line.
 
 ## Processes
 
@@ -152,7 +168,8 @@ standard input is `detach` when a process is held, and nothing otherwise.
 
 ## Checks
 
-What `test-testkit:tracer-units` shows, on fixture programs written in C whose calls are fixed:
+What `test-testkit:tracer-units` shows, through `run`, on fixtures written in C whose calls are
+fixed:
 
 - each kind of line, for a program that opens, reads, writes, forks twice, executes another
   and exits; the places of the processes of a tree three deep; a thread;
@@ -165,5 +182,6 @@ What `test-testkit:tracer-units` shows, on fixture programs written in C whose c
   the first occurrence alone;
 - a hold released by a command, released by another process's call, and killed; `detach`
   with a process held; the end of standard input;
-- `unused` for a rule that is never met; the four exit statuses;
+- `unused` for a rule that is never met; the status that `run` gives for a root that exits and
+  for one that a signal ends;
 - a program that is killed from outside while it is in a call, and one whose child outlives it.

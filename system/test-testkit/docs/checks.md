@@ -4,9 +4,9 @@
 from outside: the acceptance harness of the test command, four fault matrices, the small
 traced checks, and the encoders of vectors.
 
-**Nothing is written yet.** Each section names the shell suite that it replaces, which stays
-until [its removal rule](#when-a-shell-suite-is-removed) is met. **The shell suite is the
-reference for what a case does**: this document fixes the frame, the arguments, the names of
+**The frame is written and no case is.** Each section names the shell suite that it replaces,
+which stays until [its removal rule](#when-a-shell-suite-is-removed) is met. **The shell suite
+is the reference for what a case does**: this document fixes the frame, the arguments, the names of
 the cases and what each must find; whoever writes a case reads the shell case of the same
 name, and reports a difference that it finds between that case and the documents of the
 product instead of choosing.
@@ -21,7 +21,16 @@ checks SUITE ARGUMENT... WORK [CASE...]
   writes everything there and nowhere else, and removes it when every case passed. When a
   case failed it keeps it and prints `evidence: WORK` on standard error.
 - Without a `CASE` every case of the suite runs, in the order of this document. A `CASE` that
-  the suite does not have is a usage error.
+  the suite does not have is a usage error. **The cases that are named run once each, in the
+  order of this document**, whatever the order and the number of times that they are named.
+- **A `WORK` that exists, or that cannot be created, is a command line that is wrong**: status
+  2, and nothing run.
+- The directory of a case is named after it, a `/` of the name written `%2F`.
+- **A suite that cannot say what its cases are fails whole**: a table that cannot be read, a
+  baseline that gives no site. Status 1, the reason on standard error, and no count line:
+  there is no count to give.
+- **A `WORK` that cannot be removed after every case passed is a failure**: status 1, after
+  the count line, with the reason on standard error.
 - **Standard output**: one line `PASS NAME` or `FAIL NAME` for each case, as it ends, then one
   line `N passed, M failed`. `NAME` is the name of this document, one line, with the values of
   a family in it. Nothing else is written there.
@@ -72,6 +81,9 @@ PHASE STEP ROLE CALL COUNT EFFECT
   for a phase whose baseline fails.
 - Calls that the documents put outside every table (`getpid`, `rt_sigprocmask` and the like)
   are listed once, in `tables/outside`, and skipped by the comparison.
+- **A matrix is given the tables**: `TABLES`, in the three command lines below, is the
+  directory `system/test-testkit/tables` of the revision under test. An executable carries no
+  data file, and the tables are to be read by a reviewer where they are.
 
 | File | From |
 |---|---|
@@ -82,7 +94,7 @@ PHASE STEP ROLE CALL COUNT EFFECT
 ## `supervision`
 
 ```
-checks supervision TRACER DRIVER WORK [CASE...]
+checks supervision TRACER TABLES DRIVER WORK [CASE...]
 ```
 
 Replaces `system/test-engine/tests/supervision/` (`run.sh`, `matrix.sh` and five Perl files).
@@ -123,7 +135,7 @@ subcommands the suite uses as the shell does. The suite no longer builds it.
 ## `passes`
 
 ```
-checks passes TRACER PROBE CAS-TEST-TOOL WORK [CASE...]
+checks passes TRACER TABLES PROBE CAS-TEST-TOOL WORK [CASE...]
 ```
 
 Replaces `system/test-engine/tests/passes/` (`run.sh`, `check-layout.pl`, `trace-sites.pl`).
@@ -151,7 +163,8 @@ creates the store.
 ## `isolation`
 
 ```
-checks isolation TRACER ISOLATION-TEST RELOCATABLE-PROBE TOOLCHAINS WORKSPACE STORE WORK [CASE...]
+checks isolation TRACER TABLES ISOLATION-TEST RELOCATABLE-PROBE TOOLCHAINS WORKSPACE STORE WORK
+                 [CASE...]
 ```
 
 Replaces `system/test-backend-process/tests/isolation/` (`run.sh` and five Perl files).
@@ -281,10 +294,20 @@ criteria, the known-bad corpus.
   request, the bounds of time, the oracle of the host, what a command sees, a fault for each
   assertion. `src/host/` holds it, and `src/acceptance/` uses it; no case decides by a line of
   the command alone.
-- `proxy.pl`, the program that stands between the command and `hlab-build` in
-  `materialization`, becomes a mode of `checks` itself: `checks proxy …`, with the arguments
-  that the shell harness gave the script. It records what it was given before it changes
-  anything.
+- **`proxy.pl`, the program that stands between the command and `hlab-build` in
+  `materialization`, becomes `checks` itself under another name.** The test command is given
+  the path of a program and chooses its arguments, so no word can say "proxy": the name does.
+  - The harness copies the five files of its own distribution, from the directory that it was
+    started in, into a directory of the case, the launcher under the name `hlab-build-proxy`,
+    and writes beside them a file `proxy.plan`.
+  - **Started by a path whose last name is `hlab-build-proxy`, `checks` is the proxy**: it
+    reads `proxy.plan` in the directory of that path, records the arguments, the environment
+    and the standard input that it was given, then does what the plan says and starts the
+    engine that the plan names, with the same arguments.
+  - `proxy.plan` is lines `KEY VALUE`: `engine PATH`, `record PATH`, and one line for each
+    change that the shell harness asked of the script, under the name that the case gives it.
+    The case `materialization` is the reference for what each change is.
+  - No shell is written: the launcher is the one that the engine made for `checks`.
 - No case is dropped.
 
 ### The readers of formats
@@ -301,13 +324,57 @@ code with what writes it:
 | A pass entry and the layout of the index of passes | `test-engine/docs/reuse.md` |
 | A run key, to write and to read | `test-engine/docs/reuse.md` |
 
-`test-testkit:units` checks each reader against the committed vectors of the product, accepted
-and refused: the vectors are the one thing that the product's tests and these readers share.
+The suite [`formats`](#formats) checks each reader against the committed vectors of the
+product, accepted and refused: the vectors are the one thing that the product's tests and
+these readers share.
+
+## `formats`
+
+```
+checks formats SOURCES WORK [CASE...]
+```
+
+`SOURCES` is `system/` of the revision under test. It replaces nothing: it is what holds the
+readers of `src/formats/` to the product's own vectors. **It is a suite and not a test of the
+build**, because a test of this project reads the files of this project alone, and a copy of
+the vectors here would be a second statement of them.
+
+| Case, by its name | Reads |
+|---|---|
+| `statement reads its accepted vectors`; `statement refuses its refused vectors` | `test-engine/tests/vectors/statement-accepted.tsv`, `statement-refused.tsv` |
+| `run key reads its vectors`; `run key refuses its refused vectors` | `…/key.tsv`, `key-refused.tsv` |
+| `pass entry reads its vectors`; `pass entry refuses its refused vectors` | `…/pass-entry.tsv`, `pass-entry-refused.tsv` |
+| `report reads its accepted vectors`; `report refuses its refused vectors` | `test-runner/tests/vectors/report-accepted.tsv`, `report-refused.tsv` |
+| `host paths reads its accepted vectors`; `host paths refuses its refused vectors` | `…/host-paths-accepted.tsv`, `host-paths-refused.tsv` |
+
+- An accepted vector is read to the fields that its line gives after the bytes, each equal. A
+  refused vector is refused; **the message of the product is not compared**: a reader of the
+  testkit says that it refuses, in words of its own.
+- The declaration has no reader here: no check reads one.
+- The supervision and outcome records have no committed vectors; their reader is shown by the
+  matrix that uses it.
+
+## `tracer`
+
+```
+checks tracer TRACER WORK [CASE...]
+```
+
+The executable `tracer` by its command line, which `tracer-units` cannot reach: a test of the
+build is not given a built executable. The traced program is `/bin/sh` with a command.
+
+| Case, by its name |
+|---|
+| `the status of the root is the tracer's`; `a signal that ends the root is 128 plus its number`; `a wrong command line is 2`; `a program that cannot be started is 125` |
+| `the output file is new and is refused when it exists`; `the output is followed while the command runs` |
+| `--calls records what it names`; `--bytes bounds a buffer` |
+| `a rule of the command line is applied and reported` |
+| `--control releases a held process`; `--control kills a held process`; `detach ends what is traced`; `the end of standard input with a process held is detach` |
 
 ## `vectors`
 
 ```
-checks vectors CAS-TEST-TOOL SOURCES WORK
+checks vectors CAS-TEST-TOOL SOURCES WORK [CASE...]
 ```
 
 Replaces `encode.pl` and `check.sh` of `system/test-engine/tests/vectors/` and of
@@ -329,8 +396,8 @@ nothing but a second place for the same mistake.
 - One case for each kept file: `FILE matches fresh generation`, six in all. The suite writes
   the six files under `WORK` and compares each, byte for byte, with the one under `SOURCES`.
 - The encoder writes the bytes from the documents and computes BLAKE3 with `CAS-TEST-TOOL`, as
-  the Perl did. It shares nothing with `src/formats/`: one writes, the other reads, and
-  `units` runs the reader over what the encoder wrote.
+  the Perl did. It shares nothing with `src/formats/`: one writes, the other reads, and the
+  suite `formats` runs the reader over the committed files that the encoder must give again.
 - The native tests of the product go on reading all twelve files; nothing changes for them.
 - The two `README.md` of the vector directories say, once this is written, which files have
   an encoder and how a text vector is added.
