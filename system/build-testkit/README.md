@@ -83,11 +83,11 @@ lines**, the check made a printing of every argument. It takes nothing else of t
 line `ABI …; clock …` that the fixture prints first, its libraries, its C stub and the store's
 archive are of the case `ocaml-native`, and stay there.
 
-**The shell case goes on building its own copy**, from its fixture, and does not use this
-target: what stays of it edits the build file of what it builds, to show that `:distribution`
-must be explicit, and builds it twice on two scratch roots. What moves to the scenario, the run
-of the moved bundle with its arguments, its libraries and its missing `libm.so.6`, leaves the
-shell case with the two appended lines, which it no longer needs.
+**The shell case is removed**, with the two lines that it appended. The fixture `ocaml-native`
+stays, for the case of that name. What the shell case showed of the files of a distribution,
+on a witness of its own, [the handoff
+replay](../../bootstrap/README.md#the-relocatable-distributions) shows on this target and on
+the engine.
 
 ## Checks
 
@@ -101,4 +101,8 @@ Each line names the criterion of the milestone M0007 that it serves.
 - with `libm.so.6` moved away, the launcher gives the status and the line of the table
   (`M0007 11`);
 - the handoff replay builds the target with the product `build`: its lists of executed actions
-  gain those of this target, and the comparison of two generations its five files (`M0007 12`).
+  gain those of this target, and the comparison of two generations its five files (`M0007 12`);
+- the handoff replay checks [the five
+  files](../../bootstrap/README.md#the-relocatable-distributions) of this target as it does
+  those of the engine, and builds this target once more on another scratch root and another
+  workspace (`M0007 11`).

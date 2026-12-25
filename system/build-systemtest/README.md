@@ -164,17 +164,52 @@ Criterion 5. One environment, `box`, with one fixture file.
 
 ### `distribution`
 
-Criterion 11: what moves from the shell case `distribution` of the [acceptance suite of
-`hlab-build`](../build-cli/tests/acceptance/README.md), and what stays.
+Criterion 11. **The shell case `distribution` of the acceptance suite of `hlab-build` is
+removed**: nothing of it stays in shell there, and its Perl helper leaves with it. Each of its
+checks has one home, the one that can show it:
 
-| Check of the shell case | Becomes |
+| Check of the shell case | Shown by |
 |---|---|
-| the bundle runs from a path with spaces and separators, with the build paths masked | an environment `moved` with one directory content, `build-testkit:witness` at `moved bundle :;`; the host paths hide the checkout, the toolchains and the stores |
-| it receives its arguments unchanged and prints the path it was started by | the command `moved bundle :;/witness`, `two words` and an empty argument, at the root; `:stdout` is the three lines that the [witness](../build-testkit/README.md#the-witness) prints for them, and `:exit` is 0 |
-| the loader initializes the bundled `libc.so.6` and `libm.so.6`, not the host's | `LD_DEBUG` set to `libs` in the environment of that command; `:stderr` has complete `calling init: ` records for the witness process with the two library paths in the moved directory, and none for either library outside that directory |
-| without its `libm.so.6`, the launcher refuses and names the missing file | an environment `incomplete` with four file contents, `witness`, `witness-real`, `ld-linux-x86-64.so.2` and `libc.so.6` of the target, under `bundle/`; the command `bundle/witness` has `:exit` 1, an empty `:stdout`, and `:stderr` that is `bundle/witness: missing distribution file: libm.so.6` and a line feed |
-| `:distribution` must be explicit; a fresh output restores without a request; two cold builds on different scratch roots, stores and indexes give identical files | **stays in shell**: it makes the engine build with a toolchain, which a scenario cannot be given |
-| the five files, their types and modes; the runtime files equal to the pinned toolchain's; the ELF headers; no build path in any file | **stays in shell**: it compares with the toolchain and with paths of the host |
+| the bundle runs from a path with spaces and separators, with the build paths masked | **this scenario**: an environment `moved` with one directory content, `build-testkit:witness` at `moved bundle :;`; the host paths hide the checkout, the toolchains and the stores |
+| it receives its arguments unchanged and prints the path it was started by | **this scenario**: the command `moved bundle :;/witness`, `two words` and an empty argument, at the root; `:stdout` is the three lines that the [witness](../build-testkit/README.md#the-witness) prints for them, and `:exit` is 0 |
+| the loader initializes the bundled `libc.so.6` and `libm.so.6`, not the host's | **this scenario**: `LD_DEBUG` set to `libs` in the environment of that command; `:stderr` has complete `calling init: ` records for the witness process with the two library paths in the moved directory, and none for either library outside that directory |
+| without its `libm.so.6`, the launcher refuses and names the missing file | **this scenario**: an environment `incomplete` with four file contents, `witness`, `witness-real`, `ld-linux-x86-64.so.2` and `libc.so.6` of the target, under `bundle/`; the command `bundle/witness` has `:exit` 1, an empty `:stdout`, and `:stderr` that is `bundle/witness: missing distribution file: libm.so.6` and a line feed |
+| the bundle holds exactly the five named files, with their executable flags | **this scenario**, for what the target exports: [the five lines](#what-the-bundle-holds) of the bundle directory. **The handoff replay**, for what the engine restores: the names, the types and the flags of the files of its output directories |
+| each file is a regular file and no link | [**the handoff replay**](../../bootstrap/README.md#the-relocatable-distributions): in an environment the files are those that the test command placed, regular whatever the engine restores |
+| the three runtime files are those of the pinned toolchain, byte for byte | **the handoff replay**, which has the toolchains: a procedure knows no path of the host, and a copy of their digests in the repository would be a second statement of the pins |
+| the program is a stripped ELF with dynamic dependencies and no interpreter, search path or symbol table | **the handoff replay**, with the Perl check that moves beside it. The moved run does not show it: started by the bundled loader, a program runs whatever interpreter or search path it names |
+| no file embeds a scratch, workspace, toolchain or checkout path | **the handoff replay**, which knows those paths |
+| two cold builds on different scratch roots, stores and indexes succeed, execute the link under different keys, and give the same five files | **the handoff replay**: its two generations, and a build of the witness on another scratch root and another workspace. That the scratch root is in the key of an action is also a [known-answer vector of the engine](../build-engine/docs/formats.md#action-key) |
+| a fresh output directory is restored without an execution request | **the handoff replay**: its warm build, all hits, restores the same files and requests nothing |
+| a missing `:distribution` is refused before any execution | **the native corpus of the rule**: the case `ocaml-binary/distribution.missing` of `build-engine/tests/corpus/native/03-ocaml.cases`. That a refusal of a build file comes before any execution request is the engine's for every field, and the case `ocaml-native` of its acceptance suite shows it |
+| the report, the trace and the count of launches of each build agree | the acceptance suite of `hlab-build`, for every build that it makes, and the handoff replay for its own: an invariant of the harnesses, of no case in particular |
+
+**This is a divergence from the words of the criterion**, which has the scenario fail on each
+fault that the shell case detects: the faults of the last eight rows are found by the replay,
+by the corpus of the rule or by the engine's vectors, not by the scenario. A scenario could
+find them only by making the engine build inside an environment, with a toolchain, which
+TEST-ADR-0002 leaves open; and the replay is where the reproducibility of the build is
+already shown, on the engine itself and not on a fixture.
+
+#### What the bundle holds
+
+In `moved`, one command of `/bin/sh` prints a line for each entry of `moved bundle :;`, hidden
+ones included, in bytewise order: its name, then `file`, `link` or `other`, then `executable`
+or `plain`. The test asserts that its standard output is:
+
+```
+ld-linux-x86-64.so.2 file executable
+libc.so.6 file plain
+libm.so.6 file plain
+witness file executable
+witness-real file plain
+```
+
+- **A fault of the build that it finds**: an export of the rule added, missing or renamed, and
+  an executable flag that the artifact report gives wrong. A directory content places every
+  artifact of its target, each with the flag of the report.
+- **What it does not find**: a link or a file that is not regular in what the engine restores.
+  The word `file` is always true here; it is asserted so that the listing is whole.
 
 - **The subject is `build-testkit:witness`**, the relocatable program of
   [`build-testkit`](../build-testkit/README.md), which says what it prints and what its
@@ -184,8 +219,8 @@ Criterion 11: what moves from the shell case `distribution` of the [acceptance s
   `transferring control` record identifies the witness process. The launcher's `/bin/sh` can
   initialize host libraries before it executes the loader; those earlier records describe the
   shell, even when it has the same process number as the witness.
-- The shell case keeps its name for what stays, goes on building its own witness from its
-  fixture, and the acceptance documentation of `hlab-build` lists the scenario beside it.
+- The acceptance documentation of `hlab-build` lists the scenario where the shell case was,
+  with the other homes of its checks.
 - **The scenario is written so that a fault can be put in it from outside**, one for [each
   assertion](../test-cli/docs/verification.md#a-fault-for-each-assertion):
   - each `is` of the test has a message of its own, which the report gives with the failure;
