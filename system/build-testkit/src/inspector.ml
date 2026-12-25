@@ -4,7 +4,10 @@
 
 let usage () =
   prerr_string
-    "inspector same FILE FILE\ninspector elf FILE\ninspector find NEEDLE... -- FILE...\n";
+    "inspector same FILE FILE\n\
+     inspector elf FILE\n\
+     inspector find NEEDLE... -- FILE...\n\
+     inspector index-entry FILE\n";
   exit 2
 
 let rec split_needles needles = function

@@ -20,30 +20,47 @@ let index_entry path =
   let refuse message = raise (Files.Failed (path, message)) in
   let not_one () = refuse "not an index entry" in
   if not (String.starts_with ~prefix:header file) then not_one ();
+  (* The refusals have an order, and the first that applies is given. A defect of a name or of
+     an executable byte comes before every other one, so it is noted where the field is read
+     and the file is read on, as far as it goes. *)
+  let foreign = ref false and truncated = ref false in
   let position = ref (String.length header) in
   let take length =
-    if length > String.length file - !position then refuse "truncated index entry";
+    if length > String.length file - !position then raise Exit;
     let bytes = String.sub file !position length in
     position := !position + length;
     bytes
   in
   let byte () = Char.code (take 1).[0] in
   let count () = Int32.to_int (String.get_int32_le (take 4) 0) land 0xffffffff in
-  let key = take 32 in
   (* The count is not trusted: the file ends before an entry that is not there. *)
   let rec results remaining found =
     if remaining = 0 then List.rev found
     else
       let name = take (count ()) in
+      if not (String.is_valid_utf_8 name)
+         || String.contains name ' '
+         || String.contains name '\n'
+      then foreign := true;
       let executable = byte () in
+      if executable > 1 then foreign := true;
       let kind = byte () in
       let size = String.get_int64_le (take 8) 0 in
       let algorithm = byte () in
       let digest = take 32 in
       results (remaining - 1) ({ name; executable; kind; size; algorithm; digest } :: found)
   in
-  let results = results (count ()) [] in
-  let checksum = take 32 in
+  let key, results, checksum =
+    try
+      let key = take 32 in
+      let results = results (count ()) [] in
+      (key, results, take 32)
+    with Exit ->
+      truncated := true;
+      ("", [], "")
+  in
+  if !foreign then not_one ();
+  if !truncated then refuse "truncated index entry";
   if !position <> String.length file then refuse "unused bytes";
   let rec ordered = function
     | first :: (second :: _ as rest) ->
@@ -63,13 +80,7 @@ let index_entry path =
   let lines =
     List.map2
       (fun entry reference ->
-        if not (String.is_valid_utf_8 entry.name)
-           || String.contains entry.name ' '
-           || String.contains entry.name '\n'
-        then not_one ();
-        let mode =
-          match entry.executable with 0 -> "plain" | 1 -> "executable" | _ -> not_one ()
-        in
+        let mode = if entry.executable = 1 then "executable" else "plain" in
         Printf.sprintf "output %s %s %s" entry.name mode reference)
       results references
   in
