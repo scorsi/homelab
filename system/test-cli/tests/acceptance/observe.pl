@@ -5,7 +5,7 @@ use Errno qw(ENOENT ESRCH);
 use Fcntl qw(:flock O_DIRECTORY O_RDONLY);
 use File::Spec;
 use File::Basename qw(basename dirname);
-use JSON::PP qw(decode_json);
+use JSON::PP qw(decode_json encode_json);
 use POSIX qw(WNOHANG);
 use Time::HiRes qw(CLOCK_MONOTONIC clock_gettime sleep);
 
@@ -161,6 +161,47 @@ sub streams {
     die "$report: unfinished command or unaccounted stream bytes in $environment\n"
         if defined $ordinal || $out_end != length $stdout || $err_end != length $stderr;
     close $runs or die "$prefix.runs: $!\n";
+}
+
+sub scenario_fault {
+    my ($original, $definition, @argv) = @_;
+    my $text = bytes($original);
+    my $count;
+    if ($definition eq 'root') {
+        my $probe = q~printf '%s' \"$PWD\"~;
+        $count = $text =~ s/\Q$probe\E/printf '%s' relative/;
+    } else {
+        my $fields = '{:arguments [' . join(' ', map { encode_json($_) } @argv) . ']';
+        $fields .= ' :environment {"LD_DEBUG" "libs"}' if $definition eq 'moved-command';
+        my $replacement = "(def $definition\n  (merge t/plain-fields\n         $fields}))";
+        $count = $text =~ s/^\(def \Q$definition\E\n(?:[^\n]+\n)+?(?=\n)/$replacement\n/m;
+    }
+    die "$original: could not replace one $definition\n" unless $count == 1;
+    print $text;
+}
+
+sub assertion {
+    my ($report, $source, $expected) = @_;
+    my ($line_number, $column, @places) = (0);
+    for my $line (lines($source)) {
+        ++$line_number;
+        if ($line =~ /\(is /) {
+            $column = "$line_number:" . ($-[0] + 1);
+        }
+        push @places, "modules/build/distribution.sexp:$column" if index($line, qq{"$expected"}) >= 0;
+    }
+    die "$source: expected one site for $expected, found @places\n" unless @places == 1;
+    my @events = lines($report);
+    my @errors = grep { /\A(?:error|cause) / } @events;
+    if (@errors == 1 && $events[-1] eq 'end failure') {
+        my $string = qr/"(?:[^"\\]|\\.)*"/;
+        my ($message, $place) = $errors[0] =~ /\Aerror :test\/failure ($string) $string ($string)\z/;
+        if (defined $place && decode_json($place) eq $places[0]) {
+            my $text = decode_json($message);
+            return if $text =~ / \x{2014} \Q$expected\E(?: \(|\z)/;
+        }
+    }
+    die "$report: expected only '$expected' at $places[0]\n", map { "$_\n" } @errors;
 }
 
 sub proc_stat {
@@ -585,11 +626,12 @@ sub filesystem {
     }
 
     my %projects = map { /\A([a-z][a-z0-9-]*):[a-z][a-z0-9-]*\z/ ? ($1 => 1) : () } @arguments;
+    my %labels = map { /\A([a-z][a-z0-9-]*):([a-z][a-z0-9-]*)\z/ ? ("$1.$2" => 1) : () } @arguments;
     my @work = grep { $tag ne 'command-killed' || !m{\A. [0-7]+ run(?:/|\z)} } @{$listing{work}};
     my %reports = map { m{\Af [0-7]+ requests/(.+)\.report\z} ? ($1 => 1) : () } @{$before{work}};
     for my $item (@work) {
         next if $item =~ /\Ad [0-7]+ (?:requests|package)?\z/;
-        next if $item =~ m{\Af [0-7]+ requests/(.+)\.report\z} && ($projects{$1} || $reports{$1});
+        next if $item =~ m{\Af [0-7]+ requests/(.+)\.report\z} && ($projects{$1} || $labels{$1} || $reports{$1});
         die "$tag: unexpected work entry: $item\n";
     }
 
@@ -655,7 +697,7 @@ sub read_traces {
 }
 
 sub creations {
-    my ($prefix, $cli, $engine, $package, $cwd, $work, $passes, $out) = @_;
+    my ($prefix, $cli, $engine, $package, $cwd, $work, $passes, $out, $store) = @_;
     my %traces = read_traces($prefix);
     my $quoted = qr/"((?:[^"\\]|\\.)*)"/;
     my @allowed = grep { length } ($work, $passes, $out, length $passes ? dirname($passes) : '');
@@ -698,7 +740,7 @@ sub creations {
                 my ($name, $start) = @{$names[-1]};
                 my $path = strace_string($name);
                 my $preceding = substr($line, 0, $start);
-                my ($fd_directory) = $preceding =~ /[0-9]+<([^>]+)>, \z/;
+                my ($fd_directory) = $preceding =~ /(?:[0-9]+|AT_FDCWD)<([^>]+)>, \z/;
                 $path = ($fd_directory // $directory) . "/$path" unless $path =~ m{\A/};
                 my ($returned) = $line =~ / = [0-9]+<([^>]+)>\z/;
                 for my $candidate ($returned // $path) {
@@ -708,8 +750,16 @@ sub creations {
                         if ($part eq '..') { pop @parts; } else { push @parts, $part; }
                     }
                     my $absolute = '/' . join '/', @parts;
+                    # The CAS publishes result blobs in the command process.
+                    # Its documented objects and temporary stream names are
+                    # the only allowed creations outside the test directories.
+                    my $cas_publication = $level == 0 && length $store && (
+                        ($call eq 'openat' && $absolute =~ m{\A\Q$store\E/tmp/[0-9a-f]{31,32}\z}) ||
+                        ($call eq 'mkdir' && $absolute =~ m{\A\Q$store\E/objects/blob/[0-9a-f]{2}\z}) ||
+                        ($call eq 'linkat' && $absolute =~ m{\A\Q$store\E/objects/blob/([0-9a-f]{2})/b3:\1[0-9a-f]{62}\z})
+                    );
                     die "$prefix: creation outside request directories: $absolute ($line)\n"
-                        unless grep { under($absolute, $_) } @allowed;
+                        unless $cas_publication || grep { under($absolute, $_) } @allowed;
                     print "$pid $call $absolute\n";
                 }
             }
@@ -800,6 +850,8 @@ if ($mode eq 'runs') { print "$_\n" for check_runs(@args) }
 elsif ($mode eq 'report') { report(@args) }
 elsif ($mode eq 'evaluation-engines') { evaluation_engines(@args) }
 elsif ($mode eq 'streams') { streams(@args) }
+elsif ($mode eq 'scenario-fault') { scenario_fault(@args) }
+elsif ($mode eq 'assertion') { assertion(@args) }
 elsif ($mode eq 'bundle') { bundle(@args) }
 elsif ($mode eq 'reap') { reap_request(@args) }
 elsif ($mode eq 'exec-request') {

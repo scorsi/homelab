@@ -175,16 +175,17 @@ invoke_observed() {
 invoke() (
     mkdir -p "$c/observation"
     before=$c/observation/$tag
-    work_arg= passes_arg= out_arg=
+    work_arg= passes_arg= out_arg= store_arg=
     option=
     for argument do
         case "$option:$argument" in
             work:/*) work_arg=$(realpath -m -- "$argument") ;;
             passes:/*) passes_arg=$(realpath -m -- "$argument") ;;
             out:/*) out_arg=$(realpath -m -- "$argument") ;;
+            store:/*) store_arg=$(realpath -m -- "$argument") ;;
         esac
         case "$argument" in
-            --work|--passes|--out) option=${argument#--} ;;
+            --work|--passes|--out|--store) option=${argument#--} ;;
             *) option= ;;
         esac
     done
@@ -198,7 +199,7 @@ invoke() (
         "$request_status" "$builder" "$@" || exit 125
     if [ "$traced" != no ]; then
         observe creations "$syscalls" "$command" "$builder" "$packager" "$c" \
-            "$work_arg" "$passes_arg" "$out_arg" > "$before.creations" || exit 125
+            "$work_arg" "$passes_arg" "$out_arg" "$store_arg" > "$before.creations" || exit 125
     fi
     exit "$request_status"
 )
@@ -971,7 +972,13 @@ case_fresh_environments() {
     awk '$1 == "done" && $3 == "started" {print $4}' "$c/$tag.events-read" > "$c/starts"
     printf '1\n2\n3\n' > "$c/expected-starts"
     diff -u "$c/expected-starts" "$c/starts"
-    grep -Eq '^done [0-9]+ error :test/no-file ' "$c/$tag.events-read"
+    awk '
+        $1 == "operation" && $3 == "read-file" && $4 == "\"box\"" && $5 == 2 &&
+            $6 == "\"state/written.txt\"" { ordinal = $2; reads++ }
+        $1 == "done" && ordinal != "" && $2 == ordinal &&
+            $3 == "error" && $4 == ":test/no-file" { missing++ }
+        END { exit !(reads == 1 && missing == 1) }
+    ' "$c/$tag.events-read" || die 'start 2 did not report state/written.txt absent'
     grep -Eq '^operation [0-9]+ (read-file|read-bytes) "box" 3 "received/' "$c/$tag.events-read"
     observe streams "$c/$tag.events-read" "$result" box "$c/$tag.box"
     while read -r number start exit_code out_bytes err_bytes; do
@@ -1871,87 +1878,64 @@ EOF
     init_traces libc.so.6 ''
     init_traces libm.so.6 ''
 
-    build_target baseline-witness build-testkit:witness
-    witness=$c/baseline-witness.build/build-testkit/witness/witness
-    test "$(head -n 1 "$witness")" = '#!/bin/sh'
-    make_proxy witness-proxy
-    builder=$wrapper
-    for fault in argv0 first-argument empty-argument libc-init libm-init \
-                 missing-status missing-stdout missing-diagnostic; do
-        {
-            printf '#!/bin/sh\n'
-            case "$fault" in
-                argv0)
-                    cat <<'EOF'
-case "$0" in
-  'moved bundle :;/witness')
-    printf '%s\n' 'argv0: wrong' 'argument 1: "two words"' 'argument 2: ""'
-    printf 'calling init: %s/libc.so.6\ncalling init: %s/libm.so.6\n' "$PWD/${0%/*}" "$PWD/${0%/*}" >&2
-    exit 0 ;;
-esac
-EOF
-                    ;;
-                first-argument)
-                    printf '%s\n' "case \"\$0\" in 'moved bundle :;/witness') set -- wrong \"\$2\" ;; esac" ;;
-                empty-argument)
-                    printf '%s\n' "case \"\$0\" in 'moved bundle :;/witness') set -- \"\$1\" ;; esac" ;;
-                libc-init|libm-init)
-                    present=libm.so.6
-                    if [ "$fault" = libm-init ]; then present=libc.so.6; fi
-                    printf '%s\n' "case \"\$0\" in 'moved bundle :;/witness') unset LD_DEBUG; printf 'calling init: %s/$present\\n' \"\$PWD/\${0%/*}\" >&2 ;; esac" ;;
-                missing-status)
-                    printf '%s\n' "case \"\$0\" in bundle/witness) printf '%s\\n' 'bundle/witness: missing distribution file: libm.so.6' >&2; exit 0 ;; esac" ;;
-                missing-stdout)
-                    printf '%s\n' "case \"\$0\" in bundle/witness) printf '%s\\n' 'unexpected stdout' ;; esac" ;;
-                missing-diagnostic)
-                    printf '%s\n' "case \"\$0\" in bundle/witness) printf '%s\\n' 'wrong diagnostic' >&2; exit 1 ;; esac" ;;
-            esac
-            tail -n +2 "$witness"
-        } > "$c/$fault.launcher"
-        reference=$("$cas" put-blob "$store" "$c/$fault.launcher")
-        printf '%s\n' build-testkit:witness witness "$reference" > "$wrapper.artifact"
+    source=$ws/system/build-systemtest/tests/modules/distribution.sexp
+    cp "$source" "$c/distribution.original"
+    for fault in moved-status argv0 first-argument empty-argument absolute-root transfer \
+                 libc-init libm-init missing-status missing-stdout missing-diagnostic; do
+        definition=moved-command
+        message='the moved witness prints its original path and arguments'
+        case "$fault" in
+            moved-status)
+                message='the moved witness exits with status 0'
+                set -- /bin/sh -c 'LD_DEBUG=libs "moved bundle :;/witness" "two words" ""; exit 7' ;;
+            argv0)
+                set -- /bin/sh -c '
+                    LD_DEBUG=libs "moved bundle :;/witness" "two words" "" > witness.stdout || exit
+                    { IFS= read -r line; printf "%s\n" "argv0: wrong"
+                      while IFS= read -r line; do printf "%s\n" "$line"; done; } < witness.stdout
+                ' ;;
+            first-argument) set -- 'moved bundle :;/witness' wrong '' ;;
+            empty-argument) set -- 'moved bundle :;/witness' 'two words' ;;
+            absolute-root)
+                definition=root
+                message='the environment root is absolute'
+                set -- ;;
+            transfer)
+                message='the loader transferred control to the witness'
+                set -- /bin/sh -c '
+                    LD_DEBUG=libs "moved bundle :;/witness" "two words" "" 2> loader.stderr || exit
+                    while IFS= read -r line; do
+                        case "$line" in
+                            *"transferring control: moved bundle :;/witness") ;;
+                            *) printf "%s\n" "$line" >&2 ;;
+                        esac
+                    done < loader.stderr
+                ' ;;
+            libc-init|libm-init)
+                library=${fault%-init}
+                message="$library.so.6 is initialized only from the moved bundle"
+                set -- 'moved bundle :;/ld-linux-x86-64.so.2' --inhibit-cache --glibc-hwcaps-mask '' \
+                    --argv0 'moved bundle :;/witness' --library-path "apart-${library#lib}:\$ORIGIN" \
+                    'moved bundle :;/witness-real' 'two words' '' ;;
+            missing-status)
+                definition=incomplete-command
+                message='the incomplete launcher exits with status 1'
+                set -- /bin/sh -c 'bundle/witness; exit 0' ;;
+            missing-stdout)
+                definition=incomplete-command
+                message='the incomplete launcher writes no standard output'
+                set -- /bin/sh -c 'printf "%s\n" "unexpected stdout"; exec bundle/witness' ;;
+            missing-diagnostic)
+                definition=incomplete-command
+                message='the incomplete launcher names the missing library'
+                set -- /bin/sh -c 'printf "%s\n" "wrong diagnostic" >&2; exit 1' ;;
+        esac
+        observe scenario-fault "$c/distribution.original" "$definition" "$@" > "$source"
         request "$fault" build-systemtest:distribution
         expect_status 1
         build_scenario distribution failure
         report "$result"
-        grep -q '^error :test/failure ' "$c/$tag.events-read"
-        test "$(tail -n 1 "$c/$tag.events-read")" = 'end failure'
-        case "$fault" in
-            argv0)
-                reported_exit moved 0
-                sed '1s/.*/argv0: wrong/' "$c/witness.stdout" > "$c/$fault.expected"
-                cmp "$c/$fault.expected" "$result/environment-moved.stdout" ;;
-            first-argument)
-                reported_exit moved 0
-                sed '2s/two words/wrong/' "$c/witness.stdout" > "$c/$fault.expected"
-                cmp "$c/$fault.expected" "$result/environment-moved.stdout" ;;
-            empty-argument)
-                reported_exit moved 0
-                head -n 2 "$c/witness.stdout" > "$c/$fault.expected"
-                cmp "$c/$fault.expected" "$result/environment-moved.stdout" ;;
-            libc-init)
-                reported_exit moved 0
-                cmp "$c/witness.stdout" "$result/environment-moved.stdout"
-                init_traces libm.so.6 libc.so.6 ;;
-            libm-init)
-                reported_exit moved 0
-                cmp "$c/witness.stdout" "$result/environment-moved.stdout"
-                init_traces libc.so.6 libm.so.6 ;;
-            missing-status)
-                reported_exit incomplete 0
-                empty "$result/environment-incomplete.stdout"
-                cmp "$c/missing.stderr" "$result/environment-incomplete.stderr" ;;
-            missing-stdout)
-                reported_exit incomplete 1
-                printf 'unexpected stdout\n' > "$c/$fault.expected"
-                cmp "$c/$fault.expected" "$result/environment-incomplete.stdout"
-                cmp "$c/missing.stderr" "$result/environment-incomplete.stderr" ;;
-            missing-diagnostic)
-                reported_exit incomplete 1
-                empty "$result/environment-incomplete.stdout"
-                printf 'wrong diagnostic\n' > "$c/$fault.expected"
-                cmp "$c/$fault.expected" "$result/environment-incomplete.stderr" ;;
-        esac
+        observe assertion "$c/$tag.events-read" "$source" "$message"
     done
 }
 
