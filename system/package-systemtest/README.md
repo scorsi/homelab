@@ -8,8 +8,6 @@ tests"). It holds a test file, scenario namespaces and fixtures, and no compiled
 scenarios take the place of the acceptance script of `hlab-package`,
 `system/package-cli/tests/acceptance/run.sh`, group by group.
 
-**It is specified and not written.**
-
 ## What the project holds
 
 | Path | Is |

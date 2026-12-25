@@ -44,7 +44,9 @@ shared. `e` is a started environment; `ROOT` is its root.
 | Definition | Gives, or does |
 |---|---|
 | `(root e)`, `(box e arguments)`, `(listing e paths)` | As in [`build.cases`](../../build-systemtest/docs/cases.md#the-support-namespace). |
-| `(keep e path)`, `(kept? e path)` | As there: a tree copied, then compared with what it has become. |
+| `(keep-tree e path)`, `(kept? e path)` | As there: a tree copied, then compared with what it has become. |
+| `(relative case path)`, `operation-timeout-ms` | As there: a path from the root, for `read-file`; and the time of a command that builds nothing. |
+| `(traced e case tag calls arguments timeout)` | A program under the tracer, with `--output ROOT/NAME/TAG.trace` and these calls: `{:run RESULT :lines LINES}`. **It fails for a trace that is not whole**: one without its first line, `tracer 1`, or without the `end` of the root. A trace that was cut does not pass for a command that wrote nothing. |
 | `(start-case e name)` | Creates `ROOT/NAME/` with `destination/`, and gives the case: a map of the absolute paths `:dir`, `:store`, `:destination`. No store is created. |
 | `(create-store e case)` | `cas-test-tool create STORE 1 b3 none`. |
 | `(store-tool e arguments)` | The result of the test tool with these arguments, which must have exited with status 0. |
@@ -52,7 +54,7 @@ shared. `e` is a started environment; `ROOT` is its root.
 | `(import e case directory)` | The reference of the tree of a directory, put in the store of the case: `cas-test-tool import`. |
 | `(object-path case ref)` | The path of an object in the store of the case, from its reference: `STORE/objects/KIND/HH/b3:HEX`. |
 | `(packager e arguments timeout)` | The result of `packager/hlab-package` with these arguments, an empty environment and no input. It asserts nothing. |
-| `(traced-packager e case tag arguments timeout)` | The same under the tracer, with `--output ROOT/NAME/TAG.trace` and the calls of [the judge of writes](#the-judge-of-writes); it gives the result and the calls that the judge counts. |
+| `(traced-packager e case tag arguments timeout)` | The same under the tracer, with `--output ROOT/NAME/TAG.trace` and the calls of [the judge of writes](#the-judge-of-writes); it gives `{:run RESULT :calls CALLS}`, `CALLS` being the calls that the judge counts, each as `[NAME LINE]`, the line of its entry. |
 | `(install-refused e case tag candidate traced)` | [An installation that is refused](#an-installation-that-is-refused), and its result. |
 
 ### The judge of writes
@@ -69,9 +71,14 @@ author, not left out.
   `O_WRONLY`, `O_RDWR`, `O_CREAT`, `O_TRUNC`, `O_APPEND`, `O_TMPFILE`; for `openat2`, in the
   first of [its three numbers](../../test-testkit/docs/tracer.md#output), and when they are
   not given.
-- **One opening is not counted**: `/dev/tty` with `O_RDWR` and `O_NONBLOCK` and no other of
-  the flags above. The shell of a launcher opens its terminal so when it starts; it creates
-  and changes nothing.
+- **One opening is not counted**: `/dev/tty`, by `openat`, with `O_RDWR` and `O_NONBLOCK`
+  and no other of the flags above. The shell of a launcher opens its terminal so when it
+  starts; it creates and changes nothing.
+- **The access mode 3 asks to write**: the two low bits of the flags are judged as a
+  number, and 0 alone is a reading.
+- A call that [is entered
+  again](../../test-testkit/docs/tracer.md#a-call-that-the-kernel-starts-again) is counted
+  once.
 
 ### An installation that is refused
 
@@ -138,8 +145,7 @@ and the installation is refused.
 
 - The script made these five on the closure of the engine's own candidate. The contract is
   the same on a package of one file, and the test builds nothing.
-- An object of the store is read-only: the test gives it the mode `644` before it changes
-  it.
+
 
 ### `vectors`
 
