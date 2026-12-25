@@ -106,19 +106,20 @@ and below ~verb_overlays source destination name =
   let source = Filename.concat source name in
   entry ~verb_overlays source (Filename.concat destination name) (existing source)
 
-(* A tree copied into itself would not end. *)
+(* A tree copied into itself, or below itself, would not end. The links that lead to the
+   destination are followed, not one at its last name. *)
 let outside source destination =
-  let parent = Filename.dirname destination in
   let source = on source (fun () -> Unix.realpath source) in
-  let parent = on parent (fun () -> Unix.realpath parent) in
-  if parent = source || String.starts_with ~prefix:(Filename.concat source "") parent then
+  let parent = on destination (fun () -> Unix.realpath (Filename.dirname destination)) in
+  let resolved = Filename.concat parent (Filename.basename destination) in
+  if resolved = source || String.starts_with ~prefix:(Filename.concat source "") resolved then
     refuse destination EINVAL
 
 let copy source given =
   let destination = last given in
   let stats = existing source in
+  if stats.st_kind = S_DIR then as_given given (outside source);
   as_given given absent;
-  if stats.st_kind = S_DIR then outside source destination;
   entry ~verb_overlays:false source destination stats
 
 let overlay source given =

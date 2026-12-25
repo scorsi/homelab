@@ -21,5 +21,11 @@ let entries path = List.sort String.compare (on path (fun () -> names path))
 
 (* The stub's error names a path when it is that of a directory below the one that was given. *)
 let remove_tree path =
-  try remove (Filename.dirname path) (Filename.basename path)
-  with Unix.Unix_error (error, _, below) -> refuse (if below = "" then path else below) error
+  let parent = Filename.dirname path and name = Filename.basename path in
+  try remove parent name
+  with Unix.Unix_error (error, _, below) ->
+    (* The stub builds its path from the parent and the name: the diagnostic has the path as it
+       was given, with the names below it added. *)
+    let top = String.length (Filename.concat parent name) in
+    let added = if below = "" then "" else String.sub below top (String.length below - top) in
+    refuse (path ^ added) error

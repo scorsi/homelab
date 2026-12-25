@@ -23,6 +23,11 @@ type step =
 (* The reason of a failure of the stand-in itself. *)
 exception Own of string
 
+(* The first words of the lines that take a value. *)
+let keys =
+  [ "count"; "say"; "signal"; "when-argument"; "argument"; "exec"; "exit"; "mark"; "wait"; "pid";
+    "here"; "append"; "once"; "when-file"; "run"; "link" ]
+
 let parse plan text =
   let wrong number reason = raise (Own (Printf.sprintf "%s:%d: %s" plan number reason)) in
   let lines =
@@ -108,7 +113,9 @@ let parse plan text =
              | None -> wrong number "end without when-argument"
              | Some (_, _, condition, inner) ->
                  read (number + 1) (Block (condition, List.rev inner) :: steps) None false rest)
-        | None -> wrong number ("not a key, a space and a value: " ^ line)
+        | None ->
+            if List.mem line keys then wrong number ("not a key, a space and a value: " ^ line)
+            else wrong number ("unknown key: " ^ line)
         | Some space ->
             let key = String.sub line 0 space in
             let value = String.sub line (space + 1) (String.length line - space - 1) in
@@ -232,8 +239,13 @@ let run argv0 arguments =
   try
     let path = Filename.concat (Filename.dirname argv0) plan in
     let text =
-      try In_channel.with_open_bin path In_channel.input_all
-      with Sys_error message -> raise (Own ("no plan: " ^ message))
+      try
+        let fd = Unix.openfile path [O_RDONLY; O_CLOEXEC] 0 in
+        let input = Unix.in_channel_of_descr fd in
+        Fun.protect ~finally:(fun () -> close_in input) (fun () -> In_channel.input_all input)
+      with
+      | Unix.Unix_error (error, _, _) -> raise (Own ("no plan: " ^ Unix.error_message error))
+      | Sys_error message -> raise (Own ("no plan: " ^ message))
     in
     perform name arguments (parse plan text)
   with
