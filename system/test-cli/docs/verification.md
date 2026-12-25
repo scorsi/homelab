@@ -67,6 +67,20 @@ cases of [criterion 9](#where-each-criterion-is-shown) name.
 | files | An exact listing, by `find`, of every directory that the request names and that is the test product's: `--work`, `--passes` with its parent, `--out`, and the directory of the case that holds them. | `--work` holds `requests` and `package`, the second empty, and no `run`. `--passes` holds `format`, `tmp`, empty, and under `entries` exactly one entry for each key that a line `pass` of the suite printed for this index; its parent holds no `NAME.init.N`. `--out` holds exactly the files that the [layout](cli.md#the-output-directory) gives the runs of the request. The directory of the case holds no name that the case did not make. |
 | files elsewhere | In a traced request: every call of the command, of the holder and of the supervisor that creates a name and succeeds (`openat` with `O_CREAT`, `mkdir`, `mkdirat`, `symlink`, `symlinkat`, `link`, `linkat`, `mknodat`, `rename`, `renameat2`), with its path as the tracer resolves it. | Each of these paths lies under `--work`, `--passes`, its parent or `--out`, or under `--store`, where the store's library publishes the files of a pass. |
 
+- **How the listing reads the host**, so that it says what it claims:
+  - **A process whose first thread has ended while others run is alive**: the system shows it
+    in the state of a terminated process, and it is not one.
+  - **The command has a process group of its own, and is ended with `SIGKILL` if the reaper
+    ends**: nothing that the harness started outlives the harness.
+  - The namespaces that are read are the four of the table, of users, of processes, of IPC
+    and of mounts. That of the children of a process is not.
+  - **A namespace is looked for at the time of the check, never later**: the kernel may give
+    its number to another once it is gone.
+  - **The root of a mount, in `mountinfo`, is a path within its file system and not on the
+    host**: "lies under the directory of the suite" is checked by the device of the mount and
+    the directory that the path stands for there, not by comparing the two texts.
+  - **The listing of files is of a tree that nothing changes any more**: an entry that
+    disappears while it is listed is an error of the listing, not an absence.
 - **In a traced request the listing of processes is made when the command ends, not when the
   tracer does**: a tracer that follows children waits for one that was left, and would hide it
   behind a delay. The harness knows the process of the command by its number and its start

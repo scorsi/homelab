@@ -108,18 +108,21 @@ byte below `0x20` or above `0x7e`.
 |---|---|
 | `tracer 1` | first |
 | `process PLACE PID` | a process is first seen; `PID` is its number on the host |
-| `enter PLACE INDEX NAME ARGUMENT...` | a call is entered. `INDEX` counts the calls of the process from 1, recorded or not |
+| `enter PLACE INDEX NAME ARGUMENT...` | a call is entered. `INDEX` counts the entries of the process from 1, recorded or not |
+| `again PLACE INDEX NAME ARGUMENT...` | [a call that a signal interrupted is entered again](#a-call-that-the-kernel-starts-again): an entry with its own index, and no new occurrence of the call |
 | `exit PLACE INDEX ok VALUE` or `exit PLACE INDEX error ERRNO` | the call returned; `VALUE` in decimal, `ERRNO` by its name (`EIO`) |
 | `exec PLACE TEXT` | an `execve` succeeded: the path of the program |
 | `signal PLACE NAME` | a signal reaches the process, also one that it ignores, as `SIGCHLD` by default |
-| `rule PLACE INDEX RULE` | a rule was applied to that call, before its effect; for a rule `@exit`, after the `exit` line. `RULE` is the rest of the line, as it was given; `PLACE` is the rule's |
+| `rule PLACE INDEX RULE` | a rule was applied to that call, before its effect; for a rule `@exit`, after the `exit` line. `RULE` is the rest of the line, the rule in its one writing: a number has no leading zero; `PLACE` is the rule's |
 | `held LABEL PLACE INDEX` | a process is held |
 | `end PLACE exited STATUS` or `end PLACE signaled NAME` | the process ended |
 | `lost PLACE` | the tracer no longer sees the process, which it did not see end |
 
 - **What a reader may require of the lines**: a place has its `process` line before any other
-  line, and none after its `end` or its `lost`; the indexes of a place's `enter` lines grow;
-  an `exit` line answers the last `enter` of its place, with its index; a `held` label has no
+  line, and none after its `end` or its `lost`; the indexes of a place's `enter` and `again`
+  lines grow; an `exit` line answers the last of them for its place, with its index; an
+  `again` line comes after an `exit` of its place that had one of the four codes; a `held`
+  label has no
   space, `:` or `@`; after the first `unused` line come `unused` lines only.
 - `NAME` of a call is its name in the kernel's table for x86-64 (`openat2`, `pselect6`,
   `newfstatat`), or `call-N` for a number that the tracer's table lacks. The table has every
@@ -127,10 +130,9 @@ byte below `0x20` or above `0x7e`.
 - **`NAME` of a signal** is `SIG` and its name (`SIGKILL`), or `SIG` and its number for one
   without a name, the real-time signals 32 to 64 (`SIG34`).
 - **`ERRNO`** is the name of `errno.h` (`EIO`); `E` and its number for one without a name
-  (`E530`); and, for [a call that the kernel will start
-  again](#a-call-that-the-kernel-starts-again),
-  one of `ERESTARTSYS`, `ERESTARTNOINTR`, `ERESTARTNOHAND`, `ERESTART_RESTARTBLOCK`, which no
-  program sees.
+  (`E530`); and, for [a call that a signal
+  interrupted](#a-call-that-the-kernel-starts-again), one of `ERESTARTSYS`, `ERESTARTNOINTR`,
+  `ERESTARTNOHAND`, `ERESTART_RESTARTBLOCK`.
 - **An argument** is a decimal number, signed where the kernel takes it signed and unsigned
   otherwise, within 64 bits, flags and modes included; or, for a descriptor, `N<TEXT>` with
   what `/proc/PID/fd/N` leads to at the entry, `N<>` when it leads nowhere, and `-100<TEXT>`
@@ -157,21 +159,47 @@ byte below `0x20` or above `0x7e`.
 
 ### A call that the kernel starts again
 
-When a signal interrupts a call that the kernel will start again, the tracer sees the call
-return one of the four `ERESTART…` codes, then the handler's own calls and its `rt_sigreturn`,
-then the call entered once more. It writes what it sees: an `exit … error ERESTARTSYS`, and a
-second `enter` with a new `INDEX`.
+When a signal interrupts a call that waits, the kernel ends the call with one of four codes of
+its own, `ERESTARTSYS`, `ERESTARTNOINTR`, `ERESTARTNOHAND` or `ERESTART_RESTARTBLOCK`, which
+the tracer sees at the exit. **The program never sees them.** After the signal, and its
+handler if it has one, either the kernel starts the call again by itself, or the program is
+given `EINTR` and, as the programs of the product do, makes the call again. The tracer cannot
+tell the two at the exit, and a check does not care: in both, one call of the program was
+entered twice.
 
-- **That second entry is not a new occurrence.** An `enter` of a call by a process whose last
-  `exit` of that same call had one of the four codes is the same occurrence as the entry
-  before it. Rules count so, and a reader that ranks the calls of a process counts so.
-- **What a check may rely on**: the occurrence of a call is the same in two runs of one
-  fixture whenever a signal arrives, **provided that no handler of that process makes a call
-  of that name**. A handler's calls are calls, and are counted.
-- A call that the kernel starts again through `restart_syscall` is seen as two calls of two
-  names; the second is in no table of the product.
-- A rule at the entry is applied at the first entry of its occurrence; a rule `@exit` at the
-  exit that is not one of the four codes.
+**The rule, which the tracer applies and writes, and which nothing else works out again.**
+A process has at most one **interrupted call**: the call of its last `exit` that had one of
+the four codes.
+
+| The process then enters | The tracer writes | The occurrence |
+|---|---|---|
+| the same call, by its number, with the same six arguments as the kernel was given them | `again PLACE INDEX NAME ARGUMENT...`, in the place of `enter` | the same as the interrupted call's: it is not counted |
+| `restart_syscall` | `again PLACE INDEX restart_syscall` | the same: it is the kernel's way to start some calls again |
+| the same call with other arguments | `enter`, as for any call | a new one; the interrupted call is forgotten |
+| another call | `enter` | its own; the interrupted call is still remembered, since a handler's calls come before the call is started again |
+
+- **The interrupted call is forgotten** when a call written `again` for it exits with anything
+  but one of the four codes, or when the process enters the same call with other arguments. An
+  `again` that exits with one of the four codes is interrupted in its turn.
+- An `again` line has a new `INDEX`, and its `exit` line answers it. A rule at the entry was
+  applied at the first entry of its occurrence, and is not applied again; a rule `@exit` is
+  applied at the first exit of the occurrence that has none of the four codes.
+- **A reader counts as the tracer writes**: a line `again` is no new call of its name. It does
+  not compare names or arguments itself.
+
+**What a check may rely on.** The occurrence of a call is the same in two runs of one fixture
+whenever a signal arrives, when:
+
+- the program lets the kernel start the call again, or makes it again itself with the same
+  arguments, as a loop on `EINTR` does;
+- no handler of that process makes a call of that name;
+- and no handler's own call is interrupted while one of the program's is: the tracer remembers
+  one interrupted call for a process, the last.
+
+A program that, after `EINTR`, gives up and later makes the same call with the same arguments
+has that call counted with the interrupted one: the interrupted call did nothing, and the two
+cannot be told apart. A program that retries with other arguments has a new occurrence, and
+its counts move with the signal.
 
 ## Rules
 
@@ -180,7 +208,7 @@ RULE := PLACE:CALL:OCCURRENCE:ACTION[@exit]
 ```
 
 The rule applies to the `OCCURRENCE`th call named `CALL` that the process at `PLACE` makes,
-counted from 1 for that process and that call, [a call that is started again counting
+counted from 1 for that process and that call, [a call that is entered again counting
 once](#a-call-that-the-kernel-starts-again). `ACTION` is done when the call is entered, or
 when it returns with `@exit`.
 
@@ -215,16 +243,22 @@ With `--control`, a line of standard input is a command:
 | `release LABEL when PLACE:CALL:OCCURRENCE[@exit]` | It goes on when that other call is reached; given before or after the hold. |
 | `detach` | The tracer stops tracing, ends every traced process with `SIGKILL` and exits with status 125. |
 
-A label is held at most once. An unknown command, or a label that no rule holds under, is a
-line `control: ` and the reason on standard error; the tracer goes on.
+A label is held at most once. An unknown command, or a label that is not held and will not be
+(no rule holds under it, or its hold is over, or the process that it would hold has ended), is
+a line `control: ` and the reason on standard error; the tracer goes on.
 
 - **A command may come before its hold**: `release` and `kill` are kept for the label, and
   `when` is met at once when its call was reached already.
-- **After the end of standard input, a hold that no command answers is `detach`**: at the end
-  when a process is held so already, later when one comes to be. A file of commands is thus
-  read whole before it decides anything: a `release … when` in it still releases.
-- **When every process that is left is held, and no command is pending for any, the tracer
-  detaches**: nothing could move.
+- **While standard input is open the tracer waits**: a process that is held stays held, also
+  when every process is, since a command may still come.
+- **After the end of standard input, nothing more can be told, and the tracer detaches when
+  nothing can move**:
+  - when a process is held, or comes to be held, under a label that no command was given for;
+  - when every process that is left is held: each then waits for a `when` that none of them
+    can reach.
+
+  A file of commands is thus read whole before it decides anything: a `release … when` in it
+  still releases, as long as a process runs that may reach its call.
 
 ## What it does to what it traces
 
@@ -269,11 +303,15 @@ fixed:
   with a process held; the end of standard input;
 - `unused` for a rule that is never met; the status that `run` gives for a root that exits and
   for one that a signal ends;
-- **a call that a signal interrupts and the kernel starts again** is one occurrence: a rule on
-  the occurrence after it is applied to the same call with and without the signal; its two
-  `enter` lines and its restart code are written;
+- **a call that a signal interrupts** is one occurrence, when the kernel starts it again and
+  when the program does, after `EINTR`, with the same arguments: a rule on the occurrence
+  after it is applied to the same call with and without the signal; the line `again` and the
+  code are written. After `EINTR`, the same call with other arguments is `enter` and a new
+  occurrence. A handler's call of another name leaves the interrupted call remembered;
+- with standard input open, every process held waits; at its end, a hold without a command
+  detaches, and so does every process held under a `when`;
 - the first call of the root is its `execve`; a thread that executes a program gives `lost`
   for the first thread and goes on under its own place;
-- a command given before its hold; a file of commands that ends while a `when` is pending;
-  every process held with no command;
+- a command given before its hold; a file of commands that ends while a `when` is pending and
+  a process still runs;
 - a program that is killed from outside while it is in a call, and one whose child outlives it.

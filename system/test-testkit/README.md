@@ -30,15 +30,21 @@ stays in shell or Perl: the outside is this project.
 | `test-testkit:tracer` | `ocaml-binary`, output `tracer`, `:distribution :relocatable` | The [tracer](docs/tracer.md): runs a command, records the system calls of its processes and makes one fail, wait or die where it is told. The main artifact of the testkit. | `:public`: a scenario of any product may place it in an environment |
 | `test-testkit:checks` | `ocaml-binary`, output `checks`, `:distribution :relocatable` | The [checks](docs/checks.md): the acceptance harness of the test command, the four fault matrices, the small traced checks and the encoders of vectors, one subcommand each. | none: it is started by its path |
 | `test-testkit:trace-library` | `ocaml-library`, with every C stub of the project | What the two executables share: the tracer's engine and the reader of its output. | none |
-| `test-testkit:units` | `ocaml-test` | The tests of what the checks are made of, on files of this project alone: the tables of sites, the reader of traces, the listing of processes on a fixture tree, the rule of linking read in `build.sexp`. | none |
+| `test-testkit:units` | `ocaml-test` | The rule of linking, read in `build.sexp`: `tests/linking_test.ml`. | none |
+| `test-testkit:host-units` | `ocaml-test` | What the harness observes of the host, on fixtures that the test program is when it starts itself again: `tests/host_test.ml`. | none |
+| `test-testkit:sites-units`, `test-testkit:reader-units` | `ocaml-test` | The tables of sites, and the reader of traces: `tests/sites_test.ml`, `tests/reader_test.ml`. | none |
 | `test-testkit:tracer-units` | `ocaml-test` | The tracer's engine, by its interface, on fixtures written in C that are linked into the test program: each record and each action of [its reference](docs/tracer.md#checks). | none |
 
 - **A target is declared when its first source exists**, and names each of its test files by
   its path: the engine checks every target of a project, so one whose file is missing breaks
   the others, and a glob would pass over a test file that is not there. Until then the
   target is absent. `tracer` comes with `src/tracer.ml`, `tracer-units` with
-  `tests/tracer_test.ml`, `units` with the first of its test files, and gains the others one
-  by one.
+  `tests/tracer_test.ml`, and each of the others with its one test file.
+- **One test program, one target.** A test file has a `main` of its own, which prints its
+  count and exits, and some start themselves again as their own fixtures: two cannot share an
+  executable. The target of `tests/NAME_test.ml` is `NAME-units`; `units` alone keeps the
+  name that it had, for the test of linking. Each has, with its test file, the sources that
+  it tests.
 - **Every C stub of the project is compiled into `trace-library`**, wherever its file lies: an
   executable of OCaml takes none. A stub file is named `NAME_stubs.c`, a name that no other
   has in the project: `src/suite_stubs.c`, `src/trace/trace_stubs.c`, `src/host/host_stubs.c`.

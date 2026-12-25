@@ -79,16 +79,24 @@ PHASE STEP ROLE CALL COUNT EFFECT
 - **The form is strict**: one space between two fields; `sites 1` is the first line that is
   neither blank nor a comment; a role is declared above its first use; no two roles have one
   name or one place.
-- **A loop**: lines that follow one another, of one step and one role, whose counts are `+` or
-  `*`, are the calls of one loop. Their calls come in any order and in any number, each `+`
+- **A loop**: lines that follow one another among those of one phase and one role, of one
+  step, whose counts are `+` or `*`, are the calls of one loop. The lines of another role
+  written between them break nothing. Their calls come in any order and in any number, each `+`
   name once at least: "`pselect6` and `read`, in turn" is two `+` lines. Lines of a number or
   of `?` are in their order, never in a loop.
+- **Within one step and one role, a line of a number does not come after a line of `?`, `+`
+  or `*` of the same call**: how many times the earlier line ran is not known before a trace,
+  so the later one would have no number to be named by. The table is refused,
+  `FILE:LINE: a counted CALL follows an uncounted one in step STEP`. A document's step that
+  does so is written as two, `R12.1` and `R12.2`: a step's name is the document's, and may
+  have such an ending.
 - **A variant of a fixture is a phase of its own**, with its own lines: the read of an empty
   file is a phase without the line of the `pread64`, not an optional line of the phase that
   reads. `?` and `*` are for what one fixture does or not from one run to the next: a write
   that the kernel takes in parts, a wake without data.
-- **`tables/outside`**: one name of a call on each line, blank lines and lines that start with
-  `#` skipped, no first line. A call that is there is skipped by the comparison, and so is a
+- **`tables/outside`**: one name of a call on each line, each once, blank lines and lines that
+  start with `#` skipped, no first line. A call that is there is skipped by the comparison, and
+  so is a
   line of the effect `outside` that names it. A line of another effect that names it is
   refused: a call that any table fails or ignores, as `close`, is not in that file.
 
@@ -103,7 +111,8 @@ that a table describes: the runtime's, the driver's, the program's own.
 - **The rule of the tracer counts from the start of the process**, not of the span: the
   matrix gives the span, and the site keeps both the occurrence within its step, which names
   it, and the rank among all the calls of that name of the process, which the rule has. [A
-  call that is started again counts once](tracer.md#a-call-that-the-kernel-starts-again).
+  call that a signal interrupted counts once](tracer.md#a-call-that-the-kernel-starts-again):
+  the tracer writes which entries those are, and the comparison takes its word.
 
 **The cases of a matrix, from its tables alone.** For each phase, in the order of the table:
 
@@ -117,6 +126,12 @@ that a table describes: the runtime's, the driver's, the program's own.
 
 - **One form of name for the three matrices**, the phase always first: no two cases of a
   suite have one name. A line of the effect `outside` has no case.
+- **`K` counts, for one phase, step, role and call, the occurrences of its lines of a number,
+  in their order**: the second line `close 2` of a step has the occurrences 3 and 4. It is the
+  occurrence within the step, since no uncounted line of that call comes before.
+- **Several lines of `?`, `+` or `*` of one phase, step, role, call and effect are one case**,
+  `each occurrence`: every occurrence of that call that the baseline shows in the step, after
+  those of its lines of a number.
 - **The baseline comes first**: the matrix traces the fixture of the phase without a rule and
   compares the calls of each role, in their span and in order, with the table. A call that the
   table lacks, or lacks in that place, fails `PHASE trace agrees call by call`. The trace is
