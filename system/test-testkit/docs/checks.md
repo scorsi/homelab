@@ -4,12 +4,12 @@
 from outside: the acceptance harness of the test command, four fault matrices, the small
 traced checks, and the encoders of vectors.
 
-**The frame is written and no case is.** Each section names the shell suite that it replaces,
-which stays until [its removal rule](#when-a-shell-suite-is-removed) is met. **The shell suite
-is the reference for what a case does**: this document fixes the frame, the arguments, the names of
-the cases and what each must find; whoever writes a case reads the shell case of the same
-name, and reports a difference that it finds between that case and the documents of the
-product instead of choosing.
+Each section names the shell suite that it replaces, which stays until [its removal
+rule](#when-a-shell-suite-is-removed) is met. **While a shell suite stays, it is the reference
+for what a case does**: this document fixes the frame, the arguments, the names of the cases
+and what each must find; whoever writes a case reads the shell case of the same name, and
+reports a difference that it finds between that case and the documents of the product instead
+of choosing. A suite whose shell is removed has this document and its code alone.
 
 ## The frame of a suite
 
@@ -276,8 +276,8 @@ store that they were built in.
 checks runner TRACER RUNNER-TEST WORK [CASE...]
 ```
 
-Replaces `system/test-runner/tests/fixtures/runner-external.sh`. `RUNNER-TEST` is the restored
-test executable of `test-runner:runner`.
+Replaced the external shell suite of the runner, [removed](#when-a-shell-suite-is-removed).
+`RUNNER-TEST` is the restored test executable of `test-runner:runner`.
 
 | Case, by its name | Count |
 |---|---|
@@ -500,9 +500,21 @@ finds is recorded and removes nothing from the bar.
 | `supervision` | `test-engine/tests/supervision/` | The 15 of `reviews/supervision.md`: the 10 that its suite found, and 3, 8, 9, 12 and 15, which it did not. **15 must be found**: a diagnostic that names `chmod` for `fchmod` was printed as a mismatch and counted as a pass. Then one for each family of the table of cases: a step whose kill is not survived, a site whose error is swallowed, a wait that kills. |
 | `passes` | `test-engine/tests/passes/` | Those of `reviews/passes.md` that concern the index (16 of 17 were found; the one that was not is of the artifact report, a native test's). Then: a publication without its `fsync`, a rename before the write is whole, a mode that follows the mask, a mount taken for a type. |
 | `isolation` | `test-backend-process/tests/isolation/` | The seven of `reviews/backend.md` that the unit target does not find: `empty` created `0400`; the start number taken after the look at the time; the root created `0700`; the last drain of the streams skipped; the destination of an export `0700`; the helper waited for once on error; a pipe closed once on error. Then a hidden path left visible. |
-| `runner` | `test-runner/tests/fixtures/runner-external.sh` | The one of `reviews/runner.md` that no case found: `session.lost` dropped from the condition that writes `soft-deadline`. Then: a report write whose failure is ignored, a kill at an operation that leaves a statement. |
+| `runner` | The external shell suite of the runner: **removed** | The one of `reviews/runner.md` that no case found: `session.lost` dropped from the condition that writes `soft-deadline`. Then: a report write whose failure is ignored, a kill at an operation that leaves a statement. |
 | `small` | The four scripts of `test-engine/tests/fixtures/` | From `reviews/projects.md`: an empty listing returned on `EIO`; a listed entry skipped on `ENOENT` when it is a `build.sexp`. From `reviews/plan-request.md`: the cleanup diagnostic dropped when the request already failed; a failed read of the package tool reported only when it exits 0. |
 | `acceptance` | `test-cli/tests/acceptance/run.sh`, `observe.pl`, `proxy.pl`; `build-testkit/tests/witness.sh` | The 21 of `reviews/acceptance.md`, the 12 that the first shell harness missed included, and those of `reviews/command-witness-scenarios.md`. For `witness.sh`: a launcher that starts the program before it looks for its files. |
 | `vectors` | The two `encode.pl` and `check.sh` | One byte changed in each of the six committed files; one field written wrong in the encoder, for each of the three formats. |
 
 The verifier's table, error by error with the two verdicts, is the evidence of the removal.
+
+### Removals
+
+On revision `3e7afb5` (x86-64 NixOS), a verifier who wrote neither side injected the errors
+one at a time in a scratch copy, rebuilt, and ran both the shell suite and its replacement.
+Both found every error below. Without an error, both passed every case.
+
+| Suite | Error injected | Found by the shell suite and by the replacement |
+|---|---|---|
+| `runner` | `session.lost` dropped from the condition that writes `soft-deadline` | `a delivered SIGALRM after lost cannot write a soft-deadline event` |
+| `runner` | a failed write of the report of an operation ignored | `runner exits at failed operation write` |
+| `runner` | a pass statement written before the operation `run` can finish | `runner killed at run`; `a failed stream write followed by a failed report write exits 2` |

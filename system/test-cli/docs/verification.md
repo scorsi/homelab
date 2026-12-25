@@ -265,13 +265,15 @@ these suites, and nothing else runs them again when the code changes.
 | `test-engine/tests/fixtures/check-project-mount.sh` | `PROJECTS SCRATCH` | a mount under a `modules/` directory |
 | `test-engine/tests/fixtures/request/trace.sh` | `REQUEST FIXTURES SCRATCH` | the removal and the lock of a request under failed calls |
 | `test-engine/tests/fixtures/plan/candidate-read.sh` | `PLAN PROJECT SCRATCH` | a failed read of the package manager's output |
-| `test-runner/tests/fixtures/runner-external.sh` | `ENGINE CONFIG WORK` | the runner when it cannot report, and its signals |
+| `test-testkit:checks`, `runner` | `TRACER RUNNER-TEST WORK` | the runner when it cannot report, and its signals |
 | `test-backend-process/tests/isolation/run.sh` | `ENGINE CONFIG WORK` | what a command sees, and a failure at each call of the backend |
 
 - `ENGINE` is the restored engine 1 and `CONFIG` the build configuration of the replay, the
-  one that `run_build` gives; `TOOL` is the restored test tool of the store. The four suites
+  one that `run_build` gives; `TOOL` is the restored test tool of the store. The three suites
   that take them archive `HEAD` of the checkout and build what they trace, on a store and an
   index of their own under `WORK`.
+- `TRACER` and `checks` are the restored `test-testkit:tracer` and `test-testkit:checks`, and
+  [`RUNNER-TEST`](../../test-testkit/docs/checks.md#runner) is `OUT/test-runner/runner/test`.
 - `PROJECTS`, `REQUEST` and `PLAN` are the executables that step 1 restored for the targets
   `test-engine:projects`, `test-engine:request` and `test-engine:plan`, whose rule [exports
   the test executable](../../build-engine/docs/rules.md#ocaml-archives-links-and-tests) under
@@ -294,7 +296,7 @@ this step starts each subcommand once.
 | `test-engine/tests/supervision/run.sh` | `checks supervision TRACER TABLES DRIVER WORK` |
 | `test-engine/tests/passes/run.sh` | `checks passes TRACER TABLES PROBE CAS-TEST-TOOL WORK` |
 | `check-project-io.sh`, `check-project-mount.sh`, `request/trace.sh`, `plan/candidate-read.sh` | `checks small TRACER PROJECTS-TEST REQUEST-TEST PLAN-TEST SOURCES WORK` |
-| `test-runner/tests/fixtures/runner-external.sh` | `checks runner TRACER RUNNER-TEST WORK` |
+| the external shell suite of the runner, **removed**: [the verifier's table](../../test-testkit/docs/checks.md#removals) | `checks runner TRACER RUNNER-TEST WORK` |
 | `test-backend-process/tests/isolation/run.sh` | `checks isolation TRACER TABLES ISOLATION-TEST RELOCATABLE-PROBE TOOLCHAINS WORKSPACE STORE WORK` |
 | the acceptance suite of step 3 | `checks acceptance HLAB-BUILD HLAB-PACKAGE TEST-COMMAND TOOLCHAINS CAS-TEST-TOOL TRACER WORKSPACE WORK` |
 | the two `vectors/check.sh`, which the replay does not run today | `checks vectors CAS-TEST-TOOL SOURCES WORK` |
