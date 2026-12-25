@@ -9,7 +9,7 @@
 (def grace-ms 5000)
 ; A few assertions and module loads need little CPU or depth; 64 MiB leaves room for captured
 ; streams and both hexadecimal bundles, even at the operation's file-size bound.
-(def limits {:depth 512 :memory-bytes 67108864 :processor-ms 5000})
+(def evaluation-limits {:depth 512 :memory-bytes 67108864 :processor-ms 5000})
 ; Give the OCaml runtime 192 MiB beyond the 64 MiB evaluation budget.
 (def runner-memory-bytes 268435456)
 
@@ -18,7 +18,7 @@
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
-   :limits limits
+   :limits evaluation-limits
    :runner-memory-bytes runner-memory-bytes
    :namespace "build.installed-evaluates"
    :tests ["installed-evaluates"]
@@ -45,7 +45,7 @@
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
-   :limits limits
+   :limits evaluation-limits
    :runner-memory-bytes runner-memory-bytes
    :namespace "build.ordered-steps"
    :tests ["ordered-steps"]
@@ -56,7 +56,7 @@
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
-   :limits limits
+   :limits evaluation-limits
    :runner-memory-bytes runner-memory-bytes
    :namespace "build.fresh-environments"
    :tests ["fresh-environments"]
@@ -73,7 +73,7 @@
    :backend backend
    :soft-deadline-ms distribution-deadline-ms
    :grace-ms grace-ms
-   :limits limits
+   :limits evaluation-limits
    :runner-memory-bytes runner-memory-bytes
    :namespace "build.distribution"
    :tests ["distribution" "distribution-builds"]
@@ -102,7 +102,7 @@
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
-   :limits limits
+   :limits evaluation-limits
    :runner-memory-bytes runner-memory-bytes
    :namespace "build.distribution"
    :tests ["witness-starts"]
@@ -113,7 +113,7 @@
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
-   :limits limits
+   :limits evaluation-limits
    :runner-memory-bytes runner-memory-bytes
    :namespace "build.inspector-checks"
    :tests ["inspector-same" "inspector-elf" "inspector-elf-version"
@@ -140,7 +140,7 @@
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
-   :limits limits
+   :limits evaluation-limits
    :runner-memory-bytes runner-memory-bytes
    :namespace "build.case.manifest-name"
    :tests ["manifest-name"]
@@ -152,7 +152,7 @@
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
-   :limits limits
+   :limits evaluation-limits
    :runner-memory-bytes runner-memory-bytes
    :namespace "build.case.neighbours"
    :tests ["neighbours"]
@@ -164,7 +164,7 @@
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
-   :limits limits
+   :limits evaluation-limits
    :runner-memory-bytes runner-memory-bytes
    :namespace "build.case.manifest-kind"
    :tests ["symlink" "directory" "fifo"]
@@ -176,7 +176,7 @@
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
-   :limits limits
+   :limits evaluation-limits
    :runner-memory-bytes runner-memory-bytes
    :namespace "build.case.nested"
    :tests ["nested"]
@@ -190,7 +190,7 @@
    :backend backend
    :soft-deadline-ms producer-deadline-ms
    :grace-ms grace-ms
-   :limits limits
+   :limits evaluation-limits
    :runner-memory-bytes runner-memory-bytes
    :namespace "build.case.producer"
    :tests ["producer"]
@@ -204,8 +204,31 @@
    :backend backend
    :soft-deadline-ms failure-deadline-ms
    :grace-ms grace-ms
-   :limits limits
+   :limits evaluation-limits
    :runner-memory-bytes runner-memory-bytes
    :namespace "build.case.failure"
    :tests ["failing-tool" "signalled-tool"]
+   :environments case-environments})
+
+; They start no compiler: the ordinary deadline is far above the seconds that their tests take.
+(defscenario limits
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.limits"
+   :tests ["missing-limit" "time" "memory" "source-size"]
+   :environments case-environments})
+
+(defscenario language
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.language"
+   :tests ["prohibited" "glob-iteration" "reader-extension" "first-form" "missing-field"]
    :environments case-environments})
