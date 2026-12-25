@@ -7,7 +7,7 @@ type stop =
 external begin_trace : unit -> unit = "hlab_trace_begin"
 external finish_trace : unit -> unit = "hlab_trace_finish"
 external start : string -> string array -> bool -> int = "hlab_trace_start"
-external wait : int -> ends:bool -> consume:bool -> int * int * int = "hlab_trace_wait"
+external wait : unit -> int * int * int = "hlab_trace_wait"
 external poll : int -> int -> bool = "hlab_trace_poll"
 external clock : unit -> int = "hlab_trace_clock"
 external resume : int -> int -> unit = "hlab_trace_resume"
@@ -84,7 +84,9 @@ type t = {
   control : Unix.file_descr option;
   live : (int, process) Hashtbl.t;  (* by the number on the host *)
   places : (string, process) Hashtbl.t;  (* the ended ones too *)
-  mutable unplaced : int list;  (* stopped at their start, their creator not told yet *)
+  mutable unplaced : (int * (int * int) option) list;
+  (* seen before their creator told them: stopped at their start, or ended, with the code and the
+     status of the end *)
   mutable creators : process list;  (* ended in a call that may have created one *)
   mutable delayed : (int * process * (unit -> unit)) list;  (* until when, and what then *)
   mutable root_pid : int;
@@ -179,28 +181,6 @@ let add t place pid =
   line t "process %s %d" place pid;
   p
 
-(* The process is stopped at its start already, or will be: then its first stop resumes it. *)
-let add_child t creator pid =
-  creator.creating <- false;
-  creator.children <- creator.children + 1;
-  ignore (add t (Printf.sprintf "%s.%d" creator.place creator.children) pid);
-  if List.mem pid t.unplaced then begin
-    t.unplaced <- List.filter (( <> ) pid) t.unplaced;
-    if t.stopping = None then resume pid 0 else send pid sigkill
-  end
-
-(* A new process may be seen before its creator is stopped to tell it. When no live process can
-   still tell it, its creator was killed in the call that created it. *)
-let settle t =
-  let telling = Hashtbl.fold (fun _ p found -> found || p.creating) t.live false in
-  if not telling then
-    List.iter (fun pid ->
-      match t.creators with
-      | creator :: rest ->
-        t.creators <- rest;
-        add_child t creator pid
-      | [] -> failf "process %d was created by none of the traced processes" pid) t.unplaced
-
 let forget t p =
   p.alive <- false;
   Hashtbl.remove t.live p.pid;
@@ -214,11 +194,53 @@ let forget t p =
     t.creators <- p :: t.creators
   end
 
+let cld_exited = 1
+let cld_killed = 2
+let cld_dumped = 3
+let cld_trapped = 4
+
+let finish t p code status =
+  let exited = code = cld_exited in
+  if p.pid = t.root_pid then t.root_status <- Some (if exited then status else 128 + status);
+  forget t p;
+  if exited then line t "end %s exited %d" p.place status
+  else line t "end %s signaled %s" p.place (Calls.signal_name status)
+
+(* The process is stopped at its start already, or will be: then its first stop resumes it. Or it
+   has ended, killed there before its creator could tell it. *)
+let add_child t creator pid =
+  creator.creating <- false;
+  creator.children <- creator.children + 1;
+  let p = add t (Printf.sprintf "%s.%d" creator.place creator.children) pid in
+  let seen = List.assoc_opt pid t.unplaced in
+  t.unplaced <- List.remove_assoc pid t.unplaced;
+  match seen with
+  | Some (Some (code, status)) -> finish t p code status
+  | _ when t.stopping <> None -> send pid sigkill
+  | Some None -> resume pid 0
+  | None -> ()
+
+(* A new process may be seen before its creator is stopped to tell it. When no live process can
+   still tell it, its creator was killed in the call that created it. *)
+let settle t =
+  let telling = Hashtbl.fold (fun _ p found -> found || p.creating) t.live false in
+  if not telling then
+    List.iter (fun (pid, _) ->
+      match t.creators with
+      | creator :: rest ->
+        t.creators <- rest;
+        add_child t creator pid
+      | [] -> failf "process %d was created by none of the traced processes" pid) t.unplaced
+
+(* The number of one that ended is no longer its own. *)
+let unplaced_stopped t =
+  List.filter_map (fun (pid, ending) -> if ending = None then Some pid else None) t.unplaced
+
 let kill_all t reason =
   if t.stopping = None then begin
     t.stopping <- Some reason;
     Hashtbl.iter (fun pid _ -> send pid sigkill) t.live;
-    List.iter (fun pid -> send pid sigkill) t.unplaced;
+    List.iter (fun pid -> send pid sigkill) (unplaced_stopped t);
     t.delayed <- [];
     List.iter (fun hold -> hold.held <- None) t.holds
   end
@@ -387,14 +409,12 @@ let stopped t pid status =
   let signal = status land 0xff and event = status lsr 8 in
   match Hashtbl.find_opt t.live pid with
   | None ->
-    if not (List.mem pid t.unplaced) then t.unplaced <- pid :: t.unplaced;
+    if not (List.mem_assoc pid t.unplaced) then t.unplaced <- (pid, None) :: t.unplaced;
+    if t.stopping <> None then send pid sigkill;
     settle t
   | Some p when event >= 1 && event <= 3 ->
     let child = message pid in
-    if child <> 0 then begin
-      add_child t p child;
-      if t.stopping <> None then send child sigkill
-    end;
+    if child <> 0 then add_child t p child;
     settle t;
     if t.stopping = None then resume pid 0
   | Some _ when t.stopping <> None -> send pid sigkill
@@ -411,56 +431,28 @@ let stopped t pid status =
       | Return value, Some call -> returned_from t p call value
       | Return _, None | Other, _ -> resume pid 0
 
-let cld_exited = 1
-let cld_killed = 2
-let cld_dumped = 3
-let cld_trapped = 4
-
+(* An unplaced process that ends is remembered: its creator may need its end to be told before its
+   own can be, as the first process of a namespace that is killed while it creates another. *)
 let ended t pid code status =
-  match Hashtbl.find_opt t.live pid with
-  | None -> ()
-  | Some p ->
-    let exited = code = cld_exited in
-    if pid = t.root_pid then t.root_status <- Some (if exited then status else 128 + status);
-    forget t p;
-    if exited then line t "end %s exited %d" p.place status
-    else line t "end %s signaled %s" p.place (Calls.signal_name status);
-    settle t
+  (match Hashtbl.find_opt t.live pid with
+   | Some p -> finish t p code status
+   | None ->
+     t.unplaced <- (pid, Some (code, status)) :: List.remove_assoc pid t.unplaced);
+  settle t
 
 (* The changes that the kernel has to tell, each process once: what is stopped stays so until it
-   is resumed, so a busy process does not keep the others from being heard. An end that is not
-   of a traced process is left to the caller. *)
-let changes is_traced live =
+   is resumed, so a busy process does not keep the others from being heard. *)
+let changes () =
   let rec gather told =
-    let add ((pid, code, _) as change) =
-      if code = cld_trapped then
-        (* A thread that executed took the number of one that was told stopped. *)
-        gather (change :: List.filter (fun (other, _, _) -> other <> pid) told)
-      else gather (change :: told)
-    in
-    match wait 0 ~ends:true ~consume:false with
-    | 0, _, _ -> told
-    | pid, code, _ when code = cld_trapped || is_traced pid ->
-      let change = wait pid ~ends:(code <> cld_trapped) ~consume:true in
-      let taken, _, _ = change in
-      if taken = 0 then gather told else add change
-    | _ ->
-      let rec ends = function
-        | [] -> told
-        | pid :: rest ->
-          match wait pid ~ends:true ~consume:true with
-          | 0, _, _ -> ends rest
-          | change -> add change
-      in
-      match wait 0 ~ends:false ~consume:true with
-      | 0, _, _ -> ends (live ())
-      | _, code, _ as change when code = cld_trapped -> add change
-      | _ -> gather told
+    match wait () with
+    | 0, _, _ -> List.rev told
+    | pid, code, _ as change when code = cld_trapped ->
+      (* A thread that executed took the number of one that was told stopped. *)
+      let stale (other, code, _) = other = pid && code = cld_trapped in
+      gather (change :: List.filter (fun change -> not (stale change)) told)
+    | change -> gather (change :: told)
   in
-  List.rev (gather [])
-
-let traced_changes t =
-  changes (Hashtbl.mem t.live) (fun () -> Hashtbl.fold (fun pid _ all -> pid :: all) t.live [])
+  gather []
 
 let handle t (pid, code, status) =
   if code = cld_trapped then stopped t pid status
@@ -574,9 +566,9 @@ let wake t =
    left, in milliseconds. *)
 let last_look_time = 100
 
-let rec last_look t until =
-  match traced_changes t with
-  | [] when clock () < until -> ignore (poll (-1) (until - clock ())); last_look t until
+let rec last_look until =
+  match changes () with
+  | [] when clock () < until -> ignore (poll (-1) (until - clock ())); last_look until
   | changes -> changes
 
 let rec loop t =
@@ -589,10 +581,10 @@ let rec loop t =
   in
   let number = Option.fold ~none:(-1) ~some:descriptor_number control in
   let none_left = Hashtbl.length t.live = 0 && t.unplaced = [] in
-  match traced_changes t with
+  match changes () with
   | [] when none_left && t.creators = [] -> ()
   | [] when none_left ->
-    let changes = last_look t (clock () + last_look_time) in
+    let changes = last_look (clock () + last_look_time) in
     if changes = [] then t.creators <- [] else List.iter (handle t) changes;
     loop t
   | [] ->
@@ -619,11 +611,9 @@ let abandon t =
     send pid sigkill
   in
   Hashtbl.iter (fun pid _ -> kill pid) t.live;
-  List.iter kill t.unplaced;
+  List.iter kill (unplaced_stopped t);
   while Hashtbl.length left > 0 do
-    let changes =
-      changes (Hashtbl.mem left) (fun () -> Hashtbl.fold (fun pid () all -> pid :: all) left [])
-    in
+    let changes = changes () in
     List.iter (fun (pid, code, _) ->
       if code = cld_trapped then kill pid else Hashtbl.remove left pid) changes;
     if changes = [] then ignore (poll (-1) 1000)
@@ -640,7 +630,7 @@ let trace t program arguments =
     line t "tracer 1";
     t.root_pid <- start program (Array.of_list (program :: arguments)) (t.control <> None);
     (* The child is stopped, untold: it is in the table before a line can fail. *)
-    t.unplaced <- [ t.root_pid ];
+    t.unplaced <- [ t.root_pid, None ];
     ignore (add t "0" t.root_pid);
     t.unplaced <- [];
     resume t.root_pid 0;

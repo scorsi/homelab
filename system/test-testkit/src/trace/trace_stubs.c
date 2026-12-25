@@ -145,18 +145,17 @@ value hlab_trace_start(value program, value arguments, value null_input)
   return Val_int(child);
 }
 
-/* One change of a process, without waiting: (process, code, status), all 0 for none. [process]
-   is 0 for any. [ends] asks for ends beside the stops, which ptrace always gives; [consume] is
-   false to look only. */
-value hlab_trace_wait(value process, value ends, value consume)
+/* One change of a traced process, without waiting: (process, code, status), all 0 for none.
+   __WCLONE, and not __WALL: the kernel gives every process that the caller traces under both, one
+   that no event told included, but under __WCLONE none of the caller's other children, unless it
+   was made to end with another signal than SIGCHLD. */
+value hlab_trace_wait(value unit)
 {
-  CAMLparam3(process, ends, consume);
+  CAMLparam1(unit);
   CAMLlocal1(result);
   siginfo_t info;
-  int options = __WALL | WNOHANG | (Bool_val(ends) ? WEXITED : WSTOPPED)
-    | (Bool_val(consume) ? 0 : WNOWAIT);
   memset(&info, 0, sizeof info);
-  if (waitid(Int_val(process) == 0 ? P_ALL : P_PID, (id_t)Int_val(process), &info, options) != 0) {
+  if (waitid(P_ALL, 0, &info, __WCLONE | WEXITED | WNOHANG) != 0) {
     if (errno != ECHILD)
       fail("waitid", errno);
     info.si_pid = 0;

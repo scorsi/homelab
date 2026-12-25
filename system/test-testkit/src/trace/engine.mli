@@ -17,9 +17,10 @@
    anything is made.
 
    It may be called by any process that has one thread, one call at a time, and it takes the end
-   of no other child of the caller. When it returns, no process that it traced is left, and the
-   signals of the caller are as they were. The processes are also killed, by the kernel, when
-   the caller ends in any way. *)
+   of no other child of the caller, but one that clone made to end with another signal than
+   SIGCHLD. When it returns, no process that it traced is left, and the signals of the caller are
+   as they were. The processes are also killed, by the kernel, when the caller ends in any
+   way. *)
 val run :
   output:string ->
   calls:string list option ->
