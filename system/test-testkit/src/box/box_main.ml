@@ -49,9 +49,9 @@ let verbs : (string * string * (string list -> Box_programs.t -> unit)) list =
   let one f = function [a] -> fun _ -> f a | _ -> raise Usage in
   let two f = function [a; b] -> fun _ -> f a b | _ -> raise Usage in
   let several f = function [] -> raise Usage | paths -> fun _ -> List.iter f paths in
-  let start blocked = function
+  let start output = function
     | name :: "--" :: (_ :: _ as command) ->
-        fun programs -> Box_programs.start programs ~blocked name command
+        fun programs -> Box_programs.start programs ~output name command
     | _ -> raise Usage
   in
   [ "write", "PATH TEXT", two Box_files.write;
@@ -103,8 +103,16 @@ let verbs : (string * string * (string list -> Box_programs.t -> unit)) list =
     "list", "PATH...", several Box_look.list;
     "same-tree", "A B", two Box_look.same_tree;
     "alive", "FILE", one Box_look.alive;
-    "start", "NAME -- PROGRAM ARGUMENT...", start false;
-    "start-blocked", "NAME -- PROGRAM ARGUMENT...", start true;
+    "start", "NAME -- PROGRAM ARGUMENT...", start Box_programs.File;
+    "start-blocked", "NAME -- PROGRAM ARGUMENT...", start Box_programs.Blocked;
+    "start-full", "NAME -- PROGRAM ARGUMENT...", start Box_programs.Full;
+    "start-closed", "NAME -- PROGRAM ARGUMENT...", start Box_programs.Closed;
+    "mask", "MODE",
+    (function
+      | [mode] ->
+          let mode = permissions mode in
+          fun programs -> Box_programs.set_mask programs mode
+      | _ -> raise Usage);
     "drain", "NAME",
     (function [name] -> fun programs -> Box_programs.drain programs name | _ -> raise Usage);
     "wait", "NAME MS",
@@ -118,7 +126,7 @@ let verbs : (string * string * (string list -> Box_programs.t -> unit)) list =
       | name :: ms :: "--" :: (_ :: _ as command) ->
           let ms = milliseconds ms in
           fun programs ->
-            Box_programs.start programs ~blocked:false name command;
+            Box_programs.start programs ~output:Box_programs.File name command;
             Box_programs.wait programs name ms
       | _ -> raise Usage);
     "signal", "NAME SIGNAL",

@@ -9,8 +9,10 @@ type program = {
      filled it with. *)
 }
 
+type output = File | Blocked | Full | Closed
+
 type t = {
-  mask : int;
+  mutable mask : int;
   mutable programs : program list;
   mutable address_space : int option;  (* the limits of the programs started from now on *)
   mutable data : int option;
@@ -42,7 +44,17 @@ let fill fd =
   Unix.clear_nonblock fd;
   total
 
-let start t ~blocked name command =
+(* [f ()] with [SIGPIPE] as a program has it that neither ignores nor blocks it, whatever the box
+   was started with: what [f] starts is ended by a write that nobody will read. The box has its
+   own back after. *)
+let with_default_pipe_signal f =
+  let behaviour = Sys.signal Sys.sigpipe Sys.Signal_default in
+  let blocked = Unix.sigprocmask SIG_UNBLOCK [Sys.sigpipe] in
+  Fun.protect ~finally:(fun () ->
+    ignore (Unix.sigprocmask SIG_SETMASK blocked);
+    Sys.set_signal Sys.sigpipe behaviour) f
+
+let start t ~output:kind name command =
   let failed_as path error =
     raise (Failed_as ("start", path, Unix.error_message error))
   in
@@ -58,19 +70,30 @@ let start t ~blocked name command =
     let out = keep (new_file (file ".out")) in
     let err = keep (new_file (file ".err")) in
     let output, pipe =
-      if not blocked then out, None
-      else
-        on (file ".out") (fun () ->
-          let read, write = Unix.pipe ~cloexec:true () in
-          ignore (keep write);
-          write, Some (read, fill write))
+      match kind with
+      | File -> out, None
+      | Blocked ->
+          on (file ".out") (fun () ->
+            let read, write = Unix.pipe ~cloexec:true () in
+            ignore (keep write);
+            write, Some (read, fill write))
+      | Full ->
+          let full () = Unix.openfile "/dev/full" [O_WRONLY; O_CLOEXEC] 0 in
+          keep (on "/dev/full" full), None
+      | Closed ->
+          on (file ".out") (fun () ->
+            let read, write = Unix.pipe ~cloexec:true () in
+            ignore (keep write);
+            Unix.close read;
+            write, None)
     in
     (* A name without a "/" is a file of the working directory, not one that is looked for. *)
     let path = if String.contains program '/' then program else "./" ^ program in
-    match
+    let spawn () =
       Box_process.spawn ~program:path command ~input ~output ~error:err ~mask:t.mask
         ~address_space:t.address_space ~data:t.data
-    with
+    in
+    match if kind = Closed then with_default_pipe_signal spawn else spawn () with
     | exception Unix.Unix_error (error, _, _) ->
         Option.iter (fun (read, _) -> Unix.close read) pipe;
         failed_as program error
@@ -155,6 +178,7 @@ let await_blocked t name ms =
 
 let limit_address_space t bytes = t.address_space <- Some bytes
 let limit_data t bytes = t.data <- Some bytes
+let set_mask t mask = t.mask <- mask
 
 let finish t =
   List.iter (fun program ->
