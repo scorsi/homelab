@@ -34,3 +34,15 @@
    :namespace "package.case.vectors"
    :tests ["vectors"]
    :environments case-environments})
+
+; It builds nothing: the objects are written by the tool and the package manager refuses them.
+(defscenario install-refusals
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "package.case.install-refusals"
+   :tests ["judge" "invalid-node" "entry-bound" "missing-or-corrupt"]
+   :environments case-environments})
