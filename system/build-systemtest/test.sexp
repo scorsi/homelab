@@ -122,3 +122,26 @@
    :environments
    {"probe" [{:directory "tools" :target inspector-target}
              {:directory "checkout" :request :workspace}]}})
+
+; What every scenario of docs/cases.md is given: the engine that the request built, the tools that
+; stand where a shell would, the workspace and the configuration of the request.
+(def case-environments
+  {"case" [{:directory "built" :target "build-cli:hlab-build"}
+           {:directory "box" :target "test-testkit:box"}
+           {:directory "tools" :target inspector-target}
+           {:directory "store-tool" :target "content-addressed-store-testkit:tool"}
+           {:directory "repo" :request :workspace}
+           {:path "host-config" :request :build-config}]})
+
+; It starts no compiler: the ordinary deadline leaves room for a copy of the workspace and three
+; short commands of the engine.
+(defscenario manifest-name
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.manifest-name"
+   :tests ["manifest-name"]
+   :environments case-environments})
