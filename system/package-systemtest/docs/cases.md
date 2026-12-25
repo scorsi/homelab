@@ -1,0 +1,153 @@
+# The cases of the package manager's command line
+
+The scenarios that take the place of `system/package-cli/tests/acceptance/run.sh`. **The
+script is one run from top to bottom**, in which each check uses what the checks before it
+left: the candidate of the engine, built once, serves forty of them. A scenario's test
+starts from nothing, so the cut is by **what a check needs before it**, not by the order of
+the script:
+
+| Group | Needs | Checks of the script | Specified |
+|---|---|---|---|
+| 1 | no build: objects that the tool writes | the refusals of an installation; the vectors | here |
+| 2 | no build of the engine: an engine that stands in | what `candidate` asks of the engine and how it takes its answers; the private directory; the configuration; the work directory | to come |
+| 3 | the candidate of the engine, built in the environment, once for a test | the real candidate and its nodes; an installation from its closure; the installed engine; the vocabulary | to come |
+| 4 | the tracer | the injection matrix, `install-faults` | to come |
+
+The script keeps a check until its scenario [fails where the script
+fails](../../build-systemtest/docs/cases.md#when-a-group-leaves-the-script), by the same
+rule as the engine's cases. A check has no name in the script: a removal names the `pass`
+lines that go.
+
+## What a case is given
+
+One environment, `case`, the same for every scenario of groups 1 and 2.
+
+| At | Content | From |
+|---|---|---|
+| `packager/` | the command under test, as it is built: `packager/hlab-package` | the target `package-cli:hlab-package` |
+| `tool/` | [the tool](../../package-testkit/README.md): `tool/tool` | `package-testkit:tool` |
+| `box/` | [the box](../../test-testkit/docs/box.md): `box/box` | `test-testkit:box` |
+| `tracer/` | [the tracer](../../test-testkit/docs/tracer.md#in-an-environment): `tracer/tracer` | `test-testkit:tracer` |
+| `store-tool/cas-test-tool` | the store's test tool | `content-addressed-store-testkit:tool` |
+| `repo/` | the workspace of the request | `:request :workspace` |
+
+Groups 3 and 4 add the engine and the build configuration of the request, as [the engine's
+cases](../../build-systemtest/docs/cases.md#what-a-case-is-given) have them.
+
+## The support namespace
+
+`tests/modules/cases.sexp`, the namespace `package.cases`. It has one owner. Where a
+definition is the same thing as one of `build.cases`, it has the same name and the same
+contract: a namespace of tests is private to its project, so it is written again, not
+shared. `e` is a started environment; `ROOT` is its root.
+
+| Definition | Gives, or does |
+|---|---|
+| `(root e)`, `(box e arguments)`, `(listing e paths)` | As in [`build.cases`](../../build-systemtest/docs/cases.md#the-support-namespace). |
+| `(keep e path)`, `(kept? e path)` | As there: a tree copied, then compared with what it has become. |
+| `(start-case e name)` | Creates `ROOT/NAME/` with `destination/`, and gives the case: a map of the absolute paths `:dir`, `:store`, `:destination`. No store is created. |
+| `(create-store e case)` | `cas-test-tool create STORE 1 b3 none`. |
+| `(store-tool e arguments)` | The result of the test tool with these arguments, which must have exited with status 0. |
+| `(tool e arguments)` | The result of `tool/tool` with `ROOT/store-tool/cas-test-tool` and these arguments after its verb, which must have exited with status 0. |
+| `(import e case directory)` | The reference of the tree of a directory, put in the store of the case: `cas-test-tool import`. |
+| `(object-path case ref)` | The path of an object in the store of the case, from its reference: `STORE/objects/KIND/HH/b3:HEX`. |
+| `(packager e arguments timeout)` | The result of `packager/hlab-package` with these arguments, an empty environment and no input. It asserts nothing. |
+| `(traced-packager e case tag arguments timeout)` | The same under the tracer, with `--output ROOT/NAME/TAG.trace` and the calls of [the judge of writes](#the-judge-of-writes); it gives the result and the calls that the judge counts. |
+| `(install-refused e case tag candidate traced)` | [An installation that is refused](#an-installation-that-is-refused), and its result. |
+
+### The judge of writes
+
+"Before it writes anything" is shown by the calls of the command and of everything that it
+starts. The tracer records, with `--calls`: `creat`, `mkdir`, `mkdirat`, `mknod`, `mknodat`,
+`link`, `linkat`, `symlink`, `symlinkat`, `rename`, `renameat`, `renameat2`, `unlink`,
+`unlinkat`, `rmdir`, `truncate`, `chmod`, `fchmod`, `fchmodat`, `fchmodat2`, `open`, `openat`
+and `openat2`. A name of this list that the tracer's table lacks is asked of the tracer's
+author, not left out.
+
+- **A call of the first twenty counts, whatever it returned.**
+- **An opening counts when its flags ask to write, to create or to truncate**: one of
+  `O_WRONLY`, `O_RDWR`, `O_CREAT`, `O_TRUNC`, `O_APPEND`, `O_TMPFILE`; for `openat2`, in the
+  first of [its three numbers](../../test-testkit/docs/tracer.md#output), and when they are
+  not given.
+- **One opening is not counted**: `/dev/tty` with `O_RDWR` and `O_NONBLOCK` and no other of
+  the flags above. The shell of a launcher opens its terminal so when it starts; it creates
+  and changes nothing.
+
+### An installation that is refused
+
+`install --store STORE --candidate CANDIDATE --root DESTINATION/root`, with the store kept
+before it. It asserts:
+
+1. the status is 1 and standard output is empty;
+2. `DESTINATION` is empty: no root, and no staging directory left;
+3. the store is the same tree as before;
+4. when `traced`: the judge of writes counts no call. **The refusal comes before the first
+   write**, a staging directory that would be made and removed included.
+
+## Group 1: what was not built
+
+Objects that the tool writes, and no engine. `LABEL` is `build-cli:hlab-build`.
+
+### `install-refusals`
+
+`F` is a directory of the test, with one file, `hlab-build`, executable; `T` is its tree in
+the store. Four tests.
+
+**`judge`**: the judge of writes, on a command that is known. One start of the box under the
+tracer does `write ROOT/NAME/control x`, `mkdir ROOT/NAME/control.d`, `rename` of the first
+into the second, `mode 700` of it there, `remove` of the directory; another does `list
+ROOT/NAME`.
+
+| Shows | By |
+|---|---|
+| the judge sees each kind of write | the first trace has, among the calls counted, an opening that creates `control`, the `mkdir`, a rename to `control.d/control`, a change of mode, and the removals |
+| it counts nothing for a command that only looks | the second has no call counted, the terminal of the launcher included |
+
+**`invalid-node`**: for each problem, a new store, `T`, and `tool candidate` with that case;
+the store verifies (`verify STORE check`); then an installation that is refused, traced.
+`NODE` is the second line that the tool printed. For `beside`, the tree is that of a
+directory with `bin/hlab-build`.
+
+| Problem | Standard error, one line |
+|---|---|
+| `version` | `error node NODE: unknown package format version 2` |
+| `prefix` | `error node NODE: command build of a built package does not start with hlab-` |
+| `beside` | `error node NODE: bin/hlab-build requires beside "runtime", and bin/runtime is not a file of the package` |
+| `collision` | `error node packages build-cli:hlab-build and build-cli:other both provide hlab-build` |
+
+**`entry-bound`**: a new store with the blob of a small file; `tool candidate
+tree-entry-bound`; the store verifies. An installation that is refused, traced: standard
+error is `error node NODE: the tree holds more than 1048576 entries`. **The count is judged
+before anything is written**: the tree ends with a link, which a materialization would meet
+last.
+
+**`missing-or-corrupt`**: for each problem, a new store, `T`, and `tool candidate valid`,
+which gives `CANDIDATE` and `PACKAGE`. An installation of it to another root succeeds first,
+and its root is the same tree as `F`: the candidate is one that installs. Then one object of
+the store is removed, or its sixth byte is changed, and the installation is refused.
+
+| Problem | The object | Standard error: one line, `error CODE `, then anything, then | Traced |
+|---|---|---|---|
+| `blob` | the blob of `hlab-build`, removed | `store`; `missing REF at "hlab-build" of package LABEL` | no: the tree is read while the files are written, and what was written is removed |
+| `tree` | `T`, removed | `store`; `missing T at "." of package LABEL` | yes |
+| `node` | `PACKAGE`, removed | `store`; `missing PACKAGE as package LABEL of the candidate` | yes |
+| `corrupt` | `PACKAGE`, changed | `store-corrupt`; `corrupt PACKAGE as package LABEL of the candidate` | yes |
+| `corrupt-tree` | `T`, changed | `store-corrupt`; `corrupt T at "." of package LABEL` | yes |
+
+- The script made these five on the closure of the engine's own candidate. The contract is
+  the same on a package of one file, and the test builds nothing.
+- An object of the store is read-only: the test gives it the mode `644` before it changes
+  it.
+
+### `vectors`
+
+One test. `tool vectors` writes the two files in a directory of the test; each is read back
+and is, byte for byte, the file of the same name under
+`repo/system/package-manager/tests/vectors/`. The first has 15 lines and the second 53.
+
+### `tool`
+
+The checks of [the tool](../../package-testkit/README.md#checks): three tests, `node`,
+`candidate` and `wrong-command-lines`, on the objects that `candidate` writes and on the
+fixtures of `fixtures/tool/`, nodes written by hand, one for each refusal of `node`. It is
+the tool's own test, as the scenario `inspector` of `build-systemtest` is the inspector's.
