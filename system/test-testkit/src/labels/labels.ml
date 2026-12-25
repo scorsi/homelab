@@ -25,45 +25,6 @@ let delimiter = function
   | ' ' | '\t' | '\r' | '\n' | ',' | '(' | ')' | '[' | ']' | '{' | '}' | ';' | '"' -> true
   | _ -> false
 
-(* The string that follows the first [:project] of a build file. Comments and other strings are
-   passed over, so that neither a comment nor a docstring can give it. *)
-let project path =
-  let text = read path in
-  let length = String.length text in
-  let rec comment i = if i >= length || text.[i] = '\n' then i else comment (i + 1) in
-  let rec closing i =
-    if i >= length then length
-    else
-      match text.[i] with
-      | '"' -> i
-      | '\\' -> closing (i + 2)
-      | _ -> closing (i + 1)
-  in
-  let rec word i = if i >= length || delimiter text.[i] then i else word (i + 1) in
-  let rec scan after_key i =
-    let none () =
-      Suite.fail ~expected:"a build file whose :project is a string holding a name"
-        ~seen:"no such :project" ~evidence:path
-    in
-    if i >= length then none ()
-    else
-      match text.[i] with
-      | ' ' | '\t' | '\r' | '\n' | ',' -> scan after_key (i + 1)
-      | ';' -> scan after_key (comment i)
-      | '"' ->
-          let stop = closing (i + 1) in
-          if not after_key then scan false (stop + 1)
-          else
-            let value = String.sub text (i + 1) (min stop length - i - 1) in
-            if stop < length && is_name value then value else none ()
-      | _ when after_key -> none ()
-      | c when delimiter c -> scan false (i + 1)
-      | _ ->
-          let stop = word i in
-          scan (String.sub text i (stop - i) = ":project") stop
-  in
-  scan false 0
-
 (* The kind of an entry, without following a link; [None] when nothing has the name. *)
 let kind path =
   match Unix.lstat path with
@@ -72,47 +33,56 @@ let kind path =
 
 let opening = "(defscenario "
 
-(* The name that a line declares, when the line starts with [opening] and a name. *)
+(* The name that a line which starts with [opening] declares, if it gives one. *)
 let declared line =
-  if not (String.starts_with ~prefix:opening line) then None
-  else
-    let start = String.length opening and length = String.length line in
-    let rec stop i = if i < length && in_name line.[i] then stop (i + 1) else i in
-    let finish = stop start in
-    let name = String.sub line start (finish - start) in
-    if is_name name && (finish = length || delimiter line.[finish]) then Some name else None
+  let start = String.length opening and length = String.length line in
+  let rec stop i = if i < length && in_name line.[i] then stop (i + 1) else i in
+  let finish = stop start in
+  let name = String.sub line start (finish - start) in
+  if is_name name && (finish = length || delimiter line.[finish]) then Some name else None
 
 let layers = [ "foundation"; "system"; "infrastructure"; "applications" ]
 
-(* The scenarios of the workspace: the label of each, with its test file. *)
+(* The scenarios of the workspace, the label of each with its test file, and what is wrong in
+   the reading of them. *)
 let scenarios workspace =
-  let of_project directory =
+  let of_line project test number line =
+    if not (String.starts_with ~prefix:opening line) then Either.Left []
+    else
+      match declared line with
+      | Some name -> Either.Left [ project ^ ":" ^ name, test ]
+      | None ->
+          Either.Right
+            (Printf.sprintf "%s:%d: %S gives no name of a scenario" test (number + 1) line)
+  in
+  let of_project project directory =
     let test = directory // "test.sexp" and build = directory // "build.sexp" in
     match kind test, kind build with
     | None, _ | _, None -> []
     | Some S_REG, Some S_REG ->
-        let project = project build in
-        List.filter_map
-          (fun line -> Option.map (fun name -> project ^ ":" ^ name, test) (declared line))
-          (String.split_on_char '\n' (read test))
+        List.mapi (of_line project test) (String.split_on_char '\n' (read test))
     | Some _, Some _ ->
-        Suite.fail ~expected:"a test file and a build file that are regular files"
-          ~seen:"an entry of another kind" ~evidence:directory
+        [ Either.Right (directory ^ ": test.sexp or build.sexp is no regular file") ]
   in
   let of_layer layer =
     let directory = workspace // layer in
     List.concat_map
       (fun name ->
         let project = directory // name in
-        if kind project = Some S_DIR then of_project project else [])
+        if kind project = Some S_DIR then of_project name project else [])
       (List.sort String.compare (Suite.entries directory))
   in
   (* The workspace is listed: one that cannot be read is no workspace without scenarios. *)
   let present = Suite.entries workspace in
-  List.concat_map of_layer
-    (List.filter
-       (fun layer -> List.mem layer present && kind (workspace // layer) = Some S_DIR)
-       layers)
+  let found, faults =
+    List.partition_map Fun.id
+      (List.concat_map of_layer
+         (List.filter
+            (fun layer -> List.mem layer present && kind (workspace // layer) = Some S_DIR)
+            layers))
+  in
+  let found = List.concat found in
+  found, faults @ (if found = [] then [ workspace ^ ": no scenario is found" ] else [])
 
 (* The lines of a list, and whether the last one is ended. *)
 let lines path =
@@ -153,19 +123,20 @@ let order gate on_demand =
 
 let listed workspace gate on_demand =
   let in_gate = fst (lines gate) and in_on_demand = fst (lines on_demand) in
+  let found, faults = scenarios workspace in
   verdict ~expected:"each scenario in one of the two lists"
     ~evidence:(gate ^ " and " ^ on_demand)
-    (List.filter_map
+    (faults @ List.filter_map
        (fun (label, test) ->
          match List.mem label in_gate, List.mem label in_on_demand with
          | true, false | false, true -> None
          | false, false -> Some (Printf.sprintf "%s of %s is in neither list" label test)
          | true, true -> Some (Printf.sprintf "%s of %s is in both lists" label test))
-       (scenarios workspace))
+       found)
 
 (* A line that is no label is the first case's to refuse. *)
 let known workspace gate on_demand =
-  let labels = List.map fst (scenarios workspace) in
+  let labels = List.map fst (fst (scenarios workspace)) in
   let unknown path =
     List.filter_map
       (fun text ->
