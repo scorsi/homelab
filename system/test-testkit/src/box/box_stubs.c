@@ -1,0 +1,112 @@
+/* The start of a program beside the box, or by a stand-in, with a limit of address space that the
+   caller does not take itself, and the collection of its end with the number of a signal. */
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <caml/alloc.h>
+#include <caml/memory.h>
+#include <caml/mlvalues.h>
+#include <caml/unixsupport.h>
+
+/* In the child: say why it could not start, and end. */
+static _Noreturn void fail(int report)
+{
+  int error = errno;
+  /* A pipe that is empty takes these bytes whole. */
+  ssize_t written = write(report, &error, sizeof error);
+  (void)written;
+  _exit(127);
+}
+
+/* (program, arguments, (input, output, error), mask, limit or -1) to the number of the child. */
+value hlab_box_spawn(value program, value arguments, value streams, value mask, value limit)
+{
+  CAMLparam5(program, arguments, streams, mask, limit);
+  mlsize_t count = Wosize_val(arguments);
+  /* The strings stay in OCaml's heap: nothing allocates there until the fork. */
+  const char *path = String_val(program);
+  char **argv = malloc((count + 1) * sizeof *argv);
+  if (argv == NULL)
+    caml_unix_error(ENOMEM, "malloc", program);
+  for (mlsize_t i = 0; i < count; i++)
+    argv[i] = (char *)(uintptr_t)String_val(Field(arguments, i));
+  argv[count] = NULL;
+  long bytes = Long_val(limit);
+
+  int report[2];
+  if (pipe2(report, O_CLOEXEC) != 0) {
+    int error = errno;
+    free(argv);
+    caml_unix_error(error, "pipe2", program);
+  }
+  pid_t child = fork();
+  if (child == 0) {
+    int copies[3];
+    int failure = fcntl(report[1], F_DUPFD_CLOEXEC, 3);
+    if (failure < 0)
+      fail(report[1]);
+    for (int i = 0; i < 3; i++) {
+      copies[i] = fcntl(Int_val(Field(streams, i)), F_DUPFD_CLOEXEC, 3);
+      if (copies[i] < 0)
+        fail(failure);
+    }
+    for (int i = 0; i < 3; i++)
+      if (dup2(copies[i], i) < 0)
+        fail(failure);
+    umask((mode_t)Int_val(mask));
+    if (bytes >= 0) {
+      struct rlimit space = { (rlim_t)bytes, (rlim_t)bytes };
+      if (setrlimit(RLIMIT_AS, &space) != 0)
+        fail(failure);
+    }
+    execv(path, argv);
+    fail(failure);
+  }
+  int error = errno;
+  free(argv);
+  close(report[1]);
+  if (child < 0) {
+    close(report[0]);
+    caml_unix_error(error, "fork", program);
+  }
+  int failed = 0;
+  ssize_t got;
+  do
+    got = read(report[0], &failed, sizeof failed);
+  while (got < 0 && errno == EINTR);
+  error = errno;
+  close(report[0]);
+  if (got != 0) {
+    int status;
+    while (waitpid(child, &status, 0) < 0 && errno == EINTR)
+      ;
+    caml_unix_error(got == sizeof failed ? failed : error, "execve", program);
+  }
+  CAMLreturn(Val_int(child));
+}
+
+/* (number, block) to None while the child runs, or Some (signalled, status or signal). */
+value hlab_box_collect(value pid, value block)
+{
+  CAMLparam2(pid, block);
+  CAMLlocal1(ending);
+  int status;
+  pid_t got;
+  do
+    got = waitpid(Int_val(pid), &status, Bool_val(block) ? 0 : WNOHANG);
+  while (got < 0 && errno == EINTR);
+  if (got < 0)
+    caml_uerror("waitpid", Nothing);
+  if (got == 0)
+    CAMLreturn(Val_none);
+  ending = caml_alloc_tuple(2);
+  Store_field(ending, 0, Val_bool(WIFSIGNALED(status)));
+  Store_field(ending, 1, Val_int(WIFSIGNALED(status) ? WTERMSIG(status) : WEXITSTATUS(status)));
+  CAMLreturn(caml_alloc_some(ending));
+}

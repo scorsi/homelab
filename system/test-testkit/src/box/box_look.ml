@@ -76,3 +76,17 @@ let same_tree a b =
   match List.sort compare !differences with
   | [] -> print_string "same\n"
   | differences -> List.iter (fun (_, text) -> print_string (text ^ "\n")) differences
+
+let alive file =
+  (* A number and its line feed fit many times. *)
+  let text =
+    on file (fun () ->
+      let fd = Unix.openfile file [O_RDONLY; O_CLOEXEC] 0 in
+      Fun.protect ~finally:(fun () -> Unix.close fd) (fun () ->
+        let bytes = Bytes.create 64 in
+        Bytes.sub_string bytes 0 (Unix.read fd bytes 0 (Bytes.length bytes))))
+  in
+  match int_of_string_opt (String.trim text) with
+  | Some pid when pid > 0 && text = string_of_int pid ^ "\n" ->
+      print_string (if Box_process.alive pid then "alive\n" else "gone\n")
+  | _ -> refuse file EINVAL

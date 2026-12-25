@@ -1,4 +1,5 @@
 exception Failed of string * string
+exception Failed_as of string * string * string
 
 external names : string -> string list = "hlab_testkit_names"
 external remove : string -> string -> unit = "hlab_testkit_remove"

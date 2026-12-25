@@ -147,3 +147,13 @@ let mode permissions given =
   as_given given @@ fun path ->
   if (existing path).st_kind = S_LNK then refuse path ELOOP;
   on path (fun () -> Unix.chmod path permissions)
+
+let resize given size =
+  as_given given @@ fun path ->
+  regular path (existing path);
+  on path (fun () -> Unix.LargeFile.truncate path size)
+
+let replace source given =
+  as_given given (fun destination ->
+    if (existing destination).st_kind <> S_REG then refuse destination EINVAL);
+  on source (fun () -> Unix.rename source (last given))
