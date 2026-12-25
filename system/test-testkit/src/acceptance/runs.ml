@@ -285,7 +285,8 @@ let build_systemtest c =
       "fresh-environments", "fresh-environments"; "inspector", "inspector-same";
       "inspector", "inspector-elf"; "inspector", "inspector-elf-version";
       "inspector", "inspector-elf-section-offset"; "inspector", "inspector-elf-load-range";
-      "inspector", "inspector-elf-symbol-range"; "inspector", "inspector-find";
+      "inspector", "inspector-elf-symbol-range"; "inspector", "inspector-index-entry";
+      "inspector", "inspector-find";
       "installed-evaluates", "installed-evaluates"; "ordered-steps", "ordered-steps";
       "witness-starts", "witness-starts" ] in
   (* The labels in another order than that of the runs. *)
