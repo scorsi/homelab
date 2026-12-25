@@ -299,6 +299,145 @@ that wrote the specifications, 3 and 2 by two models that made small edits.
   in commits at the end of the range, not in each commit that added a target; only `2a81122`
   and `6b6f6ff` are shown to pass the replay.
 
+### Test code leaves shell and Perl: steps 2 and 3 — `main` `46692a92`
+
+Steps 2 and 3 of the migration that the owner asked for on 2026-12-25 (see Divergences), step 3
+in part: the acceptance suite of the test command is still in shell at this revision. Partial
+evidence, for criteria 7, 9, 10, 11 and 12; none is declared met here. `2a81122..46692a92` is 118
+commits, each attributed: 37 to `claude-opus-5-6`, 31 to `claude-sonnet-5-6`, 27 to `gpt-6.2-sol`,
+23 to `claude-fable-5-2`. Platform of every run below: `shosai`, 2026-12-25.
+
+**Exists** (`46692a92`):
+
+- A scenario may place a copy of the request's workspace and its build configuration
+  (`system/test-engine/docs/planning.md`). The place of the configuration is in the key of the
+  run, its bytes are not (`system/test-engine/docs/reuse.md`; input tag 3, `Given`, in
+  `system/test-engine/src/test_key.ml`).
+- `build-testkit:inspector` compares files, reads ELF headers and searches bytes inside an
+  environment. `system/build-systemtest/test.sexp` declares six scenarios holding thirteen
+  tests; new are the scenarios `witness-starts` and `inspector`, and the test
+  `distribution-builds` of the scenario `distribution`, which makes the installed engine build.
+- The project `system/test-testkit` (product `test`): `tracer`, a `ptrace` tracer that takes the
+  place of `strace` in the suites; tables of the fault sites, written from the documents; and
+  `checks`, with the subcommands `supervision`, `passes`, `isolation`, `runner`, `small`,
+  `acceptance`, `vectors`, `formats` and `tracer`.
+- Removed: the acceptance case `distribution` of `hlab-build` with `check-distribution-elf.pl`;
+  `system/test-engine/tests/supervision/` and `tests/passes/`;
+  `system/test-backend-process/tests/isolation/`;
+  `system/test-runner/tests/fixtures/runner-external.sh`; the four small traced scripts of
+  `system/test-engine/tests/fixtures/`; the two Perl encoders of vectors and their `check.sh`.
+- Tracked `.sh` and `.pl` files of the whole repository: 97 with 21,593 lines at `2a81122`, 71
+  with 14,728 lines at `46692a92`.
+- Still in shell or Perl in the test product and in `build-testkit`: the acceptance suite
+  `system/test-cli/tests/acceptance/` (`run.sh`, `observe.pl`, `proxy.pl`);
+  `system/build-testkit/tests/witness.sh`, reduced to one check; two fixture programs,
+  `system/test-engine/tests/fixtures/request/runner.sh` and
+  `system/test-cli/tests/acceptance/fixtures/synthetic-runner`. The compiled `checks acceptance`
+  exists beside the shell suite and is not what the replay runs at this revision. The other
+  products and the bootstrap are not migrated.
+
+**Ran by the orchestrator**, from the clean tree of `46692a92`:
+
+- `sh bootstrap/tests/handoff-replay.sh WORK` printed 34 `PASS` lines and no `FAIL`, the last
+  being its final line (`PASS handoff replay: three generations, restored suites, package and
+  test products with their suites, warm verification and seven edit variants`); the durations sum
+  to 2,427 s and the checkout was unchanged. The exit status was not recorded separately: the
+  script, under `set -eu`, ends on that line.
+- In that replay: the test product built by engine 1 (254 executions, 22 unit suites run), its
+  second build all hits; the build suite (767 s), the package acceptance suite with its injection
+  matrix, and the shell acceptance suite of the test command (446 s) passed.
+- The eight external suites, all compiled now, by the result line of each one's log, 0 failed in
+  each: `supervision` 260 passed, `passes` 157, `small` 17, `runner` 22, `isolation` 264,
+  `vectors` 6, `formats` 12, `tracer` 13.
+
+**Verification of each replacement against the shell suite.** The rule: a shell suite is removed
+only when its replacement finds every injected error that the shell suite finds
+(`46692a92:system/test-testkit/docs/checks.md`, "When a shell suite is removed"). Run by a verifier
+that wrote neither side, in sessions of its own: one error at a time in a scratch copy, rebuilt,
+both suites run. The verifier's model, `gpt-6.2-sol`, is of another family than the author of the
+replacements, and is the model that wrote the shell suites. "Unmodified" is the count of cases
+passed without an error, shell then replacement.
+
+| Replacement | Revision | Unmodified | Errors | Both | Shell only | Replacement only | Neither |
+|---|---|---|---|---|---|---|---|
+| `runner` | `3e7afb5` | 22 / 22 | 3 | 3 | 0 | 0 | 0 |
+| `small` | `3e7afb5` | 16 / 16 | 4 | 4 | 0 | 0 | 0 |
+| `vectors` | `3e7afb5` | 6 / 6 files | 9 | 9 | 0 | 0 | 0 |
+| `passes` | `3e7afb5` | 163 / 157 | 23 | 14 | 0 | 0 | 9 |
+| `isolation` | `88c497f` | 293 / 262 | 8 | 8 | 0 | 0 | 0 |
+| `supervision` | `7e95891` | 283 / 260 | 19 | 13 | 0 | 1 | 5 |
+| `acceptance`, shell suite not removed yet | `65f18eb`, `15b8100` | see below | 31 | 29 | 0 | 0 | 2 |
+
+- **`passes`, found by neither**: five errors of the index (the checksum read and not compared;
+  the entry's key not compared with its file name; the expected file names not compared; the
+  search for blobs ended at the first missing one; an oversized blob reference accepted), which
+  the native test `test-engine:passes` finds; four of the run key (reference sizes not checked;
+  the environment encoded in reverse; the memory limit left out; the root package references
+  encoded in reverse), which `test-engine:run-key` finds.
+- **`supervision`, found by neither**: an exit with status 1 accepted with a statement `pass`,
+  the hard data limit lowered with the soft one, and 4,096 bytes of a statement read instead of
+  4,097, which the native tests of `test-engine:supervision` find; the reason of a statement
+  trimmed before it is judged, and a control byte diagnosed before invalid UTF-8, which
+  `test-engine:statement` finds (`46692a92:system/test-testkit/docs/checks.md`, "Removals"; that
+  run is not in the verifier's table). Found by the replacement alone: a failed `close` ignored at
+  step S8.
+- **`acceptance`, found by neither, nor by any other test recorded**: a scenario that compares the
+  built bundle with itself instead of the installed engine's, and a scenario that no longer reads
+  the fixture transferred between two environments. Seven more errors were not compared by the
+  verifier: the authors of the suites report that they find them.
+- **`acceptance`, unmodified**: at `65f18eb` each side passed 17 of 18 cases. `build-systemtest`
+  failed on both, since the expected lists lacked four new tests of the inspector; with the
+  corrected lists of `15b8100` it passed on both. The nineteenth case, `host-paths`, was run only
+  as a reduced control inside a scratch directory, without its probes of `/`, `/t` and `/proc`.
+- The suites `isolation`, `passes` and `supervision` changed after their verification, which was
+  not run again at `46692a92`; what ran there is the replay above.
+
+**Cross-review of step 2** at `a7304ef`, by `gpt-6.2-sol`; the product code was written by Claude
+models, the scenarios mostly by the reviewer's own model. Four defects reproduced, each corrected;
+the authors report a case that failed before each correction. The corrections were not reviewed
+again.
+
+- A `--trace` that is a link into the workspace was refused only after the workspace had been
+  copied into the store; planning refuses it now (`88670e6`).
+- A failed read of a workspace file lost the file's path in the message; it is named now, each
+  file being read into the work directory first (`5fbffef`; traced case in `checks small`).
+- The inspector accepted ELF files that its README refuses: version 0, a section table at offset
+  0, a loaded segment or a symbol table past the end of the file (`ae02a22`; four fixtures in
+  `d83b931`).
+- `distribution-builds` accepted a link in the place of the bundle directory, which the removed
+  shell case refused (`ea192cd`).
+- Injected errors noticed by the tests as they were: 10 of 13 for the contents and key of a
+  request, 3 of 7 for the inspector. Cases were added for the seven others.
+
+**Defects that the new suites showed in the test tooling**, none in the product; the runs are
+reported by the authors:
+
+- The tracer closed the descriptor of a `close` whose result it was told to make negative
+  (`26d18b7`).
+- The tracer never collected a child whose creator was killed inside `clone`: 52 hangs in 200 runs
+  of one supervision case before `9adfc7c`, none in 400 after.
+- `test-testkit:host-units` depended on the umask and on the load of the machine (`2a363b8`,
+  `9cdb998`); 22 of 22 cases pass since under umasks 077, 022 and 000 and under `strace -f`.
+- The removal of a work directory by the frame of `checks` crossed mounts, and could have removed
+  the files of a bound directory; it crosses none now, with a case that fails before (`414da79`).
+- The shell suite of supervision failed no `close`, although its README said so; the replacement
+  fails each.
+- Both acceptance harnesses asked for five of the six scenarios of `build-systemtest`: no gate ran
+  `witness-starts`, which had taken over all the checks of `witness.sh` but one, until `d9769dd`
+  and `15b8100`.
+
+**Cross-review of the replay's script** at `46692a92`, by `gpt-6.2-sol`: the expected lists,
+derived again independently, match (34 targets, 22 unit runs, six archives with C stubs, the
+expected actions of the seven edits). Four weaknesses of the gate, open at this revision:
+
+- an external suite that runs no case, or prints nothing, passes on its status 0; covered for this
+  run by the counts above, which the orchestrator read in the logs;
+- the count of launches counts a failed `execve` and misses a relative path (already so at
+  `2a81122`);
+- the inventory of restored targets accepts a file in the place of a directory (already so at
+  `2a81122`);
+- the preflight does not probe unprivileged seccomp, so that its absence fails late.
+
 ## Divergences
 
 The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST-ADR-0002` on
@@ -425,12 +564,45 @@ The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST
   modules as data: the fixture workspace of a scenario needs the modules of the language and of
   the build vocabulary as artifacts, and the rule exported C headers only. Rejected: fixtures
   declared as headers, which states a false kind, and a copy of the modules under the tests.
+- **Criterion 11, follow-up of 2026-12-25**: the checks of the engine are written, as the test
+  `distribution-builds` of the scenario `distribution`, and the shell case is removed (`2c20792`).
+  `system/build-systemtest/README.md` maps each check of the former case to a step of the
+  scenario. Whether the criterion is met is for the review of the milestone.
+- **The build configuration in the key of a run**, 2026-12-25: the first implementation reused a
+  pass after a scenario had lost or moved the configuration that it places. TEST-ADR-0002 is
+  revised in place (`adr` `5ea6c6c`), wording by an agent, pending the owner's review: where a run
+  has it is in its key, its bytes are not.
+- **A tracer of the project in the place of `strace`** for the suites, 2026-12-25: the designer's
+  reversal of a default of the migration plan, told to the owner
+  (`46692a92:system/test-testkit/docs/tracer.md`). The replay itself still uses `strace`.
+- **One target of the replay is built untraced**, 2026-12-25: `test-testkit:tracer-units` traces
+  its own children, and a process has one tracer. The replay builds it in a second request, not
+  traced, which may execute that target only; its launches are not counted.
+- **`--trace /t` is not given by the compiled case `host-paths`**, 2026-12-25: the orchestrator's
+  decision, for the safety of the workstation. The refusal of a path in `/` is shown by a case of
+  `checks small`, under a tracer that fails every call that would change the host. The shell case,
+  still in place at `46692a92`, gives it.
+- **Applied as recommended by the designer, awaiting the owner's word**, 2026-12-25:
+  - a build configuration that lies inside the workspace is copied and keyed as any other file;
+  - five fixture programs in `/bin/sh`, `synthetic-runner` among them, stay as data that a test
+    gives to the product;
+  - six faults of the acceptance case `distribution` are lines of `/bin/sh` put in the place of a
+    scenario's command, and stay as data of a scenario.
+- **Outside this milestone, for the owner**, 2026-12-25: the build engine cannot clear a scratch
+  directory that holds a directory without write permission, so a test that leaves one fails every
+  later action.
 
 ## Known limitations
 
 - The process backend shares the host kernel and filesystem; host paths are masked, not absent.
 - Timing assertions are reproducible in their inputs, not deterministic in their outcome.
 - The engine has no watchdog: a hung runner hangs the build until the harness kills it.
+- No case forces the race of a process killed while it creates a child: the tracer's correction
+  rests on a loop of runs.
+- No case mounts something under the inputs of a run to see the refusal; the flags that the calls
+  ask for are checked.
+- The witness bundle that the replay restores from generation 1 is compared byte for byte between
+  generations and started only without its `libm`; the scenarios check bundles built for them.
 
 ## Unblocks
 
