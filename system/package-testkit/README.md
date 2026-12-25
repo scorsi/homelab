@@ -133,13 +133,32 @@ files of `system/package-manager/tests/vectors/`.
   `README.md` beside the committed files names that module.
 - The package manager's own tests go on reading the committed files.
 
-## What is to come
+## An engine that stands in
 
-| Need | For |
+**Started by a path whose last name is `hlab-build`, the tool is an engine**: the package
+manager is given that path as `--hlab-build`. A test copies the launcher `tool` under that
+name, in a directory with the four other files of the distribution, and writes beside it
+`hlab-build.plan`, as for [a stand-in of the
+box](../test-testkit/docs/box.md#standing-for-another-program). It takes the place of
+`stand-in-engine.pl` and of the two engines that the script wrote for itself.
+
+It expects what the package manager gives an engine: `artifacts`, then options, each with
+its value, then labels. `REPORT` is the value of `--emit`. The lines of the plan are done in
+order:
+
+| Line | Does |
 |---|---|
-| **The tool under the name `hlab-build`**, with a plan beside it, as [the box stands in](../test-testkit/docs/box.md#standing-for-another-program): an engine that answers `artifacts` with a report of its own making, or with a wrong one | the cases of `candidate` that are about what the package manager asks of the engine, and how it takes a wrong answer |
+| `record PATH` | Writes to `PATH`, a new file, how it was started: `argument TEXT` for each argument, in order; `environment NAME=VALUE` for each variable, in bytewise order; `input N`, the count of bytes that one read of standard input gave; `report-directory MODE`, the mode of the directory of `REPORT` in octal, or `report-directory absent`. |
+| `say-output TEXT`, `say-error TEXT` | Writes `TEXT` and a line feed on standard output, or on standard error. |
+| `replace-private ASIDE` | Puts a file `owned` in the directory of `REPORT`, renames that directory to `ASIDE`, creates it again with the mode `700`, and puts in it a file `sentinel` that holds `foreign`. |
+| `report CASE` | Writes `REPORT`, an [artifact report](../build-engine/docs/formats.md#artifact-report) without artifact, from the format document: `empty-outputs`, for the consumer of `--consumer` and the labels given, sorted, each a target of the kind `ocaml` and the platform `x86_64-unknown-linux-gnu` with no artifact; `consumer`, the same for a consumer `other`; `different-labels`, the last label being `build-cli:unexpected`; `more-labels`, with that label more; `no-target`, with no target. |
+| `signal SIGTERM` | Sends itself the signal. |
+| `exit STATUS` | Exits. A plan ends with it. |
 
-It is specified here before it is written.
+- Every path of a plan is absolute. A plan that is wrong, or a start that is not
+  `artifacts` with paired options, is the stand-in's own failure: status 125 and
+  `hlab-build: ` with the reason, as for the box.
+- It judges nothing: what it was given is in the file of `record`, and the test asserts.
 
 ## Checks
 
@@ -151,4 +170,7 @@ objects that a test wrote and on fixtures written by hand:
 - `candidate`: each case is written, the store verifies, and `node` reads it back to what
   the table says; `tree-entry-bound` has its count of entries, by the size of its two trees;
 - `vectors`: the two files, with 15 and 53 lines;
-- each wrong command line has the status 2 and writes nothing.
+- each wrong command line has the status 2 and writes nothing;
+- the engine that stands in: each line of a plan, on a start that the test makes itself;
+  each `report` case, read back by the bytes that the format document gives it; a plan that
+  is wrong.
