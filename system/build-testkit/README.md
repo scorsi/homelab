@@ -67,7 +67,7 @@ argument 1: "two words"
 argument 2: ""
 ```
 
-**The launcher** is the engine's, not this project's; what the scenario asserts of it is:
+**The launcher** is the engine's, not this project's. Its expected behavior is:
 
 | Case | What is seen |
 |---|---|
@@ -76,19 +76,14 @@ argument 2: ""
 
 ## Where the source comes from
 
-The shell case `distribution` of the [acceptance suite of
-`hlab-build`](../build-cli/tests/acceptance/README.md) builds its witness from the fixture
-`ocaml-native`, to whose `program.ml` it appends two lines: a check of the arguments `two words`
-and the empty one, and the line `argv0: PATH`. **`src/witness.ml` is written from those two
-lines**, the check made a printing of every argument. It takes nothing else of the fixture: the
-line `ABI …; clock …` that the fixture prints first, its libraries, its C stub and the store's
-archive are of the case `ocaml-native`, and stay there.
+`src/witness.ml` grew out of the former `distribution` acceptance case's argument check and
+now prints every argument. The `ocaml-native` acceptance case still uses its own fixture, with
+its `ABI …; clock …` line, libraries, C stub and the store's archive.
 
-**The shell case still builds its own copy**, from its fixture, for the checks that it keeps:
-it edits the build file of what it builds and builds it twice. It no longer runs the moved
-bundle, and has lost the two appended lines. It is removed, whole, when the scenario carries
-its checks on this target, which the engine will build inside an environment; the fixture
-`ocaml-native` stays, for the case of that name.
+[`build-systemtest:distribution`](../build-systemtest/README.md#distribution) runs the witness
+and also builds and inspects it inside an environment. [`tests/witness.sh`](tests/witness.sh)
+checks additional invocation paths and argument vectors, the launcher's shebang, standard
+streams, and that a missing `libm.so.6` prevents the program from being started.
 
 ## The inspector
 
@@ -103,9 +98,9 @@ This section says what the program does, for whoever changes it and for whoever 
 
 It is what an environment lacks to look at bytes: `/bin/sh` compares no binary file, reads no
 ELF header and finds no string in one. **It says what it sees and judges nothing**: the test
-asserts on its standard output. It replaces `check-distribution-elf.pl` of the acceptance
-suite of `hlab-build`, which goes with the shell case: an environment has no Perl, and the
-check is the same whatever language reads the header.
+asserts on its standard output. The inspector reads the ELF headers for `distribution-builds`.
+The [`build-systemtest:inspector`](../build-systemtest/README.md#inspector) scenario exercises
+it on [committed byte fixtures](tests/inspector/README.md).
 
 ```
 inspector same FILE FILE
@@ -144,9 +139,8 @@ Each line names the criterion of the milestone M0007 that it serves.
   (`M0007 11`);
 - the handoff replay builds the target with the product `build`: its lists of executed actions
   gain those of this target, and the comparison of two generations its five files (`M0007 12`);
-- once it is written, the inspector says `same` for a file and its copy, and `differ at` the
-  first byte changed, the end of the shorter included; it gives the six lines of a known ELF
-  file, `present` for each
-  of the four things when a file has it, and its two refusals; it finds a needle at the start,
-  at the end and across a boundary of what it reads at once, and none in a file that lacks
-  it (`M0007 11`).
+- the inspector scenario checks `same` for a file and its copy, and `differ at` for both a
+  changed byte and the end of a shorter file. It checks all six lines of the ELF report, the
+  presence of each of the four optional properties, and both refusals. It checks a needle at
+  the start, at the end and across the 4 KiB boundary, and a file that lacks the needle
+  (`M0007 11`).

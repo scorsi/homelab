@@ -164,22 +164,20 @@ Criterion 5. One environment, `box`, with one fixture file.
 
 ### `distribution`
 
-Criterion 11, as written: the scenario fails on each fault that the shell case `distribution`
-of the acceptance suite of `hlab-build` detects, and that case is then removed, with its Perl
-helper. Nothing of it stays in shell and nothing goes to the handoff replay.
+Criterion 11: this scenario replaces the former `distribution` case and its Perl helper in the
+acceptance suite of `hlab-build`.
 
 - The test `distribution` covers the first four rows of the table and the
   [listing](#what-the-bundle-holds) of the five files in `moved`. The test `distribution-builds`
   uses the [two contents of the request](../test-engine/docs/planning.md#what-the-request-gives)
   and the [inspector](../build-testkit/README.md#the-inspector) for the other rows.
   An environment has the toolchains of the host (TEST-ADR-0002, "Toolchains"), so the engine
-  can build inside one. The shell case remains in `hlab-build` until the scenario is verified
-  against the faults the case finds.
+  can build inside one.
 
-The scenario then has two tests: `distribution`, what a moved bundle does when it runs, and
+The scenario has two tests: `distribution`, what a moved bundle does when it runs, and
 `distribution-builds`, what the engine gives when it builds one.
 
-| Check of the shell case | Test | How |
+| Check of the former shell case | Test | How |
 |---|---|---|
 | the bundle runs from a path with spaces and separators, with the build paths masked | `distribution` | an environment `moved` with one directory content, `build-testkit:witness` at `moved bundle :;`; the host paths hide the checkout and the stores |
 | it receives its arguments unchanged and prints the path it was started by | `distribution` | the command `moved bundle :;/witness`, `two words` and an empty argument, at the root; `:stdout` is the three lines that the [witness](../build-testkit/README.md#the-witness) prints for them, and `:exit` is 0 |
@@ -201,7 +199,7 @@ One environment, `builds`:
 | Content | From |
 |---|---|
 | a root at `installed` | the candidate of the package `build-cli:hlab-build`: the engine that builds |
-| the workspace at `ws-1` and at `ws-2` | two contents `:request :workspace`: the two workspaces of the shell case, at two paths |
+| the workspace at `ws-1` and at `ws-2` | two contents `:request :workspace` that let the engine build from two different paths |
 | `config` | the content `:request :build-config`: it locates the toolchains |
 | `ws-1/system/distribution-field/build.sexp` and `ws-1/system/distribution-field/main.ml` | the `files` target `build-systemtest:distribution-field`: a project whose one target, `program`, is an `ocaml-binary` **with** `:distribution :none`, on a line of its own, and its source |
 | `traces/README` | the `files` target `build-systemtest:traces`: one file, which is there so that the directory is |
@@ -301,10 +299,8 @@ the field away for one build and puts it back.
 - **The configuration of the test command must not hide the toolchains** for a request that
   holds this scenario: [the choice is its writer's](../test-cli/docs/cli.md#toolchains).
 
-**Not verified by a run**: that the pinned launchers and their tools write nothing outside
-the scratch root when they build inside an environment, where `/tmp` is read-only. If one
-does, the build configuration, or the launcher, gives it a temporary directory under the
-scratch root; the scenario cannot.
+The cold builds run with `/tmp` read-only. Any writable temporary directory a toolchain needs
+must be supplied by the build configuration or the launcher under the scratch root.
 
 #### What the bundle holds
 
@@ -343,8 +339,6 @@ witness-real file plain
 - The incomplete bundle check observes the launcher's status and streams. These observations
   cannot exclude an otherwise silent launch of the program; that check needs to observe
   executions directly.
-- The acceptance documentation of `hlab-build` lists the scenario beside the shell case, and
-  in its place once the case is removed.
 - **The scenario is written so that a fault can be put in it from outside**, one for [each
   assertion](../test-cli/docs/verification.md#a-fault-for-each-assertion):
   - each `is` of the test has a message of its own, which the report gives with the failure;
@@ -354,6 +348,11 @@ witness-real file plain
   - the environment `moved` holds, beside the bundle, a copy of each library apart from it:
     two file contents of the target, `apart-c/libc.so.6` and `apart-m/libm.so.6`. The test
     that passes does not use them; the fault of a library from elsewhere does.
+
+### `inspector`
+
+The `inspector-same`, `inspector-elf` and `inspector-find` tests exercise `build-testkit:inspector`
+against the [committed byte fixtures](../build-testkit/tests/inspector/README.md).
 
 ## The known-bad corpus
 
