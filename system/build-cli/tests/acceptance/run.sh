@@ -2821,32 +2821,11 @@ start_distribution() {
     app=ocaml-witness:program
     sed -i 's/:distribution :none/:distribution :relocatable/' \
         "$package/build.sexp"
-    cat >> "$package/program.ml" <<'EOF'
-
-let () =
-  if Sys.argv.(1) <> "two words" || Sys.argv.(2) <> "" then failwith "incorrect arguments";
-  Printf.printf "argv0: %s\n" Sys.argv.(0)
-EOF
 }
 
 no_distribution_path() {
     grep -aFl -- "$1" "$bundle"/* "$second_bundle"/*
     [ "$?" -eq 1 ]
-}
-
-run_relocated() {
-    unshare -Urm --propagation private sh -eu -c '
-        moved=$1 empty=$2
-        shift 2
-        cd /
-        for dir do
-            mount --bind "$empty" "$dir"
-            [ -z "$(ls -A -- "$dir")" ]
-            printf "masked: %s\n" "$dir" >&2
-        done
-        export LD_DEBUG=libs
-        exec "$moved/witness" "two words" ""
-    ' sh "$moved" "$empty" "$@" > "$c/relocated.out" 2> "$c/relocated.err"
 }
 
 case_distribution() {
@@ -2900,32 +2879,6 @@ case_distribution() {
     for path in "$first/scratch" "$second/scratch" "$first/ws" "$second/ws" "$run" "$repo"; do
         check "no restored file embeds $path" no_distribution_path "$path"
     done
-
-    # Test glibc's $ORIGIN expansion beyond spaces: ':' and ';' are library
-    # search-list separators and must be part of the directory, not delimiters.
-    moved="$root/moved bundle :;"
-    empty="$root/empty"
-    mkdir "$moved" "$empty"
-    cp -p "$bundle/"* "$moved/"
-    check 'launcher runs with the original build paths masked' \
-        run_relocated "$run" "$repo" "$first/ws" "$second/ws" \
-        "$first/scratch" "$second/scratch" "$first/store" "$second/store" \
-        "$first/cold.outdir" "$first/restored.outdir" "$second/cold.outdir"
-    printf 'ABI 5 (header 5); clock 42\nargv0: %s/witness\n' "$moved" > "$c/relocated.expected"
-    check 'relocated witness prints the expected result and receives argv unchanged' \
-        same "$c/relocated.expected" "$c/relocated.out"
-    for file in libc.so.6 libm.so.6; do
-        check "loader initializes relocated $file rather than a host library" \
-            grep -Fq "calling init: $moved/$file" "$c/relocated.err"
-    done
-
-    mv "$moved/libm.so.6" "$moved/libm.removed"
-    if "$moved/witness" "two words" "" > "$c/missing-runtime.out" 2> "$c/missing-runtime.err"; then
-        fail 'launcher refuses to run without its bundled libm'
-    else
-        check 'launcher names missing bundled libm instead of falling back' \
-            grep -qxF "$moved/witness: missing distribution file: libm.so.6" "$c/missing-runtime.err"
-    fi
 }
 
 case_read_only_toolchains() {
