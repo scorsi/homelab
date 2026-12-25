@@ -32,6 +32,13 @@ box VERB ARGUMENT...
 | 1 | a call of the system failed: `box: VERB PATH: ` and the system's message, on standard error, `PATH` being what the call worked on. What was done before stays |
 | 2 | the command line is wrong: an unknown verb, a count of arguments that the verb does not take, an argument that is no number where one is asked. `box: usage: ` and the line of the verb, on standard error. Nothing was done |
 
+- **The usage line of a verb is `box`, the verb and its arguments as this document writes
+  them**: `box: usage: box write PATH TEXT`. For a verb that the box does not have, and for
+  no verb at all, it is `box: usage: box VERB ARGUMENT...`.
+- **The system's message is that of the error**, as the C library gives it for the host:
+  "File exists", "No such file or directory". [Each refusal](#what-each-refusal-says) has
+  its error.
+
 ## Verbs that change files
 
 | Verb | Does | Fails when |
@@ -49,6 +56,38 @@ box VERB ARGUMENT...
 
 - **A verb that takes several paths stops at the first that fails**, in the order given.
 - `write` and `append` take `TEXT` as it is: no escape is read, and no line feed is added.
+- **The modes do not depend on the mask**: the box sets its own mask to 0 and gives each
+  thing that it creates its mode.
+- **A link among the names that lead to a path is followed; a link at its last name is
+  not**: `mkdir a/b` with `a` a link to a directory creates `b` there, and `mkdir a` with `a`
+  a link is refused.
+- **`copy` of a `FROM` that is a link copies the link.** `overlay` takes two directories: a
+  link at `FROM` or at `TO` is refused, as anything that is no directory.
+
+### What each refusal says
+
+`box: VERB PATH: MESSAGE`, with the status 1. `PATH` is as the verb was given it, or with
+the names below it added.
+
+| Verb | Case | `PATH` | Message |
+|---|---|---|---|
+| `write`, `append` | the path is a directory | the path | Is a directory |
+| | it is a link | the path | Too many levels of symbolic links |
+| | it is a pipe or another special file | the path | Invalid argument |
+| | `append`: nothing is there; `write`: its directory is not there | the path | No such file or directory |
+| `mkdir` | a name of the path, the last included, is something that is no directory, or the last is a link | the path | Not a directory |
+| `copy`, `overlay` | a name is taken: `TO` for `copy`, a file or a link below `TO` for `overlay` | what is taken | File exists |
+| | the tree holds a pipe or another special file | that entry | `neither a file, a directory nor a link`, which is the box's own |
+| | `copy` of a tree into itself, or below itself | `TO` | Invalid argument |
+| `overlay` | `FROM` or `TO` is no directory | that one | Not a directory |
+| `rename` | `TO` exists | `TO` | File exists |
+| | another failure: `FROM` is not there, the directory of `TO` is not there | `FROM` | the system's |
+| `remove` | nothing is there | the path | No such file or directory |
+| | the path is `.`, `..` or `/`, or ends with one of the first two | the path | Invalid argument |
+| | the tree holds a directory on which something is mounted, or is one | where the removal stopped | Invalid cross-device link; what is mounted keeps its files |
+| `link`, `fifo` | the path exists | the path | File exists |
+| `mode` | the path is a link | the path | Too many levels of symbolic links |
+| | nothing is there | the path | No such file or directory |
 
 ## Verbs that look
 
@@ -72,7 +111,12 @@ space, and what is there:
 | anything else | `other` |
 
 - **A path that is not there is an answer, not a failure**: `list` is how a test sees that
-  nothing was created.
+  nothing was created. A path below a regular file is `absent` too. A `/` at the end of a
+  path does not make `list` follow a link: the line is `link TARGET`.
+- **`same-tree` names a missing entry once**: `only in A: REL` for the topmost name that `B`
+  lacks, and no line for what is below it. Two entries of different kinds are `differ: REL`.
+  The modes of the directories are not compared. `A` or `B` that is no directory is the
+  failure "Not a directory", with the status 1.
 - A path with a line feed in a name is written with that line feed: a test that lists a tree
   made the names.
 
@@ -92,11 +136,11 @@ A plan is lines, each a key, one space, and the rest of the line as its value:
 | `# TEXT` | Nothing: a plan may differ from another by such a line alone. |
 | `count PATH` | Adds the line `NAME` to the file `PATH`, which it creates when it is not there: one write, at the end. |
 | `say TEXT` | Writes `TEXT` and a line feed on standard error. |
-| `signal SIGNAL` | Sends itself the signal, by its name: `SIGTERM`, `SIGKILL`. |
+| `signal SIGNAL` | Sends itself the signal, by its name: `SIGTERM` or `SIGKILL`, the two that a plan may name. The stand-in first gives the signal its default action and unblocks it: it is taken as by a program that neither ignores nor blocks it. |
 | `when-argument TEXT` | The lines that follow, up to the line `end`, are done only when one of the arguments that the stand-in was given is `TEXT`. Not nested. |
 | `end` | Ends a `when-argument`. |
 | `argument TEXT` | Adds `TEXT` to the arguments of the program of `exec`, before those that the stand-in was given, in the order of the lines. |
-| `exec PROGRAM` | Becomes `PROGRAM`, with the arguments of the `argument` lines, then its own, and its own environment. |
+| `exec PROGRAM` | Becomes `PROGRAM`, with the arguments of the `argument` lines, then its own, and its own environment, which is [not quite that of its caller](#standing-for-another-program). |
 | `exit STATUS` | Exits with that status, from 0 to 255. |
 
 - **Every path of a plan is absolute**: a test knows the [root](#verbs-that-look) of its
@@ -106,6 +150,20 @@ A plan is lines, each a key, one space, and the rest of the line as its value:
 - **The stand-in's own failures have the status 125**, with `NAME: ` and the reason on
   standard error: no plan beside it; `NAME.plan:LINE: ` and what is wrong with the line; a
   program of `exec` that cannot be started, with the system's message.
+- **The whole plan is read and checked before any line is done**: a plan with a wrong line
+  does nothing. The reasons, after `NAME: NAME.plan:LINE: `, are `unknown key: KEY`, for a
+  line whose first word is none of the table, a `#` without its space included; `not an
+  absolute path`; `unknown signal: TEXT`; `not a status from 0 to 255`; `end without
+  when-argument`; `when-argument without end`, at the line of the `when-argument`; `a line
+  after the last exec or exit`; `the plan ends with neither exec nor exit`, at the last
+  line, and at line 1 for an empty plan. No plan is `NAME: no plan: ` and the system's
+  message.
+- Inside a `when-argument`, the lines after an `exec` or an `exit` are read and never done.
+- **The environment of the program of `exec` is the caller's as the launcher leaves it**:
+  the launcher is a script of `/bin/sh`, which adds `PWD` and `SHLVL` and takes away
+  `LD_LIBRARY_PATH`, `LD_AUDIT` and `LD_PRELOAD`. A program that is started through a
+  stand-in is not given those three, and an environment that uses a stand-in has `/bin/sh`,
+  which every environment has.
 - The plan is read each time the stand-in starts: a test changes what a program does between
   two commands by writing the plan again.
 - `NAME` is the last name of the path that the stand-in was started by, which the launcher of
@@ -143,3 +201,103 @@ is the box when it starts itself again, under the name `box` or under another:
 - the stand-in: each line of a plan; the order of the arguments; `count` from two stand-ins
   to one file; `when-argument` met and not met; a signal; each failure of its own, with the
   status 125; a plan written again between two starts.
+
+## For group 3 of the engine's cases: what runs together
+
+The first two rows of [what is to come](#what-is-to-come), specified. They are a second unit
+for whoever wrote the box and its tests: nothing above this line changes with it.
+
+**Nothing that a command of an environment starts outlives the command.** Two engines at
+once, an engine that is killed while its compiler waits, a file that changes while it is
+read: each is one command. So one start of the box takes several verbs, and some of them
+start a program and leave it running until another verb.
+
+### Several verbs in one start
+
+```
+box VERB ARGUMENT... ; VERB ARGUMENT... ; VERB ARGUMENT...
+```
+
+- **An argument that is `;` alone ends a verb.** No program that a verb starts can be given
+  such an argument.
+- **The whole command line is checked before the first verb is done**: one verb that is
+  wrong is the status 2 for the start, and nothing was done.
+- The verbs are done in order. **The first that fails ends the start**, with its status and
+  its diagnostic; those after it are not done.
+- **A program that a verb started and that no `wait` collected is ended when the start
+  ends**, whatever its status: the box sends it `SIGKILL` and collects it. What that program
+  itself started is the environment's to end, with the command.
+
+### Programs beside the box
+
+`NAME` is a path without its ending: the box writes `NAME.pid`, `NAME.out`, `NAME.err` and
+`NAME.status`, each new: one that exists is the failure "File exists". A `NAME` names one
+program of one start.
+
+| Verb | Does | Fails when |
+|---|---|---|
+| `start NAME -- PROGRAM ARGUMENT...` | Starts `PROGRAM`, by its path, with the box's own environment, `/dev/null` as its standard input, `NAME.out` and `NAME.err` as its standard output and error. Writes its number and a line feed to `NAME.pid`. Does not wait. | the program cannot be started: `box: start PROGRAM: ` and the system's message |
+| `start-blocked NAME -- PROGRAM ARGUMENT...` | The same, but the standard output of the program is a pipe that the box has filled: **the first write of the program there does not return** until `drain`. | the same |
+| `drain NAME` | Reads the pipe of a `start-blocked` to its end, and writes to `NAME.out` what the program wrote, without what the box had filled it with. It returns when the program has closed its end. | `NAME` was not started so |
+| `wait NAME MS` | Waits for the end of the program, `MS` milliseconds at most, and writes one line to `NAME.status`: `exited STATUS` or `signaled SIGNAL`, the signal by its name. **Whatever that line says, the verb has succeeded.** | the program has not ended after `MS`: the box ends it with `SIGKILL`, collects it, writes `signaled SIGKILL`, and fails: `box: wait NAME: not ended after MS ms` |
+| `run NAME MS -- PROGRAM ARGUMENT...` | `start`, then `wait NAME MS`. | as the two |
+| `signal NAME SIGNAL` | Sends the program `SIGTERM` or `SIGKILL`. | the program was collected already |
+| `await-file PATH MS` | Returns when something is at `PATH`; it looks every 10 ms. | nothing is there after `MS`: `box: await-file PATH: not there after MS ms` |
+| `await-blocked NAME MS` | Returns when the program sleeps in a `write` on its standard output: the first two fields of `/proc/PID/syscall` are `1` and `0x1`. | not after `MS`: `box: await-blocked NAME: not blocked after MS ms`; the program has ended |
+| `limit-address-space BYTES` | The programs that this start of the box starts after it have that limit of address space (`RLIMIT_AS`), which they pass on. The box itself keeps its own. | |
+
+- A `MS` is a number of milliseconds from 1; the time is that of a clock that does not jump.
+- **`wait` is the one verb that gives a status**, and it gives it in a file: a test reads
+  `NAME.status`, `NAME.out` and `NAME.err` back after the command. The status of the start of
+  the box says whether its verbs could be done, never what a program answered.
+
+Two verbs more that change files, and one that looks:
+
+| Verb | Does |
+|---|---|
+| `resize PATH SIZE` | Gives the regular file `PATH` the length `SIZE`, in bytes: shorter, or longer with a hole that takes no room. It fails when `PATH` is not a regular file. |
+| `replace FROM TO` | Renames `FROM` to `TO` over the regular file that is there, in one step. It fails, "No such file or directory", when `TO` is not there, and "Invalid argument" when it is no regular file. |
+| `alive FILE` | Prints `alive` or `gone`, and a line feed, for the process whose number `FILE` holds, as a `start` or a plan wrote it. A process that has ended and that nobody collected yet is `gone`. |
+
+### Plan lines that wait and that write
+
+For a compiler that is held while a file that the engine read changes, and for one that
+changes it itself.
+
+| Line | Does |
+|---|---|
+| `mark PATH` | Creates the empty file `PATH`; one that is there is left. |
+| `wait PATH MS` | Waits until something is at `PATH`, looking every 10 ms. After `MS` milliseconds the stand-in fails, with the status 125: `NAME: wait PATH: not there after MS ms`. |
+| `pid PATH` | Writes its process number and a line feed to `PATH`, which it creates or replaces. |
+| `here FILE` | Writes the absolute path of its working directory, links resolved, and a line feed, to the file `FILE` **of that directory**: `FILE` is a name, the one value of a plan that is no absolute path. |
+| `append PATH TEXT` | Adds `TEXT` and a line feed at the end of `PATH`, which it creates when it is not there. `PATH` is up to the first space of the value; `TEXT` is the rest. |
+| `once PATH` | The lines that follow, up to `end`, are done only when nothing is at `PATH`; the empty file `PATH` is created before they are. |
+| `when-file PATH` | The lines up to `end` are done only when something is at `PATH`. |
+| `run PROGRAM` | Starts `PROGRAM` with the arguments that `exec` would give it, and waits. When it exits with status 0 the plan goes on; otherwise the stand-in ends there, with that status, or with 128 plus the number of the signal that ended the program. The `argument` lines stay for a later `run` or `exec`. |
+| `link TARGET PATH` | Creates the symbolic link `PATH` that holds `TARGET`. `TARGET` is up to the first space. One that exists is a failure of the stand-in. |
+
+- `once` and `when-file` are blocks as `when-argument` is: closed by `end`, not nested in one
+  another, and an `exec` or an `exit` inside one ends the stand-in there.
+- A failed call of one of these lines is the stand-in's own failure, with the status 125:
+  `NAME: LINE-KEY PATH: ` and the system's message.
+
+### Checks, for group 3
+
+More cases of `test-testkit:box-units`:
+
+- several verbs: the order; a failure in the middle leaves what was done and does nothing
+  after; a wrong verb at the end and nothing is done; a `;` at the start, at the end, and
+  two together are wrong command lines;
+- `start` and `wait`: the four files, with a program that exits with 3, one that a signal
+  ends, and one that outlasts its `MS` and is killed; a program left without `wait` is gone
+  when the box has ended;
+- `start-blocked`, `await-blocked` and `drain`: a program that writes more than a pipe holds
+  is blocked, is seen blocked, and its bytes are all in `NAME.out` and none of the box's;
+- `await-file` met and not met, within a bound of time on both sides;
+- `limit-address-space`: a program that maps more is refused the memory, and the box is not;
+- `resize` to a larger and to a smaller size, the larger taking no blocks; `replace` over a
+  file, and its two refusals; `alive` for a program that runs, one that has ended, and one
+  that ended and is not collected;
+- the plan lines: `mark` and `wait` between two stand-ins; a `wait` that is not met; `pid`
+  and `here`; `append` twice; `once` done once over two starts; `when-file` met and not;
+  `run` of a program that succeeds, then of one that exits with 4; `link`.

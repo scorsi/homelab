@@ -26,7 +26,7 @@ shell or Perl: the outside is this project.
 | Target | Rule | Is | Export |
 |---|---|---|---|
 | `test-testkit:tracer` | `ocaml-binary`, output `tracer`, `:distribution :relocatable` | The [tracer](docs/tracer.md): runs a command, records the system calls of its processes and makes one fail, wait or die where it is told. The main artifact of the testkit. | `:public`: a scenario of any product may place it in an environment |
-| `test-testkit:box` | `ocaml-binary`, output `box`, `:distribution :relocatable`, with the `unix` library of the toolchain and no C stub | The [box](docs/box.md): what a scenario does in an environment that `/bin/sh` would otherwise be asked for, and a stand-in for another program. | `:public`, as the tracer |
+| `test-testkit:box` | `ocaml-binary`, output `box`, `:distribution :relocatable`, with the `unix` library of the toolchain, and `trace-library` for two of its C stubs: the reading of a directory, and the removal that crosses no mount | The [box](docs/box.md): what a scenario does in an environment that `/bin/sh` would otherwise be asked for, and a stand-in for another program. | `:public`, as the tracer |
 | `test-testkit:box-units` | `ocaml-test` | The box, verb by verb, by a test program that is the box when it starts itself again: `tests/box_test.ml`. | none |
 | `test-testkit:checks` | `ocaml-binary`, output `checks`, `:distribution :relocatable` | The [checks](docs/checks.md): the acceptance harness of the test command, the four fault matrices, the small traced checks and the encoders of vectors, one subcommand each. | none: it is started by its path |
 | `test-testkit:trace-library` | `ocaml-library`, with every C stub of the project | What the two executables share: the tracer's engine and the reader of its output. | none |
@@ -93,7 +93,7 @@ the contract between them.
 |---|---|
 | `src/trace/` | The tracer's engine and its C stubs; the reader of its output |
 | `src/tracer.ml` | The executable `tracer`: its command line |
-| `src/box/` | The [box](docs/box.md): its verbs and the stand-in, in a module that `src/box.ml`, the executable, and the test both call. It shares nothing with the other directories |
+| `src/box/` | The [box](docs/box.md): its verbs and the stand-in, in a module that `src/box.ml`, the executable, and the test both call. It shares nothing with the other directories but those two stubs, which are the frame's |
 | `src/sites/` | The reader of the [tables of sites](docs/checks.md#the-tables-of-sites) and of what a matrix makes of them |
 | `src/formats/` | The readers of the product's formats: report, statement, supervision and outcome records, pass entry, run key, host paths, the lines of the command |
 | `src/host/` | What the harness observes of the host by itself: the reaper, the listings of processes, namespaces, mounts and files, the clock, the copy of a workspace; and the one way that a suite signals a process, by a descriptor of it once its number and its start time are checked |
@@ -125,7 +125,8 @@ the contract between them.
   it, `unlink …: Permission denied`.
 - **What the host must provide**: x86-64 Linux; unprivileged user, process, IPC and mount
   namespaces; permission for a process to trace its own children (`ptrace`), which is the
-  default; unprivileged `seccomp` filters, for one case of the supervision matrix; Linux 6.9
+  default: where the kernel has Yama, `/proc/sys/kernel/yama/ptrace_scope` is 0 or 1;
+  unprivileged `seccomp` filters, for one case of the supervision matrix; Linux 6.9
   or later, for the same matrix. No `strace` and no Perl.
 - **What the product's own test executables need, which the suites start**: `/bin/sh`, for
   the fixture programs that stand for a runner; `flock` on the `PATH`, for the prepare mode
