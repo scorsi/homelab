@@ -364,10 +364,14 @@ let prepare_requests work =
       attempt path (fun () -> Test_linux.make_directory_at parent name 0o700));
   path
 
+(* What [Test_file] writes for a target in a content of the request: no label. *)
+let request_workspace = ":workspace"
+let request_build_config = ":build-config"
+
 let targets_of (scenario : F.scenario) =
   let target = function
-    | F.File {target; _} | F.Directory {target; _} -> Some target
-    | F.Root _ -> None in
+    | F.File {target; _} | F.Directory {target; _} when F.is_label target -> Some target
+    | F.File _ | F.Directory _ | F.Root _ -> None in
   scenario.runner
   :: List.concat_map (fun (_, contents) -> List.filter_map target contents) scenario.environments
 
@@ -438,9 +442,127 @@ let ask_engine request asked =
       | Status 1 -> locate_refusal request requests consumer scenarios
       | ending -> refuse_ending consumer ending) projects
 
+(* What the request gives *)
+
+(* A file of the workspace, by its path from the root. *)
+type copied = { from : string; is_executable : bool; blob : Cas_ref.blob }
+
+(* What the contents of the request place, each empty when no scenario asked has the content. *)
+type given = { workspace_files : copied list; build_configuration : string }
+
+(* The directories, in the environments of a scenario, of the copies of the workspace. *)
+let copies_of (scenario : F.scenario) =
+  List.concat_map (fun (_, contents) ->
+      List.filter_map (function
+          | F.Directory {directory; target} when target = request_workspace -> Some directory
+          | F.Directory _ | F.File _ | F.Root _ -> None) contents) scenario.environments
+
+let has_build_config (scenario : F.scenario) =
+  List.exists (fun (_, contents) ->
+      List.exists (function
+          | F.File {target; _} -> target = request_build_config
+          | F.Directory _ | F.Root _ -> false) contents) scenario.environments
+
+(* A path in a directory of an environment, [.] being the environment. *)
+let within directory path = if directory = "." then path else directory / path
+
+(* A path of the format of the runner, given one whose components are names of the system. *)
+let is_environment_path path = String.length path <= 4000 && String.is_valid_utf_8 path
+
+(* A path with its symbolic links followed, as far as it exists. *)
+let rec resolved path =
+  match uninterrupted (fun () -> Unix.realpath path) with
+  | path -> path
+  | exception Unix.Unix_error _ ->
+      let above = Filename.dirname path in
+      if above = path then path else resolved above / Filename.basename path
+
+(* A copy must not take what the request itself writes. *)
+let check_outside_workspace request scenario =
+  let root = resolved request.workspace in
+  let prefix = if root = "/" then root else root ^ "/" in
+  List.iter (fun (name, path, directory) ->
+      let directory = resolved directory in
+      if directory = root || String.starts_with ~prefix directory then
+        refuse_scenario scenario "the workspace holds --%s %s, which a copy would take" name path)
+    ["store", request.store, request.store; "index", request.index, request.index;
+     "scratch", request.scratch, request.scratch;
+     "trace", request.trace, Filename.dirname request.trace]
+
+(* Each regular file under a root, with its owner-execute bit, and each entry that a copy cannot
+   have, by their paths from it. What Git keeps, an entry named [.git], is not looked at. *)
+let list_workspace root =
+  let files = ref [] and others = ref [] in
+  let rec walk inside =
+    let path = if inside = "" then root else root / inside in
+    let opened = attempt path (fun () ->
+        if inside = "" then Unix.openfile root [Unix.O_RDONLY; Unix.O_CLOEXEC] 0
+        else Test_linux.open_no_follow path) in
+    let names = using opened (fun opened ->
+        attempt path (fun () -> Test_linux.names opened)) in
+    List.iter (fun name ->
+        if name <> ".git" then begin
+          let inside = if inside = "" then name else inside / name in
+          let entry = root / inside in
+          let {Unix.st_kind; st_perm; _} = attempt entry (fun () -> Unix.lstat entry) in
+          match st_kind with
+          | Unix.S_DIR -> walk inside
+          | Unix.S_REG -> files := (inside, st_perm land 0o100 <> 0) :: !files
+          | _ -> others := inside :: !others
+        end) names in
+  walk "";
+  let by_name (a, _) (b, _) = String.compare a b in
+  List.sort by_name !files, List.sort String.compare !others
+
+(* Reads the workspace into the store, once, for the scenarios that have a copy of it. *)
+let read_workspace request scenarios =
+  match List.filter (fun scenario -> copies_of scenario <> []) scenarios with
+  | [] -> []
+  | first :: _ as scenarios ->
+      check_outside_workspace request first;
+      let files, others = list_workspace request.workspace in
+      (match others with
+       | [] -> ()
+       | path :: _ ->
+           refuse_scenario first
+             "the workspace holds %s, which is neither a file nor a directory" path);
+      List.iter (fun scenario ->
+          List.iter (fun directory ->
+              List.iter (fun (path, _) ->
+                  if not (is_environment_path (within directory path)) then
+                    refuse_scenario scenario
+                      "the workspace holds %s, which is no path of an environment" path) files)
+            (copies_of scenario)) scenarios;
+      (* The store follows no link of a path, and does not name what it cannot read. *)
+      let root = attempt request.workspace (fun () -> Unix.realpath request.workspace) in
+      storing (fun () ->
+          Store.with_store request.store (fun store ->
+              List.map (fun (from, is_executable) ->
+                  attempt (request.workspace / from) (fun () ->
+                      Unix.access (root / from) [Unix.R_OK]);
+                  {from; is_executable; blob = Store.put_file store (root / from)}) files))
+
+let read_build_config request =
+  let path = request.build_config in
+  let bytes = Buffer.create 4096 in
+  let file = attempt path (fun () -> Unix.openfile path [Unix.O_RDONLY; Unix.O_CLOEXEC] 0) in
+  using file (fun file ->
+      attempt path (fun () -> read_pieces file (Buffer.add_string bytes)));
+  Buffer.contents bytes
+
+let read_request request asked =
+  let scenarios = List.map (fun {scenario; _} -> scenario) asked in
+  let workspace_files = read_workspace request scenarios in
+  let build_configuration =
+    if List.exists has_build_config scenarios then read_build_config request else "" in
+  {workspace_files; build_configuration}
+
 (* What the reports give to a scenario *)
 
-type held = Placed of A.artifact | Installed of { platform : string; packages : string list }
+type held =
+  | Placed of { executable : bool; reference : Cas_ref.blob }
+  | Unkeyed of string  (* the bytes of a file that the key of a run leaves out *)
+  | Installed of { platform : string; packages : string list }
 
 (* Something at a path of an environment. *)
 type item = { at : string; held : held }
@@ -459,19 +581,27 @@ let program_of report (scenario : F.scenario) =
       refuse_scenario scenario "runner %s exports %d artifacts of the kind executable, not one"
         scenario.runner (List.length programs)
 
-let place report scenario environment number = function
+let placed (artifact : A.artifact) =
+  Placed {executable = artifact.executable; reference = artifact.reference}
+
+let place report given scenario environment number = function
+  | F.File {path; target; _} when target = request_build_config ->
+      [{at = path; held = Unkeyed given.build_configuration}]
+  | F.Directory {directory; target} when target = request_workspace ->
+      List.map (fun {from; is_executable; blob} ->
+          {at = within directory from;
+           held = Placed {executable = is_executable; reference = blob}}) given.workspace_files
   | F.File {path; target; artifact = name} ->
       let is_it (artifact : A.artifact) = String.equal artifact.name name in
       (match List.find_opt is_it (artifacts_of report target) with
-       | Some artifact -> [{at = path; held = Placed artifact}]
+       | Some artifact -> [{at = path; held = placed artifact}]
        | None ->
            refuse_scenario scenario
              "environment %s: content %d: target %s exports no artifact %s"
              (quoted environment) number target (quoted name))
   | F.Directory {directory; target} ->
       List.map (fun (artifact : A.artifact) ->
-          let at = if directory = "." then artifact.name else directory / artifact.name in
-          {at; held = Placed artifact}) (artifacts_of report target)
+          {at = within directory artifact.name; held = placed artifact}) (artifacts_of report target)
   | F.Root {directory; packages; platform} ->
       [{at = directory; held = Installed {platform; packages}}]
 
@@ -488,7 +618,7 @@ let check_places scenario environment items =
           (1 + Option.value (Hashtbl.find_opt counts path) ~default:0)) paths;
     fun path -> Option.value (Hashtbl.find_opt counts path) ~default:0 in
   let files, roots = List.partition_map (fun {at; held} ->
-      match held with Placed _ -> Left at | Installed _ -> Right at) items in
+      match held with Placed _ | Unkeyed _ -> Left at | Installed _ -> Right at) items in
   let paths = List.sort_uniq String.compare (files @ roots) in
   let files_at = count files and roots_at = count roots in
   let needed_at = count (List.concat_map directories paths) in
@@ -512,13 +642,13 @@ type resolved = {
   environments : (string * item list) list;
 }
 
-let resolve reports (one, loaded) =
+let resolve reports given (one, loaded) =
   let scenario = one.scenario in
   let report = List.assoc one.project.name reports in
   let program = program_of report scenario in
   let environments = List.map (fun (name, contents) ->
       name, List.concat (List.mapi (fun i content ->
-          place report scenario name (i + 1) content) contents)) scenario.environments in
+          place report given scenario name (i + 1) content) contents)) scenario.environments in
   List.iter (fun (name, items) -> check_places scenario name items) environments;
   {one; loaded; artifacts = artifacts_of report scenario.runner; program; environments}
 
@@ -617,7 +747,7 @@ let ask_package_manager request resolved =
       List.concat_map (fun (_, items) ->
           List.filter_map (function
               | {held = Installed {platform; packages}; _} -> Some (platform, packages)
-              | {held = Placed _; _} -> None) items) environments) resolved in
+              | {held = Placed _ | Unkeyed _; _} -> None) items) environments) resolved in
   let compare_pairs (a, a_labels) (b, b_labels) =
     match String.compare a b with
     | 0 -> List.compare String.compare a_labels b_labels
@@ -637,22 +767,27 @@ let ask_package_manager request resolved =
 let by_path a b = String.compare a.path b.path
 
 let plan_scenario runner candidates {one = {scenario; _}; loaded; artifacts; program; environments} =
-  let artifact path (artifact : A.artifact) =
-    {path; executable = artifact.executable; source = Artifact artifact.reference} in
+  let stored path executable reference = {path; executable; source = Artifact reference} in
   let bytes path bytes = {path; executable = false; source = Bytes bytes} in
   let place name {at; held} =
     let directory = "environments" / name in
     let path = if at = "." then directory else directory / at in
     match held with
-    | Placed held -> Either.Left (artifact path held)
+    | Placed {executable; reference} -> Either.Left (`Keyed (stored path executable reference))
+    | Unkeyed text -> Either.Left (`Unkeyed (bytes path text))
     | Installed {platform; packages} ->
         let candidate, packages = List.assoc (platform, packages) candidates in
         Either.Right {directory = path; candidate; packages} in
   let contents, roots =
     List.partition_map Fun.id
       (List.concat_map (fun (name, items) -> List.map (place name) items) environments) in
+  let contents, unkeyed =
+    List.partition_map (function
+        | `Keyed file -> Either.Left file
+        | `Unkeyed file -> Either.Right file) contents in
   let shared =
-    List.map (fun (held : A.artifact) -> artifact ("runner" / held.name) held) artifacts
+    List.map (fun (held : A.artifact) ->
+        stored ("runner" / held.name) held.executable held.reference) artifacts
     @ List.map (fun (name, source) -> bytes (runner.module_path name) source) loaded.closure
     @ contents in
   let input file =
@@ -684,7 +819,8 @@ let plan_scenario runner candidates {one = {scenario; _}; loaded; artifacts; pro
         states_class = true; result_files; inputs = input declaration :: shared_inputs;
       } in
       {scenario; test; capability = capability_of runner scenario; program; deadline_ms;
-       memory_bytes; result_files; files = List.sort by_path (declaration :: shared); roots;
+       memory_bytes; result_files;
+       files = List.sort by_path (declaration :: unkeyed @ shared); roots;
        key = Test_key.key (Test_key.encode run)}) scenario.tests
 
 let plan ~runner ~capabilities index request labels =
@@ -695,8 +831,9 @@ let plan ~runner ~capabilities index request labels =
     let asked = find_scenarios index modules (List.sort_uniq String.compare labels) in
     List.iter (check_backend runner capabilities request) asked;
     let loaded = load_namespaces index modules runner asked in
+    let given = read_request request asked in
     let reports = ask_engine request asked in
-    let resolved = List.map (resolve reports) loaded in
+    let resolved = List.map (resolve reports given) loaded in
     let candidates = ask_package_manager request resolved in
     Ok (List.concat_map (plan_scenario runner candidates) resolved)
   with Refused diagnostic -> Error diagnostic
