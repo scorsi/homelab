@@ -57,14 +57,21 @@
 ; 2. A case and its paths.
 
 (defn start-case
-  "The case of that name: the map of its absolute paths, its directory and destination being made.
-  No store is created."
+  "The case of that name: the map of its absolute paths :dir, :store, :destination, :private,
+  :index, :scratch and :trace, its directory, destination/ and private/ being made. No store is
+  created, and nothing is at :index, :scratch or :trace."
   [e name]
   (is (not (includes? name "/")) "the name of a case is one component of a path")
   (let [dir (str (root e) "/" name)
-        c {:dir dir :store (str dir "/store") :destination (str dir "/destination")}]
+        c {:dir dir
+           :store (str dir "/store")
+           :destination (str dir "/destination")
+           :private (str dir "/private")
+           :index (str dir "/index")
+           :scratch (str dir "/scratch")
+           :trace (str dir "/trace")}]
     (is (= [[dir "absent"]] (listing e [dir])) (str "the case " name " is started once"))
-    (box e ["mkdir" (get c :destination)])
+    (box e ["mkdir" (get c :destination) (get c :private)])
     c))
 
 (defn relative
@@ -212,3 +219,52 @@
       (is (= [] (get outcome :calls))
           (str tag ": the refusal comes before the first write")))
     run))
+
+; 7. An engine that stands in, and a candidate asked of it (package-testkit/README.md, "An engine
+; that stands in"). Nothing is built.
+
+(defn stand-in-engine
+  "Makes DIR/engine/, the tool under the name hlab-build with its plan of these lines; when the
+  directory is there, writes the plan again and nothing else. Gives the path of hlab-build."
+  [e c lines]
+  (let [directory (str (get c :dir) "/engine")
+        engine (str directory "/hlab-build")]
+    (when (= [[directory "absent"]] (listing e [directory]))
+      (box e ["mkdir" directory])
+      (box e ["overlay" "tool" directory])
+      (box e ["rename" (str directory "/tool") engine]))
+    (box e ["write" (str engine ".plan") (apply str (map (fn [line] (str line "\n")) lines))])
+    engine))
+
+(defn write-configs
+  "Writes DIR/package-config, the configuration of the package manager, and DIR/build-config, a
+  file that stands for that of the build engine: the stand-in does not read it."
+  [e c]
+  (box e ["write" (str (get c :dir) "/package-config")
+          (str "package-manager-config 1\n"
+               "eval-time-limit-ms 60000\n"
+               "eval-memory-limit-bytes 1073741824\n"
+               "eval-depth-limit 10000\n"
+               "language-library foundation/sexp-lang\n")])
+  (box e ["write" (str (get c :dir) "/build-config") "not read by the engine that stands in\n"])
+  nil)
+
+(defn candidate-arguments
+  "The arguments of hlab-package candidate for the engine at this path, on the workspace ROOT/repo
+  and the store of the case, with the files that write-configs writes. labels is a vector."
+  [c engine revision work labels]
+  (let [dir (get c :dir)
+        repo (str (subs dir 0 (last-index-of dir "/")) "/repo")]
+    (into ["candidate"
+           "--config" (str dir "/package-config")
+           "--workspace" repo
+           "--revision" revision
+           "--platform" "x86_64-unknown-linux-gnu"
+           "--hlab-build" engine
+           "--build-config" (str dir "/build-config")
+           "--store" (get c :store)
+           "--index" (get c :index)
+           "--scratch" (get c :scratch)
+           "--trace" (get c :trace)
+           "--work" work]
+          labels)))
