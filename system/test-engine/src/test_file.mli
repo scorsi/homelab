@@ -2,12 +2,17 @@
     checks of its scenarios and what a scenario is. Nothing here starts a process or looks at a
     build graph. *)
 
-(** A content of an environment. A label is [PROJECT:NAME]. *)
+(** A content of an environment. A label is [PROJECT:NAME]; [target] and each of [packages] is
+    one. The last two come from the request and name no target. *)
 type content =
   | File of { path : string; target : string; artifact : string }
   | Directory of { directory : string; target : string }
   | Root of { directory : string; packages : string list; platform : string }
       (** the packages in bytewise order *)
+  | Workspace of { directory : string }
+      (** [:request :workspace]: a copy of the workspace of the request *)
+  | Build_config of { path : string }
+      (** [:request :build-config]: the build configuration of the request *)
 
 type limits = { depth : int; memory_bytes : int; processor_ms : int }
 

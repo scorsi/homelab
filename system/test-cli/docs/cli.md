@@ -133,8 +133,7 @@ hidden-path ABSOLUTE_PATH
     request**, and a scenario that makes the engine build then fails. Whoever writes the
     configuration chooses: hidden, to show that what is tested runs without them; or seen.
   - A scenario gets the build configuration, and so the roots, by [a content of the
-    request](../../test-engine/docs/test-files.md#contents), which is specified and not
-    written yet.
+    request](../../test-engine/docs/test-files.md#contents).
 - The file is not the configuration of the build engine nor that of the package manager: no
   line of one file is read by another program.
 
@@ -165,7 +164,9 @@ hidden-path ABSOLUTE_PATH
 4. [Plan](../../test-engine/docs/planning.md#sequence): every scenario asked, down to the key
    of each of its runs. A refusal ends the request here: **nothing of a test was started**.
 5. Open the store, then the index of passes; resolve the [host
-   paths](../../test-engine/docs/planning.md#materialization).
+   paths](../../test-engine/docs/planning.md#materialization). Planning has opened the store
+   before, and closed it, when a scenario asked places [a copy of the
+   workspace](../../test-engine/docs/planning.md#what-the-request-gives).
 6. Make each [run](#a-run), in order: the scenarios in bytewise order of their labels, the tests
    of a scenario in the order in which it holds them. Runs are never made at once.
 7. Release the work directory.

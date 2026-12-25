@@ -410,11 +410,10 @@ the environment.
   of a target of a testkit.
 - **A scenario names no path of the workspace**: what an environment holds comes from the build
   graph, from a candidate, or from the request, whole.
-- **The two contents of the request are specified and not written yet**: the code has the
-  first three shapes. They are for a scenario that makes a tool of the homelab work on a
-  workspace, as one that makes the engine build (TEST-ADR-0002, "Contents", "Toolchains"). Other
-  contents may place files inside the directory of a copy, at paths that the copy does not
-  hold: a fixture project beside the real ones.
+- **The two contents of the request** are for a scenario that makes a tool of the homelab
+  work on a workspace, as one that makes the engine build (TEST-ADR-0002, "Contents",
+  "Toolchains"). Other contents may place files inside the directory of a copy, at paths that
+  the copy does not hold: a fixture project beside the real ones.
 
 ### Checks
 

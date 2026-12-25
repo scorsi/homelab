@@ -333,11 +333,12 @@ What a run takes in, written under [`Test_work.inputs`](runs.md#the-run-director
 | `environments/E/DIRECTORY/NAME` | as the artifact | each artifact of the target of a directory content | a file, by its reference |
 | `environments/E/DIRECTORY/…` | as installed | the files of a root | a root, by the references of its package nodes |
 | `environments/E/DIRECTORY/PATH` | as the file | each file of [the copy of the workspace](#what-the-request-gives) | a file, by its reference |
-| `environments/E/PATH` | no | [the build configuration of the request](#what-the-request-gives) | **nothing** |
+| `environments/E/PATH` | no | [the build configuration of the request](#what-the-request-gives) | **its path, and nothing of its bytes** |
 
 - **An artifact is written from the store**, by the reference that the report gives, with
   `Store.materialize`, which verifies its bytes as it writes them. The store is the instance of
-  the request, opened once.
+  the request. It is opened for the runs, once; a request that copies a workspace has opened
+  it before, [while it planned](#what-the-request-gives), and closed it.
 - **Bytes that the command read are written as it read them**: the sources of the closure are
   those that the load of P4 read, not the files of the workspace read again. The reference of
   such bytes is that of a blob that would hold them (`Store.hash_bytes`); nothing is put in the
@@ -381,8 +382,6 @@ What a run takes in, written under [`Test_work.inputs`](runs.md#the-run-director
 
 ### What the request gives
 
-**Specified, not written yet**: no code reads a workspace for a copy or places a build
-configuration, and the two rows of the table above that name them wait with it.
 
 Two contents come from the request itself, for a scenario that makes a tool of the homelab work
 on a workspace (TEST-ADR-0002, "Contents").
@@ -390,37 +389,55 @@ on a workspace (TEST-ADR-0002, "Contents").
 **The copy of the workspace**, `:request :workspace`:
 
 - It holds each regular file under the root of the workspace, at its path from the root, with
-  its owner-execute bit, and the directories that lead to one. No entry named `.git` is
-  entered. An empty directory is not copied.
-- **The command reads the workspace once for a request**, at P5, before the checks, when a
-  scenario asked has such a content: it puts each file in the store (`Store.put_file`) and
-  keeps its reference. The copy is materialized from the store, as an artifact is: what a run
-  gets is what was read then, whatever the workspace has become.
+  its owner-execute bit, and the directories that lead to one. **An entry named `.git` is left
+  out, whatever it is and at any depth**: a directory, or the file that a worktree of Git has
+  there. An empty directory is not copied.
+- **The command reads the workspace once for a request, as the first act of P5, before the
+  engine is run for any project**, when a scenario asked has such a content: it opens the
+  store, puts each file in it (`Store.put_file`), keeps its reference, and closes the store.
+  The copy is materialized from the store, as an artifact is: what a run gets is what was read
+  then, whatever the workspace has become. The read comes before the engine because the
+  engine refuses a store or a scratch root inside its workspace in its own words: the third
+  refusal below would never be seen.
 - **Each file is an input of the run, in its key by its reference**: such a run is made again
   when any file of the workspace changes, the toolchain catalog and the pins among them, as an
   acceptance suite that archives the workspace is run again for any change.
 - For [check 3](#checks), a copy holds the path of each of its files and nothing else: another
   content may place a file inside its directory, at a path that the copy does not hold.
-- Refusals, of the code `test`, located at the `defscenario` of the first scenario asked that
-  has the content, in bytewise order of labels:
+- Refusals, of the code `test`, by the first case that applies, in the order of the table:
 
-  | Case | Text after `scenario NAME: ` |
-  |---|---|
-  | an entry that is neither a directory nor a regular file, a symbolic link included: the first in bytewise order of paths | `the workspace holds PATH, which is neither a file nor a directory` |
-  | a path that is no [environment path](../../test-runner/docs/formats.md#names) once under its directory | `the workspace holds PATH, which is no path of an environment` |
-  | `--store`, `--index`, `--scratch` or the directory of `--trace` is the workspace or lies inside it, in that order, on resolved paths | `the workspace holds --NAME PATH, which a copy would take` |
+  | # | Case | Text after `scenario NAME: ` | Located at the `defscenario` of |
+  |---|---|---|---|
+  | 1 | `--store`, `--index`, `--scratch` or the directory of `--trace` is the workspace or lies inside it, in that order | `the workspace holds --NAME PATH, which a copy would take` | the first scenario asked that has the content, in bytewise order of labels |
+  | 2 | an entry that is neither a directory nor a regular file, a symbolic link included: the first in bytewise order of paths | `the workspace holds PATH, which is neither a file nor a directory` | the same |
+  | 3 | a file whose path is no [environment path](../../test-runner/docs/formats.md#names) once under the directory of a content: the scenarios in bytewise order of labels, their environments in bytewise order of names, the contents of one in their order, the files in bytewise order of paths | `the workspace holds PATH, which is no path of an environment` | the scenario whose content makes it so: the same file may fit under one directory and not under a longer one |
 
-  A failure of the system while it is read is `error system PATH: ` and the system's message;
-  one of the store is `error store` or `error store-corrupt`.
+  - **Every case of a row is looked for before the next row**: an option, then every entry of
+    the workspace, then the paths.
+  - `PATH` of rows 2 and 3 is the path from the root of the workspace. `PATH` of row 1 is the
+    path that the option resolved to, the directory of the trace for `--trace`.
+  - **Row 1 is on resolved paths, of what exists**: an index or a scratch root that is not
+    there yet is resolved by the longest part of its path that exists, with the rest after it.
+  - **A file that cannot be read is `error system PATH: ` and the system's message**, `PATH`
+    under the root of the workspace as the request gave it. The command opens each file to
+    read before it gives it to the store, whose own message names no path. Another failure of
+    the system while the workspace is read is the same line.
+  - A failure of the store is `error store` and its message. **`store-corrupt` is what the
+    opening of the store gives**, when the instance itself is damaged; a put finds none, since
+    the store writes again a blob that it holds damaged. No case of a corrupt store at
+    planning is asked of the tests beyond that.
 
 **The build configuration**, `:request :build-config`:
 
 - It is the bytes of the file that `--build-config` names, read once for a request, at P5, and
   written as they were read. A failure to read it is `error system PATH: ` and the system's
   message.
-- **It is no part of a key**, as the host paths are not: it says where the toolchains of this
-  host lie and what the engine may spend, not what is tested. A scenario whose verdict would
-  depend on a line of it tests the host.
+- **Its bytes are no part of a key**, as the host paths are not: they say where the toolchains
+  of this host lie and what the engine may spend, not what is tested. A scenario whose verdict
+  would depend on a line of it tests the host.
+- **That a run has it, and at which path, is in the key**: it is an input of the run of [the
+  third kind](reuse.md#the-key-of-a-run). A scenario that loses the content, or places it
+  elsewhere, is another run: a pass of the one is no pass of the other.
 - It names paths of the host: the roots of the toolchains, and what its `environment` lines
   hold. [They are visible in an environment](../../test-backend-process/docs/process.md#a-command),
   read-only, unless a `hidden-path` of the test configuration covers them.

@@ -171,12 +171,12 @@ helper. Nothing of it stays in shell and nothing goes to the handoff replay.
 - **What is there today**: the test `distribution`, with the first four rows of the table and
   the [listing](#what-the-bundle-holds) of the five files in `moved`. **The shell case is
   still in the suite of `hlab-build`**, with the 60 checks of the other rows.
-- **Specified, not written yet**: the test `distribution-builds`, its environment `builds`,
-  the [two contents of the request](../test-engine/docs/planning.md#what-the-request-gives)
-  that it needs, and the [inspector](../build-testkit/README.md#the-inspector). It can carry
-  the 60 checks because an environment has the toolchains of the host (TEST-ADR-0002,
-  "Toolchains"): the engine builds inside one. The shell case goes when this test fails on
-  the faults that the case finds, and not before.
+- **Specified, not written yet**: the test `distribution-builds`, its environment `builds`
+  and the [inspector](../build-testkit/README.md#the-inspector). The [two contents of the
+  request](../test-engine/docs/planning.md#what-the-request-gives) that it needs are written.
+  It can carry the 60 checks because an environment has the toolchains of the host
+  (TEST-ADR-0002, "Toolchains"): the engine builds inside one. The shell case goes when this
+  test fails on the faults that the case finds, and not before.
 
 The scenario then has two tests: `distribution`, what a moved bundle does when it runs, and
 `distribution-builds`, what the engine gives when it builds one.
