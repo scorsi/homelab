@@ -68,3 +68,25 @@ artifacts. Its payload length is 59 (`3b 00 00 00`).
 | `reference-kind.obj` | candidate | Tree in place of Left. Both are well-formed store references; the candidate position requires a node. |
 | `reference-algorithm.bin` | candidate | Left's algorithm byte is `02`; no storage header. |
 | `reference-count.obj` | candidate | Reference count 1, Right removed, both labels still present in the payload. |
+
+## Stand-in engine reports
+
+`engine-reports.hex` has one hand-written byte string per `report` case, from
+the [artifact report format](../../../build-engine/docs/formats.md#artifact-report).
+The first word is the plan case; the spaces between byte fields are not
+part of the file the engine must write.
+
+Each row begins with `HBLD 07 01`, followed by the consumer string (four-byte
+little-endian length and ASCII `build-cli`, 9 bytes, or `other`, 5 bytes) and
+a four-byte target count. Each target has its label string (`build-cli:alpha`,
+15 bytes; `build-cli:unexpected`, 20; `build-cli:zulu`, 14), producer tag `01`,
+toolchain string `ocaml` (5), platform string `x86_64-unknown-linux-gnu` (24),
+and artifact count `00000000`. There are no artifact bytes or trailer.
+
+| Case | Consumer | Target count and sorted target suffixes |
+|---|---|---|
+| `empty-outputs` | `build-cli` | 2: `alpha`, `zulu` |
+| `consumer` | `other` | 2: `alpha`, `zulu` |
+| `different-labels` | `build-cli` | 2: `alpha`, `unexpected` |
+| `more-labels` | `build-cli` | 3: `alpha`, `unexpected`, `zulu` |
+| `no-target` | `build-cli` | 0 |

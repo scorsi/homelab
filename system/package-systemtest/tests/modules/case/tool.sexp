@@ -1,7 +1,7 @@
 (ns package.case.tool
   (:require [package.cases :refer [box create-store import keep-tree kept? object-path
-                                   operation-timeout-ms root start-case store-tool tool]]
-            [sexp-lang.string :refer [ends-with? last-index-of split split-lines starts-with?]]
+                                   listing operation-timeout-ms relative root start-case store-tool tool]]
+            [sexp-lang.string :refer [ends-with? join last-index-of split split-lines starts-with?]]
             [sexp-lang.test :refer [deftest is]]
             [test.scenario :as t]))
 
@@ -297,3 +297,137 @@
           (check-result (run e (into ["tool/tool"] arguments)) 2 "" usage description)
           (is (kept? e (get c :dir))
               (str description ": the store and vectors directory are unchanged")))))))
+
+(defn- engine-plan [e stand-in lines]
+  (box e ["write" (str stand-in ".plan") (str (join "\n" lines) "\n")]))
+
+(defn- engine-arguments [dir report labels]
+  (into ["artifacts" "--config" (str dir "/config")
+         "--workspace" (str dir "/workspace") "--store" (str dir "/store")
+         "--index" (str dir "/index") "--scratch" (str dir "/scratch")
+         "--trace" (str dir "/trace") "--consumer" "build-cli" "--emit" report]
+        labels))
+
+(defn- check-record [record arguments variables input mode]
+  (let [lines (split-lines record)
+        ; The contract does not settle whether the verb is among the recorded arguments.
+        arguments (if (= "argument artifacts" (first lines)) arguments (rest arguments))
+        argument-lines (mapv (fn [value] (str "argument " value)) arguments)
+        remaining (vec (drop (count argument-lines) lines))
+        environment (vec (take (- (count remaining) 2) remaining))]
+    (is (= record (str (join "\n" lines) "\n")) "record lines are LF-terminated")
+    (is (= argument-lines (vec (take (count argument-lines) lines))) "arguments in call order")
+    (is (every? (fn [line] (starts-with? line "environment ")) environment)
+        "only environment lines occur between arguments and input")
+    (is (= environment (vec (sort environment))) "environment variables in bytewise order")
+    (for [[name value] variables]
+      (is (some (fn [line] (= line (str "environment " name "=" value))) environment)
+          (str name " is recorded with its supplied value")))
+    (is (= [(str "input " input) (str "report-directory " mode)]
+           (vec (drop (count environment) remaining)))
+        "the record ends with the input count and report-directory mode")))
+
+(defn- check-report [e c report expected]
+  (is (= expected (t/read-bytes e (relative c report) operation-timeout-ms))
+      "the report matches the hand-written canonical bytes"))
+
+(deftest engine [case log]
+  (t/with-environment [e case {} operation-timeout-ms]
+    (let [dir (str (root e) "/engine")
+          stand-in (str dir "/hlab-build")
+          expected (into {}
+                         (for [line (split-lines
+                                     (t/read-file e
+                                                  "repo/system/package-systemtest/fixtures/tool/engine-reports.hex"
+                                                  operation-timeout-ms))]
+                           (let [[name & fields] (split line " ")]
+                             [name (apply str fields)])))]
+      (box e ["copy" "tool" dir])
+      (box e ["rename" (str dir "/tool") stand-in])
+      (for [name ["empty-outputs" "consumer" "different-labels" "more-labels" "no-target"]]
+        (t/step log (str "report " name)
+          (let [c (start-case e name)
+                base (get c :dir)
+                report (str base "/report")
+                ; Here given-last and sorted-last agree for different-labels.
+                labels (if (= name "different-labels")
+                         ["build-cli:alpha" "build-cli:zulu"]
+                         ["build-cli:zulu" "build-cli:alpha"])
+                arguments (engine-arguments base report labels)]
+            (engine-plan e stand-in [(str "report " name) "exit 0"])
+            (check-result (run e (into [stand-in] arguments)) 0 "" "" name)
+            (check-report e c report (get expected name)))))
+      (t/step log "record, replace-private, streams and exit"
+        (let [c (start-case e "replacement")
+              base (get c :dir)
+              private (str base "/private")
+              aside (str base "/aside")
+              before (str base "/before")
+              after (str base "/after")
+              report (str private "/report")
+              arguments (engine-arguments base report ["build-cli:zulu" "build-cli:alpha"])
+              variables {"Z_ENGINE_PROBE" "last=with spaces" "A_ENGINE_PROBE" "first"}]
+          (box e ["mkdir" private])
+          (box e ["mode" "750" private])
+          (box e ["write" (str private "/original") "kept"])
+          (engine-plan e stand-in [(str "record " before)
+                                   (str "replace-private " aside)
+                                   (str "record " after)
+                                   "report empty-outputs"
+                                   "say-output first output" "say-error first error"
+                                   "say-output second output" "say-error second error"
+                                   "exit 19"])
+          (check-result (t/run e {:arguments (into [stand-in] arguments)
+                                  :directory "." :environment variables :input nil}
+                               operation-timeout-ms)
+                        19 "first output\nsecond output\n" "first error\nsecond error\n"
+                        "ordered stream lines followed by exit 19")
+          (check-record (t/read-file e (relative c before) operation-timeout-ms)
+                        arguments variables 0 "750")
+          (check-record (t/read-file e (relative c after) operation-timeout-ms)
+                        arguments variables 0 "700")
+          (let [entries (listing e [aside private])]
+            (is (= [aside (str aside "/original") (str aside "/owned")
+                    private report (str private "/sentinel")]
+                   (mapv first entries))
+                "the old directory moves aside with owned; the report goes in the replacement")
+            (is (starts-with? (second (nth entries 2)) "file ") "owned is a regular file"))
+          (is (= "kept" (t/read-file e (relative c (str aside "/original")) operation-timeout-ms))
+              "the renamed directory keeps its original file")
+          (is (= ["foreign"]
+                 (split-lines (t/read-file e (relative c (str private "/sentinel")) operation-timeout-ms)))
+              "the replacement directory holds the foreign sentinel")
+          (check-report e c report (get expected "empty-outputs"))))
+      (t/step log "record with no report directory"
+        (let [c (start-case e "missing-report-directory")
+              base (get c :dir)
+              record (str base "/seen")
+              arguments (engine-arguments base (str base "/absent/report") ["build-cli:alpha"])]
+          (engine-plan e stand-in [(str "record " record) "exit 0"])
+          (check-result (t/run e (assoc t/plain-fields :arguments (into [stand-in] arguments) :input "x")
+                               operation-timeout-ms)
+                        0 "" "" "record without a report directory")
+          (check-record (t/read-file e (relative c record) operation-timeout-ms)
+                        arguments {} 1 "absent")))
+      (t/step log "signal SIGTERM"
+        (let [base (get (start-case e "signalled") :dir)
+              arguments (engine-arguments base (str base "/report") ["build-cli:alpha"])]
+          (engine-plan e stand-in ["signal SIGTERM" "exit 0"])
+          (let [result (run e (into [stand-in] arguments))]
+            (is (= nil (get result :exit)) "the engine did not exit normally")
+            (is (= 15 (get result :signal)) "the engine ended by SIGTERM"))))
+      (let [base (get (start-case e "wrong") :dir)
+            arguments (engine-arguments base (str base "/report") ["build-cli:alpha"])]
+        (for [[name plan command]
+              [["relative path in a plan" ["record relative" "exit 0"] arguments]
+               ["plan without a final exit" ["say-output text"] arguments]
+               ["wrong verb" ["exit 0"] ["build"]]
+               ["unpaired option" ["exit 0"] ["artifacts" "--config"]]]]
+          (t/step log name
+            (engine-plan e stand-in plan)
+            (let [result (run e (into [stand-in] command))
+                  diagnostic (get result :stderr)]
+              (is (= 125 (get result :exit)) (str "the stand-in refuses: " diagnostic))
+              (is (and (starts-with? diagnostic "hlab-build: ")
+                       (> (count diagnostic) (count "hlab-build: \n")))
+                  (str "the stand-in names itself and gives a reason: " diagnostic)))))))))
