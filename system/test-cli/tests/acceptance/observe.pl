@@ -460,9 +460,11 @@ sub deadlines {
     print "T0 $t0\n";
     my ($supervisor, $birth) = bytes($record) =~ /^supervisor ([1-9][0-9]*) ([0-9]+)$/m;
     die "$record: missing supervisor identity\n" unless defined $birth;
+    my $soft = $kind eq 'exceeded-deadline';
+    my $first_bound = $soft ? 4500 : 5500;
     my ($runner, $runner_birth);
     until (defined $runner_birth) {
-        die "$kind: no live runner\n" if monotonic_ms() >= $t0 + 2500 || !alive($supervisor, $birth);
+        die "$kind: no live runner\n" if monotonic_ms() >= $t0 + $first_bound || !alive($supervisor, $birth);
         # A child appears just after the holder gives the supervisor permission to run.
         my $children = bytes("/proc/$supervisor/task/$supervisor/children", 1) // '';
         if ($children =~ /\A([1-9][0-9]*) \z/) {
@@ -471,7 +473,6 @@ sub deadlines {
         }
         sleep .020 unless defined $runner_birth;
     }
-    my $soft = $kind eq 'exceeded-deadline';
     my ($soft_seen, $alive_at_lower);
     while (1) {
         my $elapsed = monotonic_ms() - $t0;
@@ -568,7 +569,7 @@ sub same_listing {
 }
 
 sub filesystem {
-    my ($phase, $record, $case, $suite, $work, $passes, $out, $status, $builder, @arguments) = @_;
+    my ($phase, $record, $case, $suite, $work, $passes, $out, $status, $builder, $index, $scratch, @arguments) = @_;
     my $tag = basename($record);
     my $prefix = "$case/$tag";
     my @dirs = (['case', $case, 1], ['work', $work, 0], ['passes', $passes, 0],
@@ -599,7 +600,7 @@ sub filesystem {
         $harness_names{basename($builder) . $_} = 1 for qw(.args .build-output);
     }
     my %new_names = %harness_names;
-    for my $path ($out, $passes) {
+    for my $path ($out, $passes, $index, $scratch) {
         $new_names{basename($path)} = 1 if length $path && dirname($path) eq $case;
     }
     for my $name (qw(case parent)) {

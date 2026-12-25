@@ -29,7 +29,12 @@
 (def gate-command
   (merge t/plain-fields
     {:arguments ["/bin/sh" "-c"
-      (str "if [ -f paths ]; then\n"
+      (str "printf 'gate stdout\\n'; printf 'gate stderr\\n' >&2\n"
+           "(while [ ! -p child-gate ]; do :; done; IFS= read -r resume < child-gate) &\n"
+           ": > ready\n"
+           "while [ ! -p release ]; do :; done\n"
+           "IFS= read -r resume < release && [ \"$resume\" = resume ] || exit 38\n"
+           "if [ -f paths ]; then\n"
            "  while IFS=' ' read -r kind path; do\n"
            "    case $kind in\n"
            "      file) [ -f \"$path\" ] && [ ! -s \"$path\" ] || exit 33 ;;\n"
@@ -38,16 +43,11 @@
            "             if [ -e \"$entry\" ] || [ -L \"$entry\" ]; then exit 34; fi;\n"
            "           done\n"
            "           if ( : > \"$path/unexpected-write\" ) 2>/dev/null; then exit 35; fi ;;\n"
-           "      absent) [ ! -e \"$path\" ] || exit 36 ;;\n"
+           "      absent) [ ! -e \"$path\" ] && [ ! -L \"$path\" ] || exit 36 ;;\n"
            "      *) exit 37 ;;\n"
            "    esac\n"
            "  done < paths\n"
            "fi\n"
-           "printf 'gate stdout\\n'; printf 'gate stderr\\n' >&2\n"
-           "(while [ ! -p child-gate ]; do :; done; IFS= read -r resume < child-gate) &\n"
-           ": > ready\n"
-           "while [ ! -p release ]; do :; done\n"
-           "IFS= read -r resume < release && [ \"$resume\" = resume ] || exit 38\n"
            "printf 'released\\n'")]}))
 
 (deftest wait-for-release [box]

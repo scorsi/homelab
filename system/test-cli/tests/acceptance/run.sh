@@ -175,7 +175,7 @@ invoke_observed() {
 invoke() (
     mkdir -p "$c/observation"
     before=$c/observation/$tag
-    work_arg= passes_arg= out_arg= store_arg=
+    work_arg= passes_arg= out_arg= store_arg= index_arg= scratch_arg=
     option=
     for argument do
         case "$option:$argument" in
@@ -183,9 +183,11 @@ invoke() (
             passes:/*) passes_arg=$(realpath -m -- "$argument") ;;
             out:/*) out_arg=$(realpath -m -- "$argument") ;;
             store:/*) store_arg=$(realpath -m -- "$argument") ;;
+            index:/*) index_arg=$(realpath -m -- "$argument") ;;
+            scratch:/*) scratch_arg=$(realpath -m -- "$argument") ;;
         esac
         case "$argument" in
-            --work|--passes|--out|--store) option=${argument#--} ;;
+            --work|--passes|--out|--store|--index|--scratch) option=${argument#--} ;;
             *) option= ;;
         esac
     done
@@ -196,7 +198,7 @@ invoke() (
     (invoke_observed "$@") || request_status=$?
     if [ "$request_status" -eq 124 ] || [ "$request_status" -eq 125 ]; then exit "$request_status"; fi
     observe filesystem after "$before" "$c" "$suite" "$work_arg" "$passes_arg" "$out_arg" \
-        "$request_status" "$builder" "$@" || exit 125
+        "$request_status" "$builder" "$index_arg" "$scratch_arg" "$@" || exit 125
     if [ "$traced" != no ]; then
         observe creations "$syscalls" "$command" "$builder" "$packager" "$c" \
             "$work_arg" "$passes_arg" "$out_arg" "$store_arg" > "$before.creations" || exit 125
@@ -604,6 +606,7 @@ case_planning() {
     testfile=$project/test.sexp
     source=$project/tests/modules/plan.sexp
     cp "$testfile" "$c/valid-test"
+    planning_does_not_call
     for problem in missing-scenario unknown-backend missing-test unheld parameter operation arity \
                    missing-namespace misplaced-namespace exporting-namespace top-level \
                    unknown-target private-target engine-failure nonexistent-artifact missing-package; do
@@ -719,7 +722,9 @@ EOF
         absent "$trace"
         events
     done
-    cp "$c/valid-test" "$testfile"
+}
+
+planning_does_not_call() {
     cat > "$source" <<'EOF'
 (ns corpus.plan (:require [sexp-lang.test :refer [deftest]]))
 (deftest never-returns [] (loop* [] (recur)))
@@ -731,13 +736,14 @@ EOF
     sed -i 's/^eval-time-limit-ms .*/eval-time-limit-ms 20000/' "$configuration"
     request no-procedure corpus-systemtest:a-never corpus-systemtest:z-refuse
     expect_status 1
+    awk '$1 == "elapsed-ms" {print; ok = $2 <= 10000} END {exit !ok}' "$c/$tag.processes" ||
+        die "$tag: planning took more than 10000 ms"
     no_planned_runs
     diagnostic "error test $(site "$testfile" z-refuse): scenario z-refuse: corpus.plan defines no test missing"
     empty "$c/$tag.out"
     absent "$trace"
     events
-    awk '$1 == "elapsed-ms" {print; ok = $2 <= 10000} END {exit !ok}' "$c/$tag.processes" ||
-        die "$tag: planning took more than 10000 ms"
+    cp "$c/config.valid" "$configuration"
 }
 
 build_files() {
