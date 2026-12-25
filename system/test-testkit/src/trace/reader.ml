@@ -36,6 +36,7 @@ type rule = {
 type event =
   | Process of { place : place; pid : int }
   | Enter of { place : place; index : int; name : string; arguments : argument list }
+  | Again of { place : place; index : int; name : string; arguments : argument list }
   | Return of { place : place; index : int; returned : returned }
   | Exec of { place : place; path : string }
   | Signal of { place : place; name : string }
@@ -300,24 +301,32 @@ let event_of_cursor c =
   let kind = word c in
   let the_place () = place (next c) in
   let the_index () = positive "an index" (next c) in
+  (* What an [enter] and an [again] line hold. *)
+  let entry () =
+    let at = the_place () in
+    let index = the_index () in
+    let name = call_name (next c) in
+    let rec arguments read =
+      if ended c then List.rev read
+      else begin
+        expect c ' ';
+        let one = argument c in
+        arguments (one :: read)
+      end
+    in
+    at, index, name, arguments []
+  in
   let event =
     match kind with
     | "process" ->
       let at = the_place () in
       Process { place = at; pid = positive "a process number" (next c) }
     | "enter" ->
-      let at = the_place () in
-      let index = the_index () in
-      let name = call_name (next c) in
-      let rec arguments read =
-        if ended c then List.rev read
-        else begin
-          expect c ' ';
-          let one = argument c in
-          arguments (one :: read)
-        end
-      in
-      Enter { place = at; index; name; arguments = arguments [] }
+      let at, index, name, arguments = entry () in
+      Enter { place = at; index; name; arguments }
+    | "again" ->
+      let at, index, name, arguments = entry () in
+      Again { place = at; index; name; arguments }
     | "exit" ->
       let at = the_place () in
       let index = the_index () in
@@ -359,10 +368,17 @@ let event_of_line line =
   try event_of_cursor { line; at = 0 }
   with Failure message -> refuse "trace line %S: %s" line message
 
+(* The codes of a call that a signal interrupted. *)
+let interrupting = function
+  | Failed ("ERESTARTSYS" | "ERESTARTNOINTR" | "ERESTARTNOHAND" | "ERESTART_RESTARTBLOCK") -> true
+  | Value _ | Opened _ | Failed _ -> false
+
 (* What a whole trace says of one process. *)
 type state = {
-  mutable last : int;  (* the index of the last [enter] *)
-  mutable inside : int option;  (* the index of the call that has not returned *)
+  mutable last : int;  (* the index of the last [enter] or [again] *)
+  mutable inside : int option;  (* the index of the entry that has not returned *)
+  mutable again : bool;  (* that entry is an [again] *)
+  mutable interrupted : bool;  (* a call is waiting to be entered again *)
   mutable over : bool;
 }
 
@@ -382,6 +398,13 @@ let of_text ~file text =
     | Some state when state.over -> refuse "place %s is over" at
     | Some state -> state
   in
+  let entered at index ~again =
+    let state = living at in
+    if index <= state.last then refuse "index %d does not exceed %d" index state.last;
+    state.last <- index;
+    state.inside <- Some index;
+    state.again <- again
+  in
   let follow event =
     (match event with
      | Unused _ -> unused := true
@@ -389,16 +412,18 @@ let of_text ~file text =
     match event with
     | Process { place; _ } ->
       if Hashtbl.mem processes place then refuse "a second process line for place %s" place;
-      Hashtbl.add processes place { last = 0; inside = None; over = false }
-    | Enter { place; index; _ } ->
-      let state = living place in
-      if index <= state.last then refuse "index %d does not exceed %d" index state.last;
-      state.last <- index;
-      state.inside <- Some index
-    | Return { place; index; _ } ->
+      Hashtbl.add processes place { last = 0; inside = None; again = false; interrupted = false; over = false }
+    | Enter { place; index; _ } -> entered place index ~again:false
+    | Again { place; index; _ } ->
+      if not (living place).interrupted then
+        refuse "place %s has no interrupted call to enter again" place;
+      entered place index ~again:true
+    | Return { place; index; returned } ->
       let state = living place in
       if state.inside <> Some index then refuse "place %s is not in call %d" place index;
-      state.inside <- None
+      state.inside <- None;
+      if interrupting returned then state.interrupted <- true
+      else if state.again then state.interrupted <- false
     | Exec { place; _ } | Signal { place; _ } | Applied { place; _ } | Held { place; _ } ->
       ignore (living place)
     | End { place; _ } | Lost place -> (living place).over <- true
@@ -418,15 +443,32 @@ let of_text ~file text =
 
 let read path = of_text ~file:path (In_channel.with_open_bin path In_channel.input_all)
 
+(* The call that a process is in, or was interrupted in. *)
+type open_call = { mutable call : call }
+
 let calls events at =
-  let take calls = function
-    | Enter { place; index; name; arguments } when place = at ->
-      { index; name; arguments; returned = None } :: calls
-    | Return { place; index; returned } when place = at ->
-      (match calls with
-       | call :: before when call.index = index ->
-         { call with returned = Some returned } :: before
-       | _ -> calls)
-    | _ -> calls
-  in
-  List.rev (List.fold_left take [] events)
+  let made = ref [] in
+  let entry = ref None  (* the index of the last entry, its call, whether it is an [again] *)
+  and interrupted = ref None in
+  List.iter
+    (function
+      | Enter { place; index; name; arguments } when place = at ->
+        let one = { call = { index; name; arguments; returned = None } } in
+        made := one :: !made;
+        entry := Some (index, one, false)
+      | Again { place; index; _ } when place = at ->
+        (match !interrupted with
+         | Some one ->
+           one.call <- { one.call with returned = None };
+           entry := Some (index, one, true)
+         | None -> refuse "place %s has no interrupted call to enter again at %d" at index)
+      | Return { place; index; returned } when place = at ->
+        (match !entry with
+         | Some (entered, one, again) when entered = index ->
+           one.call <- { one.call with returned = Some returned };
+           if interrupting returned then interrupted := Some one
+           else if again then interrupted := None
+         | _ -> ())
+      | _ -> ())
+    events;
+  List.rev_map (fun one -> one.call) !made

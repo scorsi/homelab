@@ -28,6 +28,8 @@ type table = {
   lines : line list;  (* in the order of the file *)
 }
 
+(* Also refuses, within one phase, step and role, a line of a number after a line of ?, + or
+   [*] of the same call. *)
 val of_text : file:string -> string -> table
 
 (* The table of one sequence, "NAME.sites" of [tables]: the directory of the tables, which the
@@ -74,8 +76,9 @@ type difference = {
    order, and give the sites in that order, those of effect "outside" included.
 
    [calls] are all the recorded calls of the process ([Reader.calls]): the rank is counted over
-   all of them, also over those before the span, and a call that the kernel starts again is
-   counted and compared once. A call of [outside] is skipped, and so is a
+   all of them, also over those before the span. [Reader.calls] gives an interrupted call and
+   its entries [again] as one, which is so counted and compared once. A call of [outside] is
+   skipped, and so is a
    line of effect "outside" that names one; a line of another effect that names one is refused
    ([Failure]), as is a role that the table does not declare or that has no line in the phase.
    Lines of the role that follow one another, of one step, whose counts are + or [*], are the
@@ -99,7 +102,7 @@ val rule : site -> Reader.action -> Reader.moment -> Reader.rule
 (* The cases of a phase, known from the table alone. *)
 type case =
   | Baseline
-  | Occurrence of line * int  (* the int is the K of the name *)
+  | Occurrence of line * int  (* the int is the K of the name, the occurrence within the step *)
   | Each of line  (* a line of ?, + or [*]: every occurrence that the baseline shows *)
 
 (* In the order of the table, the baseline first; with each case its name before the ":", to

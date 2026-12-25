@@ -48,6 +48,8 @@ val rule_of_text : string -> rule
 type event =
   | Process of { place : place; pid : int }
   | Enter of { place : place; index : int; name : string; arguments : argument list }
+  | Again of { place : place; index : int; name : string; arguments : argument list }
+  (* an [again] line: the entry of an interrupted call once more, no new occurrence *)
   | Return of { place : place; index : int; returned : returned }  (* an [exit] line *)
   | Exec of { place : place; path : string }
   | Signal of { place : place; name : string }
@@ -64,17 +66,19 @@ val event_of_line : string -> event
 (* The events of a whole trace, without its first line. Beyond each line it refuses: a first
    line that is not "tracer 1"; a last line without its line feed; a line of a place before its
    [process] line or after its [end] or [lost]; a second [process] line for a place; an [enter]
-   whose index does not exceed the one before it; an [exit] that is not of the call that the
-   process is in; anything but [unused] after [unused]. [file] is only named in messages. *)
+   or [again] whose index does not exceed the one before it; an [again] of a place that has no
+   interrupted call; an [exit] that is not of the call that the process is in; anything but
+   [unused] after [unused]. [file] is only named in messages. *)
 val of_text : file:string -> string -> event list
 val read : string -> event list
 
 type call = {
-  index : int;
+  index : int;  (* of its [enter] line *)
   name : string;
   arguments : argument list;
-  returned : returned option;  (* [None]: the call did not return *)
+  returned : returned option;  (* of its last entry; [None]: it did not return *)
 }
 
-(* The recorded calls of one process, in the order in which it made them. *)
+(* The recorded calls of one process, in the order in which it made them. A call and the
+   [again] lines that continue it are one call, the tracer saying which lines those are. *)
 val calls : event list -> place -> call list

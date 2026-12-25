@@ -57,6 +57,14 @@ let fields ~file number line =
     refuse "%s:%d: fields are separated by one space: %S" file number line;
   fields
 
+let same_place (a : line) (b : line) =
+  a.phase = b.phase && a.role = b.role && a.step = b.step && a.call = b.call
+
+let uncounted (line : line) =
+  match line.count with
+  | Optional | Some_ | Any -> true
+  | Times _ -> false
+
 (* The forms of a place and of a call are those of the tracer's rules. *)
 let checked ~file number place call =
   try
@@ -105,7 +113,11 @@ let of_text ~file text =
         | "outside" -> Outside
         | _ -> fail "an effect is fails, ignored or outside, not %S" word
       in
-      roles, { number; phase; step; role; call; count; expectation } :: lines
+      let line = { number; phase; step; role; call; count; expectation } in
+      if not (uncounted line)
+      && List.exists (fun other -> uncounted other && same_place other line) lines then
+        fail "a counted %s follows an uncounted one in step %s" call step;
+      roles, line :: lines
     | _ -> fail "neither \"role NAME PLACE\" nor \"PHASE STEP ROLE CALL COUNT EFFECT\": %S" text
   in
   let roles, lines = List.fold_left take ([], []) body in
@@ -245,9 +257,6 @@ let matching (parts : part array) (calls : Reader.call array) =
   | Some answered -> Ok answered
   | None -> Error (!furthest, List.rev !wanted)
 
-let restart_codes =
-  [ "ERESTARTSYS"; "ERESTARTNOINTR"; "ERESTARTNOHAND"; "ERESTART_RESTARTBLOCK" ]
-
 let align table ~outside ~phase ~role ~span ~calls =
   let place =
     match List.assoc_opt role table.roles with
@@ -267,19 +276,8 @@ let align table ~outside ~phase ~role ~span ~calls =
           refuse "%s:%d: %s is listed as outside every table" table.file line.number line.call)
       lines
   in
-  (* Each call with its rank, counted before any is left out. A call that the kernel starts
-     again is one: the entry that follows an exit with a restart code is dropped. *)
+  (* Each call with its rank, counted before any is left out. *)
   let counts = Hashtbl.create 32 in
-  let restarting = Hashtbl.create 8 in
-  let again (call : Reader.call) =
-    let restarted = Hashtbl.mem restarting call.name in
-    (match call.returned with
-     | Some (Reader.Failed code) when List.mem code restart_codes ->
-       Hashtbl.replace restarting call.name ()
-     | Some _ -> Hashtbl.remove restarting call.name
-     | None -> ());
-    restarted
-  in
   let count table key =
     let n = 1 + Option.value ~default:0 (Hashtbl.find_opt table key) in
     Hashtbl.replace table key n;
@@ -288,8 +286,7 @@ let align table ~outside ~phase ~role ~span ~calls =
   let ranked =
     List.rev
       (List.fold_left
-         (fun ranked (call : Reader.call) ->
-           if again call then ranked else (call, count counts call.name) :: ranked)
+         (fun ranked (call : Reader.call) -> (call, count counts call.name) :: ranked)
          [] calls)
   in
   let within (call : Reader.call) =
@@ -328,9 +325,6 @@ let align table ~outside ~phase ~role ~span ~calls =
 let name (site : site) =
   Printf.sprintf "%s %s %s %s occurrence %d" site.phase site.step site.role site.call
     site.occurrence
-
-let same_place (a : line) (b : line) =
-  a.phase = b.phase && a.role = b.role && a.step = b.step && a.call = b.call
 
 (* The occurrences that the numbered lines above [line] give its call in its step. *)
 let numbered_above table (line : line) =
