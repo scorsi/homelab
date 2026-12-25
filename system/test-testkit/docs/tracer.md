@@ -4,7 +4,7 @@
 It can make a chosen call fail, wait or end its process. It replaces `strace` and the Perl
 controller of the supervision suite.
 
-**Nothing of it is written yet.**
+**The tracer is written; its tests are being written.**
 
 ## Why the project's own
 
@@ -29,9 +29,17 @@ tracer --output FILE [--calls NAME,NAME...] [--bytes N] [--rule RULE]... [--cont
 - `PROGRAM` is started by its path, with the arguments, the environment, the working directory
   and the three standard streams of the tracer. It is the **root** process.
 - `--output FILE` is created, new, and written one line at a time, each with one `write`: it
-  can be followed while the command runs.
+  can be followed while the command runs. A file that exists is the tracer's failure, 125.
+- The root also has every other descriptor that the tracer was started with. **The
+  environment is the tracer's as the tracer has it**: the launcher of a relocatable
+  distribution unsets `LD_LIBRARY_PATH`, `LD_AUDIT` and `LD_PRELOAD` before the tracer starts,
+  so the root does not get those three.
+- **A program that cannot be started** is the tracer's failure, 125, after the lines of the
+  attempt: the root's `enter` of `execve`, its `exit` with the error, and its `end`.
 - `--calls` names the calls that are recorded; without it every call is. A rule applies to its
-  call whether the call is recorded or not.
+  call whether the call is recorded or not. **It chooses `enter` and `exit` lines only**: the
+  lines `process`, `exec`, `signal`, `rule`, `held`, `end` and `lost` are written whatever it
+  names.
 - `--bytes N` bounds what is recorded of a buffer, 0 to 65,536; without it, 0.
 - `--control` makes the tracer read lines on its standard input: see [holding](#holding).
   The root then has `/dev/null` as its standard input.
@@ -42,7 +50,7 @@ tracer --output FILE [--calls NAME,NAME...] [--bytes N] [--rule RULE]... [--cont
 |---|---|
 | that of the root | the root exited |
 | 128 plus the number of the signal | a signal ended the root |
-| 2 | the command line is wrong; standard error says how |
+| 2 | the command line is wrong; standard error says how. A rule `hold` without `--control`, and two rules that hold under one label, are of this |
 | 125 | the tracer failed: `tracer: ` and what failed, on standard error |
 
 The tracer ends when the root has ended **and** no traced process is left: a process that the
@@ -73,9 +81,26 @@ here. The place does not change when the parent ends or when the process execute
 A matrix gives roles to places: for a run of `test-engine`, the command is `0`, the holder
 `0.1`, the supervisor `0.1.1`, the program `0.1.1.1`.
 
+- **The root's first call is the `execve` that starts the program**: `enter`, `exec`, `exit`,
+  with the index 1. `0:execve:1` is the start of the program.
+- **An `execve` by a thread that is not the first of its process**: the kernel ends the other
+  threads and the one that executed takes the number of the process. The tracer writes `lost`
+  for the place of the first thread; the `exec` line and everything after it are under the
+  place of the thread that executed. When that happens in the root, the status of the tracer
+  is still that of the process whose number the root had.
+
 ## Output
 
-Lines of text, fields separated by one space, in the order in which the tracer saw the events.
+Lines of text, fields separated by one space, each ended by a line feed, in the order in
+which the tracer was told of the events.
+
+**What that order promises.** The lines of one process are in the order in which it did
+things. A line that is the effect of another comes after it: the `process` line of a child
+after its creator's `enter` of the call that made it; the `end` of a process that a rule
+killed after the `rule` line. **Between two processes that are not so tied the order is not
+the order of time**: the kernel reports stops that wait together in an order of its own.
+A check that needs "this before that" across two processes ties them with a
+[hold](#holding).
 `TEXT` is a string between `"` with `\"`, `\\`, `\n`, `\t`, `\r` and `\xHH` for every other
 byte below `0x20` or above `0x7e`.
 
@@ -86,26 +111,67 @@ byte below `0x20` or above `0x7e`.
 | `enter PLACE INDEX NAME ARGUMENT...` | a call is entered. `INDEX` counts the calls of the process from 1, recorded or not |
 | `exit PLACE INDEX ok VALUE` or `exit PLACE INDEX error ERRNO` | the call returned; `VALUE` in decimal, `ERRNO` by its name (`EIO`) |
 | `exec PLACE TEXT` | an `execve` succeeded: the path of the program |
-| `signal PLACE NAME` | a signal is delivered to the process |
-| `rule PLACE INDEX RULE` | a rule was applied to that call, before its effect |
+| `signal PLACE NAME` | a signal reaches the process, also one that it ignores, as `SIGCHLD` by default |
+| `rule PLACE INDEX RULE` | a rule was applied to that call, before its effect; for a rule `@exit`, after the `exit` line. `RULE` is the rest of the line, as it was given; `PLACE` is the rule's |
 | `held LABEL PLACE INDEX` | a process is held |
 | `end PLACE exited STATUS` or `end PLACE signaled NAME` | the process ended |
 | `lost PLACE` | the tracer no longer sees the process, which it did not see end |
 
+- **What a reader may require of the lines**: a place has its `process` line before any other
+  line, and none after its `end` or its `lost`; the indexes of a place's `enter` lines grow;
+  an `exit` line answers the last `enter` of its place, with its index; a `held` label has no
+  space, `:` or `@`; after the first `unused` line come `unused` lines only.
 - `NAME` of a call is its name in the kernel's table for x86-64 (`openat2`, `pselect6`,
   `newfstatat`), or `call-N` for a number that the tracer's table lacks. The table has every
   call that the documents of the product name.
-- **An argument** is a decimal number; or, for a descriptor, `N<TEXT>` with what
-  `/proc/PID/fd/N` leads to at the entry, `N<>` when it leads nowhere; or, for a path or a
+- **`NAME` of a signal** is `SIG` and its name (`SIGKILL`), or `SIG` and its number for one
+  without a name, the real-time signals 32 to 64 (`SIG34`).
+- **`ERRNO`** is the name of `errno.h` (`EIO`); `E` and its number for one without a name
+  (`E530`); and, for [a call that the kernel will start
+  again](#a-call-that-the-kernel-starts-again),
+  one of `ERESTARTSYS`, `ERESTARTNOINTR`, `ERESTARTNOHAND`, `ERESTART_RESTARTBLOCK`, which no
+  program sees.
+- **An argument** is a decimal number, signed where the kernel takes it signed and unsigned
+  otherwise, within 64 bits, flags and modes included; or, for a descriptor, `N<TEXT>` with
+  what `/proc/PID/fd/N` leads to at the entry, `N<>` when it leads nowhere, and `-100<TEXT>`
+  with the working directory for the descriptor that stands for it; or, for a path or a
   string, a `TEXT` of at most 4,096 bytes; or, for a buffer that is written (`write`,
   `pwrite64`, `sendto`), a `TEXT` of its first `--bytes` bytes followed by its length,
-  `TEXT/LENGTH`; or `-` for an argument that the tracer does not decode. Which argument of
-  which call is which kind is the tracer's table, listed in its source in one place.
-- A call that returns a descriptor has `ok N<TEXT>`.
+  `TEXT/LENGTH`, the length being also the argument that follows; or `-` for an argument that
+  the tracer does not decode, and for an address that it cannot read. Which argument of which
+  call is which kind is the tracer's table, listed in its source in one place and written by
+  hand: the names and the numbers of the calls are checked against the kernel's headers, the
+  kinds of the arguments are not.
+- **`TEXT` is written with `\n`, `\t` and `\r` for those three**, and `\xHH` with lowercase
+  digits for the other bytes that it must escape; a reader refuses `\xHH` for a byte that has
+  another form, and takes either case.
+- A call that returns a descriptor has `ok N<TEXT>`, the two forms of `fcntl` that duplicate
+  one included. `pipe2` does not show its two descriptors; the third argument of `fcntl` is
+  `-`.
+- `exec` gives the path as the call was given it; for `execveat` with an empty path, what its
+  descriptor leads to.
 - A call that does not return (`exit_group`, a process killed inside a call) has an `enter`
   and no `exit`.
 - A line is written whole or not at all. The order of the lines of two processes is that in
   which the tracer was told, which is the kernel's order of stops.
+
+### A call that the kernel starts again
+
+When a signal interrupts a call that the kernel will start again, the tracer sees the call
+return one of the four `ERESTART…` codes, then the handler's own calls and its `rt_sigreturn`,
+then the call entered once more. It writes what it sees: an `exit … error ERESTARTSYS`, and a
+second `enter` with a new `INDEX`.
+
+- **That second entry is not a new occurrence.** An `enter` of a call by a process whose last
+  `exit` of that same call had one of the four codes is the same occurrence as the entry
+  before it. Rules count so, and a reader that ranks the calls of a process counts so.
+- **What a check may rely on**: the occurrence of a call is the same in two runs of one
+  fixture whenever a signal arrives, **provided that no handler of that process makes a call
+  of that name**. A handler's calls are calls, and are counted.
+- A call that the kernel starts again through `restart_syscall` is seen as two calls of two
+  names; the second is in no table of the product.
+- A rule at the entry is applied at the first entry of its occurrence; a rule `@exit` at the
+  exit that is not one of the four codes.
 
 ## Rules
 
@@ -114,7 +180,8 @@ RULE := PLACE:CALL:OCCURRENCE:ACTION[@exit]
 ```
 
 The rule applies to the `OCCURRENCE`th call named `CALL` that the process at `PLACE` makes,
-counted from 1 for that process and that call. `ACTION` is done when the call is entered, or
+counted from 1 for that process and that call, [a call that is started again counting
+once](#a-call-that-the-kernel-starts-again). `ACTION` is done when the call is entered, or
 when it returns with `@exit`.
 
 | Action | Does |
@@ -127,7 +194,11 @@ when it returns with `@exit`.
 | `exit=STATUS` | The call is replaced by `exit_group(STATUS)`. Not with `@exit`. |
 | `hold=LABEL` | The process is [held](#holding) at that point. |
 
-- Two rules for one call of one process are applied in the order given.
+- Two rules for one call of one process are applied in the order given. Of several that give
+  the call its result, `error`, `result` and `exit`, the last is the one that does; a rule
+  that comes after a `kill` at the same point is `unused`.
+- `result=N` may be negative: from -1 to -4095 the program sees an error, and the `exit` line
+  writes it as one. `result` on `close` leaves the descriptor open, where `error` closes it.
 - A rule that was never applied is no error of the tracer: the last line of the output is
   `unused RULE` for each, after every `end`, so that a check can require that its fault was
   met.
@@ -144,9 +215,16 @@ With `--control`, a line of standard input is a command:
 | `release LABEL when PLACE:CALL:OCCURRENCE[@exit]` | It goes on when that other call is reached; given before or after the hold. |
 | `detach` | The tracer stops tracing, ends every traced process with `SIGKILL` and exits with status 125. |
 
-A label is held at most once. An unknown command, or a label that is not held and will not
-be, is a line `control: ` and the reason on standard error; the tracer goes on. The end of
-standard input is `detach` when a process is held, and nothing otherwise.
+A label is held at most once. An unknown command, or a label that no rule holds under, is a
+line `control: ` and the reason on standard error; the tracer goes on.
+
+- **A command may come before its hold**: `release` and `kill` are kept for the label, and
+  `when` is met at once when its call was reached already.
+- **After the end of standard input, a hold that no command answers is `detach`**: at the end
+  when a process is held so already, later when one comes to be. A file of commands is thus
+  read whole before it decides anything: a `release … when` in it still releases.
+- **When every process that is left is held, and no command is pending for any, the tracer
+  detaches**: nothing could move.
 
 ## What it does to what it traces
 
@@ -154,12 +232,19 @@ standard input is `detach` when a process is held, and nothing otherwise.
 - **The tracer adds no call to a process and changes no memory of one**, but for the result of
   a call under `error`, `result` and `exit`.
 - A process that is traced cannot be traced by another: a program that traces itself fails.
-- With `--calls`, the tracer may let the other calls run without stopping the process, by a
-  filter of the kernel; the output and the counts are the same either way.
+- **Every call stops its process, twice, whatever `--calls` names**: an index counts the calls
+  that are not recorded too, and a rule may name any call. `--calls` makes the output
+  shorter, not the run faster.
 
 ## Limits
 
-- x86-64 Linux only.
+- x86-64 Linux only. A traced process that makes a call through the 32-bit interface ends the
+  tracer, 125.
+- A process that is created with the flag that asks not to be traced is not traced, nor what
+  it creates.
+- A process that is killed while it creates another may leave its child at a wrong place,
+  when several end at once.
+- A tracer that is started with `SIGINT` ignored is not ended by it.
 - It traces what the root creates, never a process that exists already.
 - It reads the target of a descriptor at the entry of a call: a descriptor that another
   thread changes meanwhile may be named wrongly.
@@ -184,4 +269,11 @@ fixed:
   with a process held; the end of standard input;
 - `unused` for a rule that is never met; the status that `run` gives for a root that exits and
   for one that a signal ends;
+- **a call that a signal interrupts and the kernel starts again** is one occurrence: a rule on
+  the occurrence after it is applied to the same call with and without the signal; its two
+  `enter` lines and its restart code are written;
+- the first call of the root is its `execve`; a thread that executes a program gives `lost`
+  for the first thread and goes on under its own place;
+- a command given before its hold; a file of commands that ends while a `when` is pending;
+  every process held with no command;
 - a program that is killed from outside while it is in a call, and one whose child outlives it.

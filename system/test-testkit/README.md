@@ -3,8 +3,10 @@
 The compiled tooling of the test product that exists for tests: a tracer of system calls, and
 the checks that judge the test product from outside it.
 
-**The frame is written; the rest is not.** `checks` exists, with its subcommands, and each has
-no case yet. This document and those of `docs/` say what the project holds, for whoever
+**The frame, the tracer, the reader of traces and of tables, the readers of formats and the
+encoders of vectors are written; the matrices and the acceptance harness are not.** `checks`
+has its subcommands, of which `vectors` has its cases. This document and those of `docs/`
+say what the project holds, for whoever
 writes it. Until each part is written and has found the errors that its [removal
 rule](docs/checks.md#when-a-shell-suite-is-removed) names, the shell and Perl suites that it
 replaces stay where they are and are what runs.

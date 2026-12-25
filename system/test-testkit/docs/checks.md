@@ -26,9 +26,10 @@ checks SUITE ARGUMENT... WORK [CASE...]
 - **A `WORK` that exists, or that cannot be created, is a command line that is wrong**: status
   2, and nothing run.
 - The directory of a case is named after it, a `/` of the name written `%2F`.
-- **A suite that cannot say what its cases are fails whole**: a table that cannot be read, a
-  baseline that gives no site. Status 1, the reason on standard error, and no count line:
-  there is no count to give.
+- **The cases of a suite are known before anything runs**: from this document, and for a
+  matrix from its tables, which it reads. Listing them writes nothing and starts nothing.
+- **A suite that cannot say what its cases are fails whole**: a table that cannot be read.
+  Status 1, the reason on standard error, and no count line: there is no count to give.
 - **A `WORK` that cannot be removed after every case passed is a failure**: status 1, after
   the count line, with the reason on standard error.
 - **Standard output**: one line `PASS NAME` or `FAIL NAME` for each case, as it ends, then one
@@ -43,7 +44,10 @@ checks SUITE ARGUMENT... WORK [CASE...]
 - **A case passes on what the suite observed**, each expectation checked: a difference that is
   printed and not counted is a defect of the suite (the shell supervision suite had one).
 - Each case has a directory of its own under `WORK`, named after it; no case reads what
-  another wrote.
+  another wrote. **The one exception is `WORK/shared`**, which the frame makes before the
+  first case and gives to each: what several cases need and one run can give, as the
+  baseline of a phase. Whichever case needs it first makes it, the others read it, and a
+  case that finds it failed fails with that reason.
 - The suite signals a process only by a descriptor of that process, after it has checked the
   process's number and start time, never by a name or a pattern.
 - `TRACER` below is the restored `test-testkit:tracer`.
@@ -66,21 +70,64 @@ PHASE STEP ROLE CALL COUNT EFFECT
 | `PHASE` | The fixture that shows the step: a name of the matrix. |
 | `STEP` | The step as its document numbers it: `C12`, `H4`, `W6`, `L2`, `R10`. |
 | `CALL` | The system call, by its name in the tracer's output. |
-| `COUNT` | How many times the step makes it: a number, or `*` for as many as the kernel answers with (a directory read to its end, a write in parts). |
+| `COUNT` | How many times the step makes it: a number, exactly that many; `?`, once or not at all; `+`, once or more; `*`, any number, none included. |
 | `EFFECT` | `fails`: an error injected there must give the failure that the document says. `ignored`: the document says that a failure there changes nothing. `outside`: the call is made and no error of it is looked at. |
 
 - Lines are in the order of the sequence, for each role. A blank line and a line that starts
   with `#` are skipped; a `#` line names the document and the section that the lines below
   come from.
-- **A site is named `PHASE STEP ROLE CALL OCCURRENCE`**, the occurrence counted within the
-  step. The matrix turns it into a rule of the tracer by counting, in the baseline trace of
-  the phase, the calls of that name that the role made before it.
-- **The baseline comes first**: for each phase the matrix traces the fixture without a rule
-  and compares the calls of each role, in order, with the table. A call that the table lacks,
-  or lacks in that place, fails the case `PHASE trace agrees call by call`; no site is tried
-  for a phase whose baseline fails.
+- **The form is strict**: one space between two fields; `sites 1` is the first line that is
+  neither blank nor a comment; a role is declared above its first use; no two roles have one
+  name or one place.
+- **A loop**: lines that follow one another, of one step and one role, whose counts are `+` or
+  `*`, are the calls of one loop. Their calls come in any order and in any number, each `+`
+  name once at least: "`pselect6` and `read`, in turn" is two `+` lines. Lines of a number or
+  of `?` are in their order, never in a loop.
+- **A variant of a fixture is a phase of its own**, with its own lines: the read of an empty
+  file is a phase without the line of the `pread64`, not an optional line of the phase that
+  reads. `?` and `*` are for what one fixture does or not from one run to the next: a write
+  that the kernel takes in parts, a wake without data.
+- **`tables/outside`**: one name of a call on each line, blank lines and lines that start with
+  `#` skipped, no first line. A call that is there is skipped by the comparison, and so is a
+  line of the effect `outside` that names it. A line of another effect that names it is
+  refused: a call that any table fails or ignores, as `close`, is not in that file.
+
+**Where a sequence lies in a trace.** A process makes calls before and after the sequence
+that a table describes: the runtime's, the driver's, the program's own.
+
+- **For the process that the driver of the product is**, the matrix cuts the sequence between
+  the two marks that the driver writes on its standard output around it. Each matrix says
+  which writes they are; the calls between them are the span.
+- **For a process that the sequence creates**, the span is all its calls, or, for one that
+  executes a program, its calls up to that `execve`, which is the last.
+- **The rule of the tracer counts from the start of the process**, not of the span: the
+  matrix gives the span, and the site keeps both the occurrence within its step, which names
+  it, and the rank among all the calls of that name of the process, which the rule has. [A
+  call that is started again counts once](tracer.md#a-call-that-the-kernel-starts-again).
+
+**The cases of a matrix, from its tables alone.** For each phase, in the order of the table:
+
+| Case | For |
+|---|---|
+| `PHASE trace agrees call by call` | the phase: its baseline |
+| `PHASE STEP ROLE CALL occurrence K: EIO` | each `K` from 1 to the number, for a line of a number whose effect is `fails` |
+| `PHASE STEP ROLE CALL each occurrence: EIO` | a line of `?`, `+` or `*` whose effect is `fails`: every occurrence that the baseline shows, one after the other |
+| the same two with `: EIO is ignored` | a line whose effect is `ignored` |
+| the same two with another word after the `:` | another fault that the matrix tries at each site: `: killed` for `passes` |
+
+- **One form of name for the three matrices**, the phase always first: no two cases of a
+  suite have one name. A line of the effect `outside` has no case.
+- **The baseline comes first**: the matrix traces the fixture of the phase without a rule and
+  compares the calls of each role, in their span and in order, with the table. A call that the
+  table lacks, or lacks in that place, fails `PHASE trace agrees call by call`. The trace is
+  kept in `WORK/shared`, for the cases of the sites of that phase; a phase whose baseline
+  failed fails each of them.
+- **Every line that has a case is reached**: a line of the effect `fails` or `ignored` whose
+  call the baseline of its phase does not show fails its case, `each occurrence` included. A
+  table does not name what its fixture cannot reach.
+- The name of a site, in a message, is `PHASE STEP ROLE CALL occurrence K`.
 - Calls that the documents put outside every table (`getpid`, `rt_sigprocmask` and the like)
-  are listed once, in `tables/outside`, and skipped by the comparison.
+  are in `tables/outside`.
 - **A matrix is given the tables**: `TABLES`, in the three command lines below, is the
   directory `system/test-testkit/tables` of the revision under test. An executable carries no
   data file, and the tables are to be read by a reviewer where they are.
@@ -109,7 +156,7 @@ subcommands the suite uses as the shell does. The suite no longer builds it.
 | `second acquire waits during a run and goes on after release`; `… and removes it immediately after command death`; `a work path replaced while acquire waits is refused` | 3 |
 | `remove refuses a private bind mount and leaves its target intact`; `deep removal works with only 64 available descriptors` | 2 |
 | `trace the PHASE fixture`, `PHASE trace agrees call by call with runs.md`, for `run`, `acquire`, `prepare`, `wait`, `remove`, `wide`, `reopen` | 14 |
-| `PHASE STEP ROLE CALL occurrence N: EIO`, for each site whose effect is `fails`; `STEP ROLE CALL occurrence N: EIO is ignored`, for each whose effect is `ignored` | by the tables |
+| the [cases of the sites](#the-tables-of-sites) of the seven phases | by the tables |
 | `STEP: SIGKILL at entry`, for C1 to C17, H1 to H15, S1 to S3, S5 to S12 and X1 to X6 | 49 |
 | `S4: kill the supervisor after the holder wrote the start byte`; `H8: kill supervisor before ready while holder waits for !`; `H9: kill supervisor after stat and before readlink`; `H11: kill supervisor before the holder writes the start byte`; `hold supervisor before S1, kill holder at H8, then allow S1`; `S12: kill the supervisor after its report and before exit` | 6 |
 | `kill the program before execve in a run that states no class`; `kill after x at execve entry: the program counts as started`; `S11 kills and reaps after Not_started` | 3 |
@@ -124,8 +171,13 @@ subcommands the suite uses as the shell does. The suite no longer builds it.
 | `the tracer injects unshare EIO in the sole H3 process` | 1 |
 | `replace ENTRY with KIND; do not read outside RUN`, for `out`, `out/statement`, `out/z`, `stdout`, `supervision`, each with `link` and `directory` | 10 |
 
-- **One name changes**: `strace injects unshare EIO in the sole H3 tracee` becomes the last
-  but one row. It was there to show that the two injectors agreed; with one tracer it shows
+- The span of the command is between the driver's writes of `phase`, a tab and the name of
+  the phase, and of `phase`, a tab and `returned`.
+- **Names that change**: the shell's `STEP ROLE CALL occurrence N: EIO is ignored` gains its
+  phase, as every case of a site has it, and a line of `+` or `*` is one case where the shell
+  had one for each occurrence that it saw. `strace injects unshare EIO in the sole H3 tracee`
+  becomes the last but one row. It was there to show that the two injectors agreed; with one
+  tracer it shows
   that a rule on a call that one process alone makes is applied.
 - **The untraced S4 cases keep no tracer**: the filter of the kernel that fails one `read` is
   set by the suite itself, in the process that it starts, as `fail-start-read.pl` did.
@@ -145,15 +197,18 @@ creates the store.
 | Case, by its name | Count |
 |---|---|
 | `SEQUENCE baseline follows reuse.md`, for `create`, `open`, `publish`, `replace`, `lookup` | 5 |
-| `SEQUENCE error at STEP CALL[N]` and `SEQUENCE signal at STEP CALL[N]`, for each site of the five | by the table |
+| the [cases of the sites](#the-tables-of-sites) of the five phases, each site with `: EIO` and with `: killed` | by the table |
 | `two creators race at N5` | 1 |
 | `lookup refuses a mount within the index`; `lookup refuses a mount at the entry name` | 2 |
 | `publication retries interrupted removal of a provisional entry` | 1 |
 | `index creation sets exact modes with a restrictive umask`; `publication sets exact shard modes with a restrictive umask`; `replacement sets the exact entry mode with a restrictive umask` | 3 |
 | `L2 reads at most 286 bytes of a 64 MiB entry` | 1 |
 
-- `error` is `error=EIO` at the site; `signal` is the process killed at the entry of the call.
-  After each, a lookup by another process gives what `reuse.md` guarantees.
+- `: EIO` is `error=EIO` at the site; `: killed` is the process killed at the entry of the
+  call. After each, a lookup by another process gives what `reuse.md` guarantees. The shell
+  named them `SEQUENCE error at STEP CALL[N]` and `SEQUENCE signal at STEP CALL[N]`.
+- The one role is `probe 0`; its span is between its writes of `begin PHASE` and the end of
+  the process.
 - The layout of the index after a case is read by the suite's own code
   (`src/formats/`, the pass entry), as `check-layout.pl` did.
 - The optional fifth argument of the shell suite, a prepared workspace, is dropped: the suite
@@ -179,8 +234,7 @@ store that they were built in.
 | `process.relocatable-with-hidden-toolchain`; `process.relocatable-visibility-control` | 2 |
 | `trace-OPERATION`, for `open`, `start`, `run`, `read`, `export`; `refused-exec` | 6 |
 | `kill-start-runner`, `kill-run-helper`, `kill-run-first`, `kill-run-runner`, `kill-export-runner` | 5 |
-| `calls-OPERATION`, `compare-calls-OPERATION` and `inject-calls-OPERATION-SITE` for each site, for `open`, `start`, `read`, `export`, `run` | by the table |
-| the same three families for `calls-empty-input`, `calls-empty-read`, `calls-drain`, `calls-expired`, `calls-first-killed`, with the sites that the shell suite keeps for each | by the table |
+| the [cases of the sites](#the-tables-of-sites) of the phases `open`, `start`, `read`, `export`, `run`, and of the five variants `empty-input`, `empty-read`, `drain`, `expired`, `first-killed`, each a phase with its own lines | by the table |
 | `helper-killed-before-report`; `helper-exits-before-report`; `helper-cannot-report-failure`; `command-reports-failed-not-started`; `command-cannot-report-not-started` | 5 |
 | `stream-write-names-file`; `stream-write-without-file-name`; `compare-stream-write-name`; `compare-stream-write-no-name`; `retry-interrupted-stream-name` | 5 |
 | `calls-deep-export`; `compare-deep-export`; `export-unsearchable-root`; `compare-unsearchable-root` | 4 |
@@ -194,7 +248,10 @@ store that they were built in.
 - The roles of `process.sites` are `runner 0`, `helper 0.1`, `first 0.1.1`, `command 0.1.1.1`,
   under the letters `R`, `H`, `F` and `K` that the shell suite's faults use.
 - **Dropped**: `build and restore isolation executable`, the caller's now. **Renamed**:
-  `strace-helper-unshare` is `tracer-helper-unshare`.
+  `strace-helper-unshare` is `tracer-helper-unshare`; the shell's `calls-NAME` and
+  `compare-calls-NAME` are `NAME trace agrees call by call`, and its `inject-calls-NAME-SITE`
+  the cases of the sites. A variant tries the sites that the shell kept for it: its other
+  lines have the effect `outside`.
 - The two relocation cases are those that the test executable prints itself under
   `--relocate`; the suite starts it and requires both lines, as the shell does.
 
@@ -331,7 +388,7 @@ these readers share.
 ## `formats`
 
 ```
-checks formats SOURCES WORK [CASE...]
+checks formats CAS-TEST-TOOL SOURCES WORK [CASE...]
 ```
 
 `SOURCES` is `system/` of the revision under test. It replaces nothing: it is what holds the
@@ -350,7 +407,15 @@ the vectors here would be a second statement of them.
 - An accepted vector is read to the fields that its line gives after the bytes, each equal. A
   refused vector is refused; **the message of the product is not compared**: a reader of the
   testkit says that it refuses, in words of its own.
+- `CAS-TEST-TOOL` gives the digests: a run key is the hash of its bytes, and a pass entry
+  ends with one. The readers ask it by a process, as the encoders do.
 - The declaration has no reader here: no check reads one.
+- **The lines of the command are read for what they can say**: a line of standard output that
+  has the form of a run is given as one, and [so may be a line of the build
+  engine](../../test-cli/docs/cli.md#standard-output-and-standard-error); the harness keeps
+  those whose label and test it asked for. A line of standard error `error test` is a run
+  that did not pass when a label and a test that ends with `:` follow, and a refusal in
+  prose otherwise.
 - The supervision and outcome records have no committed vectors; their reader is shown by the
   matrix that uses it.
 
@@ -393,8 +458,13 @@ nothing but a second place for the same mistake.
 | `test-runner/tests/vectors/declaration-accepted.tsv`, `declaration-refused.tsv` | text, the common language | dropped | the same |
 | `…/report-accepted.tsv`, `report-refused.tsv` | text | dropped | the same |
 
-- One case for each kept file: `FILE matches fresh generation`, six in all. The suite writes
-  the six files under `WORK` and compares each, byte for byte, with the one under `SOURCES`.
+- One case for each kept file: `FILE matches fresh generation`, six in all, `FILE` being the
+  name of the file without its directory. The suite writes the six files under `WORK` and
+  compares each, byte for byte, with the one under `SOURCES`.
+- **The fixtures are data, apart from the code that encodes them**: for each format, one
+  table at the head of its module of `src/vectors/`, with the name of each vector and the
+  values that it is made of. The `README.md` beside the vector files names that module as
+  where the vectors of that format are described, once the Perl that described them is gone.
 - The encoder writes the bytes from the documents and computes BLAKE3 with `CAS-TEST-TOOL`, as
   the Perl did. It shares nothing with `src/formats/`: one writes, the other reads, and the
   suite `formats` runs the reader over the committed files that the encoder must give again.
