@@ -154,27 +154,23 @@ let resolve_no_xdev = 0x01
 let resolve_no_symlinks = 0x04
 let resolve_beneath = 0x08
 
-(* The three that the document names for the statement, the results, the record, the directory
-   that prepare opens and those of a removal. *)
+(* The three that the document names for the statement, the results, the record, the
+   directories of the inputs, the one that prepare opens and those of a removal. *)
 let through_nothing = resolve_no_xdev lor resolve_no_symlinks lor resolve_beneath
 
-let asked ~trace (call : Reader.call) opening ~resolution =
-  let expected = Printf.sprintf "%d/0/%s" (flags_of opening) in
+let asked ~trace (call : Reader.call) opening =
+  let expected = Printf.sprintf "%d/0/%d" (flags_of opening) through_nothing in
   let wrong seen =
     fail
-      ~expected:(expected (fst resolution) ^ Printf.sprintf " asked of the openat2 at index %d"
-                   call.index)
+      ~expected:(Printf.sprintf "%s asked of the openat2 at index %d" expected call.index)
       ~seen ~evidence:trace
   in
   match call.arguments with
   | [_; _; Open_how { flags; mode; resolve }; _] ->
       if not (flags = Int64.of_int (flags_of opening) && mode = 0L
-              && snd resolution (Int64.to_int resolve)) then
+              && resolve = Int64.of_int through_nothing) then
         wrong (Printf.sprintf "%Ld/%Ld/%Ld" flags mode resolve)
   | _ -> wrong "an argument that the trace does not give"
-
-let exactly bits = (string_of_int bits, ( = ) bits)
-let with_bits bits = (Printf.sprintf "(%d and more)" bits, fun seen -> seen land bits = bits)
 
 (* "Until it gives nothing". *)
 
@@ -220,7 +216,7 @@ let removal tools ~trace calls ~work record tree =
   let take_ name path = ignore (take walk name (Some path)) in
   let open_ opening path =
     let call = take walk "openat2" (Some path) in
-    asked ~trace call opening ~resolution:(exactly through_nothing);
+    asked ~trace call opening;
     call
   in
   (* The directories above that the removal closed on its way down. [above] is those above the one
@@ -445,8 +441,8 @@ let details tools ~work ~trace ~events ~subject ~phase sites =
   let look = { trace; at; on = fun site -> snd (of_place site.place) (at site) } in
   let run = work / "run" in
   let on step call expected = on look sites step call expected in
-  let asks step opening ~resolution =
-    List.iter (fun site -> asked ~trace (at site) opening ~resolution)
+  let asks step opening =
+    List.iter (fun site -> asked ~trace (at site) opening)
       (of_step sites step "openat2")
   in
   let some = List.map Option.some in
@@ -467,7 +463,7 @@ let details tools ~work ~trace ~events ~subject ~phase sites =
       on "1" "mkdirat" (some [run]);
       on "2" "openat2" (some [run]);
       (* "Opens it (openat2, as removal opens a directory)". *)
-      asks "2" Directory_to_read ~resolution:(exactly through_nothing);
+      asks "2" Directory_to_read;
       on "3" "mkdirat" (some [run / "in"; run / "work"; run / "out"]);
       List.iter (fun step ->
         number_argument look sites step "mkdirat" 2 (( = ) 0o700) "the mode 0700") ["1"; "3"]
@@ -546,11 +542,9 @@ let details tools ~work ~trace ~events ~subject ~phase sites =
       pipe_write look sites "X6" "x";
       on "X6" "execve" (some ["../in/bin/probe"]);
       creations_under_run ~trace ~run events;
-      (* A symbolic link "is never followed" ("Inputs"), and "nothing outside RUN" is read ("Links
-         and replaced entries"); of a mount among the inputs the document says nothing. *)
-      asks "C1" Directory_to_read 
-        ~resolution:(with_bits (resolve_no_symlinks lor resolve_beneath));
-      List.iter (fun step -> asks step File_to_read ~resolution:(exactly through_nothing))
+      (* "A directory on which something is mounted is not entered" ("Inputs"). *)
+      asks "C1" Directory_to_read;
+      List.iter (fun step -> asks step File_to_read)
         ["C15"; "C16"]
   | _ -> invalid_arg ("Supervision_phases.details: " ^ phase)
 
