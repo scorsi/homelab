@@ -173,7 +173,8 @@ HLAB-BUILD artifacts --config BUILD-CONFIG --workspace WORKSPACE --store STORE -
   project, and the `:target` of each content of their environments.
 - `REPORT` is `WORK/requests/PROJECT.report`. The command removes `WORK/requests`, with what it
   holds, and creates it empty before the first run of the engine. It is left when the request
-  ends.
+  ends. **A request that copies a workspace makes it so twice**: before the copy, for [the
+  file that the copy is read through](#what-the-request-gives), and again before the engine.
   - The removal follows no symbolic link and reads every directory to its end, as [that of a
     run directory](runs.md#removal) does, but it keeps one directory open for each level: the
     directory holds reports and nothing deep, and `Test_work` gives no removal of another
@@ -396,7 +397,8 @@ on a workspace (TEST-ADR-0002, "Contents").
   there. An empty directory is not copied.
 - **The command reads the workspace once for a request, as the first act of P5, before the
   engine is run for any project**, when a scenario asked has such a content: it opens the
-  store, puts each file in it (`Store.put_file`), keeps its reference, and closes the store.
+  store, puts each file in it (`Store.put_file`, of [a file of its
+  own](#the-file-that-the-store-is-given)), keeps its reference, and closes the store.
   The copy is materialized from the store, as an artifact is: what a run gets is what was read
   then, whatever the workspace has become. The read comes before the engine because the
   engine refuses a store or a scratch root inside its workspace in its own words: the third
@@ -418,16 +420,36 @@ on a workspace (TEST-ADR-0002, "Contents").
     the workspace, then the paths.
   - `PATH` of rows 2 and 3 is the path from the root of the workspace. `PATH` of row 1 is the
     path that the option resolved to, the directory of the trace for `--trace`.
+  - **For `--trace`, two directories are looked at**, in this order: the one that the file is
+    named in, and the one of the file that it resolves to, since the file of the trace may
+    be a link, which the engine follows. When it resolves to the workspace itself, `PATH` is
+    the workspace.
   - **Row 1 is on resolved paths, of what exists**: an index or a scratch root that is not
     there yet is resolved by the longest part of its path that exists, with the rest after it.
+    **A symbolic link that leads to nothing yet is followed to where it leads**, since what
+    is written at its name appears there, and a `..` after a part that does not exist takes
+    that part away.
+  - **A scratch root that holds the workspace is not of row 1**: a copy takes nothing of it.
+    It is the engine's refusal alone, in the engine's words, of the code `build`, and comes
+    after the copy.
   - **A file that cannot be read is `error system PATH: ` and the system's message**, `PATH`
-    under the root of the workspace as the request gave it. The command opens each file to
-    read before it gives it to the store, whose own message names no path. Another failure of
-    the system while the workspace is read is the same line.
-  - A failure of the store is `error store` and its message. **`store-corrupt` is what the
-    opening of the store gives**, when the instance itself is damaged; a put finds none, since
-    the store writes again a blob that it holds damaged. No case of a corrupt store at
+    under the root of the workspace as the request gave it. Another failure of the system
+    while the workspace is read is the same line.
+  - <a id="the-file-that-the-store-is-given"></a>**The command reads each file itself, into
+    `WORK/requests/workspace-file`, and gives that file to the store.** The store's own
+    message names no path, and does not tell a file that it could not read from a failure of
+    its own: so every read of the workspace is the command's, whichever call fails, and
+    what the store hashes is what the command read, without following a link. The file is
+    written again for each file of the workspace, one at a time, and removed when the read
+    ends, however it ends: the cost is that the bytes of a file are written twice, not a
+    second workspace on the disk. A failure to write it is `error system` with its path.
+  - A failure of the store is `error store` and its message, a failure to read the command's
+    own file included: `error store put file: ` and what follows. **`store-corrupt` is what
+    the opening of the store gives**, when the instance itself is damaged; a put finds none,
+    since the store writes again a blob that it holds damaged. No case of a corrupt store at
     planning is asked of the tests beyond that.
+  - **After a failure the files already put stay in the store**, as what the engine built
+    stays; nothing else of the copy is left.
 
 **The build configuration**, `:request :build-config`:
 
@@ -437,6 +459,10 @@ on a workspace (TEST-ADR-0002, "Contents").
 - **Its bytes are no part of a key**, as the host paths are not: they say where the toolchains
   of this host lie and what the engine may spend, not what is tested. A scenario whose verdict
   would depend on a line of it tests the host.
+- **A build configuration that lies inside the workspace is also a file of the copy**: the
+  copy holds each regular file, and keys it, that one as any other. What is no part of a key
+  is the content `:request :build-config`. Whoever wants a key that does not move with the
+  host keeps the configuration outside the workspace.
 - **That a run has it, and at which path, is in the key**: it is an input of the run of [the
   third kind](reuse.md#the-key-of-a-run). A scenario that loses the content, or places it
   elsewhere, is another run: a pass of the one is no pass of the other.
