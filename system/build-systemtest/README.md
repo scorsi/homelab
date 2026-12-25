@@ -164,14 +164,22 @@ Criterion 5. One environment, `box`, with one fixture file.
 
 ### `distribution`
 
-Criterion 11, as written: **the scenario fails on each fault that the shell case
-`distribution` of the acceptance suite of `hlab-build` detects, and that case is removed**,
-with its Perl helper. Nothing of it stays in shell and nothing goes to the handoff replay. The
-scenario can carry all of it because an environment has the toolchains of the host
-(TEST-ADR-0002, "Toolchains"): the engine builds inside one.
+Criterion 11, as written: the scenario fails on each fault that the shell case `distribution`
+of the acceptance suite of `hlab-build` detects, and that case is then removed, with its Perl
+helper. Nothing of it stays in shell and nothing goes to the handoff replay.
 
-It has two tests, held together by the scenario: `distribution`, what a moved bundle does when
-it runs, and `distribution-builds`, what the engine gives when it builds one.
+- **What is there today**: the test `distribution`, with the first four rows of the table and
+  the [listing](#what-the-bundle-holds) of the five files in `moved`. **The shell case is
+  still in the suite of `hlab-build`**, with the 60 checks of the other rows.
+- **Specified, not written yet**: the test `distribution-builds`, its environment `builds`,
+  the [two contents of the request](../test-engine/docs/planning.md#what-the-request-gives)
+  that it needs, and the [inspector](../build-testkit/README.md#the-inspector). It can carry
+  the 60 checks because an environment has the toolchains of the host (TEST-ADR-0002,
+  "Toolchains"): the engine builds inside one. The shell case goes when this test fails on
+  the faults that the case finds, and not before.
+
+The scenario then has two tests: `distribution`, what a moved bundle does when it runs, and
+`distribution-builds`, what the engine gives when it builds one.
 
 | Check of the shell case | Test | How |
 |---|---|---|
@@ -190,7 +198,7 @@ it runs, and `distribution-builds`, what the engine gives when it builds one.
 
 #### The builds
 
-One environment, `builds`:
+**Nothing of this section is written yet.** One environment, `builds`:
 
 | Content | From |
 |---|---|
@@ -210,7 +218,7 @@ of `config` names, which `/bin/sh` reads from the file.
 |---|---|---|---|
 | 1 | `installed/hlab-build store-create` for `store-1` and `store-2` | `:exit` 0 | |
 | 2 | **`missing`**: build `no-distribution:program` in `ws-1`, on `store-1`, `index-1`, `scratch-1` | `:exit` 1; the first line of `:stderr` starts with `error evaluation-invalid `; `missing.trace` is absent or has no line that starts with `request ` | a rule that takes a default for `:distribution`; an engine that executes before it has evaluated |
-| 3 | **`cold-1`**: build `build-testkit:witness` in `ws-1`, on the same three, to `cold-1.out` | `:exit` 0; `:stdout` has one line `executed build-testkit:witness link KEY` | a link that is not made, or fails |
+| 3 | **`cold-1`**: build `build-testkit:witness` in `ws-1`, on the same three, to `cold-1.out` | `:exit` 0; `:stdout` has one line `executed build-testkit:witness link KEY`, beside those of the two other actions of the target, `discover` and `ml-witness` | a link that is not made, or fails |
 | 4 | **`restored`**: the same build, to `restored.out` | `:exit` 0; `restored.trace` is absent or has no line that starts with `request `; `restored.out` has the bundle | a restoration that executes again |
 | 5 | **`cold-2`**: build `build-testkit:witness` in `ws-2`, on `store-2`, `index-2`, `scratch-2`, to `cold-2.out` | `:exit` 0; one line `executed build-testkit:witness link KEY`, whose key is not that of step 3 | a scratch root that is not in the key of an action |
 | 6 | for each of the four builds, its `:stdout` and its trace | the keys of the lines `executed`, `failed` and `rejected` of the report are those of the lines `request` of the trace, each once; no key of a line `hit` is requested | a report that says what the engine did not do |
@@ -224,6 +232,12 @@ of `config` names, which `/bin/sh` reads from the file.
   shell case stood, the place that the test runs from, and it holds the four others.
 - **Step 7 is a check of the engine here**: the two directories are what `hlab-build` restored,
   inside the environment, not what the test command placed.
+- **Step 8 compares bytes, not modes**: `libc.so.6` is executable in the toolchain and not in a
+  bundle.
+- **Cheap faults for step 9**: one field changed in the headers of a copy of `witness-real`
+  gives it a symbol table, an interpreter, a search path or no dependency. They show that the
+  inspector sees each; a fault of the engine is a link made without `-s`, or with its
+  interpreter.
 - **What step 6 leaves out, and why**: the shell suite also counted the launches at the
   launcher, with a toolchain root of its own that wraps the pinned one. An environment cannot
   wrap a toolchain that it sees read-only where the host has it. That count belongs to the
@@ -270,7 +284,8 @@ witness-real file plain
   `transferring control` record identifies the witness process. The launcher's `/bin/sh` can
   initialize host libraries before it executes the loader; those earlier records describe the
   shell, even when it has the same process number as the witness.
-- The acceptance documentation of `hlab-build` lists the scenario where the shell case was.
+- The acceptance documentation of `hlab-build` lists the scenario beside the shell case, and
+  in its place once the case is removed.
 - **The scenario is written so that a fault can be put in it from outside**, one for [each
   assertion](../test-cli/docs/verification.md#a-fault-for-each-assertion):
   - each `is` of the test has a message of its own, which the report gives with the failure;

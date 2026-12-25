@@ -363,10 +363,11 @@ What a run takes in, written under [`Test_work.inputs`](runs.md#the-run-director
   without repetition: the workspace, the store, the engine's index, the index of passes, the
   scratch directory, the work directory, the output directory, the directory of the trace, and
   each `hidden-path` of the configuration. **The roots of the toolchains are not among them**:
-  the command does not know them, and hides them only if a `hidden-path` says so. They are resolved once for a request, when planning
-  has ended and the index of passes is open, before the first run. A path that does not exist
-  then, or that leads through something that is no directory, is left out: there is nothing to
-  hide. Another failure to resolve one is `error system PATH: ` and the system's message. **One
+  the command does not know them, and hides them only if a `hidden-path` says so. They are
+  resolved once for a request, when planning has ended and the index of passes is open, before
+  the first run. A path that does not exist then, or that leads through something that is no
+  directory, is left out: there is nothing to hide. Another failure to resolve one is
+  `error system PATH: ` and the system's message. **One
   that leads to `/` is [refused](../../test-cli/docs/cli.md#errors-and-exit-status)**: no file
   of host paths can hold the root. The paths are resolved and looked at one at a time, in the
   order of the list: the first at fault is reported, whichever of the two its fault is. They
@@ -379,6 +380,9 @@ What a run takes in, written under [`Test_work.inputs`](runs.md#the-run-director
   when it resolves them; `materialize` checks nothing of them.
 
 ### What the request gives
+
+**Specified, not written yet**: no code reads a workspace for a copy or places a build
+configuration, and the two rows of the table above that name them wait with it.
 
 Two contents come from the request itself, for a scenario that makes a tool of the homelab work
 on a workspace (TEST-ADR-0002, "Contents").

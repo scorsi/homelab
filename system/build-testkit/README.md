@@ -1,9 +1,9 @@
 # build-testkit
 
-The compiled tooling of the build product that exists for tests: two relocatable programs that
-the scenario [`distribution`](../build-systemtest/README.md#distribution) places in an
-environment. The witness is what it moves and runs; the inspector is what it examines files
-with.
+The compiled tooling of the build product that exists for tests: one relocatable program, the
+witness, which the scenario [`distribution`](../build-systemtest/README.md#distribution) places
+in an environment and runs. A second program, the [inspector](#the-inspector), with which the
+scenario will examine files, is specified here and not written yet.
 
 The project is the testkit of the product `build` (TEST-ADR-0001, "Projects of tests"), in
 `system/` with the rest of the product. It is never installed and has no package. This document
@@ -84,12 +84,16 @@ lines**, the check made a printing of every argument. It takes nothing else of t
 line `ABI …; clock …` that the fixture prints first, its libraries, its C stub and the store's
 archive are of the case `ocaml-native`, and stay there.
 
-**The shell case is removed**, with the two lines that it appended. The fixture `ocaml-native`
-stays, for the case of that name. What the shell case showed of the files of a distribution,
-on a witness of its own, the scenario shows on this target, which the engine builds inside an
-environment.
+**The shell case still builds its own copy**, from its fixture, for the checks that it keeps:
+it edits the build file of what it builds and builds it twice. It no longer runs the moved
+bundle, and has lost the two appended lines. It is removed, whole, when the scenario carries
+its checks on this target, which the engine will build inside an environment; the fixture
+`ocaml-native` stays, for the case of that name.
 
 ## The inspector
+
+**Nothing of it is written yet**: this section says what the program does, for whoever writes
+it and for whoever tests it.
 
 | | |
 |---|---|
@@ -101,8 +105,8 @@ environment.
 It is what an environment lacks to look at bytes: `/bin/sh` compares no binary file, reads no
 ELF header and finds no string in one. **It says what it sees and judges nothing**: the test
 asserts on its standard output. It replaces `check-distribution-elf.pl` of the acceptance
-suite of `hlab-build`, which is removed: an environment has no Perl, and the check is the
-same whatever language reads the header.
+suite of `hlab-build`, which goes with the shell case: an environment has no Perl, and the
+check is the same whatever language reads the header.
 
 ```
 inspector same FILE FILE
@@ -141,8 +145,9 @@ Each line names the criterion of the milestone M0007 that it serves.
   (`M0007 11`);
 - the handoff replay builds the target with the product `build`: its lists of executed actions
   gain those of this target, and the comparison of two generations its five files (`M0007 12`);
-- the inspector says `same` for a file and its copy, and `differ at` the first byte changed, the
-  end of the shorter included; it gives the six lines of a known ELF file, `present` for each
+- once it is written, the inspector says `same` for a file and its copy, and `differ at` the
+  first byte changed, the end of the shorter included; it gives the six lines of a known ELF
+  file, `present` for each
   of the four things when a file has it, and its two refusals; it finds a needle at the start,
   at the end and across a boundary of what it reads at once, and none in a file that lacks
   it (`M0007 11`).

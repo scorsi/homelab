@@ -133,7 +133,8 @@ hidden-path ABSOLUTE_PATH
     request**, and a scenario that makes the engine build then fails. Whoever writes the
     configuration chooses: hidden, to show that what is tested runs without them; or seen.
   - A scenario gets the build configuration, and so the roots, by [a content of the
-    request](../../test-engine/docs/test-files.md#contents).
+    request](../../test-engine/docs/test-files.md#contents), which is specified and not
+    written yet.
 - The file is not the configuration of the build engine nor that of the package manager: no
   line of one file is read by another program.
 
