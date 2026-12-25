@@ -635,6 +635,33 @@ nothing but a second place for the same mistake.
 - The two `README.md` of the vector directories say which files have an encoder and how a text
   vector is added.
 
+## `labels`
+
+```
+checks labels WORKSPACE GATE ON-DEMAND WORK [CASE...]
+```
+
+It replaces nothing. **A scenario that no gate asks for is a test that nobody runs**: one was
+written, verified and joined before anyone saw that nothing started it. `WORKSPACE` is the
+clean extraction of the revision; `GATE` and `ON-DEMAND` are the two lists that the gate
+keeps, of the scenarios that it asks the test command for, and of those that are asked for
+by hand: the ones that need the network or a tool that the gate's host need not have.
+
+- **A list is lines `PROJECT:SCENARIO`**, in bytewise order, each once, with no other line.
+- **The scenarios of the workspace are read in its test files**, `LAYER/PROJECT/test.sexp`
+  beside a `build.sexp`: a line that starts with `(defscenario ` and a name. The project is
+  the `:project` of the build file. The suite evaluates nothing and links nothing of the
+  product: a scenario that a test file would declare otherwise is not seen, and the project
+  writes none so.
+
+| Case, by its name | Shows |
+|---|---|
+| `the lists are in order and without repetition` | each list by itself |
+| `every scenario of the workspace is in one list` | none is in neither, none in both |
+| `every label of a list is a scenario of the workspace` | no label is left behind a scenario that was removed or renamed |
+
+3 cases. It starts nothing and writes nothing but its directory.
+
 ## When a shell suite is removed
 
 **A suite is removed when its replacement has found what the suite finds, and not before.**

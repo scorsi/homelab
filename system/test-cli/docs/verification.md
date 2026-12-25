@@ -263,6 +263,12 @@ for the package product, with the restored engine 1 and the restored `hlab-packa
    about twenty minutes.
 4. **Run the external suites of the product**, each from the verification checkout, in the
    order of the table below. None is skipped: a suite that cannot run fails the replay.
+5. **Ask the test command for the scenarios of the gate**, once, with the labels of the
+   gate's list: the restored `test-command`, engine 1 as `--hlab-build`, `hlab-package`, the
+   clean extraction as the workspace, and a test configuration that hides nothing of the
+   toolchains, since some of these scenarios build. Every line of its standard output must
+   be a `pass`. It comes after steps 3 and 4: the scenarios of the other products rest on a
+   test product that its own outside checks have just passed.
 
 **A green replay shows the fault matrices of the product**: that nothing is left behind a run
 and that a kill at any point is survived (criteria 9 and 10 of the milestone M0007) rest on
@@ -278,6 +284,7 @@ these suites, and nothing else runs them again when the code changes.
 | `test-testkit:checks`, `vectors` | `CAS-TEST-TOOL SOURCES WORK` | that the committed vectors of the product are what the encoders write |
 | `test-testkit:checks`, `formats` | `CAS-TEST-TOOL SOURCES WORK` | the readers and the writers of the testkit, held to those vectors |
 | `test-testkit:checks`, `tracer` | `TRACER WORK` | the tracer, by its command line |
+| `test-testkit:checks`, `labels` | `WORKSPACE GATE ON-DEMAND WORK` | that every scenario of the workspace is asked for by the gate, or is listed as asked for by hand |
 
 - `CAS-TEST-TOOL` is the restored test tool of the store, and
   [`DRIVER`](../../test-testkit/docs/checks.md#supervision) is
@@ -341,5 +348,7 @@ What changes in the lists of the script, by its own rules:
 | the generations, `--product build` | `build-systemtest` is of the product `build`: its `files` targets are requested, execute no action and restore their files, so the lists of executed actions do not change and the compared outputs gain those files. |
 | the edits | An edit that the script makes to a source of the engine or of the store reruns no test of the `test` product, which the edits do not request. |
 
-**The script prints 34 `PASS` lines**: 23 outside the test product, one for each of steps 1
-to 3, and one for each of the eight suites of step 4, which names it.
+**The script prints 36 `PASS` lines** once it has `labels` and step 5: 23 outside the test
+product, one for each of steps 1 to 3 and 5, and one for each of the nine suites of step 4,
+which names it. The 23 change as the suites of the other products become scenarios of step
+5: each such change states its count.
