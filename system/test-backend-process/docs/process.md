@@ -135,6 +135,11 @@ runner ── helper ── first ── command ── what the command starts
   remount what was prepared. **It drops the capabilities of the first process before it enters
   its root** (`capset`): with them it would enter a directory that its permissions close, where
   `run` owes `Not_started`.
+- **A command may trace the processes that it starts** (`ptrace`), and they theirs: nothing
+  that the backend sets forbids it, `no_new_privs` included, and they are all in the user
+  namespace of the command. It is the host that may: with Yama's `ptrace_scope` at 2 or 3 no
+  unprivileged process traces another. The host of a scenario that places
+  [the tracer](../../test-testkit/docs/tracer.md#in-an-environment) has it at 0 or 1.
 - The helper and the first process are the runner's own program, after `fork`: nothing is
   executed but the command. They end with `_exit`. They hold capabilities of the user
   namespace, which the command lacks: **the kernel gives the command no way to what they hold**,

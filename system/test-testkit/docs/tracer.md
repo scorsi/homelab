@@ -292,6 +292,32 @@ a line `control: ` and the reason on standard error; the tracer goes on.
   A file of commands is thus read whole before it decides anything: a `release … when` in it
   still releases, as long as a process runs that may reach its call.
 
+## In an environment
+
+The tracer is public so that a scenario of another product places it: a command of an
+[`process` environment](../../test-backend-process/docs/process.md#a-command) may trace what
+it starts, a build engine with its actions included.
+
+- **It is placed as a directory**, by a content: `{:directory "tracer" :target
+  "test-testkit:tracer"}`, and started as `tracer/tracer`. It is a relocatable
+  distribution: its launcher needs `/bin/sh`, which an environment has.
+- **`--output` and every path of a rule are best given absolute**: a relative `--output` is
+  taken from the working directory of the command. A test knows the root of its environment
+  from [the box](box.md#verbs-that-look).
+- **The paths in the lines are those of the host**, as the kernel resolves them: the root of
+  the environment is their start, and a test compares with it in front.
+- **The place `0` is the root from its first program on.** A program that is started through
+  a launcher is one process that executes three times, the script, the loader, the program:
+  the trace has more than one `exec 0` line, and **an occurrence at the place `0` counts the
+  calls of the launcher too**. A rule for the Nth call of the program itself takes its
+  number from a trace without rule, never from the document of the program.
+- **A trace that a test reads back is cut down with `--calls`**: a file that an environment
+  gives back has at most 1,048,576 bytes, and a build of a small target has some hundreds of
+  lines for a few calls and tens of thousands for all.
+- **A process is traced by one tracer.** A scenario cannot trace what is already traced, and
+  cannot itself be run under one: the gate does not trace the test command of a request
+  whose scenarios place the tracer.
+
 ## What it does to what it traces
 
 - A traced process runs slower, and a signal that would stop it is reported and passed on.
