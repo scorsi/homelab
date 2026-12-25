@@ -286,10 +286,12 @@ let build_systemtest c =
       "inspector", "inspector-elf"; "inspector", "inspector-elf-version";
       "inspector", "inspector-elf-section-offset"; "inspector", "inspector-elf-load-range";
       "inspector", "inspector-elf-symbol-range"; "inspector", "inspector-find";
-      "installed-evaluates", "installed-evaluates"; "ordered-steps", "ordered-steps" ] in
+      "installed-evaluates", "installed-evaluates"; "ordered-steps", "ordered-steps";
+      "witness-starts", "witness-starts" ] in
   (* The labels in another order than that of the runs. *)
   let labels = List.map system
-      ["ordered-steps"; "installed-evaluates"; "inspector"; "fresh-environments"; "distribution"] in
+      ["witness-starts"; "ordered-steps"; "installed-evaluates"; "inspector"; "fresh-environments";
+       "distribution"] in
   let ask c verb =
     let r = request c verb labels in
     succeeded r (List.map (fun (scenario, test) ->
