@@ -314,14 +314,31 @@ The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST
   during build evaluation, holds. The criterion's own wording is not yet reviewed by the owner
   against that reading. Rejected: a stand-in for the runner's native interface inside the
   engine.
-- **Criterion 11, the faults of the shell case `distribution`**: not yet reviewed by the owner.
-  The shell case also checks the engine itself: a missing `:distribution` is refused, a fresh
-  output directory restores from the index, and two cold builds on different scratch roots,
-  stores and indexes give identical bytes. Those need the engine to build with a toolchain
-  inside an environment, which TEST-ADR-0002 leaves open until toolchains are packages.
-  Proposed reading: the scenario takes over every check of the distribution's files and of its
-  relocated run, and the checks of the engine stay a shell case. Rejected: toolchain roots
-  visible inside a process environment.
+- **Scope widened by the owner on 2026-12-25** (his decisions, in answer to an inventory of the
+  test code that is neither OCaml, Rust nor the common language; the frozen text above is not
+  edited by an agent):
+  - All test code in shell and in Perl migrates within this milestone, to OCaml, Rust or the
+    common language: the acceptance suites of the build, package and test products, of the store
+    and of the language, the fault matrices and the acceptance harness that this milestone wrote
+    for the test product, and the tests of the bootstrap, the handoff replay included. C stays.
+    The bootstrap itself (fetching the pinned toolchains, building engine 0) stays in shell.
+  - Goal, "one shell integration case moves to a scenario", and scope, "Migration of the
+    acceptance case `distribution`": read as every such test; `distribution` is the first.
+  - Criterion 7, "a shell harness independent of the runner": the harness stays independent of
+    the runner and stops being shell.
+  - Criterion 12, "the handoff replay passes": read as the gate that replaces it passes, once
+    the replay itself has migrated; until then the replay is the gate.
+  - The Perl programs that are second implementations of formats may be fewer.
+  - Toolchains are, for now, implicit in an environment, as for the build engine and the package
+    manager; later the test package states the toolchains it needs at its installation. TEST-ADR-0002
+    and one sentence of TEST-ADR-0001 are revised in place (`adr` `420fd41`), wording by an
+    agent, pending the owner's review.
+- **Criterion 11, the faults of the shell case `distribution`**: holds as written, by the
+  decision above on toolchains: every check of the shell case moves to the scenario, which makes
+  the engine build inside an environment, and the case is removed. Specified, not written yet.
+  Withdrawn: the reading recorded here earlier, that the checks of the engine stay a shell case,
+  and its rejection of toolchain roots visible inside an environment. That reading was an
+  agent's, recorded without asking; the owner refused it.
 - **Criterion 12, "native Rust, OCaml and C tests are unchanged"**: holds for their actions and
   results. The two changes to the language below change test sources of the library: every
   `deftest` writes its vector, and the cases that expect a direct call with a wrong count to
