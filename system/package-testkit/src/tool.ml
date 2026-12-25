@@ -1,5 +1,6 @@
 (* The tool: the store objects of the package manager, read and written by a second hand from
-   package-manager/docs/formats.md. This is its command line; each verb is a module of tool/. *)
+   package-manager/docs/formats.md. This is its command line; each verb is a module of tool/, and
+   so is the engine that it stands for when it is started under that name. *)
 
 let usage () =
   prerr_string
@@ -27,8 +28,10 @@ let refuse reason =
 let () =
   (* A test tool that ends before it has read its input is a failed write, not a signal. *)
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
+  let arguments = List.tl (Array.to_list Sys.argv) in
+  if Filename.basename Sys.argv.(0) = Engine.name then exit (Engine.run Sys.argv.(0) arguments);
   try
-    run (List.tl (Array.to_list Sys.argv));
+    run arguments;
     flush stdout
   with
   | Store_tool.Failed reason -> refuse reason
