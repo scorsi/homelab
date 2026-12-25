@@ -343,3 +343,22 @@ More cases of `test-testkit:box-units`:
 - the plan lines: `mark` and `wait` between two stand-ins; a `wait` that is not met; `pid`
   and `here`; `append` twice; `once` done once over two starts; `when-file` met and not;
   `run` of a program that succeeds, then of one that exits with 4; `link`.
+
+## For group 4 of the engine's cases: bytes, and a limit of data
+
+Four verbs more. They are a third unit for whoever wrote the box and its tests.
+
+| Verb | Does |
+|---|---|
+| `write-bytes PATH HEX` | As `write`, with the bytes that `HEX` names: pairs of hexadecimal digits, of either case. An argument cannot hold a NUL byte; this is how a test writes one. |
+| `append-bytes PATH HEX COUNT` | As `append`, likewise. |
+| `patch PATH OFFSET HEX` | Writes those bytes over the bytes of the regular file `PATH` from the byte `OFFSET`, counted from 0. The file keeps its length: bytes that would go beyond its end are the failure "Invalid argument", and nothing is written. |
+| `limit-data BYTES` | As [`limit-address-space`](#programs-beside-the-box), for the limit of data of a program (`RLIMIT_DATA`). |
+
+- A `HEX` with an odd count of digits, or with another character, is a wrong command line.
+  An empty `HEX` writes an empty file.
+
+More cases of `test-testkit:box-units`: `write-bytes` of every value of a byte, read back;
+`append-bytes` 1,000,000 times of four bytes, by its size; `patch` in the middle and at the
+end of a file, and beyond it; each wrong `HEX`; `limit-data`: a program that allocates more
+is refused the memory.
