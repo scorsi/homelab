@@ -278,21 +278,81 @@ let fresh_environments c =
         "start 3\nreceived/written.txt: written in first\nreceived/fixture.txt: changed fixture\n";
         "start 1\nstate/fixture.txt: changed fixture\n" ]
 
+(* The test file of the project is read as text, by the rule of the suite `labels`: a scenario is
+   declared by a line that starts with "(defscenario " and its name. Its form goes on to the next
+   line that starts with "(". Nothing is evaluated. *)
+
+type token = Word of string | Quoted of string | Mark of char
+
+(* The tokens of a text of the language, without its comments; a string as it is written. *)
+let tokens text =
+  let length = String.length text in
+  let delimiter = function
+    | ' ' | '\t' | '\r' | '\n' | ',' | '(' | ')' | '[' | ']' | '{' | '}' | ';' | '"' -> true
+    | _ -> false in
+  let rec until stop i = if i >= length || stop text.[i] then i else until stop (i + 1) in
+  let rec closing i =
+    if i >= length then failwith "a string that does not end"
+    else match text.[i] with '"' -> i | '\\' -> closing (i + 2) | _ -> closing (i + 1) in
+  let rec go i =
+    if i >= length then []
+    else match text.[i] with
+      | ' ' | '\t' | '\r' | '\n' | ',' -> go (i + 1)
+      | ';' -> go (until (( = ) '\n') i)
+      | '"' ->
+          let stop = closing (i + 1) in
+          Quoted (String.sub text (i + 1) (stop - i - 1)) :: go (stop + 1)
+      | '(' | ')' | '[' | ']' | '{' | '}' as mark -> Mark mark :: go (i + 1)
+      | _ ->
+          let stop = until delimiter i in
+          Word (String.sub text i (stop - i)) :: go stop in
+  go 0
+
+(* The strings of the vector `:tests` of a scenario, in their order. *)
+let declared_tests path scenario =
+  let unreadable seen =
+    Suite.fail ~evidence:path ~seen
+      ~expected:(Printf.sprintf "the :tests of the scenario %s, a vector of strings" scenario) in
+  let opens line = String.starts_with ~prefix:"(" line in
+  let declares line =
+    String.starts_with ~prefix:"(defscenario " line
+    && match tokens line with _ :: _ :: Word name :: _ -> name = scenario | _ -> false in
+  let rec body = function
+    | line :: rest when not (opens line) -> line :: body rest
+    | _ -> [] in
+  let rec forms = function
+    | line :: rest when declares line -> text (line :: body rest) :: forms rest
+    | _ :: rest -> forms rest
+    | [] -> [] in
+  let rec vectors = function
+    | Word ":tests" :: rest -> rest :: vectors rest
+    | _ :: rest -> vectors rest
+    | [] -> [] in
+  let rec strings = function
+    | Quoted name :: rest when not (String.contains name '\\') -> name :: strings rest
+    | Mark ']' :: _ -> []
+    | _ -> unreadable "something else in the vector" in
+  match forms (lines (read path)) with
+  | [form] -> (
+      match vectors (tokens form) with
+      | [Mark '[' :: rest] -> strings rest
+      | [_] -> unreadable "no vector after :tests"
+      | found -> unreadable (Printf.sprintf ":tests %d times" (List.length found))
+      | exception Failure reason -> unreadable reason)
+  | found -> unreadable (Printf.sprintf "%d scenarios of this name" (List.length found))
+
 let build_systemtest c =
   show_toolchains c;
+  (* In the order of the runs, that of the labels; the request gives them in another. *)
+  let scenarios =
+    ["distribution"; "fresh-environments"; "inspector"; "installed-evaluates"; "ordered-steps";
+     "witness-starts"] in
+  let test_file = c.inputs.source / "system/build-systemtest/test.sexp" in
   let tests =
-    [ "distribution", "distribution"; "distribution", "distribution-builds";
-      "fresh-environments", "fresh-environments"; "inspector", "inspector-same";
-      "inspector", "inspector-elf"; "inspector", "inspector-elf-version";
-      "inspector", "inspector-elf-section-offset"; "inspector", "inspector-elf-load-range";
-      "inspector", "inspector-elf-symbol-range"; "inspector", "inspector-index-entry";
-      "inspector", "inspector-find";
-      "installed-evaluates", "installed-evaluates"; "ordered-steps", "ordered-steps";
-      "witness-starts", "witness-starts" ] in
-  (* The labels in another order than that of the runs. *)
-  let labels = List.map system
-      ["witness-starts"; "ordered-steps"; "installed-evaluates"; "inspector"; "fresh-environments";
-       "distribution"] in
+    List.concat_map (fun scenario ->
+      List.map (fun test -> (scenario, test)) (declared_tests test_file scenario))
+      scenarios in
+  let labels = List.rev_map system scenarios in
   let ask c verb =
     let r = request c verb labels in
     succeeded r (List.map (fun (scenario, test) ->
