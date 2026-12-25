@@ -175,16 +175,119 @@ checksum HEX
   engine refuses an entry whose checksum differs, which a case shows.
 - It does not look at the name of `FILE`: that the key is the name is the test's to compare.
 
+### An action, and the known-answer table
+
+```
+inspector action FILE
+inspector reencode-action FILE TO
+inspector vectors CAS-TEST-TOOL FIXTURES
+```
+
+**`action`** reads an [action](../build-engine/docs/formats.md#action), as `plan
+--emit-actions` writes it, and prints every field, one thing a line:
+
+```
+toolchain "NAME"
+toolchain-identity HEX
+runner blob,SIZE,b3:HEX
+platform "NAME"
+policy local scratch-root "PATH"
+steps N
+step I program launcher|produced|mounted ["TEXT"...]
+step I cwd "PATH"
+step I stdin null|file ["PATH"]
+step I stdout "PATH"
+step I stderr "PATH"
+step I argv N
+step I arg J atoms N
+step I arg J atom literal|mount|output "TEXT"
+environment N
+variable "NAME" "VALUE"
+inputs N
+inputs file "PATH" executable 0|1 ref blob,SIZE,b3:HEX
+consumed N
+consumed file "PATH" executable 0|1 ref blob,SIZE,b3:HEX
+outputs N
+output "NAME" kind KIND ["TEXT"...] role "ROLE" abi "ABI"|absent executable 0|1 source SOURCE
+```
+
+- `SOURCE` is `file "PATH"`, `stdout N` or `stderr N`.
+
+- `I` and `J` count from 0. `KIND` is `executable`, `static-archive`, `log` or `opaque`. A
+  text is between `"`, with `\"`, `\\`, and `\xHH` for every byte that is not printable
+  ASCII.
+- **It refuses**, with the status 1 and `inspector: FILE: ` before the reason, what the
+  format refuses: `expected Action v2 header`; `truncated`, with what was being read;
+  `trailing bytes`; an unknown tag, named by its field, as `unknown argument atom tag`;
+  `empty step list`; `environment not strictly sorted by name`; `inputs not strictly sorted
+  by path`, and the same for `consumed`; `unknown executable flag`; and a path that the
+  format does not take.
+- **It prints no key**: the key is the hash of `homelab-build-action-key`, a NUL byte and the
+  bytes of the file, which a test asks of the store's test tool.
+
+**`reencode-action`** writes to `TO`, a new file, the bytes that the fields of `FILE` encode
+to: for an action that the engine wrote they are its bytes. It is how a test shows that
+nothing of an action is outside what the inspector read.
+
+**`vectors`** prints the [known-answer
+table](../build-engine/docs/formats.md#known-answer-vectors) of the fixture workspace
+`FIXTURES`, `system/build-engine/tests/vectors/`: one line for each
+vector, with its variant, its label, its action, the bytes in hexadecimal and the key,
+separated by tabs, as `expected.tsv` has them. It encodes the actions from the format
+document and from a table of its own, which says for each variant what the fixture declares;
+it reads the files of the fixture for their bytes alone, and asks `CAS-TEST-TOOL` for every
+hash. It takes the place of `encode.pl`.
+
+- The comparison of two plans that `decode.pl` had, `compare`, is not taken over: no test
+  used it but its own.
+
+### What `describe` printed, and where a module defines
+
+```
+inspector data FILE
+inspector definitions FILE
+```
+
+**`data`** reads a file of data forms of the common language, one map a line, as
+[`describe`](../build-cli/docs/cli.md) prints them, and prints one line for each value that
+is no collection: the number of its line, the path to it, and the value as it is written,
+separated by tabs.
+
+```
+1	:namespace	"build.native"
+1	:natives/[0]/:arities/[0]	1
+1	:natives/[0]/:name	"c-test"
+```
+
+- **A path** is the keys and the positions from the map down, joined by `/`: a key as
+  written; `[N]` in a vector and `(N)` in a list, from 0. An empty collection has one line,
+  whose value is `[]`, `()` or `{}`.
+- **A value is the token as written**: a string with its quotes, a keyword with its colon, a
+  number, a symbol. Nothing is read further.
+- The lines of one map are in the order of its text.
+- **It refuses**, with the status 1 and `inspector: FILE:LINE: `: `not a map`; `keys out of
+  order`, for a key that is no keyword or that is not above the one before it, bytewise:
+  the description is canonical, and a test need not sort it; `unreadable form`; `no line
+  feed at the end`.
+
+**`definitions`** reads a source module of the common language and prints, for each public
+definition at its top level, in the order of the file, its name, the line and the column of
+the name, from 1, separated by tabs.
+
+- A definition is a form `(def …)`, `(defn …)` or `(defmacro …)`; the name is what follows
+  the metadata, if any. One whose metadata has `:private`, as `^:private` or as `:private
+  true` in a map, is not printed.
+- It reads tokens and not the language: a comment and a string hide what they hold, and
+  nothing is evaluated.
+
 ### What is to come
 
 | Verb | Reads | For |
 |---|---|---|
 | `report` | an [artifact report](../build-engine/docs/formats.md#artifact-report) | the cases `artifacts` and `data-files` |
-| `summary` | a [graph summary](../build-engine/docs/formats.md#graph-summary) | `summarize`, `affected-summary` |
-| `action`, and the encoder of the known-answer table | an [action](../build-engine/docs/formats.md#action) and its key | the scenario `vectors` |
-| `description` | the JSON text of `describe` | `describe` |
+| `summary` | a [graph summary](../build-engine/docs/formats.md#graph-summary) | `summarize`, `affected-summary`, `data-files` |
 
-Each is specified here before it is written. They replace the Perl decoders of
+Each is specified here before it is written. With the verbs above, they replace the Perl decoders of
 `system/build-cli/tests/acceptance/` and of `system/build-engine/tests/`, which stay until
 [their cases are scenarios](../build-systemtest/docs/cases.md#the-order-of-the-groups).
 
