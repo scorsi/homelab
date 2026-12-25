@@ -95,7 +95,9 @@ let data =
   { empty with
     name = "kit:data"; commands = [ data_path ]; artifacts = [ (data_path, [ shell ]) ] }
 
-(* Paths whose order by bytes is not that of a comparison without case. *)
+(* The two pairs of vectors on the order of paths: `A`, 41, comes before `a`, 61, although
+   `hlab-z` comes after `hlab-a`. Their trees are TREE-CASED-COMMANDS and TREE-CASED-ARTIFACTS of
+   the document. *)
 let cased_commands =
   { empty with name = "kit:cased-commands"; commands = [ "A/hlab-z"; "a/hlab-a" ] }
 
