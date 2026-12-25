@@ -53,7 +53,8 @@ and process = {
   mutable pid : int;
   rules : rule list;  (* those of this place *)
   made : (int, int) Hashtbl.t;  (* the occurrences of each call, one that is in progress too *)
-  mutable interrupted : int list;  (* the calls whose last exit was a restart code *)
+  mutable interrupted : (int * int64 array) option;
+  (* the call of the last exit that had a restart code, and its six arguments *)
   mutable alive : bool;
   mutable executed : bool;  (* a program was executed; before it, the root is the tracer's *)
   mutable children : int;
@@ -64,6 +65,9 @@ and process = {
 
 and call = {
   of_number : int;
+  counted : int * int64 array;  (* the call that this entry is an occurrence of: for one entered
+    again through [restart_syscall], the interrupted one *)
+  again : bool;  (* no new occurrence *)
   recorded : bool;
   opens : bool;
   program : string option;  (* what it executes *)
@@ -146,10 +150,11 @@ let argument t pid registers i (kind : Calls.kind) =
   | Unsigned_64 -> Printf.sprintf "%Lu" register
   | Undecoded -> "-"
 
-let enter_line t p number registers =
-  let call = Calls.find number in
-  let words = List.mapi (argument t p.pid registers) call.arguments in
-  line t "enter %s %d %s" p.place p.index (String.concat " " (call.name :: words))
+let enter_line t p call registers =
+  let known = Calls.find call.of_number in
+  let words = List.mapi (argument t p.pid registers) known.arguments in
+  line t "%s %s %d %s" (if call.again then "again" else "enter") p.place p.index
+    (String.concat " " (known.name :: words))
 
 let is_error value = Int64.compare value 0L < 0 && Int64.compare value (-4096L) > 0
 
@@ -165,7 +170,7 @@ let exit_line t p call value =
 let add t place pid =
   let p =
     { place; pid; rules = List.filter (fun rule -> rule.on.at = place) t.all_rules;
-      made = Hashtbl.create 16; interrupted = []; alive = true; executed = place <> "0";
+      made = Hashtbl.create 16; interrupted = None; alive = true; executed = place <> "0";
       children = 0; index = 0; call = None; creating = false }
   in
   Hashtbl.replace t.live pid p;
@@ -221,11 +226,12 @@ let kill_all t reason =
 
 let times p number = Option.value ~default:0 (Hashtbl.find_opt p.made number)
 
-(* A call that the kernel starts again is entered twice for one occurrence, which has not returned
-   until its exit is no restart code. *)
+(* An interrupted call has not returned: it may be entered again. *)
 let returned p number =
-  let inside = match p.call with Some call -> call.of_number = number | None -> false in
-  if inside || List.mem number p.interrupted then times p number - 1 else times p number
+  let same = function Some (counted, _) -> counted = number | None -> false in
+  if same (Option.map (fun call -> call.counted) p.call) || same p.interrupted then
+    times p number - 1
+  else times p number
 
 let reached t condition =
   match Hashtbl.find_opt t.places condition.at with
@@ -286,12 +292,23 @@ let close_that_fails call =
   | Some (Give value) -> call.of_number = Calls.close && is_error value
   | _ -> false
 
+(* What an entry is an occurrence of, and whether it is the interrupted call entered again: by the
+   kernel, or by the program after EINTR. With other arguments it is a new call, and the
+   interrupted one is forgotten; a call of another name may be a handler's. *)
+let occurrence p number registers =
+  match p.interrupted with
+  | Some interrupted when number = Calls.restart_syscall || interrupted = (number, registers) ->
+    interrupted, true
+  | Some (other, _) ->
+    if other = number then p.interrupted <- None;
+    (number, registers), false
+  | None -> (number, registers), false
+
 let entered t p number registers =
   if p.executed || number = Calls.execve then begin
     p.index <- p.index + 1;
-    let again = List.mem number p.interrupted in
-    if again then p.interrupted <- List.filter (( <> ) number) p.interrupted
-    else Hashtbl.replace p.made number (times p number + 1);
+    let counted, again = occurrence p number registers in
+    if not again then Hashtbl.replace p.made number (times p number + 1);
     let program =
       if number = Calls.execve then string_at p.pid registers.(0)
       else if number = Calls.execveat then
@@ -302,11 +319,11 @@ let entered t p number registers =
       else None
     in
     let call =
-      { of_number = number; recorded = t.records number; opens = Calls.opens number registers;
-        program; instead = None }
+      { of_number = number; counted; again; recorded = t.records number;
+        opens = Calls.opens number registers; program; instead = None }
     in
     p.call <- Some call;
-    if call.recorded then enter_line t p number registers;
+    if call.recorded then enter_line t p call registers;
     obey_all t;
     let rules = if again then [] else rules_at p number Reader.At_entry in
     apply t p call rules (fun () ->
@@ -322,11 +339,12 @@ let returned_from t p call value =
   p.call <- None;
   p.creating <- false;
   let restarts = Calls.restarts value in
-  if restarts then p.interrupted <- call.of_number :: p.interrupted;
+  if restarts then p.interrupted <- Some call.counted
+  else if call.again then p.interrupted <- None;
   if call.recorded then exit_line t p call value;
   if p.executed then begin
     obey_all t;
-    let rules = if restarts then [] else rules_at p call.of_number Reader.At_exit in
+    let rules = if restarts then [] else rules_at p (fst call.counted) Reader.At_exit in
     apply t p call rules (fun () -> resume p.pid 0)
   end else
     kill_all t

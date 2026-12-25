@@ -174,6 +174,7 @@ let number name =
 let execve = 59
 let execveat = 322
 let exit_group = 231
+let restart_syscall = 219
 let close = 3
 let creates number = List.mem number [ 56; 57; 58; 435 ]  (* clone, fork, vfork, clone3 *)
 
