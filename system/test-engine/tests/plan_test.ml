@@ -1363,6 +1363,31 @@ let reject_request_read ?project_index ?(labels = ["omega:later"]) ?(before_engi
 
 let workspace_refusals () =
   let copy f = ignore (request_fixture f [workspace_content "checkout"]) in
+  with_fixture "workspace refuses a trace symlink into it before publishing any blob" (fun f ->
+    copy f;
+    let trace_directory = f.request.workspace / "local-traces" in
+    mkdir trace_directory;
+    let trace = trace_directory / "selected.trace" in
+    write trace "existing trace\n";
+    Unix.symlink trace f.request.trace;
+    Store.create f.request.store ~layout_version:1l ~algorithm:"b3" ~encoding:"none";
+    let published () =
+      listing (f.request.store / "objects/blob") "." |> List.filter (fun (_, _, bytes) ->
+        Option.is_some bytes) |> List.length in
+    check "the fixture store already holds blobs" (published () = 0);
+    script f [normal_report "omega"];
+    let result, output, errors = capture f (fun () -> plan f ["omega:later"]) in
+    let diagnosis = match result with
+      | Ok _ -> "accepted\n"
+      | Error diagnostic -> P.render diagnostic in
+    text
+      (later_error f ("the workspace holds --trace " ^ trace_directory ^ ", which a copy would take")
+       ^ "published blobs: 0\n")
+      (diagnosis ^ Printf.sprintf "published blobs: %d\n" (published ()));
+    text "" output;
+    text "" errors;
+    commands f [];
+    no_run f);
   with_fixture "workspace refuses the first special entry at the first asking scenario" (fun f ->
     copy f;
     let declare name = scenario ~env:(environment [workspace_content "checkout"]) name "omega.cases" in
@@ -1387,6 +1412,13 @@ let workspace_refusals () =
     write (f.request.workspace / "a") "short file";
     store f (fun _ ->
       reject_request_read f (later_error f "the workspace holds a, which is no path of an environment")));
+  with_fixture "workspace refuses a regular file whose name is not UTF-8" (fun f ->
+    copy f;
+    let name = "bad-\xff" in
+    write (f.request.workspace / name) "regular file\n";
+    store f (fun _ ->
+      reject_request_read f
+        (later_error f ("the workspace holds " ^ name ^ ", which is no path of an environment"))));
   List.iter (fun (option, primary) ->
     with_fixture ("workspace refuses contained --" ^ option) (fun f ->
       copy f;
@@ -1426,6 +1458,17 @@ let workspace_refusals () =
        | fd -> Unix.close fd; failwith "fixture directory is readable");
       store f (fun _ ->
         reject_request_read ~project_index f ("error system " ^ path ^ ": Permission denied\n"))));
+  with_fixture "workspace regular file open failure names its path" (fun f ->
+    copy f;
+    let path = f.request.workspace / "001-unreadable" in
+    write path "unreadable file\n";
+    Unix.chmod path 0;
+    Fun.protect ~finally:(fun () -> Unix.chmod path 0o644) (fun () ->
+      (match Unix.openfile path [Unix.O_RDONLY] 0 with
+       | exception Unix.Unix_error (Unix.EACCES, _, _) -> ()
+       | fd -> Unix.close fd; failwith "fixture file is readable");
+      store f (fun _ ->
+        reject_request_read f ("error system " ^ path ^ ": Permission denied\n"))));
   with_fixture "workspace store failure relays the store diagnostic" (fun f ->
     copy f;
     Store.create f.request.store ~layout_version:1l ~algorithm:"b3" ~encoding:"none";
@@ -1575,6 +1618,23 @@ let install_refusals () =
         text "" errors;
         commands f [])))
 
+(* A tracer can fail the read of this identifiable regular file after its open.
+   The caller provides and owns the empty fixture directory. *)
+let workspace_read_driver directory =
+  check "the driver needs an absolute, empty directory"
+    (not (Filename.is_relative directory) && directory_names directory = []);
+  let f = setup directory in
+  ignore (request_fixture f [workspace_content "checkout"]);
+  write (f.request.workspace / "000-readable") "workspace read fault marker\n";
+  Store.create f.request.store ~layout_version:1l ~algorithm:"b3" ~encoding:"none";
+  script f [normal_report "omega"];
+  match plan f ["omega:later"] with
+  | Ok [_] -> ()
+  | Ok _ -> failwith "expected one planned run"
+  | Error diagnostic ->
+    prerr_string (P.render diagnostic);
+    exit 1
+
 let () =
   match Filename.basename Sys.argv.(0), Array.to_list Sys.argv with
   | ("hlab-build" | "hlab-package"), _ -> helper ()
@@ -1582,6 +1642,7 @@ let () =
     let injected = mode = "--candidate-read-error" in
     with_fixture "P6 candidate read error precedes nonzero exit" (package_read_fault ~injected);
     finish ()
+  | _, [_; "--workspace-read"; directory] -> workspace_read_driver directory
   | _, [_] ->
     (* An accidentally inherited environment must be observable inside a helper. *)
     Unix.putenv "PLAN_FIXTURE_AMBIENT" "must not reach tools";
