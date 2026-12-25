@@ -754,11 +754,11 @@ pass 'a failed installation under a long parent removes everything that it wrote
 other_package=$ws/system/build-engine/package.sexp
 cat > "$other_package" <<'EOF'
 (ns package (:require [package.core :refer [defpackage flat]]))
-(defpackage witness {:build [(flat "build-cli:hlab-build")] :commands [] :requires []})
+(defpackage witness {:build [(flat "package-cli:hlab-package")] :commands [] :requires []})
 EOF
 candidate private-target "$t/package-config" build-engine:witness
 status private-target 1
-printf '%s\n' 'error graph consumer build-engine: dependency build-cli:hlab-build is not exported' \
+printf '%s\n' 'error graph consumer build-engine: dependency package-cli:hlab-package is not exported' \
     'error build hlab-build artifacts for project build-engine exited with status 1' > "$t/private-target.expected"
 diff -u "$t/private-target.expected" "$t/private-target.err"
 test ! -s "$t/private-target.out"
