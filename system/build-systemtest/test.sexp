@@ -283,3 +283,30 @@
    :namespace "build.case.test-stages"
    :tests ["test-stages"]
    :environments case-environments})
+
+; The environment case, with the tracer.
+(def case-traced-environments
+  {"case-traced" (conj (get case-environments "case")
+                       {:directory "tracer" :target "test-testkit:tracer"})})
+
+(defscenario index-size
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms compiling-case-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.index-size"
+   :tests ["index-size"]
+   :environments case-environments})
+
+(defscenario live
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms compiling-case-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.live"
+   :tests ["changed-during" "coverage-lost"]
+   :environments case-environments})
