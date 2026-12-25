@@ -257,10 +257,10 @@ for the package product, with the restored engine 1 and the restored `hlab-packa
      launches for this product. What it runs is the tracer on fixtures in C, whose own
      processes are what the test judges.
 2. **A second build of the product executes nothing** and restores the same files.
-3. **Run the acceptance suite** of this document, from the verification checkout, with the
-   engine, `hlab-package`, the `test-command` that step 1 restored, the toolchains and the
-   store's test tool. It has no injection matrix: those are the suites of step 4. It takes
-   about twenty minutes.
+3. **Run the acceptance suite** of this document, on the clean extraction of the revision,
+   which is its `WORKSPACE`, with the engine, `hlab-package`, the `test-command` that step 1
+   restored, the toolchains and the store's test tool. It has no injection matrix: those are
+   the suites of step 4. It takes about twenty minutes.
 4. **Run the external suites of the product**, each from the verification checkout, in the
    order of the table below. None is skipped: a suite that cannot run fails the replay.
 5. **Ask the test command for the scenarios of the gate**, once, with the labels of the
@@ -329,7 +329,8 @@ before anything is built:
 | `strace`, `perl`, `timeout`, `unshare`, `mount`, `umount`, `flock`, on x86-64 Linux | their presence, and `uname -m` |
 | unprivileged user, process and IPC namespaces | `unshare -Urpfi true` |
 | an unprivileged private mount namespace, in which a bind mount can be made and removed | `unshare -Urm --propagation private true`, then a `mount --bind` of a directory on itself and its `umount`, in such a namespace |
-| `strace` that follows a child into such namespaces and ends what it traces when it ends | `strace -f --kill-on-exit` of `unshare -Urpfi true` |
+| `strace` that follows a child into such namespaces | `strace -f` of `unshare -Urpfi true` |
+| unprivileged `seccomp` filters, for one case of `checks supervision` | a process that sets one and sees its read fail |
 | `strace` that fails a call of a child | the same with an injected `EIO` at the child's `unshare`: the child must see it |
 | Linux 6.9 or later, for `checks supervision`, which signals a process group by a descriptor | `uname -r` |
 
