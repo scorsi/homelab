@@ -1,0 +1,687 @@
+(* The constructors are read by [hlab_trace_stop]. *)
+type stop =
+  | Other
+  | Entry of int * int64 array  (* the number of the call, its six arguments *)
+  | Return of int64
+
+external begin_trace : unit -> unit = "hlab_trace_begin"
+external finish_trace : unit -> unit = "hlab_trace_finish"
+external start : string -> string array -> bool -> int = "hlab_trace_start"
+external wait : int -> ends:bool -> consume:bool -> int * int * int = "hlab_trace_wait"
+external poll : int -> int -> bool = "hlab_trace_poll"
+external clock : unit -> int = "hlab_trace_clock"
+external resume : int -> int -> unit = "hlab_trace_resume"
+external listen : int -> unit = "hlab_trace_listen"
+external message : int -> int = "hlab_trace_message"
+external send : int -> int -> unit = "hlab_trace_signal"
+external stop : int -> stop = "hlab_trace_stop"
+external replace : int -> int -> int -> unit = "hlab_trace_replace"
+external set_return : int -> int64 -> unit = "hlab_trace_return"
+external memory : int -> int64 -> int -> bool -> string option = "hlab_trace_memory"
+external write_line : Unix.file_descr -> string -> unit = "hlab_trace_write"
+
+external descriptor_number : Unix.file_descr -> int = "%identity"
+
+let sigkill = 9
+let failf format = Printf.ksprintf failwith format
+
+(* What a rule does, its names resolved. *)
+type deed =
+  | Give of int64  (* the call is not made and returns this *)
+  | Leave of int  (* the call is replaced by exit_group *)
+  | Send of int
+  | Delay of int
+  | Hold of hold
+
+and hold = {
+  label : string;
+  mutable command : command option;  (* given and not done *)
+  mutable held : (process * (unit -> unit)) option;  (* who is held, and how it goes on *)
+}
+
+and command =
+  | Go
+  | Die
+  | When of condition
+
+and condition = { at : string; number : int; occurrence : int; moment : Reader.moment }
+
+and rule = { text : string; on : condition; deed : deed; mutable used : bool }
+
+and process = {
+  place : string;
+  mutable pid : int;
+  rules : rule list;  (* those of this place *)
+  made : (int, int) Hashtbl.t;  (* how many times each call was entered *)
+  mutable alive : bool;
+  mutable executed : bool;  (* a program was executed; before it, the root is the tracer's *)
+  mutable children : int;
+  mutable index : int;
+  mutable call : call option;  (* the one that it is in *)
+  mutable creating : bool;  (* in a call that may create a process not yet told *)
+}
+
+and call = {
+  of_number : int;
+  recorded : bool;
+  opens : bool;
+  program : string option;  (* what it executes *)
+  mutable instead : deed option;  (* [Give] or [Leave] *)
+}
+
+type t = {
+  file : Unix.file_descr;
+  records : int -> bool;
+  bytes : int;
+  all_rules : rule list;
+  holds : hold list;
+  control : Unix.file_descr option;
+  live : (int, process) Hashtbl.t;  (* by the number on the host *)
+  places : (string, process) Hashtbl.t;  (* the ended ones too *)
+  mutable unplaced : int list;  (* stopped at their start, their creator not told yet *)
+  mutable creators : process list;  (* ended in a call that may have created one *)
+  mutable delayed : (int * process * (unit -> unit)) list;  (* until when, and what then *)
+  mutable root_pid : int;
+  mutable root_status : int option;
+  mutable stopping : string option;  (* everything is being killed, and why *)
+  mutable input_ended : bool;
+  mutable pending : string;  (* the start of a line of [control] *)
+}
+
+(* The words of the output. *)
+
+let quote text =
+  let buffer = Buffer.create (String.length text + 2) in
+  Buffer.add_char buffer '"';
+  String.iter (function
+    | '"' -> Buffer.add_string buffer "\\\""
+    | '\\' -> Buffer.add_string buffer "\\\\"
+    | '\n' -> Buffer.add_string buffer "\\n"
+    | '\t' -> Buffer.add_string buffer "\\t"
+    | '\r' -> Buffer.add_string buffer "\\r"
+    | ' ' .. '~' as c -> Buffer.add_char buffer c
+    | c -> Buffer.add_string buffer (Printf.sprintf "\\x%02x" (Char.code c))) text;
+  Buffer.add_char buffer '"';
+  Buffer.contents buffer
+
+let line t format = Printf.ksprintf (fun text -> write_line t.file (text ^ "\n")) format
+
+let target pid descriptor =
+  try Some (Unix.readlink (Printf.sprintf "/proc/%d/fd/%ld" pid descriptor))
+  with Unix.Unix_error _ -> None
+
+let descriptor pid register =
+  let number = Int64.to_int32 register in
+  Printf.sprintf "%ld<%s>" number (Option.fold ~none:"" ~some:quote (target pid number))
+
+let string_at pid address = memory pid address 4096 true
+
+let buffer_at t pid address length =
+  let recorded =
+    if Int64.unsigned_compare length (Int64.of_int t.bytes) < 0 then Int64.to_int length
+    else t.bytes
+  in
+  let bytes = if recorded = 0 then Some "" else memory pid address recorded false in
+  match bytes with
+  | Some bytes -> Printf.sprintf "%s/%Lu" (quote bytes) length
+  | None -> "-"
+
+let argument t pid registers i (kind : Calls.kind) =
+  let register = registers.(i) in
+  match kind with
+  | Descriptor -> descriptor pid register
+  | Text -> Option.fold ~none:"-" ~some:quote (string_at pid register)
+  | Buffer -> buffer_at t pid register registers.(i + 1)
+  | Signed_32 -> Int32.to_string (Int64.to_int32 register)
+  | Unsigned_32 -> Printf.sprintf "%Lu" (Int64.logand register 0xffff_ffffL)
+  | Signed_64 -> Int64.to_string register
+  | Unsigned_64 -> Printf.sprintf "%Lu" register
+  | Undecoded -> "-"
+
+let enter_line t p number registers =
+  let call = Calls.find number in
+  let words = List.mapi (argument t p.pid registers) call.arguments in
+  line t "enter %s %d %s" p.place p.index (String.concat " " (call.name :: words))
+
+let is_error value = Int64.compare value 0L < 0 && Int64.compare value (-4096L) > 0
+
+let exit_line t p call value =
+  let returned =
+    if is_error value then "error " ^ Calls.error_name (- (Int64.to_int value))
+    else "ok " ^ (if call.opens then descriptor p.pid value else Int64.to_string value)
+  in
+  line t "exit %s %d %s" p.place p.index returned
+
+(* Processes. *)
+
+let add t place pid =
+  let p =
+    { place; pid; rules = List.filter (fun rule -> rule.on.at = place) t.all_rules;
+      made = Hashtbl.create 16; alive = true; executed = place <> "0"; children = 0; index = 0;
+      call = None; creating = false }
+  in
+  Hashtbl.replace t.live pid p;
+  Hashtbl.replace t.places place p;
+  line t "process %s %d" place pid;
+  p
+
+(* The process is stopped at its start already, or will be: then its first stop resumes it. *)
+let add_child t creator pid =
+  creator.creating <- false;
+  creator.children <- creator.children + 1;
+  ignore (add t (Printf.sprintf "%s.%d" creator.place creator.children) pid);
+  if List.mem pid t.unplaced then begin
+    t.unplaced <- List.filter (( <> ) pid) t.unplaced;
+    if t.stopping = None then resume pid 0 else send pid sigkill
+  end
+
+(* A new process may be seen before its creator is stopped to tell it. When no live process can
+   still tell it, its creator was killed in the call that created it. *)
+let settle t =
+  let telling = Hashtbl.fold (fun _ p found -> found || p.creating) t.live false in
+  if not telling then
+    List.iter (fun pid ->
+      match t.creators with
+      | creator :: rest ->
+        t.creators <- rest;
+        add_child t creator pid
+      | [] -> failf "process %d was created by none of the traced processes" pid) t.unplaced
+
+let forget t p =
+  p.alive <- false;
+  Hashtbl.remove t.live p.pid;
+  t.delayed <- List.filter (fun (_, q, _) -> q != p) t.delayed;
+  List.iter (fun hold ->
+    match hold.held with
+    | Some (q, _) when q == p -> hold.held <- None
+    | _ -> ()) t.holds;
+  if p.creating then begin
+    p.creating <- false;
+    t.creators <- p :: t.creators
+  end
+
+let kill_all t reason =
+  if t.stopping = None then begin
+    t.stopping <- Some reason;
+    Hashtbl.iter (fun pid _ -> send pid sigkill) t.live;
+    List.iter (fun pid -> send pid sigkill) t.unplaced;
+    t.delayed <- [];
+    List.iter (fun hold -> hold.held <- None) t.holds
+  end
+
+(* Conditions, holds and rules. *)
+
+let times p number = Option.value ~default:0 (Hashtbl.find_opt p.made number)
+
+let returned p number =
+  match p.call with
+  | Some call when call.of_number = number -> times p number - 1
+  | _ -> times p number
+
+let reached t condition =
+  match Hashtbl.find_opt t.places condition.at with
+  | None -> false
+  | Some p ->
+    let count = match condition.moment with Reader.At_entry -> times | At_exit -> returned in
+    count p condition.number >= condition.occurrence
+
+(* Does what was asked of a held process, when it can be done. *)
+let obey t hold =
+  match hold.held, hold.command with
+  | Some (p, _), Some Die ->
+    hold.held <- None;
+    send p.pid sigkill
+  | Some (_, go_on), Some command ->
+    let now = match command with When condition -> reached t condition | Go | Die -> true in
+    if now then begin
+      hold.held <- None;
+      go_on ()
+    end
+  | _ -> ()
+
+let obey_all t = List.iter (obey t) t.holds
+
+(* Applies the rules in turn, then goes on; a kill, or a process killed meanwhile, ends it. *)
+let rec apply t p call rules go_on =
+  match rules with
+  | [] -> go_on ()
+  | rule :: rest ->
+    let next () = apply t p call rest go_on in
+    rule.used <- true;
+    line t "rule %s %d %s" p.place p.index rule.text;
+    (match rule.deed with
+     | Give _ | Leave _ -> call.instead <- Some rule.deed; next ()
+     | Send signal -> send p.pid signal; if signal <> sigkill then next ()
+     | Delay milliseconds -> t.delayed <- (clock () + milliseconds, p, next) :: t.delayed
+     | Hold hold ->
+       line t "held %s %s %d" hold.label p.place p.index;
+       hold.held <- Some (p, next);
+       obey t hold)
+
+let rules_at p number moment =
+  let count = times p number in
+  List.filter (fun { on; _ } ->
+    on.number = number && on.occurrence = count && on.moment = moment) p.rules
+
+let make_call p call () =
+  (match call.instead with
+   | None -> ()
+   | Some (Leave status) -> replace p.pid Calls.exit_group status
+   | Some _ -> replace p.pid (-1) 0);
+  p.creating <- call.instead = None && Calls.creates call.of_number;
+  resume p.pid 0
+
+(* A failed [close] closes: the call is made and its result is changed at its return. *)
+let close_that_fails call =
+  match call.instead with
+  | Some (Give value) -> call.of_number = Calls.close && is_error value
+  | _ -> false
+
+let entered t p number registers =
+  if p.executed || number = Calls.execve then begin
+    p.index <- p.index + 1;
+    Hashtbl.replace p.made number (times p number + 1);
+    let program =
+      if number = Calls.execve then string_at p.pid registers.(0)
+      else if number = Calls.execveat then
+        (* An empty path executes what the descriptor names. *)
+        match string_at p.pid registers.(1) with
+        | Some "" -> target p.pid (Int64.to_int32 registers.(0))
+        | path -> path
+      else None
+    in
+    let call =
+      { of_number = number; recorded = t.records number; opens = Calls.opens number registers;
+        program; instead = None }
+    in
+    p.call <- Some call;
+    if call.recorded then enter_line t p number registers;
+    obey_all t;
+    apply t p call (rules_at p number Reader.At_entry) (fun () ->
+      if close_that_fails call then resume p.pid 0 else make_call p call ())
+  end else resume p.pid 0
+
+let returned_from t p call value =
+  let value =
+    match call.instead with
+    | Some (Give value) -> set_return p.pid value; value
+    | _ -> value
+  in
+  p.call <- None;
+  p.creating <- false;
+  if call.recorded then exit_line t p call value;
+  if p.executed then begin
+    obey_all t;
+    apply t p call (rules_at p call.of_number Reader.At_exit) (fun () -> resume p.pid 0)
+  end else
+    kill_all t
+      (Printf.sprintf "cannot start %s: %s" (Option.value ~default:"" call.program)
+         (if is_error value then Calls.error_name (- (Int64.to_int value))
+          else "its execve was not made"));
+  settle t
+
+(* A thread that executes a program takes the number of the first thread of its process, which
+   ends without a word; the other threads tell their end. *)
+let executed t p =
+  let former = message p.pid in
+  let p =
+    match Hashtbl.find_opt t.live former with
+    | Some thread when former <> p.pid ->
+      let pid = p.pid in
+      line t "lost %s" p.place;
+      forget t p;
+      Hashtbl.remove t.live former;
+      thread.pid <- pid;
+      Hashtbl.replace t.live pid thread;
+      thread
+    | _ -> p
+  in
+  p.executed <- true;
+  let program = Option.bind p.call (fun call -> call.program) in
+  line t "exec %s %s" p.place (quote (Option.value ~default:"" program));
+  resume p.pid 0
+
+(* The stops of ptrace, by the number of their event. *)
+let event_exec = 4
+let event_stop = 128
+let sigtrap = 5
+let stopping_signals = [ 19; 20; 21; 22 ]
+
+let stopped t pid status =
+  let signal = status land 0xff and event = status lsr 8 in
+  match Hashtbl.find_opt t.live pid with
+  | None ->
+    if not (List.mem pid t.unplaced) then t.unplaced <- pid :: t.unplaced;
+    settle t
+  | Some p when event >= 1 && event <= 3 ->
+    let child = message pid in
+    if child <> 0 then begin
+      add_child t p child;
+      if t.stopping <> None then send child sigkill
+    end;
+    settle t;
+    if t.stopping = None then resume pid 0
+  | Some _ when t.stopping <> None -> send pid sigkill
+  | Some p ->
+    if event = event_exec then executed t p
+    else if event = event_stop && List.mem signal stopping_signals then listen pid
+    else if event <> 0 then resume pid 0
+    else if signal <> sigtrap lor 0x80 then begin
+      line t "signal %s %s" p.place (Calls.signal_name signal);
+      resume pid signal
+    end else
+      match stop pid, p.call with
+      | Entry (number, registers), _ -> entered t p number registers
+      | Return value, Some call -> returned_from t p call value
+      | Return _, None | Other, _ -> resume pid 0
+
+let cld_exited = 1
+let cld_killed = 2
+let cld_dumped = 3
+let cld_trapped = 4
+
+let ended t pid code status =
+  match Hashtbl.find_opt t.live pid with
+  | None -> ()
+  | Some p ->
+    let exited = code = cld_exited in
+    if pid = t.root_pid then t.root_status <- Some (if exited then status else 128 + status);
+    forget t p;
+    if exited then line t "end %s exited %d" p.place status
+    else line t "end %s signaled %s" p.place (Calls.signal_name status);
+    settle t
+
+(* The changes that the kernel has to tell, each process once: what is stopped stays so until it
+   is resumed, so a busy process does not keep the others from being heard. An end that is not
+   of a traced process is left to the caller. *)
+let changes is_traced live =
+  let rec gather told =
+    let add ((pid, code, _) as change) =
+      if code = cld_trapped then
+        (* A thread that executed took the number of one that was told stopped. *)
+        gather (change :: List.filter (fun (other, _, _) -> other <> pid) told)
+      else gather (change :: told)
+    in
+    match wait 0 ~ends:true ~consume:false with
+    | 0, _, _ -> told
+    | pid, code, _ when code = cld_trapped || is_traced pid ->
+      let change = wait pid ~ends:(code <> cld_trapped) ~consume:true in
+      let taken, _, _ = change in
+      if taken = 0 then gather told else add change
+    | _ ->
+      let rec ends = function
+        | [] -> told
+        | pid :: rest ->
+          match wait pid ~ends:true ~consume:true with
+          | 0, _, _ -> ends rest
+          | change -> add change
+      in
+      match wait 0 ~ends:false ~consume:true with
+      | 0, _, _ -> ends (live ())
+      | _, code, _ as change when code = cld_trapped -> add change
+      | _ -> gather told
+  in
+  List.rev (gather [])
+
+let traced_changes t =
+  changes (Hashtbl.mem t.live) (fun () -> Hashtbl.fold (fun pid _ all -> pid :: all) t.live [])
+
+let handle t (pid, code, status) =
+  if code = cld_trapped then stopped t pid status
+  else if List.mem code [ cld_exited; cld_killed; cld_dumped ] then ended t pid code status
+
+(* The commands. *)
+
+(* Whether a process may still come to a place: it is there, or one that could create it is. *)
+let rec may_come t place =
+  match Hashtbl.find_opt t.places place with
+  | Some p -> p.alive
+  | None ->
+    match String.rindex_opt place '.' with
+    | None -> false
+    | Some dot ->
+      let parent = String.sub place 0 dot in
+      let rank = int_of_string (String.sub place (dot + 1) (String.length place - dot - 1)) in
+      match Hashtbl.find_opt t.places parent with
+      | Some p -> p.alive && rank > p.children
+      | None -> may_come t parent
+
+let may_be_held t hold =
+  hold.held <> None
+  || List.exists (fun rule ->
+       match rule.deed with
+       | Hold other -> other == hold && not rule.used && may_come t rule.on.at
+           && (match Hashtbl.find_opt t.places rule.on.at with
+               | None -> true
+               | Some p ->
+                 let count =
+                   match rule.on.moment with Reader.At_entry -> times | At_exit -> returned
+                 in
+                 count p rule.on.number < rule.on.occurrence)
+       | _ -> false) t.all_rules
+
+let call_number name =
+  match Calls.number name with
+  | Some number -> number
+  | None -> failf "unknown call: %s" name
+
+let condition (rule : Reader.rule) =
+  { at = rule.place; number = call_number rule.call; occurrence = rule.occurrence;
+    moment = rule.moment }
+
+(* PLACE:CALL:OCCURRENCE[@exit] is a rule without its action. *)
+let condition_of_text text =
+  let call, suffix =
+    if String.ends_with ~suffix:"@exit" text then
+      String.sub text 0 (String.length text - 5), "@exit"
+    else text, ""
+  in
+  match Reader.rule_of_text (call ^ ":kill" ^ suffix) with
+  | rule -> condition rule
+  | exception Failure _ -> failf "not a call PLACE:CALL:OCCURRENCE[@exit]: %S" text
+
+let ask t label command =
+  match List.find_opt (fun hold -> hold.label = label) t.holds with
+  | Some hold when may_be_held t hold ->
+    hold.command <- Some command;
+    obey t hold
+  | Some _ -> failf "%s is not held and will not be" label
+  | None -> failf "no rule holds under the label %s" label
+
+let command t text =
+  try
+    match String.split_on_char ' ' text with
+    | [ "release"; label ] -> ask t label Go
+    | [ "release"; label; "when"; call ] -> ask t label (When (condition_of_text call))
+    | [ "kill"; label ] -> ask t label Die
+    | [ "detach" ] -> kill_all t "detached"
+    | _ -> failf "unknown command: %S" text
+  with Failure reason -> Printf.eprintf "control: %s\n%!" reason
+
+let read_commands t control =
+  let bytes = Bytes.create 4096 in
+  match Unix.read control bytes 0 4096 with
+  | exception Unix.Unix_error (EINTR, _, _) -> ()
+  | 0 ->
+    t.input_ended <- true;
+    if t.pending <> "" then command t t.pending
+  | count ->
+    let rec each = function
+      | [] -> ()
+      | [ rest ] -> t.pending <- rest
+      | text :: rest -> if t.stopping = None then command t text; each rest
+    in
+    each (String.split_on_char '\n' (t.pending ^ Bytes.sub_string bytes 0 count))
+
+(* Once no command can come: a held process that no command is given for, or whose release waits
+   for a call while every live process is held, would stay for ever. *)
+let detach_when_abandoned t =
+  if t.input_ended && t.stopping = None then begin
+    let held = List.filter (fun hold -> hold.held <> None) t.holds in
+    if held <> []
+       && (List.exists (fun hold -> hold.command = None) held
+           || List.length held = Hashtbl.length t.live)
+    then kill_all t "detached: the control ended with a process held"
+  end
+
+(* The loop. *)
+
+let wake t =
+  if t.delayed <> [] then begin
+    let now = clock () in
+    let due, later = List.partition (fun (until, _, _) -> until <= now) t.delayed in
+    t.delayed <- later;
+    List.iter (fun (_, p, go_on) -> if p.alive then go_on ()) (List.rev due)
+  end
+
+(* How long a process that its killed creator could not tell is looked for, once no other is
+   left, in milliseconds. *)
+let last_look_time = 100
+
+let rec last_look t until =
+  match traced_changes t with
+  | [] when clock () < until -> ignore (poll (-1) (until - clock ())); last_look t until
+  | changes -> changes
+
+let rec loop t =
+  wake t;
+  detach_when_abandoned t;
+  let control =
+    match t.control with
+    | Some control when not t.input_ended && t.stopping = None -> Some control
+    | _ -> None
+  in
+  let number = Option.fold ~none:(-1) ~some:descriptor_number control in
+  let none_left = Hashtbl.length t.live = 0 && t.unplaced = [] in
+  match traced_changes t with
+  | [] when none_left && t.creators = [] -> ()
+  | [] when none_left ->
+    let changes = last_look t (clock () + last_look_time) in
+    if changes = [] then t.creators <- [] else List.iter (handle t) changes;
+    loop t
+  | [] ->
+    let bound =
+      if t.delayed = [] then -1
+      else
+        let now = clock () in
+        List.fold_left (fun least (until, _, _) -> min least (max 0 (until - now)))
+          max_int t.delayed
+    in
+    let readable = poll number bound in
+    if readable then Option.iter (read_commands t) control;
+    loop t
+  | changes ->
+    List.iter (handle t) changes;
+    if control <> None && poll number 0 then Option.iter (read_commands t) control;
+    loop t
+
+(* After a failure: kills what is traced and waits for its end, writing nothing. *)
+let abandon t =
+  let left = Hashtbl.create 16 in
+  let kill pid =
+    Hashtbl.replace left pid ();
+    send pid sigkill
+  in
+  Hashtbl.iter (fun pid _ -> kill pid) t.live;
+  List.iter kill t.unplaced;
+  while Hashtbl.length left > 0 do
+    let changes =
+      changes (Hashtbl.mem left) (fun () -> Hashtbl.fold (fun pid () all -> pid :: all) left [])
+    in
+    List.iter (fun (pid, code, _) ->
+      if code = cld_trapped then kill pid else Hashtbl.remove left pid) changes;
+    if changes = [] then ignore (poll (-1) 1000)
+  done
+
+let reason = function
+  | Failure text -> text
+  | Unix.Unix_error (error, call, argument) ->
+    Printf.sprintf "%s %s: %s" call argument (Unix.error_message error)
+  | other -> Printexc.to_string other
+
+let trace t program arguments =
+  try
+    line t "tracer 1";
+    t.root_pid <- start program (Array.of_list (program :: arguments)) (t.control <> None);
+    (* The child is stopped, untold: it is in the table before a line can fail. *)
+    t.unplaced <- [ t.root_pid ];
+    ignore (add t "0" t.root_pid);
+    t.unplaced <- [];
+    resume t.root_pid 0;
+    loop t;
+    List.iter (fun rule -> if not rule.used then line t "unused %s" rule.text) t.all_rules;
+    match t.stopping, t.root_status with
+    | Some reason, _ -> Error reason
+    | None, Some status -> Ok status
+    | None, None -> Error "the end of the root was not told"
+  with failure ->
+    abandon t;
+    Error (reason failure)
+
+(* The request, checked before anything is made. *)
+
+let resolve_rule holds (rule : Reader.rule) =
+  let known what name = function
+    | Some number -> number
+    | None -> failf "unknown %s: %s" what name
+  in
+  let text = Reader.rule_text rule in
+  let deed =
+    match rule.action with
+    | Error name -> Give (Int64.of_int (- (known "error" name (Calls.error_number name))))
+    | Result n -> Give (Int64.of_int n)
+    | Kill -> Send sigkill
+    | Send name -> Send (known "signal" name (Calls.signal_number name))
+    | Delay milliseconds -> Delay milliseconds
+    | Exit_with status when status <= 255 -> Leave status
+    | Exit_with status -> failf "a status is at most 255: %d" status
+    | Hold label -> Hold (List.find (fun hold -> hold.label = label) holds)
+  in
+  { text; on = condition rule; deed; used = false }
+
+let labels rules =
+  List.filter_map (fun (rule : Reader.rule) ->
+    match rule.action with Hold label -> Some label | _ -> None) rules
+
+let run ~output ~calls ~bytes ~rules ~control ~program ~arguments =
+  let holds, all_rules, records =
+    try
+      if output = "" then failwith "the output has no path";
+      if program = "" then failwith "the program has no path";
+      if List.exists (fun text -> String.contains text '\000') (program :: arguments) then
+        failwith "an argument of the program has a byte 0";
+      if bytes < 0 || bytes > 65536 then failf "not from 0 to 65536 bytes: %d" bytes;
+      let labels = labels rules in
+      if labels <> [] && control = None then failwith "a rule holds and there is no control";
+      List.iter (fun label ->
+        if List.length (List.filter (( = ) label) labels) > 1 then
+          failf "two rules hold under the label %s" label) labels;
+      let holds = List.map (fun label -> { label; command = None; held = None }) labels in
+      let records =
+        match calls with
+        | None -> fun _ -> true
+        | Some names ->
+          let numbers = List.map call_number names in
+          fun number -> List.mem number numbers
+      in
+      holds, List.map (resolve_rule holds) rules, records
+    with Failure reason -> invalid_arg reason
+  in
+  let failed reason = Printf.eprintf "tracer: %s\n%!" reason; 125 in
+  match Unix.openfile output [ O_WRONLY; O_CREAT; O_EXCL; O_CLOEXEC ] 0o666 with
+  | exception (Unix.Unix_error _ as failure) -> failed (reason failure)
+  | file ->
+    let t =
+      { file; records; bytes; all_rules; holds; control; live = Hashtbl.create 64;
+        places = Hashtbl.create 64; unplaced = []; creators = []; delayed = []; root_pid = 0;
+        root_status = None; stopping = None; input_ended = false; pending = "" }
+    in
+    let traced () =
+      begin_trace ();
+      Fun.protect ~finally:finish_trace (fun () -> trace t program arguments)
+    in
+    let result = try traced () with failure -> Error (reason failure) in
+    Unix.close file;
+    match result with
+    | Ok status -> status
+    | Error reason -> failed reason
