@@ -4,12 +4,10 @@
 from outside: the acceptance harness of the test command, four fault matrices, the small
 traced checks, and the encoders of vectors.
 
-Each section names the shell suite that it replaces, which stays until [its removal
-rule](#when-a-shell-suite-is-removed) is met. **While a shell suite stays, it is the reference
-for what a case does**: this document fixes the frame, the arguments, the names of the cases
-and what each must find; whoever writes a case reads the shell case of the same name, and
-reports a difference that it finds between that case and the documents of the product instead
-of choosing. A suite whose shell is removed has this document and its code alone.
+Each section names the shell suite that it replaced. All are [removed](#removals): this document
+fixes the frame, the arguments, the names of the cases and what each must find, and the code is
+what each case does. A difference between a case and the documents of the product is reported
+instead of chosen.
 
 ## The frame of a suite
 
@@ -408,9 +406,10 @@ checks acceptance HLAB-BUILD HLAB-PACKAGE TEST-COMMAND TOOLCHAINS CAS-TEST-TOOL 
                   WORKSPACE WORK [CASE...]
 ```
 
-Replaces `system/test-cli/tests/acceptance/` (`run.sh`, `observe.pl`, `proxy.pl`). Its
-contract with the product is [`verification.md`](../../test-cli/docs/verification.md) of the
-test command, which this harness applies whole: what it observes by itself, the matrix of the
+Replaced the shell acceptance suite of the test command, with its Perl observers,
+[removed](#when-a-shell-suite-is-removed). Its
+contract with the product is [`verification.md`](../../test-cli/docs/verification.md) of the test
+command, which this harness applies whole: what it observes by itself, the matrix of the
 criteria, the known-bad corpus.
 
 - `HLAB-BUILD`, `HLAB-PACKAGE` and `TEST-COMMAND` are restored executables, `TOOLCHAINS` the
@@ -419,30 +418,34 @@ criteria, the known-bad corpus.
   reads: it copies it for each case and adds the fixture projects to the copy. The shell
   harness archived `HEAD` with `git`; whoever starts this one gives it a clean extraction.
 - **The fixtures stay where they are**, `system/test-cli/tests/acceptance/fixtures/`, read
-  from `WORKSPACE`: the known-bad corpus, `corpus-systemtest`, is a project in the common
-  language, and is data here.
+  from `WORKSPACE`, as [their README](../../test-cli/tests/acceptance/fixtures/README.md) says: the
+  known-bad corpus, `corpus-systemtest`, is a project in the common language, and is data here.
 
-| Case | Shows, in one line; the rest is the shell case and `verification.md` |
-|---|---|
-| `usage` | The command line, its refusals, the `mkdir` of `--out` |
-| `config` | Each `config` error, alone |
-| `overlaps` | Every ordered pair of directories of a request that may not overlap |
-| `work-directory` | The look before the lock |
-| `signals` | An inherited ignored `SIGCHLD`; a closed pipe |
-| `planning` | Each refusal of planning, located; that planning calls no procedure, by its time |
-| `effects` | A build is the same with and without test files; a scenario namespace is refused in a build file |
-| `installed-evaluates` | The oracle of the host; a second request hits |
-| `ordered-steps` | The events of the report in their order |
-| `fresh-environments` | What each start printed |
-| `build-systemtest` | The scenarios of the project in one request, pass then hit |
-| `capability` | Absent, unstated, present; no supervision when absent |
-| `corpus` | The eight rows of the known-bad corpus, with the times of the two deadlines |
-| `cleanup` | The endings of criterion 9, with the listing |
-| `host-paths` | The list file and the probe from inside |
-| `reuse` | Each row of what a second request does |
-| `materialization` | What the programs are given; a source edited after planning; an artifact removed or corrupt |
-| `output-copy` | Files copied whole; the unlisted file absent |
-| `distribution` | A fault for each assertion of the scenario; **and the launcher without its `libm.so.6` starts no program** |
+| Case | What it checks | M0007 |
+|---|---|---|
+| `usage` | Command and options; omissions, relative paths, duplicate/unknown options, revision and labels; output `mkdir` refusals. | Command contract |
+| `config` | Missing file/final LF/header/limits/library; malformed lines and duplicates independently; precedence. | Command contract |
+| `overlaps` | Every ordered pair of request directories in the CLI exclusion rule, with symlink equality and containment, including destinations not yet created and argument/configuration precedence. | Command contract |
+| `work-directory` | Foreign files are refused before locking and leave a pre-existing run intact. A directory with only command-owned names is accepted; a regular file is refused. | Command contract |
+| `signals` | An inherited ignored `SIGCHLD` does not break the build, package or run waits. A closed pipe ends the build process with `SIGPIPE`; a closed pipe at the command's own write ends the request with `Broken pipe`. | Command contract |
+| `planning` | An earlier valid scenario does not run if the later one fails P2–P6. Exact located diagnostics and no test procedures called: a request that includes a nonterminating test is refused within 10 seconds, with a 20-second evaluation limit. | 1, 8 |
+| `effects` | With and without its test file, the real build engine evaluates, summarizes and builds the same workspace identically. A pure test library is usable by a build file; a scenario namespace is refused. A package file and a test file that try to reach `test.native` are refused before a build starts. | 8 |
+| `installed-evaluates` | Compare the installed engine's bundle exported on stdout, by bytes and digest, with the result of evaluating the same fixture workspace on the host. The report records the installed engine first, then the built engine. Both subsequent requests hit and restore the same tree; only the one on a different scratch path executes build actions. | 2, 8 |
+| `ordered-steps` | The report has `zeta` before `alpha`, with each body's log between its own begin and end events. | 3 |
+| `fresh-environments` | Three starts; compare the bytes emitted by each command with the expected views of each start, using offsets from the report. Check the absent file in start 2 and the read of the transferred directory in start 3. | 5 |
+| `build-systemtest` | One request for all six build scenarios, including `witness-starts`, passes all thirteen tests in label and declaration order. A second request on the same scratch hits all thirteen and restores their files. | 2, 3, 5, 11 |
+| `capability` | Absent on a miss, unstated, present, and absent on a hit; output layout, diagnostics, key equality and no supervision on a miss with capability absent or on a hit. | 6 |
+| `corpus` | All eight [known-bad corpus rows](../../test-cli/docs/verification.md#the-known-bad-corpus), including the exact assertion and cause, both deadlines, a sleeping command's helper and runner killed from outside, and a refused capability. Failed runs leave the existing pass index and store unchanged. A repeated failure still runs. | 7, 9, 10 |
+| `cleanup` | Kill the command, check its processes and namespaces have ended within 5 seconds and its run directory still matches the live listing, then retry. Also kill the supervisor with the command alive and exhaust the runner's process memory. | 9 |
+| `host-paths` | Probe every request path from inside the environment, as well as configured hidden paths. Check the resolved and deduplicated path list, root and `/proc` refusals, and lengths exactly at and one byte above the format bound. | 2 |
+| `materialization` | The build subprocess receives exact arguments, an empty environment and `/dev/null`. Edit a source after the build report and verify that the runner uses the previously read bytes. Remove or corrupt a named artifact after the build report; the request fails and removes its run directory. During a live run compare the declaration, sources, runner artifacts and installed package root. | 2, 4 |
+| `output-copy` | A synthetic runner writes an oversized statement, two streams, a declared report and an unlisted file. The class uses the bounded read; the copied files have all their original bytes, and the unlisted file is absent. | 7 |
+| `reuse` | Every row of the [reuse table](../../test-cli/docs/cli.md#what-a-second-request-does) together with the repeated failure in `corpus`. This includes the expansion of `step` and changes to `:grace-ms` and `:runner-memory-bytes`. | 4, 6, 7 |
+| `distribution` | The five bundle files and their executable flags, the relocated witness, and the incomplete launcher. Repeat with one fault at a time and require exactly the named assertion at its authored place, with `distribution-builds` still passing. For each library separately, load it from its copy outside the moved bundle with loader diagnostics enabled. | 11 |
+
+- The command suite does not repeat the [distribution checks of the handoff replay and the
+  build rule corpus](../../build-systemtest/README.md#distribution). The unexpected-exception
+  handler of the command has no deterministic trigger in its interface and is not exercised.
 
 - **The last check comes from `system/build-testkit/tests/witness.sh`**, its one check left.
   The harness restores `build-testkit:witness` with `HLAB-BUILD`, copies four of its five
@@ -457,8 +460,8 @@ criteria, the known-bad corpus.
   request, the bounds of time, the oracle of the host, what a command sees, a fault for each
   assertion. `src/host/` holds it, and `src/acceptance/` uses it; no case decides by a line of
   the command alone.
-- **`proxy.pl`, the program that stands between the command and `hlab-build` in
-  `materialization`, becomes `checks` itself under another name.** The test command is given
+- **The program that stands between the command and `hlab-build` in `materialization`, a Perl
+  program in the shell suite, is `checks` itself under another name.** The test command is given
   the path of a program and chooses its arguments, so no word can say "proxy": the name does.
   - The harness copies the five files of its own distribution, from the directory that it was
     started in, into a directory of the case, the launcher under the name `hlab-build-proxy`,
@@ -644,17 +647,16 @@ finds is recorded and removes nothing from the bar.
 | `isolation` | The external shell suite of the `process` backend: **removed** | The seven of `reviews/backend.md` that the unit target does not find: `empty` created `0400`; the start number taken after the look at the time; the root created `0700`; the last drain of the streams skipped; the destination of an export `0700`; the helper waited for once on error; a pipe closed once on error. Then a hidden path left visible. |
 | `runner` | The external shell suite of the runner: **removed** | The one of `reviews/runner.md` that no case found: `session.lost` dropped from the condition that writes `soft-deadline`. Then: a report write whose failure is ignored, a kill at an operation that leaves a statement. |
 | `small` | The four traced shell scripts of `test-engine/tests/fixtures/`: **removed** | From `reviews/projects.md`: an empty listing returned on `EIO`; a listed entry skipped on `ENOENT` when it is a `build.sexp`. From `reviews/plan-request.md`: the cleanup diagnostic dropped when the request already failed; a failed read of the package tool reported only when it exits 0. |
-| `acceptance` | `test-cli/tests/acceptance/run.sh`, `observe.pl`, `proxy.pl`; `build-testkit/tests/witness.sh` | The 21 of `reviews/acceptance.md`, the 12 that the first shell harness missed included, and those of `reviews/command-witness-scenarios.md`. For `witness.sh`: a launcher that starts the program before it looks for its files. |
+| `acceptance` | The shell acceptance suite of the test command: **removed**; `build-testkit/tests/witness.sh` | The 21 of `reviews/acceptance.md`, the 12 that the first shell harness missed included, and those of `reviews/command-witness-scenarios.md`. For `witness.sh`: a launcher that starts the program before it looks for its files. |
 | `vectors` | The two Perl encoders and their shell checkers: **removed** | One byte changed in each of the six committed files; one field written wrong in the encoder, for each of the three formats. |
 
 The verifier's table, error by error with the two verdicts, is the evidence of the removal.
 
 ### What goes with the shell suites
 
-What existed in the product's tests for the shell suites, and is started by nothing once
-those are gone. **Each is removed by the author of the test file that holds it**, one commit
-each, after the last shell suite of step 3 is removed: until then a shell suite may still
-start one.
+What existed in the product's tests for the shell suites, and is started by nothing now that
+they are gone. **Each is removed by the author of the test file that holds it**, one commit
+each.
 
 | Dead | Where | It was for |
 |---|---|---|
@@ -733,6 +735,43 @@ by the shell suite alone.
 | `supervision` | the error of the `fchmod` of C14 swallowed | both: `failed C14 mode restoration does not hand back unreadable stdout` |
 | `supervision` | `SIGKILL` sent to the supervisor during a wait without bound | both: `a live supervisor is waited for without being killed on the word of its record` |
 | `supervision` | a failure of the `close` at S8 ignored | the replacement alone: `run S8 supervisor close occurrence 1: EIO`; the shell suite failed no `close` |
+
+The mistakes of `acceptance` were injected on revision `65f18ebf`, and on `15b8100b` for the
+witness and for the cases of `build-systemtest`, by the same method. Without a mistake, each
+side passed 17 of the 18 cases that could run on `65f18ebf`: `build-systemtest` expected an
+earlier list of tests in both, and passed in both on `15b8100b`. **The rows of `host-paths` were
+run as scratch-only controls**, without the link to `/`, without `--trace /t` and without the
+hidden `/proc`, which the verifier's restriction on paths did not allow.
+
+| Suite | Mistake injected | Found by |
+|---|---|---|
+| `acceptance` | a failing run printed as a pass; a soft deadline classed as a failure; the run left after a failure | both: `corpus` |
+| `acceptance` | a detached process left by a run | both: `corpus` |
+| `acceptance` | a file left in the index of passes; a failing result published in it | both: `corpus` |
+| `acceptance` | a run made again on a hit | both: `installed-evaluates`, `reuse` |
+| `acceptance` | a run directory made when the capability is absent | both: `capability`, `corpus` |
+| `acceptance` | the store, the workspace and the index not hidden (a control, see above) | both: `host-paths` |
+| `acceptance` | each test called during planning | both: `planning` |
+| `acceptance` | two steps swapped; two log messages of the bodies swapped | both: `ordered-steps` |
+| `acceptance` | the built engine run for the installed one; two engines of the environment given the same wrong metadata | both: `installed-evaluates` |
+| `acceptance` | the supervisor's deadline shortened; the soft timer late | both: `corpus` |
+| `acceptance` | the bundled libraries not asserted; fake lines of the loader | both: `distribution` |
+| `acceptance` | the engine's index listed after planning | both: `installed-evaluates` |
+| `acceptance` | the processes not ended with their parent | both: `cleanup` |
+| `acceptance` | a failed open of a configuration diagnosed without its file | both: `config` |
+| `acceptance` | a destination that does not exist not resolved through its parent | both: `overlaps` |
+| `acceptance` | the second start replaced by the first, with and without its file reads; the original fixture modified | both: `fresh-environments` |
+| `acceptance` | a launcher that starts the program without its `libm.so.6` | both: the replacement in `distribution`, the shell in its check of the witness |
+| `acceptance` | a witness that drops arguments, reads its standard input, or swaps two arguments | both: `build-systemtest`; not the shell's check of the witness, which is of the missing library alone |
+
+Neither side of `acceptance` found two mistakes: the scenario comparing the built bundle with
+itself, a known limit of what an acceptance harness can see, and the explicit read of the
+transferred fixture dropped from `fresh-environments`. The authors of the new suite showed
+seven more, which the verifier did not run again on the replacement's side: a detached sleeper
+of 8 s (`corpus`), the runner's memory left out of the key (`reuse`), the supervisor's
+deadline doubled (`corpus`), an assertion of the second start dropped (`fresh-environments`),
+a changed usage diagnostic (`usage`), `--out` made despite a refused overlap (`overlaps`) and
+a process started before a refusal of planning (`planning`).
 
 Neither side of `supervision` found five errors. The native tests of
 `test-engine:supervision` find three: an exit with status 1 accepted with a statement `pass`,

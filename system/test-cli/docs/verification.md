@@ -13,22 +13,18 @@ are listed where each part is specified:
 
 ## The acceptance suite
 
-`tests/acceptance/run.sh`, a shell script that drives the command line and nothing else of the
+[`checks acceptance` of `test-testkit`](../../test-testkit/docs/checks.md#acceptance), with its
+nineteen cases: a compiled harness that drives the command line and nothing else of the
 product, as the suites of [`hlab-build`](../../build-cli/tests/acceptance/README.md) and of
-`hlab-package` do.
-
-**A compiled harness replaces it**, [`checks acceptance` of
-`test-testkit`](../../test-testkit/docs/checks.md#acceptance), written with its nineteen
-cases: no test code stays in shell or Perl (the owner, 2026-12-25). Everything that this
-document asks of "the harness" binds that program as it binds the script, the cases keep
-their names, and the script stays until the program has found [what the script
-finds](../../test-testkit/docs/checks.md#when-a-shell-suite-is-removed). **"Independent of the
-runner" is then a rule of linking**: the harness [links nothing of the test
+`hlab-package` do. It replaced a shell script, since no test code stays in shell or Perl (the
+owner, 2026-12-25). Everything that this document asks of "the harness" binds that program.
+**"Independent of the runner" is a rule of linking**: the harness [links nothing of the test
 product](../../test-testkit/README.md#what-it-may-link-and-what-it-may-not) and is started on
 the host, by no run.
 
 ```
-run.sh HLAB-BUILD HLAB-PACKAGE TEST-COMMAND TOOLCHAINS CAS-TEST-TOOL WORK [CASE...]
+checks acceptance HLAB-BUILD HLAB-PACKAGE TEST-COMMAND TOOLCHAINS CAS-TEST-TOOL TRACER
+                  WORKSPACE WORK [CASE...]
 ```
 
 - `HLAB-BUILD`, `HLAB-PACKAGE` and `TEST-COMMAND` are restored executables; `TOOLCHAINS` is the
@@ -43,13 +39,14 @@ run.sh HLAB-BUILD HLAB-PACKAGE TEST-COMMAND TOOLCHAINS CAS-TEST-TOOL WORK [CASE.
   isolation`](../../test-testkit/docs/checks.md#isolation). `CAS-TEST-TOOL` is the store's
   test tool, to create a store and to hash; `WORK` is a directory for everything the suite
   writes.
-- It archives `HEAD` into a workspace, as the other suites do, and adds its fixture projects to
-  copies of it. A fixture project is a directory of `tests/acceptance/fixtures/`, whose build
-  file and test file are kept under other names, since a file named `build.sexp` marks a project
+- `WORKSPACE` holds the revision under test; the harness only reads it, and adds its fixture
+  projects to copies of it. A fixture project is a directory of
+  [`tests/acceptance/fixtures/`](../tests/acceptance/fixtures/README.md), whose build file and
+  test file are kept under other names, since a file named `build.sexp` marks a project
   wherever it lies.
 - It reads the class of a run from the line of the command, and nothing of the product decides
   whether a case passes: the listing of processes, the reading of statements and of reports, and
-  the comparison of output directories are the script's own.
+  the comparison of output directories are the harness's own.
 - Without a `CASE` every case is run.
 
 ## What the harness observes by itself
@@ -262,9 +259,8 @@ for the package product, with the restored engine 1 and the restored `hlab-packa
 2. **A second build of the product executes nothing** and restores the same files.
 3. **Run the acceptance suite** of this document, from the verification checkout, with the
    engine, `hlab-package`, the `test-command` that step 1 restored, the toolchains and the
-   store's test tool. It has no injection matrix: those are the suites of step 4. **One
-   harness is run**: the script until it is removed, `checks acceptance` after. Each takes
-   about twenty minutes, and whoever verifies the removal runs the two.
+   store's test tool. It has no injection matrix: those are the suites of step 4. It takes
+   about twenty minutes.
 4. **Run the external suites of the product**, each from the verification checkout, in the
    order of the table below. None is skipped: a suite that cannot run fails the replay.
 
@@ -311,11 +307,10 @@ these suites, and nothing else runs them again when the code changes.
 `test-testkit:tracer`, `test-testkit:checks` and the test executables that they drive, and
 this step starts each subcommand once. They replaced the shell suites of the product, whose
 [removals](../../test-testkit/docs/checks.md#removals) have each the table of their
-verifier. **One is left in shell**: `test-cli/tests/acceptance/run.sh`, the suite of step 3,
-which the replay runs alone until its removal; `checks acceptance HLAB-BUILD HLAB-PACKAGE
-TEST-COMMAND TOOLCHAINS CAS-TEST-TOOL TRACER WORKSPACE WORK` then takes its place there.
+verifier. None is left in shell. Step 3 is `checks acceptance`, with the arguments
+[above](#the-acceptance-suite).
 
-- Once it is gone, the test product needs no `strace` and no Perl of the host: the
+- The test product needs no `strace` and no Perl of the host: the
   [tracer](../../test-testkit/docs/tracer.md) is the project's own. The replay keeps them
   for its own observation of the builds.
 
@@ -332,8 +327,8 @@ before anything is built:
 | Linux 6.9 or later, for `checks supervision`, which signals a process group by a descriptor | `uname -r` |
 
 The script has the exact commands. The capability of the host that the `process` backend
-needs is the second and the third rows. `strace` and Perl are needed for the shell suites
-that are left; [`test-testkit`](../../test-testkit/README.md#how-it-is-built-and-run) needs
+needs is the second and the third rows. `strace` and Perl serve the replay's own observation
+of the builds; [`test-testkit`](../../test-testkit/README.md#how-it-is-built-and-run) needs
 neither, and says what it needs.
 
 What changes in the lists of the script, by its own rules:

@@ -5,13 +5,9 @@ the checks that judge the test product from outside it.
 
 **Everything is written**: the tracer, the four matrices, the small traced checks, the suites
 of the readers and of the vectors, and the nineteen cases of the acceptance harness. This
-document and those of `docs/` say what the project holds. Until each part is written and has
-found the errors that its [removal
-rule](docs/checks.md#when-a-shell-suite-is-removed) names, the shell and Perl suites that it
-replaces stay where they are and are what runs. [Removed so far](docs/checks.md#removals): the
-external shell suites of supervision, of the runner, of the index of passes and of the
-`process` backend, the four traced shell scripts of the test engine, and the Perl encoders of
-vectors with their shell checkers.
+document and those of `docs/` say what the project holds. The shell and Perl suites of the
+test product that it replaces are [removed](docs/checks.md#removals), each with the table of
+its verifier.
 
 The project is the testkit of the product `test` (TEST-ADR-0001, "Projects of tests"), in
 `system/` with the rest of the product, in OCaml with C stubs for the Linux calls that OCaml's
@@ -22,8 +18,8 @@ library lacks. It is never installed.
 The test product cannot be tested by itself: a runner that passes everything would pass a
 scenario about itself. HOMELAB-ADR-0008 asks that a framework be checked from outside, and the
 milestone M0007 that the known-bad corpus be checked by a harness independent of the runner.
-Until now that outside was shell and Perl. By the owner's decision of 2026-12-25 no test code
-stays in shell or Perl: the outside is this project.
+That outside was shell and Perl. By the owner's decision of 2026-12-25 no test code stays in
+shell or Perl: the outside is this project.
 
 ## The targets
 
