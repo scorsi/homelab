@@ -1,8 +1,9 @@
 # build-testkit
 
-The compiled tooling of the build product that exists for tests: one relocatable program, the
-witness, which the scenario [`distribution`](../build-systemtest/README.md#distribution) places
-in an environment and runs.
+The compiled tooling of the build product that exists for tests: two relocatable programs that
+the scenario [`distribution`](../build-systemtest/README.md#distribution) places in an
+environment. The witness is what it moves and runs; the inspector is what it examines files
+with.
 
 The project is the testkit of the product `build` (TEST-ADR-0001, "Projects of tests"), in
 `system/` with the rest of the product. It is never installed and has no package. This document
@@ -85,9 +86,47 @@ archive are of the case `ocaml-native`, and stay there.
 
 **The shell case is removed**, with the two lines that it appended. The fixture `ocaml-native`
 stays, for the case of that name. What the shell case showed of the files of a distribution,
-on a witness of its own, [the handoff
-replay](../../bootstrap/README.md#the-relocatable-distributions) shows on this target and on
-the engine.
+on a witness of its own, the scenario shows on this target, which the engine builds inside an
+environment.
+
+## The inspector
+
+| | |
+|---|---|
+| Label | `build-testkit:inspector` |
+| Rule | `ocaml-binary`, output `inspector`, with `:distribution :relocatable` |
+| Source | `src/inspector.ml`, one file, with the standard library alone |
+| Export | `^{:export :product}` |
+
+It is what an environment lacks to look at bytes: `/bin/sh` compares no binary file, reads no
+ELF header and finds no string in one. **It says what it sees and judges nothing**: the test
+asserts on its standard output. It replaces `check-distribution-elf.pl` of the acceptance
+suite of `hlab-build`, which is removed: an environment has no Perl, and the check is the
+same whatever language reads the header.
+
+```
+inspector same FILE FILE
+inspector elf FILE
+inspector find NEEDLE... -- FILE...
+```
+
+| Command | Standard output |
+|---|---|
+| `same` | `same`, or `differ at OFFSET`, the offset in decimal of the first byte that differs, or of the end of the shorter file |
+| `elf` | six lines: `class ELF64 little-endian x86-64`; `dynamic-dependencies N`, the count of `DT_NEEDED`; `interpreter present` or `absent`, for `PT_INTERP`; `rpath present` or `absent`, for `DT_RPATH`; `runpath present` or `absent`, for `DT_RUNPATH`; `symbol-table present` or `absent`, for a section `SHT_SYMTAB` |
+| `find` | one line `FILE: NEEDLE at OFFSET` for the first place of each needle in each file, in the order of the files then of the needles; nothing when none is found. A needle is the bytes of its argument, and is not empty |
+
+- The exit status is 0 when it could look, whatever it saw. It is 2 for a command line that is
+  none of the three, with the three lines above on standard error.
+- A file that cannot be read is exit status 1 and `inspector: PATH: MESSAGE` on standard error,
+  with the system's message. For `elf`, a file that is no ELF64, little-endian, of version 1,
+  for x86-64, with program and section headers, or whose headers lead outside the file, is
+  exit status 1 and `inspector: PATH: not a 64-bit x86-64 ELF file` or
+  `inspector: PATH: truncated ELF structure`.
+- It reads a file whole: the files of a distribution are a few megabytes.
+
+TEST-ADR-0001 gives a testkit one main artifact. This one has two targets, a specimen and a
+tool; the tool is the main one.
 
 ## Checks
 
@@ -102,7 +141,8 @@ Each line names the criterion of the milestone M0007 that it serves.
   (`M0007 11`);
 - the handoff replay builds the target with the product `build`: its lists of executed actions
   gain those of this target, and the comparison of two generations its five files (`M0007 12`);
-- the handoff replay checks [the five
-  files](../../bootstrap/README.md#the-relocatable-distributions) of this target as it does
-  those of the engine, and builds this target once more on another scratch root and another
-  workspace (`M0007 11`).
+- the inspector says `same` for a file and its copy, and `differ at` the first byte changed, the
+  end of the shorter included; it gives the six lines of a known ELF file, `present` for each
+  of the four things when a file has it, and its two refusals; it finds a needle at the start,
+  at the end and across a boundary of what it reads at once, and none in a file that lacks
+  it (`M0007 11`).
