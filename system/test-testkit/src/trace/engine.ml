@@ -153,9 +153,27 @@ let argument t pid registers i (kind : Calls.kind) =
   | Unsigned_64 -> Printf.sprintf "%Lu" register
   | Undecoded -> "-"
 
+let openat2 = Option.get (Calls.number "openat2")
+
+(* The third argument of [openat2], an address, by the three numbers of 64 bits that are there. The
+   fourth is the size of what the program gives: a longer one starts with the same three. *)
+let open_how pid registers =
+  let size = 24 in
+  if Int64.unsigned_compare registers.(3) (Int64.of_int size) < 0 then "-"
+  else
+    match memory pid registers.(2) size false with
+    | Some bytes when String.length bytes = size ->
+      let number i = String.get_int64_le bytes (8 * i) in
+      Printf.sprintf "%Lu/%Lu/%Lu" (number 0) (number 1) (number 2)
+    | _ -> "-"
+
 let enter_line t p call registers =
   let known = Calls.find call.of_number in
-  let words = List.mapi (argument t p.pid registers) known.arguments in
+  let word i kind =
+    if call.of_number = openat2 && i = 2 then open_how p.pid registers
+    else argument t p.pid registers i kind
+  in
+  let words = List.mapi word known.arguments in
   line t "%s %s %d %s" (if call.again then "again" else "enter") p.place p.index
     (String.concat " " (known.name :: words))
 
