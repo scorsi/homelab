@@ -203,28 +203,79 @@ One environment, `builds`:
 | a root at `installed` | the candidate of the package `build-cli:hlab-build`: the engine that builds |
 | the workspace at `ws-1` and at `ws-2` | two contents `:request :workspace`: the two workspaces of the shell case, at two paths |
 | `config` | the content `:request :build-config`: it locates the toolchains |
-| `ws-1/system/no-distribution/build.sexp` and `ws-1/system/no-distribution/main.ml` | a `files` target of this project: a project whose one target is an `ocaml-binary` without `:distribution`, and its source |
+| `ws-1/system/distribution-field/build.sexp` and `ws-1/system/distribution-field/main.ml` | the `files` target `build-systemtest:distribution-field`: a project whose one target, `program`, is an `ocaml-binary` **with** `:distribution :none`, on a line of its own, and its source |
+| `traces/README` | the `files` target `build-systemtest:traces`: one file, which is there so that the directory is |
 | a directory at `tools` | `build-testkit:inspector`, the [checker](../build-testkit/README.md#the-inspector) |
 
 Each step is one command, at the root; `ROOT` is `$PWD`, and every path that the engine is
-given is absolute. The store, the index, the scratch root, the trace and the output of a build
-are entries of the root of the environment, the one place where a command can write: no
-directory has to be made first. `TOOLCHAINS` is the root that the line `toolchain-root ocaml`
-of `config` names, which `/bin/sh` reads from the file.
+given is absolute. `TOOLCHAINS` is the root that the line `toolchain-root ocaml` of `config`
+names, which `/bin/sh` reads from the file.
+
+**Where each build has its directories.** Nothing but a content makes a directory in an
+environment, and `/bin/sh` makes none; the engine makes its scratch root, its index and its
+output, and `store-create` its store, each in a parent that exists.
+
+| Build | `--workspace` | `--store` | `--index` | `--scratch` | `--trace` | `--out` |
+|---|---|---|---|---|---|---|
+| `missing` | `ws-1` | `store-1` | `index-1` | `scratch-1` | `traces/missing` | `missing.out` |
+| `cold-1` | `ws-1` | `store-1` | `index-1` | `scratch-1` | `traces/cold-1` | `cold-1.out` |
+| `restored` | `ws-1` | `store-1` | `index-1` | `scratch-1` | `traces/restored` | `restored.out` |
+| `cold-2` | `ws-2` | `store-2` | `index-2` | `scratch-2` | `traces/cold-2` | `cold-2.out` |
+
+- **The traces have a directory of their own**, as [the engine
+  asks](../build-cli/docs/cli.md#the-paths-of-build-and-artifacts): a scratch root may not lie
+  in the directory that holds the trace, so a trace at the root of the environment refuses
+  every build, a `usage` error with status 2. The directory is made by the one content that
+  places a file in it.
+- **No two paths of a build overlap**, by each rule of the engine, for the four builds: the
+  output, the trace, the store and the index are distinct entries, none inside another; all
+  lie outside `ws-1` and `ws-2`; a scratch root holds none of them and lies in none, nor in
+  `traces`; each output directory is new.
+- The three builds on `ws-1` share a store, an index and a scratch root: that is what makes
+  `restored` a restoration.
+
+**How the missing field is shown.** A build evaluates every build file of its workspace, so a
+project without `:distribution` cannot stay where the other builds evaluate: the test takes
+the field away for one build and puts it back.
+
+| | The test | Asserts |
+|---|---|---|
+| 2a | reads `ws-1/system/distribution-field/build.sexp` and removes from its text the lines that hold `:distribution` | exactly one line is removed |
+| 2b | writes that text over the file, with a command of `/bin/sh` that prints its argument | `:exit` 0 |
+| 2 | makes the build `missing`, of `distribution-field:program` | the row of step 2 below |
+| 2c | writes the text that it read over the file again | `:exit` 0; the file reads as at 2a |
+
+- **The refusal is then of the field and of nothing else**: the build file that is refused and
+  the one that every later build evaluates differ by that one line, by construction. The
+  first build of the witness, which evaluates the project with its field, shows that it is
+  accepted.
+- It is what the shell case did with `sed`, on one fixture.
+- What the other ways cost, and why not:
+
+  | Way | Key | Time | Why not |
+  |---|---|---|---|
+  | a third copy of the workspace, with a project without the field placed in it | one more input for each file of the workspace, in both runs of the scenario | a third copy materialized for each run | nothing shows that the project is accepted with the field: the fixture could be refused for another fault |
+  | an environment of its own | the same, and a second root of the engine | the same, and a second installation | the same |
+  | a file that a step writes and the next removes | none | none | `/bin/sh` removes no file; and the same objection |
 
 | # | Step | The test asserts | A fault that it finds |
 |---|---|---|---|
 | 1 | `installed/hlab-build store-create` for `store-1` and `store-2` | `:exit` 0 | |
-| 2 | **`missing`**: build `no-distribution:program` in `ws-1`, on `store-1`, `index-1`, `scratch-1` | `:exit` 1; the first line of `:stderr` starts with `error evaluation-invalid `; `missing.trace` is absent or has no line that starts with `request ` | a rule that takes a default for `:distribution`; an engine that executes before it has evaluated |
-| 3 | **`cold-1`**: build `build-testkit:witness` in `ws-1`, on the same three, to `cold-1.out` | `:exit` 0; `:stdout` has one line `executed build-testkit:witness link KEY`, beside those of the two other actions of the target, `discover` and `ml-witness` | a link that is not made, or fails |
-| 4 | **`restored`**: the same build, to `restored.out` | `:exit` 0; `restored.trace` is absent or has no line that starts with `request `; `restored.out` has the bundle | a restoration that executes again |
-| 5 | **`cold-2`**: build `build-testkit:witness` in `ws-2`, on `store-2`, `index-2`, `scratch-2`, to `cold-2.out` | `:exit` 0; one line `executed build-testkit:witness link KEY`, whose key is not that of step 3 | a scratch root that is not in the key of an action |
+| 2 | **`missing`**: build `distribution-field:program`, the field taken away | `:exit` 1; the first line of `:stderr` starts with `error evaluation-invalid `; `traces/missing` is absent or has no line that starts with `request ` | a rule that takes a default for `:distribution`; an engine that executes before it has evaluated |
+| 3 | **`cold-1`**: build `build-testkit:witness`, the field put back | `:exit` 0; `:stdout` has one line `executed build-testkit:witness link KEY`, beside those of the two other actions of the target, `discover` and `ml-witness` | a link that is not made, or fails |
+| 4 | **`restored`**: the same build, to `restored.out` | `:exit` 0; `traces/restored` is absent or has no line that starts with `request `; `restored.out` has the bundle | a restoration that executes again |
+| 5 | **`cold-2`**: build `build-testkit:witness` in the second workspace | `:exit` 0; one line `executed build-testkit:witness link KEY`, whose key is not that of step 3 | a scratch root that is not in the key of an action |
 | 6 | for each of the four builds, its `:stdout` and its trace | the keys of the lines `executed`, `failed` and `rejected` of the report are those of the lines `request` of the trace, each once; no key of a line `hit` is requested | a report that says what the engine did not do |
 | 7 | the [listing](#what-the-bundle-holds) of `restored.out/build-testkit/witness` and of `cold-2.out/build-testkit/witness` | the five lines, for each | another set of files; a link or something that is no regular file; a wrong executable flag |
 | 8 | `tools/inspector same A B`, for each of the five files of the two bundles; and for `ld-linux-x86-64.so.2`, `libc.so.6` and `libm.so.6` of the first against `TOOLCHAINS/glibc-runtime/lib/NAME` | `:stdout` is `same` and a line feed, each time | a file that depends on the scratch root, the workspace's place, the store or the index; a runtime file that is the host's and not the pinned one |
 | 9 | `tools/inspector elf restored.out/build-testkit/witness/witness-real` | the six lines of the [inspector](../build-testkit/README.md#the-inspector) for a stripped x86-64 ELF without interpreter, `RPATH`, `RUNPATH` or symbol table, with one dependency at least | a link that keeps its interpreter, a search path or its symbols |
 | 10 | `tools/inspector find NEEDLE... -- FILE...`, over the ten files of the two bundles | `:stdout` is empty | a path of the build in a file |
 
+- **The two workspaces differ by one project**, `distribution-field`, which `ws-2` lacks. It
+  is no part of the witness: the two bundles must be identical all the same, which step 8
+  asserts.
+- A cold build of the witness in an environment takes a few seconds; the test gives each
+  build 40 s and the scenario 110 s.
 - **The needles of step 10** are `ROOT/scratch-1`, `ROOT/scratch-2`, `ROOT/ws-1`, `ROOT/ws-2`,
   `TOOLCHAINS`, and `ROOT` itself: the root of the environment stands where the checkout of the
   shell case stood, the place that the test runs from, and it holds the four others.
