@@ -63,7 +63,9 @@ let vector item items = "[" ^ String.concat " " (List.map item items) ^ "]"
 let limits_text (l : F.limits) =
   Printf.sprintf "{:depth %d :memory-bytes %d :processor-ms %d}" l.depth l.memory_bytes l.processor_ms
 
-let content_text = function
+(* The corpus projection covers the three artifact and package forms.
+   The request cases below do not need constructors for their new forms. *)
+let[@warning "-8"] content_text = function
   | F.File {path; target; artifact} ->
     Printf.sprintf "{:artifact %s :path %s :target %s}" (quote artifact) (quote path) (quote target)
   | F.Directory {directory; target} ->
@@ -218,6 +220,58 @@ let corpus work path =
 
 let header = "(ns test (:require [test.core :refer [defscenario]]))\n"
 
+let request_contents work =
+  let run contents =
+    let source = header ^ Printf.sprintf
+      {|(defscenario demo {:backend "p" :environments {"host" [%s]}
+  :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe"
+  :runner "kit:r" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["probe"]})
+|} contents in
+    let idx, project = evaluate work limits source in
+    F.evaluate idx (P.modules idx) project in
+  List.iter (fun (name, contents, count) ->
+    test name (fun () ->
+      match ok_host (run contents) with
+      | [scenario] ->
+        text "kit:demo" scenario.label;
+        check "definition location" (scenario.defined_at = site (work / "system/kit/test.sexp") 2 14);
+        (match scenario.environments with
+         | ["host", contents] -> check "content count" (List.length contents = count)
+         | _ -> failwith "expected the environment host");
+        text
+          ("{:backend \"p\" :environments [\"host\"] :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace \"kit.probe\" :scenario \"kit:demo\" :soft-deadline-ms 1 :test \"probe\"}\n")
+          (declaration scenario "probe");
+        check "test names" (scenario.tests = ["probe"])
+      | _ -> failwith "expected one scenario"))
+    ["request workspace at a directory", {|{:directory "checkout" :request :workspace}|}, 1;
+     "request build config at a path", {|{:path "config/build" :request :build-config}|}, 1;
+     "request workspace at dot can share the environment with the build config",
+       {|{:directory "." :request :workspace} {:path "config" :request :build-config}|}, 2];
+  let shape = "expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory and :request; or :path and :request" in
+  let request = "expected :request :workspace with :directory, or :request :build-config with :path" in
+  List.iter (fun (name, contents, message) ->
+    test name (fun () ->
+      (* A valid first content distinguishes the content number from a fixed 1. *)
+      let contents = {|{:path "fixture" :target "kit:t" :artifact "data"} |} ^ contents in
+      compare work (Refused {
+        code = "evaluation-invalid"; place = "2:14"; chain = ["evaluating"];
+        message = {|scenario demo: field :environments: environment "host": content 2: |} ^ message;
+      }) (run contents)))
+    ["request alone is not a content shape", "{:request :workspace}", shape;
+     "request content cannot hold extra keys", {|{:directory "copy" :request :workspace :target "kit:t"}|}, shape;
+     "request workspace directory must be a string", "{:directory 1 :request :workspace}", shape;
+     "request build config path must be a string", "{:path nil :request :build-config}", shape;
+     "request workspace needs directory", {|{:path "copy" :request :workspace}|}, request;
+     "request build config needs path", {|{:directory "config" :request :build-config}|}, request;
+     "unknown request keyword is refused", {|{:directory "copy" :request :store}|}, request;
+     "request value must be one of the keywords", {|{:path "config" :request "build-config"}|}, request;
+     "request workspace directory is checked", {|{:directory "copy/../work" :request :workspace}|},
+       {|"copy/../work" is not a path of a directory|};
+     "request build config path is checked", {|{:path "/config" :request :build-config}|},
+       {|"/config" is not a path of a file|};
+     "request build config cannot be at dot", {|{:path "." :request :build-config}|},
+       {|"." is not a path of a file|}]
+
 let repeated work =
   let original =
     header ^ {|
@@ -367,6 +421,7 @@ let () =
     fixture work;
     corpus work "tests/corpus/test-files/scenarios.cases";
     corpus work "tests/corpus/test-files/host.cases";
+    request_contents work;
     test "repeat evaluation and edit without changing a declaration" (fun () -> repeated work);
     test "label and test name byte boundaries" name_bounds;
     test "environment paths accept 4000 bytes and refuse 4001" (fun () -> environment_path_bound work);
