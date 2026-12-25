@@ -37,6 +37,29 @@ let removed name fill =
 
 let give_back path = try Unix.chmod path 0o700 with Unix.Unix_error (Unix.ENOENT, _, _) -> ()
 
+(* [run] with the two standard streams in the files [out] and [err]. *)
+let captured ~out ~err run =
+  let redirect path stream =
+    let saved = Unix.dup stream in
+    let file = Unix.openfile path [ O_WRONLY; O_CREAT; O_TRUNC ] 0o600 in
+    Unix.dup2 file stream;
+    Unix.close file;
+    saved
+  in
+  let restore saved stream =
+    Unix.dup2 saved stream;
+    Unix.close saved
+  in
+  flush stdout;
+  flush stderr;
+  let saved_out = redirect out Unix.stdout in
+  let saved_err = redirect err Unix.stderr in
+  Fun.protect run ~finally:(fun () ->
+    flush stdout;
+    flush stderr;
+    restore saved_out Unix.stdout;
+    restore saved_err Unix.stderr)
+
 (* The status of a process that runs one case which binds [bound] on a directory of its own,
    and whose standard error goes to [log]. The mount ends with the process. *)
 let remove_with_mount ~bound ~work ~log =
@@ -146,6 +169,22 @@ let () =
         ^ "/mount/outer/mounted-on: Invalid cross-device link\nevidence: " ^ work ^ "\n"
       in
       if message <> expected then failwith ("the frame said: " ^ message)));
+  case "a suite that runs no case fails" (fun () ->
+    let work = Filename.concat here "empty"
+    and out = Filename.concat here "empty.out"
+    and err = Filename.concat here "empty.err" in
+    let suite : Suite.t = { name = "s"; arguments = []; cases = fun _ -> [] } in
+    let read path = In_channel.with_open_bin path In_channel.input_all in
+    let status = captured ~out ~err (fun () -> Suite.main [ suite ] [ "s"; work ]) in
+    assert (status = 1);
+    assert (read out = "0 passed, 0 failed\n");
+    assert (read err = "checks: s ran no case\n");
+    assert (absent work);
+    (* A name that is chosen is no case of it: the command line is wrong. *)
+    let status = captured ~out ~err (fun () -> Suite.main [ suite ] [ "s"; work; "c" ]) in
+    assert (status = 2);
+    assert (read out = "");
+    assert (absent work));
   case "the exception of the frame prints its reason" (fun () ->
     assert (Printexc.to_string (Suite.Failed "the reason") = "the reason");
     match Suite.fail ~expected:"a" ~seen:"b" ~evidence:"/e" with

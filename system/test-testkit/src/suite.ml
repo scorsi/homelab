@@ -88,6 +88,13 @@ let run suites suite rest =
               | exception Unix.Unix_error (error, _, _) ->
                   usage suites
                     (Printf.sprintf "cannot create %s: %s" work (Unix.error_message error))
+              | () when cases = [] ->
+                  (* A success would say that something was checked. A selection cannot come
+                     here: a name that is chosen is a case of the suite. *)
+                  Unix.rmdir work;
+                  Printf.printf "0 passed, 0 failed\n%!";
+                  Printf.eprintf "checks: %s ran no case\n%!" suite.name;
+                  1
               | () ->
                   run_cases work
                     (if chosen = [] then cases

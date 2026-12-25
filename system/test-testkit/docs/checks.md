@@ -28,6 +28,9 @@ checks SUITE ARGUMENT... WORK [CASE...]
   matrix from its tables, which it reads. Listing them writes nothing and starts nothing.
 - **A suite that cannot say what its cases are fails whole**: a table that cannot be read.
   Status 1, the reason on standard error, and no count line: there is no count to give.
+- **A suite that runs no case fails**: its list of cases is empty. Status 1, the count line
+  `0 passed, 0 failed`, `checks: SUITE ran no case` on standard error, and `WORK` removed. A
+  selection cannot be empty: a `CASE` that the suite does not have is a usage error.
 - **A `WORK` that cannot be removed after every case passed is a failure**: status 1, after
   the count line, with the reason on standard error. **The frame removes a tree of any
   depth**: it enters each directory and removes its entries by their names, so no path that
@@ -51,8 +54,8 @@ checks SUITE ARGUMENT... WORK [CASE...]
   a family in it. Nothing else is written there.
 - **Standard error**: for a case that failed, what was expected and what was seen, and the
   file of the evidence that shows it.
-- **Exit status**: 0 when every case passed; 1 when one failed; 2 for a command line that is
-  wrong, with the usage on standard error and no case run. **The status is the whole
+- **Exit status**: 0 when at least one case ran and every case passed; 1 when one failed or
+  none ran; 2 for a command line that is wrong, with the usage on standard error and no case run. **The status is the whole
   contract** for whoever starts the suite.
 - A case that cannot be set up fails: a missing capability of the host is no reason to skip.
 - **A case passes on what the suite observed**, each expectation checked: a difference that is
