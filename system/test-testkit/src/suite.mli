@@ -2,9 +2,10 @@
 
 type case = {
   name : string;  (* the name of the document, one line *)
-  run : string -> unit;
-  (* Run with the case's own directory, which exists and is empty. The case passes when this
-     returns; it fails when this raises anything. *)
+  run : shared:string -> string -> unit;
+  (* [shared] is WORK/shared, which every case of the run is given: empty before the first, it
+     holds what several cases need and one of them makes. The second directory is the case's
+     own. Both exist. The case passes when this returns; it fails when this raises anything. *)
 }
 
 type t = {

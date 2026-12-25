@@ -125,7 +125,7 @@ let host_paths bytes = function
   | _ -> wrong_columns ()
 
 let case name path check =
-  let run directory =
+  let run ~shared:_ directory =
     let rows = String.split_on_char '\n' (read_file path) in
     let rows =
       match List.rev rows with

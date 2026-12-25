@@ -1,4 +1,4 @@
-type case = { name : string; run : string -> unit }
+type case = { name : string; run : shared:string -> string -> unit }
 type t = { name : string; arguments : string list; cases : string list -> case list }
 
 exception Failed of string
@@ -40,12 +40,12 @@ let message = function
       Printf.sprintf "%s %s: %s" call argument (Unix.error_message error)
   | exception_ -> Printexc.to_string exception_
 
-let run_case work (case : case) =
+let run_case work shared (case : case) =
   let directory = Filename.concat work (directory_name case.name) in
   let passed =
     try
       Unix.mkdir directory 0o700;
-      case.run directory;
+      case.run ~shared directory;
       true
     with exception_ ->
       Printf.eprintf "%s: %s\n%!" case.name (message exception_);
@@ -55,7 +55,9 @@ let run_case work (case : case) =
   passed
 
 let run_cases work cases =
-  let passed = List.length (List.filter Fun.id (List.map (run_case work) cases)) in
+  let shared = Filename.concat work "shared" in
+  Unix.mkdir shared 0o700;
+  let passed = List.length (List.filter Fun.id (List.map (run_case work shared) cases)) in
   let failed = List.length cases - passed in
   Printf.printf "%d passed, %d failed\n%!" passed failed;
   if failed > 0 then begin

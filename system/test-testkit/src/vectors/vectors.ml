@@ -77,7 +77,7 @@ let files =
 let cases tool sources =
   List.map (fun (project, name, rows) : Suite.case ->
     { name = name ^ " matches fresh generation";
-      run = fun directory ->
+      run = fun ~shared:_ directory ->
         let made = Filename.concat directory name in
         write made (file (rows (digest tool directory)));
         let committed =
