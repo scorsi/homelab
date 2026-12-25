@@ -108,8 +108,8 @@
           (is (= 0 (get run :exit))
               (str "status 0 first: evaluate to small.bundle: " (get run :stderr)))))
       (step log "comment"
-        (box e ["append" (manifest c) ";" "1"])
-        (box e ["append" (manifest c) "x" "3145728"])
+        (box e ["append" (manifest c) ";x" "1"])
+        (box e ["append" (manifest c) "x" "3145727"])
         (box e ["append" (manifest c) "\n" "1"]))
       (step log "bounded"
         (configure e c 60000 1048576)
