@@ -208,8 +208,10 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   `test` products, their tests included, which are outside `--product build`.
 - For each edit, the replay compares the exact action set against its expected set. It
   independently checks `strace` process launches of the pinned launchers and top-level mounted
-  test executables against the requests. Only the processes that the engine creates itself count:
-  a test may start its own executable again. A test does not invoke a compiler launcher, and the
+  test executables against the requests. A launch counts whether the engine, a thread of it or a
+  process in between makes it. A test may start its own executable again: a start by a process
+  that already runs the mounted test executable, or that descends from one, does not count. A
+  test does not invoke a compiler launcher: that would count, and fail the check. The
   archive of an OCaml library with C stubs, the engine's, the store's binding, the package
   manager's, the test engine's or the `process` backend's, invokes the OCaml launcher twice. The
   requests for the `package` and `test` products are checked in the same way.

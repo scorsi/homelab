@@ -107,7 +107,7 @@ run_build() {
         --index "$index" --scratch "$scratch" --trace "$t/traces/$stage" --out "$t/$stage.out" "$@"
     case "$stage" in
         generation-1|generation-2) ;;
-        *) set -- strace -f -qq -s 4096 \
+        *) set -- strace -f -qq -s 4096 --decode-pids=pidns \
             -e trace=execve,execveat,clone,clone3,fork,vfork,link,linkat -o "$t/$stage.syscalls" "$@";;
     esac
     logged "$t/$stage.report" "$@"
@@ -230,31 +230,58 @@ logged "$t/vectors.log" "$ws/system/build-engine/tests/vectors/check.sh" "$engin
 pass 'action vectors with restored engine 1'
 
 observed_processes() {
-    # Count the actual first-level launcher and test executables. Zig, the ELF
-    # loader and other subprocesses underneath a launcher do not count twice, nor
-    # does a test that starts its own executable again, as those of the test
-    # product do: only the processes that the engine itself created count. The
-    # engine is the first process of the trace; a first reading of the trace
-    # collects its children, since a child can run before its creation returns.
-    # Match the pathname argument to execve, not an occurrence in argv.
+    # Count every start of a pinned launcher or of the mounted test executable,
+    # whoever makes it: the engine, a thread of it or a process in between. One
+    # kind is not a launch by the engine and does not count: a test, as those of
+    # the test product, that starts its own executable again. What tells them
+    # apart is what the starting process runs: it, or a process that it descends
+    # from, was already running the mounted test executable when it was created.
+    # A test that starts a launcher does count, and so fails the comparison.
+    #
+    # A first reading of the trace collects the creator of each process or
+    # thread and where the creation returned, since a child can run before that.
+    # Inside a PID namespace the number that the tracer uses is in a comment.
+    # Match the pathname argument, not an occurrence in argv. An execveat with an
+    # absolute path is an execve; with another path it names nothing that can be
+    # compared, and is refused unless a test makes it.
     perl -ne '
         BEGIN { ($run, $scratch) = splice @ARGV, 0, 2; $reading = 1 }
+        sub in_test {
+            my ($pid) = @_;
+            return 1 if exists $test{$pid};
+            while (exists $creator{$pid}) {
+                my $created = $created{$pid};
+                $pid = $creator{$pid};
+                return 1 if exists $test{$pid} && $test{$pid} < $created;
+            }
+            return 0;
+        }
         /^(\d+) +(.*)/ or die "trace line without a process: $_";
         ($pid, $call) = ($1, $2);
-        $engine //= $pid;
+        $line++;
         if ($reading == 1) {
-            $child{$1} = 1 if $pid == $engine &&
-                $call =~ /^(?:<\.\.\. )?(?:clone3?|v?fork)\b.* = (\d+)$/;
-        } elsif ($child{$pid} && $call =~ /^execve\("((?:[^"\\]|\\.)*)",/) {
+            if ($call =~ m{^(?:<\.\.\. )?(?:clone3?|v?fork)\b.* = (\d+)(?: /\* (\d+) in strace.s PID NS \*/)?$}) {
+                $child = $2 // $1;
+                $twice{$child} = 1 if exists $creator{$child};
+                ($creator{$child}, $created{$child}) = ($pid, $line);
+            }
+        } elsif ($twice{$pid}) {
+            die "process number $pid used twice in the trace\n";
+        } elsif ($call =~ /^(?:execve\(|execveat\([^,]+, )"((?:[^"\\]|\\.)*)",/) {
             $p = $1;
             $p =~ s/\\(?:([0-7]{1,3})|(.))/defined($1) ? chr(oct($1)) : $2/eg;
+            die "cannot tell what an execveat starts: $_" if $call =~ /^execveat/ && $p !~ m{^/} && !in_test($pid);
             print "ocaml\n" if $p eq "$run/ocaml/run.sh";
             print "rust\n" if $p eq "$run/rust/run.sh";
             print "c\n" if $p eq "$run/zig/c-run.sh";
-            print "test\n" if $p eq "$scratch/action/test";
+            if ($p eq "$scratch/action/test") {
+                print "test\n" unless in_test($pid);
+                $test{$pid} //= $line unless $call =~ / = -1 /;
+            }
         }
-        $reading++ if eof;
-    ' "$run" "$scratch" "$t/$stage.syscalls" "$t/$stage.syscalls" > "$t/$stage.processes"
+        if (eof) { $reading++; $line = 0 }
+    ' "$run" "$scratch" "$t/$stage.syscalls" "$t/$stage.syscalls" > "$t/$stage.processes" ||
+        die "$stage: unreadable process trace"
 
     # A test run is its own process. The archive of a library with C stubs, the
     # engine's, the store's OCaml binding, the package manager's, the test
@@ -278,8 +305,10 @@ observed_processes() {
             print "rust"; next
         }
         {exit 1}
-    ' "$t/$stage.report" "$t/$stage.requests" > "$t/$stage.expected-processes"
-    diff -u "$t/$stage.expected-processes" "$t/$stage.processes"
+    ' "$t/$stage.report" "$t/$stage.requests" > "$t/$stage.expected-processes" ||
+        die "$stage: a request of an unknown kind"
+    diff -u "$t/$stage.expected-processes" "$t/$stage.processes" ||
+        die "$stage: the launches are not those of the requests"
     printf 'Processes observed: %s (%s requests)\n' \
         "$(wc -l < "$t/$stage.processes")" "$(wc -l < "$t/$stage.requests")"
 }
