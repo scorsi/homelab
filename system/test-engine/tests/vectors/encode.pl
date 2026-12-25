@@ -320,6 +320,7 @@ sub root_input {
     my ($path, @packages) = @_;
     return tag(2) . bstr($path) . list(@packages);
 }
+sub given_input { return tag(3) . bstr($_[0]); }
 sub run_bytes {
     my (%run) = @_;
     return "HTST\x01\x01" . bstr($run{program}) .
@@ -364,6 +365,16 @@ my %runs = (
     'maximum-deadline' => { %minimal, deadline => $largest },
     'maximum-memory' => { %minimal, memory => $largest },
     'scenario' => \%scenario,
+    'scenario-given' => {
+        %scenario,
+        inputs => [$declaration, given_input('environments/e/config'), $installed,
+                   $program, $other_program],
+    },
+    'scenario-given-moved' => {
+        %scenario,
+        inputs => [$declaration, $installed, given_input('environments/e/settings'),
+                   $program, $other_program],
+    },
     'root-prefix-neighbour' => {
         %scenario,
         inputs => [$declaration, $installed, file_input('environments/e/rootish/note', 0, $data),
@@ -452,6 +463,8 @@ write_refusals('key-refused.tsv',
     ['program-not-executable', run_bytes(%minimal, inputs => [file_input('runner/main', 0, $runner)]), 'program is not an executable input'],
     ['file-under-root', run_bytes(%minimal, inputs => [$installed, file_input('environments/e/root/a', 0, $data), $program]), 'an input lies under a root'],
     ['root-under-root', run_bytes(%minimal, inputs => [$installed, root_input('environments/e/root/a', $node_a), $program]),
+        'an input lies under a root'],
+    ['given-under-root', run_bytes(%minimal, inputs => [$installed, given_input('environments/e/root/config'), $program]),
         'an input lies under a root'],
     ['file-under-root-before-truncation',
         substr(run_bytes(%minimal, inputs => [$installed, file_input('environments/e/root/a', 0, $data), $program]), 0, -1),

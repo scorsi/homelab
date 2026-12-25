@@ -18,6 +18,7 @@ let node_a = node "80" "fe"
 let node_b = node "81" "23"
 let file path executable reference = File { path; executable; reference }
 let root path packages = Root { path; packages }
+let given path = Given { path }
 let declaration = file "declaration.sexp" false data
 let installed = root "environments/e/root" [node_a; node_b]
 let main = file "runner/main" true runner
@@ -34,6 +35,8 @@ let scenario = {
   deadline_ms = 0x04030201; memory_bytes = 4_294_967_298; states_class = true;
   result_files = ["log"; "report"]; inputs = [declaration; installed; main; alternate];
 }
+
+let with_given path = { scenario with inputs = given path :: scenario.inputs }
 
 let accepted_fields = function
   | [bytes; hex] -> unhex bytes, hex
@@ -56,6 +59,15 @@ let () =
     | "scenario" ->
       check "decoded scenario run fields differ" (decoded = scenario);
       text bytes (encode scenario)
+    | "scenario-given" | "scenario-given-moved" ->
+      let path = if name = "scenario-given" then "environments/e/config" else "environments/e/settings" in
+      let expected_run = with_given path in
+      text bytes (encode expected_run);
+      let contents =
+        if name = "scenario-given" then [given path; installed] else [installed; given path] in
+      let expected_decoded = { scenario with inputs = declaration :: contents @ [main; alternate] } in
+      check "decoded scenario and its given input differ" (decoded = expected_decoded);
+      check "the given input changes the key" (not (equal (run_key scenario) (run_key expected_run)))
     | "maximum-deadline" ->
       let expected = { minimal with deadline_ms = largest } in
       check "decoded maximum deadline differs" (decoded = expected);
@@ -104,10 +116,15 @@ let () =
       "duplicate result files", { minimal with result_files = ["a"; "a"] };
       "duplicate inputs", { minimal with inputs = [main; main] };
       "input under a root", { minimal with inputs = [installed; main; file "environments/e/root/a" false data] };
+      "given input under a root", { minimal with inputs = [installed; main; given "environments/e/root/config"] };
       "non-executable program", { minimal with inputs = [file "runner/main" false runner] };
       "negative deadline", { minimal with deadline_ms = -1 };
       "negative memory limit", { minimal with memory_bytes = -1 };
     ];
+  test "moving a given input changes the key" (fun () ->
+    check "moving the input kept the key"
+      (not (equal (run_key (with_given "environments/e/config"))
+                  (run_key (with_given "environments/e/settings")))));
   test "identical rebuilt bytes at another location preserve keys; one changed byte affects only consumers"
     (fun () ->
       temporary "key" (fun directory ->
