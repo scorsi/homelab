@@ -66,9 +66,17 @@ needed by the replay's own observation of the builds and by the suites of the pr
 `package`, which are in shell. The suites of the test product start neither: they have a tracer of
 their own, and need the namespaces and the permission to trace a child. `flock` is for a test
 executable of that product that they start.
-`checks supervision` needs Linux 6.9 or later, to signal a process group by a descriptor. Allow
+`checks supervision` needs Linux 6.9 or later, to signal a process group by a descriptor.
+A process must be allowed to trace its children: where the kernel has Yama,
+`/proc/sys/kernel/yama/ptrace_scope` is 0 or 1. The suites of `checks` trace what they start, and
+so do the scenarios that place the tracer. Allow
 several GiB for toolchains, stores, outputs and suite fixtures. The bootstrap may fetch pinned
 archives; it verifies them even when reusing `WORK/bootstrap/cache`.
+
+Nothing may change a directory that leads to the toolchains while the gate runs: the engine then
+stops with `error inputs-changed DIRECTORY`. The daily cleaning of `/tmp` does it to a gate that
+works under `/tmp`; such a failure names a directory above the work directory, and the gate is run
+again.
 
 The script prints the evidence directory (`WORK/handoff-replay.*`), records the revision and
 platform, and archives `HEAD` into a fresh workspace. It uses `restrict-path.sh` to run the seed
@@ -134,7 +142,13 @@ build_test test-product-warm --product test
     "$e/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool" \
     "$e/test-product.out/test-testkit/tracer/tracer" "$workspace" "$e/external/work/acceptance"
 # then the external suites of the test product, subcommands of the restored
-# test-testkit:checks
+# test-testkit:checks, then the scenarios of the gate:
+"$e/test-product.out/test-cli/command/test-command" run --config "$e/gate/test-config" \
+    --workspace "$workspace" --revision REVISION --hlab-build "$engine1" --build-config "$e/config" \
+    --hlab-package "$e/package.out/package-cli/hlab-package/hlab-package" \
+    --package-config "$e/gate/package-manager-config" --store "$e/S-package" --index "$e/I-package" \
+    --passes "$e/gate/passes" --scratch "$e/scratch" --trace "$e/traces/gate" \
+    --work "$e/gate/work" --out "$e/gate/out" $(cat "$workspace/bootstrap/gate.labels")
 
 build_products "$engine2" "$e/S2" "$e/I2" warm
 ```
@@ -165,7 +179,7 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   The store verifier runs its Rust and C suites and replays its restored C caller. The vector
   checker exercises `engine1` directly.
 - `engine1` then builds the `package` product from an empty store of its own: the library
-  `system/package-manager`, its six unit suites, each of which must run and pass, and
+  `system/package-manager`, its six unit suites, each of which must run and pass, the tool of `system/package-testkit`, and
   `package-cli:hlab-package`. The only hits reuse an action that the same build has executed, as
   the compilation of the test support that the suites share. A second request executes nothing
   and restores identical files.
@@ -191,7 +205,7 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   workspace that they were built from. Its nineteen cases, the known-bad corpus among them, take
   about twenty minutes.
 - The [external suites of the `test` product](../system/test-cli/docs/verification.md#the-handoff-replay)
-  follow, one step each and none skipped. The eight are subcommands of the same
+  follow, one step each and none skipped. The nine are subcommands of the same
   [`test-testkit:checks`](../system/test-testkit/docs/checks.md), which build nothing: they take
   the executables restored with the product, and read data in the verification checkout:
   - `supervision` fails each call of its matrix in turn, and kills the program, the supervisor,
@@ -207,10 +221,18 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   - `vectors` encodes the binary vectors again and compares them with the committed files, and
     `formats` reads the committed vectors with the readers of the suites.
   - `tracer` checks the tracer that these suites use, by its command line.
+  - `labels` checks that each scenario of the workspace is in one of two lists: `gate.labels`, of
+    the scenarios that the gate asks for, and `on-demand.labels`, of those that are asked for by
+    hand, for a need of the network or of a tool that the host of the gate need not have. A new
+    scenario is added to one of them.
 - A suite of `test-testkit:checks` has passed when it ends with status 0 and the last line of its
   standard output is `N passed, 0 failed`, `N` being the number of cases that its document gives
   and that the script states: a suite that lost a case fails. The status of a shell suite is
   its whole contract: the replay keeps its log but reads no line in it.
+- The restored `test-command` is then asked for every scenario of `gate.labels`, in one request,
+  with `engine1`, the restored `hlab-package` and an index of passes of its own. It must end with
+  status 0 and print a `pass` line for each scenario, and no line of another class. It is not
+  started under `strace`: a scenario of the list places the tracer, and a process has one tracer.
 - The warm build uses `engine2` and the second store and index. No action may execute, restored
   files must match exactly, and the set of object names must be unchanged. Counting objects
   alone cannot detect a deduplicated write, so a syscall trace of the store's publication links

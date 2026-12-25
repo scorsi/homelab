@@ -49,6 +49,14 @@ perl -e '
     syscall(157, 22, 2, pack("S x6 P", 4, $filter)) == 0 or exit 1;
     exit !(syscall(110) == -1 && $! == 5);
 ' || die 'missing prerequisite: unprivileged seccomp filters'
+# The tracer of the test product traces what it starts, under Yama too.
+yama=/proc/sys/kernel/yama/ptrace_scope
+if [ -e "$yama" ]; then
+    case "$(cat "$yama")" in
+        0|1) ;;
+        *) die "missing prerequisite: a process may not trace its children (yama ptrace_scope $(cat "$yama"))";;
+    esac
+fi
 umask 077
 mkdir -p -- "$work"
 t=$(mktemp -d -- "$work/handoff-replay.XXXXXXXX")
@@ -400,7 +408,8 @@ publication_links() {
 
 # The package product, built by the restored engine 1 from an empty store of its
 # own, so that the warm and edit stages below keep the store of generation 2.
-# `--product package` covers every target of its projects, package-manager (the
+# `--product package` covers every target of its projects, package-systemtest and
+# package-testkit (files and the tool of its scenarios, no test), package-manager (the
 # library and one target for each of its six unit suites) and package-cli
 # (hlab-package). A suite that fails is a failed action.
 start
@@ -481,6 +490,8 @@ test-runner:library library test_runner
 test-runner:native test-internal -
 test-runner:report test-internal -
 test-runner:runner test-restorable -
+test-testkit:box binary-relocatable box
+test-testkit:box-units test-internal -
 test-testkit:checks binary-relocatable checks
 test-testkit:host-units test-internal -
 test-testkit:reader-units test-internal -
@@ -611,6 +622,7 @@ isolation 264
 vectors 6
 formats 12
 tracer 13
+labels 3
 EOF
 }
 testkit_suite() {
@@ -659,8 +671,52 @@ testkit_suite isolation "$tracer" "$tables" "$t/test-product.out/test-backend-pr
 testkit_suite vectors "$cas_test_tool" "$sources"
 testkit_suite formats "$cas_test_tool" "$sources"
 testkit_suite tracer "$tracer"
+# The scenarios of the workspace, each in one of the two lists of the gate.
+testkit_suite labels "$ws" "$ws/bootstrap/gate.labels" "$ws/bootstrap/on-demand.labels"
 testkit_suites | cut -d ' ' -f 1 | diff -u - "$t/external/suites" ||
     die 'a suite of the test product was not run'
+
+# The scenarios of the gate, in one request to the restored test command, on the
+# store and the index of the package and test stages, with an index of passes of
+# its own: each is run here. It is not started under strace: a scenario of the
+# list places the tracer, and a process has one tracer. No path is hidden but
+# those of the request: some scenarios build, and need the toolchains.
+#
+# Standard output has the lines of the engine and of the package manager, then
+# one for each run, told by its label. The answer is the status, with a run of
+# each label and none that is not a pass; what the runs of a scenario are is not
+# stated a second time here.
+start
+gate=$t/gate
+mkdir "$gate" "$gate/work"
+for file in test-config package-manager-config; do
+    cat > "$gate/$file" <<EOF
+$file 1
+eval-time-limit-ms 60000
+eval-memory-limit-bytes 1073741824
+eval-depth-limit 10000
+language-library foundation/sexp-lang
+EOF
+done
+echo 'capability unprivileged-namespaces present' >> "$gate/test-config"
+gate_passed() {
+    awk 'NR == FNR {asked[$1] = 1; labels++; next}
+        $2 in asked {if ($1 != "pass") bad = 1; else if (!($2 in passed)) {passed[$2] = 1; seen++}}
+        END {exit bad || !labels || seen != labels}' "$ws/bootstrap/gate.labels" "$gate/stdout"
+}
+if env -i "$test_command" run --config "$gate/test-config" --workspace "$ws" --revision "$revision" \
+        --hlab-build "$engine1" --build-config "$config" \
+        --hlab-package "$hlab_package" --package-config "$gate/package-manager-config" \
+        --store "$t/S-package" --index "$t/I-package" --passes "$gate/passes" --scratch "$scratch" \
+        --trace "$t/traces/gate" --work "$gate/work" --out "$gate/out" \
+        $(cat "$ws/bootstrap/gate.labels") > "$gate/stdout" 2> "$gate/stderr" && gate_passed
+then
+    pass "gate scenarios: $(grep -c '^pass ' "$gate/stdout") runs of the $(wc -l < "$ws/bootstrap/gate.labels") scenarios of gate.labels passed"
+else
+    grep -Ev '^(executed|hit) ' "$gate/stdout" | tail -n 40 >&2
+    tail -n 40 "$gate/stderr" >&2
+    die "a scenario of the gate did not pass: see $gate"
+fi
 
 start
 stage=warm engine=$engine2
