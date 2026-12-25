@@ -17,6 +17,10 @@
        "  printf '%s %s %s\\n' \"$1\" \"$kind\" \"$flag\"\n"
        "}\n"
        "list_bundle() (\n"
+       "  if [ -L \"$1\" ] || [ ! -d \"$1\" ]; then\n"
+       "    printf '%s: expected a directory, not a symbolic link\\n' \"$1\" >&2\n"
+       "    exit 1\n"
+       "  fi\n"
        "  cd \"$1\"\n"
        ; In C locale, dot entries fall between these groups of visible names.
        "  for entry in *; do if [ \"$entry\" \\< . ]; then list_entry \"$entry\"; fi; done\n"

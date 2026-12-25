@@ -1,7 +1,7 @@
 (ns build.distribution-builds
   (:require [build.bundle-listing :refer [expected-listing listing-script]]
             [build.scenario-support :refer [operation-timeout-ms]]
-            [sexp-lang.string :refer [includes? join split split-lines starts-with?]]
+            [sexp-lang.string :refer [ends-with? includes? join split split-lines starts-with?]]
             [sexp-lang.test :refer [is]]
             [test.scenario :as t :refer [step]]))
 
@@ -133,10 +133,13 @@
     (try
       (is (= 0 (get (write-fixture environment (join "\n" remaining)) :exit))
           "the fixture is written without its distribution field")
-      (let [result (t/run environment (assoc t/plain-fields :arguments missing-command) build-timeout-ms)]
+      (let [result (t/run environment (assoc t/plain-fields :arguments missing-command) build-timeout-ms)
+            first-line (first (split (or (get result :stderr) "") "\n" 2))]
         (is (= 1 (get result :exit)) (str "missing :distribution is refused: " (get result :stderr)))
-        (is (starts-with? (get result :stderr) "error evaluation-invalid ")
-            "the refusal is evaluation-invalid")
+        (is (and (string? first-line)
+                 (starts-with? first-line "error evaluation-invalid ")
+                 (ends-with? first-line ": ocaml-binary: missing field :distribution"))
+            "the evaluation-invalid diagnostic names the missing :distribution field")
         (is (empty? (trace-requests (read-trace environment "missing")))
             "the refusal requests no execution")
         result)
