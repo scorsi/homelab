@@ -57,8 +57,10 @@ In addition to the bootstrap prerequisites, the replay uses Git, GNU file and te
 (including `find`, `diff`, `cmp` and `timeout`), Perl, `flock`, `strace` with tracing of child
 processes, also into new namespaces, permitted, and `mount`, `umount` and `unshare` with
 unprivileged user, PID, IPC and private mount namespaces available for the acceptance suites,
-the `process` backend and the external suites of the test product. The replay checks these
-before it builds anything. `strace` is needed to check the replay's own stages, the restored
+the `process` backend and the external suites of the test product. Before it builds anything,
+the replay checks that the programs named here are present, and tries the rest: each kind of
+namespace, a bind mount in a private one, and `strace` with the options that the suites give
+it, following a child into new namespaces and failing one of its calls. `strace` is needed to check the replay's own stages, the restored
 witness and the test acceptance suite, and for the system call fault matrices of the package
 and test products, which the replay never skips. Allow several GiB for
 toolchains, stores, outputs and suite fixtures. The bootstrap may fetch pinned archives; it

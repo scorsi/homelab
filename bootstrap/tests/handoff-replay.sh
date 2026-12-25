@@ -8,7 +8,7 @@ die() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 repo=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd -P)
 work=$(realpath -m -- "$1")
 case "$work/" in "$repo/"*) die 'WORK must be outside the checkout';; esac
-for tool in git strace perl unshare mount umount timeout flock; do
+for tool in git find diff cmp strace perl unshare mount umount timeout flock; do
     command -v "$tool" >/dev/null || die "missing prerequisite: $tool"
 done
 # What the external suites of the test product need of the host; none is skipped.
@@ -16,8 +16,21 @@ done
 unshare -Urpfi true || die 'missing prerequisite: unprivileged user, PID and IPC namespaces'
 unshare -Urm --propagation private true ||
     die 'missing prerequisite: unprivileged private mount namespaces'
-strace -qq -o /dev/null -e trace=unshare unshare -Urpfi true ||
+# A bind mount of a directory over itself, seen by that namespace alone.
+unshare -Urm --propagation private sh -c 'mount --bind "$1" "$1" && umount "$1"' sh "$repo/bootstrap" ||
+    die 'missing prerequisite: bind mounts in an unprivileged private mount namespace'
+# The tracer, with the options that the replay and the suites give it: it follows
+# a child into new namespaces, and fails a call of a child. The shell gives 7
+# when its child failed; a tracer that refuses an option gives a status of its own.
+probe_tracer() {
+    strace -f -qq -yy --always-show-pid --kill-on-exit --decode-pids=pidns -o /dev/null \
+        -e trace=unshare "$@"
+}
+probe_tracer unshare -Urpfi true ||
     die 'missing prerequisite: strace of a child that creates namespaces'
+probed=0
+probe_tracer -e inject=unshare:error=EIO:when=1 sh -c 'unshare -Ur true 2>/dev/null || exit 7' || probed=$?
+[ "$probed" -eq 7 ] || die 'missing prerequisite: strace that fails a call of a child'
 umask 077
 mkdir -p -- "$work"
 t=$(mktemp -d -- "$work/handoff-replay.XXXXXXXX")
