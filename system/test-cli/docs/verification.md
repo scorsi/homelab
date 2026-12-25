@@ -331,6 +331,7 @@ before anything is built:
 | an unprivileged private mount namespace, in which a bind mount can be made and removed | `unshare -Urm --propagation private true`, then a `mount --bind` of a directory on itself and its `umount`, in such a namespace |
 | `strace` that follows a child into such namespaces | `strace -f` of `unshare -Urpfi true` |
 | unprivileged `seccomp` filters, for one case of `checks supervision` | a process that sets one and sees its read fail |
+| a process may trace its children, for the tracer of the suites and of the scenarios that place it | `/proc/sys/kernel/yama/ptrace_scope` holds 0 or 1, or is not there |
 | `strace` that fails a call of a child | the same with an injected `EIO` at the child's `unshare`: the child must see it |
 | Linux 6.9 or later, for `checks supervision`, which signals a process group by a descriptor | `uname -r` |
 
