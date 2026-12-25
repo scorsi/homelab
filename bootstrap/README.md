@@ -156,7 +156,10 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   files, without rewriting artifact bytes. If `content-addressed-store/test/stdout` differs, it
   compares a copy with only the final Rust libtest `finished in N.NNs` value normalized. The
   Rust runner uses one test thread; no test lines are reordered. Original logs and an inventory
-  of comparison results remain in the evidence directory.
+  of comparison results remain in the evidence directory. Nothing runs the
+  [witness](../system/build-testkit/README.md) that a generation restores: it is checked by this
+  comparison alone, and what its launcher does is shown on the bundles that the scenarios and
+  `checks acceptance` build for themselves.
 - The verifiers run from a separate checkout of the archived revision (`verifier`). The build
   verifier rebuilds from `engine1`, then runs its acceptance suite with the engine it rebuilt.
   The store verifier runs its Rust and C suites and replays its restored C caller. The vector
