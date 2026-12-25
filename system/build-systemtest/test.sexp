@@ -118,10 +118,13 @@
    :namespace "build.inspector-checks"
    :tests ["inspector-same" "inspector-elf" "inspector-elf-version"
            "inspector-elf-section-offset" "inspector-elf-load-range"
-           "inspector-elf-symbol-range" "inspector-index-entry" "inspector-find"]
+           "inspector-elf-symbol-range" "inspector-index-entry" "inspector-data"
+           "inspector-definitions" "inspector-find"]
    :environments
    {"probe" [{:directory "tools" :target inspector-target}
              {:directory "index-entry" :target "build-systemtest:inspector-index-entries"}
+             {:directory "data" :target "build-systemtest:inspector-data-inputs"}
+             {:directory "definitions" :target "build-systemtest:inspector-definitions-inputs"}
              {:directory "checkout" :request :workspace}]}})
 
 ; What every scenario of docs/cases.md is given: the engine that the request built, the tools that

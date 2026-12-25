@@ -47,3 +47,35 @@
                  "fixtures/inspector/index-entry/duplicate-name.entry"
                  "fixtures/inspector/index-entry/bad-kind.entry"
                  "fixtures/inspector/index-entry/bad-algorithm.entry"]}))
+
+(deftarget inspector-data-inputs
+  (files {:kind :data
+          :role "fixture"
+          :srcs ["fixtures/inspector/data/values.sexp"
+                 "fixtures/inspector/data/empty.sexp"
+                 "fixtures/inspector/data/empty-map.sexp"
+                 "fixtures/inspector/data/not-a-map.sexp"
+                 "fixtures/inspector/data/nested-order.sexp"
+                 "fixtures/inspector/data/duplicate-key.sexp"
+                 "fixtures/inspector/data/non-keyword.sexp"
+                 "fixtures/inspector/data/no-final-lf.sexp"
+                 "fixtures/inspector/data/first-bad-line.sexp"
+                 "fixtures/inspector/data/odd-map.sexp"
+                 "fixtures/inspector/data/open-bracket.sexp"
+                 "fixtures/inspector/data/open-string.sexp"
+                 "fixtures/inspector/data/trailing-form.sexp"
+                 "fixtures/inspector/data/dispatch.sexp"
+                 "fixtures/inspector/data/quote.sexp"
+                 "fixtures/inspector/data/metadata.sexp"
+                 "fixtures/inspector/data/deref.sexp"
+                 "fixtures/inspector/data/unquote.sexp"
+                 "fixtures/inspector/data/backslash.sexp"
+                 "fixtures/inspector/data/comment.sexp"
+                 "fixtures/inspector/data/invalid-utf8.sexp"]}))
+
+(deftarget inspector-definitions-inputs
+  (files {:kind :data
+          :role "fixture"
+          :srcs ["fixtures/inspector/definitions/module.sexp"
+                 "fixtures/inspector/definitions/unmatched-bracket.sexp"
+                 "fixtures/inspector/definitions/unclosed-string.sexp"]}))
