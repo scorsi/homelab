@@ -534,6 +534,43 @@ let bounded ~evidence ~limit reads =
 
 (* The baseline of a phase. *)
 
+(* linux/openat2.h and fcntl.h. *)
+let resolve_no_xdev = 0x01L
+let resolve_no_symlinks = 0x04L
+let access_mode = 0o3L
+let o_nonblock = 0o4000L
+
+(* reuse.md on how an openat2 of a step is asked. Of every one: "Under it no link is followed, by
+   a lookup or by a publication", and "A mount inside the index is the failure of the call that
+   meets it". O3 reads `format`; L1 opens "to read and without blocking". The mode is that of an
+   open that creates nothing. *)
+let asked_of_openat2 ~evidence step (call : Reader.call) =
+  let reads, without_blocking =
+    match step with
+    | "O3" -> true, false
+    | "L1" -> true, true
+    | "W2" | "W5" -> false, false
+    | _ -> failwith ("reuse.md gives no openat2 to " ^ step)
+  in
+  match List.nth_opt call.arguments 2 with
+  | Some (Reader.Open_how { flags; mode; resolve }) ->
+    let has bits value = Int64.logand value bits = bits in
+    let wanted =
+      (if reads then [ "flags to read" ] else [])
+      @ (if without_blocking then [ "flags with O_NONBLOCK" ] else [])
+      @ [ "mode 0"; "resolve with NO_XDEV and NO_SYMLINKS" ]
+    in
+    check ~evidence
+      ~expected:(step ^ " openat2: " ^ String.concat ", " wanted)
+      ~seen:(Printf.sprintf "%s asked as %Lu/%Lu/%Lu" (call_text call) flags mode resolve)
+      ((not reads || Int64.logand flags access_mode = 0L)
+       && (not without_blocking || has o_nonblock flags)
+       && mode = 0L
+       && has (Int64.logor resolve_no_xdev resolve_no_symlinks) resolve)
+  | _ ->
+    fail ~expected:(step ^ " openat2 with its flags, mode and resolution") ~seen:(call_text call)
+      ~evidence
+
 (* The paths, relative to the fixture, that reuse.md gives the calls of a step, in order. *)
 let paths_of step call =
   let entry = "passes/entries/11/" ^ key and first = "passes/tmp/" ^ key ^ ".0" in
@@ -683,6 +720,10 @@ let examine setting name (run : traced) ~fixture =
             && number c 4 = Some 0))
        (of_step "W6" "renameat2")
    | _ -> ());
+  List.iter
+    (fun (step, call) ->
+      if call = "openat2" then List.iter (asked_of_openat2 ~evidence step) (of_step step call))
+    steps;
   if of_step "O3" "read" <> [] then bounded ~evidence ~limit:26 (of_step "O3" "read");
   if name = "lookup" then
     List.iter
@@ -889,7 +930,7 @@ let interrupt setting expected name (reached : reached) fault ~directory =
 
 (* What a symbolic link or a mount at a name of the index does to an operation: reuse.md, "Under
    it no link is followed" and "A mount inside the index is the failure of the call that meets
-   it". The tracer does not say how an openat2 was asked to resolve, so these show it. *)
+   it". These show what the numbers of an openat2, which [examine] asserts, are for. *)
 let refusals setting name ~directory expected =
   let sub label =
     let directory = directory / label in
