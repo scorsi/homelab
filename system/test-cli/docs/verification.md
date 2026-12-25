@@ -266,9 +266,11 @@ for the package product, with the restored engine 1 and the restored `hlab-packa
 5. **Ask the test command for the scenarios of the gate**, once, with the labels of the
    gate's list: the restored `test-command`, engine 1 as `--hlab-build`, `hlab-package`, the
    clean extraction as the workspace, and a test configuration that hides nothing of the
-   toolchains, since some of these scenarios build. Every line of its standard output must
-   be a `pass`. It comes after steps 3 and 4: the scenarios of the other products rest on a
-   test product that its own outside checks have just passed.
+   toolchains, since some of these scenarios build. **Each run that was asked for must have
+   its line, and that line must be a `pass`**: the engine's own lines are [on the same
+   output](cli.md#standard-output-and-standard-error) and are not judged. It comes after
+   steps 3 and 4: the scenarios of the other products rest on a test product that its own
+   outside checks have just passed.
 
 **A green replay shows the fault matrices of the product**: that nothing is left behind a run
 and that a kill at any point is survived (criteria 9 and 10 of the milestone M0007) rest on
@@ -334,6 +336,14 @@ before anything is built:
 | a process may trace its children, for the tracer of the suites and of the scenarios that place it | `/proc/sys/kernel/yama/ptrace_scope` holds 0 or 1, or is not there |
 | `strace` that fails a call of a child | the same with an injected `EIO` at the child's `unshare`: the child must see it |
 | Linux 6.9 or later, for `checks supervision`, which signals a process group by a descriptor | `uname -r` |
+
+**A limit of the gate: nothing may change a directory that leads to the toolchains while it
+runs.** The engine stops, `error inputs-changed DIRECTORY`, when such a directory changes in
+its mode, its owner, its times or its place, and the daily cleaning of `/tmp` by the system
+does that to `/tmp` itself: a gate whose work directory lies under it failed once so. It is
+a failure of the host and not of the revision: the line names a directory above the work
+directory, and the gate is run again. A work directory that no service of the host cleans
+does not meet it.
 
 The script has the exact commands. The capability of the host that the `process` backend
 needs is the second and the third rows. `strace` and Perl serve the replay's own observation
