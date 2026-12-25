@@ -218,6 +218,9 @@ subcommands the suite uses as the shell does. The suite no longer builds it.
   line of the effect `outside`, for the case that ends a process there.
 - What the trace does not show, the suite reads while the process is held or asleep: the
   limit of a `pselect6` and a mask of signals, from `/proc`.
+- The flags, the mode and the resolution of an `openat2` are read in the trace, and required
+  where `runs.md` gives them: the directories of C1, the statement and the results (C15, C16),
+  the directory that `prepare` opens, and in a removal the record and every directory.
 - **260 cases**, where the shell suite had 281: a line of `+` is one case.
 - It needs Linux 6.9 or later: a signal is sent to a process group by a descriptor.
 - No case is dropped.

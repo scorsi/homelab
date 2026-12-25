@@ -22,14 +22,13 @@ let phase tools name : Suite.case list =
 let cases = function
   | [tracer; tables; driver] ->
       let tools = tools ~tracer ~tables ~driver in
-      List.map Supervision_tools.judged
-        (Supervision_cases.live tools
-         @ List.concat_map (phase tools) Supervision_phases.names
-         @ Supervision_matrix.faults tools
-         @ Supervision_matrix.kills tools
-         @ Supervision_cases.waits tools
-         @ Supervision_cases.deadlines tools
-         @ Supervision_cases.others tools)
+      Supervision_cases.live tools
+      @ List.concat_map (phase tools) Supervision_phases.names
+      @ Supervision_matrix.faults tools
+      @ Supervision_matrix.kills tools
+      @ Supervision_cases.waits tools
+      @ Supervision_cases.deadlines tools
+      @ Supervision_cases.others tools
   | _ -> invalid_arg "supervision: three arguments"
 
 let suite : Suite.t =

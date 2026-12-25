@@ -16,20 +16,10 @@ external terminate_group_of : Unix.file_descr -> unit = "hlab_supervision_termin
 
 let bind ~source ~destination = bind_ source destination
 
-exception Unexpected of { expected : string; seen : string; evidence : string }
-
-let fail ~expected ~seen ~evidence = raise (Unexpected { expected; seen; evidence })
+let fail = Suite.fail
 
 let within what f =
-  try f ()
-  with Unexpected { expected; seen; evidence } ->
-    fail ~expected:(Printf.sprintf "at %s, %s" what expected) ~seen ~evidence
-
-let judged (case : Suite.case) : Suite.case =
-  { case with
-    run = fun ~shared dir ->
-      try case.run ~shared dir
-      with Unexpected { expected; seen; evidence } -> Suite.fail ~expected ~seen ~evidence }
+  try f () with Suite.Failed text -> raise (Suite.Failed (Printf.sprintf "at %s: %s" what text))
 
 let ( / ) = Filename.concat
 let read path = In_channel.with_open_bin path In_channel.input_all
@@ -298,18 +288,16 @@ let apart f =
   flush_all ();
   match Unix.fork () with
   | 0 ->
-      let said : (string * string * string, string) result option =
+      let said =
         try die_with parent; Unix.close ready; f (); None
         with
-        | Unexpected { expected; seen; evidence } -> Some (Ok (expected, seen, evidence))
+        | Suite.Failed text | Failure text -> Some text
         | Unix.Unix_error (error, call, argument) ->
-            Some (Error (Printf.sprintf "%s %s: %s" call argument (Unix.error_message error)))
-        | Failure text -> Some (Error text)
-        | exception_ -> Some (Error (Printexc.to_string exception_))
+            Some (Printf.sprintf "%s %s: %s" call argument (Unix.error_message error))
+        | exception_ -> Some (Printexc.to_string exception_)
       in
-      Option.iter (fun said ->
-        let bytes = Marshal.to_bytes said [] in
-        hush (fun () -> ignore (Unix.write report bytes 0 (Bytes.length bytes)))) said;
+      Option.iter (fun text ->
+        hush (fun () -> ignore (Unix.write_substring report text 0 (String.length text)))) said;
       flush_all ();
       Unix._exit (if said = None then 0 else 1)
   | child ->
@@ -318,11 +306,9 @@ let apart f =
       Unix.close ready;
       (match retry (fun () -> Unix.waitpid [] child) with
        | _, WEXITED 0 -> ()
-       | _ when text = "" -> failwith "the process set apart was killed"
        | _ ->
-           match (Marshal.from_string text 0 : (string * string * string, string) result) with
-           | Ok (expected, seen, evidence) -> fail ~expected ~seen ~evidence
-           | Error text -> failwith text)
+           raise (Suite.Failed
+                    (if text = "" then "the process set apart was killed" else text)))
 
 let unshare_mounts () =
   let user = Unix.geteuid () and group = Unix.getegid () in

@@ -129,12 +129,55 @@ let answer walk (call : Reader.call) expected =
 
 let argument walk (call : Reader.call) position expected =
   if List.nth_opt call.arguments position <> Some (Number (Int64.of_int expected)) then
-    Suite.fail
+    fail
       ~expected:(Printf.sprintf "%d as argument %d of the %s at index %d" expected (position + 1)
                    call.name call.index)
       ~seen:"another" ~evidence:walk.file
 
+(* What an openat2 is asked, from runs.md. A file is opened "to read and without blocking"
+   ("Links and replaced entries"), and "every descriptor that the library opens is closed on
+   execution" ("In the command"). A directory is opened as one, but one without permission
+   "is opened first with O_PATH" ("Removal"). None of them creates anything: the mode is 0. *)
+type opening = File_to_read | Directory_to_read | Directory_by_path
+
+let o_nonblock = 0o4000
+let o_directory = 0o200000
+let o_cloexec = 0o2000000
+let o_path = 0o10000000
+
+let flags_of = function
+  | File_to_read -> o_nonblock lor o_cloexec
+  | Directory_to_read -> o_directory lor o_cloexec
+  | Directory_by_path -> o_path lor o_directory lor o_cloexec
+
+let resolve_no_xdev = 0x01
+let resolve_no_symlinks = 0x04
+let resolve_beneath = 0x08
+
+(* The three that the document names for the statement, the results, the record, the directory
+   that prepare opens and those of a removal. *)
+let through_nothing = resolve_no_xdev lor resolve_no_symlinks lor resolve_beneath
+
+let asked ~trace (call : Reader.call) opening ~resolution =
+  let expected = Printf.sprintf "%d/0/%s" (flags_of opening) in
+  let wrong seen =
+    fail
+      ~expected:(expected (fst resolution) ^ Printf.sprintf " asked of the openat2 at index %d"
+                   call.index)
+      ~seen ~evidence:trace
+  in
+  match call.arguments with
+  | [_; _; Open_how { flags; mode; resolve }; _] ->
+      if not (flags = Int64.of_int (flags_of opening) && mode = 0L
+              && snd resolution (Int64.to_int resolve)) then
+        wrong (Printf.sprintf "%Ld/%Ld/%Ld" flags mode resolve)
+  | _ -> wrong "an argument that the trace does not give"
+
+let exactly bits = (string_of_int bits, ( = ) bits)
+let with_bits bits = (Printf.sprintf "(%d and more)" bits, fun seen -> seen land bits = bits)
+
 (* "Until it gives nothing". *)
+
 let rec drain walk name path =
   let call = take walk name path in
   match call.returned with
@@ -175,6 +218,11 @@ let removal tools ~trace calls ~work record tree =
     { file = trace; path; rest = compared tools ~kept:["lseek"] (List.filter within calls) } in
   let run = work / "run" in
   let take_ name path = ignore (take walk name (Some path)) in
+  let open_ opening path =
+    let call = take walk "openat2" (Some path) in
+    asked ~trace call opening ~resolution:(exactly through_nothing);
+    call
+  in
   (* The directories above that the removal closed on its way down. [above] is those above the one
      that is walked, the deepest first. *)
   let evicted = Hashtbl.create 4 in
@@ -193,13 +241,13 @@ let removal tools ~trace calls ~work record tree =
       | _ -> ()
     in
     if closed then begin
-      answer walk (take walk "openat2" (Some path)) (Failed "EACCES");
-      take_ "openat2" path;
+      answer walk (open_ Directory_to_read path) (Failed "EACCES");
+      ignore (open_ Directory_by_path path);
       argument walk (take walk "fchmodat" (Some path)) 2 0o700;
       take_ "close" path
     end;
     evict ();
-    take_ "openat2" path;
+    ignore (open_ Directory_to_read path);
     evict ();
     argument walk (take walk "fchmod" (Some path)) 1 0o700;
     if path = run then supervision ();
@@ -232,7 +280,7 @@ let removal tools ~trace calls ~work record tree =
     let reopen () =
       match above, next walk with
       | parent :: _, Some ({ name = "openat2"; arguments; _ }, _) when Hashtbl.mem evicted parent ->
-          take_ "openat2" parent;
+          ignore (open_ Directory_to_read parent);
           (match arguments with
            | Descriptor (_, Some base) :: Text name :: _
              when base = run && run / name = parent -> ()
@@ -251,7 +299,7 @@ let removal tools ~trace calls ~work record tree =
     argument walk (take walk "unlinkat" (Some path)) 2 0x200
   and supervision () =
     let record_path = run / "supervision" in
-    let opened = take walk "openat2" (Some record_path) in
+    let opened = open_ File_to_read record_path in
     (match opened.arguments with
      | Descriptor (_, Some base) :: Text "supervision" :: _ when base = run -> ()
      | _ -> fail ~expected:"RUN/supervision opened from the descriptor of RUN"
@@ -374,41 +422,13 @@ let creations_under_run ~trace ~run events =
               ~seen:(Printf.sprintf "%s of %s at %s" (said call path) place trace) ~evidence:trace)
       (Reader.calls events place)) places
 
-(* The flags and the resolution of an openat2, which the trace does not decode, read where the
-   command is held at the call. *)
-let resolutions tools ~dir sites =
-  let held_at label (site : Sites.site) : Reader.rule = Sites.rule site (Hold label) At_entry in
-  let statement = List.hd (of_step sites "C15" "openat2") in
-  let result = List.hd (of_step sites "C16" "openat2") in
-  let work = dir / "resolution" in
-  mkdir work;
-  traced tools ~dir ~name:"resolution" [held_at "statement" statement; held_at "result" result]
-    ["run"; work; "matrix"] (fun session ->
-      List.iter (fun label ->
-        ignore (held session label);
-        let process = pid session "0" in
-        match words process ~address:(registers process).(2) ~count:3 with
-        | [| flags; _; resolve |] ->
-            let evidence = trace session in
-            (* O_RDONLY, O_NONBLOCK, and none of O_PATH, O_CREAT and O_TRUNC. *)
-            holds ~what:(label ^ " opened to read, without blocking") ~evidence
-              (flags land 3 = 0 && flags land 0o4000 <> 0
-               && flags land (0o10000000 lor o_creat lor 0o1000) = 0);
-            (* RESOLVE_NO_XDEV, RESOLVE_NO_SYMLINKS and RESOLVE_BENEATH. *)
-            holds ~what:(label ^ " opened beneath RUN, through no link and no mount") ~evidence
-              (resolve land 0x0d = 0x0d);
-            command session ("release " ^ label)
-        | _ -> assert false) ["statement"; "result"];
-      equal ~what:"the status of the drive" ~evidence:(out session) "0"
-        (string_of_int (join session)))
-
 let number_of events at =
   List.find_map (function
     | Reader.Process { place; pid } when place = at -> Some pid
     | _ -> None) events
   |> Option.get
 
-let details tools ~dir ~work ~trace ~events ~subject ~phase sites =
+let details tools ~work ~trace ~events ~subject ~phase sites =
   let calls = Hashtbl.create 4 in
   let of_place place =
     match Hashtbl.find_opt calls place with
@@ -425,6 +445,10 @@ let details tools ~dir ~work ~trace ~events ~subject ~phase sites =
   let look = { trace; at; on = fun site -> snd (of_place site.place) (at site) } in
   let run = work / "run" in
   let on step call expected = on look sites step call expected in
+  let asks step opening ~resolution =
+    List.iter (fun site -> asked ~trace (at site) opening ~resolution)
+      (of_step sites step "openat2")
+  in
   let some = List.map Option.some in
   let command = Reader.calls events "0" in
   match phase with
@@ -442,6 +466,8 @@ let details tools ~dir ~work ~trace ~events ~subject ~phase sites =
   | "prepare" ->
       on "1" "mkdirat" (some [run]);
       on "2" "openat2" (some [run]);
+      (* "Opens it (openat2, as removal opens a directory)". *)
+      asks "2" Directory_to_read ~resolution:(exactly through_nothing);
       on "3" "mkdirat" (some [run / "in"; run / "work"; run / "out"]);
       List.iter (fun step ->
         number_argument look sites step "mkdirat" 2 (( = ) 0o700) "the mode 0700") ["1"; "3"]
@@ -520,7 +546,12 @@ let details tools ~dir ~work ~trace ~events ~subject ~phase sites =
       pipe_write look sites "X6" "x";
       on "X6" "execve" (some ["../in/bin/probe"]);
       creations_under_run ~trace ~run events;
-      resolutions tools ~dir sites
+      (* A symbolic link "is never followed" ("Inputs"), and "nothing outside RUN" is read ("Links
+         and replaced entries"); of a mount among the inputs the document says nothing. *)
+      asks "C1" Directory_to_read 
+        ~resolution:(with_bits (resolve_no_symlinks lor resolve_beneath));
+      List.iter (fun step -> asks step File_to_read ~resolution:(exactly through_nothing))
+        ["C15"; "C16"]
   | _ -> invalid_arg ("Supervision_phases.details: " ^ phase)
 
 (* The calls of a role that the table describes. *)
@@ -560,7 +591,7 @@ let compare_fixture tools (shared, phase) =
       | Error { expected; seen } -> fail ~expected ~seen ~evidence:trace)
       (Sites.roles table ~phase)
   in
-  details tools ~dir:(shared / phase) ~work ~trace ~events ~subject ~phase sites;
+  details tools ~work ~trace ~events ~subject ~phase sites;
   if phase = "run" then reacquire tools ~dir:(shared / phase) work;
   { work; trace; events; command = Reader.calls events "0"; sites }
 

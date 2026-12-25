@@ -15,11 +15,9 @@ val mkdir : string -> unit
 val absent : string -> bool
 val in_ms : int -> Host_clock.instant
 
-(* What a case says when it fails, as [Suite.fail] takes it. [judged] makes it the frame's; until
-   then the reason may be added to, and leave a process set [apart]. *)
+(* [Suite.fail]; [within] adds to its text where it happened. *)
 val fail : expected:string -> seen:string -> evidence:string -> 'a
 val within : string -> (unit -> 'a) -> 'a
-val judged : Suite.case -> Suite.case
 
 (* Fail when the two differ. *)
 val equal : what:string -> evidence:string -> string -> string -> unit
