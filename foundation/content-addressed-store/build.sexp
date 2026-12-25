@@ -50,7 +50,7 @@
       {:srcs (concat rust-srcs
                      ["tests/unit.rs" "tests/canonical.rs" "tests/import.rs"
                       "tests/canonical.tsv" "tests/blake3-official.tsv"])
-       :run-srcs ["docs/canonical.md"]})))
+       :run-srcs []})))
 
 (deftarget caller
   (c-test
