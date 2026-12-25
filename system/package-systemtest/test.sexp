@@ -1,0 +1,36 @@
+(ns test
+  (:require [test.core :refer [defscenario]]))
+
+(def runner "test-cli:runner")
+(def backend "process")
+; Allow up to a minute for namespace setup, local copies and a few short commands on a loaded host.
+(def soft-deadline-ms 60000)
+; There is no test-specific cancellation work; allow five seconds to end started environments.
+(def grace-ms 5000)
+; A few assertions and module loads need little CPU or depth; 64 MiB leaves room for captured
+; streams, traces and both hexadecimal files.
+(def evaluation-limits {:depth 512 :memory-bytes 67108864 :processor-ms 5000})
+; Give the OCaml runtime 192 MiB beyond the 64 MiB evaluation budget.
+(def runner-memory-bytes 268435456)
+
+; What every scenario of groups 1 and 2 of docs/cases.md is given: the command under test, the
+; tools that judge it and the workspace of the request.
+(def case-environments
+  {"case" [{:directory "packager" :target "package-cli:hlab-package"}
+           {:directory "tool" :target "package-testkit:tool"}
+           {:directory "box" :target "test-testkit:box"}
+           {:directory "tracer" :target "test-testkit:tracer"}
+           {:directory "store-tool" :target "content-addressed-store-testkit:tool"}
+           {:directory "repo" :request :workspace}]})
+
+; It builds nothing: the tool writes two files and the test reads four.
+(defscenario vectors
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "package.case.vectors"
+   :tests ["vectors"]
+   :environments case-environments})
