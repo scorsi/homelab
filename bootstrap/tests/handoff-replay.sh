@@ -592,22 +592,43 @@ pass 'test product warm: all hits and identical restoration'
 # subcommand, WORK, the logs and the PASS line, and is taken once.
 #
 # A suite has passed when it ends with status 0 and the last line of its standard
-# output is the count of the frame, with a case at least and none failed. PASS is
-# printed under that condition alone.
+# output is the count of the frame, with each of its cases passed and none
+# failed. PASS is printed under that condition alone.
+testkit_suites() {
+    # Each suite of system/test-testkit/docs/checks.md, in the order of the
+    # steps, with its number of cases by the section of its name: the sum of its
+    # table of cases. For a matrix the cases of the sites are those of tables/,
+    # by "The tables of sites": 143 for supervision; 72 for passes, each with two
+    # faults; 177 for isolation, of which the 30 of export have two faults. No
+    # count depends on the host: a line of ?, + or * is one case.
+    cat <<'EOF'
+acceptance 19
+supervision 260
+passes 157
+small 17
+runner 22
+isolation 264
+vectors 6
+formats 12
+tracer 13
+EOF
+}
 testkit_suite() {
     start
     suite=$1; shift
     result=$t/external/checks-$suite
+    cases=$(testkit_suites | awk -v suite="$suite" '$1 == suite {print $2}')
+    [ -n "$cases" ] || die "the suite $suite has no number of cases"
     [ ! -e "$result.log" ] || die "the suite $suite is run twice"
     if "$t/test-product.out/test-testkit/checks/checks" "$suite" "$@" "$external/$suite" \
             > "$result.log" 2> "$result.err" &&
-        tail -n 1 "$result.log" | grep -Eqx '[1-9][0-9]* passed, 0 failed'
+        [ "$(tail -n 1 "$result.log")" = "$cases passed, 0 failed" ]
     then
         printf '%s\n' "$suite" >> "$t/external/suites"
         pass "external suite test-testkit:checks $suite: $(tail -n 1 "$result.log")"
     else
         tail -n 40 "$result.log" "$result.err" >&2
-        die "the suite $suite did not pass: see $result.log and $result.err"
+        die "the suite $suite: expected $cases passed, 0 failed; seen: $(tail -n 1 "$result.log"); see $result.log and $result.err"
     fi
 }
 # work/NAME is absent until the suite NAME creates it.
@@ -638,9 +659,8 @@ testkit_suite isolation "$tracer" "$tables" "$t/test-product.out/test-backend-pr
 testkit_suite vectors "$cas_test_tool" "$sources"
 testkit_suite formats "$cas_test_tool" "$sources"
 testkit_suite tracer "$tracer"
-# Each suite of system/test-testkit/docs/checks.md, in the order of the steps.
-printf '%s\n' acceptance supervision passes small runner isolation vectors formats tracer |
-    diff -u - "$t/external/suites" || die 'a suite of the test product was not run'
+testkit_suites | cut -d ' ' -f 1 | diff -u - "$t/external/suites" ||
+    die 'a suite of the test product was not run'
 
 start
 stage=warm engine=$engine2
