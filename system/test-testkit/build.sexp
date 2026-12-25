@@ -1,0 +1,41 @@
+(ns build
+  {:project "test-testkit" :product "test"}
+  (:require [build.c :refer [strict-flags]]
+            [build.core :refer [deftarget glob]]
+            [build.ocaml :refer [ocaml-binary ocaml-library ocaml-test compile-flags test-fields]]))
+
+; This project is an outside of the test product: its targets link this project alone, and their
+; sources are under this project alone (README.md, "What it may link, and what it may not").
+
+(def toolchain-libraries ["unix"])
+
+; Every C stub of the project is here: an OCaml executable has none of its own.
+(deftarget trace-library
+  (ocaml-library
+    {:archive "test_trace"
+     :srcs [(glob "src/trace/*.ml") (glob "src/trace/*.mli")]
+     :flags compile-flags
+     :c-stubs [(glob "src/**/*_stubs.c")]
+     :c-flags strict-flags
+     :stdlib-libraries toolchain-libraries
+     :links []}))
+
+(deftarget checks
+  (ocaml-binary
+    {:output "checks"
+     :distribution :relocatable
+     :srcs ["src/checks.ml" "src/suite.ml" "src/suite.mli"
+            (glob "src/sites/*.ml") (glob "src/sites/*.mli")
+            (glob "src/formats/*.ml") (glob "src/formats/*.mli")
+            (glob "src/host/*.ml") (glob "src/host/*.mli")
+            (glob "src/supervision/*.ml") (glob "src/supervision/*.mli")
+            (glob "src/passes/*.ml") (glob "src/passes/*.mli")
+            (glob "src/isolation/*.ml") (glob "src/isolation/*.mli")
+            (glob "src/runner/*.ml") (glob "src/runner/*.mli")
+            (glob "src/small/*.ml") (glob "src/small/*.mli")
+            (glob "src/acceptance/*.ml") (glob "src/acceptance/*.mli")
+            (glob "src/vectors/*.ml") (glob "src/vectors/*.mli")]
+     :flags compile-flags
+     :links [trace-library]
+     :stdlib-libraries toolchain-libraries
+     :c-link-flags []}))
