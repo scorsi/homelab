@@ -1,6 +1,10 @@
 (* The frame, by its interface: what it removes of a work directory and what it leaves, and what
    its exception prints. Everything is made under the current directory. *)
 
+(* The stub of the suite `passes`: a user and a mount namespace of the caller, which has one
+   thread, and a directory bound on another there. *)
+external private_bind : string -> string -> unit = "hlab_passes_private_bind"
+
 let failures = ref 0
 let count = ref 0
 
@@ -30,6 +34,32 @@ let removed name fill =
   in
   assert (Suite.main [ suite ] [ "s"; work ] = 0);
   assert (absent work)
+
+let give_back path = try Unix.chmod path 0o700 with Unix.Unix_error (Unix.ENOENT, _, _) -> ()
+
+(* The status of a process that runs one case which binds [bound] on a directory of its own,
+   and whose standard error goes to [log]. The mount ends with the process. *)
+let remove_with_mount ~bound ~work ~log =
+  let run ~shared:_ directory =
+    let target = Filename.concat directory "outer/mounted-on" in
+    Unix.mkdir (Filename.dirname target) 0o700;
+    Unix.mkdir target 0o700;
+    private_bind bound target
+  in
+  let suite : Suite.t =
+    { name = "s"; arguments = []; cases = fun _ -> [ { Suite.name = "mount"; run } ] }
+  in
+  flush stdout;
+  flush stderr;
+  match Unix.fork () with
+  | 0 ->
+      (* The child never returns to the cases of the test. *)
+      (try
+         let out = Unix.openfile log [ O_WRONLY; O_CREAT; O_TRUNC ] 0o600 in
+         Unix.dup2 out Unix.stderr;
+         exit (Suite.main [ suite ] [ "s"; work ])
+       with _ -> exit 99)
+  | child -> snd (Unix.waitpid [] child)
 
 (* Below [directory], [levels] directories of the same name, each with a file: by relative
    names, since the whole path is longer than the system takes. *)
@@ -61,26 +91,61 @@ let () =
         end else write child
       done));
   case "a directory of mode 000 is removed" (fun () ->
-    removed "closed" (fun directory ->
-      let outer = Filename.concat directory "outer" in
-      Unix.mkdir outer 0o700;
-      Unix.mkdir (outer ^ "/inner") 0o700;
-      write (outer ^ "/inner/file");
-      Unix.chmod (outer ^ "/inner") 0;
-      Unix.chmod outer 0));
+    let closed = ref [] in
+    (* Should the removal fail, the rights are given back: whoever clears the directory of the
+       test needs them. The outer directory comes first. *)
+    Fun.protect ~finally:(fun () -> List.iter give_back (List.rev !closed)) (fun () ->
+      removed "closed" (fun directory ->
+        let make path =
+          Unix.mkdir path 0o700;
+          write (path ^ "/file");
+          path
+        in
+        let close mode path =
+          Unix.chmod path mode;
+          closed := path :: !closed
+        in
+        let outer = make (Filename.concat directory "outer") in
+        close 0 (make (outer ^ "/inner"));
+        close 0 outer;
+        List.iter (fun mode -> close mode (make (directory ^ "/" ^ string_of_int mode)))
+          [ 0o100; 0o200; 0o300; 0o400; 0o500; 0o600 ])));
   case "a link is removed and what it names is untouched" (fun () ->
     let outside = Filename.concat here "outside" in
     Unix.mkdir outside 0o700;
     write (outside ^ "/file");
-    Unix.chmod outside 0o500;
-    removed "linked" (fun directory ->
-      Unix.symlink outside (Filename.concat directory "to-directory");
-      Unix.symlink (outside ^ "/file") (Filename.concat directory "to-file"));
-    let mode = (Unix.lstat outside).st_perm in
-    (* Given back, so that whoever clears the directory of the test can remove the file. *)
-    Unix.chmod outside 0o700;
-    assert (mode = 0o500);
-    assert (Suite.entries outside = [ "file" ]));
+    Fun.protect ~finally:(fun () -> give_back outside) (fun () ->
+      Unix.chmod outside 0o500;
+      removed "linked" (fun directory ->
+        Unix.symlink outside (Filename.concat directory "to-directory");
+        Unix.symlink (outside ^ "/file") (Filename.concat directory "to-file"));
+      assert ((Unix.lstat outside).st_perm = 0o500);
+      assert (Suite.entries outside = [ "file" ])));
+  case "the removal crosses no mount" (fun () ->
+    let bound = Filename.concat here "bound"
+    and work = Filename.concat here "mounted"
+    and log = Filename.concat here "mounted.log" in
+    (* What is bound holds files of this test alone: a removal that crossed would take them. *)
+    Unix.mkdir bound 0o700;
+    write (bound ^ "/file");
+    Unix.mkdir (bound ^ "/below") 0o700;
+    write (bound ^ "/below/file");
+    Fun.protect ~finally:(fun () -> give_back bound) (fun () ->
+      Unix.chmod bound 0o500;
+      let status = remove_with_mount ~bound ~work ~log in
+      let message = In_channel.with_open_bin log In_channel.input_all in
+      let held = List.sort compare (Suite.entries bound) in
+      let mode = (Unix.lstat bound).st_perm in
+      if held <> [ "below"; "file" ] || mode <> 0o500
+         || Suite.entries (bound ^ "/below") <> [ "file" ] then
+        failwith (Printf.sprintf "the bound directory holds [%s], mode %o; the frame said: %s"
+                    (String.concat " " held) mode message);
+      assert (status = Unix.WEXITED 1);
+      let expected =
+        "checks: cannot remove the work directory: openat2 " ^ work
+        ^ "/mount/outer/mounted-on: Invalid cross-device link\nevidence: " ^ work ^ "\n"
+      in
+      if message <> expected then failwith ("the frame said: " ^ message)));
   case "the exception of the frame prints its reason" (fun () ->
     assert (Printexc.to_string (Suite.Failed "the reason") = "the reason");
     match Suite.fail ~expected:"a" ~seen:"b" ~evidence:"/e" with

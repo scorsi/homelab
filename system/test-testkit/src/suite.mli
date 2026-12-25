@@ -16,8 +16,8 @@ type t = {
      It may read them and writes nothing. *)
 }
 
-(* The one way a case fails by design: its reason, on one line. [fail] raises it. Any other
-   exception fails the case too, and is printed by its name. *)
+(* The one way a case fails by design: its reason. [fail] raises it. Any other exception fails
+   the case too, and is printed by its name. *)
 exception Failed of string
 
 (* Fail the running case: what was expected, what was seen, and the file that shows it. *)

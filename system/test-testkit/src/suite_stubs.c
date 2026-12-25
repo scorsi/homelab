@@ -3,7 +3,9 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/openat2.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -75,28 +77,103 @@ struct level {
   char name[256]; /* the child's, in that parent */
 };
 
-/* A directory that its owner cannot list, search or write is first given those rights. */
-static int open_directory(int parent, const char *name, const char **call)
+/* The directory [name] of [parent], unless something is mounted on it: then EXDEV. */
+static int open_beneath(int parent, const char *name, uint64_t flags)
 {
-  *call = "fchmodat";
-  if (fchmodat(parent, name, 0700, 0) != 0)
-    return -1;
-  *call = "openat";
-  return openat(parent, name, DIRECTORY_FLAGS);
+  struct open_how how = {
+    .flags = flags,
+    .resolve = RESOLVE_NO_XDEV | RESOLVE_NO_SYMLINKS | RESOLVE_BENEATH,
+  };
+  return (int)syscall(SYS_openat2, parent, name, &how, sizeof how);
 }
 
-/* 0, or -1 with the failed call in [*call] and errno set. */
-static int remove_tree(const char *path, const char **call)
+/* A directory that its owner cannot list, search or write is given those rights, only once an
+   open has shown that nothing is mounted on it: a mode given by the name would reach what is
+   mounted there. */
+static int open_directory(int parent, const char *name, const char **call)
+{
+  struct stat status;
+  int error;
+
+  *call = "openat2";
+  int fd = open_beneath(parent, name, DIRECTORY_FLAGS);
+  if (fd < 0) {
+    if (errno != EACCES)
+      return -1;
+    int path = open_beneath(parent, name, O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (path < 0)
+      return -1;
+    close(path);
+    *call = "fchmodat";
+    if (fchmodat(parent, name, 0700, 0) != 0)
+      return -1;
+    *call = "openat2";
+    return open_beneath(parent, name, DIRECTORY_FLAGS);
+  }
+  *call = "fstat";
+  if (fstat(fd, &status) != 0)
+    goto failed;
+  *call = "fchmod";
+  if ((status.st_mode & 0700) != 0700 && fchmod(fd, 0700) != 0)
+    goto failed;
+  return fd;
+
+failed:
+  error = errno;
+  close(fd);
+  errno = error;
+  return -1;
+}
+
+/* "CALL PATH", the path being that of [name] in the directory at [depth], for a message; NULL
+   without memory. */
+static char *describe(const char *call, const char *parent, const char *top,
+                      const struct level *levels, size_t depth, const char *name)
+{
+  size_t size = strlen(call) + strlen(parent) + strlen(top) + strlen(name) + 4;
+  for (size_t i = 0; i < depth; i++)
+    size += strlen(levels[i].name) + 1;
+  char *text = malloc(size);
+  if (text == NULL)
+    return NULL;
+  char *end = text + sprintf(text, "%s %s", call, parent);
+  if (end[-1] != '/')
+    *end++ = '/';
+  end = stpcpy(end, top);
+  if (name != top) {
+    for (size_t i = 0; i < depth; i++) {
+      *end++ = '/';
+      end = stpcpy(end, levels[i].name);
+    }
+    *end++ = '/';
+    stpcpy(end, name);
+  }
+  return text;
+}
+
+/* The removal of the tree [top] of the directory [parent]. 0, or -1 with errno set, the failed
+   call in [*call] and, when it names a directory, the call and its path in [*where], which the
+   caller frees. */
+static int remove_tree(const char *parent, const char *top, const char **call, char **where)
 {
   struct level *levels = NULL;
   size_t depth = 0, capacity = 0;
   _Alignas(struct entry) char buffer[8192];
   struct stat status;
-  int error;
+  int fd = -1, error;
 
-  int fd = open_directory(AT_FDCWD, path, call);
-  if (fd < 0)
+  *where = NULL;
+  *call = "openat";
+  int above = openat(AT_FDCWD, parent, O_PATH | O_DIRECTORY | O_CLOEXEC);
+  if (above < 0)
     return -1;
+  fd = open_directory(above, top, call);
+  if (fd < 0) {
+    error = errno;
+    *where = describe(*call, parent, top, levels, 0, top);
+    errno = error;
+    goto failed;
+  }
   for (;;) {
     long count = syscall(SYS_getdents64, fd, buffer, sizeof buffer);
     if (count < 0) {
@@ -107,11 +184,11 @@ static int remove_tree(const char *path, const char **call)
       if (depth == 0)
         break;
       *call = "openat";
-      int parent = openat(fd, "..", DIRECTORY_FLAGS);
-      if (parent < 0)
+      int up = openat(fd, "..", DIRECTORY_FLAGS);
+      if (up < 0)
         goto failed;
       close(fd);
-      fd = parent;
+      fd = up;
       depth--;
       *call = "fstat";
       if (fstat(fd, &status) != 0)
@@ -160,32 +237,47 @@ static int remove_tree(const char *path, const char **call)
         goto failed;
       memcpy(levels[depth].name, entry->name, length + 1);
       int child = open_directory(fd, entry->name, call);
-      if (child < 0)
+      if (child < 0) {
+        error = errno;
+        *where = describe(*call, parent, top, levels, depth, entry->name);
+        errno = error;
         goto failed;
+      }
       close(fd);
       fd = child;
       depth++;
       break; /* the rest of this listing is read again on the way back */
     }
   }
+  *call = "unlinkat";
+  if (unlinkat(above, top, AT_REMOVEDIR) != 0)
+    goto failed;
   close(fd);
+  close(above);
   free(levels);
-  *call = "rmdir";
-  return rmdir(path);
+  return 0;
 
 failed:
   error = errno;
-  close(fd);
+  if (fd >= 0)
+    close(fd);
+  close(above);
   free(levels);
   errno = error;
   return -1;
 }
 
-value hlab_testkit_remove(value path)
+value hlab_testkit_remove(value parent, value name)
 {
-  CAMLparam1(path);
+  CAMLparam2(parent, name);
+  CAMLlocal1(message);
   const char *call;
-  if (remove_tree(String_val(path), &call) != 0)
-    raise_error(call, errno);
+  char *where;
+  if (remove_tree(String_val(parent), String_val(name), &call, &where) != 0) {
+    int error = errno;
+    message = caml_alloc_sprintf("%s: %s", where != NULL ? where : call, strerror(error));
+    free(where);
+    caml_raise_sys_error(message);
+  }
   CAMLreturn(Val_unit);
 }

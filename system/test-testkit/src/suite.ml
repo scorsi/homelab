@@ -11,7 +11,8 @@ let fail ~expected ~seen ~evidence =
 external entries : string -> string list = "hlab_testkit_entries"
 
 (* A case may leave a directory that its owner cannot search or write. No link is followed. *)
-external remove : string -> unit = "hlab_testkit_remove"
+(* Of the tree [name] in the directory [parent]. It crosses no mount. *)
+external remove : string -> string -> unit = "hlab_testkit_remove"
 
 let synopsis suite =
   String.concat " " (("checks " ^ suite.name) :: suite.arguments @ ["WORK"; "[CASE...]"])
@@ -60,7 +61,7 @@ let run_cases work cases =
     Printf.eprintf "evidence: %s\n%!" work;
     1
   end else
-    try remove work; 0
+    try remove (Filename.dirname work) (Filename.basename work); 0
     with Sys_error reason ->
       Printf.eprintf "checks: cannot remove the work directory: %s\nevidence: %s\n%!" reason work;
       1
