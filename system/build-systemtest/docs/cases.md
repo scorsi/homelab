@@ -911,7 +911,7 @@ Three tests.
 
 ## The order of the groups
 
-| Group | Cases of the script | Needs, beyond the groups before it |
+| Group | Cases of the original script | Needs, beyond the groups before it |
 |---|---|---|
 | 1 | `neighbours`, `manifest-name`, `manifest-kind`, `nested`, `limits`, `language` | the box; `build.cases` |
 | 2 | `links`, `store-create`, `producer`, `failure`, `test-stages`, `crash` | the stand-in; `inspector index-entry` |
@@ -947,7 +947,12 @@ README](../../build-testkit/README.md#what-is-to-come), before its scenarios are
 | Group | Verified revision | Both | Shell alone | Scenario alone | Neither | Shell `PASS` lines removed |
 |---|---|---:|---:|---|---|---:|
 | [1](#group-1-what-the-engine-reads) | `afff491d80abc33afd2f5bd184670c6ac484f3aa`; the two source-size probes were rerun on `2056be2e0df2cf2a38d579d348e7b2677db68e82` with the fixture correction from `2983bb78ef1c70d0f87fa8fd7d9f2e4cbd52204b` | 21 | 0 | 1: `nested-before` | 1: `limits-source-size` | 168 |
+| [2](#group-2-what-runs-and-what-is-reused) | `2056be2e0df2cf2a38d579d348e7b2677db68e82` | 26 | 0 | 3: `producer-host-compiler`, `stages-failure-directory`, `crash-exit-code` | 1: `producer-cold` | 145 |
 
 For `limits-source-size`, the bounded read mistakenly accepted an oversized source.
 The evaluation budget still refused it with the same diagnostic, so neither test could
 tell which limit refused it.
+
+For `producer-cold`, compiling the constant-returning producer without the declared
+optimization level still produced the same archive bytes. Both tests caught the separate
+`producer-cold-bytes` probe that changed those bytes.

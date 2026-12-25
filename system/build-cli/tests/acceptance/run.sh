@@ -46,7 +46,6 @@ launches=$root/launches
 launches_word=$(shell_quote "$launches")
 : > "$launches"
 printf '#!/bin/sh\necho launch >> %s\nexec %s "$@"\n' "$launches_word" "$toolchain" > "$root/launcher-a"
-printf '#!/bin/sh\n# runner b\necho launch >> %s\nexec %s "$@"\n' "$launches_word" "$toolchain" > "$root/launcher-b"
 # Observe the real launchers' calls to the base env utility without modifying
 # the installed closure. Count Zig as a separate launcher for C sources,
 # not when the Rust or OCaml compiler invokes it as a subordinate tool.
@@ -69,7 +68,7 @@ mkdir "$root/observe"
 } > "$root/observe/env"
 # Independent reproductions use the same toolchain without being counted.
 printf '#!/bin/sh\nexec %s "$@"\n' "$toolchain" > "$root/reproducer"
-chmod 755 "$root/link" "$root/launcher-a" "$root/launcher-b" "$root/reproducer" "$root/observe/env"
+chmod 755 "$root/link" "$root/launcher-a" "$root/reproducer" "$root/observe/env"
 git -C "$repo" archive --format=tar HEAD > "$root/checkout.tar"
 
 pass() { echo "PASS $case: $1"; }
@@ -385,49 +384,6 @@ case_c_abi() {
     check 'obsolete rule: no requests' nreq obsolete_rule 0
 }
 
-case_store_create() {
-    start_without_store store-create producer
-    build missing chain:other
-    check 'missing store: build fails' status missing 1
-    check 'missing store: reports a store open error' grep -q '^error execution open store:' "$c/missing.err"
-    check 'missing store: no request' nreq missing 0
-    check 'missing store: instance path stays absent' test ! -e "$c/store"
-    check 'missing store: index path stays absent' test ! -e "$c/index"
-
-    for opt in store layout-version algorithm encoding; do
-        set --
-        [ "$opt" = store ] || set -- "$@" --store "$c/store"
-        [ "$opt" = layout-version ] || set -- "$@" --layout-version 1
-        [ "$opt" = algorithm ] || set -- "$@" --algorithm b3
-        [ "$opt" = encoding ] || set -- "$@" --encoding none
-        engine "no-$opt" store-create "$@"
-        check "missing --$opt: exit status 2" status "no-$opt" 2
-        check "missing --$opt: usage names the option" grep -qxF "error usage missing --$opt" "$c/no-$opt.err"
-    done
-    engine relative store-create --store relative --layout-version 1 --algorithm b3 --encoding none
-    check 'relative instance path: exit status 2' status relative 2
-    check 'relative instance path: usage error' error relative usage
-    engine overflow store-create --store "$c/store" --layout-version 4294967297 --algorithm b3 --encoding none
-    check 'overflowing layout version: exit status 2' status overflow 2
-    check 'overflowing layout version: usage error' error overflow usage
-    engine unsupported store-create --store "$c/store" --layout-version 2 --algorithm b3 --encoding none
-    check 'unsupported configuration: exit status 1' status unsupported 1
-    check 'unsupported configuration: store creation error' \
-        grep -qxF 'error execution create store: unsupported store configuration' "$c/unsupported.err"
-    check 'rejected creation: instance path stays absent' test ! -e "$c/store"
-
-    engine create store-create --store "$c/store" --layout-version 1 --algorithm b3 --encoding none
-    check 'explicit creation succeeds' status create 0
-    check 'test tool verifies the new instance' "$store_tool" verify "$c/store" check
-    engine existing store-create --store "$c/store" --layout-version 1 --algorithm b3 --encoding none
-    check 'existing instance: creation fails' status existing 1
-    check 'existing instance: store creation error' grep -q '^error execution create store:' "$c/existing.err"
-    build first chain:other
-    check 'build into the explicitly created store succeeds' status first 0
-    check 'build into the explicitly created store requests one action' nreq first 1
-    check 'test tool verifies the instance after building' "$store_tool" verify "$c/store" check
-}
-
 case_store_layout() {
     start store-layout store
     build seed content-addressed-store:archive
@@ -444,53 +400,6 @@ case_store_layout() {
         grep -q '^error execution open store: store directory .*/objects/blob:' "$c/broken.err"
 }
 
-# ---------------------------------------------------------------- producer and runner
-case_producer() {
-    start producer producer
-    labels='chain:app chain:gen chain:other'
-    build b1 $labels
-    check 'empty caches: success' status b1 0
-    check 'empty caches: three requests' nreq b1 3
-    check 'consumer runs' "$c/b1.outdir/chain/app/app"
-    reproduce "$c/ws/foundation/chain" gen.rs -- --edition=2024 --crate-name=chain_gen --crate-type=staticlib \
-        "--target=$target" -Copt-level=2 gen.rs -o ../out/libchain_gen.a
-    check 'producer output matches an independent build' same "$c/scratch/action/out/libchain_gen.a" \
-        "$c/b1.outdir/chain/gen/libchain_gen.a"
-    gen_before=$(key b1 executed chain:gen)
-
-    printf '// comment\n' >> "$c/ws/foundation/chain/gen.rs"
-    build b2 $labels
-    check 'producer changed: success' status b2 0
-    check 'producer changed: one request' nreq b2 1
-    check 'producer changed: producer executed' verb b2 executed chain:gen
-    check 'producer changed: under a new key' test "$(key b2 executed chain:gen)" != "$gen_before"
-    check 'producer changed: identical output bytes' same "$c/b1.outdir/chain/gen/libchain_gen.a" \
-        "$c/b2.outdir/chain/gen/libchain_gen.a"
-    check 'producer changed: consumer reused' verb b2 hit chain:app
-    check 'producer changed: independent target reused' verb b2 hit chain:other
-
-    # A hit stores no input; the next miss stores it again before running.
-    source=$(input_object "$c/ws/foundation/chain/other.rs")
-    check 'input stored by its first execution' test -f "$source"
-    rm -f "$source"
-    build b2b $labels
-    check 'input removed from the store: success' status b2b 0
-    check 'input removed from the store: no request' nreq b2b 0
-    check 'hit: no input stored' test ! -e "$source"
-    printf '// comment\n' >> "$c/ws/foundation/chain/other.rs"
-    build b2c $labels
-    check 'miss after removal: success' status b2c 0
-    check 'miss after removal: only the changed target runs' nreq b2c 1
-    check 'miss after removal: executed' verb b2c executed chain:other
-    source=$(input_object "$c/ws/foundation/chain/other.rs")
-    check 'miss: input stored before running' test -f "$source"
-
-    config "$c/config" "$root/launcher-b"
-    build b3 $labels
-    check 'runner changed: success' status b3 0
-    check 'runner changed: every action requested' nreq b3 3
-}
-
 rust_manifest_header() { # PROJECT RULES
     printf '(ns build {:project "%s" :product "%s"}\n' "$1" "$1"
     printf '  (:require [build.core :refer [deftarget]] [build.rust :refer [%s]]))\n' "$2"
@@ -505,36 +414,6 @@ link_target() { # NAME RULE ROOT LINKS
     [ "$2" != rust-test ] || printf ' :run-srcs []'
     printf '}))\n'
 }
-link_build() { # DEP_RULE USER_RULE: a package "l" where l:user links l:dep
-    mkdir -p "$c/ws/foundation/l"
-    {
-        rules=$1
-        [ "$1" = "$2" ] || rules="$rules $2"
-        rust_manifest_header l "$rules"
-        link_target dep "$1" dep.rs ''
-        link_target user "$2" main.rs dep
-    } > "$c/ws/foundation/l/build.sexp"
-    printf 'pub fn dep() {}\n' > "$c/ws/foundation/l/dep.rs"
-    printf 'fn main() {}\n' > "$c/ws/foundation/l/main.rs"
-}
-case_links() {
-    for pair in rust-binary:rust-binary rust-test:rust-binary rust-staticlib:rust-library \
-        rust-staticlib:rust-staticlib; do
-        start "links-${pair%%:*}-from-${pair#*:}"
-        link_build "${pair%%:*}" "${pair#*:}"
-        build b1 l:user
-        check "${pair#*:} linking a ${pair%%:*}: build fails" status b1 1
-        check "${pair#*:} linking a ${pair%%:*}: graph error" error b1 graph
-        check "${pair#*:} linking a ${pair%%:*}: no request" nreq b1 0
-    done
-    for pair in rust-library:rust-binary rust-staticlib:rust-binary rust-library:rust-staticlib rust-library:rust-library; do
-        start "links-${pair%%:*}-from-${pair#*:}"
-        link_build "${pair%%:*}" "${pair#*:}"
-        build b1 l:user
-        check "${pair#*:} linking a ${pair%%:*}: success" status b1 0
-    done
-}
-
 case_products() {
     start products products
     build product --product kit kit-tool:main
@@ -855,92 +734,6 @@ case_crate_chain() {
     check 'duplicate crate name is rejected before any request' nreq conflict 0
 
     native_archive_order
-}
-
-case_test_stages() {
-    start test-stages test-stages
-    pkg=$c/ws/foundation/staged
-    build bad staged:check
-    check 'runtime failure rejects the target' status bad 1
-    check 'runtime failure requests compile and run' nreq bad 2
-    check 'runtime failure leaves the successful compile report' verb bad executed staged:check compile
-    check 'runtime failure reports the run action' verb bad failed staged:check run
-    check 'runtime failure exports nothing' noout bad
-    compile=$(key bad executed staged:check compile)
-    test_ref=$(test_executable "$compile")
-    "$store_tool" read "$c/store" "$test_ref" > "$c/read-test"
-    cp "$c/scratch/action/out/stdout" "$c/bad-run.stdout"
-    cp "$c/scratch/action/out/stderr" "$c/bad-run.stderr"
-    check 'independent invocation compiles the test harness' \
-        reproduce_with "$rustc" "$pkg" test.rs compile-only.txt -- \
-        "-Clinker=$c/config.toolchain/link" -Clinker-flavor=gcc \
-        --edition=2024 --crate-name=staged --test "--target=$target" -Copt-level=0 test.rs -o ../test
-    check 'stored test executable equals the independently compiled bytes' same "$c/read-test" "$c/scratch/action/test"
-    test_run_oracle oracle-bad "$pkg" runtime.txt
-    check 'engine and oracle report the same nonzero test exit' sh -c '
-        status=$(cat "$1"); [ "$status" -gt 0 ] && grep -q "exited with status $status" "$2"
-    ' sh "$c/oracle-bad.run-status" "$c/bad.err"
-    check 'failed test stdout matches the independent run' same_report "$c/bad-run.stdout" "$c/oracle-bad.stdout"
-    check 'failed test stderr matches the independent run' same "$c/bad-run.stderr" "$c/oracle-bad.stderr"
-
-    printf 'ready\n' > "$pkg/runtime.txt"
-    build fixed staged:check
-    check 'fixing only runtime data succeeds' status fixed 0
-    check 'runtime-only change reuses the same compile entry' test "$(key fixed hit staged:check compile)" = "$compile"
-    check 'runtime-only change requests just the run' nreq fixed 1
-    check 'runtime-only change executes a new run key' sh -c '[ -n "$1" ] && [ "$1" != "$2" ]' sh \
-        "$(key fixed executed staged:check run)" "$(key bad failed staged:check run)"
-    check 'run has not mounted compile-only files' test ! -e "$c/scratch/action/work/compile-only.txt"
-    check 'run captures nonempty stderr' test -s "$c/fixed.outdir/staged/check/stderr"
-
-    printf 'another unused compile input\n' > "$pkg/compile-only.txt"
-    build recompiled staged:check
-    check 'compile-only change succeeds' status recompiled 0
-    check 'compile-only change requests just the compiler' nreq recompiled 1
-    compiled_again=$(key recompiled executed staged:check compile)
-    check 'compile-only change produces a new compile key' sh -c '[ -n "$1" ] && [ "$1" != "$2" ]' sh \
-        "$compiled_again" "$compile"
-    check 'both compile keys produced the same executable reference' test "$(test_executable "$compiled_again")" = "$test_ref"
-    check 'same executable reference hits the original successful run key' test \
-        "$(key recompiled hit staged:check run)" = "$(key fixed executed staged:check run)"
-    check 'run-only input was not mounted for compilation' test ! -e "$c/scratch/action/work/runtime.txt"
-    check 'run hit restores the original stdout and stderr' diff -r \
-        "$c/fixed.outdir/staged/check" "$c/recompiled.outdir/staged/check"
-
-    printf 'this will not compile\n' > "$pkg/test.rs"
-    build broken staged:check
-    check 'compile failure rejects the target' status broken 1
-    check 'compile failure reports the compile action' verb broken failed staged:check compile
-    check 'compile failure makes no run request' nreq broken 1
-    check 'compile failure exports nothing' noout broken
-}
-
-case_failure() {
-    start failure failing
-    build b1 f:app f:good
-    check 'failing tool: build fails' status b1 1
-    check 'failing tool: reported' verb b1 failed f:bad
-    check 'failing tool: dependent skipped' line b1 'skipped f:app'
-    check 'failing tool: next request succeeds in the same process' verb b1 executed f:good
-    bad=$(key b1 failed f:bad) good=$(key b1 executed f:good)
-    check 'trace: failure then success' test "$(grep '^result ' "$c/traces/b1.trace" | cut -d' ' -f2-3 | tr '\n' ' ')" = "$bad error $good ok "
-    check 'failing tool: execution error' error b1 execution
-
-    {
-        printf '#!/bin/sh\necho launch >> %s\n' "$launches_word"
-        printf 'case " $* " in *" --crate-name=f_bad "*) echo "about to terminate" >&2; kill -TERM "$$";; esac\n'
-        printf 'exec %s "$@"\n' "$toolchain"
-    } > "$root/launcher-term"
-    chmod 755 "$root/launcher-term"
-    config "$c/config" "$root/launcher-term"
-    build b2 f:app f:good
-    check 'signalled tool: build fails' status b2 1
-    check 'signalled tool: failure reported' verb b2 failed f:bad
-    check 'signalled tool: dependent skipped' line b2 'skipped f:app'
-    check 'signalled tool: next request succeeds in the same process' verb b2 executed f:good
-    check 'signalled tool: execution error names SIGTERM and its Linux number' \
-        grep -qF 'error execution f:bad: terminated by signal SIGTERM (15)\n' "$c/b2.err"
-    check 'signalled tool: stderr preserved' grep -qF '\nabout to terminate\n' "$c/b2.err"
 }
 
 # ---------------------------------------------------------------- criterion 5
@@ -1728,29 +1521,6 @@ case_index_size() {
     check 'entry symlink to valid bytes is refused' status symlink 1
     check 'entry symlink: index-corrupt names the file' grep -qF "error index-corrupt $entry:" "$c/symlink.err"
     check 'entry symlink: no request' nreq symlink 0
-}
-
-case_crash() {
-    for step in written synced renamed; do
-        start "crash-$step" producer
-        engine b1 build --config "$c/config" --workspace "$c/ws" --store "$c/store" \
-            --index "$c/index" --scratch "$c/scratch" --trace "$c/traces/b1.trace" --out "$c/b1.outdir" \
-            --test-fault "index-kill=$step:1" chain:other
-        check "killed after $step" test "$(cat "$c/b1.status")" -gt 128
-        check "after $step: the action ran" nreq b1 1
-        check "after $step: no report before syncing directories" test ! -s "$c/b1.out"
-        build b2 chain:other
-        check "after $step: success" status b2 0
-        reproduce "$c/ws/foundation/chain" other.rs -- --edition=2024 --crate-name=chain_other \
-            --crate-type=staticlib "--target=$target" -Copt-level=2 other.rs -o ../out/libchain_other.a
-        check "after $step: output matches an independent build" same \
-            "$c/b2.outdir/chain/other/libchain_other.a" "$c/scratch/action/out/libchain_other.a"
-        if [ "$step" = renamed ]; then
-            check "after $step: published entry reused" verb b2 hit chain:other
-        else
-            check "after $step: unpublished entry is a miss" verb b2 executed chain:other
-        fi
-    done
 }
 
 case_exports() {
@@ -4106,7 +3876,7 @@ EOF
     check 'failed action leaves no emit file' test ! -e "$c/compile-failure.report"
 }
 
-all='vectors store c-abi exports store-create store-layout producer links products crate-chain test-stages failure live live-mmap write-paths directory-listing-errors scratch blocked-report index-size crash toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native read-only-toolchains summarize common-language affected-summary reader-limits describe evaluate-effects artifacts data-files'
+all='vectors store c-abi exports store-layout products crate-chain live live-mmap write-paths directory-listing-errors scratch blocked-report index-size toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native read-only-toolchains summarize common-language affected-summary reader-limits describe evaluate-effects artifacts data-files'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in
