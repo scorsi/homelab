@@ -111,6 +111,11 @@ let write_all descriptor text =
           Unix.single_write_substring descriptor text at (length - at))) in
   from 0
 
+(* Closes a file that was written. The descriptor is gone when a signal interrupts its end. *)
+let close_written path file =
+  attempt path (fun () ->
+      try Unix.close file with Unix.Unix_error (Unix.EINTR, _, _) -> ())
+
 (* Gives each piece of what a descriptor holds, to its end. *)
 let read_pieces descriptor use =
   let buffer = Bytes.create 65536 in
@@ -532,6 +537,34 @@ let list_workspace root =
   let by_name (a, _) (b, _) = String.compare a b in
   List.sort by_name !files, List.sort String.compare !others
 
+(* Copies a file of the workspace to a file of the command, which replaces what it held. *)
+let copy_file source target =
+  let input = attempt source (fun () -> Test_linux.open_no_follow source) in
+  using input (fun input ->
+      let output =
+        attempt target (fun () ->
+            Unix.openfile target [Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC; Unix.O_CLOEXEC]
+              0o600) in
+      (try
+         attempt source (fun () ->
+             read_pieces input (fun piece ->
+                 attempt target (fun () -> write_all output piece)))
+       with failure -> close_quietly output; raise failure);
+      close_written target output)
+
+(* Puts each file of the workspace in the store. The store reads a file of the command, in
+   [WORK/requests], and not the one of the workspace: its message would not name what it could not
+   read, nor tell it from a failure of its own. *)
+let store_files request files =
+  let staged = prepare_requests request.work / "workspace-file" in
+  let remove () = try Unix.unlink staged with Unix.Unix_error _ -> () in
+  Fun.protect ~finally:remove (fun () ->
+      storing (fun () ->
+          Store.with_store request.store (fun store ->
+              List.map (fun (from, is_executable) ->
+                  copy_file (request.workspace / from) staged;
+                  {from; is_executable; blob = Store.put_file store staged}) files)))
+
 (* Reads the workspace into the store, once, for the scenarios that have a copy of it. *)
 let read_workspace request scenarios =
   match List.filter (fun scenario -> copies_of scenario <> []) scenarios with
@@ -551,15 +584,7 @@ let read_workspace request scenarios =
                     refuse_scenario scenario
                       "the workspace holds %s, which is no path of an environment" path) files)
             (copies_of scenario)) scenarios;
-      (* The store follows no link of a path, and does not name what it cannot read. *)
-      let root = attempt request.workspace (fun () -> Unix.realpath request.workspace) in
-      storing (fun () ->
-          Store.with_store request.store (fun store ->
-              List.map (fun (from, is_executable) ->
-                  close_quietly
-                    (attempt (request.workspace / from) (fun () ->
-                         Test_linux.open_no_follow (root / from)));
-                  {from; is_executable; blob = Store.put_file store (root / from)}) files))
+      store_files request files
 
 let read_build_config request =
   let path = request.build_config in
@@ -879,9 +904,7 @@ let write_file path bytes =
      (* Whatever the umask. *)
      attempt path (fun () -> Unix.fchmod file 0o644)
    with failure -> close_quietly file; raise failure);
-  (* The descriptor is gone when a signal interrupts its end. *)
-  attempt path (fun () ->
-      try Unix.close file with Unix.Unix_error (Unix.EINTR, _, _) -> ())
+  close_written path file
 
 (* The files of an installed root, [directory] being its path under the inputs. *)
 let walk inputs directory =
