@@ -346,6 +346,9 @@ witness-real file plain
   `transferring control` record identifies the witness process. The launcher's `/bin/sh` can
   initialize host libraries before it executes the loader; those earlier records describe the
   shell, even when it has the same process number as the witness.
+- **A limit**: the bundle of the witness that the first generation of the handoff replay
+  restores is compared with that of the second, byte for byte, and started by no test. The
+  scenarios start bundles that are built for them, by the engine of the request.
 - The companion scenario `witness-starts` reads the launcher and checks that its first line
   names `/bin/sh`. It runs the witness by both a relative and an absolute path, without loader diagnostics, with no
   argument, an empty argument, spaces, a line feed, a double quote, a single non-UTF-8 byte,
