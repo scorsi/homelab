@@ -1,0 +1,27 @@
+sites 1
+role command 0
+
+# test-engine/docs/runs.md, "Waiting for the supervisor" and "Removal"
+# Removal of a stale directory whose only entry is a valid record of a live process.
+wait removal-1 command newfstatat 1 fails
+wait removal-3 command openat2 1 fails
+wait removal-3 command fchmod 1 fails
+wait 1 command openat2 1 fails
+wait 1 command fstat 1 fails
+wait 1 command read + fails
+wait 1 command close 1 ignored
+wait 2 command openat 1 fails
+wait 2 command read 1 fails
+wait 2 command close 1 ignored
+wait 3 command pidfd_open 1 fails
+wait 4 command openat 1 fails
+wait 4 command read 1 fails
+wait 4 command close 1 ignored
+wait 5 command pselect6 1 fails
+wait 5 command close 1 ignored
+wait removal-4 command lseek 1 outside
+wait removal-4 command getdents64 + fails
+wait removal-4 command newfstatat 1 fails
+wait removal-4 command unlinkat 1 fails
+wait removal-4 command close 1 ignored
+wait removal-4 command unlinkat 1 fails

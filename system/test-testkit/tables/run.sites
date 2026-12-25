@@ -1,0 +1,113 @@
+sites 1
+role command 0
+role holder 0.1
+role supervisor 0.1.1
+role program 0.1.1.1
+
+# test-engine/docs/runs.md, "Sequence of a run" and "What a tracer sees"
+# One input at RUN/in, a statement and one result. The supervisor is reaped.
+run C1 command openat2 1 fails
+run C1 command lseek 1 outside
+run C1 command getdents64 + fails
+run C1 command close 1 ignored
+run C1 command newfstatat 1 fails
+run C2 command openat 4 fails
+run C3 command openat 1 fails
+run C4 command getegid 1 outside
+run C4 command geteuid 1 outside
+run C4 command getpid 1 outside
+run C5 command pipe2 1 fails
+run C6 command rt_sigprocmask 1 outside
+run C7 command rt_sigprocmask 1 outside
+run C7 command clone 1 fails
+run C7 command rt_sigprocmask 1 outside
+run C8 command rt_sigprocmask 1 outside
+run C9 command close 1 fails
+run C10 command wait4 1 fails
+run C11 command read + fails
+run C12 command openat 1 fails
+run C12 command read 1 fails
+run C12 command close 1 ignored
+run C12 command pidfd_open 1 fails
+run C13 command pread64 + fails
+run C14 command fstat 1 fails
+run C14 command newfstatat 1 fails
+run C14 command fchmod 1 fails
+run C14 command fstat 1 fails
+run C14 command newfstatat 1 fails
+run C14 command fchmod 1 fails
+run C15 command openat2 1 fails
+run C15 command fstat 1 fails
+run C15 command read + fails
+run C15 command close 1 ignored
+run C16 command openat2 1 fails
+run C16 command fstat 1 fails
+run C16 command close 1 ignored
+run C17 command close + ignored
+
+run H1 holder setpgid 1 fails
+run H1 holder rt_sigaction 62 outside
+run H1 holder rt_sigprocmask 1 outside
+run H2 holder prctl 1 fails
+run H2 holder getppid 1 outside
+run H3 holder unshare 1 fails
+run H4 holder openat 1 fails
+run H4 holder write 1 fails
+run H4 holder close 1 ignored
+run H4 holder openat 1 fails
+run H4 holder write 1 fails
+run H4 holder close 1 ignored
+run H4 holder openat 1 fails
+run H4 holder write 1 fails
+run H4 holder close 1 ignored
+run H5 holder pipe2 2 fails
+run H6 holder rt_sigprocmask 1 outside
+run H6 holder clone 1 fails
+run H6 holder rt_sigprocmask 1 outside
+run H7 holder close 2 fails
+run H8 holder read 1 fails
+run H9 holder openat 1 fails
+run H9 holder read 1 fails
+run H9 holder close 1 ignored
+run H9 holder openat 1 fails
+run H9 holder read 1 fails
+run H9 holder close 1 ignored
+run H9 holder readlink 3 fails
+run H9 holder getpid 1 outside
+run H10 holder write 2 fails
+run H11 holder write 1 fails
+run H11 holder close 1 fails
+run H12 holder read + fails
+run H13 holder wait4 1 fails
+run H14 holder write 1 fails
+run H15 holder exit_group 1 outside
+
+run S1 supervisor prctl 1 fails
+run S2 supervisor close 2 fails
+run S3 supervisor write 1 fails
+run S4 supervisor read 1 fails
+run S5 supervisor setsid 1 fails
+run S6 supervisor pipe2 1 fails
+run S7 supervisor rt_sigprocmask 1 outside
+run S7 supervisor clone 1 fails
+run S7 supervisor rt_sigprocmask 1 outside
+run S8 supervisor close 1 fails
+run S8 supervisor pselect6 + fails
+run S8 supervisor read + fails
+run S9 supervisor pidfd_open 1 fails
+run S9 supervisor pselect6 + fails
+run S10 supervisor wait4 1 fails
+run S11 supervisor kill 1 fails
+run S11 supervisor wait4 + fails
+run S12 supervisor write 1 fails
+run S12 supervisor exit_group 1 outside
+
+run X1 program dup3 4 fails
+run X1 program close_range 1 fails
+run X2 program rt_sigaction 62 outside
+run X2 program rt_sigprocmask 1 outside
+run X3 program umask 1 outside
+run X4 program chdir 1 fails
+run X5 program prlimit64 2 fails
+run X6 program write 1 fails
+run X6 program execve 1 fails

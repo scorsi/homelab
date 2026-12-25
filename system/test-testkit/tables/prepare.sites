@@ -1,0 +1,7 @@
+sites 1
+role command 0
+
+# test-engine/docs/runs.md, "The run directory" and "What a tracer sees"
+prepare 1 command mkdirat 1 fails
+prepare 2 command openat2 1 fails
+prepare 3 command mkdirat 3 fails

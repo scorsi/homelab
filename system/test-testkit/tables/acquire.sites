@@ -1,0 +1,12 @@
+sites 1
+role command 0
+
+# test-engine/docs/runs.md, "The work directory" and "What a tracer sees"
+# An existing work directory with no run directory.
+acquire 1 command readlink + fails
+acquire 2 command openat 1 fails
+acquire 3 command flock 1 fails
+acquire 4 command fstat 1 fails
+acquire 4 command readlink + fails
+acquire 4 command newfstatat 1 fails
+acquire 5 command newfstatat 1 fails

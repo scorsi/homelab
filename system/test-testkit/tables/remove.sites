@@ -1,0 +1,75 @@
+sites 1
+role command 0
+
+# test-engine/docs/runs.md, "Removal" and "Waiting for the supervisor"
+# A prepared run with no supervision file and with only the in, out and work
+# directories. The out directory has mode 000 and no contents.
+remove 1 command newfstatat 1 fails
+remove 3 command openat2 1 fails
+remove 3 command fchmod 1 fails
+remove 3 command openat2 1 fails
+remove 4 command lseek 1 outside
+remove 4 command getdents64 2 fails
+remove 4 command newfstatat 1 fails
+remove 4 command openat2 1 fails
+remove 4 command fchmod 1 fails
+remove 4 command lseek 1 outside
+remove 4 command getdents64 2 fails
+remove 4 command close 1 ignored
+remove 4 command unlinkat 1 fails
+remove 4 command newfstatat 1 fails
+remove 4 command openat2 2 fails
+remove 4 command fchmodat 1 fails
+remove 4 command close 1 ignored
+remove 4 command openat2 1 fails
+remove 4 command fchmod 1 fails
+remove 4 command lseek 1 outside
+remove 4 command getdents64 2 fails
+remove 4 command close 1 ignored
+remove 4 command unlinkat 1 fails
+remove 4 command newfstatat 1 fails
+remove 4 command openat2 1 fails
+remove 4 command fchmod 1 fails
+remove 4 command lseek 1 outside
+remove 4 command getdents64 2 fails
+remove 4 command close 1 ignored
+remove 4 command unlinkat 1 fails
+remove 4 command close 1 ignored
+remove 4 command unlinkat 1 fails
+remove 4 command close 1 ignored
+
+# test-engine/docs/runs.md, "Removal"
+# A stale, flat run with no supervision file. A single directory read loop
+# covers every batch; the number of flat entries is a fixture parameter.
+wide 1 command newfstatat 1 fails
+wide 3 command openat2 1 fails
+wide 3 command fchmod 1 fails
+wide 3 command openat2 1 fails
+wide 4 command lseek 1 outside
+wide 4 command getdents64 + fails
+wide 4 command newfstatat + fails
+wide 4 command unlinkat + fails
+wide 4 command close 1 ignored
+wide 4-root command unlinkat 1 fails
+
+# test-engine/docs/runs.md, "Removal"
+# A single chain of 33 subdirectories forces one eviction and one reopen.
+# The current format has no ordered repeated block for descent or ascent.
+reopen 1 command newfstatat 1 fails
+reopen 3 command openat2 1 fails
+reopen 3 command fchmod 1 fails
+reopen 3 command openat2 1 fails
+reopen 4 command lseek 1 outside
+reopen 4 command getdents64 + outside
+reopen descend command newfstatat + outside
+reopen descend command openat2 + outside
+reopen descend command fchmod + outside
+reopen descend command getdents64 + outside
+reopen descend command close 1 ignored
+reopen ascend command close + ignored
+reopen ascend command unlinkat + outside
+reopen reopen command openat2 1 fails
+reopen reopen command unlinkat 1 fails
+reopen reopen command close 1 ignored
+reopen 4 command close 1 ignored
+reopen 4 command unlinkat 1 fails

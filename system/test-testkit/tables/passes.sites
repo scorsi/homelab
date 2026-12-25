@@ -1,0 +1,83 @@
+sites 1
+role probe 0
+
+# test-engine/docs/reuse.md, "Opening and creating"
+# The index is absent; the first provisional name is free.
+create O1 probe newfstatat 1 fails
+create O1 probe umask 1 outside
+create N1 probe mkdir + fails
+create N2 probe openat 1 fails
+create N2 probe write 1 fails
+create N2 probe fsync 1 fails
+create N2 probe close 1 fails
+create N3 probe mkdir 2 fails
+create N4 probe openat 1 fails
+create N4 probe fsync 1 fails
+create N4 probe close 1 fails
+create N5 probe rename 1 fails
+create N6 probe openat 1 fails
+create N6 probe fsync 1 fails
+create N6 probe close 1 fails
+create O3 probe openat 1 fails
+create O3 probe openat2 1 fails
+create O3 probe fstat 1 fails
+create O3 probe read + fails
+create O3 probe close 2 fails
+create O4 probe mkdir 2 fails
+create O4 probe umask 1 outside
+
+# test-engine/docs/reuse.md, "Opening and creating"
+# An existing index with a missing entries or tmp directory, exercising O5.
+open O1 probe newfstatat 1 fails
+open O1 probe umask 1 outside
+open O3 probe openat 1 fails
+open O3 probe openat2 1 fails
+open O3 probe fstat 1 fails
+open O3 probe read + fails
+open O3 probe close 2 fails
+open O4 probe mkdir 2 fails
+open O4 probe umask 1 outside
+open O5 probe openat 1 fails
+open O5 probe fsync 1 fails
+open O5 probe close 1 fails
+
+# test-engine/docs/reuse.md, "Publication"
+# W1 belongs to the store. Publication starts at W2 for this comparison.
+publish W2 probe openat 1 fails
+publish W2 probe openat2 2 fails
+publish W3 probe umask 1 outside
+publish W3 probe openat + fails
+publish W4 probe write + fails
+publish W4 probe fsync 1 fails
+publish W4 probe close 1 fails
+publish W5 probe mkdirat 1 fails
+publish W5 probe openat2 1 fails
+publish W5 probe umask 1 outside
+publish W6 probe renameat2 1 fails
+publish W7 probe fsync 1 fails
+publish W8 probe fsync 1 fails
+publish W9 probe close 4 fails
+
+# test-engine/docs/reuse.md, "Publication"
+# The shard and entry already exist; W8 is absent.
+replace W2 probe openat 1 fails
+replace W2 probe openat2 2 fails
+replace W3 probe umask 1 outside
+replace W3 probe openat + fails
+replace W4 probe write + fails
+replace W4 probe fsync 1 fails
+replace W4 probe close 1 fails
+replace W5 probe mkdirat 1 fails
+replace W5 probe openat2 1 fails
+replace W5 probe umask 1 outside
+replace W6 probe renameat2 1 fails
+replace W7 probe fsync 1 fails
+replace W9 probe close 4 fails
+
+# test-engine/docs/reuse.md, "Lookup"
+# A hit. L3-L5 and L7 have no system calls; L6 belongs to the store.
+lookup L1 probe openat 1 fails
+lookup L1 probe openat2 1 fails
+lookup L2 probe fstat 1 fails
+lookup L2 probe read + fails
+lookup L2 probe close 2 fails
