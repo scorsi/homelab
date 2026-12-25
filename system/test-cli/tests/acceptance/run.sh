@@ -1028,6 +1028,10 @@ case_build_systemtest() {
              "$ending build-systemtest:fresh-environments fresh-environments" \
              "$ending build-systemtest:inspector inspector-same" \
              "$ending build-systemtest:inspector inspector-elf" \
+             "$ending build-systemtest:inspector inspector-elf-version" \
+             "$ending build-systemtest:inspector inspector-elf-section-offset" \
+             "$ending build-systemtest:inspector inspector-elf-load-range" \
+             "$ending build-systemtest:inspector inspector-elf-symbol-range" \
              "$ending build-systemtest:inspector inspector-find" \
              "$ending build-systemtest:installed-evaluates installed-evaluates" \
              "$ending build-systemtest:ordered-steps ordered-steps"
