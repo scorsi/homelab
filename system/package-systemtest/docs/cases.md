@@ -9,7 +9,7 @@ the script:
 | Group | Needs | Checks of the script | Specified |
 |---|---|---|---|
 | 1 | no build: objects that the tool writes | the refusals of an installation; the vectors | here |
-| 2 | no build of the engine: an engine that stands in | what `candidate` asks of the engine and how it takes its answers; the private directory; the configuration; the work directory | to come |
+| 2 | no build of the engine: an engine that stands in | what `candidate` asks of the engine and how it takes its answers, with the private directory: `engine-handoff`, here. The package files, an output that fails, the configuration and the work directory: to come |
 | 3 | the candidate of the engine, built in the environment, once for a test | the real candidate and its nodes; an installation from its closure; the installed engine; the vocabulary | to come |
 | 4 | the tracer | the injection matrix, `install-faults` | to come |
 
@@ -159,3 +159,72 @@ The checks of [the tool](../../package-testkit/README.md#checks): three tests, `
 `candidate` and `wrong-command-lines`, on the objects that `candidate` writes and on the
 fixtures of `fixtures/tool/`, nodes written by hand, one for each refusal of `node`. It is
 the tool's own test, as the scenario `inspector` of `build-systemtest` is the inspector's.
+
+## Group 2: an engine that stands in
+
+No engine is built: `--hlab-build` names [the tool as an
+engine](../../package-testkit/README.md#an-engine-that-stands-in), whose plan the test
+writes. The workspace is `repo/`, whose package files are evaluated as they are, unless the
+test says otherwise.
+
+`package.cases` gains, by its owner:
+
+| Definition | Gives, or does |
+|---|---|
+| `(stand-in-engine e case lines)` | Makes `DIR/engine/`, with the launcher of the tool as `hlab-build`, its four other files and the plan of these lines; called again, it writes the plan again. It gives the path of `hlab-build`. |
+| `(write-configs e case)` | Writes the configuration of the package manager, with its three limits and `language-library foundation/sexp-lang`, and a file that stands for a build configuration: the stand-in does not read it. |
+| `(candidate-arguments case engine revision work labels)` | The arguments of `candidate`, after `packager/hlab-package`: the two configurations, `--workspace ROOT/repo`, the revision, `--platform x86_64-unknown-linux-gnu`, `--hlab-build`, the store, the index, the scratch and the trace of the case, `--work`, and the labels. |
+
+`LABEL` is `build-cli:hlab-build`, the package of the repository. `start-case` creates, for
+this group, an empty `private/` beside `destination/`, and the case has `:private`.
+
+### `engine-handoff`
+
+Four tests. Each creates a store.
+
+**`protocol`**: `repo/system/build-cli/package.sexp` is replaced by one package,
+`hlab-build`, that builds `second` and `hlab-build`, each flat. The plan is `record
+DIR/seen`, `say-output engine probe stdout`, `say-error engine probe stderr`, `exit 9`. The
+command is started with an input of one line and one variable in its environment, and asked
+for `LABEL` twice.
+
+| Shows | By |
+|---|---|
+| **what the engine is given** | the lines of `DIR/seen`: `artifacts`; the two configurations, the workspace, the store, the index, the scratch and the trace of the command, each after its option, in that order; `--consumer build-cli`; `--emit` and a path `PRIVATE/hlab-package.XXXXXX/build-cli.report`, six characters for the `X`; then the labels `build-cli:hlab-build` and `build-cli:second`: sorted, each once |
+| it is given nothing of its caller | no `environment` line; `input 0` |
+| the directory of the report is the command's own | `report-directory 700` |
+| the streams of the engine are those of the command | standard output is `engine probe stdout`; standard error is `engine probe stderr`, then `error build hlab-build artifacts for project build-cli exited with status 9`; status 1 |
+| nothing is left | `PRIVATE` is empty; the store is the same tree |
+
+**`private-mode`**: the same plan, the command started by the box after `mask 777`. The same
+two lines of standard error, and `report-directory 700`: **the mode of the private directory
+does not come from the mask of the caller**.
+
+**`replaced-directory`**, for an engine that exits with 0 and for one that exits with 9: the
+plan is `replace-private DIR/aside`, `report empty-outputs`, `exit` and the status; the work
+directory is one that the case makes for it, and the revision names the case.
+
+| Shows | By |
+|---|---|
+| the command empties what it created and leaves what took its name | `DIR/aside` is empty; the work directory holds one `hlab-package.XXXXXX`, with `sentinel`, whose content is `foreign`, and the report |
+| it says so | status 1; standard output is empty; standard error is `error system cannot remove DIRECTORY: it is no longer the directory that was created`, after `error build hlab-build artifacts for project build-cli exited with status 9` when the engine failed |
+| the candidate is in the store when the engine succeeded, and nothing is when it failed | the store has changed, or is the same tree |
+| preparing it again finds everything | with the plan `report empty-outputs`, `exit 0` and the revision of the first: status 0, and the store is the same tree |
+
+**`wrong-report`**: for each problem, the plan is `report` of that case and `exit 0`, or
+`signal SIGTERM` for the last.
+
+| Problem | Standard error, one line |
+|---|---|
+| `consumer` | `error build artifact report for project build-cli: consumer is other` |
+| `different-labels`, `more-labels` | `error build artifact report for project build-cli: targets differ from those asked` |
+| `no-target` | `error build artifact report for project build-cli: no target` |
+| the signal | `error build hlab-build artifacts for project build-cli was killed by signal 15` |
+
+Each: status 1; standard output is empty; the store is the same tree; `PRIVATE` is empty.
+
+**What of the group is not specified yet**: the three checks of package files (a target that
+is not exported, `defpackage` at the place of its call, its own mark); the order of the
+references of a package; an installation of empty packages; a standard output that is full
+or closed, for which the box has `start-full` and `start-closed`; each line of the
+configuration; the work directory against the four protected directories.
