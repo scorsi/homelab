@@ -38,9 +38,8 @@ and index, then replays the restored boundary test with real toolchains and runs
 [acceptance suite](tests/acceptance/) against the rebuilt engine and restored `cas-test-tool`.
 Acceptance uses Perl to inspect index entries, archives the checkout's committed `HEAD` and
 retains its own compiler, counters and known-answer oracles. It has no `distribution` case:
-the relocation of a distribution is a [scenario](../build-systemtest/README.md#distribution),
-and the files of one are checked by the [handoff
-replay](../../bootstrap/README.md#the-relocatable-distributions). Its `read-only-toolchains`
+the relocation of a distribution and the files of one are a
+[scenario](../build-systemtest/README.md#distribution). Its `read-only-toolchains`
 case needs `mount` and `unshare -Urm`.
 
 Separately, on a dedicated bootstrap run, use `system/build-cli/tests/hidden-runs.sh "$run" "$work"`

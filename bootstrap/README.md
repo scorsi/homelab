@@ -182,49 +182,6 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   manager's, invokes the OCaml launcher twice. The two requests for the `package` product are
   checked in the same way.
 
-### The relocatable distributions
-
-The replay is where the files of a relocatable distribution are checked: it has the pinned
-toolchains, it knows every path of its builds, and it builds twice. It checks two bundles, each
-a directory of five files: `build-cli/hlab-build`, the engine, whose program is `hlab-build`,
-and `build-testkit/witness`, whose program is `witness`. `NAME` is the program below. These
-checks were the case `distribution` of the acceptance suite of `hlab-build`, on a witness of
-its own; the [scenario](../system/build-systemtest/README.md#distribution) has what a moved
-bundle does when it runs.
-
-After the comparison of the two generations, for each bundle of each generation:
-
-| Check | How |
-|---|---|
-| the directory holds exactly `NAME`, `NAME-real`, `ld-linux-x86-64.so.2`, `libc.so.6` and `libm.so.6` | a listing of every entry, of any type |
-| each is a regular file and no link | `test -f` and `test ! -L` |
-| `NAME` and `ld-linux-x86-64.so.2` are executable, the three others are not | `test -x` |
-| `ld-linux-x86-64.so.2`, `libc.so.6` and `libm.so.6` are those of the pinned toolchain | `cmp` with `RUN/glibc-runtime/lib/FILE` |
-| `NAME-real` is a stripped x86-64 ELF with dynamic dependencies, and no interpreter, search path or symbol table | `perl tests/check-distribution-elf.pl FILE`, the check that the acceptance suite had, moved beside the replay unchanged |
-| no file holds a path of the build | `grep -aF` finds in none of the five files the scratch root, the workspace, `RUN`, the checkout that the replay runs from, nor the scratch root and the workspace of the stage below |
-
-Then one more stage, **`relocated`**: engine 1 builds `build-testkit:witness`, and nothing
-else, from a second extraction of the archived revision, `WORK/relocated/ws`, on the scratch
-root `WORK/relocated/scratch`, with a new store and an absent index.
-
-| Check | How |
-|---|---|
-| the build succeeds and every action is executed, the link among them | the report and the trace, as for a generation: no hit |
-| the key of the link differs from that of generation 1 | the two lines `executed build-testkit:witness link KEY` |
-| the five files are those of generation 1, byte for byte | `cmp`, file by file |
-| the bundle passes the six checks of the table above | as there |
-
-- The two generations keep one scratch root and one workspace, since their keys and some
-  other artifacts depend on them: they show that the five files do not depend on the store,
-  the index or the engine that built them. **The stage `relocated` shows that they do not
-  depend on the scratch root or on the place of the workspace either.** It builds the witness
-  and not the engine: one compilation and one link.
-- That a fresh output directory is restored without an execution request is the warm build:
-  it executes nothing, requests nothing and restores the five files of both bundles.
-- A missing `:distribution` is not a matter of the replay: it is a refusal of the rule, in the
-  [native corpus](../system/build-engine/tests/corpus/native/03-ocaml.cases).
-- The replay prints one more `PASS` line, for these checks and the stage together.
-
 This demonstrates a process-level handoff on the running host, not the offline recovery VM or
 power-loss resilience. A restricted `PATH` is not a filesystem sandbox and the engine is not
 a sandbox. See the [Zig host metadata probes](../system/build-engine/docs/execution.md#known-limitation-zigs-embedded-clang-probes-the-host).
