@@ -41,14 +41,37 @@
   [e]
   (first (split (printed (box e ["root"]) :stdout) "\n" 2)))
 
+(defn- last-place
+  "The index of the last occurrence of text in line, or nil."
+  [line text]
+  (loop [found nil from 0]
+    (let [place (index-of line text from)]
+      (if (nil? place) found (recur place (inc place))))))
+
+(defn- cut-line
+  "A line of box list as [path kind], cut where its end is one of the five things that the box says:
+  a path may hold spaces, but not the text of a link."
+  [line]
+  (let [word (some (fn [word] (when (ends-with? line word) word)) [" absent" " directory" " other"])
+        place (or (index-of line " link ")
+                  (when word (- (count line) (count word)))
+                  (last (sort (keep (fn [text] (last-place line text))
+                                    [" file plain " " file executable "]))))]
+    (is (some? place) (str "a line of box list says what is there: " line))
+    [(subs line 0 place) (subs line (inc place))]))
+
 (defn listing
   "The lines of box list for the paths, each as [path kind]."
   [e paths]
-  (mapv (fn [line] (split line " " 2))
-        (split-lines (printed (box e (into ["list"] paths)) :stdout))))
+  (mapv cut-line (split-lines (printed (box e (into ["list"] paths)) :stdout))))
 
 (defn- absent? [e path]
   (= [[path "absent"]] (listing e [path])))
+
+(defn present?
+  "Whether something is at the path."
+  [e path]
+  (not (absent? e path)))
 
 ; 2. A case and its paths.
 
@@ -80,6 +103,8 @@
            :traces (str dir "/traces")
            :config (str dir "/config")
            :toolchain (str dir "/toolchain")
+           :waiting-config (str dir "/waiting.config")
+           :waiting-toolchain (str dir "/waiting-toolchain")
            :launches (str dir "/launches")
            :host (str dir "/host")}
         host (get c :host)
@@ -114,8 +139,8 @@
 
 (defn- pinned-compiler [toolchains] (str toolchains "/rust/run.sh"))
 
-(defn- link-arguments [c]
-  [(str "-Clinker=" (get c :toolchain) "/link") "-Clinker-flavor=gcc"])
+(defn- link-arguments [toolchain]
+  [(str "-Clinker=" toolchain "/link") "-Clinker-flavor=gcc"])
 
 (def box-files ["box-real" "ld-linux-x86-64.so.2" "libc.so.6" "libm.so.6"])
 
@@ -129,29 +154,53 @@
        ")\n"
        "  (pins) (libraries))\n"))
 
+(defn- text-of [lines]
+  (apply str (map (fn [line] (str line "\n")) lines)))
+
+(defn- make-toolchain
+  "Makes the files of a stand-in toolchain, but the plan of its launcher."
+  [e toolchain]
+  (let [launcher (str toolchain "/launcher")
+        link (str toolchain "/link")]
+    (box e ["mkdir" toolchain])
+    (box e ["overlay" "box" toolchain])
+    (box e ["rename" (str toolchain "/box") launcher])
+    (box e ["copy" launcher link])
+    (box e ["write" (str link ".plan")
+            (str "exec " (host-value e "toolchain-root rust") "/rust/driver.sh\n")])))
+
+(defn- write-catalog [e c]
+  (box e ["write" (str (get c :ws) "/toolchains.sexp") catalog]))
+
+(defn- write-plan
+  "Writes the plan of the launcher of a toolchain: it counts, does the lines before, becomes or runs
+  the compiler, by the word start, and does the lines after."
+  [e c toolchain before start after]
+  (box e ["write" (str toolchain "/launcher.plan")
+          (text-of (concat [(str "count " (get c :launches))]
+                           before
+                           (map (fn [argument] (str "argument " argument))
+                                (link-arguments toolchain))
+                           [(str start " " (pinned-compiler (host-value e "toolchain-root rust")))]
+                           after))]))
+
 (defn stand-in-toolchain
   "Makes the toolchain of the case and its catalog, the plan of its launcher having the lines before
   its exec; when the toolchain is there, writes that plan again and nothing else."
   [e c lines]
-  (let [toolchain (get c :toolchain)
-        launcher (str toolchain "/launcher")
-        link (str toolchain "/link")
-        pinned (host-value e "toolchain-root rust")]
+  (let [toolchain (get c :toolchain)]
     (when (absent? e toolchain)
-      (box e ["mkdir" toolchain])
-      (box e ["overlay" "box" toolchain])
-      (box e ["rename" (str toolchain "/box") launcher])
-      (box e ["copy" launcher link])
-      (box e ["write" (str link ".plan") (str "exec " pinned "/rust/driver.sh\n")])
-      (box e ["write" (str (get c :ws) "/toolchains.sexp") catalog]))
-    (box e ["write" (str launcher ".plan")
-            (apply str
-                   (map (fn [line] (str line "\n"))
-                        (concat [(str "count " (get c :launches))]
-                                lines
-                                (map (fn [argument] (str "argument " argument)) (link-arguments c))
-                                [(str "exec " (pinned-compiler pinned))])))])
+      (make-toolchain e toolchain)
+      (write-catalog e c))
+    (write-plan e c toolchain lines "exec" [])
     nil))
+
+(defn launcher-plan
+  "Writes the plan of the launcher of toolchain, a path, so that it runs the compiler and goes on:
+  the lines before, the compiler, the lines after, of which the last is an exit or an exec."
+  [e c toolchain before after]
+  (write-plan e c toolchain before "run" after)
+  nil)
 
 (defn action-environment
   "The variables that the configuration of the case gives an action."
@@ -190,6 +239,35 @@
                                 [(str "toolchain-root rust " (get fields :toolchain-root))
                                  (str "environment PATH " (get variables "PATH"))
                                  (str "environment LC_ALL " (get variables "LC_ALL"))])))])
+    nil))
+
+(defn waiting-toolchain
+  "Makes a second toolchain, :waiting-toolchain, whose launcher says that it is there and waits to be
+  let go, and :waiting-config, which is the configuration of the case, written before, with that
+  toolchain. Writes the catalog when the workspace has none."
+  [e c]
+  (let [dir (get c :dir)
+        toolchain (get c :waiting-toolchain)
+        word "toolchain-root rust "
+        lines (split-lines (t/read-file e (relative c (get c :config)) operation-timeout-ms))]
+    (is (= 1 (count (filter (fn [line] (starts-with? line word)) lines)))
+        "the configuration of the case has one toolchain")
+    (make-toolchain e toolchain)
+    (when (absent? e (str (get c :ws) "/toolchains.sexp"))
+      (write-catalog e c))
+    (write-plan e c toolchain
+                ["here held"
+                 (str "pid " dir "/launcher.pid")
+                 (str "mark " dir "/ready")
+                 (str "wait " dir "/release 60000")
+                 (str "when-file " dir "/cancel")
+                 "exit 0"
+                 "end"]
+                "exec" [])
+    (box e ["write" (get c :waiting-config)
+            (text-of (map (fn [line]
+                            (if (starts-with? line word) (str word toolchain) line))
+                          lines))])
     nil))
 
 (defn create-store
@@ -241,7 +319,9 @@
   (t/run e (command (into ["built/hlab-build"] arguments)) timeout))
 
 ; The line feeds of the count: split-lines gives one line for an empty text.
-(defn- launch-count [e c]
+(defn launch-count
+  "How many times a launcher of the case was started."
+  [e c]
   (dec (count (split (read-or-empty e c (get c :launches)) "\n" -1))))
 
 (defn- requests-of
@@ -269,26 +349,52 @@
         (str tag ": no hit was requested"))
     (is (absent? e ran) (str tag ": no compiler of the host ran"))))
 
+(defn- trace-path [c tag]
+  (str (get c :traces) "/" tag ".trace"))
+
+(defn- build-options
+  "The options that every build has, each as [option value]."
+  [c config trace out]
+  [["--config" config] ["--workspace" (get c :ws)] ["--store" (get c :store)]
+   ["--index" (get c :index)] ["--scratch" (get c :scratch)] ["--trace" trace] ["--out" out]])
+
+(defn- finished-build
+  "The map of a build that has ended, once it is held to what every build is held to."
+  [e c tag run out before]
+  (let [trace (read-or-empty e c (trace-path c tag))
+        requests (requests-of trace)
+        launches (- (launch-count e c) before)]
+    (check-build e c tag run requests launches)
+    {:run run :trace trace :requests (mapv first requests) :launches launches :out out}))
+
 (defn build
   "A build of the labels, held to what every build is held to: the map of :run, its result; :trace,
   the text of its trace; :requests, the keys that it requested; :launches, how many times it started
   the launcher; :out, its output directory."
   [e c tag options labels timeout]
-  (let [trace-path (str (get c :traces) "/" tag ".trace")
-        out (str (get c :dir) "/" tag ".out")
+  (let [out (str (get c :dir) "/" tag ".out")
         before (launch-count e c)
-        run (engine e c
-                    (into (into ["build" "--config" (get c :config) "--workspace" (get c :ws)
-                                 "--store" (get c :store) "--index" (get c :index)
-                                 "--scratch" (get c :scratch) "--trace" trace-path "--out" out]
-                                options)
-                          labels)
-                    timeout)
-        trace (read-or-empty e c trace-path)
-        requests (requests-of trace)
-        launches (- (launch-count e c) before)]
-    (check-build e c tag run requests launches)
-    {:run run :trace trace :requests (mapv first requests) :launches launches :out out}))
+        fixed (apply concat (build-options c (get c :config) (trace-path c tag) out))
+        run (engine e c (into (into (into ["build"] fixed) options) labels) timeout)]
+    (finished-build e c tag run out before)))
+
+(defn entry-path
+  "The path of the index entry of a key."
+  [c key]
+  (str (get c :index) "/entries/" (subs key 0 2) "/" key))
+
+(defn object-path
+  "Where the store of the case keeps the object of a reference, KIND,SIZE,b3:HEX."
+  [c reference]
+  (let [[kind _ id] (split reference "," 3)]
+    (is (and (string? id) (starts-with? id "b3:")) (str "a reference of an object: " reference))
+    (str (get c :store) "/objects/" kind "/" (subs id 3 5) "/" id)))
+
+(defn files-below
+  "The paths of what a build left under path and that is no directory; none when nothing is there."
+  [e path]
+  (keep (fn [[entry kind]] (when-not (contains? #{"absent" "directory"} kind) entry))
+        (listing e [path])))
 
 ; 6. An independent compilation.
 
@@ -301,7 +407,7 @@
         work (str action "/work")
         pinned (pinned-compiler (host-value e "toolchain-root rust"))
         started (case compiler
-                  :uncounted (into [pinned] (link-arguments c))
+                  :uncounted (into [pinned] (link-arguments (get c :toolchain)))
                   :pinned [pinned])]
     (when-not (absent? e action) (box e ["remove" action]))
     (box e ["mkdir" work (str action "/out")])
@@ -314,3 +420,72 @@
               :environment (action-environment e c)
               :input nil}
            build-timeout-ms)))
+
+; 7. What runs together: programs that one start of the box starts, holds and ends.
+
+; How long a verb of the box waits for a file that a program creates at its start, and for a build:
+; bounds that a loaded host does not reach.
+(def appears-ms 10000)
+(def program-build-ms 90000)
+
+(defn together
+  "The result of one start of the box with these verbs, which exited with status 0. A step is a
+  vector, a verb and its arguments, each a string or an integer."
+  [e steps timeout]
+  (t/succeeded
+    (t/run e (command (into ["box/box"]
+                            (apply concat
+                                   (interpose [";"] (map (fn [step] (mapv str step)) steps)))))
+           timeout)))
+
+(defn program
+  "What the program that the box started as name, a path, left, in the shape of a result: :exit, or
+  :signal, by its name, the other being nil; :stdout and :stderr."
+  [e name]
+  (let [prefix (str (root e) "/")
+        left (fn [ending]
+               (t/read-file e (str (subs name (count prefix)) ending) operation-timeout-ms))]
+    (is (starts-with? name prefix) (str name " is below the root of the environment"))
+    (let [[how value] (split (first (split-lines (left ".status"))) " ")]
+      (is (contains? #{"exited" "signaled"} how) (str name ".status says how the program ended"))
+      {:exit (when (= how "exited") (parse-number value))
+       :signal (when (= how "signaled") value)
+       :stdout (left ".out")
+       :stderr (left ".err")})))
+
+; Not TAG.out: the box writes the standard output of a program DIR/TAG there.
+(defn outputs
+  "The output directory of a build of build-command."
+  [c tag]
+  (str (get c :dir) "/" tag ".outputs"))
+
+(defn build-command
+  "The argument vector of a build of the case with the configuration config, a path. An option of
+  options that every build has, --trace or --index, takes the place of the case's."
+  [c config tag options labels]
+  (let [given (into #{} options)
+        fixed (remove (fn [[option _]] (contains? given option))
+                      (build-options c config (trace-path c tag) (outputs c tag)))]
+    (into (into (into ["built/hlab-build" "build"] (apply concat fixed)) options) labels)))
+
+(defn held-to
+  "The map that build gives, for a build of build-command that the box ran as DIR/TAG with its own
+  trace and output, held to what every build is held to. before is the launch-count that the test
+  took before the command."
+  [e c tag before]
+  (finished-build e c tag (program e (str (get c :dir) "/" tag)) (outputs c tag) before))
+
+(defn- kept-path [path] (str path ".kept"))
+
+(defn keep-tree
+  "Copies the tree path beside it, for kept?."
+  [e path]
+  (box e ["copy" path (kept-path path)])
+  nil)
+
+(defn kept?
+  "Whether the tree path is what keep-tree copied; the copy is removed."
+  [e path]
+  (let [compared (get (box e ["same-tree" (kept-path path) path]) :stdout)]
+    (box e ["remove" (kept-path path)])
+    (= "same\n" compared)))
