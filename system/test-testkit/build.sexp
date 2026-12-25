@@ -45,7 +45,8 @@
             (glob "src/small/*.ml") (glob "src/small/*.mli")
             (glob "src/acceptance/*.ml") (glob "src/acceptance/*.mli")
             (glob "src/vectors/*.ml") (glob "src/vectors/*.mli")
-            (glob "src/readers/*.ml") (glob "src/readers/*.mli")]
+            (glob "src/readers/*.ml") (glob "src/readers/*.mli")
+            (glob "src/tracing/*.ml") (glob "src/tracing/*.mli")]
      :flags compile-flags
      :links [trace-library]
      :stdlib-libraries toolchain-libraries
@@ -99,3 +100,18 @@
        :links [trace-library]
        :stdlib-libraries toolchain-libraries
        :c-link-flags []})))
+
+; The tracer's engine, by its interface, on fixtures written in C that are linked into the test
+; program, which starts itself again as one of them.
+(deftarget tracer-units
+  (ocaml-test
+    (merge test-fields
+      {:srcs ["tests/tracer_test.ml" "src/tracing/tracing_process.ml"
+              "src/tracing/tracing_process.mli"]
+       :c-stubs ["tests/tracer/fixtures.c"]
+       :c-flags strict-flags
+       :stdlib-libraries toolchain-libraries
+       :links [trace-library]
+       :c-link-flags []
+       :run-srcs []
+       :executable :internal})))
