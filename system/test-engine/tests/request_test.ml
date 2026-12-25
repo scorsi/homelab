@@ -990,7 +990,7 @@ let store_cases () =
       "restore-fixture"; executable; "--limited-restore-child"; f.directory|] in
     reap (Unix.create_process "/bin/sh" args Unix.stdin Unix.stdout Unix.stderr))
 
-(* trace.sh locates the W7 call and injects its failure. *)
+(* [checks small] locates the W7 call and injects its failure. *)
 let publication_case ~fault =
   with_fixture (if fault then "post-commit publication error stops request; retry hits"
                 else "post-commit trace baseline") (fun f ->
@@ -1020,7 +1020,7 @@ let publication_case ~fault =
     calls f [build_tool f "alpha"; build_tool f "omega"; build_tool f "alpha"];
     clean f)
 
-(* trace.sh locates the lookup entry's close and injects its failure. *)
+(* [checks small] locates the lookup entry's close and injects its failure. *)
 let lookup_close_case ~fault =
   with_fixture (if fault then "failed close of a lookup is pass-index" else "lookup close trace baseline") (fun f ->
     first f ["able"];

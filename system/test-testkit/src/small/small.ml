@@ -16,13 +16,13 @@ let put path bytes =
   make_directory (Filename.dirname path);
   write path bytes
 
-(* The workspace of the two project scripts: a lexicon and one project of its own. *)
+(* The workspace of the project and mount cases: a lexicon and one project of its own. *)
 let lexicon root =
   put (root / "foundation/lexicon/build.sexp")
     "(ns build {:project \"lexicon\" :product \"sexp-lang\"})\n";
   put (root / "foundation/lexicon/modules/core.sexp") "(ns sexp-lang.core {:sexp-lang/core false})\n"
 
-(* check-project-io.sh *)
+(* The reading of the workspace. *)
 
 type observed = Entry of string | Directory_open of string | First_batch of string
   | Batch of string | Read of string
@@ -172,7 +172,7 @@ let project_io_cases ~tracer ~projects =
         "error evaluation-time-limit " ^ kit / "test.sexp"
         ^ ": evaluation exceeded its time limit") ]
 
-(* check-project-mount.sh *)
+(* A mount in the workspace. *)
 
 (* A child in namespaces of its own: the bind mounts, then the test program. Its end removes
    them. Returns how it ended. *)
@@ -239,7 +239,7 @@ let project_mount ~projects ~shared:_ directory =
     "PASS index and resolver can read across workspace mount points\n1 passed, 0 failed\n"
     (read stdout)
 
-(* request/trace.sh *)
+(* A request. *)
 
 (* The modes of the request test read these fixtures from their working directory. *)
 let runtime ~sources directory =
@@ -435,7 +435,7 @@ let request_cases ~tracer ~request ~sources =
     case "materialization error is followed by the cleanup diagnostic" materialization;
     case "root paths are refused under the guarded tracer" roots ]
 
-(* plan/candidate-read.sh *)
+(* Planning. *)
 
 let candidate_marker = "candidate read failure marker\n"
 
