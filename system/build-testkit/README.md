@@ -97,7 +97,7 @@ This section says what the program does, for whoever changes it and for whoever 
 |---|---|
 | Label | `build-testkit:inspector` |
 | Rule | `ocaml-binary`, output `inspector`, with `:distribution :relocatable` |
-| Source | `src/inspector.ml`, one file, with the standard library alone |
+| Source | `src/inspector.ml`, the command line, and one file for each family of verbs in `src/inspector/`; with the standard library alone |
 | Export | `^{:export :product}` |
 
 It is what an environment lacks to look at bytes: `/bin/sh` compares no binary file, reads no
@@ -119,7 +119,9 @@ inspector find NEEDLE... -- FILE...
 | `find` | one line `FILE: NEEDLE at OFFSET` for the first place of each needle in each file, in the order of the files then of the needles; nothing when none is found. A needle is the bytes of its argument, and is not empty |
 
 - The exit status is 0 when it could look, whatever it saw. It is 2 for a command line that is
-  none of the three, with the three lines above on standard error.
+  none of the verbs, with one line for each verb on standard error, in the order of this
+  document: the three above, then that of each verb of [the engine's
+  formats](#what-the-engine-wrote-read-a-second-time).
 - A file that cannot be read is exit status 1 and `inspector: PATH: MESSAGE` on standard error,
   with the system's message. For `elf`, a file that is no ELF64, little-endian, of version 1,
   for x86-64, with program and section headers, or whose headers lead outside the file, is
@@ -157,14 +159,20 @@ checksum HEX
 
 - `HEX` is the key of the entry, 64 lowercase hexadecimal digits. There is one `output` line
   for each result, in the order of the entry; `REF` is the reference in its text form,
-  `blob,SIZE,b3:HEX`, which the store's test tool takes.
-- `NAME` is written as it is. One with a space or a line feed is refused: no rule gives an
-  output such a name.
-- **An entry that is not one is exit status 1**, `inspector: FILE: ` and the first of: `not
-  an index entry` (the header); `truncated index entry`; `unused bytes`; `outputs out of
-  order`; `invalid reference`. **The checksum is printed and not checked**: the inspector
-  has no hash of its own, and the engine refuses an entry whose checksum differs, which a
-  case shows.
+  `KIND,SIZE,b3:HEX`, which the store's test tool takes. `KIND` is `blob`, `tree` or `node`:
+  the format gives a result any reference, and the inspector prints the three.
+- `NAME` is written as it is.
+- **An entry that is not one is exit status 1**, `inspector: FILE: ` and the first of:
+  - `not an index entry`: a file shorter than the six bytes of the header, or with another
+    header; a name that is not UTF-8, or that holds a space or a line feed, which no rule
+    gives an output; an executable byte that is neither 0 nor 1;
+  - `truncated index entry`: a field that goes beyond the end of the file;
+  - `unused bytes`, after the checksum;
+  - `outputs out of order`: the names are not strictly increasing;
+  - `invalid reference`: a kind that is none of the three, or an algorithm that is not
+    BLAKE3.
+- **The checksum is printed and not checked**: the inspector has no hash of its own, and the
+  engine refuses an entry whose checksum differs, which a case shows.
 - It does not look at the name of `FILE`: that the key is the name is the test's to compare.
 
 ### What is to come
