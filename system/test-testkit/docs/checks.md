@@ -447,8 +447,8 @@ criteria, the known-bad corpus.
   build rule corpus](../../build-systemtest/README.md#distribution). The unexpected-exception
   handler of the command has no deterministic trigger in its interface and is not exercised.
 
-- **The last check comes from `system/build-testkit/tests/witness.sh`**, its one check left.
-  The harness restores `build-testkit:witness` with `HLAB-BUILD`, copies four of its five
+- **The last check of `distribution` came from the shell script of `build-testkit`**, the one
+  check that it had left. The harness restores `build-testkit:witness` with `HLAB-BUILD`, copies four of its five
   files, starts the launcher under the tracer with `--calls execve,execveat`, and requires
   that the output has one `exec` line, that of the launcher, **and one call of the two in
   all**: an attempt to start another program that failed has no `exec` line. A scenario sees
@@ -647,7 +647,7 @@ finds is recorded and removes nothing from the bar.
 | `isolation` | The external shell suite of the `process` backend: **removed** | The seven of `reviews/backend.md` that the unit target does not find: `empty` created `0400`; the start number taken after the look at the time; the root created `0700`; the last drain of the streams skipped; the destination of an export `0700`; the helper waited for once on error; a pipe closed once on error. Then a hidden path left visible. |
 | `runner` | The external shell suite of the runner: **removed** | The one of `reviews/runner.md` that no case found: `session.lost` dropped from the condition that writes `soft-deadline`. Then: a report write whose failure is ignored, a kill at an operation that leaves a statement. |
 | `small` | The four traced shell scripts of `test-engine/tests/fixtures/`: **removed** | From `reviews/projects.md`: an empty listing returned on `EIO`; a listed entry skipped on `ENOENT` when it is a `build.sexp`. From `reviews/plan-request.md`: the cleanup diagnostic dropped when the request already failed; a failed read of the package tool reported only when it exits 0. |
-| `acceptance` | The shell acceptance suite of the test command: **removed**; `build-testkit/tests/witness.sh` | The 21 of `reviews/acceptance.md`, the 12 that the first shell harness missed included, and those of `reviews/command-witness-scenarios.md`. For `witness.sh`: a launcher that starts the program before it looks for its files. |
+| `acceptance` | The shell acceptance suite of the test command, and the shell check of `build-testkit`: **removed** | The 21 of `reviews/acceptance.md`, the 12 that the first shell harness missed included, and those of `reviews/command-witness-scenarios.md`. For the check of the launcher: a launcher that starts the program before it looks for its files. |
 | `vectors` | The two Perl encoders and their shell checkers: **removed** | One byte changed in each of the six committed files; one field written wrong in the encoder, for each of the three formats. |
 
 The verifier's table, error by error with the two verdicts, is the evidence of the removal.

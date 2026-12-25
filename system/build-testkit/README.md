@@ -84,8 +84,10 @@ its `ABI …; clock …` line, libraries, C stub and the store's archive.
 inspects the witness, and checks the status and streams of the incomplete bundle. The
 `witness-starts` test of `build-systemtest:witness-starts` checks the launcher's first line,
 both invocation paths, argument vectors, status, streams and loader diagnostics.
-[`tests/witness.sh`](tests/witness.sh) retains one check: when `libm.so.6` is missing, the
-exec trace shows only the launcher. The scenarios cannot observe which programs it starts.
+One check is not a scenario's, since a scenario cannot observe which programs the launcher
+starts: when `libm.so.6` is missing, the trace of the calls that execute a program shows only
+the launcher. The case `distribution` of [`checks
+acceptance`](../test-testkit/docs/checks.md#acceptance) makes it.
 
 ## The inspector
 
