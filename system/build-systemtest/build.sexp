@@ -30,3 +30,20 @@
 
 (deftarget traces
   (files {:kind :data :role "traces" :srcs ["fixtures/traces/README"]}))
+
+(deftarget inspector-index-entries
+  (files {:kind :data
+          :role "fixture"
+          :srcs ["fixtures/inspector/index-entry/valid.entry"
+                 "fixtures/inspector/index-entry/short-header.entry"
+                 "fixtures/inspector/index-entry/wrong-header.entry"
+                 "fixtures/inspector/index-entry/invalid-utf8.entry"
+                 "fixtures/inspector/index-entry/name-space.entry"
+                 "fixtures/inspector/index-entry/name-line-feed.entry"
+                 "fixtures/inspector/index-entry/bad-executable.entry"
+                 "fixtures/inspector/index-entry/truncated-checksum.entry"
+                 "fixtures/inspector/index-entry/unused-bytes.entry"
+                 "fixtures/inspector/index-entry/out-of-order.entry"
+                 "fixtures/inspector/index-entry/duplicate-name.entry"
+                 "fixtures/inspector/index-entry/bad-kind.entry"
+                 "fixtures/inspector/index-entry/bad-algorithm.entry"]}))
