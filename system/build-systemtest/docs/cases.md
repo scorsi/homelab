@@ -6,7 +6,7 @@ parts of the case. The script keeps a case until its scenario [fails where the s
 fails](#when-a-group-leaves-the-script); this document is then what says what the case
 shows, and the row of the script's README goes with the case.
 
-Groups 1 and 2 are specified here. The others are named in [the order of the
+Groups 1 to 3 are specified here. The others are named in [the order of the
 groups](#the-order-of-the-groups) and are specified before they are written.
 
 **The scenario `NAME` has the namespace `build.case.NAME`**, in `tests/modules/case/NAME.sexp`,
@@ -289,20 +289,311 @@ which the engine is killed.
 | `killed` | `build --test-fault index-kill=STEP:1 chain:other`, by `engine` | the command was ended by a signal; the trace has one request; standard output is empty: nothing is reported before the directories are synced |
 | `next` | build `b2` of `chain:other`; reproduces it with the toolchain uncounted: `other.rs`, and `--edition=2024 --crate-name=chain_other --crate-type=staticlib --target=TARGET -Copt-level=2 other.rs -o ../out/libchain_other.a` | status 0; the library has the bytes of the independent one; `chain:other` is **hit after `renamed`, executed after `written` and `synced`**: the rename is the commit point |
 
+## Group 3: paths, and what runs together
+
+The cases that refuse a path, hold a compiler, start two engines, or kill one. What runs
+together runs in **one command**: one start of the box with [several
+verbs](../../test-testkit/docs/box.md#for-group-3-of-the-engines-cases-what-runs-together),
+whose programs write their status and their streams in files that the test reads after it.
+One case places the tracer.
+
+### What the group adds
+
+`directory-listing-errors` alone has one content more, in an environment `case-traced` that
+is `case` with it:
+
+| At | Content | From |
+|---|---|---|
+| `tracer/` | [the tracer](../../test-testkit/docs/tracer.md#in-an-environment): `tracer/tracer` | `test-testkit:tracer` |
+
+`build.cases` gains, by its owner:
+
+| Definition | Gives, or does |
+|---|---|
+| `(together e steps timeout)` | One start of the box with these verbs, each a vector, joined by `;`. It must have exited with status 0; the result has what its verbs that look printed. |
+| `(program e name)` | What a program of `start` or `run` left, read back: a map with `:exit` or `:signal`, from `NAME.status`, and `:stdout` and `:stderr`, from the two files: the shape of a result, so that `actions`, `diagnostic` and `error-code` take it. |
+| `(build-command case config tag options labels)` | The argument vector of a build of the case, from `built/hlab-build` on, with `traces/TAG.trace` and `TAG.out`: what a verb `start` or `run` is given after its `--`. |
+| `(waiting-toolchain e case)` | A second stand-in toolchain, `:waiting-toolchain`, and a second configuration that names it, `:waiting-config`, beside those of the case. Its launcher has [the lines that hold it](#the-launcher-that-waits). |
+| `(launcher-plan e case toolchain before after)` | Writes the plan of the launcher of that toolchain so that it **runs** the compiler and goes on: `count`, `before`, the two `argument` lines, `run RUN/rust/run.sh`, then `after`. |
+| `(keep e path)`, `(kept? e path)` | Copies the tree `path` to `path.kept`; then says whether `same-tree` finds the two the same, after removing the copy. |
+| `(held-to e case tag before)` | [What every build is held to](#what-every-build-is-held-to), for a build that a verb of the box ran: `before` is the count of `LAUNCHES` that the test read before the command. |
+
+- `(keep …)` compares names, kinds, bytes, the owner-execute bit and the targets of links.
+  The script compared an archive, which had every mode bit too: the others are not compared.
+- A time that a verb is given, `MS`, is a bound that a loaded host does not reach: 10,000 for
+  a file that a program creates at its start, 90,000 for a build.
+
+### The launcher that waits
+
+The lines that `waiting-toolchain` puts before the `exec` of its launcher, `DIR` being
+`:dir` of the case:
+
+```
+here held
+pid DIR/launcher.pid
+mark DIR/ready
+wait DIR/release 60000
+when-file DIR/cancel
+exit 0
+end
+```
+
+A compiler that is started writes where it is, says that it is there, and waits to be let
+go; let go with `cancel` there, it ends without compiling and without touching its
+directory.
+
+### `write-paths`
+
+The fixture `producer`. A build `seed` of `chain:gen`, status 0, gives a store and an index
+with something in them. Each layout below is a directory `P` of its own with `P/traces/`;
+unless the layout says otherwise the command is given `P/store`, `P/index`, `P/scratch`,
+`P/traces/build` and, for its output, `P/out`. Four tests.
+
+**A refusal**, in the tables, is: the command for `chain:other` exits with status 2;
+standard error is `error usage ` and the text, one line and nothing else; standard output is
+empty; and `P`, kept before the command, is the same after it.
+
+**`refused`**, 78 layouts: for each row, each state and each relation but a child of a trace
+file that exists, which is no path.
+
+| Command | Writer | Protected |
+|---|---|---|
+| `build` | `--out` | `--trace`, `--store`, `--index` |
+| `build` | `--trace` | `--store`, `--index` |
+| `artifacts --consumer chain` | `--emit` | `--trace` |
+| `artifacts --consumer chain` | `--trace` | `--store`, `--index` |
+
+| Relation | The protected path, `PEER` | The writer's path, `REAL` |
+|---|---|---|
+| `equal`, `writer-alias`, `protected-alias` | `P/protected/NAME`, `NAME` being `store`, `index` or `trace` | the same path |
+| `parent` | `P/protected/parent/NAME` | `P/protected/parent` |
+| `child` | `P/protected/NAME` | `PEER/child`; `PEER/format` for a trace in an index |
+
+| State | What is there before the command |
+|---|---|
+| `present` | `PEER` exists: a copy of the store of `seed`; or a copy of its index, with a copy of its store at `P/store`; or a file `existing trace`, with a new store at `P/store` |
+| `absent` | `PEER` does not exist. A new store is at `P/store`, unless the store is what is protected |
+
+- **The aliases**: with `absent`, a link `P/alias` to `protected`, and the alias is
+  `P/alias/NAME`; with `present`, a link `P/alias` to `PEER`, and the alias is `P/alias`.
+  `writer-alias` gives the writer the alias; `protected-alias` gives it to the protected
+  option.
+- **The text** is `--WRITER REAL overlaps --PROTECTED PEER`, the two paths resolved, whatever
+  was given. For `--emit` on the file of the trace itself, `equal` and the two aliases, it
+  is `--emit GIVEN is the file of --trace`, the path as given.
+
+**`order`**: where two rules of [the table of the
+command](../../build-cli/docs/cli.md#the-paths-of-build-and-artifacts) apply, the first is
+the one reported.
+
+| Layout | The text |
+|---|---|
+| `artifacts`: the trace is `P/store/trace`; `--emit` is the same file through a link `P/alias` to `.` | `--emit P/alias/store/trace is the file of --trace` |
+| `--out` is `P/store`; the trace is `P/store/trace` | `--out P/store overlaps --trace P/store/trace` |
+| `--out` is `P/protected`, which holds the store and the index | `--out P/protected overlaps --store P/protected/store` |
+| `--out` is `P/index`, the index itself; the trace is `P/store/trace` | `--out P/index overlaps --index P/index` |
+| the trace is `P/protected`, which holds the store and the index | `--trace P/protected overlaps --store P/protected/store` |
+| the workspace is a copy, `P/ws`; the index is `P/ws/index`; the trace is `P/ws/index/format` | `--trace P/ws/index/format overlaps --index P/ws/index` |
+
+**`dangling`**: a new store; `P/dangling` is a link to `missing`. Given as `--out`, then as
+`--trace`, each is a refusal with `P/dangling: No such file or directory`.
+
+**`beside`**: a new store; nothing is refused.
+
+| Step | Does | Shows |
+|---|---|---|
+| `build` | a build of `chain:other` with `--out P/index-out` | status 0; `P/index-out/chain/other/libchain_other.a` and the trace are files that are not empty |
+| `artifacts` | `artifacts --consumer chain --emit P/index-report --trace P/traces/artifacts chain:gen` | status 0; the report and the trace are not empty |
+
+### `scratch`
+
+The fixture `producer`. Five tests.
+
+**`overlap`**: `A` is `DIR/arena/action`, with a file `sentinel` in `A`, in `A/action` and in
+`A/inside/action`; `DIR/alias` is a link to `DIR/arena`.
+
+| Step | Does | Shows |
+|---|---|---|
+| each of `workspace`, `store`, `index`, `out`, `trace`, with each of four scratch paths: `A`; `DIR/arena`; `A/inside`; `DIR/alias/action/inside` | a build of `chain:other` whose option of that name is `A`, or `A/trace` for the trace | status 2; a line of standard error starts with `error usage --scratch ` and holds ` overlaps --OPTION `; no request; `A/sentinel` has its bytes; and so has `SCRATCH/action/sentinel`, but when the scratch is `DIR/arena` |
+| `prospective` | `--scratch DIR/arena --out DIR/alias/action/new-out` | status 2; the line `error usage --scratch DIR/arena overlaps --out A/new-out`: **a path that does not exist yet is resolved through the link that leads to it**; no request |
+| `trace-file` | `A/trace` is a file with the bytes of the sentinel; `--scratch A/trace --trace A/trace` | status 2; the line `error usage --scratch A/trace overlaps --trace A/trace`; the file has its bytes |
+
+**`recheck`**: the plan of the launcher runs the compiler, then `link DIR/scratch/action/out
+DIR/retargeted.out`, then `exit 0`: the first action makes the output path of the build lead
+into its own directory.
+
+| Step | Does | Shows |
+|---|---|---|
+| `retargeted` | a build of `chain:gen` and `chain:other` with `--out DIR/retargeted.out`, by `engine` | `chain:gen` executed; `chain:other` failed; a line of standard error starts with `error execution chain:other: --scratch ` and holds ` overlaps --out `: **the paths are checked again before each action**; one launch; `DIR/retargeted.out/libchain_gen.a` is not empty: the first action's directory was not removed |
+
+**`concurrent`**: a build `warm` of `chain:gen`, status 0, then `waiting-toolchain`.
+`SHARED` is `DIR/traces/shared.trace`, which two builds are given; `INPUT` is the object of
+`main.rs` in the store. One command:
+
+```
+start DIR/owner -- build, waiting configuration, --index DIR/owner.index, --trace SHARED,
+                   chain:other
+await-file DIR/ready 10000
+list INPUT
+copy DIR/scratch/action/work/held DIR/held.then
+link DIR DIR/alias
+start DIR/contender -- build, --scratch DIR/alias/scratch, --trace SHARED, chain:app
+await-file INPUT 10000
+run DIR/hit 10000 -- build, --trace DIR/traces/hit.trace, chain:gen
+alive DIR/contender.pid
+copy SHARED DIR/shared.then
+copy LAUNCHES DIR/launches.then
+write DIR/release ""
+wait DIR/owner 90000
+wait DIR/contender 90000
+```
+
+| Shows | By |
+|---|---|
+| the first compiler runs in the reserved directory | `held.then` is `DIR/scratch/action/work` and a line feed |
+| **a contender publishes its input and then waits for the scratch**, also when it names it through a link | `INPUT` was absent, then came; the contender was `alive` when `hit` had ended |
+| **a build that only hits does not wait** | `hit` exited with status 0 within its bound; `chain:gen` hit; no request; its library has the bytes of `warm`'s |
+| nothing else ran while the first action held the scratch | `shared.then` is one line; `launches.then` has one line more than before the command |
+| the two builds end well, one after the other | both exited with status 0; `SHARED` is four lines: `request K1 staticlib`, `result K1 ok`, `request K2 bin`, `result K2 ok`, `K1` the key that the owner executed for `chain:other`, `K2` the contender's for `chain:app`; two launches in all |
+| the outputs are whole | `contender.out/chain/app/app` exits with status 0; the owner's library has the bytes of an independent compilation, as in [`crash`](#crash) |
+
+**`recovery`**: `waiting-toolchain`. One command:
+
+```
+start DIR/killed -- build, waiting configuration, --trace DIR/traces/killed.trace, chain:other
+await-file DIR/ready 10000
+write DIR/store/sentinel "protected" and a line feed
+link DIR/store DIR/scratch/action/work/link
+signal DIR/killed SIGKILL
+wait DIR/killed 10000
+copy DIR/traces/killed.trace DIR/killed.then
+list DIR/scratch/action/work/held
+write DIR/cancel ""
+run DIR/recovered 15000 -- build, --trace DIR/traces/recovered.trace, chain:other
+alive DIR/launcher.pid
+write DIR/release ""
+```
+
+| Shows | By |
+|---|---|
+| the engine was killed inside its action | `killed` was `signaled SIGKILL`; `killed.then` is one line, a request; `held` was a file |
+| **the next build takes the scratch without waiting for the old compiler** | `recovered` exited with status 0 within 15 s; the old launcher was `alive` after it |
+| **it replaces the stale tree and follows no link of it** | after the command: one request in its trace; `work/held` and `work/link` are absent; `store/sentinel` has its bytes; its library has the bytes of `scratch/action/out/libchain_other.a` |
+| a hit leaves the scratch alone | a build `recovered-hit`: status 0; no request; `scratch/action/out/libchain_other.a` is still there; the same library |
+
+**`symlink`**: `DIR/store/sentinel`; `DIR/scratch/action` is a link to the store.
+
+| Step | Does | Shows |
+|---|---|---|
+| `planted` | a build of `chain:other`, by `engine` | status 1; the line `error execution chain:other: DIR/scratch/action must be a real directory owned by the build user`; one request, whose `result` line ends with `error execution`; no launch; nothing under its output; the link is still a link; the sentinel has its bytes |
+
+### `live`
+
+The fixture `producer`; the builds ask for `chain:app` and `chain:other`. Two tests.
+
+| Test | Does | Shows |
+|---|---|---|
+| `changed-during` | The launcher's plan has `once DIR/mutated`, `append WS/foundation/chain/main.rs // changed`, `end`: the first compiler changes a source while it runs. Build `b1`, then `b2` | `b1`: status 1; `inputs-changed`; `chain:gen` rejected, and not executed; nothing under its output; **the output of the rejected attempt is in the store**: the test tool reads the reference of the `rejected` line. `b2`: status 0, and it requests the key that was rejected: a rejected attempt is not published |
+| `coverage-lost` | Build `b1` with `--test-fault watch-loss-after-request=1`, then `b2` | `b1`: status 1; `watch-coverage-lost`; `chain:gen` rejected. `b2`: status 0, with the rejected key requested |
+
+### `live-mmap`
+
+An empty workspace with a project `p`: a `rust-binary` `app` of `main.rs`, which prints `O`.
+`waiting-toolchain`, which is the toolchain of every build of the case. The test compiles
+`repo/system/build-cli/tests/acceptance/mmap-write.rs` once, with the pinned compiler alone:
+a program that maps a file, changes its first `O` to `N` through the mapping when `ready`
+is there, creates `release`, and keeps the mapping until `done` is there. Seven tests.
+
+**The five edits of a file that the engine read**:
+
+| Test | The file that changes, `W` | Prepared so |
+|---|---|---|
+| `driver` | `TOOLCHAIN/driver.plan` | A third stand-in, `driver`, is a member of the toolchain with its plan: `append DIR/driver-ran O`, then `exec RUN/rust/driver.sh`. The plan of `link` is `exec TOOLCHAIN/driver`. The test requires that the plan holds one `O` |
+| `source` | `P/main.rs` | the same toolchain as `driver` |
+| `module` | `P/modules/options.sexp` | It defines `output` as `"O"`; the build file requires it and has `:output options/output` |
+| `manifest` | `P/build.sexp` | It has `:output "O"` |
+| `catalog` | `ws/toolchains.sexp` | It ends with a comment line, `; O` |
+
+| Step | Does | Shows |
+|---|---|---|
+| `planned` | `plan p:app` | the key of the action, before the edit |
+| `edited` | One command: `start DIR/writer -- mmap-write W DIR/mapped DIR/ready DIR/release DIR/done`; `await-file DIR/mapped 10000`; `run DIR/b1 90000 --` a build of `p:app`; `write DIR/done ""`; `wait DIR/writer 10000` | the writer exited with status 0: the mapping was open during the build. The build: one request; status 1; `p:app` rejected **under the key planned**; nothing under its output; no entry in the index |
+| `provisional` | Runs the program that the action left in `scratch/action/out` | it prints `O`: the attempt was of the bytes read first |
+| `seen`, for `driver` and `source` | | `inputs-changed`; `DIR/driver-ran` is the line `N` for `driver`, **the action ran with the file as it had become**, and `O` for `source` |
+| `named`, for the three others | Then writes the first bytes back, and builds `stable` | the diagnostic of `b1` is `error inputs-changed W changed after it was read`; `stable`: status 0; the line `executed p:app compile KEY`, the key planned; its output is there, executable |
+
+**The two edits of a declaration bundle**, `bundle-replace` and `bundle-mmap`. The build file
+has `:output "O"`, evaluated to `original.bundle`, then `:output "N"`, evaluated to
+`alternate.bundle`; `plan --declarations` of each gives two keys that differ. `ACTIVE` is a
+copy of the first, and the builds are given `--declarations ACTIVE`.
+
+| Test | The command | Shows |
+|---|---|---|
+| `bundle-replace` | `start DIR/changed --` the build; `await-file DIR/ready 10000`; `replace DIR/replacement ACTIVE`, the replacement being a copy of the second bundle; `write DIR/release ""`; `wait DIR/changed 90000` | `inputs-changed` |
+| `bundle-mmap` | as `edited` above, with `ACTIVE` for `W` | the diagnostic is `error inputs-changed ACTIVE changed after it was read` |
+
+Both then show: `ACTIVE` has the bytes of `alternate.bundle`; the attempt was rejected under
+the key of the first bundle, as in `edited`; and, the first bundle copied back, a build
+`stable` exits with status 0, executes that key, and restores `p/app/O`, executable.
+
+### `blocked-report`
+
+The fixture `producer`; `waiting-toolchain`, the toolchain of the case. `plan chain:other`
+gives the key `K`; `ENTRY` is `DIR/index/entries/HH/K`. Two tests, each one command, in which
+the build of `chain:other` is `start-blocked DIR/b1`: **its standard output is full**.
+
+| Test | After `await-file DIR/ready 45000` | Shows, beyond the common |
+|---|---|---|
+| `before` | `list ENTRY`; `append WS/foundation/chain/other.rs` a comment line; `write DIR/release ""`; `drain DIR/b1`; `wait DIR/b1 45000` | the entry was `absent` at the edit; `chain:other` rejected; the entry is absent after; `DIR/index/tmp` is empty: **a change before the commit leaves nothing** |
+| `report` | `write DIR/release ""`; `await-blocked DIR/b1 45000`; `list ENTRY`; the same `append`; `drain DIR/b1`; `wait DIR/b1 45000` | the entry was a file at the edit: **the engine commits before it reports**; `chain:other` executed is in the report that was drained; the entry is still a file |
+
+Common to both: status 1; `inputs-changed`; `K` requested; nothing under the output.
+
+### `index-size`
+
+The fixture `producer`. One test.
+
+| Step | Does | Shows |
+|---|---|---|
+| `seed` | a build of `chain:other`; `ENTRY` is the entry of its key, copied to `DIR/valid` | status 0 |
+| `oversized` | `resize ENTRY 268435456`; then one command: `limit-address-space 402653184`; `run DIR/large 90000 --` the build | status 1; standard error holds `error index-corrupt ENTRY:`; no request: **an entry is not read whole to learn that its length is wrong**. The limit leaves room for the heap that the runtime reserves and none for the entry |
+| `symlink` | Removes the entry; `link DIR/valid ENTRY`; a build | status 1; `error index-corrupt ENTRY:`; no request: a link to the right bytes is no entry |
+
+### `directory-listing-errors`
+
+The fixture `producer`, with the tracer. `ws/foundation/chain` gains `extra/value.txt`, and
+its `chain:other` the source `(glob "extra/**")`. A **trial** is a directory `T` with a new
+store, and a stale tree in its scratch: `T/scratch/action/sentinel` and
+`T/scratch/action/stale/sentinel`. Every build of the case is of `chain:other`, on `T`. One
+test.
+
+| Step | Does | Shows |
+|---|---|---|
+| `clean` | `tracer/tracer --output DIR/clean.trace --calls getdents64,inotify_add_watch --` the build | status 0. **The listings**: the `getdents64` calls of the trace, in order, each with the directory of its first argument and what it returned. There is one at least, and every one is at the place `0`: a listing by another process of the engine would not be reached |
+| `classified` | | each listing has its code: `watch-coverage-lost` when its directory is the one that the last `inotify_add_watch` before it named, until a listing of it returns 0 or another directory is listed; `graph` otherwise |
+| `failed`, for the `K`th listing, each in a new trial | the same build with `--rule 0:getdents64:K:error=EIO` | the trace has the rule applied, on that directory, and no `unused` line; status 1; standard error is one line: `error execution chain:other: read directory D: Input/output error` for a directory `D` of the scratch, `error CODE D: Input/output error` otherwise; the report has no `executed`, `hit` or `output` line and the trace of the build no `result … ok`; no launch; a directory of the scratch still has its `sentinel` |
+| `retried`, after each | the build again, not traced, on the same trial, to another output | status 0; `chain:other` executed with the key of `clean`; the output is the same tree as that of `clean` |
+
+- **The script's launcher copied its inputs and listed nothing**, since `strace` failed the
+  `K`th call of every process. The rule of the tracer is of one place, so the compiler runs
+  as in the other cases, and its own listings are not counted.
+- The count of listings is not fixed by this document: the case fails each that the clean
+  build made, the ones that return 0 included.
+
 ## The order of the groups
 
 | Group | Cases of the script | Needs, beyond the groups before it |
 |---|---|---|
 | 1 | `neighbours`, `manifest-name`, `manifest-kind`, `nested`, `limits`, `language` | the box; `build.cases` |
 | 2 | `links`, `store-create`, `producer`, `failure`, `test-stages`, `crash` | the stand-in; `inspector index-entry` |
-| 3 | `write-paths`, `scratch`, `live`, `live-mmap`, `blocked-report`, `index-size`, `directory-listing-errors` | several verbs in one start of the box; plan lines that wait; the tracer in an environment |
+| 3 | `write-paths`, `scratch`, `live`, `live-mmap`, `blocked-report`, `index-size`, `directory-listing-errors` | several verbs in one start of the box, and programs beside it; plan lines that wait and that write; the tracer, for the last |
 | 4 | `store`, `c-abi`, `exports`, `store-layout`, `read-only-toolchains`, `data-files`, `describe`, `evaluate-effects`, `reader-limits` | the count of the pinned launchers; `inspector report` and `description`; the tracer |
 | 5 | `products`, `crate-chain`, `toolchain-scope`, `toolchains`, `catalog-errors`, `common-language`, `summarize`, `affected-summary`, `artifacts` | `inspector summary` |
 | 6 | `ocaml-discovery`, `ocaml-compilation`, `ocaml-native` | the pinned OCaml compiler as an oracle |
 | with `build-engine/tests` | `vectors` | `inspector action` and the encoder of the table |
 
-Groups 3 to 6 are not specified yet: each gets its section here, and the contracts that it
-needs in [`box.md`](../../test-testkit/docs/box.md) and in [the inspector's
+Groups 4 to 6 and the last row are not specified yet: each gets its section here, and the
+contracts that it needs in [`box.md`](../../test-testkit/docs/box.md) and in [the inspector's
 README](../../build-testkit/README.md#what-is-to-come), before its scenarios are written.
 
 ## When a group leaves the script
