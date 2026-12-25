@@ -938,4 +938,5 @@ done
 status > "$t/after"
 cmp "$t/before" "$t/after"
 test "$(git -C "$repo" rev-parse HEAD)" = "$revision" || die 'HEAD changed during the replay'
-echo 'PASS handoff replay: three generations, restored suites, package and test products with their suites, warm verification and seven edit variants'
+echo 'PASS handoff replay: three generations, restored suites, package and test products with their suites, warm verification and seven edit variants' |
+    tee -a "$t/steps"

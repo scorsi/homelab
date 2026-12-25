@@ -60,10 +60,10 @@ unprivileged user, PID, IPC and private mount namespaces available for the accep
 the `process` backend and the external suites of the test product. Before it builds anything,
 the replay checks that the programs named here are present, and tries the rest: each kind of
 namespace, a bind mount in a private one, and `strace` with the options that the suites give
-it, following a child into new namespaces and failing one of its calls. `strace` is needed to check the replay's own stages, the restored
-witness and the test acceptance suite, and for the system call fault matrices of the package
-and test products, which the replay never skips. Allow several GiB for
-toolchains, stores, outputs and suite fixtures. The bootstrap may fetch pinned archives; it
+it, following a child into new namespaces and failing one of its calls. `strace` is needed to
+check the replay's own stages, the restored witness and the test acceptance suite, and for the
+system call fault matrices of the package and test products, which the replay never skips. Allow
+several GiB for toolchains, stores, outputs and suite fixtures. The bootstrap may fetch pinned archives; it
 verifies them even when reusing `WORK/bootstrap/cache`.
 
 The script prints the evidence directory (`WORK/handoff-replay.*`), records the revision and
@@ -174,11 +174,25 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   runs from the verification checkout with `engine1`, the restored `hlab-package` and
   `test-command`, its known-bad corpus included.
 - The eight [external suites of the `test` product](../system/test-cli/docs/verification.md#the-handoff-replay)
-  follow, one step each and none skipped, from the verification checkout: supervision, the index
-  of passes, the reading of the workspace, a mount under a `modules/` directory, the request, the
-  reading of a candidate, the runner and the `process` backend. They fail and kill at each system
-  call that the product documents, and look for what a run leaves behind. Four build what they
+  follow, one step each and none skipped, from the verification checkout. Four build what they
   trace with `engine1`; the others use the test executables restored with the product.
+  - `supervision/run.sh` fails each call of its matrix in turn, and kills the program, the
+    supervisor, the holder and the command at its steps; it looks for what is left behind.
+  - `passes/run.sh` fails each call of its matrix on the index of passes and kills the command there;
+    it also checks the modes and mounts in the index.
+  - `check-project-io.sh` fails or delays a read of the workspace, or makes an entry disappear.
+  - `check-project-mount.sh` reads a workspace with a mount under a `modules/` directory; it
+    injects nothing.
+  - `request/trace.sh` fails chosen calls of a request, in its publication, its lookup, and the
+    making and the removal of its run directory, and checks that a root path is refused.
+  - `plan/candidate-read.sh` fails one read of the output of `hlab-package` and checks the status
+    of that child.
+  - `runner-external.sh` kills the runner during its load and at each kind of operation, fails or
+    delays its writes, and delays a call of its load.
+  - `isolation/run.sh` checks what a command of the `process` backend sees, fails each call of its
+    matrix in turn, and kills the processes of the backend and the runner.
+- The status of a suite is its whole contract: the replay keeps the log of each but reads no
+  `PASS` or `FAIL` line in it, so a suite that ends with status 0 has passed.
 - The warm build uses `engine2` and the second store and index. No action may execute, restored
   files must match exactly, and the set of object names must be unchanged. Counting objects
   alone cannot detect a deduplicated write, so a syscall trace of the store's publication links

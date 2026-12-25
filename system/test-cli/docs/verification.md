@@ -252,8 +252,7 @@ these suites, and nothing else runs them again when the code changes.
   `test-engine:projects`, `test-engine:request` and `test-engine:plan`, whose rule [exports
   the test executable](../../build-engine/docs/rules.md#ocaml-archives-links-and-tests) under
   the name `test`: `OUT/test-engine/TARGET/test`.
-- `FIXTURES` is `system/test-engine/tests/fixtures` and `PROJECT` is `system/test-engine`, both
-  of the verification checkout.
+- `FIXTURES` and `PROJECT` are both `system/test-engine` of the verification checkout.
 - `WORK` is, for each suite, a path of its own at which nothing exists: the suite creates it,
   and `isolation/run.sh` refuses one that exists. `SCRATCH` is an existing directory in which
   the suite makes its own. All lie under the work directory of the replay, and every path is
