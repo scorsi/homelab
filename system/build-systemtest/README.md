@@ -358,8 +358,9 @@ witness-real file plain
 
 ### `inspector`
 
-The `inspector-same`, `inspector-elf` and `inspector-find` tests exercise `build-testkit:inspector`
-against the [committed byte fixtures](../build-testkit/tests/inspector/README.md).
+The `inspector-same`, `inspector-elf`, `inspector-elf-version`, `inspector-elf-section-offset`,
+`inspector-elf-load-range`, `inspector-elf-symbol-range` and `inspector-find` tests exercise
+`build-testkit:inspector` against the [committed byte fixtures](../build-testkit/tests/inspector/README.md).
 
 ## The known-bad corpus
 
