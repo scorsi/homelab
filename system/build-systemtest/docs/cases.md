@@ -6,7 +6,7 @@ parts of the case. The script keeps a case until its scenario [fails where the s
 fails](#when-a-group-leaves-the-script); this document is then what says what the case
 shows, and the row of the script's README goes with the case.
 
-Groups 1 to 3 are specified here. The others are named in [the order of the
+Groups 1 to 4 and E are specified here. The others are named in [the order of the
 groups](#the-order-of-the-groups) and are specified before they are written.
 
 **The scenario `NAME` has the namespace `build.case.NAME`**, in `tests/modules/case/NAME.sexp`,
@@ -609,6 +609,286 @@ test.
 - The count of listings is not fixed by this document: the case fails each that the clean
   build made, the ones that return 0 included.
 
+## Group 4: the repository itself, and what the engine reads
+
+The cases whose workspace is `repo/`, built with the pinned toolchains, and the cases that
+look at what the engine opens and reads. `S` is `repo/foundation/content-addressed-store`.
+
+### What the group adds
+
+`build.cases` gains, by its owner:
+
+| Definition | Gives, or does |
+|---|---|
+| `(pinned-toolchains e case roots)` | Writes the configuration of a case whose workspace is `repo/`: `:namespaces :workspace`, a `toolchain-root` line for each of `roots`, among `rust`, `c` and `ocaml`, each naming `RUN`, and the `PATH` of an action with [the count at `env`](#the-count-at-env) first. It also makes `DIR/link`, a stand-in whose plan is `exec RUN/rust/driver.sh`, for the independent compilations. |
+| `(host-program e name)` | The path of the first program of that name on the `PATH` of `host-config`. |
+| `(traced e case tag calls rules arguments timeout)` | A program under the tracer, with `--output DIR/TAG.trace`, these calls and these rules; it gives the result and the lines of the trace. |
+| `(openings lines)` | The openings of a trace that succeeded, each with its place and the path that its descriptor leads to: the `N<TEXT>` of the result of an `open`, `openat`, `openat2` or `creat`. |
+
+- **These scenarios state their own deadline**, with its reason: they compile the store, or
+  the engine's own tests, with the pinned toolchains.
+- The cases that place the tracer have the environment `case-traced` of group 3.
+
+### The count at `env`
+
+The launchers of the pinned toolchains start their compiler through `env`, by its name. The
+case puts a stand-in of that name first on the `PATH` of an action: `DIR/observe/env`, whose
+plan becomes the `env` of the host in every case, and first counts a launch when it is given
+a compiler:
+
+```
+when-argument RUN/rust/distribution/bin/rustc
+count LAUNCHES
+exec ENV
+end
+when-argument RUN/ocaml/distribution/ocamlopt.opt
+count LAUNCHES
+exec ENV
+end
+when-argument work/tests/caller.c
+count LAUNCHES
+exec ENV
+end
+when-argument work/stub.c
+count LAUNCHES
+exec ENV
+end
+exec ENV
+```
+
+One start counts once, the first block that applies ending it. The two last are the C
+compilations, which have no compiler of their own to name: the C launcher is counted by its
+source, and not when another compiler starts it as a tool. **Nothing of the installed
+toolchains is changed**, and every build of these cases is [held to its
+count](#what-every-build-is-held-to).
+
+### `store`
+
+`pinned-toolchains` with `rust`. Every build asks for `content-addressed-store:archive` and
+`content-addressed-store:test`. One test.
+
+| Step | Does | Shows |
+|---|---|---|
+| `cold` | build `b1` | status 0; three requests: the archive, the compilation of the test, its run, each executed |
+| `archive-oracle` | Reproduces the archive with the toolchain uncounted: the files `src/*.rs` of `S`, and `--edition=2024 --crate-name=content_addressed_store --crate-type=staticlib --target=TARGET -Copt-level=2 -Cpanic=unwind -Crelocation-model=pic src/lib.rs -o ../out/libcontent_addressed_store.a` | the library of the build has the bytes of the independent one; and so has the object that the test tool reads at the reference of its `output` line |
+| `test-oracle` | Reads the entry of the compile key with `inspector index-entry`, and its one output with the test tool. Reproduces with the pinned compiler alone: the same sources and `tests/unit.rs`, `tests/canonical.rs`, `tests/import.rs`, `tests/canonical.tsv`, `tests/blake3-official.tsv`, and `--edition=2024 --crate-name=content_addressed_store --test --target=TARGET -Copt-level=0 src/lib.rs -o ../test`. Runs it as [`test-stages`](#test-stages) does | the stored executable has the bytes of the independent one, and is not in the output of the build; the independent run exits with status 0; the `stdout` of the build is its `stdout` but for the duration, and the `stderr` is equal |
+| `unchanged` | build `b2` | status 0; no request; three hits; the same library and the same `stdout` restored |
+| `test-input` | Adds a line feed to `S/tests/canonical.tsv`; build `b3` | status 0; two requests: the test compiled and run again; the archive hit |
+| `comment` | Adds a comment line to `S/build.sexp`; build `b4` | status 0; no request |
+| `output-removed` | Removes the object of the library from the store, where it was; build `b5` | status 0; the archive executed again; the two actions of the test hit |
+| `output-corrupt` | Changes the 41st byte of the new object; build `b6`. Then puts the library of `b5` in the store again, which repairs it | status 1; `store-corrupt`; no request |
+| `index-corrupt` | Writes `garbage` in the entry of the archive's key, which was a file; build `b7` | status 1; `index-corrupt`; no request |
+
+### `c-abi`
+
+Two tests. The second has what the store's own `verify.sh` did after its build.
+
+**`caller`**: `pinned-toolchains` with `rust` and `c`, and no OCaml root. `L` is the line of
+`(c-test` in `S/build.sexp`.
+
+| Step | Does | Shows |
+|---|---|---|
+| `cold` | a build of `content-addressed-store:caller` | status 0; three requests: the Rust archive, the C compilation and link, the run; `cold.out/content-addressed-store/caller/test` is executable |
+| `warm` | the build again | status 0; no request |
+| `replayed` | Runs that `test` in a new directory, with an empty environment; then `cas-test-tool verify DIRECTORY/c-store check` | its two streams are those that the build exported, `stdout` and `stderr` of the same directory; **the store that the C caller made is one that the store's own tool accepts** |
+| `toolchain-field` | The map of the `c-test` form, on the line after `L`, gains `:toolchain :ocaml` as its first field; a build | the diagnostic `error evaluation-invalid S/build.sexp:L:3: c-test: unknown field :toolchain`: **no target chooses its toolchain**; no request |
+| `old-rule` | `(c-test` becomes `(c-object`; a build | `error evaluation-analysis S/build.sexp:L:4: unresolved symbol: c-object`; no request |
+
+**`ocaml-binding`**: `pinned-toolchains` with the three roots. A build of
+`content-addressed-store:ocaml-binding-test`, status 0; its `test`, run again in a new
+directory with an empty environment, gives the two streams that the build exported.
+
+### `store-layout`
+
+`pinned-toolchains` with `rust`; every build asks for `content-addressed-store:archive`. One
+test.
+
+| Step | Does | Shows |
+|---|---|---|
+| `seed`, `cached` | two builds | status 0; then a hit |
+| `broken` | Renames `STORE/objects/blob` away; a build | status 1; no request; standard output is empty: no hit is reported; a line of standard error starts with `error execution open store: store directory ` and holds `/objects/blob:` |
+
+### `exports`
+
+`pinned-toolchains` with `rust`. `H` is `S/include/hlab-cas.h`; the labels are
+`content-addressed-store:header` and `content-addressed-store:archive`. One test.
+
+| Step | Does | Shows |
+|---|---|---|
+| `header-plan` | `repo/toolchains.sexp` is moved away and the configuration has no `toolchain-root`. `plan` of the header | status 0; the directory of actions is empty; the object of `H` is not in the store: **data needs no toolchain, and a plan publishes nothing** |
+| `header-build` | a build of the header | status 0; no request; the header restored with the bytes of `H`; its object is in the store; the reference of its `output` line is `blob`, the size of `H` and the hash that the test tool gives its bytes |
+| `warm` | The store is kept; the build again | status 0; the same bytes; the store is the same tree: a restoration publishes nothing |
+| `edited` | The catalog and the root are put back; `plan` of the archive. Then `H` has `HLAB_CAS_ABI_VERSION 6u` for `5u`; a build of the header; `plan` of the archive again | the build: status 0, no request, the new bytes, another reference. The two plans: the same key, and `compile.action` with the same bytes: **a header is no input of the archive** |
+| `kind` | Every project of `repo/system/` loses its build file, but the engine and the three rule projects, which keep a first form alone. A new project, `system/header-consumer`, has a `rust-binary` that links the header. `plan header-consumer:main` | status 1; the line `error graph header-consumer:main: (bin) cannot link content-addressed-store:header: incompatible artifact hlab-cas.h`: the export was reached |
+| `not-exported` | The header loses `^{:export :public}`; the plan again | status 1; the line `error graph header-consumer:main: dependency content-addressed-store:header is not exported` |
+| `product-only` | It gets `^{:export :product}`; the plan again | status 1; the line `error graph header-consumer:main: dependency content-addressed-store:header has product visibility (content-addressed-store, not header-consumer)` |
+
+### `read-only-toolchains`
+
+`pinned-toolchains` with `rust` and `ocaml`. One test.
+
+| Step | Does | Shows |
+|---|---|---|
+| `read-only` | `box write RUN/probe x`, by a command that is expected to fail | status 1, "Read-only file system": the environment shows the root so |
+| `cold` | a build of `sexp-lang:eval` and `content-addressed-store-testkit:tool` | status 0; the link of the first and the compilation of the second executed: an OCaml link and a Rust link with a root that cannot be written |
+
+The script mounted the root read-only itself, in a namespace. An environment does it for
+every scenario; this one says so and builds the two links.
+
+### `describe`
+
+The workspace is `repo/`; the configuration has no `toolchain-root`; no store. `B` is
+`repo/system/build-engine/docs/build-files.md`. Four tests.
+
+**`reference`**: `repo/toolchains.sexp` becomes `not a catalog`, and
+`repo/system/build-cli/build.sexp` gains a `]`. `describe` exits with status 0: **it
+evaluates no body of a build file and reads no catalog**. Its output, read by `inspector
+data`, is held to `B` and to the sources:
+
+| What | Is |
+|---|---|
+| the first line | the native interface: the namespace `"build.native"`, and its natives in bytewise order of their names, the nine rules, `glob` and `target`, each with the arities `[1]`, and `[2]` for `target` |
+| the nine lines after it | the rules, in the order `c-test`, `files`, `ocaml-binary`, `ocaml-library`, `ocaml-test`, `rust-binary`, `rust-library`, `rust-staticlib`, `rust-test` |
+| the rules of `B`, "Rules and fields" | those nine and no other; for each, the names of its fields, sorted, are those of the description |
+| the fields of `B` | each field that a rule has is described there, and none is described that no rule has |
+| the schema of each field | the type, the order and the values that the test holds in a table of its own, which takes from the text of `B` the values that `B` lists: the strings between `"` and the keywords |
+| the lines after the rules | one for each namespace of `B`, "Vocabulary", in bytewise order |
+| the definitions of a namespace | the names that `B` gives it; in the order of its source, with the line and the column that `inspector definitions` gives; `:source` the file of `B`; `:macro` true for `deftarget` alone; `:doc` a string that is not blank; `:arglists` one list of the right count of names for a function, 2 for `deftarget` and `program-links`, 1 for `glob` and for a rule, and none for a value |
+| the values that `B` names in its table of shared values | those of the description that are no function |
+
+**`checker`**: the judgement of `reference` is a function of the namespace, which gives the
+first thing that differs. It is tried on eight inputs that differ by one thing, and must
+name it; on the inputs as they are it finds nothing.
+
+| Changed | In | It names |
+|---|---|---|
+| `:arities [1]` written `(1)` on the first line | the description | the native interface |
+| two definitions of `build.c` swapped | the description | the order of `build.c` |
+| the `:type` of `:distribution` of `ocaml-binary` | the description | that schema |
+| every `:line` | the description | the place of `build.c/c-test` |
+| a rule `c-library` added | `B` | the rule |
+| a field `:other1` added to `ocaml-binary` | `B` | the fields of `ocaml-binary` |
+| `"2025"` for `"2024"` in `:edition` | `B` | the schema of `:edition` of `rust-binary` |
+| the description of `:distribution` taken out | `B` | the missing description |
+
+**`relocated`**: the same bytes are printed for a copy of `repo/` at a path with a space,
+and for an empty workspace with `:namespaces :fixture`.
+
+**`refusals`**: `M` is `repo/system/build-engine/modules/zzz.sexp`. Each has the status 1 and
+an empty standard output.
+
+| The module, or the configuration | Standard error |
+|---|---|
+| `(ns build.zzz`, then `  (:require [build]))` | `error evaluation-load M:2:13: namespace build cannot be found: a namespace is PRODUCT.NAME`, then `  evaluating M` |
+| `(ns build.zzz)`, then `(def ^{:doc (fn [] nil)} broken 0)` | `error evaluation-invalid M:2:26: broken: :doc must be data`, then `  evaluating M` |
+| the same with `:arglists` | `error evaluation-invalid M:2:31: broken: :arglists must be data`, then `  evaluating M` |
+| a configuration without each of its three limits, in turn | the diagnostic `error evaluation-limit-missing configuration requires every evaluation limit` |
+
+### `evaluate-effects`
+
+With the tracer. The workspace is `repo/`; no store. Each command is traced with the calls
+`open`, `openat`, `openat2`, `creat`, `execve`, `execveat`, `clone`, `clone3`, `fork` and
+`vfork`. One test.
+
+**What a command may open**, which the test judges on the trace:
+
+1. **It starts nothing**: the trace has the place `0` alone, and its `exec` lines are the
+   launcher `built/hlab-build`, then the loader beside it.
+2. **An opening that succeeded leads to an allowed path**: a file that the command was
+   given; the directory `built/` and its five files; `/etc/ld.so.cache`, `/dev/null`,
+   `/dev/tty`, `/proc/self/exe`; `/bin/sh`, by what it leads to, and what the shell itself
+   opens when it starts, which the test learns from a trace of `/bin/sh` started with an
+   empty input and no argument.
+3. **In the workspace**, a directory, or a file `LAYER/PROJECT/build.sexp` or
+   `LAYER/PROJECT/modules/…/NAME.sexp`, and nothing else.
+
+| Step | Does | Shows |
+|---|---|---|
+| `evaluate` | `evaluate --emit BUNDLE`, traced | status 0; the bundle is not empty; the judge finds nothing, the configuration and the bundle being the files given |
+| `describe` | `describe`, traced | status 0; the judge finds nothing, the configuration alone being given: **the catalog is not opened** |
+| `affected` | `affected --base-summary A --head-summary B`, traced, each the ten bytes of an empty summary | status 0; the judge finds nothing, with the two files given and no workspace |
+| `judge` | The trace of `evaluate` with one opening more: of `repo/unrelated.txt`, then of `ROOT/NAME/unrelated.txt` | the judge names each |
+
+### `reader-limits`
+
+An empty workspace; no store; with the tracer. The files are written with `write-bytes` and
+`append-bytes`. One test.
+
+| File | Bytes |
+|---|---|
+| `current.summary` | the header of a summary, version 1, and two empty lists: ten bytes |
+| `foreign.summary` | the header of a summary of version 2 and four NUL bytes, then `resize` to 268,435,456 |
+| `small.summary`, `bulk.summary` | version 1; one project `p` of the product `p`; a list of `N` empty names, `N` being 2, then 1,600,000; an empty list |
+| `small.bundle`, `bulk.bundle` | a bundle of one set at `foundation/p`, whose set has a list of `N` exports: one named `missing`, then empty names |
+
+| Step | Does | Shows |
+|---|---|---|
+| `counts` | One command: `limit-data 67108864`; then, for `small` and for `bulk`, `affected --base-summary current.summary --head-summary F.summary` and `summarize --declarations F.bundle --emit F-result.summary` | for `bulk`, each: status 1; standard error holds `error graph DIR/bulk.KIND: `, and is what `small` printed with the name changed; standard output is empty; no summary is emitted: **a count is refused before a list of its length is made** |
+| `foreign` | under the same limit, `affected --base-summary foreign.summary --head-summary current.summary` | status 0; standard output is `reason summary-format 2 1`: a summary of another version is read to its header |
+| `prefix` | the same command under the tracer, `--calls read` | the reads of `foreign.summary` return ten bytes in all |
+| `fault` | the same with a rule that fails the first of those reads, at its occurrence in `prefix` | the rule was applied; status 1; standard error holds `error graph DIR/foreign.summary: ` |
+
+## Group E: the engine's own formats, and its tests on the real toolchains
+
+What takes the place of `system/build-engine/tests/`: the two shell checkers and the two
+Perl programs of `vectors/` and `actions/`, and `boundary-real.sh`; and of the one check
+that `system/build-cli/tests/verify.sh` made itself. `V` is
+`repo/system/build-engine/tests/vectors`, whose fixtures stay: the workspace, `config.in`,
+the table `expected.tsv`, and three fixture programs in `/bin/sh`.
+
+**The vector workspace**, in a directory `W` of the case: a copy of `V/workspace` as
+`W/workspace`, its `build.sexp.in` renamed and its `tool.sh` executable; `W/toolchain` with
+copies of `V/launcher.sh` and `V/driver.sh`, executable, and `snapshot.sha256`, a copy of
+`W/workspace/bootstrap/pins/vector/payload.sha256`; `W/config`, which is `V/config.in`, the
+lines of `:namespaces :fixture`, and `toolchain-root rust W/toolchain`. `build.cases` gains
+`(vector-workspace e case)` for it.
+
+### `vectors`
+
+Three tests.
+
+**`plan`**: the engine's actions are those of the table. Each plan is `plan --scratch
+/homelab-action-vector-scratch --emit-actions W/VARIANT.actions`, with the three
+`--assume-output` of the script.
+
+| Variant, in this order | Before it | Its labels |
+|---|---|---|
+| `base` | | `vectors:app`, `vectors:check` |
+| `reordered_libraries` | the two `library` forms of the catalog are swapped | `vectors:stat` |
+| `changed_library` | `"Extra"` becomes `"NewExtra"`; it is put back after | `vectors:stat` |
+| `permuted` | the two globs of the build file are swapped, and the two `environment` lines of the configuration | `vectors:stat` |
+| `producer` | `lib.rs` gains a comment line | `vectors:stat` |
+| `renamed` | the target `lib` is renamed `renamed-lib`, with what links it | `vectors:stat` |
+
+| Shows | By |
+|---|---|
+| **each row of `V/expected.tsv`** | for an action `run`: no file, and the line `pending LABEL run` in the plan of its variant; for another: `VARIANT.actions/vectors/TARGET/ID.action` has the bytes of the row, and the plan has `action LABEL ID KEY` |
+| the order of a list is no part of an identity, and its content is | `vectors:stat`, `compile`: the same bytes for `base` and `reordered_libraries`, others for `changed_library` |
+| neither is the order of globs or of environment lines; nor a change of a producer's source; nor its name | the same bytes for `base`, `permuted`, `producer` and `renamed`, and the same key in the last two; the action of `vectors:lib` in `producer` has the bytes and the key of `vectors:renamed-lib` in `renamed`, and other bytes than in `base` |
+
+**`encoder`**: `inspector vectors` prints, byte for byte, `V/expected.tsv`.
+
+**`decoded`**: each row of the table that has bytes is written to a file with `write-bytes`.
+
+| Shows | By |
+|---|---|
+| the inspector reads every vector | `inspector action` exits with status 0 for each |
+| the key is what the document says | the hash that the test tool gives `homelab-build-action-key`, a NUL byte and the bytes, is the key of the row |
+| nothing of an action is left unread | `inspector reencode-action` gives the bytes back |
+| the fields are those of the fixture | the lines of the action of `vectors:lib` in `base` are those that the test holds: the script's "documented decoded fields" are the reference |
+| what the format refuses is refused | nine files made from two vectors by one change each, with the reason of each: a byte less, `truncated`; a byte more, `trailing bytes`; another version, `expected Action v2 header`; an atom tag that is none, `unknown argument atom tag`; no step, `empty step list`; two variables swapped, and one twice, `environment not strictly sorted by name`; two inputs swapped, `inputs not strictly sorted by path`; an executable byte of 2, `unknown executable flag` |
+
+### `boundary-real`
+
+`pinned-toolchains` with `rust` and `ocaml`; the workspace is `repo/`. One test.
+
+| Step | Does | Shows |
+|---|---|---|
+| `built` | a build of `build-engine:boundary` and `build-engine:host` | status 0 |
+| `host-repository` | Runs `OUT/build-engine/host/test --repository ROOT/repo` | status 0: the snapshots that the engine's test holds are those of the workspace as it is |
+| `reports` | Copies the fixture `ocaml-discovery/system/ocaml-witness` to `W/work`. Runs the pinned OCaml compiler, `-depend -modules work/a.ml work/a.mli work/b.ml work/c.ml work/internal/types.ml`, in `W`, and keeps its standard output; then again with `let x = 17` for `let x = 1` in `work/a.ml` | two reports of the compiler itself |
+| `boundary` | The vector workspace in `W`, and a new store `W/store`. Runs `OUT/build-engine/boundary/test W RUN/rust/run.sh PATH V/expected.tsv repo/system/build-engine/tests/fixtures/ocaml-discovery.sexp.in` and the two reports, with an empty environment | status 0: the engine's boundary test passes with the real compilers behind its backends |
+
 ## The order of the groups
 
 | Group | Cases of the script | Needs, beyond the groups before it |
@@ -616,12 +896,12 @@ test.
 | 1 | `neighbours`, `manifest-name`, `manifest-kind`, `nested`, `limits`, `language` | the box; `build.cases` |
 | 2 | `links`, `store-create`, `producer`, `failure`, `test-stages`, `crash` | the stand-in; `inspector index-entry` |
 | 3 | `write-paths`, `scratch`, `live`, `live-mmap`, `blocked-report`, `index-size`, `directory-listing-errors` | several verbs in one start of the box, and programs beside it; plan lines that wait and that write; the tracer, for the last |
-| 4 | `store`, `c-abi`, `exports`, `store-layout`, `read-only-toolchains`, `data-files`, `describe`, `evaluate-effects`, `reader-limits` | the count of the pinned launchers; `inspector report` and `description`; the tracer |
-| 5 | `products`, `crate-chain`, `toolchain-scope`, `toolchains`, `catalog-errors`, `common-language`, `summarize`, `affected-summary`, `artifacts` | `inspector summary` |
+| 4 | `store`, `c-abi`, `exports`, `store-layout`, `read-only-toolchains`, `describe`, `evaluate-effects`, `reader-limits` | the count at `env`; `inspector data` and `definitions`; the tracer; bytes and a limit of data, of the box |
+| 5 | `products`, `crate-chain`, `toolchain-scope`, `toolchains`, `catalog-errors`, `common-language`, `summarize`, `affected-summary`, `artifacts`, `data-files` | `inspector report` and `summary` |
 | 6 | `ocaml-discovery`, `ocaml-compilation`, `ocaml-native` | the pinned OCaml compiler as an oracle |
-| with `build-engine/tests` | `vectors` | `inspector action` and the encoder of the table |
+| E | `vectors`, and the scenario `boundary-real` | `inspector action`, `reencode-action` and `vectors` |
 
-Groups 4 to 6 and the last row are not specified yet: each gets its section here, and the
+Groups 5 and 6 are not specified yet: each gets its section here, and the
 contracts that it needs in [`box.md`](../../test-testkit/docs/box.md) and in [the inspector's
 README](../../build-testkit/README.md#what-is-to-come), before its scenarios are written.
 
