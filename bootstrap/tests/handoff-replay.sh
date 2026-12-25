@@ -132,6 +132,34 @@ build() {
         content-addressed-store:test content-addressed-store-testkit:tool \
         content-addressed-store:ocaml-binding content-addressed-store:ocaml-binding-test "$@"
 }
+expected_processes() {
+    # A test run is its own process. The archive of a library with C stubs, the
+    # engine's, the store's OCaml binding, the package manager's, the test
+    # engine's, the process backend's or the testkit's tracing library, launches
+    # ocamlopt and then the archiver, through the same launcher, in one action
+    # request.
+    awk '
+        NR == FNR { if ($1 == "executed") label[$4] = $2; next }
+        $2 == "test-run" {print "test"; next}
+        $2 == "c-test-compile" {print "c"; next}
+        $2 ~ /^ocaml-(depend|mli|ml|c-stub|archive|link)$/ {
+            print "ocaml";
+            if ($2 == "ocaml-archive" &&
+                    (label[$1] == "build-engine:library" ||
+                     label[$1] == "content-addressed-store:ocaml-binding" ||
+                     label[$1] == "package-manager:library" ||
+                     label[$1] == "test-backend-process:library" ||
+                     label[$1] == "test-engine:library" ||
+                     label[$1] == "test-testkit:trace-library")) print "ocaml";
+            next
+        }
+        $2 == "test-compile" || $2 == "rlib" || $2 == "staticlib" || $2 == "bin" {
+            print "rust"; next
+        }
+        {exit 1}
+    ' "$t/$stage.report" "$t/$stage.requests" > "$t/$stage.expected-processes" ||
+        die "$stage: a request of an unknown kind"
+}
 run_build() {
     : > "$t/traces/$stage"
     set -- env -i "$engine" build --config "$config" --workspace "$ws" --store "$store" \
@@ -161,6 +189,9 @@ run_build() {
     awk '$1 == "executed" || $1 == "hit" {print $2, $3}' "$t/$stage.report" | sort > "$t/$stage.actions"
     awk '$1 == "hit" {print $2, $3, $4}' "$t/$stage.report" | sort > "$t/$stage.hit-keys"
     ! grep -Eq '^(failed|skipped|rejected) ' "$t/$stage.report" || die "$stage has failed actions"
+    # Of a build without a system call trace too: a request of a kind that no
+    # launch is known for is refused.
+    expected_processes
 }
 
 # Scratch's absolute path is part of every action key and can appear in
@@ -357,33 +388,6 @@ observed_processes() {
         if (eof) { $reading++; $line = 0 }
     ' "$run" "$scratch" "$(pwd -P)" "$t/$stage.syscalls" "$t/$stage.syscalls" > "$t/$stage.processes" ||
         die "$stage: unreadable process trace"
-
-    # A test run is its own process. The archive of a library with C stubs, the
-    # engine's, the store's OCaml binding, the package manager's, the test
-    # engine's, the process backend's or the testkit's tracing library, launches
-    # ocamlopt and then the archiver, through the same launcher, in one action
-    # request.
-    awk '
-        NR == FNR { if ($1 == "executed") label[$4] = $2; next }
-        $2 == "test-run" {print "test"; next}
-        $2 == "c-test-compile" {print "c"; next}
-        $2 ~ /^ocaml-/ {
-            print "ocaml";
-            if ($2 == "ocaml-archive" &&
-                    (label[$1] == "build-engine:library" ||
-                     label[$1] == "content-addressed-store:ocaml-binding" ||
-                     label[$1] == "package-manager:library" ||
-                     label[$1] == "test-backend-process:library" ||
-                     label[$1] == "test-engine:library" ||
-                     label[$1] == "test-testkit:trace-library")) print "ocaml";
-            next
-        }
-        $2 == "test-compile" || $2 == "rlib" || $2 == "staticlib" || $2 == "bin" {
-            print "rust"; next
-        }
-        {exit 1}
-    ' "$t/$stage.report" "$t/$stage.requests" > "$t/$stage.expected-processes" ||
-        die "$stage: a request of an unknown kind"
     diff -u "$t/$stage.expected-processes" "$t/$stage.processes" ||
         die "$stage: the launches are not those of the requests"
     printf 'Processes observed: %s (%s requests)\n' \
@@ -545,6 +549,14 @@ run_build --product test
 check_test_product_targets
 awk '$1 != "test-testkit:tracer-units" {exit 1}' "$t/$stage.executed" ||
     die "$stage executed more than the target that the traced build leaves out"
+# The actions of that target, by its build file and the OCaml rule: an ocaml-test
+# with one C stub and three module sources. Their names have an underscore, so
+# their actions have their places in the order of the paths: 0 and 1 for
+# src/tracing/tracing_process.ml and .mli, 2 for tests/tracer_test.ml.
+printf 'test-testkit:tracer-units %s\n' discover link ml-0 ml-2 mli-1 run stub-0 \
+    > "$t/$stage.expected-untraced"
+grep '^test-testkit:tracer-units ' "$t/$stage.actions" | diff -u "$t/$stage.expected-untraced" - ||
+    die "$stage reports other actions of the target that is not traced"
 # Each hit must reuse a key of the package stage or one that these two builds
 # have already executed.
 cat "$t/test-observed.report" "$t/$stage.report" > "$t/$stage.reports"

@@ -175,7 +175,9 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
 - `engine1` then builds the `test` product on the store and index of the package stage, in two
   requests: every target but `test-testkit:tracer-units`, under `strace`, then the product, which
   has only that target left to execute. Its test traces its own children, and a process has one
-  tracer at most: the launches of that target are not counted. Every unit suite of the five
+  tracer at most: the launches of that target are not counted, and a process that it started
+  without a request would not be seen. Its requests, its reported actions and its hits are checked
+  as those of the other targets. Every unit suite of the five
   projects must run and pass, and a hit may only reuse an action of the package stage or of these
   requests. The product and its repetition must each restore exactly the targets that the five
   build files declare, each a directory with the files that its rule exports, by their type and
