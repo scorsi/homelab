@@ -145,3 +145,39 @@
    :namespace "build.case.manifest-name"
    :tests ["manifest-name"]
    :environments case-environments})
+
+; It starts no compiler: a copy of the workspace and three evaluations of it.
+(defscenario neighbours
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.neighbours"
+   :tests ["neighbours"]
+   :environments case-environments})
+
+; It starts no compiler: three environments, each with four short commands of the engine.
+(defscenario manifest-kind
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.manifest-kind"
+   :tests ["symlink" "directory" "fifo"]
+   :environments case-environments})
+
+; It starts no compiler: a copy of the workspace and five short commands of the engine.
+(defscenario nested
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.nested"
+   :tests ["nested"]
+   :environments case-environments})
