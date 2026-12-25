@@ -1,0 +1,9 @@
+#!/bin/sh
+# In the place of the runner, in the case output-copy: a statement longer than the engine reads,
+# whose reason is 6000 zeros, and a file that nothing declares.
+printf 'synthetic stdout\n'
+printf 'synthetic stderr\n' >&2
+printf 'synthetic report\n' > ../out/report
+printf 'unlisted result\n' > ../out/unlisted
+printf 'test-statement 1\nclass failure\nreason %06000d\n' 0 > ../out/statement
+exit 1

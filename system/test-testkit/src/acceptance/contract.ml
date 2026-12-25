@@ -559,16 +559,10 @@ let materialization c =
   nothing_left c
 
 let output_copy c =
-  let stated = "test-statement 1\nclass failure\nreason " ^ String.make 6000 'x' ^ "\n" in
-  (* In the place of the runner, a program that leaves more than the engine reads of a statement,
-     and a file that nothing declares. *)
-  let runner = c.directory / "program" in
-  write runner
-    (text
-       [ "#!/bin/sh"; "printf 'synthetic stdout\\n'"; "printf 'synthetic stderr\\n' >&2";
-         "printf 'synthetic report\\n' > ../out/report";
-         "printf 'unlisted result\\n' > ../out/unlisted";
-         Printf.sprintf "printf '%%s' '%s' > ../out/statement" stated; "exit 1" ]);
+  let stated = "test-statement 1\nclass failure\nreason " ^ String.make 6000 '0' ^ "\n" in
+  (* In the place of the runner, a program that leaves this statement, more than the engine reads
+     of one, and a file that nothing declares. *)
+  let runner = c.workspace / "system/test-cli/tests/acceptance/fixtures/synthetic-runner" in
   let put = succeed c "put-program" ~program:c.inputs.cas_test_tool ~stdin:"/dev/null"
               ["put-blob"; c.store; runner] in
   let builder = proxy c "output-builder" in
