@@ -50,7 +50,7 @@ tracer --output FILE [--calls NAME,NAME...] [--bytes N] [--rule RULE]... [--cont
 |---|---|
 | that of the root | the root exited |
 | 128 plus the number of the signal | a signal ended the root |
-| 2 | the command line is wrong; standard error says how. A rule `hold` without `--control`, and two rules that hold under one label, are of this |
+| 2 | the command line is wrong; standard error says how. A rule `hold` without `--control`, one of `N+`, and two rules that hold under one label, are of this |
 | 125 | the tracer failed: `tracer: ` and what failed, on standard error |
 
 The tracer ends when the root has ended **and** no traced process is left: a process that the
@@ -151,8 +151,11 @@ byte below `0x20` or above `0x7e`.
   one included. `pipe2` does not show its two descriptors; the third argument of `fcntl` is
   `-`.
 - **The third argument of `openat2` is decoded**: `FLAGS/MODE/RESOLVE`, the three numbers of
-  what the call was given, in decimal. It is how a check sees that a file is opened without
-  following a link, without crossing a mount, beneath its directory, or without blocking.
+  what the call was given, each unsigned, of 64 bits, in decimal. It is how a check sees that
+  a file is opened without following a link, without crossing a mount, beneath its directory,
+  or without blocking. **The fourth argument is the size of what the program gives**: with
+  one above 24 the first three numbers are written all the same; with one below 24, or when
+  the 24 bytes cannot be read whole, the argument is `-`.
 - `exec` gives the path as the call was given it; for `execveat` with an empty path, what its
   descriptor leads to.
 
@@ -190,7 +193,7 @@ the four codes.
 
 | The process then enters | The tracer writes | The occurrence |
 |---|---|---|
-| the same call, by its number, with the same arguments as the kernel was given them: those that the call takes, by the tracer's table, and all six for a call that the table lacks | `again PLACE INDEX NAME ARGUMENT...`, in the place of `enter` | the same as the interrupted call's: it is not counted |
+| the same call, by its number, with the same arguments as the kernel was given them: those that the call takes, by the tracer's table, the low half alone of one that is of 32 bits, as the kernel reads it, and all six for a call that the table lacks | `again PLACE INDEX NAME ARGUMENT...`, in the place of `enter` | the same as the interrupted call's: it is not counted |
 | `restart_syscall` | `again PLACE INDEX restart_syscall` | the same: it is the kernel's way to start some calls again |
 | the same call with other arguments | `enter`, as for any call | a new one; the interrupted call is forgotten |
 | another call | `enter` | its own; the interrupted call is still remembered, since a handler's calls come before the call is started again |
@@ -256,7 +259,7 @@ when it returns with `@exit`.
 - A rule that was never applied is no error of the tracer: the last line of the output is
   `unused RULE` for each, after every `end`, so that a check can require that its fault was
   met. A rule of `N+` is used once it was applied once, and has a `rule` line each time.
-- `hold` takes no `N+`: a label is held once.
+- `hold` takes no `N+`: a label is held once. Such a rule is a command line that is wrong.
 - `ERRNO` is any name of `errno.h` for Linux on x86-64.
 
 ## Holding
@@ -267,7 +270,7 @@ With `--control`, a line of standard input is a command:
 |---|---|
 | `release LABEL` | The process held under the label goes on. |
 | `kill LABEL` | It is ended with `SIGKILL` where it is held. |
-| `release LABEL when PLACE:CALL:OCCURRENCE[@exit]` | It goes on when that other call is reached; given before or after the hold. |
+| `release LABEL when PLACE:CALL:N[@exit]` | It goes on when that other call is reached; given before or after the hold. |
 | `detach` | The tracer stops tracing, ends every traced process with `SIGKILL` and exits with status 125. |
 
 A label is held at most once. An unknown command, or a label that is not held and will not be
@@ -276,6 +279,8 @@ a line `control: ` and the reason on standard error; the tracer goes on.
 
 - **A command may come before its hold**: `release` and `kill` are kept for the label, and
   `when` is met at once when its call was reached already.
+- **`when` names one call**: `N+` there is refused as an unknown command is, with the line
+  `control: not a call PLACE:CALL:N[@exit]: ` and the text that was given.
 - **While standard input is open the tracer waits**: a process that is held stays held, also
   when every process is, since a command may still come.
 - **After the end of standard input, nothing more can be told, and the tracer detaches when
@@ -307,7 +312,12 @@ a line `control: ` and the reason on standard error; the tracer goes on.
   when several end at once. **The child is traced and collected all the same**: every process
   that a traced process created is the tracer's until it has ended and the tracer has
   collected it, also one whose creator ended before the creation was reported. The tracer
-  does not end while one is left, and leaves none behind when it ends.
+  does not end while one is left, and leaves none behind when it ends. **Such a creator may
+  end before its child is told**: the `process` line of the child then comes after the `end`
+  of its creator, followed by the child's own lines, if only its `end`. No case of
+  `tracer-units` reaches that instant, since the kill must land inside the call that
+  creates, where no rule applies: what shows it is a matrix that kills at every step, which
+  waits without end when a child is not collected.
 - A tracer that is started with `SIGINT` ignored is not ended by it.
 - It traces what the root creates, never a process that exists already.
 - It reads the target of a descriptor at the entry of a call: a descriptor that another

@@ -34,11 +34,20 @@ checks SUITE ARGUMENT... WORK [CASE...]
   the count line, with the reason on standard error. **The frame removes a tree of any
   depth**: it enters each directory and removes its entries by their names, so no path that
   it gives the system is longer than a name, and one of more than 4,095 bytes is removed like
-  another.
-- **A case fails by one exception of the frame**, `Suite.Failed`, with its reason on one
-  line; `Suite.fail` raises it. The frame prints that reason for the case, and prints it also
-  when the exception is shown by the runtime. Any other exception fails the case too, with
-  its name.
+  another. A directory that its owner cannot list, search or write is given the mode `0700`
+  and removed: a case may leave one.
+- **The removal crosses no mount**: a directory on which something is mounted is not entered
+  and not given a mode, the removal fails there, and nothing of what is mounted is changed
+  (`openat2` with `RESOLVE_NO_XDEV`, as [the product removes a run
+  directory](../../test-engine/docs/runs.md#removal)). **No suite leaves a mount that the
+  frame sees**: a case that needs one makes it in a mount namespace of its own, which ends
+  with its processes. The guard is for the suite that would be wrong: "everything there and
+  nowhere else" is also true of what is removed.
+- **A case fails by one exception of the frame**, `Suite.Failed`, with its reason;
+  `Suite.fail` raises it. The frame prints that reason for the case, on standard error, and
+  prints it also when the exception is shown by the runtime. **A reason may have several
+  lines**, as the two texts that a reader compared: it is printed as given, and nothing
+  reads standard error by its lines. Any other exception fails the case too, with its name.
 - **Standard output**: one line `PASS NAME` or `FAIL NAME` for each case, as it ends, then one
   line `N passed, M failed`. `NAME` is the name of this document, one line, with the values of
   a family in it. Nothing else is written there.
@@ -437,8 +446,9 @@ criteria, the known-bad corpus.
 - **The last check comes from `system/build-testkit/tests/witness.sh`**, its one check left.
   The harness restores `build-testkit:witness` with `HLAB-BUILD`, copies four of its five
   files, starts the launcher under the tracer with `--calls execve,execveat`, and requires
-  that the output has one `exec` line, that of the launcher. A scenario sees a status and two
-  streams; it cannot tell that nothing else was started.
+  that the output has one `exec` line, that of the launcher, **and one call of the two in
+  all**: an attempt to start another program that failed has no `exec` line. A scenario sees
+  a status and two streams; it cannot tell that nothing else was started.
 - **The tracer is what `strace` was**: a request that is traced is started under it. The
   harness finds the processes of a run from the supervision record and from `/proc`, and the
   helper of a command from the `process` lines of the trace under the runner's place.
@@ -478,6 +488,24 @@ criteria, the known-bad corpus.
 - **Each case has a store, an index and a scratch root of its own**, and `WORK/shared` holds
   nothing: a case builds the runner cold, in about 8 s. The revision that it states is the
   word `acceptance`: `WORKSPACE` has no history.
+  - **One store for every case is not allowed**: cases remove and damage objects, and each
+    would read what another wrote. A seed in `WORK/shared` that each case copies is within
+    the frame's rule, and is not used: it would save those 8 s for a case.
+  - The suite takes about twenty minutes, of which `distribution` takes six to ten: its
+    scenario builds the witness cold twice inside an environment, and each fault is a request
+    of its own. No seed shortens that: it is what the criterion asks.
+- **The harness gives `/bin/sh` no line of its own to run on the host, and writes no program
+  of one.** The lines of `/bin/sh` that its source holds are data of two kinds, both of
+  `src/acceptance/runs.ml`:
+  - **what a scenario must have run**, compared with the arguments of a `run` of the report:
+    the commands of a scenario are lines of `/bin/sh`, which is the one tool that an
+    environment has;
+  - **the faults of `distribution`**, each [an edit of one definition of the scenario
+    namespace](../../test-cli/docs/verification.md#a-fault-for-each-assertion): the command
+    that a fault puts in the place of one of the scenario's is of the same kind as the one
+    that it replaces, and is run by the test command, in an environment. A fault is written
+    beside its name and the assertion that it is for; a file of the fixtures would need a
+    content more in the environment, which would change more than one definition.
 - **A traced request starts with a rule that delays its first call by 250 ms**: a command
   under the tracer can end between two looks of 20 ms, and a hold cannot help, since the
   harness must first see it.
@@ -621,11 +649,20 @@ The verifier's table, error by error with the two verdicts, is the evidence of t
 
 ### What goes with the shell suites
 
-Two modes of the product's test executables existed for the shell suites and are started by
-nothing once those are gone: `trace-check`, of the test of `test-runner:runner`, and
-`--root-preflight`, of the test of `test-engine:request`. Both start `strace`. **They are
-removed by the authors of those two test files**, one commit each, after the last shell suite
-of step 3 is removed: until then a shell suite may still start one.
+What existed in the product's tests for the shell suites, and is started by nothing once
+those are gone. **Each is removed by the author of the test file that holds it**, one commit
+each, after the last shell suite of step 3 is removed: until then a shell suite may still
+start one.
+
+| Dead | Where | It was for |
+|---|---|---|
+| the mode `trace-check` | `test-runner/tests/runner_test.ml` | the shell suite of the runner; it starts `strace` |
+| the mode `--root-preflight` | `test-engine/tests/request_test.ml` | the traced script of the request; it starts `strace` |
+| the switch `PROCESS_TEST_UNSHARE_INJECTION`, with the wrapper of `unshare` that reads it and `:wrap-symbols ["unshare"]` of the target | `test-backend-process/tests/isolation_probe.c`, `test-backend-process/build.sexp` | the shell suite of the backend, for the way `strace` counts; `checks isolation` has `tracer-helper-unshare` |
+
+The variants `exists` and `fifo` of the driver of `test-backend-process:isolation`, which no
+shell suite ran, are not of this list: `checks isolation` uses them, in
+`start-refuses-existing-path` and `export-refuses-pipe`.
 
 ### Removals
 

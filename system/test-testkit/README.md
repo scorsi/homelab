@@ -3,9 +3,8 @@
 The compiled tooling of the test product that exists for tests: a tracer of system calls, and
 the checks that judge the test product from outside it.
 
-**Everything is written but ten cases of the acceptance harness**, those that make runs:
-the tracer, the four matrices, the small traced checks, the suites of the readers and of the
-vectors, and the nine cases of the harness that are about the command's contract. This
+**Everything is written**: the tracer, the four matrices, the small traced checks, the suites
+of the readers and of the vectors, and the nineteen cases of the acceptance harness. This
 document and those of `docs/` say what the project holds. Until each part is written and has
 found the errors that its [removal
 rule](docs/checks.md#when-a-shell-suite-is-removed) names, the shell and Perl suites that it
@@ -118,6 +117,11 @@ the contract between them.
   started once, with its arguments, and its exit status is its whole answer.
 - **Never by a run**: no `test.sexp` names these targets as what a scenario runs. The tracer
   alone may be placed in an environment, as a tool, by the scenarios of other products.
+- **A test target leaves its directory as its owner can empty it**: a test that the engine
+  runs, and that makes a directory without the right to write or to search, gives the right
+  back before it ends, also when it fails. The engine clears its scratch before the next
+  action and does not change a mode: one such directory left there fails every action after
+  it, `unlink …: Permission denied`.
 - **What the host must provide**: x86-64 Linux; unprivileged user, process, IPC and mount
   namespaces; permission for a process to trace its own children (`ptrace`), which is the
   default; unprivileged `seccomp` filters, for one case of the supervision matrix; Linux 6.9
