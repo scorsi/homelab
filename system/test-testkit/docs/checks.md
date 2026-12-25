@@ -272,7 +272,8 @@ checks isolation TRACER TABLES ISOLATION-TEST RELOCATABLE-PROBE TOOLCHAINS WORKS
                  [CASE...]
 ```
 
-Replaces `system/test-backend-process/tests/isolation/` (`run.sh` and five Perl files).
+Replaced the external shell suite of the `process` backend,
+[removed](#when-a-shell-suite-is-removed).
 `ISOLATION-TEST` is the restored test executable of `test-backend-process:isolation`,
 `RELOCATABLE-PROBE` the directory restored for `test-backend-process:relocatable-probe`.
 `TOOLCHAINS`, `WORKSPACE` and `STORE` are the three directories that the relocation case hides:
@@ -594,7 +595,7 @@ finds is recorded and removes nothing from the bar.
 |---|---|---|
 | `supervision` | `test-engine/tests/supervision/` | The 15 of `reviews/supervision.md`: the 10 that its suite found, and 3, 8, 9, 12 and 15, which it did not. **15 must be found**: a diagnostic that names `chmod` for `fchmod` was printed as a mismatch and counted as a pass. Then one for each family of the table of cases: a step whose kill is not survived, a site whose error is swallowed, a wait that kills. |
 | `passes` | The external shell suite of the index of passes: **removed** | Those of `reviews/passes.md` that concern the index (16 of 17 were found; the one that was not is of the artifact report, a native test's). Then: a publication without its `fsync`, a rename before the write is whole, a mode that follows the mask, a mount taken for a type. |
-| `isolation` | `test-backend-process/tests/isolation/` | The seven of `reviews/backend.md` that the unit target does not find: `empty` created `0400`; the start number taken after the look at the time; the root created `0700`; the last drain of the streams skipped; the destination of an export `0700`; the helper waited for once on error; a pipe closed once on error. Then a hidden path left visible. |
+| `isolation` | The external shell suite of the `process` backend: **removed** | The seven of `reviews/backend.md` that the unit target does not find: `empty` created `0400`; the start number taken after the look at the time; the root created `0700`; the last drain of the streams skipped; the destination of an export `0700`; the helper waited for once on error; a pipe closed once on error. Then a hidden path left visible. |
 | `runner` | The external shell suite of the runner: **removed** | The one of `reviews/runner.md` that no case found: `session.lost` dropped from the condition that writes `soft-deadline`. Then: a report write whose failure is ignored, a kill at an operation that leaves a statement. |
 | `small` | The four traced shell scripts of `test-engine/tests/fixtures/`: **removed** | From `reviews/projects.md`: an empty listing returned on `EIO`; a listed entry skipped on `ENOENT` when it is a `build.sexp`. From `reviews/plan-request.md`: the cleanup diagnostic dropped when the request already failed; a failed read of the package tool reported only when it exits 0. |
 | `acceptance` | `test-cli/tests/acceptance/run.sh`, `observe.pl`, `proxy.pl`; `build-testkit/tests/witness.sh` | The 21 of `reviews/acceptance.md`, the 12 that the first shell harness missed included, and those of `reviews/command-witness-scenarios.md`. For `witness.sh`: a launcher that starts the program before it looks for its files. |
@@ -637,6 +638,14 @@ Both found every error below. Without an error, both passed every case.
 | `passes` | creation and publication under the caller's mask | `index creation sets exact modes with a restrictive umask`, `replacement sets the exact entry mode with a restrictive umask` |
 | `passes` | the mode of the provisional file alone following the mask | `replacement sets the exact entry mode with a restrictive umask` |
 | `passes` | a mount taken for a wrong type of file, in either of two ways | `lookup refuses a mount at the entry name` |
+| `isolation` | `empty` created `0400` | `open-empty-file-mode` |
+| `isolation` | the start number taken after the look at the time | `start-number-after-expiry` |
+| `isolation` | the root of an environment created `0700` | `start-root-mode`, `start-root-mode-under-setgid` |
+| `isolation` | the last drain of the standard streams skipped | `drain trace agrees call by call` (the shell: `calls-drain`) |
+| `isolation` | the destination of an export left `0700` | `export-destination-mode`, `export-mode-under-setgid` |
+| `isolation` | the helper waited for once on error | `reap-helper-after-one-failed-wait` |
+| `isolation` | a pipe closed once on error | `run R13 runner close occurrence 1: EIO` to `occurrence 4` (the shell: `inject-calls-run-R-R13-close-6` to `-9`) |
+| `isolation` | the scratch directory of the toolchain left visible | `process.relocatable-with-hidden-toolchain` |
 
 Neither side of `passes` found five errors of the index (the checksum not compared, the key not
 compared with the file name, the expected file names not compared, the blobs not looked for
@@ -644,3 +653,7 @@ past a missing one, an oversized blob reference accepted) and four of the run ke
 tests `test-engine:passes` and `test-engine:run-key`, which stay, find them. Without an error,
 the replacement had 6 cases fewer than the shell suite: one case covers both occurrences of a
 call where the shell had two.
+
+The errors of `isolation` were injected on revision `88c497f`, by the same method. Without an
+error, the shell suite passed 293 cases and the replacement 262; the difference is stated
+[above](#isolation).

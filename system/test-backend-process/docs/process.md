@@ -378,8 +378,9 @@ past it is `Expired`, as every function, and marks nothing.
 
 ## What a tracer sees
 
-Every call of the system that the backend makes, for each process, in order: the tests fail a
-call by its name and its rank in a process. The names and the rules are those of
+Every call of the system that the backend makes, for each process, in order:
+[`checks isolation`](../../test-testkit/docs/checks.md#isolation) fails a call by its name and
+its rank in a process. The names and the rules are those of
 [`test-engine`](../../test-engine/docs/runs.md#what-a-tracer-sees): the system calls of x86-64
 Linux as the pinned compiler and C library make them; around a `clone`, the parent makes
 `rt_sigprocmask`, `clone`, `rt_sigprocmask` and the child begins with `set_robust_list`,
@@ -391,7 +392,7 @@ makes no system call.
 **Outside the matrix**, because their failure is not looked at: `umask`, `geteuid`, `getegid`,
 `lseek`, `rt_sigaction`, `rt_sigprocmask`, `set_robust_list`, and the `close` of what was only
 read, a descriptor of a process included. **The `close` of an end of a pipe counts, read end or
-write end.** Every other call of the tables is failed in turn by the tests.
+write end.** Every other call of the tables is failed in turn by `checks isolation`.
 
 **Calls of special cases**, which the tables do not repeat:
 
@@ -560,7 +561,10 @@ of `into`; `openat`, then `fchmod`, of `into`; the calls of a copy; `close`, thr
 ## Checks
 
 What the tests of this project show. Each line names what it serves: a criterion of the
-milestone M0007 (`M0007 n`) or a line of the Verification of TEST-ADR-0002 (`ADR-2`).
+milestone M0007 (`M0007 n`) or a line of the Verification of TEST-ADR-0002 (`ADR-2`). The
+tests of the project are `test-backend-process:isolation`; the failure of each call and the
+deaths of processes are shown from outside by
+[`checks isolation`](../../test-testkit/docs/checks.md#isolation).
 
 - the [conformance tests](../../test-runner/docs/backends.md#conformance-tests) pass, the
   backend being opened as process 2 of a namespace that `test-engine` made (`ADR-2` "The

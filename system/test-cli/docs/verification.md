@@ -187,7 +187,7 @@ command level need not repeat it, and says why.
 | # | Case, and what the harness observes | Lower suites | Not shown from outside |
 |---|---|---|---|
 | 1 | `planning`: each refusal with its place, and no run directory, no holder and no runner in the trace. **No procedure is called**: a request for a scenario whose test takes no parameter and computes without end, and for one that check 3 refuses, ends with that refusal and no other line within 10,000 ms, under a time limit of 20,000 ms (error 11). | `test-engine:plan`, the cases `P4 …`. | A procedure that planning would call and that ends at once: a call without capability has no effect but its time. |
-| 2 | `installed-evaluates`: [the oracle of the host](#the-oracle-of-the-host); a second request hits. `host-paths`: [the paths of the request probed from inside](#what-a-command-sees), and the list file. | `test-backend-process/tests/isolation/run.sh`, the hidden directory, file and links, and `process.relocatable-with-hidden-toolchain`. | |
+| 2 | `installed-evaluates`: [the oracle of the host](#the-oracle-of-the-host); a second request hits. `host-paths`: [the paths of the request probed from inside](#what-a-command-sees), and the list file. | `test-backend-process:isolation`, the hidden directory, file and links of the conformance tests; `checks isolation`, `process.relocatable-with-hidden-toolchain`. | |
 | 3 | `ordered-steps`: the events of the report, with the log of each body between its own. | [The steps](../../test-runner/docs/runner.md#checks) of `test-runner:runner`. | |
 | 4 | `reuse`: the keys that change for each row of [what a second request does](cli.md#what-a-second-request-does). The macro that is edited is one that a scenario uses, `step`, by its expansion, and the runs pass again. The fields changed are `:grace-ms` and `:runner-memory-bytes`, the one field that reaches the key by a field of its own. | **Each field of a run changes its key**: `test-engine:run-key`, the vectors `scenario-…` of `key.tsv`, `scenario-memory` among them, and the case of each field. The command level shows the two routes, not each field: error 08 is found there. | |
 | 5 | `fresh-environments`: [what each start printed](#what-a-command-sees), and the start number of each operation. | `test-backend-process:isolation`: [each start has its own copy](../../test-backend-process/docs/process.md#checks). | |
@@ -263,24 +263,28 @@ these suites, and nothing else runs them again when the code changes.
 | `test-testkit:checks`, `passes` | `TRACER TABLES PROBE CAS-TEST-TOOL WORK` | the same for the index of passes; its modes and its mounts |
 | `test-testkit:checks`, `small` | `TRACER PROJECTS-TEST REQUEST-TEST PLAN-TEST SOURCES WORK` | the reading of the workspace under failed calls; a mount under a `modules/` directory; the removal and the lock of a request under failed calls; a failed read of the package manager's output |
 | `test-testkit:checks`, `runner` | `TRACER RUNNER-TEST WORK` | the runner when it cannot report, and its signals |
-| `test-backend-process/tests/isolation/run.sh` | `ENGINE CONFIG WORK` | what a command sees, and a failure at each call of the backend |
+| `test-testkit:checks`, `isolation` | `TRACER TABLES ISOLATION-TEST RELOCATABLE-PROBE TOOLCHAINS WORKSPACE STORE WORK` | what a command sees, and a failure at each call of the backend |
 
 - `ENGINE` is the restored engine 1 and `CONFIG` the build configuration of the replay, the
-  one that `run_build` gives; `CAS-TEST-TOOL` is the restored test tool of the store. The two suites
-  that take `ENGINE` archive `HEAD` of the checkout and build what they trace, on a store and an
-  index of their own under `WORK`.
+  one that `run_build` gives; `CAS-TEST-TOOL` is the restored test tool of the store.
+  `supervision/run.sh`, which takes `ENGINE`, archives `HEAD` of the checkout and builds what
+  it traces, on a store and an index of its own under `WORK`.
 - `TRACER` and `checks` are the restored `test-testkit:tracer` and `test-testkit:checks`, and
   [`RUNNER-TEST`](../../test-testkit/docs/checks.md#runner) is `OUT/test-runner/runner/test`.
 - [`PROBE`](../../test-testkit/docs/checks.md#passes) is the restored `test-engine:passes-probe`,
   and `TABLES` is `system/test-testkit/tables` of the verification checkout.
+- [`ISOLATION-TEST` and `RELOCATABLE-PROBE`](../../test-testkit/docs/checks.md#isolation) are
+  `OUT/test-backend-process/isolation/test` and the directory
+  `OUT/test-backend-process/relocatable-probe`; `TOOLCHAINS`, `WORKSPACE` and `STORE` are the
+  root of the pinned toolchains and the workspace and the store that those were built from and
+  in.
 - `PROJECTS-TEST`, `REQUEST-TEST` and `PLAN-TEST` are the executables that step 1 restored for
   the targets `test-engine:projects`, `test-engine:request` and `test-engine:plan`, whose rule [exports
   the test executable](../../build-engine/docs/rules.md#ocaml-archives-links-and-tests) under
   the name `test`: `OUT/test-engine/TARGET/test`.
 - `SOURCES` is `system/test-engine` of the verification checkout.
-- `WORK` is, for each suite, a path of its own at which nothing exists: the suite creates it,
-  and `isolation/run.sh` refuses one that exists. All lie under the work directory of the
-  replay, and every path is absolute.
+- `WORK` is, for each suite, a path of its own at which nothing exists: the suite creates it.
+  All lie under the work directory of the replay, and every path is absolute.
 - A suite passes when it exits with status 0; the replay keeps its output in a log, as it does
   for the acceptance suites.
 
@@ -295,7 +299,7 @@ this step starts each subcommand once.
 | the external shell suite of the index of passes, **removed**: [the verifier's table](../../test-testkit/docs/checks.md#removals) | `checks passes TRACER TABLES PROBE CAS-TEST-TOOL WORK` |
 | the four traced shell scripts of `test-engine`, **removed**: [the verifier's table](../../test-testkit/docs/checks.md#removals) | `checks small TRACER PROJECTS-TEST REQUEST-TEST PLAN-TEST SOURCES WORK` |
 | the external shell suite of the runner, **removed**: [the verifier's table](../../test-testkit/docs/checks.md#removals) | `checks runner TRACER RUNNER-TEST WORK` |
-| `test-backend-process/tests/isolation/run.sh` | `checks isolation TRACER TABLES ISOLATION-TEST RELOCATABLE-PROBE TOOLCHAINS WORKSPACE STORE WORK` |
+| the external shell suite of the `process` backend, **removed**: [the verifier's table](../../test-testkit/docs/checks.md#removals) | `checks isolation TRACER TABLES ISOLATION-TEST RELOCATABLE-PROBE TOOLCHAINS WORKSPACE STORE WORK` |
 | the acceptance suite of step 3 | `checks acceptance HLAB-BUILD HLAB-PACKAGE TEST-COMMAND TOOLCHAINS CAS-TEST-TOOL TRACER WORKSPACE WORK` |
 | the two shell checkers of vectors, which the replay did not run, **removed** with their Perl encoders: [the verifier's table](../../test-testkit/docs/checks.md#removals) | `checks vectors CAS-TEST-TOOL SOURCES WORK` |
 | nothing: they are new | `checks formats CAS-TEST-TOOL SOURCES WORK`, the testkit's readers over the product's vectors; `checks tracer TRACER WORK`, the tracer by its command line |
