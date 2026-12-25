@@ -38,7 +38,12 @@ tool vectors CAS-TEST-TOOL DIRECTORY
 
 ## `node`: what a node holds
 
-It asks the test tool for the object `REF` of `STORE`, which must be a node, and prints what
+It asks the test tool for the bytes of the object `REF` of `STORE`, **of whatever kind `REF`
+is**, and reads them as the canonical bytes of a node. The store verifies a node before it
+gives its bytes, so a node with a wrong envelope cannot be asked for as a node: **a test
+publishes such a fixture as a blob**, `put-blob`, whose content is the bytes that it wants
+read, and gives the reference of the blob. A node that the product wrote is asked for by
+its own reference. It prints what
 [its payload](../package-manager/docs/formats.md#package-node) says, one line for each
 thing, the fields of a line separated by one tab.
 
