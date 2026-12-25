@@ -13,3 +13,14 @@
      :links []
      :stdlib-libraries []
      :c-link-flags []}))
+
+; The tool with which the scenario distribution of build-systemtest examines files.
+(deftarget ^{:export :product} inspector
+  (ocaml-binary
+    {:output "inspector"
+     :distribution :relocatable
+     :srcs ["src/inspector.ml"]
+     :flags compile-flags
+     :links []
+     :stdlib-libraries []
+     :c-link-flags []}))

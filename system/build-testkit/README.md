@@ -2,8 +2,8 @@
 
 The compiled tooling of the build product that exists for tests: one relocatable program, the
 witness, which the scenario [`distribution`](../build-systemtest/README.md#distribution) places
-in an environment and runs. A second program, the [inspector](#the-inspector), with which the
-scenario will examine files, is specified here and not written yet.
+in an environment and runs. A second program, the
+[inspector](#the-inspector), is what the scenario examines files with.
 
 The project is the testkit of the product `build` (TEST-ADR-0001, "Projects of tests"), in
 `system/` with the rest of the product. It is never installed and has no package. This document
@@ -92,8 +92,7 @@ its checks on this target, which the engine will build inside an environment; th
 
 ## The inspector
 
-**Nothing of it is written yet**: this section says what the program does, for whoever writes
-it and for whoever tests it.
+This section says what the program does, for whoever changes it and for whoever tests it.
 
 | | |
 |---|---|
