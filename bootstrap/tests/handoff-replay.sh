@@ -434,25 +434,93 @@ pass 'package acceptance suite with restored engine 1 and hlab-package, injectio
 # test-testkit. Two builds make it. The first, traced, requests every target but
 # test-testkit:tracer-units, whose test traces its own children and cannot be
 # traced itself. The second is the product, and has that target left to execute.
-test_product_targets() {
-    # The complete product: one label for each deftarget of the five build files.
+test_product() {
+    # The complete product: LABEL KIND NAME for each deftarget of the five build
+    # files, by label. The kind is the rule with the field that decides what it
+    # exports, :distribution of a binary or :executable of a test; the name is the
+    # :archive of a library, the :output of a binary, and - for a test.
     # A build that omits one, or a target that this list lacks, is a failure.
-    printf 'test-backend-process:%s\n' isolation library relocatable-probe
-    printf 'test-cli:%s\n' command runner
-    printf 'test-engine:%s\n' artifact-report classification library passes passes-probe plan \
-        projects request run-key statement supervision test-file work
-    printf 'test-runner:%s\n' conformance declaration fake-backend fake-conformance library \
-        native report runner
-    printf 'test-testkit:%s\n' checks host-units reader-units sites-units trace-library tracer \
-        tracer-units units
+    cat <<'EOF'
+test-backend-process:isolation test-restorable -
+test-backend-process:library library test_backend_process
+test-backend-process:relocatable-probe binary-relocatable relocatable-probe
+test-cli:command binary-relocatable test-command
+test-cli:runner binary-relocatable test-runner
+test-engine:artifact-report test-internal -
+test-engine:classification test-internal -
+test-engine:library library test_engine
+test-engine:passes test-restorable -
+test-engine:passes-probe binary-none passes-probe
+test-engine:plan test-restorable -
+test-engine:projects test-restorable -
+test-engine:request test-restorable -
+test-engine:run-key test-internal -
+test-engine:statement test-internal -
+test-engine:supervision test-restorable -
+test-engine:test-file test-internal -
+test-engine:work test-internal -
+test-runner:conformance library test_runner_conformance
+test-runner:declaration test-internal -
+test-runner:fake-backend library test_runner_fake_backend
+test-runner:fake-conformance test-internal -
+test-runner:library library test_runner
+test-runner:native test-internal -
+test-runner:report test-internal -
+test-runner:runner test-restorable -
+test-testkit:checks binary-relocatable checks
+test-testkit:host-units test-internal -
+test-testkit:reader-units test-internal -
+test-testkit:sites-units test-internal -
+test-testkit:trace-library library test_trace
+test-testkit:tracer binary-relocatable tracer
+test-testkit:tracer-units test-internal -
+test-testkit:units test-internal -
+EOF
+}
+test_product_targets() { test_product | cut -d ' ' -f 1; }
+test_product_files() {
+    # What a target restores, by its kind (system/build-engine/docs/rules.md,
+    # "OCaml archives, links and tests"): its directory, d, and in it regular
+    # files, x if executable and f if not. A test exports its two streams, and
+    # the executable test when it is restorable; a binary its one executable, or
+    # the five files of a relocatable distribution; a library its two archives,
+    # and the interface and the native code of its units, which are * here: one
+    # of each at least, whatever their number.
+    test_product | awk '
+        {
+            directory = $1; sub(":.*", "", directory)
+            print "d", directory
+            directory = $1; sub(":", "/", directory)
+            print "d", directory
+            directory = directory "/"
+        }
+        $2 ~ /^test-/ {print "f", directory "stderr"; print "f", directory "stdout"}
+        $2 == "test-restorable" {print "x", directory "test"}
+        $2 ~ /^binary-/ {print "x", directory $3}
+        $2 == "binary-relocatable" {
+            print "f", directory $3 "-real"
+            print "x", directory "ld-linux-x86-64.so.2"
+            print "f", directory "libc.so.6"
+            print "f", directory "libm.so.6"
+        }
+        $2 == "library" {
+            print "f", directory $3 ".a"; print "f", directory $3 ".cmxa"
+            print "f", directory "*.cmi"; print "f", directory "*.cmx"; print "f", directory "*.o"
+        }
+    ' | sort -u
 }
 check_test_product_targets() {
-    # What the build restored, a directory PROJECT/TARGET for each target that was
-    # requested, and what it reports on, since every target of the product has
-    # actions: those of other products are the dependencies.
+    # What the build restored, to the type and the executable flag of each entry,
+    # and what it reports on, since every target of the product has actions: those
+    # of other products are the dependencies.
+    test_product_files > "$t/$stage.expected-files"
+    (
+        cd "$t/$stage.out"
+        find . -mindepth 1 \( -type f -perm -100 -printf 'x %P\n' -o -printf '%y %P\n' \)
+    ) | sed -E 's,^(f [^/]*/[^/]*)/[^/]*\.(cmi|cmx|o)$,\1/*.\2,' |
+        sort -u | diff -u "$t/$stage.expected-files" - ||
+        die "$stage did not restore exactly the targets of the product"
     test_product_targets > "$t/$stage.expected-targets"
-    (cd "$t/$stage.out" && find . -mindepth 2 -maxdepth 2 -printf '%P\n') | sed 's|/|:|' | sort |
-        diff -u "$t/$stage.expected-targets" - || die "$stage did not restore exactly the targets of the product"
     awk '{print $1}' "$t/$stage.actions" | grep '^test-' | sort -u |
         diff -u "$t/$stage.expected-targets" - || die "$stage does not report on exactly the targets of the product"
 }
@@ -475,13 +543,7 @@ awk 'NR == FNR {if ($1 == "executed" || $1 == "hit") ran[$4] = 1; next}
     "$t/package.report" "$t/$stage.reports" ||
     die "$stage reused a result from outside these builds and the package stage"
 # The suites are the test targets of the build files of the product.
-{
-    printf 'test-backend-process:%s run\n' isolation
-    printf 'test-engine:%s run\n' artifact-report classification passes plan projects request run-key \
-        statement supervision test-file work
-    printf 'test-runner:%s run\n' declaration fake-conformance native report runner
-    printf 'test-testkit:%s run\n' host-units reader-units sites-units tracer-units units
-} > "$t/$stage.expected-runs"
+test_product | awk '$2 ~ /^test-/ {print $1, "run"}' > "$t/$stage.expected-runs"
 cat "$t/test-observed.executed" "$t/$stage.executed" | grep ' run$' | sort |
     diff -u "$t/$stage.expected-runs" - || die "$stage did not run exactly the unit suites of the product"
 test_command=$t/$stage.out/test-cli/command/test-command

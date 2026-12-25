@@ -177,7 +177,8 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   tracer at most: the launches of that target are not counted. Every unit suite of the five
   projects must run and pass, and a hit may only reuse an action of the package stage or of these
   requests. The product and its repetition must each restore exactly the targets that the five
-  build files declare; the repetition executes nothing and restores identical files.
+  build files declare, each a directory with the files that its rule exports, by their type and
+  executable flag; the repetition executes nothing and restores identical files.
 - The [test acceptance suite](../system/test-cli/docs/verification.md#the-acceptance-suite) is
   the subcommand `acceptance` of the restored `test-testkit:checks`. It is given `engine1`, the
   restored `hlab-package`, `test-command`, store test tool and tracer, the bootstrap run, and the
