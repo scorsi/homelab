@@ -63,16 +63,19 @@
    :environments {"box" [{:directory "state" :target "build-systemtest:fresh-state"}]}})
 
 (def witness "build-testkit:witness")
+(def inspector-target "build-testkit:inspector")
+; Allow time for materializing two workspaces and for two cold builds under load.
+(def distribution-deadline-ms 110000)
 
 (defscenario distribution
   {:runner runner
    :backend backend
-   :soft-deadline-ms soft-deadline-ms
+   :soft-deadline-ms distribution-deadline-ms
    :grace-ms grace-ms
    :limits limits
    :runner-memory-bytes runner-memory-bytes
    :namespace "build.distribution"
-   :tests ["distribution"]
+   :tests ["distribution" "distribution-builds"]
    :environments
    {"moved" [{:directory "moved bundle :;" :target witness}
              {:path "apart-c/libc.so.6" :target witness :artifact "libc.so.6"}
@@ -80,4 +83,27 @@
     "incomplete" [{:path "bundle/witness" :target witness :artifact "witness"}
                   {:path "bundle/witness-real" :target witness :artifact "witness-real"}
                   {:path "bundle/ld-linux-x86-64.so.2" :target witness :artifact "ld-linux-x86-64.so.2"}
-                  {:path "bundle/libc.so.6" :target witness :artifact "libc.so.6"}]}})
+                  {:path "bundle/libc.so.6" :target witness :artifact "libc.so.6"}]
+    "builds" [{:directory "installed" :packages ["build-cli:hlab-build"]
+               :platform "x86_64-unknown-linux-gnu"}
+              {:directory "ws-1" :request :workspace}
+              {:directory "ws-2" :request :workspace}
+              {:path "config" :request :build-config}
+              {:path "ws-1/system/no-distribution/build.sexp"
+               :target "build-systemtest:no-distribution" :artifact "project.sexp"}
+              {:path "ws-1/system/no-distribution/main.ml"
+               :target "build-systemtest:no-distribution" :artifact "main.ml"}
+              {:directory "tools" :target inspector-target}]}})
+
+(defscenario inspector
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.inspector-checks"
+   :tests ["inspector-same" "inspector-elf" "inspector-find"]
+   :environments
+   {"probe" [{:directory "tools" :target inspector-target}
+             {:directory "checkout" :request :workspace}]}})

@@ -1,5 +1,7 @@
 (ns build.distribution
-  (:require [build.scenario-support :refer [operation-timeout-ms]]
+  (:require [build.bundle-listing :refer [expected-listing listing-script]]
+            [build.distribution-builds :refer [check-builds]]
+            [build.scenario-support :refer [operation-timeout-ms]]
             [sexp-lang.string :refer [ends-with? split split-lines starts-with? triml]]
             [sexp-lang.test :refer [deftest is]]
             [test.scenario :as t]))
@@ -16,21 +18,7 @@
   (merge t/plain-fields
          {:directory "moved bundle :;"
           :environment {"LC_ALL" "C"}
-          :arguments
-          ["/bin/sh" "-ec"
-           (str "list_entry() {\n"
-                "  if [ -L \"$1\" ]; then kind=link;\n"
-                "  elif [ -f \"$1\" ]; then kind=file;\n"
-                "  elif [ -e \"$1\" ]; then kind=other;\n"
-                "  else return 0; fi\n"
-                "  if [ -x \"$1\" ]; then flag=executable; else flag=plain; fi\n"
-                "  printf '%s %s %s\\n' \"$1\" \"$kind\" \"$flag\"\n"
-                "}\n"
-                ; Each glob is sorted in C locale. Dot entries fall between these two
-                ; groups of visible names, which can include punctuation before a dot.
-                "for entry in *; do if [ \"$entry\" \\< . ]; then list_entry \"$entry\"; fi; done\n"
-                "for entry in .*; do case \"$entry\" in .|..) ;; *) list_entry \"$entry\" ;; esac; done\n"
-                "for entry in *; do if [ \"$entry\" \\> . ]; then list_entry \"$entry\"; fi; done")]}))
+          :arguments ["/bin/sh" "-ec" listing-script "sh" "."]}))
 
 (defn loader-record [line]
   ; glibc writes a decimal PID, right-aligned in ten columns, then a colon and a tab.
@@ -77,12 +65,7 @@
 (deftest distribution [moved incomplete]
   (t/with-environment [e moved {} operation-timeout-ms]
     (let [listing (t/succeeded (t/run e bundle-listing-command operation-timeout-ms))]
-      (is (= (str "ld-linux-x86-64.so.2 file executable\n"
-                  "libc.so.6 file plain\n"
-                  "libm.so.6 file plain\n"
-                  "witness file executable\n"
-                  "witness-real file plain\n")
-             (get listing :stdout))
+      (is (= expected-listing (get listing :stdout))
           "the moved bundle has exactly the five files with their expected executable flags"))
     (let [root (get (t/succeeded
                       (t/run e (assoc t/plain-fields :arguments ["/bin/sh" "-c" "printf '%s' \"$PWD\""])
@@ -115,3 +98,6 @@
       (is (= "" (get result :stdout)) "the incomplete launcher writes no standard output")
       (is (= "bundle/witness: missing distribution file: libm.so.6\n" (get result :stderr))
           "the incomplete launcher names the missing library"))))
+
+(deftest distribution-builds [builds log]
+  (check-builds builds log))

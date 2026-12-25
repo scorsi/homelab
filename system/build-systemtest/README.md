@@ -168,15 +168,13 @@ Criterion 11, as written: the scenario fails on each fault that the shell case `
 of the acceptance suite of `hlab-build` detects, and that case is then removed, with its Perl
 helper. Nothing of it stays in shell and nothing goes to the handoff replay.
 
-- **What is there today**: the test `distribution`, with the first four rows of the table and
-  the [listing](#what-the-bundle-holds) of the five files in `moved`. **The shell case is
-  still in the suite of `hlab-build`**, with the 60 checks of the other rows.
-- **Specified, not written yet**: the test `distribution-builds`, its environment `builds`
-  and the [inspector](../build-testkit/README.md#the-inspector). The [two contents of the
-  request](../test-engine/docs/planning.md#what-the-request-gives) that it needs are written.
-  It can carry the 60 checks because an environment has the toolchains of the host
-  (TEST-ADR-0002, "Toolchains"): the engine builds inside one. The shell case goes when this
-  test fails on the faults that the case finds, and not before.
+- The test `distribution` covers the first four rows of the table and the
+  [listing](#what-the-bundle-holds) of the five files in `moved`. The test `distribution-builds`
+  uses the [two contents of the request](../test-engine/docs/planning.md#what-the-request-gives)
+  and the [inspector](../build-testkit/README.md#the-inspector) for the other rows.
+  An environment has the toolchains of the host (TEST-ADR-0002, "Toolchains"), so the engine
+  can build inside one. The shell case remains in `hlab-build` until the scenario is verified
+  against the faults the case finds.
 
 The scenario then has two tests: `distribution`, what a moved bundle does when it runs, and
 `distribution-builds`, what the engine gives when it builds one.
@@ -198,7 +196,7 @@ The scenario then has two tests: `distribution`, what a moved bundle does when i
 
 #### The builds
 
-**Nothing of this section is written yet.** One environment, `builds`:
+One environment, `builds`:
 
 | Content | From |
 |---|---|
@@ -278,7 +276,8 @@ witness-real file plain
 
 - **The subject is `build-testkit:witness`**, the relocatable program of
   [`build-testkit`](../build-testkit/README.md), which says what it prints and what its
-  launcher says. The scenario names the target and builds nothing itself.
+  launcher says. The test `distribution` runs the restored target; `distribution-builds`
+  builds it inside its own environment.
 - The loader writes the library paths absolute. The test obtains the environment root from
   `/bin/sh` and compares the paths against that root and the bundle directory. The loader's
   `transferring control` record identifies the witness process. The launcher's `/bin/sh` can
