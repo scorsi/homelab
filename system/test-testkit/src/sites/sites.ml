@@ -107,7 +107,9 @@ let of_text ~file text =
   { file; roles = List.rev roles; lines = List.rev lines }
 
 let contents path = In_channel.with_open_bin path In_channel.input_all
-let read path = of_text ~file:path (contents path)
+let read ~tables ~name =
+  let path = Filename.concat tables (name ^ ".sites") in
+  of_text ~file:path (contents path)
 
 let outside_of_text ~file text =
   let take names (number, line) =
@@ -120,7 +122,9 @@ let outside_of_text ~file text =
   in
   List.rev (List.fold_left take [] (meaningful ~file text))
 
-let read_outside path = outside_of_text ~file:path (contents path)
+let read_outside ~tables =
+  let path = Filename.concat tables "outside" in
+  outside_of_text ~file:path (contents path)
 
 let phases table =
   List.fold_left

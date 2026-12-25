@@ -27,12 +27,16 @@ type table = {
 }
 
 val of_text : file:string -> string -> table
-val read : string -> table
 
-(* [tables/outside]: one name of a call on each line; blank lines and lines that start with "#"
-   are skipped. *)
+(* The table of one sequence, "NAME.sites" of [tables]: the directory of the tables, which the
+   suite is given as its argument TABLES. [name] is "run", "passes", "process" and the like. *)
+val read : tables:string -> name:string -> table
+
+(* The form of the file "outside": one name of a call on each line; blank lines and lines that
+   start with "#" are skipped. *)
 val outside_of_text : file:string -> string -> string list
-val read_outside : string -> string list
+(* [tables/outside]. *)
+val read_outside : tables:string -> string list
 
 (* The phases, in the order in which the table first names them. *)
 val phases : table -> string list
