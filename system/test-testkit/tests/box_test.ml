@@ -554,6 +554,455 @@ let validate_plan dir =
       absent unused;
       expect lines (WEXITED 125) "" (Printf.sprintf "first: first.plan:%d: %s\n" line reason) actual)
 
+(* Group 3. Use the harness's child subreaper so a broken box cannot leave a
+   fixture behind. Observe any escaped child before cleaning it up. *)
+external now : unit -> int = "hlab_host_clock_now"
+external pidfd_open : int -> Unix.file_descr = "hlab_host_pidfd_open"
+external pidfd_signal : Unix.file_descr -> int -> unit = "hlab_host_pidfd_send_signal"
+external reaper_start :
+  string * string array * string array * string *
+  (Unix.file_descr * Unix.file_descr * Unix.file_descr) * int list ->
+  int * Unix.file_descr * Unix.file_descr = "hlab_host_reaper_start"
+external reaper_receive : Unix.file_descr -> int -> int * int * int = "hlab_host_reaper_receive"
+external reaper_go : Unix.file_descr -> unit = "hlab_host_reaper_go"
+
+(* A generous watchdog, independent of the short bounds the tests give to the
+   box. The positive waits also get this margin; no fixture relies on a delay. *)
+let patience_ms = 15_000
+let patience = string_of_int patience_ms
+let short_ms = 80
+let short = string_of_int short_ms
+let ms = 1_000_000
+
+let kill_fd fd =
+  match pidfd_signal fd Sys.sigkill with
+  | () | exception Unix.Unix_error (ESRCH, _, _) -> ()
+
+let children reaper =
+  let proc = Printf.sprintf "/proc/%d/task/%d/children" reaper reaper in
+  String.split_on_char ' ' (String.trim (read proc))
+  |> List.filter_map int_of_string_opt
+
+let clear_children reaper =
+  let deadline = now () + patience_ms * ms in
+  let rec clear seen =
+    match children reaper with
+    | [] -> seen
+    | pids ->
+        check "the reaper did not collect its children" (now () < deadline);
+        List.iter (fun pid ->
+          match pidfd_open pid with
+          | fd ->
+              Fun.protect ~finally:(fun () -> Unix.close fd) (fun () ->
+                if List.mem pid (children reaper) then kill_fd fd)
+          | exception Unix.Unix_error (ESRCH, _, _) -> ()) pids;
+        ignore (Unix.select [] [] [] 0.001);
+        clear true
+  in
+  clear false
+
+let receive_before control =
+  let deadline = now () + patience_ms * ms in
+  let rec receive () =
+    let remaining = max 0 (Int.div (deadline - now () + ms - 1) ms) in
+    let (kind, _, _) as message = reaper_receive control remaining in
+    if kind = 0 && remaining > 0 then receive () else message
+  in
+  receive ()
+
+let with_fd path flags mode run =
+  let fd = Unix.openfile path flags mode in
+  Fun.protect ~finally:(fun () -> Unix.close fd) (fun () -> run fd)
+
+let managed ?(mask = 0o022) ~cwd program args =
+  let capture = Filename.temp_dir ~temp_dir:cwd "streams-" ".test" in
+  let out = capture / "out" and err = capture / "err" in
+  Fun.protect ~finally:(fun () -> erase capture) (fun () ->
+    with_fd "/dev/null" [O_RDONLY; O_CLOEXEC] 0 (fun input ->
+      with_fd out [O_WRONLY; O_CREAT; O_CLOEXEC] 0o600 (fun output ->
+        with_fd err [O_WRONLY; O_CREAT; O_CLOEXEC] 0o600 (fun error ->
+          let environment = [|"LC_ALL=C"; "BOX_TEST_MARK=from-caller"|] in
+          let old = Unix.umask mask in
+          let begin_at = now () in
+          let reaper, control, failure =
+            Fun.protect ~finally:(fun () -> ignore (Unix.umask old)) (fun () ->
+              reaper_start (program, Array.of_list (program :: args), environment, cwd,
+                            (input, output, error), []))
+          in
+          Fun.protect ~finally:(fun () -> Unix.close control; ignore (Unix.waitpid [] reaper))
+            (fun () ->
+              (* The reaper holds the command's PID until [go], even if exec failed. *)
+              let kind, pid, _ = receive_before control in
+              Unix.close failure;
+              check ("the reaper could not start " ^ program) (kind = 2);
+              let fd = pidfd_open pid in
+              let collected = ref false in
+              Fun.protect ~finally:(fun () ->
+                Fun.protect ~finally:(fun () -> Unix.close fd) (fun () ->
+                  if not !collected then begin
+                    kill_fd fd;
+                    let stopped, _, _ = receive_before control in
+                    check "the command did not end after SIGKILL" (stopped = 3 || stopped = 4);
+                    ignore (clear_children reaper)
+                  end))
+                (fun () ->
+                reaper_go control;
+                let kind, value, ended_at = receive_before control in
+                if kind = 0 then failwith ("watchdog waiting for: " ^ String.concat " " (program :: args));
+                collected := kind = 3 || kind = 4;
+                (* The command has ended, and its children are already
+                   reparented to the subreaper before cleanup starts. *)
+                let escaped = clear_children reaper in
+                check ("a process outlived: " ^ String.concat " " (program :: args)) (not escaped);
+                let status =
+                  match kind with
+                  | 3 -> Unix.WEXITED value
+                  | 4 -> Unix.WSIGNALED value
+                  | _ -> failwith (Printf.sprintf "unexpected reaper ending: %d %d" kind value)
+                in
+                (status, read out, read err), ended_at - begin_at))))))
+
+let group_box ?mask dir args = managed ?mask ~cwd:dir (dir / "box") args
+
+let rec command = function
+  | [] -> []
+  | [verb] -> verb
+  | verb :: rest -> verb @ (";" :: command rest)
+
+let group_expect ?mask ?(out = "") ?(err = "") dir status verbs =
+  let args = command verbs in
+  let result, elapsed = group_box ?mask dir args in
+  expect args status out err result;
+  elapsed
+
+let group_ok ?mask ?out dir verbs =
+  ignore (group_expect ?mask ?out dir (WEXITED 0) verbs)
+
+let group_error dir err verbs =
+  ignore (group_expect ~err dir (WEXITED 1) verbs)
+
+let probe dir = install dir "box-test-probe"
+
+let atomically path bytes =
+  file (path ^ ".part") bytes;
+  Unix.rename (path ^ ".part") path
+
+let process_state pid =
+  let description = read (Printf.sprintf "/proc/%d/stat" pid) in
+  description.[String.rindex description ')' + 2]
+
+let address_limit pid =
+  read (Printf.sprintf "/proc/%d/limits" pid)
+  |> String.split_on_char '\n'
+  |> List.find (String.starts_with ~prefix:"Max address space")
+
+let words text =
+  String.split_on_char ' ' text |> List.filter (fun word -> word <> "")
+
+let block_bytes = lazy (String.make (2 * 1024 * 1024) 'z')
+
+let fixture = function
+  | ["exit"; code] -> exit (int_of_string code)
+  | ["signal"] -> Unix.kill (Unix.getpid ()) Sys.sigterm
+  | ["report"] ->
+      check "the program inherited /dev/null as stdin"
+        ((Unix.fstat Unix.stdin).st_rdev = (Unix.stat "/dev/null").st_rdev
+         && (Unix.fstat Unix.stdin).st_kind = S_CHR);
+      Out_channel.with_open_bin "made-by-program" ignore;
+      Printf.printf "%s\n%!" (Sys.getenv "BOX_TEST_MARK");
+      prerr_endline "program stderr";
+      exit 3
+  | ["hold"; ready] ->
+      atomically ready (Printf.sprintf "%d\n" (Unix.getpid ()));
+      ignore (Unix.select [] [] [] (-1.));
+      failwith "fixture unexpectedly returned"
+  | ["mark"; path] -> atomically path "producer\n"
+  | ["block"; returned] ->
+      check "first write was short" (Unix.single_write_substring Unix.stdout "!" 0 1 = 1);
+      atomically returned "first write returned\n";
+      output_string stdout (Lazy.force block_bytes);
+      flush stdout
+  | ["zombie"; pidfile] ->
+      let pid = int_of_string (String.trim (read pidfile)) in
+      let deadline = now () + patience_ms * ms in
+      while process_state pid <> 'Z' do
+        check "the fixture did not become a zombie" (now () < deadline);
+        ignore (Unix.select [] [] [] 0.001)
+      done
+  | ["map"; limit] ->
+      let limit = string_of_int (int_of_string limit) in
+      check "the soft and hard limits differ from the requested value"
+        (words (address_limit (Unix.getpid ()))
+         = ["Max"; "address"; "space"; limit; limit; "bytes"]);
+      print_endline (address_limit (Unix.getppid ()));
+      with_fd "mapping" [O_RDONLY; O_CLOEXEC] 0 (fun fd ->
+        match Unix.map_file fd Bigarray.char Bigarray.c_layout false [|2 * int_of_string limit|] with
+        | _ -> failwith "the program mapped beyond its address-space limit"
+        | exception Unix.Unix_error (ENOMEM, _, _) -> print_endline "mapping refused")
+  | _ -> failwith "unknown box-test-probe arguments"
+
+let several_verbs dir =
+  group_ok ~out:"joined file plain 13\n" dir
+    [["write"; "joined"; "first"]; ["append"; "joined"; "-second\n"; "1"];
+     ["list"; "joined"]];
+  contents (dir / "joined") "first-second\n";
+  group_error dir "box: append absent: No such file or directory\n"
+    [["write"; "kept"; "before"]; ["append"; "absent"; "x"; "1"];
+     ["write"; "later"; "after"]];
+  contents (dir / "kept") "before";
+  absent (dir / "later");
+  let before = snapshot dir in
+  let write = ["write"; "unexpected"; "text"] in
+  each
+    [write @ [";"; "unknown"], "VERB ARGUMENT...";
+     ";" :: write, "VERB ARGUMENT...";
+     write @ [";"], "VERB ARGUMENT...";
+     write @ [";"; ";"] @ write, "VERB ARGUMENT...";
+     ["write"; "unexpected"; ";"], "write PATH TEXT";
+     write @ [";"; "signal"; "unused"; "SIGINT"], "signal NAME SIGNAL";
+     write @ [";"; "wait"; "unused"; "0"], "wait NAME MS"]
+    (fun (args, usage) ->
+      let actual, _ = group_box dir args in
+      check "a malformed command changed files" (snapshot dir = before);
+      expect args (WEXITED 2) "" ("box: usage: box " ^ usage ^ "\n") actual)
+
+let start_and_wait dir =
+  let program = probe dir in
+  let run = group_ok ~mask:0o077 dir in
+  run [["start"; "reported"; "--"; program; "report"]; ["wait"; "reported"; patience]];
+  contents ~mode:0o600 (dir / "made-by-program") "";
+  let pid = read (dir / "reported.pid") in
+  check "the PID file is not a positive number with a line feed"
+    (match int_of_string_opt (String.trim pid) with
+     | Some number -> number > 0 && pid = Printf.sprintf "%d\n" number
+     | None -> false);
+  contents (dir / "reported.pid") pid;
+  contents (dir / "reported.out") "from-caller\n";
+  contents (dir / "reported.err") "program stderr\n";
+  contents (dir / "reported.status") "exited 3\n";
+  let hold name = ["start"; name; "--"; program; "hold"; dir / (name ^ ".ready")] in
+  let ready name = ["await-file"; name ^ ".ready"; patience] in
+  run [hold "signal"; ready "signal"; ["signal"; "signal"; "SIGTERM"]; ["wait"; "signal"; patience]];
+  contents (dir / "signal.status") "signaled SIGTERM\n";
+  run [hold "unfinished"; ready "unfinished"];
+  absent (dir / "unfinished.status");
+  (* The final cleanup would also kill this child. Observe that wait collects
+     it before writing the status, rather than letting cleanup do the work. *)
+  let tracer = install dir "box-test-trace" in
+  let trace = dir / "deadline.trace" in
+  let args = command
+      [hold "timed"; ready "timed"; ["wait"; "timed"; short]; ["write"; "after-timeout"; "x"]] in
+  let result, _ = managed ~cwd:dir tracer (trace :: (dir / "box") :: args) in
+  expect args (WEXITED 1) "" ("box: wait timed: not ended after " ^ short ^ " ms\n") result;
+  contents (dir / "timed.status") "signaled SIGKILL\n";
+  absent (dir / "after-timeout");
+  let pid = Int64.of_string (String.trim (read (dir / "timed.pid"))) in
+  let calls = Reader.calls (Reader.read trace) "0" in
+  let collected (call : Reader.call) = call.name = "wait4" && call.returned = Some (Value pid) in
+  let status_written (call : Reader.call) =
+    List.exists (function
+      | Reader.Descriptor (_, Some path) -> path = dir / "timed.status"
+      | _ -> false) call.arguments
+  in
+  let collection = List.find_opt collected calls and written = List.find_opt status_written calls in
+  check "wait did not collect the child before writing timed.status"
+    (match collection, written with Some a, Some b -> a.index < b.index | _ -> false);
+  group_error dir ("box: wait run-timed: not ended after " ^ short ^ " ms\n")
+    [["run"; "run-timed"; short; "--"; program; "hold"; dir / "run-timed.ready"]];
+  contents (dir / "run-timed.status") "signaled SIGKILL\n"
+
+let start_refusals dir =
+  let program = probe dir in
+  each [ "pid"; "out"; "err"; "status" ] (fun suffix ->
+    let name = "taken-" ^ suffix in
+    let path = name ^ "." ^ suffix in
+    file (dir / path) "existing";
+    let args = ["start"; name; "--"; program; "mark"; dir / "unexpected"] in
+    let before = snapshot dir in
+    group_error dir ("box: start " ^ path ^ ": File exists\n") [args];
+    check ("colliding output created files: " ^ suffix) (before = snapshot dir));
+  each [["start"; "plain"]; ["start-blocked"; "blocked"]; ["run"; "run"; patience]]
+    (fun verb ->
+      let name = List.nth verb 1 in
+      let missing = dir / "no-executable" in
+      group_error dir ("box: start " ^ missing ^ ": No such file or directory\n")
+        [verb @ ["--"; missing]];
+      contents (dir / (name ^ ".out")) "";
+      contents (dir / (name ^ ".err")) "";
+      absent (dir / (name ^ ".pid"));
+      absent (dir / (name ^ ".status")));
+  each [["wait"; "unknown"; short]; ["signal"; "unknown"; "SIGKILL"];
+        ["await-blocked"; "unknown"; short]] (fun args ->
+    group_error dir ("box: " ^ List.hd args ^ " unknown: No such process\n") [args]);
+  each [["wait"; "finished-wait"; short]; ["signal"; "finished-signal"; "SIGKILL"];
+        ["await-blocked"; "finished-await-blocked"; short]] (fun args ->
+    let name = List.nth args 1 in
+    group_error dir ("box: " ^ List.hd args ^ " " ^ name ^ ": No such process\n")
+      [["run"; name; patience; "--"; program; "exit"; "0"]; args]);
+  group_error dir "box: drain normal: Invalid argument\n"
+    [["start"; "normal"; "--"; program; "exit"; "0"]; ["drain"; "normal"]];
+  group_error dir "box: await-blocked ended: No such process\n"
+    [["start-blocked"; "ended"; "--"; program; "exit"; "0"];
+     ["run"; "observer"; patience; "--"; program; "zombie"; dir / "ended.pid"];
+     ["await-blocked"; "ended"; short]]
+
+let blocked_output dir =
+  let program = probe dir in
+  group_ok ~out:"blocked.out file plain 0\nreturned absent\n" dir
+    [["start-blocked"; "blocked"; "--"; program; "block"; dir / "returned"];
+     ["await-blocked"; "blocked"; patience]; ["list"; "blocked.out"; "returned"];
+     ["drain"; "blocked"]; ["wait"; "blocked"; patience]];
+  contents (dir / "blocked.status") "exited 0\n";
+  check "drain did not preserve the exact output bytes"
+    (read (dir / "blocked.out") = "!" ^ Lazy.force block_bytes);
+  contents (dir / "returned") "first write returned\n";
+  group_error dir "box: drain drained: Invalid argument\n"
+    [["start-blocked"; "drained"; "--"; program; "exit"; "0"]; ["drain"; "drained"];
+     ["drain"; "drained"]];
+  group_error dir ("box: await-blocked sleeping: not blocked after " ^ short ^ " ms\n")
+    [["start-blocked"; "sleeping"; "--"; program; "hold"; dir / "sleeping.ready"];
+     ["await-file"; "sleeping.ready"; patience]; ["await-blocked"; "sleeping"; short]]
+
+let await_file dir =
+  let program = probe dir in
+  group_ok ~out:"event file plain 9\n" dir
+    [["start"; "writer"; "--"; program; "mark"; dir / "event"];
+     ["await-file"; "event"; patience]; ["list"; "event"]; ["wait"; "writer"; patience]];
+  contents (dir / "event") "producer\n";
+  let elapsed =
+    group_expect dir (WEXITED 1) ~err:("box: await-file missing: not there after " ^ short ^ " ms\n")
+      [["await-file"; "missing"; short]]
+  in
+  check "await-file returned before its deadline" (elapsed >= short_ms * ms)
+
+let limit_address_space dir =
+  let program = probe dir in
+  (* Leave room for OCaml's virtual reservation for the minor heaps. The
+     attempted mapping is larger than the limit without touching its pages. *)
+  let limit = "536870912" in
+  file (dir / "mapping") "";
+  Unix.truncate (dir / "mapping") (2 * int_of_string limit);
+  let parent_limit = address_limit (Unix.getpid ()) in
+  group_ok dir
+    [["limit-address-space"; limit]; ["run"; "limited"; patience; "--"; program; "map"; limit]];
+  contents (dir / "limited.status") "exited 0\n";
+  contents (dir / "limited.out") (parent_limit ^ "\nmapping refused\n");
+  let nested = install dir "first" in
+  write_plan dir "first"
+    (List.map (fun argument -> "argument " ^ argument)
+       ["limit-address-space"; "1073741824"; ";"; "start"; "too-high"; "--"; program; "exit"; "0"]
+     @ ["exec " ^ dir / "box"]);
+  group_ok dir [["limit-address-space"; limit]; ["run"; "nested"; patience; "--"; nested]];
+  contents (dir / "nested.status") "exited 1\n";
+  contents (dir / "nested.err") ("box: start " ^ program ^ ": Operation not permitted\n")
+
+let resize_replace_alive dir =
+  let program = probe dir in
+  file (dir / "data") "original";
+  let size = 1024 * 1024 in
+  group_ok dir [["resize"; "data"; string_of_int size]];
+  check "resize did not preserve the prefix and zero-fill the extension"
+    (read (dir / "data") = "original" ^ String.make (size - 8) '\000');
+  group_ok dir [["resize"; "data"; "3"]];
+  contents (dir / "data") "ori";
+  file (dir / "replacement") "new";
+  group_ok dir [["replace"; "replacement"; "data"]];
+  contents (dir / "data") "new";
+  absent (dir / "replacement");
+  mkdir (dir / "directory");
+  refused dir ["replace"; "data"; "missing"] "missing" "No such file or directory";
+  refused dir ["replace"; "data"; "directory"] "directory" "Invalid argument";
+  refused dir ["replace"; "missing"; "data"] "missing" "No such file or directory";
+  refused dir ["resize"; "directory"; "1"] "directory" "Is a directory";
+  refused dir ["resize"; "missing"; "1"] "missing" "No such file or directory";
+  Unix.symlink "data" (dir / "data-link");
+  refused dir ["resize"; "data-link"; "1"] "data-link" "Too many levels of symbolic links";
+  fifo (dir / "pipe");
+  refused dir ["resize"; "pipe"; "1"] "pipe" "Invalid argument";
+  file (dir / "invalid.pid") "not a pid\n";
+  refused dir ["alive"; "invalid.pid"] "invalid.pid" "Invalid argument";
+  group_ok ~out:"alive\ngone\ngone\n" dir
+    [["start"; "life"; "--"; program; "hold"; dir / "life.ready"];
+     ["await-file"; "life.ready"; patience]; ["alive"; "life.pid"];
+     ["signal"; "life"; "SIGKILL"];
+     ["run"; "observer"; patience; "--"; program; "zombie"; dir / "life.pid"];
+     ["alive"; "life.pid"]; ["wait"; "life"; patience]; ["alive"; "life.pid"]];
+  contents (dir / "observer.status") "exited 0\n";
+  contents (dir / "life.status") "signaled SIGKILL\n"
+
+let group_plan dir =
+  let first = install dir "first" and second = install dir "second" in
+  let ready = dir / "waiting" and event = dir / "event with spaces" in
+  let plan = write_plan dir in
+  let start name status out err args =
+    let result, _ = managed ~cwd:dir (dir / name) args in
+    expect (name :: args) status out err result
+  in
+  file (dir / "number") "replaced\n";
+  plan "first"
+    ["pid " ^ dir / "number"; "here cwd"; "mark " ^ ready; "wait " ^ event ^ " " ^ patience;
+     "append " ^ dir / "lines" ^ " one  two"; "exit 0"];
+  plan "second"
+    ["wait " ^ ready ^ " " ^ patience; "mark " ^ event; "exit 0"];
+  group_ok dir
+    [["start"; "first"; "--"; first]; ["start"; "second"; "--"; second];
+     ["wait"; "first"; patience]; ["wait"; "second"; patience]];
+  contents (dir / "first.status") "exited 0\n";
+  contents (dir / "second.status") "exited 0\n";
+  contents (dir / "number") (read (dir / "first.pid"));
+  contents (dir / "cwd") (Unix.realpath dir ^ "\n");
+  contents event "";
+  contents (dir / "lines") "one  two\n";
+  let once = dir / "once" and link = dir / "link with spaces" in
+  plan "first"
+    ["mark " ^ dir / "lines"; "once " ^ once; "append " ^ dir / "once-log" ^ " once"; "end";
+     "when-file " ^ once; "append " ^ dir / "lines" ^ " every start"; "end";
+     "when-file " ^ dir / "missing"; "say must not run"; "end";
+     "when-file " ^ dir / "missing"; "exit 9"; "end"; "exit 0"];
+  start "first" (WEXITED 0) "" "" [];
+  start "first" (WEXITED 0) "" "" [];
+  contents once "";
+  contents (dir / "once-log") "once\n";
+  contents (dir / "lines") "one  two\nevery start\nevery start\n";
+  plan "second" ["link ../target " ^ link; "exit 0"];
+  start "second" (WEXITED 0) "" "" [];
+  text "plan link target" "../target" (Unix.readlink link);
+  start "second" (WEXITED 125) "" ("second: link " ^ link ^ ": File exists\n") [];
+  let receiver = install dir "box-test-arguments" and program = probe dir in
+  plan "first" ["argument added"; "run " ^ receiver; "exec " ^ receiver];
+  let seen = "from-caller\n\"added\"\n\"original\"\n" in
+  start "first" (WEXITED 0) (seen ^ seen) "" ["original"];
+  plan "first" ["argument exit"; "argument 4"; "run " ^ program; "say too late"; "exit 0"];
+  start "first" (WEXITED 4) "" "" [];
+  plan "first" ["argument signal"; "run " ^ program; "say too late"; "exit 0"];
+  start "first" (WEXITED 143) "" "" [];
+  let no_program = dir / "no-executable" in
+  plan "first" ["run " ^ no_program; "exit 0"];
+  start "first" (WEXITED 125) "" ("first: run " ^ no_program ^ ": No such file or directory\n") [];
+  let missing = dir / "missing with spaces" in
+  plan "first" ["wait " ^ missing ^ " " ^ short; "say too late"; "exit 0"];
+  start "first" (WEXITED 125) "" ("first: wait " ^ missing ^ ": not there after " ^ short ^ " ms\n") []
+
+let group_plan_refusals dir =
+  ignore (install dir "first");
+  let path = dir / "not-created" in
+  each
+    [ "not a number of milliseconds from 1", ["wait " ^ path ^ " 0"; "exit 0"];
+      "not a name", ["here some/file"; "exit 0"];
+      "not a path, a space and a number of milliseconds", ["wait " ^ path; "exit 0"];
+      "not a path, a space and a text", ["append " ^ path; "exit 0"];
+      "not a target, a space and a path", ["link target"; "exit 0"];
+      "once without end", ["once " ^ path; "exit 0"];
+      "when-file without end", ["when-file " ^ path; "exit 0"];
+      "a once inside another", ["when-file " ^ path; "once " ^ path; "end"; "end"; "exit 0"];
+      "not a key, a space and a value: mark", ["mark"; "exit 0"] ]
+    (fun (reason, lines) ->
+      let nested = String.starts_with ~prefix:"a once" reason in
+      write_plan dir "first" (("mark " ^ path) :: lines);
+      start_plan dir "first" (WEXITED 125) ""
+        (Printf.sprintf "first: first.plan:%d: %s\n" (if nested then 3 else 2) reason) [];
+      absent path)
+
 let suite () =
   let passed = ref 0 and failed = ref 0 in
   let test (name, body) =
@@ -582,7 +1031,16 @@ let suite () =
       "each wrong command line", usage;
       "the stand-in: each line of a plan", stand_in;
       "the stand-in: its own failures", stand_in_failures;
-      "the stand-in: checks the whole plan before running a line", validate_plan ];
+      "the stand-in: checks the whole plan before running a line", validate_plan;
+      "several verbs: order, failure and separators", several_verbs;
+      "start and wait: files, exit, signal, deadline and cleanup", start_and_wait;
+      "start, wait, signal, await-blocked and drain refusals", start_refusals;
+      "start-blocked, await-blocked and drain", blocked_output;
+      "await-file met and not met", await_file;
+      "limit-address-space", limit_address_space;
+      "resize, replace and alive", resize_replace_alive;
+      "the plan lines that wait and write", group_plan;
+      "refusals of plan lines that wait and write", group_plan_refusals ];
   Printf.printf "%d passed, %d failed\n%!" !passed !failed;
   if !failed <> 0 then exit 1
 
@@ -593,5 +1051,12 @@ let () =
       for i = 1 to Array.length Sys.argv - 1 do
         Printf.printf "%S\n" Sys.argv.(i)
       done
+  | "box-test-probe" -> fixture (List.tl (Array.to_list Sys.argv))
+  | "box-test-trace" ->
+      (match List.tl (Array.to_list Sys.argv) with
+       | output :: program :: arguments ->
+           exit (Engine.run ~output ~calls:(Some ["wait4"; "write"; "writev"]) ~bytes:0
+                   ~rules:[] ~control:None ~program ~arguments)
+       | _ -> failwith "missing trace fixture arguments")
   | "box" | "first" | "second" -> exit (Box_main.main Sys.argv)
   | _ -> suite ()
