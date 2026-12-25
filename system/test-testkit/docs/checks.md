@@ -397,12 +397,9 @@ request and of planning read.
 | `P6 candidate read error precedes nonzero exit`; `a workspace file that cannot be read is error system PATH` | planning |
 
 - No case is dropped.
-- **`root paths are refused under the guarded tracer` does not use `--root-preflight`**,
-  which starts `strace` itself: the suite runs the mode `--root-guard-child` under the
-  tracer, with the six variants of its own, and a rule of `1+` for each call that would
-  change the host, `256+` for `openat`, whose first calls are the loader's, so that nothing is
-  changed whatever the product does. `--root-preflight`
-  is dead, and is removed likewise.
+- **`root paths are refused under the guarded tracer`** runs `--root-guard-child` under
+  the tracer in six variants. A rule of `1+` denies each call that would change the host;
+  `openat` uses `256+` to allow the loader's first calls.
 - 17 cases.
 - What the trace does not show, the suite has other evidence for: the call after the first
   batch that is not empty, for the entries of a directory; the pipe that a child writes a
@@ -705,7 +702,6 @@ each.
 
 | Dead | Where | It was for |
 |---|---|---|
-| the mode `--root-preflight` | `test-engine/tests/request_test.ml` | the traced script of the request; it starts `strace` |
 | the switch `PROCESS_TEST_UNSHARE_INJECTION`, with the wrapper of `unshare` that reads it and `:wrap-symbols ["unshare"]` of the target | `test-backend-process/tests/isolation_probe.c`, `test-backend-process/build.sexp` | the shell suite of the backend, for the way `strace` counts; `checks isolation` has `tracer-helper-unshare` |
 
 The variants `exists` and `fifo` of the driver of `test-backend-process:isolation`, which no

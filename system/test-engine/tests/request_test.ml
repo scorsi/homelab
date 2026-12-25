@@ -1138,62 +1138,6 @@ let root_guard_child directory work passes out =
   let request = { (request_in directory) with work } in
   exit (Request.run ~runner (config ()) request {passes; out} label)
 
-let root_preflight_cases () =
-  let executable = Unix.realpath Sys.executable_name in
-  (* Forbid locks, new processes, and pathname or metadata mutation. The
-     guarded child exhausts the dynamic loader's openat allowance before
-     invoking the request. Its resolver can still use readlink. *)
-  let denied = String.concat "," [
-    "flock"; "clone"; "clone3"; "fork"; "vfork"; "open"; "openat2"; "creat"; "mkdir"; "mkdirat"; "rmdir"; "unlink"; "unlinkat";
-    "rename"; "renameat"; "renameat2"; "link"; "linkat"; "symlink"; "symlinkat"; "mknod"; "mknodat";
-    "chmod"; "fchmod"; "fchmodat"; "fchmodat2"; "chown"; "lchown"; "fchown"; "fchownat";
-    "truncate"; "ftruncate"; "mount"; "umount2";
-  ] in
-  List.iter (fun (name, work_at_root, passes_at_root, out_at_root, first) ->
-    with_fixture name (fun f ->
-      let safe_out = f.directory / "out" in
-      let root_path option kind path =
-        match kind with
-        | `Safe -> path
-        | `Root -> "/"
-        | `Link ->
-          let link = f.directory / (option ^ "-root-link") in
-          Unix.symlink "/" link;
-          link in
-      let work = root_path "work" work_at_root f.request.work in
-      let passes = root_path "passes" passes_at_root f.passes in
-      let out = root_path "out" out_at_root safe_out in
-      let trace = f.directory / "strace" in
-      let args = [|"strace"; "-f"; "-qq"; "-o"; trace; "-e"; "trace=flock,mkdir,openat";
-        "-e"; "inject=" ^ denied ^ ":error=EPERM"; "-e"; "inject=openat:error=EPERM:when=256+";
-        executable;
-        "--root-guard-child"; f.directory; work; passes; out|] in
-      let status, stdout, stderr = Tools.capture f.directory (fun () ->
-        let input = Unix.openfile "/dev/null" [Unix.O_RDONLY; Unix.O_CLOEXEC] 0 in
-        Fun.protect ~finally:(fun () -> Unix.close input) (fun () ->
-          let pid = Unix.create_process "strace" args input Unix.stdout Unix.stderr in
-          snd (Unix.waitpid [] pid))) in
-      let expected_path = List.assoc first ["work", work; "passes", passes; "out", out] in
-      text "" stdout;
-      text ("error usage --" ^ first ^ " " ^ expected_path ^ " leads to /\n") stderr;
-      check "guarded child did not exit with status 2" (status = Unix.WEXITED 2);
-      let syscalls = String.split_on_char '\n' (read trace) in
-      let flock line =
-        match words line with
-        | _ :: syscall :: _ -> String.starts_with ~prefix:"flock(" syscall
-        | _ -> false in
-      check "request tried to flock before refusing the root path" (not (List.exists flock syscalls));
-      check "OUT was created" (absent safe_out);
-      check "PASSES was created" (absent f.passes);
-      output f.request.work [];
-      calls f []))
-    ["M1a: --work is root", `Root, `Safe, `Safe, "work";
-     "M1a: --work resolves to root", `Link, `Safe, `Safe, "work";
-     "M1a: --passes resolves to root", `Safe, `Link, `Safe, "passes";
-     "M1a: --out resolves to root", `Safe, `Safe, `Link, "out";
-     "M1a: --work precedes --passes and --out", `Link, `Link, `Link, "work";
-     "M1a: --passes precedes --out", `Safe, `Link, `Link, "passes"]
-
 let () =
   match Filename.basename Sys.argv.(0), Array.to_list Sys.argv with
   | "hlab-package", _ :: "install" :: _ when not (absent (Filename.dirname Sys.argv.(0) / "long-install")) ->
@@ -1211,7 +1155,6 @@ let () =
   | _, [_; "--materialization-cleanup-baseline"] -> materialization_cleanup_case ~fault:false; finish ()
   | _, [_; "--materialization-cleanup-error"] -> materialization_cleanup_case ~fault:true; finish ()
   | _, [_; "--limited-restore-child"; directory] -> limited_restore_child directory
-  | _, [_; "--root-preflight"] -> root_preflight_cases (); finish ()
   | _, [_; "--root-guard-child"; directory; work; passes; out] ->
     root_guard_child directory work passes out
   | _, [_] ->
