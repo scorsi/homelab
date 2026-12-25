@@ -33,11 +33,15 @@ cmp system/test-runner/modules/scenario.sexp \
 Refresh a fixture with `cp` when its original changes, keeping the refusal locations for
 `test.scenario` in step with its `:require` of `test.native`.
 
-The mount check is run separately from the native test action. Give it the restored
-`test-engine:projects` executable and an existing scratch directory, both absolute:
+The mount check is run separately from the native test action. It is one case of
+[`checks small`](../../../../test-testkit/docs/checks.md#small); give it the restored
+`test-testkit:checks` and `test-testkit:tracer`, the restored test executables of
+`test-engine:projects`, `test-engine:request` and `test-engine:plan`, this checkout's
+`system/test-engine` and a work directory that does not exist, all absolute:
 
 ```sh
-sh system/test-engine/tests/fixtures/check-project-mount.sh "$PROJECTS_EXECUTABLE" "$SCRATCH"
+"$CHECKS" small "$TRACER" "$PROJECTS_TEST" "$REQUEST_TEST" "$PLAN_TEST" \
+    "$PWD/system/test-engine" "$WORK" 'a mount under a modules directory is not looked at'
 ```
 
 It bind-mounts a build file and a module directory inside a private user and mount

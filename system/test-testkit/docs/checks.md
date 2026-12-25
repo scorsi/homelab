@@ -296,18 +296,18 @@ No case is dropped.
 checks small TRACER PROJECTS-TEST REQUEST-TEST PLAN-TEST SOURCES WORK [CASE...]
 ```
 
-Replaces four scripts of `system/test-engine/tests/fixtures/`: `check-project-io.sh`,
-`check-project-mount.sh`, `request/trace.sh` and `plan/candidate-read.sh`. The three
-executables are those restored for `test-engine:projects`, `test-engine:request` and
-`test-engine:plan`; `SOURCES` is `system/test-engine` of the revision under test, for the
-fixtures that `trace.sh` and `candidate-read.sh` read.
+Replaced four traced shell scripts of `system/test-engine/tests/fixtures/`,
+[removed](#when-a-shell-suite-is-removed). The three executables are those restored for
+`test-engine:projects`, `test-engine:request` and `test-engine:plan`; `SOURCES` is
+`system/test-engine` of the revision under test, for the fixtures that the cases of the
+request and of planning read.
 
-| Case, by its name | From |
+| Case, by its name | Of |
 |---|---|
-| `listed-entry-disappears`; `listed-build-file-disappears`; `directory-disappears-before-open`; `root-disappears-before-lookup`; `directory-disappears-on-first-read`; `directory-disappears-after-batch`; `root-disappears-during-read`; `directory-read-error-after-batch`; `test-file-read-counts-toward-time-limit` | `check-project-io.sh` |
-| `a mount under a modules directory is not looked at` | `check-project-mount.sh`, which has one check and no name for it |
-| `post-commit publication error stops request; retry hits`; `failed close of a lookup is pass-index`; `partial prepare retries removal and retains the work lock`; `materialization error is followed by the cleanup diagnostic`; `root paths are refused under the guarded tracer` | `request/trace.sh` |
-| `P6 candidate read error precedes nonzero exit` | `plan/candidate-read.sh` |
+| `listed-entry-disappears`; `listed-build-file-disappears`; `directory-disappears-before-open`; `root-disappears-before-lookup`; `directory-disappears-on-first-read`; `directory-disappears-after-batch`; `root-disappears-during-read`; `directory-read-error-after-batch`; `test-file-read-counts-toward-time-limit` | the reading of the workspace |
+| `a mount under a modules directory is not looked at` | a mount in the workspace |
+| `post-commit publication error stops request; retry hits`; `failed close of a lookup is pass-index`; `partial prepare retries removal and retains the work lock`; `materialization error is followed by the cleanup diagnostic`; `root paths are refused under the guarded tracer` | a request |
+| `P6 candidate read error precedes nonzero exit` | planning |
 
 No case is dropped.
 
@@ -501,7 +501,7 @@ finds is recorded and removes nothing from the bar.
 | `passes` | `test-engine/tests/passes/` | Those of `reviews/passes.md` that concern the index (16 of 17 were found; the one that was not is of the artifact report, a native test's). Then: a publication without its `fsync`, a rename before the write is whole, a mode that follows the mask, a mount taken for a type. |
 | `isolation` | `test-backend-process/tests/isolation/` | The seven of `reviews/backend.md` that the unit target does not find: `empty` created `0400`; the start number taken after the look at the time; the root created `0700`; the last drain of the streams skipped; the destination of an export `0700`; the helper waited for once on error; a pipe closed once on error. Then a hidden path left visible. |
 | `runner` | The external shell suite of the runner: **removed** | The one of `reviews/runner.md` that no case found: `session.lost` dropped from the condition that writes `soft-deadline`. Then: a report write whose failure is ignored, a kill at an operation that leaves a statement. |
-| `small` | The four scripts of `test-engine/tests/fixtures/` | From `reviews/projects.md`: an empty listing returned on `EIO`; a listed entry skipped on `ENOENT` when it is a `build.sexp`. From `reviews/plan-request.md`: the cleanup diagnostic dropped when the request already failed; a failed read of the package tool reported only when it exits 0. |
+| `small` | The four traced shell scripts of `test-engine/tests/fixtures/`: **removed** | From `reviews/projects.md`: an empty listing returned on `EIO`; a listed entry skipped on `ENOENT` when it is a `build.sexp`. From `reviews/plan-request.md`: the cleanup diagnostic dropped when the request already failed; a failed read of the package tool reported only when it exits 0. |
 | `acceptance` | `test-cli/tests/acceptance/run.sh`, `observe.pl`, `proxy.pl`; `build-testkit/tests/witness.sh` | The 21 of `reviews/acceptance.md`, the 12 that the first shell harness missed included, and those of `reviews/command-witness-scenarios.md`. For `witness.sh`: a launcher that starts the program before it looks for its files. |
 | `vectors` | The two `encode.pl` and `check.sh` | One byte changed in each of the six committed files; one field written wrong in the encoder, for each of the three formats. |
 
@@ -518,3 +518,7 @@ Both found every error below. Without an error, both passed every case.
 | `runner` | `session.lost` dropped from the condition that writes `soft-deadline` | `a delivered SIGALRM after lost cannot write a soft-deadline event` |
 | `runner` | a failed write of the report of an operation ignored | `runner exits at failed operation write` |
 | `runner` | a pass statement written before the operation `run` can finish | `runner killed at run`; `a failed stream write followed by a failed report write exits 2` |
+| `small` | an empty listing returned on `EIO` | `directory-read-error-after-batch` |
+| `small` | a listed `build.sexp` skipped on `ENOENT` | `listed-build-file-disappears` |
+| `small` | the cleanup diagnostic dropped when the request already failed | `partial prepare retries removal and retains the work lock`; `materialization error is followed by the cleanup diagnostic` |
+| `small` | a failed read of the package tool reported only when it exits 0 | `P6 candidate read error precedes nonzero exit` |

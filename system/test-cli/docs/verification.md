@@ -261,10 +261,7 @@ these suites, and nothing else runs them again when the code changes.
 |---|---|---|
 | `test-engine/tests/supervision/run.sh` | `ENGINE CONFIG WORK` | a failure and a kill at each call of a run |
 | `test-engine/tests/passes/run.sh` | `ENGINE CONFIG TOOL WORK` | the same for the index of passes; its modes and its mounts |
-| `test-engine/tests/fixtures/check-project-io.sh` | `PROJECTS SCRATCH` | the reading of the workspace under failed calls |
-| `test-engine/tests/fixtures/check-project-mount.sh` | `PROJECTS SCRATCH` | a mount under a `modules/` directory |
-| `test-engine/tests/fixtures/request/trace.sh` | `REQUEST FIXTURES SCRATCH` | the removal and the lock of a request under failed calls |
-| `test-engine/tests/fixtures/plan/candidate-read.sh` | `PLAN PROJECT SCRATCH` | a failed read of the package manager's output |
+| `test-testkit:checks`, `small` | `TRACER PROJECTS-TEST REQUEST-TEST PLAN-TEST SOURCES WORK` | the reading of the workspace under failed calls; a mount under a `modules/` directory; the removal and the lock of a request under failed calls; a failed read of the package manager's output |
 | `test-testkit:checks`, `runner` | `TRACER RUNNER-TEST WORK` | the runner when it cannot report, and its signals |
 | `test-backend-process/tests/isolation/run.sh` | `ENGINE CONFIG WORK` | what a command sees, and a failure at each call of the backend |
 
@@ -274,15 +271,14 @@ these suites, and nothing else runs them again when the code changes.
   index of their own under `WORK`.
 - `TRACER` and `checks` are the restored `test-testkit:tracer` and `test-testkit:checks`, and
   [`RUNNER-TEST`](../../test-testkit/docs/checks.md#runner) is `OUT/test-runner/runner/test`.
-- `PROJECTS`, `REQUEST` and `PLAN` are the executables that step 1 restored for the targets
-  `test-engine:projects`, `test-engine:request` and `test-engine:plan`, whose rule [exports
+- `PROJECTS-TEST`, `REQUEST-TEST` and `PLAN-TEST` are the executables that step 1 restored for
+  the targets `test-engine:projects`, `test-engine:request` and `test-engine:plan`, whose rule [exports
   the test executable](../../build-engine/docs/rules.md#ocaml-archives-links-and-tests) under
   the name `test`: `OUT/test-engine/TARGET/test`.
-- `FIXTURES` and `PROJECT` are both `system/test-engine` of the verification checkout.
+- `SOURCES` is `system/test-engine` of the verification checkout.
 - `WORK` is, for each suite, a path of its own at which nothing exists: the suite creates it,
-  and `isolation/run.sh` refuses one that exists. `SCRATCH` is an existing directory in which
-  the suite makes its own. All lie under the work directory of the replay, and every path is
-  absolute.
+  and `isolation/run.sh` refuses one that exists. All lie under the work directory of the
+  replay, and every path is absolute.
 - A suite passes when it exits with status 0; the replay keeps its output in a log, as it does
   for the acceptance suites.
 
@@ -295,7 +291,7 @@ this step starts each subcommand once.
 |---|---|
 | `test-engine/tests/supervision/run.sh` | `checks supervision TRACER TABLES DRIVER WORK` |
 | `test-engine/tests/passes/run.sh` | `checks passes TRACER TABLES PROBE CAS-TEST-TOOL WORK` |
-| `check-project-io.sh`, `check-project-mount.sh`, `request/trace.sh`, `plan/candidate-read.sh` | `checks small TRACER PROJECTS-TEST REQUEST-TEST PLAN-TEST SOURCES WORK` |
+| the four traced shell scripts of `test-engine`, **removed**: [the verifier's table](../../test-testkit/docs/checks.md#removals) | `checks small TRACER PROJECTS-TEST REQUEST-TEST PLAN-TEST SOURCES WORK` |
 | the external shell suite of the runner, **removed**: [the verifier's table](../../test-testkit/docs/checks.md#removals) | `checks runner TRACER RUNNER-TEST WORK` |
 | `test-backend-process/tests/isolation/run.sh` | `checks isolation TRACER TABLES ISOLATION-TEST RELOCATABLE-PROBE TOOLCHAINS WORKSPACE STORE WORK` |
 | the acceptance suite of step 3 | `checks acceptance HLAB-BUILD HLAB-PACKAGE TEST-COMMAND TOOLCHAINS CAS-TEST-TOOL TRACER WORKSPACE WORK` |
@@ -329,5 +325,5 @@ What changes in the lists of the script, by its own rules:
 | the generations, `--product build` | `build-systemtest` is of the product `build`: its `files` targets are requested, execute no action and restore their files, so the lists of executed actions do not change and the compared outputs gain those files. |
 | the edits | An edit that the script makes to a source of the engine or of the store reruns no test of the `test` product, which the edits do not request. |
 
-The script's count of `PASS` lines grows by eleven: one for each of steps 1 to 3, and one for
+The script's count of `PASS` lines grows by eight: one for each of steps 1 to 3, and one for
 each suite of step 4, which names it.
