@@ -130,8 +130,9 @@ run_build() {
         # A test of the tracer traces its own children, which one tracer alone may
         # do: the stage test-product, which runs it, is not traced.
         generation-1|generation-2|test-product) ;;
-        *) set -- strace -f -qq -s 4096 --decode-pids=pidns \
-            -e trace=execve,execveat,clone,clone3,fork,vfork,link,linkat -o "$t/$stage.syscalls" "$@";;
+        *) set -- strace -f -qq -y -s 4096 --decode-pids=pidns \
+            -e trace=execve,execveat,clone,clone3,fork,vfork,chdir,fchdir,link,linkat \
+            -o "$t/$stage.syscalls" "$@";;
     esac
     logged "$t/$stage.report" "$@"
 
@@ -249,57 +250,102 @@ logged "$t/vectors.log" "$ws/system/build-engine/tests/vectors/check.sh" "$engin
 pass 'action vectors with restored engine 1'
 
 observed_processes() {
-    # Count every start of a pinned launcher or of the mounted test executable,
-    # whoever makes it: the engine, a thread of it or a process in between. One
-    # kind is not a launch by the engine and does not count: a test, as those of
-    # the test product, that starts its own executable again. What tells them
-    # apart is what the starting process runs: it, or a process that it descends
-    # from, was already running the mounted test executable when it was created.
-    # A test that starts a launcher does count, and so fails the comparison.
+    # Count every start of a pinned launcher or of the mounted test executable
+    # that succeeded, whoever makes it: the engine, a thread of it or a process
+    # in between. One kind is not a launch by the engine and does not count: a
+    # test, as those of the test product, that starts its own executable again.
+    # What tells them apart is what the starting process runs: it, or a process
+    # that it descends from, was already running the mounted test executable when
+    # it was created. A test that starts a launcher does count, and so fails the
+    # comparison.
     #
-    # A first reading of the trace collects the creator of each process or
-    # thread and where the creation returned, since a child can run before that.
-    # Inside a PID namespace the number that the tracer uses is in a comment.
-    # Match the pathname argument, not an occurrence in argv. An execveat with an
-    # absolute path is an execve; with another path it names nothing that can be
-    # compared, and is refused unless a test makes it.
-    perl -ne '
-        BEGIN { ($run, $scratch) = splice @ARGV, 0, 2; $reading = 1 }
-        sub in_test {
-            my ($pid) = @_;
-            return 1 if exists $test{$pid};
-            while (exists $creator{$pid}) {
-                my $created = $created{$pid};
-                $pid = $creator{$pid};
-                return 1 if exists $test{$pid} && $test{$pid} < $created;
+    # What was started is the file that the path of the call leads to, not its
+    # text: a relative path is taken from the directory of the process, which the
+    # trace gives from the directory of this shell on, and symbolic links are
+    # followed. A call that was interrupted in the trace counts where it returns.
+    #
+    # A first reading collects the processes and threads that each creation made,
+    # by the line where the call starts: nothing of a child comes before it. It
+    # gives the child the directory of its creator, shared by CLONE_FS. Inside a
+    # PID namespace the number that the tracer uses is in a comment.
+    perl -MCwd=realpath -ne '
+        BEGIN {
+            ($run, $scratch, $start) = splice @ARGV, 0, 3;
+            $reading = 1;
+            %kind = ("$run/ocaml/run.sh" => "ocaml", "$run/rust/run.sh" => "rust",
+                "$run/zig/c-run.sh" => "c", "$scratch/action/test" => "test");
+            for (keys %kind) { my $real = realpath($_); $kind{$real} = $kind{$_} if defined $real }
+        }
+        sub text { my $p = shift; $p =~ s/\\(?:([0-7]{1,3})|(.))/defined($1) ? chr(oct($1)) : $2/eg; $p }
+        # The absolute path without . and .., or nothing when the directory is not known.
+        sub absolute {
+            my ($p, $from) = @_;
+            if ($p !~ m{^/}) { return undef unless defined $from; $p = "$from/$p" }
+            my @parts;
+            for (split m{/+}, $p) {
+                if ($_ eq "..") { pop @parts } elsif ($_ ne "" && $_ ne ".") { push @parts, $_ }
             }
-            return 0;
+            return "/" . join "/", @parts;
+        }
+        sub started {
+            my ($p) = @_;
+            return $kind{$p} if exists $kind{$p};
+            my $real = realpath($p);
+            return defined $real ? $kind{$real} : undef;
         }
         /^(\d+) +(.*)/ or die "trace line without a process: $_";
         ($pid, $call) = ($1, $2);
         $line++;
         if ($reading == 1) {
+            if ($call =~ /^(?:clone3?|v?fork)\(/) {
+                ($from{$pid}, $shared{$pid}) = ($line, $call =~ /\bCLONE_FS\b/);
+            }
             if ($call =~ m{^(?:<\.\.\. )?(?:clone3?|v?fork)\b.* = (\d+)(?: /\* (\d+) in strace.s PID NS \*/)?$}) {
                 $child = $2 // $1;
-                $twice{$child} = 1 if exists $creator{$child};
-                ($creator{$child}, $created{$child}) = ($pid, $line);
+                die "a creation returns without a start: $_" unless exists $from{$pid};
+                $twice{$child} = 1 if $created{$child}++;
+                push @{$births{$from{$pid}}}, [$child, $shared{$pid}];
             }
-        } elsif ($twice{$pid}) {
-            die "process number $pid used twice in the trace\n";
-        } elsif ($call =~ /^(?:execve\(|execveat\([^,]+, )"((?:[^"\\]|\\.)*)",/) {
-            $p = $1;
-            $p =~ s/\\(?:([0-7]{1,3})|(.))/defined($1) ? chr(oct($1)) : $2/eg;
-            die "cannot tell what an execveat starts: $_" if $call =~ /^execveat/ && $p !~ m{^/} && !in_test($pid);
-            print "ocaml\n" if $p eq "$run/ocaml/run.sh";
-            print "rust\n" if $p eq "$run/rust/run.sh";
-            print "c\n" if $p eq "$run/zig/c-run.sh";
-            if ($p eq "$scratch/action/test") {
-                print "test\n" unless in_test($pid);
-                $test{$pid} //= $line unless $call =~ / = -1 /;
+        } else {
+            $directory{$pid} = \(my $first = $start) if $line == 1;
+            for (@{$births{$line} // []}) {
+                my ($child, $share) = @$_;
+                $directory{$child} = $share ? $directory{$pid} : \(my $copy = ${$directory{$pid} // \undef});
+                $test{$child} = $test{$pid};
+            }
+            die "process number $pid used twice in the trace\n" if $twice{$pid};
+            $directory{$pid} //= \(my $unknown);
+            # Join the two halves of a call that the trace interrupted.
+            if ($call =~ /^((?:execve|execveat|chdir|fchdir)\(.*) <unfinished \.\.\.>$/) {
+                $pending{$pid} = $1;
+                $call = "";
+            } elsif ($call =~ /^<\.\.\. (execve|execveat|chdir|fchdir) resumed>(.*)/) {
+                my $end = $2;
+                defined $pending{$pid} && $pending{$pid} =~ /^\Q$1\E\(/
+                    or die "a call returns without a start: $_";
+                $call = delete($pending{$pid}) . $end;
+            }
+            if ($call =~ / = 0$/) {
+                if ($call =~ /^chdir\("((?:[^"\\]|\\.)*)"/) {
+                    ${$directory{$pid}} = absolute(text($1), ${$directory{$pid}});
+                } elsif ($call =~ /^fchdir\(\d+<(.*)>\) /) {
+                    ${$directory{$pid}} = text($1);
+                } elsif ($call =~ /^execve\("((?:[^"\\]|\\.)*)",/) {
+                    $p = absolute(text($1), ${$directory{$pid}});
+                } elsif ($call =~ /^execveat\((?:AT_FDCWD|\d+)<((?:[^<>\\]|\\.)*)>, "((?:[^"\\]|\\.)*)",/) {
+                    $p = $2 eq "" ? text($1) : absolute(text($2), text($1));
+                }
+                if ($call =~ /^execve/) {
+                    defined $p || $test{$pid} or die "cannot tell what this starts: $_";
+                    $kind = defined $p ? started($p) : undef;
+                    print "$kind\n" if defined $kind && !($kind eq "test" && $test{$pid});
+                    $test{$pid} = 1 if ($kind // "") eq "test";
+                    undef $p;
+                }
             }
         }
         if (eof) { $reading++; $line = 0 }
-    ' "$run" "$scratch" "$t/$stage.syscalls" "$t/$stage.syscalls" > "$t/$stage.processes" ||
+    ' "$run" "$scratch" "$(pwd -P)" "$t/$stage.syscalls" "$t/$stage.syscalls" > "$t/$stage.processes" ||
         die "$stage: unreadable process trace"
 
     # A test run is its own process. The archive of a library with C stubs, the
