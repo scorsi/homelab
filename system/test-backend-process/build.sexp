@@ -24,7 +24,6 @@
                "test-runner:conformance" library]
        :stdlib-libraries ["unix"]
        :c-link-flags []
-       :wrap-symbols ["unshare"]
        :run-srcs []})))
 
 (deftarget relocatable-probe

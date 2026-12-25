@@ -696,17 +696,11 @@ The verifier's table, error by error with the two verdicts, is the evidence of t
 
 ### What goes with the shell suites
 
-What existed in the product's tests for the shell suites, and is started by nothing now that
-they are gone. **Each is removed by the author of the test file that holds it**, one commit
-each.
-
-| Dead | Where | It was for |
-|---|---|---|
-| the switch `PROCESS_TEST_UNSHARE_INJECTION`, with the wrapper of `unshare` that reads it and `:wrap-symbols ["unshare"]` of the target | `test-backend-process/tests/isolation_probe.c`, `test-backend-process/build.sexp` | the shell suite of the backend, for the way `strace` counts; `checks isolation` has `tracer-helper-unshare` |
+No test code used only by the removed shell suites remains.
 
 The variants `exists` and `fifo` of the driver of `test-backend-process:isolation`, which no
-shell suite ran, are not of this list: `checks isolation` uses them, in
-`start-refuses-existing-path` and `export-refuses-pipe`.
+shell suite ran, stay: `checks isolation` uses them in `start-refuses-existing-path` and
+`export-refuses-pipe`.
 
 ### Removals
 
