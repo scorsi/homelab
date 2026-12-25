@@ -17,6 +17,16 @@ are listed where each part is specified:
 product, as the suites of [`hlab-build`](../../build-cli/tests/acceptance/README.md) and of
 `hlab-package` do.
 
+**It is to be replaced by a compiled harness**, [`checks acceptance` of
+`test-testkit`](../../test-testkit/docs/checks.md#acceptance), which is specified and not
+written yet: no test code stays in shell or Perl (the owner, 2026-12-25). Everything that this
+document asks of "the harness" binds that program as it binds the script, the cases keep
+their names, and the script stays until the program has found [what the script
+finds](../../test-testkit/docs/checks.md#when-a-shell-suite-is-removed). **"Independent of the
+runner" is then a rule of linking**: the harness [links nothing of the test
+product](../../test-testkit/README.md#what-it-may-link-and-what-it-may-not) and is started on
+the host, by no run.
+
 ```
 run.sh HLAB-BUILD HLAB-PACKAGE TEST-COMMAND TOOLCHAINS CAS-TEST-TOOL WORK [CASE...]
 ```
@@ -259,6 +269,25 @@ these suites, and nothing else runs them again when the code changes.
   absolute.
 - A suite passes when it exits with status 0; the replay keeps its output in a log, as it does
   for the acceptance suites.
+
+**What replaces these suites, specified and not written yet.** Each becomes a subcommand of
+[`checks`](../../test-testkit/docs/checks.md), which builds nothing: step 1 restores
+`test-testkit:tracer`, `test-testkit:checks` and the test executables that they drive, and
+this step starts each subcommand once.
+
+| Suite today | Becomes |
+|---|---|
+| `test-engine/tests/supervision/run.sh` | `checks supervision TRACER DRIVER WORK` |
+| `test-engine/tests/passes/run.sh` | `checks passes TRACER PROBE CAS-TEST-TOOL WORK` |
+| `check-project-io.sh`, `check-project-mount.sh`, `request/trace.sh`, `plan/candidate-read.sh` | `checks small TRACER PROJECTS-TEST REQUEST-TEST PLAN-TEST SOURCES WORK` |
+| `test-runner/tests/fixtures/runner-external.sh` | `checks runner TRACER RUNNER-TEST WORK` |
+| `test-backend-process/tests/isolation/run.sh` | `checks isolation TRACER ISOLATION-TEST RELOCATABLE-PROBE TOOLCHAINS WORKSPACE STORE WORK` |
+| the acceptance suite of step 3 | `checks acceptance HLAB-BUILD HLAB-PACKAGE TEST-COMMAND TOOLCHAINS CAS-TEST-TOOL TRACER WORKSPACE WORK` |
+| the two `vectors/check.sh`, which the replay does not run today | `checks vectors CAS-TEST-TOOL SOURCES WORK` |
+
+- While a shell suite and its replacement both exist, the replay runs both.
+- The host then needs no `strace` and no Perl for the test product: the
+  [tracer](../../test-testkit/docs/tracer.md) is the project's own.
 
 **What these suites need of the host**, which the replay checks with its other prerequisites,
 before anything is built:
