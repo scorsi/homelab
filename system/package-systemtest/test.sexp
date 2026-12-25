@@ -46,3 +46,15 @@
    :namespace "package.case.install-refusals"
    :tests ["judge" "invalid-node" "entry-bound" "missing-or-corrupt"]
    :environments case-environments})
+
+(defscenario tool
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "package.case.tool"
+   :tests ["node" "candidate" "wrong-command-lines"]
+   :environments (update case-environments "case" conj
+                         {:directory "fixtures" :target "package-systemtest:tool-fixtures"})})
