@@ -200,8 +200,9 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   - `vectors` encodes the binary vectors again and compares them with the committed files, and
     `formats` reads the committed vectors with the readers of the suites.
   - `tracer` checks the tracer that these suites use, by its command line.
-- The status of a suite is its whole contract: the replay keeps the log of each but reads no
-  `PASS` or `FAIL` line in it, so a suite that ends with status 0 has passed.
+- A suite of `test-testkit:checks` has passed when it ends with status 0 and the last line of its
+  standard output is `N passed, 0 failed`, `N` being 1 at least. The status of a shell suite is
+  its whole contract: the replay keeps its log but reads no line in it.
 - The warm build uses `engine2` and the second store and index. No action may execute, restored
   files must match exactly, and the set of object names must be unchanged. Counting objects
   alone cannot detect a deduplicated write, so a syscall trace of the store's publication links

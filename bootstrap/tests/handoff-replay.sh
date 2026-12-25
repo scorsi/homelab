@@ -457,15 +457,30 @@ pass 'test product warm: all hits and identical restoration'
 #
 # Each is a subcommand of the restored test-testkit:checks, which builds
 # nothing: it is given the executables that the test-product stage restored, and
-# reads data of the revision in the verification checkout.
+# reads data of the revision in the verification checkout. testkit_suite takes
+# the name of the suite and its arguments but the last, WORK. The name gives the
+# subcommand, WORK, the logs and the PASS line, and is taken once.
+#
+# A suite has passed when it ends with status 0 and the last line of its standard
+# output is the count of the frame, with a case at least and none failed. PASS is
+# printed under that condition alone.
 testkit_suite() {
     start
     suite=$1; shift
-    logged "$t/external/checks-$suite.log" \
-        "$t/test-product.out/test-testkit/checks/checks" "$suite" "$@"
-    pass "external suite test-testkit:checks $suite"
+    result=$t/external/checks-$suite
+    [ ! -e "$result.log" ] || die "the suite $suite is run twice"
+    if "$t/test-product.out/test-testkit/checks/checks" "$suite" "$@" "$external/$suite" \
+            > "$result.log" 2> "$result.err" &&
+        tail -n 1 "$result.log" | grep -Eqx '[1-9][0-9]* passed, 0 failed'
+    then
+        printf '%s\n' "$suite" >> "$t/external/suites"
+        pass "external suite test-testkit:checks $suite: $(tail -n 1 "$result.log")"
+    else
+        tail -n 40 "$result.log" "$result.err" >&2
+        die "the suite $suite did not pass: see $result.log and $result.err"
+    fi
 }
-# work/NAME is absent until its suite creates it.
+# work/NAME is absent until the suite NAME creates it.
 external=$t/external/work
 mkdir "$t/external" "$external"
 tracer=$t/test-product.out/test-testkit/tracer/tracer
@@ -478,22 +493,24 @@ cas_test_tool=$t/generation-1.out/content-addressed-store-testkit/tool/cas-test-
 # stage, the command and the tracer are of the test-product stage. The workspace
 # is the extraction that they were built from, which the suite copies.
 testkit_suite acceptance "$engine1" "$hlab_package" "$test_command" "$run" "$cas_test_tool" \
-    "$tracer" "$ws" "$external/acceptance"
+    "$tracer" "$ws"
 # The others hold the fault matrices of the product.
-testkit_suite supervision "$tracer" "$tables" "$restored_tests/supervision/test" "$external/supervision"
+testkit_suite supervision "$tracer" "$tables" "$restored_tests/supervision/test"
 testkit_suite passes "$tracer" "$tables" "$restored_tests/passes-probe/passes-probe" \
-    "$cas_test_tool" "$external/passes"
+    "$cas_test_tool"
 testkit_suite small "$tracer" "$restored_tests/projects/test" "$restored_tests/request/test" \
-    "$restored_tests/plan/test" "$sources/test-engine" "$external/small"
-testkit_suite runner "$tracer" "$t/test-product.out/test-runner/runner/test" "$external/runner"
+    "$restored_tests/plan/test" "$sources/test-engine"
+testkit_suite runner "$tracer" "$t/test-product.out/test-runner/runner/test"
 # The three directories that a command must not see: the toolchains, and the
 # workspace and the store that the executables were built from and in.
 testkit_suite isolation "$tracer" "$tables" "$t/test-product.out/test-backend-process/isolation/test" \
-    "$t/test-product.out/test-backend-process/relocatable-probe" "$run" "$ws" "$t/S-package" \
-    "$external/isolation"
-testkit_suite vectors "$cas_test_tool" "$sources" "$external/vectors"
-testkit_suite formats "$cas_test_tool" "$sources" "$external/formats"
-testkit_suite tracer "$tracer" "$external/tracer"
+    "$t/test-product.out/test-backend-process/relocatable-probe" "$run" "$ws" "$t/S-package"
+testkit_suite vectors "$cas_test_tool" "$sources"
+testkit_suite formats "$cas_test_tool" "$sources"
+testkit_suite tracer "$tracer"
+# Each suite of system/test-testkit/docs/checks.md, in the order of the steps.
+printf '%s\n' acceptance supervision passes small runner isolation vectors formats tracer |
+    diff -u - "$t/external/suites" || die 'a suite of the test product was not run'
 
 start
 stage=warm engine=$engine2
