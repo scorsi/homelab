@@ -382,3 +382,6 @@ let sites_of table case sites =
 
 let rule (site : site) action moment : Reader.rule =
   { place = site.place; call = site.call; occurrence = site.rank; action; moment }
+
+let rule_onward (site : site) action moment : Reader.rule =
+  { (rule site action moment) with occurrence = Reader.onward site.rank }

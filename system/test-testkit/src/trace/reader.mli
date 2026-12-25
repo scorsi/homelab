@@ -9,6 +9,8 @@ type argument =
   | Descriptor of int * string option  (* N<TEXT>; [None] for N<> *)
   | Text of string  (* a path or a string, unescaped *)
   | Buffer of string * int  (* the recorded bytes and the length of the buffer *)
+  (* FLAGS/MODE/RESOLVE, the third argument of openat2 *)
+  | Open_how of { flags : int64; mode : int64; resolve : int64 }
   | Undecoded  (* - *)
 
 type returned =
@@ -36,10 +38,17 @@ type moment =
 type rule = {
   place : place;
   call : string;
-  occurrence : int;  (* from 1, for that process and that call *)
+  occurrence : int;
+  (* N, from 1, for that process and that call; for "N+" it is [onward N]. Whoever computes
+     with it reads it by [first_occurrence] and [is_onward]. *)
   action : action;
   moment : moment;
 }
+
+(* The [occurrence] of a rule "N+": the [n]th call and every later one of its name. *)
+val onward : int -> int
+val is_onward : rule -> bool
+val first_occurrence : rule -> int  (* N, of "N" and of "N+" *)
 
 (* The text of a rule, as [--rule] takes it. Refuses what "Rules" does not allow. *)
 val rule_text : rule -> string

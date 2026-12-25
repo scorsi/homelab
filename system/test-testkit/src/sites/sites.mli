@@ -99,6 +99,10 @@ val name : site -> string
 (* The rule of the tracer that does [action] at the site. *)
 val rule : site -> Reader.action -> Reader.moment -> Reader.rule
 
+(* The same from the site's call on: "N+", that call and every later one of its name in the
+   process. A [Hold] makes a rule that [Reader.rule_text] refuses. *)
+val rule_onward : site -> Reader.action -> Reader.moment -> Reader.rule
+
 (* The cases of a phase, known from the table alone. *)
 type case =
   | Baseline

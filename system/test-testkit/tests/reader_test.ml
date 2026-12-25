@@ -159,11 +159,77 @@ let document_refusals =
    "result rule at exit", at 4 [root; enter; "rule 0 2 0:read:1:result=0@exit"];
    "exit rule at exit", at 4 [root; enter; "rule 0 2 0:read:1:exit=0@exit"]]
 
+let onward_rules () =
+  List.iter
+    (fun (text, action, moment) ->
+      let expected = {place = "0.1"; call = "close"; occurrence = onward 3; action; moment} in
+      check expected (rule_of_text text);
+      check true (is_onward expected);
+      check 3 (first_occurrence expected);
+      if rule_text expected <> text then failwith ("rule does not print " ^ text))
+    ["0.1:close:3+:error=EIO", Error "EIO", At_entry;
+     "0.1:close:3+:kill@exit", Kill, At_exit;
+     "0.1:close:3+:delay=5", Delay 5, At_entry];
+  let single = rule_of_text "0:close:3:kill" in
+  check false (is_onward single);
+  check 3 (first_occurrence single)
+
+let onward_lines () =
+  let rule =
+    {place = "0"; call = "unlinkat"; occurrence = onward 1; action = Error "EPERM";
+     moment = At_entry}
+  in
+  check (Applied {place = "0"; index = 4; rule})
+    (event_of_line "rule 0 4 0:unlinkat:1+:error=EPERM");
+  check (Unused rule) (event_of_line "unused 0:unlinkat:1+:error=EPERM");
+  let events = of_text ~file:"onward.trace" (trace
+    ["process 0 42"; "enter 0 1 unlinkat -"; "rule 0 1 0:unlinkat:1+:error=EPERM";
+     "exit 0 1 error EPERM"; "enter 0 2 unlinkat -"; "rule 0 2 0:unlinkat:1+:error=EPERM";
+     "exit 0 2 error EPERM"; "end 0 exited 0"])
+  in
+  check 2 (List.length (List.filter (function
+    | Applied {rule = other; _} -> other = rule
+    | _ -> false) events))
+
+let openat2_argument () =
+  let how = Open_how {flags = 2228224L; mode = 0L; resolve = 13L} in
+  let arguments = [Descriptor (3, Some "/d"); Text "f"; how; Number 24L] in
+  let line = {|enter 0 1 openat2 3<"/d"> "f" 2228224/0/13 24|} in
+  check (Enter {place = "0"; index = 1; name = "openat2"; arguments}) (event_of_line line);
+  let resumed = {|again 0 2 openat2 3<"/d"> "f" 2228224/0/13 24|} in
+  check (Again {place = "0"; index = 2; name = "openat2"; arguments}) (event_of_line resumed);
+  let large =
+    Open_how {flags = Int64.min_int; mode = -1L; resolve = 0L}
+  in
+  check (Enter {place = "0"; index = 1; name = "openat2";
+                arguments = [Number 3L; Text "f"; large; Number 24L]})
+    (event_of_line
+       {|enter 0 1 openat2 3 "f" 9223372036854775808/18446744073709551615/0 24|})
+
+let onward_and_openat2_refusals =
+  let root = "process 0 42" in
+  let enter = "enter 0 2 read 5<> - 1" in
+  let at line lines () = refused line (trace lines) in
+  ["hold with N+", at 4 [root; enter; "rule 0 2 0:read:1+:hold=gate"];
+   "occurrence 0+", at 4 [root; enter; "rule 0 2 0:read:0+:kill"];
+   "plus before the number", at 4 [root; enter; "rule 0 2 0:read:+1:kill"];
+   "two plus signs", at 4 [root; enter; "rule 0 2 0:read:1++:kill"];
+   "error at exit with N+", at 4 [root; enter; "rule 0 2 0:read:1+:error=EIO@exit"];
+   "two numbers of openat2", at 3 [root; {|enter 0 1 openat2 3<> "f" 0/0 24|}];
+   "four numbers of openat2", at 3 [root; {|enter 0 1 openat2 3<> "f" 0/0/0/0 24|}];
+   "an empty number of openat2", at 3 [root; {|enter 0 1 openat2 3<> "f" 0//0 24|}];
+   "the form in another position", at 3 [root; {|enter 0 1 openat2 3<> 0/0/0 - 24|}];
+   "the form in another call", at 3 [root; {|enter 0 1 openat 3<> "f" 0/0/0 0|}]]
+
 let () =
   let cases =
+
     ["all trace events and their fields", text_cases; "all restart codes", restart_codes;
      "an interrupted call has one occurrence", restarted_call;
-     "rule syntax and actions", rule_forms] @ document_refusals
+     "rule syntax and actions", rule_forms; "rules of N+", onward_rules;
+     "rule and unused lines of N+", onward_lines;
+     "the third argument of openat2", openat2_argument]
+    @ document_refusals @ onward_and_openat2_refusals
   in
   let failed =
     List.fold_left

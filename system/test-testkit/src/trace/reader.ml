@@ -5,6 +5,7 @@ type argument =
   | Descriptor of int * string option
   | Text of string
   | Buffer of string * int
+  | Open_how of { flags : int64; mode : int64; resolve : int64 }
   | Undecoded
 
 type returned =
@@ -123,7 +124,29 @@ let label s =
   if not (all accepted s) then refuse "not a label: %S" s;
   s
 
-(* Rules. *)
+(* Rules. An occurrence "N+" is kept as the opposite of N, so that the record of a rule, which
+   its users build field by field, stays as it is. *)
+
+let onward n =
+  if n < 1 then refuse "an occurrence is counted from 1";
+  -n
+
+let is_onward rule = rule.occurrence < 0
+let first_occurrence rule = abs rule.occurrence
+
+let check_hold action occurrence =
+  match action with
+  | Hold _ when occurrence < 0 -> refuse "hold takes no N+"
+  | _ -> ()
+
+let occurrence_of_text s =
+  if String.ends_with ~suffix:"+" s then
+    onward (positive "an occurrence" (String.sub s 0 (String.length s - 1)))
+  else positive "an occurrence" s
+
+let occurrence_text n =
+  if n = 0 then refuse "an occurrence is counted from 1";
+  if n < 0 then string_of_int (-n) ^ "+" else string_of_int n
 
 let check_action action moment =
   match action, moment with
@@ -166,14 +189,16 @@ let rule_of_text s =
     in
     let action = action_of_text action in
     check_action action moment;
-    { place = place at; call = call_name call;
-      occurrence = positive "an occurrence" occurrence; action; moment }
+    let occurrence = occurrence_of_text occurrence in
+    check_hold action occurrence;
+    { place = place at; call = call_name call; occurrence; action; moment }
   | _ -> refuse "not a rule PLACE:CALL:OCCURRENCE:ACTION[@exit]: %S" s
 
 let rule_text rule =
   check_action rule.action rule.moment;
-  Printf.sprintf "%s:%s:%d:%s%s" (place rule.place) (call_name rule.call)
-    (positive "an occurrence" (string_of_int rule.occurrence)) (action_text rule.action)
+  check_hold rule.action rule.occurrence;
+  Printf.sprintf "%s:%s:%s:%s%s" (place rule.place) (call_name rule.call)
+    (occurrence_text rule.occurrence) (action_text rule.action)
     (match rule.moment with At_entry -> "" | At_exit -> "@exit")
 
 (* A line is read from the left by a cursor. *)
@@ -283,7 +308,14 @@ let argument c =
   | _ ->
     (match word c with
      | "-" -> Undecoded
-     | number -> Number (register "an argument" number))
+     | text ->
+       (match String.split_on_char '/' text with
+        | [ number ] -> Number (register "an argument" number)
+        | [ flags; mode; resolve ] ->
+          Open_how
+            { flags = register "flags" flags; mode = register "a mode" mode;
+              resolve = register "resolve flags" resolve }
+        | _ -> refuse "not a number nor FLAGS/MODE/RESOLVE: %S" text))
 
 let returned c =
   expect c ' ';
@@ -314,7 +346,14 @@ let event_of_cursor c =
         arguments (one :: read)
       end
     in
-    at, index, name, arguments []
+    let read = arguments [] in
+    List.iteri
+      (fun i -> function
+         | Open_how _ when not (name = "openat2" && i = 2) ->
+           refuse "FLAGS/MODE/RESOLVE is the third argument of openat2 alone"
+         | _ -> ())
+      read;
+    at, index, name, read
   in
   let event =
     match kind with
