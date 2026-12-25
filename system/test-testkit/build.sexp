@@ -44,8 +44,21 @@
             (glob "src/runner/*.ml") (glob "src/runner/*.mli")
             (glob "src/small/*.ml") (glob "src/small/*.mli")
             (glob "src/acceptance/*.ml") (glob "src/acceptance/*.mli")
-            (glob "src/vectors/*.ml") (glob "src/vectors/*.mli")]
+            (glob "src/vectors/*.ml") (glob "src/vectors/*.mli")
+            (glob "src/readers/*.ml") (glob "src/readers/*.mli")]
      :flags compile-flags
      :links [trace-library]
      :stdlib-libraries toolchain-libraries
      :c-link-flags []}))
+
+; The tests that read this project's own files. A test file is named by its path: a glob would
+; skip a missing one without a word.
+(deftarget units
+  (ocaml-test
+    (merge test-fields
+      {:srcs ["tests/linking_test.ml"]
+       :run-srcs ["build.sexp" (glob "tables/*")]
+       :executable :internal
+       :links []
+       :stdlib-libraries toolchain-libraries
+       :c-link-flags []})))

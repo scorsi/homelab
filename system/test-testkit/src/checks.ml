@@ -1,6 +1,6 @@
 let suites =
   [ Supervision.suite; Passes.suite; Isolation.suite; Runner.suite; Small.suite;
-    Acceptance.suite; Vectors.suite ]
+    Acceptance.suite; Vectors.suite; Readers.suite ]
 
 let () =
   exit
