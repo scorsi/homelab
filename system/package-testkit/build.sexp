@@ -10,7 +10,8 @@
     {:output "tool"
      :distribution :relocatable
      :srcs ["src/tool.ml" "src/tool/layout.ml" "src/tool/store_tool.ml"
-            "src/tool/node.ml" "src/tool/candidate.ml" "src/tool/vectors.ml"]
+            "src/tool/node.ml" "src/tool/candidate.ml" "src/tool/vectors.ml"
+            "src/tool/engine.ml"]
      :flags compile-flags
      :links []
      :stdlib-libraries ["unix"]
