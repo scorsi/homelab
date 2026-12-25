@@ -691,13 +691,17 @@ let process_state pid =
   let description = read (Printf.sprintf "/proc/%d/stat" pid) in
   description.[String.rindex description ')' + 2]
 
-let address_limit pid =
+let process_limit name pid =
   read (Printf.sprintf "/proc/%d/limits" pid)
   |> String.split_on_char '\n'
-  |> List.find (String.starts_with ~prefix:"Max address space")
+  |> List.find (String.starts_with ~prefix:name)
+
+let address_limit = process_limit "Max address space"
 
 let words text =
   String.split_on_char ' ' text |> List.filter (fun word -> word <> "")
+
+let data_limit pid = String.concat " " (words (process_limit "Max data size" pid)) ^ "\n"
 
 let block_bytes = lazy (String.make (2 * 1024 * 1024) 'z')
 
@@ -739,6 +743,13 @@ let fixture = function
         match Unix.map_file fd Bigarray.char Bigarray.c_layout false [|2 * int_of_string limit|] with
         | _ -> failwith "the program mapped beyond its address-space limit"
         | exception Unix.Unix_error (ENOMEM, _, _) -> print_endline "mapping refused")
+  | ["data-limit"] -> print_string (data_limit (Unix.getpid ()))
+  | ["allocate-data"; size] ->
+      print_string (data_limit (Unix.getpid ()));
+      print_string (data_limit (Unix.getppid ()));
+      (match Bytes.create (int_of_string size) with
+       | bytes -> failwith (Printf.sprintf "allocated %d bytes beyond the data limit" (Bytes.length bytes))
+       | exception Out_of_memory -> print_endline "allocation refused")
   | _ -> failwith "unknown box-test-probe arguments"
 
 let several_verbs dir =
@@ -1003,6 +1014,104 @@ let group_plan_refusals dir =
         (Printf.sprintf "first: first.plan:%d: %s\n" (if nested then 3 else 2) reason) [];
       absent path)
 
+(* Group 4: formulate the bytes independently of the hexadecimal input. *)
+let write_bytes dir =
+  let bytes = String.init 256 Char.chr in
+  let hex =
+    List.init 256 (fun n -> if n land 1 = 0 then Printf.sprintf "%02x" n else Printf.sprintf "%02X" n)
+    |> String.concat ""
+  in
+  ok ~mask:0o077 dir ["write-bytes"; "all-bytes"; hex];
+  contents (dir / "all-bytes") bytes;
+  ok dir ["write-bytes"; "empty"; ""];
+  contents (dir / "empty") "";
+  ok dir ["write-bytes"; "all-bytes"; ""];
+  contents (dir / "all-bytes") "";
+  refused dir ["write-bytes"; "missing/bytes"; "00"] "missing/bytes" "No such file or directory"
+
+let append_bytes dir =
+  file (dir / "data") "prefix";
+  ok dir ["append-bytes"; "data"; "00aB7fFF"; "1000000"];
+  let path = dir / "data" in
+  let size = 4_000_006 in
+  check "one million four-byte appends gave the wrong size" ((Unix.stat path).st_size = size);
+  In_channel.with_open_bin path (fun input ->
+    text "prefix and first append" "prefix\000\171\127\255" (really_input_string input 10);
+    seek_in input (size - 4);
+    text "last append" "\000\171\127\255" (really_input_string input 4));
+  let before = snapshot dir in
+  ok dir ["append-bytes"; "data"; ""; "1000000"];
+  check "appending empty bytes changed the file" (snapshot dir = before);
+  refused dir ["append-bytes"; "missing"; "ff"; "1"] "missing" "No such file or directory"
+
+let patch_bytes dir =
+  file (dir / "data") "abcdef";
+  ok dir ["patch"; "data"; "0002"; "00fF"];
+  contents (dir / "data") "ab\000\255ef";
+  ok dir ["patch"; "data"; "5"; "7E"];
+  contents (dir / "data") "ab\000\255e~";
+  ok dir ["patch"; "data"; "0"; ""];
+  ok dir ["patch"; "data"; "6"; ""];
+  contents (dir / "data") "ab\000\255e~";
+  mkdir (dir / "directory");
+  Unix.symlink "data" (dir / "link");
+  fifo (dir / "pipe");
+  each
+    ["data", "5", "0102", "Invalid argument";
+     "data", "6", "01", "Invalid argument";
+     "data", "7", "", "Invalid argument";
+     "data", "7", "01", "Invalid argument";
+     "data", "9223372036854775807", "01", "Invalid argument";
+     "directory", "0", "01", "Is a directory";
+     "link", "0", "01", "Too many levels of symbolic links";
+     "pipe", "0", "01", "Invalid argument";
+     "missing", "0", "01", "No such file or directory"]
+    (fun (path, offset, hex, reason) ->
+      refused dir ["patch"; path; offset; hex] path reason)
+
+let bytes_usage dir =
+  file (dir / "kept") "before";
+  let before = snapshot dir in
+  let invalid args syntax =
+    let args = ["write"; "kept"; "must not run"; ";"] @ args in
+    let actual = box dir args in
+    check "a malformed byte command changed files" (snapshot dir = before);
+    expect args (WEXITED 2) "" ("box: usage: box " ^ syntax ^ "\n") actual
+  in
+  each ["0"; "012"; "g0"; "0G"; " 0"; "+0"] (fun hex ->
+    invalid ["write-bytes"; "new"; hex] "write-bytes PATH HEX";
+    invalid ["append-bytes"; "kept"; hex; "1"] "append-bytes PATH HEX COUNT";
+    invalid ["patch"; "kept"; "0"; hex] "patch PATH OFFSET HEX");
+  each [""; "-1"; "+1"; "0x1"; "1_0"; " 1"; "18446744073709551616"] (fun offset ->
+    invalid ["patch"; "kept"; offset; "00"] "patch PATH OFFSET HEX");
+  invalid ["append-bytes"; "kept"; "01"; "0"] "append-bytes PATH HEX COUNT"
+
+let limit_data dir =
+  let program = probe dir in
+  let before = data_limit (Unix.getpid ()) in
+  let limit = "67108864" in
+  let limited = "Max data size 67108864 67108864 bytes\n" in
+  let allocation = [program; "allocate-data"; "100663296"] in
+  group_ok dir
+    [["run"; "before"; patience; "--"; program; "data-limit"];
+     ["limit-data"; limit];
+     ["start"; "started"; "--"] @ allocation;
+     ["wait"; "started"; patience];
+     ["start-blocked"; "blocked"; "--"] @ allocation;
+     ["drain"; "blocked"];
+     ["wait"; "blocked"; patience];
+     ["run"; "ran"; patience; "--"] @ allocation];
+  contents (dir / "before.status") "exited 0\n";
+  contents (dir / "before.out") before;
+  List.iter (fun name ->
+    contents (dir / (name ^ ".status")) "exited 0\n";
+    contents (dir / (name ^ ".out")) (limited ^ before ^ "allocation refused\n"))
+    ["started"; "blocked"; "ran"];
+  let stand_in = install dir "first" in
+  write_plan dir "first" ["argument data-limit"; "run " ^ program; "exit 0"];
+  let result, _ = managed ~cwd:dir stand_in [] in
+  expect ["first"] (WEXITED 0) before "" result
+
 let suite () =
   let passed = ref 0 and failed = ref 0 in
   let test (name, body) =
@@ -1040,7 +1149,12 @@ let suite () =
       "limit-address-space", limit_address_space;
       "resize, replace and alive", resize_replace_alive;
       "the plan lines that wait and write", group_plan;
-      "refusals of plan lines that wait and write", group_plan_refusals ];
+      "refusals of plan lines that wait and write", group_plan_refusals;
+      "write-bytes: every byte and empty input", write_bytes;
+      "append-bytes: a million appends and empty input", append_bytes;
+      "patch: overwrites, boundaries and refusals", patch_bytes;
+      "byte commands refuse wrong hex and offset arguments", bytes_usage;
+      "limit-data: allocation refused and scope of the limit", limit_data ];
   Printf.printf "%d passed, %d failed\n%!" !passed !failed;
   if !failed <> 0 then exit 1
 
