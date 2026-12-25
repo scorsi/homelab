@@ -55,14 +55,17 @@ let elf path =
   if not (String.starts_with ~prefix:"\x7fELF\x02\x01\x01" file) then foreign ();
   let header = region 0L 64L in
   let half offset = String.get_uint16_le header offset in
+  let version = String.get_int32_le header 20 in
   let program_offset = String.get_int64_le header 32
   and section_offset = String.get_int64_le header 40
   and program_size = half 54
   and program_count = half 56
   and section_size = half 58
   and section_count = half 60 in
-  if half 18 <> 62 || program_size <> 56 || program_count = 0 || section_size <> 64
-     || section_count = 0
+  (* A table at offset zero is no table: the file header is there. *)
+  if half 18 <> 62 || version <> 1l
+     || program_offset = 0L || program_size <> 56 || program_count = 0
+     || section_offset = 0L || section_size <> 64 || section_count = 0
   then foreign ();
   let entry table size index =
     (* A table that starts beyond the file is refused before the addition can wrap around. *)
@@ -87,15 +90,27 @@ let elf path =
   in
   for index = 0 to program_count - 1 do
     let program = entry program_offset program_size index in
-    match String.get_int32_le program 0 with
-    | 3l -> interpreter := true
-    | 2l -> dynamic (region (String.get_int64_le program 8) (String.get_int64_le program 32))
-    | _ -> ()
+    let kind = String.get_int32_le program 0 in
+    (* The other fields of an unused entry, PT_NULL, mean nothing. *)
+    if kind <> 0l then begin
+      let segment =
+        region (String.get_int64_le program 8) (String.get_int64_le program 32)
+      in
+      match kind with
+      | 3l -> interpreter := true
+      | 2l -> dynamic segment
+      | _ -> ()
+    end
   done;
   let symbol_table = ref false in
   for index = 0 to section_count - 1 do
     let section = entry section_offset section_size index in
-    if String.get_int32_le section 4 = 2l then symbol_table := true
+    let kind = String.get_int32_le section 4 in
+    (* An inactive section, SHT_NULL, and one without bytes in the file, SHT_NOBITS, lead
+       nowhere. *)
+    if kind <> 0l && kind <> 8l then
+      ignore (region (String.get_int64_le section 24) (String.get_int64_le section 32));
+    if kind = 2l then symbol_table := true
   done;
   let presence found = if found then "present" else "absent" in
   Printf.printf
