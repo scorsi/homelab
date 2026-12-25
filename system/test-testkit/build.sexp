@@ -96,6 +96,22 @@
        :stdlib-libraries toolchain-libraries
        :c-link-flags []})))
 
+; The box by its command line, with the test executable started again under different names.
+(deftarget box-units
+  (ocaml-test
+    (merge test-fields
+      {:srcs ["tests/box_test.ml"
+              "src/box/box_call.ml" "src/box/box_call.mli"
+              "src/box/box_files.ml" "src/box/box_files.mli"
+              "src/box/box_look.ml" "src/box/box_look.mli"
+              "src/box/box_plan.ml" "src/box/box_plan.mli"
+              "src/box/box_main.ml" "src/box/box_main.mli"]
+       :run-srcs []
+       :executable :internal
+       :links [trace-library]
+       :stdlib-libraries toolchain-libraries
+       :c-link-flags []})))
+
 ; The tables of sites, parsed and pinned row by row, and the readers of a table.
 (deftarget sites-units
   (ocaml-test
