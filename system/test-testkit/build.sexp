@@ -105,7 +105,9 @@
               "src/box/box_files.ml" "src/box/box_files.mli"
               "src/box/box_look.ml" "src/box/box_look.mli"
               "src/box/box_plan.ml" "src/box/box_plan.mli"
-              "src/box/box_main.ml" "src/box/box_main.mli"]
+              "src/box/box_main.ml" "src/box/box_main.mli"
+              "src/box/box_process.ml" "src/box/box_process.mli"
+              "src/box/box_programs.ml" "src/box/box_programs.mli"]
        :run-srcs []
        :executable :internal
        :links [trace-library]
