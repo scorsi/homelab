@@ -104,6 +104,62 @@
         (is (= (str "inspector: " path ": " diagnostic "\n") (get result :stderr))
             (str "index entry refusal diagnostic: " name))))))
 
+(defn check-inspector-output [environment verb name expected]
+  (let [path (str verb "/" name)
+        result (inspect environment [verb path])]
+    (is (= 0 (get result :exit)) (str path ": accepted"))
+    (is (= expected (get result :stdout)) (str path ": stdout"))
+    (is (= "" (get result :stderr)) (str path ": stderr"))))
+
+(defn check-inspector-refusal [environment verb name diagnostic]
+  (let [path (str verb "/" name)
+        result (inspect environment [verb path])]
+    (is (= 1 (get result :exit)) (str path ": refused"))
+    (is (= "" (get result :stdout)) (str path ": no partial stdout"))
+    (is (= (str "inspector: " path diagnostic "\n") (get result :stderr))
+        (str path ": refusal diagnostic"))))
+
+(deftest inspector-data [probe]
+  (t/with-environment [e probe {} operation-timeout-ms]
+    (check-inspector-output e "data" "values.sexp"
+      (str "1\t:a/[0]\t1\n"
+           "1\t:a/[1]\t-2\n"
+           "1\t:a/[2]/:b\t:yes\n"
+           "1\t:b/(0)\t\"x\\\\y\\\"z\"\n"
+           "1\t:b/(1)\tsymbol\n"
+           "1\t:c\t[]\n"
+           "1\t:d\t()\n"
+           "1\t:e\t{}\n"
+           "2\t:a\t7\n"
+           "2\t:b\t\"é\tz\"\n"))
+    (check-inspector-output e "data" "empty.sexp" "")
+    (check-inspector-output e "data" "empty-map.sexp" "1\t\t{}\n")
+    (for [[name diagnostic]
+          [["not-a-map.sexp" ":1: not a map"]
+           ["nested-order.sexp" ":1: keys out of order"]
+           ["duplicate-key.sexp" ":1: keys out of order"]
+           ["non-keyword.sexp" ":1: keys out of order"]
+           ["no-final-lf.sexp" ":2: no line feed at the end"]
+           ["first-bad-line.sexp" ":2: not a map"]]]
+      (check-inspector-refusal e "data" name diagnostic))
+    (for [name ["odd-map.sexp" "open-bracket.sexp" "open-string.sexp"
+                "trailing-form.sexp" "dispatch.sexp" "quote.sexp" "metadata.sexp"
+                "deref.sexp" "unquote.sexp" "backslash.sexp" "comment.sexp"
+                "invalid-utf8.sexp"]]
+      (check-inspector-refusal e "data" name ":1: unreadable form"))))
+
+(deftest inspector-definitions [probe]
+  (t/with-environment [e probe {} operation-timeout-ms]
+    (check-inspector-output e "definitions" "module.sexp"
+      (str "value\t3\t6\n"
+           "public-false\t6\t25\n"
+           "public-nested\t7\t32\n"
+           "public-macro\t12\t18\n"
+           "multi-line\t14\t3\n"))
+    (check-inspector-output e "definitions" "unmatched-bracket.sexp" "before-bracket\t2\t6\n")
+    (check-inspector-output e "definitions" "unclosed-string.sexp" "before-string\t2\t6\n")
+    (check-inspector-refusal e "definitions" "missing.sexp" ": No such file or directory")))
+
 (deftest inspector-find [probe]
   (t/with-environment [e probe {} operation-timeout-ms]
     (let [path (fixture "find.bin")
