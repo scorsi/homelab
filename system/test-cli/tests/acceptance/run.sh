@@ -1022,7 +1022,8 @@ case_build_systemtest() {
     # A cold host build precedes the scenario's own 110-second soft deadline.
     request_timeout_ms=240000
     for ending in pass hit; do
-        request "$ending" build-systemtest:ordered-steps build-systemtest:installed-evaluates \
+        request "$ending" build-systemtest:witness-starts build-systemtest:ordered-steps \
+            build-systemtest:installed-evaluates \
             build-systemtest:inspector build-systemtest:fresh-environments build-systemtest:distribution
         expect_status 0
         empty "$c/$tag.err"
@@ -1037,7 +1038,8 @@ case_build_systemtest() {
              "$ending build-systemtest:inspector inspector-elf-symbol-range" \
              "$ending build-systemtest:inspector inspector-find" \
              "$ending build-systemtest:installed-evaluates installed-evaluates" \
-             "$ending build-systemtest:ordered-steps ordered-steps"
+             "$ending build-systemtest:ordered-steps ordered-steps" \
+             "$ending build-systemtest:witness-starts witness-starts"
         output_modes
         outside_run
         traced=yes
