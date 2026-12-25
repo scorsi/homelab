@@ -116,7 +116,7 @@ file := "test-host-paths 1" LF { PATH NUL }
 | 2 | The first line is `test-host-paths` and one space, then a decimal number. | `not a list of host paths` |
 | 3 | That number is `1`. | `unknown host paths version V` |
 | 4 | The bytes after the first line are empty or end with `NUL`. | `truncated` |
-| 5 | Each path is one, in order. | `path N is not an absolute path`, `N` counting from 1 |
+| 5 | Each path is one: every path of the file, in order, before check 6 looks at any. | `path N is not an absolute path`, `N` counting from 1 |
 | 6 | Each path follows its predecessor. | `path N is out of order` |
 
 ## Report
@@ -135,9 +135,10 @@ event  := TIME SP NAME { SP FIELD } LF
   clock](runner.md#deadlines) and the event. It never decreases from one event to the next.
 - `NAME` says which event it is. Its fields are fixed in count and in kind by the table below.
 - **Exactly one space separates two fields**, and no space follows the last. A field that starts
-  with `"` goes on to the `"` that closes it, a `"` after a `\` closing nothing, and from there
-  to the next space or to the end of the line; one that is not closed goes on to the end of the
-  line. Any other field ends at the next space.
+  with `"` goes on to the `"` that closes it, and from there to the next space or to the end
+  of the line; one that is not closed goes on to the end of the line. **Inside it a `\` and
+  the character after it are read together**: the `"` of `\"` closes nothing, and the `"` that
+  follows `\\` does. Any other field ends at the next space.
 
 A field is one of:
 
@@ -145,7 +146,7 @@ A field is one of:
 |---|---|
 | `NUMBER` | A decimal number. |
 | `WORD` | One of the words that the table lists for the field. |
-| `KEYWORD` | A keyword of the language in its canonical printing: `:type`, `:test/failure`. |
+| `KEYWORD` | A keyword of the language in its canonical printing: `:type`, `:test/failure`. A part of its name that starts or ends with `.`, or that holds `..` anywhere, makes it none, as in the language. |
 | `TEXT` | A string in the canonical printing of the language: between `"`, with `\"`, `\\`, `\n`, `\t`, `\r`, and `\u00xx` for the other control characters. |
 | `PLACE` | A `TEXT` that holds `SOURCE:LINE:COLUMN`, or the word `-` for no location. |
 
@@ -258,7 +259,8 @@ The result is the events, and whether the report is **finished**: its last event
 unfinished report is what a runner that was killed leaves; it is not an error.
 
 The reader checks each line alone. It does not check that events follow one another as a runner
-writes them.
+writes them. So a `done … ok` is read with a count of bytes and without one, whatever its
+operation was: which of the two an operation writes is the table's, not the reader's.
 
 ### Streams of an environment
 

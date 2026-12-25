@@ -268,6 +268,11 @@ unavailable LABEL TEST KEY CAPABILITY
   digits of the key of the run.
 - The fields are separated by one space. A label and a key hold none; a test name that holds a
   space, a line feed or a backslash is written with `\ `, `\n` and `\\` for them.
+- Every line of both streams ends with a line feed.
+- **The lines of the two programs are theirs, and one may have the form of a run**: the engine
+  writes `hit LABEL ACTION KEY` for an action that it reuses. A reader tells a run by its
+  label and its test, which are those that it asked for: a target is no scenario, and the
+  engine's lines of a project come before the first run.
 
 Standard error, for each run that is neither a hit nor a pass, before its line:
 
@@ -283,6 +288,13 @@ and each `error test LABEL TEST: …`, that of a refused materialization include
 (`Test_file.test_field`). **A refusal of planning is prose and names a test as it is**:
 `NAMESPACE defines no test TEST` and the like escape nothing but the line feed that every
 diagnostic writes `\n`.
+
+- **A line `error test` of a run is told from one of planning by its form**: a label, a space,
+  an escaped test and `:`. A refusal of planning has a place, or `scenario NAME:`, there.
+- **`REASON` and the text of a diagnostic are for a person**: a line feed is written `\n` so
+  that a diagnostic is one line, and a backslash is written as it is, so the text cannot be
+  read back to what it was. A program reads the statement and the report of the run, which
+  have a reader; not this line.
 
 ### What a second request does
 

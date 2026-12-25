@@ -8,7 +8,7 @@ hexadecimal. A refused row gives the exact UTF-8 message of its first failed che
 |---|---:|---:|---|
 | `declaration-accepted.tsv`, `declaration-refused.tsv` | 8 | 219 | The bytes of the declaration |
 | `host-paths-accepted.tsv`, `host-paths-refused.tsv` | 8 | 23 | The bytes and path count |
-| `report-accepted.tsv`, `report-refused.tsv` | 147 | 335 | The bytes, event count and finished flag |
+| `report-accepted.tsv`, `report-refused.tsv` | 147 | 338 | The bytes, event count and finished flag |
 
 `encode.pl` writes all six files from the format document and the common language reference.
 It shares no code with the runner or language libraries. It checks each mutation against the

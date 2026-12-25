@@ -121,8 +121,8 @@ record := "test-supervision 1" LF
 |---|---|
 | `BOOT` | The 36 bytes of `/proc/sys/kernel/random/boot_id`, without its `LF`: lowercase hexadecimal digits and `-`. |
 | `PID` | A decimal number from 1 to 4,194,304: a process, numbered as the command sees it. |
-| `START` | A decimal number of at most 20 digits: field 22 of `/proc/PID/stat` for the supervisor, the time it started, in clock ticks since the boot. |
-| `NUMBER` | A decimal number of at most 20 digits: the `N` of the text `pid:[N]`, `user:[N]` or `ipc:[N]` that `readlink` gives for `/proc/PID/ns/pid`, `/proc/PID/ns/user` and `/proc/PID/ns/ipc` of the supervisor. |
+| `START` | A decimal number of at most 20 digits, **kept and compared as its digits** (it is no integer of the product, and the largest does not bind it): field 22 of `/proc/PID/stat` for the supervisor, the time it started, in clock ticks since the boot. |
+| `NUMBER` | A decimal number of at most 20 digits, kept and compared as its digits likewise: the `N` of the text `pid:[N]`, `user:[N]` or `ipc:[N]` that `readlink` gives for `/proc/PID/ns/pid`, `/proc/PID/ns/user` and `/proc/PID/ns/ipc` of the supervisor. |
 
 - The file exists, empty, before the holder exists; the holder writes the record with one
   `write` and never changes it. A record has at most 512 bytes. The holder sends the same bytes
