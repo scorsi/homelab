@@ -13,6 +13,15 @@ its five files in a directory of an environment, by a content, and starts `box` 
 **This document has the verbs that the first scenarios need.** A verb is added with its first
 user, here first: [what is to come](#what-is-to-come) names those that are known.
 
+**A change to what a verb that exists takes, does or prints is a change of every scenario
+that uses the box.** `box-units` does not show what it breaks: the scenarios do. Before
+such a change is joined, the scenarios of the gate's list are asked again, on the tree as it
+will be: step 5 of [the handoff
+replay](../../test-cli/docs/verification.md#the-handoff-replay), which is the test command
+for the labels of `bootstrap/gate.labels`. It was learned from one: an argument that became
+the end of a verb was the whole text that a joined case wrote. A verb that is added changes
+nothing for them.
+
 ## Command line
 
 ```
@@ -271,9 +280,12 @@ program of one start.
   status 2, as in a plan.
 - **A program has the file mode mask that the box was started with**, not the box's own,
   which is 0 for what the box creates. Its environment is the box's.
-- **`limit-address-space` sets the soft and the hard limit.** One that is too small for a
-  program to start, or above the hard limit that the box was started with, is the failure of
-  that `start`, with the system's message.
+- **`limit-address-space` sets the soft and the hard limit.** One that is above the hard
+  limit that the box was started with is the failure of the next `start`, with the system's
+  message. **What a limit that is too small for a program does is the system's**: the start
+  may fail, or the program may start and be ended by a signal, and the box makes neither so.
+  A test gives a limit under which its program starts and that one thing of the program
+  goes beyond, and assumes nothing of a smaller one.
 - **`await-blocked` sees the first thread of the program, in the call `write`**: a program
   that writes its standard output from another thread, or with `writev`, is never seen
   blocked. It reads `/proc/PID/syscall`, which the system lets a process read of one that it
@@ -337,7 +349,9 @@ More cases of `test-testkit:box-units`:
   is blocked, is seen blocked, and its bytes are all in `NAME.out` and none of the box's;
 - `await-file` met and not met, within a bound of time on both sides;
 - `limit-address-space`: a program that maps more is refused the memory, and the box is not;
-- `resize` to a larger and to a smaller size, the larger taking no blocks; `replace` over a
+- `resize` to a larger and to a smaller size, by the length and the bytes: that the longer
+  file has a hole is not checked, which would need what the language's library does not
+  give, and was seen once by hand; `replace` over a
   file, and its two refusals; `alive` for a program that runs, one that has ended, and one
   that ended and is not collected;
 - the plan lines: `mark` and `wait` between two stand-ins; a `wait` that is not met; `pid`
@@ -356,7 +370,18 @@ Four verbs more. They are a third unit for whoever wrote the box and its tests.
 | `limit-data BYTES` | As [`limit-address-space`](#programs-beside-the-box), for the limit of data of a program (`RLIMIT_DATA`). |
 
 - A `HEX` with an odd count of digits, or with another character, is a wrong command line.
-  An empty `HEX` writes an empty file.
+  An empty `HEX` writes an empty file with `write-bytes`, and adds nothing with
+  `append-bytes`.
+- **`patch` refuses what `write` refuses**, with the same messages, and a path where nothing
+  is, "No such file or directory". An `OFFSET` is decimal digits; anything else, or a number
+  that 64 bits do not hold, is a wrong command line. With an empty `HEX` it writes nothing,
+  and takes an `OFFSET` up to the length of the file; beyond it, "Invalid argument".
+- A diagnostic names the verb as it was given: `box: write-bytes PATH: `.
+- **`limit-data` sets the soft and the hard limit**, for the programs that `start`,
+  `start-blocked` and `run` start after it; a `run` of a plan takes none. What a limit that
+  is too small does is the system's, [as for the other
+  limit](#programs-beside-the-box): with 0, a shell was seen to start and to be ended by a
+  signal.
 
 More cases of `test-testkit:box-units`: `write-bytes` of every value of a byte, read back;
 `append-bytes` 1,000,000 times of four bytes, by its size; `patch` in the middle and at the
