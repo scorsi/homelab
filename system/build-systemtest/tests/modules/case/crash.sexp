@@ -27,9 +27,9 @@
                          "--out" (str (get c :dir) "/b1.out")
                          "--test-fault" (str "index-kill=" point ":1") "chain:other"]
                         build-timeout-ms)]
-        (is (some? (get run :signal))
-            (str "killed after " point ": the command was ended by a signal: status "
-                 (get run :exit) ": " (get run :stderr)))
+        (is (= {:exit nil :signal 9} {:exit (get run :exit) :signal (get run :signal)})
+            (str "killed after " point ": the command was ended by SIGKILL: exit " (get run :exit)
+                 ", signal " (get run :signal) ": " (get run :stderr)))
         (is (= 1 (count (filterv (fn [line] (starts-with? line "request "))
                                  (split-lines (t/read-file e (relative c trace)
                                                            operation-timeout-ms)))))
