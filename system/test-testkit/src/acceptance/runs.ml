@@ -283,7 +283,9 @@ let build_systemtest c =
   let tests =
     [ "distribution", "distribution"; "distribution", "distribution-builds";
       "fresh-environments", "fresh-environments"; "inspector", "inspector-same";
-      "inspector", "inspector-elf"; "inspector", "inspector-find";
+      "inspector", "inspector-elf"; "inspector", "inspector-elf-version";
+      "inspector", "inspector-elf-section-offset"; "inspector", "inspector-elf-load-range";
+      "inspector", "inspector-elf-symbol-range"; "inspector", "inspector-find";
       "installed-evaluates", "installed-evaluates"; "ordered-steps", "ordered-steps" ] in
   (* The labels in another order than that of the runs. *)
   let labels = List.map system
@@ -567,22 +569,6 @@ let known_bad c =
 
 (* The endings of criterion 9 (verification.md, "Where each criterion is shown"). *)
 
-(* What lives beside the tracer under the reaper of a traced request: the command, and whatever it
-   started, in whatever session or group. *)
-let beside_tracer live =
-  let parent identity =
-    match Host_process.find identity with
-    | Some found -> (
-        match Host_process.read found.parent with
-        | Some parent -> parent.identity
-        | None -> failwith "a process of the harness has no parent")
-    | None -> failwith "the command ended before it was killed" in
-  let tracer = parent (command live) in
-  let reaper = parent tracer in
-  fun () ->
-    List.filter (fun (found : Host_process.t) -> found.identity <> tracer)
-      (Host_process.descendants reaper)
-
 let cleanup c =
   succeeded (request c "prewarm" [corpus "passes"]) ["pass " ^ corpus "passes" ^ " passes"];
   let c = { c with traced = true } in
@@ -596,15 +582,14 @@ let cleanup c =
       let run = at_gate live ~after:None in
       write (run_path / "left-by-first") "first invocation only\n";
       let files = tree run_path in
-      let living = beside_tracer live in
       let since = kill run Cli in
       let until = Host_clock.after since 5_000 in
       (match Host_clock.look ~every_ms:20 ~until
-               (fun () -> if living () = [] then Some () else None) with
+               (fun () -> if beside live = [] then Some () else None) with
        | Some { seen; _ } when Host_clock.place ~since ~from_ms:0 ~to_ms:5_000 seen = Within -> ()
        | Some _ | None ->
            fail_at run_path ~expected:"every process ended within 5000 ms of the kill" "%s"
-             (String.concat "; " (List.map Host_process.describe (living ()))));
+             (String.concat "; " (List.map Host_process.describe (beside live))));
       gone run;
       (run, files)) in
   expect_status r 137;
