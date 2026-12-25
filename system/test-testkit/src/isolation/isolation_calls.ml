@@ -145,6 +145,37 @@ let check_paths t ~phase ~role sites =
   in
   compare_ 1 (collapse expected, collapse seen)
 
+(* ---- how openat2 opens ---- *)
+
+(* The bits that the words of the document need, from linux/openat2.h and fcntl.h. *)
+let crossing_no_mount = 0x01L  (* RESOLVE_NO_XDEV *)
+let following_no_link = 0x04L  (* RESOLVE_NO_SYMLINKS *)
+let below_the_root = 0x08L  (* RESOLVE_BENEATH *)
+let resolution =
+  List.fold_left Int64.logor 0L [crossing_no_mount; following_no_link; below_the_root]
+let without_blocking = 0o4000L  (* O_NONBLOCK *)
+let not_only_to_read = 0o1103L  (* O_WRONLY, O_RDWR, O_CREAT, O_TRUNC *)
+
+(* `read` is "below the root of the environment, following no symbolic link in any component and
+   crossing no mount", and refuses what is no regular file "without blocking". `export` is below the
+   root too, "no link is followed and no mount crossed", and `start` copies by the same calls. *)
+let check_openings t =
+  let needed = if t.operation = "read" then without_blocking else 0L in
+  List.iter (fun (call : Reader.call) ->
+    let bad seen =
+      fail
+        ~expected:(Printf.sprintf "openat2 to read, flags with %Ld, mode 0, resolution with %Ld"
+                     needed resolution)
+        ~seen:(Printf.sprintf "%s, call %d" seen call.index) ~evidence:(trace_of t.directory)
+    in
+    match argument call 2 with
+    | Open_how { flags; mode; resolve } ->
+        if Int64.logand flags needed <> needed || Int64.logand flags not_only_to_read <> 0L
+           || mode <> 0L || Int64.logand resolve resolution <> resolution then
+          bad (Printf.sprintf "%Lu/%Lu/%Lu" flags mode resolve)
+    | _ -> bad "no numbers")
+    (named "openat2" (runner_calls t))
+
 (* ---- the pipes ---- *)
 
 type pipes = { report : string; go : string; output : string; error : string }

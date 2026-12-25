@@ -298,6 +298,7 @@ store that they were built in.
 | `reap-helper-after-two-failed-waits`; `reap-helper-after-one-failed-wait` | 2 |
 | `start-root-mode-under-setgid`; `export-mode-under-setgid`; `open-empty-file-mode`; `start-root-mode`; `export-destination-mode` | 5 |
 | `start-number-after-expiry` | 1 |
+| `start-refuses-existing-path`; `export-refuses-pipe` | 2 |
 
 - **The driver runs the backend as a supervised program**, so the roles of `process.sites`
   are below it: `runner 0.1.1.1`, `helper 0.1.1.1.1`, `first 0.1.1.1.1.1`,
@@ -310,9 +311,19 @@ store that they were built in.
   poll by 20 ms.
 - The suite does not take the lock of the work directory, which the shell took: it checks
   that every descendant has ended. The length of a sleep is not shown by the trace: the suite
-  bounds the whole time. Every `openat2` must open inside the run.
-- **262 cases**, where the shell suite had 293: the two baseline cases of a phase are one;
-  227 cases of sites became 207, a line of `+` being one case, for 240 faults.
+  bounds the whole time.
+- **Every `openat2` must open inside the run**, and the baselines of `start`, `read` and
+  `export`, with `compare-deep-export`, require of each the numbers that the words of
+  `process.md` need: the resolution has `RESOLVE_BENEATH`, `RESOLVE_NO_SYMLINKS` and
+  `RESOLVE_NO_XDEV`, 13; the flags open to read, and for `read` without blocking,
+  `O_NONBLOCK`; the mode is 0. Another bit is no failure: the document does not speak of it.
+- **The last two cases are not of the shell suite**: a staged directory at the path of a file,
+  and a pipe in what is exported. The driver prints any such refusal as `Refused other`: the
+  cases show from the trace and the files that the path was refused and nothing moved, that the
+  pipe was never opened. The word and the path of the refusal are shown by the conformance
+  tests of the backend.
+- **264 cases**, where the shell suite had 293: the two baseline cases of a phase are one;
+  227 cases of sites became 207, a line of `+` being one case, for 240 faults; two are new.
 - **Dropped**: `build and restore isolation executable`, the caller's now. **Renamed**:
   `strace-helper-unshare` is `tracer-helper-unshare`; the shell's `calls-NAME` and
   `compare-calls-NAME` are `NAME trace agrees call by call`, and its `inject-calls-NAME-SITE`

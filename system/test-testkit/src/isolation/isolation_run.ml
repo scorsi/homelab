@@ -168,7 +168,7 @@ let written cwd (call : Reader.call) =
   match call.name with
   | "open" -> if flags 1 then opened () else []
   | "openat" -> if flags 2 then opened () else []
-  (* The flags of openat2 are in memory, which the trace does not have: all are looked at. *)
+  (* Every openat2 of the backend works in the run, also one that only reads. *)
   | "creat" | "openat2" -> opened ()
   | "write" | "writev" | "pwrite64" | "pwritev" | "pwritev2" | "ftruncate"
   | "fchmod" | "fallocate" ->

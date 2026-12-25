@@ -117,6 +117,7 @@ let baseline arguments table outside shared phase =
             sites)
         roles
     in
+    Calls.check_openings trace;
     if trace.operation = "run" then Calls.check_pipes trace sites;
     if List.mem phase ["run"; "empty-input"] then
       check_streams trace ["stdout", String.make 131_072 'O'; "stderr", String.make 131_072 'E'];
@@ -421,6 +422,7 @@ let check_name_looked_up t fault =
 (* "What a tracer sees", a directory at a path of more than 4,095 bytes: 17 names of 255 bytes.
    Down to the sixteenth, one openat2 each; for the last, one for each part, on both sides. *)
 let check_deep t =
+  Calls.check_openings t;
   let evidence = trace_of t.directory in
   let calls = runner_calls t in
   let opens = named "openat2" calls in
@@ -585,6 +587,47 @@ let check_mode path expected =
   if seen <> expected then
     fail ~expected:(Printf.sprintf "mode %o" expected) ~seen:(Printf.sprintf "%o" seen)
       ~evidence:path
+
+(* ---- what start and export refuse ---- *)
+
+(* The driver does not say which refusal it was given: "other" is any but two. The trace and the
+   files say what was refused. *)
+let refused = "Refused other"
+
+(* "A staged directory whose path is a file … that step 2 made … is `Refused (Exists PATH)`. The
+   environment of this start is abandoned, and nothing else changes." *)
+let refuses_existing_path arguments ~shared:_ directory =
+  let t = returned arguments ~directory ~operation:"start" ~variant:"exists" refused in
+  let evidence = trace_of directory in
+  (match List.rev (named "newfstatat" (runner_calls t)), named "rename" (runner_calls t) with
+   | last :: _, [] when Calls.path last = Some (t.environment / "file") -> ()
+   | _ -> fail ~expected:"the path looked at, and no rename" ~seen:"other calls" ~evidence);
+  let work = t.run / "work" in
+  List.iter (fun (path, bytes) ->
+    let seen = if Sys.file_exists path then read path else "no file" in
+    if seen <> bytes then
+      fail ~expected:(String.escaped bytes) ~seen:(String.escaped seen) ~evidence:path)
+    [work / "staged/marker", "staged\n"; t.environment / "file", "file bytes\n";
+     work / "matrix-contents/file", "file bytes\n";
+     work / "matrix-contents/sub/item", "nested bytes\n"]
+
+(* "An entry that is none of the three": `Refused (Not_copied ENTRY)`. The pipe is looked at and
+   never opened, which could wait for ever, and nothing takes its place in the copy. *)
+let refuses_pipe arguments ~shared:_ directory =
+  let t = returned arguments ~directory ~operation:"export" ~variant:"fifo" refused in
+  let evidence = trace_of directory in
+  let pipe = t.environment / "tree/pipe" in
+  let on_pipe = List.filter (fun call -> Calls.path call = Some pipe) (runner_calls t) in
+  let last_look = List.nth_opt (List.rev (named "newfstatat" (runner_calls t))) 0 in
+  (match on_pipe with
+   | [{ name = "newfstatat"; _ } as call] when last_look = Some call -> ()
+   | calls ->
+       fail ~expected:"one newfstatat of the pipe, the last entry looked at"
+         ~seen:(shown (List.map (fun (call : Reader.call) -> call.name) calls)) ~evidence);
+  let copy = t.run / "work/exported" in
+  match List.sort compare (Suite.entries copy) with
+  | ["file"; "link"] -> ()
+  | names -> fail ~expected:"the entries before the pipe" ~seen:(shown names) ~evidence:copy
 
 (* ---- the cases ---- *)
 
@@ -758,7 +801,9 @@ let cases arguments table outside =
         match Suite.entries environments with
         | ["2"] -> ()
         | names -> fail ~expected:"the environment 2 alone" ~seen:(shown names)
-            ~evidence:environments) ]
+            ~evidence:environments);
+      case "start-refuses-existing-path" (refuses_existing_path arguments);
+      case "export-refuses-pipe" (refuses_pipe arguments) ]
 
 let suite : Suite.t =
   { name = "isolation";
