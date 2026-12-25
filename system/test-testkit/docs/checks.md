@@ -31,6 +31,10 @@ checks SUITE ARGUMENT... WORK [CASE...]
 - **A suite that runs no case fails**: its list of cases is empty. Status 1, the count line
   `0 passed, 0 failed`, `checks: SUITE ran no case` on standard error, and `WORK` removed. A
   selection cannot be empty: a `CASE` that the suite does not have is a usage error.
+- **Each section below gives the count of its suite, as `N cases`**, for a start without a
+  `CASE`. Whoever starts a suite holds it to that number: the last line of its standard
+  output must be `N passed, 0 failed`. A status of 0 alone is not the answer of a gate: a
+  suite that lost cases would give it.
 - **A `WORK` that cannot be removed after every case passed is a failure**: status 1, after
   the count line, with the reason on standard error. **The frame removes a tree of any
   depth**: it enters each directory and removes its entries by their names, so no path that
@@ -43,7 +47,9 @@ checks SUITE ARGUMENT... WORK [CASE...]
   directory](../../test-engine/docs/runs.md#removal)). **No suite leaves a mount that the
   frame sees**: a case that needs one makes it in a mount namespace of its own, which ends
   with its processes. The guard is for the suite that would be wrong: "everything there and
-  nowhere else" is also true of what is removed.
+  nowhere else" is also true of what is removed. A mount on `WORK` itself, or on one file
+  below it, fails the removal too, as the system refuses to remove what is mounted on; no
+  case shows either: the case of the frame mounts on a directory below `WORK`.
 - **A case fails by one exception of the frame**, `Suite.Failed`, with its reason;
   `Suite.fail` raises it. The frame prints that reason for the case, on standard error, and
   prints it also when the exception is shown by the runtime. **A reason may have several
@@ -234,6 +240,9 @@ subcommands the suite uses, as the shell suite did; the suite does not build it.
 - **260 cases**, where the shell suite had 283 in the verifier's run (its count depends on the
   length of its paths): a line of `+` is one case.
 - It needs Linux 6.9 or later: a signal is sent to a process group by a descriptor.
+- **No case mounts something under the inputs of a run**: that such a directory is not
+  entered is shown by what C1 asks of its `openat2`, the three bits, and not by the
+  diagnostic of a run that meets one.
 - No case is dropped.
 
 ## `passes`
@@ -317,8 +326,9 @@ store that they were built in.
   `command 0.1.1.1.1.1.1`, under the letters `R`, `H`, `F` and `K` that the shell suite's
   faults use. The span of the runner is between its writes of `begin OPERATION` and
   `end OPERATION`. The phases are tried in the order of the table.
-- **`export` has a second fault, `: EACCES`**, at every line of the effect `fails` on the side
-  of `into`: thirteen cases that the shell suite did not have.
+- **`export` has a second fault, `: EACCES`**, at every site of the phase whose effect is
+  `fails`, those of its step `root` as those of `into`: thirty cases that the shell suite did
+  not have.
 - The rounds of R10 are made the same from one run to the next by a rule that delays each
   poll by 20 ms.
 - The suite does not take the lock of the work directory, which the shell took: it checks
@@ -334,8 +344,8 @@ store that they were built in.
   cases show from the trace and the files that the path was refused and nothing moved, that the
   pipe was never opened. The word and the path of the refusal are shown by the conformance
   tests of the backend.
-- **264 cases**, where the shell suite had 293: the two baseline cases of a phase are one;
-  227 cases of sites became 207, a line of `+` being one case, for 240 faults; two are new.
+- **264 cases**, where the shell suite had 293: the two baseline cases of a phase are one; a
+  line of `+` is one case; thirty are the second fault of `export`; two are new.
 - **Dropped**: `build and restore isolation executable`, the caller's now. **Renamed**:
   `strace-helper-unshare` is `tracer-helper-unshare`; the shell's `calls-NAME` and
   `compare-calls-NAME` are `NAME trace agrees call by call`, and its `inject-calls-NAME-SITE`
@@ -396,6 +406,7 @@ request and of planning read.
   change the host, `256+` for `openat`, whose first calls are the loader's, so that nothing is
   changed whatever the product does. `--root-preflight`
   is dead, and is removed likewise.
+- 17 cases.
 - What the trace does not show, the suite has other evidence for: the call after the first
   batch that is not empty, for the entries of a directory; the pipe that a child writes a
   mark to; the line `end … exited 12` of a child, for a status.
@@ -431,21 +442,25 @@ criteria, the known-bad corpus.
 | `overlaps` | Every ordered pair of request directories in the CLI exclusion rule, with symlink equality and containment, including destinations not yet created and argument/configuration precedence. | Command contract |
 | `work-directory` | Foreign files are refused before locking and leave a pre-existing run intact. A directory with only command-owned names is accepted; a regular file is refused. | Command contract |
 | `signals` | An inherited ignored `SIGCHLD` does not break the build, package or run waits. A closed pipe ends the build process with `SIGPIPE`; a closed pipe at the command's own write ends the request with `Broken pipe`. | Command contract |
-| `planning` | An earlier valid scenario does not run if the later one fails P2–P6. Exact located diagnostics and no test procedures called: a request that includes a nonterminating test is refused within 10 seconds, with a 20-second evaluation limit. | 1, 8 |
+| `planning` | An earlier valid scenario does not run if the later one fails P2–P6. Exact located diagnostics and no test procedures called: a request that includes a nonterminating test is refused within 10 seconds, with a 20-second evaluation limit. | 1 |
 | `effects` | With and without its test file, the real build engine evaluates, summarizes and builds the same workspace identically. A pure test library is usable by a build file; a scenario namespace is refused. A package file and a test file that try to reach `test.native` are refused before a build starts. | 8 |
-| `installed-evaluates` | Compare the installed engine's bundle exported on stdout, by bytes and digest, with the result of evaluating the same fixture workspace on the host. The report records the installed engine first, then the built engine. Both subsequent requests hit and restore the same tree; only the one on a different scratch path executes build actions. | 2, 8 |
+| `installed-evaluates` | Compare the installed engine's bundle exported on stdout, by bytes and digest, with the result of evaluating the same fixture workspace on the host. The report records the installed engine first, then the built engine. Both subsequent requests hit and restore the same tree; only the one on a different scratch path executes build actions. | 2 |
 | `ordered-steps` | The report has `zeta` before `alpha`, with each body's log between its own begin and end events. | 3 |
 | `fresh-environments` | Three starts; compare the bytes emitted by each command with the expected views of each start, using offsets from the report. Check the absent file in start 2 and the read of the transferred directory in start 3. | 5 |
 | `build-systemtest` | One request for all six build scenarios, including `witness-starts`, passes all thirteen tests in label and declaration order. A second request on the same scratch hits all thirteen and restores their files. | 2, 3, 5, 11 |
 | `capability` | Absent on a miss, unstated, present, and absent on a hit; output layout, diagnostics, key equality and no supervision on a miss with capability absent or on a hit. | 6 |
-| `corpus` | All eight [known-bad corpus rows](../../test-cli/docs/verification.md#the-known-bad-corpus), including the exact assertion and cause, both deadlines, a sleeping command's helper and runner killed from outside, and a refused capability. Failed runs leave the existing pass index and store unchanged. A repeated failure still runs. | 7, 9, 10 |
+| `corpus` | All eight [known-bad corpus rows](../../test-cli/docs/verification.md#the-known-bad-corpus), including the exact assertion and cause, both deadlines, a sleeping command's helper and runner killed from outside, and a refused capability. Failed runs leave the existing pass index and store unchanged. A repeated failure still runs. | 6, 7, 9, 10 |
 | `cleanup` | Kill the command, check its processes and namespaces have ended within 5 seconds and its run directory still matches the live listing, then retry. Also kill the supervisor with the command alive and exhaust the runner's process memory. | 9 |
 | `host-paths` | Probe every request path from inside the environment, as well as configured hidden paths. Check the resolved and deduplicated path list, root and `/proc` refusals, and lengths exactly at and one byte above the format bound. | 2 |
-| `materialization` | The build subprocess receives exact arguments, an empty environment and `/dev/null`. Edit a source after the build report and verify that the runner uses the previously read bytes. Remove or corrupt a named artifact after the build report; the request fails and removes its run directory. During a live run compare the declaration, sources, runner artifacts and installed package root. | 2, 4 |
-| `output-copy` | A synthetic runner writes an oversized statement, two streams, a declared report and an unlisted file. The class uses the bounded read; the copied files have all their original bytes, and the unlisted file is absent. | 7 |
-| `reuse` | Every row of the [reuse table](../../test-cli/docs/cli.md#what-a-second-request-does) together with the repeated failure in `corpus`. This includes the expansion of `step` and changes to `:grace-ms` and `:runner-memory-bytes`. | 4, 6, 7 |
+| `materialization` | The build subprocess receives exact arguments, an empty environment and `/dev/null`. Edit a source after the build report and verify that the runner uses the previously read bytes. Remove or corrupt a named artifact after the build report; the request fails and removes its run directory. During a live run compare the declaration, sources, runner artifacts and installed package root. | Command contract |
+| `output-copy` | A synthetic runner writes an oversized statement, two streams, a declared report and an unlisted file. The class uses the bounded read; the copied files have all their original bytes, and the unlisted file is absent. | Command contract |
+| `reuse` | Every row of the [reuse table](../../test-cli/docs/cli.md#what-a-second-request-does) together with the repeated failure in `corpus`. This includes the expansion of `step` and changes to `:grace-ms` and `:runner-memory-bytes`. | 4 |
 | `distribution` | The five bundle files and their executable flags, the relocated witness, and the incomplete launcher. Repeat with one fault at a time and require exactly the named assertion at its authored place, with `distribution-builds` still passing. For each library separately, load it from its copy outside the moved bundle with loader diagnostics enabled. | 11 |
 
+- 19 cases. **The last column is the row of [the matrix of the
+  criteria](../../test-cli/docs/verification.md#where-each-criterion-is-shown) that names the
+  case**; "Command contract" is a case that no criterion of the milestone names, and that
+  holds the command to [its own document](../../test-cli/docs/cli.md#checks).
 - The command suite does not repeat the [distribution checks of the handoff replay and the
   build rule corpus](../../build-systemtest/README.md#distribution). The unexpected-exception
   handler of the command has no deterministic trigger in its interface and is not exercised.
@@ -563,6 +578,7 @@ the vectors here would be a second statement of them.
 | `run key writes its vectors again` | `test-engine/tests/vectors/key.tsv` |
 | `pass entry writes its vectors again` | `test-engine/tests/vectors/pass-entry.tsv` |
 
+- 12 cases.
 - **A writer of `src/formats/` is held to the same vectors**: for a run key and for a pass
   entry, what the reader read of an accepted vector is written again, and gives its bytes.
   The matrix of the index of passes builds what it expects with those writers.
@@ -598,6 +614,8 @@ build is not given a built executable. The traced program is `/bin/sh` with a co
 | `a rule of the command line is applied and reported` |
 | `--control releases a held process`; `--control kills a held process`; `detach ends what is traced`; `the end of standard input with a process held is detach` |
 
+13 cases.
+
 ## `vectors`
 
 ```
@@ -621,7 +639,7 @@ nothing but a second place for the same mistake.
 | `test-runner/tests/vectors/declaration-accepted.tsv`, `declaration-refused.tsv` | text, the common language | dropped | the same |
 | `…/report-accepted.tsv`, `report-refused.tsv` | text | dropped | the same |
 
-- One case for each kept file: `FILE matches fresh generation`, six in all, `FILE` being the
+- 6 cases: one for each kept file, `FILE matches fresh generation`, `FILE` being the
   name of the file without its directory. The suite writes the six files under `WORK` and
   compares each, byte for byte, with the one under `SOURCES`.
 - **The fixtures are data, apart from the code that encodes them**: for each format, one
