@@ -232,3 +232,40 @@
    :namespace "build.case.language"
    :tests ["prohibited" "glob-iteration" "reader-extension" "first-form" "missing-field"]
    :environments case-environments})
+
+; The cases that compile start the pinned compiler in several cases of one test, eight times in
+; links:allowed, each time with a cold cache; three minutes leave room for them on a loaded host.
+(def compiling-case-deadline-ms 180000)
+
+(defscenario links
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms compiling-case-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.links"
+   :tests ["refused" "allowed"]
+   :environments case-environments})
+
+(defscenario store-create
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms compiling-case-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.store-create"
+   :tests ["store-create"]
+   :environments case-environments})
+
+(defscenario crash
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms compiling-case-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.crash"
+   :tests ["written" "synced" "renamed"]
+   :environments case-environments})
