@@ -211,7 +211,9 @@ started.
 | a call that fails | `command: CALL PATH: MESSAGE`, of `openat2` or `getdents64` for a directory, of `newfstatat` for an entry |
 
 A symbolic link is not a regular file and is never followed. The bytes of the inputs are not
-read: what they are is the caller's.
+read: what they are is the caller's. **A directory on which something is mounted is not
+entered**, `RUN/in` or one below it: each is opened as [removal](#removal) opens a directory,
+and the walk fails there, `command: openat2 PATH: Invalid cross-device link`.
 
 ## The processes
 
@@ -780,7 +782,9 @@ In step 4:
   descriptor, and a link is removed as the entry it is.
 - **No mount is crossed**: a directory under `RUN` on which something is mounted is not entered
   (`openat2` with `RESOLVE_NO_XDEV`, `RESOLVE_NO_SYMLINKS` and `RESOLVE_BENEATH`). The removal
-  fails there, and nothing of the mount is changed, its mode included.
+  fails there, and nothing of the mount is changed, its mode included. **A directory is
+  opened as one**, with `O_DIRECTORY`, here and wherever this document opens one with
+  `openat2`: by `prepare` and in the walk of the inputs.
 - **A directory is read to its end or the removal fails**: with `getdents64`, from its start
   (`lseek`), an error of the system before the end being a failure and never the end. An entry
   is removed only once its directory was read whole.

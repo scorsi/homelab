@@ -172,6 +172,16 @@ index of one product is refused by the other.
   `entries/HH` and an entry are each reached by their names from the descriptor of `PASSES`.
   A link at one of these names is never written through: nothing of a publication lands
   outside the index.
+- **Every `openat2` of this document asks the same of the kernel**: `RESOLVE_BENEATH`,
+  `RESOLVE_NO_SYMLINKS` and `RESOLVE_NO_XDEV`, the three of [a
+  run](runs.md#links-and-replaced-entries), and the mode 0, since it creates nothing. **A
+  directory is opened as one**, with `O_DIRECTORY`: `tmp`, `entries` and `entries/HH`, in a
+  publication. **A file is opened to read and without blocking**, with `O_NONBLOCK`: `format`
+  at O3 as an entry at L1, so that a pipe at its name is opened and found to be no regular
+  file, and never waited for. **Every descriptor that `Test_passes` opens is closed on
+  execution**, `O_CLOEXEC`, as [those of a run](runs.md#in-the-command) are: `hlab-build` and
+  `hlab-package`, which the command starts, are given none. No other bit is promised: a
+  check requires these and refuses no other.
 - **Every call that fails is a failure here, a `close` included**, whatever its descriptor was
   used for: the rule of [runs](runs.md#failed-calls) for the `close` of what was only read is
   that document's alone. `EINTR` is the one exception: the call is made again, but a `close`,
