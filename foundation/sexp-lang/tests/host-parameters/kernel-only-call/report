@@ -1,0 +1,3 @@
+FAIL sexp-lang.walk-test/kernel-test: kernel-only body was called at tests/host-parameters/kernel-only-call/walk-test.sexp:5:5
+in fn
+1 namespaces, 1 tests, 1 failures
