@@ -52,7 +52,8 @@ and process = {
   place : string;
   mutable pid : int;
   rules : rule list;  (* those of this place *)
-  made : (int, int) Hashtbl.t;  (* how many times each call was entered *)
+  made : (int, int) Hashtbl.t;  (* the occurrences of each call, one that is in progress too *)
+  mutable interrupted : int list;  (* the calls whose last exit was a restart code *)
   mutable alive : bool;
   mutable executed : bool;  (* a program was executed; before it, the root is the tracer's *)
   mutable children : int;
@@ -106,8 +107,15 @@ let quote text =
 
 let line t format = Printf.ksprintf (fun text -> write_line t.file (text ^ "\n")) format
 
+(* AT_FDCWD, which stands for the working directory. *)
+let working_directory = -100l
+
 let target pid descriptor =
-  try Some (Unix.readlink (Printf.sprintf "/proc/%d/fd/%ld" pid descriptor))
+  let name =
+    if descriptor = working_directory then Printf.sprintf "/proc/%d/cwd" pid
+    else Printf.sprintf "/proc/%d/fd/%ld" pid descriptor
+  in
+  try Some (Unix.readlink name)
   with Unix.Unix_error _ -> None
 
 let descriptor pid register =
@@ -157,8 +165,8 @@ let exit_line t p call value =
 let add t place pid =
   let p =
     { place; pid; rules = List.filter (fun rule -> rule.on.at = place) t.all_rules;
-      made = Hashtbl.create 16; alive = true; executed = place <> "0"; children = 0; index = 0;
-      call = None; creating = false }
+      made = Hashtbl.create 16; interrupted = []; alive = true; executed = place <> "0";
+      children = 0; index = 0; call = None; creating = false }
   in
   Hashtbl.replace t.live pid p;
   Hashtbl.replace t.places place p;
@@ -213,10 +221,11 @@ let kill_all t reason =
 
 let times p number = Option.value ~default:0 (Hashtbl.find_opt p.made number)
 
+(* A call that the kernel starts again is entered twice for one occurrence, which has not returned
+   until its exit is no restart code. *)
 let returned p number =
-  match p.call with
-  | Some call when call.of_number = number -> times p number - 1
-  | _ -> times p number
+  let inside = match p.call with Some call -> call.of_number = number | None -> false in
+  if inside || List.mem number p.interrupted then times p number - 1 else times p number
 
 let reached t condition =
   match Hashtbl.find_opt t.places condition.at with
@@ -280,7 +289,9 @@ let close_that_fails call =
 let entered t p number registers =
   if p.executed || number = Calls.execve then begin
     p.index <- p.index + 1;
-    Hashtbl.replace p.made number (times p number + 1);
+    let again = List.mem number p.interrupted in
+    if again then p.interrupted <- List.filter (( <> ) number) p.interrupted
+    else Hashtbl.replace p.made number (times p number + 1);
     let program =
       if number = Calls.execve then string_at p.pid registers.(0)
       else if number = Calls.execveat then
@@ -297,7 +308,8 @@ let entered t p number registers =
     p.call <- Some call;
     if call.recorded then enter_line t p number registers;
     obey_all t;
-    apply t p call (rules_at p number Reader.At_entry) (fun () ->
+    let rules = if again then [] else rules_at p number Reader.At_entry in
+    apply t p call rules (fun () ->
       if close_that_fails call then resume p.pid 0 else make_call p call ())
   end else resume p.pid 0
 
@@ -309,10 +321,13 @@ let returned_from t p call value =
   in
   p.call <- None;
   p.creating <- false;
+  let restarts = Calls.restarts value in
+  if restarts then p.interrupted <- call.of_number :: p.interrupted;
   if call.recorded then exit_line t p call value;
   if p.executed then begin
     obey_all t;
-    apply t p call (rules_at p call.of_number Reader.At_exit) (fun () -> resume p.pid 0)
+    let rules = if restarts then [] else rules_at p call.of_number Reader.At_exit in
+    apply t p call rules (fun () -> resume p.pid 0)
   end else
     kill_all t
       (Printf.sprintf "cannot start %s: %s" (Option.value ~default:"" call.program)

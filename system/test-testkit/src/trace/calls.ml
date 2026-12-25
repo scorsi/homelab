@@ -183,7 +183,7 @@ let opens number arguments =
   else (find number).opens
 
 (* The errors of errno.h for x86-64 Linux; the first name of a number is the one written. The
-   last five are the kernel's own: a tracer sees them where a signal stopped a call. *)
+   codes after them are the kernel's own: a tracer sees them where a signal stopped a call. *)
 let errors = [
     1, "EPERM"; 2, "ENOENT"; 3, "ESRCH"; 4, "EINTR"; 5, "EIO"; 6, "ENXIO"; 7, "E2BIG";
     8, "ENOEXEC"; 9, "EBADF"; 10, "ECHILD"; 11, "EAGAIN"; 12, "ENOMEM"; 13, "EACCES";
@@ -212,13 +212,15 @@ let errors = [
     11, "EWOULDBLOCK"; 35, "EDEADLOCK"; 95, "ENOTSUP";
   ]
 
-let restarts = [
+let restart_codes = [
     512, "ERESTARTSYS"; 513, "ERESTARTNOINTR"; 514, "ERESTARTNOHAND"; 516, "ERESTART_RESTARTBLOCK";
-    524, "ENOTSUPP";
   ]
 
+(* Whether a call returned one of the four codes. *)
+let restarts value = List.exists (fun (code, _) -> value = Int64.of_int (- code)) restart_codes
+
 let error_name number =
-  match List.assoc_opt number (errors @ restarts) with
+  match List.assoc_opt number (errors @ restart_codes) with
   | Some name -> name
   | None -> Printf.sprintf "E%d" number
 
