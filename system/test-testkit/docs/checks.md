@@ -554,10 +554,11 @@ the vectors here would be a second statement of them.
 | `pass entry reads its vectors`; `pass entry refuses its refused vectors` | `…/pass-entry.tsv`, `pass-entry-refused.tsv` |
 | `report reads its accepted vectors`; `report refuses its refused vectors` | `test-runner/tests/vectors/report-accepted.tsv`, `report-refused.tsv` |
 | `host paths reads its accepted vectors`; `host paths refuses its refused vectors` | `…/host-paths-accepted.tsv`, `host-paths-refused.tsv` |
+| `run key writes its vectors again` | `test-engine/tests/vectors/key.tsv` |
+| `pass entry writes its vectors again` | `test-engine/tests/vectors/pass-entry.tsv` |
 
 - **A writer of `src/formats/` is held to the same vectors**: for a run key and for a pass
   entry, what the reader read of an accepted vector is written again, and gives its bytes.
-  Two more cases: `run key writes its vectors again`, `pass entry writes its vectors again`.
   The matrix of the index of passes builds what it expects with those writers.
 - An accepted vector is read to the fields that its line gives after the bytes, each equal. A
   refused vector is refused; **the message of the product is not compared**: a reader of the

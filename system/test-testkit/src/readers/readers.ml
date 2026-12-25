@@ -97,9 +97,12 @@ let same_encoding expected seen =
 
 let run_key digest bytes = function
   | [key] ->
-      let value = accepted Format_run_key.read bytes in
-      same_encoding bytes (Format_run_key.write value);
+      ignore (accepted Format_run_key.read bytes);
       equal ~field:"run key" key (Format_run_key.key ~digest bytes)
+  | _ -> wrong_columns ()
+
+let rewrite_run_key bytes = function
+  | [_key] -> same_encoding bytes (Format_run_key.write (accepted Format_run_key.read bytes))
   | _ -> wrong_columns ()
 
 let pass_entry digest bytes = function
@@ -107,6 +110,27 @@ let pass_entry digest bytes = function
       let value = accepted (Format_pass_entry.read ~digest) bytes in
       equal ~field:"pass key" key value.key;
       equal ~field:"file count" count (string_of_int (List.length value.files))
+  | _ -> wrong_columns ()
+
+(* reuse.md, "Pass entry": exercise the same field writers that passes uses. *)
+let rewrite_pass_entry digest bytes = function
+  | [_key; _count] ->
+      let value = accepted (Format_pass_entry.read ~digest) bytes in
+      let key =
+        match Format_text.of_hex value.key with
+        | Some key when String.length key = 32 -> key
+        | _ -> mismatch ~expected:"a 32-byte key in hexadecimal" ~seen:(Printf.sprintf "%S" value.key)
+      in
+      let buffer = Buffer.create (String.length bytes) in
+      Format_binary.add_header buffer ~kind:2;
+      Buffer.add_string buffer key;
+      Format_binary.add_list buffer
+        (fun buffer (name, reference) ->
+          Format_binary.add_bstr buffer name;
+          Format_binary.add_reference buffer reference)
+        value.files;
+      let body = Buffer.contents buffer in
+      same_encoding bytes (body ^ digest body)
   | _ -> wrong_columns ()
 
 let report bytes = function
@@ -172,7 +196,10 @@ let cases = function
          (refused Format_report.read);
        plain "host paths reads its accepted vectors" (runner / "host-paths-accepted.tsv") host_paths;
        plain "host paths refuses its refused vectors" (runner / "host-paths-refused.tsv")
-         (refused Format_host_paths.read)]
+         (refused Format_host_paths.read);
+       plain "run key writes its vectors again" (engine / "key.tsv") rewrite_run_key;
+       case "pass entry writes its vectors again" (engine / "pass-entry.tsv")
+         (fun directory -> rewrite_pass_entry (digest tool directory))]
   | _ -> invalid_arg "formats requires CAS-TEST-TOOL and SOURCES"
 
 let suite = { Suite.name = "formats"; arguments = ["CAS-TEST-TOOL"; "SOURCES"]; cases }
