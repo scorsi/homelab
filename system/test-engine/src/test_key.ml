@@ -1,6 +1,7 @@
 type input =
   | File of { path : string; executable : bool; reference : Cas_ref.blob }
   | Root of { path : string; packages : Cas_ref.node list }
+  | Given of { path : string }
 
 type run = {
   program : string;
@@ -31,9 +32,10 @@ let run_kind = 1
 let run_version = 1
 let file_tag = 1
 let root_tag = 2
+let given_tag = 3
 let prefix = "homelab-test-run-key\000"
 
-let path_of = function File {path; _} | Root {path; _} -> path
+let path_of = function File {path; _} | Root {path; _} | Given {path} -> path
 
 (* Whether the size in the 42 bytes of a reference is a number of the product. *)
 let has_size wire = Option.is_some (Int64.unsigned_to_int (String.get_int64_le wire 1))
@@ -43,16 +45,18 @@ let wire_of_node node = Cas_ref.any_wire (Cas_ref.Node node)
 let has_sizes = function
   | File {reference; _} -> has_size (Cas_ref.wire reference)
   | Root {packages; _} -> List.for_all (fun node -> has_size (wire_of_node node)) packages
+  | Given _ -> true
 
 (* What the decoder looks at once every input is read, and the encoder before it writes. *)
 
 let is_program program = function
   | File {path; executable; _} -> executable && String.equal path program
-  | Root _ -> false
+  | Root _ | Given _ -> false
 
 let under_a_root inputs =
   let roots = Hashtbl.create 8 in
-  List.iter (function Root {path; _} -> Hashtbl.replace roots path () | File _ -> ()) inputs;
+  List.iter (function Root {path; _} -> Hashtbl.replace roots path () | File _ | Given _ -> ())
+    inputs;
   let rec below path from =
     match String.index_from_opt path from '/' with
     | None -> false
@@ -80,6 +84,7 @@ let write_input out = function
       write_bstr out path;
       write_list out
         (fun out node -> Buffer.add_string out (wire_of_node node)) packages
+  | Given {path} -> Buffer.add_uint8 out given_tag; write_bstr out path
 
 let encode run =
   let refuse what = invalid_arg ("Test_key.encode: " ^ what) in
@@ -188,6 +193,7 @@ let read_input ascend r =
           | Some (Cas_ref.Node node) -> node
           | Some (Cas_ref.Blob _ | Cas_ref.Tree _) | None -> refuse "invalid reference") in
       Root {path; packages}
+  | tag when tag = given_tag -> Given {path = read_path r}
   | tag -> refuse "unknown input tag %d" tag
 
 let read_run r =

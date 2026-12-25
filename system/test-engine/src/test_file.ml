@@ -8,6 +8,8 @@ type content =
   | File of { path : string; target : string; artifact : string }
   | Directory of { directory : string; target : string }
   | Root of { directory : string; packages : string list; platform : string }
+  | Workspace of { directory : string }
+  | Build_config of { path : string }
 
 type limits = { depth : int; memory_bytes : int; processor_ms : int }
 
@@ -108,11 +110,6 @@ let strings budget = function
 
 let quoted budget text = Sexp_printer.to_string budget (V.String text)
 
-(* What a content takes from the request is not of the build graph: it has, in the place of the label
-   of a target, a text that is no label, which [Test_plan] knows. *)
-let request_workspace = ":workspace"
-let request_build_config = ":build-config"
-
 let content budget ~where value =
   let refuse text = invalid "%s%s" where text in
   let check accepts text what = if not (accepts text) then refuse (quoted budget text ^ what) in
@@ -134,11 +131,11 @@ let content budget ~where value =
   | ["directory", V.String directory; "request", request] ->
       is_requested request "workspace";
       is_directory directory;
-      Directory {directory; target = request_workspace}
+      Workspace {directory}
   | ["path", V.String path; "request", request] ->
       is_requested request "build-config";
       check is_file_path path " is not a path of a file";
-      File {path; target = request_build_config; artifact = request_build_config}
+      Build_config {path}
   | ["directory", V.String directory; "packages", packages; "platform", V.String platform] ->
       is_directory directory;
       let written = strings budget packages in
