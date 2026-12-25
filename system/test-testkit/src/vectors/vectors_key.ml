@@ -161,6 +161,10 @@ let vectors =
     Refused (Run (results ["log"; "log"]), "result files are not in order");
     "input-order", Refused (Run (inputs [program; declaration]), "inputs are not in order");
     "input-duplicate", Refused (Run (inputs [program; program]), "inputs are not in order");
+    "given-input-order",
+    Refused
+      (Run (inputs [Given "environments/e/z"; Given "environments/e/a"; program]),
+       "inputs are not in order");
     "program-absent",
     Refused (Run { minimal with program = "runner/other" }, not_executable);
     "program-root",
