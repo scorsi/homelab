@@ -67,6 +67,7 @@ setup() {
     packager=$package
     traced=no
     inherited=
+    request_timeout_ms=110000
     omit=
     replace_option=
     replace_value=
@@ -173,7 +174,7 @@ invoke_observed() {
     esac
     intentional_kill=0
     if [ "$tag" = command-killed ]; then intentional_kill=1; fi
-    exec "$perl" "$here/observe.pl" reap "$c/$tag" "$tracer" "$intentional_kill" "$@"
+    exec "$perl" "$here/observe.pl" reap "$c/$tag" "$tracer" "$intentional_kill" "$request_timeout_ms" "$@"
 }
 invoke() (
     mkdir -p "$c/observation" || exit 125
@@ -1018,6 +1019,8 @@ EOF
 case_build_systemtest() {
     setup build-systemtest
     show_toolchains
+    # A cold host build precedes the scenario's own 110-second soft deadline.
+    request_timeout_ms=240000
     for ending in pass hit; do
         request "$ending" build-systemtest:ordered-steps build-systemtest:installed-evaluates \
             build-systemtest:inspector build-systemtest:fresh-environments build-systemtest:distribution
@@ -1901,6 +1904,7 @@ distribution_runs() {
 case_distribution() {
     setup distribution
     show_toolchains
+    request_timeout_ms=240000
     request original build-systemtest:distribution
     expect_status 0
     empty "$c/$tag.err"

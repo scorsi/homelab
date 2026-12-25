@@ -246,7 +246,7 @@ sub descendants {
 }
 
 sub reap_request {
-    my ($evidence, $tracer, $intentional_kill, @command) = @_;
+    my ($evidence, $tracer, $intentional_kill, $timeout_ms, @command) = @_;
     # Linux x86-64 prctl(PR_SET_CHILD_SUBREAPER, 1).
     syscall(157, 36, 1, 0, 0, 0) == 0 or die "set child subreaper: $!\n";
     open my $log, '>:raw', "$evidence.processes" or die "$evidence.processes: $!\n";
@@ -283,7 +283,7 @@ sub reap_request {
             }
             $listed = 1;
         }
-        if ($interrupt || monotonic_ms() - $began >= 110000) {
+        if ($interrupt || monotonic_ms() - $began >= $timeout_ms) {
             $failure = $interrupt ? 125 : 124;
         }
         if ($failure) {

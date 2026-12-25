@@ -61,7 +61,9 @@ Controlled commands write to both streams, fork a background shell and block
 on pipes in their environment until the observer acts. The live gate is
 bounded by the scenario's 25-second operation timeout and 30-second soft
 deadline. Time spent waiting for cold builds is allowed separately: 85 seconds
-to find the gate and a 110-second watchdog for an invocation. The two deadline
+to find the gate and a 110-second watchdog for an invocation. `build-systemtest`
+and `distribution` use a 240-second watchdog because a cold host build precedes
+the builds inside the scenario. The two deadline
 cases use a 3-second soft deadline plus a 3-second grace, with the
 [two-sided bounds](../../docs/verification.md#time) measured from observation of
 the supervision record. When all cases pass, the suite removes its own
