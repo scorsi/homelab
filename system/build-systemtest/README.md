@@ -66,10 +66,23 @@ Milestone M0007, criterion 2. One environment, `host`, whose contents are:
 The test runs the installed engine, then the built one, each with `evaluate` on the fixture
 workspace, each writing its bundle in the environment; it reads both bundles back with
 `read-bytes` and asserts that they are equal, and that each command exited with status 0.
+**It then exports the bundle of the installed engine**, for whoever reads the run from
+outside.
 
-- **The oracle is the engine as built**: the bundle that the build gives for the same workspace
-  from the same sources. No digest is computed: the bytes are compared, in hexadecimal. A
-  bundle of this fixture is far below the bound of a file that is read back.
+- **The scenario's own oracle is the engine as built**: the bundle that the build gives for
+  the same workspace from the same sources. No digest is computed: the bytes are compared, in
+  hexadecimal. A bundle of this fixture is far below the bound of a file that is read back.
+- **The oracle of the criterion is the host's**, and is not the scenario's to hold: "the
+  digest read back equals the host's oracle" is checked by the [acceptance suite of the test
+  command](../test-cli/docs/verification.md#the-oracle-of-the-host), which evaluates the same
+  fixture workspace on the host and compares. A run has no result file but its report and the
+  streams of its environments, so the export is a stream: **the last command of the test is
+  `/bin/sh -c 'printf "%s\n" "$1"' sh HEX`**, `HEX` being what `read-bytes` gave for
+  `installed.bundle`. Its standard output, in `environment-host.stdout` at the offset and the
+  length that the report gives its `done`, is the bundle in hexadecimal and a line feed. The
+  command is the last `run` of the report, and nothing follows it in the environment.
+- The comparison inside stays: a pass of the scenario must mean something to whoever asks for
+  it without the harness, and a hit reuses that pass.
 - **`build-cli:hlab-build` is exported to its product for it**, `^{:export :product}`: planning
   asks for the labels of a scenario as dependencies of this project, and a target that is not
   exported is refused there. The package of the same name needs no export, being of the
@@ -133,6 +146,21 @@ Criterion 5. One environment, `box`, with one fixture file.
 - It then starts `box` a third time with `(directory first "state")` passed at `received`, and
   reads the written file and changed fixture at `received/…`. It edits the received fixture
   and checks that the fixture in the first start still has its previous contents.
+- **Each start says what it sees on its standard output**, so that the [harness decides
+  it](../test-cli/docs/verification.md#what-a-command-sees) and not the assertions of the
+  test alone. One command of `/bin/sh` in a start, at each instant of the table, prints one
+  line for each file: `PATH: absent`, or `PATH: ` and the first line of the file.
+
+  | Start | When | Prints |
+  |---|---|---|
+  | 1 | after it wrote | `state/written.txt: written in first`, `state/fixture.txt: changed fixture` |
+  | 2 | before it writes | `state/written.txt: absent`, `state/fixture.txt: original fixture` |
+  | 1 | after the second wrote `state/second.txt` | `state/second.txt: absent` |
+  | 3 | before it writes | `received/written.txt: written in first`, `received/fixture.txt: changed fixture` |
+  | 1 | after the third changed `received/fixture.txt` | `state/fixture.txt: changed fixture` |
+
+  The commands that write print nothing, so that the standard output of the environment is
+  these lines and no other.
 
 ### `distribution`
 
@@ -158,6 +186,14 @@ Criterion 11: what moves from the shell case `distribution` of the [acceptance s
   shell, even when it has the same process number as the witness.
 - The shell case keeps its name for what stays, goes on building its own witness from its
   fixture, and the acceptance documentation of `hlab-build` lists the scenario beside it.
+- **The scenario is written so that a fault can be put in it from outside**, one for [each
+  assertion](../test-cli/docs/verification.md#a-fault-for-each-assertion):
+  - each `is` of the test has a message of its own, which the report gives with the failure;
+  - the arguments and the environment of the moved run, and those of the incomplete one, are
+    definitions of the namespace, each a form of its own, that an edit replaces whole;
+  - the environment `moved` holds, beside the bundle, a copy of each library apart from it:
+    two file contents of the target, `apart-c/libc.so.6` and `apart-m/libm.so.6`. The test
+    that passes does not use them; the fault of a library from elsewhere does.
 
 ## The known-bad corpus
 
