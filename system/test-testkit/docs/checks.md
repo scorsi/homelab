@@ -373,11 +373,8 @@ Replaced the external shell suite of the runner, [removed](#when-a-shell-suite-i
 | `a refusal after the soft deadline during loading still states infrastructure error`; `a delivered SIGALRM after lost cannot write a soft-deadline event` | 2 |
 
 - 22 cases. No case is dropped.
-- **The first case does not use the `trace-check` mode of the test executable**, which takes
-  the path of `strace` and reads its text: the suite makes the same check through the role
-  `trace-child`, with a reply that it prepares and a program and a soft deadline that it
-  overwrites. That mode is dead once the shell suite is gone, and [is
-  removed](#when-a-shell-suite-is-removed) from the product's test.
+- The first case traces the test executable's `trace-child` role, with a reply that the
+  suite prepares and a program and a soft deadline that it overwrites.
 - The test executable needs `/bin/sh`, for the fixture that stands for a runner.
 
 ## `small`
@@ -708,7 +705,6 @@ each.
 
 | Dead | Where | It was for |
 |---|---|---|
-| the mode `trace-check` | `test-runner/tests/runner_test.ml` | the shell suite of the runner; it starts `strace` |
 | the mode `--root-preflight` | `test-engine/tests/request_test.ml` | the traced script of the request; it starts `strace` |
 | the switch `PROCESS_TEST_UNSHARE_INJECTION`, with the wrapper of `unshare` that reads it and `:wrap-symbols ["unshare"]` of the target | `test-backend-process/tests/isolation_probe.c`, `test-backend-process/build.sexp` | the shell suite of the backend, for the way `strace` counts; `checks isolation` has `tracer-helper-unshare` |
 

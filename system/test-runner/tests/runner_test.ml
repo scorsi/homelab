@@ -81,11 +81,7 @@ let status_text = function
 let capture path =
   Unix.openfile path [Unix.O_CREAT; Unix.O_EXCL; Unix.O_WRONLY; Unix.O_CLOEXEC] 0o600
 
-let launch ?(role = "ordinary") ?command root =
-  let command, arguments = match command with
-    | Some command -> command
-    | None -> executable, [|executable; role|]
-  in
+let launch ?(role = "ordinary") root =
   let stdout = capture (root / "stdout") in
   let stderr = capture (root / "stderr") in
   let pid =
@@ -95,7 +91,7 @@ let launch ?(role = "ordinary") ?command root =
          Unix.dup2 stdout Unix.stdout;
          Unix.dup2 stderr Unix.stderr;
          Unix.chdir (root / "work");
-         Unix.execve command arguments [||]
+          Unix.execve executable [|executable; role|] [||]
        with ex ->
          Printf.eprintf "child setup: %s\n%!" (Printexc.to_string ex);
          Unix._exit 125)
@@ -1195,115 +1191,6 @@ let child role =
   if hold_alarm then ignore (Unix.sigprocmask Unix.SIG_BLOCK [Sys.sigalrm]);
   Test_runner.main ~backends:[backend; extra] (if role = "usage" then ["extra"] else [])
 
-(* This check takes the tracer explicitly: native build-test actions have no
-   declared strace toolchain. The child marker excludes dynamic-loader I/O. *)
-let trace runner_tracer =
-  temporary "trace" (fun root ->
-    prepare root (declaration "witness");
-    ordinary root;
-    let trace_path = root / "trace" and tracer = Unix.realpath runner_tracer in
-    let command = tracer,
-      [|tracer; "-qq"; "-yy"; "-s"; "512"; "-o"; trace_path;
-        "-e"; "trace=open,openat,openat2,creat,mkdir,mkdirat,unlink,unlinkat,rename,renameat,renameat2,read,pread64,readv,write,pwrite64,writev";
-        executable; "trace-child"|] in
-    let status = launch ~command root in
-    check ("trace child failed: " ^ read (root / "stderr")) (status = Unix.WEXITED 0);
-    text "runner trace starts here\n" (read (root / "stderr"));
-    let path_below directory path =
-      path = root / directory || String.starts_with ~prefix:(root / directory ^ "/") path
-    in
-    let has fragment line =
-      let n = String.length fragment in
-      let rec search i = i + n <= String.length line &&
-        (String.sub line i n = fragment || search (i + 1)) in
-      search 0
-    in
-    let descriptor_path s =
-      match String.index_opt s '<', String.index_opt s '>' with
-      | Some a, Some b when a < b -> Some (String.sub s (a + 1) (b - a - 1))
-      | _ -> None
-    in
-    let resolve directory path =
-      let absolute = if Filename.is_relative path then directory / path else path in
-      let stack = List.fold_left (fun stack -> function
-        | "" | "." -> stack
-        | ".." -> (match stack with [] -> [] | _ :: rest -> rest)
-        | name -> name :: stack) [] (String.split_on_char '/' absolute) in
-      "/" ^ String.concat "/" (List.rev stack)
-    in
-    let paths line =
-      let rec paths = function
-        | before :: path :: rest ->
-          let base = Option.value (descriptor_path before) ~default:(root / "work") in
-          resolve base path :: paths rest
-        | _ -> []
-      in
-      paths (String.split_on_char '"' line)
-    in
-    let may_write path = path_below "work" path || path_below "out" path in
-    let may_read path =
-      may_write path ||
-      List.mem path (List.map (( / ) root)
-        ["in"; "in/declaration.sexp"; "in/host-paths"; "in/modules"; "in/modules/test"; "in/" ^ unit_path])
-    in
-    let starts names line = List.exists (fun name -> String.starts_with ~prefix:(name ^ "(") line) names in
-    let trace_lines = String.split_on_char '\n' (read trace_path) in
-    let marker line = String.starts_with ~prefix:"write(2<" line &&
-      String.ends_with ~suffix:"\"runner trace starts here\\n\", 25) = 25" line in
-    let lines = List.drop_while (fun line -> not (marker line)) trace_lines in
-    check "trace lacks the runner boundary" (lines <> []);
-    let lines = List.tl lines in
-    List.iter (fun line ->
-      if starts ["open"; "openat"; "openat2"; "creat"] line then (
-        let writing = starts ["creat"] line ||
-          List.exists (fun flag -> has flag line) ["O_WRONLY"; "O_RDWR"; "O_CREAT"; "O_TRUNC"] in
-        let allowed path =
-          if writing then may_write path && path <> root / "out/statement" else may_read path
-        in
-        check ("out-of-run open: " ^ line) (match paths line with [path] -> allowed path | _ -> false);
-        (* With -yy, successful opens carry the resolved pathname after the
-           return fd. Check that as well as the access mode of the open. *)
-        let result =
-          match String.rindex_opt line '=' with
-          | Some i -> String.trim (String.sub line (i + 1) (String.length line - i - 1))
-          | None -> failwith ("cannot read traced open: " ^ line)
-        in
-        match descriptor_path result with
-        | Some path -> check ("out-of-run open: " ^ line) (allowed path)
-        | None -> check ("undecoded successful open: " ^ line) (String.starts_with ~prefix:"-1 " result))
-      else if starts ["write"; "writev"; "pwrite64"] line then (
-        match descriptor_path line with
-        | Some path -> check ("out-of-run write: " ^ line) (may_write path && path <> root / "out/statement")
-        | None -> failwith ("cannot locate traced write: " ^ line))
-      else if starts ["read"; "readv"; "pread64"] line then (
-        match descriptor_path line with
-        | Some path -> check ("out-of-run read: " ^ line) (may_read path)
-        | None -> failwith ("cannot locate traced read: " ^ line))
-      else if starts ["mkdir"; "mkdirat"; "unlink"; "unlinkat"; "rename"; "renameat"; "renameat2"] line then (
-        let paths = paths line in
-        check ("out-of-run path mutation: " ^ line)
-          (paths <> [] && List.for_all may_write paths)))
-      lines;
-    List.iter (fun stream ->
-      let path = root / "out" / stream in
-      let opens = List.filter (fun line ->
-        starts ["open"; "openat"; "openat2"; "creat"] line && paths line = [path]) lines in
-      match opens with
-      | [line] -> check ("stream was not opened to read and append: " ^ line)
-                    (has "O_RDWR" line && has "O_APPEND" line)
-      | _ -> failwith ("expected one open of " ^ stream))
-      ["environment-box.stderr"; "environment-box.stdout";
-       "environment-unused.stderr"; "environment-unused.stdout"];
-    let from_end = List.drop_while (fun line -> not (starts ["write";"writev"] line &&
-      descriptor_path line = Some (root / "out/report") && has " end pass\\n" line)) lines in
-    check "no final report write in trace" (from_end <> []);
-    let publishes line = starts ["rename";"renameat";"renameat2"] line &&
-      paths line = [root / "out/.statement"; root / "out/statement"] in
-    check "statement was not renamed after the report's end" (List.exists publishes (List.tl from_end));
-    check "statement was renamed more than once" (List.length (List.filter publishes lines) = 1);
-    verdict root S.Pass None;
-    finished root [start "witness"; Called; Returned_event; End_of_run Pass])
-
 let () =
   match Array.to_list Sys.argv with
   | [_; "external-prepare"; kind; root] -> external_prepare kind root
@@ -1312,10 +1199,9 @@ let () =
   | [_; "external-load-refusal"; moment; root] -> external_load_refusal moment root
   | [_; "external-loss"; root] -> external_loss root
   | [_; "external-stream-write"; mode; root] -> external_stream_write mode root
-  | [_; "trace-check"; tracer] -> test "trace run file accesses and publication order" (fun () -> trace tracer); finish ()
   | [_; role] -> child role
   | [_] ->
     format_checks (); basic (); classify_errors (); library_checks (); environment_checks ();
     exceptional_operations (); namespaces (); deadlines (); limits ();
     supervised_checks (); finish ()
-  | _ -> failwith "expected a test role or trace-check STRACE"
+  | _ -> failwith "unexpected runner test arguments"
