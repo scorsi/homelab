@@ -660,11 +660,20 @@ keeps, of the scenarios that it asks the test command for, and of those that are
 by hand: the ones that need the network or a tool that the gate's host need not have.
 
 - **A list is lines `PROJECT:SCENARIO`**, in bytewise order, each once, with no other line.
+  Every line ends with a line feed, the last included; an empty file is a list of nothing.
 - **The scenarios of the workspace are read in its test files**, `LAYER/PROJECT/test.sexp`
-  beside a `build.sexp`: a line that starts with `(defscenario ` and a name. The project is
-  the `:project` of the build file. The suite evaluates nothing and links nothing of the
-  product: a scenario that a test file would declare otherwise is not seen, and the project
-  writes none so.
+  beside a `build.sexp`, under the four layers, with no link followed: a line that starts
+  with `(defscenario ` and a name. **The project is the name of its directory**, which the
+  layout makes that of the build file: the suite does not read the build file. It evaluates
+  nothing and links nothing of the product.
+- **A line that starts with `(defscenario ` and gives no name of a scenario fails the second
+  case**: metadata before the name, or a name that is none. A scenario that a test file would
+  declare otherwise, by a macro of its own, is not seen, and the project writes none so; a
+  line of that form inside a string of several lines would be counted, and none is written.
+- A `test.sexp`, or the `build.sexp` beside it, that is no regular file fails the second
+  case. **So does a workspace without any scenario.**
+- A line of a list that is no label, or that is out of order or repeated, is of the first
+  case; a label that is in both lists is of the second.
 
 | Case, by its name | Shows |
 |---|---|
