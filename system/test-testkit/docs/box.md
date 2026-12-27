@@ -526,3 +526,31 @@ More cases of `test-testkit:box-units`, each from a sentence above:
 | `exchange` | two directories, each with the files of the other after it; a link as `A`, which is exchanged as a link; a `/` at the end of each; a `B` with a space; a path where nothing is, with the text that names `A` and the status 125 |
 | `signal-parent` | a stand-in started by a program that waits: `SIGKILL`, and the status of that program says so; `SIGTERM` likewise; the stand-in goes on to its `exit` |
 | a refused plan | one for each reason; a `mark` before the refused line left nothing |
+
+## For group 5 of the engine's cases: the arguments of a stand-in
+
+One plan line more, for a launcher whose test must see **in which order** it was given two
+arguments: `when-argument` says that an argument was there, never where. It is a seventh
+unit for whoever wrote the box and its tests, and changes nothing of a line that exists.
+
+| Line | Does |
+|---|---|
+| `arguments PATH` | Adds to the file `PATH`, which it creates when it is not there, one line for each argument that the stand-in was given, in their order: the argument as it is, and a line feed. |
+
+- **The arguments are those of the start**, without the name by which the stand-in was
+  started and without those of the `argument` lines, which are for the program of `exec`.
+  A stand-in that was given none adds nothing, and creates the file.
+- The lines of one start are added by one write, at the end, as [`count`](#standing-for-another-program)
+  adds its line: two stand-ins that record to one file do not mix their lines.
+- `PATH` is absolute, and is the whole value of the line, spaces included. An argument that
+  holds a line feed is written with it: a test that reads the file gave the arguments.
+- Inside a block it is done when the block is; a failure of its call is the stand-in's own,
+  with the status 125: `NAME: arguments PATH: ` and the system's message. A `PATH` that is
+  not absolute is the reason `not an absolute path`, and the plan is refused whole.
+
+More cases of `test-testkit:box-units`: a stand-in given three arguments, one of them
+empty and one with a space, records three lines in order, and the program of its `exec`
+still gets them after those of the `argument` lines, which are not recorded; two starts
+add six lines; no argument, an empty file; inside a `when-argument` that is not met,
+nothing is created; a relative `PATH` refuses the plan, and a `mark` before it left
+nothing.
