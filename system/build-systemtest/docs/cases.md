@@ -718,6 +718,30 @@ test.
 | `not-exported` | The header loses `^{:export :public}`; the plan again | status 1; the line `error graph header-consumer:main: dependency content-addressed-store:header is not exported` |
 | `product-only` | It gets `^{:export :product}`; the plan again | status 1; the line `error graph header-consumer:main: dependency content-addressed-store:header has product visibility (content-addressed-store, not header-consumer)` |
 
+### `consumers`
+
+One test, on `repo/`, with no toolchain: [who asks](../../build-cli/docs/cli.md#the-consumer-check)
+decides what `artifacts` refuses, before any action. The copy gains one project,
+`infrastructure/high`, whose build file has its first form and one public target, `top`.
+Each command is `artifacts` with the options of a build, `--emit`, the consumer and one
+label; each has status 1, no request, and no report.
+
+| Consumer | Label | The line, after `error graph ` |
+|---|---|---|
+| `--consumer sexp-lang` | `test-cli:runner` | `consumer sexp-lang: dependency test-cli:runner is in a higher layer (system/test-cli)`: **a project depends on nothing above it** |
+| `--system-consumer sexp-lang` | `high:top` | `consumer sexp-lang: dependency high:top is in a higher layer (infrastructure/high)`: a test file of `foundation` reaches `system`, and nothing above |
+| `--system-consumer sexp-lang` | `content-addressed-store:lib` | `consumer sexp-lang: dependency content-addressed-store:lib has product visibility (content-addressed-store, not sexp-lang)` |
+| `--system-consumer sexp-lang` | `content-addressed-store:test` | `consumer sexp-lang: dependency content-addressed-store:test is not exported` |
+| `--system-consumer nothing` | `test-cli:runner` | `unknown consumer project nothing` |
+| `--outside-consumer bootstrap` | `content-addressed-store:lib` | `consumer bootstrap: dependency content-addressed-store:lib has product visibility (content-addressed-store)` |
+| `--outside-consumer bootstrap` | `high:top` | `consumer bootstrap: dependency high:top is in a higher layer (infrastructure/high)` |
+| `--outside-consumer sexp-lang` | `test-cli:runner` | `outside consumer sexp-lang is a project` |
+| none; then `--consumer sexp-lang --system-consumer sexp-lang` | `test-cli:runner` | `error usage`, and `one consumer is required` |
+
+**What the test does not show**: a label that is accepted, which would be built. The
+scenarios of `foundation/` and of `bootstrap/` show it by running at all: the engine was
+asked for their runner as a consumer of the system, and as one outside.
+
 ### `read-only-toolchains`
 
 `pinned-toolchains` with `rust` and `ocaml`. One test.
@@ -891,7 +915,7 @@ Three tests.
 | 1 | `neighbours`, `manifest-name`, `manifest-kind`, `nested`, `limits`, `language` | the box; `build.cases` |
 | 2 | `links`, `store-create`, `producer`, `failure`, `test-stages`, `crash` | the stand-in; `inspector index-entry` |
 | 3 | `write-paths`, `scratch`, `live`, `live-mmap`, `blocked-report`, `index-size`, `directory-listing-errors` | several verbs in one start of the box, and programs beside it; plan lines that wait and that write; the tracer, for the last |
-| 4 | `store`, `c-abi`, `exports`, `store-layout`, `read-only-toolchains`, `describe`, `evaluate-effects`, `reader-limits` | the count at `env`; `inspector data` and `definitions`; the tracer; bytes and a limit of data, of the box |
+| 4 | `store`, `c-abi`, `exports`, `consumers`, `store-layout`, `read-only-toolchains`, `describe`, `evaluate-effects`, `reader-limits` | the count at `env`; `inspector data` and `definitions`; the tracer; bytes and a limit of data, of the box |
 | 5 | `products`, `crate-chain`, `toolchain-scope`, `toolchains`, `catalog-errors`, `common-language`, `summarize`, `affected-summary`, `artifacts`, `data-files` | `inspector report` and `summary` |
 | 6 | `ocaml-discovery`, `ocaml-compilation`, `ocaml-native` | the pinned OCaml compiler as an oracle |
 | E | `vectors`, and the scenario `boundary-real` | `inspector action`, `reencode-action` and `vectors` |
