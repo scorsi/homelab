@@ -358,3 +358,15 @@
    :namespace "build.case.consumers"
    :tests ["consumers"]
    :environments case-environments})
+
+; Allow time for the store archive to compile with the pinned Rust toolchain, then two lookups.
+(defscenario store-layout
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms 90000
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.store-layout"
+   :tests ["store-layout"]
+   :environments case-environments})
