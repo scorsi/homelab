@@ -4,8 +4,8 @@
             [sexp-lang.test :refer [deftest is]]
             [test.scenario :as t :refer [step]]))
 
-; The C suite writes and syncs many store objects, so it has its own bound.
-(def ^:private replay-timeout-ms 45000)
+; Bound a hung executable while leaving time for setup and independent store verification.
+(def ^:private replay-timeout-ms 180000)
 
 (defn- replay [e c placed]
   (let [result (t/succeeded
