@@ -21,6 +21,7 @@ build-systemtest:ordered-steps
 build-systemtest:producer
 build-systemtest:scratch
 build-systemtest:store-create
+build-systemtest:store-layout
 build-systemtest:test-stages
 build-systemtest:witness-starts
 build-systemtest:write-paths
