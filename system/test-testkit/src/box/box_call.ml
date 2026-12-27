@@ -3,6 +3,7 @@ exception Failed_as of string * string * string
 
 external names : string -> string list = "hlab_testkit_names"
 external remove : string -> string -> unit = "hlab_testkit_remove"
+external exchange : string -> string -> unit = "hlab_box_exchange"
 
 let refuse path error = raise (Failed (path, Unix.error_message error))
 let on path f = try f () with Unix.Unix_error (error, _, _) -> refuse path error

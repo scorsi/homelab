@@ -18,6 +18,15 @@
 #include <caml/mlvalues.h>
 #include <caml/unixsupport.h>
 
+CAMLprim value hlab_box_exchange(value first, value second)
+{
+  caml_unix_check_path(first, "renameat2");
+  caml_unix_check_path(second, "renameat2");
+  if (renameat2(AT_FDCWD, String_val(first), AT_FDCWD, String_val(second), RENAME_EXCHANGE) != 0)
+    caml_unix_error(errno, "renameat2", first);
+  return Val_unit;
+}
+
 /* In the child: say why it could not start, and end. */
 static _Noreturn void fail(int report)
 {
