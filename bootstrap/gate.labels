@@ -1,3 +1,4 @@
+build-systemtest:consumers
 build-systemtest:crash
 build-systemtest:distribution
 build-systemtest:failure
