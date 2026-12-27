@@ -30,6 +30,7 @@ build-systemtest:neighbours
 build-systemtest:nested
 build-systemtest:ocaml-compilation
 build-systemtest:ocaml-discovery
+build-systemtest:ocaml-native
 build-systemtest:ordered-steps
 build-systemtest:producer
 build-systemtest:products
