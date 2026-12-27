@@ -58,3 +58,14 @@
    :tests ["node" "candidate" "wrong-command-lines" "engine"]
    :environments (update case-environments "case" conj
                          {:directory "fixtures" :target "package-systemtest:tool-fixtures"})})
+
+(defscenario engine-handoff
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "package.case.engine-handoff"
+   :tests ["protocol" "private-mode" "replaced-directory" "wrong-report"]
+   :environments case-environments})
