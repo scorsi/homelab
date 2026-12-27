@@ -565,3 +565,19 @@
                results (for [[verb key] traced :when (= "result" verb)] key)]
            (and (every? (fn [label] (contains? labels label)) reported)
                 (= (sort acted) (sort requests) (sort results)))))))
+
+; 12. Fault matrices need every call in the baseline, and only the evidence calls on replay.
+
+(defn fault-trace
+  "Runs hlab-package under the tracer. A nil calls list records the full baseline."
+  [e c tag calls rule arguments]
+  (let [path (str (get c :dir) "/" tag ".trace")
+        argv (concat ["tracer/tracer" "--output" path]
+                     (when calls ["--calls" (join "," calls)])
+                     (when rule ["--rule" rule])
+                     ["--"] (packager-arguments e arguments))
+        run (t/run e (command (vec argv)) operation-timeout-ms)
+        lines (split-lines (t/read-file e (relative c path) operation-timeout-ms))]
+    (is (= "tracer 1" (first lines)) "the trace is one of the tracer")
+    (is (some (fn [line] (starts-with? line "end 0 ")) lines) "the trace sees the command end")
+    {:run run :lines lines}))
