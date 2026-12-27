@@ -515,12 +515,12 @@
    :tests ["store"]
    :environments case-environments})
 
-; An isolated cold caller build took 34.0 s. Allow the 90 s build bound for a loaded host,
+; An isolated cold caller build took 34.0 s. Allow the 180 s build bound for a loaded host,
 ; with time left for setup, the warm build and the two rule refusals.
 (defscenario c-abi
   {:runner runner
    :backend backend
-   :soft-deadline-ms 120000
+   :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
    :limits evaluation-limits
    :runner-memory-bytes runner-memory-bytes
