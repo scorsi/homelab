@@ -207,7 +207,9 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   restored store test tool, its system call fault matrix included. It checks candidates and
   installation, runs the installed `hlab-build` with the checkout, workspace, bootstrap run and
   building store hidden, and checks that `hlab-build` gives the same bundles, summaries, actions
-  and outputs with and without package files.
+  and outputs with and without package files. The [package scenarios](../system/package-systemtest/docs/cases.md#removed-shell-checks)
+  in the gate cover the removed installation refusals and engine handoff checks, and compare the
+  package vectors.
 - `engine1` then builds the `test` product on the store and index of the package stage, in two
   requests: every target but `test-testkit:box-units` and `test-testkit:tracer-units`, under `strace`,
   then the product, which

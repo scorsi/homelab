@@ -41,8 +41,11 @@ Run `hlab-build build --product package` with the
 
 ## Verification
 
-The [acceptance suite](tests/acceptance/) checks the command line of `hlab-package` with a real
-`hlab-build`, the acceptance criteria of the milestone included. With restored executables, the
+The [shell acceptance suite](tests/acceptance/) still checks real candidates and installations,
+package declarations and vocabulary, configuration and work paths, and the syscall fault matrix.
+The [package scenarios](../package-systemtest/docs/cases.md#removed-shell-checks) cover invalid and
+missing installation inputs, the package vectors, the test tool and the engine handoff protocol.
+To run the shell suite, use restored executables, the
 absolute bootstrap run directory (`RUN`), the store's test tool and a private directory (`WORK`)
 outside the checkout and `RUN`, from the checkout root:
 
@@ -53,5 +56,5 @@ system/package-cli/tests/acceptance/run.sh "$hlab_build" "$hlab_package" "$run" 
 Build the store's test tool as `content-addressed-store-testkit:tool`. The suite archives the
 checkout's committed `HEAD` and uses Perl, user and mount namespaces (`unshare -Urm`) and, for
 its system call fault matrix, `strace`; `--skip-injections` omits that matrix. The
-[handoff replay](../../bootstrap/README.md#replay-the-engine-handoff) runs the whole suite, the
-matrix included.
+[handoff replay](../../bootstrap/README.md#replay-the-engine-handoff) runs the remaining shell
+suite with the matrix, then requests the package scenarios in the gate.

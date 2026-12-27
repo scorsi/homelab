@@ -314,9 +314,9 @@ would be.
 
 ## Known-answer vectors
 
-`tests/vectors/` holds the vectors and the encoder that made them, which is independent of the
-package manager: it packs the fields directly from the tables below and shares no code with
-`src/`.
+`tests/vectors/` holds the committed vectors. The
+[test tool's encoder](../../package-testkit/README.md#vectors-the-known-answer-vectors-made-again)
+packs the fields directly from the tables below and shares no code with the package manager.
 
 ### Files
 
@@ -324,7 +324,6 @@ package manager: it packs the fields directly from the tables below and shares n
 |---|---|
 | `tests/vectors/accepted.tsv` | One line for each vector that the decoders accept. |
 | `tests/vectors/refused.tsv` | One line for each vector that a decoder refuses. |
-| `tests/vectors/encode.pl` | The independent encoder, which writes both files. |
 
 Both files are UTF-8 text, one vector on each line, fields separated by one tab, lines ended by
 LF, no header line, no empty line, sorted by vector name.
@@ -356,11 +355,9 @@ NAME TAB KIND TAB PAYLOAD TAB MESSAGE
 - `PAYLOAD` is the bytes in lowercase hexadecimal; `-` for none.
 - `MESSAGE` is the decoder's message, exactly.
 
-The independent encoder computes BLAKE3 with the store's test tool, as the engine's vectors do:
-
-```sh
-perl system/package-manager/tests/vectors/encode.pl /absolute/path/to/cas-test-tool
-```
+The independent encoder computes BLAKE3 with the store's test tool. The
+[`package-systemtest:vectors` scenario](../../package-systemtest/docs/cases.md#vectors) compares
+both generated files with the committed files byte for byte.
 
 The tests check that the encoders give `PAYLOAD` for each accepted vector, that the decoders
 give back the value, that a node published with `REFERENCES` and `PAYLOAD` in a store has the

@@ -8,15 +8,15 @@ These are the known-answer vectors specified in [Formats](../../docs/formats.md#
 - `refused.tsv` records 53 refused payloads, the decoder each is given to and the exact
   diagnostic. `refused-file-list` exercises the unreleased layout that listed every file.
   The `*-case-order` pairs check bytewise path ordering for commands and artifacts.
-- `encode.pl` writes both files. Its author used the format document and did not see the package
-  manager implementation. It invokes the store's `cas-test-tool hash-blob` to compute BLAKE3
-  digests.
-- `check.sh` regenerates both files in a temporary directory and compares them byte for byte with
-  the fixtures, reporting any differences and failing if either file differs or has the wrong count.
+- [`package-testkit:tool`](../../../package-testkit/README.md#vectors-the-known-answer-vectors-made-again)
+  regenerates both files from its independent encoder in
+  [`src/tool/vectors.ml`](../../../package-testkit/src/tool/vectors.ml). The
+  [`package-systemtest:vectors` scenario](../../../package-systemtest/docs/cases.md#vectors)
+  compares them byte for byte with these fixtures and checks their counts.
 
-From the repository root, with the store's `cas-test-tool` already built:
+To regenerate them by hand, use the restored tool, the store's `cas-test-tool` and an existing
+directory that contains neither file:
 
 ```sh
-perl system/package-manager/tests/vectors/encode.pl /absolute/path/to/cas-test-tool
-sh system/package-manager/tests/vectors/check.sh /absolute/path/to/cas-test-tool
+"$tool" vectors "$cas_test_tool" "$directory"
 ```

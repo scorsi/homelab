@@ -1,8 +1,8 @@
 # The cases of the package manager's command line
 
 The scenarios that take the place of `system/package-cli/tests/acceptance/run.sh`. **The
-script is one run from top to bottom**, in which each check uses what the checks before it
-left: the candidate of the engine, built once, serves forty of them. A scenario's test
+script is one run from top to bottom**, in which checks can use what the checks before them
+left: many share the candidate of the engine, built once. A scenario's test
 starts from nothing, so the cut is by **what a check needs before it**, not by the order of
 the script:
 
@@ -128,8 +128,7 @@ the first into the second, `mode 700` of it there, `remove` of the directory; an
 **The control of the judge: lines written by hand.** A judge that passes over what it must
 count is seen by no command that only looks; and no command of an environment opens a
 terminal in another form than its shell's. So the test gives the judge itself, `counted` of
-the support, which it may call, lines of a trace that no program wrote, in the tracer's
-form, as the script gave its own six:
+the support, which it may call, lines of a trace that no program wrote, in the tracer's form:
 
 | Line, of a process of its own | The judge |
 |---|---|
@@ -285,3 +284,17 @@ is not exported, `defpackage` at the place of its call, its own mark); the order
 references of a package; an installation of empty packages; a standard output that is full
 or closed, for which the box has `start-full` and `start-closed`; each line of the
 configuration; the work directory against the four protected directories.
+
+## Removed shell checks
+
+| Checks | Verified revision | Both | Shell alone | Scenario alone | Neither | Shell `PASS` lines removed |
+|---|---|---:|---:|---|---:|---:|
+| [Group 1](#group-1-what-was-not-built): missing or corrupt objects, invalid nodes, tree entry bound, vectors and the write judge's hand-written samples | Control and prefix rerun on `d026b8bc` | 50 | 0 | 1: `J-link` | 0 | 10; the separate vector script also went |
+| [Engine handoff](#engine-handoff): absent work directory, process protocol, private mode, replaced directory and bad reports | Missing rows rerun on `d026b8bc` | 68, including the stdout variant | 0 | 0 | 0 | 9 |
+
+The handoff scenario compares environment variable names with a control. It does not distinguish
+values supplied by the caller for names that the launcher would add itself.
+
+The shell keeps the checks not yet specified for group 2, the remaining real-candidate and
+installation checks, and the injection matrix. It still traces a real control command for its
+own write judge, which the remaining preflight checks use.

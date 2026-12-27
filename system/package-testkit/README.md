@@ -37,7 +37,8 @@ tool vectors CAS-TEST-TOOL DIRECTORY
 - **The exit status** is 0 when the verb did what it says; 1 for what it refuses, with
   `tool: ` and the reason on standard error; 2 for a command line that is none of its verbs,
   with one line for each verb on standard error, in the order above.
-- It takes the place of `decode-node.pl`, `make-invalid-candidate.pl` and `encode.pl`.
+- The package scenarios use this tool. The remaining shell suite still uses `decode-node.pl`
+  and uses `make-invalid-candidate.pl` for the shared-directory injection fixture.
 
 ## `node`: what a node holds
 
@@ -139,8 +140,8 @@ files of `system/package-manager/tests/vectors/`.
 manager is given that path as `--hlab-build`. A test copies the launcher `tool` under that
 name, in a directory with the four other files of the distribution, and writes beside it
 `hlab-build.plan`, as for [a stand-in of the
-box](../test-testkit/docs/box.md#standing-for-another-program). It takes the place of
-`stand-in-engine.pl` and of the two engines that the script wrote for itself.
+box](../test-testkit/docs/box.md#standing-for-another-program). The shell suite still uses
+`stand-in-engine.pl` for the refusal of an artifact report without outputs.
 
 It expects what the package manager gives an engine: `artifacts`, then options, each with
 its value, then labels. `REPORT` is the value of `--emit`. The lines of the plan are done in
