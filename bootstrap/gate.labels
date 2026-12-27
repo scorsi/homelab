@@ -45,6 +45,7 @@ build-systemtest:summarize
 build-systemtest:test-stages
 build-systemtest:toolchain-scope
 build-systemtest:toolchains
+build-systemtest:vectors
 build-systemtest:witness-starts
 build-systemtest:write-paths
 content-addressed-store:callers
