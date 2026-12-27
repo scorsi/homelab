@@ -1,0 +1,2 @@
+FAIL sexp-lang.walk-test/invalid: MESSAGE at tests/modules/walk-test.sexp:3:51
+1 namespaces, 1 tests, 1 failures

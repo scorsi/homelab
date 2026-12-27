@@ -1,0 +1,6 @@
+FAIL sexp-lang.walk-test/needs-host: the test has parameters, which this host does not hand: [host log] at tests/modules/walk-test.sexp:6:10
+FAIL sexp-lang.walk-test/after: assertion failed: false — later test ran at tests/modules/walk-test.sexp:10:3
+expanding is (tests/modules/walk-test.sexp:10:3)
+expanding deftest (tests/modules/walk-test.sexp:9:1)
+in after
+1 namespaces, 3 tests, 2 failures
