@@ -2,6 +2,7 @@ bootstrap:pins
 bootstrap:zig-fetch
 build-systemtest:blocked-report
 build-systemtest:c-abi
+build-systemtest:common-language
 build-systemtest:consumers
 build-systemtest:crash
 build-systemtest:describe
