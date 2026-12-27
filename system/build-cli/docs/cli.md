@@ -235,14 +235,18 @@ target produced. The engine reads no package file and knows nothing of packages.
 
 ```
 hlab-build artifacts --config FILE --workspace DIR --store DIR --index DIR --scratch DIR
-                     --trace FILE --consumer PROJECT --emit FILE LABEL...
+                     --trace FILE CONSUMER --emit FILE LABEL...
+
+CONSUMER := --consumer PROJECT | --system-consumer PROJECT | --outside-consumer NAME
 ```
 
-- Every option is required, and at least one `LABEL`. `artifacts` takes neither `--product`,
+- Every option is required, **one of the three consumers and one only**, and at least one
+  `LABEL`. `artifacts` takes neither `--product`,
   `--declarations`, `--out` nor `--test-fault`: each is an unknown option. A label given
   several times is one request.
-- `--consumer PROJECT` names the project on whose behalf the labels are asked. `PROJECT` is a
-  name: another text is the `usage` error `invalid consumer name`.
+- The consumer is on whose behalf the labels are asked: [three kinds](#the-consumer-check).
+  `PROJECT` and `NAME` are names: another text is the `usage` error `invalid consumer name`.
+  None of the three, or two of them, is `error usage` and `one consumer is required`.
 - `--store`, `--index`, `--scratch` and `--trace` are those of `build`, under the same
   constraints.
 - `--emit FILE` is a new file, outside every location that the command writes to before the
@@ -250,25 +254,35 @@ hlab-build artifacts --config FILE --workspace DIR --store DIR --index DIR --scr
   workspace. The refusals and their order are those of
   [the paths of `build` and `artifacts`](#the-paths-of-build-and-artifacts).
 
-**The consumer check.** The labels are resolved as if a target of `PROJECT` listed them as its
-dependencies: the rules of exports, visibility and layers are those of every dependency edge
-([resolution](../../build-engine/docs/build-files.md#resolution-by-the-core)), with the consumer
-in the place of the consuming target.
+<a id="the-consumer-check"></a>**The consumer check.** Who asks decides two things: which
+exports it sees, and which layers it may reach.
 
+| Consumer | Is | Sees | May reach |
+|---|---|---|---|
+| `--consumer PROJECT` | a project, for what its own targets would depend on: what a package of it installs | as a target of `PROJECT`: its own targets, and the exports that are visible to it | its own layer and the lower ones, as every dependency edge ([resolution](../../build-engine/docs/build-files.md#resolution-by-the-core)) |
+| `--system-consumer PROJECT` | **a file of the system that lies in `PROJECT`** (HOMELAB-ADR-0010): what a test file of the project names | the same | **`foundation`, `system`, and the layer of `PROJECT` or a lower one** |
+| `--outside-consumer NAME` | a file of the system that lies in no project: `NAME` is a name of no project of the workspace | public exports alone | `foundation` and `system` |
+
+- **A file of the system is part of `system/` wherever it lies**: a test file of a
+  `foundation` project names the runner, which is of `system`, and is not a dependency of
+  its project on it. Being tested by a tool is no more a dependency on it than being built
+  by it. The engine knows no test file: it is told which of the two rules applies.
 - The check is made once the graph is resolved, before the store is opened and before any
   action is looked up or requested. Its refusals are `graph` errors and end the command.
 - A target of `PROJECT` itself needs no export. A target of another project needs an export
-  visible to `PROJECT`, and may not be in a higher layer.
+  visible to `PROJECT`.
 - The labels are checked in bytewise order, each in the order of the table.
 
 | Case | Text after `error graph ` |
 |---|---|
 | no project of the workspace is named `PROJECT` | `unknown consumer project PROJECT` |
+| a project of the workspace is named `NAME`, for `--outside-consumer` | `outside consumer NAME is a project` |
 | the project of the label is unknown | `consumer PROJECT: unknown project OWNER in OWNER:TARGET` |
 | the project has no such target | `consumer PROJECT: unknown target LABEL` |
-| the target's project is in a higher layer | `consumer PROJECT: dependency LABEL is in a higher layer (PACKAGE-PATH)` |
+| the target's project is in a layer that the consumer may not reach | `consumer PROJECT: dependency LABEL is in a higher layer (PACKAGE-PATH)` |
 | the target is not exported | `consumer PROJECT: dependency LABEL is not exported` |
 | the target is exported to its product, and `PROJECT` is of another | `consumer PROJECT: dependency LABEL has product visibility (PRODUCT, not PRODUCT)`, the product of the target then that of `PROJECT` |
+| the same, for `--outside-consumer` | `consumer NAME: dependency LABEL has product visibility (PRODUCT)` |
 
 The texts after `consumer PROJECT: ` are those that a target of `PROJECT` is refused with,
 after its own label. Only the requested targets are checked for the consumer: the targets that
