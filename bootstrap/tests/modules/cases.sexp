@@ -1,6 +1,7 @@
 (ns bootstrap.cases
   "The workspace copy, box and bootstrap scripts shared by the bootstrap's scenarios."
-  (:require [sexp-lang.string :refer [ends-with? includes? join split-lines starts-with?]]
+  (:require [sexp-lang.string :refer [ends-with? includes? join last-index-of split split-lines
+                                     starts-with?]]
             [sexp-lang.test :refer [is]]
             [test.scenario :as t]))
 
@@ -49,15 +50,22 @@
         (str "the file URL path needs no encoding: " path))
     (str "file://" path)))
 
+(defn script-with
+  "Runs a script named relative to ROOT/repo from ROOT/work with the given environment.
+  Returns the raw command result."
+  [e c environment file arguments]
+  (is (contains? environment "PATH") "the script environment states PATH")
+  (t/run e
+         {:arguments (into ["/bin/sh" (str (get c :repo) "/" file)] arguments)
+          :directory (relative c (get c :work))
+          :environment environment
+          :input nil}
+         command-timeout-ms))
+
 (defn script
   "Runs tools/NAME.sh in ROOT/work with the given PATH alone; returns the raw command result."
   [e c path name arguments]
-  (t/run e
-         {:arguments (into ["/bin/sh" (str (get c :bootstrap) "/tools/" name ".sh")] arguments)
-          :directory (relative c (get c :work))
-          :environment {"PATH" path}
-          :input nil}
-         command-timeout-ms))
+  (script-with e c {"PATH" path} (str "bootstrap/tools/" name ".sh") arguments))
 
 (defn run-directory
   "Returns the absolute run directory from the Zig line of a successful fetch result."
@@ -110,14 +118,124 @@
                   ["remove" directory ";" "mkdir" directory])]
     (box e (into prepare (apply concat writes)))))
 
+(defn- plan-verb [launcher lines]
+  ["write" (str launcher ".plan") (str (join "\n" lines) "\n")])
+
 (defn stand-in
   "Installs a named copy of the box launcher and its plan, returning ROOT/path."
   [e c name lines]
   (let [path (str (get c :root) "/path")
         source (str (get c :root) "/box")
         launcher (str path "/" name)
-        plan ["write" (str launcher ".plan") (str (join "\n" lines) "\n")]]
+        plan (plan-verb launcher lines)]
     (if (= (str path " absent\n") (get (box e ["list" path]) :stdout))
       (box e (into ["copy" source path ";" "rename" (str path "/box") launcher ";"] plan))
       (box e (into ["copy" (str source "/box") launcher ";"] plan)))
     path))
+
+(def prerequisites
+  ["sh" "dirname" "realpath" "mkdir" "mktemp" "curl" "sha256sum" "mv"
+   "rm" "cp" "cat" "chmod" "tar" "xz" "env" "uname"])
+
+(def ^:private compilers #{"zig" "rustc" "ocamlopt" "cc" "gcc"})
+
+(defn restricted-path
+  "Recreates ROOT/tools with only the requested host programs and the compiler tripwires.
+  Returns the absolute path of that directory."
+  [e c names]
+  (let [home (get c :root)
+        path (str home "/tools")
+        source (str home "/box")
+        marker (str home "/host-ran")
+        programs (into compilers names)
+        copy ["copy" source path ";" "remove" (str path "/box")]
+        prepare (if (= (str path " absent\n") (get (box e ["list" path]) :stdout))
+                  copy
+                  (into ["remove" path ";"] copy))]
+    (box e
+         (into prepare
+               (mapcat (fn [name]
+                         (let [launcher (str path "/" name)
+                               lines (if (contains? compilers name)
+                                       [(str "count " marker) "exit 99"]
+                                       [(str "exec-in " (get c :host) " " name)])]
+                           (into [";" "copy" (str source "/box") launcher ";"]
+                                 (plan-verb launcher lines))))
+                       programs)))
+    path))
+
+(defn no-host-compiler
+  "Asserts with ROW that none of the compiler tripwires was started."
+  [e c row]
+  (let [marker (str (get c :root) "/host-ran")]
+    (is (= (str marker " absent\n") (get (box e ["list" marker]) :stdout)) row)))
+
+(defn- executable-file? [e candidate]
+  ;; The box lists the final link itself. Follow it relative to its containing
+  ;; directory, with Linux's link-walk bound, without starting the candidate.
+  (loop [path candidate links-left 40]
+    (let [line (get (box e ["list" path]) :stdout)
+          link (str path " link ")]
+      (cond
+        (starts-with? line (str path " file executable ")) true
+        (and (pos? links-left) (starts-with? line link))
+        (let [target (subs line (count link) (dec (count line)))]
+          (recur (if (starts-with? target "/")
+                   target
+                   (str (subs path 0 (inc (last-index-of path "/"))) target))
+                 (dec links-left)))
+        :else false))))
+
+(defn host-program
+  "Returns the absolute HOST entry for the first executable regular file named NAME."
+  [e c name]
+  (let [program (some (fn [directory]
+                        (let [candidate (str directory "/" name)]
+                          (when (executable-file? e candidate) candidate)))
+                      (split (get c :host) ":" -1))]
+    (is (some? program) (str "the build configuration of the request has no program " name))
+    program))
+
+(defn keep-tree
+  "Copies the tree to PATH.kept and records its original modes. Returns nil."
+  [e path]
+  (let [record (str path ".kept-modes")]
+    ;; Write the modes through the box's output file: a checkout's listing can
+    ;; exceed the size Linux accepts in a single argument to write.
+    (box e ["copy" path (str path ".kept")
+            ";" "run" record (str command-timeout-ms) "--" "box/box" "modes" path])
+    (let [c {:root (root e)}]
+      (is (= "exited 0\n" (t/read-file e (relative c (str record ".status")) command-timeout-ms))
+          (str "the modes of " path " were recorded")))
+    nil))
+
+(defn kept?
+  "Compares the kept tree and original modes, removes the saved state, and returns a boolean."
+  [e path]
+  (let [copy (str path ".kept")
+        record (str path ".kept-modes")
+        c {:root (root e)}]
+    (try
+      (and (= (t/read-file e (relative c (str record ".out")) command-timeout-ms)
+              (get (box e ["modes" path]) :stdout))
+           (starts-with? (get (box e ["list" path]) :stdout) (str path " directory\n"))
+           (= "same\n" (get (box e ["same-tree" copy path]) :stdout)))
+      (finally
+        (box e ["remove" copy (str record ".out") (str record ".err")
+                (str record ".pid") (str record ".status")])))))
+
+(defn- read-for-row [read e c path row]
+  (try
+    (read e (relative c path) command-timeout-ms)
+    (catch :test/no-file _
+      (is false (str row ": missing file " path)))))
+
+(defn file-of
+  "Returns the text of the absolute PATH; a missing file fails ROW, naming PATH."
+  [e c path row]
+  (read-for-row t/read-file e c path row))
+
+(defn bytes-of
+  "Returns lowercase hexadecimal for the absolute PATH; a missing file fails ROW, naming PATH."
+  [e c path row]
+  (read-for-row t/read-bytes e c path row))
