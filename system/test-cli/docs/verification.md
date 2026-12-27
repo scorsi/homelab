@@ -353,7 +353,7 @@ before anything is built:
 
 | Need | Checked by |
 |---|---|
-| `strace`, `perl`, `timeout`, `unshare`, `mount`, `umount`, `flock`, on x86-64 Linux | their presence, and `uname -m` |
+| `strace`, `perl`, `unshare`, `mount`, `umount`, `flock`, on x86-64 Linux | their presence, and `uname -m` |
 | unprivileged user, process and IPC namespaces | `unshare -Urpfi true` |
 | an unprivileged private mount namespace, in which a bind mount can be made and removed | `unshare -Urm --propagation private true`, then a `mount --bind` of a directory on itself and its `umount`, in such a namespace |
 | `strace` that follows a child into such namespaces | `strace -f` of `unshare -Urpfi true` |

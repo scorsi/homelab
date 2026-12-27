@@ -54,7 +54,7 @@ bootstrap/tests/handoff-replay.sh "$work"
 ```
 
 In addition to the bootstrap prerequisites, the replay uses Git, GNU file and text utilities
-(including `find`, `diff`, `cmp` and `timeout`), Perl, `flock`, `strace` with tracing of child
+(including `find`, `diff` and `cmp`), Perl, `flock`, `strace` with tracing of child
 processes, also into new namespaces, permitted, and `mount`, `umount` and `unshare` with
 unprivileged user, PID, IPC and private mount namespaces available for the acceptance suites,
 subordinate user and group IDs with `newuidmap` and `newgidmap` for the store's ownership program,

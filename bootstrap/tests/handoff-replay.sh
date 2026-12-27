@@ -8,15 +8,16 @@ die() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 repo=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd -P)
 work=$(realpath -m -- "$1")
 case "$work/" in "$repo/"*) die 'WORK must be outside the checkout';; esac
-for tool in git find diff cmp strace perl unshare mount umount timeout flock; do
+for tool in git find diff cmp strace perl unshare mount umount flock; do
     command -v "$tool" >/dev/null || die "missing prerequisite: $tool"
 done
 # What the suites need of the host; none is skipped. strace and perl are for the
-# replay's own observation of the builds and for the suites of the products build
-# and package, which are in shell, as timeout is for that of build. The suites of
-# the test product start neither strace nor perl: they have a tracer of their
-# own, and need what the probe of strace shows, that a process may trace its
-# children, into new namespaces. flock is for a test executable that they start.
+# replay's own observation of the builds and for the suite of the product package,
+# which is in shell. That of the product build is too: it needs perl, and strace
+# for an observation that it leaves out by default. The suites of the test
+# product start neither: they have a tracer of their own, and need what the probe
+# of strace shows, that a process may trace its children, into new namespaces.
+# flock is for a test executable that they start.
 [ "$(uname -m)" = x86_64 ] || die 'missing prerequisite: an x86-64 host'
 # checks supervision signals a process group by a descriptor.
 uname -r | awk -F '[.-]' '{exit !($1 > 6 || ($1 == 6 && $2 >= 9))}' ||
