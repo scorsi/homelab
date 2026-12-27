@@ -210,6 +210,18 @@
 ; bound, not an estimate of each case. A case that starts none keeps soft-deadline-ms.
 (def compiling-case-deadline-ms 240000)
 
+; Builds the Rust chain and two native archives, and compiles the independent oracles.
+(defscenario crate-chain
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms compiling-case-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.crate-chain"
+   :tests ["chain" "conflict" "native-link-order"]
+   :environments case-environments})
+
 ; Only transitive-convention starts the stand-in: four cold compilations, then three more.
 (defscenario affected-summary
   {:runner runner
