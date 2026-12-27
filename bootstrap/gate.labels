@@ -17,6 +17,7 @@ build-systemtest:neighbours
 build-systemtest:nested
 build-systemtest:ordered-steps
 build-systemtest:producer
+build-systemtest:scratch
 build-systemtest:store-create
 build-systemtest:test-stages
 build-systemtest:witness-starts
