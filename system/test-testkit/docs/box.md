@@ -185,14 +185,9 @@ A plan is lines, each a key, one space, and the rest of the line as its value:
 
 ## What is to come
 
-Named here so that nobody adds them twice; each is specified in this document before it is
-written, with the scenario that needs it.
-
-| Need | For |
-|---|---|
-| Several verbs in one start of the box, and among them to start a program beside the box, wait for a file, signal the program and wait for its end: nothing that a command started outlives the command, so what runs together runs in one command | the cases of the engine with two engines at once, or an engine that is killed |
-| Plan lines that wait for a file, create one, and change one once | a compiler that is held while a file that it reads changes |
-| A stand-in that counts only when one of its arguments is a given text | the launches of the pinned toolchains, seen where their launchers start `env` |
+Nothing: each need that this section named is a part of this document, below, and is
+written. A new one is named here first, so that nobody adds it twice, and is specified in
+this document, with the scenario that needs it, before it is written.
 
 ## Checks
 
