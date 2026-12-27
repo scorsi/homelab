@@ -12,3 +12,13 @@
        :srcs ["src/tool.rs"]
        :links ["content-addressed-store:lib"]
        :output "cas-test-tool"})))
+
+(deftarget ownership
+  (rust-binary
+    (merge optimized-fields
+      {:crate "cas_test_ownership"
+       :flags ["-Cpanic=abort"]
+       :root "src/ownership.rs"
+       :srcs ["src/ownership.rs"]
+       :links ["content-addressed-store:lib"]
+       :output "ownership"})))
