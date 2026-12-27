@@ -1,6 +1,8 @@
 bootstrap:pins
+bootstrap:zig-fetch
 build-systemtest:consumers
 build-systemtest:crash
+build-systemtest:directory-listing-errors
 build-systemtest:distribution
 build-systemtest:failure
 build-systemtest:fresh-environments
