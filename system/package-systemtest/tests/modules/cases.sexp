@@ -1,7 +1,8 @@
 (ns package.cases
   "What the scenarios of docs/cases.md share: the directories of a case, its stores, the command
   under test, the tool, and the judge of what a command wrote."
-  (:require [sexp-lang.string :refer [includes? join last-index-of split split-lines starts-with?]]
+  (:require [sexp-lang.string :refer [ends-with? includes? join last-index-of split split-lines
+                                     starts-with?]]
             [sexp-lang.test :refer [is]]
             [test.scenario :as t]))
 
@@ -243,16 +244,23 @@
     (box e ["write" (str engine ".plan") (apply str (map (fn [line] (str line "\n")) lines))])
     engine))
 
+(defn- text-of [lines]
+  (str (join "\n" lines) "\n"))
+
+(defn- package-config-text [library extra]
+  (text-of (concat ["package-manager-config 1"
+                    "eval-time-limit-ms 60000"
+                    "eval-memory-limit-bytes 1073741824"
+                    "eval-depth-limit 10000"
+                    (str "language-library " library)]
+                   extra)))
+
 (defn write-configs
   "Writes DIR/package-config, the configuration of the package manager, and DIR/build-config, a
   file that stands for that of the build engine: the stand-in does not read it."
   [e c]
   (box e ["write" (str (get c :dir) "/package-config")
-          (str "package-manager-config 1\n"
-               "eval-time-limit-ms 60000\n"
-               "eval-memory-limit-bytes 1073741824\n"
-               "eval-depth-limit 10000\n"
-               "language-library foundation/sexp-lang\n")])
+          (package-config-text "foundation/sexp-lang" [])])
   (box e ["write" (str (get c :dir) "/build-config") "not read by the engine that stands in\n"])
   nil)
 
@@ -275,3 +283,241 @@
            "--trace" (get c :trace)
            "--work" work]
           labels)))
+
+; 8. Candidates and installations of the remaining cases.
+
+(defn- candidate-with-options [c engine options labels]
+  (let [arguments (candidate-arguments c engine "r1" (get c :private) [])
+        pairs (partition 2 (rest arguments))
+        overrides (into {} (map vec (partition 2 options)))
+        paths (into {} (for [[option key] [["--workspace" :ws] ["--config" :config]
+                                          ["--build-config" :build-config]]
+                             :when (contains? c key)]
+                         [option (get c key)]))]
+    (is (and (even? (count options)) (= (count options) (* 2 (count overrides)))
+             (every? (fn [option] (some (fn [[key _]] (= key option)) pairs)) (keys overrides)))
+        "candidate options are distinct known option/value pairs")
+    (into (into ["candidate"]
+                (mapcat (fn [[option value]]
+                          [option (get overrides option (get paths option value))])
+                        pairs))
+          labels)))
+
+(defn candidate
+  "Runs candidate, with a vector of explicit option/value overrides, and gives its result."
+  [e c engine options labels timeout]
+  (packager e (candidate-with-options c engine options labels) timeout))
+
+(defn references
+  "The package and candidate references and the publication lines of a candidate or install result."
+  [run]
+  (reduce
+    (fn [refs line]
+      (let [[verb subject ref :as fields] (split line " ")]
+        (case verb
+          "package" (do
+                      (is (and (= 3 (count fields)) (not= "" subject) (not= "" ref))
+                          (str "a package line holds one label and one reference: " line))
+                      (-> refs (assoc-in [:packages subject] ref) (update :lines conj line)))
+          (do
+            (is (and (= 2 (count fields)) (not= "" subject))
+                (str "a " verb " line holds one reference: " line))
+            (-> refs (assoc :candidate subject) (update :lines conj line))))))
+    {:packages {} :candidate nil :lines []}
+    (filter (fn [line] (some (fn [prefix] (starts-with? line prefix))
+                             ["package " "candidate " "installed "]))
+            (split-lines (printed run :stdout)))))
+
+(defn untouched-engine
+  "Returns the stand-in engine path. DIR/seen is absent until the engine is started."
+  [e c]
+  (stand-in-engine e c [(str "record " (get c :dir) "/seen") "exit 0"]))
+
+(defn node
+  "The test tool's lines for this ref in the case store, each split into tab-separated fields."
+  [e c ref]
+  (mapv (fn [line] (split line "\t"))
+        (split-lines (printed (tool e ["node" (get c :store) ref]) :stdout))))
+
+(defn closure
+  "The store tool's closure of ref, as a vector of reference strings in its printed order."
+  [e store ref]
+  (split-lines (printed (store-tool e ["closure" store ref]) :stdout)))
+
+(defn install
+  "Runs install of a candidate reference from store into root, and gives its result."
+  [e store candidate root timeout]
+  (packager e ["install" "--store" store "--candidate" candidate "--root" root] timeout))
+
+(defn installed?
+  "The first tree reference or mode mismatch at root, as text, or nil if it is installed correctly."
+  [e c root tree]
+  (let [entries (split-lines (printed (box e ["list" root]) :stdout))]
+    (if (not= (str root " directory") (first entries))
+      (str root " is not a directory")
+      (let [store (str (get c :dir) "/installed-check-store")
+            check (assoc c :store store)
+            _ (when (= [[store "absent"]] (listing e [store])) (create-store e check))
+            actual (import e check root)]
+        (if (not= tree actual)
+          (str "tree reference: expected " tree ", found " actual)
+          (let [modes (split-lines (printed (box e ["modes" root]) :stdout))]
+            (is (= (count entries) (count modes)) (str "the root is the tree, with the documented modes: " root))
+            (some (fn [[entry line]]
+                    (let [space (last-index-of line " ")
+                          path (subs line 0 space)
+                          mode (subs line (inc space))
+                          expected (cond
+                                     (= entry (str path " directory")) "0555"
+                                     (starts-with? entry (str path " file executable ")) "0555"
+                                     (starts-with? entry (str path " file plain ")) "0444")]
+                      (when (not= expected mode)
+                        (str "mode of " path ": expected " expected ", found " mode))))
+                  (map vector entries modes))))))))
+
+(defn path-of-length
+  "The path below base of the given UTF-8 byte length, without making directories."
+  [base length]
+  (let [bytes (reduce + 0 (map (fn [point]
+                                 (cond (< point 128) 1 (< point 2048) 2 (< point 65536) 3 :else 4))
+                               (codepoints base)))
+        remaining (- length bytes)]
+    (is (>= remaining 2) "the path length leaves room for a final component below the base")
+    (loop [path base left remaining]
+      (if (> left 201)
+        (recur (str path "/" (apply str (repeat 199 "d"))) (- left 200))
+        (str path "/" (apply str (repeat (dec left) "p")))))))
+
+(defn- fixture-config [e c]
+  (let [repo (str (root e) "/repo")
+        config (str (get c :dir) "/package-config")]
+    (box e ["write" config
+            (package-config-text (str repo "/foundation/sexp-lang")
+                                 [(str "namespace-project " repo "/system/package-manager")])])
+    (assoc c :config config)))
+
+(defn small-workspace
+  "Makes DIR/ws with one project, fixture; returns the case with :ws and :config."
+  [e c]
+  (let [ws (str (get c :dir) "/ws")
+        project (str ws "/system/fixture")]
+    (box e ["mkdir" project ";" "write" (str project "/build.sexp")
+            "(ns build {:project \"fixture\" :product \"fixture\"})\n"])
+    (fixture-config e (assoc c :ws ws))))
+
+; 9. Small workspaces for the real engine.
+
+(defn- host-config-value [lines key]
+  (let [prefix (str key " ")
+        matches (filterv (fn [line] (starts-with? line prefix)) lines)]
+    (is (= 1 (count matches)) (str "host-config has one line for " key))
+    (subs (first matches) (count prefix))))
+
+(defn- host-config [e]
+  (split-lines (t/read-file e "host-config" operation-timeout-ms)))
+
+(defn packaged
+  "Copies the packaged fixture and pinned declarations, writes its configurations, creates the
+  store and returns the case with :ws, :config, :build-config and :traces."
+  [e c]
+  (let [repo (str (root e) "/repo")
+        dir (get c :dir)
+        ws (str dir "/ws")
+        traces (str dir "/traces")
+        config (str dir "/build-config")
+        host (host-config e)]
+    (box e ["mkdir" ws (str ws "/bootstrap") traces
+            ";" "overlay" (str repo "/system/package-systemtest/fixtures/packaged") ws
+            ";" "copy" (str repo "/toolchains.sexp") (str ws "/toolchains.sexp")
+            ";" "copy" (str repo "/bootstrap/pins") (str ws "/bootstrap/pins")])
+    (for [[path _] (listing e [ws]) :when (ends-with? path "/build.sexp.in")]
+      (box e ["rename" path (subs path 0 (- (count path) (count ".in")))]))
+    (box e ["write" config
+            (text-of
+              (concat ["build-engine-config 3"]
+                      (for [key ["eval-time-limit-ms" "eval-memory-limit-bytes" "eval-depth-limit"]]
+                        (str key " " (host-config-value host key)))
+                      [(str "language-library " repo "/foundation/sexp-lang")]
+                      (for [project ["build-engine" "build-rules-c" "build-rules-ocaml" "build-rules-rust"]]
+                        (str "namespace-project " repo "/system/" project))
+                      [(str "toolchain-root ocaml " (host-config-value host "toolchain-root ocaml"))
+                       (str "environment PATH " (host-config-value host "environment PATH"))
+                       "environment LC_ALL C"]))])
+    (create-store e c)
+    (fixture-config e (assoc c :ws ws :build-config config :traces traces))))
+
+(defn- trace-text [e c path]
+  (if (= [[path "absent"]] (listing e [path]))
+    ""
+    (t/read-file e (relative c path) operation-timeout-ms)))
+
+(defn real-candidate
+  "Runs candidate with built/hlab-build and a trace named by tag; returns :run and :trace."
+  [e c tag options labels timeout]
+  (let [trace (str (get c :traces) "/" tag)
+        paths (assoc c :trace trace)
+        run (candidate e paths (str (root e) "/built/hlab-build") options labels timeout)]
+    {:run run :trace (trace-text e c trace)}))
+
+(defn engine-build
+  "Builds labels with the case paths. Returns :run, :trace and :out (DIR/TAG.restored)."
+  [e c tag labels timeout]
+  (let [trace (str (get c :traces) "/" tag)
+        out (str (get c :dir) "/" tag ".restored")
+        run (t/run e (command (into ["built/hlab-build" "build"
+                                     "--config" (get c :build-config) "--workspace" (get c :ws)
+                                     "--store" (get c :store) "--index" (get c :index)
+                                     "--scratch" (get c :scratch) "--trace" trace "--out" out]
+                                    labels))
+                   timeout)]
+    (is (= 0 (get run :exit)) (str tag ": the build succeeds: " (get run :stderr)))
+    {:run run :trace (trace-text e c trace) :out out}))
+
+(defn no-action?
+  "Whether neither the engine trace nor stdout reports an action."
+  [built]
+  (let [has-prefix? (fn [text prefixes]
+                      (some (fn [line] (some (fn [prefix] (starts-with? line prefix)) prefixes))
+                            (split-lines text)))]
+    (and (not (has-prefix? (get built :trace) ["request " "result "]))
+         (not (has-prefix? (printed (get built :run) :stdout)
+                           ["executed " "failed " "skipped " "rejected "])))))
+
+(defn copy-closure
+  "Creates the store to and copies exactly the supplied references into it; returns to."
+  [e c references to]
+  (let [destination (assoc c :store to)]
+    (is (= [[to "absent"]] (listing e [to])) (str "the closure store is new: " to))
+    (create-store e destination)
+    (for [ref (distinct references)]
+      (let [path (object-path destination ref)]
+        (box e ["mkdir" (subs path 0 (last-index-of path "/"))
+                ";" "copy" (object-path c ref) path])))
+    to))
+
+(def stand-in-members
+  ["launcher" "launcher.plan" "link" "link.plan"
+   "box-real" "ld-linux-x86-64.so.2" "libc.so.6" "libm.so.6"])
+
+(defn stand-in-toolchain
+  "Makes the Rust toolchain at :toolchain and the catalog at :ws; its launcher counts at :launches.
+  Returns nil. A repeat writes only the launcher plan."
+  [e c lines]
+  (let [toolchain (get c :toolchain)
+        launcher (str toolchain "/launcher")
+        link (str toolchain "/link")
+        run (host-config-value (host-config e) "toolchain-root rust")]
+    (when (= [[toolchain "absent"]] (listing e [toolchain]))
+      (box e ["copy" "box" toolchain ";" "rename" (str toolchain "/box") launcher
+              ";" "copy" launcher link ";" "write" (str link ".plan") (str "exec " run "/rust/driver.sh\n")
+              ";" "write" (str (get c :ws) "/toolchains.sexp")
+              (str "(toolchain-catalog 2)\n"
+                   "(toolchain rust (host \"x86_64-linux\") (target \"x86_64-unknown-linux-gnu\")\n"
+                   "  (location bound) (launcher \"launcher\") (uses)\n"
+                   "  (members" (apply str (map (fn [file] (str " (file \"" file "\")")) stand-in-members))
+                   ")\n  (pins) (libraries))\n")]))
+    (box e ["write" (str launcher ".plan")
+            (text-of (concat [(str "count " (get c :launches))] lines
+                             [(str "argument -Clinker=" link) "argument -Clinker-flavor=gcc"
+                              (str "exec " run "/rust/run.sh")]))])
+    nil))
