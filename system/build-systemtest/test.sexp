@@ -600,3 +600,26 @@
    :namespace "build.case.catalog-errors"
    :tests ["refused" "platform"]
    :environments case-environments})
+
+; A cold witness build and one intentionally failing Rust compilation.
+(defscenario artifacts
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms compiling-case-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.artifacts"
+   :tests ["distribution" "consumer" "action-failure"]
+   :environments case-environments})
+
+(defscenario data-files
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.data-files"
+   :tests ["payload" "repository"]
+   :environments case-environments})
