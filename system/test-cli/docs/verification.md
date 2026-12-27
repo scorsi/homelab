@@ -249,13 +249,13 @@ for the package product, with the restored engine 1 and the restored `hlab-packa
    `test-runner`, `test-backend-process`, `test-cli` and `test-testkit` is built and every
    unit suite run; the expected runs are the test targets of their build files, written as
    the script writes those of `package-manager`.
-   - **It is two requests.** `test-testkit:tracer-units` traces its own children, and a
-     process has one tracer: it cannot run under the `strace` of the replay. The first
-     request, traced, names every target of the product but that one. The second, not
-     traced, is the product, and may execute that target alone.
-   - **The launches of that target are not counted**: the limit of the replay's count of
-     launches for this product. What it runs is the tracer on fixtures in C, whose own
-     processes are what the test judges.
+   - **It is two requests.** `test-testkit:box-units` and `test-testkit:tracer-units` trace
+     their own children, and a process has one tracer: they cannot run under the `strace` of
+     the replay. The first request, traced, names every target of the product but those two.
+     The second, not traced, is the product, and executes those two alone.
+   - **The launches of those targets are not counted**: the limit of the replay's count of
+     launches for this product. What they run is the tracer on their own fixtures, whose
+     processes are what the tests judge. Their requests and their reported actions are checked.
 2. **A second build of the product executes nothing** and restores the same files.
 3. **Run the acceptance suite** of this document, on the clean extraction of the revision,
    which is its `WORKSPACE`, with the engine, `hlab-package`, the `test-command` that step 1
@@ -270,7 +270,10 @@ for the package product, with the restored engine 1 and the restored `hlab-packa
    its line, and that line must be a `pass`**: the engine's own lines are [on the same
    output](cli.md#standard-output-and-standard-error) and are not judged. It comes after
    steps 3 and 4: the scenarios of the other products rest on a test product that its own
-   outside checks have just passed.
+   outside checks have just passed. The scenarios are those of every test file of the
+   workspace that `gate.labels` names, [wherever a test file may
+   lie](../../test-engine/docs/test-files.md#a-test-file-needs-no-build-file): in the projects
+   of `foundation/` and of `system/`, and in `bootstrap/`, which has no build file.
 
 **A green replay shows the fault matrices of the product**: that nothing is left behind a run
 and that a kill at any point is survived (criteria 9 and 10 of the milestone M0007) rest on

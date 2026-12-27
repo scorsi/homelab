@@ -691,7 +691,9 @@ testkit_suites | cut -d ' ' -f 1 | diff -u - "$t/external/suites" ||
 # store and the index of the package and test stages, with an index of passes of
 # its own: each is run here. It is not started under strace: a scenario of the
 # list places the tracer, and a process has one tracer. No path is hidden but
-# those of the request: some scenarios build, and need the toolchains.
+# those of the request: some scenarios build, and need the toolchains. The build
+# configuration gives those of bootstrap/ the restricted PATH. The request has no
+# time limit here: each scenario has its deadlines in its test file.
 #
 # Standard output has the lines of the engine and of the package manager, then
 # one for each run, told by its label. The answer is the status, with a run of

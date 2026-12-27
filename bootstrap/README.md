@@ -59,8 +59,8 @@ processes, also into new namespaces, permitted, and `mount`, `umount` and `unsha
 unprivileged user, PID, IPC and private mount namespaces available for the acceptance suites,
 the `process` backend and the external suites of the test product. Before it builds anything,
 the replay checks that the programs named here are present, and tries the rest: each kind of
-namespace, a bind mount in a private one, and `strace` with the options that it is given
-it, following a child into new namespaces and failing one of its calls, and an unprivileged
+namespace, a bind mount in a private one, and `strace` with the options that it is given,
+following a child into new namespaces and failing one of its calls, and an unprivileged
 `seccomp` filter, which `checks supervision` sets. `strace` and Perl are
 needed by the replay's own observation of the builds and by the suites of the products `build` and
 `package`, which are in shell. The suites of the test product start neither: they have a tracer of
@@ -222,7 +222,8 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   - `vectors` encodes the binary vectors again and compares them with the committed files, and
     `formats` reads the committed vectors with the readers of the suites.
   - `tracer` checks the tracer that these suites use, by its command line.
-  - `labels` checks that each scenario of the workspace is in one of two lists: `gate.labels`, of
+  - `labels` checks that each scenario of the workspace, in a `test.sexp` of a project's directory
+    or of a directory of the root as `bootstrap/`, is in one of two lists: `gate.labels`, of
     the scenarios that the gate asks for, and `on-demand.labels`, of those that are asked for by
     hand, for a need of the network or of a tool that the host of the gate need not have. A new
     scenario is added to one of them.
@@ -234,6 +235,9 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   with `engine1`, the restored `hlab-package` and an index of passes of its own. It must end with
   status 0 and print a `pass` line for each scenario, and no line of another class. It is not
   started under `strace`: a scenario of the list places the tracer, and a process has one tracer.
+  Some of the scenarios take the place of cases of the shell suites that the replay still runs:
+  those of the store, of the build tool and of the package manager, and the action vectors.
+  `bootstrap:pins` is the first of the [scenarios of the bootstrap](./tests/README.md).
 - The warm build uses `engine2` and the second store and index. No action may execute, restored
   files must match exactly, and the set of object names must be unchanged. Counting objects
   alone cannot detect a deduplicated write, so a syscall trace of the store's publication links
