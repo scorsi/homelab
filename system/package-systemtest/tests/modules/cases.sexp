@@ -230,9 +230,7 @@
   (let [directory (str (get c :dir) "/engine")
         engine (str directory "/hlab-build")]
     (when (= [[directory "absent"]] (listing e [directory]))
-      (box e ["mkdir" directory])
-      (box e ["overlay" "tool" directory])
-      (box e ["rename" (str directory "/tool") engine]))
+      (box e ["copy" "tool" directory ";" "rename" (str directory "/tool") engine]))
     (box e ["write" (str engine ".plan") (apply str (map (fn [line] (str line "\n")) lines))])
     engine))
 
