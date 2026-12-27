@@ -80,7 +80,7 @@ let start t ~output:kind name command =
             write, Some (read, fill write))
       | Full ->
           let full () = Unix.openfile "/dev/full" [O_WRONLY; O_CLOEXEC] 0 in
-          keep (on "/dev/full" full), None
+          keep (try full () with Unix.Unix_error (error, _, _) -> failed_as "/dev/full" error), None
       | Closed ->
           on (file ".out") (fun () ->
             let read, write = Unix.pipe ~cloexec:true () in
