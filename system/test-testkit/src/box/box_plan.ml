@@ -11,6 +11,7 @@ type step =
   | Signal_parent of string * int
   | Block of condition * step list
   | Argument of string
+  | Arguments of string
   | Mark of string
   | Wait of string * int
   | Pid of string
@@ -29,8 +30,8 @@ exception Own of string
 
 (* The first words of the lines that take a value. *)
 let keys =
-  [ "count"; "say"; "signal"; "when-argument"; "argument"; "exec"; "exit"; "mark"; "wait"; "pid";
-    "here"; "append"; "once"; "when-file"; "run"; "link"; "exec-in"; "run-in"; "exchange";
+  [ "count"; "say"; "signal"; "when-argument"; "argument"; "arguments"; "exec"; "exit"; "mark";
+    "wait"; "pid"; "here"; "append"; "once"; "when-file"; "run"; "link"; "exec-in"; "run-in"; "exchange";
     "signal-parent" ]
 
 let parse plan text =
@@ -65,6 +66,7 @@ let parse plan text =
     | "signal" -> Signal (signal ())
     | "signal-parent" -> Signal_parent (value, signal ())
     | "argument" -> Argument value
+    | "arguments" -> Arguments (absolute number value)
     | "mark" -> Mark (absolute number value)
     | "wait" ->
         let path, ms =
@@ -162,12 +164,15 @@ let create path flags =
   Fun.protect ~finally:(fun () -> ignore (Unix.umask mask)) (fun () ->
     Unix.openfile path (Unix.O_WRONLY :: O_CREAT :: O_CLOEXEC :: flags) 0o644)
 
-let one_write path fd text =
-  let written =
-    Fun.protect ~finally:(fun () -> Unix.close fd) (fun () ->
-      Unix.single_write_substring fd text 0 (String.length text))
-  in
+let write_once write path fd text =
+  let written = Fun.protect ~finally:(fun () -> Unix.close fd) (fun () -> write fd text) in
   if written <> String.length text then raise (Own (path ^ ": short write"))
+
+let one_write path fd text =
+  write_once (fun fd text -> Unix.single_write_substring fd text 0 (String.length text)) path fd text
+
+(* Unix.single_write_substring caps a call at 64 KiB, less than an argument record can hold. *)
+external write_arguments : Unix.file_descr -> string -> int = "hlab_box_write_arguments"
 
 (* One write at the end of the file. *)
 let add_line path text = one_write path (create path [O_APPEND]) (text ^ "\n")
@@ -243,6 +248,11 @@ let perform name given steps =
               Unix.kill parent signal);
             from rest
         | Argument text -> added := text :: !added; from rest
+        | Arguments path ->
+            let text = String.concat "" (List.map (fun argument -> argument ^ "\n") given) in
+            line "arguments" path (fun () ->
+              write_once write_arguments ("arguments " ^ path) (create path [O_APPEND]) text);
+            from rest
         | Mark path -> line "mark" path (fun () -> ignore (make path)); from rest
         | Wait (path, ms) ->
             let there () = Box_call.lstat path <> None in

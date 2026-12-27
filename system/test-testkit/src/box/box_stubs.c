@@ -18,6 +18,15 @@
 #include <caml/mlvalues.h>
 #include <caml/unixsupport.h>
 
+CAMLprim value hlab_box_write_arguments(value fd, value text)
+{
+  /* Keep the OCaml string in place for one write of the entire record. */
+  ssize_t written = write(Int_val(fd), String_val(text), caml_string_length(text));
+  if (written < 0)
+    caml_uerror("write", Nothing);
+  return Val_long(written);
+}
+
 CAMLprim value hlab_box_exchange(value first, value second)
 {
   caml_unix_check_path(first, "renameat2");
