@@ -159,6 +159,21 @@ order:
   `artifacts` with paired options, is the stand-in's own failure: status 125 and
   `hlab-build: ` with the reason, as for the box.
 - It judges nothing: what it was given is in the file of `record`, and the test asserts.
+- **The whole plan is read first**, then how it was started, then what the lines of the
+  plan need of the start: `--emit` is required only when a line uses `REPORT`, and
+  `--consumer` only for `report`. The reasons of a refused plan are the box's texts, also
+  where one names `exec`, which this plan has not. A line `# TEXT` is refused.
+- **`record`** and **`report`** refuse a file that exists. A file that the stand-in makes
+  has the mode `644`, whatever the mask. The arguments of `record` start with `artifacts`;
+  its read of standard input is of 65,536 bytes at most; a line feed in an argument is
+  written as it is.
+- **The `environment` lines hold every variable that the tool has**, those that the shell
+  of its launcher added included: which ones depends on the `/bin/sh` of the host. A test
+  looks for the variable that it gave, and counts nothing.
+- **`replace-private`**: `owned` is empty; `sentinel` holds `foreign` and no line feed; an
+  `ASIDE` that exists is refused.
+- **`report`**: a label given twice is written once. `different-labels` replaces the last
+  label that was given, before the sort.
 
 ## Checks
 
