@@ -448,3 +448,15 @@
    :namespace "build.case.read-only-toolchains"
    :tests ["read-only-toolchains"]
    :environments case-environments})
+
+; The checker decodes the description and judges the original and eight changed inputs.
+(defscenario describe
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits (assoc evaluation-limits :processor-ms 15000)
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.describe"
+   :tests ["reference" "checker" "relocated" "refusals"]
+   :environments case-environments})
