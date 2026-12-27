@@ -1,5 +1,6 @@
 bootstrap:pins
 bootstrap:zig-fetch
+build-systemtest:blocked-report
 build-systemtest:consumers
 build-systemtest:crash
 build-systemtest:directory-listing-errors
@@ -13,6 +14,7 @@ build-systemtest:language
 build-systemtest:limits
 build-systemtest:links
 build-systemtest:live
+build-systemtest:live-mmap
 build-systemtest:manifest-kind
 build-systemtest:manifest-name
 build-systemtest:neighbours
