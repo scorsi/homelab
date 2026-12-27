@@ -21,3 +21,12 @@ Commands do not discover an instance or change a pin. A reference (`REF`) is one
 | `closure ROOT REF` | Print one reference per reachable typed object, root included, in unspecified order. |
 | `verify ROOT check\|quarantine` | Check the instance, reporting inconsistencies and temporary leftovers. Only `quarantine` requests mutation. |
 | `hash-blob` | Read stdin and print its plain blob id without an instance. |
+
+## The native case of ownership
+
+`content-addressed-store-testkit:ownership`, a `rust-test` of `tests/ownership.rs`, is the
+one check of the store that is neither a scenario nor a unit test of its library: [that
+`import` ignores the owner and the group of a
+file](../content-addressed-store/docs/scenarios.md#the-one-native-case-ownership). It links
+the store's library, starts the host's `unshare`, and fails on a host that cannot give a
+process a second owner. **It is specified there, and not written.**

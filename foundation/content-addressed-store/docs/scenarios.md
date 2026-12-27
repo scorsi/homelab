@@ -2,8 +2,9 @@
 
 [`test.sexp`](../test.sexp) declares the store's black-box scenarios. They use its test tool
 as processes that open a store anew each time. They replace the source replay, the published
-table check, the caller replays and all but the ownership check in `tests/process.sh`.
-`tests/verify.sh` builds the product and runs that remaining shell check.
+table check, the caller replays and all but the ownership check in `tests/process.sh`. That
+check is [one native case](#the-one-native-case-ownership); until it is written,
+`tests/verify.sh` builds the product and runs the script for it.
 
 **They are written**, one namespace for each under `tests/modules/`, and are of the gate.
 A test file is a file of the test system wherever it lies (HOMELAB-ADR-0010): these
@@ -83,10 +84,8 @@ started with `/dev/null` bound on `device-source/nested/device`, by [`bound` of 
 box](../../../system/test-testkit/docs/box.md#for-the-stores-cases-a-bound-file-a-pause-and-modes).
 It fails; its standard error holds `special files cannot be imported:` and the path.
 
-**Ownership check**: `tests/process.sh` still checks that `import` ignores the owner and group
-of a file. It varies the two independently, which a scenario cannot do in its single-user
-environment. The script reports a skip if it cannot map and use subordinate IDs. Its migration
-waits for the owner's decision.
+**Ownership**: that `import` ignores the owner and the group of a file is [the one check of
+the store that is no scenario](#the-one-native-case-ownership).
 
 ## `crash`
 
@@ -144,3 +143,54 @@ seconds alone, and took more than 45,000 ms when three requests ran at once: 60,
 still measure the machine. `callers` alone has the deadline of [a case that
 compiles](../../../system/build-systemtest/docs/cases.md#the-deadline-of-a-case), 240,000
 ms, and each of its two runs a bound of 180,000 ms.
+## The one native case: `ownership`
+
+**`import` ignores the owner and the group of a file**: the reference of a tree is the same
+whoever owns its files. The check needs a file whose owner, then whose group, is not that of
+the process that imports it, each alone: two user ids and two group ids. A command of an
+environment has one of each, so no scenario makes it. By the owner's decision of 2026-12-27
+it is **one native Rust case, the only form of this check**, in the place of
+`tests/process.sh`.
+
+**It is specified and not written.** Until it is, `tests/process.sh` makes the check and
+`tests/verify.sh` runs it; both leave with it.
+
+| | |
+|---|---|
+| Label | `content-addressed-store-testkit:ownership` |
+| Rule | `rust-test`, of `tests/ownership.rs` in the testkit, one test, `import_ignores_owner_and_group` |
+| Links | `content-addressed-store:lib`: it calls the library, and starts no tool |
+| Runs | with the tests of the product: every build of `--product content-addressed-store` |
+
+**A second owner** is a user namespace in which the ids 0 and 1 are both mapped: the host's
+`unshare --user --map-auto --map-root-user`, started by its name with an argument vector and
+no shell, which asks the host's `newuidmap` and `newgidmap` for the subordinate ids of the
+user. Under it the test starts **its own executable** again, with one variable in its
+environment that names the work to do; started so, the test does that work and nothing
+else.
+
+| Step | Does | Shows |
+|---|---|---|
+| `prepared` | In the directory of the run: a new store, by the library; a directory `owner-source` with one file, `file`, `unchanged` and a line feed, with the mode `644`. `import` of the directory | a reference, `R` |
+| `probe` | Under `unshare`: a file is created, then given the owner and group `1:0`, `0:1`, `0:0` | it exits with status 0: **the host gives a process two ids**. Otherwise the test **fails**, with the words `this host cannot give a process a second owner: ` and what `unshare` wrote |
+| `inside`, under `unshare` | Reads the owner, the group and the mode of `file`; then, for `1:0` and for `0:1`: gives `file` that owner and that group, reads them back, and imports `owner-source` into the same store; then gives `0:0` back | before any change `file` is `0:0` with the mode `644`; **after each change it is what was asked, with the mode `644`**: the control, since a change that did not take would pass the next row; **each import gives `R`** |
+| `outside` | | the executable under `unshare` exited with status 0; a failure inside is given with what it wrote |
+
+- **It does not skip.** The script printed `SKIP` and went on where the host could not map
+  subordinate ids; a test of the build has no such answer, and one that passes without
+  looking is a check that nothing makes. A host without `unshare`, without the two
+  helpers, or without subordinate ids for its user fails the build of the product, with
+  those words. The workstation has the three.
+- **A row fails in its own words**: the message of an assertion is the first words of its
+  row, with the owner and the group that were asked.
+- The owner and the group are changed by the standard library, and read by it: no program
+  of the host but `unshare` is started, and nothing is a line of `/bin/sh`.
+- **Not verified by reading**: that the `PATH` of an action of the gate's configuration
+  holds `unshare`, `newuidmap` and `newgidmap`. On the workstation the two helpers are in
+  the directory of the system's wrappers. Whoever writes the case says, and the gate's
+  configuration gains that directory if it lacks it.
+- **What a scenario could show, and does not**: `bound` of [the
+  box](../../../system/test-testkit/docs/box.md#for-the-stores-cases-a-bound-file-a-pause-and-modes)
+  puts a file of `/proc`, which the process does not own, on a file of the tree: an owner
+  and a group that are both foreign, at once. It is not written: the check has one form,
+  and the native case varies each alone, as the script did.
