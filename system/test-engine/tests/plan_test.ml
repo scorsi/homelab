@@ -1676,8 +1676,6 @@ let found_without_build_file f directory =
     (file_at ("modules/" ^ name ^ "/cases.sexp") run
      = bytes_file ("modules/" ^ name ^ "/cases.sexp") (standard_module (name ^ ".cases")))
 
-(* The wording after the start of a reason is not fixed by the documents for a directory that
-   has no build file: only what they fix is compared. *)
 let refused_starting f label start last =
   let result, output, errors = capture f (fun () -> plan f [label]) in
   (match result with
@@ -1706,7 +1704,7 @@ let refused_require f directory required reason =
   put f (directory / "tests/modules/cases.sexp") (requiring (name ^ ".cases") required);
   refused_starting f (name ^ ":later")
     ("error evaluation-load " ^ at (f.request.workspace / directory / "tests/modules/cases.sexp") 2 13
-     ^ ": namespace " ^ required ^ " cannot be required from " ^ name ^ ".cases: " ^ reason)
+     ^ ": namespace " ^ required ^ " cannot be required from " ^ name ^ ".cases: " ^ reason ^ "\n")
     ("\n  loading " ^ name ^ ".cases for the scenario " ^ name ^ ":later\n")
 
 let without_build_files () =
@@ -1728,7 +1726,7 @@ let without_build_files () =
     put f "bootstrap/modules/cases.sexp" (standard_module "bootstrap.cases");
     refused_starting f "bootstrap:later"
       ("error evaluation-load " ^ at (test_file_of f "bootstrap") 2 14
-       ^ ": namespace bootstrap.cases cannot be found: ")
+       ^ ": namespace bootstrap.cases cannot be found: bootstrap has no tests/modules/cases.sexp\n")
       "\n  loading bootstrap.cases for the scenario bootstrap:later\n");
   with_fixture "a directory without a build file requires its own and public namespaces" (fun f ->
     library f "system" "api" "api" "{:export :public}";
@@ -1765,17 +1763,19 @@ let without_build_files () =
   List.iter (fun (name, directory) ->
     with_fixture name (fun f ->
       library f "infrastructure" "service" "service" "{:export :public}";
-      refused_require f directory "service.api" "service.api is in layer infrastructure, above what "))
+      refused_require f directory "service.api"
+        ("service.api is in layer infrastructure, above what directory "
+         ^ Filename.basename directory ^ " may require")))
     ["a directory without a build file requires no higher layer from the root", "bootstrap";
      "a directory without a build file requires no higher layer from foundation", "foundation/lone";
      "a directory without a build file under a layer does not require that layer", "infrastructure/lone";
      "a directory without a build file under a higher layer does not reach it", "applications/lone"];
   with_fixture "a directory without a build file requires no hidden namespace" (fun f ->
     library f "system" "api" "api" "";
-    refused_require f "bootstrap" "api.api" "api.api is private to project api\n");
+    refused_require f "bootstrap" "api.api" "api.api is private to project api");
   with_fixture "a directory without a build file requires no product namespace" (fun f ->
     library f "system" "api" "api" "{:export :product}";
-    refused_require f "bootstrap" "api.api" "api.api has product visibility (api, ");
+    refused_require f "bootstrap" "api.api" "api.api has product visibility (api)");
   with_fixture "the test file of a directory without a build file requires a public namespace" (fun f ->
     library f "system" "api" "api" "{:export :public}";
     without_build_file ~requires:" [api.api]" f "bootstrap" [later_scenario];
@@ -1786,13 +1786,15 @@ let without_build_files () =
       without_build_file ~requires:" [api.api]" f directory [later_scenario];
       let file = test_file_of f directory in
       refused_starting f (Filename.basename directory ^ ":later")
-        ("error evaluation-load " ^ file ^ ":1:53: namespace api.api cannot be required from test: " ^ reason)
+        ("error evaluation-load " ^ file ^ ":1:53: namespace api.api cannot be required from test: " ^ reason ^ "\n")
         ("\n  evaluating " ^ file ^ "\n")))
     ["the test file of a directory without a build file requires no higher layer",
        "infrastructure/lone", "infrastructure", "{:export :public}",
-       "api.api is in layer infrastructure, above what ";
+       "api.api is in layer infrastructure, above what directory lone may require";
      "the test file of a directory without a build file requires no hidden namespace",
-       "bootstrap", "system", "", "api.api is private to project api\n"];
+       "bootstrap", "system", "", "api.api is private to project api";
+     "the test file of a directory without a build file requires no product namespace",
+       "bootstrap", "system", "{:export :product}", "api.api has product visibility (api)"];
   with_fixture "a scenario of a directory without a build file names targets for an outside consumer" (fun f ->
     without_build_file f "bootstrap"
       [fun namespace -> later_scenario ~env:(environment [file_content "data" "data"]) namespace];
@@ -1843,6 +1845,40 @@ let without_build_files () =
       [outside f "bootstrap" "bootstrap.report" ["tool:run"; "tool:unknown"];
        outside f "bootstrap" "bootstrap.early.report" ["tool:run"];
        outside f "bootstrap" "bootstrap.later.report" ["tool:unknown"]]);
+  with_fixture "a missing module of a directory without a build file names the directory" (fun f ->
+    without_build_file f "system/lone" [later_scenario];
+    put f "system/lone/tests/modules/cases.sexp" (requiring "lone.cases" "lone.a.b");
+    refused_starting f "lone:later"
+      ("error evaluation-load " ^ at (f.request.workspace / "system/lone/tests/modules/cases.sexp") 2 13
+       ^ ": namespace lone.a.b cannot be found: lone has no tests/modules/a/b.sexp\n")
+      "\n  loading lone.cases for the scenario lone:later\n");
+  List.iter (fun (name, directory) ->
+    with_fixture name (fun f ->
+      let base = Filename.basename directory in
+      let env = environment [root_content "base" "a-linux" ["tool:z"; "tool:a"]] in
+      without_build_file f directory [fun namespace -> later_scenario ~env namespace];
+      script f [normal_report base; Output first_candidate];
+      let result, output, errors = capture f (fun () -> plan f [base ^ ":later"]) in
+      let run = one_run (planned result) in
+      text ("hit fixture\n" ^ first_candidate) output;
+      text "" errors;
+      check "wrong planned root"
+        (run.roots = [{Plan.directory = "environments/box/base"; candidate = candidate_a; packages = [pkg_a]}]);
+      (* The whole argument vector: no option names a consumer. *)
+      commands f [outside_build f base; candidate f "a-linux" ["tool:a"; "tool:z"]];
+      no_run f))
+    ["a test file without a build file at the root names packages", "bootstrap";
+     "a test file without a build file under a layer names packages", "system/lone"];
+  with_fixture "a test file without a build file that names a package names public targets only" (fun f ->
+    let env = environment [root_content "base" "a-linux" ["tool:a"]] in
+    without_build_file f "bootstrap"
+      [fun namespace -> later_scenario ~env ~runner:"tool:private" namespace];
+    let stderr = "error graph outside consumer bootstrap: dependency tool:private is not exported\n" in
+    script f [Exit (1, stderr)];
+    reject ~stderr f ["bootstrap:later"]
+      ("error test " ^ at (test_file_of f "bootstrap") 2 14
+       ^ ": scenario later: hlab-build refused its labels or could not build them\n")
+      [outside f "bootstrap" "bootstrap.report" ["tool:private"]]);
   with_fixture "a test file of a foundation project is asked for as a file of the system" (fun f ->
     put f "foundation/leaf/build.sexp" (build_file "leaf" "leaf");
     put f "foundation/leaf/test.sexp"
