@@ -722,10 +722,12 @@ test.
 ### `consumers`
 
 One test, on `repo/`, with no toolchain: [who asks](../../build-cli/docs/cli.md#the-consumer-check)
-decides what `artifacts` refuses, before any action. The copy gains one project,
-`infrastructure/high`, whose build file has its first form and one public target, `top`.
-Each command is `artifacts` with the options of a build, `--emit`, the consumer and one
-label; each has status 1, no request, and no report.
+decides what `artifacts` refuses, before any action. **The configuration is the case's
+own**, without any `toolchain-root` line: `write-config` of the support always writes one.
+The copy gains one project, `infrastructure/high`, whose build file has its first form and
+one public target, `top`. Each command is `artifacts` with the options of a build,
+`--emit`, the consumer and one label; each has status 1, no request, and no report, **but
+the last row, a wrong command line, whose status is 2**.
 
 | Consumer | Label | The line, after `error graph ` |
 |---|---|---|
