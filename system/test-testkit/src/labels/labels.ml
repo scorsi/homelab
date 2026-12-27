@@ -46,6 +46,7 @@ let layers = [ "foundation"; "system"; "infrastructure"; "applications" ]
 (* The scenarios of the workspace, the label of each with its test file, and what is wrong in
    the reading of them. *)
 let scenarios workspace =
+  let test_files = Hashtbl.create 16 in
   let of_line project test number line =
     if not (String.starts_with ~prefix:opening line) then Either.Left []
     else
@@ -56,31 +57,45 @@ let scenarios workspace =
             (Printf.sprintf "%s:%d: %S gives no name of a scenario" test (number + 1) line)
   in
   let of_project project directory =
-    let test = directory // "test.sexp" and build = directory // "build.sexp" in
-    match kind test, kind build with
-    | None, _ | _, None -> []
-    | Some S_REG, Some S_REG ->
-        List.mapi (of_line project test) (String.split_on_char '\n' (read test))
-    | Some _, Some _ ->
-        [ Either.Right (directory ^ ": test.sexp or build.sexp is no regular file") ]
+    let test = directory // "test.sexp" in
+    match kind test with
+    | None -> []
+    | Some S_REG ->
+        let duplicate =
+          match Hashtbl.find_opt test_files project with
+          | None ->
+              Hashtbl.add test_files project test;
+              []
+          | Some first ->
+              [ Either.Right (Printf.sprintf "%s: test files %s and %s share the same name"
+                                project first test) ]
+        in
+        duplicate @ List.mapi (of_line project test) (String.split_on_char '\n' (read test))
+    | Some _ -> [ Either.Right (directory ^ ": test.sexp is no regular file") ]
+  in
+  let of_directory parent name =
+    let directory = parent // name in
+    if kind directory = Some S_DIR then of_project name directory else []
   in
   let of_layer layer =
     let directory = workspace // layer in
-    List.concat_map
-      (fun name ->
-        let project = directory // name in
-        if kind project = Some S_DIR then of_project name project else [])
-      (List.sort String.compare (Suite.entries directory))
+    List.concat_map (of_directory directory) (List.sort String.compare (Suite.entries directory))
   in
   (* The workspace is listed: one that cannot be read is no workspace without scenarios. *)
   let present = Suite.entries workspace in
-  let found, faults =
-    List.partition_map Fun.id
-      (List.concat_map of_layer
-         (List.filter
-            (fun layer -> List.mem layer present && kind (workspace // layer) = Some S_DIR)
-            layers))
+  let layered =
+    List.concat_map of_layer
+      (List.filter
+         (fun layer -> List.mem layer present && kind (workspace // layer) = Some S_DIR)
+         layers)
   in
+  let outside =
+    present
+    |> List.filter (fun name -> not (List.mem name layers))
+    |> List.sort String.compare
+    |> List.concat_map (of_directory workspace)
+  in
+  let found, faults = List.partition_map Fun.id (layered @ outside) in
   let found = List.concat found in
   found, faults @ (if found = [] then [ workspace ^ ": no scenario is found" ] else [])
 
