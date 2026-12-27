@@ -1008,3 +1008,8 @@
     (let [c (pinned-fixture e c ["rust" "ocaml"])]
       (create-store e c)
       (assoc c :project project))))
+
+(defn trace-requests
+  "The keys requested in a trace at an absolute path, in order; an absent trace has none."
+  [e c path]
+  (mapv first (requests-of (read-or-empty e c path))))
