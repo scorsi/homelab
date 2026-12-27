@@ -25,6 +25,8 @@ build-systemtest:manifest-kind
 build-systemtest:manifest-name
 build-systemtest:neighbours
 build-systemtest:nested
+build-systemtest:ocaml-compilation
+build-systemtest:ocaml-discovery
 build-systemtest:ordered-steps
 build-systemtest:producer
 build-systemtest:read-only-toolchains
