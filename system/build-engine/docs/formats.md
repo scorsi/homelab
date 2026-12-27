@@ -317,7 +317,8 @@ requirement := 1:u8 | name:str                                    (beside)
              | 2:u8 | name:str | path:str                         (capability)
 ```
 
-- `consumer` is the project on whose behalf the labels were asked, a name.
+- `consumer` is the name on whose behalf the labels were asked: that of the project, or the
+  one that `--outside-consumer` gave.
 - `targets` holds exactly one entry for each requested label `PROJECT:TARGET`, each once. The
   targets that they link are not listed.
 - `producer` says what built the target's artifacts: the name of the toolchain that its rule
