@@ -5,6 +5,8 @@
 (def backend "process")
 ; Allow time for the workspace copy and the separate opens of the store.
 (def soft-deadline-ms 60000)
+; Both callers start executables that open the store many times; end a hung one without measuring it.
+(def executable-case-deadline-ms 240000)
 (def grace-ms 5000)
 (def evaluation-limits {:depth 512 :memory-bytes 67108864 :processor-ms 5000})
 (def runner-memory-bytes 268435456)
@@ -61,7 +63,7 @@
 (defscenario callers
   {:runner runner
    :backend backend
-   :soft-deadline-ms soft-deadline-ms
+   :soft-deadline-ms executable-case-deadline-ms
    :grace-ms grace-ms
    :limits evaluation-limits
    :runner-memory-bytes runner-memory-bytes
