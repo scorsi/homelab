@@ -452,19 +452,19 @@
     (t/read-file e (relative c path) operation-timeout-ms)))
 
 (defn real-candidate
-  "Runs candidate with built/hlab-build and a trace named by tag; returns :run and :trace."
+  "Runs candidate with engine/hlab-build and a trace named by tag; returns :run and :trace."
   [e c tag options labels timeout]
   (let [trace (str (get c :traces) "/" tag)
         paths (assoc c :trace trace)
-        run (candidate e paths (str (root e) "/built/hlab-build") options labels timeout)]
+        run (candidate e paths (str (root e) "/engine/hlab-build") options labels timeout)]
     {:run run :trace (trace-text e c trace)}))
 
 (defn engine-build
-  "Builds labels with the case paths. Returns :run, :trace and :out (DIR/TAG.restored)."
+  "Builds labels with engine/hlab-build. Returns :run, :trace and :out (DIR/TAG.restored)."
   [e c tag labels timeout]
   (let [trace (str (get c :traces) "/" tag)
         out (str (get c :dir) "/" tag ".restored")
-        run (t/run e (command (into ["built/hlab-build" "build"
+        run (t/run e (command (into ["engine/hlab-build" "build"
                                      "--config" (get c :build-config) "--workspace" (get c :ws)
                                      "--store" (get c :store) "--index" (get c :index)
                                      "--scratch" (get c :scratch) "--trace" trace "--out" out]
@@ -494,33 +494,6 @@
         (box e ["mkdir" (subs path 0 (last-index-of path "/"))
                 ";" "copy" (object-path c ref) path])))
     to))
-
-(def stand-in-members
-  ["launcher" "launcher.plan" "link" "link.plan"
-   "box-real" "ld-linux-x86-64.so.2" "libc.so.6" "libm.so.6"])
-
-(defn stand-in-toolchain
-  "Makes the Rust toolchain at :toolchain and the catalog at :ws; its launcher counts at :launches.
-  Returns nil. A repeat writes only the launcher plan."
-  [e c lines]
-  (let [toolchain (get c :toolchain)
-        launcher (str toolchain "/launcher")
-        link (str toolchain "/link")
-        run (host-config-value (host-config e) "toolchain-root rust")]
-    (when (= [[toolchain "absent"]] (listing e [toolchain]))
-      (box e ["copy" "box" toolchain ";" "rename" (str toolchain "/box") launcher
-              ";" "copy" launcher link ";" "write" (str link ".plan") (str "exec " run "/rust/driver.sh\n")
-              ";" "write" (str (get c :ws) "/toolchains.sexp")
-              (str "(toolchain-catalog 2)\n"
-                   "(toolchain rust (host \"x86_64-linux\") (target \"x86_64-unknown-linux-gnu\")\n"
-                   "  (location bound) (launcher \"launcher\") (uses)\n"
-                   "  (members" (apply str (map (fn [file] (str " (file \"" file "\")")) stand-in-members))
-                   ")\n  (pins) (libraries))\n")]))
-    (box e ["write" (str launcher ".plan")
-            (text-of (concat [(str "count " (get c :launches))] lines
-                             [(str "argument -Clinker=" link) "argument -Clinker-flavor=gcc"
-                              (str "exec " run "/rust/run.sh")]))])
-    nil))
 
 ; 10. The declarations, diagnostic lines and write preflights of groups 2 and 3.
 
