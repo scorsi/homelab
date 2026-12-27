@@ -4,7 +4,7 @@
             [build.cases :as k]
             [build.scenario-support :refer [operation-timeout-ms]]
             [sexp-lang.string :refer [ends-with? includes? split split-lines starts-with?]]
-            [sexp-lang.test :refer [deftest is]]
+            [sexp-lang.test :refer [deftest is testing]]
             [test.scenario :as t :refer [step]]))
 
 (def archive-label "content-addressed-store:archive")
@@ -23,6 +23,20 @@
 
 (defn- same? [e a b]
   (= "same\n" (get (k/inspector e ["same" a b]) :stdout)))
+
+(defn- compare-control [e c original]
+  (let [changed (str (get c :dir) "/changed-library")
+        kind (second (first (k/listing e [original])))
+        size (parse-number (last (split kind " ")))]
+    (is (and (starts-with? kind "file ") (integer? size) (pos? size))
+        "control: the copy of the library needs a last byte to change")
+    (let [offset (dec size)]
+      (k/together e [["copy" original changed] ["patch" changed offset "00"]] operation-timeout-ms)
+      ; If the archive ended in 00 already, ff certainly changes that byte.
+      (when (= "same\n" (get (k/inspector e ["same" original changed]) :stdout))
+        (k/box e ["patch" changed (str offset) "ff"]))
+      (is (not (same? e original changed))
+          "control: the comparison says that the bytes differ"))))
 
 (defn- file? [e path]
   (starts-with? (second (first (k/listing e [path]))) "file "))
@@ -84,7 +98,10 @@
 
 (defn- test-oracle [e c package files cold]
   (let [compile-key (k/key-of (get cold :run) "executed" test-label "compile")
-        ref (executable-reference e c compile-key)
+        compile-entry (k/entry-path c compile-key)
+        ref (testing "test-oracle: the entry was a file at INDEX/entries/HH/KEY"
+              (is (file? e compile-entry) (str "the entry of the test compile key: " compile-entry))
+              (executable-reference e c compile-key))
         stored (read-blob e c "read-test" ref)
         run (k/reproduce e c :pinned package (concat files test-inputs)
                          (into rust-arguments ["--test" "-Copt-level=0" "src/lib.rs" "-o" "../test"]))
@@ -161,9 +178,13 @@
         (let [result (build e c "b4")]
           (status result 0 "comment: status 0")
           (is (= [] (get result :requests)) "comment: no request")))
+      (step log "control"
+        (testing "control: the comparison says that the bytes differ"
+          (compare-control e c (restored-library cold))))
       (let [rebuilt (step log "output-removed"
                       (let [object (k/object-path c ref)]
-                        (is (file? e object) "output-removed: library object at its store path")
+                        (is (file? e object)
+                            (str "output-removed: the object was a file at the path that its reference gives: " object))
                         (k/box e ["remove" object])
                         (let [result (build e c "b5")]
                           (status result 0 "output-removed: status 0")
@@ -185,6 +206,6 @@
         (step log "index-corrupt"
           (let [key (k/key-of (get rebuilt :run) "executed" archive-label "compile")
                 entry (k/entry-path c key)]
-            (is (file? e entry) "index-corrupt: index entry stored at its documented path")
+            (is (file? e entry) (str "index-corrupt: the entry was a file at INDEX/entries/HH/KEY: " entry))
             (k/box e ["write" entry "garbage"])
             (corrupt e c "b7" "index-corrupt" "index-corrupt")))))))
