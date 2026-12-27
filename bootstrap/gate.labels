@@ -1,5 +1,6 @@
 bootstrap:pins
 bootstrap:zig-fetch
+build-systemtest:affected-summary
 build-systemtest:blocked-report
 build-systemtest:c-abi
 build-systemtest:common-language
@@ -32,6 +33,7 @@ build-systemtest:scratch
 build-systemtest:store
 build-systemtest:store-create
 build-systemtest:store-layout
+build-systemtest:summarize
 build-systemtest:test-stages
 build-systemtest:toolchain-scope
 build-systemtest:toolchains
