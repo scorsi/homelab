@@ -3,6 +3,7 @@ bootstrap:zig-fetch
 build-systemtest:affected-summary
 build-systemtest:artifacts
 build-systemtest:blocked-report
+build-systemtest:boundary-real
 build-systemtest:c-abi
 build-systemtest:catalog-errors
 build-systemtest:common-language
