@@ -399,6 +399,19 @@ fourth unit for whoever wrote the box and its tests.
 | `start-full NAME -- PROGRAM ARGUMENT...` | As `start`, but the standard output of the program is `/dev/full`: every write there fails, "No space left on device". `NAME.out` is created and stays empty. |
 | `start-closed NAME -- PROGRAM ARGUMENT...` | As `start`, but the standard output of the program is a pipe that nobody reads and whose other end is closed: a write there is "Broken pipe", and the signal `SIGPIPE` unless the program ignores it. `NAME.out` is created and stays empty. |
 
+- **`mask` applies to every later `start`, `start-blocked`, `start-full`, `start-closed`
+  and `run` of that start of the box**, and the last `mask` is the one. It changes nothing
+  of the files that the box itself makes, `NAME.out`, `NAME.err`, `NAME.pid` and
+  `NAME.status` included, nor of what the `run` of a stand-in starts. Of four digits, the
+  nine permission bits alone have an effect.
+- **Under `start-closed` the program has the default action of `SIGPIPE`, and the signal is
+  not blocked**, however the box was started; the other starts leave what the box has.
+- The two starts fail as `start` does: `box: start PROGRAM: ` and the message, `NAME.out`
+  and `NAME.err` empty, no `NAME.pid`; and `box: start /dev/full: ` when that file cannot
+  be opened.
+- `wait` and `signal` are as for any program. `drain` of such a program is "Invalid
+  argument", and `await-blocked` never sees it blocked: it has no pipe that the box reads.
+
 More cases of `test-testkit:box-units`: a program that creates a file under `mask 777` and
 under `mask 000`, by the mode of the file; a program that writes under `start-full` and
 reports the error of its write; one under `start-closed` that is ended by `SIGPIPE`, and one
@@ -440,7 +453,7 @@ Three verbs more. They are a fifth unit for whoever wrote the box and its tests.
 - It waits until that time has passed on a clock that does not go back: a sleep that a
   signal cuts is taken again.
 
-**`modes`:**
+<a id="modes"></a>**`modes`:**
 
 - A path is printed as it was given, a `/` at its end included, and with `/NAME` added
   below it: `sub/` gives the lines of `sub/` and of `sub//c`. A path where nothing is has
