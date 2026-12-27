@@ -220,10 +220,15 @@
           (exact (str name " schema field count") (count expected) (count fields-read))
           (for [[field observed] (map vector expected fields-read)]
             (exact (str name " :" (get field :name) " schema") (vec (leaves "" field)) observed))
-          (exact (str name " schema implementation and toolchain")
-                 (vec (leaves "" {:implementation (get implementations backend) :rule name
-                                   :toolchain (when (not= name "files") backend)}))
-                 (filterv (fn [[path _]] (not (starts-with? path ":fields/"))) line)))))))
+          (let [header (filterv (fn [[path _]] (not (starts-with? path ":fields/"))) line)
+                metadata (into {} header)]
+            (exact (str "the backend of each rule: " name " :implementation, that of its backend")
+                   (pr-str (get implementations backend)) (get metadata ":implementation"))
+            (exact (str "the backend of each rule: " name " :toolchain, the name of the backend, "
+                        "and none for files")
+                   (pr-str (when (not= name "files") backend)) (get metadata ":toolchain"))
+            (exact (str name " schema keys outside :fields")
+                   [":implementation" ":rule" ":toolchain"] (mapv first header))))))))
 
 (defn- arity [name]
   (case name "deftarget" 2 "program-links" 2 "glob" 1
@@ -354,13 +359,17 @@
 (defn- change-lines [text f]
   (str (join "\n" (keep f (split-lines text))) "\n"))
 
-(defn- change-line [text field name f]
-  (let [needle (str field " " (pr-str name))]
-    (change-lines text (fn [line] (if (includes? line needle) (f line) line)))))
+(defn- change-line [text data field name f]
+  (str (join "\n"
+             (map (fn [line entries]
+                    (let [fields (into {} entries)]
+                      (if (= (pr-str name) (get fields field)) (f line fields) line)))
+                  (split-lines text) data))
+       "\n"))
 
-(defn- swap-c-definitions [output]
-  (change-line output ":namespace" "build.c"
-    (fn [line]
+(defn- swap-c-definitions [output data]
+  (change-line output data ":namespace" "build.c"
+    (fn [line _]
       ; c-test has :arglists first, while strict-flags has :column first.
       (let [[prefix definition-list] (split line ":definitions [" 2)
             [definitions namespace] (split definition-list "] :namespace " 2)
@@ -368,7 +377,15 @@
         (is (and second-definition namespace)
             "checker: the two build.c definitions can be swapped")
         (str prefix ":definitions [{:column " second-definition " " first-definition
-             "}] :namespace " namespace)))))
+              "}] :namespace " namespace)))))
+
+(defn- blank-c-documentation [output data]
+  (change-line output data ":namespace" "build.c"
+    (fn [line fields]
+      (let [doc (get fields ":definitions/[1]/:doc")]
+        (is (and (= "\"strict-flags\"" (get fields ":definitions/[1]/:name")) (string? doc))
+            "checker: the :doc of one definition made of spaces alone: build.c/strict-flags")
+        (replace-first line (str ":doc " doc " :line ") ":doc \"   \" :line ")))))
 
 (defn- move-definition-places [output]
   (let [[before & locations] (split output " :line " -1)]
@@ -395,11 +412,13 @@
       (is (nil? finding) (str "checker: on the inputs as they are it finds nothing: " finding))
       (for [[name expected changed]
             [["arity list on the first line" "native interface:" (replace-first output ":arities [1]" ":arities (1)")]
-             ["two definitions of build.c swapped" "build.c definition order:" (swap-c-definitions output)]
-             ["distribution type" "ocaml-binary :distribution schema:"
-              (change-line output ":rule" "ocaml-binary"
-                (fn [line] (replace-first line ":type :keyword" ":type :string")))]
-             ["every definition line" "build.c/c-test definition location:" (move-definition-places output)]]]
+              ["two definitions of build.c swapped" "build.c definition order:" (swap-c-definitions output data)]
+              ["distribution type" "ocaml-binary :distribution schema:"
+               (change-line output data ":rule" "ocaml-binary"
+                 (fn [line _] (replace-first line ":type :keyword" ":type :string")))]
+              ["every definition line" "build.c/c-test definition location:" (move-definition-places output)]
+              ["the :doc of one definition made of spaces alone"
+               "build.c/strict-flags has no nonblank documentation" (blank-c-documentation output data)]]]
         (let [tag (str "description-" (replace name " " "-"))]
           (is (not= output changed) (str "checker: " name " changes the description"))
           (expect-finding log name expected (inspect-description e c tag changed) reference sources)))
