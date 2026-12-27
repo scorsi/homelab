@@ -6,6 +6,7 @@ build-systemtest:crash
 build-systemtest:directory-listing-errors
 build-systemtest:distribution
 build-systemtest:evaluate-effects
+build-systemtest:exports
 build-systemtest:failure
 build-systemtest:fresh-environments
 build-systemtest:index-size
@@ -22,6 +23,7 @@ build-systemtest:neighbours
 build-systemtest:nested
 build-systemtest:ordered-steps
 build-systemtest:producer
+build-systemtest:read-only-toolchains
 build-systemtest:reader-limits
 build-systemtest:scratch
 build-systemtest:store-create
