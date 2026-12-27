@@ -67,5 +67,5 @@
    :limits evaluation-limits
    :runner-memory-bytes runner-memory-bytes
    :namespace "package.case.engine-handoff"
-   :tests ["protocol" "private-mode" "replaced-directory" "wrong-report"]
+   :tests ["protocol" "private-mode" "replaced-directory" "wrong-report" "absent-work"]
    :environments case-environments})
