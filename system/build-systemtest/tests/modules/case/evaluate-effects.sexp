@@ -41,6 +41,13 @@
                        filename (> (count filename) (count ".sexp"))
                        (ends-with? filename ".sexp")))))))
 
+(defn- directory-lines [e workspace]
+  ; Keep the box's directory lines whole. There is no need to parse the sizes
+  ; and kinds of every file in the workspace.
+  (into #{} (filter (fn [line] (and (ends-with? line " directory")
+                                   (nil? (index-of line " link "))))
+                    (split (get (k/box e ["list" workspace]) :stdout) "\n"))))
+
 (defn- judge [root workspace directories shell given lines]
   (let [built (str root "/built")
         allowed (into (into (into platform-paths shell) given)
@@ -66,11 +73,11 @@
           (str "unexpected process call: " place " " index " " call))
         (for [[_ path] openings
               :when (not (or (contains? allowed path)
-                             (and workspace (contains? directories path))
+                             (and workspace (contains? directories (str path " directory")))
                              (and path (workspace-file? workspace path))))]
           (if path (str "unexpected opened path: " path) "opening has no resolved path"))
-        (for [path required :when (not (contains? seen path))]
-          (str "trace lacks an open of " path))))))
+         (for [path required :when (not (contains? seen path))]
+           (str "Each file that the command was given is opened: trace lacks an open of " path))))))
 
 (defn- traced-engine [e c root tag arguments]
   (let [{:keys [run lines]} (k/traced e c tag calls []
@@ -87,6 +94,19 @@
            (str "exit 0 999999 ok 8<" (pr-str path) ">")
            end])))
 
+(defn- without-opening [lines path]
+  (let [quoted-target (str (pr-str path) ">")
+        records (mapv (fn [line] [(split line " " 5) line]) lines)
+        ; With these traced calls, only openings return a descriptor target.
+        calls (into #{} (for [[[kind place index status value] _] records
+                              :when (and (= kind "exit") (= status "ok")
+                                         (= quoted-target (second (split value "<" 2))))]
+                          [place index]))]
+    (vec (for [[[kind place index] line] records
+               :when (not (and (contains? #{"enter" "again" "exit"} kind)
+                               (contains? calls [place index])))]
+           line))))
+
 (deftest evaluate-effects [case-traced log]
   (t/with-environment [e case-traced {} operation-timeout-ms]
     (let [c (k/pinned-toolchains e (k/start-case e "evaluate-effects") [])
@@ -96,8 +116,7 @@
           base (str dir "/base.summary")
           head (str dir "/head.summary")
           shell (shell-paths e c)
-          directories (into #{} (for [[path kind] (k/listing e [ws]) :when (= kind "directory")]
-                                  path))
+           directories (directory-lines e ws)
           workspace-options ["--config" config "--workspace" ws]
           evaluate-lines
           (step log "evaluate"
@@ -118,25 +137,35 @@
           (is (= [] findings)
               (str "describe: the judge finds nothing, the configuration alone being given; "
                    "the catalog is not opened: " findings))))
-      (step log "affected"
-        (for [summary [base head]]
-          ; Six header bytes and two four-byte empty-list counts.
-          (k/box e ["write-bytes" summary "48424c4406010000000000000000"]))
-        (let [lines (traced-engine e c root "affected"
-                                   ["affected" "--base-summary" base "--head-summary" head])
-              findings (judge root nil #{} shell [base head] lines)]
-          (is (= [] findings)
-              (str "affected: the judge finds nothing, with the two files given and no workspace: "
-                   findings))))
-      (step log "judge"
-        (let [inside (str ws "/unrelated.txt")
-              outside (str dir "/unrelated.txt")]
-          (for [[path call args] [[inside "open" (str (pr-str inside) " 0 0")]
-                                  [outside "openat2" (str "-100<" (pr-str root) "> "
-                                                          (pr-str outside) " 0/0/0 24")]]]
-            (let [_ (k/box e ["write" path ""])
-                  findings (judge root ws directories shell [config bundle]
-                                  (added-opening evaluate-lines call args path))]
-              (is (= [(str "unexpected opened path: " path)] findings)
-                  (str "judge: the judge names each added opening, here " path ": " findings))
-              (t/log log (first findings)))))))))
+       (let [affected-lines
+             (step log "affected"
+               (for [summary [base head]]
+                 ; Six header bytes and two four-byte empty-list counts.
+                 (k/box e ["write-bytes" summary "48424c4406010000000000000000"]))
+               (let [lines (traced-engine e c root "affected"
+                                          ["affected" "--base-summary" base "--head-summary" head])
+                     findings (judge root nil #{} shell [base head] lines)]
+                 (is (= [] findings)
+                     (str "affected: the judge finds nothing, with the two files given and no workspace: "
+                          findings))
+                 lines))]
+         (step log "judge"
+           (let [inside (str ws "/unrelated.txt")
+                 outside (str dir "/unrelated.txt")]
+             (for [[path call args] [[inside "open" (str (pr-str inside) " 0 0")]
+                                     [outside "openat2" (str "-100<" (pr-str root) "> "
+                                                             (pr-str outside) " 0/0/0 24")]]]
+               (let [_ (k/box e ["write" path ""])
+                     findings (judge root ws directories shell [config bundle]
+                                     (added-opening evaluate-lines call args path))]
+                 (is (= [(str "unexpected opened path: " path)] findings)
+                     (str "judge: the judge names each added opening, here " path ": " findings))
+                 (t/log log (first findings)))))
+           (let [omitted (without-opening affected-lines head)
+                 findings (judge root nil #{} shell [base head] omitted)]
+             (is (not= affected-lines omitted)
+                 "judge: the trace of affected without the opening of its head summary")
+             (is (= [(str "Each file that the command was given is opened: trace lacks an open of " head)]
+                    findings)
+                 (str "judge: the file that was given and not opened is the head summary " head ": " findings))
+             (t/log log (first findings))))))))
