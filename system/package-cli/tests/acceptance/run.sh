@@ -754,16 +754,29 @@ pass 'a failed installation under a long parent removes everything that it wrote
 other_package=$ws/system/build-engine/package.sexp
 cat > "$other_package" <<'EOF'
 (ns package (:require [package.core :refer [defpackage flat]]))
-(defpackage witness {:build [(flat "package-cli:hlab-package")] :commands [] :requires []})
+(defpackage witness {:build [(flat "package-manager:node-formats")] :commands [] :requires []})
 EOF
 candidate private-target "$t/package-config" build-engine:witness
 status private-target 1
-printf '%s\n' 'error graph consumer build-engine: dependency package-cli:hlab-package is not exported' \
+printf '%s\n' 'error graph consumer build-engine: dependency package-manager:node-formats is not exported' \
     'error build hlab-build artifacts for project build-engine exited with status 1' > "$t/private-target.expected"
 diff -u "$t/private-target.expected" "$t/private-target.err"
 test ! -s "$t/private-target.out"
 no_actions private-target
 pass 'candidate refuses a target of another project that is not exported'
+
+cat > "$other_package" <<'EOF'
+(ns package (:require [package.core :refer [defpackage flat]]))
+(defpackage witness {:build [(flat "package-cli:hlab-package")] :commands [] :requires []})
+EOF
+candidate product-target "$t/package-config" build-engine:witness
+status product-target 1
+printf '%s\n' 'error graph consumer build-engine: dependency package-cli:hlab-package has product visibility (package, not build)' \
+    'error build hlab-build artifacts for project build-engine exited with status 1' > "$t/product-target.expected"
+diff -u "$t/product-target.expected" "$t/product-target.err"
+test ! -s "$t/product-target.out"
+no_actions product-target
+pass 'candidate refuses a target exported only to another product'
 
 cat > "$other_package" <<'EOF'
 (ns package (:require [package.core :refer [defpackage]]))

@@ -19,7 +19,7 @@ builds what is missing and writes an
 
 | Target | Rule | Provides |
 |---|---|---|
-| `hlab-package` | `ocaml-binary`, `:distribution :relocatable` | The executable and its four sibling runtime files. Not exported. |
+| `hlab-package` | `ocaml-binary`, `:distribution :relocatable` | The executable and its four sibling runtime files. Exported to the `package` product. |
 
 It links `sexp-lang:library`, `content-addressed-store:ocaml-binding`,
 `package-manager:library` and `content-addressed-store:archive`, with the C linker flags that a
