@@ -1,0 +1,18 @@
+(ns test
+  (:require [test.core :refer [defscenario]]))
+
+(def host-environments
+  {"host" [{:directory "box" :target "test-testkit:box"}
+           {:directory "repo" :request :workspace}
+           {:path "host-config" :request :build-config}]})
+
+(defscenario pins
+  {:runner "test-cli:runner"
+   :backend "process"
+   :soft-deadline-ms 60000
+   :grace-ms 5000
+   :limits {:depth 512 :memory-bytes 67108864 :processor-ms 5000}
+   :runner-memory-bytes 268435456
+   :namespace "bootstrap.pins"
+   :tests ["new-key" "generations" "several-artifacts"]
+   :environments host-environments})
