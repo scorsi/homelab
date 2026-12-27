@@ -5,8 +5,10 @@ as processes that open a store anew each time. They replace the source replay, t
 table check, the caller replays and all but the ownership check in `tests/process.sh`.
 `tests/verify.sh` builds the product and runs that remaining shell check.
 
-A test file is a file of the test system wherever it lies (HOMELAB-ADR-0010): these scenarios
-name the runner and the box, which are of `system/`, and that is no dependency of the store on them
+**They are written**, one namespace for each under `tests/modules/`, and are of the gate.
+A test file is a file of the test system wherever it lies (HOMELAB-ADR-0010): these
+scenarios name the runner and the box, which are of `system/`, and that is no dependency of
+the store on them
 ([planning](../../../system/test-engine/docs/planning.md#asking-the-build-engine)).
 
 - The namespaces are `content-addressed-store.NAME`, under `tests/modules/`.
