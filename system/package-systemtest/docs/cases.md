@@ -18,6 +18,12 @@ fails](../../build-systemtest/docs/cases.md#when-a-group-leaves-the-script), by 
 rule as the engine's cases. A check has no name in the script: a removal names the `pass`
 lines that go.
 
+**The three rules of every case hold here**, as [the engine's cases have
+them](../../build-systemtest/docs/cases.md#three-rules):
+no assertion counts or looks for a marker in a text that holds a path, a key or a digest,
+and a new scenario is run once under a directory whose name holds its markers; every judge
+has a control; a row fails in its own words.
+
 ## What a case is given
 
 One environment, `case`, the same for every scenario of groups 1 and 2.
@@ -46,7 +52,7 @@ shared. `e` is a started environment; `ROOT` is its root.
 | `(root e)`, `(box e arguments)`, `(listing e paths)` | As in [`build.cases`](../../build-systemtest/docs/cases.md#the-support-namespace). |
 | `(keep-tree e path)`, `(kept? e path)` | As there: a tree copied, then compared with what it has become. |
 | `(relative case path)`, `operation-timeout-ms` | As there: a path from the root, for `read-file`; and the time of a command that builds nothing. |
-| `(traced e case tag calls arguments timeout)` | A program under the tracer, with `--output ROOT/NAME/TAG.trace` and these calls: `{:run RESULT :lines LINES}`. **It fails for a trace that is not whole**: one without its first line, `tracer 1`, or without the `end` of the root. A trace that was cut does not pass for a command that wrote nothing. |
+| `(traced e case tag arguments timeout)` | A program under the tracer, with `--output ROOT/NAME/TAG.trace` and the calls of [the judge of writes](#the-judge-of-writes), which are the same for every trace of these cases: `{:run RESULT :lines LINES}`. **It fails for a trace that is not whole**: one without its first line, `tracer 1`, or without the `end` of the root. A trace that was cut does not pass for a command that wrote nothing. |
 | `(start-case e name)` | Creates `ROOT/NAME/` with `destination/`, and gives the case: a map of the absolute paths `:dir`, `:store`, `:destination`. No store is created. |
 | `(create-store e case)` | `cas-test-tool create STORE 1 b3 none`. |
 | `(store-tool e arguments)` | The result of the test tool with these arguments, which must have exited with status 0. |
@@ -54,7 +60,8 @@ shared. `e` is a started environment; `ROOT` is its root.
 | `(import e case directory)` | The reference of the tree of a directory, put in the store of the case: `cas-test-tool import`. |
 | `(object-path case ref)` | The path of an object in the store of the case, from its reference: `STORE/objects/KIND/HH/b3:HEX`. |
 | `(packager e arguments timeout)` | The result of `packager/hlab-package` with these arguments, an empty environment and no input. It asserts nothing. |
-| `(traced-packager e case tag arguments timeout)` | The same under the tracer, with `--output ROOT/NAME/TAG.trace` and the calls of [the judge of writes](#the-judge-of-writes); it gives `{:run RESULT :calls CALLS}`, `CALLS` being the calls that the judge counts, each as `[NAME LINE]`, the line of its entry. |
+| `(traced-packager e case tag arguments timeout)` | The same under the tracer, with `--output ROOT/NAME/TAG.trace` and the calls of [the judge of writes](#the-judge-of-writes); it gives `{:run RESULT :calls CALLS}`, `CALLS` being the calls that the judge counts, each as `[NAME LINE]`, the line of its entry. The lines of the trace are given too, as they are: a test pairs a call that failed with its `exit`. |
+| `(counted lines)` | The judge itself, on the lines of a trace: the calls that it counts. A test gives it [lines written by hand](#install-refusals). |
 | `(install-refused e case tag candidate traced)` | [An installation that is refused](#an-installation-that-is-refused), and its result. |
 
 ### The judge of writes
@@ -106,7 +113,8 @@ the store. Four tests.
 
 **`judge`**: the judge of writes, on a command that is known. One start of the box under the
 tracer does `write ROOT/NAME/control x`, `append ROOT/NAME/control y 1` and `mkdir
-ROOT/NAME/control.d`; a second does that `mkdir` again, and fails; a third does `rename` of
+ROOT/NAME/control.d`; a second does that `mkdir` again: the verb leaves a directory that is
+there and exits with 0, and its call of the system fails; a third does `rename` of
 the first into the second, `mode 700` of it there, `remove` of the directory; another does
 `list ROOT/NAME`.
 
@@ -208,7 +216,8 @@ test says otherwise.
 | `(candidate-arguments case engine revision work labels)` | The arguments of `candidate`, after `packager/hlab-package`: the two configurations, `--workspace ROOT/repo`, the revision, `--platform x86_64-unknown-linux-gnu`, `--hlab-build`, the store, the index, the scratch and the trace of the case, `--work`, and the labels. |
 
 `LABEL` is `build-cli:hlab-build`, the package of the repository. `start-case` creates, for
-this group, an empty `private/` beside `destination/`, and the case has `:private`.
+this group, an empty `private/` beside `destination/`, and the case has `:private`, with
+`:index`, `:scratch` and `:trace`, the paths that a command of the case is given.
 
 ### `engine-handoff`
 
