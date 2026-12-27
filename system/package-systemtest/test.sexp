@@ -149,12 +149,13 @@
    :environments installed-environments})
 
 ; Each of the three matrices replays hundreds of calls under the tracer, one command per site.
+; Parsing the traces and judging every replay also needs more processor time than a short case.
 (defscenario install-faults
   {:runner runner
    :backend backend
    :soft-deadline-ms 600000
    :grace-ms grace-ms
-   :limits evaluation-limits
+   :limits (assoc evaluation-limits :processor-ms 60000)
    :runner-memory-bytes runner-memory-bytes
    :namespace "package.case.install-faults"
    :tests ["installation" "shared-directory" "candidate"]
