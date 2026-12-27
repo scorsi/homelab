@@ -12,7 +12,10 @@ let usage () =
      inspector reencode-action FILE TO\n\
      inspector vectors CAS-TEST-TOOL FIXTURES\n\
      inspector data FILE\n\
-     inspector definitions FILE\n";
+     inspector definitions FILE\n\
+     inspector summary FILE\n\
+     inspector bundle FILE\n\
+     inspector report FILE\n";
   exit 2
 
 let rec split_needles needles = function
@@ -35,6 +38,9 @@ let () =
     | [ "vectors"; tool; fixtures ] -> Vectors.vectors tool fixtures
     | [ "data"; path ] -> Data.data path
     | [ "definitions"; path ] -> Definitions.definitions path
+    | [ "summary"; path ] -> Summary.summary path
+    | [ "bundle"; path ] -> Bundle.bundle path
+    | [ "report"; path ] -> Report.report path
     | _ -> usage ()
   with Files.Failed (path, message) ->
     Printf.eprintf "inspector: %s: %s\n" path message;

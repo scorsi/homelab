@@ -21,7 +21,11 @@
      :distribution :relocatable
      :srcs ["src/inspector.ml" "src/inspector/files.ml" "src/inspector/index_entry.ml"
             "src/inspector/action.ml" "src/inspector/vectors.ml"
-            "src/inspector/data.ml" "src/inspector/definitions.ml"]
+             "src/inspector/data.ml" "src/inspector/definitions.ml"
+             "src/inspector/build_format.ml" "src/inspector/build_format.mli"
+             "src/inspector/summary.ml" "src/inspector/summary.mli"
+             "src/inspector/bundle.ml" "src/inspector/bundle.mli"
+             "src/inspector/report.ml" "src/inspector/report.mli"]
      :flags compile-flags
      :links []
      :stdlib-libraries ["unix"]
