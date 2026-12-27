@@ -277,36 +277,47 @@
   (config-with-roots e c fields [["rust" (get fields :toolchain-root)]])
   nil)
 
-(defn pinned-toolchains
-  "Configures the given roots (strings rust, c, ocaml) and counts launches in the case. Returns the
-  case map with :ws at repo/, :observe first on the action PATH, and :toolchain at DIR for DIR/link."
-  [e c roots]
+(defn- pinned-fields [namespaces]
+  {:time-ms 60000 :memory-bytes 1073741824 :depth 10000 :namespaces namespaces})
+
+(defn- pinned-roots [roots run]
   (is (and (every? (fn [root] (contains? #{"rust" "c" "ocaml"} root)) roots)
            (= (count roots) (count (into #{} roots))))
       "pinned-toolchains is given distinct roots among rust, c and ocaml")
-  (let [dir (get c :dir)
-        run (pinned-root e)
-        observe (str dir "/observe")
+  (map (fn [name] [name run]) roots))
+
+(defn- observe-compilers [e c run extra]
+  (let [observe (str (get c :dir) "/observe")
         exec (str "exec " (host-program e "env"))
-        count-line (str "count " (get c :launches))
-        c (assoc c :ws (str (parent dir) "/repo") :observe observe :toolchain dir)]
-    (box e ["overlay" "box" dir])
-    (box e ["rename" (str dir "/box") (str dir "/link")])
-    (box e ["write" (str dir "/link.plan") (str "exec " run "/rust/driver.sh\n")])
+        count-line (str "count " (get c :launches))]
     (box e ["mkdir" observe])
     (box e ["overlay" "box" observe])
     (box e ["rename" (str observe "/box") (str observe "/env")])
     (box e ["write" (str observe "/env.plan")
             (text-of (concat (mapcat (fn [argument]
                                        [(str "when-argument " argument) count-line exec "end"])
-                                     [(str run "/rust/distribution/bin/rustc")
-                                      (str run "/ocaml/distribution/ocamlopt.opt")
-                                      "work/tests/caller.c" "work/stub.c"])
+                                     (into extra [(str run "/rust/distribution/bin/rustc")
+                                                  (str run "/ocaml/distribution/ocamlopt.opt")
+                                                  "work/tests/caller.c" "work/stub.c"]))
                              [exec]))])
-    (config-with-roots e c {:time-ms 60000 :memory-bytes 1073741824 :depth 10000
-                           :namespaces :workspace}
-                       (map (fn [name] [name run]) roots))
+    (assoc c :observe observe)))
+
+(defn- configure-pinned [e c roots namespaces]
+  (let [run (pinned-root e)
+        bindings (pinned-roots roots run)
+        dir (get c :dir)
+        c (observe-compilers e (assoc c :toolchain dir) run [])]
+    (box e ["overlay" "box" dir])
+    (box e ["rename" (str dir "/box") (str dir "/link")])
+    (box e ["write" (str dir "/link.plan") (str "exec " run "/rust/driver.sh\n")])
+    (config-with-roots e c (pinned-fields namespaces) bindings)
     c))
+
+(defn pinned-toolchains
+  "Configures the given roots (strings rust, c, ocaml) and counts launches in the case. Returns the
+  case map with :ws at repo/, :observe first on the action PATH, and :toolchain at DIR for DIR/link."
+  [e c roots]
+  (configure-pinned e (assoc c :ws (str (parent (get c :dir)) "/repo")) roots :workspace))
 
 (defn waiting-toolchain
   "Makes a second toolchain, :waiting-toolchain, whose launcher says that it is there and waits to be
@@ -698,3 +709,290 @@
   (is (= (disj config-fields :toolchain-root) (into #{} (keys fields)))
       "write-config-without-toolchains is given the limits and :namespaces")
   (config-with-roots e c fields []))
+
+; 9. Commands whose result is a file, and the independent readers of those files.
+
+(defn plan
+  "Plans labels, returning :run and the effective :actions directory, without asserting success."
+  [e c tag options labels timeout]
+  (let [out (str (get c :dir) "/" tag ".actions")
+        given (into #{} options)
+        override (drop-while (fn [option] (not= "--emit-actions" option)) options)
+        fixed [["--config" (get c :config)] ["--workspace" (get c :ws)]
+               ["--scratch" (get c :scratch)] ["--emit-actions" out]]
+        fixed (remove (fn [[option _]]
+                        (and (contains? #{"--config" "--workspace" "--emit-actions"} option)
+                             (contains? given option))) fixed)]
+    {:run (engine e c (vec (concat ["plan"] (apply concat fixed) options labels)) timeout)
+     :actions (if (seq override) (second override) out)}))
+
+(defn- report-path [c tag]
+  (str (get c :dir) "/" tag ".report"))
+
+(defn artifacts-command
+  "The engine arguments for artifacts, omitting the named option and its operand (nil omits none)."
+  [c tag consumer labels without]
+  (let [out (report-path c tag)
+        options (into (pop (build-options c (get c :config) (trace-path c tag) out))
+                      [consumer ["--emit" out]])]
+    (vec (concat ["artifacts"]
+                 (mapcat identity (remove (fn [[option _]] (= without option)) options))
+                 labels))))
+
+(defn artifacts
+  "Requests the artifacts for the two-argument consumer. Returns the held build result with
+  :report in place of :out."
+  [e c tag consumer labels timeout]
+  (let [before (launch-count e c)
+        run (engine e c (artifacts-command c tag consumer labels nil) timeout)]
+    (assoc (dissoc (finished-build e c tag run nil before) :out) :report (report-path c tag))))
+
+(defn summarize
+  "Summarizes workspace with options, returning :run and :summary; asserts nothing."
+  [e c tag workspace options timeout]
+  (let [path (str (get c :dir) "/" tag ".summary")]
+    {:run (engine e c (into ["summarize" "--config" (get c :config) "--workspace" workspace
+                             "--emit" path] options)
+                  timeout)
+     :summary path}))
+
+(defn- inspector-lines [e verb path]
+  (split-lines (printed (inspector e [verb path]) :stdout)))
+
+(defn- blocks [prefix lines]
+  (reduce (fn [result line]
+            (if (starts-with? line prefix)
+              (conj result [line])
+              (conj (pop result) (conj (peek result) line))))
+          [] lines))
+
+(defn- take-quoted
+  "The first inspector text, decoded, and the remainder including any separator."
+  [line]
+  (is (starts-with? line "\"") (str "inspector text is quoted: " line))
+  (loop [at (index-of line "\"" 1)]
+    (is (some? at) (str "inspector text has a closing quote: " line))
+    (let [slashes (count (take-while (fn [byte] (= byte 92))
+                                     (reverse (codepoints (subs line 0 at)))))]
+      (if (odd? slashes)
+        (recur (index-of line "\"" (inc at)))
+        (let [quoted (subs line 0 (inc at))]
+          [(if (includes? quoted "\\") (trace-path-text quoted) (subs quoted 1 at))
+           (subs line (inc at))])))))
+
+(defn- quoted-field [line prefix]
+  (first (take-quoted (subs line (count prefix)))))
+
+(defn- summary-project [lines]
+  (let [[name tail] (take-quoted (subs (first lines) (count "project ")))]
+    {:name name
+     :product (quoted-field tail " product ")
+     :targets (mapv (fn [line] (quoted-field line "name ")) (rest lines))}))
+
+(defn- prefixed-lines [prefix lines]
+  (filterv (fn [line] (starts-with? line prefix)) lines))
+
+(defn- summary-input [line]
+  (let [[path tail] (take-quoted (subs line (count "input ")))
+        [_ _ executable _ ref] (split tail " " 5)]
+    [path (parse-number executable) ref]))
+
+(defn- summary-entry [lines]
+  (let [[target places implementation & fields] lines
+        [_ _ _ offset] (split places " ")
+        declaration (take-while (fn [line] (not (starts-with? line "dependencies "))) fields)]
+    [(quoted-field target "target ")
+     {:implementation (quoted-field implementation "implementation ")
+      :place (parse-number offset)
+      :declaration (vec declaration)
+      :dependencies (mapv (fn [line] (quoted-field line "dependency "))
+                          (prefixed-lines "dependency " fields))
+      :inputs (mapv summary-input (prefixed-lines "input " fields))
+      :lines (into [target implementation] fields)}]))
+
+(defn summary
+  "Reads an inspector summary: ordered project maps and entries indexed by target label."
+  [e path]
+  (let [lines (rest (inspector-lines e "summary" path))
+        project? (fn [line] (not (starts-with? line "targets ")))]
+    {:projects (mapv summary-project (blocks "project " (take-while project? lines)))
+     :targets (into {} (map summary-entry (blocks "target " (rest (drop-while project? lines)))))}))
+
+(defn- differing [base head field]
+  (let [base (get base :targets)
+        head (get head :targets)
+        labels (into (into #{} (keys base)) (keys head))]
+    (vec (sort (filter (fn [label]
+                         (not= (get-in base [label field]) (get-in head [label field])))
+                       labels)))))
+
+(defn changed
+  "The sorted labels of entries that differ or are missing in either summary."
+  [base head]
+  (differing base head :lines))
+
+(defn declared
+  "The sorted labels with changed or missing declarations in either summary."
+  [base head]
+  (differing base head :declaration))
+
+(defn closure
+  "The sorted labels reachable from labels by reverse dependency edges of either summary."
+  [base head labels]
+  (let [dependents (reduce (fn [edges [label entry]]
+                             (reduce (fn [edges dependency]
+                                       (assoc edges dependency (conj (get edges dependency #{}) label)))
+                                     edges (get entry :dependencies)))
+                           {} (concat (get base :targets) (get head :targets)))
+        seeds (into #{} labels)]
+    (loop [seen seeds pending (vec seeds)]
+      (if (empty? pending)
+        (vec (sort seen))
+        (let [new (remove (fn [label] (contains? seen label))
+                          (get dependents (peek pending) #{}))]
+          (recur (into seen new) (into (pop pending) new)))))))
+
+(defn bundle
+  "Reads an inspector bundle: a map from target label to the ordered declaration lines."
+  [e path]
+  (into {}
+        (for [[package _ & lines] (blocks "package " (rest (inspector-lines e "bundle" path)))
+              :let [[_ tail] (take-quoted (subs package (count "package ")))
+                    project (quoted-field tail " project ")]
+              [target & declaration] (blocks "target " (take-while
+                                                         (fn [line] (not (starts-with? line "exports ")))
+                                                         lines))]
+          [(str project ":" (quoted-field target "target ")) (vec declaration)])))
+
+(defn report
+  "The lines of the artifact report, as the inspector prints them."
+  [e path]
+  (inspector-lines e "report" path))
+
+(defn reference
+  "The blob reference of a regular file, using its listed size and the test tool's hash."
+  [e path]
+  (let [[[_ kind]] (listing e [path])
+        prefix (str "blob," (last (split kind " ")) ",b3:")
+        oracle (str (root e) "/reference-oracle")
+        tool (fn [args]
+               (t/succeeded
+                 (t/run e (command (into ["store-tool/cas-test-tool"] args)) operation-timeout-ms)))]
+    (is (or (starts-with? kind "file plain ") (starts-with? kind "file executable "))
+        (str "reference is of a regular file: " path))
+    (is (absent? e oracle) "the independent reference store is fresh")
+    ; A command's input is text. Publish in a disposable store to hash arbitrary file bytes.
+    (try
+      (tool ["create" oracle "1" "b3" "none"])
+      (let [ref (first (split-lines (printed (tool ["put-blob" oracle path]) :stdout)))]
+        (is (starts-with? ref prefix) (str "the reference has the size of " path ": " ref))
+        ref)
+      (finally (when (present? e oracle) (box e ["remove" oracle]))))))
+
+(defn same-bytes?
+  "Whether the inspector finds the two files equal byte for byte."
+  [e a b]
+  (= "same\n" (printed (inspector e ["same" a b]) :stdout)))
+
+(defn refused-whole
+  "The words of the first observation inconsistent with a whole refusal, or nil."
+  [e c built]
+  (let [out (get built :out)]
+    (cond
+      (not= 1 (get-in built [:run :exit])) "the build exits with status 1"
+      (not= "" (get built :trace)) "its trace has no line"
+      (seq (files-below e (str (get c :index) "/entries"))) "the index has no entry"
+      (seq (files-below e (str (get c :store) "/objects"))) "nothing was stored"
+      (not= "" (get-in built [:run :stdout])) "its standard output is empty"
+      (not (contains? #{[[out "absent"]] [[out "directory"]]} (listing e [out])))
+      "nothing is under its output"
+      :else nil)))
+
+; 10. Pinned toolchains on fixtures.
+
+(defn- copy-catalog-pins [e c]
+  (let [repo (str (parent (get c :dir)) "/repo")
+        ws (get c :ws)]
+    (together e [["mkdir" (str ws "/bootstrap")]
+                 ["copy" (str repo "/bootstrap/pins") (str ws "/bootstrap/pins")]
+                 ["copy" (str repo "/toolchains.sexp") (str ws "/toolchains.sexp")]]
+              operation-timeout-ms)))
+
+(defn pinned-fixture
+  "Configures the given pinned roots for the fixture in :ws and returns the case with its observer."
+  [e c roots]
+  (copy-catalog-pins e c)
+  (configure-pinned e c roots :fixture))
+
+(defn private-rust-root
+  "Returns the case with a private :toolchain for Rust, observed launches, and pinned C."
+  [e c]
+  (let [run (pinned-root e)
+        tc (get c :toolchain)
+        rust (str tc "/rust")
+        catalog (str (get c :ws) "/toolchains.sexp")
+        members "(file \"rust/driver.sh\")"]
+    (copy-catalog-pins e c)
+    (let [original (t/read-file e (relative c catalog) operation-timeout-ms)
+          at (index-of original members)]
+      (is (some? at) "the pinned catalog declares the Rust driver")
+      (let [end (+ at (count members))]
+        (box e ["write" catalog (str (subs original 0 end) " (file \"rust/driver.sh.plan\")"
+                                     (subs original end))])))
+    (together e (concat [["mkdir" (str rust "/distribution") (str tc "/zig") (str tc "/glibc-runtime")]
+                         ["overlay" "box" rust]
+                         ["rename" (str rust "/box") (str rust "/driver.sh")]
+                         ["copy" (str run "/rust/driver.sh") (str rust "/driver-real.sh")]]
+                        (for [file ["rust/run.sh" "zig/run.sh" "glibc-runtime/env.sh" "pins"]]
+                          ["copy" (str run "/" file) (str tc "/" file)])
+                        (for [path ["rust/distribution/bin" "rust/distribution/lib"
+                                    "zig/distribution" "glibc-runtime/lib"]]
+                          ["link" (str run "/" path) (str tc "/" path)]))
+              operation-timeout-ms)
+    (let [c (observe-compilers e c run [(str rust "/distribution/bin/rustc")])]
+      (config-with-roots e c (pinned-fields :fixture) [["rust" tc] ["c" run]])
+      c)))
+
+; 11. OCaml oracles and build observations.
+
+(defn reproduce-in
+  "Makes a fresh scratch/action with work and out, copies the mounts, and runs the independent step.
+  TO is relative to scratch/action, or an absolute path below it. Returns the command result."
+  [e c mounts program arguments]
+  (let [action (str (get c :scratch) "/action")
+        prefix (str action "/")
+        mounts (mapv (fn [[from to]]
+                       (let [below (if (starts-with? to prefix) (subs to (count prefix)) to)]
+                         (is (not-any? (fn [part] (contains? #{"" "." ".."} part))
+                                       (split below "/" -1))
+                             (str "the mount is below scratch/action: " to))
+                         [from (str prefix below)]))
+                     mounts)]
+    (when (present? e action) (box e ["remove" action]))
+    (box e ["mkdir" (str prefix "work") (str prefix "out")])
+    (for [[from to] mounts]
+      (do (box e ["mkdir" (parent to)])
+          (box e ["copy" from to])))
+    (t/run e {:arguments (into [program] arguments)
+              :directory (relative c action)
+              :environment (action-environment e c)
+              :input nil} build-timeout-ms)))
+
+(defn executed-of
+  "Action names of the executed lines of label, in report order."
+  [built label]
+  (vec (keep (fn [[verb target action _]] (when (= [verb target] ["executed" label]) action))
+             (actions (get built :run)))))
+
+(defn requests-of-kind
+  "Number of requests for this exact kind in the trace."
+  [built kind]
+  (count (filter (fn [[_ name]] (= kind name)) (requests-of (get built :trace)))))
+
+(defn reference-of
+  "The reference of the report's output of label and name, or nil."
+  [built label output]
+  (some (fn [line]
+          (let [[word target name ref] (split line " " 4)]
+            (when (= [word target name] ["output" label output]) ref)))
+        (split-lines (printed (get built :run) :stdout))))
