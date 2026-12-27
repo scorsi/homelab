@@ -225,9 +225,9 @@ An empty workspace with the project `bad`, line 6 empty unless said. Four tests.
 **What `source-size` does not tell apart**: a source that is refused where it is read, at
 one byte more than the limit, from one that is read to that byte and refused when the heap
 is measured. Both are the same diagnostic, and no command line can show the difference: a
-source that is longer than the limit cannot be held under it. The bound of the read is
-shown from inside, by `build-engine:host`, "reading the file is bounded even when its first
-form is small" and "a module one byte longer than the memory limit".
+source that is longer than the limit cannot be held under it. **It is a limit of what is
+tested, and nothing else shows the bound of the read today**: the native tests of
+`build-engine:host` pass with a read that is not bounded.
 
 ### `language`
 
