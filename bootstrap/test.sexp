@@ -16,3 +16,9 @@
    :namespace "bootstrap.pins"
    :tests ["new-key" "generations" "several-artifacts"]
    :environments host-environments})
+
+(defscenario zig-fetch
+  (assoc pins
+         :namespace "bootstrap.zig-fetch"
+         :tests ["inputs" "update-inputs" "fallback-and-isolation" "cache-reuse"
+                 "all-urls-fail" "rejected-before-extraction" "interrupted-cache"]))
