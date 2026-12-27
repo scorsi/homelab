@@ -1,7 +1,7 @@
 (ns package.case.install-refusals
   "install-refusals of docs/cases.md: installations of objects that the tool wrote, which the
   package manager refuses, and what a refused installation writes."
-  (:require [package.cases :refer [box create-store import install-refused object-path
+  (:require [package.cases :refer [box counted create-store import install-refused object-path
                                    opening-calls operation-timeout-ms packager root start-case
                                    store-tool tool traced writing-calls]]
             [sexp-lang.string :refer [ends-with? includes? split split-lines starts-with?]]
@@ -21,6 +21,25 @@
 
 (def documented-opening-calls ["open" "openat" "openat2"])
 
+(defn- check-control [log]
+  (step log "control"
+    (let [writes ["enter 0 1 openat -100<\"/\"> \"/x\" 1 0"
+                  "enter 0 2 open \"/x\" 2 0"
+                  "enter 0 3 openat -100<\"/\"> \"/dev/tty\" 1 0"
+                  "enter 0 4 openat -100<\"/\"> \"/dev/tty\" 2114 384"
+                  "enter 0 5 openat -100<\"/\"> \"/dev/tty2\" 2050 0"
+                  "enter 0 6 unlinkat -100<\"/\"> \"/dev/tty\" 0"]
+          ignored ["enter 0 7 openat -100<\"/\"> \"/dev/tty\" 2050 0"
+                   "enter 0 8 openat -100<\"/\"> \"/x\" 524288 0"]
+          ; Exits annotate the two failed entries; it is their entries that count.
+          lines (concat (take 5 writes) ["exit 0 5 error ENXIO" (nth writes 5)
+                                         "exit 0 6 error EACCES"] ignored)
+          judged (counted lines)
+          expected (mapv vector ["openat" "open" "openat" "openat" "openat" "unlinkat"] writes)]
+      (is (= 6 (count judged)) "six lines counted and two not")
+      (is (= expected judged)
+          "six lines counted and two not: only the terminal's exact form and a reading are ignored"))))
+
 (defn- among
   "The lines of the calls of those names that hold the text."
   [calls names text]
@@ -39,6 +58,7 @@
            (among calls documented-opening-calls (str "\"" path "\" "))))
 
 (deftest judge [case log]
+  (check-control log)
   (t/with-environment [e case {} operation-timeout-ms]
     (let [c (start-case e "judge")
           dir (get c :dir)
@@ -79,7 +99,8 @@
           (is (= 1 (count (among calls ["rename" "renameat" "renameat2"]
                                  (str "\"" renamed "\""))))
               "the judge sees each kind of write: a rename to control.d/control")
-          (is (= 1 (count (among calls ["chmod" "fchmod" "fchmodat" "fchmodat2"] renamed)))
+          (is (= 1 (count (among calls ["chmod" "fchmod" "fchmodat" "fchmodat2"]
+                                 (str "\"" renamed "\""))))
               "the judge sees each kind of write: a change of mode")
           ; The box removes by a descriptor of the directory and a name in it.
           (is (= 1 (count (among calls ["unlink" "unlinkat"] (str "<\"" made "\"> \"control\""))))
@@ -132,7 +153,11 @@
       (step log problem
         (let [c (start-case e problem)
               _ (create-store e c)
-              tree (import e c (make-tree e c "F" directory file))
+              source (make-tree e c "F" directory file)
+              _ (when (= problem "prefix")
+                  (let [build (str source "/build")]
+                    (box e ["write" build "#!/bin/true\n" ";" "mode" "755" build])))
+              tree (import e c source)
               [ref node] (candidate e c problem tree)
               refused (install-refused e c problem ref true)
               expected (str "error node" (if names-node? (str " " node) "") message "\n")]

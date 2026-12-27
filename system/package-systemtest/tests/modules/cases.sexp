@@ -160,7 +160,7 @@
                           (not changes))]
         (and (not terminal) (or (not= access 0) (boolean changes)))))))
 
-(defn- counted
+(defn- counted-line
   "The line of a trace as [name line] when the judge counts it, else nil."
   [line]
   (let [fields (split line " ")]
@@ -171,6 +171,11 @@
           (some (fn [call] (= call name)) opening-calls)
           (when (opening-writes? name fields) [name line])
           :else nil)))))
+
+(defn counted
+  "The calls counted by the judge of writes, each as [name line]."
+  [lines]
+  (vec (keep counted-line lines)))
 
 (defn- trace-writes
   [e c tag options arguments timeout]
@@ -186,7 +191,7 @@
     (is (= "tracer 1" (first lines)) (str tag ": the trace is one of the tracer"))
     (is (some (fn [line] (starts-with? line "end 0 ")) lines)
         (str tag ": the trace sees the command end"))
-    {:run run :lines lines :calls (vec (keep counted lines))}))
+    {:run run :lines lines :calls (counted lines)}))
 
 (defn traced
   "The run of the argument vector under the tracer, recording all openings on the judge's list.
