@@ -41,9 +41,12 @@ content-addressed-store:crash
 content-addressed-store:published-table
 content-addressed-store:source-replay
 content-addressed-store:special-files
+package-systemtest:configuration
 package-systemtest:engine-handoff
+package-systemtest:install
 package-systemtest:install-refusals
 package-systemtest:package-declarations
 package-systemtest:tool
 package-systemtest:vectors
+package-systemtest:work-directory
 sexp-lang:host-parameters
