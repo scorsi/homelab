@@ -27,10 +27,22 @@ One environment, `store`:
 `callers` has two more, targets of this project: `caller/`, from `caller`, and `binding/`,
 from `ocaml-binding-test`, each with its `test` and the two streams of its run by the engine.
 
+**The support namespace** is `content-addressed-store.cases`, in `tests/modules/cases.sexp`:
+a case with its directory and its store; the test tool, alone or as the program of a
+`start` of the box; the reference and the path of an object; `damage`; what `quarantine/`
+holds. Its definitions are its author's: the file is their reference.
+
 **To damage an object** is to change its last byte, with `patch`, at the path that its
 reference gives: `STORE/objects/KIND/HH/b3:HEX`. "It names the object" is: the command fails
 and its standard error holds the `b3:HEX` of the object. `verify` is `cas-test-tool verify
-STORE check`.
+STORE check`. The last byte becomes `00`, or `01` when it was `00`, and **every other byte
+of the object is as it was**: the test reads the file after the change.
+
+**A reference does not depend on the store.** The script put one content in four stores
+and compared the references; each test here has its own stores and compares within them.
+No row is missing for it: `published-table` holds the id of each published content against
+a constant, in a store of its own, and the first test of `corruption` does so for the
+empty one.
 
 ## `corruption`
 
@@ -101,7 +113,8 @@ Two tests, on `SRC`, `repo/foundation/content-addressed-store/src`.
 One test. The table of `repo/foundation/content-addressed-store/docs/canonical.md` that
 starts with `| Object | Canonical hex | Id |` has one row for each line of
 `tests/canonical.tsv`, in its order, with its three fields: a line of the fixture that has
-not exactly three fails it. And each row that has bytes is
+not exactly three fails it. A row whose hex is `-` has no byte: an empty file is written
+for it, and its id is checked as the others are. And each row that has bytes is
 what it says: the bytes, written with `write-bytes` and put in a store, have the id of the
 row. The scenario reads the two files and cuts them with `split-lines` and `split` of the
 language; the box and the test tool have what the rest needs, and no verb is added.
