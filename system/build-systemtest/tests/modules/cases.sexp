@@ -1038,3 +1038,19 @@
     (box e ["append" config
             (text-of (conj (namespace-lines c :fixture) (str "toolchain-root rust " toolchain))) "1"])
     (assoc c :ws workspace :toolchain toolchain)))
+
+(defn host-path
+  "The PATH of host-config, before a build prepends its observers and stand-ins."
+  [e]
+  (host-value e "environment PATH"))
+
+(defn observe-arguments
+  "Adds exact compiler arguments to the pinned case's launch counter."
+  [e c arguments]
+  (let [plan (str (get c :observe) "/env.plan")
+        previous (t/read-file e (relative c plan) operation-timeout-ms)
+        count-line (str "count " (get c :launches))
+        exec (str "exec " (host-program e "env"))
+        clauses (mapcat (fn [argument] [(str "when-argument " argument) count-line exec "end"])
+                        arguments)]
+    (box e ["write" plan (str (text-of clauses) previous)])))
