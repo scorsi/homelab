@@ -403,3 +403,22 @@ More cases of `test-testkit:box-units`: a program that creates a file under `mas
 under `mask 000`, by the mode of the file; a program that writes under `start-full` and
 reports the error of its write; one under `start-closed` that is ended by `SIGPIPE`, and one
 that ignores the signal and reports the error.
+
+## For the store's cases: a bound file, a pause, and modes
+
+Three verbs more. They are a fifth unit for whoever wrote the box and its tests.
+
+| Verb | Does |
+|---|---|
+| `bound FROM ONTO` | The programs that this start of the box starts after it run in a user namespace and a mount namespace of their own, in which `FROM` is bound on `ONTO`, which exists and is of its kind: a file on a file, a directory on a directory. Nothing outside those programs sees it. It is how a test puts a device where a file was, without any right. |
+| `pause MICROSECONDS` | Waits that long, from 1 to 10,000,000. |
+| `modes PATH...` | A verb that looks. For each `PATH`, then, for a directory, for everything below it in the order of `list`: the path, one space, and its permission bits as four octal digits. A link has the line of the link, not of its target; a path where nothing is has `absent`. |
+
+- `bound` fails the next start, with the system's message, on a host that gives an
+  unprivileged process no such namespaces.
+- **`modes` is what `same-tree` does not compare**: a test that must see that nothing
+  changed a mode keeps the lines of `modes` before and compares them after.
+
+More cases of `test-testkit:box-units`: a program under `bound` that sees the bound file,
+and the box that does not; `pause`, within a bound of time on both sides; `modes` of a tree
+with a file of each of four modes, a directory without rights, a link and a missing path.
