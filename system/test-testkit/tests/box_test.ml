@@ -780,6 +780,28 @@ let fixture = function
         check "the process did not end" (now () < deadline);
         ignore (Unix.select [] [] [] 0.001)
       done
+  | ["create"; path] ->
+      with_fd path [O_WRONLY; O_CREAT; O_EXCL] 0o666 (fun _ -> ())
+  | ["sigpipe-inherited"] ->
+      let action = Sys.signal Sys.sigpipe Signal_default in
+      let blocked = Unix.sigprocmask SIG_BLOCK [] in
+      check "SIGPIPE is not ignored" (action = Signal_ignore);
+      check "SIGPIPE is not blocked" (List.mem Sys.sigpipe blocked)
+  | ["write-failing-output"; sink] ->
+      let output = Unix.fstat Unix.stdout in
+      (match sink with
+       | "full" ->
+           check "stdout is not /dev/full"
+             (output.st_kind = S_CHR && output.st_rdev = (Unix.stat "/dev/full").st_rdev)
+       | "closed" | "ignore" ->
+           check "stdout is not a pipe" (output.st_kind = S_FIFO);
+           if sink = "ignore" then Sys.set_signal Sys.sigpipe Signal_ignore
+       | _ -> failwith "unknown failing output fixture");
+      for _ = 1 to 2 do
+        match Unix.single_write_substring Unix.stdout "!" 0 1 with
+        | count -> failwith (Printf.sprintf "write unexpectedly returned %d" count)
+        | exception Unix.Unix_error (error, _, _) -> prerr_endline (Unix.error_message error)
+      done
   | _ -> failwith "unknown box-test-probe arguments"
 
 let several_verbs dir =
@@ -1626,6 +1648,161 @@ let group_six_refusals dir =
        with Failure message -> failwith (String.concat " / " lines ^ ": " ^ message));
       absent path)
 
+(* "For the package manager's cases" in docs/box.md. Use the same subreaper
+   for these commands, including those expected to fail with a live child. *)
+let package_mask dir =
+  let program = probe dir in
+  let stand_in = install dir "first" in
+  write_plan dir "first" ["argument create"; "run " ^ program; "exit 0"];
+  let start name mode =
+    [["mask"; mode]; ["start"; name; "--"; program; "create"; name ^ ".file"];
+     ["wait"; name; patience]]
+  in
+  group_ok ~mask:0o027 dir
+    ([under "before-mask" program @ ["create"; "before-mask.file"]]
+     @ start "all-masked" "777"
+     @ [["write"; "box-file"; "kept"]; ["mkdir"; "box-directory"];
+        ["start-blocked"; "blocked"; "--"; program; "create"; "blocked.file"];
+        ["drain"; "blocked"]; ["wait"; "blocked"; patience];
+        ["start-full"; "full"; "--"; program; "create"; "full.file"];
+        ["wait"; "full"; patience];
+        ["start-closed"; "closed"; "--"; program; "create"; "closed.file"];
+        ["wait"; "closed"; patience];
+        under "ran" program @ ["create"; "ran.file"];
+        under "nested" stand_in @ ["nested.file"];
+        ["mask"; "1007"]; under "four-digits" program @ ["create"; "four-digits.file"]]
+     @ start "unmasked" "000");
+  each
+    ["before-mask", 0o640; "all-masked", 0o000; "blocked", 0o000; "full", 0o000;
+     "closed", 0o000; "ran", 0o000; "nested", 0o000; "four-digits", 0o660;
+     "unmasked", 0o666]
+    (fun (name, mode) ->
+      exited dir name;
+      contents (dir / (name ^ ".out")) "";
+      let pid = read (dir / (name ^ ".pid")) in
+      check (name ^ ".pid is not a positive number with a line feed")
+        (match int_of_string_opt (String.trim pid) with
+         | Some number -> number > 0 && pid = Printf.sprintf "%d\n" number
+         | None -> false);
+      kind_mode S_REG 0o644 (dir / (name ^ ".pid"));
+      kind_mode S_REG mode (dir / (name ^ ".file")));
+  contents (dir / "box-file") "kept";
+  kind_mode S_DIR 0o755 (dir / "box-directory");
+  let result, _ = managed ~mask:0o027 ~cwd:dir stand_in ["from-plan"] in
+  expect ["first"; "from-plan"] (WEXITED 0) "" "" result;
+  contents ~mode:0o640 (dir / "from-plan") "";
+  (* Another start of the box has only its caller's mask. *)
+  group_ok ~mask:0o027 dir [under "next-box" program @ ["create"; "next-box.file"]];
+  exited dir "next-box";
+  contents ~mode:0o640 (dir / "next-box.file") ""
+
+let package_start_full dir =
+  let program = probe dir in
+  group_ok dir
+    [["start-full"; "full"; "--"; program; "write-failing-output"; "full"];
+     ["wait"; "full"; patience]];
+  contents (dir / "full.status") "exited 0\n";
+  contents (dir / "full.out") "";
+  contents (dir / "full.err") "No space left on device\nNo space left on device\n"
+
+let package_start_closed dir =
+  let program = probe dir in
+  let launcher = install dir "box-test-sigpipe" in
+  let verbs =
+    [["start-closed"; "closed"; "--"; program; "write-failing-output"; "closed"];
+     ["wait"; "closed"; patience];
+     ["start-closed"; "ignores"; "--"; program; "write-failing-output"; "ignore"];
+     ["wait"; "ignores"; patience];
+     ["start"; "plain"; "--"; program; "sigpipe-inherited"]; ["wait"; "plain"; patience];
+     ["start-blocked"; "blocked"; "--"; program; "sigpipe-inherited"];
+     ["drain"; "blocked"]; ["wait"; "blocked"; patience];
+     ["start-full"; "full"; "--"; program; "sigpipe-inherited"]; ["wait"; "full"; patience];
+     under "ran" program @ ["sigpipe-inherited"]]
+  in
+  let args = (dir / "box") :: command verbs in
+  let result, _ = managed ~cwd:dir launcher args in
+  expect args (WEXITED 0) "" "" result;
+  contents (dir / "closed.status") "signaled SIGPIPE\n";
+  contents (dir / "closed.out") "";
+  contents (dir / "closed.err") "";
+  contents (dir / "ignores.status") "exited 0\n";
+  contents (dir / "ignores.out") "";
+  contents (dir / "ignores.err") "Broken pipe\nBroken pipe\n";
+  each ["plain"; "blocked"; "full"; "ran"] (fun name ->
+    contents (dir / (name ^ ".err")) "";
+    contents (dir / (name ^ ".status")) "exited 0\n";
+    contents (dir / (name ^ ".out")) "")
+
+let package_start_refusals dir =
+  let program = probe dir in
+  each ["start-full"; "start-closed"] (fun verb ->
+    let missing = dir / "no-executable" in
+    group_error dir ("box: start " ^ missing ^ ": No such file or directory\n")
+      [[verb; verb; "--"; missing]];
+    contents (dir / (verb ^ ".out")) "";
+    contents (dir / (verb ^ ".err")) "";
+    absent (dir / (verb ^ ".pid"));
+    absent (dir / (verb ^ ".status"));
+    each [".pid"; ".out"; ".err"; ".status"] (fun suffix ->
+      let name = verb ^ "-taken" ^ suffix in
+      file (dir / (name ^ suffix)) "existing";
+      let before = snapshot dir in
+      group_error dir ("box: start " ^ name ^ suffix ^ ": File exists\n")
+        [[verb; name; "--"; program; "mark"; "unexpected"]];
+      check ("colliding output created files: " ^ name) (snapshot dir = before)))
+
+let full_unavailable dir =
+  (* Keep /dev/null available, but make /dev/full absent in a private root. *)
+  let root = dir / "root" in
+  mkdir root;
+  mkdir (root / "dev");
+  file (root / "dev/null") "";
+  let launcher = install dir "box-test-no-full" in
+  let args = ["start-full"; "unavailable"; "--"; "./no-executable"] in
+  let result, _ = managed ~cwd:dir launcher (root :: args) in
+  each
+    [(fun () -> expect args (WEXITED 1) "" "box: start /dev/full: No such file or directory\n" result);
+     (fun () -> contents (root / "unavailable.out") "");
+     (fun () -> contents (root / "unavailable.err") "");
+     (fun () -> absent (root / "unavailable.pid"));
+     (fun () -> absent (root / "unavailable.status"))]
+    (fun verify -> verify ())
+
+let package_process_verbs dir =
+  let program = probe dir in
+  each ["start-full"; "start-closed"] (fun verb ->
+    let hold name =
+      [[verb; name; "--"; program; "hold"; name ^ ".ready"];
+       ["await-file"; name ^ ".ready"; patience]]
+    in
+    let name = verb ^ "-signal" in
+    group_ok dir (hold name @ [["signal"; name; "SIGTERM"]; ["wait"; name; patience]]);
+    contents (dir / (name ^ ".status")) "signaled SIGTERM\n";
+    contents (dir / (name ^ ".out")) "";
+    contents (dir / (name ^ ".err")) "";
+    let name = verb ^ "-drain" in
+    group_error dir ("box: drain " ^ name ^ ": Invalid argument\n")
+      (hold name @ [["drain"; name]]);
+    let name = verb ^ "-await" in
+    group_error dir ("box: await-blocked " ^ name ^ ": not blocked after " ^ short ^ " ms\n")
+      (hold name @ [["await-blocked"; name; short]]))
+
+let package_usage dir =
+  let before = snapshot dir in
+  let starts verb =
+    List.map (fun arguments -> verb :: arguments, verb ^ " NAME -- PROGRAM ARGUMENT...")
+      [[]; ["named"]; ["named"; "--"]; ["named"; "./no-executable"]]
+  in
+  each
+    (List.map (fun arguments -> "mask" :: arguments, "mask MODE")
+       [[]; ["000"; "000"]; [""]; ["77"]; ["00777"]; ["788"]; ["+77"]; ["-77"]]
+     @ starts "start-full" @ starts "start-closed")
+    (fun (wrong, usage) ->
+      let args = command [["write"; "unexpected"; "must not run"]; wrong] in
+      let actual, _ = group_box dir args in
+      expect args (WEXITED 2) "" ("box: usage: box " ^ usage ^ "\n") actual;
+      check "a malformed command changed files" (snapshot dir = before))
+
 let suite () =
   let passed = ref 0 and failed = ref 0 in
   let test (name, body) =
@@ -1669,6 +1846,13 @@ let suite () =
       "patch: overwrites, boundaries and refusals", patch_bytes;
       "byte commands refuse wrong hex and offset arguments", bytes_usage;
       "limit-data: allocation refused and scope of the limit", limit_data;
+       "mask: child modes, scope, last mask and box files", package_mask;
+       "start-full: stdout is /dev/full and writes fail", package_start_full;
+       "start-closed: SIGPIPE reset, default death and ignored error", package_start_closed;
+       "start-full and start-closed: failed exec and file collisions", package_start_refusals;
+       "start-full: /dev/full cannot be opened", full_unavailable;
+       "start-full and start-closed: signal, wait, drain and await-blocked", package_process_verbs;
+       "mask, start-full and start-closed: wrong command lines", package_usage;
       "bound: a program reads FROM at ONTO, and the box reads ONTO", bound_reads;
       "bound: two bindings in one start", bound_two;
       "bound: a device on a regular file", bound_device;
@@ -1712,5 +1896,18 @@ let () =
                    ~rules:[] ~control:None ~program ~arguments)
        | _ -> failwith "missing trace fixture arguments")
   | "box-test-which" -> which (List.tl (Array.to_list Sys.argv))
+  | "box-test-sigpipe" ->
+      Sys.set_signal Sys.sigpipe Signal_ignore;
+      ignore (Unix.sigprocmask SIG_BLOCK [Sys.sigpipe]);
+      let args = Array.sub Sys.argv 1 (Array.length Sys.argv - 1) in
+      Unix.execve args.(0) args (Unix.environment ())
+  | "box-test-no-full" ->
+      let root = Sys.argv.(1) in
+      private_bind "/dev/null" (root / "dev/null");
+      Unix.chroot root;
+      Unix.chdir "/";
+      let args = Array.sub Sys.argv 1 (Array.length Sys.argv - 1) in
+      args.(0) <- "box";
+      exit (Box_main.main args)
   | "box" | "first" | "second" -> exit (Box_main.main Sys.argv)
   | _ -> suite ()
