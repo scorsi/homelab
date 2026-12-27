@@ -9,7 +9,7 @@ hlab-build build    --config FILE --workspace DIR --store DIR --index DIR --scra
                     --trace FILE --out DIR [--declarations FILE] [--test-fault FAULT]...
                     [--product PRODUCT] [LABEL...]
 hlab-build artifacts --config FILE --workspace DIR --store DIR --index DIR --scratch DIR
-                    --trace FILE --consumer PROJECT --emit FILE LABEL...
+                    --trace FILE CONSUMER --emit FILE LABEL...
 hlab-build evaluate --config FILE --workspace DIR --emit FILE
 hlab-build summarize --config FILE --workspace DIR [--declarations FILE] --emit FILE
 hlab-build plan     --config FILE --workspace DIR --scratch DIR [--declarations FILE] --emit-actions DIR
@@ -51,7 +51,8 @@ hlab-build store-create --store DIR --layout-version VERSION --algorithm ALGORIT
 - A CLI `LABEL` is `PROJECT:TARGET`. Export and visibility rules concern dependency references,
   not explicit CLI requests. The build covers the requested
   targets and, transitively, the targets they link. [`artifacts`](#artifacts) alone asks for its
-  labels on behalf of a project, and checks them as that project's dependencies.
+  labels on behalf of [a consumer](#the-consumer-check), a project or a file of the system, and
+  checks them for it.
 - `artifacts` requires a target label and takes no `--product`.
 - `build` and `plan` require a target label or `--product PRODUCT`. `--product` requests every
   target of every member of that product, including tests and unexported targets.
@@ -246,7 +247,8 @@ CONSUMER := --consumer PROJECT | --system-consumer PROJECT | --outside-consumer 
   several times is one request.
 - The consumer is on whose behalf the labels are asked: [three kinds](#the-consumer-check).
   `PROJECT` and `NAME` are names: another text is the `usage` error `invalid consumer name`.
-  None of the three, or two of them, is `error usage` and `one consumer is required`.
+  Any count of them but one, none, two or the three, is `error usage` and `one consumer is
+  required`; another wrong argument of the command line is reported before that count.
 - `--store`, `--index`, `--scratch` and `--trace` are those of `build`, under the same
   constraints.
 - `--emit FILE` is a new file, outside every location that the command writes to before the
@@ -283,6 +285,10 @@ exports it sees, and which layers it may reach.
 | the target is not exported | `consumer PROJECT: dependency LABEL is not exported` |
 | the target is exported to its product, and `PROJECT` is of another | `consumer PROJECT: dependency LABEL has product visibility (PRODUCT, not PRODUCT)`, the product of the target then that of `PROJECT` |
 | the same, for `--outside-consumer` | `consumer NAME: dependency LABEL has product visibility (PRODUCT)` |
+
+**For `--outside-consumer`, `NAME` stands wherever a row writes `PROJECT`**: `consumer NAME:
+unknown target LABEL`. It has no product, so the one text that names the consumer's product
+has its own row.
 
 The texts after `consumer PROJECT: ` are those that a target of `PROJECT` is refused with,
 after its own label. Only the requested targets are checked for the consumer: the targets that
