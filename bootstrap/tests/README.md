@@ -4,7 +4,8 @@
 `bootstrap/toolchains/`, asked of the test command by the labels `bootstrap:NAME`. They take
 the place of the shell scripts of this directory, one scenario for each script or pair.
 
-**`pins` is written; the others are specified and not written.** The scripts under test stay
+**`pins` and `zig-fetch` are written; `zig-update` waits for `minisign`; the scenarios on
+real archives are specified and not written.** The scripts under test stay
 in shell; a test of them is not written in shell.
 
 - `bootstrap/` holds no build file: it is no project, and [a test file needs
@@ -145,7 +146,13 @@ with `b`; then the same command again.
 | **a changed pin has a new key in the cache** | `ROOT/work/cache/sha256/DIGEST-B` has the bytes of `b.tar.xz` |
 | the old entry is left as it was | `ROOT/work/cache/sha256/DIGEST-A` still has the bytes of `a.tar.xz` |
 
-`pins-check.sh` was removed; the second-snapshot check was dropped because no bootstrap command snapshots a pin twice per run.
+**What the script showed and the scenario does not**: a second snapshot of one pin in one
+run, which must not be the first one kept. The script called `snapshot_pin` twice itself.
+No command of the bootstrap does: each takes one snapshot of each pin, in a run directory
+that is new. A mistake there changes nothing that a command does, so a test of the
+commands cannot see it. **It is dropped**, by the owner's decision of 2026-12-27, for that
+reason: what no command can show is no part of what the commands are held to.
+`pins-check.sh` is removed.
 
 ## What the support gains for the other scenarios
 
@@ -263,8 +270,20 @@ SIGKILL`, `exit 0` for **after**. The fetch moves one thing, the entry of the ca
 
 ## `zig-update`
 
-What the two scripts did with a signature. **On demand**: `update.sh` starts `minisign`,
-by `host-program`, and the gate's host has none.
+What the two scripts did with a signature. **It is not written**: by the owner's decision
+of 2026-12-27, `minisign` comes to the workstation later, and the scenario with it. What
+follows is its specification, for then: on demand, since `update.sh` starts `minisign`, by
+`host-program`.
+
+**A known limit: nothing checks the signature of a pin today.**
+
+- `zig-check.sh` and `zig-interrupt.sh` stay in this directory, as they are, for the part
+  that signs. Neither runs to its end: both are given a `minisign`, which the host has
+  not, and `zig-check.sh` [stops after its second `PASS` line](#zig-fetch) besides. Nothing
+  starts them.
+- What they checked without a signature is [`zig-fetch`](#zig-fetch), in the gate.
+- An update of a pin is verified by hand, by whoever makes it, with the tool that the
+  update procedure is given: the test of that procedure is what waits.
 
 **Fixtures**, in `tests/fixtures/zig/`. They were signed once, by hand, with a key made for
 them: **its secret part was never kept**, here or anywhere. A test signs nothing.
@@ -386,84 +405,24 @@ ocaml-x86_64-linux`. `WS` is a copy of `ROOT/repo` made before it.
 | **the run directory holds no cache and no tool of a later stage** | none of `RUN/cas-test-tool`, `RUN/zig/global-cache`, `RUN/zig/local-cache`, `RUN/zig/.zig-cache`, `RUN/.zig-cache`, `RUN/.rust-work` is there, nor `home` or `tmp` under `RUN/zig`, `RUN/rust`, `RUN/ocaml` |
 | the engine runs with nothing of the bootstrap | with an empty environment, `RUN/build-engine/hlab-build evaluate --config CONFIG --workspace WS --emit ROOT/bundle`: status 0, and the bundle is not empty. `CONFIG` is the five lines of the script: the version 3, the three limits, and `language-library foundation/sexp-lang` |
 
-## `third-party:fetch`
+## `third-party/fetch.sh`: no scenario
 
-**Its place waits for the owner**: `third-party/test.sexp`, or `bootstrap/test.sexp`. The
-rows are the same either way; what follows writes it as a scenario of this file,
-`third-party-fetch`. In a test file of `third-party/`, the support is a namespace of that
-directory: a directory without a build file gives none to another.
-
-What `third-party/tests/fetch-check.sh` did. `third-party/fetch.sh WORK PIN-DIRECTORY...`
-takes the directories of its pins as arguments: a test gives it directories of its own.
-**It needs `gzip`**, which the gate's `PATH` has not: on demand until it has.
-
-**Fixtures**, in `tests/fixtures/crates/`, each with its `.digest`, made once by hand with
-`tar -czf`:
-
-| File | Is |
-|---|---|
-| `one.crate`, `two.crate` | Archives of `crate-one/source`, whose content is `first archive` and a line feed, and of `crate-two/source`, `second archive`. `D1` and `D2` are their digests. |
-| `parent.crate`, `absolute.crate` | One member, `crate-one/../source`; one member, `/source`. |
-| `symlink.crate`, `hardlink.crate` | A member that is a symbolic link to `../outside`; two members, of which one is a hard link to `../outside`. |
-
-A pin of a fixture is a directory of the case, written with `[["archive" "archive.crate"
-FIXTURE]]`, and with `ABSENT` as the first line of its `archive.url`. `TOOLS` is
-`restricted-path` of `prerequisites` and `gzip`, **but `tar`**, which is a stand-in of its
-own: `count ROOT/tar-calls`, `when-argument --extract`, `count ROOT/tar-extracts`, `end`,
-`exec-in HOST tar`. Four tests.
-
-**`fetch-and-unpack`**: `fetch.sh ROOT/work P1 P2`, with `TAR_OPTIONS=--exclude=source` in
-its environment. The script's own value, `--strip-components=2`, showed nothing: the
-`--strip-components=1` that `fetch.sh` gives `tar` itself comes after it and wins.
-
-| Shows | By |
-|---|---|
-| the two archives are fetched by their second URL, and unpacked, each under its digest | status 0; standard output is two lines, `RUN/third-party/D1` and `RUN/third-party/D2`, of one `RUN` under `ROOT/work`; `source` in each has its content |
-| **the options of the caller do not reach `tar`** | the same: with them, `source` would not be unpacked |
-| the archive is kept under its digest | `ROOT/work/cache/sha256/D1` has the bytes of `one.crate` |
-
-**`cache-and-fresh-tree`**: after `fetch-and-unpack`: the `archive.url` of `P1` is `ABSENT`
-alone; `source` of the first tree is replaced by `changed extracted tree`; `fetch.sh
-ROOT/work P1`.
-
-| Shows | By |
-|---|---|
-| the archive comes from the cache | status 0, with no URL that answers |
-| **a fetch unpacks anew, and leaves the trees of earlier runs** | standard output is another path; its `source` is `first archive`; that of the first tree is still `changed extracted tree` |
-
-**`checksum-before-inspection`**: `P1` with the URL of `two.crate` and the checksum line of
-`D1`, in a new work directory; then, in the work directory of a fetch that passed,
-`cache/sha256/D1` replaced by a copy of `two.crate`, and the pin of `one.crate`.
-
-| Shows, for each | By |
-|---|---|
-| the fetch is refused for the checksum, and prints no path | status 1; standard output is empty; standard error holds `archive checksum mismatch` |
-| **`tar` was not started** | `ROOT/tar-calls`, removed before the fetch, is not there |
-| the bad entry is left as it is | for the second: it has the bytes of `two.crate` |
-
-**`unsafe-members`**: for each of the four, a fetch of its pin into `ROOT/work/unsafe`.
-
-| Fixture | Standard error holds |
-|---|---|
-| `parent.crate`, `absolute.crate` | `unsafe archive path` |
-| `symlink.crate`, `hardlink.crate` | `unsupported archive member type` |
-
-| Shows | By |
-|---|---|
-| each is refused, and prints no path | status 1; standard output is empty; the text of the table |
-| **nothing was unpacked**: `tar` listed each archive and extracted none | `ROOT/tar-calls` has four lines; `ROOT/tar-extracts` is not there |
-| nothing is left | `ROOT/work/unsafe` holds no `run.*`, and nothing named `outside` is under `ROOT` |
+By the owner's decision of 2026-12-27, `third-party/` is left as it is: it is temporary
+code, which the package manager will manage, and it goes with that. **No scenario is
+written for `third-party/fetch.sh`**, and its test script,
+`third-party/tests/fetch-check.sh`, stays in shell, untouched, outside the migration of the
+tests. Nothing in this directory is for it: no fixture, no stand-in, no label.
 
 ## What becomes of each script
 
 | Script | Scenario | List |
 |---|---|---|
-| `pins-check.sh` (removed) | `pins` | gate |
-| `zig-check.sh`, `zig-interrupt.sh` | `zig-fetch`, for what needs no signature; `zig-update` | gate; on demand, for `minisign` |
+| `pins-check.sh` | `pins`; its second snapshot of one pin is [dropped](#pins) | gate |
+| `zig-check.sh`, `zig-interrupt.sh` | `zig-fetch`, for what needs no signature. **They stay** for what signs: [`zig-update` is not written](#zig-update) | gate; none |
 | `zig-replay.sh`, `rust-replay.sh`, `ocaml-replay.sh` | `zig-real`, `rust-real`, `ocaml-real` | on demand: the network |
 | `rust-update-replay.sh` | `rust-update` | on demand: `gpgv`, the network |
 | `build-replay.sh` | `chain` | on demand: the network, and more than an hour |
-| `third-party/tests/fetch-check.sh` | `third-party:fetch`, or `third-party-fetch` here | on demand, for `gzip` |
+| `third-party/tests/fetch-check.sh` | none: [it stays as it is](#third-partyfetchsh-no-scenario), outside the migration | |
 | `file-url.sh`, `restrict-path.sh` | none: `file-url` and `restricted-path` of the support | |
 
 **What the scripts showed and these scenarios do not**: that `git status` of the checkout
