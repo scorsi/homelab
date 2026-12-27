@@ -38,8 +38,9 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, SEXP-LANG-ADR-0002, BUILD-ADR-0001
   artifact.
 - **Test files belong to the test system**: a test file, a scenario, and every namespace loaded
   while evaluating or running one, is an input of the test system and part of `system/` wherever
-  it lies, with the same allowance. Being tested by a tool is no more a dependency on it than
-  being built by it.
+  it lies, with the same allowance. What a scenario names, its runner and the contents of its
+  environments, has that allowance too, and is no artifact dependency of its project. Being
+  tested by a tool is no more a dependency on it than being built by it.
 - **Running code**: any other program that loads namespaces while it runs follows the dependency
   rule of its project; those namespaces are run-time dependencies.
 - **Visibility** applies to namespaces as to targets (HOMELAB-ADR-0003).

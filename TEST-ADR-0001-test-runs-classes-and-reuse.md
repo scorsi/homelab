@@ -39,10 +39,12 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
   no class, no host capability and no test file; it keeps its native tests (BUILD-ADR-0003).
 - **One resolution**: the test command contains no build engine and no rule backend. It runs
   `hlab-build`, named explicitly, as a process, once for each project whose tests are asked: the
-  engine resolves the labels as dependencies of that project (exports, visibility, layers),
-  builds what is missing and reports each artifact with its reference. The test product resolves
-  no label and reads no source of a target. It never reads or writes the engine's action index
-  and derives nothing from the engine's state: what it knows of a build is that report.
+  engine resolves the labels for the test file of that directory: with the exports and the
+  visibility of its project when it is one, public exports alone otherwise, and the layers that
+  HOMELAB-ADR-0010 allows a test file, builds what is missing and reports each artifact with its
+  reference. The test product resolves no label and reads no source of a target. It never reads
+  or writes the engine's action index and derives nothing from the engine's state: what it knows
+  of a build is that report.
 - **Projects of tests**: two names mark what exists for tests and is never installed.
   - `<product>-systemtest`, a project of the product, holds its system tests: a test file, the
     scenario namespaces and the fixtures, and no compiled code. It may require the product's

@@ -38,12 +38,14 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
   `test.*` namespaces add only what rests on the runner's native interface. A test is identified by
   its namespace and its name; a run by its scenario and its test, each reported and reused on its
   own. A scenario namespace lives under `tests/modules/` of its project, private to it.
-- **Test files**: a project that has scenarios holds one `test.sexp`, beside its build file and
-  discovered by that exact name. Its first form is `(ns test (:require …))`, a namespace that
+- **Test files**: a directory that has scenarios holds one `test.sexp`, discovered by that exact
+  name: a project, or a directory of the root of the repository that is no layer. A test file
+  needs no build file beside it. Its first form is `(ns test (:require …))`, a namespace that
   can never be required. The test command evaluates it, without capability and under explicit
   limits. `defscenario` binds a value of the test vocabulary to a definition that the host
   collects; nothing else declares. A scenario is no target, and `hlab-build` reads no test
-  file. A request names scenarios by label, `PROJECT:SCENARIO`.
+  file. A request names scenarios by label, `NAME:SCENARIO`, `NAME` being the name of the
+  directory.
 - **Scenarios**: a scenario states, as data and without default, the runner by label, its
   backend, a namespace, the tests of it that it holds by name, the environments by name with
   their contents, the deadlines and the limits. It never names a workspace path. A shared value
