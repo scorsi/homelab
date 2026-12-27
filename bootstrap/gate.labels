@@ -60,6 +60,7 @@ package-systemtest:candidate
 package-systemtest:configuration
 package-systemtest:engine-handoff
 package-systemtest:install
+package-systemtest:install-faults
 package-systemtest:install-refusals
 package-systemtest:installed-pair
 package-systemtest:package-declarations
