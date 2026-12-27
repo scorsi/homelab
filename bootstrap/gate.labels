@@ -1,3 +1,4 @@
+bootstrap:pins
 build-systemtest:consumers
 build-systemtest:crash
 build-systemtest:distribution
