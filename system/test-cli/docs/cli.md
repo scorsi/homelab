@@ -305,9 +305,19 @@ A request with the same inputs as one that passed starts nothing of a test: `hla
 executes no action, every run is a hit, and the output directory holds the same bytes.
 
 **The same inputs include the same `--scratch`, by the path that it resolves to.** The engine
-[keys the scratch root](../../build-engine/docs/formats.md#action) of its actions: with another
-scratch directory it executes them again, to the same bytes, and every run is a hit all the
-same, since the key of a run holds references and no path.
+[keys the scratch root](../../build-engine/docs/formats.md#action) of its actions, because
+what an action writes may hold it: with another scratch directory it executes them again.
+
+- **An artifact whose bytes do not hold that path has the same reference**, and a run that
+  names such artifacts alone is a hit all the same: the key of a run holds references and
+  no path. A scenario that names the runner alone is one.
+- **An artifact of Rust holds it today**: the debug information of an executable, and of
+  the library that it links, has the path of the directory of its action,
+  `SCRATCH/action/work`. `content-addressed-store-testkit:tool` is one: with another
+  scratch directory its reference changes, and every run that names it is made again, with
+  a new key. The test command is right to make it: the bytes differ. That an output of
+  Rust depends on where it was built is a finding for the build product, outside this
+  document.
 
 | Change between two requests | Runs that are made again |
 |---|---|
