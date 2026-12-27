@@ -554,3 +554,13 @@ still gets them after those of the `argument` lines, which are not recorded; two
 add six lines; no argument, an empty file; inside a `when-argument` that is not met,
 nothing is created; a relative `PATH` refuses the plan, and a `mark` before it left
 nothing.
+
+**What the line does where this section was silent**, as it is written:
+
+- The file is opened as [`count`](#standing-for-another-program) opens its own: created
+  with the mode `0644`, whatever the mask, and a link at its last name is followed.
+- The lines of one start are one `write`; a write that takes fewer bytes is the stand-in's
+  own failure, `NAME: arguments PATH: short write`, with the status 125, and is not tried
+  again.
+- An empty argument is an empty line. An argument that holds a line feed is written as it
+  is: a record of three arguments may be more than three lines.
