@@ -61,11 +61,11 @@ the `process` backend and the external suites of the test product. Before it bui
 the replay checks that the programs named here are present, and tries the rest: each kind of
 namespace, a bind mount in a private one, and `strace` with the options that it is given,
 following a child into new namespaces and failing one of its calls, and an unprivileged
-`seccomp` filter, which `checks supervision` sets. `strace` and Perl are
-needed by the replay's own observation of the builds and by the suites of the products `build` and
-`package`, which are in shell. The suites of the test product start neither: they have a tracer of
-their own, and need the namespaces and the permission to trace a child. `flock` is for a test
-executable of that product that they start.
+`seccomp` filter, which `checks supervision` sets. The replay's own build observations and the
+package acceptance suite use `strace` and Perl. The build acceptance suite uses Perl and
+only uses `strace` when the optional `ocaml-native` observation is enabled. The suites of the
+test product start neither: they have a tracer of their own, and need the namespaces and the
+permission to trace a child. `flock` is for a test executable of that product that they start.
 `checks supervision` needs Linux 6.9 or later, to signal a process group by a descriptor.
 A process must be allowed to trace its children: where the kernel has Yama,
 `/proc/sys/kernel/yama/ptrace_scope` is 0 or 1. The suites of `checks` trace what they start, and
@@ -192,7 +192,8 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
 - The verifiers run from a separate checkout of the archived revision (`verifier`). The build
   verifier rebuilds from `engine1`, then runs the remaining shell acceptance cases with the
   engine it rebuilt. The removed [groups of cases](../system/build-systemtest/docs/cases.md#removed-groups)
-  run in the gate request below, including the directory-listing fault checks.
+  run in the gate request below, including directory-listing faults, read-only toolchains and
+  tracing the files the engine reads.
   The store verifier builds the product, including its Rust, C and OCaml tests, then checks
   that import ignores file ownership when the host can map and use subordinate IDs. The vector
   checker exercises `engine1` directly.

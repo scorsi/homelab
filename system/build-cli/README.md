@@ -34,13 +34,12 @@ system/build-cli/tests/verify.sh "$run/build-engine/hlab-build" "$run" "$work"
 ```
 
 The verifier builds `--product build` and `content-addressed-store-testkit:tool` with a fresh store
-and index, then replays the restored boundary test with real toolchains and runs the full
+and index, then replays the restored boundary test with real toolchains and runs the remaining
 [acceptance suite](tests/acceptance/) against the rebuilt engine and restored `cas-test-tool`.
 Acceptance uses Perl to inspect index entries, archives the checkout's committed `HEAD` and
-retains its own compiler, counters and known-answer oracles. Its `distribution` case checks
-the files of a relocatable distribution; the run of a moved one is a
-[scenario](../build-systemtest/README.md#distribution), which is specified to take the rest
-of the case. Its `read-only-toolchains` case needs `mount` and `unshare -Urm`.
+retains its own compiler, counters and known-answer oracles. The
+[removed groups of cases](../build-systemtest/docs/cases.md#removed-groups) and the
+[relocatable distribution check](../build-systemtest/README.md#distribution) run as scenarios.
 
 Separately, on a dedicated bootstrap run, use `system/build-cli/tests/hidden-runs.sh "$run" "$work"`
 to check that the seed can plan using a fixture toolchain when the rest of `RUN` is hidden. It
