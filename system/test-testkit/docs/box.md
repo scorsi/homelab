@@ -414,11 +414,48 @@ Three verbs more. They are a fifth unit for whoever wrote the box and its tests.
 | `pause MICROSECONDS` | Waits that long, from 1 to 10,000,000. |
 | `modes PATH...` | A verb that looks. For each `PATH`, then, for a directory, for everything below it in the order of `list`: the path, one space, and its permission bits as four octal digits. A link has the line of the link, not of its target; a path where nothing is has `absent`. |
 
-- `bound` fails the next start, with the system's message, on a host that gives an
-  unprivileged process no such namespaces.
+**`bound`:**
+
+- **It does nothing by itself**: it adds a binding for the programs that this start of the
+  box starts after it, by `start`, `start-blocked`, `start-full`, `start-closed` and `run`.
+  Several `bound` add up, and are made in their order, anew for each program, before it is
+  executed. `box bound FROM ONTO` alone has the status 0, whatever the two paths are.
+- **The two paths are looked at when a program is started**, not before. Neither may be a
+  symbolic link at its last name, with or without a `/` after it: "Too many levels of
+  symbolic links". Two paths that are no directories go together, whatever their kinds: a
+  device on a regular file. A directory with something that is none is "Not a directory".
+- **A binding that cannot be made fails that start**, as a program that cannot be started
+  does: `box: start PROGRAM: ` and the system's message, `NAME.out` and `NAME.err` empty,
+  no `NAME.pid` and no `NAME.status`. On a host that gives an unprivileged process no user
+  namespace, the message is "Operation not permitted".
+- In its namespace the program has the user and the group that the box has. The binding is
+  private to it and to what it starts, and is not recursive: what is mounted below `FROM`
+  is not bound.
+
+**`pause`:**
+
+- `MICROSECONDS` is decimal digits, zeroes at the start allowed. `0`, a sign, another text,
+  and more than 10,000,000 are a wrong command line: the status 2, and [nothing of the
+  start was done](#several-verbs-in-one-start).
+- It waits until that time has passed on a clock that does not go back: a sleep that a
+  signal cuts is taken again.
+
+**`modes`:**
+
+- A path is printed as it was given, a `/` at its end included, and with `/NAME` added
+  below it. A path where nothing is has the line `PATH absent`.
+- **A directory that cannot be read has its own line, then the failure** `box: modes PATH:
+  Permission denied`, and the status 1, as `list` does: the lines before it were printed.
 - **`modes` is what `same-tree` does not compare**: a test that must see that nothing
   changed a mode keeps the lines of `modes` before and compares them after.
 
-More cases of `test-testkit:box-units`: a program under `bound` that sees the bound file,
-and the box that does not; `pause`, within a bound of time on both sides; `modes` of a tree
-with a file of each of four modes, a directory without rights, a link and a missing path.
+More cases of `test-testkit:box-units`, each from a sentence above:
+
+| Verb | Cases |
+|---|---|
+| `bound` | a program under it reads the bytes of `FROM` at `ONTO`, and the box, after it, reads those of `ONTO`; two `bound` in one start, both seen; a device on a regular file, which the program sees as a device; `bound` alone with two paths where nothing is, status 0; then a start after it, which fails with its text and leaves the two empty files and no `NAME.pid`; a link as `FROM`, a link as `ONTO`, each with and without its `/`; a directory on a file; `run` under a binding |
+| `pause` | `pause 200000` takes at least 200 ms and less than 5 s; `0`, `+1`, `10000001` and `x` have the status 2, and a `write` before them in the same start wrote nothing; `0200000` is taken |
+| `modes` | a tree with a file of each of four modes, a link, whose line is the link's, and a missing path; a path given with its `/`; a directory without rights, with its line, the failure and the status 1 |
+
+**What no case shows**: a host without user namespaces. The gate's host has them, since
+the process backend needs them, and a test cannot take them away.
