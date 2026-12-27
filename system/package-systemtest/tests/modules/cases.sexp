@@ -172,28 +172,32 @@
           (when (opening-writes? name fields) [name line])
           :else nil)))))
 
-(defn traced
-  "The run of the argument vector under the tracer, with the calls of the judge of writes, its
-  trace being ROOT/NAME/TAG.trace: the map of :run, its result, and :calls, the calls that the
-  judge counts, each as [name line]."
-  [e c tag arguments timeout]
+(defn- trace-writes
+  [e c tag options arguments timeout]
   (let [path (str (get c :dir) "/" tag ".trace")
         run (t/run e
-                   (command (into [(str (root e) "/tracer/tracer") "--output" path "--calls"
-                                   (join "," (into writing-calls opening-calls)) "--"]
-                                  arguments))
+                   (command (into (into [(str (root e) "/tracer/tracer") "--output" path "--calls"
+                                         (join "," (into writing-calls opening-calls))]
+                                        options)
+                                  (into ["--"] arguments)))
                    timeout)
         lines (split-lines (t/read-file e (relative c path) operation-timeout-ms))]
     ; A trace that is empty, cut or of a lost process would show no write and prove nothing.
     (is (= "tracer 1" (first lines)) (str tag ": the trace is one of the tracer"))
     (is (some (fn [line] (starts-with? line "end 0 ")) lines)
         (str tag ": the trace sees the command end"))
-    {:run run :calls (vec (keep counted lines))}))
+    {:run run :lines lines :calls (vec (keep counted lines))}))
+
+(defn traced
+  "The run of the argument vector under the tracer, recording all openings on the judge's list.
+  Returns :run, :lines of ROOT/NAME/TAG.trace, and :calls counted by the judge as [name line]."
+  [e c tag arguments timeout]
+  (trace-writes e c tag [] arguments timeout))
 
 (defn traced-packager
-  "packager under the tracer: the map that traced gives."
+  "packager under the tracer with --writing-opens: the map that traced gives."
   [e c tag arguments timeout]
-  (traced e c tag (packager-arguments e arguments) timeout))
+  (trace-writes e c tag ["--writing-opens"] (packager-arguments e arguments) timeout))
 
 ; 6. An installation that is refused.
 

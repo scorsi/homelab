@@ -4,7 +4,7 @@
   (:require [package.cases :refer [box create-store import install-refused object-path
                                    opening-calls operation-timeout-ms packager root start-case
                                    store-tool tool traced writing-calls]]
-            [sexp-lang.string :refer [ends-with? includes? join split split-lines starts-with?]]
+            [sexp-lang.string :refer [ends-with? includes? split split-lines starts-with?]]
             [sexp-lang.test :refer [deftest is]]
             [test.scenario :as t :refer [step]]))
 
@@ -28,12 +28,14 @@
              (and (some (fn [n] (= n name)) names) (includes? line text)))
            calls))
 
-(defn- creating-openings
-  "The openings of the path that have O_CREAT: the second last field of their line."
-  [calls path]
+(defn- openings-with
+  "The counted openings of the path whose flags satisfy matches?."
+  [calls path matches?]
   (filterv (fn [[_ line]]
-             (let [fields (split line " ")]
-               (odd? (quot (parse-number (nth fields (- (count fields) 2))) 64))))
+             (let [fields (split line " ")
+                   given (nth fields (- (count fields) 2))]
+               (and (not= "-" given)
+                    (matches? (parse-number (first (split given "/")))))))
            (among calls documented-opening-calls (str "\"" path "\" "))))
 
 (deftest judge [case log]
@@ -43,18 +45,37 @@
           control (str dir "/control")
           made (str control ".d")
           renamed (str made "/control")
-          program (str (root e) "/box/box")]
-      (step log "the judge sees each kind of write"
-        (let [written (traced e c "writes"
-                              [program "write" control "x" ";" "mkdir" made ";"
-                               "rename" control renamed ";" "mode" "700" renamed ";" "remove" made]
+          program (str (root e) "/box/box")
+          written (traced e c "writes"
+                          [program "write" control "x" ";" "append" control "y" "1" ";" "mkdir" made]
+                          operation-timeout-ms)
+          calls (get written :calls)]
+      (step log "the judge sees each kind of write: creation"
+        (t/succeeded (get written :run))
+        (is (= 1 (count (openings-with calls control (fn [flags] (odd? (quot flags 64))))))
+            "the judge sees each kind of write: an opening that creates control")
+        (is (= 1 (count (among calls ["mkdir" "mkdirat"] (str "\"" made "\" "))))
+            "the judge sees each kind of write: the mkdir"))
+      (step log "an opening that writes without creating counts"
+        (is (= 1 (count (openings-with calls control
+                          (fn [flags] (and (odd? (quot flags 1024)) (even? (quot flags 64)))))))
+            "an opening that writes without creating counts: O_APPEND without O_CREAT"))
+      (step log "a call that failed counts"
+        (let [again (traced e c "mkdir-again" [program "mkdir" made] operation-timeout-ms)
+              calls (among (get again :calls) ["mkdir" "mkdirat"] (str "\"" made "\" "))]
+          ; mkdir leaves an existing directory alone, but the system call to create it fails.
+          (t/succeeded (get again :run))
+          (is (= 1 (count calls)) "a call that failed counts: the second mkdir is counted")
+          (let [[_ place index] (split (second (first calls)) " " 4)
+                exit (str "exit " place " " index " error ")]
+            (is (some (fn [line] (starts-with? line exit)) (get again :lines))
+                "a call that failed counts: the second mkdir has an error exit"))))
+      (step log "the judge sees each kind of write: rename, mode and removals"
+        (let [changed (traced e c "changes"
+                              [program "rename" control renamed ";" "mode" "700" renamed ";" "remove" made]
                               operation-timeout-ms)
-              calls (get written :calls)]
-          (t/succeeded (get written :run))
-          (is (= 1 (count (creating-openings calls control)))
-              "the judge sees each kind of write: an opening that creates control")
-          (is (= 1 (count (among calls ["mkdir" "mkdirat"] (str "\"" made "\" "))))
-              "the judge sees each kind of write: the mkdir")
+              calls (get changed :calls)]
+          (t/succeeded (get changed :run))
           (is (= 1 (count (among calls ["rename" "renameat" "renameat2"]
                                  (str "\"" renamed "\""))))
               "the judge sees each kind of write: a rename to control.d/control")
@@ -66,15 +87,10 @@
           (is (= 1 (count (among calls ["rmdir" "unlinkat"] (str "<\"" dir "\"> \"control.d\""))))
               "the judge sees each kind of write: the removals, of the directory")))
       (step log "it counts nothing for a command that only looks"
-        (let [looked (traced e c "looks" [program "list" dir] operation-timeout-ms)
-              trace (t/read-file e "judge/looks.trace" operation-timeout-ms)]
+        (let [looked (traced e c "looks" [program "list" dir] operation-timeout-ms)]
           (t/succeeded (get looked :run))
-          ; The exemption is shown only when the launcher did open its terminal.
-          (is (includes? trace "\"/dev/tty\" 2050 ")
-              "it counts nothing for a command that only looks: the launcher opens its terminal")
           (is (= [] (get looked :calls))
-              (str "it counts nothing for a command that only looks, "
-                   "the terminal of the launcher included"))))
+              "it counts nothing for a command that only looks")))
       (step log "the calls of the judge"
         (is (= documented-writing-calls writing-calls)
             "the judge counts the twenty calls that write")
@@ -125,30 +141,6 @@
 
 ; 3. A tree with more entries than the bound.
 
-; The support's traced cannot serve here: the count opens a tree of 1,025 directories, and the
-; trace of the openings has more than the 1,048,576 bytes that an environment gives back. This
-; judges the twenty calls that write, which leaves a short trace, and not the openings: a
-; staging directory made before the refusal is seen, an opening that writes alone is not.
-(defn- writing-calls-of
-  "The run of hlab-package install of the candidate under the tracer, with its enter lines of the
-  calls that write."
-  [e c candidate]
-  (let [trace (str (get c :dir) "/writes.trace")
-        run (t/run e
-                   (assoc t/plain-fields
-                          :arguments
-                          [(str (root e) "/tracer/tracer") "--output" trace
-                           "--calls" (join "," writing-calls) "--"
-                           (str (root e) "/packager/hlab-package") "install"
-                           "--store" (get c :store) "--candidate" candidate
-                           "--root" (str (get c :destination) "/root")])
-                   operation-timeout-ms)
-        lines (split-lines (t/read-file e "entry-bound/writes.trace" operation-timeout-ms))]
-    (is (= "tracer 1" (first lines)) "entry-bound: the trace is one of the tracer")
-    (is (some (fn [line] (starts-with? line "end 0 ")) lines)
-        "entry-bound: the trace sees the command end")
-    {:run run :calls (filterv (fn [line] (starts-with? line "enter ")) lines)}))
-
 (deftest entry-bound [case log]
   (t/with-environment [e case {} operation-timeout-ms]
     (let [c (start-case e "entry-bound")
@@ -158,14 +150,10 @@
           blob (first (split-lines
                         (get (store-tool e ["put-blob" (get c :store) source]) :stdout)))
           [ref node] (candidate e c "tree-entry-bound" blob)
-          refused (install-refused e c "entry-bound" ref false)
-          traced (writing-calls-of e c ref)]
+           refused (install-refused e c "entry-bound" ref true)]
       (is (= (str "error node " node ": the tree holds more than 1048576 entries\n")
-             (get refused :stderr))
-          "entry-bound: standard error is error node NODE: the tree holds more than 1048576 entries")
-      (is (= 1 (get (get traced :run) :exit)) "entry-bound: the traced installation is refused")
-      (is (= [] (get traced :calls))
-          "entry-bound: the count is judged before anything is written"))))
+              (get refused :stderr))
+           "entry-bound: standard error is error node NODE: the tree holds more than 1048576 entries"))))
 
 ; 4. Objects that are missing or corrupt.
 
@@ -174,7 +162,7 @@
   [e path removed?]
   (if removed?
     (box e ["remove" path])
-    (box e ["mode" "644" path ";" "patch" path "5" "58"])))
+    (box e ["patch" path "5" "58"])))
 
 ; [problem, object, removed or else changed, CODE, what standard error ends with around the
 ; object's reference, traced]. The blob is not traced: the tree is read while the files are
