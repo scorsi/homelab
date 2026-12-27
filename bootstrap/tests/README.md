@@ -4,8 +4,8 @@
 `bootstrap/toolchains/`, asked of the test command by the labels `bootstrap:NAME`. They take
 the place of the shell scripts of this directory, one scenario for each script or pair.
 
-**They are specified and not written**, and as far as the support and the first scenario,
-`pins`. The scripts under test stay in shell; a test of them is not written in shell.
+**`pins` is written; the others are specified and not written.** The scripts under test stay
+in shell; a test of them is not written in shell.
 
 - `bootstrap/` holds no build file: it is no project, and [a test file needs
   none](../../system/test-engine/docs/test-files.md#a-test-file-needs-no-build-file).
@@ -145,12 +145,314 @@ No command of the bootstrap does: each takes one snapshot of each pin, in a run 
 that is new. A mistake there changes nothing that a command does, so a test of the
 commands cannot see it. **It waits for the owner**, and `pins-check.sh` stays until then.
 
-## What is to come
+## What the support gains for the other scenarios
+
+More definitions of `bootstrap.cases`, by its owner, before the scenarios below:
+
+| Definition | Gives, or does |
+|---|---|
+| `(script-with e c environment file arguments)` | As `script`, for a script named by its path under `ROOT/repo`, as `bootstrap/tools/update.sh`, and with this environment, a map that holds `PATH`. `script` is it for a file of `tools/` and a `PATH` alone. |
+| `(restricted-path e c names)` | Makes `ROOT/tools/`, a directory of stand-ins: one for each name of `names`, whose plan is `exec-in HOST NAME`; and one for each of `zig`, `rustc`, `ocamlopt`, `cc` and `gcc`, **the tripwires**, whose plan is `count ROOT/host-ran` and `exit 99`. It gives `ROOT/tools`: a `PATH` that has the named programs of the host and nothing else. It is what `restrict-path.sh` made. |
+| `prerequisites` | The names that the scripts ask for: `sh`, `dirname`, `realpath`, `mkdir`, `mktemp`, `curl`, `sha256sum`, `mv`, `rm`, `cp`, `cat`, `chmod`, `tar`, `xz`, `env`, `uname`. |
+| `(no-host-compiler e c row)` | Asserts, with the message of the row, that `ROOT/host-ran` is not there: no tripwire was started. |
+| `(host-program e c name)` | The absolute path of the first executable file `name` in the directories of `HOST`. It fails the test, saying that the build configuration of the request has no such program, when there is none. |
+| `(keep-tree e path)`, `(kept? e path)` | As [those of the engine's cases](../../system/build-systemtest/docs/cases.md#what-the-group-adds): a copy, and the lines of `modes`, compared after. |
+| `(file-of e c path row)`, `(bytes-of e c path row)` | The text, or the bytes in hexadecimal, of a file that a row reads: [one that is not there fails the row](#what-a-scenario-is-given), with its message and the path. |
+
+- **A fetch that is killed** has `:signal` 9 in its result, and no `:exit`.
+- **"After" a test, in what follows, is: the test first does what that one does.** The
+  tests of a scenario share nothing: each has its environment, new.
+- A stand-in of `restricted-path` is started through its launcher, a script of `/bin/sh` by
+  its absolute path: a `PATH` of stand-ins alone starts them.
+
+## `zig-fetch`
+
+What `zig-check.sh` and `zig-interrupt.sh` did that needs no signature: every check of
+`tools/fetch.sh` on a fixture, and the arguments of `tools/update.sh`. In the gate.
+
+**Fixtures**, in `tests/fixtures/zig/`, each with its `.digest`:
+
+| File | Is |
+|---|---|
+| `zig-x86_64-linux-0.17.1.tar.xz` | An archive of one directory, `tool/`, with one file, `zig`, executable: a program of `/bin/sh` that writes `fetch unexpectedly ran the fixture compiler` on standard error and exits with 99. It is data: no test starts it. `DIGEST` is its digest, and `RELEASE` its path. |
+
+`PIN` is that of Zig. `ABSENT` is the URL of `ROOT/absent/zig-x86_64-linux-0.17.1.tar.xz`,
+where nothing is. `TOOLS` is `restricted-path` of `prerequisites`. A fetch is `fetch.sh WORK
+zig-x86_64-linux` with the `PATH` `TOOLS`; each test has work directories of its own under
+`ROOT/work`. Seven tests.
+
+**`inputs`**: nothing is fetched.
+
+| Shows | By |
+|---|---|
+| a fetch without its two arguments is refused | `fetch.sh` alone, then with one argument: status 2 each; standard error holds `usage: fetch.sh` |
+| a pin that is none of the four is refused | `fetch.sh ROOT/work/unknown ../zig`: status 1; standard error holds `unsupported pin` |
+| a program that the fetch needs and that is missing is named | with `restricted-path` of `prerequisites` without `xz`: status 1; standard error holds `missing prerequisite: xz` |
+| nothing was started for any of them | `ROOT/work` holds no `zig` at any depth; no host compiler |
+
+**`update-inputs`**: `update.sh`, whose refusals come before it starts its verifier. `SIG`
+is any `file://` URL.
+
+| Shows | By |
+|---|---|
+| a pin that is none of the four is refused | `update.sh ROOT/work/u ../zig`: status 1; `unsupported pin` |
+| an update without its verifier, or without an archive, is refused | `update.sh ROOT/work/u zig-x86_64-linux SIG ABSENT`, then `… /nowhere/minisign SIG`: status 1 each; `usage: update.sh` |
+| the verifier is an absolute path | `… minisign SIG ABSENT`: status 1; `absolute path` |
+| the pin is as it was | `PIN`, kept before the four, is the same after them |
+
+**`fallback-and-isolation`**: `PIN` is written with `archive.url` of two lines, `ABSENT`
+then the URL of `RELEASE`, and the checksum line of `DIGEST`. One fetch.
+
+| Shows | By |
+|---|---|
+| the second URL is taken when the first fails | status 0 |
+| the launcher and the distribution are there, executable | `RUN/zig/run.sh` and `RUN/zig/distribution/zig` are files that their owner may execute |
+| **nothing of the toolchain was started, and no compiler of the host** | standard error has no line of the fixture's `zig`; no host compiler |
+
+**`cache-reuse`**: a fetch, with the pin of `fallback-and-isolation`; then `archive.url`
+is one line, `ABSENT`; then the fetch again, in the same work directory.
+
+| Shows | By |
+|---|---|
+| an archive that was fetched is not fetched again | status 0 the second time, with no URL that answers |
+| it is verified again, and unpacked anew | the second `RUN` is another directory, with its own `zig/distribution/zig` |
+
+**`all-urls-fail`**: `archive.url` is `ABSENT` alone; a fetch in a new work directory.
+
+| Shows | By |
+|---|---|
+| the fetch fails and says why | status 1; standard error holds `all archive URLs failed` |
+| nothing was unpacked | the work directory holds no `zig` at any depth |
+
+**`rejected-before-extraction`**: three states, each with a work directory of its own.
+`TAMPERED` is a copy of `RELEASE` with one byte more, `!`, made by the test.
+
+| State | The pin, and the cache |
+|---|---|
+| a tampered archive | `archive.url` is the URL of `TAMPERED`; the checksum line is that of `DIGEST` |
+| a tampered entry of the cache | the pin of `RELEASE`; `WORK/cache/sha256/DIGEST` is a copy of `TAMPERED`, there before the fetch |
+| a wrong checksum | `archive.url` is the URL of `RELEASE`; the checksum line is 64 zeros, two spaces and `archive.tar.xz` |
+
+| Shows, for each | By |
+|---|---|
+| the fetch is refused for the checksum | status 1; standard error holds `archive checksum mismatch` |
+| **nothing was unpacked** | the work directory holds no `zig` at any depth |
+| a bad entry of the cache is left for whoever looks | for the second state: the entry still has the bytes of `TAMPERED` |
+
+**`interrupted-cache`**: a fetch that is killed when it moves the archive into the cache,
+before the move and after it. A stand-in `mv`, first on the `PATH`, then `TOOLS`: its plan
+is `signal-parent SIGKILL`, `exit 0` for **before**; `run-in HOST mv`, `signal-parent
+SIGKILL`, `exit 0` for **after**. The fetch moves one thing, the entry of the cache.
+
+| Shows | By |
+|---|---|
+| the fetch was killed at that move | `:signal` 9 |
+| **the cache has the whole archive or nothing** | before: `WORK/cache/sha256/DIGEST` is not there; after: it has the bytes of `RELEASE` |
+| the fetch again, without the stand-in, passes on what was left | status 0, in the same work directory; the entry has the bytes of `RELEASE` |
+
+## `zig-update`
+
+What the two scripts did with a signature. **On demand**: `update.sh` starts `minisign`,
+by `host-program`, and the gate's host has none.
+
+**Fixtures**, in `tests/fixtures/zig/`. They were signed once, by hand, with a key made for
+them: **its secret part was never kept**, here or anywhere. A test signs nothing.
+
+| File | Is |
+|---|---|
+| `fixture.pub` | The public key of that key. A test puts it in the place of `toolchains/zig/zig.pub`, in the copy. |
+| `release.minisig` | The signature of `RELEASE`, whose trusted comment is `timestamp:1`, a tab, `file:zig-x86_64-linux-0.17.1.tar.xz`, a tab, `hashed`. |
+| `wrong-version.minisig`, `wrong-platform.minisig`, `missing-file.minisig` | Signatures of `RELEASE` whose comment names `zig-x86_64-linux-0.17.0.tar.xz`, `zig-aarch64-linux-0.17.1.tar.xz`, or nothing after `file:`. |
+| `other.pub` | The public key of another key, which signed nothing. |
+
+An update is `update.sh ROOT/work/update zig-x86_64-linux MINISIGN SIGNATURE-URL
+ARCHIVE-URL...`, with the `PATH` `TOOLS` of `prerequisites` and `cmp`. `NEXT` is what the
+update of `RELEASE` publishes: `archive.url`, the URLs given, one a line, and
+`archive.sha256`, the line of `sha256sum` for `archive.tar.xz`. Four tests; each starts
+with `fixture.pub` in its place.
+
+**`publishes`**: the update with `ABSENT`, then the URL of `RELEASE`.
+
+| Shows | By |
+|---|---|
+| the update passes on the second URL | status 0 |
+| **the pin is what was verified** | `PIN/archive.sha256` names `DIGEST` and `archive.tar.xz`; `PIN/archive.url` has the two URLs, in the order given |
+| a fetch of that pin passes | the fetch of `fallback-and-isolation`: status 0 |
+
+**`release-identity`**: after `publishes`, the update with each of the three signatures
+whose comment is wrong.
+
+| Shows, for each | By |
+|---|---|
+| a signature that is good and names another release is refused | status 1; standard error holds `invalid Zig trusted comment` |
+| the pin is as it was | `PIN`, kept before, is the same |
+
+**`signature-failure`**: after `publishes`. The update with the URL of `TAMPERED`, renamed
+so that it has the name of the release; then, `other.pub` in the place of the key, the
+update with `RELEASE`.
+
+| Shows, for each | By |
+|---|---|
+| an archive that the key did not sign, and a key that did not sign the archive, are refused | status 1; standard error holds `signature verification failed` |
+| the pin is as it was | `PIN`, kept before, is the same |
+
+**`interrupted-pin`**: the update that is killed when it publishes the pin, for a pin that
+is not there and for one that is, before the move and after it: four states. The stand-in
+`mv` is that of `interrupted-cache`; an update moves one thing, the pin. The pin that is
+there is `PREVIOUS`: `archive.url` is `file:///previous`, and the checksum line is that of
+another content, so that no file of it is one of `NEXT`.
+
+| Shows | By |
+|---|---|
+| the update was killed at that move | `:signal` 9 |
+| **the pin is one generation, whole** | before, a pin that was there: the same tree as `PREVIOUS`; before, none: `PIN` is not there; after: the same tree as `NEXT` |
+| the update again passes, with what the killed one left | status 0, the staging directories of the first left where they are; `PIN` is the same tree as `NEXT` |
+
+## The scenarios on real archives
+
+**On demand**: they fetch what the pins of the repository name, from the network. Each has
+its own deadline. `HOME` and `TMP` are two empty directories of the case, given to every
+command as `HOME` and `TMPDIR`, with `LC_ALL=C` and the `PATH` `TOOLS` of `prerequisites`.
+`ROOT/repo` is kept before the first command of each.
+
+**Not verified**: that a command of an environment reaches the network. The first of them
+that is written says.
+
+Three rows are those of each, and are not repeated below:
+
+| Shows | By |
+|---|---|
+| no compiler of the host was started | no host compiler |
+| nothing was written in the home or in the temporary directory of the caller | `HOME` and `TMP` are empty |
+| **the checkout is as it was** | `ROOT/repo` is the same after the last command |
+
+**`zig-real`**, one test, 600,000 ms: `fetch.sh ROOT/work zig-x86_64-linux`.
+
+| Shows | By |
+|---|---|
+| the fetch of the pinned release passes | status 0; `RUN/zig/run.sh` and `RUN/zig/distribution/zig` are executable |
+| a damaged entry of the cache is refused, and nothing is unpacked | the first byte of `ROOT/work/cache/sha256/D` becomes `00`, by `patch`, `D` being the digest of the pin; the fetch again: status 1; `archive checksum mismatch`; `ROOT/work` has one `run.*` that holds a `zig`, the first |
+
+**`rust-real`**, one test, 1,800,000 ms: `fetch.sh ROOT/work rust-x86_64-linux
+zig-x86_64-linux`; then `RUN/rust/run.sh --edition=2024 --target=x86_64-unknown-linux-gnu`,
+with `--crate-type=bin` and with `--test`, on `tests/fixtures/real/hello.rs`, copied into
+the case, each with `-o`.
+
+| Shows | By |
+|---|---|
+| the fetch passes and leaves the launcher | status 0; `RUN/rust/run.sh` is executable |
+| the compiler makes a program that runs with nothing | the program, started with an empty environment, prints `Hello, Rust!` |
+| and a test that passes | the test, likewise, prints a line that starts with `test result: ok. 1 passed` |
+
+**`ocaml-real`**, one test, 1,800,000 ms: `fetch.sh ROOT/work ocaml-x86_64-linux
+zig-x86_64-linux`; then `RUN/ocaml/run.sh -o hello hello.ml`, on
+`tests/fixtures/real/hello.ml`.
+
+| Shows | By |
+|---|---|
+| the fetch passes and leaves the launcher | status 0; `RUN/ocaml/run.sh` is executable |
+| the compiler makes a program that runs with nothing | the program, started with an empty environment, prints `Hello, OCaml!` |
+
+**`rust-update`**, one test, 1,800,000 ms; it starts `gpgv`, by `host-program`. `PINS` is
+`ROOT/repo/bootstrap/pins/rust-x86_64-linux`, kept before. An update is `update.sh WORK
+rust-x86_64-linux GPGV ARCHIVE-URL STD-URL`.
+
+| Shows | By |
+|---|---|
+| **the update of the pinned release gives the pin of the repository** | with the two URLs of `PINS`: status 0; `PINS` is the same |
+| an archive that was changed is refused | a mirror in the case: the two archives and their `.asc`, fetched by `curl` of `HOST`, the one program of the host that a test of this file starts itself. One byte of a copy of the first becomes `01`, at 4096; the update with it and its `.asc`: status 1; `signature verification failed`; `PINS` is the same |
+| an archive of another release is refused | the first archive and its `.asc` under the name of version `0.0.1`: status 1; `archive is not`; `PINS` is the same |
+
+**`chain`**, one test, 5,400,000 ms: `build.sh ROOT/work zig-x86_64-linux rust-x86_64-linux
+ocaml-x86_64-linux`. `WS` is a copy of `ROOT/repo` made before it.
+
+| Shows | By |
+|---|---|
+| the chain passes | status 0 |
+| it says where the library and the engine are, and they are there | the lines `Content-addressed store library: RUN/libcontent_addressed_store.a` and `Build engine: RUN/build-engine/hlab-build`; the first is a file that is not empty, the second is executable |
+| the launchers and the policy of the C runtime are there | `RUN/zig/run.sh`, `RUN/zig/c-run.sh`, `RUN/rust/run.sh`, `RUN/ocaml/run.sh` are executable; the line `glibc runtime policy: RUN/glibc-runtime/env.sh`, a file that is not empty |
+| **the run directory holds no cache and no tool of a later stage** | none of `RUN/cas-test-tool`, `RUN/zig/global-cache`, `RUN/zig/local-cache`, `RUN/zig/.zig-cache`, `RUN/.zig-cache`, `RUN/.rust-work` is there, nor `home` or `tmp` under `RUN/zig`, `RUN/rust`, `RUN/ocaml` |
+| the engine runs with nothing of the bootstrap | with an empty environment, `RUN/build-engine/hlab-build evaluate --config CONFIG --workspace WS --emit ROOT/bundle`: status 0, and the bundle is not empty. `CONFIG` is the five lines of the script: the version 3, the three limits, and `language-library foundation/sexp-lang` |
+
+## `third-party:fetch`
+
+**Its place waits for the owner**: `third-party/test.sexp`, or `bootstrap/test.sexp`. The
+rows are the same either way; what follows writes it as a scenario of this file,
+`third-party-fetch`. In a test file of `third-party/`, the support is a namespace of that
+directory: a directory without a build file gives none to another.
+
+What `third-party/tests/fetch-check.sh` did. `third-party/fetch.sh WORK PIN-DIRECTORY...`
+takes the directories of its pins as arguments: a test gives it directories of its own.
+**It needs `gzip`**, which the gate's `PATH` has not: on demand until it has.
+
+**Fixtures**, in `tests/fixtures/crates/`, each with its `.digest`, made once by hand with
+`tar -czf`:
+
+| File | Is |
+|---|---|
+| `one.crate`, `two.crate` | Archives of `crate-one/source`, whose content is `first archive` and a line feed, and of `crate-two/source`, `second archive`. `D1` and `D2` are their digests. |
+| `parent.crate`, `absolute.crate` | One member, `crate-one/../source`; one member, `/source`. |
+| `symlink.crate`, `hardlink.crate` | A member that is a symbolic link to `../outside`; two members, of which one is a hard link to `../outside`. |
+
+A pin of a fixture is a directory of the case, written with `[["archive" "archive.crate"
+FIXTURE]]`, and with `ABSENT` as the first line of its `archive.url`. `TOOLS` is
+`restricted-path` of `prerequisites` and `gzip`, **but `tar`**, which is a stand-in of its
+own: `count ROOT/tar-calls`, `when-argument --extract`, `count ROOT/tar-extracts`, `end`,
+`exec-in HOST tar`. Four tests.
+
+**`fetch-and-unpack`**: `fetch.sh ROOT/work P1 P2`, with `TAR_OPTIONS=--strip-components=2`
+in its environment.
+
+| Shows | By |
+|---|---|
+| the two archives are fetched by their second URL, and unpacked, each under its digest | status 0; standard output is two lines, `RUN/third-party/D1` and `RUN/third-party/D2`, of one `RUN` under `ROOT/work`; `source` in each has its content |
+| **the options of the caller do not reach `tar`** | the same: with them, `source` would be nowhere |
+| the archive is kept under its digest | `ROOT/work/cache/sha256/D1` has the bytes of `one.crate` |
+
+**`cache-and-fresh-tree`**: after `fetch-and-unpack`: the `archive.url` of `P1` is `ABSENT`
+alone; `source` of the first tree is replaced by `changed extracted tree`; `fetch.sh
+ROOT/work P1`.
+
+| Shows | By |
+|---|---|
+| the archive comes from the cache | status 0, with no URL that answers |
+| **a fetch unpacks anew, and leaves the trees of earlier runs** | standard output is another path; its `source` is `first archive`; that of the first tree is still `changed extracted tree` |
+
+**`checksum-before-inspection`**: `P1` with the URL of `two.crate` and the checksum line of
+`D1`, in a new work directory; then, in the work directory of a fetch that passed,
+`cache/sha256/D1` replaced by a copy of `two.crate`, and the pin of `one.crate`.
+
+| Shows, for each | By |
+|---|---|
+| the fetch is refused for the checksum, and prints no path | status 1; standard output is empty; standard error holds `archive checksum mismatch` |
+| **`tar` was not started** | `ROOT/tar-calls`, removed before the fetch, is not there |
+| the bad entry is left as it is | for the second: it has the bytes of `two.crate` |
+
+**`unsafe-members`**: for each of the four, a fetch of its pin into `ROOT/work/unsafe`.
+
+| Fixture | Standard error holds |
+|---|---|
+| `parent.crate`, `absolute.crate` | `unsafe archive path` |
+| `symlink.crate`, `hardlink.crate` | `unsupported archive member type` |
+
+| Shows | By |
+|---|---|
+| each is refused, and prints no path | status 1; standard output is empty; the text of the table |
+| **nothing was unpacked**: `tar` listed each archive and extracted none | `ROOT/tar-calls` has four lines; `ROOT/tar-extracts` is not there |
+| nothing is left | `ROOT/work/unsafe` holds no `run.*`, and nothing named `outside` is under `ROOT` |
+
+## What becomes of each script
 
 | Script | Scenario | List |
 |---|---|---|
-| `zig-check.sh`, `zig-interrupt.sh` | `zig-fetch`: the refusals, the fallback of a URL, the reuse of the cache, a tampered archive and signature, the two interruptions | on demand, for `minisign` |
+| `pins-check.sh` | `pins` | gate |
+| `zig-check.sh`, `zig-interrupt.sh` | `zig-fetch`, for what needs no signature; `zig-update` | gate; on demand, for `minisign` |
 | `zig-replay.sh`, `rust-replay.sh`, `ocaml-replay.sh` | `zig-real`, `rust-real`, `ocaml-real` | on demand: the network |
 | `rust-update-replay.sh` | `rust-update` | on demand: `gpgv`, the network |
-| `build-replay.sh` | `chain` | on demand |
-| `file-url.sh`, `restrict-path.sh` | none: `file-url` and `HOST` of the support | |
+| `build-replay.sh` | `chain` | on demand: the network, and more than an hour |
+| `third-party/tests/fetch-check.sh` | `third-party:fetch`, or `third-party-fetch` here | on demand, for `gzip` |
+| `file-url.sh`, `restrict-path.sh` | none: `file-url` and `restricted-path` of the support | |
+
+**What the scripts showed and these scenarios do not**: that `git status` of the checkout
+is empty before and after. A scenario has a copy, with no repository: it compares the copy
+with itself, every entry and every mode.
