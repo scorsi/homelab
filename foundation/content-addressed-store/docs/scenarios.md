@@ -133,7 +133,8 @@ Two tests replace the caller replays formerly run by `verify.sh`.
 The two test executables are bound to the toolchains of the host, which an environment
 shows: the request does not hide them.
 
-**A bound of time ends what hangs, and measures nothing.** Each of the two runs has the
-bound of [a command that starts no
-compiler](../../../system/build-systemtest/docs/cases.md#the-deadline-of-a-case), 60,000 ms,
-and no shorter one of the test's own: one of 45,000 ms failed when three requests ran at once.
+**A bound of time ends what hangs, and measures nothing.** A run of `caller/test` takes ten
+seconds alone, and took more than 45,000 ms when three requests ran at once: 60,000 would
+still measure the machine. `callers` alone has the deadline of [a case that
+compiles](../../../system/build-systemtest/docs/cases.md#the-deadline-of-a-case), 240,000
+ms, and each of its two runs a bound of 180,000 ms.
