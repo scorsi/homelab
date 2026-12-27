@@ -124,3 +124,26 @@
    :namespace "package.case.install"
    :tests ["modes" "empty-install" "existing" "output" "inside-store" "long-paths"]
    :environments case-environments})
+
+; Each test materializes a workspace and can cold-link two fixture programs.
+(defscenario candidate
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms 300000
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "package.case.candidate"
+   :tests ["first-candidate" "second-candidate" "flat" "vocabulary" "package-files" "refused-by-the-engine"]
+   :environments case-engine-environments})
+
+(defscenario installed-pair
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms 240000
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "package.case.installed-pair"
+   :tests ["root" "usage" "fixture-candidate"]
+   :environments installed-environments})

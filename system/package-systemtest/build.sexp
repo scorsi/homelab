@@ -26,3 +26,17 @@
                  "fixtures/tool/rich-package.obj"
                  "fixtures/tool/truncated.obj"
                  "fixtures/tool/version.obj"]}))
+
+; files exports basenames, so keep the two projects' build and package files apart.
+(deftarget packaged-sample-fixtures
+  (files {:kind :data :role "sample"
+          :srcs ["fixtures/packaged/system/sample/build.sexp.in"
+                 "fixtures/packaged/system/sample/package.sexp"
+                 "fixtures/packaged/system/sample/sample.ml"
+                 "fixtures/packaged/system/sample/data.txt"]}))
+
+(deftarget packaged-sample-tool-fixtures
+  (files {:kind :data :role "sample-tool"
+          :srcs ["fixtures/packaged/system/sample-tool/build.sexp.in"
+                 "fixtures/packaged/system/sample-tool/package.sexp"
+                 "fixtures/packaged/system/sample-tool/tool.ml"]}))
