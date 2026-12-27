@@ -25,7 +25,7 @@ no migration is provided.
 - [`include/hlab-cas.h`](include/hlab-cas.h): the C ABI for non-Rust consumers.
 - [`ocaml/`](ocaml/): the OCaml binding of the C ABI (see [below](#ocaml-binding)).
 - [`tests/`](tests/): canonical vectors, Rust unit and process tests, a C caller, the test of the
-  OCaml binding, scenario modules and the shell ownership check. The executable that drives the
+  OCaml binding and scenario modules. The executable that drives the
   library for the black-box checks is in
   [`content-addressed-store-testkit`](../content-addressed-store-testkit/README.md).
 
@@ -35,22 +35,30 @@ no migration is provided.
 There are no third-party crates. On x86_64 Linux, use the
 [bootstrap](../../bootstrap/README.md#build-the-bootstrap-chain) to provide the first engine and
 the pinned Rust, OCaml, Zig and C runtime. Set `repo` and `run` to the absolute checkout and bootstrap
-run paths, and `work` to a private absolute directory outside both:
+run paths, `config` to a [build configuration](../../system/build-cli/docs/cli.md#configuration)
+that names the toolchains of `run`, and `work` to a private absolute directory outside both, which
+exists:
 
 ```sh
-"$repo/foundation/content-addressed-store/tests/verify.sh" "$run/build-engine/hlab-build" "$run" "$work"
+engine=$run/build-engine/hlab-build
+"$engine" store-create --store "$work/store" --layout-version 1 --algorithm b3 --encoding none
+"$engine" build --config "$config" --workspace "$repo" --store "$work/store" --index "$work/index" \
+    --scratch "$work/scratch" --trace "$work/trace" --out "$work/out" --product content-addressed-store
+mkdir "$work/ownership"
+(cd "$work/ownership" && env -i PATH="$PATH" LC_ALL=C \
+    "$work/out/content-addressed-store-testkit/ownership/ownership")
 ```
 
-The verifier creates a fresh store and action index, then builds `--product content-addressed-store`.
-The engine caches the Rust tests (`content-addressed-store:test`), the C ABI caller
+The build runs and caches the Rust tests (`content-addressed-store:test`), the C ABI caller
 (`content-addressed-store:caller`) and the test of the OCaml binding
 (`content-addressed-store:ocaml-binding-test`). The caller and the binding's test use the same
-local `archive` target that the project exports to other projects. The verifier then runs
-[`tests/process.sh`](tests/process.sh), which checks that import ignores the owner and group
-of a file. It reports a skip if the host cannot map and use subordinate IDs. The check uses
-the restored `content-addressed-store-testkit:tool`, whose absolute path is printed as
-`Store test tool:`. The tool is not installed and needs the pinned glibc runtime at its
-original path in `RUN`.
+local `archive` target that the project exports to other projects. The last command runs [the
+one check that is neither a build action nor a scenario](docs/scenarios.md#the-one-native-case-ownership):
+import ignores the owner and group of a file. It prints one line, `PASS import ignores owner and
+group`, and fails on a host that cannot map subordinate IDs. The [handoff
+replay](../../bootstrap/README.md#replay-the-engine-handoff) does the same. The program and the
+restored `content-addressed-store-testkit:tool` are not installed, and need the pinned glibc
+runtime at its original path in `RUN`.
 
 The [test command](../../system/test-cli/docs/cli.md) runs the
 [scenarios](docs/scenarios.md) declared in [`test.sexp`](test.sexp). They cover the published

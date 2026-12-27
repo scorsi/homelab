@@ -2,9 +2,8 @@
 
 [`test.sexp`](../test.sexp) declares the store's black-box scenarios. They use its test tool
 as processes that open a store anew each time. They replace the source replay, the published
-table check, the caller replays and all but the ownership check in `tests/process.sh`. That
-check is [one native case](#the-one-native-case-ownership); until it is written,
-`tests/verify.sh` builds the product and runs the script for it.
+table check, the caller replays and all but the ownership check of the store's shell suite,
+which is removed. That check is [one native case](#the-one-native-case-ownership).
 
 **They are written**, one namespace for each under `tests/modules/`, and are of the gate.
 A test file is a file of the test system wherever it lies (HOMELAB-ADR-0010): these
@@ -128,7 +127,7 @@ language; the box and the test tool have what the rest needs, and no verb is add
 
 ## `callers`
 
-Two tests replace the caller replays formerly run by `verify.sh`.
+Two tests replace the caller replays formerly run by the store's shell verifier.
 
 | Test | Does | Shows |
 |---|---|---|
@@ -149,11 +148,8 @@ ms, and each of its two runs a bound of 180,000 ms.
 whoever owns its files. The check needs a file whose owner, then whose group, is not that of
 the process that imports it, each alone: two user ids and two group ids. A command of an
 environment has one of each, so no scenario makes it. By the owner's decision of 2026-12-27
-it is **one native Rust case, the only form of this check**, in the place of
-`tests/process.sh`.
-
-**It is specified and not written.** Until it is, `tests/process.sh` makes the check and
-`tests/verify.sh` runs it; both leave with it.
+it is **one native Rust case, the only form of this check**. The [handoff
+replay](../../../bootstrap/README.md#replay-the-engine-handoff) runs it, outside an action.
 
 | | |
 |---|---|

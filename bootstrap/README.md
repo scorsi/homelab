@@ -37,7 +37,7 @@ internal steps:
   runtime in `build-engine/lib` within the run directory and prints the engine's path.
 
 The bootstrap builds only the seed library and engine, not the test executables. Use the
-[store verifier](../foundation/content-addressed-store/README.md#build-and-check) and
+[commands of the store](../foundation/content-addressed-store/README.md#build-and-check) and the
 [build verifier](../system/build-cli/README.md#verification) with that engine to build the
 repository's manifest targets and replay their restored test artifacts.
 
@@ -57,6 +57,7 @@ In addition to the bootstrap prerequisites, the replay uses Git, GNU file and te
 (including `find`, `diff`, `cmp` and `timeout`), Perl, `flock`, `strace` with tracing of child
 processes, also into new namespaces, permitted, and `mount`, `umount` and `unshare` with
 unprivileged user, PID, IPC and private mount namespaces available for the acceptance suites,
+subordinate user and group IDs with `newuidmap` and `newgidmap` for the store's ownership program,
 the `process` backend and the external suites of the test product. Before it builds anything,
 the replay checks that the programs named here are present, and tries the rest: each kind of
 namespace, a bind mount in a private one, and `strace` with the options that it is given,
@@ -98,7 +99,8 @@ build_products() {
         --store "$2" --index "$3" --scratch "$e/scratch" \
         --trace "$e/traces/$4" --out "$e/$4.out" --product build \
         content-addressed-store:archive content-addressed-store:caller content-addressed-store:header \
-        content-addressed-store:lib content-addressed-store:test content-addressed-store-testkit:tool \
+        content-addressed-store:lib content-addressed-store:test \
+        content-addressed-store-testkit:ownership content-addressed-store-testkit:tool \
         content-addressed-store:ocaml-binding content-addressed-store:ocaml-binding-test
 }
 
@@ -122,7 +124,8 @@ build_language language sexp-lang:TARGET...  # the fourteen test targets of the 
 build_language language-product --product sexp-lang
 
 "$e/verifier/system/build-cli/tests/verify.sh" "$engine1" "$run" "$e/suites"
-"$e/verifier/foundation/content-addressed-store/tests/verify.sh" "$engine1" "$run" "$e/suites"
+(cd "$e/ownership/work" && env -i PATH="$PATH" LC_ALL=C \
+    "$e/generation-2.out/content-addressed-store-testkit/ownership/ownership")
 "$workspace/system/build-engine/tests/vectors/check.sh" "$engine1" "$e/suites"
 
 build_package() {
@@ -166,7 +169,7 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
 - The seed (`engine0`) builds the two products from manifests, including the tests and its own
   replacement. `build` itself restores each requested output into the new `--out`; it is not an
   installation step. The CLI currently accepts one `--product`, so the replay explicitly names
-  the eight targets of the store's product, those of the store and the tool of its testkit. A
+  the nine targets of the store's product, those of the store and the two of its testkit. A
   subsequent `--product content-addressed-store` build checks that this list covered the whole
   product.
 - The restored launcher and its four siblings (`hlab-build-real`, `ld-linux-x86-64.so.2`,
@@ -194,9 +197,12 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   engine it rebuilt. The removed [groups of cases](../system/build-systemtest/docs/cases.md#removed-groups)
   run in the gate request below, including directory-listing faults, read-only toolchains and
   tracing the files the engine reads.
-  The store verifier builds the product, including its Rust, C and OCaml tests, then checks
-  that import ignores file ownership when the host can map and use subordinate IDs. The vector
-  checker exercises `engine1` directly.
+  The vector checker exercises `engine1` directly.
+- The Rust, C and OCaml tests of the store ran in both generations. Its [ownership
+  program](../foundation/content-addressed-store/docs/scenarios.md#the-one-native-case-ownership),
+  which `engine1` built in the second, is then run outside an action, with the `PATH` of the
+  host: it must end with status 0 and print one line, that import ignores owner and group. A
+  host that cannot give a process a second owner fails the step.
 - `engine1` then builds the `package` product from an empty store of its own: the library
   `system/package-manager`, its six unit suites, each of which must run and pass, the tool of `system/package-testkit`, and
   `package-cli:hlab-package`. The only hits reuse an action that the same build has executed, as
@@ -258,7 +264,7 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   started under `strace`: a scenario of the list places the tracer, and a process has one tracer.
   Some of the scenarios take the place of cases of the shell suites that the replay still runs:
   those of the build tool and of the package manager, and the action vectors. Those of the store
-  took the place of all of its shell suite but the one check that the store verifier keeps. The
+  took the place of all of its shell suite but the one check that its ownership program makes. The
   labels `bootstrap:NAME` are of the [scenarios of the bootstrap](./tests/README.md).
 - The warm build uses `engine2` and the second store and index. No action may execute, restored
   files must match exactly, and the set of object names must be unchanged. Counting objects

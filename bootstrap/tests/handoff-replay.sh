@@ -22,6 +22,8 @@ done
 uname -r | awk -F '[.-]' '{exit !($1 > 6 || ($1 == 6 && $2 >= 9))}' ||
     die "missing prerequisite: Linux 6.9 or later, not $(uname -r)"
 unshare -Urpfi true || die 'missing prerequisite: unprivileged user, PID and IPC namespaces'
+unshare --user --map-auto --map-root-user true ||
+    die 'missing prerequisite: subordinate user and group IDs, with newuidmap and newgidmap'
 unshare -Urm --propagation private true ||
     die 'missing prerequisite: unprivileged private mount namespaces'
 # A bind mount of a directory over itself, seen by that namespace alone.
@@ -137,7 +139,8 @@ build() {
     # The warm store-product check below guards against omissions from this list.
     run_build --product build \
         content-addressed-store:archive content-addressed-store:caller content-addressed-store:lib \
-        content-addressed-store:test content-addressed-store-testkit:tool \
+        content-addressed-store:test content-addressed-store-testkit:ownership \
+        content-addressed-store-testkit:tool \
         content-addressed-store:ocaml-binding content-addressed-store:ocaml-binding-test "$@"
 }
 expected_processes() {
@@ -426,9 +429,23 @@ start
 logged "$t/build-suite.log" "$t/verifier/system/build-cli/tests/verify.sh" "$engine1" "$run" "$t/suites"
 pass 'build suite with restored engine 1 (acceptance with the engine it rebuilds)'
 start
-logged "$t/store-suite.log" "$t/verifier/foundation/content-addressed-store/tests/verify.sh" \
-    "$engine1" "$run" "$t/suites"
-pass 'store suite with restored engine 1'
+# The one check of the store that is no scenario and no action: import ignores
+# the owner and the group of a file. The program, which engine 1 built in the
+# second generation, starts unshare, newuidmap and newgidmap of the host, that
+# the PATH of an action does not have. A host that cannot give a process a second
+# owner fails here. The other tests of the store ran in both generations.
+ownership=$t/ownership
+mkdir "$ownership" "$ownership/work"
+if (cd "$ownership/work" && env -i PATH="$PATH" LC_ALL=C \
+        "$t/generation-2.out/content-addressed-store-testkit/ownership/ownership") \
+        > "$ownership/stdout" 2> "$ownership/stderr" &&
+    echo 'PASS import ignores owner and group' | cmp - "$ownership/stdout" >&2
+then
+    pass 'ownership program of the store, built by restored engine 1: import ignores owner and group'
+else
+    tail -n 40 "$ownership/stdout" "$ownership/stderr" >&2
+    die "the ownership program of the store did not pass: see $ownership"
+fi
 start
 logged "$t/vectors.log" "$ws/system/build-engine/tests/vectors/check.sh" "$engine1" "$t/suites"
 pass 'action vectors with restored engine 1'
