@@ -398,3 +398,26 @@
    :namespace "build.case.store-layout"
    :tests ["store-layout"]
    :environments case-environments})
+
+; The interpreter lists the workspace and judges three traces, then judges the two mutations.
+(defscenario evaluate-effects
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits (assoc evaluation-limits :processor-ms 15000)
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.evaluate-effects"
+   :tests ["evaluate-effects"]
+   :environments case-traced-environments})
+
+(defscenario reader-limits
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.reader-limits"
+   :tests ["reader-limits"]
+   :environments case-traced-environments})
