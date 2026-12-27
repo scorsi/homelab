@@ -19,6 +19,14 @@ build-systemtest:producer
 build-systemtest:store-create
 build-systemtest:test-stages
 build-systemtest:witness-starts
+content-addressed-store:callers
+content-addressed-store:concurrency
+content-addressed-store:corruption
+content-addressed-store:crash
+content-addressed-store:published-table
+content-addressed-store:source-replay
+content-addressed-store:special-files
 package-systemtest:install-refusals
 package-systemtest:tool
 package-systemtest:vectors
+sexp-lang:host-parameters
