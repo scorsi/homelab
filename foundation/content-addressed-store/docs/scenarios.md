@@ -1,12 +1,12 @@
 # The scenarios of the store
 
-`foundation/content-addressed-store/test.sexp`: the tests of the store from outside, by its
-test tool, as processes that open a store anew each time. They take the place of the four
-scripts of `tests/`: `process.sh`, `source-replay.sh`, `check-docs.sh` and `verify.sh`.
+[`test.sexp`](../test.sexp) declares the store's black-box scenarios. They use its test tool
+as processes that open a store anew each time. They replace the source replay, the published
+table check, the caller replays and all but the ownership check in `tests/process.sh`.
+`tests/verify.sh` builds the product and runs that remaining shell check.
 
-**They are specified and not written.** A test file is a file of the test system wherever it
-lies (HOMELAB-ADR-0010): these scenarios name the runner and the box, which are of
-`system/`, and that is no dependency of the store on them
+A test file is a file of the test system wherever it lies (HOMELAB-ADR-0010): these scenarios
+name the runner and the box, which are of `system/`, and that is no dependency of the store on them
 ([planning](../../../system/test-engine/docs/planning.md#asking-the-build-engine)).
 
 - The namespaces are `content-addressed-store.NAME`, under `tests/modules/`.
@@ -75,10 +75,10 @@ started with `/dev/null` bound on `device-source/nested/device`, by [`bound` of 
 box](../../../system/test-testkit/docs/box.md#for-the-stores-cases-a-bound-file-a-pause-and-modes).
 It fails; its standard error holds `special files cannot be imported:` and the path.
 
-**What is not specified**: that `import` ignores the owner and the group of a file, the
-eighth check of `process.sh`. It needs a file whose owner is not that of its directory, and
-a command of an environment has one user and gains none. The script itself skipped it on a
-host without subordinate ids. **It waits for the owner**, and `process.sh` stays until then.
+**Ownership check**: `tests/process.sh` still checks that `import` ignores the owner and group
+of a file. It varies the two independently, which a scenario cannot do in its single-user
+environment. The script reports a skip if it cannot map and use subordinate IDs. Its migration
+waits for the owner's decision.
 
 ## `crash`
 
@@ -121,7 +121,7 @@ language; the box and the test tool have what the rest needs, and no verb is add
 
 ## `callers`
 
-What `verify.sh` did after its build. Two tests.
+Two tests replace the caller replays formerly run by `verify.sh`.
 
 | Test | Does | Shows |
 |---|---|---|

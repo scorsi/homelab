@@ -176,7 +176,8 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   `checks acceptance` build for themselves.
 - The verifiers run from a separate checkout of the archived revision (`verifier`). The build
   verifier rebuilds from `engine1`, then runs its acceptance suite with the engine it rebuilt.
-  The store verifier runs its Rust and C suites and replays its restored C caller. The vector
+  The store verifier builds the product, including its Rust, C and OCaml tests, then checks
+  that import ignores file ownership when the host can map and use subordinate IDs. The vector
   checker exercises `engine1` directly.
 - `engine1` then builds the `package` product from an empty store of its own: the library
   `system/package-manager`, its six unit suites, each of which must run and pass, the tool of `system/package-testkit`, and

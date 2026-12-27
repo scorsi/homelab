@@ -25,7 +25,8 @@ no migration is provided.
 - [`include/hlab-cas.h`](include/hlab-cas.h): the C ABI for non-Rust consumers.
 - [`ocaml/`](ocaml/): the OCaml binding of the C ABI (see [below](#ocaml-binding)).
 - [`tests/`](tests/): canonical vectors, Rust unit and process tests, a C caller, the test of the
-  OCaml binding and source replay. The executable that drives the library for those tests is in
+  OCaml binding, scenario modules and the shell ownership check. The executable that drives the
+  library for the black-box checks is in
   [`content-addressed-store-testkit`](../content-addressed-store-testkit/README.md).
 
 ## Build and check
@@ -44,18 +45,17 @@ The verifier creates a fresh store and action index, then builds `--product cont
 The engine caches the Rust tests (`content-addressed-store:test`), the C ABI caller
 (`content-addressed-store:caller`) and the test of the OCaml binding
 (`content-addressed-store:ocaml-binding-test`). The caller and the binding's test use the same
-local `archive` target that the project exports to other projects. The verifier then replays the
-caller and checks its store, checks the published canonical table and fixture digests, runs the
-process tests, replays the source tree and replays the binding's test. The black-box checks of the
-documentation, processes and sources use the restored `content-addressed-store-testkit:tool`,
-whose absolute path is printed as `Store test tool:`. The tool is not installed and needs the
-pinned glibc runtime at its original path in `RUN`. The two user-namespace process checks
-report a skip if their ownership or mount prerequisites are unavailable.
+local `archive` target that the project exports to other projects. The verifier then runs
+[`tests/process.sh`](tests/process.sh), which checks that import ignores the owner and group
+of a file. It reports a skip if the host cannot map and use subordinate IDs. The check uses
+the restored `content-addressed-store-testkit:tool`, whose absolute path is printed as
+`Store test tool:`. The tool is not installed and needs the pinned glibc runtime at its
+original path in `RUN`.
 
-The documentation, process and source replay scenarios remain shell scripts outside the engine,
-rather than cached OCaml scenarios (a known divergence from HOMELAB-ADR-0005). They retain their
-independent fixture, filesystem and byte-comparison oracles; the verifier does not compile them
-or run them through a shell build rule.
+The [test command](../../system/test-cli/docs/cli.md) runs the
+[scenarios](docs/scenarios.md) declared in [`test.sexp`](test.sexp). They cover the published
+canonical table and fixture digests, source replay, caller replays and the other black-box
+process checks.
 
 ## OCaml binding
 
