@@ -536,6 +536,234 @@ let invalid dir =
    | exception Invalid_argument _ -> ());
   expect "invalid request created an output file" (not (Sys.file_exists output))
 
+(* docs/tracer.md, "--writing-opens". The flags are those of Linux on x86-64. *)
+let opening_calls = ["open"; "openat"; "openat2"]
+
+type opening = { syscall : string; given : string; flags : int64 option; writes : bool }
+
+(* The openings of the fixture "writing-opens", in its order. *)
+let openings dir =
+  let at syscall given flags writes = { syscall; given; flags = Some flags; writes } in
+  let file = data dir and made leaf = Filename.concat dir leaf in
+  let unreadable = { syscall = "openat2"; given = "data"; flags = None; writes = true } in
+  [ at "open" file 0L false;                             (* to read *)
+    at "openat" file 0L false;
+    at "openat" file 657408L false;                      (* NONBLOCK, NOFOLLOW, CLOEXEC *)
+    at "openat" dir 65536L false;                        (* DIRECTORY, a part of O_TMPFILE *)
+    at "openat" (made "absent") 0L false;                (* fails *)
+    at "openat" file 1L true;                            (* to write *)
+    at "open" file 1L true;
+    at "openat" file 2L true;
+    at "openat" file 3L true;                            (* access mode 3 *)
+    at "open" file 3L true;
+    at "openat" (made "made-openat") 64L true;           (* to create *)
+    at "open" (made "made-open") 193L true;
+    at "openat" file 1024L true;                         (* to append *)
+    at "openat" file 1025L true;
+    at "openat" file 512L true;                          (* to truncate *)
+    at "openat" dir 4259840L true;                       (* O_TMPFILE alone, refused *)
+    at "openat" dir 4259842L true;
+    at "openat" (made "absent") 1L true;                 (* fails *)
+    at "openat2" "data" 0L false;
+    at "openat2" "data" 524288L false;
+    at "openat2" "data" 1L true;
+    at "openat2" "data" 2L true;
+    at "openat2" "made-openat2" 64L true;
+    at "openat2" "data" 1024L true;
+    at "openat2" "data" 512L true;
+    unreadable;                                          (* a null address *)
+    unreadable ]                                         (* an unmapped page *)
+
+let opening syscall arguments =
+  let given, flags = match syscall, arguments with
+    | "open", Text path :: Number flags :: _ -> path, Some flags
+    | "openat", _ :: Text path :: Number flags :: _ -> path, Some flags
+    | "openat2", _ :: Text path :: Open_how how :: _ -> path, Some how.flags
+    | "openat2", _ :: Text path :: Undecoded :: _ -> path, None
+    | _ -> failwith ("undecoded arguments of " ^ syscall)
+  in
+  syscall, given, flags
+
+let show_openings list =
+  String.concat "; " (List.map (fun (syscall, given, flags) ->
+    Printf.sprintf "%s %s %s" syscall given
+      (Option.fold ~none:"-" ~some:Int64.to_string flags)) list)
+
+(* An O_TMPFILE file has no name: its descriptor shows its inode number. *)
+let unnumbered line =
+  match String.split_on_char '#' line with
+  | first :: rest ->
+      let digit c = c >= '0' && c <= '9' in
+      let strip part =
+        let n = ref 0 in
+        while !n < String.length part && digit part.[!n] do incr n done;
+        String.sub part !n (String.length part - !n) in
+      String.concat "#" (first :: List.map strip rest)
+  | [] -> line
+
+(* The lines of a trace, without what differs from a run to the next: the host's numbers, the inodes. *)
+let stable_lines output =
+  match lines (read output) with
+  | first :: rest ->
+      let pid = only "root process line" (List.filter_map (fun line ->
+        match Reader.event_of_line line with
+        | Process { place = "0"; pid } -> Some (string_of_int pid)
+        | _ -> None) rest) in
+      let own = "/proc/" ^ pid ^ "/" in
+      let width = String.length own in
+      let rec replace line from =
+        if from + width > String.length line then line
+        else if String.sub line from width = own then
+          String.sub line 0 from ^ "/proc/self/" ^
+          String.sub line (from + width) (String.length line - from - width)
+        else replace line (from + 1) in
+      first :: List.map (fun line ->
+        if String.starts_with ~prefix:"process 0 " line then "process 0 1"
+        else unnumbered (replace line 0)) rest
+  | [] -> failwith "empty trace"
+
+let remove dir leaves =
+  List.iter (fun leaf ->
+    let file = Filename.concat dir leaf in
+    if Sys.file_exists file then Unix.unlink file) leaves
+
+(* Runs a fixture without the option, then with it, on the same files. *)
+let both ?calls ?(rules = []) ~prepare dir name =
+  let one stem runner =
+    prepare ();
+    let output = Filename.concat dir stem in
+    remove dir [stem];
+    equal (name ^ " status, " ^ stem) string_of_int 0
+      (runner ~output ~calls ~bytes:0 ~rules ~control:None ~program:self ~arguments:[name; dir]);
+    ignore (Reader.read output);
+    stable_lines output
+  in
+  let without = one "all" Engine.run in
+  let with_option = one "filtered" Engine.run_writing_opens in
+  without, with_option
+
+(* The entries of the root, [again] ones included: index, name, arguments. *)
+let entries trace =
+  pick (fun line -> match Reader.event_of_line line with
+    | Enter { place = "0"; index; name; arguments } -> Some (index, name, arguments)
+    | Again { place = "0"; index; name; arguments } -> Some (index, name, arguments)
+    | _ -> None) (List.tl trace)
+
+(* The trace without the [enter], [again] and [exit] lines of the given entries. *)
+let without_entries indexes trace =
+  List.filter (fun line ->
+    match String.split_on_char ' ' line with
+    | ("enter" | "again" | "exit") :: "0" :: index :: _ ->
+        not (List.mem (int_of_string index) indexes)
+    | _ -> true) trace
+
+let same_lines description expected seen =
+  equal description (String.concat "\n") expected seen
+
+(* The index of the getpgid that opens the fixture's part of the trace. *)
+let marker entries =
+  match List.filter (fun (_, name, _) -> name = "getpgid") entries with
+  | (index, _, _) :: _ -> index
+  | [] -> failwith "no getpgid marks the start of the fixture"
+
+let made = ["made-openat"; "made-open"; "made-openat2"]
+let fresh dir () = remove dir made; write (data dir) "x"
+
+let writing_opens dir =
+  let wanted = openings dir in
+  let full, filtered = both ~calls:("getpgid" :: opening_calls) ~prepare:(fresh dir)
+    dir "writing-opens" in
+  let all_entries = entries full in
+  let start = marker all_entries in
+  let opened = List.filter (fun (_, name, _) -> List.mem name opening_calls) all_entries in
+  let startup, own = List.partition (fun (index, _, _) -> index < start) opened in
+  let show_one (w : opening) = w.syscall, w.given, w.flags in
+  equal "openings without the option" show_openings (List.map show_one wanted)
+    (List.map (fun (_, name, arguments) -> opening name arguments) own);
+  let unrecorded =
+    List.map (fun (index, _, _) -> index) startup @
+    pick Fun.id (List.map2 (fun w (index, _, _) -> if w.writes then None else Some index)
+      wanted own) in
+  equal "openings with the option" show_openings
+    (List.map show_one (List.filter (fun w -> w.writes) wanted))
+    (List.filter_map (fun (_, name, arguments) ->
+      if List.mem name opening_calls then Some (opening name arguments) else None)
+      (entries filtered));
+  same_lines "only the lines of read-only openings are left out, indexes unchanged"
+    (without_entries unrecorded full) filtered;
+  remove dir made
+
+(* With every call recorded, and with --calls naming one of the three. *)
+let writing_opens_selection dir =
+  let summary trace = List.map (fun (index, name, _) -> index, name) (entries trace) in
+  let show list = String.concat " " (List.map (fun (i, n) -> Printf.sprintf "%d:%s" i n) list) in
+  let full, filtered = both ~prepare:(fresh dir) dir "writing-opens" in
+  let start = marker (entries full) in
+  let own = List.filter (fun (i, name, _) -> i > start && List.mem name opening_calls)
+    (entries full) in
+  let writing = List.map2 (fun w (index, _, _) -> index, w.writes) (openings dir) own in
+  let expected = List.filter (fun (index, name) ->
+    not (List.mem name opening_calls) || List.assoc_opt index writing = Some true)
+    (summary full) in
+  equal "every other call is recorded as without the option" show expected (summary filtered);
+  let full, filtered = both ~calls:["open"; "getpgid"] ~prepare:(fresh dir) dir "writing-opens" in
+  let start = marker (entries full) in
+  let expected = List.filter (fun (index, name, _) ->
+    name = "getpgid" || (index > start &&
+      List.assoc_opt index writing = Some true && name = "open")) (entries full) in
+  equal "--calls open records only the writing calls of open" show
+    (List.map (fun (i, n, _) -> i, n) expected) (summary filtered);
+  remove dir made
+
+let ruled_opens dir =
+  let fail_open = rule "open" (Error "EIO") in
+  let fail_openat2 = rule "openat2" (Error "EIO") in
+  let delay_second = rule ~occurrence:2 ~moment:At_exit "open" (Delay 0) in
+  let full, filtered = both ~calls:("getpgid" :: opening_calls)
+    ~rules:[fail_open; fail_openat2; delay_second] ~prepare:(fresh dir) dir "ruled-opens" in
+  let start = marker (entries full) in
+  match List.filter (fun (index, _, _) -> index > start) (entries full) with
+  | [(first, "open", _); (second, "openat2", _); (third, "open", _); (_, "open", _)] ->
+      let startup = pick (fun (index, name, _) ->
+        if index < start && name <> "getpgid" then Some index else None) (entries full) in
+      same_lines "a rule keeps its line on an opening that has none"
+        (without_entries (first :: second :: third :: startup) full) filtered;
+      equal "rule and unused lines" (String.concat "\n")
+        [ Printf.sprintf "rule 0 %d 0:open:1:error=EIO" first;
+          Printf.sprintf "rule 0 %d 0:openat2:1:error=EIO" second;
+          Printf.sprintf "rule 0 %d 0:open:2:delay=0@exit" third ]
+        (List.filter (fun line -> String.starts_with ~prefix:"rule " line ||
+           String.starts_with ~prefix:"unused " line) filtered)
+  | _ -> failwith "expected open, openat2, open, open after the marker"
+
+let restarted_opens dir =
+  let fifos = ["read-fifo"; "write-fifo"] in
+  let prepare () =
+    remove dir fifos;
+    List.iter (fun leaf -> Unix.mkfifo (Filename.concat dir leaf) 0o600) fifos in
+  let full, filtered = both ~calls:("getpgid" :: opening_calls) ~prepare dir "restarted-opens" in
+  let start = marker (entries full) in
+  let own = List.filter (fun (index, _, _) -> index > start) (entries full) in
+  let kinds trace = pick (fun line -> match Reader.event_of_line line with
+    | Again { name; arguments = Text path :: _; _ } -> Some (name ^ " " ^ Filename.basename path)
+    | _ -> None) (List.tl trace) in
+  equal "restarted openings without the option" (String.concat ", ")
+    ["open read-fifo"; "open write-fifo"] (kinds full);
+  equal "restarted openings with the option" (String.concat ", ")
+    ["open write-fifo"] (kinds filtered);
+  let read_only =
+    pick (fun (index, name, arguments) ->
+      match name, arguments with
+      | "open", Text path :: _ when Filename.basename path = "read-fifo" -> Some index
+      | _ -> None) own @
+    pick (fun (index, name, _) ->
+      if index < start && name <> "getpgid" then Some index else None) (entries full) in
+  equal "entry and again of the reading open" string_of_int 2
+    (List.length (List.filter (fun (index, _, _) -> List.mem index read_only) own));
+  same_lines "an unrecorded opening has no again line and no exit line"
+    (without_entries read_only full) filtered;
+  remove dir fifos
+
 let cases = [
   "forks, exec, thread and arguments", tree;
   "thread exec retains its place", thread_exec;
@@ -578,6 +806,10 @@ let cases = [
   "wait for surviving child", orphan;
   "collect the children of short-lived creators", short_lived_creators;
   "invalid request does not create output", invalid;
+  "writing opens: read, write, create, append, truncate, mode 3, openat2", writing_opens;
+  "writing opens: the other calls and --calls", writing_opens_selection;
+  "writing opens: rules on openings that are not recorded", ruled_opens;
+  "writing opens: a restarted opening", restarted_opens;
 ]
 
 let () =

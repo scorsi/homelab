@@ -5,9 +5,13 @@
 #include <pthread.h>
 #include <signal.h>
 #include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/syscall.h>
+#include <sys/time.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -183,6 +187,130 @@ static void restarted_read(const char *path, const char *mode)
     check(read_byte(fd, &byte, 0L) == -1 && errno == EIO);
 }
 
+static void beneath(char *joined, size_t size, const char *directory, const char *leaf)
+{
+    check((size_t)snprintf(joined, size, "%s/%s", directory, leaf) < size);
+}
+
+static void opened(long fd)
+{
+    check(fd >= 0);
+    check(syscall(SYS_close, fd) == 0);
+}
+
+static void open_at(const char *path, long flags)
+{
+    opened(syscall(SYS_openat, AT_FDCWD, path, flags, 0600));
+}
+
+static void open_old(const char *path, long flags)
+{
+    opened(syscall(SYS_open, path, flags, 0600));
+}
+
+static void open_structure(int parent, const char *leaf, uint64_t flags)
+{
+    const struct open_how how = { .flags = flags, .mode = (flags & O_CREAT) != 0 ? 0600 : 0 };
+    opened(syscall(SYS_openat2, parent, leaf, &how, sizeof(how)));
+}
+
+/* The getpgid calls mark where the openings of the fixture begin, and stand among them. */
+static void writing_opens(const char *directory)
+{
+    char data[4096], made_at[4096], made_old[4096], absent[4096];
+    beneath(data, sizeof(data), directory, "data");
+    beneath(made_at, sizeof(made_at), directory, "made-openat");
+    beneath(made_old, sizeof(made_old), directory, "made-open");
+    beneath(absent, sizeof(absent), directory, "absent");
+    check(syscall(SYS_getpgid, 0) > 0);
+    open_old(data, O_RDONLY);
+    open_at(data, O_RDONLY);
+    open_at(data, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+    int parent = (int)syscall(SYS_openat, AT_FDCWD, directory, O_RDONLY | O_DIRECTORY, 0);
+    check(parent >= 0);
+    check(syscall(SYS_openat, AT_FDCWD, absent, O_RDONLY, 0) == -1 && errno == ENOENT);
+    open_at(data, O_WRONLY);
+    open_old(data, O_WRONLY);
+    open_at(data, O_RDWR);
+    open_at(data, O_ACCMODE);
+    open_old(data, O_ACCMODE);
+    check(syscall(SYS_getpgid, 0) > 0);
+    open_at(made_at, O_RDONLY | O_CREAT);
+    open_old(made_old, O_WRONLY | O_CREAT | O_EXCL);
+    open_at(data, O_RDONLY | O_APPEND);
+    open_at(data, O_WRONLY | O_APPEND);
+    open_at(data, O_RDONLY | O_TRUNC);
+    check(syscall(SYS_openat, AT_FDCWD, directory, O_RDONLY | O_TMPFILE, 0600) == -1
+          && errno == EINVAL);
+    open_at(directory, O_RDWR | O_TMPFILE);
+    check(syscall(SYS_openat, AT_FDCWD, absent, O_WRONLY, 0) == -1 && errno == ENOENT);
+    open_structure(parent, "data", O_RDONLY);
+    open_structure(parent, "data", O_RDONLY | O_CLOEXEC);
+    open_structure(parent, "data", O_WRONLY);
+    open_structure(parent, "data", O_RDWR);
+    open_structure(parent, "made-openat2", O_RDONLY | O_CREAT);
+    open_structure(parent, "data", O_RDONLY | O_APPEND);
+    open_structure(parent, "data", O_RDONLY | O_TRUNC);
+    check(syscall(SYS_openat2, parent, "data", (void *)NULL, sizeof(struct open_how)) == -1
+          && errno == EFAULT);
+    /* Unmapped, not protected: a tracer reads a page that the program may not. */
+    void *gone = mmap(NULL, 4096, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    check(gone != MAP_FAILED);
+    check(munmap(gone, 4096) == 0);
+    check(syscall(SYS_openat2, parent, "data", gone, sizeof(struct open_how)) == -1
+          && errno == EFAULT);
+    check(syscall(SYS_getpgid, 0) > 0);
+    check(close(parent) == 0);
+}
+
+static void ruled_opens(const char *directory)
+{
+    char data[4096];
+    beneath(data, sizeof(data), directory, "data");
+    const struct open_how how = { .flags = O_RDONLY };
+    check(syscall(SYS_getpgid, 0) > 0);
+    check(syscall(SYS_open, data, O_RDONLY, 0) == -1 && errno == EIO);
+    check(syscall(SYS_openat2, AT_FDCWD, data, &how, sizeof(how)) == -1 && errno == EIO);
+    open_old(data, O_RDONLY);
+    open_old(data, O_WRONLY);
+}
+
+static const char *blocked_fifo;
+static volatile sig_atomic_t peer = -1;
+
+static void open_peer(int signal_number)
+{
+    (void)signal_number;
+    peer = (int)syscall(SYS_openat, AT_FDCWD, blocked_fifo, O_RDWR, 0);
+}
+
+/* The open waits for the other end of a FIFO until the handler of an alarm opens it; the
+   kernel then starts the open again. */
+static void restarted_open(const char *path, int flags)
+{
+    const struct itimerval alarm_once = { .it_value = { .tv_usec = 500000 } };
+    blocked_fifo = path;
+    peer = -1;
+    check(setitimer(ITIMER_REAL, &alarm_once, NULL) == 0);
+    long fd = syscall(SYS_open, path, flags, 0);
+    check(peer >= 0);
+    opened(fd);
+    check(close(peer) == 0);
+}
+
+static void restarted_opens(const char *directory)
+{
+    char reading[4096], writing[4096];
+    beneath(reading, sizeof(reading), directory, "read-fifo");
+    beneath(writing, sizeof(writing), directory, "write-fifo");
+    struct sigaction action = { .sa_handler = open_peer, .sa_flags = SA_RESTART };
+    check(sigemptyset(&action.sa_mask) == 0);
+    check(sigaction(SIGALRM, &action, NULL) == 0);
+    check(syscall(SYS_getpgid, 0) > 0);
+    restarted_open(reading, O_RDONLY);
+    restarted_open(writing, O_WRONLY);
+}
+
 CAMLprim value tracer_fixture(value executable, value name, value file)
 {
     char *self = (char *)String_val(executable);
@@ -241,6 +369,12 @@ CAMLprim value tracer_fixture(value executable, value name, value file)
         onward();
     else if (strcmp(fixture, "open-how") == 0)
         open_how(path);
+    else if (strcmp(fixture, "writing-opens") == 0)
+        writing_opens(path);
+    else if (strcmp(fixture, "ruled-opens") == 0)
+        ruled_opens(path);
+    else if (strcmp(fixture, "restarted-opens") == 0)
+        restarted_opens(path);
     else if (strcmp(fixture, "restart") == 0 || strcmp(fixture, "uninterrupted") == 0 ||
               strcmp(fixture, "same-retry") == 0 || strcmp(fixture, "changed-retry") == 0 ||
               strcmp(fixture, "unused-argument-retry") == 0) {
