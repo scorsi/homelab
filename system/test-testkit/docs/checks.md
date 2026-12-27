@@ -681,6 +681,12 @@ by hand: the ones that need the network or a tool that the gate's host need not 
   line of that form inside a string of several lines would be counted, and none is written.
 - A `test.sexp` that is no regular file fails the second case. **So does a workspace
   without any scenario**, and a name that two directories with a test file have.
+- **The suite enters no directory further**: it looks at `NAME/test.sexp` of each directory
+  of the root and of each layer, and at nothing below. `.git` is looked at as the others
+  are, and holds none.
+- A directory whose name is no name and that holds a test file is not refused for it: its
+  scenarios are in neither list, since no line of a list can name them, and fail the second
+  case so.
 - A line of a list that is no label, or that is out of order or repeated, is of the first
   case; a label that is in both lists is of the second.
 
