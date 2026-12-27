@@ -275,6 +275,28 @@ for the package product, with the restored engine 1 and the restored `hlab-packa
    lie](../../test-engine/docs/test-files.md#a-test-file-needs-no-build-file): in the projects
    of `foundation/` and of `system/`, and in `bootstrap/`, which has no build file.
 
+<a id="what-comes-before-the-scenarios"></a>**What comes before the scenarios.** The runner
+of step 5 is built from the workspace that the scenarios judge, and it evaluates each test
+with the language of that workspace. A scenario is therefore no judge of what its runner is
+made of: a mistake there can make every assertion pass. Two things are judged from outside
+the scenarios, and before them:
+
+| What the runner is made of | Judged by | Where in the replay |
+|---|---|---|
+| the language, `foundation/sexp-lang` | its fourteen native test targets, every target of its build file that is a test | **asked for by name, in a build that comes before step 4**: no step did, and they ran only where another build happened to need one. Their expected runs are written as those of the other products |
+| the test product | its unit suites, the acceptance suite and the external suites | steps 1, 3 and 4 |
+
+- A failure of either stops the replay before step 5: the scenarios are not asked of a
+  runner that is known to be wrong.
+- **A scenario that passes says nothing of the language**, and one of
+  `foundation/sexp-lang` is the bar for [the host of its tests
+  alone](../../../foundation/sexp-lang/docs/scenarios.md#the-bar).
+- **One build that fails hides every verdict of step 5**: the test command plans a request
+  whole before any run starts (TEST-ADR-0002), so a target that a scenario names and that
+  does not build ends the request without a line for any label. It is meant: the replay is
+  red, and the engine's diagnostic names the target. The scenarios are asked again once it
+  builds.
+
 **A green replay shows the fault matrices of the product**: that nothing is left behind a run
 and that a kill at any point is survived (criteria 9 and 10 of the milestone M0007) rest on
 these suites, and nothing else runs them again when the code changes.
