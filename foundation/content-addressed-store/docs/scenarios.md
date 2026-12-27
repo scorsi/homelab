@@ -130,3 +130,8 @@ Two tests replace the caller replays formerly run by `verify.sh`.
 
 The two test executables are bound to the toolchains of the host, which an environment
 shows: the request does not hide them.
+
+**A bound of time ends what hangs, and measures nothing.** Each of the two runs has the
+bound of [a command that starts no
+compiler](../../../system/build-systemtest/docs/cases.md#the-deadline-of-a-case), 60,000 ms,
+and no shorter one of the test's own: one of 45,000 ms failed when three requests ran at once.
