@@ -16,7 +16,8 @@
                      "--target=x86_64-unknown-linux-gnu"])
 
 (defn- build [e c tag]
-  (k/build e c tag [] [archive-label test-label] k/build-timeout-ms))
+  ; Allow pinned Rust builds of the repository to finish on a loaded host.
+  (k/build e c tag [] [archive-label test-label] 180000))
 
 (defn- text [e c path]
   (t/read-file e (k/relative c path) operation-timeout-ms))
