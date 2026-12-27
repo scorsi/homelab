@@ -83,6 +83,11 @@ has a control; a row fails in its own words.
 pins of the repository and no other, so a test puts its fixture in the place of one of them,
 in the copy.
 
+**A root with a space would make two rows pass without looking**: "no `zig`" and "nothing
+`started`", of `zig-fetch`, cut each line of a list at its first space. `file-url` refuses
+such a root first, in every test that fetches: those two rows rest on it, and a test that
+lists without fetching asks `file-url` for its root all the same.
+
 ## `pins`
 
 What the shell test did: a pin that is exchanged while a fetch reads it, and a pin that
