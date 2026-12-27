@@ -145,6 +145,18 @@
            {:directory "repo" :request :workspace}
            {:path "host-config" :request :build-config}]})
 
+; Six plans and several inspections of short vectors, without invoking a toolchain.
+(defscenario vectors
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.vectors"
+   :tests ["plan" "encoder" "decoded"]
+   :environments case-environments})
+
 ; These five tests evaluate and summarize workspaces without compiling.
 (defscenario summarize
   {:runner runner
