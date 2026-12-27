@@ -80,3 +80,36 @@
    :namespace "package.case.package-declarations"
    :tests ["macro-error" "own-mark" "reference-order" "refused-plan" "output"]
    :environments case-environments})
+
+(defscenario configuration
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "package.case.configuration"
+   :tests ["missing" "malformed" "unreadable" "reordered"]
+   :environments case-environments})
+
+(defscenario work-directory
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "package.case.work-directory"
+   :tests ["protected" "first-option" "holds-all"]
+   :environments case-environments})
+
+(defscenario install
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "package.case.install"
+   :tests ["modes" "empty-install" "existing" "output" "inside-store" "long-paths"]
+   :environments case-environments})
