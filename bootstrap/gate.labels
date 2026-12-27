@@ -3,6 +3,7 @@ bootstrap:zig-fetch
 build-systemtest:blocked-report
 build-systemtest:consumers
 build-systemtest:crash
+build-systemtest:describe
 build-systemtest:directory-listing-errors
 build-systemtest:distribution
 build-systemtest:evaluate-effects
