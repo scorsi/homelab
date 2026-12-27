@@ -31,7 +31,8 @@ fields except where the point is to truncate the file.
 | `parent-cwd` | Replace the cwd `.` with `..`. |
 | `nul-path` | Replace the third byte of the stdout path with `00`. |
 | `path-collision` | Set the stdout capture path to the input mount `in/a`. |
-| `duplicate-output-path` | Set `archive`'s file source to `app`'s `out/app`. |
+| `file-output-path-collision` | Set `archive`'s file source to `app`'s `out/app`, so two file outputs claim the same path. |
+| `duplicate-output-path` | Change `log`'s source tag from stdout `02` to stderr `03`, keeping step index zero. Both `err` and `log` now name the same capture without creating a second file. |
 | `output-step-range` | Point the `err` output at step 1 with only step 0 declared. |
 | `non-executable-program` | Use mounted program tag `03` and the non-executable mount `in/a`. |
 | `produced-is-mount` | Use produced program tag `02` and the mount `in/a`. |
