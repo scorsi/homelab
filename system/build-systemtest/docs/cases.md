@@ -342,14 +342,25 @@ is `case` with it:
 |---|---|
 | `(together e steps timeout)` | One start of the box with these verbs, each a vector, joined by `;`. It must have exited with status 0; the result has what its verbs that look printed. |
 | `(program e name)` | What a program of `start` or `run` left, read back: a map with `:exit` or `:signal`, from `NAME.status`, and `:stdout` and `:stderr`, from the two files: the shape of a result, so that `actions`, `diagnostic` and `error-code` take it. |
-| `(build-command case config tag options labels)` | The argument vector of a build of the case, from `built/hlab-build` on, with `traces/TAG.trace` and `TAG.out`: what a verb `start` or `run` is given after its `--`. |
-| `(waiting-toolchain e case)` | A second stand-in toolchain, `:waiting-toolchain`, and a second configuration that names it, `:waiting-config`, beside those of the case. Its launcher has [the lines that hold it](#the-launcher-that-waits). |
+| `(build-command case config tag options labels)` | The argument vector of a build of the case, from `built/hlab-build` on, with `traces/TAG.trace` and, for its output, `TAG.outputs`: what a verb `start` or `run` is given after its `--`. **`--trace`, `--index` or `--out` among `options` takes the place of the case's own**: the engine refuses an option given twice. |
+| `(outputs case tag)` | `DIR/TAG.outputs`, where such a build restores: **not `TAG.out`**, which is the file of the standard output of a program `TAG` that the box started. |
+| `(launch-count e case)` | How many times a launcher of the case was started: the lines of `LAUNCHES`, 0 when the file is not there. |
+| `(entry-path case key)` | The path of the entry of a key in the index of the case: `INDEX/entries/HH/KEY`, `HH` being the first two characters of the key. |
+| `(files-below e path)` | The paths of what is under `path` and is no directory; none when nothing is there. |
+| `(waiting-toolchain e case)` | A second stand-in toolchain, `:waiting-toolchain`, and a second configuration that names it, `:waiting-config`, beside those of the case. Its launcher has [the lines that hold it](#the-launcher-that-waits). The configuration of the case is written before it is called; it writes the catalog of `ws/` only when there is none. |
 | `(launcher-plan e case toolchain before after)` | Writes the plan of the launcher of that toolchain so that it **runs** the compiler and goes on: `count`, `before`, the two `argument` lines, `run RUN/rust/run.sh`, then `after`. |
-| `(keep-tree e path)`, `(kept? e path)` | Copies the tree `path` to `path.kept`; then says whether `same-tree` finds the two the same, after removing the copy. |
+| `(keep-tree e path)`, `(kept? e path)` | Copies the tree `path` to `path.kept`, and keeps the lines of `modes path`; then says whether `same-tree` finds the two the same **and whether `modes path` prints the same lines**, after removing the copy. |
 | `(held-to e case tag before)` | [What every build is held to](#what-every-build-is-held-to), for a build that a verb of the box ran: `before` is the count of `LAUNCHES` that the test read before the command. |
 
-- `(keep …)` compares names, kinds, bytes, the owner-execute bit and the targets of links.
-  The script compared an archive, which had every mode bit too: the others are not compared.
+- **`keep-tree` and `kept?` compare what the script's archive did**: names, kinds, bytes and
+  the targets of links, by `same-tree`; and every mode bit of every entry, directories
+  included, by [`modes`](../../test-testkit/docs/box.md#modes), which `same-tree` does not
+  look at. A refusal that changes a mode and nothing else is
+  seen: the script saw one, in 35 of its comparisons. The owner, the group and the times
+  of an entry are not compared.
+- `:signal` is a name in what `program` gives, `"SIGKILL"`, and a number in the result of a
+  command of the runner. An engine that the box started has `PWD` and `SHLVL` in its
+  environment, from the launcher of the box.
 - A time that a verb is given, `MS`, is a bound that a loaded host does not reach: 10,000 for
   a file that a program creates at its start, 90,000 for a build.
 
@@ -381,7 +392,8 @@ unless the layout says otherwise the command is given `P/store`, `P/index`, `P/s
 
 **A refusal**, in the tables, is: the command for `chain:other` exits with status 2;
 standard error is `error usage ` and the text, one line and nothing else; standard output is
-empty; and `P`, kept before the command, is the same after it.
+empty; and `P`, kept before the command, is the same after it, the mode of each of its
+entries included.
 
 **`refused`**, 78 layouts: for each row, each state and each relation but a child of a trace
 file that exists, which is no path.
@@ -485,7 +497,7 @@ wait DIR/contender 90000
 | **a build that only hits does not wait** | `hit` exited with status 0 within its bound; `chain:gen` hit; no request; its library has the bytes of `warm`'s |
 | nothing else ran while the first action held the scratch | `shared.then` is one line; `launches.then` has one line more than before the command |
 | the two builds end well, one after the other | both exited with status 0; `SHARED` is four lines: `request K1 staticlib`, `result K1 ok`, `request K2 bin`, `result K2 ok`, `K1` the key that the owner executed for `chain:other`, `K2` the contender's for `chain:app`; two launches in all |
-| the outputs are whole | `contender.out/chain/app/app` exits with status 0; the owner's library has the bytes of an independent compilation, as in [`crash`](#crash) |
+| the outputs are whole | `contender.outputs/chain/app/app` exits with status 0; the owner's library has the bytes of an independent compilation, as in [`crash`](#crash) |
 
 **`recovery`**: `waiting-toolchain`. One command:
 
