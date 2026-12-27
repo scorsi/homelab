@@ -996,3 +996,15 @@
           (let [[word target name ref] (split line " " 4)]
             (when (= [word target name] ["output" label output]) ref)))
         (split-lines (printed (get built :run) :stdout))))
+
+(defn ocaml-witness
+  "Starts a fresh case with the OCaml discovery witness and the pinned Rust and OCaml roots."
+  [e name]
+  (let [c (start-case e name)
+        project (str (get c :ws) "/system/ocaml-witness")]
+    (add-fixture e c "ocaml-discovery")
+    (box e ["copy" "repo/system/build-engine/tests/fixtures/ocaml-discovery.sexp.in"
+            (str project "/build.sexp")])
+    (let [c (pinned-fixture e c ["rust" "ocaml"])]
+      (create-store e c)
+      (assoc c :project project))))
