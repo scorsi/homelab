@@ -552,3 +552,27 @@
    :tests ["config" "imports" "library-error" "catalog" "catalog-validation"
            "native" "targets" "watch" "external-candidate"]
    :environments case-environments})
+
+; About twenty starts of the pinned OCaml compiler, on five small sources.
+(defscenario ocaml-discovery
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms compiling-case-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.ocaml-discovery"
+   :tests ["sources" "reports" "refused"]
+   :environments case-environments})
+
+; About sixty starts of the pinned OCaml compiler, including six independent compilations.
+(defscenario ocaml-compilation
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms compiling-case-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.ocaml-compilation"
+   :tests ["witness" "native-cycle"]
+   :environments case-environments})
