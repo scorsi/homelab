@@ -21,6 +21,18 @@ let rec line shown path =
 
 let list path = line path (last path)
 
+let modes path =
+  let rec line shown path =
+    match lstat path with
+    | None -> Printf.printf "%s absent\n" shown
+    | Some stats ->
+        Printf.printf "%s %04o\n" shown stats.st_perm;
+        if stats.st_kind = S_DIR then
+          List.iter (fun name -> line (shown ^ "/" ^ name) (Filename.concat path name))
+            (entries path)
+  in
+  line path (last path)
+
 let same_bytes a b =
   let read path =
     try In_channel.with_open_bin path In_channel.input_all

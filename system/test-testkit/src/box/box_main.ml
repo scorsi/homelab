@@ -101,12 +101,23 @@ let verbs : (string * string * (string list -> Box_programs.t -> unit)) list =
     "replace", "FROM TO", two Box_files.replace;
     "root", "", (function [] -> (fun _ -> Box_look.root ()) | _ -> raise Usage);
     "list", "PATH...", several Box_look.list;
+    "modes", "PATH...", several Box_look.modes;
     "same-tree", "A B", two Box_look.same_tree;
     "alive", "FILE", one Box_look.alive;
     "start", "NAME -- PROGRAM ARGUMENT...", start Box_programs.File;
     "start-blocked", "NAME -- PROGRAM ARGUMENT...", start Box_programs.Blocked;
     "start-full", "NAME -- PROGRAM ARGUMENT...", start Box_programs.Full;
     "start-closed", "NAME -- PROGRAM ARGUMENT...", start Box_programs.Closed;
+    "bound", "FROM ONTO",
+    (function [source; target] -> fun programs -> Box_programs.bound programs source target
+      | _ -> raise Usage);
+    "pause", "MICROSECONDS",
+    (function
+      | [microseconds] ->
+          let microseconds = count microseconds in
+          if microseconds > 10_000_000 then raise Usage;
+          fun _ -> Box_process.pause microseconds
+      | _ -> raise Usage);
     "mask", "MODE",
     (function
       | [mode] ->

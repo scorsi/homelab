@@ -1,7 +1,8 @@
 external now : unit -> int = "hlab_host_clock_now"  (* CLOCK_MONOTONIC, in nanoseconds *)
 
 external spawn_raw :
-  string -> string array -> Unix.file_descr * Unix.file_descr * Unix.file_descr -> int -> int * int -> int
+  string -> string array -> Unix.file_descr * Unix.file_descr * Unix.file_descr -> int ->
+  int * int * (string * string) list -> int
   = "hlab_box_spawn"
 
 external collect : int -> bool -> (bool * int) option = "hlab_box_collect"
@@ -18,10 +19,23 @@ let await ms look =
   in
   again ()
 
-let spawn ~program arguments ~input ~output ~error ~mask ~address_space ~data =
+let pause microseconds =
+  let start = now () in
+  let length = microseconds * 1000 in
+  let rec sleep () =
+    let remaining = length - (now () - start) in
+    if remaining > 0 then begin
+      (try Unix.sleepf (float_of_int remaining /. 1e9)
+       with Unix.Unix_error (EINTR, _, _) -> ());
+      sleep ()
+    end
+  in
+  sleep ()
+
+let spawn ~program arguments ~input ~output ~error ~mask ~address_space ~data ~bindings =
   let bytes = Option.value ~default:(-1) in
   spawn_raw program (Array.of_list arguments) (input, output, error) mask
-    (bytes address_space, bytes data)
+    (bytes address_space, bytes data, bindings)
 
 type ending = Exited of int | Signaled of int
 

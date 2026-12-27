@@ -16,12 +16,13 @@ type t = {
   mutable programs : program list;
   mutable address_space : int option;  (* the limits of the programs started from now on *)
   mutable data : int option;
+  mutable bindings : (string * string) list;  (* most recent first *)
 }
 
 let create ~mask =
   (* A caller that ignores the end of its children would have the kernel collect them. *)
   Sys.set_signal Sys.sigchld Sys.Signal_default;
-  { mask; programs = []; address_space = None; data = None }
+  { mask; programs = []; address_space = None; data = None; bindings = [] }
 
 let new_file path =
   on path (fun () -> Unix.openfile path [O_WRONLY; O_CREAT; O_EXCL; O_CLOEXEC] 0o644)
@@ -91,7 +92,7 @@ let start t ~output:kind name command =
     let path = if String.contains program '/' then program else "./" ^ program in
     let spawn () =
       Box_process.spawn ~program:path command ~input ~output ~error:err ~mask:t.mask
-        ~address_space:t.address_space ~data:t.data
+        ~address_space:t.address_space ~data:t.data ~bindings:(List.rev t.bindings)
     in
     match if kind = Closed then with_default_pipe_signal spawn else spawn () with
     | exception Unix.Unix_error (error, _, _) ->
@@ -179,6 +180,7 @@ let await_blocked t name ms =
 let limit_address_space t bytes = t.address_space <- Some bytes
 let limit_data t bytes = t.data <- Some bytes
 let set_mask t mask = t.mask <- mask
+let bound t source target = t.bindings <- (last source, last target) :: t.bindings
 
 let finish t =
   List.iter (fun program ->
