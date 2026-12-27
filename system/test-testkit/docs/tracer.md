@@ -22,8 +22,8 @@ The cost is a tracer to write and to test, about a thousand lines of OCaml and C
 ## Command line
 
 ```
-tracer --output FILE [--calls NAME,NAME...] [--bytes N] [--rule RULE]... [--control]
-       -- PROGRAM [ARGUMENT...]
+tracer --output FILE [--calls NAME,NAME...] [--writing-opens] [--bytes N] [--rule RULE]...
+       [--control] -- PROGRAM [ARGUMENT...]
 ```
 
 - `PROGRAM` is started by its path, with the arguments, the environment, the working directory
@@ -40,6 +40,16 @@ tracer --output FILE [--calls NAME,NAME...] [--bytes N] [--rule RULE]... [--cont
   call whether the call is recorded or not. **It chooses `enter` and `exit` lines only**: the
   lines `process`, `exec`, `signal`, `rule`, `held`, `end` and `lost` are written whatever it
   names.
+- <a id="writing-opens"></a>**`--writing-opens` records an opening only when it may
+  change something.** Of the calls `open`, `openat` and `openat2` that are recorded, the
+  `enter` and the lines that answer it are written when the flags of the call ask to
+  write, to create or to truncate: an access mode other than 0 in their two low bits, or
+  one of `O_CREAT`, `O_TRUNC`, `O_APPEND`, `O_TMPFILE`; for `openat2`, the flags of its
+  structure, and always when the tracer could not read them. An opening that only reads has
+  no line. Every other call is recorded as without the option, and a rule applies to an
+  opening whether it is recorded or not. **It is what lets a trace of every write of a
+  command be read back whole**: a command that opens three thousand objects to read them
+  wrote a megabyte and a half of such lines, more than an environment gives back.
 - `--bytes N` bounds what is recorded of a buffer, 0 to 65,536; without it, 0.
 - `--control` makes the tracer read lines on its standard input: see [holding](#holding).
   The root then has `/dev/null` as its standard input.
