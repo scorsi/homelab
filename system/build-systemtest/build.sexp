@@ -99,6 +99,7 @@
                  "fixtures/inspector/action/parent-cwd.action"
                  "fixtures/inspector/action/nul-path.action"
                  "fixtures/inspector/action/path-collision.action"
+                 "fixtures/inspector/action/file-output-path-collision.action"
                  "fixtures/inspector/action/duplicate-output-path.action"
                  "fixtures/inspector/action/output-step-range.action"
                  "fixtures/inspector/action/non-executable-program.action"
