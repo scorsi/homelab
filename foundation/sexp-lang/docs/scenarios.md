@@ -3,7 +3,7 @@
 `foundation/sexp-lang/test.sexp`: one scenario, `host-parameters`, which takes the place of
 `tests/lang-host-parameters.sh`.
 
-**It is specified and not written.** A test file is a file of the test system wherever it
+**It is written**, and of the gate. A test file is a file of the test system wherever it
 lies (HOMELAB-ADR-0010): the scenario names the runner and the box, which are of `system/`.
 
 ## `host-parameters`
