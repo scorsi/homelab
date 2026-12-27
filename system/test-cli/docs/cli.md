@@ -316,8 +316,9 @@ what an action writes may hold it: with another scratch directory it executes th
   `SCRATCH/action/work`. `content-addressed-store-testkit:tool` is one: with another
   scratch directory its reference changes, and every run that names it is made again, with
   a new key. The test command is right to make it: the bytes differ. That an output of
-  Rust depends on where it was built is a finding for the build product, outside this
-  document.
+  Rust depends on where it was built is a finding for the build product. By the owner's
+  decision of 2026-12-27 it is for later, outside the milestone M0007: nothing corrects it
+  here, and the gate uses one scratch directory.
 
 | Change between two requests | Runs that are made again |
 |---|---|
