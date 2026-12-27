@@ -23,6 +23,7 @@ build-systemtest:scratch
 build-systemtest:store-create
 build-systemtest:test-stages
 build-systemtest:witness-starts
+build-systemtest:write-paths
 content-addressed-store:callers
 content-addressed-store:concurrency
 content-addressed-store:corruption
