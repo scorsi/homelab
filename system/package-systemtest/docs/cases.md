@@ -531,8 +531,11 @@ Two environments. `case-engine` is `case` with:
 - **What the installed engine is, against the built one**, is not this project's to show:
   it cannot name the built one. `installed-evaluates` runs both; here every build of
   `candidate` is made by the installed engine.
-- A root is read-only, `0555` and `0444`: a test writes nothing under `engine/` nor under
-  `installed/`.
+- **A root in an environment has the modes of every content, not those of an installation**:
+  [the backend copies what an environment holds](../../test-backend-process/docs/process.md#start),
+  each directory as `0755`, each file as `0755` when its owner may execute it and `0644`
+  otherwise. What stays of the installation is the owner-execute bit of each file. A test
+  writes nothing under `engine/` nor under `installed/`.
 
 `package.cases` gains, by its owner:
 
@@ -553,7 +556,8 @@ Two environments. `case-engine` is `case` with:
 | `sample`, `sample` | `hlab-sample`, public: an `ocaml-binary` of `sample.ml`, with `:distribution :relocatable`. `inner`, private, and `shared`, exported to its product: each a `files` target of `data.txt` | `hlab-sample`, public: `{:build [(flat "hlab-sample")] :commands ["hlab-sample"] :requires []}` |
 | `sample-tool`, `sample-tool` | `hlab-sample-tool`, public: the same rule, of `tool.ml` | `hlab-sample-tool`, public: `{:build [{:target "hlab-sample-tool" :outputs :all :directory "hlab-sample-tool"}] :commands ["hlab-sample-tool"] :requires ["sample:hlab-sample"]}` |
 
-`A` is `sample:hlab-sample` and `B` `sample-tool:hlab-sample-tool`. A distribution is five
+`A` is `sample:hlab-sample` and `B` `sample-tool:hlab-sample-tool`. **`B` is below `A`** in the
+bytewise order that the package manager and the engine give labels: `-` is before `:`. A distribution is five
 files: `NAME`, `NAME-real`, `ld-linux-x86-64.so.2`, `libc.so.6`, `libm.so.6`; the last
 three are the same bytes in both.
 
@@ -578,17 +582,17 @@ of the workspace and two cold links of a few seconds.
 
 | Shows | By |
 |---|---|
-| a candidate names what was asked, and prints what it holds | status 0; the lines are `package A PA`, `package B PB`, `candidate CB`; the node of `CB` has one `named` line, `B` with `PB` |
+| a candidate names what was asked, and prints what it holds | status 0; the lines are `package B PB`, `package A PA`, `candidate CB`, the packages in the bytewise order of their labels; the node of `CB` has one `named` line, `B` with `PB` |
 | the node of a package that is placed in a directory | `command hlab-sample-tool/hlab-sample-tool`; `artifact` the same; the four `beside` and the capability; `tree`, the tree of a directory that holds `hlab-sample-tool/` with the five restored files, which the test imports in a store of its own; `requires`, `A`, `PA` |
 | **the closure shares what the two distributions share** | sorted, it is `CB`, `PB`, `PA`, the two trees of that import, the tree and the five blobs of `A`, and the two blobs that `B` alone has: three nodes, three trees, seven blobs |
 | it repeats | `real-candidate` of `B` again: status 0; no action; the same three lines |
 | an installation of it is the union | `copy-closure` of the thirteen, verified; `install`: status 0; the three lines, `installed` for `candidate`; `installed?` finds nothing for the tree of a directory with the five files of `A` and `hlab-sample-tool/` with the five of `B`; the copy is the same tree after |
-| two packages asked together keep their own requirements | the package file of `B` has the directory `bin` and requires nothing; `real-candidate` of `B` and `A`: status 0; the candidate has two `named` lines, `A` then `B`; the node of `A` is the one of `first`, line for line; that of `B` has `command bin/hlab-sample-tool`, its artifact, its four `beside` and its capability |
+| two packages asked together keep their own requirements | the package file of `B` has the directory `bin` and requires nothing; `real-candidate` of `B` and `A`: status 0; the candidate has two `named` lines, `B` then `A`; the node of `A` is the one of `first`, line for line; that of `B` has `command bin/hlab-sample-tool`, its artifact, its four `beside` and its capability |
 
 **`flat`**: the package file of `B` has `(flat "hlab-sample-tool")` for its directory, and
 still requires `A`. After `real-candidate` of `A` and an `engine-build` of the two, the
 store is kept. `real-candidate` of `B`: status 1; standard error is `error package packages
-sample:hlab-sample and sample-tool:hlab-sample-tool both provide ld-linux-x86-64.so.2`; no
+sample-tool:hlab-sample-tool and sample:hlab-sample both provide ld-linux-x86-64.so.2`; no
 line of standard output starts with `package ` or `candidate `; no action; the store is
 the same tree: **two packages of one root provide no path twice, equal bytes or not**.
 
@@ -634,7 +638,7 @@ distribution of the package manager as it is built.
 | Shows | By |
 |---|---|
 | **a package is installed with what it requires: the root is the union** | `installed/` holds five files and one directory, `hlab-package`, and nothing else, by `list`; the five files are those of `engine/`, name for name and byte for byte; `installed/hlab-package` and `packager` are the same tree, by `same-tree` |
-| with the documented modes | by `modes`: `0555` for the root, for `hlab-package`, for the two launchers and the two loaders; `0444` for the six other files |
+| each file is executable, or not, as its package says | by `list`: the two launchers and the two loaders are `file executable`, the six other files `file plain`. **The modes `0555` and `0444` are not asked here**: an environment gives a content its own. They are shown where a test installs, by `installed?`: [`install`, `modes`](#install), and the two installations of [`candidate`](#candidate) |
 | `control` | `same-tree` of `installed/hlab-package` and of `engine` says that they differ |
 
 **`usage`**: `installed/hlab-package/hlab-package` with no argument: status 2; standard
