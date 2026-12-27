@@ -3,7 +3,7 @@
                                   create-store diagnostic engine inspector key-of
                                   launch-count launcher-plan listing object-path outputs present?
                                   program program-build-ms relative reproduce stand-in-toolchain
-                                  start-case together waiting-toolchain write-config]]
+                                  start-case together waiting-toolchain with-row write-config]]
             [build.scenario-support :refer [operation-timeout-ms]]
             [sexp-lang.string :refer [includes? split split-lines starts-with?]]
             [sexp-lang.test :refer [deftest is]]
@@ -154,6 +154,10 @@
           contender (str dir "/contender")
           hit (str dir "/hit")
           hit-trace (str (get c :traces) "/hit.trace")
+          ready (str dir "/ready")
+          input-row "a contender publishes its input and then waits for the scratch"
+          hit-row "a build that only hits does not wait"
+          ends-row "the two builds end well, one after the other"
           config (get c :config)]
       (waiting-toolchain e c)
       (step log "hold-and-release"
@@ -163,7 +167,7 @@
                                (build-command c (get c :waiting-config) "owner"
                                               ["--index" (str dir "/owner.index") "--trace" shared]
                                               ["chain:other"]))
-                         ["await-file" (str dir "/ready") appears-ms]
+                         ["await-file" ready appears-ms]
                          ["list" input]
                          ["copy" held held-snapshot]
                          ["link" dir (str dir "/alias")]
@@ -181,10 +185,13 @@
                          ["write" (str dir "/release") ""]
                          ["wait" owner program-build-ms]
                          ["wait" contender program-build-ms]]
-                        (+ (* 3 appears-ms) (* 2 program-build-ms) operation-timeout-ms))
-              owner-run (program e owner)
-              contender-run (program e contender)
-              hit-run (program e hit)
+                        (+ (* 3 appears-ms) (* 2 program-build-ms) operation-timeout-ms)
+                        [["await-file" ready "the first compiler runs in the reserved directory"]
+                         ["await-file" input input-row] ["wait" hit hit-row]
+                         ["wait" owner ends-row] ["wait" contender ends-row]])
+              owner-run (with-row ends-row #(program e owner))
+              contender-run (with-row ends-row #(program e contender))
+              hit-run (with-row hit-row #(program e hit))
               [input-before contender-state held-while-waiting] (split-lines (get observe :stdout))
               k1 (key-of owner-run "executed" "chain:other" "compile")
               k2 (key-of contender-run "executed" "chain:app" "compile")]
@@ -196,11 +203,11 @@
               "the tree of the first action is whole while the contender waits")
           (is (and (= (str input " absent") input-before) (= "alive" contender-state)
                    (present? e input))
-              "a contender publishes its input and then waits for the scratch, also when it names it through a link")
+              (str input-row ", also when it names it through a link"))
           (is (and (= 0 (get hit-run :exit))
                    (some? (key-of hit-run "hit" "chain:gen" "compile"))
                    (empty-trace? e c "hit" hit-trace))
-              "a build that only hits does not wait: status 0 within its bound; chain:gen hit; no request")
+              (str hit-row ": status 0 within its bound; chain:gen hit; no request"))
           (is (same? e (str (outputs c "hit") gen-library) (str (get warm :out) gen-library))
               "a build that only hits does not wait: its library has the bytes of warm's")
           (is (and (= (str "request " k1 " staticlib\n") (read-text e c shared-snapshot))
@@ -211,12 +218,13 @@
                            "request " k2 " bin\nresult " k2 " ok\n")
                       (read-text e c shared))
                    (= (+ before 2) (launch-count e c)))
-              (str "the two builds end well, one after the other: owner: " (get owner-run :stderr)
+              (str ends-row ": owner: " (get owner-run :stderr)
                    "; contender: " (get contender-run :stderr)))
           (is (not (present? e (str dir "/host-tool-ran"))) "no compiler of the host ran")))
       (step log "outputs"
-        (let [app (t/run e (assoc t/plain-fields :arguments [(str (outputs c "contender") "/chain/app/app")])
-                         operation-timeout-ms)
+        (let [app (with-row "the outputs are whole"
+                    #(t/run e (assoc t/plain-fields :arguments [(str (outputs c "contender") "/chain/app/app")])
+                            operation-timeout-ms))
               independent (reproduce e (assoc c :toolchain (get c :waiting-toolchain)) :uncounted
                                      (str (get c :ws) "/foundation/chain") ["other.rs"]
                                      ["--edition=2024" "--crate-name=chain_other"
@@ -241,6 +249,9 @@
           recovered (str dir "/recovered")
           killed-trace (str (get c :traces) "/killed.trace")
           recovered-trace (str (get c :traces) "/recovered.trace")
+          ready (str dir "/ready")
+          killed-row "the engine was killed inside its action"
+          recovered-row "the next build takes the scratch without waiting for the old compiler"
           snapshot (str dir "/killed.then")
           library (str scratch action-library)
           recovered-library (str (outputs c "recovered") other-library)]
@@ -251,7 +262,7 @@
                         [(into ["start" killed "--"]
                                (build-command c (get c :waiting-config) "killed"
                                               ["--trace" killed-trace] ["chain:other"]))
-                         ["await-file" (str dir "/ready") appears-ms]
+                         ["await-file" ready appears-ms]
                          ["write" sentinel "protected\n"]
                          ["link" store link]
                          ["signal" killed "SIGKILL"]
@@ -265,9 +276,11 @@
                          ["alive" (str dir "/launcher.pid")]
                          ; The process backend collects the orphaned launcher when this command ends.
                          ["write" (str dir "/release") ""]]
-                        (+ (* 2 appears-ms) (* 2 operation-timeout-ms)))
-              killed-run (program e killed)
-              recovered-run (program e recovered)
+                        (+ (* 2 appears-ms) (* 2 operation-timeout-ms))
+                        [["await-file" ready killed-row] ["wait" killed killed-row]
+                         ["wait" recovered recovered-row] ["alive" (str dir "/launcher.pid") recovered-row]])
+              killed-run (with-row killed-row #(program e killed))
+              recovered-run (with-row recovered-row #(program e recovered))
               [held-line alive] (split-lines (get observed :stdout))
               trace (split (read-text e c snapshot) "\n" -1)]
           (is (and (= "SIGKILL" (get killed-run :signal))
@@ -275,10 +288,9 @@
                    (starts-with? (first trace) "request ")
                    (starts-with? held-line (str held " "))
                    (nonempty-file? (subs held-line (inc (count held)))))
-              "the engine was killed inside its action")
+              killed-row)
           (is (and (= 0 (get recovered-run :exit)) (= "alive" alive))
-              (str "the next build takes the scratch without waiting for the old compiler: "
-                   (get recovered-run :stderr)))
+              (str recovered-row ": " (get recovered-run :stderr)))
           (is (= 1 (count (filter (fn [line] (starts-with? line "request "))
                                   (split-lines (read-text e c recovered-trace)))))
               "it replaces the stale tree and follows no link of it: one request in its trace")
