@@ -16,6 +16,12 @@ the store on them
   box](../../../system/test-testkit/docs/box.md), and never a line of `/bin/sh`.
 - A scenario is in the gate when its label is in the gate's list.
 
+**The three rules of every case hold here**, as [the engine's cases have
+them](../../../system/build-systemtest/docs/cases.md#three-rules):
+no assertion counts or looks for a marker in a text that holds a path, a key or a digest,
+and a new scenario is run once under a directory whose name holds its markers; every judge
+has a control; a row fails in its own words.
+
 ## What a scenario is given
 
 One environment, `store`:
