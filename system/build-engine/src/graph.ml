@@ -1,6 +1,11 @@
 open Common
 
 type layer = Foundation | System | Infrastructure | Applications
+type consumer =
+  | Project_consumer of string
+  | System_consumer of string
+  | Outside_consumer of string
+
 type project = {
   name : string;
   product : string;
@@ -24,6 +29,9 @@ type node = {
 type graph = { projects : project Map.t; nodes : node Map.t; products : string list Map.t }
 
 let qualify project name = project.name ^ ":" ^ name
+
+let consumer_name = function
+  | Project_consumer name | System_consumer name | Outside_consumer name -> name
 
 let layer = function
   | "foundation" -> Some Foundation
@@ -57,30 +65,36 @@ let index declarations =
               Some (first, List.rev_append labels prior)) products) projects Map.empty in
   projects, Map.map (fun (_, labels) -> List.sort String.compare labels) products
 
-let check_edge ~consumer ~label ~producer ~name =
+let check_edge ~consumer ~max_layer ~label ~producer ~name =
   let target = qualify producer name in
-  if producer.layer > consumer.layer then
+  if producer.layer > max_layer then
     fail "graph" "%s: dependency %s is in a higher layer (%s)" label target producer.package;
-  if producer.name <> consumer.name then
-    match Map.find_opt name producer.visibility with
-    | Some Declaration.Public -> ()
-    | Some Product when consumer.product = producer.product -> ()
-    | Some Product -> fail "graph" "%s: dependency %s has product visibility (%s, not %s)"
-                        label target producer.product consumer.product
-    | None -> fail "graph" "%s: dependency %s is not exported" label target
+  match consumer, Map.find_opt name producer.visibility with
+  | Some project, _ when project.name = producer.name -> ()
+  | _, Some Declaration.Public -> ()
+  | Some project, Some Product when project.product = producer.product -> ()
+  | Some project, Some Product -> fail "graph" "%s: dependency %s has product visibility (%s, not %s)"
+                                    label target producer.product project.product
+  | None, Some Product -> fail "graph" "%s: dependency %s has product visibility (%s)"
+                            label target producer.product
+  | _, None -> fail "graph" "%s: dependency %s is not exported" label target
 
-let dependency projects consumer label reference =
-  let producer, name = match reference with
-    | Declaration.Local name -> consumer, name
-    | Qualified (owner, name) ->
-        let producer = match Map.find_opt owner projects with
-          | Some project -> project
-          | None -> fail "graph" "%s: unknown project %s in %s:%s" label owner owner name in
-        producer, name in
+let dependency_project projects label owner name =
+  match Map.find_opt owner projects with
+  | Some project -> project
+  | None -> fail "graph" "%s: unknown project %s in %s:%s" label owner owner name
+
+let dependency ~consumer ~max_layer label producer name =
   let target = qualify producer name in
   if not (Map.mem name producer.targets) then fail "graph" "%s: unknown target %s" label target;
-  check_edge ~consumer ~label ~producer ~name;
+  check_edge ~consumer ~max_layer ~label ~producer ~name;
   target
+
+let target_dependency projects consumer label reference =
+  let producer, name = match reference with
+    | Declaration.Local name -> consumer, name
+    | Qualified (owner, name) -> dependency_project projects label owner name, name in
+  dependency ~consumer:(Some consumer) ~max_layer:consumer.layer label producer name
 
 let first_occurrences key items =
   let seen = Hashtbl.create (List.length items) in
@@ -122,7 +136,7 @@ let resolve backends root tree declarations =
               | Error reason ->
                   fail "graph" "%s: invalid requirements of %s from rule %s: %s" label spec.name rule reason)
             exports;
-          let deps = List.map (dependency projects project label)
+          let deps = List.map (target_dependency projects project label)
               selection.dependencies |> first_occurrences Fun.id in
           Map.add label {label; owner = project; decl; backend;
                          exports; inputs; source_sets; deps; dependencies = []} nodes)
@@ -167,7 +181,8 @@ let resolve_mounts graph ordered =
         |> first_occurrences origin_key in
       List.iter (fun (origin : Artifact.origin) ->
           let producer = Map.find origin.producer graph.nodes in
-          check_edge ~consumer:node.owner ~label:node.label ~producer:producer.owner
+          check_edge ~consumer:(Some node.owner) ~max_layer:node.owner.layer
+            ~label:node.label ~producer:producer.owner
             ~name:(Declaration.name producer.decl)) inherited;
       let mount relation (origin : Artifact.origin) : Rule.dependency =
         let spec = origin.output in
@@ -207,15 +222,21 @@ let order graph =
   in
   resolve_mounts graph (loop ready [] 0)
 
-(* The requested labels as dependencies of the consumer: the checks of an edge, with the project in
-   the place of the consuming target. *)
-let check_consumer graph name labels =
-  let consumer = match Map.find_opt name graph.projects with
-    | Some project -> project
-    | None -> fail "graph" "unknown consumer project %s" name in
-  List.iter (fun label ->
-      let owner, target = split_label label in
-      ignore (dependency graph.projects consumer ("consumer " ^ name) (Declaration.Qualified (owner, target))))
+(* Only the requested labels use the consumer's permissions; their dependencies use their own. *)
+let check_consumer graph consumer labels =
+  let name = consumer_name consumer in
+  let project, max_layer =
+    match consumer, Map.find_opt name graph.projects with
+    | Project_consumer _, Some project -> Some project, project.layer
+    | System_consumer _, Some project -> Some project, max System project.layer
+    | (Project_consumer _ | System_consumer _), None -> fail "graph" "unknown consumer project %s" name
+    | Outside_consumer _, Some _ -> fail "graph" "outside consumer %s is a project" name
+    | Outside_consumer _, None -> None, System in
+  let label = "consumer " ^ name in
+  List.iter (fun requested ->
+      let owner, target = split_label requested in
+      let producer = dependency_project graph.projects label owner target in
+      ignore (dependency ~consumer:project ~max_layer label producer target))
     labels
 
 let covered ?consumer graph labels =

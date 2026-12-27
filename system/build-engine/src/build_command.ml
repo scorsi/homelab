@@ -189,4 +189,4 @@ let artifacts ~consumer ~labels ~store ~index ~scratch ~trace ~emit registry bac
   let path = resolve emit in
   if path = resolve trace then fail "usage" "--emit %s is the file of --trace" emit;
   build ~consumer ~declarations:None ~labels ~faults:[] ~store ~index ~scratch ~trace ~option:"--emit" ~output:emit
-    registry backends cfg root (report_artifacts ~consumer)
+    registry backends cfg root (report_artifacts ~consumer:(Graph.consumer_name consumer))

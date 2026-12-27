@@ -29,7 +29,7 @@ let run_configured args get =
         ~store:(get "store") ~index:(get "index") ~scratch:(get "scratch") ~trace:(get "trace") ~out:(get "out")
         registry backends cfg (root "workspace")
   | Artifacts ->
-      Build_command.artifacts ~consumer:(get "consumer") ~labels:args.labels
+      Build_command.artifacts ~consumer:(Option.get args.consumer) ~labels:args.labels
         ~store:(get "store") ~index:(get "index") ~scratch:(get "scratch") ~trace:(get "trace") ~emit:(get "emit")
         registry backends cfg (root "workspace")
   | Evaluate ->
