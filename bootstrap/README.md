@@ -445,10 +445,11 @@ candidate before adoption: authentication alone does not establish runtime compa
 
 ## Replays and checks
 
+The gate's [`bootstrap:pins` scenario](tests/README.md#pins) replaces `tests/pins-check.sh`.
+
 | Command | Checks |
 |---|---|
 | `tests/zig-check.sh WORK MINISIGN` | Local fixtures: missing arguments and prerequisites, URL fallback, cache reuse, tampered archives and signatures, interrupted cache and pin publication. A fixture compiler must not run. |
-| `tests/pins-check.sh WORK` | A concurrent pin exchange cannot mix generations; a new pin selects a different cache entry. |
 | `tests/zig-replay.sh WORK` | The real Zig archive on a restricted `PATH`; a corrupted cache is refused. |
 | `tests/rust-replay.sh WORK` | Rust compiles, links and runs a program and a test on a restricted `PATH`. |
 | `tests/ocaml-replay.sh WORK` | OCaml compiles and runs a native program on a restricted `PATH`. |

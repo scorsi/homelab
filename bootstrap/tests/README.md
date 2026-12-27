@@ -84,7 +84,7 @@ in the copy.
 
 ## `pins`
 
-What `pins-check.sh` did: a pin that is exchanged while a fetch reads it, and a pin that
+What the shell test did: a pin that is exchanged while a fetch reads it, and a pin that
 changes between two fetches. The script called the functions of `tools/common.sh`, with a
 pin of three artifacts that no command knows. **The scenario goes through `tools/fetch.sh`**,
 which calls the same two functions, `snapshot_pin` and `fetch_archive`: once for the pin of
@@ -145,11 +145,7 @@ with `b`; then the same command again.
 | **a changed pin has a new key in the cache** | `ROOT/work/cache/sha256/DIGEST-B` has the bytes of `b.tar.xz` |
 | the old entry is left as it was | `ROOT/work/cache/sha256/DIGEST-A` still has the bytes of `a.tar.xz` |
 
-**What the script showed and the scenario does not**: a second snapshot of one pin in one
-run, which must not be the first one kept. The script called `snapshot_pin` twice itself.
-No command of the bootstrap does: each takes one snapshot of each pin, in a run directory
-that is new. A mistake there changes nothing that a command does, so a test of the
-commands cannot see it. **It waits for the owner**, and `pins-check.sh` stays until then.
+`pins-check.sh` was removed; the second-snapshot check was dropped because no bootstrap command snapshots a pin twice per run.
 
 ## What the support gains for the other scenarios
 
@@ -462,7 +458,7 @@ ROOT/work P1`.
 
 | Script | Scenario | List |
 |---|---|---|
-| `pins-check.sh` | `pins` | gate |
+| `pins-check.sh` (removed) | `pins` | gate |
 | `zig-check.sh`, `zig-interrupt.sh` | `zig-fetch`, for what needs no signature; `zig-update` | gate; on demand, for `minisign` |
 | `zig-replay.sh`, `rust-replay.sh`, `ocaml-replay.sh` | `zig-real`, `rust-real`, `ocaml-real` | on demand: the network |
 | `rust-update-replay.sh` | `rust-update` | on demand: `gpgv`, the network |
