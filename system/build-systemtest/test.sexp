@@ -311,6 +311,18 @@
    :tests ["changed-during" "coverage-lost"]
    :environments case-environments})
 
+; Compiles the fixture, including two builds that share a scratch directory in one test.
+(defscenario scratch
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms compiling-case-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.scratch"
+   :tests ["overlap" "recheck" "concurrent" "recovery" "symlink"]
+   :environments case-environments})
+
 ; It starts no compiler: a copy of the workspace and ten short commands of the engine.
 (defscenario consumers
   {:runner runner
