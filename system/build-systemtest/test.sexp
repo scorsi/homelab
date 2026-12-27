@@ -120,13 +120,17 @@
            "inspector-elf-section-offset" "inspector-elf-load-range"
            "inspector-elf-symbol-range" "inspector-index-entry" "inspector-data"
            "inspector-definitions" "inspector-action" "inspector-reencode-action"
-           "inspector-vectors" "inspector-find"]
+           "inspector-vectors" "inspector-find" "inspector-summary" "inspector-bundle"
+           "inspector-report"]
    :environments
    {"probe" [{:directory "tools" :target inspector-target}
              {:directory "index-entry" :target "build-systemtest:inspector-index-entries"}
              {:directory "data" :target "build-systemtest:inspector-data-inputs"}
              {:directory "definitions" :target "build-systemtest:inspector-definitions-inputs"}
              {:directory "action" :target "build-systemtest:inspector-action-inputs"}
+             {:directory "summary" :target "build-systemtest:inspector-summary-inputs"}
+             {:directory "bundle" :target "build-systemtest:inspector-bundle-inputs"}
+             {:directory "report" :target "build-systemtest:inspector-report-inputs"}
              {:directory "tracer" :target "test-testkit:tracer"}
              {:directory "store-tool" :target "content-addressed-store-testkit:tool"}
              {:directory "checkout" :request :workspace}]}})
