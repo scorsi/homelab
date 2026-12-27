@@ -150,7 +150,7 @@ let content budget ~where value =
               or :directory, :packages and :platform; or :directory and :request; \
               or :path and :request"
 
-let environments ~outside budget value =
+let environments budget value =
   let written = match value with
     | V.Map (map, _) ->
         List.map (function
@@ -172,8 +172,6 @@ let environments ~outside budget value =
           match content budget ~where value with
            | Root {directory = "."; _} when not alone ->
                invalid "%sa root at \".\" is the only content of its environment" where
-           | Root _ when outside ->
-               invalid "%sa test file without a build file cannot name packages" where
            | content -> content) (V.Vector.to_list budget contents))
     (List.filter_map Fun.id written)
 
@@ -228,7 +226,7 @@ let declaration_length budget scenario =
   (* The empty name is printed as two quotes. *)
   fun test -> shared - 2 + String.length (quoted budget test)
 
-let check_scenario ~outside ~project ~name ~defined_at budget value =
+let check ~project ~name ~defined_at budget value =
   try
     if not (is_name name) then invalid "this is not the name of a scenario";
     let map = match value with
@@ -251,7 +249,7 @@ let check_scenario ~outside ~project ~name ~defined_at budget value =
       | Some (Error n) -> invalid "field :%s: %s is above %d" name n max_int
       | None -> invalid "field :%s: expected an integer from 1" name in
     let backend = text "backend" is_name "a name" in
-    let environments = environments ~outside budget (field "environments") in
+    let environments = environments budget (field "environments") in
     let grace_ms = integer "grace-ms" in
     let limits = limits budget (field "limits") in
     let namespace = text "namespace" is_namespace_name "a namespace name" in
@@ -271,8 +269,6 @@ let check_scenario ~outside ~project ~name ~defined_at budget value =
             (quoted budget test) max_declaration_length) tests;
     Ok scenario
   with Invalid text -> Error text
-
-let check = check_scenario ~outside:false
 
 (* Diagnostics *)
 
@@ -350,8 +346,7 @@ let collect index budget e (project : P.project) file =
       | Some (V.Bool true) ->
           let defined_at = P.absolute index definition.defined_at in
           let value = Option.value definition.value ~default:V.Nil in
-           (match check_scenario ~outside:(project.product = "") ~project:project.name
-                    ~name:definition.name ~defined_at budget value with
+           (match check ~project:project.name ~name:definition.name ~defined_at budget value with
            | Ok scenario -> Some scenario
            | Error text ->
                refuse_form file defined_at

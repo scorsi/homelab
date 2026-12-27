@@ -383,6 +383,10 @@ let create ~limits ~root ~language_library ~namespace_projects =
     check_test_names directories;
     let names = by_name projects in
     check_language_library projects language_library;
+    List.iter (fun project ->
+        if Names.mem project.name names then
+          refuse "%s: a directory with a test file and no build file has the name of a project"
+            project.name) standalone;
     let products = List.fold_left (fun products project ->
         Names.add project.product () products) Names.empty projects in
     let outside = List.fold_left (fun names project ->
@@ -573,10 +577,13 @@ let system_rank = Option.get (layer_rank "system")
 (* The layer rule of a require: what a test loads is part of system wherever it lies
    (HOMELAB-ADR-0010). *)
 let layered namespace required ~by =
-  if rank required > max system_rank (rank by) then
+  if rank required <= max system_rank (rank by) then Ok ()
+  else if outside by then
+    Error (Printf.sprintf "%s is in layer %s, above what directory %s may require"
+             namespace required.layer by.name)
+  else
     Error (Printf.sprintf "%s is in layer %s, above what project %s in %s may require"
              namespace required.layer by.name by.layer)
-  else Ok ()
 
 let implies_core budget (info : Sexp_eval.module_info) =
   match V.Map.find budget (key ~namespace:"sexp-lang" "core") info.attributes with
@@ -602,9 +609,13 @@ let visible evaluation ~(requirer : Sexp_eval.module_info) ~(required : Sexp_eva
   let* () = layered required.name p ~by:q in
   let* () = refuse_if (other && export = None)
       "%s is private to project %s" required.name p.name in
-  let* () = refuse_if (other && product && p.product <> q.product)
-      "%s has product visibility (%s, not %s)" required.name p.product
-      (if outside q then "a test file without a product" else q.product) in
+  let* () =
+    if not (other && product && p.product <> q.product) then Ok ()
+    else if outside q then
+      Error (Printf.sprintf "%s has product visibility (%s)" required.name p.product)
+    else
+      Error (Printf.sprintf "%s has product visibility (%s, not %s)"
+               required.name p.product q.product) in
   (* The language asks about no implicit require: the layer of the language library is checked
      here for a namespace that implies the core, and in [find] for what the host loads. *)
   if not (implies_core budget required) then Ok ()
