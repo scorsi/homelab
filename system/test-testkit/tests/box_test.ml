@@ -705,6 +705,20 @@ let data_limit pid = String.concat " " (words (process_limit "Max data size" pid
 
 let block_bytes = lazy (String.make (2 * 1024 * 1024) 'z')
 
+let describe paths =
+  let one path =
+    let info = Unix.lstat path in
+    let found =
+      match info.st_kind with
+      | S_REG -> "file " ^ String.escaped (read path)
+      | S_CHR -> Printf.sprintf "device %d" info.st_rdev
+      | S_DIR -> "directory " ^ String.concat " " (List.sort String.compare (entries path))
+      | _ -> "something else"
+    in
+    path ^ ": " ^ found ^ "\n"
+  in
+  String.concat "" (List.map one paths)
+
 let fixture = function
   | ["exit"; code] -> exit (int_of_string code)
   | ["signal"] -> Unix.kill (Unix.getpid ()) Sys.sigterm
@@ -750,6 +764,14 @@ let fixture = function
       (match Bytes.create (int_of_string size) with
        | bytes -> failwith (Printf.sprintf "allocated %d bytes beyond the data limit" (Bytes.length bytes))
        | exception Out_of_memory -> print_endline "allocation refused")
+  (* Group 5: a program under a binding says what it finds, in a file. *)
+  | "look" :: out :: paths -> file out (describe paths)
+  | "look-hold" :: ready :: out :: paths ->
+      file out (describe paths);
+      atomically ready "ready\n";
+      ignore (Unix.select [] [] [] (-1.));
+      failwith "fixture unexpectedly returned"
+  | ["who"; out] -> file out (Printf.sprintf "%d %d\n" (Unix.getuid ()) (Unix.getgid ()))
   | _ -> failwith "unknown box-test-probe arguments"
 
 let several_verbs dir =
@@ -1112,6 +1134,242 @@ let limit_data dir =
   let result, _ = managed ~cwd:dir stand_in [] in
   expect ["first"] (WEXITED 0) before "" result
 
+(* Group 5: "For the store's cases" in docs/box.md, one case for each row of its table. *)
+let under name program = ["run"; name; patience; "--"; program]
+
+let exited dir name =
+  contents (dir / (name ^ ".status")) "exited 0\n";
+  contents (dir / (name ^ ".err")) ""
+
+let bound_reads dir =
+  let program = probe dir in
+  file (dir / "from") "from bytes";
+  file (dir / "onto") "onto bytes";
+  mkdir (dir / "from-dir");
+  file (dir / "from-dir" / "inside-from") "";
+  mkdir (dir / "onto-dir");
+  file (dir / "onto-dir" / "inside-onto") "";
+  group_ok dir
+    [under "before" program @ ["look"; "before.seen"; "onto"];
+     ["bound"; "from"; "onto"]; ["bound"; "from-dir"; "onto-dir"];
+     under "first" program @ ["look"; "first.seen"; "onto"; "onto-dir"];
+     under "second" program @ ["look"; "second.seen"; "onto"; "onto-dir"];
+     ["copy"; "onto"; "box.seen"]; ["copy"; "onto-dir"; "box.seen-dir"]];
+  List.iter (exited dir) ["before"; "first"; "second"];
+  contents (dir / "before.seen") "onto: file onto bytes\n";
+  List.iter (fun name ->
+    contents (dir / name) "onto: file from bytes\nonto-dir: directory inside-from\n")
+    ["first.seen"; "second.seen"];
+  contents (dir / "box.seen") "onto bytes";
+  check "the box saw the bound directory" (entries (dir / "box.seen-dir") = ["inside-onto"]);
+  (* While a program is bound, neither the box nor anything outside sees it. *)
+  group_ok dir
+    [["bound"; "from"; "onto"];
+     ["start"; "holder"; "--"; program; "look-hold"; "holder.ready"; "holder.seen"; "onto"];
+     ["await-file"; "holder.ready"; patience]; ["copy"; "onto"; "box.during"];
+     ["signal"; "holder"; "SIGKILL"]; ["wait"; "holder"; patience]];
+  contents (dir / "holder.seen") "onto: file from bytes\n";
+  contents (dir / "box.during") "onto bytes";
+  contents (dir / "onto") "onto bytes";
+  (* The user and group are the box's; what the program starts sees the binding too. *)
+  let stand_in = install dir "first" in
+  write_plan dir "first"
+    ["argument look"; "argument child.seen"; "argument onto"; "run " ^ program; "exit 0"];
+  group_ok dir
+    [["bound"; "from"; "onto"]; under "who" program @ ["who"; "who.seen"];
+     under "child" stand_in];
+  List.iter (exited dir) ["who"; "child"];
+  contents (dir / "who.seen") (Printf.sprintf "%d %d\n" (Unix.getuid ()) (Unix.getgid ()));
+  contents (dir / "child.seen") "onto: file from bytes\n"
+
+let bound_two dir =
+  let program = probe dir in
+  List.iter (fun name -> file (dir / name) name) ["a"; "b"; "x"; "y"];
+  group_ok dir
+    [["bound"; "a"; "x"]; ["bound"; "b"; "y"];
+     under "both" program @ ["look"; "both.seen"; "x"; "y"]];
+  exited dir "both";
+  contents (dir / "both.seen") "x: file a\ny: file b\n";
+  (* They are made in their order: the later one on a path covers the earlier. *)
+  group_ok dir
+    [["bound"; "a"; "x"]; ["bound"; "b"; "x"]; under "order" program @ ["look"; "order.seen"; "x"]];
+  exited dir "order";
+  contents (dir / "order.seen") "x: file b\n"
+
+let bound_device dir =
+  let program = probe dir in
+  file (dir / "onto") "a regular file";
+  group_ok dir
+    [["bound"; "/dev/null"; "onto"]; under "device" program @ ["look"; "device.seen"; "onto"];
+     ["copy"; "onto"; "box.seen"]];
+  exited dir "device";
+  contents (dir / "device.seen")
+    (Printf.sprintf "onto: device %d\n" (Unix.stat "/dev/null").st_rdev);
+  contents (dir / "box.seen") "a regular file";
+  contents (dir / "onto") "a regular file"
+
+(* A start that fails for its bindings: the text, two empty files, no number and no status,
+   and nothing run. *)
+let failed_start dir ~verb ~name ~reason bindings =
+  let program = dir / "box-test-probe" and ran = dir / (name ^ ".ran") in
+  let start =
+    if verb = "run" then under name program else [verb; name; "--"; program]
+  in
+  group_error dir ("box: start " ^ program ^ ": " ^ reason ^ "\n")
+    (List.map (fun (from, onto) -> ["bound"; from; onto]) bindings
+     @ [start @ ["mark"; ran]; ["write"; name ^ ".later"; "not reached"]]);
+  contents (dir / (name ^ ".out")) "";
+  contents (dir / (name ^ ".err")) "";
+  List.iter (fun suffix -> absent (dir / (name ^ suffix))) [".pid"; ".status"; ".ran"; ".later"]
+
+let bound_nowhere dir =
+  ignore (probe dir);
+  let before = snapshot dir in
+  ok dir ["bound"; "nowhere"; "nor-here"];
+  check "bound alone changed something" (snapshot dir = before);
+  each ["start"; "start-blocked"; "start-full"; "start-closed"; "run"] (fun verb ->
+    failed_start dir ~verb ~name:("failed-" ^ verb) ~reason:"No such file or directory"
+      ["nowhere", "nor-here"])
+
+let bound_late dir =
+  let program = probe dir in
+  (* The paths are looked at when the program is started, not at [bound]. *)
+  group_ok dir
+    [["bound"; "from"; "onto"]; ["write"; "from"; "from bytes"]; ["write"; "onto"; "onto bytes"];
+     under "late" program @ ["look"; "late.seen"; "onto"]];
+  exited dir "late";
+  contents (dir / "late.seen") "onto: file from bytes\n"
+
+let bound_links dir =
+  ignore (probe dir);
+  List.iter (fun name -> file (dir / name) "file") ["from-file"; "onto-file"];
+  List.iter (fun name -> mkdir (dir / name)) ["from-dir"; "onto-dir"];
+  Unix.symlink "from-file" (dir / "file-link");
+  Unix.symlink "from-dir" (dir / "dir-link");
+  let number = ref 0 in
+  each
+    [ "file-link", "onto-file"; "file-link/", "onto-file";
+      "dir-link", "onto-dir"; "dir-link/", "onto-dir";
+      "from-file", "file-link"; "from-file", "file-link/";
+      "from-dir", "dir-link"; "from-dir", "dir-link/" ]
+    (fun (from, onto) ->
+      incr number;
+      let name = Printf.sprintf "link-%d" !number in
+      try
+        failed_start dir ~verb:"run" ~name ~reason:"Too many levels of symbolic links"
+          [from, onto]
+      with Failure message -> failwith (from ^ " on " ^ onto ^ ": " ^ message))
+
+let bound_kinds dir =
+  ignore (probe dir);
+  file (dir / "file") "file";
+  mkdir (dir / "directory");
+  each ["directory-on-file", ("directory", "file"); "file-on-directory", ("file", "directory")]
+    (fun (name, binding) ->
+      failed_start dir ~verb:"run" ~name ~reason:"Not a directory" [binding])
+
+let bound_run dir =
+  let program = probe dir in
+  file (dir / "from") "from bytes";
+  file (dir / "onto") "onto bytes";
+  (* [run], then each other verb that starts a program. *)
+  group_ok dir
+    [["bound"; "from"; "onto"];
+     under "ran" program @ ["look"; "ran.seen"; "onto"];
+     ["start"; "started"; "--"; program; "look"; "started.seen"; "onto"];
+     ["wait"; "started"; patience];
+     ["start-blocked"; "blocked"; "--"; program; "look"; "blocked.seen"; "onto"];
+     ["drain"; "blocked"]; ["wait"; "blocked"; patience];
+     ["start-full"; "full"; "--"; program; "look"; "full.seen"; "onto"];
+     ["wait"; "full"; patience];
+     ["start-closed"; "closed"; "--"; program; "look"; "closed.seen"; "onto"];
+     ["wait"; "closed"; patience]];
+  each ["ran"; "started"; "blocked"; "full"; "closed"] (fun name ->
+    exited dir name;
+    contents (dir / (name ^ ".seen")) "onto: file from bytes\n")
+
+(* The time of the start of a box that pauses, on the monotonic clock. *)
+let paused dir microseconds =
+  group_expect dir (WEXITED 0) [["pause"; microseconds]]
+
+let within label elapsed low high =
+  if elapsed < low * ms || elapsed >= high * ms then
+    failwith (Printf.sprintf "%s took %d ms, not at least %d and less than %d"
+                label (Int.div elapsed ms) low high)
+
+let pause_time dir =
+  within "pause 200000" (paused dir "200000") 200 5_000
+
+let pause_refusals dir =
+  file (dir / "kept") "before";
+  let before = snapshot dir in
+  each ["0"; "+1"; "10000001"; "x"; "00"; "-1"; ""; " 1"; "1_0"; "0x10"; "1.5";
+        "18446744073709551617"]
+    (fun microseconds ->
+      let args = command [["write"; "kept"; "must not run"]; ["pause"; microseconds]] in
+      let actual, _ = group_box dir args in
+      check ("a wrong pause changed the fixture: " ^ microseconds) (snapshot dir = before);
+      expect args (WEXITED 2) "" "box: usage: box pause MICROSECONDS\n" actual)
+
+let pause_taken dir =
+  (* With its zero read as a base this would be 65,536 microseconds. *)
+  within "pause 0200000" (paused dir "0200000") 200 5_000;
+  ignore (paused dir "1");
+  check "the longest pause returned early" (paused dir "10000000" >= 10_000 * ms)
+
+let modes_tree dir =
+  let tree = dir / "tree" in
+  mkdir ~mode:0o750 tree;
+  mkdir ~mode:0o1777 (tree / "b");
+  file ~mode:0o4711 (tree / "b" / "x") "";
+  file ~mode:0o755 (tree / "b.txt") "";
+  file ~mode:0o600 (tree / "a") "";
+  file ~mode:0o000 (tree / "none") "";
+  file (tree / "\195\169") "";
+  Unix.symlink "a" (tree / "link");
+  ok ~out:("missing absent\ntree 0750\ntree/a 0600\ntree/b 1777\ntree/b/x 4711\n"
+           ^ "tree/b.txt 0755\ntree/link 0777\ntree/none 0000\ntree/\195\169 0644\n"
+           ^ "tree/link 0777\ntree/a/below absent\n")
+    dir ["modes"; "missing"; "tree"; "tree/link"; "tree/a/below"]
+
+let modes_slash dir =
+  mkdir ~mode:0o750 (dir / "sub");
+  file ~mode:0o600 (dir / "sub" / "c") "";
+  Unix.symlink "sub" (dir / "up");
+  ok ~out:"sub/ 0750\nsub//c 0600\n" dir ["modes"; "sub/"];
+  ok ~out:"up 0777\nup/ 0777\n" dir ["modes"; "up"; "up/"]
+
+let modes_locked dir =
+  mkdir (dir / "tree");
+  file (dir / "tree" / "a") "";
+  let locked = dir / "tree" / "locked" in
+  mkdir locked;
+  file (locked / "inside") "";
+  file (dir / "tree" / "z") "";
+  Unix.chmod locked 0o000;
+  Fun.protect ~finally:(fun () -> Unix.chmod locked 0o755) (fun () ->
+    let failure = "box: modes tree/locked: Permission denied\n" in
+    each
+      [ ["modes"; "tree"; "tree/a"], "tree 0755\ntree/a 0644\ntree/locked 0000\n";
+        ["modes"; "tree/locked"], "tree/locked 0000\n" ]
+      (fun (args, out) -> expect args (WEXITED 1) out failure (box dir args)))
+
+let group_five_usage dir =
+  file (dir / "kept") "before";
+  let before = snapshot dir in
+  each
+    [ ["bound"], "bound FROM ONTO";
+      ["bound"; "kept"], "bound FROM ONTO";
+      ["bound"; "kept"; "kept"; "kept"], "bound FROM ONTO";
+      ["pause"], "pause MICROSECONDS";
+      ["pause"; "1"; "2"], "pause MICROSECONDS";
+      ["modes"], "modes PATH..." ]
+    (fun (wrong, line) ->
+      let args = command [["write"; "kept"; "must not run"]; wrong] in
+      let actual, _ = group_box dir args in
+      check "a wrong command line changed the fixture" (snapshot dir = before);
+      expect args (WEXITED 2) "" ("box: usage: box " ^ line ^ "\n") actual)
+
 let suite () =
   let passed = ref 0 and failed = ref 0 in
   let test (name, body) =
@@ -1154,7 +1412,23 @@ let suite () =
       "append-bytes: a million appends and empty input", append_bytes;
       "patch: overwrites, boundaries and refusals", patch_bytes;
       "byte commands refuse wrong hex and offset arguments", bytes_usage;
-      "limit-data: allocation refused and scope of the limit", limit_data ];
+      "limit-data: allocation refused and scope of the limit", limit_data;
+      "bound: a program reads FROM at ONTO, and the box reads ONTO", bound_reads;
+      "bound: two bindings in one start", bound_two;
+      "bound: a device on a regular file", bound_device;
+      "bound: alone with paths where nothing is, and a start that then fails", bound_nowhere;
+      "bound: the paths are looked at when a program is started", bound_late;
+      "bound: a link as FROM or as ONTO", bound_links;
+      "bound: a directory on a file, and a file on a directory", bound_kinds;
+      "bound: run, and each other start, under a binding", bound_run;
+      "pause: 200000 takes its time", pause_time;
+      "pause: a wrong argument, and nothing was done", pause_refusals;
+      "pause: 0200000 and both ends of the range are taken", pause_taken;
+      "modes: each mode, a link and a missing path", modes_tree;
+      "modes: a path given with its slash", modes_slash;
+      "modes: a directory without rights", modes_locked;
+      "bound, pause and modes: wrong counts of arguments", group_five_usage
+ ];
   Printf.printf "%d passed, %d failed\n%!" !passed !failed;
   if !failed <> 0 then exit 1
 
