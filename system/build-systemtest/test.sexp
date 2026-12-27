@@ -310,3 +310,15 @@
    :namespace "build.case.live"
    :tests ["changed-during" "coverage-lost"]
    :environments case-environments})
+
+; It starts no compiler: a copy of the workspace and ten short commands of the engine.
+(defscenario consumers
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.consumers"
+   :tests ["consumers"]
+   :environments case-environments})
