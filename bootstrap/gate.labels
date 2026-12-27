@@ -8,6 +8,7 @@ build-systemtest:catalog-errors
 build-systemtest:common-language
 build-systemtest:consumers
 build-systemtest:crash
+build-systemtest:crate-chain
 build-systemtest:data-files
 build-systemtest:describe
 build-systemtest:directory-listing-errors
