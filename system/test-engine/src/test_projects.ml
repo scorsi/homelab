@@ -133,8 +133,14 @@ let test_name = "test.sexp"
 let resolved path =
   try Unix.realpath path with Unix.Unix_error (code, _, _) -> system path code
 
-(* The directories of the workspace that hold a build file, relative to its root, in bytewise
-   order. A message names the root as it was given, and not the directory that it leads to. *)
+let test_directory where =
+  match String.split_on_char '/' where with
+  | [layer; name] when List.mem layer layers -> Some name
+  | [name] when name <> "" && not (List.mem name layers) -> Some name
+  | _ -> None
+
+(* The directories with a build file or an eligible test entry, in bytewise order. The flag
+   says which ones have a build file. Paths are relative to the workspace root. *)
 let discover root =
   (match (Unix.stat root).st_kind with
    | Unix.S_DIR -> ()
@@ -149,18 +155,24 @@ let discover root =
     | Unix.Unix_error (Unix.ENOENT, _, _) when where <> "" -> []
     | Unix.Unix_error (code, _, _) -> system (root // where) code in
   let rec walk found where =
+    let entries = List.sort String.compare (names where) in
+    let has_build = List.mem build_name entries in
+    let test_here = Option.is_some (test_directory where) in
+    let found =
+      if has_build || (test_here && List.mem test_name entries) then (where, has_build) :: found
+      else found in
     List.fold_left (fun found name ->
         let entry = where // name in
         match (Unix.lstat (start // entry)).st_kind with
-        | Unix.S_REG when name = build_name -> where :: found
+        | Unix.S_REG when name = build_name -> found
         | _ when name = build_name ->
             refuse "%s: build file is not a regular file" (root // entry)
         | Unix.S_DIR when name <> ".git" -> walk found entry
         | _ -> found
         | exception Unix.Unix_error (Unix.ENOENT, _, _) when name <> build_name -> found
         | exception Unix.Unix_error (code, _, _) -> system (root // entry) code)
-      found (List.sort String.compare (names where)) in
-  List.sort String.compare (walk [] "")
+      found entries in
+  List.sort (fun (a, _) (b, _) -> String.compare a b) (walk [] "")
 
 (* The first form *)
 
@@ -219,29 +231,51 @@ let read_identity limits ~written file =
 
 (* The index *)
 
-type t = { limits : limits; projects : project list; names : project Names.t }
+type t = {
+  limits : limits;
+  projects : project list;
+  names : project Names.t;
+  outside : project Names.t;
+  sources : project Names.t;
+}
 
 let limits index = index.limits
 let projects index = index.projects
-let project index name = Names.find_opt name index.names
+let project index name =
+  match Names.find_opt name index.outside with
+  | Some _ as outside -> outside
+  | None -> Names.find_opt name index.names
+
+(* Only projects with a build file have a product, whose name is never empty. *)
+let outside project = project.product = ""
 
 (* In bytewise order of names. *)
 let of_product index product =
   List.filter (fun project -> project.product = product)
     (List.map snd (Names.bindings index.names))
 
-(* The layer is read from the directory once every build file is read: it is empty until then. *)
-let workspace_project limits root where =
+let workspace_project limits root (where, has_build) =
   let directory = root // where in
-  let file = directory / build_name in
-  let name, product = read_identity limits ~written:file file in
-  let test_file = directory / test_name in
-  let test_file = match (Unix.lstat test_file).st_kind with
+  let test_file () =
+    let test_file = directory / test_name in
+    match (Unix.lstat test_file).st_kind with
     | Unix.S_REG -> Some test_file
     | _ -> refuse "%s: test file is not a regular file" (where // test_name)
     | exception Unix.Unix_error (Unix.ENOENT, _, _) -> None
     | exception Unix.Unix_error (code, _, _) -> system test_file code in
-  {name; product; layer = ""; kind = Workspace; where; directory; test_file}
+  let candidate = test_directory where in
+  if has_build then
+    let file = directory / build_name in
+    let name, product = read_identity limits ~written:file file in
+    let test_file = if Option.is_some candidate then test_file () else None in
+    Some {name; product; layer = ""; kind = Workspace; where; directory; test_file}
+  else
+    match candidate, test_file () with
+    | Some name, (Some _ as test_file) ->
+        if not (is_name name) then
+          refuse "%s: directory name %s is not a name" (where // test_name) name;
+        Some {name; product = ""; layer = "system"; kind = Workspace; where; directory; test_file}
+    | _ -> None
 
 (* The path of a directory under the root, both resolved; none when it lies outside. *)
 let within root directory =
@@ -303,6 +337,18 @@ let by_name projects =
           refuse "duplicate project %s at %s and %s" project.name first.where project.where
       | None -> Names.add project.name project names) Names.empty projects
 
+let check_test_names directories =
+  let seen = Hashtbl.create 16 in
+  List.iter (fun project ->
+      if Option.is_some project.test_file then begin
+        if Hashtbl.mem seen project.name then
+          refuse "%s: two directories with a test file have this name" project.name;
+        Hashtbl.add seen project.name ()
+      end) directories
+
+let source_directory project =
+  if outside project then project.where else project.layer / project.name
+
 let check_language_library projects path =
   let library = match List.find_opt (fun project -> project.where = path) projects with
     | Some library -> library
@@ -325,7 +371,8 @@ let create ~limits ~root ~language_library ~namespace_projects =
   if not (String.starts_with ~prefix:"/" root) then
     invalid_arg "Test_projects.create: the workspace root is relative";
   try
-    let workspace = List.map (workspace_project limits root) (discover root) in
+    let directories = List.filter_map (workspace_project limits root) (discover root) in
+    let standalone, workspace = List.partition outside directories in
     let externals =
       if String.starts_with ~prefix:"/" language_library then
         language_library :: namespace_projects
@@ -333,9 +380,19 @@ let create ~limits ~root ~language_library ~namespace_projects =
     let externals = List.rev (List.fold_left (fun seen where ->
         external_project limits root ~workspace ~seen where :: seen) [] externals) in
     let projects = List.map placed (workspace @ externals) in
+    check_test_names directories;
     let names = by_name projects in
     check_language_library projects language_library;
-    Ok {limits; projects; names}
+    let products = List.fold_left (fun products project ->
+        Names.add project.product () products) Names.empty projects in
+    let outside = List.fold_left (fun names project ->
+        if Names.mem project.name products then
+          refuse "%s: a directory with a test file and no build file has the name of a product"
+            project.name;
+        Names.add project.name project names) Names.empty standalone in
+    let sources = List.fold_left (fun sources project ->
+        Names.add (source_directory project) project sources) Names.empty (projects @ standalone) in
+    Ok {limits; projects; names; outside; sources}
   with Refused diagnostic -> Error diagnostic
 
 (* Files and sources *)
@@ -344,16 +401,19 @@ let read index path = read_file ~reserve:ignore index.limits path
 
 (* What a test file declares must not depend on where its project lies, and a program sees the
    names of its sources (ex-location). *)
-let source project path = String.concat "/" [project.layer; project.name; path]
+let source project path = source_directory project / path
 
 let absolute index (location : V.location) =
-  match String.split_on_char '/' location.source with
-  | layer :: name :: (_ :: _ as path) ->
-      (match project index name with
-       | Some project when project.layer = layer ->
-           {location with source = project.directory / String.concat "/" path}
-       | Some _ | None -> location)
-  | _ -> location
+  let path = match String.split_on_char '/' location.source with
+    | layer :: name :: (_ :: _ as path) when List.mem layer layers -> Some (layer / name, path)
+    | name :: (_ :: _ as path) -> Some (name, path)
+    | _ -> None in
+  match path with
+  | Some (directory, path) ->
+      (match Names.find_opt directory index.sources with
+       | Some project -> {location with source = project.directory / String.concat "/" path}
+       | None -> location)
+  | None -> location
 
 (* Finding a module *)
 
@@ -436,16 +496,22 @@ let locate {modules; budget; own; test_file; _} namespace =
       Error "test.native is native to the runner: a test file has no such namespace"
   | [] | [_] -> Error "a namespace is PRODUCT.NAME"
   | product :: parts ->
-      match of_product modules.index product with
-      | [] -> Error ("no project of product " ^ product)
-      | projects ->
+      let projects = of_product modules.index product in
+      let standalone = outside own && product = own.name && test_file = None
+                       && namespace <> reserved in
+      match projects with
+      | [] when not standalone -> Error ("no project of product " ^ product)
+      | _ ->
           let relative = "modules/" ^ String.concat "/" parts ^ ".sexp" in
-          let places = List.concat_map (fun project ->
-              let modules = {project; under_tests = false; relative} in
-              if namespace = reserved then []
-              else if test_file = None && String.equal project.name own.name then
-                [modules; {project; under_tests = true; relative = tests_directory / relative}]
-              else [modules]) projects in
+          let local project = {project; under_tests = true; relative = tests_directory / relative} in
+          let places =
+            if standalone then [local own]
+            else List.concat_map (fun project ->
+                let modules = {project; under_tests = false; relative} in
+                if namespace = reserved then []
+                else if test_file = None && project.directory = own.directory then
+                  [modules; local project]
+                else [modules]) projects in
           (* As many paths as the namespace has names, each no longer than the directory and the
              namespace: the budget is asked before they are built. *)
           let paths = float_of_int (List.length parts) in
@@ -462,8 +528,10 @@ let locate {modules; budget; own; test_file; _} namespace =
               | _ -> None) states in
           match first (function Not_followed reason -> Some reason | _ -> None),
                 first (function Failed reason -> Some reason | _ -> None), held with
-          | Some reason, _, _ | None, Some reason, _ -> Error reason
-          | None, None, [] ->
+           | Some reason, _, _ | None, Some reason, _ -> Error reason
+           | None, None, [] when standalone ->
+               Error (Printf.sprintf "%s has no %s" own.name (tests_directory / relative))
+           | None, None, [] ->
               Error (Printf.sprintf "no project of product %s has %s" product relative)
           | None, None, (p, _) :: (q, _) :: _ ->
               if not (p.under_tests || q.under_tests) then
@@ -486,13 +554,14 @@ let locate {modules; budget; own; test_file; _} namespace =
 
 (* Visibility *)
 
-(* The exports of a module say which project holds it, and whether under tests/modules. *)
+(* The exports identify the indexed directory that holds a module, and whether under
+   tests/modules. A project and a standalone test directory can have the same name. *)
 let project_key = key "project"
 let tests_key = key "tests"
 
 let owner {modules; budget; _} (info : Sexp_eval.module_info) =
   let project = match V.Map.find budget project_key info.exports with
-    | Some (V.String name) -> project modules.index name
+    | Some (V.String directory) -> Names.find_opt directory modules.index.sources
     | Some _ | None -> None in
   match project with
   | Some project -> project
@@ -525,7 +594,7 @@ let visible evaluation ~(requirer : Sexp_eval.module_info) ~(required : Sexp_eva
     | Some (V.Keyword {namespace = None; name}) -> name = visibility
     | Some _ | None -> false in
   let product = exported_to "product" and public = exported_to "public" in
-  let other = p.name <> q.name in
+  let other = p.directory <> q.directory in
   let* () = refuse_if (V.Map.mem budget tests_key required.exports && export <> None)
       "%s is under tests/modules and states an :export" required.name in
   let* () = refuse_if (export <> None && not (product || public))
@@ -534,7 +603,8 @@ let visible evaluation ~(requirer : Sexp_eval.module_info) ~(required : Sexp_eva
   let* () = refuse_if (other && export = None)
       "%s is private to project %s" required.name p.name in
   let* () = refuse_if (other && product && p.product <> q.product)
-      "%s has product visibility (%s, not %s)" required.name p.product q.product in
+      "%s has product visibility (%s, not %s)" required.name p.product
+      (if outside q then "a test file without a product" else q.product) in
   (* The language asks about no implicit require: the layer of the language library is checked
      here for a namespace that implies the core, and in [find] for what the host loads. *)
   if not (implies_core budget required) then Ok ()
@@ -553,7 +623,7 @@ let loader evaluation =
 let find evaluation namespace =
   let serve place bytes =
     let add name value exports = V.Map.add evaluation.budget name value exports in
-    let exports = add project_key (V.String place.project.name) V.Map.empty in
+    let exports = add project_key (V.String (source_directory place.project)) V.Map.empty in
     let exports = if place.under_tests then add tests_key (V.Bool true) exports else exports in
     let found = {Sexp_eval.source = source place.project place.relative; bytes; exports} in
     if not (List.mem_assoc namespace evaluation.served) then

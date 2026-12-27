@@ -172,8 +172,8 @@ let find_scenarios index modules labels =
   List.map (fun label ->
       let name = List.hd (String.split_on_char ':' label) in
       let project = match P.project index name with
-        | Some project -> project
-        | None -> refuse "test" "unknown project %s in %s" name label in
+         | Some project when project.kind = P.Workspace -> project
+         | Some _ | None -> refuse "test" "unknown project %s in %s" name label in
       if project.test_file = None then refuse "test" "project %s has no test file" name;
       let siblings = scenarios project in
       match List.find_opt (fun (s : F.scenario) -> String.equal s.label label) siblings with
@@ -378,11 +378,12 @@ let targets_of (scenario : F.scenario) =
 
 let labels_of scenarios = List.sort_uniq String.compare (List.concat_map targets_of scenarios)
 
-let run_hlab_build request ~consumer ~report labels =
+let run_hlab_build request (project : P.project) ~report labels =
+  let option = if project.product = "" then "--outside-consumer" else "--system-consumer" in
   let arguments =
     ["artifacts"; "--config"; request.build_config; "--workspace"; request.workspace;
      "--store"; request.store; "--index"; request.index; "--scratch"; request.scratch;
-     "--trace"; request.trace; "--consumer"; consumer; "--emit"; report] @ labels in
+     "--trace"; request.trace; option; project.name; "--emit"; report] @ labels in
   match start request.hlab_build arguments ~output:Unix.stdout with
   | pid -> wait pid
   | exception Unix.Unix_error (error, _, _) -> cannot_run "build" request.hlab_build error
@@ -395,10 +396,11 @@ let refuse_ending consumer = function
 
 (* The engine refused the labels of a project, or could not build them: finds for which of its
    scenarios. *)
-let locate_refusal request requests consumer (scenarios : F.scenario list) =
+let locate_refusal request requests (project : P.project) (scenarios : F.scenario list) =
+  let consumer = project.name in
   let is_refused (scenario : F.scenario) =
     let report = requests / Printf.sprintf "%s.%s.report" consumer scenario.name in
-    match run_hlab_build request ~consumer ~report (labels_of [scenario]) with
+    match run_hlab_build request project ~report (labels_of [scenario]) with
     | Status status -> status <> 0
     | Signal _ as ending -> refuse_ending consumer ending in
   let refused = match scenarios with
@@ -431,16 +433,17 @@ let read_report ~consumer ~labels path =
 (* The reports, by the name of the project. *)
 let ask_engine request asked =
   let requests = prepare_requests request.work in
-  let projects = List.sort_uniq String.compare
-      (List.map (fun {project; _} -> project.name) asked) in
-  List.map (fun consumer ->
+  let by_name (a : P.project) (b : P.project) = String.compare a.name b.name in
+  let projects = List.sort_uniq by_name (List.map (fun {project; _} -> project) asked) in
+  List.map (fun (project : P.project) ->
+      let consumer = project.name in
       let scenarios = List.filter_map (fun {project; scenario; _} ->
           if String.equal project.name consumer then Some scenario else None) asked in
       let labels = labels_of scenarios in
       let report = requests / (consumer ^ ".report") in
-      match run_hlab_build request ~consumer ~report labels with
+      match run_hlab_build request project ~report labels with
       | Status 0 -> consumer, read_report ~consumer ~labels report
-      | Status 1 -> locate_refusal request requests consumer scenarios
+      | Status 1 -> locate_refusal request requests project scenarios
       | ending -> refuse_ending consumer ending) projects
 
 (* What the request gives *)
