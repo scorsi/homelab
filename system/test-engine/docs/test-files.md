@@ -255,6 +255,14 @@ file.
 | of a test file | the test file of the project: the host's own request, which nothing can require | nothing |
 | of the namespace of a scenario of the project `Q` | no namespace | `tests/modules/a/b.sexp` of `Q`, when `Q` is of the product `PRODUCT`, or when `Q` has [no build file](#a-test-file-needs-no-build-file) and `PRODUCT` is its name |
 
+- **A test file requires no namespace of `tests/modules/`, its own directory's included**:
+  those are the namespaces of scenarios, and what they require. It is so with a build file
+  and without one. A test file of a project that requires `PRODUCT.a.b`, held under its
+  `tests/modules/` alone, is refused by case 6; **one without a build file that requires
+  `NAME.a.b` is refused by case 3, `no project of product NAME`**, whether or not
+  `NAME/tests/modules/a/b.sexp` is there: it has no product, and so no `modules/` that a
+  test file could require. What its scenarios share is a definition of the test file
+  itself, or a namespace that their own namespaces require.
 - The **candidates** of a namespace are `modules/a/b.sexp` in each project of the product, in
   bytewise order of project names, with `tests/modules/a/b.sexp` of `Q` right after
   `modules/a/b.sexp` of `Q`.
@@ -284,10 +292,10 @@ the host loads, it has no location. `REASON`, by the first case that applies:
 |---|---|---|
 | 1 | `N` is `test.native`, in the evaluation of a test file | `test.native is native to the runner: a test file has no such namespace` |
 | 2 | `N` has no `.` | `a namespace is PRODUCT.NAME` |
-| 3 | no project of the index has the product, and `N` is not `NAME.a.b` asked from the directory `NAME` of a test file without a build file | `no project of product PRODUCT` |
+| 3 | no project of the index has the product, and `N` is not `NAME.a.b` required for a scenario of the directory `NAME` of a test file without a build file | `no project of product PRODUCT` |
 | 4 | in a candidate, a component that exists is not a directory, or the file is not a regular file: the first candidate in their order | `PATH is not a directory`, `PATH is not a regular file`, `PATH` absolute |
 | 5 | in a candidate, a component cannot be looked at: the first in their order | `PATH: ` and the system's message, `PATH` being the component |
-| 6 | no candidate is there | `no project of product PRODUCT has modules/a/b.sexp`; for `NAME.a.b` asked from the directory `NAME` of a test file without a build file, `NAME has no tests/modules/a/b.sexp` |
+| 6 | no candidate is there | `no project of product PRODUCT has modules/a/b.sexp`; for `NAME.a.b` required for a scenario of the directory `NAME` of a test file without a build file, `NAME has no tests/modules/a/b.sexp` |
 | 7 | two candidates or more are there, and the first two are both under `modules/` | `modules/a/b.sexp is in projects P and Q of product PRODUCT` |
 | 8 | two candidates or more are there, and one of the first two is under `tests/modules/`, whichever comes first | `PRODUCT.a.b is both modules/a/b.sexp of project P and tests/modules/a/b.sexp of project Q`: `P` holds the one under `modules/`, and is `Q` when one project holds both |
 | 9 | the file cannot be read | `PATH: ` and the system's message |
