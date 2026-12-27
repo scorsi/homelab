@@ -337,8 +337,9 @@ requirement := 1:u8 | name:str                                    (beside)
   target. An artifact without requirement has an empty list.
 
 The report holds no action, key, toolchain identity, source path or build-file text, nothing of
-the workspace's location and no time: one workspace, one configuration and one set of labels
-give the same bytes, whether the actions ran or were hits. It is a file, not an object of the
+the workspace's location and no time: one workspace, one configuration, one name of consumer
+and one set of labels give the same bytes, whether the actions ran or were hits. **Which of
+the three options gave the name is not in it.** It is a file, not an object of the
 store: no closure follows its references.
 
 ## Known-answer vectors
