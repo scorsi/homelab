@@ -1,0 +1,9 @@
+(ns build
+  {:project "sample-tool" :product "sample-tool"}
+  (:require [build.core :refer [deftarget]]
+            [build.ocaml :refer [ocaml-binary compile-flags]]))
+
+(deftarget ^{:export :public} hlab-sample-tool
+  (ocaml-binary {:output "hlab-sample-tool" :distribution :relocatable
+                 :srcs ["tool.ml"] :flags compile-flags :links []
+                 :stdlib-libraries [] :c-link-flags []}))

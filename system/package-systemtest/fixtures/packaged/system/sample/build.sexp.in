@@ -1,0 +1,14 @@
+(ns build
+  {:project "sample" :product "sample"}
+  (:require [build.core :refer [deftarget]]
+            [build.files :refer [files]]
+            [build.ocaml :refer [ocaml-binary compile-flags]]))
+
+(deftarget ^{:export :public} hlab-sample
+  (ocaml-binary {:output "hlab-sample" :distribution :relocatable
+                 :srcs ["sample.ml"] :flags compile-flags :links []
+                 :stdlib-libraries [] :c-link-flags []}))
+
+(defn sample-data [] (files {:kind :data :role "sample" :srcs ["data.txt"]}))
+(deftarget inner (sample-data))
+(deftarget ^{:export :product} shared (sample-data))
