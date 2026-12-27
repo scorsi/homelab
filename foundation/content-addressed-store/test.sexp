@@ -71,3 +71,25 @@
    {"store" (into (get store-environments "store")
                   [{:directory "caller" :target "content-addressed-store:caller"}
                    {:directory "binding" :target "content-addressed-store:ocaml-binding-test"}])}})
+
+(defscenario concurrency
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "content-addressed-store.concurrency"
+   :tests ["competing-repairs" "overlapping-writers"]
+   :environments store-environments})
+
+(defscenario crash
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "content-addressed-store.crash"
+   :tests ["crash"]
+   :environments store-environments})
