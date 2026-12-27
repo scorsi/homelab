@@ -10,7 +10,7 @@ the script:
 |---|---|---|---|
 | 1 | no build: objects that the tool writes | the refusals of an installation; the vectors | here |
 | 2 | no build of the engine: an engine that stands in, or none | what `candidate` asks of the engine and how it takes its answers, with the private directory; the package files, an output that fails, the configuration, the work directory; where an installation goes | here |
-| 3 | the engine that the request built, and [packages of a fixture](#group-3-a-real-engine-on-packages-of-a-fixture) that it builds in a test; a root installed from the repository's own packages | a real candidate and its nodes; an installation from its closure; the installed pair; the vocabulary | here |
+| 3 | a real engine, installed from its public package, and [packages of a fixture](#group-3-a-real-engine-on-packages-of-a-fixture) that it builds in a test; a root installed from the repository's own packages | a real candidate and its nodes; an installation from its closure; the installed pair; the vocabulary | here |
 | 4 | the tracer | the injection matrix, `install-faults` | here |
 
 The script keeps a check until its scenario [fails where the script
@@ -37,8 +37,7 @@ One environment, `case`, the same for every scenario of groups 1, 2 and 4.
 | `store-tool/cas-test-tool` | the store's test tool | `content-addressed-store-testkit:tool` |
 | `repo/` | the workspace of the request | `:request :workspace` |
 
-Group 3 adds the engine and the build configuration of the request, as [the engine's
-cases](../../build-systemtest/docs/cases.md#what-a-case-is-given) have them: [its two
+Group 3 adds an engine and the build configuration of the request: [its two
 environments](#what-the-group-adds).
 
 ## The support namespace
@@ -484,7 +483,8 @@ has.
 
 ## Group 3: a real engine, on packages of a fixture
 
-**The engine is the one that the request built, and what it builds in a test is small.**
+**The engine is a real one, installed from its package, and what it builds in a test is
+small.**
 The script made the candidate of `build-cli:hlab-build`, then that of
 `package-cli:hlab-package`, once, cold, and forty checks used them: a test starts from
 nothing, and each test that built those two would compile the engine and the package
@@ -502,27 +502,45 @@ package files differ from the repository's by their names alone.
 
 ### What the group adds
 
+**The engine of these cases is the installed one**: a root that the test command installs
+from the candidate of the package `build-cli:hlab-build`. A test file of this project, of
+the product `package`, may not name the target `build-cli:hlab-build`, which is exported to
+the product `build`: the test command refuses the environment, `dependency
+build-cli:hlab-build has product visibility (build, not package)`. A package is named
+without that check ([a scenario may name any package of the
+workspace](../../test-engine/docs/planning.md#asking-the-package-manager)), and the package
+of the engine is public: it is how another product has the engine. No export changes.
+
 Two environments. `case-engine` is `case` with:
 
 | At | Content | From |
 |---|---|---|
-| `built/` | the engine: `built/hlab-build` | the target `build-cli:hlab-build` |
+| `engine/` | the engine, installed: `engine/hlab-build`, with its four other files | a root: the packages `["build-cli:hlab-build"]`, for the platform of the toolchain, `x86_64-unknown-linux-gnu` |
 | `host-config` | the build configuration of the request | `:request :build-config` |
 
-`installed` is `case-engine` without `repo/`, with:
+`installed` is `case-engine` with:
 
 | At | Content | From |
 |---|---|---|
-| `installed/` | a root | the candidate of the package `package-cli:hlab-package`, for the platform of the toolchain, as [`installed-evaluates`](../../build-systemtest/README.md#installed-evaluates) has that of the engine |
-| `pair-workspace/` | [the workspace of the pair](#installed-pair) | targets of `files`, as that scenario's fixture workspace |
+| `installed/` | a root | the packages `["package-cli:hlab-package"]`, for the same platform |
+
+- **The two roots cost the gate nothing more**: the candidate of the engine's package is
+  the one that [`installed-evaluates`](../../build-systemtest/README.md#installed-evaluates)
+  asks for, and that of `package-cli:hlab-package` holds the same engine and the
+  distribution of `packager/`.
+- **What the installed engine is, against the built one**, is not this project's to show:
+  it cannot name the built one. `installed-evaluates` runs both; here every build of
+  `candidate` is made by the installed engine.
+- A root is read-only, `0555` and `0444`: a test writes nothing under `engine/` nor under
+  `installed/`.
 
 `package.cases` gains, by its owner:
 
 | Definition | Gives, or does |
 |---|---|
 | `(packaged e case)` | Overlays the fixture `packaged`, from `repo/system/package-systemtest/fixtures/packaged/`, on `DIR/ws`, its `build.sexp.in` renamed; copies `repo/toolchains.sexp` and `repo/bootstrap/pins` there; writes a build configuration with the limits of a pinned one, the namespaces of a fixture, `toolchain-root ocaml RUN` and the `PATH` of `host-config`, and a configuration of the package manager with the language library and `namespace-project` of `repo/system/package-manager`, by their absolute paths; creates the store. The case gains `:ws`, `:build-config`, `:config`. |
-| `(real-candidate e case tag options labels timeout)` | `candidate` with `built/hlab-build`, the paths of the case and the trace `DIR/traces/TAG`: `{:run RESULT :trace TEXT}`. |
-| `(engine-build e case tag labels timeout)` | `built/hlab-build build` of the labels, with the paths of the case and `--out DIR/TAG.restored`; it must exit with status 0. |
+| `(real-candidate e case tag options labels timeout)` | `candidate` with `engine/hlab-build`, the paths of the case and the trace `DIR/traces/TAG`: `{:run RESULT :trace TEXT}`. |
+| `(engine-build e case tag labels timeout)` | `engine/hlab-build build` of the labels, with the paths of the case and `--out DIR/TAG.restored`; it must exit with status 0. |
 | `(no-action? built)` | Whether a trace has no `request` and no `result` line, and a standard output no line that starts with `executed `, `failed `, `skipped ` or `rejected `. |
 | `(copy-closure e case references to)` | A new store `to` that holds those objects and no other, each copied from the store of the case at its `object-path`. |
 
@@ -603,45 +621,46 @@ the step writes; and, last, a platform.
 |---|---|---|
 | `private-target` | `other` builds `[(flat "sample:inner")]`; `real-candidate` of `other:witness` | status 1; standard error is `error graph consumer other: dependency sample:inner is not exported`, then `error build hlab-build artifacts for project other exited with status 1`; standard output is empty; no action |
 | `product-target` | it builds `[(flat "sample:shared")]` | the same, with `error graph consumer other: dependency sample:shared has product visibility (sample, not other)` |
-| `long-platform` | A project `long-platform`, in `system/`: an `ocaml-binary`, `sample`, of one source, with `:distribution :none`, and a package `sample` that builds it flat. In the catalog of the workspace, the target of `ocaml` is 65 `x`. `built/hlab-build artifacts --consumer long-platform` of `long-platform:sample`; then `real-candidate` of it | the engine: status 0, and a report that is not empty: a token that is valid for it. The candidate: status 1; `error package long-platform:sample: target long-platform:sample was produced by toolchain ocaml for platform ` and the 65 `x`, `, not x86_64-unknown-linux-gnu`; no action |
+| `long-platform` | A project `long-platform`, in `system/`: an `ocaml-binary`, `sample`, of one source, with `:distribution :none`, and a package `sample` that builds it flat. In the catalog of the workspace, the target of `ocaml` is 65 `x`. `engine/hlab-build artifacts --consumer long-platform` of `long-platform:sample`; then `real-candidate` of it | the engine: status 0, and a report that is not empty: a token that is valid for it. The candidate: status 1; `error package long-platform:sample: target long-platform:sample was produced by toolchain ocaml for platform ` and the 65 `x`, `, not x86_64-unknown-linux-gnu`; no action |
 
 ### `installed-pair`
 
-`installed`. Three tests. **No test of it reads `repo/`, which the environment does not
-have**: what the script hid under empty directories is not there.
+`installed`. Three tests. `engine/` is the root of the engine's package alone;
+`installed/` the root of the package manager's, which requires it; `packager/` the
+distribution of the package manager as it is built.
 
-**`root`**: `installed/` against the two distributions as they are built, `built/` and
-`packager/`.
+**`root`**:
 
 | Shows | By |
 |---|---|
-| **the repository's two packages install the union of their distributions** | `installed/` holds the five files of the engine and one directory, `hlab-package`, with the five of the package manager, and nothing else, by `list`; each file has the bytes of its file of `built/` or of `packager/`, by `same-tree` of `installed/hlab-package` and `packager`, and of the rest and `built` |
+| **a package is installed with what it requires: the root is the union** | `installed/` holds five files and one directory, `hlab-package`, and nothing else, by `list`; the five files are those of `engine/`, name for name and byte for byte; `installed/hlab-package` and `packager` are the same tree, by `same-tree` |
 | with the documented modes | by `modes`: `0555` for the root, for `hlab-package`, for the two launchers and the two loaders; `0444` for the six other files |
+| `control` | `same-tree` of `installed/hlab-package` and of `engine` says that they differ |
 
 **`usage`**: `installed/hlab-package/hlab-package` with no argument: status 2; standard
 error is `error usage expected candidate or install`.
 
-**`fixture-candidate`**: `pair-workspace/` is a workspace that needs nothing of the
-repository: the language library, the vocabulary of the engine and of its Rust rules, the
-vocabulary of the package manager, each a project of one form with its modules; and
-`system/example`, a `rust-binary` `hlab-witness` of `fn main() {}` with a package `witness`
-that builds it flat and has the command `hlab-witness`. Its toolchain is [the stand-in
-toolchain](../../build-systemtest/docs/cases.md#the-stand-in-toolchain) of the engine's
-cases, written again in `package.cases`, in a copy of the workspace, `DIR/ws`, whose catalog
-it writes. The candidate of `example:witness` is made twice,
-each in a store, an index and a scratch of its own: by `packager/hlab-package` with
-`built/hlab-build`, then by `installed/hlab-package/hlab-package` with
-`installed/hlab-build`.
+**`fixture-candidate`**: [`packaged`](#what-the-group-adds). The candidate of `A` is made
+twice, each in a store, an index, a scratch and a private directory of its own: by
+`packager/hlab-package` with `engine/hlab-build`, then by
+`installed/hlab-package/hlab-package` with `installed/hlab-build`.
 
 | Shows | By |
 |---|---|
-| each pair builds | status 0, twice; each trace has a `request` line; `PRIVATE` is empty |
-| **the installed pair makes the candidate that the built pair makes** | the two candidate references are there, and are equal |
+| each pair builds | status 0, twice; each trace has a `request` line; each private directory is empty |
+| **the installed pair makes the candidate that the built package manager makes** | the two candidate references are there, and are equal |
 
-**Not carried**: that the installed engine evaluates as the built one does is
-[`installed-evaluates`](../../build-systemtest/README.md#installed-evaluates) of the
-engine's system tests, on the same kind of root. That the toolchains are hidden from a
-command that needs none is the gate's second request, not a scenario's.
+- **What the script hid under empty directories is not in an environment**: the checkout,
+  the workspace and the store that the two programs were built in are at no path that a
+  command of the scenario can reach. `repo/` is a copy, at another path, and the fixture
+  names the language library and the vocabulary in it, in its two configurations: an
+  input that is given, not one that is found. The script copied those modules into its
+  fixture; this project can name no target that exports the vocabulary of the engine.
+- **Not carried**: a pair that is built on both sides, since the built engine cannot be
+  named here; that the installed engine evaluates as the built one does is
+  [`installed-evaluates`](../../build-systemtest/README.md#installed-evaluates). That the
+  toolchains are hidden from a command that needs none is the gate's second request, not
+  a scenario's.
 
 ## Group 4: an installation and a candidate under failed calls
 
@@ -744,7 +763,7 @@ host lacks.
 |---|---|---|
 | `package-declarations`, `configuration`, `work-directory`, `install` | nothing | 60,000 ms |
 | `candidate` | no target of the repository; in each of its six tests, the two programs of the fixture, one OCaml source each | 300,000 ms, its own |
-| `installed-pair` | no target in a test but one Rust source of one line, twice; its environment asks the request for the candidate of `package-cli:hlab-package`, whose two distributions the gate builds for every scenario | 240,000 ms |
+| `installed-pair` | no target of the repository; the first program of the fixture, twice. Its environment asks for the candidates of the two packages of the repository, whose distributions the gate builds for every scenario | 240,000 ms |
 | `install-faults` | nothing | 600,000 ms, its own |
 
 **Not measured**: the time of `install-faults`, whose matrices are some hundreds of traced
