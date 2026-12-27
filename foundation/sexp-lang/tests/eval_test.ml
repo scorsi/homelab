@@ -1427,6 +1427,23 @@ let host_checks () =
            let d = definition_of w name in
            expect_text ("metadata of " ^ name) ~expected:metadata ~received:(show_metadata d.E.metadata))
         [ ("zero", "{:arglists ([])}"); ("one", "{:arglists ([x])}"); ("two", "{:arglists ([x y])}") ]);
+  check g "def preserves arglists order" (fun () ->
+      let w = world defaults in
+      expect_headline "value nil"
+        (run_in w "(def ^{:arglists '([x] [x y])} f (fn* ([x] x) ([x y] [x y])))");
+      expect_text "metadata of f" ~expected:"{:arglists ([x] [x y])}"
+        ~received:(show_metadata (definition_of w "f").E.metadata));
+  check g "def keeps vector arglists as a vector" (fun () ->
+      let w = world defaults in
+      expect_headline "value nil"
+        (run_in w "(def ^{:arglists '[[x]]} f (fn* [x] x))");
+      expect_text "metadata of f" ~expected:"{:arglists [[x]]}"
+        ~received:(show_metadata (definition_of w "f").E.metadata));
+  check g "def preserves a false test marker" (fun () ->
+      let w = world defaults in
+      expect_headline "value nil" (run_in w "(def ^{:test false} ignored 42)");
+      expect_text "metadata of ignored" ~expected:"{:test false}"
+        ~received:(show_metadata (definition_of w "ignored").E.metadata));
   check g "one entry per name, at its first def, described by its last one" (fun () ->
       let shown w =
         String.concat "; "
