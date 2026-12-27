@@ -573,6 +573,134 @@ from the edited workspace. Both shell baselines exited 0, with 168 and 145 `PASS
   The correction
   (`29850e5b:system/test-testkit/src/labels/labels.ml`) is on the integration branch.
 
+### First scenarios in `foundation/` and `bootstrap/`: steps 6 and 7 — `main` `dd959700`
+
+Partial evidence for the migration and the gate. `d15c2cbe..dd959700` is 50 commits.
+Platform: `shosai`, NixOS, Linux 6.18.66 x86-64, 2026-12-27.
+
+**Exists** (`dd959700`):
+
+- `hlab-build artifacts` distinguishes `--consumer PROJECT`, `--system-consumer PROJECT`
+  and `--outside-consumer NAME`; `build-systemtest:consumers` exercises the three forms
+  (`dd959700:system/build-cli/docs/cli.md:239-266`,
+  `dd959700:system/build-cli/src/arguments.ml`,
+  `dd959700:system/build-systemtest/test.sexp:315-324`).
+- The test command discovers `LAYER/NAME/test.sexp` or `NAME/test.sexp` at the root, with or
+  without a sibling build file. Without one, `NAME` stands where the product does in the
+  scenario's namespace, target references are restricted to public exports, and packages
+  can be named as in any scenario. A test file itself cannot require namespaces from
+  `tests/modules/`; the scenarios can use their own test modules
+  (`dd959700:system/test-engine/src/test_projects.ml`,
+  `dd959700:system/test-engine/docs/test-files.md:61-87`,
+  `dd959700:system/test-engine/docs/test-files.md:253-265`). The native test author
+  (`claude-sonnet-5-6`, testing implementation by `gpt-6.2-sol`) reports
+  `test-engine:projects` 110, `:plan` 143, `:request` 54 and `:test-file` 158, zero failures
+  on the integration branch (`a27d3eac`). The `test-file` target was already present.
+- `checks labels` discovers test files in the supported locations without requiring a
+  build file (`dd959700:system/test-testkit/src/labels/labels.ml`).
+  `sexp-lang:lang-walk` restores its executable (`:executable :restorable`,
+  `dd959700:foundation/sexp-lang/build.sexp:92-105`).
+- The fifth part of `test-testkit:box` adds `bound`, `pause` and `modes`. Stand-in plans
+  gain `exec-in`, `run-in`, `exchange` and `signal-parent`. `box-units` has 50 cases
+  (26 at the previous landing; `dd959700:system/test-testkit/docs/box.md`,
+  `dd959700:system/test-testkit/tests/box_test.ml`).
+- The first `foundation/` scenarios were written by `gpt-6.2-sol`. The store has seven
+  scenarios and 12 tests: `corruption` 3, `published-table` 1, `concurrency` 2, `crash` 1,
+  `special-files` 1, `source-replay` 2 and `callers` 2, with support in
+  `content-addressed-store.cases` (`dd959700:foundation/content-addressed-store/test.sexp`,
+  `dd959700:foundation/content-addressed-store/tests/modules/cases.sexp`).
+  `sexp-lang:host-parameters` has ten tests
+  (`dd959700:foundation/sexp-lang/test.sexp`).
+- `dd959700:bootstrap/test.sexp` has no sibling build file. Its `pins` scenario, also by
+  `gpt-6.2-sol`, has three tests: `new-key`, `generations` and `several-artifacts`, with support
+  in `bootstrap.cases` and eight fixtures, each with a separate digest file. It runs the
+  unchanged fetch scripts from a copy of the workspace, using local `file:` URLs
+  (`dd959700:bootstrap/tests/modules/cases.sexp`, `dd959700:bootstrap/tests/modules/pins.sexp`,
+  `dd959700:bootstrap/tests/README.md:69-84`).
+- No script was removed. The tree tracks 67 files ending in `.sh` or `.pl`, with 11,402
+  lines. The three withdrawn native replacements described under Divergences never
+  reached `main`.
+
+**Ran by the orchestrator**:
+
+- On the joined tree at `13d8b2c8`, `hlab-build build …` ran `test-engine:projects` (110),
+  `:plan` (143), `:request` (54) and `test-testkit:box-units` (50), with zero failures
+  reported. One `test-command run …` using an engine built from that tree exited 0 with 22
+  `pass` lines for `bootstrap:pins`, `content-addressed-store:crash`, `:callers`,
+  `sexp-lang:host-parameters`, `build-systemtest:consumers`, `:manifest-name` and
+  `package-systemtest:tool`.
+- On `dd959700`, `sh bootstrap/tests/handoff-replay.sh WORK` exited 0 with 36 `PASS` lines
+  (14:04:17–14:54:53). The orchestrator reports another agent's builds running one at a time
+  beside most of the replay. Engine 1 executed 278 actions for the `test` product and ran
+  23 unit suites. Each compiled external suite had zero failures: `acceptance` 19,
+  `supervision` 260, `passes` 157, `small` 17, `runner` 22, `isolation` 264, `vectors` 6,
+  `formats` 12, `tracer` 13 and `labels` 3 passed.
+- The replay reported 79 passing runs for the 33 labels in `dd959700:bootstrap/gate.labels`,
+  up from 53 runs for 23 labels. The labels come from `build-systemtest`, `package-systemtest`,
+  `content-addressed-store`, `sexp-lang` and `bootstrap`. The same replay ran the store's
+  `check-docs.sh`, `process.sh` and `source-replay.sh` via
+  `dd959700:foundation/content-addressed-store/tests/verify.sh:41-43`.
+  `dd959700:foundation/sexp-lang/tests/lang-host-parameters.sh` and
+  `dd959700:bootstrap/tests/pins-check.sh` remain available separately and were run for
+  the comparisons below; the handoff script does not invoke them.
+
+**Verification of the eight `foundation/` scenarios.** `gpt-6.2-sol` wrote the original
+fault list and ran the shell scripts at `c4f36903` (baselines above under Divergences).
+`claude-sonnet-5-6`, of a different family from the scenario authors, used
+`test-command run …` on `30ad8ae1`, one fault per workspace copy. The unmodified request
+for all eight labels exited 0 with 22 `pass` lines. The scripts were not rerun at that
+revision. The comparison was not rerun by the orchestrator at `dd959700`.
+
+| Faults | Total | Both | Script only | Scenario only | Neither |
+|---|---:|---:|---|---:|---:|
+| Required comparison | 21 | 19 | 2 (`P6`, `L9`) | 0 | 0 |
+| Additional published-table probes (`D2`, `D3`) | 2 | 2 | 0 | 0 | 0 |
+
+- **`P6`, `owner-mismatch-marks-file-executable`**: `process.sh` catches an import that
+  treats a difference in owner or group as an executable bit. The scenario environment
+  has one user; no landed scenario exercises the check. The owner's question is already
+  recorded below (`dd959700:foundation/content-addressed-store/docs/scenarios.md:78-81`).
+- **`L9`, `host-apply-swallows-language-errors`**: `lang-host-parameters.sh` catches it.
+  The scenario request passed all ten tests, even when the verifier replaced every
+  expected exit status with the impossible expectation `7`. The test runner was built
+  from the workspace under test, so it had the same fault and swallowed the scenario's
+  assertion failures. `L3` and `L8` count in the “Both” column because the affected runner
+  failed before the assertions ran.
+- In a separate follow-up at `13d8b2c8`, the verifier tried the relevant steps in gate
+  order, using engines built by the start engine from the edited trees. The first
+  failure for `L9` and `L3` was in `sh system/build-cli/tests/verify.sh …` (`L9` at
+  `read-only-toolchains`, through `sexp-lang:eval`; `L3` in `describe`). `L8` first failed
+  in the generation-1 build at `build-engine:host`. Built directly, four of `sexp-lang`'s
+  14 test targets caught `L9` (`eval`, `modules`, `kernel`, `host`); none caught `L3`
+  (`13d8b2c8:foundation/sexp-lang/build.sexp`). The full replay and steps after the first
+  failure were not run on the edited trees.
+- With three requests at once, `callers c-caller` sometimes exceeded its 45 s inner
+  bound. Those timeouts did not count as fault detections. `ac582756` raised the inner
+  bound to 180 s and `3d52615d` raised the scenario's soft deadline to 240 s; the
+  verifier did not re-review the fix. For `P2`, `S1` and `S2`, the verdicts use a second
+  request omitting `callers`: named targets had failed to build before any scenario ran.
+
+**Verification of `bootstrap:pins`.** `claude-sonnet-5-6` ran
+`sh bootstrap/tests/pins-check.sh WORK` at `a27d3eac` before the scenario existed
+(baseline exit 0, two `PASS` lines), then used `test-command run … bootstrap:pins` at
+`13d8b2c8` on individually edited workspaces (baseline exit 0, three passes). The shell
+scripts under test were unchanged between those revisions; the additional `m15` probe
+was run on both sides at `13d8b2c8`. The orchestrator did not rerun the comparison at
+`dd959700`.
+
+| Faults | Total | Both | Script only | Scenario only | Neither |
+|---|---:|---:|---|---|---:|
+| Pin snapshot, fetch and cache probes | 15 | 10 | 1 (`m09`) | 4 (`m11`–`m14`) | 0 |
+
+- **`m09`, reuse the first snapshot of a pin on a second snapshot in the same run**:
+  the script calls `snapshot_pin` twice and checks the second result;
+  `bootstrap:pins` passed all three tests with the fault. The bootstrap commands take
+  one snapshot of each pin per run (`dd959700:bootstrap/tests/pins-check.sh:42-61`,
+  `dd959700:bootstrap/tests/README.md:129-133`).
+- The scenario alone caught a snapshot kept at the wrong path (`m11`), reuse of a run
+  directory (`m12`), unpacking Zig without stripping the outer directory (`m13`), and
+  failure of the Zig fetch command after the fetch (`m14`).
+
 ## Divergences
 
 The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST-ADR-0002` on
@@ -776,6 +904,10 @@ The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST
   TEST-ADR-0001, TEST-ADR-0002 and one sentence of HOMELAB-ADR-0010; whether the store check
   `import_ignores_owner_and_group` stays native (the process environment has one user); and
   where the test of `third-party/fetch.sh` belongs.
+- **Repeated pin snapshots (`m09`), awaiting the owner's word**, 2026-12-27: whether
+  to drop the direct check of two snapshots in one run or retain
+  `dd959700:bootstrap/tests/pins-check.sh` for it. The script stays pending that decision
+  (`dd959700:bootstrap/tests/README.md:129-133`).
 
 ## Known limitations
 
@@ -802,6 +934,27 @@ The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST
 - Four package vector values first came from the Perl encoder: `package-command-case-order`,
   `package-artifact-case-order`, `refused-command-case-order` and `refused-artifact-case-order`.
   The format document now has rows for all four (`ff5319be:system/package-manager/docs/formats.md`).
+- A workspace's scenarios cannot independently verify the language implementation that
+  runs them. The runner is built from the workspace it judges. `L9` made the runner
+  swallow assertion failures and report ten passes even with deliberately wrong
+  expectations. The same runner executes scenarios outside the language's own suite.
+  `lang-host-parameters.sh` remains; how to cover this class of fault after the shell
+  suites are removed is open.
+- `bootstrap:pins`'s `generations` test only observes that the pin was exchanged, not
+  that it was exchanged *while* it was read: with `m05` the exchange occurs later and
+  `generations` passes. `several-artifacts` catches the fault. Several pin probes fail
+  with a missing file or command status instead of the assertion described by their
+  specified row (`dd959700:bootstrap/tests/README.md:90-117`).
+- `content-addressed-store:source-replay` compares references without explicitly changing
+  the modification time as the shell script does. The specification says times do not
+  contribute to the reference
+  (`dd959700:foundation/content-addressed-store/docs/scenarios.md:102-109`,
+  `dd959700:foundation/content-addressed-store/tests/source-replay.sh:44-46`,
+  `dd959700:foundation/content-addressed-store/tests/modules/source-replay.sexp:31-53`).
+- If a target named by one scenario fails to build during planning, the request prints
+  no scenario verdict for any of its labels (`dd959700:system/test-engine/src/test_plan.ml:874-887`).
+- The replay author's partial run did not cover `acceptance`, `supervision`, `passes`,
+  `runner` or `isolation`. The orchestrator's full replay on `dd959700` ran all five.
 
 ## Unblocks
 
