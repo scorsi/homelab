@@ -358,6 +358,10 @@ is `case` with it:
   look at. A refusal that changes a mode and nothing else is
   seen: the script saw one, in 35 of its comparisons. The owner, the group and the times
   of an entry are not compared.
+- **"Nothing under its output"**, in the cases below, is: `list` of the output directory of
+  the build prints one line, its own, `absent` or `directory`. **An empty directory left
+  there is something**: `files-below`, which passes over directories, does not show it, and
+  the script, which looked for regular files, passed with one.
 - `:signal` is a name in what `program` gives, `"SIGKILL"`, and a number in the result of a
   command of the runner. An engine that the box started has `PWD` and `SHLVL` in its
   environment, from the launcher of the box.
@@ -457,7 +461,7 @@ The fixture `producer`. Five tests.
 | Step | Does | Shows |
 |---|---|---|
 | each of `workspace`, `store`, `index`, `out`, `trace`, with each of four scratch paths: `A`; `DIR/arena`; `A/inside`; `DIR/alias/action/inside` | a build of `chain:other` whose option of that name is `A`, or `A/trace` for the trace | status 2; a line of standard error starts with `error usage --scratch ` and holds ` overlaps --OPTION `; no request; `A/sentinel` has its bytes; and so has `SCRATCH/action/sentinel`, but when the scratch is `DIR/arena` |
-| `prospective` | `--scratch DIR/arena --out DIR/alias/action/new-out` | status 2; the line `error usage --scratch DIR/arena overlaps --out A/new-out`: **a path that does not exist yet is resolved through the link that leads to it**; no request |
+| `prospective` | `--scratch DIR/arena --out DIR/alias/action/new-out` | status 2; the line `error usage --scratch DIR/arena overlaps --out A/new-out`: **a path that does not exist yet is resolved through the link that leads to it**; no request; the three sentinels have their bytes, and `A/new-out` is not there |
 | `trace-file` | `A/trace` is a file with the bytes of the sentinel; `--scratch A/trace --trace A/trace` | status 2; the line `error usage --scratch A/trace overlaps --trace A/trace`; the file has its bytes |
 
 **`recheck`**: the plan of the launcher runs the compiler, then `link DIR/scratch/action/out
@@ -483,6 +487,7 @@ start DIR/contender -- build, --scratch DIR/alias/scratch, --trace SHARED, chain
 await-file INPUT 10000
 run DIR/hit 10000 -- build, --trace DIR/traces/hit.trace, chain:gen
 alive DIR/contender.pid
+list DIR/scratch/action/work/held
 copy SHARED DIR/shared.then
 copy LAUNCHES DIR/launches.then
 write DIR/release ""
@@ -492,7 +497,9 @@ wait DIR/contender 90000
 
 | Shows | By |
 |---|---|
+| the build before the two passed | `warm` exited with status 0, and executed `chain:gen` |
 | the first compiler runs in the reserved directory | `held.then` is `DIR/scratch/action/work` and a line feed |
+| **the tree of the first action is whole while the contender waits** | `work/held` was a file when `hit` had ended and the contender was alive: a contender that cleaned the scratch early would have taken it |
 | **a contender publishes its input and then waits for the scratch**, also when it names it through a link | `INPUT` was absent, then came; the contender was `alive` when `hit` had ended |
 | **a build that only hits does not wait** | `hit` exited with status 0 within its bound; `chain:gen` hit; no request; its library has the bytes of `warm`'s |
 | nothing else ran while the first action held the scratch | `shared.then` is one line; `launches.then` has one line more than before the command |
@@ -531,7 +538,9 @@ write DIR/release ""
 
 ### `live`
 
-The fixture `producer`; the builds ask for `chain:app` and `chain:other`. Two tests.
+The fixture `producer`; the builds ask for `chain:app` and `chain:other`. Two tests. **A
+build that is rejected leaves nothing under its output, an empty directory included**, by
+[the list of it](#what-the-group-adds): the script passed with an empty `chain/` there.
 
 | Test | Does | Shows |
 |---|---|---|
@@ -558,7 +567,7 @@ is there, creates `release`, and keeps the mapping until `done` is there. Seven 
 
 | Step | Does | Shows |
 |---|---|---|
-| `planned` | `plan p:app` | the key of the action, before the edit |
+| `planned` | `plan p:app` | status 0, and one key for the action of `p:app`, before the edit: a plan that gives none fails the test here |
 | `edited` | One command: `start DIR/writer -- mmap-write W DIR/mapped DIR/ready DIR/release DIR/done`; `await-file DIR/mapped 10000`; `run DIR/b1 90000 --` a build of `p:app`; `write DIR/done ""`; `wait DIR/writer 10000` | the writer exited with status 0: the mapping was open during the build. The build: one request; status 1; `p:app` rejected **under the key planned**; nothing under its output; no entry in the index |
 | `provisional` | Runs the program that the action left in `scratch/action/out` | it prints `O`: the attempt was of the bytes read first |
 | `seen`, for `driver` and `source` | | `inputs-changed`; `DIR/driver-ran` is the line `N` for `driver`, **the action ran with the file as it had become**, and `O` for `source` |
@@ -568,6 +577,12 @@ is there, creates `release`, and keeps the mapping until `done` is there. Seven 
 has `:output "O"`, evaluated to `original.bundle`, then `:output "N"`, evaluated to
 `alternate.bundle`; `plan --declarations` of each gives two keys that differ. `ACTIVE` is a
 copy of the first, and the builds are given `--declarations ACTIVE`.
+
+| Before either test shows anything | By |
+|---|---|
+| the two evaluations passed | each `evaluate` exited with status 0, and left its bundle, not empty |
+| the two plans passed, each on its bundle | each `plan --declarations` exited with status 0, and gave one key for `p:app` |
+| **a plan follows the bundle that it is given** | the two keys differ: a plan that read the build file instead would give one |
 
 | Test | The command | Shows |
 |---|---|---|
@@ -589,7 +604,9 @@ the build of `chain:other` is `start-blocked DIR/b1`: **its standard output is f
 | `before` | `list ENTRY`; `append WS/foundation/chain/other.rs` a comment line; `write DIR/release ""`; `drain DIR/b1`; `wait DIR/b1 45000` | the entry was `absent` at the edit; `chain:other` rejected; the entry is absent after; `DIR/index/tmp` is empty: **a change before the commit leaves nothing** |
 | `report` | `write DIR/release ""`; `await-blocked DIR/b1 45000`; `list ENTRY`; the same `append`; `drain DIR/b1`; `wait DIR/b1 45000` | the entry was a file at the edit: **the engine commits before it reports**; `chain:other` executed is in the report that was drained; the entry is still a file |
 
-Common to both: status 1; `inputs-changed`; `K` requested; nothing under the output.
+Common to both: the plan exited with status 0 and gave `K`, one key for the `compile` of
+`chain:other`, before any build; status 1; `inputs-changed`; `K` requested; nothing under
+the output.
 
 ### `index-size`
 
@@ -619,6 +636,13 @@ test.
 - **The script's launcher copied its inputs and listed nothing**, since `strace` failed the
   `K`th call of every process. The rule of the tracer is of one place, so the compiler runs
   as in the other cases, and its own listings are not counted.
+- **The file that the glob names is an input of the action**, which the output of a real
+  compiler does not show: `other.rs` does not use it. The script compared its output with
+  bytes put together apart, its launcher having copied the two files. Here the plan of the
+  launcher, for `clean`, has before its compiler `when-file
+  T/scratch/action/work/extra/value.txt`, `mark DIR/glob-input-seen`, `end`; and **`clean`
+  shows one thing more: `DIR/glob-input-seen` is there**. A glob that stops at the
+  directory passes every other row: the retries are compared with `clean` itself.
 - The count of listings is not fixed by this document: the case fails each that the clean
   build made, the ones that return 0 included.
 
