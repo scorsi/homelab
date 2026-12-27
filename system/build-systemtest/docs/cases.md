@@ -44,6 +44,13 @@ one definition that each scenario names.
   or of the inspector, the store's test tool, a program that a build restored, or the pinned
   compiler by its path. A test asks the box for the root of its environment once, and writes
   absolute paths itself.
+- **The root of an environment holds no space and no punctuation but `.`, `_` and `-`.** A
+  plan line of the box cuts a path at its first space, and the support cuts the lines of
+  `list` and of a trace at a space, at `<` and at `"`: under a root that held one, a search
+  for what must not be there would find nothing and pass. So `root` refuses such a root,
+  and a scenario fails at its first step instead. The gate's directories are of those
+  bytes; [the rule of markers](#three-rules) is of the letters and the words that a root of
+  those bytes can hold.
 
 <a id="three-rules"></a>**Three rules of every case**, each learned from a scenario that
 passed and was wrong, or failed and was right:
@@ -74,7 +81,7 @@ were. It has one owner; a case uses it and does not copy it. `e` is a started en
 
 | Definition | Gives, or does |
 |---|---|
-| `(root e)` | `ROOT`: what `box root` printed. |
+| `(root e)` | `ROOT`: what `box root` printed. **It fails the test for a root that holds a byte outside letters, digits, `.`, `_`, `-` and `/`**, with those words. |
 | `(box e arguments)` | The result of `box/box` with these arguments, which must have exited with status 0. |
 | `(listing e paths)` | The lines of `box list`, each as `[path kind]`. A line is cut where its end is one of the five things that the box says: a path may hold spaces, but not the text ` link `. |
 | `(inspector e arguments)` | The result of `tools/inspector` with these arguments, which must have exited with status 0. |
@@ -113,6 +120,11 @@ tests starts a compiler, and 240,000 ms for every other, whatever the number of 
 compilations. A deadline is a bound that a passing test does not come near, and it is not
 tuned for each case: three values had appeared in ten scenarios. A scenario that needs more
 states its own, with the reason, as those that build with the pinned toolchains do.
+
+**The bound of one build** is the same kind of number: 60,000 ms for a build behind the
+stand-in, and 180,000 ms for one that compiles a project of the repository with the pinned
+toolchains. `store` was given the first and reached it under a load of 13 to 15, with a
+build that takes less alone: a bound ends what hangs, and measures nothing.
 
 ### The stand-in toolchain
 
@@ -361,7 +373,8 @@ is `case` with it:
 
 | Definition | Gives, or does |
 |---|---|
-| `(together e steps timeout)` | One start of the box with these verbs, each a vector, joined by `;`. It must have exited with status 0; the result has what its verbs that look printed. |
+| `(together e steps timeout)`, `(together e steps timeout rows)` | One start of the box with these verbs, each a vector, joined by `;`. It must have exited with status 0; the result has what its verbs that look printed. `rows` is triples `[verb operand row]`: **when the start fails, the row is that of the verb and the operand that the box named in its diagnostic**, and the failure has its words. A `run` whose time is over is named by `wait`. |
+| `(with-row row observe)` | What `observe`, a function of no argument, gives; a failure inside it has the words of the row before its own. |
 | `(program e name)` | What a program of `start` or `run` left, read back: a map with `:exit` or `:signal`, from `NAME.status`, and `:stdout` and `:stderr`, from the two files: the shape of a result, so that `actions`, `diagnostic` and `error-code` take it. |
 | `(build-command case config tag options labels)` | The argument vector of a build of the case, from `built/hlab-build` on, with `traces/TAG.trace` and, for its output, `TAG.outputs`: what a verb `start` or `run` is given after its `--`. **`--trace`, `--index` or `--out` among `options` takes the place of the case's own**: the engine refuses an option given twice. |
 | `(outputs case tag)` | `DIR/TAG.outputs`, where such a build restores: **not `TAG.out`**, which is the file of the standard output of a program `TAG` that the box started. |
@@ -386,6 +399,10 @@ is `case` with it:
 - `:signal` is a name in what `program` gives, `"SIGKILL"`, and a number in the result of a
   command of the runner. An engine that the box started has `PWD` and `SHLVL` in its
   environment, from the launcher of the box.
+- **One command may serve several rows**, and it stops at the first verb that fails: the
+  rows after it are not looked at, and the failure is of the row of that verb, which may
+  come before the one that a mistake breaks. A contender that never publishes its input
+  fails at the wait for that input, in the words of that row.
 - A time that a verb is given, `MS`, is a bound that a loaded host does not reach: 10,000 for
   a file that a program creates at its start, 90,000 for a build.
 
@@ -867,7 +884,7 @@ name it; on the inputs as they are it finds nothing.
 | a field `:other1` added to `ocaml-binary` | `B` | the fields of `ocaml-binary` |
 | `"2025"` for `"2024"` in `:edition` | `B` | the schema of `:edition` of `rust-binary` |
 | the description of `:distribution` taken out | `B` | the missing description |
-| the `:doc` of one definition made of spaces alone | the description | that definition: **no other input changes a `:doc`**, and a checker that did not look at them named all eight |
+| the `:doc` of one definition, `build.c/strict-flags`, made of three spaces | the description | that definition: **no other input changes a `:doc`**, and a checker that did not look at them named all eight |
 
 **`relocated`**: the same bytes are printed for a copy of `repo/` at a path with a space,
 and for an empty workspace with `:namespaces :fixture`.
@@ -905,9 +922,13 @@ With the tracer. The workspace is `repo/`; no store. Each command is traced with
    `foundation/content-addressed-store/build.sexp`, `foundation/sexp-lang/modules/core.sexp`
    and `system/build-engine/modules/engine.sexp`.
 
-The evaluations of this case have a processor limit of 15,000 ms, not the 5,000 of the
-other scenarios: the judge reads traces of some thousands of lines, and its own control
-ran out of the smaller one. A traced command is started through the launcher of the box,
+**The evaluations of this case have a processor limit of 60,000 ms, not the 5,000 of the
+other scenarios, and its deadline is the 240,000 ms of a case that compiles.** The judge
+reads traces of some thousands of lines, each with a path of the environment: its cost
+grows with the length of the root. With 15,000 ms it passed under a root of 86 bytes, and
+a variant of it ran out under a longer one: that limit measured where the request was
+made. A limit is a bound that ends an evaluation that does not end, as a deadline is; four
+times what was seen leaves the judge to say what it finds. A traced command is started through the launcher of the box,
 which needs `sh` and `realpath` of the `PATH` of `host-config`.
 
 | Step | Does | Shows |
@@ -915,7 +936,7 @@ which needs `sh` and `realpath` of the `PATH` of `host-config`.
 | `evaluate` | `evaluate --emit BUNDLE`, traced | status 0; the bundle is not empty; the judge finds nothing, the configuration and the bundle being the files given |
 | `describe` | `describe`, traced | status 0; the judge finds nothing, the configuration alone being given: **the catalog is not opened** |
 | `affected` | `affected --base-summary A --head-summary B`, traced, each the fourteen bytes of an empty summary | status 0; the judge finds nothing, with the two files given and no workspace |
-| `judge` | The trace of `evaluate` with one opening more: of `repo/unrelated.txt`, then of `ROOT/NAME/unrelated.txt`. **And the trace of `affected` without the opening of its head summary** | the judge names each of the two openings; and the file that was given and not opened |
+| `judge` | The trace of `evaluate` with one opening more: of `repo/unrelated.txt`, then of `ROOT/NAME/unrelated.txt`. **And the trace of `affected` without the opening of its head summary**, the `enter` line and the `exit` line of the opening that succeeded | the judge names each of the two openings; and the file that was given and not opened |
 
 ### `reader-limits`
 
