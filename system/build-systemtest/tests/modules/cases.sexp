@@ -477,15 +477,26 @@
 
 (defn- kept-path [path] (str path ".kept"))
 
+(defn- kept-modes-path [path] (str (kept-path path) ".modes"))
+
+(defn- modes [e path]
+  (printed (box e ["modes" path]) :stdout))
+
 (defn keep-tree
-  "Copies the tree path beside it, for kept?."
+  "Copies the tree and records all its mode bits beside it, for kept?."
   [e path]
-  (box e ["copy" path (kept-path path)])
+  (together e [["copy" path (kept-path path)]
+               ["write" (kept-modes-path path) (modes e path)]]
+            operation-timeout-ms)
   nil)
 
 (defn kept?
-  "Whether the tree path is what keep-tree copied; the copy is removed."
+  "Whether the tree and its modes are unchanged; removes the saved tree and modes."
   [e path]
-  (let [compared (get (box e ["same-tree" (kept-path path) path]) :stdout)]
-    (box e ["remove" (kept-path path)])
-    (= "same\n" compared)))
+  (let [snapshot (kept-modes-path path)
+        prefix (str (root e) "/")]
+    (is (starts-with? snapshot prefix) (str snapshot " is below the root of the environment"))
+    (try
+      (and (= "same\n" (printed (box e ["same-tree" (kept-path path) path]) :stdout))
+           (= (t/read-file e (subs snapshot (count prefix)) operation-timeout-ms) (modes e path)))
+      (finally (box e ["remove" (kept-path path) snapshot])))))
