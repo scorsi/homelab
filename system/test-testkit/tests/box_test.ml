@@ -772,6 +772,14 @@ let fixture = function
       ignore (Unix.select [] [] [] (-1.));
       failwith "fixture unexpectedly returned"
   | ["who"; out] -> file out (Printf.sprintf "%d %d\n" (Unix.getuid ()) (Unix.getgid ()))
+  (* Group 6: wait until the process whose number the file holds has ended and was collected. *)
+  | ["gone"; pidfile] ->
+      let pid = int_of_string (String.trim (read pidfile)) in
+      let deadline = now () + patience_ms * ms in
+      while Sys.file_exists (Printf.sprintf "/proc/%d" pid) do
+        check "the process did not end" (now () < deadline);
+        ignore (Unix.select [] [] [] 0.001)
+      done
   | _ -> failwith "unknown box-test-probe arguments"
 
 let several_verbs dir =
@@ -1370,6 +1378,254 @@ let group_five_usage dir =
       check "a wrong command line changed the fixture" (snapshot dir = before);
       expect args (WEXITED 2) "" ("box: usage: box " ^ line ^ "\n") actual)
 
+(* Group 6: "For the bootstrap's cases" in docs/box.md, one case for each row of its table.
+
+   A program to be found is a script whose interpreter is this executable, under the name
+   "box-test-which": its second line says which one of them was started, and how it ends,
+   whatever path or first argument it was started with. *)
+let script dir path label =
+  file ~mode:0o755 path ("#!" ^ dir / "box-test-which" ^ "\n" ^ label ^ "\n")
+
+(* A directory of [dir] that holds such a script under that name. *)
+let holding dir directory name label =
+  let directory = dir / directory in
+  if stat directory = None then mkdir directory;
+  script dir (directory / name) label;
+  directory
+
+let found label arguments =
+  "from-caller\n" ^ label ^ "\n" ^ String.concat "" (List.map (Printf.sprintf "%S\n") arguments)
+
+let which arguments =
+  let path, rest =
+    match arguments with path :: rest -> path, rest | [] -> failwith "no script to read"
+  in
+  let label = List.nth (String.split_on_char '\n' (read path)) 1 in
+  print_string (found label rest);
+  flush stdout;
+  match label with
+  | "seven" -> exit 7
+  | "term" ->
+      Unix.kill (Unix.getpid ()) Sys.sigterm;
+      failwith "SIGTERM did not end the fixture"
+  | _ -> ()
+
+(* The stand-in "first" with a search path, and what it must give. *)
+let standing dir =
+  ignore (install dir "first");
+  ignore (install dir "box-test-which");
+  write_plan dir "first", start_plan dir "first"
+
+let search directories = String.concat ":" directories
+
+let exec_in_order dir =
+  let plan, start = standing dir in
+  let empty = dir / "empty" in
+  mkdir empty;
+  let second = holding dir "second-dir" "tool" "second" in
+  plan ["argument one"; "argument two words"; "exec-in " ^ search [empty; second] ^ " tool"];
+  start (WEXITED 0) (found "second" ["one"; "two words"; "own"; "last"]) "" ["own"; "last"];
+  let first = holding dir "first-dir" "tool" "first" in
+  plan ["exec-in " ^ search [first; second] ^ " tool"];
+  start (WEXITED 0) (found "first" []) "" [];
+  plan ["exec-in " ^ search [second; first] ^ " tool"];
+  start (WEXITED 0) (found "second" []) "" []
+
+let exec_in_passed_over dir =
+  let plan, start = standing dir in
+  let good = holding dir "good" "tool" "good" in
+  let obstacle name make =
+    let directory = dir / name in
+    mkdir directory;
+    make (directory / "tool");
+    name, directory
+  in
+  let hidden = holding dir "hidden" "tool" "hidden" in
+  let obstacles =
+    [ obstacle "a-directory" (fun path -> mkdir path);
+      obstacle "not-executable" (fun path ->
+        script dir path "not executable";
+        Unix.chmod path 0o644);
+      obstacle "a-loop" (fun path -> Unix.symlink "tool" path);
+      obstacle "a-pipe" (fun path -> Unix.mkfifo path 0o700);
+      obstacle "a-link-to-nothing" (fun path -> Unix.symlink "nowhere" path);
+      "not there", dir / "not-there";
+      "cannot be looked at", hidden ]
+  in
+  Unix.chmod hidden 0o000;
+  Fun.protect ~finally:(fun () -> Unix.chmod hidden 0o755) (fun () ->
+    each obstacles (fun (what, directory) ->
+      plan ["exec-in " ^ search [directory; good] ^ " tool"];
+      try start (WEXITED 0) (found "good" []) "" []
+      with Failure message -> failwith (what ^ ": " ^ message)))
+
+let exec_in_names dir =
+  let plan, start = standing dir in
+  (* A link to a program is followed, and taken before a later directory. *)
+  let real = holding dir "real" "program" "linked" in
+  let linked = dir / "linked-dir" in
+  mkdir linked;
+  Unix.symlink (real / "program") (linked / "tool");
+  let later = holding dir "later" "tool" "later" in
+  plan ["exec-in " ^ search [linked; later] ^ " tool"];
+  start (WEXITED 0) (found "linked" []) "" [];
+  (* A space is of the name. *)
+  let spaced = holding dir "spaced" "my tool" "spaced" in
+  ignore (holding dir "spaced" "my" "cut");
+  plan ["exec-in " ^ spaced ^ " my tool"];
+  start (WEXITED 0) (found "spaced" []) "" []
+
+let exec_in_failures dir =
+  let plan, start = standing dir in
+  let one = dir / "one" and two = dir / "two" in
+  mkdir one;
+  mkdir two;
+  let paths = search [one; two] in
+  plan ["exec-in " ^ paths ^ " tool"];
+  start (WEXITED 125) "" ("first: exec-in tool: not found in " ^ paths ^ "\n") [];
+  (* What is found and is no program fails, and no later one is tried. *)
+  file ~mode:0o755 (one / "tool") "no program\n";
+  script dir (two / "tool") "good";
+  let status, out, err = run ~cwd:dir (dir / "first") [] in
+  expect ["first"] (WEXITED 125) "" err (status, out, err);
+  let path = one / "tool" in
+  let names_path line =
+    let n = String.length path in
+    let rec from i = i + n <= String.length line && (String.sub line i n = path || from (i + 1)) in
+    from 0
+  in
+  check ("a file that is no program: " ^ err)
+    (match String.split_on_char '\n' err with
+     | [line; ""] ->
+         String.starts_with ~prefix:"first: " line
+         && String.ends_with ~suffix:": Exec format error" line && names_path line
+     | _ -> false)
+
+let run_in dir =
+  let plan, start = standing dir in
+  let empty = dir / "empty" in
+  mkdir empty;
+  let good = holding dir "good" "tool" "good" in
+  let later = holding dir "later" "tool" "later" in
+  plan ["argument added"; "run-in " ^ search [empty; good; later] ^ " tool"; "say after";
+        "exit 0"];
+  start (WEXITED 0) (found "good" ["added"; "own"]) "after\n" ["own"];
+  each ["seven", 7; "term", 143] (fun (label, status) ->
+    let directory = holding dir label "tool" label in
+    plan ["run-in " ^ directory ^ " tool"; "say too late"; "mark " ^ dir / "after"; "exit 0"];
+    start (WEXITED status) (found label []) "" [];
+    absent (dir / "after"));
+  plan ["run-in " ^ empty ^ " tool"; "mark " ^ dir / "after"; "exit 0"];
+  start (WEXITED 125) "" ("first: run-in tool: not found in " ^ empty ^ "\n") [];
+  absent (dir / "after")
+
+let tree_with dir name inside bytes =
+  mkdir (dir / name);
+  file (dir / name / inside) bytes
+
+let holds path inside bytes =
+  kind_mode S_DIR 0o755 path;
+  check (path ^ " holds something else") (entries path = [inside]);
+  contents (path / inside) bytes
+
+let exchange dir =
+  let plan, start = standing dir in
+  let exchanged a b =
+    plan ["exchange " ^ a ^ " " ^ b; "say after"; "exit 0"];
+    start (WEXITED 0) "" "after\n" []
+  in
+  tree_with dir "a" "of-a" "from a";
+  tree_with dir "b" "of-b" "from b";
+  exchanged (dir / "a") (dir / "b");
+  holds (dir / "a") "of-b" "from b";
+  holds (dir / "b") "of-a" "from a";
+  (* A link at a last name is exchanged itself, with and without a "/" after it. *)
+  tree_with dir "target" "of-target" "kept";
+  tree_with dir "other" "of-other" "other";
+  Unix.symlink "target" (dir / "link");
+  exchanged (dir / "link") (dir / "other");
+  holds (dir / "link") "of-other" "other";
+  text "the link after the exchange" "target" (Unix.readlink (dir / "other"));
+  exchanged (dir / "link/") (dir / "other/");
+  holds (dir / "other") "of-other" "other";
+  text "the link exchanged back" "target" (Unix.readlink (dir / "link"));
+  holds (dir / "target") "of-target" "kept";
+  (* A "/" at the end of B alone, a link there. *)
+  exchanged (dir / "a/") (dir / "link/");
+  holds (dir / "link") "of-b" "from b";
+  text "the link as B" "target" (Unix.readlink (dir / "a"));
+  holds (dir / "target") "of-target" "kept";
+  (* B is the rest of the line. *)
+  file (dir / "x") "x";
+  file (dir / "y z") "y z";
+  file (dir / "y") "not this one";
+  exchanged (dir / "x") (dir / "y z");
+  contents (dir / "x") "y z";
+  contents (dir / "y z") "x";
+  contents (dir / "y") "not this one"
+
+let exchange_missing dir =
+  let plan, start = standing dir in
+  file (dir / "there") "stays";
+  let missing = dir / "nothing" in
+  each [missing, dir / "there"; dir / "there", missing] (fun (a, b) ->
+    plan ["exchange " ^ a ^ " " ^ b; "mark " ^ dir / "after"; "exit 0"];
+    start (WEXITED 125) "" ("first: exchange " ^ a ^ ": No such file or directory\n") [];
+    contents (dir / "there") "stays";
+    absent missing;
+    absent (dir / "after"))
+
+let signal_parent dir =
+  let program = probe dir in
+  let first = install dir "first" and second = install dir "second" in
+  (* The box runs "second", which runs "first" and waits for it: "second" is the parent. The
+     box ends only when "first", which outlives its parent, has ended too. *)
+  each ["SIGKILL"; "SIGTERM"] (fun signal ->
+    let mine what = signal ^ "-" ^ what in
+    write_plan dir "second" ["run " ^ first; "mark " ^ dir / mine "survived"; "exit 0"];
+    write_plan dir "first"
+      ["pid " ^ dir / mine "pid"; "signal-parent " ^ signal; "say went on";
+       "mark " ^ dir / mine "after"; "exit 0"];
+    group_ok dir
+      [["run"; mine "parent"; patience; "--"; second];
+       ["run"; mine "observer"; patience; "--"; program; "gone"; mine "pid"]];
+    contents (dir / mine "parent.status") ("signaled " ^ signal ^ "\n");
+    contents (dir / mine "parent.err") "went on\n";
+    contents (dir / mine "observer.status") "exited 0\n";
+    contents (dir / mine "after") "";
+    absent (dir / mine "survived"))
+
+let group_six_refusals dir =
+  ignore (install dir "first");
+  let path = dir / "not-created" in
+  let program = "not directories, a space and a name" and paths = "not two paths" in
+  let ends line = [line] and goes_on line = [line; "exit 0"] in
+  let terminal = "a line after the last exec or exit" in
+  let neither = "the plan ends with neither exec nor exit" in
+  each
+    ([ 2, program, ends "exec-in relative tool";
+       2, program, ends "exec-in /usr:relative tool";
+       2, program, ends "exec-in /usr::/bin tool";
+       2, program, ends "exec-in /usr: tool";
+       2, program, ends "exec-in :/usr tool";
+       2, program, ends "exec-in /usr some/tool";
+       2, program, ends "exec-in /usr";
+       2, paths, goes_on "exchange relative /b";
+       2, paths, goes_on "exchange /a relative";
+       2, paths, goes_on "exchange /a";
+       2, "unknown signal: SIGINT", goes_on "signal-parent SIGINT";
+       3, terminal, ["exec-in /usr tool"; "say too late"];
+       2, neither, ["run-in /usr tool"] ]
+     @ List.map (fun line -> 2, program, goes_on ("run-in " ^ line))
+         ["relative tool"; "/usr:relative tool"; "/usr::/bin tool"; "/usr some/tool"; "/usr"])
+    (fun (line, reason, lines) ->
+      write_plan dir "first" (("mark " ^ path) :: lines);
+      (try
+         start_plan dir "first" (WEXITED 125) ""
+           (Printf.sprintf "first: first.plan:%d: %s\n" line reason) []
+       with Failure message -> failwith (String.concat " / " lines ^ ": " ^ message));
+      absent path)
+
 let suite () =
   let passed = ref 0 and failed = ref 0 in
   let test (name, body) =
@@ -1427,7 +1683,16 @@ let suite () =
       "modes: each mode, a link and a missing path", modes_tree;
       "modes: a path given with its slash", modes_slash;
       "modes: a directory without rights", modes_locked;
-      "bound, pause and modes: wrong counts of arguments", group_five_usage
+      "bound, pause and modes: wrong counts of arguments", group_five_usage;
+      "exec-in: the first directory that has it, and the argument lines", exec_in_order;
+      "exec-in: what is passed over", exec_in_passed_over;
+      "exec-in: a link followed, a name with a space", exec_in_names;
+      "exec-in: not found, and a file that is no program", exec_in_failures;
+      "run-in: goes on, the statuses, not found", run_in;
+      "exchange: directories, links, a slash, a space", exchange;
+      "exchange: a path where nothing is", exchange_missing;
+      "signal-parent: a parent that waits, ended by each signal", signal_parent;
+      "refused plans of exec-in, run-in, exchange and signal-parent", group_six_refusals
  ];
   Printf.printf "%d passed, %d failed\n%!" !passed !failed;
   if !failed <> 0 then exit 1
@@ -1446,5 +1711,6 @@ let () =
            exit (Engine.run ~output ~calls:(Some ["wait4"; "write"; "writev"]) ~bytes:0
                    ~rules:[] ~control:None ~program ~arguments)
        | _ -> failwith "missing trace fixture arguments")
+  | "box-test-which" -> which (List.tl (Array.to_list Sys.argv))
   | "box" | "first" | "second" -> exit (Box_main.main Sys.argv)
   | _ -> suite ()
