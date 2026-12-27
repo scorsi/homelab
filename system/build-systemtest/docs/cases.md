@@ -6,8 +6,8 @@ parts of the case. The script keeps a case until its scenario [fails where the s
 fails](#when-a-group-leaves-the-script); this document is then what says what the case
 shows, and the row of the script's README goes with the case.
 
-Groups 1 to 5 and E are specified here. Group 6 is named in [the order of the
-groups](#the-order-of-the-groups) and is specified before it is written.
+Every group is specified here; [the order of the groups](#the-order-of-the-groups) says
+what each needs.
 
 **The scenario `NAME` has the namespace `build.case.NAME`**, in `tests/modules/case/NAME.sexp`,
 which one author owns; its tests have the names that this document gives them. `test.sexp`
@@ -1588,6 +1588,160 @@ The build files name their modules one by one; the test lists the directories: a
 that a build file forgets fails it.
 
 
+## Group 6: OCaml, with the pinned compiler as the oracle
+
+The three cases of the OCaml backend. Each has the pinned toolchains, by
+[`pinned-fixture`](#what-the-group-adds-2) or [`pinned-toolchains`](#what-the-group-adds-1),
+and every build is [held to its count](#what-every-build-is-held-to) by [the count at
+`env`](#the-count-at-env): **a number of requests in a row is also the number of starts of
+a compiler**, a test's run apart. `L` is `ocaml-witness:library` and `PEER`
+`ocaml-witness:peer`.
+
+### What the group adds
+
+`build.cases` gains, by its owner:
+
+| Definition | Gives, or does |
+|---|---|
+| `(reproduce-in e case mounts program arguments)` | An independent step in the layout of an action: `scratch/action` of the case is removed and made again with `work/` and `out/`; each of `mounts`, `[FROM TO]`, is copied, `TO` being a path below `scratch/action`; `program` is run **in `scratch/action`**, with `arguments`, the environment of an action and no input. It gives the result. |
+| `(executed-of built label)` | The action names of the `executed` lines of that label, in the order of the report. |
+| `(requests-of-kind built kind)` | How many `request` lines of the trace of a build end with that kind, as `ocaml-depend`. |
+| `(reference-of built label output)` | The reference of the `output` line of that label and that name, or `nil`. |
+
+- The compiler of an oracle is `RUN/ocaml/run.sh`, the launcher of the toolchain, started
+  by the test. Its C compiler and its archiver are the same file with `--hlab-cc` and
+  `--hlab-ar` first: what the catalog declares, and no path of the pinned C library
+  written a second time in a test.
+- **The witness of `ocaml-discovery` and `ocaml-compilation`**: the fixture
+  `ocaml-discovery`, whose project `ocaml-witness` gets as its build file
+  `repo/system/build-engine/tests/fixtures/ocaml-discovery.sexp.in`: `peer`, a library of
+  `peer.ml`, and `library`, of `a.mli`, `a.ml`, `b.ml`, `c.ml` and `internal/types.ml`,
+  which links `peer` and declares `unix`. `P` is the directory of the project.
+
+### `ocaml-discovery`
+
+`pinned-fixture` with `rust` and `ocaml`. Three tests.
+
+**`sources`**: the sources of `peer` are `(glob "peer.ml")`, no list. A build of `L`: status
+1; no request.
+
+**`reports`**:
+
+| Step | Does | Shows |
+|---|---|---|
+| `oracle` | `P` is copied to `DIR/oracle/work`. In `DIR/oracle`, the pinned compiler with `-depend -modules work/a.ml work/a.mli work/b.ml work/c.ml work/internal/types.ml`; its standard output is the oracle report | **the oracle is what the test holds**: five records, `work/FILE:` and names, whose names, sorted, are `Types` for `a.ml` and for `a.mli`; `A`, `Peer` for `b.ml`; `B`, `List`, `Unix` for `c.ml`; none for `internal/types.ml` |
+| `pending` | `plan` of `L` | status 0; no launch; the line `pending L discover`, and an `action` line for `L discover` |
+| `cold` | a build of `L` | status 0; two requests of the kind `ocaml-depend`; the key executed for `L discover` is the key of the plan; the entry of that key, by `inspector index-entry`, has one output, `modules.dep`, plain, whose object has **the bytes of the oracle report**; `OUT/ocaml-witness/library/modules.dep` is absent: the report is internal |
+| `warm` | a build | status 0; no request; `L discover` hit under the same key |
+| `control` | a copy of the oracle report whose last byte is changed, given to the comparison of `cold` | the bytes differ |
+| `assumed` | `plan` of `L` with `--store` and `--assume-report L discover REF --assume-report PEER discover PEER-REF`, the references of the two entries | status 0; an `action` line for `PEER ml-peer`; the line `pending L ml-b`; no launch |
+| `undeclared-unix` | `library` declares no `:stdlib-libraries`; the same plan; the build file is put back | status 1; the line `error discovery L discover/modules.dep: c.ml: OCaml module Unix requires "unix" in #:stdlib-libraries`; no launch |
+| `body` | `let x = 1` becomes `let x = 17` in `a.ml`; a build | status 0; one request of the kind `ocaml-depend`; `L discover` executed under another key, **whose entry has the same reference**: a body that names no other module gives the same report |
+| `malformed` | The oracle report without its record of `work/c.ml` is put in the store with `cas-test-tool put-blob`. The entry of the key of `body` is written again by hand, with `write-bytes`, from [the format](../../build-engine/docs/formats.md#index-entry): that key, one output `modules.dep`, plain, the reference of the new blob, and the checksum that the test tool gives the bytes before it. A build | `inspector index-entry` reads the entry, with that key and that reference: the entry is valid; status 1; no request; the line `error discovery L discover/modules.dep: malformed OCaml report: missing record for c.ml`; nothing under its output: **a hit does not excuse a report from being checked** |
+| `oversized` | the plan of `assumed`, the reference of `L` having the size 18446744073709551615 | status 1; the line `error discovery L discover/modules.dep: report exceeds 1 MiB`; `oversized.actions` is absent: a size is refused before a report is read |
+
+**`refused`**, on a case of its own:
+
+| Step | Does | Shows |
+|---|---|---|
+| `unknown` | `c.ml` gains `let invalid = Unknown_module.x`; a build of `L` | status 1; the line `error discovery L discover/modules.dep: c.ml: unknown OCaml module Unknown_module` |
+| `cycle` | `c.ml` is put back; `b.ml` gains `let cycle () = C.use ()`; a build | status 1; the line `error discovery L discover/modules.dep: OCaml module dependency cycle: b.ml -> c.ml -> b.ml` |
+| `collision` | `internal/A.ml` is a copy of `a.ml`, and a source of `library`, after `a.ml`; a build | status 1; no request; the line `error graph L: OCaml module A is defined by both a and internal/A` |
+
+### `ocaml-compilation`
+
+`pinned-fixture` with `rust` and `ocaml`. Two tests.
+
+**`witness`**. The independent compilations are `reproduce-in`, with the source at
+`work/SOURCE`, the mounts of the table, taken from `DIR/oracle/artifacts`, and the pinned
+compiler; after each, the `.cmi`, `.cmx` and `.o` of `out/` go to `DIR/oracle/artifacts`.
+
+| Source | Mounts, each from the artifact of that name | Arguments |
+|---|---|---|
+| `peer.ml` | | `-c -S -o out/peer.cmx work/peer.ml` |
+| `internal/types.ml` | | `-c -S -o out/types.cmx work/internal/types.ml` |
+| `a.mli` | `work/_outputs/Types/types.cmi` | `-c -I work/_outputs/Types -o out/a.cmi work/a.mli` |
+| `a.ml` | `work/a.cmi`, `work/_outputs/Types/types.cmi`, `work/_outputs/Types/types.cmx` | `-c -S -intf-suffix .cmi -I work -I work/_outputs/Types -o out/a.cmx work/a.ml` |
+| `b.ml` | `work/_outputs/A/a.cmi`, `…/A/a.cmx`, `…/Peer/peer.cmi`, `…/Peer/peer.cmx`, `…/Types/types.cmi` | `-c -S -I work/_outputs/A -I work/_outputs/Peer -I work/_outputs/Types -o out/b.cmx work/b.ml` |
+| `c.ml` | `work/_outputs/A/a.cmi`, `…/B/b.cmi`, `…/B/b.cmx`, `…/Peer/peer.cmi`, `…/Types/types.cmi` | `-c -S -I +unix -I work/_outputs/A -I work/_outputs/B -I work/_outputs/Peer -I work/_outputs/Types -o out/c.cmx work/c.ml` |
+
+| Step | Does | Shows |
+|---|---|---|
+| `cold` | build `cold` of `L` and `PEER` | status 0; ten requests: two scans, six compilations, two archives; the `executed` lines of `L` are, in order, `discover`, `ml-types`, `mli-a`, `ml-a`, `ml-b`, `ml-c`, `archive`: what a unit needs is compiled before it |
+| `oracle` | the six compilations | for each of `peer`, `types`, `a`, `b`, `c`, and each of `.cmi`, `.cmx`, `.o`: **the file of the build has the bytes of the independent one**, under `OUT/ocaml-witness/peer/` for `peer` and `…/library/` for the others; `OUT/ocaml-witness/library/a.s` is absent |
+| `control` | a copy of `a.cmx` of the build whose last byte is changed, given to that comparison; and the search of the phrase of `incompatible` in the standard error of `cold` | the bytes differ; the phrase is not found |
+| `warm` | the build | status 0; no request |
+| `folded` | `(1+0)` becomes `(2-1)` in `a.ml`; a build of `L`, as every build below | status 0; `L` executed `discover`, `ml-a`; two requests; `mli-a` hit; `ml-a` has another key than in `cold`; the references of `a.cmx` and of `a.o` are those of `cold`: **what is reused downstream follows the bytes that the compiler wrote, not the source** |
+| `inline` | `(2-1)` becomes `(2+1)` | status 0; `L` executed `discover`, `ml-a`, `ml-b`, `ml-c`, `archive`; five requests; `mli-a` hit; the references of `a.cmx`, `a.o` and `b.o` are others than in `folded`; that of `a.cmi` is the same |
+| `interface` | `a.mli` gains `val marker : int` | status 0; `L` executed `discover`, `mli-a`, `ml-a`, `ml-b`, `ml-c`, `archive`; six requests; the reference of `a.cmi` is another; `ml-types` hit |
+| `comment` | `a.mli` gains a blank line and a comment | status 0; `L` executed `discover`, `mli-a`; two requests; the reference of `a.cmi` is that of `interface` |
+| `opaque`, `opaque-body` | `library` has `:flags ["-opaque"]`; a build. Then `(2+1)` becomes `(2+2)`; a build | status 0, twice; the second: `L` executed `discover`, `ml-a`, `archive`; three requests; the reference of `a.o` is another than in `opaque`: an opaque unit is no input of who uses it |
+| `external-native` | `let x = 2` becomes `let x = 3` in `peer.ml` | status 0; `L` executed `ml-b`, `archive`; five requests: **a unit that is opaque still reads the `.cmx` of a library that it links** |
+| `external-opaque`, `external-opaque-body` | `peer` has `:flags ["-opaque"]`; a build. Then `let x = 3` becomes `let x = 4`; a build | status 0, twice; the second: `L` executed nothing; three requests |
+| `incompatible` | `let marker = 7` becomes `let marker = false` in `a.ml` | status 1; standard error holds `does not match the interface "work/a.cmi"`: the interface that was compiled apart is the one enforced; nothing under its output |
+
+**`native-cycle`**, on a case of its own: `library` alone, of `b.ml`, `b.mli`, `c.ml` and
+`c.mli`, links nothing and declares no library; each interface is `val x : unit -> int`;
+`b.ml` is `let x () = C.x ()` and `c.ml` is `let x () = B.x ()`. A build of `L`: status 1;
+the line `error discovery L discover/modules.dep: OCaml module dependency cycle: b.ml ->
+c.ml -> b.ml`; `L` executed `discover` and nothing else: **interfaces do not hide a cycle of
+implementations**, which is found before any compilation.
+
+### `ocaml-native`
+
+The workspace is `repo/`, with one project more: the fixture `ocaml-native`, overlaid by
+the test, which renames the one `build.sexp.in` of `repo/system/ocaml-witness`: `add-fixture`
+would rename those of the fixtures that the copy holds. `pinned-toolchains` with `rust`
+and `ocaml`: the stub is compiled by the OCaml toolchain. `APP` is `ocaml-witness:program`, `TEST` `ocaml-witness:test`, `BRIDGE`
+`ocaml-witness:bridge`; `H` is `repo/foundation/content-addressed-store/include/hlab-cas.h`;
+`U` is `OUT/ocaml-witness` of the build `cold`, and `C` `OUT/content-addressed-store` of it.
+Two tests.
+
+**It builds one target of the repository with a pinned compiler:
+`content-addressed-store:archive`**, by Rust, which the fixture links: the C interface of
+the store is what the case is about. Its deadline is its own, 300,000 ms: that archive
+alone took some thirty seconds in [`store-layout`](#store-layout), and the test then makes
+nine OCaml actions, two links, four independent links and seven builds more.
+
+**`native`**:
+
+| Step | Does | Shows |
+|---|---|---|
+| `cold` | a build of `APP`, `TEST`, `ocaml-witness:support`, `:clock`, `BRIDGE`, `content-addressed-store:header` and `:archive` | status 0; two requests of the kind `ocaml-link`, one for each executable; three of the kind `ocaml-archive`; `BRIDGE ml-bridge` executed: the interface of `Types`, which `clock` forwards, lets `bridge` compile |
+| `archives` | The oracles below | for each of `support`, `clock`, `bridge`: `U/NAME/NAME.cmxa` and `U/NAME/NAME.a` have the bytes of the independent ones; `U/bridge/c-stub-stub.o` is absent |
+| `program` | The link oracle for `program` | `U/program/witness` has the bytes of the independent link; it prints `ABI 5 (header 5); clock 42` |
+| `test` | The link oracle for `witness_test`. The entry of the `link` key of `TEST`, by `inspector index-entry`. The independent executable is run in a directory that holds `expected.txt` alone, in the environment of an action | the entry has one output, `test`, executable, whose object has the bytes of the independent link; `U/test/stdout` and `U/test/stderr` are those of the independent run; `U/test/test` is absent |
+| `control` | a copy of `U/program/witness` whose last byte is changed, given to the comparison; and the search of each of the three phrases of `order`, `undeclared-header` and `inherited-name` in the standard error of the two other steps | the bytes differ; no phrase is found where it is not expected |
+| `warm` | a build of `APP` and `TEST` | no request |
+| `restorable` | `:executable :internal` becomes `:restorable`; a build of `TEST` | status 0; no request: **what a target exports is no part of a key**; `OUT/ocaml-witness/test/test` has the bytes of the independent link and is executable; `stdout` and `stderr` are restored with the same bytes |
+| `test-input` | `expected.txt` becomes `05`; a build of `TEST` | status 0; `TEST link` hit; one request, the run: no launch |
+| `header-comment` | `H` gains a comment; a build of `APP` and `BRIDGE` | status 0; one request, the stub; `BRIDGE archive` and `APP link` hit: an object that does not change stops the change |
+| `header-byte` | `HLAB_CAS_ABI_VERSION 5u` becomes `6u` in `H`; the build | status 0; three requests; `BRIDGE stub-0`, `BRIDGE archive` and `APP link` executed; the program prints `ABI 5 (header 6); clock 42`: the archive of the store did not change, the header did |
+| `order` | The links of the two executables start with `[clock support bridge`; a build of `APP` | status 1; one request; `APP link` failed under a key that is not the one that `header-byte` executed: **the order of the archives is part of the key**; standard error holds `"Types" referenced from "Clock"` |
+| `undeclared-header` | `bridge` links `[clock]`; a build of `BRIDGE`; the build file is put back | status 1; standard error holds `'hlab-cas.h' file not found`: **a header that is not linked is not found**, though the workspace holds it |
+| `inherited-name` | `bridge.ml` gains `let undeclared = Types.answer`; a build of `BRIDGE` | status 1; standard error holds `bridge.ml: unknown OCaml module Types`: an interface that is forwarded serves signatures, and is no name of the source |
+
+The oracles, each `reproduce-in`; a mount `U/…` or `C/…` is a file that the build
+restored, and one without a directory is of `DIR/oracle`, where each oracle leaves what it
+made:
+
+| Oracle | Mounts | Program and arguments |
+|---|---|---|
+| the stub | `stub.c` of the project at `work/stub.c`; `C/header/hlab-cas.h` at `work/_outputs/content_addressed_store/hlab-cas.h` | `RUN/ocaml/run.sh --hlab-cc -c -O2 -g0 -Wall -Wextra -Werror -I work/_outputs/content_addressed_store -o out/c-stub-stub.o work/stub.c` |
+| an archive, for `support` and `types`, `clock` and `clock`, `bridge` and `bridge`, `ROLE` being `Types`, `Clock`, `Bridge` | `U/NAME/STEM.cmx` and `.o` at `work/_units/ROLE/` | `RUN/ocaml/run.sh -a -o out/NAME.cmxa work/_units/ROLE/STEM.cmx` |
+| for `bridge`, after it and without remaking the directory | `c-stub-stub.o` at `work/_stubs/` | `RUN/ocaml/run.sh --hlab-ar r out/bridge.a work/_stubs/c-stub-stub.o` |
+| the unit of a link, `STEM` being `program` or `witness_test` | `STEM.ml` of the project at `work/`; `U/bridge/bridge.cmi` and `.cmx` at `work/_outputs/Bridge/`; `U/clock/clock.cmi` at `work/_outputs/Clock/`; `U/support/types.cmi` at `work/_outputs/Types/` | `RUN/ocaml/run.sh -c -S -I work/_outputs/Bridge -I work/_outputs/Clock -I work/_outputs/Types -o out/STEM.cmx work/STEM.ml` |
+| the link, `ROLE` being `Program` or `Witness_test`, `EXE` `witness` or `test` | the `.cmxa` and the `.a` of the three archive oracles at `work/_outputs/NAME/`; `C/archive/libcontent_addressed_store.a` at `work/_outputs/content_addressed_store/`; `STEM.cmx` and `.o` of the unit oracle at `work/_units/ROLE/` | `RUN/ocaml/run.sh -ccopt -s -o out/EXE -I +unix unix.cmxa work/_outputs/support/support.cmxa work/_outputs/clock/clock.cmxa work/_outputs/bridge/bridge.cmxa work/_outputs/content_addressed_store/libcontent_addressed_store.a work/_units/ROLE/STEM.cmx -cclib -lunwind -cclib -lutil -cclib -lrt -cclib -pthread -cclib -lm -cclib -ldl`, and for `test`, last, `-ccopt -Wl,--wrap=hlab_cas_abi_version` |
+
+**`wrap-symbols`**, on a case of its own, with a new store: the field `:wrap-symbols` of
+`test` is taken out; is `["symbol" "symbol"]`; is `["symbol,--other-option" "symbol;exit"]`.
+Each build of `TEST`: status 1; an `evaluation-invalid` error; no request.
+
+**Not carried**: the script printed the time of the cold build, which is a measure and no
+check. Its three checks under `HLAB_ACCEPTANCE_STRACE` were made only when that variable named a
+`strace`, which the gate never did: they are not carried. A test under the tracer could make
+them, on the build of `header-comment`, whose one request is the stub; it is not specified.
+
 ## Group E: the engine's own formats, and its tests on the real toolchains
 
 What takes the place of `system/build-engine/tests/`: the two shell checkers and the two
@@ -1658,10 +1812,46 @@ Three tests.
 | 3 | `write-paths`, `scratch`, `live`, `live-mmap`, `blocked-report`, `index-size`, `directory-listing-errors` | several verbs in one start of the box, and programs beside it; plan lines that wait and that write; the tracer, for the last |
 | 4 | `store`, `c-abi`, `exports`, `consumers`, `store-layout`, `read-only-toolchains`, `describe`, `evaluate-effects`, `reader-limits` | the count at `env`; `inspector data` and `definitions`; the tracer; bytes and a limit of data, of the box |
 | 5 | `products`, `crate-chain`, `toolchain-scope`, `toolchains`, `catalog-errors`, `common-language`, `summarize`, `affected-summary`, `artifacts`, `data-files` | `inspector report`, `summary` and `bundle`; the arguments that a stand-in was given; a root of the Rust toolchain that a case may change |
-| 6 | `ocaml-discovery`, `ocaml-compilation`, `ocaml-native` | the pinned OCaml compiler as an oracle |
+| 6 | `ocaml-discovery`, `ocaml-compilation`, `ocaml-native` | the pinned OCaml compiler as an oracle, started in the layout of an action |
 | E | `vectors`, and the scenario `boundary-real` | `inspector action`, `reencode-action` and `vectors` |
 
-Group 6 is not specified yet: it gets its section here before its scenarios are written.
+Every group has its section above, and the contracts that it needs are in
+[`box.md`](../../test-testkit/docs/box.md) and in [the inspector's
+README](../../build-testkit/README.md#the-inspector).
+
+## Where the scenarios of groups 5 and 6 are asked for
+
+**All thirteen are of the gate's list.** Each takes the place of a case that the gate ran
+through the script; none needs a program that the gate's host lacks, nor the network. The
+on-demand list is for those, and gains nothing here.
+
+| Scenario | What it compiles | Deadline |
+|---|---|---|
+| `products` | seven starts of the compiler behind the stand-in, on sources of a few lines | 240,000 ms |
+| `crate-chain` | about twenty such starts, the oracles included | 240,000 ms |
+| `toolchain-scope` | one | 240,000 ms |
+| `toolchains` | three links of one Rust source and one C test, with the pinned toolchains | 240,000 ms |
+| `catalog-errors` | nothing: every build is refused, and the rest is plans | 60,000 ms |
+| `common-language` | three starts behind the stand-in, in two of its nine tests | 240,000 ms |
+| `summarize` | nothing; it evaluates and summarizes `repo/` once | 60,000 ms |
+| `affected-summary` | seven starts behind the stand-in, in one of its seven tests | 240,000 ms |
+| `artifacts` | **`build-testkit:witness`**, a target of the repository: one OCaml source, its discovery and its link; and one Rust source that does not compile | 240,000 ms |
+| `data-files` | nothing; it reads `repo/` for two targets of files | 60,000 ms |
+| `ocaml-discovery` | about twenty starts of the pinned OCaml compiler, on five small sources | 240,000 ms |
+| `ocaml-compilation` | about sixty such starts | 240,000 ms |
+| `ocaml-native` | **`content-addressed-store:archive`**, a target of the repository, by the pinned Rust compiler; then some thirty OCaml and C starts | 300,000 ms, [its own](#ocaml-native) |
+
+- **Two targets of the repository are built with the pinned toolchains, and no other**: the
+  witness, in seconds, and the archive of the store, which [`store`](#store),
+  [`store-layout`](#store-layout) and [`c-abi`](#c-abi) build too, each in a store of its
+  own. The script built `build-cli:hlab-build` for `artifacts`: [it is not
+  carried](#artifacts).
+- The two deadlines are [those of every case](#the-deadline-of-a-case): a bound, not a
+  measure. A time that a verb of the box is given in these cases, 90,000 ms for a build
+  and for a file that a link creates, ends what hangs.
+- **Not measured**: what the thirteen add to the gate. `ocaml-native` is the one that would
+  go to the on-demand list if the gate had to be shorter, since it alone compiles a real
+  archive.
 
 ## When a group leaves the script
 
