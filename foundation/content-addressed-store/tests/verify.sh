@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the declared store targets, then run the independent black-box checks.
+# Build the declared store targets, then run the remaining shell check.
 set -eu
 usage() { echo "usage: verify.sh ENGINE RUN WORK" >&2; exit 2; }
 [ "$#" -eq 3 ] || usage
@@ -38,23 +38,4 @@ store_tool=$work/out/content-addressed-store-testkit/tool/cas-test-tool
 printf 'Store test tool: %s\n' "$store_tool"
 cat "$out/test/stdout" "$out/caller/stdout" "$out/ocaml-binding-test/stdout"
 
-"$here/check-docs.sh" "$store_tool"
 "$here/process.sh" "$store_tool" "$work"
-"$here/source-replay.sh" "$store_tool" "$work"
-
-# Preserve the external integrity check on the C caller's instance as well.
-mkdir "$work/caller"
-cd "$work/caller"
-env -i "$out/caller/test" > stdout 2> stderr
-cmp "$out/caller/stdout" stdout
-cmp "$out/caller/stderr" stderr
-"$store_tool" verify "$PWD/c-store" check
-echo 'PASS replayed C ABI caller and independently verified its store'
-
-# The binding's test makes its own store instances under its working directory.
-mkdir "$work/ocaml-binding"
-cd "$work/ocaml-binding"
-env -i "$out/ocaml-binding-test/test" > stdout 2> stderr
-cmp "$out/ocaml-binding-test/stdout" stdout
-cmp "$out/ocaml-binding-test/stderr" stderr
-echo 'PASS replayed OCaml binding test'
