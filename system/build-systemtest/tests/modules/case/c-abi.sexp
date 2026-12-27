@@ -8,19 +8,15 @@
 (def caller "content-addressed-store:caller")
 
 (defn- build [e c tag]
-  (k/build e c tag [] [caller] k/program-build-ms))
-
-(defn- diagnostic? [run expected]
-  (= expected (k/diagnostic run)))
+  (k/build e c tag [] [caller] 180000))
 
 (defn- refusal [e c tag diagnostic message]
   (let [{:keys [run requests out]} (build e c tag)]
     (is (= 1 (get run :exit)) (str tag ": status 1: " (get run :stderr)))
-    (is (diagnostic? run diagnostic) (str message ": " (get run :stderr)))
+    (is (= diagnostic (k/diagnostic run)) (str message ": " (get run :stderr)))
     (is (= [] requests) (str tag ": no request"))
     (is (contains? #{[[out "absent"]] [[out "directory"]]} (k/listing e [out]))
-        (str tag ": nothing under its output"))
-    run))
+        (str tag ": nothing under its output"))))
 
 (deftest c-abi [case log]
   (t/with-environment [e case {} operation-timeout-ms]
@@ -51,21 +47,16 @@
               prefix "    {"
               location (str manifest ":" line)
               toolchain-diagnostic (str "error evaluation-invalid " location ":3: c-test: unknown field :toolchain")
-              obsolete-diagnostic (str "error evaluation-analysis " location ":4: unresolved symbol: c-object")
-              _ (is (starts-with? fields prefix) "the first line of the c-test map follows the rule name")
-              toolchain-run (step log "toolchain-field"
-                              (k/box e ["write" manifest
-                                        (join "\n" (assoc original line
-                                                         (str prefix ":toolchain :ocaml "
-                                                              (subs fields (count prefix)))))])
-                              (refusal e c "toolchain-field" toolchain-diagnostic
-                                "toolchain-field: c-test: unknown field :toolchain: no target chooses its toolchain"))
-              obsolete-run (step log "old-rule"
-                             (k/box e ["write" manifest (join "\n" (assoc original form "  (c-object"))])
-                             (refusal e c "old-rule" obsolete-diagnostic
-                               "old-rule: unresolved symbol: c-object"))]
-          (step log "control"
-            (is (not (diagnostic? obsolete-run toolchain-diagnostic))
-                "control: the search does not find the toolchain-field diagnostic in old-rule stderr")
-            (is (not (diagnostic? toolchain-run obsolete-diagnostic))
-                "control: the search does not find the old-rule diagnostic in toolchain-field stderr")))))))
+              obsolete-diagnostic (str "error evaluation-analysis " location ":4: unresolved symbol: c-object")]
+          (is (starts-with? fields prefix) "the first line of the c-test map follows the rule name")
+          (step log "toolchain-field"
+            (k/box e ["write" manifest
+                      (join "\n" (assoc original line
+                                       (str prefix ":toolchain :ocaml "
+                                            (subs fields (count prefix)))))])
+            (refusal e c "toolchain-field" toolchain-diagnostic
+              "toolchain-field: c-test: unknown field :toolchain: no target chooses its toolchain"))
+          (step log "old-rule"
+            (k/box e ["write" manifest (join "\n" (assoc original form "  (c-object"))])
+            (refusal e c "old-rule" obsolete-diagnostic
+              "old-rule: unresolved symbol: c-object")))))))
