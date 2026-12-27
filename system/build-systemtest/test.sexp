@@ -289,6 +289,17 @@
   {"case-traced" (conj (get case-environments "case")
                        {:directory "tracer" :target "test-testkit:tracer"})})
 
+(defscenario directory-listing-errors
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms compiling-case-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.directory-listing-errors"
+   :tests ["directory-listing-errors"]
+   :environments case-traced-environments})
+
 (defscenario index-size
   {:runner runner
    :backend backend
