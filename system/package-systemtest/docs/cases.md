@@ -102,6 +102,13 @@ before it. It asserts:
 4. when `traced`: the judge of writes counts no call. **The refusal comes before the first
    write**, a staging directory that would be made and removed included.
 
+**A test is not named `first` nor `empty`**, nor by another name that the language refers
+from its core: the names of this document are those of the test file.
+
+**"The store is the same tree"** compares what is there before and after a command. It does
+not show that nothing was written and taken away between the two: where that is asked,
+the row says that [the judge of writes](#the-judge-of-writes) counts no call.
+
 ## Group 1: what was not built
 
 Objects that the tool writes, and no engine. `LABEL` is `build-cli:hlab-build`.
@@ -231,7 +238,7 @@ for `LABEL` twice.
 | Shows | By |
 |---|---|
 | **what the engine is given** | the lines of `DIR/seen`: `artifacts`; the build configuration, after `--config`, the one configuration that an engine is given; the workspace, the store, the index, the scratch and the trace of the command, each after its option, in that order; `--consumer build-cli`; `--emit` and a path `PRIVATE/hlab-package.XXXXXX/build-cli.report`, six characters for the `X`; then the labels `build-cli:hlab-build` and `build-cli:second`: sorted, each once |
-| **it is given an empty environment, and no input** | `input 0`; and **the `environment` lines of `DIR/seen` are those of `DIR/baseline`, each with its value**, no more: the caller's variable is not among them, nor one that the command would make up, `LC_ALL` or a `PATH` of its own, nor a `SHLVL` that it would set, which the shell would count from. `PWD` alone is compared by its name: its value is the directory in which the engine is started, and the shell writes it whatever it was given. **`DIR/baseline` is the control**: the stand-in started by the test itself, as `hlab-build artifacts`, with an empty environment and the plan `record DIR/baseline`, `exit 0`. It has what the shell of the launcher adds on this host, `PWD` and `SHLVL` here, and the test names no other. **A limit**: a `PWD` that the command would give its engine cannot be seen through a launcher that sets its own |
+| **it is given an empty environment, and no input** | `input 0`; and **the `environment` lines of `DIR/seen` are those of `DIR/baseline`, each with its value**, no more: the caller's variable is not among them, nor one that the command would make up, `LC_ALL` or a `PATH` of its own, nor a `SHLVL` that it would set, which the shell would count from. `PWD` alone is compared by its name: its value is the directory in which the engine is started, and the shell writes it whatever it was given. **`DIR/baseline` is the control**: the stand-in started by the test itself, as `hlab-build artifacts`, with an empty environment and the plan `record DIR/baseline`, `exit 0`. It has what the shell of the launcher adds on this host, `PWD` and `SHLVL` here, and the test names no other. **A limit**: a `PWD` that the command would give its engine cannot be seen through a launcher that sets its own. And no document of the package manager says in which directory the engine is started: the command starts it in its own, which this row shows by the name of `PWD` alone |
 | the directory of the report is the command's own | `report-directory 700` |
 | the streams of the engine are those of the command | standard output is `engine probe stdout`; standard error is `engine probe stderr`, then `error build hlab-build artifacts for project build-cli exited with status 9`; status 1 |
 | nothing is left | `PRIVATE` is empty; the store is the same tree |
@@ -409,7 +416,7 @@ Each: status 2; standard error is `error usage --work W is inside --OPTION PROTE
 paths as given; **the judge of writes counts no call**; the trace of the case is not
 there. Eight commands, which an assertion counts.
 
-**`first`**: where the work directory is inside two, the first option in the order
+**`first-option`**: where the work directory is inside two, the first option in the order
 `workspace`, `store`, `index`, `scratch` is named. With `--index STORE/objects` and `--work
 STORE/objects`: `error usage --work STORE/objects is inside --store STORE`. With `--scratch
 INDEX` and `--work INDEX/entries`: `error usage --work INDEX/entries is inside --index
@@ -438,7 +445,7 @@ two references that the tool printed. Six tests.
 | an installation reads the store and writes nothing there | the store, kept, is the same tree |
 | `control` | `installed?` names the reference when it is asked for the tree of another directory; and names a mode for a copy of the root, which the box makes with its own modes |
 
-**`empty`**: a candidate of packages without tree: `candidate` of `build-engine:ref-order`,
+**`empty-install`**: a candidate of packages without tree: `candidate` of `build-engine:ref-order`,
 as in [`package-declarations`](#package-declarations), then `install` of it to
 `DIR/empty-install/root`: status 0; `root` is a directory, no link, with no entry and the
 mode `0555`; `DIR/empty-install` holds `root` and nothing else.
@@ -479,7 +486,8 @@ is `path-of-length`.
 | `failure` | a copy of `S` without the blob of `hlab-build`, the last file of the tree; `install` from it to `L(DIR/long-failed, 4053)/root` | status 1; standard output is empty; standard error is one line, which starts with `error store ` and ends with `missing REF at "hlab-build" of package build-cli:hlab-build`; the parent is empty: **what was written before the failure is removed, under the longest parent too** |
 
 The lengths are of the whole path, from `/`: `path-of-length` is given what `DIR` already
-has.
+has. The directory of the request changes how many names pad a path, and nothing
+else: the parents are of 4,053 and of 4,054 bytes wherever the request is made.
 
 ## Group 3: a real engine, on packages of a fixture
 
@@ -568,7 +576,7 @@ repository**: the two programs of the fixture, by the pinned OCaml compiler, in 
 that needs a candidate. Its deadline is its own, 300,000 ms: six tests, each with a copy
 of the workspace and two cold links of a few seconds.
 
-**`first`**:
+**`first-candidate`**:
 
 | Step | Does | Shows |
 |---|---|---|
@@ -578,7 +586,7 @@ of the workspace and two cold links of a few seconds.
 | `warm` | `real-candidate` of `A`, twice on the command line | status 0; no action; the same two lines: a label given twice is one |
 | `installed` | `copy-closure` of the eight; the store's test tool verifies it, and gives the same closure; `install` from it | status 0; standard output is `package A PACKAGE`, `installed CANDIDATE`; `installed?` of the root for `TREE` finds nothing: **a closure is all that an installation needs**; the copy is the same tree after |
 
-**`second`**: `real-candidate` of `A`, then of `B`.
+**`second-candidate`**: `real-candidate` of `A`, then of `B`.
 
 | Shows | By |
 |---|---|
@@ -587,7 +595,7 @@ of the workspace and two cold links of a few seconds.
 | **the closure shares what the two distributions share** | sorted, it is `CB`, `PB`, `PA`, the two trees of that import, the tree and the five blobs of `A`, and the two blobs that `B` alone has: three nodes, three trees, seven blobs |
 | it repeats | `real-candidate` of `B` again: status 0; no action; the same three lines |
 | an installation of it is the union | `copy-closure` of the thirteen, verified; `install`: status 0; the three lines, `installed` for `candidate`; `installed?` finds nothing for the tree of a directory with the five files of `A` and `hlab-sample-tool/` with the five of `B`; the copy is the same tree after |
-| two packages asked together keep their own requirements | the package file of `B` has the directory `bin` and requires nothing; `real-candidate` of `B` and `A`: status 0; the candidate has two `named` lines, `B` then `A`; the node of `A` is the one of `first`, line for line; that of `B` has `command bin/hlab-sample-tool`, its artifact, its four `beside` and its capability |
+| two packages asked together keep their own requirements | the package file of `B` has the directory `bin` and requires nothing; `real-candidate` of `B` and `A`: status 0; the candidate has two `named` lines, `B` then `A`; the node of `A` is the one of `first-candidate`, line for line; that of `B` has `command bin/hlab-sample-tool`, its artifact, its four `beside` and its capability |
 
 **`flat`**: the package file of `B` has `(flat "hlab-sample-tool")` for its directory, and
 still requires `A`. After `real-candidate` of `A` and an `engine-build` of the two, the
