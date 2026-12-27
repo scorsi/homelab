@@ -147,3 +147,15 @@
    :namespace "package.case.installed-pair"
    :tests ["root" "usage" "fixture-candidate"]
    :environments installed-environments})
+
+; Each of the three matrices replays hundreds of calls under the tracer, one command per site.
+(defscenario install-faults
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms 600000
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "package.case.install-faults"
+   :tests ["installation" "shared-directory" "candidate"]
+   :environments case-environments})
