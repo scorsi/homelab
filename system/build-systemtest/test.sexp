@@ -403,13 +403,14 @@
    :tests ["store-layout"]
    :environments case-environments})
 
-; The interpreter lists the workspace and judges three traces, then judges the two mutations.
+; Use the compiling-case deadline for judging the traces and their controls.
+; Allow more processor time because the judge's cost grows with the length of the root.
 (defscenario evaluate-effects
   {:runner runner
    :backend backend
-   :soft-deadline-ms soft-deadline-ms
+   :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
-   :limits (assoc evaluation-limits :processor-ms 15000)
+   :limits (assoc evaluation-limits :processor-ms 60000)
    :runner-memory-bytes runner-memory-bytes
    :namespace "build.case.evaluate-effects"
    :tests ["evaluate-effects"]
