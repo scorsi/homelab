@@ -9,9 +9,9 @@ the script:
 | Group | Needs | Checks of the script | Specified |
 |---|---|---|---|
 | 1 | no build: objects that the tool writes | the refusals of an installation; the vectors | here |
-| 2 | no build of the engine: an engine that stands in | what `candidate` asks of the engine and how it takes its answers, with the private directory: `engine-handoff`, here. The package files, an output that fails, the configuration and the work directory: to come |
-| 3 | the candidate of the engine, built in the environment, once for a test | the real candidate and its nodes; an installation from its closure; the installed engine; the vocabulary | to come |
-| 4 | the tracer | the injection matrix, `install-faults` | to come |
+| 2 | no build of the engine: an engine that stands in, or none | what `candidate` asks of the engine and how it takes its answers, with the private directory; the package files, an output that fails, the configuration, the work directory; where an installation goes | here |
+| 3 | the engine that the request built, and [packages of a fixture](#group-3-a-real-engine-on-packages-of-a-fixture) that it builds in a test; a root installed from the repository's own packages | a real candidate and its nodes; an installation from its closure; the installed pair; the vocabulary | here |
+| 4 | the tracer | the injection matrix, `install-faults` | here |
 
 The script keeps a check until its scenario [fails where the script
 fails](../../build-systemtest/docs/cases.md#when-a-group-leaves-the-script), by the same
@@ -26,7 +26,7 @@ has a control; a row fails in its own words.
 
 ## What a case is given
 
-One environment, `case`, the same for every scenario of groups 1 and 2.
+One environment, `case`, the same for every scenario of groups 1, 2 and 4.
 
 | At | Content | From |
 |---|---|---|
@@ -37,8 +37,9 @@ One environment, `case`, the same for every scenario of groups 1 and 2.
 | `store-tool/cas-test-tool` | the store's test tool | `content-addressed-store-testkit:tool` |
 | `repo/` | the workspace of the request | `:request :workspace` |
 
-Groups 3 and 4 add the engine and the build configuration of the request, as [the engine's
-cases](../../build-systemtest/docs/cases.md#what-a-case-is-given) have them.
+Group 3 adds the engine and the build configuration of the request, as [the engine's
+cases](../../build-systemtest/docs/cases.md#what-a-case-is-given) have them: [its two
+environments](#what-the-group-adds).
 
 ## The support namespace
 
@@ -279,11 +280,476 @@ that no engine is needed; the plan is `record DIR/seen`, `exit 0`; `--work` is
 | the failure is the system's, with its reason | standard error is one line, which starts with `error system ` and ends with `: No such file or directory` |
 | nothing was started, and nothing written | standard output is empty; `DIR/seen` is not there; the trace of the case is not there; `DIR/absent-work` is not there; the store is the same tree |
 
-**What of the group is not specified yet**: the three checks of package files (a target that
-is not exported, `defpackage` at the place of its call, its own mark); the order of the
-references of a package; an installation of empty packages; a standard output that is full
-or closed, for which the box has `start-full` and `start-closed`; each line of the
-configuration; the work directory against the four protected directories.
+### What the rest of the group adds
+
+`package.cases` gains, by its owner:
+
+| Definition | Gives, or does |
+|---|---|
+| `(candidate e case engine options labels timeout)` | `candidate` with [the arguments of the case](#group-2-an-engine-that-stands-in), `--work PRIVATE` and the revision `r1` unless `options` gives another `--config`, `--work` or `--revision`: the result. It asserts nothing. |
+| `(references run)` | From the standard output of a `candidate` or of an `install`: `{:packages {LABEL REF} :candidate REF :lines LINES}`, `LINES` being its lines that start with `package `, `candidate ` or `installed `, in order. |
+| `(untouched-engine e case)` | The stand-in engine with the plan `record DIR/seen`, `exit 0`; and **"the engine was not started"** is: `DIR/seen` is not there. |
+| `(node e case ref)` | The lines of `tool node` for an object of the store of the case, each cut at its tabs. |
+| `(closure e store ref)` | The lines of `cas-test-tool closure STORE REF`. |
+| `(install e store candidate root timeout)` | `install --store STORE --candidate CANDIDATE --root ROOT`, by `packager`: the result. |
+| `(installed? e case root tree)` | Whether `ROOT` is the tree `tree`: `cas-test-tool import` of it, into a store that the case keeps for that, gives that reference; **and its modes are the documented ones**, by `modes`: `0555` for the root, for a directory and for a file that is executable, `0444` for another file. It gives the first thing that is not so, or `nil`. |
+| `(path-of-length base length)` | A path below `base` whose length is `length` bytes, by names of 199 `d` and a last name of `p`, from 1 to 200 of them: the script's `directory_at_length`. |
+| `(small-workspace e case)` | `DIR/ws`, a workspace of one project without target, `fixture`, in `system/`, whose package file the test writes; and a configuration whose `language-library` is `ROOT/repo/foundation/sexp-lang` and which has `namespace-project ROOT/repo/system/package-manager`. |
+
+- `installed?` is a judge: [`install`, `control`](#install).
+- A `candidate` of this part of the group that needs no engine is given
+  `untouched-engine`, and "the engine was not started" is a row: the script's `no_actions`
+  read a trace that only an engine writes.
+
+### `package-declarations`
+
+Five tests. Each creates a store; `B` is `repo/system/build-engine/package.sexp`, which the
+repository does not have and the test writes; `P` is `(ns package (:require [package.core
+:refer [defpackage]]))`, its first line.
+
+**`macro-error`**: `B` is `P`, then `(defpackage witness` and `  {:build [] :commands
+["witness"] :requires []})`. `candidate` of `build-engine:witness`: status 1; the engine
+was not started; standard error is four lines: `error evaluation-invalid B:2:1: witness:
+field :commands: command witness of a built package does not start with hlab-`; `  in
+package (B:2:1)`; `  expanding defpackage (B:2:1)`; `  evaluating B`: **a refusal of the
+native is reported at the call of the macro**.
+
+**`own-mark`**: `B` is `P` and `(defpackage ^{:package/package false} witness {:build []
+:commands [] :requires []})`. `candidate` of `build-engine:witness`: status 0; the engine
+was not started; standard output has the line `package build-engine:witness ` and a
+reference: the mark that `defpackage` sets comes after the metadata that was written.
+
+**`reference-order`**: `B` is `P` and three packages without build and without command,
+in this order: `zeta-runtime`, `alpha-runtime`, and `ref-order`, which requires
+`[zeta-runtime alpha-runtime]`. `candidate` of `build-engine:ref-order`.
+
+| Shows | By |
+|---|---|
+| a package without build needs no engine | status 0; the engine was not started |
+| each required package has a node of its own | the references of `alpha-runtime` and of `zeta-runtime` are there and differ; the first line of each node is `package`, its label, `built`, `x86_64-unknown-linux-gnu` |
+| **the references of a node follow the bytewise order of the labels, not that of the declaration** | the `requires` lines of the node of `ref-order` are two: `build-engine:alpha-runtime` with its reference, then `build-engine:zeta-runtime` with its own |
+
+**`refused-plan`**: the package file of `build-cli` is the repository's; the plan of the
+engine is `report empty-outputs`, `exit 0`; the store is new and [kept](#the-support-namespace).
+`candidate` of `LABEL`: status 1; standard error is the line `error package
+build-cli:hlab-build: command hlab-build is no executable file of the package tree`;
+standard output is empty; the store is the same tree; `PRIVATE` is empty: **a report that
+the handoff takes and the layout refuses publishes nothing**.
+
+**`output`**: `B` as in `reference-order`. For `start-full`, then `start-closed`, each with
+a revision of its own: the store is kept; one start of the box does that verb with
+`candidate` of `build-engine:ref-order`, then `wait`.
+
+| Shows | By |
+|---|---|
+| a standard output that fails is a failure | the program exited with status 1; standard error is `error system No space left on device`, then, for the closed pipe, `error system Broken pipe`, one line |
+| **it fails after the candidate is in the store** | the store is not the same tree; `PRIVATE` is empty |
+| preparing it again finds everything | the same command by `candidate`: status 0; a candidate reference; the store, kept after the failure, is the same tree |
+
+### `configuration`
+
+`B` is a package without build, `witness`, as above; every command is `candidate` of
+`build-engine:witness` with `untouched-engine` and `--config F`, `F` being the file of the
+row. `C` is the configuration that `write-configs` writes: `package-manager-config 1`,
+`eval-time-limit-ms 60000`, `eval-memory-limit-bytes 1073741824`, `eval-depth-limit 10000`,
+`language-library foundation/sexp-lang`, in this order. Four tests.
+
+**`missing`**: `C` without one line. Each: status 2; standard error is `error config F:
+missing ` and the text; the engine was not started; standard output is empty.
+
+| Line taken out | Text |
+|---|---|
+| `package-manager-config 1` | `package-manager-config 1` |
+| each of the three limits, and `language-library` | its keyword |
+
+**`malformed`**: each: status 2; standard error is `error config F: malformed or duplicate
+line N`; the engine was not started; standard output is empty.
+
+| Problem | `F` is `C`, with | `N` |
+|---|---|---|
+| `version` | `package-manager-config 2` as its first line | 1 |
+| `time-zero` | a time limit of `0` | 2 |
+| `memory-overflow` | a memory limit of `18446744073709551616` | 3 |
+| `depth-overflow` | a depth limit of `10001` | 4 |
+| `library-parent` | `language-library ../bad` | 5 |
+| `duplicate` | a sixth line, `language-library foundation/sexp-lang` | 6 |
+| `blank` | a sixth line that is empty | 6 |
+| `namespace-relative` | a sixth line, `namespace-project system/package-manager` | 6 |
+| `unknown` | a sixth line, `other value` | 6 |
+| `nul`, `utf8` | a sixth line, `namespace-project /some`, the byte `00` or `ff`, `where`, by `append-bytes` | 6 |
+| `final-lf` | nothing of `C`: the file is `package-manager-config 1` without line feed | the text is `missing final LF` instead |
+
+**`unreadable`**: `F` is a path where nothing is: status 2; standard error is one line,
+which starts with `error config ` and ends with `: No such file or directory`; the engine
+was not started.
+
+**`reordered`**: `candidate` with `C`, status 0. Then `F` is a first line `namespace-project
+X`, `X` being `DIR/external space/system/extra-vocabulary`, a project of one form outside
+the workspace, and the lines of `C` in the reverse of their bytewise order: status 0, and
+**the same standard output**: the order of the lines is nothing, and a path may hold a
+space. The script showed it on the candidate of the engine; a package without build has
+the same reader.
+
+### `work-directory`
+
+The candidate is refused, or made, before any engine: `--hlab-build` is `/unused-engine`,
+where nothing is. Three tests.
+
+**`protected`**: a store; `INDEX` with a directory `entries`; `SCRATCH` with a directory
+`occupied`, and a link `DIR/work-alias` to it. Each of the eight commands is `candidate` of
+`LABEL`, traced, with `--work W`:
+
+| `--OPTION` | `PROTECTED` | `W`, equal then inside |
+|---|---|---|
+| `workspace` | `ROOT/repo` | `ROOT/repo`; `ROOT/repo/system` |
+| `store` | `STORE` | `STORE`; `STORE/objects` |
+| `index` | `INDEX` | `INDEX`; `INDEX/entries` |
+| `scratch` | `SCRATCH` | `SCRATCH`; `DIR/work-alias`, which leads into it |
+
+Each: status 2; standard error is `error usage --work W is inside --OPTION PROTECTED`, the
+paths as given; **the judge of writes counts no call**; the trace of the case is not
+there. Eight commands, which an assertion counts.
+
+**`first`**: where the work directory is inside two, the first option in the order
+`workspace`, `store`, `index`, `scratch` is named. With `--index STORE/objects` and `--work
+STORE/objects`: `error usage --work STORE/objects is inside --store STORE`. With `--scratch
+INDEX` and `--work INDEX/entries`: `error usage --work INDEX/entries is inside --index
+INDEX`. Each: status 2, traced, no call counted.
+
+**`holds-all`**: [the small workspace](#what-the-rest-of-the-group-adds), whose package
+file is a package without build, `witness`; the store, the index and the scratch are below
+`DIR`, as the workspace is. `candidate` of `fixture:witness` with `--work PRIVATE`, then
+with `--work DIR`: status 0, twice; the same standard output; no entry of `DIR` has a name
+that starts with `hlab-package.`: **a work directory may hold the four; only its private
+directory is written**.
+
+### `install`
+
+No engine and no build: the candidate is [the tool's](../../package-testkit/README.md),
+`valid`, on the tree `T` of a directory `F` of the test with two files, `first`, plain, and
+`hlab-build`, executable. `S` is a store that holds it; `CANDIDATE` and `PACKAGE` are the
+two references that the tool printed. Six tests.
+
+**`modes`**: `install` to `DIR/destination/root`.
+
+| Shows | By |
+|---|---|
+| the installation says what it installed | status 0; standard output is `package build-cli:hlab-build PACKAGE`, then `installed CANDIDATE` |
+| the root is the tree, with the documented modes | `installed?` finds nothing: `0555` for the root and for `hlab-build`, `0444` for `first` |
+| an installation reads the store and writes nothing there | the store, kept, is the same tree |
+| `control` | `installed?` names the reference when it is asked for the tree of another directory; and names a mode for a copy of the root, which the box makes with its own modes |
+
+**`empty`**: a candidate of packages without tree: `candidate` of `build-engine:ref-order`,
+as in [`package-declarations`](#package-declarations), then `install` of it to
+`DIR/empty-install/root`: status 0; `root` is a directory, no link, with no entry and the
+mode `0555`; `DIR/empty-install` holds `root` and nothing else.
+
+**`existing`**: `install` to a root, status 0; then again: status 1; standard error is
+`error install ROOT exists`; the root is still `T`, by `installed?`.
+
+**`output`**: one start of the box for each: `start-full`, then `start-closed`, of
+`install`, each to a root of its own in `DIR/destination`, then `wait`.
+
+| Verb | Shows |
+|---|---|
+| `start-full` | the program exited with status 1; standard error is one line, which starts with `error system ` and ends with `No space left on device`; **the root is whole**, by `installed?`, and `DIR/destination` holds it alone: the failure to say so follows the publication |
+| `start-closed` | exited with status 1; standard error is `error system Broken pipe`; the root is whole |
+
+**`inside-store`**: `DIR/destination-alias` is a link to `S/objects`, `DIR/store-alias` a
+link to `S`; the store is kept. Three installations, traced:
+
+| `--store` | `--root` |
+|---|---|
+| `S` | `S/root` |
+| `S` | `DIR/destination-alias/root` |
+| `DIR/store-alias` | `S/objects/root` |
+
+Each: status 1; standard error is `error install ROOT is inside the store STORE`, the two
+as given; no call counted; nothing is at `ROOT`, a link included. After the three the
+store is the same tree.
+
+**`long-paths`**: a staging directory is the root's name with a suffix, beside it; `L`
+is `path-of-length`.
+
+| Step | Does | Shows |
+|---|---|---|
+| `allowed` | `install` to `L(DIR/long-allowed, 4053)/root` | status 0; the root is whole: **the staging path has the 4,084 bytes that the bound allows** |
+| `leaf` | `install` to `DIR/` and 229 `l` | status 0; the root is whole |
+| `too-long` | traced: to `DIR/leaf-refused/` and 230 `l`; to `L(DIR/long-refused, 4054)/root` | each: status 1; standard error is `error install ROOT: File name too long`; no call counted; the parent of the root is empty |
+| `resolved` | `DIR/long-link` is a link to the parent of 4,054 bytes; traced, to `DIR/long-link/root` | status 1; `error install DIR/long-link/root: File name too long`; no call counted; that parent is empty: the bound is of the path once its links are followed |
+| `failure` | a copy of `S` without the blob of `hlab-build`, the last file of the tree; `install` from it to `L(DIR/long-failed, 4053)/root` | status 1; standard output is empty; standard error is one line, which starts with `error store ` and ends with `missing REF at "hlab-build" of package build-cli:hlab-build`; the parent is empty: **what was written before the failure is removed, under the longest parent too** |
+
+The lengths are of the whole path, from `/`: `path-of-length` is given what `DIR` already
+has.
+
+## Group 3: a real engine, on packages of a fixture
+
+**The engine is the one that the request built, and what it builds in a test is small.**
+The script made the candidate of `build-cli:hlab-build`, then that of
+`package-cli:hlab-package`, once, cold, and forty checks used them: a test starts from
+nothing, and each test that built those two would compile the engine and the package
+manager again, some minutes each. So the group is cut in two:
+
+| What is shown | On | Costs |
+|---|---|---|
+| what a candidate, its nodes, its closure and an installation of it are | [the packaged fixture](#the-packaged-fixture): two relocatable OCaml programs of one source each, and their two package files, which have the shapes of the repository's two | two small links for a test |
+| that **the repository's own two packages** give the union of the two distributions, and that the installed pair works | an environment whose root is installed from the candidate of `package-cli:hlab-package`, which the test command makes for the request, from targets that every request of the gate builds already | nothing more |
+
+**What is lost, and why it is accepted**: the nodes of the repository's two candidates are
+not read. Their trees, their modes, their two commands and the requirement of one by the
+other are seen in the installed root; the fields of a node are seen on the fixture, whose
+package files differ from the repository's by their names alone.
+
+### What the group adds
+
+Two environments. `case-engine` is `case` with:
+
+| At | Content | From |
+|---|---|---|
+| `built/` | the engine: `built/hlab-build` | the target `build-cli:hlab-build` |
+| `host-config` | the build configuration of the request | `:request :build-config` |
+
+`installed` is `case-engine` without `repo/`, with:
+
+| At | Content | From |
+|---|---|---|
+| `installed/` | a root | the candidate of the package `package-cli:hlab-package`, for the platform of the toolchain, as [`installed-evaluates`](../../build-systemtest/README.md#installed-evaluates) has that of the engine |
+| `pair-workspace/` | [the workspace of the pair](#installed-pair) | targets of `files`, as that scenario's fixture workspace |
+
+`package.cases` gains, by its owner:
+
+| Definition | Gives, or does |
+|---|---|
+| `(packaged e case)` | Overlays the fixture `packaged`, from `repo/system/package-systemtest/fixtures/packaged/`, on `DIR/ws`, its `build.sexp.in` renamed; copies `repo/toolchains.sexp` and `repo/bootstrap/pins` there; writes a build configuration with the limits of a pinned one, the namespaces of a fixture, `toolchain-root ocaml RUN` and the `PATH` of `host-config`, and a configuration of the package manager with the language library and `namespace-project` of `repo/system/package-manager`, by their absolute paths; creates the store. The case gains `:ws`, `:build-config`, `:config`. |
+| `(real-candidate e case tag options labels timeout)` | `candidate` with `built/hlab-build`, the paths of the case and the trace `DIR/traces/TAG`: `{:run RESULT :trace TEXT}`. |
+| `(engine-build e case tag labels timeout)` | `built/hlab-build build` of the labels, with the paths of the case and `--out DIR/TAG.restored`; it must exit with status 0. |
+| `(no-action? built)` | Whether a trace has no `request` and no `result` line, and a standard output no line that starts with `executed `, `failed `, `skipped ` or `rejected `. |
+| `(copy-closure e case references to)` | A new store `to` that holds those objects and no other, each copied from the store of the case at its `object-path`. |
+
+### The packaged fixture
+
+`fixtures/packaged/`, a workspace of two projects, both in `system/`:
+
+| Project, product | Build file | Package file |
+|---|---|---|
+| `sample`, `sample` | `hlab-sample`, public: an `ocaml-binary` of `sample.ml`, with `:distribution :relocatable`. `inner`, private, and `shared`, exported to its product: each a `files` target of `data.txt` | `hlab-sample`, public: `{:build [(flat "hlab-sample")] :commands ["hlab-sample"] :requires []}` |
+| `sample-tool`, `sample-tool` | `hlab-sample-tool`, public: the same rule, of `tool.ml` | `hlab-sample-tool`, public: `{:build [{:target "hlab-sample-tool" :outputs :all :directory "hlab-sample-tool"}] :commands ["hlab-sample-tool"] :requires ["sample:hlab-sample"]}` |
+
+`A` is `sample:hlab-sample` and `B` `sample-tool:hlab-sample-tool`. A distribution is five
+files: `NAME`, `NAME-real`, `ld-linux-x86-64.so.2`, `libc.so.6`, `libm.so.6`; the last
+three are the same bytes in both.
+
+### `candidate`
+
+`case-engine`. Six tests, each on `packaged` of its own. **It builds no target of the
+repository**: the two programs of the fixture, by the pinned OCaml compiler, in each test
+that needs a candidate. Its deadline is its own, 300,000 ms: six tests, each with a copy
+of the workspace and two cold links of a few seconds.
+
+**`first`**:
+
+| Step | Does | Shows |
+|---|---|---|
+| `cold` | `real-candidate` of `A` | status 0; the trace has a `request` line; the last two lines of standard output are `package A PACKAGE` and `candidate CANDIDATE`, and no other line starts with `package ` or `candidate ` |
+| `closure` | `closure` of `CANDIDATE`; `engine-build` of `A` | eight lines: `CANDIDATE`, `PACKAGE`, a tree, `TREE`, then **the references of the five files that the build restored**, by size and hash, in the order of their names; the build made no action |
+| `nodes` | `node` of the two | the candidate: `candidate`, `x86_64-unknown-linux-gnu`, the revision; `named`, `A`, `PACKAGE`. The package: `package`, `A`, `built`, the platform; `command hlab-sample`; `artifact hlab-sample`; `beside` each of `hlab-sample-real`, `ld-linux-x86-64.so.2`, `libc.so.6`, `libm.so.6`; `capability posix-shell /bin/sh`; `tree TREE` |
+| `warm` | `real-candidate` of `A`, twice on the command line | status 0; no action; the same two lines: a label given twice is one |
+| `installed` | `copy-closure` of the eight; the store's test tool verifies it, and gives the same closure; `install` from it | status 0; standard output is `package A PACKAGE`, `installed CANDIDATE`; `installed?` of the root for `TREE` finds nothing: **a closure is all that an installation needs**; the copy is the same tree after |
+
+**`second`**: `real-candidate` of `A`, then of `B`.
+
+| Shows | By |
+|---|---|
+| a candidate names what was asked, and prints what it holds | status 0; the lines are `package A PA`, `package B PB`, `candidate CB`; the node of `CB` has one `named` line, `B` with `PB` |
+| the node of a package that is placed in a directory | `command hlab-sample-tool/hlab-sample-tool`; `artifact` the same; the four `beside` and the capability; `tree`, the tree of a directory that holds `hlab-sample-tool/` with the five restored files, which the test imports in a store of its own; `requires`, `A`, `PA` |
+| **the closure shares what the two distributions share** | sorted, it is `CB`, `PB`, `PA`, the two trees of that import, the tree and the five blobs of `A`, and the two blobs that `B` alone has: three nodes, three trees, seven blobs |
+| it repeats | `real-candidate` of `B` again: status 0; no action; the same three lines |
+| an installation of it is the union | `copy-closure` of the thirteen, verified; `install`: status 0; the three lines, `installed` for `candidate`; `installed?` finds nothing for the tree of a directory with the five files of `A` and `hlab-sample-tool/` with the five of `B`; the copy is the same tree after |
+| two packages asked together keep their own requirements | the package file of `B` has the directory `bin` and requires nothing; `real-candidate` of `B` and `A`: status 0; the candidate has two `named` lines, `A` then `B`; the node of `A` is the one of `first`, line for line; that of `B` has `command bin/hlab-sample-tool`, its artifact, its four `beside` and its capability |
+
+**`flat`**: the package file of `B` has `(flat "hlab-sample-tool")` for its directory, and
+still requires `A`. After `real-candidate` of `A` and an `engine-build` of the two, the
+store is kept. `real-candidate` of `B`: status 1; standard error is `error package packages
+sample:hlab-sample and sample-tool:hlab-sample-tool both provide ld-linux-x86-64.so.2`; no
+line of standard output starts with `package ` or `candidate `; no action; the store is
+the same tree: **two packages of one root provide no path twice, equal bytes or not**.
+
+**`vocabulary`**: a project `package-extra`, of the product `package`, in `system/` of the
+workspace, with `modules/acceptance-layout.sexp`: `(ns package.acceptance-layout {:export
+:public})` and a function `layout` of a target, whose body the step writes. The package
+file of `A` builds `[(layout "hlab-sample")]`. A project `other`, without target, has a
+package file of one package without build, `witness`. `R` is the candidate of `A` with its own package file, made
+first.
+
+| The body of `layout` | `real-candidate` of `A` shows |
+|---|---|
+| `{:target target :directory "." :outputs :all}` | status 0; no action; the candidate is `R` |
+| `(let [directory "."] {:outputs :all :directory directory :target target})` | the same: a module that changes and gives the same value changes nothing |
+| `{:target target :directory "bin" :outputs :all}` | status 0; no action; another candidate, whose third line of closure is another tree |
+
+And `real-candidate` of `other:witness`, before the first and after the last: status 0, no
+action, the same candidate: a package that does not use the module does not change.
+
+**`package-files`**: `evaluate` and `summarize` of the workspace by the engine, and an
+`engine-build` of `A`; then every `package.sexp` of the workspace is removed, and the
+three again. The two bundles have the same bytes, and the two summaries; the second build
+made no action; the two restored trees are the same: **a package file is nothing to the
+engine**.
+
+**`refused-by-the-engine`**: a project `other`, of the product `other`, whose package file
+the step writes; and, last, a platform.
+
+| Step | Does | Shows |
+|---|---|---|
+| `private-target` | `other` builds `[(flat "sample:inner")]`; `real-candidate` of `other:witness` | status 1; standard error is `error graph consumer other: dependency sample:inner is not exported`, then `error build hlab-build artifacts for project other exited with status 1`; standard output is empty; no action |
+| `product-target` | it builds `[(flat "sample:shared")]` | the same, with `error graph consumer other: dependency sample:shared has product visibility (sample, not other)` |
+| `long-platform` | A project `long-platform`, in `system/`: an `ocaml-binary`, `sample`, of one source, with `:distribution :none`, and a package `sample` that builds it flat. In the catalog of the workspace, the target of `ocaml` is 65 `x`. `built/hlab-build artifacts --consumer long-platform` of `long-platform:sample`; then `real-candidate` of it | the engine: status 0, and a report that is not empty: a token that is valid for it. The candidate: status 1; `error package long-platform:sample: target long-platform:sample was produced by toolchain ocaml for platform ` and the 65 `x`, `, not x86_64-unknown-linux-gnu`; no action |
+
+### `installed-pair`
+
+`installed`. Three tests. **No test of it reads `repo/`, which the environment does not
+have**: what the script hid under empty directories is not there.
+
+**`root`**: `installed/` against the two distributions as they are built, `built/` and
+`packager/`.
+
+| Shows | By |
+|---|---|
+| **the repository's two packages install the union of their distributions** | `installed/` holds the five files of the engine and one directory, `hlab-package`, with the five of the package manager, and nothing else, by `list`; each file has the bytes of its file of `built/` or of `packager/`, by `same-tree` of `installed/hlab-package` and `packager`, and of the rest and `built` |
+| with the documented modes | by `modes`: `0555` for the root, for `hlab-package`, for the two launchers and the two loaders; `0444` for the six other files |
+
+**`usage`**: `installed/hlab-package/hlab-package` with no argument: status 2; standard
+error is `error usage expected candidate or install`.
+
+**`fixture-candidate`**: `pair-workspace/` is a workspace that needs nothing of the
+repository: the language library, the vocabulary of the engine and of its Rust rules, the
+vocabulary of the package manager, each a project of one form with its modules; and
+`system/example`, a `rust-binary` `hlab-witness` of `fn main() {}` with a package `witness`
+that builds it flat and has the command `hlab-witness`. Its toolchain is [the stand-in
+toolchain](../../build-systemtest/docs/cases.md#the-stand-in-toolchain) of the engine's
+cases, written again in `package.cases`, in a copy of the workspace, `DIR/ws`, whose catalog
+it writes. The candidate of `example:witness` is made twice,
+each in a store, an index and a scratch of its own: by `packager/hlab-package` with
+`built/hlab-build`, then by `installed/hlab-package/hlab-package` with
+`installed/hlab-build`.
+
+| Shows | By |
+|---|---|
+| each pair builds | status 0, twice; each trace has a `request` line; `PRIVATE` is empty |
+| **the installed pair makes the candidate that the built pair makes** | the two candidate references are there, and are equal |
+
+**Not carried**: that the installed engine evaluates as the built one does is
+[`installed-evaluates`](../../build-systemtest/README.md#installed-evaluates) of the
+engine's system tests, on the same kind of root. That the toolchains are hidden from a
+command that needs none is the gate's second request, not a scenario's.
+
+## Group 4: an installation and a candidate under failed calls
+
+### `install-faults`
+
+`case`, which has the tracer. No engine and no build. Three tests, each a **matrix**: one
+normal run under the tracer gives the sites, and each site is one run more, in a parent of
+its own, in which that call fails.
+
+**A site** is an occurrence of a call of the place `0`, `CALL` and its number among the
+calls of that name: the rule that fails it is `0:CALL:N:error=EIO`.
+
+- **Which calls**: those that the normal trace wrote with a path or with a descriptor
+  among their arguments, and `umask`. The test holds that list of names, and a second
+  list, of the calls that are set aside: memory, signals, time, the process itself. **A
+  call of the normal trace that is in neither fails the test**: a new call is put in a
+  list by hand.
+- **Which occurrences**: every `getdents64`; every one from the first `mkdir` or `mkdirat`
+  of a staging directory on, `PARENT/.root.hlab-package-work.` or
+  `PARENT/.root.hlab-package-root.` for an installation to `PARENT/root`, and
+  `PRIVATE/hlab-package.` for a candidate; and, for an installation, every one before it
+  whose arguments name a file of `STORE/objects/tree/`. Among these, a **tree read** is an
+  `open`, `openat`, `openat2`, `read`, `readv`, `pread64`, `preadv` or `preadv2` of an
+  object of a tree.
+- A marker of a site is looked for where a path starts: an argument that starts with the
+  absolute prefix, which the test wrote.
+- The normal run must have: a staging `mkdir`; one `getdents64` at least; for an
+  installation, one tree read at least; and the place `0` alone. The message of the test
+  gives the three counts.
+
+**The verdict of an installation**, a definition of the namespace that gives the first
+thing that is not so, for a run to `P/root` from a candidate whose tree is `T`:
+
+1. the rule was applied: the trace has its `rule` line, and no `unused`;
+2. **for a tree read**: status 1; standard output is empty; a line of standard error starts
+   with `error store ` and holds `Input/output error`; the trace has no `mkdir` and no
+   `mkdirat`; `P` is empty: a tree that cannot be read is refused before any staging;
+3. otherwise, **the root is published whole** when the status is 0, or when the status is
+   1, `P/root` is a directory, the failed call is a `write` or a `writev` on the descriptor
+   1 and standard error has the line `error system Input/output error`, the one exception
+   to "no root on an error": then `installed?` of `P/root` for `T` finds nothing, and `P`
+   holds `root` alone;
+4. **or nothing is left that is not reported**: status 1; nothing is at `P/root`; each
+   entry of `P` has a line of standard error that starts with `error install cannot remove
+   ` and that path, `: `;
+5. for a `getdents64`: status 1, and a line of standard error starts with `error install `
+   and ends with `: Input/output error`.
+
+**`installation`**: the candidate of [`install`](#install), on a tree of a directory with
+`bin/hlab-one`, executable, and `data`, plain. Every site has its verdict, and none names
+anything. And the site of **the first opening of the staging directory**, the first `open`,
+`openat` or `openat2` with `O_DIRECTORY` of a path of that directory after its `mkdir`:
+status 1; its parent is empty; a line of standard error starts with `error install ` and
+ends with `: Input/output error`: a directory that was just made is removed.
+
+**`shared-directory`**: `tool candidate shared-directory`, on the trees of two directories,
+`bin/hlab-one`, executable, and `bin/other-data`; `T` is the tree of a directory that holds
+both. The same matrix: two packages that meet in one directory are installed, or removed,
+whole.
+
+**`candidate`**: [the small workspace](#what-the-rest-of-the-group-adds), whose package file
+is `(ns package (:require [package.native :as n]))` and a definition, marked
+`^{:package/package true}`, of `(n/package "meta-package" {:build [] :commands []
+:requires []})`; `--hlab-build /unused-engine`. The command is run once, which puts the
+candidate in the store; then the normal run under the tracer, whose standard output is
+that of the first and which leaves `PRIVATE` empty; the store is kept. **Its verdict**, for
+each site:
+
+1. the rule was applied;
+2. the store is the same tree;
+3. the status is 0 or 1; with 0, standard output is that of the normal run;
+4. for a `getdents64`: status 1; standard output is empty; a line of standard error starts
+   with `error index ` or `error system ` and ends with `: Input/output error`;
+5. an entry is left in `PRIVATE` only when the status is 1 and a line of standard error
+   starts with `error system cannot remove `, that path and `: `. The test then moves it
+   away, so that each site starts with an empty directory.
+
+And the first opening of the private directory after its `mkdir`: status 1; a line starts
+with `error system ` and ends with `: Input/output error`; nothing is left.
+
+**`control`**, a step of `installation` and of `candidate`: each verdict is given a run
+that is wrong, and names it: a run whose rule is of an occurrence that the command does not
+reach, "the rule was not applied"; a refused run in whose parent, or private directory,
+the test put a directory `left` afterwards, that entry.
+
+- **Its deadline is its own, 600,000 ms**: three matrices, each of some hundreds of
+  commands under the tracer, of a tenth of a second each or more. The script printed the
+  duration of its own; the test's message gives the count of sites of each, so that the
+  bound can be looked at again.
+- The script made the first matrix on the closure of the engine's candidate: five files in
+  one directory. The tree here has a directory below its root, so that an installation
+  lists and makes one.
+
+## Where the scenarios are asked for
+
+**All seven of this part are of the gate's list**: none needs a program that the gate's
+host lacks.
+
+| Scenario | What it builds | Deadline |
+|---|---|---|
+| `package-declarations`, `configuration`, `work-directory`, `install` | nothing | 60,000 ms |
+| `candidate` | no target of the repository; in each of its six tests, the two programs of the fixture, one OCaml source each | 300,000 ms, its own |
+| `installed-pair` | no target in a test but one Rust source of one line, twice; its environment asks the request for the candidate of `package-cli:hlab-package`, whose two distributions the gate builds for every scenario | 240,000 ms |
+| `install-faults` | nothing | 600,000 ms, its own |
+
+**Not measured**: the time of `install-faults`, whose matrices are some hundreds of traced
+commands each. If it is more than the gate can carry, it is the one that goes to the
+on-demand list, as the script's own matrix could be left out with `--skip-injections`.
 
 ## Removed shell checks
 
@@ -295,6 +761,6 @@ configuration; the work directory against the four protected directories.
 The handoff scenario compares environment variable names with a control. It does not distinguish
 values supplied by the caller for names that the launcher would add itself.
 
-The shell keeps the checks not yet specified for group 2, the remaining real-candidate and
-installation checks, and the injection matrix. It still traces a real control command for its
+The shell keeps the checks of group 2 that are not scenarios yet, the remaining real-candidate
+and installation checks, and the injection matrix, until their scenarios are written and verified. It still traces a real control command for its
 own write judge, which the remaining preflight checks use.
