@@ -77,6 +77,8 @@ So there are two bars, and each mistake has one:
 - These native tests are no second form of the script that this scenario replaces. They
   were there before it, they test the library and not its host of tests, and they are the
   ground that every scenario stands on: here the test product would be judging itself.
+  **The owner accepted this reading on 2026-12-27**: it is the third exception of his rule
+  that a test in shell becomes a scenario.
 - **`tests/lang-host-parameters.sh` leaves when both hold**: the gate runs the fourteen
   targets before its scenarios; and each mistake of the list that is in `src/` fails one of
   them, the others failing an assertion of this scenario and not a runner that broke.
