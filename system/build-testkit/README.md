@@ -449,6 +449,30 @@ capability "NAME" "PATH"
   target is read whole; `invalid capability path`, for one that does not start with `/`,
   or has an empty component, `.` or `..`.
 
+**What the three readers do where the above was silent**, as they are written:
+
+- **A file that is shorter than its header** is the `expected …` reason of its verb, for
+  `bundle` and `report` as for `summary`; so is a set whose length is fewer than six bytes,
+  `expected declaration set v4`. **The length of a set is taken first**: one that goes
+  beyond the file is `truncated`, whatever its bytes are; a field that goes beyond the end
+  of its set is `truncated` too.
+- The usage lines are `inspector summary FILE`, `inspector bundle FILE` and `inspector
+  report FILE`.
+- **The label of an entry of a summary is judged as it is read**: its order first, so a
+  label that is below the one before it, or equal to it, is `targets out of order`; then
+  that a project has it, or `targets are not the labels of the projects`. The count of the
+  entries is compared after the last: an entry that is missing has that second reason.
+  The order of the entries is that of their labels, which is not always that of the
+  projects: `a-b:x` is below `a:x`, and the project `a` is below `a-b`.
+- **An implementation identity** is a name of [the build
+  files](../build-engine/docs/build-files.md), `[a-z][a-z0-9-]{0,63}`, one space, and
+  decimal digits of any count, the first no `0`.
+- The tag 4, which opens a list, is `unknown scalar tag` for an item of a list.
+- **A capability path**: `/` alone has an empty component, and is refused. **A path that
+  holds a NUL byte is refused too**, `invalid capability path`: the rule of the engine
+  excludes it, and an artifact name with one is refused. *The reader accepts it today.*
+- A size is printed as the unsigned number of its eight bytes, whatever its value.
+
 ### What is to come
 
 Nothing: the two verbs that this section named, `report` and `summary`, are above, with
