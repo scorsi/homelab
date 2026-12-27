@@ -97,7 +97,7 @@ This section says what the program does, for whoever changes it and for whoever 
 |---|---|
 | Label | `build-testkit:inspector` |
 | Rule | `ocaml-binary`, output `inspector`, with `:distribution :relocatable` |
-| Source | `src/inspector.ml`, the command line, and one file for each family of verbs in `src/inspector/`; with the standard library alone |
+| Source | `src/inspector.ml`, the command line, and one file for each family of verbs in `src/inspector/`; with the standard library, and the `unix` library of the toolchain for the one verb that starts a program, `vectors`: the standard library starts one only through `/bin/sh` |
 | Export | `^{:export :product}` |
 
 It is what an environment lacks to look at bytes: `/bin/sh` compares no binary file, reads no
@@ -225,10 +225,21 @@ output "NAME" kind KIND ["TEXT"...] role "ROLE" abi "ABI"|absent executable 0|1 
   format does not take.
 - **It prints no key**: the key is the hash of `homelab-build-action-key`, a NUL byte and the
   bytes of the file, which a test asks of the store's test tool.
+- **Where the Perl decoder said more, this document is followed**: no value after `unknown
+  argument atom tag`; no `offset N:` before a reason; no first line `action "FILE"`; and a
+  scratch root that the format does not take is `invalid scratch root path`.
+- A file that is shorter than the header is `truncated action header`. A path with a NUL
+  byte is refused. `\xHH` has its two digits in lowercase.
+- **The rules between fields are checked after `trailing bytes`**, with these reasons, `P`
+  being a path: `path collision at "P"`; `duplicate output path "P"`; `output step index
+  out of range`; `program does not name an executable mount`; `produced program names a
+  mount`; `no earlier step for "P"`; `argument names an undeclared mount "P"`.
 
 **`reencode-action`** writes to `TO`, a new file, the bytes that the fields of `FILE` encode
 to: for an action that the engine wrote they are its bytes. It is how a test shows that
-nothing of an action is outside what the inspector read.
+nothing of an action is outside what the inspector read. A `TO` that exists is refused;
+nothing is created when `FILE` is refused; a `TO` that could not be written whole is
+removed.
 
 **`vectors`** prints the [known-answer
 table](../build-engine/docs/formats.md#known-answer-vectors) of the fixture workspace
@@ -241,6 +252,15 @@ hash. It takes the place of `encode.pl`.
 
 - The comparison of two plans that `decode.pl` had, `compare`, is not taken over: no test
   used it but its own.
+- **`vectors` prints the whole table or nothing**, and not the identity of the toolchain.
+  `CAS-TEST-TOOL` without a `/` is a file of the working directory. A hash that the tool
+  did not give is `inspector: CAS-TEST-TOOL: hash-blob failed`.
+- **`vectors` encodes with the encoder of `reencode-action`**: a misreading of the format
+  would be in the three verbs at once. What would show it is outside them: `expected.tsv`,
+  which was written before them, and the actions that the engine writes, which the
+  scenario [`vectors`](../build-systemtest/docs/cases.md#vectors) reads with `action`.
+- No case has a valid action of several steps, nor a produced program other than in the
+  refusals.
 
 ### What `describe` printed, and where a module defines
 
