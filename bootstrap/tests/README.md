@@ -170,18 +170,27 @@ More definitions of `bootstrap.cases`, by its owner, before the scenarios below:
 What `zig-check.sh` and `zig-interrupt.sh` did that needs no signature: every check of
 `tools/fetch.sh` on a fixture, and the arguments of `tools/update.sh`. In the gate.
 
+**Nothing runs these checks today.** `zig-check.sh` stops after its second `PASS` line
+since `cc0c2c7e`: the copy of the tree that it makes for itself leaves out
+`toolchains/zig/c-run.sh`, which the fetch of Zig copies. And it is given a `minisign`,
+which the host has not. The mistakes that these scenarios are held to were run against a
+copy of the script with that file added, and with a verifier that stands in, without
+cryptography.
+
 **Fixtures**, in `tests/fixtures/zig/`, each with its `.digest`:
 
 | File | Is |
 |---|---|
-| `zig-x86_64-linux-0.17.1.tar.xz` | An archive of one directory, `tool/`, with one file, `zig`, executable: a program of `/bin/sh` that writes `fetch unexpectedly ran the fixture compiler` on standard error and exits with 99. It is data: no test starts it. `DIGEST` is its digest, and `RELEASE` its path. |
+| `zig-x86_64-linux-0.17.1.tar.xz` | An archive of one directory, `tool/`, with one file, `zig`, executable: a program of `/bin/sh` that **creates an empty file `started` beside itself**, writes `fetch unexpectedly ran the fixture compiler` on standard error and exits with 99. It is data: no test starts it. `DIGEST` is its digest, and `RELEASE` its path. |
 
 `PIN` is that of Zig. `ABSENT` is the URL of `ROOT/absent/zig-x86_64-linux-0.17.1.tar.xz`,
 where nothing is. `TOOLS` is `restricted-path` of `prerequisites`. A fetch is `fetch.sh WORK
 zig-x86_64-linux` with the `PATH` `TOOLS`; each test has work directories of its own under
 `ROOT/work`. Seven tests.
 
-**`inputs`**: nothing is fetched.
+**`inputs`**: nothing is fetched. **`PIN` is written with the fixture first**, as in
+`fallback-and-isolation`: a script that went on where it must refuse would fetch the
+fixture, and not what the pin of the repository names, on the network.
 
 | Shows | By |
 |---|---|
@@ -207,7 +216,7 @@ then the URL of `RELEASE`, and the checksum line of `DIGEST`. One fetch.
 |---|---|
 | the second URL is taken when the first fails | status 0 |
 | the launcher and the distribution are there, executable | `RUN/zig/run.sh` and `RUN/zig/distribution/zig` are files that their owner may execute |
-| **nothing of the toolchain was started, and no compiler of the host** | standard error has no line of the fixture's `zig`; no host compiler |
+| **nothing of the toolchain was started, and no compiler of the host** | no file `started` is under `ROOT/work`, at any depth: a start whose output was thrown away leaves it too; standard error has no line of the fixture's `zig`; no host compiler |
 
 **`cache-reuse`**: a fetch, with the pin of `fallback-and-isolation`; then `archive.url`
 is one line, `ABSENT`; then the fetch again, in the same work directory.
@@ -280,7 +289,8 @@ with `fixture.pub` in its place.
 | a fetch of that pin passes | the fetch of `fallback-and-isolation`: status 0 |
 
 **`release-identity`**: after `publishes`, the update with each of the three signatures
-whose comment is wrong.
+whose comment is wrong, **and with the URL of `RELEASE` alone**: a pin that such an update
+published would have one URL, and the pin that is there has two.
 
 | Shows, for each | By |
 |---|---|
@@ -289,7 +299,7 @@ whose comment is wrong.
 
 **`signature-failure`**: after `publishes`. The update with the URL of `TAMPERED`, renamed
 so that it has the name of the release; then, `other.pub` in the place of the key, the
-update with `RELEASE`.
+update with the URL of `RELEASE` alone, for the same reason.
 
 | Shows, for each | By |
 |---|---|
@@ -400,13 +410,14 @@ FIXTURE]]`, and with `ABSENT` as the first line of its `archive.url`. `TOOLS` is
 own: `count ROOT/tar-calls`, `when-argument --extract`, `count ROOT/tar-extracts`, `end`,
 `exec-in HOST tar`. Four tests.
 
-**`fetch-and-unpack`**: `fetch.sh ROOT/work P1 P2`, with `TAR_OPTIONS=--strip-components=2`
-in its environment.
+**`fetch-and-unpack`**: `fetch.sh ROOT/work P1 P2`, with `TAR_OPTIONS=--exclude=source` in
+its environment. The script's own value, `--strip-components=2`, showed nothing: the
+`--strip-components=1` that `fetch.sh` gives `tar` itself comes after it and wins.
 
 | Shows | By |
 |---|---|
 | the two archives are fetched by their second URL, and unpacked, each under its digest | status 0; standard output is two lines, `RUN/third-party/D1` and `RUN/third-party/D2`, of one `RUN` under `ROOT/work`; `source` in each has its content |
-| **the options of the caller do not reach `tar`** | the same: with them, `source` would be nowhere |
+| **the options of the caller do not reach `tar`** | the same: with them, `source` would not be unpacked |
 | the archive is kept under its digest | `ROOT/work/cache/sha256/D1` has the bytes of `one.crate` |
 
 **`cache-and-fresh-tree`**: after `fetch-and-unpack`: the `archive.url` of `P1` is `ABSENT`
