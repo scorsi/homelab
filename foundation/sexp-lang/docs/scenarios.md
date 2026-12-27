@@ -25,12 +25,23 @@ a directory that has what its run is given: `modules/core.sexp`, `modules/test.s
 
 Ten tests, one for each case of the script, with its name: `pure`, `parameters`,
 `one-parameter`, `first-arglist`, `vector-arglists`, `vector-arglists-call`,
-`false-test-marker`, `kernel-only`, `kernel-only-call` and `not-a-function`. For
-each, the module and the report are those of the script, which is the reference until it is
-removed, and then the files of `tests/host-parameters/NAME/`.
+`false-test-marker`, `kernel-only`, `kernel-only-call` and `not-a-function`. For each, the
+module and the report are the files of `tests/host-parameters/NAME/`, `walk-test.sexp` and
+`expected`, byte for byte those of the script. **The status expected is stated by the test
+itself**, in the namespace: 0 for `pure`, `vector-arglists`, `false-test-marker` and
+`kernel-only`, and 1 for the six others. Each call of the environment has 15,000 ms; the
+deadline of the scenario is 60,000 ms.
 
 | Shows | By |
 |---|---|
 | the status of the host | 0 when every test of the module passed, 1 otherwise |
 | **its whole report** | standard output is the lines expected, a line `in …` or `expanding …` being compared without the spaces before it |
 | it says nothing else | standard error is empty |
+
+**`not-a-function` compares all but one message**, as the script did. Its report has the
+line `FAIL sexp-lang.walk-test/invalid: MESSAGE at tests/modules/walk-test.sexp:3:51`: what
+the language says of a call of what is no function is not specified here, so the text
+between the subject and the location is replaced by `MESSAGE` before the comparison, when
+there is one. The subject, the location and the line of totals are compared. **A message
+that says that the test has parameters is not replaced**, and fails the test: the host must
+reach the call.
