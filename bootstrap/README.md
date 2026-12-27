@@ -126,7 +126,6 @@ build_language language-product --product sexp-lang
 "$e/verifier/system/build-cli/tests/verify.sh" "$engine1" "$run" "$e/suites"
 (cd "$e/ownership/work" && env -i PATH="$PATH" LC_ALL=C \
     "$e/generation-2.out/content-addressed-store-testkit/ownership/ownership")
-"$workspace/system/build-engine/tests/vectors/check.sh" "$engine1" "$e/suites"
 
 build_package() {
     env -i "$engine1" build --config "$e/config" --workspace "$workspace" \
@@ -197,7 +196,8 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   engine it rebuilt. The removed [groups of cases](../system/build-systemtest/docs/cases.md#removed-groups)
   run in the gate request below, including directory-listing faults, read-only toolchains and
   tracing the files the engine reads.
-  The vector checker exercises `engine1` directly.
+  The engine's action vectors and its boundary test on the real compilers are the scenarios
+  `build-systemtest:vectors` and `build-systemtest:boundary-real` of the same request.
 - The Rust, C and OCaml tests of the store ran in both generations. Its [ownership
   program](../foundation/content-addressed-store/docs/scenarios.md#the-one-native-case-ownership),
   which `engine1` built in the second, is then run outside an action, with the `PATH` of the
@@ -263,7 +263,7 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   status 0 and print a `pass` line for each scenario, and no line of another class. It is not
   started under `strace`: a scenario of the list places the tracer, and a process has one tracer.
   Some of the scenarios take the place of cases of the shell suites that the replay still runs:
-  those of the build tool and of the package manager, and the action vectors. Those of the store
+  those of the build tool and of the package manager. Those of the store
   took the place of all of its shell suite but the one check that its ownership program makes. The
   labels `bootstrap:NAME` are of the [scenarios of the bootstrap](./tests/README.md).
 - The warm build uses `engine2` and the second store and index. No action may execute, restored

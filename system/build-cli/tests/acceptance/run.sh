@@ -613,16 +613,6 @@ check_rejected_attempt() { # TAG LABEL KEY
     check 'nothing indexed' no_index_entries
 }
 
-# ---------------------------------------------------------------- format vectors
-case_vectors() {
-    case=vectors
-    if "$repo/system/build-engine/tests/vectors/check.sh" "$engine" "$root/vectors" > "$root/vectors.log" 2>&1; then
-        pass 'known-answer action bytes and keys'
-    else
-        fail 'known-answer action bytes and keys'; cat "$root/vectors.log"
-    fi
-}
-
 # -------------------------------------------------------------- toolchain identity and coverage
 case_toolchain_scope() {
     start toolchain-scope producer toolchains
@@ -2589,7 +2579,7 @@ EOF
     check 'failed action leaves no emit file' test ! -e "$c/compile-failure.report"
 }
 
-all='vectors products crate-chain toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native summarize common-language affected-summary artifacts data-files'
+all='products crate-chain toolchain-scope toolchains catalog-errors ocaml-discovery ocaml-compilation ocaml-native summarize common-language affected-summary artifacts data-files'
 [ "$#" -gt 0 ] || set -- $all
 for name do
     case " $all " in

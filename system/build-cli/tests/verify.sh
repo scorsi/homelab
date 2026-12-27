@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the declared build product targets and restore the black-box test drivers.
+# Build the declared build product targets and run the acceptance suite on the restored engine.
 set -eu
 usage() { echo "usage: verify.sh ENGINE RUN WORK" >&2; exit 2; }
 [ "$#" -eq 3 ] || usage
@@ -36,15 +36,4 @@ out=$work/out
 store_tool=$out/content-addressed-store-testkit/tool/cas-test-tool
 rebuilt_engine=$out/build-cli/hlab-build/hlab-build
 printf 'Rebuilt engine: %s\nStore test tool: %s\n' "$rebuilt_engine" "$store_tool"
-cat "$out/build-engine/boundary/stdout"
-if (cd "$work" && "$out/build-engine/host/test" --repository "$repo") \
-    > "$work/host-repository.log" 2>&1; then
-    printf 'PASS host repository inputs: snapshots match the live checkout\n'
-else
-    cat "$work/host-repository.log" >&2
-    printf 'FAIL host repository inputs: live-checkout test failed\n' >&2
-    exit 1
-fi
-"$repo/system/build-engine/tests/boundary-real.sh" "$out/build-engine/boundary/test" \
-    "$run/rust/run.sh" "$run/ocaml/run.sh" "$store_tool" "$work"
 "$here/acceptance/run.sh" "$rebuilt_engine" "$run/rust/run.sh" "$run" "$store_tool" "$work"

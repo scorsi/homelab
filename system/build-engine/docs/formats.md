@@ -347,13 +347,13 @@ store: no closure follows its references.
 [`tests/vectors/`](../tests/vectors/) holds a workspace, a fixture catalog and glue files,
 and `expected.tsv`: fixture variant, target label, action ID, action bytes in hex, and key.
 The workspace holds neither the language library nor the build vocabulary:
-[`setup.sh`](../tests/vectors/setup.sh) names those of the checkout that holds the vectors in the
-configuration it writes, as `language-library` and `namespace-project` lines.
-[`encode.pl`](../tests/vectors/encode.pl), independent of the build engine, packs the fields
-directly and sends the bytes to the store's `cas-test-tool hash-blob` for BLAKE3:
+the scenario [`vectors`](../../build-systemtest/docs/cases.md#vectors) names those of the checkout that
+holds the vectors in the configuration it writes, as `language-library` and `namespace-project` lines.
+[`inspector vectors`](../../build-testkit/README.md#the-inspector), independent of the build engine,
+packs the fields directly and sends the bytes to the store's `cas-test-tool hash-blob` for BLAKE3:
 
 ```sh
-perl system/build-engine/tests/vectors/encode.pl /absolute/path/to/cas-test-tool
+inspector vectors /absolute/path/to/cas-test-tool system/build-engine/tests/vectors
 ```
 
 The `rust` toolchain is relocatable, on `x86_64-linux` for `x86_64-unknown-linux-gnu`.
@@ -365,12 +365,12 @@ both mode `0755`. Its fixture inventories are `base` (`First`, `Second`) and `op
 
 Replay the compile vectors with `hlab-build plan --scratch /homelab-action-vector-scratch`,
 assuming the outputs of `vectors:lib`, `vectors:stat` and `vectors:native` (the blobs `abcd`,
-`efgh` and `ijkl` respectively); see [the test runner](../tests/vectors/check.sh). The
+`efgh` and `ijkl` respectively); see [the scenario](../../build-systemtest/docs/cases.md#vectors). The
 binary's arguments link `stat` before `native` as declared, though `native` sorts first by label.
 The `permuted` variant changes
 the order of the static library's inputs and environment; the bytes are the same. The `producer`
 variant changes the library's key but not its assumed output reference; the consumer's bytes
-and key are the same. The runner also checks that renaming the library target without changing
+and key are the same. The scenario also checks that renaming the library target without changing
 its artifact role leaves both its own and the consumer's bytes unchanged. The
 [boundary suite](../tests/boundary.ml) resolves the internal
 executable to the indexed fixture blob `vector test executable` and checks the `run` vector.

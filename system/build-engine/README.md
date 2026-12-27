@@ -41,15 +41,15 @@ Set `engine` to that path and `run` to its run directory (`RUN`). Keep the distr
 in place: the executable uses absolute paths to its pinned loader and shared libraries
 in `RUN/build-engine/lib`.
 
-The [build product verifier](../build-cli/README.md#verification) runs the boundary target and
-prints its log. `build-engine:boundary` links the concrete
-backends and C wrappers that count the engine's stores and store errors, then runs with a local
-compiler double and a fixture discovery report. The store's project tests its OCaml binding
-itself. That cached action needs no undeclared compiler. The verifier restores
-the very same executable and replays it with the real pinned Rust compiler and fresh
-`ocamlopt -depend` reports from the original and edited fixture. The shell replay only
-prepares those reports and invokes the executable; it does not compile a second copy.
+`build-engine:boundary` links the concrete backends and C wrappers that count the engine's stores
+and store errors, then runs with a local compiler double and a fixture discovery report. The
+store's project tests its OCaml binding itself. That cached action needs no undeclared compiler.
+The scenario [`build-systemtest:boundary-real`](../build-systemtest/docs/cases.md#boundary-real)
+starts the very same executable with the real pinned Rust compiler and fresh `ocamlopt -depend`
+reports from the original and edited fixture. It also runs `build-engine:host` on the workspace as
+it is.
 
-Acceptance compares the rebuilt engine with the checked-in action vectors, independently
-of the action encoder. To run just that check, give [`tests/vectors/check.sh`](tests/vectors/check.sh)
-the absolute path printed as `Rebuilt engine:` and a private absolute work directory.
+The scenario [`build-systemtest:vectors`](../build-systemtest/docs/cases.md#vectors) compares the
+engine's actions with the checked-in action vectors, and the vectors with an encoder that is
+independent of the engine's. The [test command](../test-cli/docs/cli.md) runs both; the [handoff
+replay](../../bootstrap/README.md#replay-the-engine-handoff) asks for them.

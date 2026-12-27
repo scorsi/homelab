@@ -34,11 +34,13 @@ system/build-cli/tests/verify.sh "$run/build-engine/hlab-build" "$run" "$work"
 ```
 
 The verifier builds `--product build` and `content-addressed-store-testkit:tool` with a fresh store
-and index, then replays the restored boundary test with real toolchains and runs the remaining
-[acceptance suite](tests/acceptance/) against the rebuilt engine and restored `cas-test-tool`.
+and index, then runs the remaining [acceptance suite](tests/acceptance/) against the rebuilt engine
+and restored `cas-test-tool`.
 Acceptance uses Perl to inspect index entries, archives the checkout's committed `HEAD` and
-retains its own compiler, counters and known-answer oracles. The
-[removed groups of cases](../build-systemtest/docs/cases.md#removed-groups) and the
+retains its own compiler and counters. The
+[removed groups of cases](../build-systemtest/docs/cases.md#removed-groups), the [action vectors and
+the boundary test with real
+toolchains](../build-systemtest/docs/cases.md#group-e-the-engines-own-formats-and-its-tests-on-the-real-toolchains) and the
 [relocatable distribution check](../build-systemtest/README.md#distribution) run as scenarios.
 
 Separately, on a dedicated bootstrap run, use `system/build-cli/tests/hidden-runs.sh "$run" "$work"`

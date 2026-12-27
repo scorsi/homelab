@@ -447,9 +447,6 @@ else
     tail -n 40 "$ownership/stdout" "$ownership/stderr" >&2
     die "the ownership program of the store did not pass: see $ownership"
 fi
-start
-logged "$t/vectors.log" "$ws/system/build-engine/tests/vectors/check.sh" "$engine1" "$t/suites"
-pass 'action vectors with restored engine 1'
 
 publication_links() {
     grep -E 'link(at)?\(.*"/[^"]*/objects/' "$t/$stage.syscalls" > "$t/$stage.publications" || test "$?" -eq 1
