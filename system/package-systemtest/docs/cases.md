@@ -49,7 +49,7 @@ shared. `e` is a started environment; `ROOT` is its root.
 
 | Definition | Gives, or does |
 |---|---|
-| `(root e)`, `(box e arguments)`, `(listing e paths)` | As in [`build.cases`](../../build-systemtest/docs/cases.md#the-support-namespace). |
+| `(root e)`, `(box e arguments)`, `(listing e paths)` | As in [`build.cases`](../../build-systemtest/docs/cases.md#the-support-namespace): `root` refuses [a root that holds a space or punctuation](../../build-systemtest/docs/cases.md#what-a-case-is-given), at which `listing` would cut a line wrongly. |
 | `(keep-tree e path)`, `(kept? e path)` | As there: a tree copied, then compared with what it has become. |
 | `(relative case path)`, `operation-timeout-ms` | As there: a path from the root, for `read-file`; and the time of a command that builds nothing. |
 | `(traced e case tag arguments timeout)` | A program under the tracer, with `--output ROOT/NAME/TAG.trace` and the calls of [the judge of writes](#the-judge-of-writes), which are the same for every trace of these cases: `{:run RESULT :lines LINES}`. **It fails for a trace that is not whole**: one without its first line, `tracer 1`, or without the `end` of the root. A trace that was cut does not pass for a command that wrote nothing. |
@@ -231,7 +231,7 @@ for `LABEL` twice.
 | Shows | By |
 |---|---|
 | **what the engine is given** | the lines of `DIR/seen`: `artifacts`; the build configuration, after `--config`, the one configuration that an engine is given; the workspace, the store, the index, the scratch and the trace of the command, each after its option, in that order; `--consumer build-cli`; `--emit` and a path `PRIVATE/hlab-package.XXXXXX/build-cli.report`, six characters for the `X`; then the labels `build-cli:hlab-build` and `build-cli:second`: sorted, each once |
-| **it is given an empty environment, and no input** | `input 0`; and the names of the `environment` lines of `DIR/seen` are those of `DIR/baseline`, no more: the caller's variable is not among them, nor one that the command would make up, `LC_ALL` or a `PATH` of its own. **`DIR/baseline` is the control**: the stand-in started by the test itself, as `hlab-build artifacts`, with an empty environment and the plan `record DIR/baseline`, `exit 0`. It has what the shell of the launcher adds on this host, `PWD` and `SHLVL` here, and the test names none of them |
+| **it is given an empty environment, and no input** | `input 0`; and **the `environment` lines of `DIR/seen` are those of `DIR/baseline`, each with its value**, no more: the caller's variable is not among them, nor one that the command would make up, `LC_ALL` or a `PATH` of its own, nor a `SHLVL` that it would set, which the shell would count from. `PWD` alone is compared by its name: its value is the directory in which the engine is started, and the shell writes it whatever it was given. **`DIR/baseline` is the control**: the stand-in started by the test itself, as `hlab-build artifacts`, with an empty environment and the plan `record DIR/baseline`, `exit 0`. It has what the shell of the launcher adds on this host, `PWD` and `SHLVL` here, and the test names no other. **A limit**: a `PWD` that the command would give its engine cannot be seen through a launcher that sets its own |
 | the directory of the report is the command's own | `report-directory 700` |
 | the streams of the engine are those of the command | standard output is `engine probe stdout`; standard error is `engine probe stderr`, then `error build hlab-build artifacts for project build-cli exited with status 9`; status 1 |
 | nothing is left | `PRIVATE` is empty; the store is the same tree |
@@ -291,7 +291,7 @@ that no engine is needed; the plan is `record DIR/seen`, `exit 0`; `--work` is
 | `(node e case ref)` | The lines of `tool node` for an object of the store of the case, each cut at its tabs. |
 | `(closure e store ref)` | The lines of `cas-test-tool closure STORE REF`. |
 | `(install e store candidate root timeout)` | `install --store STORE --candidate CANDIDATE --root ROOT`, by `packager`: the result. |
-| `(installed? e case root tree)` | Whether `ROOT` is the tree `tree`: `cas-test-tool import` of it, into a store that the case keeps for that, gives that reference; **and its modes are the documented ones**, by `modes`: `0555` for the root, for a directory and for a file that is executable, `0444` for another file. It gives the first thing that is not so, or `nil`. |
+| `(installed? e case root tree)` | Whether `ROOT` is the tree `tree`: `cas-test-tool import` of it, into a store that the case keeps for that, gives that reference; **and its modes are the documented ones**, by `modes`: `0555` for the root, for a directory and for a file that is executable, `0444` for another file. It gives `nil`, or a text that names the first thing that is not so. |
 | `(path-of-length base length)` | A path below `base` whose length is `length` bytes, by names of 199 `d` and a last name of `p`, from 1 to 200 of them: the script's `directory_at_length`. |
 | `(small-workspace e case)` | `DIR/ws`, a workspace of one project without target, `fixture`, in `system/`, whose package file the test writes; and a configuration whose `language-library` is `ROOT/repo/foundation/sexp-lang` and which has `namespace-project ROOT/repo/system/package-manager`. |
 
@@ -539,8 +539,8 @@ Two environments. `case-engine` is `case` with:
 | Definition | Gives, or does |
 |---|---|
 | `(packaged e case)` | Overlays the fixture `packaged`, from `repo/system/package-systemtest/fixtures/packaged/`, on `DIR/ws`, its `build.sexp.in` renamed; copies `repo/toolchains.sexp` and `repo/bootstrap/pins` there; writes a build configuration with the limits of a pinned one, the namespaces of a fixture, `toolchain-root ocaml RUN` and the `PATH` of `host-config`, and a configuration of the package manager with the language library and `namespace-project` of `repo/system/package-manager`, by their absolute paths; creates the store. The case gains `:ws`, `:build-config`, `:config`. |
-| `(real-candidate e case tag options labels timeout)` | `candidate` with `engine/hlab-build`, the paths of the case and the trace `DIR/traces/TAG`: `{:run RESULT :trace TEXT}`. |
-| `(engine-build e case tag labels timeout)` | `engine/hlab-build build` of the labels, with the paths of the case and `--out DIR/TAG.restored`; it must exit with status 0. |
+| `(real-candidate e case tag options labels timeout)` | `candidate` with `engine/hlab-build`, the paths of the case and the trace `DIR/traces/TAG`: `{:run RESULT :trace TEXT}`, the text empty when the engine wrote none. |
+| `(engine-build e case tag labels timeout)` | `engine/hlab-build build` of the labels, with the paths of the case and `--out DIR/TAG.restored`; it must exit with status 0. It gives `{:run RESULT :trace TEXT}`, which `no-action?` takes. |
 | `(no-action? built)` | Whether a trace has no `request` and no `result` line, and a standard output no line that starts with `executed `, `failed `, `skipped ` or `rejected `. |
 | `(copy-closure e case references to)` | A new store `to` that holds those objects and no other, each copied from the store of the case at its `object-path`. |
 
