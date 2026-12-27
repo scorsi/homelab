@@ -23,8 +23,12 @@ fn wait(path: &str) {
 
 fn main() -> io::Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
-    let [path, mapped, ready, release, done] = args.as_slice() else {
-        panic!("usage: mmap-write FILE MAPPED READY RELEASE DONE");
+    let (path, mapped, ready, release, done, prefix) = match args.as_slice() {
+        [path, mapped, ready, release, done] => (path, mapped, ready, release, done, None),
+        [path, mapped, ready, release, done, prefix] => {
+            (path, mapped, ready, release, done, Some(prefix.as_bytes()))
+        }
+        _ => panic!("usage: mmap-write FILE MAPPED READY RELEASE DONE [MARKER-PREFIX]"),
     };
     let file = OpenOptions::new().read(true).write(true).open(path)?;
     let len = file.metadata()?.len() as usize;
@@ -33,10 +37,25 @@ fn main() -> io::Result<()> {
     if addr as isize == -1 {
         return Err(io::Error::last_os_error());
     }
-    let byte = (0..len)
-        .map(|offset| unsafe { addr.cast::<u8>().add(offset) })
-        .find(|byte| unsafe { byte.read_volatile() } == b'O')
-        .expect("missing fixture byte O");
+    let byte_at = |offset| unsafe { addr.cast::<u8>().add(offset) };
+    let byte = if let Some(prefix) = prefix {
+        // The driver plan starts with an append command. Its path may itself contain O.
+        assert!(prefix.len() < len, "missing fixture marker after prefix");
+        assert!(
+            prefix.iter().enumerate().all(|(offset, expected)| {
+                (unsafe { byte_at(offset).read_volatile() }) == *expected
+            }),
+            "missing fixture marker prefix"
+        );
+        let marker = byte_at(prefix.len());
+        assert_eq!(unsafe { marker.read_volatile() }, b'O', "missing fixture byte O");
+        marker
+    } else {
+        (0..len)
+            .map(byte_at)
+            .find(|byte| unsafe { byte.read_volatile() } == b'O')
+            .expect("missing fixture byte O")
+    };
     File::create(mapped)?;
     wait(ready);
     unsafe { byte.write_volatile(b'N') };

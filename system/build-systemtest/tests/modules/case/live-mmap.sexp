@@ -5,7 +5,7 @@
                                  relative reproduce start-case together waiting-toolchain
                                  write-config]]
             [build.scenario-support :refer [operation-timeout-ms]]
-            [sexp-lang.string :refer [ends-with? replace split split-lines starts-with?]]
+            [sexp-lang.string :refer [ends-with? replace split-lines starts-with?]]
             [sexp-lang.test :refer [deftest is]]
             [test.scenario :as t :refer [step]]))
 
@@ -38,15 +38,18 @@
         driver (str toolchain "/driver")
         driver-plan (str driver ".plan")
         pinned (t/read-file e (relative c link-plan) operation-timeout-ms)
-        text (str "append " (get c :dir) "/driver-ran O\n" pinned)]
-    (is (= 2 (count (split text "O" -1))) "driver: the plan holds one O")
+        marker-prefix (str "append " (get c :dir) "/driver-ran ")
+        marker-line (str marker-prefix "O")
+        text (str marker-line "\n" pinned)
+        marks (filterv (fn [line] (starts-with? line marker-prefix)) (split-lines text))]
+    (is (= [marker-line] marks) "driver: the plan holds one O as the driver-ran append text")
     (box e ["copy" (str toolchain "/link") driver])
     (box e ["write" driver-plan text])
     (box e ["write" link-plan (str "exec " driver "\n")])
     (box e ["write" (str (get c :ws) "/toolchains.sexp")
             (replace cases/catalog "(file \"link.plan\")"
                      "(file \"link.plan\") (file \"driver\") (file \"driver.plan\")")])
-    driver-plan))
+    {:path driver-plan :marker-prefix marker-prefix}))
 
 (defn- compile-writer [e c]
   (let [writer (str (get c :dir) "/mmap-write")
@@ -74,14 +77,16 @@
                (get run :stdout)))
       key)))
 
-(defn- mmap-build [e c writer watched options]
+(defn- mmap-build [e c writer edit options]
   (let [dir (get c :dir)
         name (str dir "/writer")
         mapped (str dir "/mapped")
         done (str dir "/done")
+        marker-prefix (get edit :marker-prefix)
+        start-writer ["start" name "--" writer (get edit :path) mapped
+                      (str dir "/ready") (str dir "/release") done]
         before (launch-count e c)]
-    (together e [["start" name "--" writer watched mapped
-                  (str dir "/ready") (str dir "/release") done]
+    (together e [(if (some? marker-prefix) (conj start-writer marker-prefix) start-writer)
                  ["await-file" mapped appears-ms]
                  (into ["run" (str dir "/b1") program-build-ms "--"]
                        (build-command c (get c :config) "b1" options labels))
@@ -130,13 +135,14 @@
     (is (starts-with? kind "file executable ")
         (str "stable: its output is there, executable: p/app/" binary ": " kind))))
 
-(defn- check-file-edit [e log c watched binary driver-mark]
-  (let [writer (step log "compile-writer" (compile-writer e c))
+(defn- check-file-edit [e log c edit binary driver-mark]
+  (let [watched (get edit :path)
+        writer (step log "compile-writer" (compile-writer e c))
         key (step log "planned" (plan-key e c "planned" []))
         original (str (get c :dir) "/original")
         b (step log "edited"
             (box e ["copy" watched original])
-            (let [b (mmap-build e c writer watched [])]
+            (let [b (mmap-build e c writer edit [])]
               (rejected e c b key)
               b))]
     (step log "provisional" (provisional e c binary))
@@ -155,14 +161,14 @@
 (deftest driver [case log]
   (t/with-environment [e case {} operation-timeout-ms]
     (let [c (prepare e "driver" "\"app\"" false)
-          watched (add-driver e c)]
-      (check-file-edit e log c watched "app" "N"))))
+          edit (add-driver e c)]
+      (check-file-edit e log c edit "app" "N"))))
 
 (deftest source [case log]
   (t/with-environment [e case {} operation-timeout-ms]
     (let [c (prepare e "source" "\"app\"" false)]
       (add-driver e c)
-      (check-file-edit e log c (str (get c :ws) "/foundation/p/main.rs") "app" "O"))))
+      (check-file-edit e log c {:path (str (get c :ws) "/foundation/p/main.rs")} "app" "O"))))
 
 (deftest module [case log]
   (t/with-environment [e case {} operation-timeout-ms]
@@ -171,19 +177,19 @@
           watched (str modules "/options.sexp")]
       (box e ["mkdir" modules])
       (box e ["write" watched "(ns p.options)\n(def output \"O\")\n"])
-      (check-file-edit e log c watched "O" nil))))
+      (check-file-edit e log c {:path watched} "O" nil))))
 
 (deftest manifest [case log]
   (t/with-environment [e case {} operation-timeout-ms]
     (let [c (prepare e "manifest" "\"O\"" false)]
-      (check-file-edit e log c (str (get c :ws) "/foundation/p/build.sexp") "O" nil))))
+      (check-file-edit e log c {:path (str (get c :ws) "/foundation/p/build.sexp")} "O" nil))))
 
 (deftest catalog [case log]
   (t/with-environment [e case {} operation-timeout-ms]
     (let [c (prepare e "catalog" "\"app\"" false)
           watched (str (get c :ws) "/toolchains.sexp")]
       (box e ["append" watched "; O\n" "1"])
-      (check-file-edit e log c watched "app" nil))))
+      (check-file-edit e log c {:path watched} "app" nil))))
 
 (defn- evaluate-bundle [e c path]
   (let [run (engine e c ["evaluate" "--config" (get c :config) "--workspace" (get c :ws)
@@ -226,7 +232,7 @@
     (step log "edited"
       (box e ["copy" original active])
       (let [b (if mmap?
-                (mmap-build e c (compile-writer e c) active options)
+                (mmap-build e c (compile-writer e c) {:path active} options)
                 (do
                   (box e ["copy" alternate replacement])
                   (replace-bundle e c replacement active options)))]
