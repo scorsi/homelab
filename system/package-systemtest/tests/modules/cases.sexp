@@ -521,3 +521,45 @@
                              [(str "argument -Clinker=" link) "argument -Clinker-flavor=gcc"
                               (str "exec " run "/rust/run.sh")]))])
     nil))
+
+; 10. The declarations, diagnostic lines and write preflights of groups 2 and 3.
+
+(defn for-row
+  "Calls f and gives its result; a failure to obtain a row's evidence names the row."
+  [row f]
+  (try (f)
+       (catch :default failure (is false (str row ": " (ex-message failure))))))
+
+(defn empty-package-case
+  "Creates a store and configs and writes the package declarations of body after the namespace."
+  [e name body]
+  (let [c (start-case e name)]
+    (create-store e c)
+    (write-configs e c)
+    (box e ["write" "repo/system/build-engine/package.sexp"
+            (str "(ns package (:require [package.core :refer [defpackage]]))\n" body)])
+    c))
+
+(defn engine-not-started
+  "Requires the record of an untouched engine to be absent."
+  [e c]
+  (let [path (str (get c :dir) "/seen")
+        row "the engine was not started"]
+    (is (= [[path "absent"]] (for-row row (fn [] (listing e [path])))) row)))
+
+(defn diagnostic-line?
+  "Whether stderr is one LF-terminated diagnostic with the given prefix and suffix."
+  [run prefix suffix]
+  (let [stderr (get run :stderr)]
+    (and (string? stderr) (= 1 (count (split-lines stderr)))
+         (starts-with? stderr prefix) (ends-with? stderr (str suffix "\n")))))
+
+(defn refused-before-writing
+  "Traces packager and checks status, exact stderr and the absence of counted writes."
+  [e c tag arguments status stderr row]
+  (let [judgement (for-row row (fn [] (traced-packager e c tag arguments operation-timeout-ms)))
+        run (get judgement :run)]
+    (is (= status (get run :exit)) (str row ": status " status ": " (get run :stderr)))
+    (is (= stderr (get run :stderr)) (str row ": the exact diagnostic"))
+    (is (= [] (get judgement :calls)) (str row ": the judge of writes counts no call"))
+    run))
