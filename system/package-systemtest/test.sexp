@@ -23,6 +23,17 @@
            {:directory "store-tool" :target "content-addressed-store-testkit:tool"}
            {:directory "repo" :request :workspace}]})
 
+(def case-engine-environments
+  {"case-engine" (conj (get case-environments "case")
+                       {:directory "engine" :packages ["build-cli:hlab-build"]
+                        :platform "x86_64-unknown-linux-gnu"}
+                       {:path "host-config" :request :build-config})})
+
+(def installed-environments
+  {"installed" (conj (get case-engine-environments "case-engine")
+                     {:directory "installed" :packages ["package-cli:hlab-package"]
+                      :platform "x86_64-unknown-linux-gnu"})})
+
 ; It builds nothing: the tool writes two files and the test reads four.
 (defscenario vectors
   {:runner runner
