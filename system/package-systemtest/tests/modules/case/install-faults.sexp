@@ -17,6 +17,7 @@
 
 (def operation-ms p/operation-timeout-ms)
 (def mkdir-calls #{"mkdir" "mkdirat"})
+(def stdout-calls #{"write" "writev"})
 (def opening-calls (into #{} p/opening-calls))
 (def tree-read-calls (into opening-calls ["read" "readv" "pread64" "preadv" "preadv2"]))
 (def io-suffix ": Input/output error")
@@ -140,20 +141,21 @@
 
 (defn- applied-index [lines rule]
   (let [applied (keep (fn [line]
-                        (let [[event place index written] (split line " " 4)]
-                          (when (and (= "rule" event) (= "0" place) (= rule written)) index)))
+                        (when (starts-with? line "rule 0 ")
+                          (let [[_ _ index written] (split line " " 4)]
+                            (when (= rule written) index))))
                       lines)]
     (when (and (= 1 (count applied))
                (not-any? (fn [line] (starts-with? line "unused ")) lines))
       (first applied))))
 
 (defn- failed-stdout-write? [lines index]
-  (some (fn [line]
-          (let [[event place entered call fd] (split line " " 6)]
-            (and (= ["enter" "0" index] [event place entered])
-                 (contains? #{"write" "writev"} call)
-                 (starts-with? fd "1<"))))
-        lines))
+  (let [prefix (str "enter 0 " index " ")]
+    (some (fn [line]
+            (when (starts-with? line prefix)
+              (let [[call fd] (split (subs line (count prefix)) " " 3)]
+                (and (contains? stdout-calls call) (starts-with? fd "1<")))))
+          lines)))
 
 (defn- diagnostic? [stderr prefix match-tail?]
   (and (string? stderr)
@@ -265,8 +267,13 @@
             (assoc c :candidate (first (split-lines (get refs :stdout))) :tree tree))))))
 
 (defn- inject-install [e c parent tag site]
+  ; A rule line is recorded even when its call is filtered out. Keep entries only
+  ; where the verdict needs to see a mkdir or the descriptor of a failed write.
   (let [call (get site :call)
-        calls (if (get site :preflight-tree-read?) [call "mkdir" "mkdirat"] [call])]
+        calls (cond
+                (get site :preflight-tree-read?) ["mkdir" "mkdirat"]
+                (contains? stdout-calls call) [call]
+                :else ["exit_group"])]
     (outcome e c tag calls site (install-arguments c parent))))
 
 (defn- installation-matrix [e c log row]
@@ -326,11 +333,11 @@
 
 (defn- candidate-control [e c opening baseline]
   (let [unused {:call "getdents64" :rule (rule-for "getdents64" 999999)}
-        fault (outcome e c "control-unused" ["getdents64"] unused (get c :arguments))
+        fault (outcome e c "control-unused" ["exit_group"] unused (get c :arguments))
         row "the rule was not applied"]
     (is (= row (p/for-row row (fn [] (candidate-verdict e c unused fault baseline)))) row))
   (let [private (get c :private)
-        fault (outcome e c "control-left" [(get opening :call)] opening (get c :arguments))
+        fault (outcome e c "control-left" ["exit_group"] opening (get c :arguments))
         left (str private "/left")]
     (check-opening e private candidate-open-row "error system " fault)
     (p/box e ["mkdir" left])
@@ -355,7 +362,7 @@
       (p/keep-tree e (get c :store))
       (for [[number site] (map vector (range (count sites)) sites)]
         (let [tag (str "site-" number)
-              fault (outcome e c tag [(get site :call)] site args)]
+              fault (outcome e c tag ["exit_group"] site args)]
           (assert-verdict candidate-store-row site (fn [] (candidate-verdict e c site fault baseline)))
           (when (= initial-open site) (check-opening e private candidate-open-row "error system " fault))
           (for [[path _] (children e private)]
