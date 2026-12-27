@@ -986,6 +986,7 @@ README](../../build-testkit/README.md#what-is-to-come), before its scenarios are
 |---|---|---:|---:|---|---|---:|
 | [1](#group-1-what-the-engine-reads) | `afff491d80abc33afd2f5bd184670c6ac484f3aa`; the two source-size probes were rerun on `2056be2e0df2cf2a38d579d348e7b2677db68e82` with the fixture correction from `2983bb78ef1c70d0f87fa8fd7d9f2e4cbd52204b` | 21 | 0 | 1: `nested-before` | 1: `limits-source-size` | 168 |
 | [2](#group-2-what-runs-and-what-is-reused) | `2056be2e0df2cf2a38d579d348e7b2677db68e82` | 26 | 0 | 3: `producer-host-compiler`, `stages-failure-directory`, `crash-exit-code` | 1: `producer-cold` | 145 |
+| [3](#group-3-paths-and-what-runs-together) | `0fd4c535c152ab9cd139195fc37f30e4d49b6888` | 75 | 0 | 1: `live-empty-child-on-rejection` | 0 | 959 |
 
 For `limits-source-size`, the bounded read mistakenly accepted an oversized source.
 The evaluation budget still refused it with the same diagnostic, so neither test could

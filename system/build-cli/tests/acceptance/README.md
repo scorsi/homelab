@@ -6,7 +6,7 @@ the store's test tool, and the same compiler commands run independently with the
 [execution layout and arguments](../../../build-engine/docs/execution.md). The engine's trace must agree with them.
 
 ```sh
-system/build-cli/tests/acceptance/run.sh BUILD_ENGINE RUSTC RUN STORE_TOOL WORK [--skip-directory-listing-errors] [CASE...]
+system/build-cli/tests/acceptance/run.sh BUILD_ENGINE RUSTC RUN STORE_TOOL WORK [CASE...]
 ```
 
 [`../verify.sh`](../verify.sh) runs the full suite with the engine and `cas-test-tool` restored
@@ -26,6 +26,8 @@ without using the engine or comparing a copy left behind in scratch.
 
 [`build-systemtest:distribution`](../../../build-systemtest/README.md#distribution) covers building,
 restoring and running a relocatable OCaml bundle.
+See the [removed groups](../../../build-systemtest/docs/cases.md#removed-groups) for cases
+that now run as scenarios.
 
 | Case | Checks | Source |
 |---|---|---|
@@ -36,10 +38,6 @@ restoring and running a relocatable OCaml bundle.
 | `store-layout` | With a warm action cache, removing `objects/blob` produces an `execution` error while opening the store, no cache hit and no launcher request. | CONTENT-ADDRESSED-STORE-ADR-0002; BUILD-ADR-0002 |
 | `products` | Product selection builds all member targets, including tests, and reuses them from a declaration bundle. Public exports work across products and layers, and product exports work for siblings only. Duplicate export metadata, an exported definition marked as a target without a target value, inaccessible direct or forwarded artifacts, and invalid layer or layout are rejected before execution. A legal product move preserves action keys; switching a link to a newly exported target affects its consumers. | HOMELAB-ADR-0003, -0004 |
 | `crate-chain` | Independent Rust invocations check compiled libraries, executable and test harness through transitive and direct externs, including explicit features/cfgs. Both test streams and exit status have an independent run oracle. An incomplete offline plan stays pending and the complete compile plan has the executed key. A second binary uses two native archives in declared order and matches an independent link; renaming an archive producer preserves the consumer's action bytes and cache hit. | [Command line](../../docs/cli.md), [Execution](../../../build-engine/docs/execution.md) |
-| `live` | A watched file changes during an execution, or coverage is lost: the build fails, the attempt is rejected, its output stays in the store, and a retry requests the action again and succeeds. | Criterion 5; BUILD-ADR-0002 |
-| `write-paths` | Check `build --out` and both commands' traces for equal paths, ancestors, descendants, and symlink aliases with existing and prospective paths. Require exact usage diagnostics in the documented order and identical filesystem snapshots after refusals. Outputs and traces beside the index remain valid. | [Paths of `build` and `artifacts`](../../docs/cli.md#the-paths-of-build-and-artifacts) |
-| `directory-listing-errors` | Inject `EIO` into each `getdents64` call of a traced fixture build, including end-of-directory reads. Require a diagnostic naming the failed directory and no successful publication. Retry with the same store and index and compare the restored files to a clean build. Requires `strace` on `PATH`; `--skip-directory-listing-errors` explicitly skips it. | [Build files](../../../build-engine/docs/build-files.md#resolution-by-the-core), [Scratch cleanup](../../../build-engine/docs/execution.md#scratch-reservation-and-cleanup) |
-| `scratch` | Overlaps, including a symlinked ancestor, a prospective output and a path retargeted between actions, leave protected files untouched. A cache-hit build finishes while another action holds scratch, and a contender using an alias runs only after that action's result. Killing an engine during an action leaves the next build able to replace the stale tree without following nested symlinks. A symlink at `SCRATCH/action` is refused without running the launcher. | [Execution](../../../build-engine/docs/execution.md#scratch-reservation-and-cleanup) |
 | `toolchain-scope` | Omitting the root of a toolchain used by another package does not prevent planning or building the requested target. Covering both targets instead fails before emitting actions or requesting execution. | [Command line](../../docs/cli.md#configuration) |
 | `toolchains` | In the same workspace and with the same catalog, roots, scratch and cache, change only the Rust link driver's bytes. The offline plan changes the Rust binary's key and leaves the independent C test's compile/link bytes unchanged. The next build runs only the Rust link action, produces a runnable binary and hits both C test actions under their original keys. A driver edit while linking rejects the provisional result and leaves the index unchanged. | [Toolchain identity](../../../build-engine/docs/formats.md#toolchain-identity) |
 | `catalog-errors` | Bad fields, unsafe paths and symlinks, overlapping or missing members, a special file, a changed pin snapshot, a non-executable launcher and a missing target fail before any request. A valid change to the catalog target changes the action platform, Rust's `--target` argument and the key without editing a build file. | [Toolchain catalog](../../../build-engine/docs/formats.md#toolchain-catalog) |
@@ -53,6 +51,9 @@ restoring and running a relocatable OCaml bundle.
 
 A failure prints `FAIL CASE: CHECK`. The evidence directory keeps each command's output, error,
 status, the engine's trace and the launcher log.
+
+Without `strace` on `PATH`, `reader-limits` skips its foreign-summary read-fault check and
+`evaluate-effects` skips the whole case.
 
 To observe the `ocaml-native` case's first C stub compile with `strace`, set
 `HLAB_ACCEPTANCE_STRACE` to its absolute executable path before running the case. The test

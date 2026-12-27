@@ -190,7 +190,9 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   scenario](../system/test-cli/docs/verification.md#what-comes-before-the-scenarios), whose runner
   evaluates its tests with that language and cannot judge it.
 - The verifiers run from a separate checkout of the archived revision (`verifier`). The build
-  verifier rebuilds from `engine1`, then runs its acceptance suite with the engine it rebuilt.
+  verifier rebuilds from `engine1`, then runs the remaining shell acceptance cases with the
+  engine it rebuilt. The removed [groups of cases](../system/build-systemtest/docs/cases.md#removed-groups)
+  run in the gate request below, including the directory-listing fault checks.
   The store verifier builds the product, including its Rust, C and OCaml tests, then checks
   that import ignores file ownership when the host can map and use subordinate IDs. The vector
   checker exercises `engine1` directly.
