@@ -459,4 +459,30 @@
    :runner-memory-bytes runner-memory-bytes
    :namespace "build.case.describe"
    :tests ["reference" "checker" "relocated" "refusals"]
+    :environments case-environments})
+
+; The cold build, independent archive and test builds, and subsequent requests took 100.3 s
+; in the runner. Keep the compiling deadline for the two cold test compilations and the oracle.
+(defscenario store
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms compiling-case-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.store"
+   :tests ["store"]
+   :environments case-environments})
+
+; An isolated cold caller build took 34.0 s. Allow the 90 s build bound for a loaded host,
+; with time left for setup, the warm build and the two rule refusals.
+(defscenario c-abi
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms 120000
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.c-abi"
+   :tests ["c-abi"]
    :environments case-environments})
