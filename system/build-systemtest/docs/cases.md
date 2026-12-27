@@ -681,22 +681,17 @@ count](#what-every-build-is-held-to).
 
 ### `c-abi`
 
-Two tests. The second has what the store's own `verify.sh` did after its build.
-
-**`caller`**: `pinned-toolchains` with `rust` and `c`, and no OCaml root. `L` is the line of
-`(c-test` in `S/build.sexp`.
+One test. `pinned-toolchains` with `rust` and `c`, and no OCaml root. `L` is the line of
+`(c-test` in `S/build.sexp`. What the store's own `verify.sh` did with the caller after its
+build is a scenario of the store,
+[`callers`](../../../foundation/content-addressed-store/docs/scenarios.md#callers).
 
 | Step | Does | Shows |
 |---|---|---|
 | `cold` | a build of `content-addressed-store:caller` | status 0; three requests: the Rust archive, the C compilation and link, the run; `cold.out/content-addressed-store/caller/test` is executable |
 | `warm` | the build again | status 0; no request |
-| `replayed` | Runs that `test` in a new directory, with an empty environment; then `cas-test-tool verify DIRECTORY/c-store check` | its two streams are those that the build exported, `stdout` and `stderr` of the same directory; **the store that the C caller made is one that the store's own tool accepts** |
 | `toolchain-field` | The map of the `c-test` form, on the line after `L`, gains `:toolchain :ocaml` as its first field; a build | the diagnostic `error evaluation-invalid S/build.sexp:L:3: c-test: unknown field :toolchain`: **no target chooses its toolchain**; no request |
 | `old-rule` | `(c-test` becomes `(c-object`; a build | `error evaluation-analysis S/build.sexp:L:4: unresolved symbol: c-object`; no request |
-
-**`ocaml-binding`**: `pinned-toolchains` with the three roots. A build of
-`content-addressed-store:ocaml-binding-test`, status 0; its `test`, run again in a new
-directory with an empty environment, gives the two streams that the build exported.
 
 ### `store-layout`
 
