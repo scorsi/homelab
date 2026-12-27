@@ -75,6 +75,7 @@ let discovery () =
       put (kit / "test.sexp") "not read by the index: )";
       put (root / "system/ignored/build-other.sexp") ")";
       put (root / "system/ignored/test.sexp") ")";
+      put (root / "system/bare/build-other.sexp") ")";
       put (root / ".git/foundation/ignored/build.sexp") ")";
       put (root / "system/kit/.git/build.sexp") ")";
       let linked = root / "system/linked" in
@@ -93,7 +94,9 @@ let discovery () =
       ] in
       check "complete index in bytewise path order" (P.projects idx = projects);
       List.iter (fun (p : P.project) -> check p.name (P.project idx p.name = Some p)) projects;
-      check "not indexed" (P.project idx "ignored" = None);
+      check "a directory with a test file and no build file is held by its name"
+        (match P.project idx "ignored" with Some p -> p.name = "ignored" | None -> false);
+      check "another file name is no build file and no test file" (P.project idx "bare" = None);
       check "limits are retained" (P.limits idx = limits)));
   test "index leaves cross-layer product rejection to the build engine" (fun () ->
     fixture (fun _ root _ ->
