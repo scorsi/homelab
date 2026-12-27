@@ -1013,3 +1013,28 @@
   "The keys requested in a trace at an absolute path, in order; an absent trace has none."
   [e c path]
   (mapv first (requests-of (read-or-empty e c path))))
+
+(defn vector-workspace
+  "Places the known-answer fixture in the case's directory. Returns the case with :ws,
+   :toolchain and :config at the placed fixture."
+  [e c]
+  (let [dir (get c :dir)
+        fixtures (str (parent dir) "/repo/system/build-engine/tests/vectors")
+        workspace (str dir "/workspace")
+        toolchain (str dir "/toolchain")
+        package (str workspace "/foundation/vectors")
+        config (get c :config)]
+    (box e ["copy" (str fixtures "/workspace") workspace])
+    (box e ["rename" (str package "/build.sexp.in") (str package "/build.sexp")])
+    (box e ["mode" "755" (str package "/tool.sh")])
+    (box e ["mkdir" toolchain])
+    (for [file ["launcher.sh" "driver.sh"]]
+      (let [path (str toolchain "/" file)]
+        (box e ["copy" (str fixtures "/" file) path])
+        (box e ["mode" "755" path])))
+    (box e ["copy" (str workspace "/bootstrap/pins/vector/payload.sha256")
+            (str toolchain "/snapshot.sha256")])
+    (box e ["copy" (str fixtures "/config.in") config])
+    (box e ["append" config
+            (text-of (conj (namespace-lines c :fixture) (str "toolchain-root rust " toolchain))) "1"])
+    (assoc c :ws workspace :toolchain toolchain)))
