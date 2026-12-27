@@ -22,7 +22,9 @@ The modules are [`Test_projects`](../src/test_projects.mli), for the index and t
 
 The index is built before any evaluation, from the first form of every build file, without
 evaluating anything. It holds, for each project, its name, its product, its layer and its
-directory, and whether it has a test file. **Its rules are written here whole**: no other
+directory, and whether it has a test file; and each directory that has [a test file and no
+build file](#a-test-file-needs-no-build-file), with its name alone. **Its rules are written
+here whole**: no other
 document is needed to build it or to test it.
 
 It equals the index of the [package
@@ -35,6 +37,7 @@ that is named twice is refused where it is met, and a refusal of the reader has 
 | workspace project | a directory of the workspace that holds a regular file `build.sexp` | its `test.sexp`, if it has one |
 | language library | the configuration line `language-library PATH` | as a workspace project when `PATH` is relative; none when it is absolute |
 | namespace project | each configuration line `namespace-project ABSOLUTE_PATH` | none |
+| [directory with a test file and no build file](#a-test-file-needs-no-build-file) | its regular file `test.sexp`, at `LAYER/NAME/` or at `NAME/` of the root | that file |
 
 - **The workspace root** is given as an absolute path. A message names what lies under it with
   the root as it was given.
@@ -54,10 +57,35 @@ that is named twice is refused where it is met, and a refusal of the reader has 
   profile, one form only, and takes the keys `:project` and `:product` of its attribute map as
   they are read: nothing is evaluated. The attribute map is where the language looks for it,
   after the name and an optional docstring. No other key is read and none is checked.
-- **Test file**: a workspace project has a test file when its directory holds an entry named
-  exactly `test.sexp`. The entry is looked at when its project is read, after the first form of
-  its build file, and must be a regular file. It is read only when a scenario of the project is
+- **Test file**: a directory has a test file when it holds an entry named exactly
+  `test.sexp`, which must be a regular file: [with or without a build file beside
+  it](#a-test-file-needs-no-build-file). It is read only when a scenario of its directory is
   asked for. An external project has no test file, whatever its directory holds.
+- <a id="a-test-file-needs-no-build-file"></a>**A test file needs no build file.** It is a
+  file of the test system by itself (HOMELAB-ADR-0010), and not through a project that it
+  would sit in. A test file is a regular file `test.sexp` in a directory `LAYER/NAME` of one
+  of the four layers, or in a directory `NAME` of the root of the workspace that is no
+  layer, as `bootstrap/test.sexp`. **It is identified by its directory: `NAME` is the first
+  part of the labels of its scenarios**, `NAME:SCENARIO`, whether or not a build file lies
+  beside it. No `test.sexp` is looked for elsewhere.
+  - **When a build file lies beside it**, the directory is a project, whose name the layout
+    makes `NAME`: the scenarios see what the project sees, its own targets and the exports
+    that are visible to it.
+  - **When none does**, nothing of the workspace is its own: its scenarios name public
+    targets, and the two contents of the request; what they place of their own directory
+    comes from [the copy of the workspace](planning.md#what-the-request-gives).
+  - **Without a build file, `NAME` stands where the product does in a namespace**: the
+    namespace `NAME.a.b` of its scenarios is `tests/modules/a/b.sexp` of its directory,
+    private to it, and no other file. `NAME` is then the name of no product of the index:
+    one that is is the `index` error `NAME: a directory with a test file and no build file
+    has the name of a product`. Having no product, it requires the namespaces of others
+    that are public, and no other.
+  - **Its layer is never that of what it may name.** A test file, wherever it lies, may
+    require and may name what is of `foundation` and of `system`; one under a higher layer,
+    what is of that layer or lower too, when it has a build file.
+  - Two directories that hold a test file have two names: `NAME` twice, under two layers or
+    under a layer and at the root, is the `index` error `NAME: two directories with a test
+    file have this name`, also when one of them is a project and the other is not.
 - **Layout** (HOMELAB-ADR-0004): a workspace project is at `LAYER/NAME`, exactly two
   components, the directory named after the project and its parent after a layer, which is the
   project's layer. The directory of an external project, as the configuration writes it, ends
@@ -209,7 +237,7 @@ file.
 | Evaluation | `test` is | Also a candidate |
 |---|---|---|
 | of a test file | the test file of the project: the host's own request, which nothing can require | nothing |
-| of the namespace of a scenario of the project `Q` | no namespace | `tests/modules/a/b.sexp` of `Q`, when `Q` is of the product `PRODUCT` |
+| of the namespace of a scenario of the project `Q` | no namespace | `tests/modules/a/b.sexp` of `Q`, when `Q` is of the product `PRODUCT`, or when `Q` has [no build file](#a-test-file-needs-no-build-file) and `PRODUCT` is its name |
 
 - The **candidates** of a namespace are `modules/a/b.sexp` in each project of the product, in
   bytewise order of project names, with `tests/modules/a/b.sexp` of `Q` right after
@@ -283,6 +311,13 @@ order:
   namespace; and nothing reaches above `system` but the files of a higher layer themselves: a
   `system` namespace that requires an `infrastructure` one is refused also when it is loaded
   for an `infrastructure` scenario, and the text names the `system` project.
+- **What a scenario names as a runner and as contents has the same layer rule**: the layer
+  of a target's project is `foundation`, `system`, or the layer of the scenario's project
+  or a lower one. A scenario of a `foundation` project names `test-cli:runner` and the
+  tools of a testkit of `system`. Its exports and its visibility are judged for its
+  project, when its directory is one, and it sees public exports alone when it is not. [The
+  engine checks it](planning.md#asking-the-build-engine), when it is asked as a consumer of
+  the system.
 - **A namespace under `tests/modules/` belongs to its project alone.** It is a candidate only
   in the evaluation of a scenario of that project, and it is private: check 4 refuses a require
   from another project. It states no `:export` (check 1).

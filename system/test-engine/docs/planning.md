@@ -61,7 +61,7 @@ with `FILE:LINE:COLUMN: `, `FILE` being the absolute path of the file.
 
 | Case | Text after `error test ` |
 |---|---|
-| no project of the workspace has the name | `unknown project PROJECT in LABEL` |
+| no project of the workspace has the name, and no directory with a test file | `unknown project PROJECT in LABEL` |
 | the project has no test file | `project PROJECT has no test file` |
 | the test file defines no such scenario | `unknown scenario LABEL` |
 
@@ -153,18 +153,27 @@ diagnostic of the code `test` has no chain, located or not.
 
 ## Asking the build engine
 
-The engine resolves the labels of a project's scenarios **as dependencies of that project**:
-exports, visibility and layers are checked by the engine, once, with the rules of every other
-dependency. The test product checks none of them, resolves no label and reads no source.
+The engine resolves the labels of a project's scenarios **for that project, as a file of the
+system that lies in it** (HOMELAB-ADR-0010): exports and visibility are those of the
+project, and the layers that a label may be of are those that a test file may require,
+`foundation`, `system`, and the layer of the project or a lower one. **A scenario of a
+`foundation` project names the runner, a tool of a testkit of `system` and what it tests**:
+the layer of its project is not the layer of what tests it. The engine checks all of it,
+once; the test product checks none, resolves no label and reads no source.
 
 For each project that has a scenario asked, in bytewise order of project names, the command
 runs:
 
 ```
 HLAB-BUILD artifacts --config BUILD-CONFIG --workspace WORKSPACE --store STORE --index INDEX
-           --scratch SCRATCH --trace TRACE --consumer PROJECT --emit REPORT LABEL...
+           --scratch SCRATCH --trace TRACE --system-consumer PROJECT --emit REPORT LABEL...
 ```
 
+- **For [a test file without a build file](test-files.md#a-test-file-needs-no-build-file)**,
+  the consumer is `--outside-consumer NAME`, the name of its directory: it sees public
+  exports alone, and `REPORT` is `WORK/requests/NAME.report`. Such a directory is taken with
+  the projects, in the order of names. "Project", in what follows, is the directory of a
+  test file, with or without a build file.
 - The arguments are exactly these, in this order, the values being those of the options of the
   [request](../../test-cli/docs/cli.md#command-line), unchanged. `WORK` alone is not the value
   as given: it is the path that the work directory [resolved

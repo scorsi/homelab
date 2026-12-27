@@ -14,7 +14,10 @@ test-command run --config FILE --workspace DIR --revision REVISION
 ```
 
 - Every `FILE` and `DIR` is an absolute path without NUL.
-- A `LABEL` is `PROJECT:SCENARIO`, two [names](../../test-engine/docs/test-files.md#names). The
+- A `LABEL` is `PROJECT:SCENARIO`, two [names](../../test-engine/docs/test-files.md#names);
+  `PROJECT` is the name of the directory of a test file, [which needs no build
+  file](../../test-engine/docs/test-files.md#a-test-file-needs-no-build-file): a project of
+  any layer, or a directory of the root, as `bootstrap`. The
   command takes at least one; a label given several times is one request.
 - An option is never the value of another: a value that starts with `--` is a `usage` error.
 - `run` is the only command.
