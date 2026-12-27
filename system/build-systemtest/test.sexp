@@ -515,3 +515,16 @@
    :namespace "build.case.toolchains"
    :tests ["toolchains"]
    :environments case-environments})
+
+; Three compiler starts behind the stand-in, in watch and external-candidate.
+(defscenario common-language
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms compiling-case-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.common-language"
+   :tests ["config" "imports" "library-error" "catalog" "catalog-validation"
+           "native" "targets" "watch" "external-candidate"]
+   :environments case-environments})
