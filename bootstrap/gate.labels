@@ -3,6 +3,7 @@ bootstrap:zig-fetch
 build-systemtest:affected-summary
 build-systemtest:blocked-report
 build-systemtest:c-abi
+build-systemtest:catalog-errors
 build-systemtest:common-language
 build-systemtest:consumers
 build-systemtest:crash
@@ -29,6 +30,7 @@ build-systemtest:ocaml-compilation
 build-systemtest:ocaml-discovery
 build-systemtest:ordered-steps
 build-systemtest:producer
+build-systemtest:products
 build-systemtest:read-only-toolchains
 build-systemtest:reader-limits
 build-systemtest:scratch
