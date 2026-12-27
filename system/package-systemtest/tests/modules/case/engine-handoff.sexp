@@ -3,7 +3,7 @@
   (:require [package.cases :refer [box candidate-arguments create-store keep-tree kept? listing
                                     operation-timeout-ms packager relative root stand-in-engine
                                     start-case write-configs]]
-            [sexp-lang.string :refer [ends-with? includes? split-lines starts-with?]]
+            [sexp-lang.string :refer [ends-with? includes? split split-lines starts-with?]]
             [sexp-lang.test :refer [deftest is]]
             [test.scenario :as t :refer [step]]))
 
@@ -11,15 +11,16 @@
 (def probe-variable "M0006_PROBE")
 (def engine-error "error build hlab-build artifacts for project build-cli exited with status 9\n")
 (def probe-error (str "engine probe stderr\n" engine-error))
+(def probe-build "[(flat \"second\") (flat \"hlab-build\")]")
 
-(defn- prepare [e c]
+(defn- prepare [e c build]
   (create-store e c)
   (write-configs e c)
   ; A report without artifacts can satisfy this package: the package declares no commands.
   (box e ["write" "repo/system/build-cli/package.sexp"
           (str "(ns package (:require [package.core :refer [defpackage flat]]))\n"
                "(defpackage ^{:export :public} hlab-build\n"
-               "  {:build [(flat \"second\") (flat \"hlab-build\")] :commands [] :requires []})\n")])
+               "  {:build " build " :commands [] :requires []})\n")])
   nil)
 
 (defn- read-text [e c path]
@@ -37,6 +38,10 @@
                         "say-error engine probe stderr"
                         "exit 9"]))
 
+(defn- environment-names [lines]
+  (mapv (fn [line] (first (split (subs line (count "environment ")) "=" 2)))
+        (filterv (fn [line] (starts-with? line "environment ")) lines)))
+
 (defn- private-directory? [work directory]
   (let [prefix (str work "/hlab-package.")]
     (and (starts-with? directory prefix)
@@ -53,7 +58,18 @@
           work (get c :private)
           store (get c :store)
           seen (str dir "/seen")
-          _ (prepare e c)
+          baseline (str dir "/baseline")
+          environment-row "it is given an empty environment, and no input"
+          _ (prepare e c probe-build)
+          expected-names
+          (step log "control"
+            (let [engine (stand-in-engine e c [(str "record " baseline) "exit 0"])
+                  control (t/run e (assoc t/plain-fields :arguments
+                                          [engine "artifacts" "--emit" (str work "/baseline.report")])
+                                 operation-timeout-ms)]
+              (is (= 0 (get control :exit))
+                  (str environment-row ": the control engine exits with 0: " (get control :stderr)))
+              (environment-names (read-record e c baseline environment-row))))
           engine (probe-engine e c seen)
           arguments (candidate-arguments c engine "protocol" work [label label])
           _ (keep-tree e store)
@@ -87,11 +103,11 @@
                          [report "argument build-cli:hlab-build" "argument build-cli:second"])
                    given)
                 (str "the exact engine arguments, with sorted labels each once: " given)))))
-      (step log "it is given nothing of its caller"
-        (is (not-any? (fn [line] (starts-with? line (str "environment " probe-variable "="))) lines)
-            "no environment line names the caller's variable")
+      (step log environment-row
+        (is (= expected-names (environment-names lines))
+            (str environment-row ": the variable names are exactly those of the control"))
         (is (= ["input 0"] (filterv (fn [line] (starts-with? line "input ")) lines))
-            "the engine reads zero bytes of the caller's input"))
+            (str environment-row ": the engine reads zero bytes")))
       (step log "the directory of the report is the command's own"
         (is (= ["report-directory 700"]
                (filterv (fn [line] (starts-with? line "report-directory ")) lines))
@@ -108,7 +124,7 @@
               dir (get c :dir)
               seen (str dir "/seen")
               capture (str dir "/candidate")
-              _ (prepare e c)
+              _ (prepare e c probe-build)
               engine (probe-engine e c seen)
               arguments (candidate-arguments c engine "private-mode" (get c :private) [label label])]
           ; Give the box a full operation timeout to collect the child, and time to report its result.
@@ -154,7 +170,7 @@
             store (get c :store)
             work (get c :private)
             aside (str dir "/aside")]
-        (prepare e c)
+        (prepare e c probe-build)
         (step log revision
           (let [_ (keep-tree e store)
                 engine (stand-in-engine e c [(str "replace-private " aside)
@@ -204,7 +220,7 @@
     (let [c (start-case e "wrong-report")
           store (get c :store)
           work (get c :private)]
-      (prepare e c)
+      (prepare e c probe-build)
       (for [[plan diagnostic] wrong-reports]
         (step log (first plan)
           (let [engine (stand-in-engine e c plan)
@@ -215,4 +231,37 @@
             (is (= diagnostic (get run :stderr)) (str "standard error is " diagnostic))
             (is (= "" (get run :stdout)) "standard output is empty")
             (is (kept? e store) "the refused report leaves the same store tree")
-            (is (empty-directory? e work) "PRIVATE is empty")))))))
+            (is (empty-directory? e work) "PRIVATE is empty")
+            (let [trace (get c :trace)]
+              (is (= [[trace "absent"]] (listing e [trace]))
+                  "the trace of the case is not there"))))))))
+
+(deftest absent-work [case log]
+  (t/with-environment [e case {} operation-timeout-ms]
+    (let [c (start-case e "absent-work")
+          dir (get c :dir)
+          work (str dir "/absent-work")
+          seen (str dir "/seen")
+          trace (get c :trace)
+          store (get c :store)
+          paths [seen trace work]
+          absent (mapv (fn [path] [path "absent"]) paths)
+          _ (prepare e c "[]")
+          engine (stand-in-engine e c [(str "record " seen) "exit 0"])
+          _ (is (= absent (listing e paths))
+                "nothing was started, and nothing written: the three paths start absent")
+          _ (keep-tree e store)
+          run (packager e (candidate-arguments c engine "absent-work" work [label])
+                        operation-timeout-ms)
+          stderr (get run :stderr)]
+      (is (= 1 (get run :exit))
+          "a private directory is required, also when no engine runs")
+      (is (and (string? stderr) (= 1 (count (split-lines stderr)))
+               (starts-with? stderr "error system ")
+               (ends-with? stderr ": No such file or directory\n"))
+          "the failure is the system's, with its reason")
+      (step log "nothing was started, and nothing written"
+        (is (= "" (get run :stdout)) "nothing was started, and nothing written: stdout is empty")
+        (is (= absent (listing e paths))
+            "nothing was started, and nothing written: the record, trace and work directory are absent")
+        (is (kept? e store) "nothing was started, and nothing written: the store is the same tree")))))
