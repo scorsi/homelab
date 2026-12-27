@@ -71,21 +71,34 @@ that is named twice is refused where it is met, and a refusal of the reader has 
   - **When a build file lies beside it**, the directory is a project, whose name the layout
     makes `NAME`: the scenarios see what the project sees, its own targets and the exports
     that are visible to it.
-  - **When none does**, nothing of the workspace is its own: its scenarios name public
-    targets, and the two contents of the request; what they place of their own directory
-    comes from [the copy of the workspace](planning.md#what-the-request-gives).
+  - **When none does**, no target of the workspace is its own: **the targets that its
+    scenarios name are public**. Nothing else is narrower for it: its scenarios name the
+    packages of the workspace and the two contents of the request [as every scenario
+    does](planning.md#asking-the-package-manager), since a package that is named is
+    checked for no visibility. What they place of their own directory comes from [the copy
+    of the workspace](planning.md#what-the-request-gives).
   - **Without a build file, `NAME` stands where the product does in a namespace**: the
     namespace `NAME.a.b` of its scenarios is `tests/modules/a/b.sexp` of its directory,
-    private to it, and no other file. `NAME` is then the name of no product of the index:
-    one that is is the `index` error `NAME: a directory with a test file and no build file
-    has the name of a product`. Having no product, it requires the namespaces of others
-    that are public, and no other.
+    private to it, and no other file. `NAME` is then the name of no product and of no
+    project of the index: two `index` errors, below. Having no product, it requires the
+    namespaces of others that are public, and no other.
   - **Its layer is never that of what it may name.** A test file, wherever it lies, may
     require and may name what is of `foundation` and of `system`; one under a higher layer,
     what is of that layer or lower too, when it has a build file.
   - Two directories that hold a test file have two names: `NAME` twice, under two layers or
-    under a layer and at the root, is the `index` error `NAME: two directories with a test
-    file have this name`, also when one of them is a project and the other is not.
+    under a layer and at the root, is an `index` error, also when one of them is a project
+    and the other is not.
+
+  The refusals of a directory with a test file and no build file, after `error index `, the
+  first when its directory is read and the others once the workspace is, in this order:
+
+  | Case | Text |
+  |---|---|
+  | its `test.sexp` is not a regular file, or cannot be looked at | as [for a project](#projects-and-the-index): `WHERE/test.sexp: test file is not a regular file`; `PATH: ` and the system's message |
+  | the name of the directory is no [name](#names) | `WHERE/test.sexp: directory name NAME is not a name` |
+  | two directories with a test file have the name, with or without a build file | `NAME: two directories with a test file have this name` |
+  | a project of the index has the name, and has no test file | `NAME: a directory with a test file and no build file has the name of a project` |
+  | a product of the index has the name | `NAME: a directory with a test file and no build file has the name of a product` |
 - **Layout** (HOMELAB-ADR-0004): a workspace project is at `LAYER/NAME`, exactly two
   components, the directory named after the project and its parent after a layer, which is the
   project's layer. The directory of an external project, as the configuration writes it, ends
@@ -214,7 +227,10 @@ Nothing is shared between two evaluations but source bytes.
   content for the whole request.
 - **Source names**: the language knows a source by a name that does not say where its project
   lies: `LAYER/PROJECT/test.sexp` for a test file, `LAYER/PROJECT/modules/a/b.sexp` and
-  `LAYER/PROJECT/tests/modules/a/b.sexp` for a module. It is the `:source` that a program reads
+  `LAYER/PROJECT/tests/modules/a/b.sexp` for a module. For a directory with a test file and
+  no build file it is the path under the root of the workspace: `NAME/test.sexp` and
+  `NAME/tests/modules/a/b.sexp`, or the same after `LAYER/`. It is the `:source` that a
+  program reads
   in a location, and what a location of `Sexp_eval` holds. **A diagnostic names the file
   instead**: in every location that the test command prints, `SOURCE` is the absolute path,
   under the root as it was given or under the directory that an external project resolved to.
@@ -268,10 +284,10 @@ the host loads, it has no location. `REASON`, by the first case that applies:
 |---|---|---|
 | 1 | `N` is `test.native`, in the evaluation of a test file | `test.native is native to the runner: a test file has no such namespace` |
 | 2 | `N` has no `.` | `a namespace is PRODUCT.NAME` |
-| 3 | no project of the index has the product | `no project of product PRODUCT` |
+| 3 | no project of the index has the product, and `N` is not `NAME.a.b` asked from the directory `NAME` of a test file without a build file | `no project of product PRODUCT` |
 | 4 | in a candidate, a component that exists is not a directory, or the file is not a regular file: the first candidate in their order | `PATH is not a directory`, `PATH is not a regular file`, `PATH` absolute |
 | 5 | in a candidate, a component cannot be looked at: the first in their order | `PATH: ` and the system's message, `PATH` being the component |
-| 6 | no candidate is there | `no project of product PRODUCT has modules/a/b.sexp` |
+| 6 | no candidate is there | `no project of product PRODUCT has modules/a/b.sexp`; for `NAME.a.b` asked from the directory `NAME` of a test file without a build file, `NAME has no tests/modules/a/b.sexp` |
 | 7 | two candidates or more are there, and the first two are both under `modules/` | `modules/a/b.sexp is in projects P and Q of product PRODUCT` |
 | 8 | two candidates or more are there, and one of the first two is under `tests/modules/`, whichever comes first | `PRODUCT.a.b is both modules/a/b.sexp of project P and tests/modules/a/b.sexp of project Q`: `P` holds the one under `modules/`, and is `Q` when one project holds both |
 | 9 | the file cannot be read | `PATH: ` and the system's message |
@@ -304,6 +320,11 @@ order:
 | 4 | `P` is `Q`, or `N` states an `:export` | `N is private to project P` |
 | 5 | `P` is `Q`, or `N` is `:public`, or both projects have one product | `N has product visibility (PRODUCT, not PRODUCT)`, the product of `P` then that of `Q` |
 
+- **When `Q` is the directory of a test file without a build file**, it is named as what it
+  is, and it has no product to compare: check 3 fails with `N is in layer LAYER, above what
+  directory Q may require`, for a layer above `system`; check 5 with `N has product
+  visibility (PRODUCT)`, as [the engine says it](../../build-cli/docs/cli.md#the-consumer-check)
+  of a consumer that is no project.
 - **The layer rule is checked on each require, for the two projects that it links**
   (HOMELAB-ADR-0010): `Q` is the project of the namespace that requires, not that of the test
   file or of the scenario for which it is loaded. A test file, a scenario and every namespace
