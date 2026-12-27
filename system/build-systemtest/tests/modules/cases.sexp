@@ -137,6 +137,11 @@
     (is (= 1 (count lines)) (str "host-config has one line " start))
     (subs (first lines) (count prefix))))
 
+(defn pinned-root
+  "RUN, the root of the pinned toolchains from the Rust line of host-config."
+  [e]
+  (host-value e "toolchain-root rust"))
+
 (defn- executable-file? [e candidate]
   ; box list reports the final link itself. Follow it, with Linux's link-walk bound.
   (loop [path candidate links-left 40]
@@ -190,7 +195,7 @@
     (box e ["rename" (str toolchain "/box") launcher])
     (box e ["copy" launcher link])
     (box e ["write" (str link ".plan")
-            (str "exec " (host-value e "toolchain-root rust") "/rust/driver.sh\n")])))
+            (str "exec " (pinned-root e) "/rust/driver.sh\n")])))
 
 (defn- write-catalog [e c]
   (box e ["write" (str (get c :ws) "/toolchains.sexp") catalog]))
@@ -204,7 +209,7 @@
                            before
                            (map (fn [argument] (str "argument " argument))
                                 (link-arguments toolchain))
-                           [(str start " " (pinned-compiler (host-value e "toolchain-root rust")))]
+                            [(str start " " (pinned-compiler (pinned-root e)))]
                            after))]))
 
 (defn stand-in-toolchain
@@ -280,7 +285,7 @@
            (= (count roots) (count (into #{} roots))))
       "pinned-toolchains is given distinct roots among rust, c and ocaml")
   (let [dir (get c :dir)
-        run (host-value e "toolchain-root rust")
+        run (pinned-root e)
         observe (str dir "/observe")
         exec (str "exec " (host-program e "env"))
         count-line (str "count " (get c :launches))
@@ -467,7 +472,7 @@
   [e c compiler package files arguments]
   (let [action (str (get c :scratch) "/action")
         work (str action "/work")
-        pinned (pinned-compiler (host-value e "toolchain-root rust"))
+        pinned (pinned-compiler (pinned-root e))
         started (case compiler
                   :uncounted (into [pinned] (link-arguments (get c :toolchain)))
                   :pinned [pinned])]
