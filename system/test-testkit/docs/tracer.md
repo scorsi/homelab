@@ -50,6 +50,15 @@ tracer --output FILE [--calls NAME,NAME...] [--writing-opens] [--bytes N] [--rul
   opening whether it is recorded or not. **It is what lets a trace of every write of a
   command be read back whole**: a command that opens three thousand objects to read them
   wrote a megabyte and a half of such lines, more than an environment gives back.
+  - `O_PATH` alone and `O_DIRECTORY` alone ask for none of it: no line. `O_TMPFILE` is
+    judged by its whole mask, and such an opening is recorded also when the kernel refuses
+    it.
+  - **"Could not read them"**, for `openat2`: a structure shorter than the 24 bytes that
+    the tracer decodes, or of which it could read a part alone. Such an opening is always
+    recorded, whatever of its flags was read. A structure that the program itself may not
+    read, and that the tracer reads, is judged by its flags.
+  - A call that the kernel starts again is recorded, or not, as its first entry was. The
+    option given twice is refused, as `--control` is. The line of usage names it.
 - `--bytes N` bounds what is recorded of a buffer, 0 to 65,536; without it, 0.
 - `--control` makes the tracer read lines on its standard input: see [holding](#holding).
   The root then has `/dev/null` as its standard input.
