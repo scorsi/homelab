@@ -6,8 +6,8 @@ parts of the case. The script keeps a case until its scenario [fails where the s
 fails](#when-a-group-leaves-the-script); this document is then what says what the case
 shows, and the row of the script's README goes with the case.
 
-Groups 1 to 4 and E are specified here. The others are named in [the order of the
-groups](#the-order-of-the-groups) and are specified before they are written.
+Groups 1 to 5 and E are specified here. Group 6 is named in [the order of the
+groups](#the-order-of-the-groups) and is specified before it is written.
 
 **The scenario `NAME` has the namespace `build.case.NAME`**, in `tests/modules/case/NAME.sexp`,
 which one author owns; its tests have the names that this document gives them. `test.sexp`
@@ -940,6 +940,654 @@ An empty workspace; no store; with the tracer. The files are written with `write
 the reads of the file to ten bytes in all, the header and the four bytes after it: a reader
 that read on would break that row, and there is no second read to fail.
 
+## Group 5: products, catalogs, and what the engine writes for another program
+
+The cases of the graph and of its refusals, of the catalog, and of the two files that the
+engine writes for a reader that is not the engine: the graph summary and the artifact
+report. **A file of the engine is read by [the
+inspector](../../build-testkit/README.md#a-summary-a-bundle-and-a-report), never by the
+engine**, and what a test compares is the lines that the inspector printed.
+
+### What the group adds
+
+`build.cases` gains, by its owner:
+
+| Definition | Gives, or does |
+|---|---|
+| `(plan e case tag options labels timeout)` | `plan` with the configuration, the workspace and the scratch of the case, `--emit-actions DIR/TAG.actions`, these options and labels: `{:run RESULT :actions DIR/TAG.actions}`. It asserts nothing. An option `--config`, `--workspace` or `--emit-actions` among `options` takes the place of the case's own. |
+| `(artifacts e case tag consumer labels timeout)` | `artifacts` with the six paths of a build of the case, `--emit DIR/TAG.report` and the trace `traces/TAG.trace`, `consumer` being the two arguments of one consumer; it is [held as a build is](#what-every-build-is-held-to). It gives `:run`, `:trace`, `:requests`, `:launches` and `:report`, the path. |
+| `(artifacts-command case tag consumer labels without)` | The argument vector of that command, without the option named `without`, or whole for `nil`: for a command line that is wrong, which `engine` is given. |
+| `(summarize e case tag workspace options timeout)` | `summarize --config CONFIG --workspace WORKSPACE --emit DIR/TAG.summary` and the options: `{:run RESULT :summary DIR/TAG.summary}`. |
+| `(summary e path)` | What `inspector summary` printed of the file, which it must have read: `{:projects [...] :targets {LABEL ENTRY}}`. An entry has `:implementation`, the text; `:place`, the offset of that text in the file; `:declaration`, its `rule` line and the lines of its fields; `:dependencies`, the labels in order; `:inputs`, each as `[PATH EXECUTABLE REF]`; and `:lines`, every line of the entry but its `places` line. |
+| `(changed base head)` | The labels, sorted, that one of two summaries read so lacks, or whose `:lines` differ. |
+| `(declared base head)` | Those of them that one lacks, or whose `:declaration` differs. |
+| `(closure base head labels)` | The labels, sorted, that are `labels` or have one of the closure among their `:dependencies` in either summary: [the comparison](../../build-engine/docs/formats.md#graph-summary) of the format, made a second time. |
+| `(bundle e path)` | What `inspector bundle` printed of the file, which it must have read: for each label `PROJECT:TARGET`, its `rule` line and the lines of its fields, which are a `:declaration` of `summary`. |
+| `(report e path)` | The lines that `inspector report` printed of the file, which it must have read. |
+| `(reference e path)` | The text of the reference of a regular file: `blob,SIZE,b3:HEX`, the size that `list` prints and the hash that the store's test tool gives its bytes. |
+| `(same-bytes? e a b)` | Whether `inspector same` printed `same` for the two files. |
+| `(refused-whole e case built)` | Of what `build` gave: the first of the six things of [a build that is refused whole](#a-build-that-is-refused-whole) that is not so, in its own words, or `nil`. A test asserts `nil`, and fails with those words. |
+| `(pinned-fixture e case roots)` | As [`pinned-toolchains`](#what-the-group-adds-1), for a case whose workspace is a fixture: the configuration has `:namespaces :fixture`; `ws/toolchains.sexp` is a copy of `repo/toolchains.sexp` and `ws/bootstrap/pins` a copy of `repo/bootstrap/pins`. `:ws` stays that of the case. |
+| `(private-rust-root e case)` | [A root of the Rust toolchain that the case may change](#a-root-of-the-rust-toolchain-that-a-case-may-change), `:toolchain` of the case, and the configuration that names it for `rust` and `RUN` for `c`. |
+
+- **`changed`, `declared`, `closure`, `same-bytes?` and `refused-whole` are judges**: a
+  scenario that rests on one has, in one of its tests, a step `control` or a row in which
+  the judge must say no. The search of a diagnostic by its two ends, or of a phrase in
+  standard error, is one too.
+- **Two entries are the same bytes when their lines are the same**: the inspector prints
+  every field of an entry, each in one writing, and its `places` line alone, which is of
+  the file and not of the entry, is left out.
+- A reference that a test computes is of the file as it is when the test reads it: a test
+  that edits a source computes after the edit.
+
+### A build that is refused whole
+
+For a workspace that the engine must refuse before it does anything, on a store that is
+new and with no index:
+
+1. the build exits with status 1;
+2. its trace has no line;
+3. the index has no entry: `INDEX/entries` is absent, or no file is below it;
+4. nothing was stored: no file is below `STORE/objects`;
+5. its standard output is empty;
+6. [nothing is under its output](#what-the-group-adds).
+
+The label that such a build asks for is of a target that is valid by itself: the workspace
+is refused, not the request.
+
+### A root of the Rust toolchain that a case may change
+
+The root of the pinned toolchains cannot be written. `private-rust-root` makes `TC`,
+`DIR/toolchain`, in which every file that the catalog declares for `rust` is a regular
+file of the case, and every payload a link into `RUN`:
+
+| At | Is |
+|---|---|
+| `TC/rust/run.sh` | a copy of `RUN/rust/run.sh`: the launcher, whose bytes no step changes |
+| `TC/rust/driver.sh`, with the four other files of the box beside it | a [stand-in](../../test-testkit/docs/box.md#standing-for-another-program): the link driver |
+| `TC/rust/driver.sh.plan` | its plan, which the case writes |
+| `TC/rust/driver-real.sh` | a copy of `RUN/rust/driver.sh`, which the plan ends by becoming; no member |
+| `TC/rust/distribution/` | a directory with two links, `bin` and `lib`, to those of `RUN/rust/distribution` |
+| `TC/zig/run.sh`, `TC/glibc-runtime/env.sh` | copies |
+| `TC/zig/distribution`, `TC/glibc-runtime/lib` | links to those of `RUN` |
+| `TC/pins/` | a copy of `RUN/pins` |
+
+- **The catalog** is `repo/toolchains.sexp` with one member more for `rust`,
+  `(file "rust/driver.sh.plan")`, after `(file "rust/driver.sh")`: the plan is then bytes
+  of the identity of `rust`, and of no other toolchain. `ws/bootstrap/pins` is a copy of
+  `repo/bootstrap/pins`.
+- **The configuration** has the limits of a pinned one, `:namespaces :fixture`,
+  `toolchain-root rust TC`, `toolchain-root c RUN`, and the `PATH` of an action with [the
+  count at `env`](#the-count-at-env) first, whose plan has one block more, before the
+  others, for the argument `TC/rust/distribution/bin/rustc`.
+- **No directory that leads to a declared file is a link**, which the catalog refuses; the
+  links are below `distribution` and `lib`, which the engine neither walks nor watches.
+- **Not verified by reading**: that the pinned `rustc` and `zig` run through such links.
+  If one does not, the payload is copied with `copy`, as the script did, and this section
+  says so.
+
+### `products`
+
+The fixture `products`; the stand-in toolchain. Two tests.
+
+**`selection`**, one case:
+
+| Step | Does | Shows |
+|---|---|---|
+| `product` | build `--product kit kit-tool:main` | status 0; seven requests, one of them a `test-run`: six launches; `kit-tool:check run` executed; `OUT/kit-tool/main/kit-tool` exits with status 0: it links a public and a product export; `OUT/outside` is absent; `OUT/kit-lib/secret/libkit_secret.rlib` is a file that is not empty: **a product is every target of its members, the private ones included** |
+| `bundle` | `evaluate`, to `kit.bundle`; build `--declarations kit.bundle --product kit` | status 0, twice; no request; `kit-tool:check run` hit |
+| `plan` | `plan --product kit` | status 0; an `action` line for the `compile` of `kit-lib:alternate`, which nothing links, and of `kit-tool:check`; the line `pending kit-tool:check run`; `p1.actions/outside` is absent |
+| `external` | build of `outside:main` | status 0; one request; `OUT/outside/main/outside` exits with status 0: a public export is used across a product and a layer |
+| `moved` | `ws/` is copied to `base/`; `kit-lib` and `kit-tool` move to `ws/system/`. Build `--product kit outside:main`; `affected --base base --head ws` | status 0; no request; `outside:main` hit under the key that `external` executed: **a product that moves whole keeps its keys**. `affected`: status 0, and an empty standard output |
+| `exported` | `alternate` gets `^{:export :public}`; `kit-lib:core` becomes `kit-lib:alternate` in the build files of `kit-tool` and of `outside`. `affected`, then `affected --product kit` | status 0, and exactly `affected kit-tool:main` and `affected outside:main`; status 0, and exactly `affected kit-tool:main` |
+| `removed` | The build file of `outside` is removed; `affected --product outside` | status 0; the line `affected outside:main`: a product that only the base declares is selected |
+| `unknown` | build `--product unknown` | status 1; a `graph` error; no request |
+
+**`refused`**: each change in a case of its own, on the fixture. The build `--product kit`
+exits with status 1, has the diagnostic of the row, and makes no request. `LIB` is
+`ws/foundation/kit-lib/build.sexp`, as an absolute path; `L` is the label of a target that
+has the edge.
+
+| Problem | The change | The diagnostic |
+|---|---|---|
+| `unexported` | `core` loses its export | `error graph L: dependency kit-lib:core is not exported` |
+| `private` | `kit-tool` links `kit-lib:secret` for `kit-lib:core` | `error graph kit-tool:main: dependency kit-lib:secret is not exported` |
+| `outside-product` | `outside` links `kit-lib:sibling` | `error graph outside:main: dependency kit-lib:sibling has product visibility (kit, not outside)` |
+| `unknown-project` | `kit-tool` links `missing:core` | `error graph kit-tool:main: unknown project missing in missing:core` |
+| `unknown-target` | `kit-tool` links `kit-lib:missing` | `error graph kit-tool:main: unknown target kit-lib:missing` |
+| `unknown-export-target` | `LIB` gains the line `(def ^{:build/target true :export :public} missing nil)` | `error evaluation-invalid LIB:N:44: missing is marked as a target but its value is not a target value named missing`, `N` the number of that line |
+| `duplicate-project` | `kit-lib` is copied to `ws/system/` | starts with `error graph duplicate project kit-lib at ` |
+| `duplicate-export` | `core` has `^{:export :public} ^{:export :product}` | `error evaluation-syntax LIB:N:31: duplicate metadata key: :export`, `N` the line of `core` |
+| `duplicate-target` | the line of `core` is added again at the end of `LIB` | `error evaluation-analysis LIB:N:31: core is already defined in this namespace`, `N` that last line |
+| `transitive-private` | `core` links `kit-lib:secret` | `error graph L: dependency kit-lib:secret is not exported`: an artifact that a library forwards is checked for who receives it |
+| `transitive-product` | `core` links `kit-lib:sibling` | `error graph outside:main: dependency kit-lib:sibling has product visibility (kit, not outside)` |
+| `split-product` | `kit-lib` moves to `ws/infrastructure/` | starts with `error graph product kit spans layers: ` |
+| `higher-layer` | `kit-lib` and `kit-tool` move to `ws/applications/` | `error graph outside:main: dependency kit-lib:core is in a higher layer (applications/kit-lib)` |
+| `wrong-directory` | `kit-lib` is renamed `ws/foundation/wrong` | `error graph foundation/wrong/build.sexp: project kit-lib must be at <layer>/kit-lib` |
+| `wrong-depth` | `kit-lib` moves to `ws/kit-lib` | `error graph kit-lib/build.sexp: project kit-lib must be at <layer>/kit-lib` |
+| `unknown-layer` | `kit-lib` moves to `ws/packages/` | `error graph packages/kit-lib/build.sexp: project kit-lib must be at <layer>/kit-lib` |
+| `control` | none: the diagnostic of `private` | the match of the row `unexported` does not take it |
+
+Where a row says `L`, the test requires `error graph `, a label of the workspace, `: ` and
+the text to the end of the line: two targets have the edge, and which is named first is
+not of this document.
+
+### `crate-chain`
+
+The stand-in toolchain; `TARGET` as in group 2. Three tests. An oracle directory, `O`, is
+`DIR/oracle`: the sources of the project, and, under `O/_outputs/`, what the independent
+compilations made, at the paths where an action mounts them. Each
+[reproduction](#an-independent-compilation) has `O` as its package.
+
+**`chain`**: the fixture `crate-chain`; `P` is `OUT/crate-chain` of the first build.
+
+| Step | Does | Shows |
+|---|---|---|
+| `cold` | build `chain` of `crate-chain:a`, `:b`, `:c`, `:app` and `:test` | status 0; six requests |
+| `a` | Reproduces, uncounted: `a.rs`, and `--edition=2018 --crate-name=a --crate-type=rlib --target=TARGET -Copt-level=0 --cfg feature="x" --cfg mode="fixture" --cfg special a.rs -o ../out/liba.rlib`. The library is kept as `O/_outputs/a/liba.rlib` and as `O/_outputs/_transitive/a/liba.rlib` | `P/a/liba.rlib` has the bytes of the independent one: **the features and the cfgs are arguments, in this order** |
+| `b` | `b.rs`, `_outputs/a/liba.rlib`, and `--edition=2021 --crate-name=b --crate-type=rlib --target=TARGET -Copt-level=0 --extern a=_outputs/a/liba.rlib -L dependency=_outputs/a b.rs -o ../out/libb.rlib`; kept as `_outputs/b/libb.rlib` and `_outputs/_transitive/b/libb.rlib` | `P/b/libb.rlib` has the same bytes |
+| `c` | `c.rs`, `_outputs/b/libb.rlib`, `_outputs/_transitive/a/liba.rlib`, and `--edition=2024 --crate-name=c --crate-type=rlib --target=TARGET -Copt-level=0 --extern b=_outputs/b/libb.rlib -L dependency=_outputs/_transitive/a -L dependency=_outputs/b c.rs -o ../out/libc.rlib`; kept as `_outputs/c/libc.rlib` | `P/c/libc.rlib` has the same bytes: **what a dependency links is mounted apart, and is on the search path alone** |
+| `app` | `app.rs`, `_outputs/c/libc.rlib`, `_outputs/_transitive/a/liba.rlib`, `_outputs/_transitive/b/libb.rlib`, and `--edition=2024 --crate-name=app --crate-type=bin --target=TARGET -Copt-level=0 --extern c=_outputs/c/libc.rlib -L dependency=_outputs/_transitive/a -L dependency=_outputs/_transitive/b -L dependency=_outputs/c app.rs -o ../out/app` | `P/app/app` has the same bytes; it exits with status 0 and prints `42` and a line feed |
+| `test` | Reads the entry of the `compile` key of `crate-chain:test` with `inspector index-entry`, and its one output with the test tool. Reproduces with the pinned compiler alone: the files of `c`, and `-Clinker=TOOLCHAIN/link -Clinker-flavor=gcc --edition=2024 --crate-name=c --test --target=TARGET -Copt-level=0 --extern b=_outputs/b/libb.rlib -L dependency=_outputs/_transitive/a -L dependency=_outputs/b c.rs -o ../test`. Runs it as [`test-stages`](#test-stages) does, in a directory with no file | the entry has one output, `test`, executable; the object has the bytes of the independent executable; the independent run exits with status 0; `P/test/stdout` is its `stdout` but for the duration, and `P/test/stderr` is equal |
+| `offline` | `plan` of `crate-chain:c` with `--assume-output crate-chain:b libb.rlib 0 REF`, the reference of the `output` line of `b`; then with that of `a` too | status 0, and the line `pending crate-chain:c compile`: **an output that is linked through another must be assumed too**; then the line `action crate-chain:c compile KEY`, the key that `cold` executed |
+| `shared` | `c` links `[a b]`; build of `crate-chain:c` | status 0; one request; `scratch/action/work/_outputs/a/liba.rlib` is a file that is not empty, and `scratch/action/work/_outputs/_transitive/a/liba.rlib` is absent: an output that is reached twice is mounted once, where the direct link puts it |
+| `control` | A copy of `P/a/liba.rlib` whose last byte is changed, given to the comparison of the oracles | the comparison says that the bytes differ |
+
+**`conflict`**: the fixture; the forms of `ws/duplicate.sexp` are put before the target `c`
+in the build file, and `c` links `[b other-b]`. A build of `crate-chain:c`: status 1; the
+line `error graph crate-chain:c: duplicate linked crate name a from crate-chain:other-a`; no
+request.
+
+**`native-link-order`**: the fixture of that name. The plan of the launcher has, before its
+`exec`, `arguments DIR/launcher-arguments`, [which records what the launcher was
+given](../../test-testkit/docs/box.md#for-group-5-of-the-engines-cases-the-arguments-of-a-stand-in).
+`PEER` is `_outputs/archive_peer/libarchive_peer.a`, `NATIVE` is
+`_outputs/archive_native/libarchive_native.a`.
+
+| Step | Does | Shows |
+|---|---|---|
+| `linked` | build of `native:archive`, `peer:archive` and `consumer:app` | status 0; three requests; `OUT/consumer/app/app` exits with status 0; **the lines of `DIR/launcher-arguments` that start with `-Clink-arg=` are two, `-Clink-arg=PEER` then `-Clink-arg=NATIVE`**: the order that the build file declares, which is not that of the names |
+| `archives` | For `native` and for `peer`, reproduces, uncounted: `lib.rs` of the project, and `--edition=2024 --crate-name=archive_NAME --crate-type=staticlib --target=TARGET -Copt-level=0 lib.rs -o ../out/libarchive_NAME.a`; kept under `O/_outputs/` | each archive of the build has the bytes of the independent one |
+| `binary` | `main.rs`, `PEER`, `NATIVE`, and `--edition=2024 --crate-name=app --crate-type=bin --target=TARGET -Copt-level=0 -Clink-arg=PEER -Clink-arg=NATIVE main.rs -o ../out/app` | the program of the build has the bytes of the independent one |
+| `renamed` | `plan` of `consumer:app` with `--assume-output` of the two archives, by the references of their `output` lines. Then the project `native` becomes `z-native`: its directory, its `:project`, and the label in the build file of `consumer`. The plan again, with `z-native:archive` | each plan: status 0, and an `action` line for `consumer:app`; the two `compile.action` have the same bytes; the second plan has the line `action consumer:app compile KEY`, the key that `linked` executed: **the name of a producer is no part of what consumes it** |
+| `reused` | build of `consumer:app` | status 0; no request; `consumer:app` hit |
+
+**Not carried**, in `chain`: the script compiled `c` once without `-L dependency=` for the
+library `a` and required the error of the compiler. It is a fact of the compiler, which no
+command of the engine can make false; that the engine gives the argument is the equality
+of the bytes of `c`. Nor is the status of an independent compilation a row: one that fails
+fails the step that needs it, in that step's words.
+
+### `toolchain-scope`
+
+The fixtures `producer` and `toolchains`, one over the other; the stand-in toolchain, whose
+catalog gains a second toolchain, `c`, with the fields of `rust`: the same launcher and the
+same members. The configuration names a root for `rust` alone. One test.
+
+| Step | Does | Shows |
+|---|---|---|
+| `missing-root` | build of `chain:other` and `p:control`; `plan` of the same | each: status 1; the line `error toolchain c: missing toolchain-root configuration`. The build makes no request; `missing-root.actions` is absent |
+| `one-tool` | `plan` of `chain:other`; build of `chain:other` | status 0, twice; one request; the key of the plan is the key executed: **a root is asked for the toolchains of what is covered, and no other** |
+
+### `toolchains`
+
+The fixture `toolchains`: `p:app`, a Rust binary, and `p:control`, a C test.
+[`private-rust-root`](#a-root-of-the-rust-toolchain-that-a-case-may-change); every plan
+and every build asks for `p:app` and `p:control`. `PROBE` is
+`TC/rust/distribution/identity-probe`, which holds `before` and a line feed: a file of the
+installed tree that is no member. One test.
+
+**The plan of the driver**, for a name `N`: `append DIR/drivers-ran N`; for a driver that
+waits, `mark DIR/N-ready` and `wait DIR/N-release 60000`; then `exec
+TC/rust/driver-real.sh`. The name is the operand of the `append` line and nothing else of
+the plan.
+
+| Step | Does | Shows |
+|---|---|---|
+| `planned` | The driver is `app-old`, which waits. `plan`, to `before.actions` | status 0 |
+| `initial` | One command: `start DIR/initial --` the build; `await-file DIR/app-old-ready 90000`; `append PROBE` a line; `write DIR/app-old-release ""`; `wait DIR/initial 90000` | status 0; three requests: the two compilations and the run of the control; `DIR/drivers-ran` is the line `app-old`: the declared driver linked; the keys executed for `p:app` and for the `compile` of `p:control` are those of `planned`: **a file of the installed tree that is no member changes no key and stops no build**; the `run` of `p:control` executed |
+| `warm` | the build | no request; the three actions hit under the keys of `initial` |
+| `offline` | The driver becomes `app-new`, which does not wait. `plan`, to `offline.actions` | `TC/rust/run.sh` has the bytes of `RUN/rust/run.sh`; status 0; the key of `p:app` is there and is another; that of `p:control` is the same, and its `compile.action` has the bytes of that of `planned`: **a toolchain is the files that the catalog declares for it**; no launch; `DIR/drivers-ran` is one line: a plan starts nothing |
+| `changed` | the build | `p:app` executed under the key of `offline`; the two actions of `p:control` hit under their keys; one request; `DIR/drivers-ran` is `app-old`, `app-new`; `OUT/p/app/app` prints `linked with the measured toolchain`; `scratch/action/work/.zig-cache/global` is a directory, and `TC/zig/global-cache` is absent: the caches of the linker are of the action |
+| `control` | | `same-bytes?` says no of the `compile.action` of `p:app` in `planned` and in `offline` |
+| `again` | Writes `scratch/action/work/.zig-cache/global/previous-action`; the build | the three hit under the same keys; no request; `DIR/drivers-ran` is two lines |
+| `live-driver` | The driver becomes `app-live`, which waits; the index is [kept](#what-the-group-adds). One command: `start DIR/live --` the build; `await-file DIR/app-live-ready 90000`; `append TC/rust/driver.sh.plan` the line `# driver edited while linking`; `write DIR/app-live-release ""`; `wait DIR/live 90000` | status 1; `inputs-changed`; `p:app` rejected; one request and one launch; `scratch/action/work/.zig-cache/global/previous-action` is absent: an action starts in a new directory; nothing under its output; the index is the same tree; `TC/rust/run.sh` still has the bytes of `RUN/rust/run.sh` |
+
+The builds that a verb of the box starts are [held as the others
+are](#what-the-group-adds), by `held-to`. The script's last check, that no compiler of
+the host ran, is the fourth thing that every build is held to.
+
+### `catalog-errors`
+
+The fixture `producer`; the stand-in toolchain; `CATALOG` is `ws/toolchains.sexp` and `T`
+is `:toolchain` of the case. Two tests.
+
+**`refused`**: for each row, the catalog of the support with one change, then a build of
+`chain:other`: status 1; no request; **the diagnostic starts with `error toolchain ` and
+ends with the text of the row**: between the two is a place, of the catalog or of a file.
+What a row creates is removed, and a mode put back, before the next.
+
+| Problem | The change | The diagnostic ends with |
+|---|---|---|
+| `missing` | `(location bound)` is taken out | `: missing field location` |
+| `unknown` | `(extra)` after `(uses)` | `: unknown field extra` |
+| `duplicate` | `(uses)` twice | `: duplicate field uses` |
+| `escape` | the member `"../link"` | `: expected a relative path` |
+| `tree` | `(tree "link")` for `(file "link")` | `: expected (file PATH)` |
+| `overlap` | a member more, `(file "link/child")` | `: overlapping members link and link/child` |
+| `missing-member` | the member `"missing"` for `"link"` | `/missing: No such file or directory` |
+| `symlink`, `directory`, `special` | a member more, `(file "alias")`, `T/alias` being a link to `link`, a directory, or a named pipe | `/alias: expected a regular glue file` |
+| `pin` | `ws/bootstrap/pins/sample/archive.sha256` is 64 `0`, two spaces, `archive.tar.xz` and a line feed; `T/snapshot` the same with a last digit `1`; the catalog has `(pins (pin "bootstrap/pins/sample/archive.sha256" "snapshot"))` | `bootstrap/pins/sample/archive.sha256`, and it holds `/snapshot: pin snapshot mismatch against ` |
+| `launcher` | `T/launcher` has the mode `600` | `launcher: launcher is not executable` |
+| `target` | the `(target …)` field is taken out | `: missing field target` |
+| `control` | none: the diagnostic of `unknown` | the match of the row `missing` does not take it |
+
+**`platform`**: the catalog of the support, and `plan` of `chain:other`; then its target
+becomes `another-target`, and the plan again.
+
+| Shows | By |
+|---|---|
+| a target of the catalog needs no field of a build file | the second plan exits with status 0 |
+| it is part of the key | each plan gives one key for `chain:other`, and the two differ |
+| it is the platform of the action, and an argument of the compiler | `inspector action` of the second `compile.action` prints `platform "another-target"`, and one argument of its step that is one atom, the literal `--target=another-target` |
+
+### `common-language`
+
+Nine tests, each a part of the script's case; "refused whole" is [a build that is refused
+whole](#a-build-that-is-refused-whole), asked for `chain:other` unless said. Where a row
+gives a diagnostic it is the first line of standard error, whole. `CONFIG`, `WS`, `DIR` are
+the absolute paths of the case.
+
+**`config`**: the fixture `producer`; no store. Each row is the configuration of the case
+with one change, then `evaluate --emit DIR/PROBLEM.bundle`: the status and the diagnostic
+of the row, and no bundle.
+
+| Problem | The change | Status | The diagnostic |
+|---|---|---|---|
+| `version-2` | the first line is `build-engine-config 2` | 2 | `error config CONFIG: malformed or duplicate line 1` |
+| `no-depth` | no `eval-depth-limit` line | 1 | `error evaluation-limit-missing configuration requires every evaluation limit` |
+| `no-library` | no `language-library` line | 2 | `error config CONFIG: missing language-library` |
+| `relative-project` | a last line `namespace-project system/extra` | 2 | `error config CONFIG: malformed or duplicate line N`, `N` the number of that line |
+| `missing-project` | a last line `namespace-project DIR/system/missing` | 1 | `error graph DIR/system/missing: No such file or directory` |
+| `inside-workspace` | `WS/system/extra` is a directory, and a last line names it | 1 | `error graph WS/system/extra: external project inside the workspace` |
+
+Then, with the configuration as it was: `plan` of `chain:other`, status 0. `WS` gains
+`foundation/sexp-lang`: a copy of `repo/foundation/sexp-lang/modules` and a build file of
+one form, `(ns build {:project "sexp-lang" :product "sexp-lang"})`; the configuration has
+`language-library foundation/sexp-lang`; the plan again, status 0. **The two plans print
+the same standard output, and their `compile.action` have the same bytes**: where the
+library lies is no part of an action. `same-bytes?` says no of that action and of the
+configuration: the control of the comparisons of this scenario.
+
+**`imports`**: the fixture `producer`, each row in a case of its own. `WS` gains a project
+`client`, in `system/`, whose build file is `(ns build {:project "client" :product
+"client"}` and the require of the row on its second line; and a project `provider`, of the
+product `bench`, in `system/` unless said, with the modules of the row. `C` is the build
+file of `client`, `M` the directory `modules` of `provider`. Each is refused whole.
+
+| Problem | The modules, and the require | The diagnostic |
+|---|---|---|
+| `higher-layer` | `provider` is in `infrastructure/`; `api.sexp` is `(ns bench.api {:export :public})`; `(:require [bench.api])` | `error evaluation-load C:2:13: namespace bench.api cannot be required from build: bench.api is in layer infrastructure, above what project client in system may require` |
+| `hidden-namespace` | `api.sexp` is `(ns bench.api)`; the same require | `error evaluation-load C:2:13: namespace bench.api cannot be required from build: bench.api is private to project provider` |
+| `private-name` | `api.sexp` is `(ns bench.api {:export :public})` and `(def ^:private secret 1)`; `(:require [bench.api :refer [secret]])` | `error evaluation-analysis C:2:32: secret is private to bench.api` |
+| `import-cycle` | `api.sexp` is `(ns bench.api {:export :public}` and `  (:require [bench.middle]))`; `middle.sexp` is `(ns bench.middle` and `  (:require [bench.api]))`; `(:require [bench.api])` | `error evaluation-load M/middle.sexp:2:13: cyclic require: bench.api -> bench.middle -> bench.api` |
+| `artifact-cycle` | the fixture `crate-chain` instead, no project added: its target `a` links `"crate-chain:b"`; the build asks for `crate-chain:a` | `error graph cycle in target graph`: a cycle of artifacts is another error than a cycle of requires |
+
+**`library-error`**: the fixture `producer`. `client` requires `bench.middle`;
+`middle.sexp` is public and requires `bench.leaf`; `leaf.sexp` is the four lines of the
+script: `(ns bench.leaf)`, a macro `fail-now` that expands to `(first 42)`, a function
+`fail` that calls it, and the call `(fail)`. `L` is `M/leaf.sexp`.
+
+| Step | Does | Shows |
+|---|---|---|
+| `evaluate` | `evaluate --emit DIR/library.bundle` | status 1; no bundle, though a project that is valid was read first; **standard error is the seven lines**: `error evaluation-runtime L:2:32: first: argument 1: expected a sequence, got integer`; `  in first (L:2:32)`; `  expanding fail-now (L:3:24)`; `  in fail (L:4:1)`; `  required by bench.middle (M/middle.sexp:2:13)`; `  required by build (C:2:13)`; `  evaluating C` |
+| `build` | a build | refused whole; the same seven lines |
+
+**`catalog`**: the fixture `producer`; the stand-in toolchain; `CATALOG` is
+`WS/toolchains.sexp`.
+
+| Step | Does | Shows |
+|---|---|---|
+| `commented` | `plan` of `chain:other`. Then the catalog gains a first line that is a comment, a second, `#_ (ignored symbol)`, and a last that is a comment; the plan again | status 0, twice; the same standard output; the same bytes of `compile.action`: a catalog is data, and what the reader discards is no part of an identity |
+| `quote` | the catalog of the support and a fifth line, `'(toolchain rust)` | refused whole; `error toolchain CATALOG:5:1: not a data value: quote` |
+| `wrong-header` | its first form is `(toolchain-catalog 3)` | refused whole; `error toolchain CATALOG:1:1: expected (toolchain-catalog 2) as the first form` |
+| `unclosed` | a fifth line, `(toolchain rust` | refused whole; `error toolchain CATALOG:5:1: unexpected end of input: unclosed ( opened here` |
+| `required` | the catalog of the support; `client` requires `client.toolchains` | refused whole; `error evaluation-load C:2:13: namespace client.toolchains cannot be found: no project of product client has modules/toolchains.sexp`: no namespace is the catalog |
+
+**`catalog-validation`**: the fixture `producer`. `LONG` is `a/` 39,999 times and `z`,
+79,999 bytes, which the test writes with `append`.
+
+| Step | Does | Shows |
+|---|---|---|
+| `discarded` | The memory limit is 2,097,152 bytes. The catalog of the support, a fifth line `#_ "LONG"`, a sixth `(component later (members) (pins) (extra))` | refused whole; the diagnostic starts with `error toolchain CATALOG:6:`: a string that is discarded is read, and costs no more than its bytes |
+| `charged` | the fifth line is `(component unused (members (file "LONG")) (pins))` | refused whole; `error toolchain CATALOG: reading the catalog exceeded its memory limit`: **the work on a path is charged, in a component that nothing uses too**, and before the later form is refused |
+| `locations` | In a case of its own, the ordinary limits. For each of `:bad`, `false`, `nil`, `42`, `"bad"`, `Bad`: the catalog of the support, then `(component`, the token on a line of its own after three spaces, `   (members)`, `   (pins))` | refused whole; the diagnostic starts with `error toolchain CATALOG:5:1: `, and with `error toolchain CATALOG:6:4: ` for `Bad`: a name that is no symbol is refused at the form, a symbol that is no name at itself |
+
+**`native`**: the fixture `producer`, two cases; `client` has the build file of the row.
+
+| The build file, after its first line | The diagnostic, the build being refused whole |
+|---|---|
+| `  (:require [build.unregistered-native]))` | `error evaluation-load C:2:13: namespace build.unregistered-native cannot be found: no project of product build has modules/unregistered-native.sexp` |
+| `  (:require [build.native :as native]))`, then `(native/unregistered-rule {})` | `error evaluation-analysis C:3:2: unresolved symbol: native/unregistered-rule` |
+
+**`targets`**: an empty workspace with a project `equal`, in `foundation/`: `same.rs`, and
+the build file of the script, nine lines: the `ns` form on four, which requires `deftarget`,
+`rust-library` and `build.native` as `native`; a definition `shared`, a `rust-library` of
+`same.rs`, on three; `(deftarget alpha shared)` and `(deftarget beta shared)`. `E` is that
+file.
+
+| Step | Does | Shows |
+|---|---|---|
+| `equal` | `plan --product equal`; `summarize` | status 0; an `action` line for each of `equal:alpha` and `equal:beta`; the two `compile.action` have the same bytes: **two names of one value are two targets of one action**; status 0, and each of the two entries of the summary has one input, `same.rs` |
+| `unnamed-target` | Two lines more, the tenth and the eleventh: a target `consumer`, `(deftarget consumer` then its `rust-library` of `same.rs`, which links `shared`, as the script's `link_target` writes it | refused whole, for `equal:alpha`; `error evaluation-invalid E:11:3: rust-library: field :links: a target value that deftarget has not named cannot be referenced` |
+| `unbound-target` | A tenth line `(def ghost (native/target "ghost" shared))`, then `consumer` on the eleventh and the twelfth, which links `ghost` | refused whole; `error evaluation-invalid E:11:12: consumer references the target value ghost, which no deftarget of this build file binds` |
+| `invalid-export` | A tenth line `(deftarget ^{:export :private} private-export shared)` | refused whole; `error evaluation-invalid E:10:32: private-export: :export must be :product or :public` |
+
+**`watch`**: the fixture `producer`; the stand-in toolchain. `X` is
+`DIR/external/system/conventions`, a project outside the workspace: a build file of one
+form, of the product `conventions`, and `modules/options.sexp`, `(ns conventions.options
+{:export :public})` and `(def flags [])`. The build file of `chain` requires it as
+`options`, and `other` has `:flags options/flags`. The configuration gains
+`namespace-project X`. The plan of the launcher has `once DIR/mutated`, `append
+X/modules/options.sexp ; changed by the compiler launcher`, `end`.
+
+| Step | Does | Shows |
+|---|---|---|
+| `planned` | `plan` of `chain:other` | status 0, and one key, `K` |
+| `changed` | a build | the last line of the module is the comment: the compiler changed it; status 1; `inputs-changed`; `chain:other` rejected under `K`; no entry in the index; nothing under its output: **a library outside the workspace is watched while an action runs** |
+| `stable` | a build | status 0; the line `executed chain:other compile K`: a comment changes no key. **`refused-whole` of this build names its status**: the control of every refusal of the scenario |
+
+**`external-candidate`**: as `watch`, with two projects of the product `conventions`
+outside the workspace: `provider`, which has `modules/options.sexp`, and `alternate`, at
+`A`, which is not there. The configuration names both. The plan of the launcher has `once
+DIR/mutated`, `append A/modules/options.sexp (ns conventions.options {:export :public}) (def
+flags [])`, `end`.
+
+| Step | Does | Shows |
+|---|---|---|
+| `missing-project` | a build | refused whole; `error graph A: No such file or directory` |
+| `planned` | `A/modules/` is created, and `A/build.sexp`, one form, of the product `conventions`; `plan` | status 0, and one key, `K`: the one project that has the module provides it |
+| `appeared` | a build | `A/modules/options.sexp` is a file that is not empty; status 1; `inputs-changed`; one request; `chain:other` rejected under `K`; nothing under its output; no entry in the index: **a module that appears where a require would have looked is a change** |
+| `ambiguous` | `plan` | `error evaluation-load WS/foundation/chain/build.sexp:5:13: namespace conventions.options cannot be found: modules/options.sexp is in projects alternate and provider of product conventions` |
+
+### `summarize`
+
+No store and no compiler. Five tests. A summary is compared with another by its bytes,
+`same-bytes?`, or by its entries, [`changed`, `declared` and
+`closure`](#what-the-group-adds-2); what `affected` prints is compared with what those
+give.
+
+**The workspace of `edits` and of `refusals`**: the fixture `crate-chain`, with
+`extras/first.rs`; `b` has the sources `["b.rs" (glob "extras/*.rs")]`; `b.rs` ends with a
+blank line and `// base`, and has the mode `644`; `ws/toolchains.sexp` is the line
+`unreadable as a toolchain catalog`.
+
+**`edits`**:
+
+| Step | Does | Shows |
+|---|---|---|
+| `base` | `summarize`, to `base.summary` | status 0: **a summary needs no catalog** |
+| `relocated` | `ws/` is copied to `DIR/second workspace`; `summarize` of it | status 0; the bytes of `base.summary`: a summary holds nothing of where the workspace lies |
+| `from-bundle` | `evaluate` of `ws/`, to `declarations.bundle`; the build file of the copy becomes `not a build file`; `summarize --declarations` of the copy | status 0, twice; the bytes of `base.summary`: with a bundle no build file is evaluated |
+| each of the four edits below, on a copy of `ws/`, `H` | `summarize` of `H`; `affected --base ws --head H` | status 0, twice; `changed` of the two summaries is the one label of the row; `closure` from it is the labels of the row; **standard output of `affected` is `affected ` and each label of that closure, and nothing else** |
+| `control` | `same-bytes?` of `base.summary` and of the summary of `bytes`; `changed` of `base.summary` and itself; `closure` of the two summaries of `bytes` from `crate-chain:a` | the bytes differ; no label; the five labels of the project: **each judge says no, and says more for more** |
+
+| Edit | The change | Changed | The closure |
+|---|---|---|---|
+| `bytes` | `// base` becomes `// head` in `b.rs`: the same length | `crate-chain:b` | `app`, `b`, `c`, `test` |
+| `executable` | `b.rs` has the mode `744` | `crate-chain:b` | the same |
+| `glob` | a new file, `extras/second.rs` | `crate-chain:b` | the same |
+| `declaration` | `c` has `:optimize "1"` | `crate-chain:c` | `app`, `c` |
+
+**`selected-build-file`**: two workspaces outside the case's, `self-base` and `self-head`,
+each with one project `self`, in `foundation/`: `lib.rs`, and a build file whose one
+target, `source`, is a `rust-library` with the sources `["lib.rs" (glob "*.sexp")]`. The
+build file of `self-head` ends with a comment line more.
+
+| Shows | By |
+|---|---|
+| both are evaluated and summarized | `evaluate` and `summarize` of each: status 0, four times |
+| a comment changes no declaration | the two bundles have the same bytes |
+| **and changes the summary, where the build file is a source** | `changed` of the two summaries is `self:source` |
+| the build file is an input like another | the inputs of `self:source`, in each summary, are `build.sexp` then `lib.rs` |
+
+**`refusals`**: on the workspace above. Each leaves no summary.
+
+| Step | Does | Shows |
+|---|---|---|
+| `existing` | `DIR/existing.summary` is `existing data` and a line feed; `summarize`, to it | status 2; a `usage` error; the file has its bytes |
+| `unknown-dependency`, `cycle`, `missing-input` | on a copy of `ws/`: `a` links `"crate-chain:unknown"`; `a` links `"crate-chain:b"`; `b.rs` is moved away | status 1; a `graph` error; no summary |
+| `no-time`, `no-memory` | the configuration without that limit | status 1; `error evaluation-limit-missing configuration requires every evaluation limit`; no summary |
+
+**`bundle-exports`**: an empty workspace with `foundation/p/header.h`. Three bundles,
+written with `write-bytes` from [the format](../../build-engine/docs/formats.md#declaration-bundle):
+one package, `foundation/p`, whose set has the project and the product `p`, one target,
+`x`, of the rule `files`, with the fields `kind`, the atom `c-header`, `role`, the string
+`header`, and `srcs`, a list of the one string `header.h`; and a list of exports, each
+public.
+
+| The exports | `summarize --declarations` shows |
+|---|---|
+| `x` | status 0; a summary that is not empty. `inspector bundle` reads the bundle and prints that target and that export: the two refusals below are of the exports, not of bytes that are no bundle |
+| `y` | status 1; a `graph` error; no summary: an export names a target of its set |
+| `x`, twice | the same |
+
+**`repository`**: the workspace is `repo/`, with `:namespaces :workspace`.
+
+| Step | Does | Shows |
+|---|---|---|
+| `summarized` | `summarize`, to `repository.summary` | status 0; **every entry has the identity of the backend of its rule**: `c 1` for a rule whose name starts with `c-`, `files 2` for `files`, `ocaml 2` for `ocaml-`, `rust 1` for `rust-`, and a rule of another name fails the row; each of the four has one target at least |
+| `declarations` | `evaluate`, to `repository.bundle`, read by [`inspector bundle`](../../build-testkit/README.md#a-summary-a-bundle-and-a-report) | status 0; the labels of the bundle are those of the summary; for each, the `rule` line and the lines of the fields are those of its entry: **a summary holds the declaration as it was evaluated, and no other field** |
+| `control` | the comparison of `declarations`, given the lines of the bundle with one field of `content-addressed-store:archive` taken out | it names that label |
+
+### `affected-summary`
+
+Seven tests. **A comparison of summaries** is `affected --base-summary A --head-summary B`
+and no other option, started by `engine`: an empty environment, no configuration, no
+workspace.
+
+**The workspace of the first six**: the fixtures `crate-chain` and `producer`, without
+store. The project `crate-chain` gains `extras/initial.rs` and `modules/options.sexp`,
+`(ns crate-chain.options)` and `(def optimize "0")`; its build file requires that namespace
+as `options`; `b` has the sources `["b.rs" (glob "extras/*.rs")]`; `c` has `:optimize
+options/optimize`. `summarize` of it, status 0, gives `base.summary`. `THROUGH-B` is the
+four lines `affected crate-chain:app`, `:b`, `:c`, `:test`; `THROUGH-C` the two of `:app`
+and `:c`.
+
+**`edits`**: for each row, on a copy `H` of `ws/`: `summarize` of `H`; `affected --base ws
+--head H`; the comparison of `base.summary` and of the summary of `H`. Each of the three
+has status 0; **the two reports are the same text, which is that of the row**.
+
+| Edit | The change | The report |
+|---|---|---|
+| `bytes` | `b.rs` gains a comment line | `THROUGH-B` |
+| `executable` | `b.rs` has its owner-execute bit | `THROUGH-B` |
+| `glob` | a new file, `extras/new.rs` | `THROUGH-B` |
+| `declaration` | `c` has `:optimize "1"` | `THROUGH-C` |
+| `module` | `"0"` becomes `"1"` in `options.sexp` | `THROUGH-C`: a value that a module gives is a field of who uses it |
+| `comment` | `options.sexp` gains a comment line | empty |
+
+**`products`**: the comparison of `base.summary` and of the summary of `module`, with
+`--product`.
+
+| `--product` | Shows |
+|---|---|
+| `crate-chain` | status 0; `THROUGH-C` |
+| `chain` | status 0; an empty report: the filter is of the report, and `chain` has nothing affected |
+| `absent` | status 1; `error graph unknown product absent`; standard output is empty |
+
+**`implementation`**: `implementation.summary` is a copy of `base.summary` in which the
+identity of `crate-chain:b` is `rust 9`: `patch`, at the `:place` that `summary` gives,
+with the six bytes of that text.
+
+| Shows | By |
+|---|---|
+| the copy is a summary that differs by that identity alone | `summary` reads it; `changed` of the two is `crate-chain:b`, whose `:implementation` is `rust 9`, and `declared` is empty |
+| **an identity that changes affects the target and what links it** | the comparison: status 0; `THROUGH-B`. One engine that evaluates two workspaces cannot show it: it has one identity for a rule |
+
+**`foreign`**: `foreign.summary`, written with `write-bytes`: the header of a summary of
+version 37; one project, `retired`, of the product `chain`, with one target, `old`; then
+the byte `ff`, which is no list.
+
+| Base, head | Shows |
+|---|---|
+| `foreign.summary`, `base.summary` | status 0; standard output is `reason summary-format 37 1`, then `affected ` and each of `chain:app`, `chain:gen`, `chain:other`, `crate-chain:a`, `crate-chain:app`, `crate-chain:b`, `crate-chain:c`, `crate-chain:test`, `retired:old`: **of another version the projects are read, and nothing after them** |
+| the same, with `--product chain` | status 0; the reason, then `chain:app`, `chain:gen`, `chain:other` and `retired:old`: the product is that of either summary |
+| `base.summary`, `foreign.summary`, without and with `--product chain` | the same two reports, with `reason summary-format 1 37` |
+
+**`invalid`**: three files: `not-summary`, the line `not a summary`; `truncated`, the first
+ten bytes of `base.summary`, by `copy` and `resize`; `absent`, which is not there. Each as
+the base, then as the head, with `base.summary` on the other side.
+
+| Shows | By |
+|---|---|
+| a file that is no summary is refused, and named | status 1; the diagnostic starts with `error graph DIR/NAME: `; standard output is empty: six comparisons |
+| the base is read first | `not-summary` as the base and `absent` as the head: the diagnostic starts with `error graph DIR/not-summary: ` |
+
+**`usage`**: each has status 2 and a `usage` error.
+
+| Command lines | Count |
+|---|---|
+| `affected` with each subset of `--config CONFIG`, `--base WS`, `--head WS`, `--base-summary base.summary`, `--head-summary base.summary`, in this order, but the two that are whole: the first three, and the last two | 30 |
+| a comparison of `base.summary` with itself and `--product chain`, then one of `--base-summary`, `--head-summary` and `--product chain` a second time | 3 |
+| a comparison in which one of the two paths is `base.summary`, relative | 2 |
+
+**`transitive-convention`**: a store and the stand-in toolchain. The workspace of the
+script: `convention-library`, of the product `convention`, whose module `shared.sexp`,
+exported to the product, requires `options.sexp`, private, and gives its `settings`,
+`{:cfgs []}`, as `shared-fields`; and `convention-user`, of the same product, with four
+`rust-library`: `alpha` and `beta`, which merge `shared-fields`; `dependent`, which links
+`alpha`; `unrelated`. Three versions, in order, each kept as a copy `ws-VERSION`: `base`;
+`field`, in which `options.sexp` has `:cfgs ["changed"]`; `comment`, in which it gains a
+comment line.
+
+| For each version | Shows |
+|---|---|
+| `evaluate`; `summarize --declarations` of that bundle; `summarize` of the workspace | status 0, three times; the two summaries have the same bytes |
+| for `field` and `comment`, against the version before: `changed`, `declared`, `closure` | `field`: changed and declared `convention-user:alpha` and `:beta`; the closure adds `:dependent`. `comment`: nothing: **a module that a module requires reaches the fields of who uses the first** |
+| `affected` on the two workspaces, and the comparison of the two summaries | status 0, twice; each report is `affected ` and the labels of that closure, and nothing else |
+| a build `--product convention` | status 0; the `executed` lines are, sorted: the `compile` of the four targets for `base`; of `alpha`, `beta` and `dependent` for `field`; none for `comment`: **what is affected is what runs** |
+
+And, after the three: the bundles of `field` and of `comment` have the same bytes, and so
+have their summaries. The bundle of `field` has other bytes than that of `base`, by the same
+comparison.
+
+### `artifacts`
+
+Three tests. A report is read by `report` of the support; a row gives its lines.
+
+**`distribution`**: [`pinned-toolchains`](#what-the-group-adds-1) with `ocaml`; the
+workspace is `repo/`. `W` is `build-testkit:witness`, a relocatable binary of one source
+that links nothing of the workspace; the consumer is `--consumer build-systemtest`.
+
+| Step | Does | Shows |
+|---|---|---|
+| `first` | `artifacts` of `W` | status 0; `W link` executed; no line of standard output starts with `output `; the inspector reads the report |
+| `second` | the same, to another report | status 0; no request; the two reports have the same bytes |
+| `restored` | a build of `W` | status 0; no request; its `hit` lines have the labels, the actions and the keys of the `executed` lines of `first`: asking for artifacts changes no key |
+| `control` | a copy of the first report whose last byte is changed | `same-bytes?` says no of the two |
+| `lines` | The references of the five files that the build restored, by `reference` | the report is: `consumer "build-systemtest"`; `targets 1`; `target "build-testkit:witness" producer "ocaml" "x86_64-unknown-linux-gnu"`; `artifacts 5`; then, each with its `requirements` line, the artifacts of the table, in this order, each with the reference of its restored file |
+
+| Artifact | Kind | Role | Executable | Requirements |
+|---|---|---|---|---|
+| `ld-linux-x86-64.so.2` | `opaque "ocaml" "distribution-runtime"` | its name | 1 | none |
+| `libc.so.6`, `libm.so.6` | the same | its name | 0 | none |
+| `witness` | `executable` | `witness` | 1 | five: `beside` each of `ld-linux-x86-64.so.2`, `libc.so.6`, `libm.so.6`, `witness-real`, then `capability "posix-shell" "/bin/sh"` |
+| `witness-real` | `opaque "ocaml" "distribution-elf"` | `witness` | 0 | none |
+
+No artifact has an ABI. **The script asked for `build-cli:hlab-build`**, which is every
+library of the engine and the store's archive, minutes of compilation for the same five
+kinds: the witness is the rule and the distribution, on one file.
+
+**`consumer`**: an empty workspace with the four projects of the script, and a store; no
+toolchain is used. `artifact-owner`, in `system/`, of the product `sample`, has four
+targets of the rule `files`, each of the kind `:c-header` and the role `headers`: `zeta`,
+public, of `headers/z.h` and `headers/a "é.h`; `alpha`, public, of the second; `sibling`,
+exported to its product, of the first; `private`, of the first. `artifact-reader`, in
+`system/`, is of the product `sample`; `other-reader`, in `system/`, of `reader-system`;
+`lower-reader`, in `foundation/`, of `reader`. The two headers are `Z` and `A`, each with a
+line feed. `R` is `DIR/TAG.report` of a command.
+
+| Step | Does | Shows |
+|---|---|---|
+| `sorted` | `artifacts --consumer artifact-reader` of `artifact-owner:zeta`, `:sibling`, `:alpha` and `:zeta` again | status 0; no request; **the report has three targets, `alpha`, `sibling`, `zeta`, each `producer none`**, with one artifact, one, and two: `"a \"\xc3\xa9.h"` and `"z.h"`, in this order where both are, each `kind opaque "c" "header" role "headers" abi "c" executable 0`, with the reference of its source and `requirements 0`; the test tool reads each of the two references in the store |
+| `emit-paths` | the twelve commands of the table below, each with a scratch and a trace of its own, `DIR/PROBLEM.scratch` and `DIR/traces/PROBLEM.trace`, for `artifact-owner:alpha`; the store and the index are [kept](#what-the-group-adds) before them | each: status 2; the diagnostic is `error usage ` and the text; neither its scratch nor its trace is there. After the twelve: `DIR/index-that-does-not-exist`, `DIR/store-that-does-not-exist`, `DIR/outer` and `WS/report` are absent; `DIR/occupied` has its bytes; the store and the index are the same trees |
+| `refused` | the seven commands of the second table | each: status 1; `R` is absent; no request; the diagnostic is `error graph ` and the text |
+| `command-line` | The command for `artifact-owner:alpha` without each of `--config`, `--workspace`, `--store`, `--index`, `--scratch`, `--trace`, `--consumer`, `--emit`, then without label; then with `--consumer Bad` | each: status 2; `R` is absent; no request; a `usage` error. Without label the diagnostic is `error usage expected a target label`; with `Bad`, `error usage invalid consumer name` |
+| `aliases` | `DIR/scratch-alias` and `DIR/traces-alias` are links to `DIR/scratch` and to `DIR/traces`. Four commands, whose `--emit` is `DIR/scratch/report`; the file of their own trace; `DIR/scratch-alias/report`; `DIR/traces-alias/NAME.trace`, their trace by the link | each: status 2; nothing at `--emit`; no trace. The first: `error usage --scratch DIR/scratch overlaps --emit DIR/scratch/report`; the second: `error usage --emit EMIT is the file of --trace`; the two others: a `usage` error |
+| `graph-first` | A project `graph-fault`, in `foundation/`, whose one target, a `rust-binary`, links `"absent:target"`. `artifacts --consumer absent` of `artifact-owner:alpha` | status 1; `R` is absent; no request; `error graph graph-fault:broken: unknown project absent in absent:target`: **the graph of the whole workspace is resolved before the consumer is looked at** |
+
+`emit-paths`, `S` and `I` being `DIR/store` and `DIR/index`, which `sorted` left;
+`DIR/index-link` and `DIR/store-link` are links to them, `DIR/occupied` is `kept` and a
+line feed, and `DIR/occupied-link` a link to it:
+
+| Problem | `--emit`, and what else differs | Text |
+|---|---|---|
+| `absent-index` | `X/format`, `--index X`, `X` being `DIR/index-that-does-not-exist` | `--emit X/format overlaps --index X` |
+| `present-index` | `I/format` | `--emit I/format overlaps --index I` |
+| `store` | `S/new-report` | `--emit S/new-report overlaps --store S` |
+| `index-alias` | `DIR/index-link/aliased-report` | `--emit I/aliased-report overlaps --index I` |
+| `store-before-index` | `S/conflicting-report`, `--index S` | `--emit S/conflicting-report overlaps --store S` |
+| `trace-before-store` | `S/trace-report`, which is `--trace` too | `--emit S/trace-report is the file of --trace` |
+| `absent-store` | `Y/new-report`, `--store Y`, `Y` being `DIR/store-that-does-not-exist` | `--emit Y/new-report overlaps --store Y` |
+| `store-alias` | `S/report-behind-alias`, `--store DIR/store-link` | `--emit S/report-behind-alias overlaps --store S` |
+| `contains-absent-index` | `DIR/outer`, `--index DIR/outer/index` | `--emit DIR/outer overlaps --index DIR/outer/index` |
+| `workspace` | `WS/report` | `WS/report must lie outside the workspace` |
+| `existing-file` | `DIR/occupied` | `DIR/occupied already exists` |
+| `existing-symlink` | `DIR/occupied-link` | `DIR/occupied already exists` |
+
+`refused`:
+
+| Consumer | Labels | Text |
+|---|---|---|
+| `absent` | `artifact-owner:alpha` | `unknown consumer project absent` |
+| `artifact-reader` | `absent:alpha` | `consumer artifact-reader: unknown project absent in absent:alpha` |
+| `artifact-reader` | `artifact-owner:absent` | `consumer artifact-reader: unknown target artifact-owner:absent` |
+| `artifact-reader` | `artifact-owner:private` | `consumer artifact-reader: dependency artifact-owner:private is not exported` |
+| `other-reader` | `artifact-owner:sibling` | `consumer other-reader: dependency artifact-owner:sibling has product visibility (sample, not reader-system)` |
+| `lower-reader` | `artifact-owner:alpha` | `consumer lower-reader: dependency artifact-owner:alpha is in a higher layer (system/artifact-owner)` |
+| `artifact-reader` | `artifact-owner:private`, `absent:alpha` | `consumer artifact-reader: unknown project absent in absent:alpha`: the labels are checked in bytewise order |
+
+- **"No request"**, for a command that is refused: its trace is not there, or has no
+  `request` line. The script made the file before the command; the test does not.
+- The steps of `consumer` are one test: each needs the workspace, and `emit-paths` the
+  index that `sorted` left. A step that fails says its row.
+
+**`action-failure`**: an empty workspace, a store and the stand-in toolchain; a project
+`broken`, in `system/`, whose `rust-binary`, `bad`, has `compile_error!("intentional
+failure");` in its source. `artifacts --consumer broken` of `broken:bad`: status 1; one
+request; `R` is absent.
+
+### `data-files`
+
+No compiler. Two tests.
+
+**`payload`**: an empty workspace and a store. A project `payload`, in `foundation/`, has
+one target, `fixture`, of the rule `files`, of the kind `:data` and the role `fixtures`,
+with the sources `["a/z" "b/B.h"]`. `a/z` is `unchanged` and a line feed; `b/B.h` is the
+four bytes `41 00 ff 0a`, with the mode `700`.
+
+| Step | Does | Shows |
+|---|---|---|
+| `cold`, `warm`, and `edited`, after `b/B.h` became `42 00 ff 0a` | a build of `payload:fixture` | status 0; no request; `OUT/payload/fixture` holds two entries, `B.h` and `z`, regular files; each has the bytes of its source; **neither has an execute bit**, by `modes`: data is restored by its base name, and is not a program whatever its source's mode |
+| `cold` and `edited`, after the build | `artifacts --consumer payload` of `payload:fixture` | status 0; no request; the report is `consumer "payload"`, `targets 1`, `target "payload:fixture" producer none`, `artifacts 2`, then `B.h` and `z`, each `kind opaque "files" "data" role "fixtures" abi absent executable 0`, the reference of its source as it is then, and `requirements 0` |
+| `one-reference` | the two reports | the line of `z` is the same in both; that of `B.h` differs by its reference alone |
+| `control` | | `same-bytes?` says no of the two sources, `a/z` and `b/B.h` |
+| `identity` | `summarize` | status 0; the identity of `payload:fixture` is `files 2` |
+
+**`repository`**: the workspace is `repo/`, with a configuration of `:namespaces
+:workspace` and a store of the case. `artifacts --consumer build-cli` of
+`sexp-lang:library-modules` and `build-engine:vocabulary-modules`.
+
+| Shows | By |
+|---|---|
+| the two exports are visible to `build-cli` | status 0 |
+| **each target exports the modules of its project, all of them and nothing else** | for `build-engine` and `repo/system/build-engine/modules`, then for `sexp-lang` and `repo/foundation/sexp-lang/modules`: the regular files below the directory whose name ends with `.sexp`, by `list`, are one at least; the artifacts of the target are one for each, by its base name, in bytewise order, each `kind opaque "files" "data" role "modules" abi absent executable 0` with the reference of that file and `requirements 0`. The report has `consumer "build-cli"` and the two targets, `producer none`, in that order |
+
+The build files name their modules one by one; the test lists the directories: a module
+that a build file forgets fails it.
+
+
 ## Group E: the engine's own formats, and its tests on the real toolchains
 
 What takes the place of `system/build-engine/tests/`: the two shell checkers and the two
@@ -1009,13 +1657,11 @@ Three tests.
 | 2 | `links`, `store-create`, `producer`, `failure`, `test-stages`, `crash` | the stand-in; `inspector index-entry` |
 | 3 | `write-paths`, `scratch`, `live`, `live-mmap`, `blocked-report`, `index-size`, `directory-listing-errors` | several verbs in one start of the box, and programs beside it; plan lines that wait and that write; the tracer, for the last |
 | 4 | `store`, `c-abi`, `exports`, `consumers`, `store-layout`, `read-only-toolchains`, `describe`, `evaluate-effects`, `reader-limits` | the count at `env`; `inspector data` and `definitions`; the tracer; bytes and a limit of data, of the box |
-| 5 | `products`, `crate-chain`, `toolchain-scope`, `toolchains`, `catalog-errors`, `common-language`, `summarize`, `affected-summary`, `artifacts`, `data-files` | `inspector report` and `summary` |
+| 5 | `products`, `crate-chain`, `toolchain-scope`, `toolchains`, `catalog-errors`, `common-language`, `summarize`, `affected-summary`, `artifacts`, `data-files` | `inspector report`, `summary` and `bundle`; the arguments that a stand-in was given; a root of the Rust toolchain that a case may change |
 | 6 | `ocaml-discovery`, `ocaml-compilation`, `ocaml-native` | the pinned OCaml compiler as an oracle |
 | E | `vectors`, and the scenario `boundary-real` | `inspector action`, `reencode-action` and `vectors` |
 
-Groups 5 and 6 are not specified yet: each gets its section here, and the
-contracts that it needs in [`box.md`](../../test-testkit/docs/box.md) and in [the inspector's
-README](../../build-testkit/README.md#what-is-to-come), before its scenarios are written.
+Group 6 is not specified yet: it gets its section here before its scenarios are written.
 
 ## When a group leaves the script
 
