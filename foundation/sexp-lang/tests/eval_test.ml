@@ -1415,6 +1415,18 @@ let host_checks () =
            expect_text ("metadata of " ^ name) ~expected:metadata ~received:(show_metadata d.E.metadata))
         [ ("x", "5", "{:doc \"d\" :n 4 :v [3 three]}"); ("y", "6", "{:private true}");
           ("z", "7", "{:n 3 :private true}"); ("later", "None", "{:private true}"); ("none", "8", "None") ]);
+  check g "def keeps the whole arglists metadata" (fun () ->
+      let w = world defaults in
+      expect_headline "value nil"
+        (run_in w
+           "(def ^{:arglists '([])} zero (fn* [] nil))\n\
+            (def ^{:arglists '([x])} one (fn* [x] x))\n\
+            (def ^{:arglists '([x y])} two (fn* [x y] [x y]))");
+      List.iter
+        (fun (name, metadata) ->
+           let d = definition_of w name in
+           expect_text ("metadata of " ^ name) ~expected:metadata ~received:(show_metadata d.E.metadata))
+        [ ("zero", "{:arglists ([])}"); ("one", "{:arglists ([x])}"); ("two", "{:arglists ([x y])}") ]);
   check g "one entry per name, at its first def, described by its last one" (fun () ->
       let shown w =
         String.concat "; "
