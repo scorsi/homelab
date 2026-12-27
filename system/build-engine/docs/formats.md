@@ -375,6 +375,21 @@ its artifact role leaves both its own and the consumer's bytes unchanged. The
 [boundary suite](../tests/boundary.ml) resolves the internal
 executable to the indexed fixture blob `vector test executable` and checks the `run` vector.
 
+**What the vectors fix, row by row.** `expected.tsv` has nine rows, in this order: `base`
+and `producer` for `vectors:lib`; `base`, `permuted` and `producer` for `vectors:stat`;
+`base` for `vectors:native` and for `vectors:app`; and two of `base` for `vectors:check`.
+
+- The fields of `vectors:lib compile` are in the table below. Those of the other rows are
+  what [the Rust operations](execution.md#rust-operations) give for the declarations of
+  the fixture's [build
+  file](../tests/vectors/workspace/foundation/vectors/build.sexp.in), kept as `build.sexp.in`.
+- **The `producer` variant** is the fixture with one line more at the end of
+  `foundation/vectors/lib.rs`: `// changed producer` and a line feed.
+- **An output that is an executable of Rust has the name of its crate as its role, and a
+  log has `stdout` or `stderr`; neither has an ABI.**
+- **An argument that joins a text and a path is two atoms**: `vec_lib=PATH` and
+  `-Clink-arg=PATH` are a literal atom, up to and with the `=`, and a mount atom.
+
 `vectors:lib compile`, key `7abb9e8c6ac83092c4710296f91cd25ba155a8ce3bf7cb3260252ab5c1ff8fbf`:
 
 | Field | Bytes |
