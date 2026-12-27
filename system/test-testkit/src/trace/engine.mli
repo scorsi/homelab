@@ -30,3 +30,15 @@ val run :
   program:string ->
   arguments:string list ->
   int
+
+(* Like [run], omitting the entries and returns of read-only openings. Rules still apply.
+   An [openat2] whose flags cannot be decoded is still recorded if selected by [calls]. *)
+val run_writing_opens :
+  output:string ->
+  calls:string list option ->
+  bytes:int ->
+  rules:Reader.rule list ->
+  control:Unix.file_descr option ->
+  program:string ->
+  arguments:string list ->
+  int

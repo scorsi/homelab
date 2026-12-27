@@ -60,8 +60,8 @@ and process = {
   mutable pid : int;
   rules : rule list;  (* those of this place *)
   made : (int, int) Hashtbl.t;  (* the occurrences of each call, one that is in progress too *)
-  mutable interrupted : (int * int64 list) option;
-  (* the call of the last exit that had a restart code, and its arguments *)
+  mutable interrupted : ((int * int64 list) * bool) option;
+  (* the call of the last exit that had a restart code, its arguments, and whether it was recorded *)
   mutable alive : bool;
   mutable executed : bool;  (* a program was executed; before it, the root is the tracer's *)
   mutable children : int;
@@ -84,6 +84,7 @@ and call = {
 type t = {
   file : Unix.file_descr;
   records : int -> bool;
+  writing_opens : bool;
   bytes : int;
   all_rules : rule list;
   holds : hold list;
@@ -159,25 +160,48 @@ let argument t pid registers i (kind : Calls.kind) =
   | Unsigned_64 -> Printf.sprintf "%Lu" register
   | Undecoded -> "-"
 
+let open_ = Option.get (Calls.number "open")
+let openat = Option.get (Calls.number "openat")
 let openat2 = Option.get (Calls.number "openat2")
 
 (* The third argument of [openat2], an address, by the three numbers of 64 bits that are there. The
    fourth is the size of what the program gives: a longer one starts with the same three. *)
 let open_how pid registers =
   let size = 24 in
-  if Int64.unsigned_compare registers.(3) (Int64.of_int size) < 0 then "-"
+  if Int64.unsigned_compare registers.(3) (Int64.of_int size) < 0 then None
   else
     match memory pid registers.(2) size false with
-    | Some bytes when String.length bytes = size ->
-      let number i = String.get_int64_le bytes (8 * i) in
-      Printf.sprintf "%Lu/%Lu/%Lu" (number 0) (number 1) (number 2)
-    | _ -> "-"
+    | Some bytes when String.length bytes = size -> Some bytes
+    | _ -> None
 
-let enter_line t p call registers =
+let show_open_how = function
+  | None -> "-"
+  | Some bytes ->
+    let number i = String.get_int64_le bytes (8 * i) in
+    Printf.sprintf "%Lu/%Lu/%Lu" (number 0) (number 1) (number 2)
+
+let write_flags flags =
+  (* x86-64 Linux: O_ACCMODE | O_CREAT | O_TRUNC | O_APPEND, and the full O_TMPFILE
+     (which includes O_DIRECTORY, insufficient on its own). *)
+  let changes = 0o3103L and tmpfile = 0o20200000L in
+  Int64.logand flags changes <> 0L || Int64.logand flags tmpfile = tmpfile
+
+let writing_open_or_other number registers how =
+  match how with
+  | Some how ->
+    (match Lazy.force how with
+     | None -> true
+     | Some bytes -> write_flags (String.get_int64_le bytes 0))
+  | None when number = open_ -> write_flags registers.(1)
+  | None when number = openat -> write_flags registers.(2)
+  | None -> true
+
+let enter_line t p call registers how =
   let known = Calls.find call.of_number in
   let word i kind =
-    if call.of_number = openat2 && i = 2 then open_how p.pid registers
-    else argument t p.pid registers i kind
+    match how with
+    | Some how when i = 2 -> show_open_how (Lazy.force how)
+    | _ -> argument t p.pid registers i kind
   in
   let words = List.mapi word known.arguments in
   line t "%s %s %d %s" (if call.again then "again" else "enter") p.place p.index
@@ -276,7 +300,8 @@ let times p number = Option.value ~default:0 (Hashtbl.find_opt p.made number)
 (* An interrupted call has not returned: it may be entered again. *)
 let returned p number =
   let same = function Some (counted, _) -> counted = number | None -> false in
-  if same (Option.map (fun call -> call.counted) p.call) || same p.interrupted then
+  if same (Option.map (fun call -> call.counted) p.call)
+     || same (Option.map fst p.interrupted) then
     times p number - 1
   else times p number
 
@@ -361,17 +386,18 @@ let taken number registers =
 let occurrence p number registers =
   let entry = number, taken number registers in
   match p.interrupted with
-  | Some interrupted when number = Calls.restart_syscall || interrupted = entry ->
-    interrupted, true
-  | Some (other, _) ->
+  | Some (interrupted, recorded) when number = Calls.restart_syscall || interrupted = entry ->
+    interrupted, Some recorded
+  | Some ((other, _), _) ->
     if other = number then p.interrupted <- None;
-    entry, false
-  | None -> entry, false
+    entry, None
+  | None -> entry, None
 
 let entered t p number registers =
   if p.executed || number = Calls.execve then begin
     p.index <- p.index + 1;
-    let counted, again = occurrence p number registers in
+    let counted, interrupted_recorded = occurrence p number registers in
+    let again = Option.is_some interrupted_recorded in
     if not again then Hashtbl.replace p.made number (times p number + 1);
     let program =
       if number = Calls.execve then string_at p.pid registers.(0)
@@ -382,13 +408,19 @@ let entered t p number registers =
         | path -> path
       else None
     in
-    let call =
+    let how = if number = openat2 then Some (lazy (open_how p.pid registers)) else None in
+    let recorded =
       (* What enters an interrupted call again is recorded as that call is, whatever its name. *)
-      { of_number = number; counted; again; recorded = t.records (fst counted);
+      match interrupted_recorded with
+      | Some recorded -> recorded
+      | None -> t.records number && (not t.writing_opens || writing_open_or_other number registers how)
+    in
+    let call =
+      { of_number = number; counted; again; recorded;
         opens = Calls.opens number registers; program; instead = None }
     in
     p.call <- Some call;
-    if call.recorded then enter_line t p call registers;
+    if call.recorded then enter_line t p call registers how;
     obey_all t;
     let rules = if again then [] else rules_at p number Reader.At_entry in
     apply t p call rules (fun () ->
@@ -404,7 +436,7 @@ let returned_from t p call value =
   p.call <- None;
   p.creating <- false;
   let restarts = Calls.restarts value in
-  if restarts then p.interrupted <- Some call.counted
+  if restarts then p.interrupted <- Some (call.counted, call.recorded)
   else if call.again then p.interrupted <- None;
   if call.recorded then exit_line t p call value;
   if p.executed then begin
@@ -709,7 +741,7 @@ let labels rules =
   List.filter_map (fun (rule : Reader.rule) ->
     match rule.action with Hold label -> Some label | _ -> None) rules
 
-let run ~output ~calls ~bytes ~rules ~control ~program ~arguments =
+let run_with ~writing_opens ~output ~calls ~bytes ~rules ~control ~program ~arguments =
   let holds, all_rules, records =
     try
       if output = "" then failwith "the output has no path";
@@ -738,7 +770,7 @@ let run ~output ~calls ~bytes ~rules ~control ~program ~arguments =
   | exception (Unix.Unix_error _ as failure) -> failed (reason failure)
   | file ->
     let t =
-      { file; records; bytes; all_rules; holds; control; live = Hashtbl.create 64;
+      { file; records; writing_opens; bytes; all_rules; holds; control; live = Hashtbl.create 64;
         places = Hashtbl.create 64; unplaced = []; creators = []; delayed = []; root_pid = 0;
         root_status = None; stopping = None; input_ended = false; pending = "" }
     in
@@ -751,3 +783,6 @@ let run ~output ~calls ~bytes ~rules ~control ~program ~arguments =
     match result with
     | Ok status -> status
     | Error reason -> failed reason
+
+let run = run_with ~writing_opens:false
+let run_writing_opens = run_with ~writing_opens:true
