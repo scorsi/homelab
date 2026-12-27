@@ -491,3 +491,27 @@
    :namespace "build.case.c-abi"
    :tests ["c-abi"]
    :environments case-environments})
+
+; One compiler start behind the stand-in.
+(defscenario toolchain-scope
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms compiling-case-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.toolchain-scope"
+   :tests ["toolchain-scope"]
+   :environments case-environments})
+
+; Three links of one Rust source and a C test, with the pinned toolchains.
+(defscenario toolchains
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms compiling-case-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.toolchains"
+   :tests ["toolchains"]
+   :environments case-environments})
