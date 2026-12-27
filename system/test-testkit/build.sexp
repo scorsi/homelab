@@ -75,7 +75,8 @@
 (deftarget units
   (ocaml-test
     (merge test-fields
-      {:srcs ["tests/linking_test.ml" "tests/frame_test.ml" "src/suite.ml" "src/suite.mli"]
+      {:srcs ["tests/linking_test.ml" "tests/frame_test.ml" "src/suite.ml" "src/suite.mli"
+              "src/labels/labels.ml" "tests/labels_test.ml"]
        :run-srcs ["build.sexp" (glob "tables/*")]
        :executable :internal
        :links [trace-library]
