@@ -121,8 +121,8 @@ inspector find NEEDLE... -- FILE...
 - The exit status is 0 when it could look, whatever it saw. It is 2 for a command line that is
   none of the verbs, with one line for each verb on standard error, **in the order in which
   this document has them**: `same`, `elf`, `find`, `index-entry`, `action`,
-  `reencode-action`, `vectors`, `data`, `definitions`. A verb that is not written yet has no
-  line, and takes its place when it comes.
+  `reencode-action`, `vectors`, `data`, `definitions`, `summary`, `bundle`, `report`. A verb
+  that is not written yet has no line, and takes its place when it comes.
 - A file that cannot be read is exit status 1 and `inspector: PATH: MESSAGE` on standard error,
   with the system's message. For `elf`, a file that is no ELF64, little-endian, of version 1,
   for x86-64, with program and section headers, or whose headers lead outside the file, is
@@ -142,8 +142,7 @@ inspector find NEEDLE... -- FILE...
 The inspector is also where the formats of the engine are read **by a second hand**: from
 [`formats.md`](../build-engine/docs/formats.md), with no source of the engine and no library
 of the workspace. A scenario asks it what a file of the engine holds, and never asks the
-engine. One verb is specified; [the others](#what-is-to-come) come with the cases that need
-them.
+engine. The first verb is below; the others have their sections after it.
 
 ```
 inspector index-entry FILE
@@ -320,16 +319,144 @@ the name, from 1, separated by tabs.
   refused. A file that cannot be read is `inspector: PATH: ` and the system's message.
 - A column counts characters, not bytes; a tab is one.
 
+### A summary, a bundle and a report
+
+```
+inspector summary FILE
+inspector bundle FILE
+inspector report FILE
+```
+
+The three files that the engine writes for another reader, each read from its section of
+[`formats.md`](../build-engine/docs/formats.md): a [graph
+summary](../build-engine/docs/formats.md#graph-summary), a [declaration
+bundle](../build-engine/docs/formats.md#declaration-bundle) and an [artifact
+report](../build-engine/docs/formats.md#artifact-report). They take the place of
+`decode-summary.pl` and `decode-artifacts.pl`.
+
+- **Every field of the file is printed, one thing a line, each in one writing**: two files
+  are the same bytes exactly when they print the same lines, the `places` lines of a
+  summary apart. A test compares lines, and the inspector compares nothing: the comparison
+  of two summaries, their changed entries and the closure over their edges, which the Perl
+  made, is [the test's](../build-systemtest/docs/cases.md#what-the-group-adds-2).
+- A text is between `"`, as [`action`](#an-action-and-the-known-answer-table) writes it:
+  `\"`, `\\`, and `\xHH`, two lowercase digits, for every byte that is not printable ASCII.
+  A count and an offset are decimal. A reference is `blob,SIZE,b3:HEX`.
+- **A file that is refused prints nothing on standard output**: the status is 1, with
+  `inspector: FILE: ` and the first reason that the reading meets, in the order of the
+  bytes. A file that cannot be read is the system's message, as for every verb.
+- **Common to the three**: `truncated`, for a field that goes beyond the end of the file;
+  `trailing bytes`, after the last field; `invalid UTF-8`, in a text; `unknown executable
+  flag`, for another byte than 0 and 1; `invalid reference`, for a reference whose kind is
+  not a blob or whose algorithm is not BLAKE3.
+- **The syntax of a name, of a label and of a path is not checked** beyond what a reason
+  below says: the files are the engine's, and what is printed is compared.
+
+**`summary`**:
+
+```
+projects N
+project "NAME" product "PRODUCT" targets N
+name "TARGET"
+targets N
+target "LABEL"
+places ENTRY LENGTH IDENTITY
+implementation "TEXT"
+rule "RULE"
+fields N
+field "NAME" string|atom "TEXT"
+field "NAME" list N
+item string|atom|glob "TEXT"
+dependencies N
+dependency "LABEL"
+inputs N
+input "PATH" executable 0|1 ref blob,SIZE,b3:HEX
+```
+
+- The lines follow the file: each project with its `name` lines; then each target, from its
+  `target` line to its last `input` line; the `item` lines of a list after its `field`
+  line.
+- **`places`** is of the file, not of the entry: `ENTRY`, the offset of the first byte of
+  the entry, the length of its label; `LENGTH`, the bytes of the whole entry; `IDENTITY`,
+  the offset of the first byte of the text of the implementation identity, after its
+  length. It is how a test changes one identity in a copy, with `box patch`, by a text of
+  the same length.
+- The scalar tags 1, 2 and 3 are `string`, `atom` and `glob`.
+- **It refuses**, beyond the common reasons: `expected graph summary v1`, for a file that
+  is shorter than a header or has another one, another version included: the projects of
+  another version are not printed; `projects out of order`, `target names out of order`,
+  `targets out of order`, `fields out of order` and `inputs out of order`, for a list
+  whose names, labels or paths are not strictly increasing, bytewise; `targets are not the
+  labels of the projects`, when the labels of the entries are not, one for one, the
+  `PROJECT:TARGET` of the first list; `unknown dependency`, for one that is no such label;
+  `duplicate dependency`; `unknown scalar tag`; `glob outside a list`; `invalid
+  implementation identity`, for a text that is not a name, one space, and a decimal number
+  from 1 without a zero at its start.
+
+**`bundle`**:
+
+```
+packages N
+package "PATH" project "NAME" product "PRODUCT"
+targets N
+target "NAME"
+rule "RULE"
+fields N
+field "NAME" string|atom "TEXT"
+field "NAME" list N
+item string|atom|glob "TEXT"
+exports N
+export "TARGET" product|public
+```
+
+- Each package has its line, then its targets, then its exports. **The `rule`, `fields`,
+  `field` and `item` lines of a target are, byte for byte, those that `summary` prints for
+  the entry of that target**: a test shows with them that a summary holds a declaration as
+  it was evaluated.
+- **It refuses**: `expected declaration bundle v4`; `expected declaration set v4`, for a
+  package whose bytes start otherwise; `trailing bytes in a set`, when the fields of a set
+  end before its length; `truncated`, also for a set that is longer than its length;
+  `packages out of order`, `targets out of order`, `fields out of order`, `exports out of
+  order`; `unknown scalar tag`; `glob outside a list`; `unknown visibility`.
+- **It does not check that an export names a target of its set**: that is the engine's, and
+  a case gives the engine a bundle that breaks it.
+
+**`report`**:
+
+```
+consumer "NAME"
+targets N
+target "LABEL" producer none
+target "LABEL" producer "TOOLCHAIN" "PLATFORM"
+artifacts N
+artifact "NAME" kind KIND ["OWNER" "NAME"] role "ROLE" abi "ABI"|absent executable 0|1 ref blob,SIZE,b3:HEX
+requirements N
+beside "NAME"
+capability "NAME" "PATH"
+```
+
+- `KIND` is `executable`, `static-archive`, `log` or `opaque`, the last with its two texts,
+  as in `action`. Each target has one of the two `target` lines, then its artifacts; each
+  artifact its `requirements` line, then its requirements.
+- **It refuses**, beyond the common reasons: `expected artifact report v1`; `no target`,
+  for an empty list, which no command writes: `artifacts` requires a label; `targets out of
+  order`, `artifacts out of order`; `unknown producer tag`, `unknown kind tag`, `unknown ABI
+  tag`, `unknown requirement tag`; `requirements out of order`, when they are not the
+  beside ones by name, then the capabilities by name, then by path, each strictly
+  increasing; `invalid artifact name`, for an artifact or a beside name that is empty, `.`
+  or `..`, or holds a `/` or a NUL byte: a reader places an artifact by its name; `beside
+  names the artifact itself`; `beside names no artifact of the target`, checked when the
+  target is read whole; `invalid capability path`, for one that does not start with `/`,
+  or has an empty component, `.` or `..`.
+
 ### What is to come
 
-| Verb | Reads | For |
-|---|---|---|
-| `report` | an [artifact report](../build-engine/docs/formats.md#artifact-report) | the cases `artifacts` and `data-files` |
-| `summary` | a [graph summary](../build-engine/docs/formats.md#graph-summary) | `summarize`, `affected-summary`, `data-files` |
-
-Each is specified here before it is written. With the verbs above, they replace the Perl decoders of
+Nothing: the two verbs that this section named, `report` and `summary`, are above, with
+`bundle`, which the case `summarize` needs to compare a summary with what was evaluated.
+With them the inspector replaces every Perl decoder of
 `system/build-cli/tests/acceptance/` and of `system/build-engine/tests/`, which stay until
 [their cases are scenarios](../build-systemtest/docs/cases.md#the-order-of-the-groups).
+A new verb is named here first, and specified in this document before it is written.
 
 TEST-ADR-0001 gives a testkit one main artifact. This one has two targets, a specimen and a
 tool; the tool is the main one.
