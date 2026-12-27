@@ -69,9 +69,11 @@ So there are two bars, and each mistake has one:
 
 - **A mistake of the language that no native target fails is a case that those targets
   lack**, whatever a scenario does with it. One is known: a definition whose `:arglists` has
-  one parameter vector and loses it passes the fourteen targets. The case is of
-  `tests/corpus/eval/03-def.cases`: the metadata of such a definition holds its `:arglists`
-  whole, for a vector of no parameter, of one and of two.
+  one parameter vector and lost it passed the fourteen targets. The case is of
+  `tests/eval_test.ml`, the target `eval`: what `Sexp_eval.definition` gives of such a
+  definition holds its `:arglists` whole, `([])`, `([x])` and `([x y])`. It could not be a
+  case of the corpus, whose `meta` reads the metadata of a value, not of the entry of a
+  definition, which is where the mistake was.
 - These native tests are no second form of the script that this scenario replaces. They
   were there before it, they test the library and not its host of tests, and they are the
   ground that every scenario stands on: here the test product would be judging itself.
