@@ -145,6 +145,18 @@
            {:directory "repo" :request :workspace}
            {:path "host-config" :request :build-config}]})
 
+; These five tests evaluate and summarize workspaces without compiling.
+(defscenario summarize
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.summarize"
+   :tests ["edits" "selected-build-file" "refusals" "bundle-exports" "repository"]
+   :environments case-environments})
+
 ; It starts no compiler: the ordinary deadline leaves room for a copy of the workspace and three
 ; short commands of the engine.
 (defscenario manifest-name
@@ -197,6 +209,18 @@
 ; The deadline of a case that starts a compiler (docs/cases.md, "The deadline of a case"): a
 ; bound, not an estimate of each case. A case that starts none keeps soft-deadline-ms.
 (def compiling-case-deadline-ms 240000)
+
+; Only transitive-convention starts the stand-in: four cold compilations, then three more.
+(defscenario affected-summary
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms compiling-case-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.affected-summary"
+   :tests ["edits" "products" "implementation" "foreign" "invalid" "usage" "transitive-convention"]
+   :environments case-environments})
 
 ; A copy of the workspace, then up to nine compilations by a cold compiler in one test.
 
