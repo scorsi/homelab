@@ -117,15 +117,34 @@ the first into the second, `mode 700` of it there, `remove` of the directory; an
 | **a call that failed counts** | the second `mkdir`, whose `exit` has an error |
 | it counts nothing for a command that only looks | the trace of `list` has no call counted. **Nothing is asserted of the terminal**: a host whose `/bin/sh` does not open it has no such opening, and the test passes there too |
 
-**What the script showed and this does not**: that the opening of the terminal is passed
-over only in its exact form. The script gave its own judge six lines written by hand; the
-judge here is given real calls alone, and no command of an environment opens a terminal
-otherwise. The exemption is one sentence of four conditions, read as such.
+**The control of the judge: lines written by hand.** A judge that passes over what it must
+count is seen by no command that only looks; and no command of an environment opens a
+terminal in another form than its shell's. So the test gives the judge itself, `counted` of
+the support, which it may call, lines of a trace that no program wrote, in the tracer's
+form, as the script gave its own six:
+
+| Line, of a process of its own | The judge |
+|---|---|
+| `openat` of `/x` with `O_WRONLY`; `open` of `/x` with `O_RDWR` | counts each: a write that creates nothing |
+| `openat` of `/dev/tty` with `O_WRONLY` | counts it: not the form of the shell |
+| `openat` of `/dev/tty` with `O_RDWR`, `O_CREAT` and `O_NONBLOCK` | counts it: one flag more |
+| `openat` of `/dev/tty2` with `O_RDWR` and `O_NONBLOCK`, which failed | counts it: another path |
+| `unlinkat` of `/dev/tty`, which failed | counts it: another call |
+| `openat` of `/dev/tty` with `O_RDWR` and `O_NONBLOCK`; `openat` of `/x` with `O_RDONLY` and `O_CLOEXEC` | counts neither: **the one form that is passed over, and a reading** |
+
+- Six lines counted and two not: a judge that passed over every opening of the terminal
+  counts four, and one that had no exemption counts seven. **The exemption is shown on a
+  host whose `/bin/sh` opens no terminal too.**
+- The lines are in the test, with the pid, the index and the fields that the tracer writes:
+  a line that the support's reader of a trace does not take fails the test before the
+  judge is asked.
 
 **`invalid-node`**: for each problem, a new store, `T`, and `tool candidate` with that case;
 the store verifies (`verify STORE check`); then an installation that is refused, traced.
 `NODE` is the second line that the tool printed. For `beside`, the tree is that of a
-directory with `bin/hlab-build`.
+directory with `bin/hlab-build`. **For `prefix`, the tree holds a second file, `build`,
+executable**: without it the node would be refused for a command that is no file of its
+tree, whatever the rule of the prefix did, and only the text of the line would tell.
 
 | Problem | Standard error, one line |
 |---|---|
@@ -193,7 +212,7 @@ this group, an empty `private/` beside `destination/`, and the case has `:privat
 
 ### `engine-handoff`
 
-Four tests. Each creates a store.
+Five tests. Each creates a store.
 
 **`protocol`**: `repo/system/build-cli/package.sexp` is replaced by one package,
 `hlab-build`, that builds `second` and `hlab-build`, each flat. The plan is `record
@@ -203,8 +222,8 @@ for `LABEL` twice.
 
 | Shows | By |
 |---|---|
-| **what the engine is given** | the lines of `DIR/seen`: `artifacts`; the two configurations, the workspace, the store, the index, the scratch and the trace of the command, each after its option, in that order; `--consumer build-cli`; `--emit` and a path `PRIVATE/hlab-package.XXXXXX/build-cli.report`, six characters for the `X`; then the labels `build-cli:hlab-build` and `build-cli:second`: sorted, each once |
-| it is given nothing of its caller | no `environment` line names the variable of the caller; `input 0`. **The lines `environment` are not counted**: the launcher of the tool is a script of `/bin/sh`, whose shell adds its own, `PWD` and `SHLVL` on this host, before the tool starts |
+| **what the engine is given** | the lines of `DIR/seen`: `artifacts`; the build configuration, after `--config`, the one configuration that an engine is given; the workspace, the store, the index, the scratch and the trace of the command, each after its option, in that order; `--consumer build-cli`; `--emit` and a path `PRIVATE/hlab-package.XXXXXX/build-cli.report`, six characters for the `X`; then the labels `build-cli:hlab-build` and `build-cli:second`: sorted, each once |
+| **it is given an empty environment, and no input** | `input 0`; and the names of the `environment` lines of `DIR/seen` are those of `DIR/baseline`, no more: the caller's variable is not among them, nor one that the command would make up, `LC_ALL` or a `PATH` of its own. **`DIR/baseline` is the control**: the stand-in started by the test itself, as `hlab-build artifacts`, with an empty environment and the plan `record DIR/baseline`, `exit 0`. It has what the shell of the launcher adds on this host, `PWD` and `SHLVL` here, and the test names none of them |
 | the directory of the report is the command's own | `report-directory 700` |
 | the streams of the engine are those of the command | standard output is `engine probe stdout`; standard error is `engine probe stderr`, then `error build hlab-build artifacts for project build-cli exited with status 9`; status 1 |
 | nothing is left | `PRIVATE` is empty; the store is the same tree |
@@ -238,7 +257,19 @@ The package file is that of `protocol`.
 | `no-target` | `error build artifact report for project build-cli: no target` |
 | the signal | `error build hlab-build artifacts for project build-cli was killed by signal 15` |
 
-Each: status 1; standard output is empty; the store is the same tree; `PRIVATE` is empty.
+Each: status 1; standard output is empty; the store is the same tree; `PRIVATE` is empty;
+**the trace of the case is not there**: the stand-in writes none, and the command has none
+of its own to write.
+
+**`absent-work`**: the package file is one package without build and without command, so
+that no engine is needed; the plan is `record DIR/seen`, `exit 0`; `--work` is
+`DIR/absent-work`, where nothing is.
+
+| Shows | By |
+|---|---|
+| **a private directory is required, also when no engine runs** | status 1 |
+| the failure is the system's, with its reason | standard error is one line, which starts with `error system ` and ends with `: No such file or directory` |
+| nothing was started, and nothing written | standard output is empty; `DIR/seen` is not there; the trace of the case is not there; `DIR/absent-work` is not there; the store is the same tree |
 
 **What of the group is not specified yet**: the three checks of package files (a target that
 is not exported, `defpackage` at the place of its call, its own mark); the order of the
