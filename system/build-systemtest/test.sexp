@@ -421,3 +421,30 @@
    :namespace "build.case.reader-limits"
    :tests ["reader-limits"]
    :environments case-traced-environments})
+
+; The seven steps took 3.4 s in the runner. They build data and plan the Rust archive without
+; compiling it; the ordinary deadline allows for a cold workspace copy and graph resolution.
+(defscenario exports
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.exports"
+   :tests ["exports"]
+   :environments case-environments})
+
+; The host build reached the evaluator test run after about 41 s, but the first scenario ran out
+; of its 150 s command budget. Allow for the evaluator's corpus and long limit checks as well as
+; both cold links, with 30 s beyond the build's own bound for environment setup and assertions.
+(defscenario read-only-toolchains
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms 630000
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.read-only-toolchains"
+   :tests ["read-only-toolchains"]
+   :environments case-environments})
