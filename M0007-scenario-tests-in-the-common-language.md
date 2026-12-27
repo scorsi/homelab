@@ -701,6 +701,152 @@ was run on both sides at `13d8b2c8`. The orchestrator did not rerun the comparis
   directory (`m12`), unpacking Zig without stripping the outer directory (`m13`), and
   failure of the Zig fetch command after the fetch (`m14`).
 
+### Build acceptance groups 3 and 4, native language gate and more scenarios — `main` `ad60e1de`
+
+Partial evidence for the migration and the gate. `dd959700..ad60e1de` is 80 commits.
+Platform: `shosai`, NixOS, Linux 6.18.66 x86-64, 2026-12-27.
+
+**The first replay failed.** The orchestrator ran `sh bootstrap/tests/handoff-replay.sh WORK`
+on `59e741fe` (17:04:45–18:04:36). It exited 1 after 25 `PASS` lines. The gate's scenario
+request gave 119 passes and two failures, `build-systemtest:live-mmap` tests `driver` and
+`source`: “the plan holds one O (expected: 2, actual: 3)”. The test counted `O` across a
+plan that contained absolute paths. The randomly named replay directory,
+`handoff-replay.vOf5dB5X`, supplied another `O`. The author's five loaded requests,
+the fault comparison and the orchestrator's earlier 43-label request had not exercised
+that path. The correction isolates the marker in the plan's `append` argument
+(`111daa73:system/build-systemtest/tests/modules/case/live-mmap.sexp`,
+`111daa73:system/build-cli/tests/acceptance/mmap-write.rs`). The scenario author
+reports two failures before the fix and nine passes after it under a directory named
+to exercise the collision; the fix was not cross-reviewed again. The orchestrator
+then ran `test-command run …` on `111daa73` for all 46 labels with the directories
+under `ABCDEFGHIJKLMNOPQRSTUVWXYZ.0123456789.error-same-absent`: exit 0, 121 passes.
+
+**Other runs by the orchestrator**:
+
+- Before the first replay, on the joined tree at `f56d37e9`, `hlab-build build …` ran
+  `test-engine:projects` 110, `:plan` 143, `:request` 54, `test-testkit:box-units` 57
+  and `:tracer-units` 42, all with zero failures reported. One `test-command run …` with
+  an engine from that tree asked for 43 labels: exit 0, 115 passes. A second request
+  on `59e741fe` asked for `exports`, `read-only-toolchains`, `describe`, `reader-limits`
+  and `store-layout` of `build-systemtest`: exit 0, eight passes.
+- The second `sh bootstrap/tests/handoff-replay.sh WORK`, on `ad60e1de`, exited 0 with
+  37 `PASS` lines (18:31:12–19:23:20). The orchestrator reports one verifier's requests
+  running alongside it, one at a time. The new native language step ran 14 targets
+  with restored engine 1. Engine 1 executed 278 actions and ran 23 unit suites for
+  the test product. Each compiled external suite had zero failures: `acceptance` 19,
+  `supervision` 260, `passes` 157, `small` 17, `runner` 22, `isolation` 264, `vectors` 6,
+  `formats` 12, `tracer` 13 and `labels` 3. The scenario request passed 123 runs of the
+  48 labels in `ad60e1de:bootstrap/gate.labels` (previously 79 runs of 33 labels).
+
+**Exists** (`ad60e1de`):
+
+- Group 3 of `build-systemtest`: `write-paths`, `scratch`, `live`, `live-mmap`,
+  `blocked-report`, `index-size` and `directory-listing-errors`. Group 4: `store`,
+  `c-abi`, `store-layout`, `exports`, `read-only-toolchains`, `describe`,
+  `evaluate-effects`, `reader-limits` and the already landed `consumers`
+  (`ad60e1de:system/build-systemtest/test.sexp:296-488`,
+  `ad60e1de:system/build-systemtest/docs/cases.md`). The new scenarios were written by
+  `gpt-6.2-sol`. `7918b22b` removed the seven group 3 cases from
+  `ad60e1de:system/build-cli/tests/acceptance/run.sh` (772 lines net) and deleted
+  `dd959700:system/build-cli/tests/acceptance/block-report.pl`. There are 22 default cases
+  left, with 31 `case_*` functions. The remover reports 2,227 → 1,268 `PASS` lines,
+  with the retained lines identical. Group 4's eight shell cases and both Perl judges
+  remain at this landing; the removal is on the integration branch (`dec46739`).
+- The replay runs all 14 native language test targets before the build suite and
+  before any scenario (`ad60e1de:bootstrap/tests/handoff-replay.sh:394-427`). This is
+  the designer's response to `L9`. The replay author tried the new step alone with
+  the two faults: `L9` failed `eval`, `host`, `kernel` and `modules`; `L3` failed
+  `eval` after `d2225219` added a check of definition `:arglists` to
+  `ad60e1de:foundation/sexp-lang/tests/eval_test.ml`. The full replay was not run
+  with either fault. `lang-host-parameters.sh` remains.
+- `eeb7b711` removed the replaced store scripts `source-replay.sh` and `check-docs.sh`
+  and the two caller replays from `dd959700:foundation/content-addressed-store/tests/verify.sh`.
+  `792d8ebe` reduced `ad60e1de:foundation/content-addressed-store/tests/process.sh` to
+  the unresolved owner-and-group check, which `verify.sh` still calls.
+- `bootstrap:zig-fetch` adds seven tests with one committed local archive and its
+  digest; it uses no network. `bootstrap.cases` gained nine public definitions and
+  four private helpers (`a0c8a305:bootstrap/tests/modules/cases.sexp`).
+  `bootstrap:pins` now makes the `generations` exchange at the copy of the snapshot's
+  checksum file itself; the verifier reports that `m05` now fails at that assertion
+  (`ad60e1de:bootstrap/test.sexp:20-24`, `ad60e1de:bootstrap/tests/modules/cases.sexp`,
+  `a0c8a305:bootstrap/tests/modules/pins.sexp`, specified in
+  `6e1d60f7:bootstrap/tests/README.md`).
+- `package-systemtest:engine-handoff` has four tests
+  (`ad60e1de:system/package-systemtest/test.sexp:62-71`). The tracer's new
+  `--writing-opens` option keeps write-capable file openings in the trace and filters
+  read-only openings. `entry-bound` now uses the full write judge (`344c04f7`);
+  the scenario author reports a trace of 418 bytes where the unfiltered trace
+  exceeded the read limit (about 1.5 MB).
+- The tree tracks 64 files ending in `.sh` or `.pl`, with 10,245 lines
+  (67 and 11,402 at `dd959700`; 97 and 21,593 at `2a81122`).
+
+**Deferred test coverage added; two existing defects found.** Test authors were of a
+different model family from the original implementers. The fixes were shown against
+the failing cases by their authors and were not cross-reviewed again.
+
+- Seven cases for the box's fourth part brought `box-units` to 57. One saw
+  `box: start-full /dev/full: …` instead of `box: start /dev/full: …` on a failed
+  open (`49ea3964:system/test-testkit/tests/box_test.ml`, fixed in
+  `9db91c36:system/test-testkit/src/box/box_programs.ml`).
+- Coverage of inspector `action`, `reencode-action` and `vectors` brought the
+  `inspector` scenario to 13 tests. There are 24 `.action` fixtures at the landing:
+  the initial 23 handwritten fixtures and the added file-output collision fixture
+  (`ad60e1de:system/build-systemtest/fixtures/inspector/action/README.md`).
+  One test found `hash-blob printed no digest` where the inspector should report
+  `inspector: CAS-TEST-TOOL: hash-blob failed` (`826fa064:system/build-testkit/src/inspector/vectors.ml`).
+  The other disagreement was in a fixture that represented a file path collision
+  rather than duplicate stream output (`8bcfefea`, `3138dde3`).
+- Tests for `--writing-opens` brought `tracer-units` to 42 cases
+  (`96285380:system/test-testkit/tests/tracer_test.ml`).
+
+**Fault comparisons.** `claude-sonnet-5-6` ran the replacement scenarios through
+`test-command run …` on copies with one fault at a time, independently of their
+authors. The fault lists were prepared before or without reading the replacements,
+apart from the follow-up probes noted below. For group 3, `gpt-6.2-sol` ran the
+shell acceptance cases at `2fb7d785` (959 baseline passes, exit 0); those verdicts
+were reused, not rerun, against the scenarios at `0fd4c535` (22 baseline passes, exit 0).
+Three of its 76 diffs were ported to the scenario revision.
+
+| Replacement | Shell base | Scenario base | Faults | Both | Shell only | Scenario only | Neither |
+|---|---|---|---:|---:|---:|---:|---:|
+| Build group 3, seven scenarios | `2fb7d785` | `0fd4c535` | 76 | 75 | 0 | 1 | 0 |
+| Build group 4, eight scenarios tested | `0fd4c535` | `59e741fe`, `ad60e1de` | 72 | 71 | 0 | 0 | 1 |
+| `bootstrap:zig-fetch` | `dba14867`, scratch repair | `cb5526ca` | 25 | 19 | 0 | 6 | 0 |
+| `package-systemtest:engine-handoff` | `cb5526ca` | `344c04f7` | 67 | 60 | 7 | 0 | 0 |
+| Package group 1, `install-refusals` and `vectors` | `0fd4c535` | `0fd4c535` | 51 | 49 | 1 | 1 | 0 |
+
+- In group 3, only the scenario caught `live-empty-child-on-rejection`: a rejected
+  build left an empty directory.
+- For group 4 the shell baseline gave 164 passes, exit 0; the scenario baselines
+  gave nine and two passes in the two parts. `consumers` was not in this comparison.
+  The initial 52-fault part had 50 found by both, one found by neither, and
+  `de-def-removed`, which prevented the scenario's own targets from building.
+  The verifier replaced it with `de-def-omitted`, which omits the same definition
+  from the description alone and fails both sides. The resulting 51 found by both
+  plus 20 for `store` and `c-abi` give 71. Neither side found `de-native-order`:
+  `describe` sorts natives by name, so it is unobservable. The verifier also
+  corrected `st-hit-requests` so it added a request on a hit rather than stopping
+  at a missing trace; both sides still failed on rerun.
+- The Zig shell verdicts used `zig-check.sh` and `zig-interrupt.sh`, with `c-run.sh`
+  added to the former's scratch copy and a stand-in for the unavailable `minisign`.
+  The unmodified scenario
+  request passed seven `zig-fetch` tests and three `pins` tests, exit 0. No result
+  here verifies real signatures.
+- The `engine-handoff` shell comparison used a subset of the acceptance script
+  (`cb5526ca:system/package-cli/tests/acceptance/run.sh`); the full shell baseline
+  gave 62 passes, exit 0, and the scenario baseline gave four passes, exit 0.
+  The shell alone caught four faults with absent `--work` (`W1`–`W4`), two with an
+  invented engine environment (`P16`, `P17`), and a trace line on a refusal (`H15b`,
+  which replaced a variant that failed in scenario setup).
+- For package group 1, the shell subset gave 14 passes and the vector check passed;
+  the two unmodified scenarios gave four and one passes, exit 0. The shell alone
+  caught `J-exemption-wide`, an overly broad exemption for opening `/dev/tty`; the
+  scenario alone caught `J-link`, which its control exercises. The latter was added
+  after reading the scenario modules.
+- The designer added rows for the package misses on the integration branch
+  (`6b67c600:system/package-systemtest/docs/cases.md`); they were not implemented
+  in the scenarios at `ad60e1de`. The corresponding shell checks remain there.
+
 ## Divergences
 
 The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST-ADR-0002` on
@@ -908,6 +1054,17 @@ The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST
   to drop the direct check of two snapshots in one run or retain
   `dd959700:bootstrap/tests/pins-check.sh` for it. The script stays pending that decision
   (`dd959700:bootstrap/tests/README.md:129-133`).
+- **The language's independent test bar, awaiting the owner's word**, 2026-12-27:
+  whether the native language tests run before the scenarios are the bar for replacing
+  `ad60e1de:foundation/sexp-lang/tests/lang-host-parameters.sh`. The designer recommends
+  accepting that bar; the gate already runs the native tests, and only the script's
+  removal waits.
+- **`minisign` on the workstation, awaiting the owner's word**, 2026-12-27: install it
+  or defer it. This holds the signature verification work for `zig-update`.
+- **Location of the third-party fetch test, follow-up of 2026-12-27**: still awaiting
+  the owner's word on the location; the designer now recommends `bootstrap`.
+- **Rust artifact bytes depend on the scratch path, for the owner**, 2026-12-27:
+  address it now or later. The designer recommends later; this is outside the milestone.
 
 ## Known limitations
 
@@ -931,6 +1088,10 @@ The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST
   the environment. This is weaker than the stated requirement to observe refusal before any write
   (`d15c2cbe:system/package-systemtest/docs/cases.md:125-129`,
   `d15c2cbe:system/package-systemtest/tests/modules/case/install-refusals.sexp:129-168`).
+  **Lifted at `ad60e1de`**: `entry-bound` now uses the full write judge, including
+  write-capable openings, with `--writing-opens` to keep the trace readable
+  (`ad60e1de:system/package-systemtest/tests/modules/case/install-refusals.sexp:144-156`,
+  `ad60e1de:system/package-systemtest/tests/modules/cases.sexp:198-200`).
 - Four package vector values first came from the Perl encoder: `package-command-case-order`,
   `package-artifact-case-order`, `refused-command-case-order` and `refused-artifact-case-order`.
   The format document now has rows for all four (`ff5319be:system/package-manager/docs/formats.md`).
@@ -945,6 +1106,8 @@ The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST
   `generations` passes. `several-artifacts` catches the fault. Several pin probes fail
   with a missing file or command status instead of the assertion described by their
   specified row (`dd959700:bootstrap/tests/README.md:90-117`).
+  **Follow-up at `ad60e1de`**: the verifier reports that `generations` now also detects
+  `m05` (`a0c8a305:bootstrap/tests/modules/pins.sexp`).
 - `content-addressed-store:source-replay` compares references without explicitly changing
   the modification time as the shell script does. The specification says times do not
   contribute to the reference
@@ -955,6 +1118,33 @@ The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST
   no scenario verdict for any of its labels (`dd959700:system/test-engine/src/test_plan.ml:874-887`).
 - The replay author's partial run did not cover `acceptance`, `supervision`, `passes`,
   `runner` or `isolation`. The orchestrator's full replay on `dd959700` ran all five.
+- A scenario can accidentally depend on the spelling of a directory: the first replay
+  for the sixth landing exposed this in `live-mmap`. The integration-branch specification
+  now requires locating markers in their own fields and running new scenarios under
+  directory names containing their markers (`d664209e:system/build-systemtest/docs/cases.md`).
+  The 46-label path test did not cover every marker of every scenario.
+- Five group 4 judges lack a control that notices weakening: the byte comparison in
+  `store`, diagnostic comparison in `c-abi`, the refusal in `read-only-toolchains`,
+  the nonblank documentation check in `describe` and required openings in
+  `evaluate-effects`. With the unmodified engine, the scenarios still passed after
+  those judge changes. Rows for the missing controls are on the integration branch
+  (`d664209e:system/build-systemtest/docs/cases.md`); the scenarios at `ad60e1de` do
+  not yet implement those rows.
+- Five group 3 faults stop a test in a helper before an assertion, so the message does
+  not name the intended row: `live-mmap-provisional`, `scratch-missing-execute-mode`,
+  `scratch-publish-while-held`, `scratch-hit-waits` and `scratch-inherited-lock`.
+- The committed `zig-check.sh` cannot complete: its tree copy omits `c-run.sh`,
+  which `fetch_zig` has needed since `cc0c2c7e`
+  (`ad60e1de:bootstrap/tests/zig-check.sh:15-19`,
+  `ad60e1de:bootstrap/toolchains/zig/fetch.sh:13`). The gate exercises the unsigned
+  fetch behavior through `zig-fetch`; no signature check ran with real `minisign`,
+  which was unavailable.
+- A probe with a different `--scratch` changed the Rust executable of
+  `content-addressed-store-testkit:tool`: debug information contains the scratch path.
+  The engine includes the scratch root in its action key, so this does not produce
+  a false cache hit (`ad60e1de:system/build-engine/src/action.ml:156`). The correction
+  to the claim of identical bytes is on the integration branch, in the test command's
+  CLI documentation (`ea7a8413:system/test-cli/docs/cli.md`).
 
 ## Unblocks
 
