@@ -58,6 +58,12 @@ path, and is no error of the reading; the status of a command is asserted, with 
 before anything that the command left is read. A reader of a failure knows which sentence
 of this document is false without reading the test.
 
+**The three rules of every case hold here**, as [the engine's cases have
+them](../../system/build-systemtest/docs/cases.md#three-rules):
+no assertion counts or looks for a marker in a text that holds a path, a key or a digest,
+and a new scenario is run once under a directory whose name holds its markers; every judge
+has a control; a row fails in its own words.
+
 ## The support namespace
 
 `bootstrap.cases`, in `tests/modules/cases.sexp`. `e` is the environment.
