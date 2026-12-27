@@ -576,3 +576,27 @@
    :namespace "build.case.ocaml-compilation"
    :tests ["witness" "native-cycle"]
    :environments case-environments})
+
+; Seven starts of the compiler behind the stand-in, on sources of a few lines.
+(defscenario products
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms compiling-case-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.products"
+   :tests ["selection" "refused"]
+   :environments case-environments})
+
+; Every build is refused before execution; the other commands are plans.
+(defscenario catalog-errors
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.catalog-errors"
+   :tests ["refused" "platform"]
+   :environments case-environments})
