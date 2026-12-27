@@ -991,6 +991,88 @@ let directories_without_build_file () =
       ["bootstrap"; "system/lone"])
     ["directory", (fun path -> Unix.mkdir path 0o700);
      "symbolic link", (Unix.symlink "real.sexp")];
+  let unnamed where name = where ^ "/test.sexp: directory name " ^ name ^ " is not a name" in
+  let long = String.make 65 'a' in
+  List.iter (fun (case, where, name) ->
+    test case (fun () ->
+      fixture (fun _ root _ ->
+        declare root where;
+        index_refusal (unnamed where name) (index root))))
+    ["a directory at the root whose name is no name", "Bad", "Bad";
+     "a directory under a layer whose name is no name", "system/a_b", "a_b";
+     "a directory name of 65 bytes is no name", long, long];
+  test "a test.sexp that is no regular file precedes a directory name that is no name" (fun () ->
+    fixture (fun _ root _ ->
+      mkdir (root / "Bad/test.sexp");
+      index_refusal "Bad/test.sexp: test file is not a regular file" (index root)));
+  test "a directory name that is no name precedes the checks of the whole workspace" (fun () ->
+    fixture (fun _ root _ ->
+      ignore (project root "system" "peer" "bootstrap");
+      declare root "bootstrap";
+      declare root "system/Bad";
+      index_refusal (unnamed "system/Bad" "Bad") (index root)));
+  test "two directories of one name precede the name of a product" (fun () ->
+    fixture (fun _ root _ ->
+      ignore (project root "system" "peer" "bootstrap");
+      declare root "bootstrap";
+      declare root "system/bootstrap";
+      index_refusal (twice "bootstrap") (index root)));
+  let of_project name = name ^ ": a directory with a test file and no build file has the name of a project" in
+  List.iter (fun (case, directory) ->
+    test case (fun () ->
+      fixture (fun _ root _ ->
+        ignore (project root "system" "peer" "other");
+        declare root directory;
+        index_refusal (of_project "peer") (index root))))
+    ["a directory at the root has the name of no project", "peer";
+     "a directory under a layer has the name of no project", "applications/peer"];
+  test "a directory has the name of no external project" (fun () ->
+    fixture (fun work root _ ->
+      let helper = project work "system" "helper" "other" in
+      declare root "helper";
+      index_refusal (of_project "helper") (index ~namespace_projects:[helper] root)));
+  test "the name of a project precedes the name of a product" (fun () ->
+    fixture (fun _ root _ ->
+      ignore (project root "system" "bootstrap" "bootstrap");
+      declare root "bootstrap";
+      index_refusal (of_project "bootstrap") (index root)));
+  test "two directories of one name precede the name of a project" (fun () ->
+    fixture (fun _ root _ ->
+      ignore (project root "foundation" "lone" "other");
+      declare root "lone";
+      declare root "applications/lone";
+      index_refusal (twice "lone") (index root)));
+  test "two directories of one name are reported before another name of a product" (fun () ->
+    fixture (fun _ root _ ->
+      ignore (project root "system" "peer" "alpha");
+      declare root "alpha";
+      declare root "zulu";
+      declare root "system/zulu";
+      index_refusal (twice "zulu") (index root)));
+  List.iter (fun (case, directory) ->
+    test case (fun () ->
+      fixture (fun _ root _ ->
+        let name = Filename.basename directory in
+        let namespace = name ^ ".a.b" in
+        declare root directory;
+        put (root / directory / "tests/modules/a/b.sexp") ("(ns " ^ namespace ^ ")\n");
+        let idx = ok_index (index root) in
+        let p = lookup idx name in
+        text "" p.product;
+        text "system" p.layer;
+        check "not one of the projects" (not (List.mem p (P.projects idx)));
+        let b = budget () in
+        let context = P.of_scenario (P.modules idx) b p in
+        loaded (load b context namespace);
+        List.iter (fun (path, source) ->
+          text source (P.source p path);
+          check ("absolute path of " ^ source)
+            (P.absolute idx (site source 2 7) = site (root / source) 2 7))
+          ["test.sexp", directory ^ "/test.sexp";
+           "tests/modules/a/b.sexp", directory ^ "/tests/modules/a/b.sexp"];
+        text (directory ^ "/tests/modules/a/b.sexp") (List.assoc namespace (P.found context)).source)))
+    ["the source names of a directory at the root without a build file", "bootstrap";
+     "the source names of a directory under a layer without a build file", "system/lone"];
   test "a test file is looked for in no linked or deeper directory" (fun () ->
     fixture (fun _ root _ ->
       declare root "system/lone";
