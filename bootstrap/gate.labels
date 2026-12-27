@@ -1,12 +1,14 @@
 bootstrap:pins
 bootstrap:zig-fetch
 build-systemtest:affected-summary
+build-systemtest:artifacts
 build-systemtest:blocked-report
 build-systemtest:c-abi
 build-systemtest:catalog-errors
 build-systemtest:common-language
 build-systemtest:consumers
 build-systemtest:crash
+build-systemtest:data-files
 build-systemtest:describe
 build-systemtest:directory-listing-errors
 build-systemtest:distribution
