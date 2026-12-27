@@ -1,10 +1,10 @@
 # The scenarios of the language
 
-`foundation/sexp-lang/test.sexp`: one scenario, `host-parameters`, which takes the place of
-`tests/lang-host-parameters.sh`.
+[`test.sexp`](../test.sexp) declares `sexp-lang:host-parameters`, the gate scenario that
+replaced the shell checks of the library's test host.
 
-**It is written**, and of the gate. A test file is a file of the test system wherever it
-lies (HOMELAB-ADR-0010): the scenario names the runner and the box, which are of `system/`.
+A test file belongs to the test system wherever it lies (HOMELAB-ADR-0010): the scenario
+names the runner and the box, which are of `system/`.
 
 ## `host-parameters`
 
@@ -68,17 +68,13 @@ So there are two bars, and each mistake has one:
 | **the host of the library's tests**, `tests/lang_test.ml`: what it does with the parameters of a test | this scenario | with the other scenarios |
 
 - **A mistake of the language that no native target fails is a case that those targets
-  lack**, whatever a scenario does with it. One is known: a definition whose `:arglists` has
-  one parameter vector and lost it passed the fourteen targets. The case is of
-  `tests/eval_test.ml`, the target `eval`: what `Sexp_eval.definition` gives of such a
-  definition holds its `:arglists` whole, `([])`, `([x])` and `([x y])`. It could not be a
-  case of the corpus, whose `meta` reads the metadata of a value, not of the entry of a
-  definition, which is where the mistake was.
+  lack**, whatever a scenario does with it. The `eval` target now checks that
+  `Sexp_eval.definition` preserves whole `:arglists`, their order and vector form, and a
+  false `:test` marker. The corpus's `meta` reads the metadata of a value, not of the
+  definition entry where these mistakes occurred.
 - These native tests are no second form of the script that this scenario replaces. They
   were there before it, they test the library and not its host of tests, and they are the
   ground that every scenario stands on: here the test product would be judging itself.
   **The owner accepted this reading on 2026-12-27**: it is the third exception of his rule
   that a test in shell becomes a scenario.
-- **`tests/lang-host-parameters.sh` leaves when both hold**: the gate runs the fourteen
-  targets before its scenarios; and each mistake of the list that is in `src/` fails one of
-  them, the others failing an assertion of this scenario and not a runner that broke.
+- **`tests/lang-host-parameters.sh` was removed on 2026-12-27**: all ten planted language defects fail a native target, and the gate runs all fourteen native targets before its scenarios.
