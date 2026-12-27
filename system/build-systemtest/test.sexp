@@ -623,3 +623,17 @@
    :namespace "build.case.data-files"
    :tests ["payload" "repository"]
    :environments case-environments})
+
+; The pinned Rust store archive took about thirty seconds on its own. This scenario also starts
+; the OCaml compiler and linker, independently reproduces the archives and links, and builds again
+; after edits to the test input, the C header and the link declarations.
+(defscenario ocaml-native
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms 300000
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.ocaml-native"
+   :tests ["native" "wrap-symbols"]
+   :environments case-environments})
