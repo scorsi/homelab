@@ -3,7 +3,7 @@
   (:require [package.cases :refer [box candidate-arguments create-store keep-tree kept? listing
                                     operation-timeout-ms packager relative root stand-in-engine
                                     start-case write-configs]]
-            [sexp-lang.string :refer [ends-with? includes? split split-lines starts-with?]]
+            [sexp-lang.string :refer [ends-with? includes? split-lines starts-with?]]
             [sexp-lang.test :refer [deftest is]]
             [test.scenario :as t :refer [step]]))
 
@@ -38,8 +38,8 @@
                         "say-error engine probe stderr"
                         "exit 9"]))
 
-(defn- environment-names [lines]
-  (mapv (fn [line] (first (split (subs line (count "environment ")) "=" 2)))
+(defn- environment-lines [lines]
+  (mapv (fn [line] (if (starts-with? line "environment PWD=") "environment PWD" line))
         (filterv (fn [line] (starts-with? line "environment ")) lines)))
 
 (defn- private-directory? [work directory]
@@ -61,7 +61,7 @@
           baseline (str dir "/baseline")
           environment-row "it is given an empty environment, and no input"
           _ (prepare e c probe-build)
-          expected-names
+          expected-environment
           (step log "control"
             (let [engine (stand-in-engine e c [(str "record " baseline) "exit 0"])
                   control (t/run e (assoc t/plain-fields :arguments
@@ -69,7 +69,7 @@
                                  operation-timeout-ms)]
               (is (= 0 (get control :exit))
                   (str environment-row ": the control engine exits with 0: " (get control :stderr)))
-              (environment-names (read-record e c baseline environment-row))))
+              (environment-lines (read-record e c baseline environment-row))))
           engine (probe-engine e c seen)
           arguments (candidate-arguments c engine "protocol" work [label label])
           _ (keep-tree e store)
@@ -104,8 +104,8 @@
                    given)
                 (str "the exact engine arguments, with sorted labels each once: " given)))))
       (step log environment-row
-        (is (= expected-names (environment-names lines))
-            (str environment-row ": the variable names are exactly those of the control"))
+        (is (= expected-environment (environment-lines lines))
+            (str environment-row ": the variables and their values match the control, PWD by name"))
         (is (= ["input 0"] (filterv (fn [line] (starts-with? line "input ")) lines))
             (str environment-row ": the engine reads zero bytes")))
       (step log "the directory of the report is the command's own"
