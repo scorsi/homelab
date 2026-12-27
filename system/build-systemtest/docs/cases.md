@@ -67,6 +67,12 @@ passed and was wrong, or failed and was right:
    own commands left, that the judge can say no: the same call on something known to be
    wrong. A judge that accepts everything passes every other row. The control is a step of
    the scenario, named `control` or `judge`, and its rows are in the section of the case.
+   **A control shows that a judge can say no; it does not prove the judge.** It tries one
+   wrong thing, the nearest to what a mistake of the product would leave, and a judge that
+   would take a second one passes it. What closes that is to need no judge: **where a row
+   gives a text whole, the assertion is an equality with that text, and an equality has no
+   control**. A search is kept for what cannot be whole: the words of a compiler, a line
+   with a place that this document does not fix.
 3. **A row fails in its own words.** The message of an assertion is the first words of its
    row. A helper that cannot look at what a row needs, a file that is not there, a program
    that did not end, an entry that is not at its path, fails with those words too, which
@@ -779,9 +785,15 @@ build is a scenario of the store,
 |---|---|---|
 | `cold` | a build of `content-addressed-store:caller` | status 0; three requests: the Rust archive, the C compilation and link, the run; `cold.out/content-addressed-store/caller/test` is executable |
 | `warm` | the build again | status 0; no request |
-| `toolchain-field` | The map of the `c-test` form, on the line after `L`, gains `:toolchain :ocaml` as its first field; a build | the diagnostic `error evaluation-invalid S/build.sexp:L:3: c-test: unknown field :toolchain`: **no target chooses its toolchain**; no request |
-| `old-rule` | `(c-test` becomes `(c-object`; a build | `error evaluation-analysis S/build.sexp:L:4: unresolved symbol: c-object`; no request |
-| `control` | The search of each of the two diagnostics, in the standard error of the other step | it finds neither: **a search that took any text would pass the two rows above** |
+| `toolchain-field` | The map of the `c-test` form, on the line after `L`, gains `:toolchain :ocaml` as its first field; a build | the first line of standard error **is** `error evaluation-invalid S/build.sexp:L:3: c-test: unknown field :toolchain`: **no target chooses its toolchain**; no request |
+| `old-rule` | `(c-test` becomes `(c-object`; a build | the first line **is** `error evaluation-analysis S/build.sexp:L:4: unresolved symbol: c-object`; no request |
+
+**The two diagnostics are compared whole, and so have no control**: `S` and `L` are what
+the test knows, and nothing of the line is left to a search. A search with a control let
+through a line with another code, which differs from both; an equality lets nothing
+through. A build of this case is given 180,000 ms, as those of [`store`](#store), and its
+deadline is that of a case that compiles: it reached a bound of 90,000 ms twice under a
+load of 12 to 15, with a build of 34 s.
 
 ### `store-layout`
 
@@ -840,7 +852,7 @@ asked for their runner as a consumer of the system, and as one outside.
 
 | Step | Does | Shows |
 |---|---|---|
-| `read-only` | `box write RUN/probe x`, by a command that is expected to fail | status 1, and standard error holds "Read-only file system": the environment shows the root so |
+| `read-only` | `box write RUN/probe x`, by a command that is expected to fail | status 1, and standard error **is** the one line `box: write RUN/probe: Read-only file system`: the environment shows the root so. The line is compared whole: "Permission denied" is another answer, of a root that could be written by another |
 | `control` | `box write DIR/probe x`, in the directory of the case | status 0, and the file has its byte: **the same verb writes where it may**, so the row above is of the root and not of the verb |
 | `cold` | a build of `sexp-lang:eval` and `content-addressed-store-testkit:tool` | status 0; the link of the first and the compilation of the second executed: an OCaml link and a Rust link with a root that cannot be written |
 
@@ -961,6 +973,21 @@ An empty workspace; no store; with the tracer. The files are written with `write
 the reads of the file to ten bytes in all, the header and the four bytes after it: a reader
 that read on would break that row, and there is no second read to fail.
 
+### What the controls of group 4 do not show
+
+Each control tries one wrong thing. A judge that was made to take another passed, in
+three cases where the row cannot be an equality:
+
+| Case | The control gives the judge | A judge that passes it and is wrong |
+|---|---|---|
+| `store` | a copy whose last byte is changed | one that would not see a difference at the first byte |
+| `describe` | a `:doc` of three spaces | one that would take a definition with no `:doc` at all |
+| `evaluate-effects` | a trace without the opening of the second file given | one that would not require the first |
+
+They are written here and not closed: a comparison of bytes is the inspector's, which its
+own scenario holds to a difference at any offset; the two others are a second input of
+the same kind for whoever changes those judges.
+
 ## Group 5: products, catalogs, and what the engine writes for another program
 
 The cases of the graph and of its refusals, of the catalog, and of the two files that the
@@ -968,6 +995,12 @@ engine writes for a reader that is not the engine: the graph summary and the art
 report. **A file of the engine is read by [the
 inspector](../../build-testkit/README.md#a-summary-a-bundle-and-a-report), never by the
 engine**, and what a test compares is the lines that the inspector printed.
+
+**A text that a row of groups 5 and 6 gives is a whole line**, the first of standard error
+when it is a diagnostic, **unless the row says "starts with", "ends with" or "holds"**: it
+is then a part, and what it leaves out is a place, a path, or the words of a compiler. An
+end that a row gives is the whole end, from its first byte to the end of the line: a row
+gave `: expected a relative path` once, which was the start of one.
 
 ### What the group adds
 
@@ -1170,9 +1203,9 @@ the plan.
 | `warm` | the build | no request; the three actions hit under the keys of `initial` |
 | `offline` | The driver becomes `app-new`, which does not wait. `plan`, to `offline.actions` | `TC/rust/run.sh` has the bytes of `RUN/rust/run.sh`; status 0; the key of `p:app` is there and is another; that of `p:control` is the same, and its `compile.action` has the bytes of that of `planned`: **a toolchain is the files that the catalog declares for it**; no launch; `DIR/drivers-ran` is one line: a plan starts nothing |
 | `changed` | the build | `p:app` executed under the key of `offline`; the two actions of `p:control` hit under their keys; one request; `DIR/drivers-ran` is `app-old`, `app-new`; `OUT/p/app/app` prints `linked with the measured toolchain`; `scratch/action/work/.zig-cache/global` is a directory, and `TC/zig/global-cache` is absent: the caches of the linker are of the action |
-| `control` | | `same-bytes?` says no of the `compile.action` of `p:app` in `planned` and in `offline` |
+| `control` | | `same-bytes?` says no of the `compile.action` of `p:app` in `planned` and in `offline`; and `kept?` says no of the index once `changed` has added an entry to it |
 | `again` | Writes `scratch/action/work/.zig-cache/global/previous-action`; the build | the three hit under the same keys; no request; `DIR/drivers-ran` is two lines |
-| `live-driver` | The driver becomes `app-live`, which waits; the index is [kept](#what-the-group-adds). One command: `start DIR/live --` the build; `await-file DIR/app-live-ready 90000`; `append TC/rust/driver.sh.plan` the line `# driver edited while linking`; `write DIR/app-live-release ""`; `wait DIR/live 90000` | status 1; `inputs-changed`; `p:app` rejected; one request and one launch; `scratch/action/work/.zig-cache/global/previous-action` is absent: an action starts in a new directory; nothing under its output; the index is the same tree; `TC/rust/run.sh` still has the bytes of `RUN/rust/run.sh` |
+| `live-driver` | The driver becomes `app-live`, which waits. `plan` gives the key of `p:app` under it, and the test makes the directory `entries/HH` of that key: **the engine may make it before it rejects an action, and an empty directory is no entry**. Then the index is [kept](#what-the-group-adds). One command: `start DIR/live --` the build; `await-file DIR/app-live-ready 90000`; `append TC/rust/driver.sh.plan` the line `# driver edited while linking`; `write DIR/app-live-release ""`; `wait DIR/live 90000` | status 1; `inputs-changed`; `p:app` rejected; one request and one launch; `scratch/action/work/.zig-cache/global/previous-action` is absent: an action starts in a new directory; nothing under its output; the index is the same tree; `TC/rust/run.sh` still has the bytes of `RUN/rust/run.sh` |
 
 The builds that a verb of the box starts are [held as the others
 are](#what-the-group-adds), by `held-to`. The script's last check, that no compiler of
@@ -1193,7 +1226,7 @@ What a row creates is removed, and a mode put back, before the next.
 | `missing` | `(location bound)` is taken out | `: missing field location` |
 | `unknown` | `(extra)` after `(uses)` | `: unknown field extra` |
 | `duplicate` | `(uses)` twice | `: duplicate field uses` |
-| `escape` | the member `"../link"` | `: expected a relative path` |
+| `escape` | the member `"../link"` | `: expected a relative path without empty, '.' or '..' components` |
 | `tree` | `(tree "link")` for `(file "link")` | `: expected (file PATH)` |
 | `overlap` | a member more, `(file "link/child")` | `: overlapping members link and link/child` |
 | `missing-member` | the member `"missing"` for `"link"` | `/missing: No such file or directory` |
@@ -1270,7 +1303,7 @@ script: `(ns bench.leaf)`, a macro `fail-now` that expands to `(first 42)`, a fu
 | Step | Does | Shows |
 |---|---|---|
 | `commented` | `plan` of `chain:other`. Then the catalog gains a first line that is a comment, a second, `#_ (ignored symbol)`, and a last that is a comment; the plan again | status 0, twice; the same standard output; the same bytes of `compile.action`: a catalog is data, and what the reader discards is no part of an identity |
-| `quote` | the catalog of the support and a fifth line, `'(toolchain rust)` | refused whole; `error toolchain CATALOG:5:1: not a data value: quote` |
+| `quote` | the catalog of the script, on four lines, which is the support's with its last two lines joined, and a fifth line, `'(toolchain rust)` | refused whole; `error toolchain CATALOG:5:1: not a data value: quote` |
 | `wrong-header` | its first form is `(toolchain-catalog 3)` | refused whole; `error toolchain CATALOG:1:1: expected (toolchain-catalog 2) as the first form` |
 | `unclosed` | a fifth line, `(toolchain rust` | refused whole; `error toolchain CATALOG:5:1: unexpected end of input: unclosed ( opened here` |
 | `required` | the catalog of the support; `client` requires `client.toolchains` | refused whole; `error evaluation-load C:2:13: namespace client.toolchains cannot be found: no project of product client has modules/toolchains.sexp`: no namespace is the catalog |
@@ -1280,9 +1313,9 @@ script: `(ns bench.leaf)`, a macro `fail-now` that expands to `(first 42)`, a fu
 
 | Step | Does | Shows |
 |---|---|---|
-| `discarded` | The memory limit is 2,097,152 bytes. The catalog of the support, a fifth line `#_ "LONG"`, a sixth `(component later (members) (pins) (extra))` | refused whole; the diagnostic starts with `error toolchain CATALOG:6:`: a string that is discarded is read, and costs no more than its bytes |
+| `discarded` | The memory limit is 2,097,152 bytes. The catalog of the support, a fifth line `#_ "LONG"`, a sixth `(component later (members) (pins) (extra))` | refused whole; `error toolchain CATALOG:6:35: unknown field extra`: a string that is discarded is read, and costs no more than its bytes |
 | `charged` | the fifth line is `(component unused (members (file "LONG")) (pins))` | refused whole; `error toolchain CATALOG: reading the catalog exceeded its memory limit`: **the work on a path is charged, in a component that nothing uses too**, and before the later form is refused |
-| `locations` | In a case of its own, the ordinary limits. For each of `:bad`, `false`, `nil`, `42`, `"bad"`, `Bad`: the catalog of the support, then `(component`, the token on a line of its own after three spaces, `   (members)`, `   (pins))` | refused whole; the diagnostic starts with `error toolchain CATALOG:5:1: `, and with `error toolchain CATALOG:6:4: ` for `Bad`: a name that is no symbol is refused at the form, a symbol that is no name at itself |
+| `locations` | In a case of its own, the ordinary limits. For each of `:bad`, `false`, `nil`, `42`, `"bad"`, `Bad`: the catalog of the support, then `(component`, the token on a line of its own after three spaces, `   (members)`, `   (pins))` | refused whole; `error toolchain CATALOG:5:1: expected identifier`, and `error toolchain CATALOG:6:4: invalid name Bad` for `Bad`: a name that is no symbol is refused at the form, a symbol that is no name at itself |
 
 **`native`**: the fixture `producer`, two cases; `client` has the build file of the row.
 
@@ -1315,7 +1348,7 @@ X/modules/options.sexp ; changed by the compiler launcher`, `end`.
 | Step | Does | Shows |
 |---|---|---|
 | `planned` | `plan` of `chain:other` | status 0, and one key, `K` |
-| `changed` | a build | the last line of the module is the comment: the compiler changed it; status 1; `inputs-changed`; `chain:other` rejected under `K`; no entry in the index; nothing under its output: **a library outside the workspace is watched while an action runs** |
+| `changed` | a build | the last line of the module is the comment: the compiler changed it; status 1; `error inputs-changed WS changed during the build`, which names the workspace and not the module: the change of the module is the row before; `chain:other` rejected under `K`; no entry in the index; nothing under its output: **a library outside the workspace is watched while an action runs** |
 | `stable` | a build | status 0; the line `executed chain:other compile K`: a comment changes no key. **`refused-whole` of this build names its status**: the control of every refusal of the scenario |
 
 **`external-candidate`**: as `watch`, with two projects of the product `conventions`
@@ -1328,7 +1361,7 @@ flags [])`, `end`.
 |---|---|---|
 | `missing-project` | a build | refused whole; `error graph A: No such file or directory` |
 | `planned` | `A/modules/` is created, and `A/build.sexp`, one form, of the product `conventions`; `plan` | status 0, and one key, `K`: the one project that has the module provides it |
-| `appeared` | a build | `A/modules/options.sexp` is a file that is not empty; status 1; `inputs-changed`; one request; `chain:other` rejected under `K`; nothing under its output; no entry in the index: **a module that appears where a require would have looked is a change** |
+| `appeared` | a build | `A/modules/options.sexp` is a file that is not empty; status 1; `error inputs-changed WS changed during the build`; one request; `chain:other` rejected under `K`; nothing under its output; no entry in the index: **a module that appears where a require would have looked is a change** |
 | `ambiguous` | `plan` | `error evaluation-load WS/foundation/chain/build.sexp:5:13: namespace conventions.options cannot be found: modules/options.sexp is in projects alternate and provider of product conventions` |
 
 ### `summarize`
@@ -1372,7 +1405,8 @@ build file of `self-head` ends with a comment line more.
 | **and changes the summary, where the build file is a source** | `changed` of the two summaries is `self:source` |
 | the build file is an input like another | the inputs of `self:source`, in each summary, are `build.sexp` then `lib.rs` |
 
-**`refusals`**: on the workspace above. Each leaves no summary.
+**`refusals`**: on the workspace above. Each leaves no summary: none that is new, the file of
+`existing` being the one that was there.
 
 | Step | Does | Shows |
 |---|---|---|
@@ -1625,6 +1659,7 @@ a compiler**, a test's run apart. `L` is `ocaml-witness:library` and `PEER`
 | Definition | Gives, or does |
 |---|---|
 | `(reproduce-in e case mounts program arguments)` | An independent step in the layout of an action: `scratch/action` of the case is removed and made again with `work/` and `out/`; each of `mounts`, `[FROM TO]`, is copied, `TO` being a path below `scratch/action`; `program` is run **in `scratch/action`**, with `arguments`, the environment of an action and no input. It gives the result. |
+| `(ocaml-witness e name)` | A new case with [the witness](#what-the-group-adds-3) of `ocaml-discovery`, `pinned-fixture` with `rust` and `ocaml`, and a store: the case, with `:project`, the directory `P`. |
 | `(executed-of built label)` | The action names of the `executed` lines of that label, in the order of the report. |
 | `(requests-of-kind built kind)` | How many `request` lines of the trace of a build end with that kind, as `ocaml-depend`. |
 | `(reference-of built label output)` | The reference of the `output` line of that label and that name, or `nil`. |
@@ -1658,7 +1693,7 @@ a compiler**, a test's run apart. `L` is `ocaml-witness:library` and `PEER`
 | `assumed` | `plan` of `L` with `--store` and `--assume-report L discover REF --assume-report PEER discover PEER-REF`, the references of the two entries | status 0; an `action` line for `PEER ml-peer`; the line `pending L ml-b`; no launch |
 | `undeclared-unix` | `library` declares no `:stdlib-libraries`; the same plan; the build file is put back | status 1; the line `error discovery L discover/modules.dep: c.ml: OCaml module Unix requires "unix" in #:stdlib-libraries`; no launch |
 | `body` | `let x = 1` becomes `let x = 17` in `a.ml`; a build | status 0; one request of the kind `ocaml-depend`; `L discover` executed under another key, **whose entry has the same reference**: a body that names no other module gives the same report |
-| `malformed` | The oracle report without its record of `work/c.ml` is put in the store with `cas-test-tool put-blob`. The entry of the key of `body` is written again by hand, with `write-bytes`, from [the format](../../build-engine/docs/formats.md#index-entry): that key, one output `modules.dep`, plain, the reference of the new blob, and the checksum that the test tool gives the bytes before it. A build | `inspector index-entry` reads the entry, with that key and that reference: the entry is valid; status 1; no request; the line `error discovery L discover/modules.dep: malformed OCaml report: missing record for c.ml`; nothing under its output: **a hit does not excuse a report from being checked** |
+| `malformed` | The oracle report without its record of `work/c.ml` is put in the store with `cas-test-tool put-blob`. The entry of the key of `body` is written again by hand, with `write-bytes`, from [the format](../../build-engine/docs/formats.md#index-entry): that key, one output `modules.dep`, plain, the reference of the new blob, and the checksum that the test tool gives the bytes before it, which are written to a file whose `reference` the support takes: a command is given no bytes on its input. A build | `inspector index-entry` reads the entry, with that key and that reference: the entry is valid; status 1; no request; the line `error discovery L discover/modules.dep: malformed OCaml report: missing record for c.ml`; nothing under its output: **a hit does not excuse a report from being checked** |
 | `oversized` | the plan of `assumed`, the reference of `L` having the size 18446744073709551615 | status 1; the line `error discovery L discover/modules.dep: report exceeds 1 MiB`; `oversized.actions` is absent: a size is refused before a report is read |
 
 **`refused`**, on a case of its own:
@@ -1699,7 +1734,7 @@ compiler; after each, the `.cmi`, `.cmx` and `.o` of `out/` go to `DIR/oracle/ar
 | `opaque`, `opaque-body` | `library` has `:flags ["-opaque"]`; a build. Then `(2+1)` becomes `(2+2)`; a build | status 0, twice; the second: `L` executed `discover`, `ml-a`, `archive`; three requests; the reference of `a.o` is another than in `opaque`: an opaque unit is no input of who uses it |
 | `external-native` | `let x = 2` becomes `let x = 3` in `peer.ml` | status 0; `L` executed `ml-b`, `archive`; five requests: **a unit that is opaque still reads the `.cmx` of a library that it links** |
 | `external-opaque`, `external-opaque-body` | `peer` has `:flags ["-opaque"]`; a build. Then `let x = 3` becomes `let x = 4`; a build | status 0, twice; the second: `L` executed nothing; three requests |
-| `incompatible` | `let marker = 7` becomes `let marker = false` in `a.ml` | status 1; standard error holds `does not match the interface "work/a.cmi"`: the interface that was compiled apart is the one enforced; nothing under its output |
+| `incompatible` | `let marker = 7` becomes `let marker = false` in `a.ml` | status 1; **a line of the compiler** holds `does not match the interface "work/a.cmi"`: the engine writes what the compiler said in one line of its own, each line feed as `\n`, and the test cuts that line there before it looks: the interface that was compiled apart is the one enforced; nothing under its output |
 
 **`native-cycle`**, on a case of its own: `library` alone, of `b.ml`, `b.mli`, `c.ml` and
 `c.mli`, links nothing and declares no library; each interface is `val x : unit -> int`;
