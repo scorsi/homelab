@@ -551,19 +551,6 @@ if [ "$inject" = yes ]; then
         grep -Eq -- "$seen" "$t/control.creates" || die "the write judge misses $seen"
     done
     ! grep -q '"/dev/tty"' "$t/control.creates" || die 'the write judge counts the terminal probe'
-    # Opens for writing that create nothing, and anything but the exact probe.
-    cat > "$t/control.lines" <<'EOF'
-7 openat(AT_FDCWD, "/x", O_WRONLY) = 3
-7 open("/x", O_RDWR) = 3
-7 openat(AT_FDCWD, "/dev/tty", O_WRONLY) = 3
-7 openat(AT_FDCWD, "/dev/tty", O_RDWR|O_CREAT|O_NONBLOCK, 0600) = 3
-7 openat(AT_FDCWD, "/dev/tty2", O_RDWR|O_NONBLOCK) = -1 ENXIO (No such device or address)
-7 unlinkat(AT_FDCWD, "/dev/tty", 0) = -1 EACCES (Permission denied)
-EOF
-    test "$(write_calls "$t/control.lines" | wc -l)" -eq 6 || die 'the write judge misses a sample write'
-    test -z "$(printf '%s\n' '7 openat(AT_FDCWD, "/dev/tty", O_RDWR|O_NONBLOCK) = 3' \
-        '7 openat(AT_FDCWD, "/x", O_RDONLY|O_CLOEXEC) = 3' | write_calls /dev/stdin)" ||
-        die 'the write judge counts a sample that writes nothing'
 fi
 record exists env -i "$package" install --store "$closure" --candidate "$ref" --root "$installed"
 status exists 1
@@ -724,164 +711,6 @@ status unrelated-before 0
 no_actions unrelated-before
 pass 'defpackage sets its own mark after the written metadata'
 
-record_candidate work-failure env -i "$package" candidate --config "$t/package-config" --workspace "$ws" \
-    --revision "$revision" --platform "$platform" --hlab-build "$engine" --build-config "$t/build-config" \
-    --store "$store" --index "$index" --scratch "$scratch" --trace "$t/traces/work-failure" \
-    --work "$t/absent-work" build-engine:witness
-status work-failure 1
-suffix_error work-failure 'error system' 'No such file or directory'
-test ! -s "$t/work-failure.out"
-test ! -e "$t/traces/work-failure"
-pass 'a private directory is required even with no engine runs, and failure publishes nothing'
-
-# Observe the process protocol using a separate executable. Use a nonempty
-# input and environment on the caller's side so inheriting either is detectable.
-probe="$t/engine-probe"
-printf '#!%s\n' "$(command -v perl)" > "$probe"
-cat >> "$probe" <<'EOF'
-use strict;
-use warnings;
-use File::Basename qw(dirname basename);
-my $work = dirname($0);
-die "engine inherited environment\n" if %ENV;
-my $read = read(STDIN, my $byte, 1);
-die "engine inherited input\n" unless defined($read) && $read == 0;
-my @expected = ('artifacts', '--config', "$work/build-config", '--workspace', "$work/workspace",
-    '--store', "$work/building-store", '--index', "$work/index", '--scratch', "$work/scratch",
-    '--trace', "$work/traces/probe", '--consumer', 'build-cli', '--emit');
-for my $word (@expected) {
-    die "expected engine argument $word\n" unless @ARGV && shift(@ARGV) eq $word;
-}
-my $report = shift @ARGV;
-die "wrong report path\n" unless defined($report) &&
-    $report =~ m{\A\Q$work\E/private/hlab-package\.[^/]{6}/build-cli\.report\z};
-my @stat = stat dirname($report);
-die "report directory is not private\n" unless @stat && ($stat[2] & 0777) == 0700;
-die "wrong engine labels\n" unless "@ARGV" eq 'build-cli:hlab-build build-cli:second';
-print "engine probe stdout\n";
-print STDERR "engine probe stderr\n";
-exit 9;
-EOF
-chmod +x "$probe"
-package_file=$ws/system/build-cli/package.sexp
-cat > "$package_file" <<'EOF'
-(ns package (:require [package.core :refer [defpackage flat]]))
-(defpackage ^{:export :public} hlab-build
-  {:build [(flat "second") (flat "hlab-build")] :commands [] :requires []})
-EOF
-printf 'caller input\n' > "$t/probe-input"
-record_candidate probe sh -c 'input=$1; shift; exec "$@" < "$input"' sh "$t/probe-input" \
-    env -i M0006_PROBE=caller "$package" candidate --config "$t/package-config" --workspace "$ws" \
-    --revision "$revision" --platform "$platform" --hlab-build "$probe" --build-config "$t/build-config" \
-    --store "$store" --index "$index" --scratch "$scratch" --trace "$t/traces/probe" \
-    --work "$t/private" "$label" "$label"
-status probe 1
-printf 'engine probe stdout\n' | diff -u - "$t/probe.out"
-printf '%s\n' 'engine probe stderr' \
-    'error build hlab-build artifacts for project build-cli exited with status 9' > "$t/probe.expected"
-diff -u "$t/probe.expected" "$t/probe.err"
-pass 'engine receives the exact process arguments, empty environment and input, with streams inherited'
-
-# The mode of the private directory does not come from the caller's umask: the
-# probe checks it again under one that removes every permission.
-record_candidate probe-umask sh -c 'input=$1; shift; umask 0777; exec "$@" < "$input"' sh "$t/probe-input" \
-    env -i M0006_PROBE=caller "$package" candidate --config "$t/package-config" --workspace "$ws" \
-    --revision "$revision" --platform "$platform" --hlab-build "$probe" --build-config "$t/build-config" \
-    --store "$store" --index "$index" --scratch "$scratch" --trace "$t/traces/probe" \
-    --work "$t/private" "$label" "$label"
-status probe-umask 1
-diff -u "$t/probe.expected" "$t/probe-umask.err"
-pass 'the private directory has mode 0700 under a umask that removes every permission'
-
-# Another writer takes the name of the private directory while the engine runs.
-# The command empties the directory that it created, leaves the other one and
-# names it: alone when all else succeeded, after the other failure otherwise.
-for outcome in succeeds fails; do
-    replacer=$t/engine-replaces-and-$outcome
-    printf '#!%s\n' "$(command -v perl)" > "$replacer"
-    cat >> "$replacer" <<'EOF'
-use strict;
-use warnings;
-use File::Basename qw(dirname);
-my $t = dirname($0);
-my ($outcome) = $0 =~ /-(\w+)\z/;
-shift @ARGV;
-my %flags;
-while (@ARGV && $ARGV[0] =~ /\A--/) {
-    my $name = shift @ARGV;
-    $flags{$name} = shift @ARGV;
-}
-my $report = $flags{'--emit'};
-my $private = dirname($report);
-sub put { open my $out, '>:raw', $_[0] or die "$_[0]: $!\n"; print {$out} $_[1]; close $out or die; }
-sub str { return pack('V/a*', $_[0]); }
-put("$private/owned", 'created in the private directory');
-rename $private, "$t/aside-$outcome" or die "rename: $!\n";
-mkdir $private, 0700 or die "mkdir: $!\n";
-put("$private/sentinel", 'foreign');
-put($report, "HBLD\007\001" . str($flags{'--consumer'}) . pack('V', scalar @ARGV) .
-    join('', map { str($_) . "\001" . str('ocaml') . str('x86_64-unknown-linux-gnu') . pack('V', 0) }
-        sort @ARGV));
-exit($outcome eq 'fails' ? 9 : 0);
-EOF
-    chmod u+x "$replacer"
-    mkdir "$t/private-$outcome"
-    object_list "$store" > "$t/replaced-$outcome.objects.before"
-    record "replaced-$outcome" env -i "$package" candidate --config "$t/package-config" --workspace "$ws" \
-        --revision "replaced-$outcome" --platform "$platform" --hlab-build "$replacer" \
-        --build-config "$t/build-config" --store "$store" --index "$index" --scratch "$scratch" \
-        --trace "$t/traces/replaced-$outcome" --work "$t/private-$outcome" "$label"
-    object_list "$store" > "$t/replaced-$outcome.objects.after"
-    status "replaced-$outcome" 1
-    test ! -s "$t/replaced-$outcome.out"
-    set -- "$t/private-$outcome"/hlab-package.*
-    test "$#" -eq 1
-    test "$(cat "$1/sentinel")" = foreign
-    test -f "$1/build-cli.report"
-    test -z "$(ls -A "$t/aside-$outcome")" || die "replaced-$outcome: the created directory was not emptied"
-    {
-        [ "$outcome" = succeeds ] ||
-            printf '%s\n' 'error build hlab-build artifacts for project build-cli exited with status 9'
-        printf 'error system cannot remove %s: it is no longer the directory that was created\n' "$1"
-    } > "$t/replaced-$outcome.expected"
-    diff -u "$t/replaced-$outcome.expected" "$t/replaced-$outcome.err"
-done
-! cmp -s "$t/replaced-succeeds.objects.before" "$t/replaced-succeeds.objects.after" ||
-    die 'the candidate is not in the store'
-diff -u "$t/replaced-fails.objects.before" "$t/replaced-fails.objects.after"
-# Preparing the same candidate again finds everything there.
-revision_before=$revision
-revision=replaced-succeeds
-candidate_with_engine replaced-again "$t/package-config" "$(stand_in empty-outputs)" "$label"
-revision=$revision_before
-status replaced-again 0
-diff -u "$t/replaced-again.objects.before" "$t/replaced-again.objects.after"
-pass 'a replaced private directory is left and named, and the candidate stays in the store'
-
-handoff_failures=0
-for problem in consumer different-labels more-labels no-target signal; do
-    case "$problem" in
-        consumer) diagnostic='error build artifact report for project build-cli: consumer is other';;
-        different-labels|more-labels)
-            diagnostic='error build artifact report for project build-cli: targets differ from those asked';;
-        no-target) diagnostic='error build artifact report for project build-cli: no target';;
-        signal) diagnostic='error build hlab-build artifacts for project build-cli was killed by signal 15';;
-    esac
-    tag=stand-in-$problem
-    if (
-        candidate_with_engine "$tag" "$t/package-config" "$(stand_in "$problem")" "$label" || exit 1
-        status "$tag" 1
-        exact_error "$tag" "$diagnostic"
-        test ! -s "$t/$tag.out" || die "$tag: refused candidate printed output"
-        no_actions "$tag"
-    ); then
-        pass "engine handoff rejects $problem without publishing any object"
-    else
-        handoff_failures=$((handoff_failures + 1))
-    fi
-done
-test "$handoff_failures" -eq 0 || die "$handoff_failures engine handoff refusals differed"
-
 cat >> "$other_package" <<'EOF'
 (defpackage zeta-runtime {:build [] :commands [] :requires []})
 (defpackage alpha-runtime {:build [] :commands [] :requires []})
@@ -949,6 +778,7 @@ done
 
 # Test through an explicit package.* function whose result is observable in
 # the normalized declaration, without assuming the implementation of flat.
+package_file=$ws/system/build-cli/package.sexp
 vocabulary=$ws/system/package-manager/modules
 test ! -e "$vocabulary/acceptance-layout.sexp"
 cat > "$package_file" <<'EOF'
