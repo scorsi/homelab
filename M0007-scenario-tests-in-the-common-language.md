@@ -438,6 +438,141 @@ expected actions of the seven edits). Four weaknesses of the gate, open at this 
   `2a81122`);
 - the preflight does not probe unprivileged seccomp, so that its absence fails late.
 
+### The compiled acceptance suite takes over the replay: step 3 — `main` `1fb2634b`
+
+Partial evidence for the migration and the gate. `46692a92..1fb2634b` is 11 commits.
+Platform: `shosai`, NixOS, Linux 6.18.66 x86-64, 2026-12-25.
+
+**Exists** (`1fb2634b`):
+
+- Step 3 of the replay runs `checks acceptance` (`128efd07:bootstrap/tests/handoff-replay.sh`).
+  The verifier's comparison, V9, is recorded above. `7db1fe4e` removed the acceptance harness
+  (`46692a92:system/test-cli/tests/acceptance/run.sh`,
+  `46692a92:system/test-cli/tests/acceptance/observe.pl`,
+  `46692a92:system/test-cli/tests/acceptance/proxy.pl`); `dbe66d8a` removed
+  `46692a92:system/build-testkit/tests/witness.sh`.
+- No shell or Perl suite of the `test` product remains. Shell fixtures still serve as inputs:
+  `1fb2634b:system/test-engine/tests/fixtures/request/runner.sh` and
+  `1fb2634b:system/test-cli/tests/acceptance/fixtures/README.md`. The whole tree tracks 67 files
+  ending in `.sh` or `.pl`, with 11,754 lines.
+
+**Ran by the orchestrator** on `1fb2634b`: `sh bootstrap/tests/handoff-replay.sh WORK` exited 0
+with 34 `PASS` lines (16:34:35–17:08:16). Each compiled suite had zero failures: `acceptance` 19,
+`supervision` 260, `passes` 157, `small` 17, `runner` 22, `isolation` 264, `vectors` 6,
+`formats` 12 and `tracer` 13 passed. The script checks each result count against the number
+documented in `1fb2634b:system/test-testkit/docs/checks.md` (`521859ab`). Engine 1 executed 254
+actions for the `test` product and ran 22 unit suites. The first attempt,
+on the same revision, exited 1 after 26 `PASS` lines: the test-source edit hit
+`error inputs-changed /tmp changed during toolchain use`. The orchestrator reports that the
+system journal shows the daily `systemd-tmpfiles-clean.service` running from 16:32:43 to 16:34:00;
+the error establishes that the watched directory changed during the build.
+
+**Follow-up to the replay cross-review**, at `46692a92` by `gpt-6.2-sol`: the script's author
+reports that the corrections reject the review's reproductions for the suite result (zero
+cases or missing output, a discarded failure, or the wrong suite), the launch count (failed
+`execve` calls and relative paths), and a regular file in place of a target directory. The
+preflight now probes unprivileged seccomp and fails there when it is unavailable. The untraced
+request rejects an unknown request kind and compares the reported actions to the expected list;
+it still does not count unreported launches (`1fb2634b:bootstrap/tests/handoff-replay.sh`,
+`1fb2634b:bootstrap/README.md`). Separately, `checks SUITE` exits 1 if it runs no case
+(`1fb2634b:system/test-testkit/src/suite.ml`, `1fb2634b:system/test-testkit/tests/frame_test.ml`).
+The reviewer did not run the full replay, the acceptance harness or all cases of the five
+larger suites. The corrections were not cross-reviewed again.
+
+### Build acceptance cases and the first package scenarios: steps 4 and 5 — `main` `d15c2cbe`
+
+Step 4 groups 1 and 2, the first two scenarios of group 3, and the first units of step 5.
+`1fb2634b..d15c2cbe` is 127 commits. Platform: `shosai`, NixOS, Linux 6.18.66 x86-64.
+
+**Exists** (`d15c2cbe`):
+
+- The public `test-testkit:box`, a toolbox and a stand-in for another program driven by a plan
+  file, with four parts and the 26 cases of `box-units`
+  (`d15c2cbe:system/test-testkit/docs/box.md`, `d15c2cbe:system/test-testkit/tests/box_test.ml`).
+  `checks labels` has three cases and checks the lists against the scenarios it discovers
+  (`d15c2cbe:system/test-testkit/docs/checks.md`, `d15c2cbe:system/test-testkit/src/labels/labels.ml`).
+  The replay asks for all 23 labels in `d15c2cbe:bootstrap/gate.labels`; the separate
+  `d15c2cbe:bootstrap/on-demand.labels` is empty.
+- `build-testkit:inspector` has the additional verbs `index-entry`, `data`, `definitions`,
+  `action`, `reencode-action` and `vectors`, second implementations from the format documents
+  (`d15c2cbe:system/build-testkit/README.md`). Its author reports that `inspector vectors`
+  printed the committed `d15c2cbe:system/build-engine/tests/vectors/expected.tsv` byte for byte.
+- Group 1 moves `manifest-name`, `neighbours`, `manifest-kind`, `nested`, `limits` and `language`;
+  group 2 moves `links`, `store-create`, `producer`, `failure`, `test-stages` and `crash`.
+  Their scenarios use `build.cases` (`d15c2cbe:system/build-systemtest/test.sexp:142-290`,
+  `d15c2cbe:system/build-systemtest/tests/modules/cases.sexp`). Their shell cases were removed in
+  `96696131` and `17261699`, respectively. The group 3 scenarios `index-size` and `live` exist,
+  and their shell cases remain (`d15c2cbe:system/build-systemtest/test.sexp:292-312`,
+  `d15c2cbe:system/build-cli/tests/acceptance/run.sh`).
+- `package-testkit:tool` reads and writes package objects from the format document and stands in
+  for the build engine with a plan file (`d15c2cbe:system/package-testkit/README.md`).
+  `package-systemtest` declares `vectors`, `install-refusals` and `tool`
+  (`d15c2cbe:system/package-systemtest/test.sexp:27-60`); `package-cli:hlab-package` is now
+  exported to its product (`d15c2cbe:system/package-cli/build.sexp:7-10`).
+- The `build-systemtest` acceptance case still asks for six fixed scenarios, but reads their
+  expected test names from `test.sexp` rather than keeping a second list of test names
+  (`d15c2cbe:system/test-testkit/src/acceptance/runs.ml:346-361`).
+- The build acceptance script went from 50 to 38 `case_*` functions and from 41 to 29 names
+  dispatched by default (`1fb2634b:system/build-cli/tests/acceptance/run.sh`,
+  `d15c2cbe:system/build-cli/tests/acceptance/run.sh`). The whole tree tracks 67 files ending in
+  `.sh` or `.pl`, with 11,400 lines (97 files and 21,593 lines at `2a81122`).
+
+**Ran by the orchestrator** on `d15c2cbe`, 2026-12-27, with no other agent running:
+`sh bootstrap/tests/handoff-replay.sh WORK` exited 0 with 36 `PASS` lines (12:09:46–12:45:54).
+Each compiled suite had zero failures: `acceptance` 19, `supervision` 260, `passes` 157,
+`small` 17, `runner` 22, `isolation` 264, `vectors` 6, `formats` 12, `tracer` 13 and `labels` 3
+passed. Engine 1 executed 277 actions for the `test` product and ran 23 unit suites.
+The new gate request reported 53 passing runs of the 23 scenarios on the list.
+
+**Verification before the two removals**, by `gpt-6.2-sol` in separate sessions, not rerun by the
+orchestrator on `d15c2cbe`. The verifier wrote the lists of faults before the scenarios existed.
+One fault at a time was applied to an archived workspace. On the shell side the verifier rebuilt
+with the pinned engine and ran `system/build-cli/tests/acceptance/run.sh` for the named case;
+on the scenario side `test-command run … build-systemtest:CASE` built the engine under test
+from the edited workspace. Both shell baselines exited 0, with 168 and 145 `PASS` lines.
+
+| Group | Shell base | Scenario base | Mistakes | Both | Shell only | Scenario only | Neither |
+|---|---|---|---:|---:|---:|---:|---:|
+| 1 | `302d8383` | `afff491d`, with follow-up below | 23 | 21 | 0 | 1 | 1 |
+| 2 | `3cc86e4b` | `2056be2e` | 30 | 26 | 0 | 3 | 1 |
+
+- In group 1 the initial scenario baseline had 14 passes and one failure (exit 1).
+  `limits/source-size` supplied a lone `;` argument that the box took as a separator. Both the
+  verifier and the orchestrator's run of the joined scenarios found it. The verifier reran only
+  `limits` and the two blocked faults on `2056be2e` with the corrected fixture from
+  `2983bb78:system/build-systemtest/tests/modules/case/limits.sexp`: four baseline passes, exit 0.
+  The table combines those verdicts with the initial comparison. The rule to rerun the gate's
+  scenarios after changing an existing box verb is in `d15c2cbe:system/test-testkit/docs/box.md:15-23`.
+  Only the scenario found `nested-before` (the first plan no longer gave a key).
+  Neither found `limits-source-size` (the overflow refusal of a bounded read was removed; the
+  evaluation budget still gave the expected diagnostic). Building `build-engine:host` with that
+  fault on `2056be2e` also exited 0: 121 checks, zero failures.
+- Group 2's six scenario labels gave ten baseline passes, exit 0. Only the scenarios caught
+  `producer-host-compiler` (a host compiler ran), `stages-failure-directory` (a failed build left
+  an empty directory) and `crash-exit-code` (an ordinary exit 137 in place of `SIGKILL`).
+  Neither caught `producer-cold` (the changed optimization level left this fixture's archive
+  bytes identical). One concurrent attempt reached a deadline; the verifier reran the case
+  alone and did not use the deadline as a verdict.
+- The remover, also `gpt-6.2-sol`, reports that the whole shell script passed after each
+  removal: 2,540 → 2,372 → 2,227 `PASS` lines. The drops of 168 and 145 match the verifier's
+  baseline counts for the removed groups.
+
+**Other findings on the integration branch**:
+
+- `box-units` starts the tracer and could not run under the replay's `strace`. The gate builds
+  it with `tracer-units` in the same untraced request
+  (`d15c2cbe:bootstrap/README.md:193-199`).
+- The package acceptance shell suite stopped after 33 checks on the integration branch: its
+  example of an unexported target had gained product visibility. The author of the correction
+  reports 62 `PASS` lines after updating both visibility checks
+  (`d15c2cbe:system/package-cli/tests/acceptance/run.sh`); the orchestrator's final replay also
+  passed that suite.
+- `checks labels` at this landing silently skips a `test.sexp` without a sibling `build.sexp`
+  (`d15c2cbe:system/test-testkit/src/labels/labels.ml:58-65`), although
+  `d15c2cbe:system/test-testkit/docs/checks.md` already describes discovery without a build file.
+  The correction
+  (`29850e5b:system/test-testkit/src/labels/labels.ml`) is on the integration branch.
+
 ## Divergences
 
 The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST-ADR-0002` on
@@ -591,6 +726,56 @@ The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST
 - **Outside this milestone, for the owner**, 2026-12-25: the build engine cannot clear a scratch
   directory that holds a directory without write permission, so a test that leaves one fails every
   later action.
+- **Bootstrap test location**, owner's decision, 2026-12-25 (evening):
+  « les tests de bootstrap, dans le test.sexp à la racine de bootstrap ».
+  The bootstrap's scenarios belong in
+  `bootstrap/test.sexp`, which does not exist on `main` at `d15c2cbe`.
+- **Tests belong to the system wherever they lie, follow-up of 2026-12-25 (evening)**:
+  « les tests peut importe leur place sont du system, donc foundation peut avoir des scenarios … Même chose que pour le build et les packages ».
+  A project in `foundation/` may hold scenarios
+  under the same rule as build and package declarations. The designer had read the consumer
+  check (`d15c2cbe:system/build-cli/docs/cli.md:257`) as forbidding that placement and the
+  orchestrator had relayed the reading as fact; it had not been run at that point.
+  HOMELAB-ADR-0010 already treats test files as system inputs wherever they lie
+  (`5ea6c6c8:HOMELAB-ADR-0010-imports-and-artifact-dependencies.md:39-42`).
+- **A test file needs no build file**, owner's decision, 2026-12-25 (evening):
+  « Un fichier test.sexp ne devrait pas requierir un fichier build.sexp ». A `test.sexp`
+  stands on its own. Distinguishing the build engine's artifact callers with `--consumer`,
+  `--system-consumer` and `--outside-consumer`, and discovering a test file by its directory,
+  are implemented on the integration branch (`282842e7:system/build-cli/src/arguments.ml`,
+  `5b2a9b68:system/test-engine/src/test_projects.ml`); they are absent from `main` at
+  `d15c2cbe`.
+- **Scope widening, follow-up on foundation tests, 2026-12-25 (evening)**:
+  « Du coup tous les scripts dans foundation ont été migré depuis shell/perl vers du rust/ocaml pour cette raison?.. C'est vraiment pas du tout l'idée... » and
+  « Les tests natifs déjà écrit devrait être en sexp, donc disparaitre... je laisse l'agent décider. Mais soit l'un soit l'autre. »
+  The `foundation/` scripts are to be replaced by scenarios in
+  the common language, with one form of replacement per script. The orchestrator withdrew the
+  785-line Rust process test of the store, the Rust published-table case and the OCaml language
+  host test from the integration branch; none reached `main`.
+  - On `c4f36903`, the verifier (`gpt-6.2-sol`, x86-64 NixOS) ran the four unchanged scripts with
+    `sh`: `process.sh` (8 passes), `source-replay.sh` (2), `check-docs.sh` (1) and
+    `lang-host-parameters.sh` (10), all exit 0 without skips. The first three are under
+    `c4f36903:foundation/content-addressed-store/tests/`, the last at
+    `c4f36903:foundation/sexp-lang/tests/lang-host-parameters.sh`. In separate runs against
+    single faults they caught all 21 required faults (8, 2, 1 and 10 respectively); those
+    verdicts remain the comparison for the planned scenarios.
+  - The verifier's historical native runs used `hlab-build build … TARGET` with the pinned
+    engine. `content-addressed-store-testkit:process` at `8ef385f5` gave 10 baseline passes;
+    `content-addressed-store:test` and `sexp-lang:lang-host-parameters` at `2fb7d785` gave 39
+    and 10, all exit 0. The native replacements caught all 21 required faults. Four supplemental
+    probes yielded two found by both and two found by the native process test alone, none by
+    neither side. These runs give no verdict for the planned scenarios.
+- **Code assignments**, owner's direction, 2026-12-25 (evening):
+  « Essaie de donner plus de travail de code aux openai voire des modèles gratuits quand c'est possible pour des petites taches ».
+  Give more implementation work to OpenAI and use free models for small tasks when possible.
+  The orchestrator assigned routine code to `gpt-6.2-sol`, small exact edits to a free model,
+  and kept Claude models for design and for work needing a different family from the implementer.
+- **Cleanup**, owner's authorization, 2026-12-25 (evening): remove the M0005 scratch material and
+  leftovers. The orchestrator reports that the M0005 scratch material was removed.
+- **Pending the owner's word after the 2026-12-25 decisions**: the drafted wording changes to
+  TEST-ADR-0001, TEST-ADR-0002 and one sentence of HOMELAB-ADR-0010; whether the store check
+  `import_ignores_owner_and_group` stays native (the process environment has one user); and
+  where the test of `third-party/fetch.sh` belongs.
 
 ## Known limitations
 
@@ -603,6 +788,20 @@ The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST
   ask for are checked.
 - The witness bundle that the replay restores from generation 1 is compared byte for byte between
   generations and started only without its `libm`; the scenarios check bundles built for them.
+- The replay can fail when daily system cleanup changes `/tmp` during a build under it
+  (`d15c2cbe:bootstrap/README.md:75-79`, `d15c2cbe:system/test-cli/docs/verification.md:338-344`).
+- At `d15c2cbe`, the replay builds `test-testkit:tracer-units` and `test-testkit:box-units`
+  without counting their launches (`d15c2cbe:bootstrap/README.md:193-199`).
+- The `limits` comparison and `build-engine:host` both miss the bounded-read overflow refusal
+  fault. No test is recorded as detecting it.
+- The `entry-bound` test in `package-systemtest:install-refusals` checks a restricted set of
+  writing calls, omitting file openings because the full trace is too large to read back from
+  the environment. This is weaker than the stated requirement to observe refusal before any write
+  (`d15c2cbe:system/package-systemtest/docs/cases.md:125-129`,
+  `d15c2cbe:system/package-systemtest/tests/modules/case/install-refusals.sexp:129-168`).
+- Four package vector values first came from the Perl encoder: `package-command-case-order`,
+  `package-artifact-case-order`, `refused-command-case-order` and `refused-artifact-case-order`.
+  The format document now has rows for all four (`ff5319be:system/package-manager/docs/formats.md`).
 
 ## Unblocks
 
