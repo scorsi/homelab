@@ -45,6 +45,27 @@ one definition that each scenario names.
   compiler by its path. A test asks the box for the root of its environment once, and writes
   absolute paths itself.
 
+<a id="three-rules"></a>**Three rules of every case**, each learned from a scenario that
+passed and was wrong, or failed and was right:
+
+1. **No assertion counts a marker, or looks for one, in a text that holds a path, a key or
+   a digest.** The gate ran under a directory whose name held an `O`, and a test that
+   counted the `O` of a plan failed there. A marker is looked for where the test put it: in
+   the field, the operand or the line that holds it and nothing else. **A new scenario is
+   run once under a directory whose name holds its markers**, before it is joined: its
+   letters, and the words that it looks for in a diagnostic.
+2. **Every judge has a control.** A judge is a definition that says whether what a command
+   left is right: a comparison of bytes or of trees, the search of a diagnostic, a count of
+   requests, the reading of a trace. A scenario that rests on one shows once, on what its
+   own commands left, that the judge can say no: the same call on something known to be
+   wrong. A judge that accepts everything passes every other row. The control is a step of
+   the scenario, named `control` or `judge`, and its rows are in the section of the case.
+3. **A row fails in its own words.** The message of an assertion is the first words of its
+   row. A helper that cannot look at what a row needs, a file that is not there, a program
+   that did not end, an entry that is not at its path, fails with those words too, which
+   the test gives it: a test that stops before its assertion still says which sentence of
+   this document is false.
+
 ## The support namespace
 
 `tests/modules/cases.sexp`, the namespace `build.cases`: what the script's first 280 lines
@@ -427,6 +448,11 @@ file that exists, which is no path.
 - **The text** is `--WRITER REAL overlaps --PROTECTED PEER`, the two paths resolved, whatever
   was given. For `--emit` on the file of the trace itself, `equal` and the two aliases, it
   is `--emit GIVEN is the file of --trace`, the path as given.
+- **A peer that exists has no read bit for its group**, set by the test before it keeps the
+  layout: a refusal that gave a mode back to what it touched would then change one, which
+  [the kept tree](#what-the-group-adds) sees.
+- In `order`, a path that does not exist yet is the one that the script gave: the layouts
+  are its own.
 
 **`order`**: where two rules of [the table of the
 command](../../build-cli/docs/cli.md#the-paths-of-build-and-artifacts) apply, the first is
@@ -552,14 +578,17 @@ build that is rejected leaves nothing under its output, an empty directory inclu
 An empty workspace with a project `p`: a `rust-binary` `app` of `main.rs`, which prints `O`.
 `waiting-toolchain`, which is the toolchain of every build of the case. The test compiles
 `repo/system/build-cli/tests/acceptance/mmap-write.rs` once, with the pinned compiler alone:
-a program that maps a file, changes its first `O` to `N` through the mapping when `ready`
-is there, creates `release`, and keeps the mapping until `done` is there. Seven tests.
+a program that maps a file, changes one `O` to `N` through the mapping when `ready` is
+there, creates `release`, and keeps the mapping until `done` is there. **Which `O`**: the
+first of the file; or, given a sixth argument, a prefix, the byte right after that prefix,
+with which the file must start and which an `O` must follow. A file that holds a path is
+edited the second way: its path may hold an `O` of its own. Seven tests.
 
 **The five edits of a file that the engine read**:
 
 | Test | The file that changes, `W` | Prepared so |
 |---|---|---|
-| `driver` | `TOOLCHAIN/driver.plan` | A third stand-in, `driver`, is a member of the toolchain with its plan: `append DIR/driver-ran O`, then `exec RUN/rust/driver.sh`. The plan of `link` is `exec TOOLCHAIN/driver`. The test requires that the plan holds one `O` |
+| `driver` | `TOOLCHAIN/driver.plan` | A third stand-in, `driver`, is a member of the toolchain with its plan: `append DIR/driver-ran O`, then `exec RUN/rust/driver.sh`. The plan of `link` is `exec TOOLCHAIN/driver`. **The marker is the operand of the `append` line, and nothing else of the plan**: the writer is given the prefix `append DIR/driver-ran `, and the test requires that one line of the plan starts with it, and that this line is the prefix and `O` |
 | `source` | `P/main.rs` | the same toolchain as `driver` |
 | `module` | `P/modules/options.sexp` | It defines `output` as `"O"`; the build file requires it and has `:output options/output` |
 | `manifest` | `P/build.sexp` | It has `:output "O"` |
@@ -658,9 +687,14 @@ look at what the engine opens and reads. `S` is `repo/foundation/content-address
 | Definition | Gives, or does |
 |---|---|
 | `(pinned-toolchains e case roots)` | Writes the configuration of a case whose workspace is `repo/`: `:namespaces :workspace`, a `toolchain-root` line for each of `roots`, among `rust`, `c` and `ocaml`, each naming `RUN`, and the `PATH` of an action with [the count at `env`](#the-count-at-env) first. It also makes `DIR/link`, a stand-in whose plan is `exec RUN/rust/driver.sh`, for the independent compilations. |
-| `(host-program e name)` | The path of the first program of that name on the `PATH` of `host-config`. |
-| `(traced e case tag calls rules arguments timeout)` | A program under the tracer, with `--output DIR/TAG.trace`, these calls and these rules; it gives the result and the lines of the trace. |
-| `(openings lines)` | The openings of a trace that succeeded, each with its place and the path that its descriptor leads to: the `N<TEXT>` of the result of an `open`, `openat`, `openat2` or `creat`. |
+| `(host-program e name)` | The absolute path of the first executable file of that name on the `PATH` of `host-config`; it fails the test when there is none. |
+| `(traced e case tag calls rules arguments timeout)` | A program under the tracer, with `--output DIR/TAG.trace`, these calls and these rules: `{:run RESULT :lines LINES}`, the result of the tracer and the lines of the trace. |
+| `(openings lines)` | The openings of a trace that succeeded, in the order of their returns, each as `[PLACE PATH]`: the place, a string, and the path that its descriptor leads to, the `N<TEXT>` of the result of an `open`, `openat`, `openat2` or `creat`, or `nil` for `N<>`. |
+
+- `pinned-toolchains` gives the case to use: `:ws` is `repo/`, `:observe` holds [the count
+  at `env`](#the-count-at-env), and `:toolchain` is `DIR`, where it creates `link`. Its
+  configuration has the limits of the script: 60,000 ms, 1,073,741,824 bytes and a depth of
+  10,000.
 
 - **These scenarios state their own deadline**, with its reason: they compile the store, or
   the engine's own tests, with the pinned toolchains.
@@ -712,9 +746,10 @@ count](#what-every-build-is-held-to).
 | `unchanged` | build `b2` | status 0; no request; three hits; the same library and the same `stdout` restored |
 | `test-input` | Adds a line feed to `S/tests/canonical.tsv`; build `b3` | status 0; two requests: the test compiled and run again; the archive hit |
 | `comment` | Adds a comment line to `S/build.sexp`; build `b4` | status 0; no request |
-| `output-removed` | Removes the object of the library from the store, where it was; build `b5` | status 0; the archive executed again; the two actions of the test hit |
+| `control` | A copy of the library of `b1` whose last byte is changed, given to the comparison of the two oracles | the comparison says that the bytes differ: **a comparison that accepted a difference would pass every row above** |
+| `output-removed` | Removes the object of the library from the store; build `b5` | **the object was a file at the path that its reference gives**, before it is removed; status 0; the archive executed again; the two actions of the test hit |
 | `output-corrupt` | Changes the 41st byte of the new object; build `b6`. Then puts the library of `b5` in the store again, which repairs it | status 1; `store-corrupt`; no request |
-| `index-corrupt` | Writes `garbage` in the entry of the archive's key, which was a file; build `b7` | status 1; `index-corrupt`; no request |
+| `index-corrupt` | Writes `garbage` in the entry of the archive's key; build `b7` | **the entry was a file at `INDEX/entries/HH/KEY`** before it is written, a row of its own: an entry that is elsewhere fails here, with these words, and not in a helper; status 1; `index-corrupt`; no request |
 
 ### `c-abi`
 
@@ -729,6 +764,7 @@ build is a scenario of the store,
 | `warm` | the build again | status 0; no request |
 | `toolchain-field` | The map of the `c-test` form, on the line after `L`, gains `:toolchain :ocaml` as its first field; a build | the diagnostic `error evaluation-invalid S/build.sexp:L:3: c-test: unknown field :toolchain`: **no target chooses its toolchain**; no request |
 | `old-rule` | `(c-test` becomes `(c-object`; a build | `error evaluation-analysis S/build.sexp:L:4: unresolved symbol: c-object`; no request |
+| `control` | The search of each of the two diagnostics, in the standard error of the other step | it finds neither: **a search that took any text would pass the two rows above** |
 
 ### `store-layout`
 
@@ -749,8 +785,8 @@ test.
 |---|---|---|
 | `header-plan` | `repo/toolchains.sexp` is moved away and the configuration has no `toolchain-root`. `plan` of the header | status 0; the directory of actions is empty; the object of `H` is not in the store: **data needs no toolchain, and a plan publishes nothing** |
 | `header-build` | a build of the header | status 0; no request; the header restored with the bytes of `H`; its object is in the store; the reference of its `output` line is `blob`, the size of `H` and the hash that the test tool gives its bytes |
-| `warm` | The store is kept; the build again | status 0; the same bytes; the store is the same tree: a restoration publishes nothing |
-| `edited` | The catalog and the root are put back; `plan` of the archive. Then `H` has `HLAB_CAS_ABI_VERSION 6u` for `5u`; a build of the header; `plan` of the archive again | the build: status 0, no request, the new bytes, another reference. The two plans: the same key, and `compile.action` with the same bytes: **a header is no input of the archive** |
+| `warm` | The store is kept, and **`STORE/objects`, `STORE/tmp` and every directory below them lose their write bits**; the build again; the modes are put back | status 0; the same bytes; the store is the same tree: **a restoration publishes nothing, an object that is there included**. Publishing it again would change no entry, only a time of `tmp/`, which the comparison of trees does not see: without its write bits it fails |
+| `edited` | The catalog and the root are put back; `plan` of the archive. Then `H` has `HLAB_CAS_ABI_VERSION 6u` for `5u`; a build of the header; `plan` of the archive again | the build: status 0, no request, the new bytes, another reference. The two plans: status 0 each; the same key, and `compile.action` with the same bytes: **a header is no input of the archive** |
 | `kind` | Every project of `repo/system/` loses its build file, but the engine and the three rule projects, which keep a first form alone. A new project, `system/header-consumer`, has a `rust-binary` that links the header. `plan header-consumer:main` | status 1; the line `error graph header-consumer:main: (bin) cannot link content-addressed-store:header: incompatible artifact hlab-cas.h`: the export was reached |
 | `not-exported` | The header loses `^{:export :public}`; the plan again | status 1; the line `error graph header-consumer:main: dependency content-addressed-store:header is not exported` |
 | `product-only` | It gets `^{:export :product}`; the plan again | status 1; the line `error graph header-consumer:main: dependency content-addressed-store:header has product visibility (content-addressed-store, not header-consumer)` |
@@ -787,7 +823,8 @@ asked for their runner as a consumer of the system, and as one outside.
 
 | Step | Does | Shows |
 |---|---|---|
-| `read-only` | `box write RUN/probe x`, by a command that is expected to fail | status 1, "Read-only file system": the environment shows the root so |
+| `read-only` | `box write RUN/probe x`, by a command that is expected to fail | status 1, and standard error holds "Read-only file system": the environment shows the root so |
+| `control` | `box write DIR/probe x`, in the directory of the case | status 0, and the file has its byte: **the same verb writes where it may**, so the row above is of the root and not of the verb |
 | `cold` | a build of `sexp-lang:eval` and `content-addressed-store-testkit:tool` | status 0; the link of the first and the compilation of the second executed: an OCaml link and a Rust link with a root that cannot be written |
 
 The script mounted the root read-only itself, in a namespace. An environment does it for
@@ -807,15 +844,17 @@ data`, is held to `B` and to the sources:
 |---|---|
 | the first line | the native interface: the namespace `"build.native"`, and its natives in bytewise order of their names, the nine rules, `glob` and `target`, each with the arities `[1]`, and `[2]` for `target` |
 | the nine lines after it | the rules, in the order `c-test`, `files`, `ocaml-binary`, `ocaml-library`, `ocaml-test`, `rust-binary`, `rust-library`, `rust-staticlib`, `rust-test` |
+| **the backend of each rule** | its `:implementation`, that of its backend, and its `:toolchain`, the name of the backend, `c`, `ocaml` or `rust`, and none for `files` |
+| the form of the output | each line is one datum that `inspector data` reads, and nothing else is on standard output |
 | the rules of `B`, "Rules and fields" | those nine and no other; for each, the names of its fields, sorted, are those of the description |
 | the fields of `B` | each field that a rule has is described there, and none is described that no rule has |
-| the schema of each field | the type, the order and the values that the test holds in a table of its own, which takes from the text of `B` the values that `B` lists: the strings between `"` and the keywords |
+| the schema of each field | the type, the order and the values that the test holds in a table of its own, which takes from the text of `B` the values that `B` lists: the strings between `"` and the keywords. **A field for which `B` lists no value has, in `B`, the words that say what it takes**, which the table holds too |
 | the lines after the rules | one for each namespace of `B`, "Vocabulary", in bytewise order |
 | the definitions of a namespace | the names that `B` gives it; in the order of its source, with the line and the column that `inspector definitions` gives; `:source` the file of `B`; `:macro` true for `deftarget` alone; `:doc` a string that is not blank; `:arglists` one list of the right count of names for a function, 2 for `deftarget` and `program-links`, 1 for `glob` and for a rule, and none for a value |
 | the values that `B` names in its table of shared values | those of the description that are no function |
 
 **`checker`**: the judgement of `reference` is a function of the namespace, which gives the
-first thing that differs. It is tried on eight inputs that differ by one thing, and must
+first thing that differs. It is tried on nine inputs that differ by one thing, and must
 name it; on the inputs as they are it finds nothing.
 
 | Changed | In | It names |
@@ -828,6 +867,7 @@ name it; on the inputs as they are it finds nothing.
 | a field `:other1` added to `ocaml-binary` | `B` | the fields of `ocaml-binary` |
 | `"2025"` for `"2024"` in `:edition` | `B` | the schema of `:edition` of `rust-binary` |
 | the description of `:distribution` taken out | `B` | the missing description |
+| the `:doc` of one definition made of spaces alone | the description | that definition: **no other input changes a `:doc`**, and a checker that did not look at them named all eight |
 
 **`relocated`**: the same bytes are printed for a copy of `repo/` at a path with a space,
 and for an empty workspace with `:namespaces :fixture`.
@@ -859,13 +899,23 @@ With the tracer. The workspace is `repo/`; no store. Each command is traced with
    empty input and no argument.
 3. **In the workspace**, a directory, or a file `LAYER/PROJECT/build.sexp` or
    `LAYER/PROJECT/modules/…/NAME.sexp`, and nothing else.
+4. **Each file that the command was given is opened**: the first three rules bound what
+   may be opened, and a command that opened nothing would pass them. For `evaluate`, three
+   files of the workspace that an evaluation cannot do without are required too:
+   `foundation/content-addressed-store/build.sexp`, `foundation/sexp-lang/modules/core.sexp`
+   and `system/build-engine/modules/engine.sexp`.
+
+The evaluations of this case have a processor limit of 15,000 ms, not the 5,000 of the
+other scenarios: the judge reads traces of some thousands of lines, and its own control
+ran out of the smaller one. A traced command is started through the launcher of the box,
+which needs `sh` and `realpath` of the `PATH` of `host-config`.
 
 | Step | Does | Shows |
 |---|---|---|
 | `evaluate` | `evaluate --emit BUNDLE`, traced | status 0; the bundle is not empty; the judge finds nothing, the configuration and the bundle being the files given |
 | `describe` | `describe`, traced | status 0; the judge finds nothing, the configuration alone being given: **the catalog is not opened** |
-| `affected` | `affected --base-summary A --head-summary B`, traced, each the ten bytes of an empty summary | status 0; the judge finds nothing, with the two files given and no workspace |
-| `judge` | The trace of `evaluate` with one opening more: of `repo/unrelated.txt`, then of `ROOT/NAME/unrelated.txt` | the judge names each |
+| `affected` | `affected --base-summary A --head-summary B`, traced, each the fourteen bytes of an empty summary | status 0; the judge finds nothing, with the two files given and no workspace |
+| `judge` | The trace of `evaluate` with one opening more: of `repo/unrelated.txt`, then of `ROOT/NAME/unrelated.txt`. **And the trace of `affected` without the opening of its head summary** | the judge names each of the two openings; and the file that was given and not opened |
 
 ### `reader-limits`
 
@@ -874,7 +924,7 @@ An empty workspace; no store; with the tracer. The files are written with `write
 
 | File | Bytes |
 |---|---|
-| `current.summary` | the header of a summary, version 1, and two empty lists: ten bytes |
+| `current.summary` | the header of a summary, version 1, of six bytes, and two empty lists, a count of four bytes each: fourteen bytes |
 | `foreign.summary` | the header of a summary of version 2 and four NUL bytes, then `resize` to 268,435,456 |
 | `small.summary`, `bulk.summary` | version 1; one project `p` of the product `p`; a list of `N` empty names, `N` being 2, then 1,600,000; an empty list |
 | `small.bundle`, `bulk.bundle` | a bundle of one set at `foundation/p`, whose set has a list of `N` exports: one named `missing`, then empty names |
@@ -885,6 +935,10 @@ An empty workspace; no store; with the tracer. The files are written with `write
 | `foreign` | under the same limit, `affected --base-summary foreign.summary --head-summary current.summary` | status 0; standard output is `reason summary-format 2 1`: a summary of another version is read to its header |
 | `prefix` | the same command under the tracer, `--calls read` | the reads of `foreign.summary` return ten bytes in all |
 | `fault` | the same with a rule that fails the first of those reads, at its occurrence in `prefix` | the rule was applied; status 1; standard error holds `error graph DIR/foreign.summary: ` |
+
+**Not carried**: the script failed a second read too, after the ten bytes. `prefix` holds
+the reads of the file to ten bytes in all, the header and the four bytes after it: a reader
+that read on would break that row, and there is no second read to fail.
 
 ## Group E: the engine's own formats, and its tests on the real toolchains
 
