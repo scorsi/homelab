@@ -23,6 +23,9 @@ val entries : string -> string list
 (* Remove the directory and what it holds. No link is followed and no mount is crossed. *)
 val remove_tree : string -> unit
 
+(* Atomically exchange the two directory entries. A failed call raises [Unix.Unix_error]. *)
+val exchange : string -> string -> unit
+
 (* The same, for a diagnostic that names another verb than the one that was given, as [start]
    within [run]: the verb, the path, the message. *)
 exception Failed_as of string * string * string
