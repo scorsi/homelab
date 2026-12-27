@@ -1803,6 +1803,122 @@ let package_usage dir =
       expect args (WEXITED 2) "" ("box: usage: box " ^ usage ^ "\n") actual;
       check "a malformed command changed files" (snapshot dir = before))
 
+(* Group 7: the plan line "arguments" ("For group 5 of the engine's cases" in docs/box.md). *)
+
+(* The stand-in "first", the program that prints what it is given, and how both are used. *)
+let recording dir =
+  ignore (install dir "first");
+  let receiver = install dir "box-test-arguments" in
+  receiver, write_plan dir "first", start_plan dir "first"
+
+let given arguments =
+  "from-caller\n" ^ String.concat "" (List.map (Printf.sprintf "%S\n") arguments)
+
+let arguments_record dir =
+  let receiver, plan, start = recording dir in
+  (* The whole value of the line is the path, spaces included. *)
+  let record = dir / "the  record " in
+  let own = ["one"; ""; "two words"] in
+  (* The "argument" lines before and after are for the program of "exec" alone. *)
+  plan ["argument added before"; "arguments " ^ record; "argument added after"; "exec " ^ receiver];
+  start (WEXITED 0) (given ("added before" :: "added after" :: own)) "" own;
+  text "three lines" "one\n\ntwo words\n" (read record);
+  plan ["argument added"; "arguments " ^ record; "exec " ^ receiver];
+  start (WEXITED 0) (given ("added" :: own)) "" own;
+  text "two starts, six lines" "one\n\ntwo words\none\n\ntwo words\n" (read record);
+  absent (dir / "the  record")
+
+let arguments_as_given dir =
+  let _, plan, start = recording dir in
+  let record = dir / "record" in
+  file record "already there\n";
+  plan ["arguments " ^ record; "exit 0"];
+  start (WEXITED 0) "" "" [];
+  text "no argument adds nothing" "already there\n" (read record);
+  start (WEXITED 0) "" "" ["a\nb"; "\\n"; " spaced "; "; "; "%s"; ""];
+  text "each argument as it is" "already there\na\nb\n\\n\n spaced \n; \n%s\n\n" (read record);
+  let empty = dir / "empty" in
+  plan ["arguments " ^ empty; "exit 0"];
+  start (WEXITED 0) "" "" [];
+  text "no argument creates an empty file" "" (read empty);
+  (* Another stand-in records to the same file. *)
+  ignore (install dir "second");
+  write_plan dir "second" ["arguments " ^ record; "exit 0"];
+  file record "";
+  plan ["arguments " ^ record; "exit 0"];
+  start (WEXITED 0) "" "" ["from first"];
+  start_plan dir "second" (WEXITED 0) "" "" ["from second"; "and again"];
+  text "two stand-ins, one file" "from first\nfrom second\nand again\n" (read record)
+
+(* The lines of one start are one write: seen by the tracer. *)
+let arguments_one_write dir =
+  let _, plan, _ = recording dir in
+  let record = dir / "record" and trace = dir / "record.trace" in
+  file record "before\n";
+  plan ["arguments " ^ record; "say after"; "exit 0"];
+  let tracer = install dir "box-test-trace" in
+  let args = [trace; dir / "first"; "one"; "two"; "three"] in
+  let result, _ = managed ~cwd:dir tracer args in
+  expect args (WEXITED 0) "" "after\n" result;
+  text "the record" "before\none\ntwo\nthree\n" (read record);
+  let on_record (call : Reader.call) =
+    (call.name = "write" || call.name = "writev")
+    && List.exists (function
+         | Reader.Descriptor (_, Some path) -> path = record
+         | _ -> false) call.arguments
+  in
+  match List.filter on_record (Reader.calls (Reader.read trace) "0") with
+  | [call] ->
+      check "the one write does not hold the three lines" (call.returned = Some (Value 14L))
+  | calls -> failwith (Printf.sprintf "%d writes to the record, not one" (List.length calls))
+
+let arguments_in_blocks dir =
+  let receiver, plan, start = recording dir in
+  let record = dir / "record" and there = dir / "there" and missing = dir / "missing" in
+  file there "";
+  each
+    [ "when-argument", "when-argument yes", "yes", "no";
+      "when-file", "when-file " ^ there, "x", "";
+      "once", "once " ^ dir / "once", "x", "" ]
+    (fun (what, opening, argument, _) ->
+      plan [opening; "arguments " ^ record; "end"; "exit 0"];
+      start (WEXITED 0) "" "" [argument];
+      text (what ^ " met") (argument ^ "\n") (read record);
+      Unix.unlink record);
+  (* Blocks that are not met: nothing is created. [once] was met by the start above. *)
+  each
+    [ "when-argument yes"; "when-file " ^ missing; "once " ^ dir / "once" ]
+    (fun opening ->
+      plan ["argument added"; opening; "arguments " ^ record; "end"; "exec " ^ receiver];
+      start (WEXITED 0) (given ["added"; "no"]) "" ["no"];
+      absent record)
+
+let arguments_failures dir =
+  let _, plan, start = recording dir in
+  mkdir (dir / "directory");
+  each
+    [ dir / "directory", "Is a directory";
+      dir / "not-there" / "record", "No such file or directory";
+      "/dev/full", "No space left on device" ]
+    (fun (path, reason) ->
+      plan ["say before"; "arguments " ^ path; "mark " ^ dir / "after"; "exit 0"];
+      start (WEXITED 125) "" ("before\nfirst: arguments " ^ path ^ ": " ^ reason ^ "\n") ["one"];
+      absent (dir / "after"));
+  absent (dir / "not-there")
+
+let arguments_refused dir =
+  let _, plan, start = recording dir in
+  let before = dir / "before" in
+  each
+    [ 2, ["mark " ^ before; "arguments record"; "exit 0"];
+      3, ["mark " ^ before; "when-argument never"; "arguments record"; "end"; "exit 0"] ]
+    (fun (line, lines) ->
+      plan lines;
+      start (WEXITED 125) ""
+        (Printf.sprintf "first: first.plan:%d: not an absolute path\n" line) ["one"];
+      absent before;
+      absent (dir / "record"))
+
 let suite () =
   let passed = ref 0 and failed = ref 0 in
   let test (name, body) =
@@ -1876,7 +1992,13 @@ let suite () =
       "exchange: directories, links, a slash, a space", exchange;
       "exchange: a path where nothing is", exchange_missing;
       "signal-parent: a parent that waits, ended by each signal", signal_parent;
-      "refused plans of exec-in, run-in, exchange and signal-parent", group_six_refusals
+      "refused plans of exec-in, run-in, exchange and signal-parent", group_six_refusals;
+      "arguments: those of the start, in order, and not the argument lines", arguments_record;
+      "arguments: as they are, none, and two stand-ins to one file", arguments_as_given;
+      "arguments: one write for one start", arguments_one_write;
+      "arguments: inside a block, met and not met", arguments_in_blocks;
+      "arguments: a call that fails", arguments_failures;
+      "arguments: a relative path refuses the plan", arguments_refused
  ];
   Printf.printf "%d passed, %d failed\n%!" !passed !failed;
   if !failed <> 0 then exit 1
