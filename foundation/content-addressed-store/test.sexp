@@ -35,3 +35,39 @@
    :namespace "content-addressed-store.published-table"
    :tests ["published-table"]
    :environments store-environments})
+
+(defscenario special-files
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "content-addressed-store.special-files"
+   :tests ["rejects-character-device"]
+   :environments store-environments})
+
+(defscenario source-replay
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "content-addressed-store.source-replay"
+   :tests ["round-trip" "corruption-and-repair"]
+   :environments store-environments})
+
+(defscenario callers
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "content-addressed-store.callers"
+   :tests ["c-caller" "ocaml-binding"]
+   :environments
+   {"store" (into (get store-environments "store")
+                  [{:directory "caller" :target "content-addressed-store:caller"}
+                   {:directory "binding" :target "content-addressed-store:ocaml-binding-test"}])}})
