@@ -69,3 +69,14 @@
    :namespace "package.case.engine-handoff"
    :tests ["protocol" "private-mode" "replaced-directory" "wrong-report" "absent-work"]
    :environments case-environments})
+
+(defscenario package-declarations
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "package.case.package-declarations"
+   :tests ["macro-error" "own-mark" "reference-order" "refused-plan" "output"]
+   :environments case-environments})
