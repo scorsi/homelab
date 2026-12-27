@@ -465,7 +465,7 @@ let materialization c =
   let arguments =
     ["artifacts"; "--config"; c.build_config; "--workspace"; c.workspace; "--store"; c.store;
      "--index"; c.index; "--scratch"; c.scratch; "--trace"; c.directory / "traces/stale-source";
-     "--consumer"; "corpus-systemtest"; "--emit";
+     "--system-consumer"; "corpus-systemtest"; "--emit";
      c.work / "requests/corpus-systemtest.report"; "test-cli:runner"] in
   let given_nothing = recorded_of_nothing c interposed arguments in
   plan interposed
