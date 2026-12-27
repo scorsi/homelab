@@ -81,7 +81,12 @@ val create :
 
 val limits : t -> limits
 
-(** Every project, in index order, and the project of a name. *)
+(** Every project, in index order, and the project of a name.
+    [project t NAME] gives the project named [NAME], or the directory of that name that holds a
+    test file and no build file; [projects] lists the projects, which have a build file, and no
+    other directory.
+    A directory with a test file and no build file has the empty string as its product, which is
+    no name, and [system] as its layer: a file of the system (HOMELAB-ADR-0010). *)
 val projects : t -> project list
 val project : t -> string -> project option
 
