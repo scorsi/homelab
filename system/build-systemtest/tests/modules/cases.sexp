@@ -137,6 +137,29 @@
     (is (= 1 (count lines)) (str "host-config has one line " start))
     (subs (first lines) (count prefix))))
 
+(defn- executable-file? [e candidate]
+  ; box list reports the final link itself. Follow it, with Linux's link-walk bound.
+  (loop [path candidate links-left 40]
+    (let [line (printed (box e ["list" path]) :stdout)
+          link (str path " link ")]
+      (cond
+        (starts-with? line (str path " file executable ")) true
+        (and (pos? links-left) (starts-with? line link))
+        (let [target (subs line (count link) (dec (count line)))]
+          (recur (if (starts-with? target "/") target (str (parent path) "/" target))
+                 (dec links-left)))
+        :else false))))
+
+(defn host-program
+  "The absolute PATH entry of the first executable file called name in host-config."
+  [e name]
+  (let [path (some (fn [directory]
+                     (let [candidate (str directory "/" name)]
+                       (when (executable-file? e candidate) candidate)))
+                   (split (host-value e "environment PATH") ":" -1))]
+    (is (some? path) (str "the PATH of host-config has a program " name))
+    path))
+
 (defn- pinned-compiler [toolchains] (str toolchains "/rust/run.sh"))
 
 (defn- link-arguments [toolchain]
@@ -202,11 +225,17 @@
   (write-plan e c toolchain before "run" after)
   nil)
 
+(defn- uncounted-environment [e c]
+  {"PATH" (str (get c :host) ":" (host-value e "environment PATH"))
+   "LC_ALL" "C"})
+
 (defn action-environment
   "The variables that the configuration of the case gives an action."
   [e c]
-  {"PATH" (str (get c :host) ":" (host-value e "environment PATH"))
-   "LC_ALL" "C"})
+  (let [variables (uncounted-environment e c)]
+    (if-let [observe (get c :observe)]
+      (assoc variables "PATH" (str observe ":" (get variables "PATH")))
+      variables)))
 
 (def config-fields #{:time-ms :memory-bytes :depth :namespaces :toolchain-root})
 
@@ -219,27 +248,60 @@
                        (str "namespace-project " repo "/system/" project))))
     :workspace ["language-library foundation/sexp-lang"]))
 
-(defn write-config
-  "Writes the configuration of the case. fields has each key of config-fields; a limit that is nil is
-  left out."
-  [e c fields]
-  (is (= config-fields (into #{} (keys fields))) "write-config is given each field and no other")
+(defn- config-with-roots [e c fields roots]
   (let [limit (fn [word field]
                 (let [value (get fields field)]
                   (if (nil? value) [] [(str word " " value)])))
         variables (action-environment e c)]
     (box e ["write" (get c :config)
-            (apply str
-                   (map (fn [line] (str line "\n"))
-                        (concat ["build-engine-config 3"]
-                                (limit "eval-time-limit-ms" :time-ms)
-                                (limit "eval-memory-limit-bytes" :memory-bytes)
-                                (limit "eval-depth-limit" :depth)
-                                (namespace-lines c (get fields :namespaces))
-                                [(str "toolchain-root rust " (get fields :toolchain-root))
-                                 (str "environment PATH " (get variables "PATH"))
-                                 (str "environment LC_ALL " (get variables "LC_ALL"))])))])
+            (text-of (concat ["build-engine-config 3"]
+                             (limit "eval-time-limit-ms" :time-ms)
+                             (limit "eval-memory-limit-bytes" :memory-bytes)
+                             (limit "eval-depth-limit" :depth)
+                             (namespace-lines c (get fields :namespaces))
+                             (for [[name path] roots] (str "toolchain-root " name " " path))
+                             [(str "environment PATH " (get variables "PATH"))
+                              (str "environment LC_ALL " (get variables "LC_ALL"))]))])
     nil))
+
+(defn write-config
+  "Writes the configuration of the case. fields has each key of config-fields; a limit that is nil is
+  left out."
+  [e c fields]
+  (is (= config-fields (into #{} (keys fields))) "write-config is given each field and no other")
+  (config-with-roots e c fields [["rust" (get fields :toolchain-root)]])
+  nil)
+
+(defn pinned-toolchains
+  "Configures the given roots (strings rust, c, ocaml) and counts launches in the case. Returns the
+  case map with :ws at repo/, :observe first on the action PATH, and :toolchain at DIR for DIR/link."
+  [e c roots]
+  (is (and (every? (fn [root] (contains? #{"rust" "c" "ocaml"} root)) roots)
+           (= (count roots) (count (into #{} roots))))
+      "pinned-toolchains is given distinct roots among rust, c and ocaml")
+  (let [dir (get c :dir)
+        run (host-value e "toolchain-root rust")
+        observe (str dir "/observe")
+        exec (str "exec " (host-program e "env"))
+        count-line (str "count " (get c :launches))
+        c (assoc c :ws (str (parent dir) "/repo") :observe observe :toolchain dir)]
+    (box e ["overlay" "box" dir])
+    (box e ["rename" (str dir "/box") (str dir "/link")])
+    (box e ["write" (str dir "/link.plan") (str "exec " run "/rust/driver.sh\n")])
+    (box e ["mkdir" observe])
+    (box e ["overlay" "box" observe])
+    (box e ["rename" (str observe "/box") (str observe "/env")])
+    (box e ["write" (str observe "/env.plan")
+            (text-of (concat (mapcat (fn [argument]
+                                       [(str "when-argument " argument) count-line exec "end"])
+                                     [(str run "/rust/distribution/bin/rustc")
+                                      (str run "/ocaml/distribution/ocamlopt.opt")
+                                      "work/tests/caller.c" "work/stub.c"])
+                             [exec]))])
+    (config-with-roots e c {:time-ms 60000 :memory-bytes 1073741824 :depth 10000
+                           :namespaces :workspace}
+                       (map (fn [name] [name run]) roots))
+    c))
 
 (defn waiting-toolchain
   "Makes a second toolchain, :waiting-toolchain, whose launcher says that it is there and waits to be
@@ -417,7 +479,7 @@
         (box e ["copy" (str package "/" file) to])))
     (t/run e {:arguments (into started arguments)
               :directory (relative c work)
-              :environment (action-environment e c)
+              :environment (uncounted-environment e c)
               :input nil}
            build-timeout-ms)))
 
@@ -500,3 +562,107 @@
       (and (= "same\n" (printed (box e ["same-tree" (kept-path path) path]) :stdout))
            (= (t/read-file e (subs snapshot (count prefix)) operation-timeout-ms) (modes e path)))
       (finally (box e ["remove" (kept-path path) snapshot])))))
+
+; 8. What a command opens and reads, as the tracer sees it.
+
+(defn traced
+  "Traces the argument vector with these call names and rule strings. Returns :run (the raw
+  result, with the tracer's exit status) and :lines (the lines of DIR/TAG.trace)."
+  [e c tag calls rules arguments timeout]
+  (let [path (str (get c :dir) "/" tag ".trace")
+        flags (concat ["tracer/tracer" "--output" path "--calls" (join "," calls)]
+                      (mapcat (fn [rule] ["--rule" rule]) rules))
+        run (t/run e (command (into (into (vec flags) ["--"]) arguments)) timeout)
+        lines (split-lines (t/read-file e (relative c path) operation-timeout-ms))]
+    (is (= "tracer 1" (first lines)) (str tag ": the trace is one of the tracer"))
+    (is (some (fn [line] (starts-with? line "end 0 ")) lines)
+        (str tag ": the trace sees the command end"))
+    {:run run :lines lines}))
+
+(def ^:private opening-calls #{"open" "openat" "openat2" "creat"})
+(def ^:private restart-errors #{"ERESTARTSYS" "ERESTARTNOINTR" "ERESTARTNOHAND"
+                               "ERESTART_RESTARTBLOCK"})
+
+(defn- hex-digit [digit]
+  (let [low (index-of "0123456789abcdef" digit)]
+    (or low (index-of "0123456789ABCDEF" digit))))
+
+(defn- trace-bytes [quoted]
+  (loop [at 1 bytes []]
+    (if (= at (dec (count quoted)))
+      bytes
+      (let [char (subs quoted at (inc at))]
+        (if (= char "\\")
+          (let [escape (subs quoted (inc at) (+ at 2))]
+            (if (= escape "x")
+              (let [high (hex-digit (subs quoted (+ at 2) (+ at 3)))
+                    low (hex-digit (subs quoted (+ at 3) (+ at 4)))]
+                (is (and high low) (str "hexadecimal escape in " quoted))
+                (recur (+ at 4) (conj bytes (+ (* high 16) low))))
+              (let [decoded (get {"\"" 34 "\\" 92 "n" 10 "t" 9 "r" 13} escape)]
+                (is (some? decoded) (str "known escape in " quoted))
+                (recur (+ at 2) (conj bytes decoded)))))
+          (recur (inc at) (conj bytes (first (codepoints char)))))))))
+
+(defn- trace-path-text [quoted]
+  ; TEXT escapes bytes, whereas the language represents strings as Unicode scalars.
+  (let [bytes (trace-bytes quoted)]
+    (loop [at 0 points []]
+      (if (= at (count bytes))
+        (from-codepoints points)
+        (let [first-byte (nth bytes at)
+              [width first-limit min-point] (cond
+                                              (< first-byte 128) [1 128 0]
+                                              (< first-byte 224) [2 32 128]
+                                              (< first-byte 240) [3 16 2048]
+                                              :else [4 8 65536])
+              end (+ at width)]
+          (is (<= end (count bytes)) (str "complete UTF-8 path in " quoted))
+          (let [point (reduce (fn [value at]
+                                (let [byte (nth bytes at)]
+                                  (is (<= 128 byte 191) (str "UTF-8 continuation in " quoted))
+                                  (+ (* value 64) (- byte 128))))
+                              (rem first-byte first-limit) (range (inc at) end))]
+            (is (and (or (< first-byte 128) (<= 194 first-byte 244))
+                     (<= min-point point 1114111) (not (<= 55296 point 57343)))
+                (str "UTF-8 path in " quoted))
+            (recur end (conj points point))))))))
+
+(defn- descriptor-path [value]
+  (let [start (index-of value "<")]
+    (is (and (some? start) (ends-with? value ">"))
+        (str "an opening returns a descriptor: " value))
+    (let [text (subs value (inc start) (dec (count value)))]
+      (when-not (= "" text)
+        (is (and (starts-with? text "\"") (ends-with? text "\"") (<= 2 (count text)))
+            (str "the descriptor target is quoted: " value))
+        (trace-path-text text)))))
+
+(defn openings
+  "Successful openings in return order, as [place path], with nil for an unresolved descriptor.
+  Match an exit to its entry in that process; use the descriptor target, not the argument path."
+  [lines]
+  (get
+    (reduce
+      (fn [{:keys [pending interrupted] :as state} line]
+        (let [[kind place index field value] (split line " " 5)
+              id [place index]]
+          (cond
+            (or (= kind "enter") (= kind "again"))
+            (if (or (contains? opening-calls field)
+                    (and (= kind "again") (= field "restart_syscall")
+                         (contains? interrupted place)))
+              (assoc state :pending (conj pending id)
+                           :interrupted (disj interrupted place))
+              state)
+
+            (and (= kind "exit") (contains? pending id))
+            (let [state (assoc state :pending (disj pending id))]
+              (cond
+                (= field "ok") (update state :openings conj [place (descriptor-path value)])
+                (contains? restart-errors value) (update state :interrupted conj place)
+                :else state))
+
+            :else state)))
+      {:pending #{} :interrupted #{} :openings []} lines)
+    :openings))
