@@ -43,6 +43,7 @@ content-addressed-store:source-replay
 content-addressed-store:special-files
 package-systemtest:engine-handoff
 package-systemtest:install-refusals
+package-systemtest:package-declarations
 package-systemtest:tool
 package-systemtest:vectors
 sexp-lang:host-parameters
