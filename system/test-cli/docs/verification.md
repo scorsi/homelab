@@ -297,6 +297,15 @@ the scenarios, and before them:
   red, and the engine's diagnostic names the target. The scenarios are asked again once it
   builds.
 
+**One check of another product is run by the replay itself, outside the engine and outside
+the test command**: the store's [ownership
+program](../../../foundation/content-addressed-store/docs/scenarios.md#the-one-native-case-ownership),
+which the engine builds with the store's product and which the replay starts in an empty
+directory with `PATH` and `LC_ALL=C` alone. It needs `unshare`, `newuidmap` and
+`newgidmap` of the host, which neither the `PATH` of a build action nor an environment
+has. It is no scenario for that reason alone, and becomes one when an environment can
+give a command a second owner: later, outside the milestone M0007.
+
 **A green replay shows the fault matrices of the product**: that nothing is left behind a run
 and that a kill at any point is survived (criteria 9 and 10 of the milestone M0007) rest on
 these suites, and nothing else runs them again when the code changes.

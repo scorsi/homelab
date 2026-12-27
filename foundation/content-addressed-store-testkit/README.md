@@ -24,9 +24,10 @@ Commands do not discover an instance or change a pin. A reference (`REF`) is one
 
 ## The native case of ownership
 
-`content-addressed-store-testkit:ownership`, a `rust-test` of `tests/ownership.rs`, is the
+`content-addressed-store-testkit:ownership`, a `rust-binary` of `src/ownership.rs`, is the
 one check of the store that is neither a scenario nor a unit test of its library: [that
 `import` ignores the owner and the group of a
 file](../content-addressed-store/docs/scenarios.md#the-one-native-case-ownership). It links
 the store's library, starts the host's `unshare`, and fails on a host that cannot give a
-process a second owner. **It is specified there, and not written.**
+process a second owner. **The engine builds it and no build runs it**: the gate starts the
+restored program with the `PATH` of the host, which the `PATH` of a build action lacks.

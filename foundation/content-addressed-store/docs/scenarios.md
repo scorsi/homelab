@@ -148,45 +148,58 @@ ms, and each of its two runs a bound of 180,000 ms.
 whoever owns its files. The check needs a file whose owner, then whose group, is not that of
 the process that imports it, each alone: two user ids and two group ids. A command of an
 environment has one of each, so no scenario makes it. By the owner's decision of 2026-12-27
-it is **one native Rust case, the only form of this check**. The [handoff
-replay](../../../bootstrap/README.md#replay-the-engine-handoff) runs it, outside an action.
+it is **one native program, the only form of this check**, in the place of the store's
+shell suite, which is removed.
 
 | | |
 |---|---|
 | Label | `content-addressed-store-testkit:ownership` |
-| Rule | `rust-test`, of `tests/ownership.rs` in the testkit, one test, `import_ignores_owner_and_group` |
+| Rule | `rust-binary`, of `src/ownership.rs` in the testkit; output `ownership` |
 | Links | `content-addressed-store:lib`: it calls the library, and starts no tool |
-| Runs | with the tests of the product: every build of `--product content-addressed-store` |
+| Built | by the engine, with the product: every build of `--product content-addressed-store` |
+| **Run** | **by the gate, outside a build action**, with the `PATH` of the host: the [handoff replay](../../../bootstrap/README.md#replay-the-engine-handoff) starts the restored program in an empty directory, with `PATH` and `LC_ALL=C` alone, and requires the status 0 and the one line `PASS import ignores owner and group` |
+
+- **Why a program, and not a test of the build**: the rule of a Rust test runs what it
+  compiles, in an action, and the `PATH` of an action of the gate has neither `unshare`
+  nor `newuidmap` nor `newgidmap`. A binary is built and restored, and the gate runs it
+  where those programs are, as it ran the shell check.
+- **A build of the product does not run it**: whoever builds the store alone starts it by
+  hand, as [the README](../README.md#build-and-check) says.
 
 **A second owner** is a user namespace in which the ids 0 and 1 are both mapped: the host's
 `unshare --user --map-auto --map-root-user`, started by its name with an argument vector and
 no shell, which asks the host's `newuidmap` and `newgidmap` for the subordinate ids of the
-user. Under it the test starts **its own executable** again, with one variable in its
-environment that names the work to do; started so, the test does that work and nothing
-else.
+user. Under it the program starts **itself** again, with one variable in its environment,
+`HLAB_CAS_OWNERSHIP_WORK`, that names the work to do; started so, it does that work and
+nothing else.
 
 | Step | Does | Shows |
 |---|---|---|
-| `prepared` | In the directory of the run: a new store, by the library; a directory `owner-source` with one file, `file`, `unchanged` and a line feed, with the mode `644`. `import` of the directory | a reference, `R` |
-| `probe` | Under `unshare`: a file is created, then given the owner and group `1:0`, `0:1`, `0:0` | it exits with status 0: **the host gives a process two ids**. Otherwise the test **fails**, with the words `this host cannot give a process a second owner: ` and what `unshare` wrote |
+| `prepared` | In its working directory: a new store, `ownership`, by the library; a directory `owner-source` with one file, `file`, `unchanged` and a line feed, with the mode `644`. `import` of the directory | a reference, `R` |
+| `probe` | Under `unshare`: a file is created, then given the owner and group `1:0`, `0:1`, `0:0` | it exits with status 0: **the host gives a process two ids**. Otherwise the program **fails**, with the words `probe: this host cannot give a process a second owner: ` and what `unshare` wrote |
 | `inside`, under `unshare` | Reads the owner, the group and the mode of `file`; then, for `1:0` and for `0:1`: gives `file` that owner and that group, reads them back, and imports `owner-source` into the same store; then gives `0:0` back | before any change `file` is `0:0` with the mode `644`; **after each change it is what was asked, with the mode `644`**: the control, since a change that did not take would pass the next row; **each import gives `R`** |
-| `outside` | | the executable under `unshare` exited with status 0; a failure inside is given with what it wrote |
+| `outside` | | the program under `unshare` exited with status 0; a failure inside is given with what it wrote. Then the one line of standard output, and the status 0 |
 
 - **It does not skip.** The script printed `SKIP` and went on where the host could not map
-  subordinate ids; a test of the build has no such answer, and one that passes without
-  looking is a check that nothing makes. A host without `unshare`, without the two
-  helpers, or without subordinate ids for its user fails the build of the product, with
-  those words. The workstation has the three.
-- **A row fails in its own words**: the message of an assertion is the first words of its
-  row, with the owner and the group that were asked.
+  subordinate ids; a check that passes without looking is one that nothing makes. A host
+  without `unshare`, without the two helpers, or without subordinate ids for its user
+  fails the gate, with those words. The workstation has the three.
+- **A row fails in its own words**: a failure starts with the name of its step, and has the
+  owner and the group that were asked.
 - The owner and the group are changed by the standard library, and read by it: no program
   of the host but `unshare` is started, and nothing is a line of `/bin/sh`.
-- **Not verified by reading**: that the `PATH` of an action of the gate's configuration
-  holds `unshare`, `newuidmap` and `newgidmap`. On the workstation the two helpers are in
-  the directory of the system's wrappers. Whoever writes the case says, and the gate's
-  configuration gains that directory if it lacks it.
-- **What a scenario could show, and does not**: `bound` of [the
+- **What was shown of it**: the planted mistake of the store's list, a file marked
+  executable when its owner is not the process's, fails the program at `inside`, and
+  passes a variant of the program that does not change the owner: the control is what
+  finds it. That mistake stops at `1:0`. **A second one, of the group alone**, a file
+  marked executable when its group is not the process's, is what shows that the step
+  `0:1` sees something: until it is run, nothing shows it.
+- **It becomes a scenario later**, outside this milestone, by the owner's word: when an
+  environment of the test system has `unshare` and the two helpers, a command of a
+  scenario has a second owner, this program leaves, and the check is a test of
+  [`special-files`](#special-files) on the same rows.
+- **What a scenario could show today, and does not**: `bound` of [the
   box](../../../system/test-testkit/docs/box.md#for-the-stores-cases-a-bound-file-a-pause-and-modes)
   puts a file of `/proc`, which the process does not own, on a file of the tree: an owner
   and a group that are both foreign, at once. It is not written: the check has one form,
-  and the native case varies each alone, as the script did.
+  and the program varies each alone, as the script did.
