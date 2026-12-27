@@ -90,11 +90,17 @@
      "modules/set.sexp"]))
 
 (deftarget lang-walk
-  (library-test "tests/lang_test.ml"
-    ["tests/modules/walk-test.sexp"
-     "modules/core.sexp"
-     "modules/test.sexp"
-     "modules/walk.sexp"]))
+  (ocaml-test
+    (merge test-fields
+      {:executable :restorable
+       :srcs ["tests/lang_test.ml"]
+       :links [library]
+       :stdlib-libraries []
+       :c-link-flags []
+       :run-srcs ["tests/modules/walk-test.sexp"
+                  "modules/core.sexp"
+                  "modules/test.sexp"
+                  "modules/walk.sexp"]})))
 
 ; The second host: its own native interface and capability, and the descriptions.
 (deftarget host
