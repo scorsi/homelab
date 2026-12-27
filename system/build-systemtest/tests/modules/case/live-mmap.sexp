@@ -3,7 +3,7 @@
                                  create-store diagnostic engine error-code files-below held-to
                                  inspector key-of launch-count listing program program-build-ms
                                  relative reproduce start-case together waiting-toolchain
-                                 write-config]]
+                                 with-row write-config]]
             [build.scenario-support :refer [operation-timeout-ms]]
             [sexp-lang.string :refer [ends-with? replace split-lines starts-with?]]
             [sexp-lang.test :refer [deftest is]]
@@ -80,22 +80,26 @@
 (defn- mmap-build [e c writer edit options]
   (let [dir (get c :dir)
         name (str dir "/writer")
+        build-name (str dir "/b1")
         mapped (str dir "/mapped")
         done (str dir "/done")
+        writer-row "the writer exited with status 0"
         marker-prefix (get edit :marker-prefix)
         start-writer ["start" name "--" writer (get edit :path) mapped
                       (str dir "/ready") (str dir "/release") done]
         before (launch-count e c)]
     (together e [(if (some? marker-prefix) (conj start-writer marker-prefix) start-writer)
                  ["await-file" mapped appears-ms]
-                 (into ["run" (str dir "/b1") program-build-ms "--"]
+                 (into ["run" build-name program-build-ms "--"]
                        (build-command c (get c :config) "b1" options labels))
                  ["write" done ""]
                  ["wait" name appears-ms]]
-              (+ appears-ms program-build-ms appears-ms operation-timeout-ms))
-    (let [run (program e name)]
+              (+ appears-ms program-build-ms appears-ms operation-timeout-ms)
+              [["await-file" mapped writer-row] ["wait" name writer-row]
+               ["wait" build-name "the build: one request"]])
+    (let [run (with-row writer-row #(program e name))]
       (is (= 0 (get run :exit))
-          (str "edited: writer exited with status 0; the mapping was open during the build: "
+          (str writer-row "; the mapping was open during the build: "
                (get run :stderr))))
     (held-to e c "b1" before)))
 
@@ -113,9 +117,10 @@
 
 (defn- provisional [e c binary]
   (let [path (str (get c :scratch) "/action/out/" binary)
-        run (t/run e (assoc t/plain-fields :arguments [path]) operation-timeout-ms)]
+        row "it prints O: the attempt was of the bytes read first"
+        run (with-row row #(t/run e (assoc t/plain-fields :arguments [path]) operation-timeout-ms))]
     (is (= [0 "O\n"] [(get run :exit) (get run :stdout)])
-        "provisional: it prints O; the attempt was of the bytes read first")))
+        row)))
 
 (defn- named-change [b watched]
   (is (= (str "error inputs-changed " watched " changed after it was read")
@@ -203,14 +208,16 @@
 (defn- replace-bundle [e c replacement active options]
   (let [dir (get c :dir)
         name (str dir "/changed")
+        ready (str dir "/ready")
         before (launch-count e c)]
     (together e [(into ["start" name "--"]
                        (build-command c (get c :config) "changed" options labels))
-                 ["await-file" (str dir "/ready") appears-ms]
+                 ["await-file" ready appears-ms]
                  ["replace" replacement active]
                  ["write" (str dir "/release") ""]
                  ["wait" name program-build-ms]]
-              (+ appears-ms program-build-ms operation-timeout-ms))
+              (+ appears-ms program-build-ms operation-timeout-ms)
+              [["await-file" ready "inputs-changed"] ["wait" name "inputs-changed"]])
     (held-to e c "changed" before)))
 
 (defn- check-bundle-edit [e log c mmap?]
