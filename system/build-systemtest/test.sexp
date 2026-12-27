@@ -337,6 +337,30 @@
    :runner-memory-bytes runner-memory-bytes
    :namespace "build.case.live"
    :tests ["changed-during" "coverage-lost"]
+    :environments case-environments})
+
+; Each test compiles a Rust action, and the mapped edits also compile the writer.
+(defscenario live-mmap
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms compiling-case-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.live-mmap"
+   :tests ["driver" "source" "module" "manifest" "catalog" "bundle-replace" "bundle-mmap"]
+   :environments case-environments})
+
+; Each test compiles an action while its report pipe is full.
+(defscenario blocked-report
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms compiling-case-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.blocked-report"
+   :tests ["before" "report"]
    :environments case-environments})
 
 ; Compiles the fixture, including two builds that share a scratch directory in one test.
