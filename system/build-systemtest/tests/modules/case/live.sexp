@@ -1,6 +1,6 @@
 (ns build.case.live
   (:require [build.cases :refer [add-fixture build build-timeout-ms create-store error-code
-                                 files-below key-of stand-in-toolchain start-case write-config]]
+                                 key-of listing stand-in-toolchain start-case write-config]]
             [build.scenario-support :refer [operation-timeout-ms]]
             [sexp-lang.string :refer [split split-lines]]
             [sexp-lang.test :refer [deftest is]]
@@ -19,12 +19,15 @@
     c))
 
 ; The key under which the build b1 rejected its attempt of chain:gen.
-(defn- rejected-key [b code]
+(defn- rejected-key [e b code]
   (let [run (get b :run)
-        key (key-of run "rejected" "chain:gen" "compile")]
+        key (key-of run "rejected" "chain:gen" "compile")
+        out (get b :out)]
     (is (= 1 (get run :exit)) (str "b1: status 1: " (get run :stderr)))
     (is (= code (error-code run)) (str "b1: " code ": " (get run :stderr)))
     (is (some? key) (str "b1: chain:gen rejected: " (get run :stdout)))
+    (is (contains? #{[[out "absent"]] [[out "directory"]]} (listing e [out]))
+        "b1: a rejected build leaves nothing under its output, an empty directory included")
     key))
 
 (defn- check-retry [b key]
@@ -50,10 +53,9 @@
           key (step log "b1"
                 (let [b (build e c "b1" [] labels build-timeout-ms)
                       run (get b :run)
-                      key (rejected-key b "inputs-changed")]
+                      key (rejected-key e b "inputs-changed")]
                   (is (nil? (key-of run "executed" "chain:gen" "compile"))
                       "b1: chain:gen is not executed")
-                  (is (= [] (files-below e (get b :out))) "b1: nothing under its output")
                   (let [kept (t/run e (assoc t/plain-fields
                                         :arguments ["store-tool/cas-test-tool" "read"
                                                     (get c :store) (rejected-reference run)])
@@ -71,7 +73,7 @@
   (t/with-environment [e case {} operation-timeout-ms]
     (let [c (prepare e "coverage" (fn [_] []))
           key (step log "b1"
-                (rejected-key (build e c "b1" ["--test-fault" "watch-loss-after-request=1"] labels
+                (rejected-key e (build e c "b1" ["--test-fault" "watch-loss-after-request=1"] labels
                                      build-timeout-ms)
                               "watch-coverage-lost"))]
       (step log "b2"
