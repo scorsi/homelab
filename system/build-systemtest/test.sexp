@@ -661,3 +661,16 @@
    :namespace "build.case.ocaml-native"
    :tests ["native" "wrap-symbols"]
    :environments case-environments})
+
+; A cold run took 80 s in the runner: 48 s to build both engine tests and 25 s to replay the
+; boundary test with real compilers. Keep the compiling deadline for both cold links and the replay.
+(defscenario boundary-real
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms compiling-case-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.boundary-real"
+   :tests ["boundary-real"]
+   :environments case-environments})
