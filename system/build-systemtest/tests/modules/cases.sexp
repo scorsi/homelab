@@ -671,3 +671,11 @@
             :else state)))
       {:pending #{} :interrupted #{} :openings []} lines)
     :openings))
+
+(defn write-config-without-toolchains
+  "Writes the case configuration with no toolchain roots, for commands that need no toolchain.
+   Takes the three limits and :namespaces as write-config does, without :toolchain-root."
+  [e c fields]
+  (is (= (disj config-fields :toolchain-root) (into #{} (keys fields)))
+      "write-config-without-toolchains is given the limits and :namespaces")
+  (config-with-roots e c fields []))
