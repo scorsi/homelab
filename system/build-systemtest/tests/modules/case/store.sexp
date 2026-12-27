@@ -30,14 +30,13 @@
         kind (second (first (k/listing e [original])))
         size (parse-number (last (split kind " ")))]
     (is (and (starts-with? kind "file ") (integer? size) (pos? size))
-        "control: the copy of the library needs a last byte to change")
+        "the copy of the library needs a last byte to change")
     (let [offset (dec size)]
       (k/together e [["copy" original changed] ["patch" changed offset "00"]] operation-timeout-ms)
       ; If the archive ended in 00 already, ff certainly changes that byte.
       (when (= "same\n" (get (k/inspector e ["same" original changed]) :stdout))
         (k/box e ["patch" changed (str offset) "ff"]))
-      (is (not (same? e original changed))
-          "control: the comparison says that the bytes differ"))))
+      (is (not (same? e original changed))))))
 
 (defn- file? [e path]
   (starts-with? (second (first (k/listing e [path]))) "file "))
@@ -100,7 +99,7 @@
 (defn- test-oracle [e c package files cold]
   (let [compile-key (k/key-of (get cold :run) "executed" test-label "compile")
         compile-entry (k/entry-path c compile-key)
-        ref (testing "test-oracle: the entry was a file at INDEX/entries/HH/KEY"
+        ref (testing "the entry was a file at INDEX/entries/HH/KEY"
               (is (file? e compile-entry) (str "the entry of the test compile key: " compile-entry))
               (executable-reference e c compile-key))
         stored (read-blob e c "read-test" ref)
@@ -180,7 +179,7 @@
           (status result 0 "comment: status 0")
           (is (= [] (get result :requests)) "comment: no request")))
       (step log "control"
-        (testing "control: the comparison says that the bytes differ"
+        (testing "the comparison says that the bytes differ"
           (compare-control e c (restored-library cold))))
       (let [rebuilt (step log "output-removed"
                       (let [object (k/object-path c ref)]
