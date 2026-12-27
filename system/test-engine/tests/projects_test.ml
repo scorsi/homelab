@@ -943,6 +943,61 @@ let exposed_interfaces () =
       invalid_argument (fun () -> failure value);
       invalid_argument (fun () -> failure E.Cancelled)))
 
+(* [docs/test-files.md], "A test file needs no build file": the refusals of the index. *)
+let directories_without_build_file () =
+  let twice name = name ^ ": two directories with a test file have this name" in
+  let declare root directory = put (root / directory / "test.sexp") "(ns test)\n" in
+  List.iter (fun (case, first, second) ->
+    test case (fun () ->
+      fixture (fun _ root _ ->
+        declare root first;
+        declare root second;
+        index_refusal (twice "lone") (index root))))
+    ["a name twice under two layers", "system/lone", "applications/lone";
+     "a name twice under a layer and at the root", "system/lone", "lone"];
+  List.iter (fun (case, directory) ->
+    test case (fun () ->
+      fixture (fun _ root _ ->
+        let twin = project root "foundation" "twin" "other" in
+        put (twin / "test.sexp") "(ns test)\n";
+        declare root directory;
+        index_refusal (twice "twin") (index root))))
+    ["a name twice for a project and a directory at the root", "twin";
+     "a name twice for a project and a directory under a layer", "system/twin"];
+  let product name = name ^ ": a directory with a test file and no build file has the name of a product" in
+  List.iter (fun (case, directory) ->
+    test case (fun () ->
+      fixture (fun _ root _ ->
+        ignore (project root "system" "peer" "bootstrap");
+        declare root directory;
+        index_refusal (product "bootstrap") (index root))))
+    ["a directory at the root without a build file has the name of no product", "bootstrap";
+     "a directory under a layer without a build file has the name of no product", "system/bootstrap"];
+  test "a directory without a build file has not the name of an external product" (fun () ->
+    fixture (fun work root _ ->
+      let helper = project work "system" "helper" "bootstrap" in
+      declare root "bootstrap";
+      index_refusal (product "bootstrap") (index ~namespace_projects:[helper] root)));
+  List.iter (fun (kind, create) ->
+    List.iter (fun directory ->
+      test ("index refuses " ^ kind ^ " as test.sexp of " ^ directory ^ " without a build file") (fun () ->
+        fixture (fun _ root _ ->
+          put (root / directory / "real.sexp") "(ns test)\n";
+          create (root / directory / "test.sexp");
+          index_refusal (directory ^ "/test.sexp: test file is not a regular file") (index root))))
+      ["bootstrap"; "system/lone"])
+    ["directory", (fun path -> Unix.mkdir path 0o700);
+     "symbolic link", (Unix.symlink "real.sexp")];
+  test "a test file is looked for in no linked or deeper directory" (fun () ->
+    fixture (fun _ root _ ->
+      declare root "system/lone";
+      declare root "system/other/lone";
+      declare root "outer/lone";
+      Unix.symlink "system/lone" (root / "lone");
+      mkdir (root / "applications");
+      Unix.symlink "../system/lone" (root / "applications/lone");
+      ignore (ok_index (index root))))
+
 (* Run without the native suite so the syscall fixtures can trace one operation. *)
 let trace_workspace root subject =
   let limits = {limits with time_ms = 500.} in
@@ -961,7 +1016,8 @@ let () =
   (match Array.to_list Sys.argv with
    | [_] ->
      discovery (); external_projects (); finding (); scenarios (); implicit_core (); module_cache ();
-     reserved_native (); exposed_interfaces ()
+     reserved_native (); exposed_interfaces ();
+     directories_without_build_file ()
    | [_; "--mounted-workspace"; root] -> mounted_workspace root
    | [_; "--trace-workspace"; ("index" | "test-file" as subject); root] ->
      trace_workspace root subject;
