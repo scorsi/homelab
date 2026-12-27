@@ -244,7 +244,7 @@ let build f project report labels =
   let r = f.request in
   [r.hlab_build; "artifacts"; "--config"; r.build_config; "--workspace"; r.workspace;
    "--store"; r.store; "--index"; r.index; "--scratch"; r.scratch; "--trace"; r.trace;
-   "--consumer"; project; "--emit"; r.work / "requests" / report] @ labels
+   "--system-consumer"; project; "--emit"; r.work / "requests" / report] @ labels
 
 let candidate f platform labels =
   let r = f.request in
