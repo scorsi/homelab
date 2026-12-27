@@ -1739,8 +1739,7 @@ Each build of `TEST`: status 1; an `evaluation-invalid` error; no request.
 
 **Not carried**: the script printed the time of the cold build, which is a measure and no
 check. Its three checks under `HLAB_ACCEPTANCE_STRACE` were made only when that variable named a
-`strace`, which the gate never did: they are not carried. A test under the tracer could make
-them, on the build of `header-comment`, whose one request is the stub; it is not specified.
+`strace`: they are not carried, by the owner's decision of 2026-12-27.
 
 ## Group E: the engine's own formats, and its tests on the real toolchains
 
