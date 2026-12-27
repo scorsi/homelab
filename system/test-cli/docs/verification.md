@@ -283,7 +283,7 @@ the scenarios, and before them:
 
 | What the runner is made of | Judged by | Where in the replay |
 |---|---|---|
-| the language, `foundation/sexp-lang` | its fourteen native test targets, every target of its build file that is a test | **asked for by name, in a build that comes before step 4**: no step did, and they ran only where another build happened to need one. Their expected runs are written as those of the other products |
+| the language, `foundation/sexp-lang` | its fourteen native test targets, every target of its build file that is a test | **asked for by name, in a build of their own**, before the build suite and the products: on an empty store, so that each runs. Their expected runs are written as those of the other products, and a build of the whole product `sexp-lang` must then execute nothing: no test target is left out |
 | the test product | its unit suites, the acceptance suite and the external suites | steps 1, 3 and 4 |
 
 - A failure of either stops the replay before step 5: the scenarios are not asked of a
@@ -385,7 +385,8 @@ What changes in the lists of the script, by its own rules:
 | the generations, `--product build` | `build-systemtest` is of the product `build`: its `files` targets are requested, execute no action and restore their files, so the lists of executed actions do not change and the compared outputs gain those files. |
 | the edits | An edit that the script makes to a source of the engine or of the store reruns no test of the `test` product, which the edits do not request. |
 
-**The script prints 36 `PASS` lines** once it has `labels` and step 5: 23 outside the test
-product, one for each of steps 1 to 3 and 5, and one for each of the nine suites of step 4,
-which names it. The 23 change as the suites of the other products become scenarios of step
+**The script prints 37 `PASS` lines**: 24 outside the test product, that of [the native tests
+of the language](#what-comes-before-the-scenarios) among them, one for each of steps 1 to 3
+and 5, and one for each of the nine suites of step 4,
+which names it. The 24 change as the suites of the other products become scenarios of step
 5: each such change states its count.

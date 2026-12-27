@@ -111,6 +111,16 @@ init_store "$engine1" "$e/S2"
 build_products "$engine1" "$e/S2" "$e/I2" generation-2
 engine2=$e/generation-2.out/build-cli/hlab-build/hlab-build
 
+build_language() {
+    stage=$1; shift
+    env -i "$engine1" build --config "$e/config" --workspace "$workspace" \
+        --store "$e/S-language" --index "$e/I-language" --scratch "$e/scratch" \
+        --trace "$e/traces/$stage" --out "$e/$stage.out" "$@"
+}
+init_store "$engine1" "$e/S-language"
+build_language language sexp-lang:TARGET...  # the fourteen test targets of the language
+build_language language-product --product sexp-lang
+
 "$e/verifier/system/build-cli/tests/verify.sh" "$engine1" "$run" "$e/suites"
 "$e/verifier/foundation/content-addressed-store/tests/verify.sh" "$engine1" "$run" "$e/suites"
 "$workspace/system/build-engine/tests/vectors/check.sh" "$engine1" "$e/suites"
@@ -174,6 +184,11 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   [witness](../system/build-testkit/README.md) that a generation restores: it is checked by this
   comparison alone, and what its launcher does is shown on the bundles that the scenarios and
   `checks acceptance` build for themselves.
+- `engine1` then builds the fourteen native test targets of the language, by name, from an empty
+  store of its own: each must run and pass, and a build of the whole product `sexp-lang` must have
+  nothing left to execute. They [come before every
+  scenario](../system/test-cli/docs/verification.md#what-comes-before-the-scenarios), whose runner
+  evaluates its tests with that language and cannot judge it.
 - The verifiers run from a separate checkout of the archived revision (`verifier`). The build
   verifier rebuilds from `engine1`, then runs its acceptance suite with the engine it rebuilt.
   The store verifier builds the product, including its Rust, C and OCaml tests, then checks
@@ -237,8 +252,9 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   status 0 and print a `pass` line for each scenario, and no line of another class. It is not
   started under `strace`: a scenario of the list places the tracer, and a process has one tracer.
   Some of the scenarios take the place of cases of the shell suites that the replay still runs:
-  those of the store, of the build tool and of the package manager, and the action vectors.
-  `bootstrap:pins` is the first of the [scenarios of the bootstrap](./tests/README.md).
+  those of the build tool and of the package manager, and the action vectors. Those of the store
+  took the place of all of its shell suite but the one check that the store verifier keeps. The
+  labels `bootstrap:NAME` are of the [scenarios of the bootstrap](./tests/README.md).
 - The warm build uses `engine2` and the second store and index. No action may execute, restored
   files must match exactly, and the set of object names must be unchanged. Counting objects
   alone cannot detect a deduplicated write, so a syscall trace of the store's publication links

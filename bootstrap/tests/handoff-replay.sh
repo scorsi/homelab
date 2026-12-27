@@ -202,102 +202,6 @@ run_build() {
     expected_processes
 }
 
-# Scratch's absolute path is part of every action key and can appear in
-# non-distribution artifacts. Keep that path fixed, not its contents:
-# every cold execution recreates scratch/action before running.
-scratch=$t/scratch
-for generation in 1 2; do
-    start
-    stage=generation-$generation
-    store=$t/S$generation index=$t/I$generation
-    case "$generation" in
-        1) engine=$engine0;;
-        2) engine=$t/generation-1.out/build-cli/hlab-build/hlab-build;;
-    esac
-    create_store "$engine"
-    build content-addressed-store:header
-    [ -s "$t/$stage.executed" ] && [ ! -s "$t/$stage.hit-keys" ] ||
-        die "$stage was not all executions"
-    test -x "$t/$stage.out/build-cli/hlab-build/hlab-build"
-    pass "engine $generation restored: $(wc -l < "$t/$stage.executed") executions, no hits"
-done
-cmp "$t/generation-1.actions" "$t/generation-2.actions"
-engine1=$t/generation-1.out/build-cli/hlab-build/hlab-build
-engine2=$t/generation-2.out/build-cli/hlab-build/hlab-build
-
-inventory() (
-    cd "$1"
-    find . -printf '%y %P\n' | sort
-)
-compare_outputs() (
-    left=$1 right=$2 mode=$3
-    inventory "$left" > "$t/$mode.left"
-    inventory "$right" > "$t/$mode.right"
-    diff -u "$t/$mode.left" "$t/$mode.right"
-    awk '$1 != "d" && $1 != "f" {exit 1}' "$t/$mode.left"
-    files=0 normalized=0
-    sed -n 's/^f //p' "$t/$mode.left" > "$t/$mode.files"
-    while IFS= read -r file; do
-        files=$((files + 1))
-        if test -x "$left/$file"; then
-            test -x "$right/$file" || die "lost executable flag: $file"
-        else
-            test ! -x "$right/$file" || die "unexpected executable flag: $file"
-        fi
-        if cmp -s "$left/$file" "$right/$file"; then
-            printf 'identical %s\n' "$file"
-            continue
-        fi
-        case "$mode:$file" in
-            cold:content-addressed-store/test/stdout)
-                # libtest is run with --test-threads=1; do not reorder its lines.
-                pattern='^(test result: ok\. .*; finished in )[0-9]+\.[0-9]+s$'
-                for side in left right; do
-                    case "$side" in left) src=$left;; right) src=$right;; esac
-                    test "$(grep -Ec "$pattern" "$src/$file")" -eq 1 ||
-                        die "expected one libtest duration in $src/$file"
-                    sed -E "s/$pattern/\\1<DURATION>/" "$src/$file" > "$t/$mode.$side.normalized"
-                done
-                diff -u "$t/$mode.left.normalized" "$t/$mode.right.normalized" >&2 ||
-                    die "$file differs beyond the libtest duration"
-                printf 'duration only %s\n' "$file"
-                normalized=$((normalized + 1));;
-            header-comment:content-addressed-store/header/hlab-cas.h)
-                printf 'edited source export %s\n' "$file";;
-            *) die "unexpected bytes: $left/$file and $right/$file";;
-        esac
-    done < "$t/$mode.files"
-    printf '%s files compared; %s normalized\n' "$files" "$normalized"
-)
-
-start
-for dir in "${engine1%/*}" "${engine2%/*}"; do
-    test "$(find "$dir" -mindepth 1 -maxdepth 1 -type f -printf '%f\n' | sort)" = \
-        "$(printf '%s\n' hlab-build hlab-build-real ld-linux-x86-64.so.2 libc.so.6 libm.so.6)" ||
-        die "unexpected distribution files in $dir"
-done
-compare_outputs "$t/generation-1.out" "$t/generation-2.out" cold > "$t/cold.comparison"
-grep -v '^identical ' "$t/cold.comparison"
-pass 'cold restorations agree, including all five distribution files byte for byte'
-
-# The acceptance verifier itself uses git archive HEAD. Give it a checkout of
-# the pinned revision without any ignored files from the original checkout.
-start
-logged "$t/verification-checkout.log" git clone --quiet --shared --no-checkout -- "$repo" "$t/verifier"
-logged "$t/verification-checkout.log" git -C "$t/verifier" checkout --quiet --detach "$revision"
-pass 'verification checkout at the archived revision'
-
-start
-logged "$t/build-suite.log" "$t/verifier/system/build-cli/tests/verify.sh" "$engine1" "$run" "$t/suites"
-pass 'build suite with restored engine 1 (acceptance with the engine it rebuilds)'
-start
-logged "$t/store-suite.log" "$t/verifier/foundation/content-addressed-store/tests/verify.sh" \
-    "$engine1" "$run" "$t/suites"
-pass 'store suite with restored engine 1'
-start
-logged "$t/vectors.log" "$ws/system/build-engine/tests/vectors/check.sh" "$engine1" "$t/suites"
-pass 'action vectors with restored engine 1'
-
 observed_processes() {
     # Count every start of a pinned launcher or of the mounted test executable
     # that succeeded, whoever makes it: the engine, a thread of it or a process
@@ -401,6 +305,133 @@ observed_processes() {
     printf 'Processes observed: %s (%s requests)\n' \
         "$(wc -l < "$t/$stage.processes")" "$(wc -l < "$t/$stage.requests")"
 }
+
+# Scratch's absolute path is part of every action key and can appear in
+# non-distribution artifacts. Keep that path fixed, not its contents:
+# every cold execution recreates scratch/action before running.
+scratch=$t/scratch
+for generation in 1 2; do
+    start
+    stage=generation-$generation
+    store=$t/S$generation index=$t/I$generation
+    case "$generation" in
+        1) engine=$engine0;;
+        2) engine=$t/generation-1.out/build-cli/hlab-build/hlab-build;;
+    esac
+    create_store "$engine"
+    build content-addressed-store:header
+    [ -s "$t/$stage.executed" ] && [ ! -s "$t/$stage.hit-keys" ] ||
+        die "$stage was not all executions"
+    test -x "$t/$stage.out/build-cli/hlab-build/hlab-build"
+    pass "engine $generation restored: $(wc -l < "$t/$stage.executed") executions, no hits"
+done
+cmp "$t/generation-1.actions" "$t/generation-2.actions"
+engine1=$t/generation-1.out/build-cli/hlab-build/hlab-build
+engine2=$t/generation-2.out/build-cli/hlab-build/hlab-build
+
+inventory() (
+    cd "$1"
+    find . -printf '%y %P\n' | sort
+)
+compare_outputs() (
+    left=$1 right=$2 mode=$3
+    inventory "$left" > "$t/$mode.left"
+    inventory "$right" > "$t/$mode.right"
+    diff -u "$t/$mode.left" "$t/$mode.right"
+    awk '$1 != "d" && $1 != "f" {exit 1}' "$t/$mode.left"
+    files=0 normalized=0
+    sed -n 's/^f //p' "$t/$mode.left" > "$t/$mode.files"
+    while IFS= read -r file; do
+        files=$((files + 1))
+        if test -x "$left/$file"; then
+            test -x "$right/$file" || die "lost executable flag: $file"
+        else
+            test ! -x "$right/$file" || die "unexpected executable flag: $file"
+        fi
+        if cmp -s "$left/$file" "$right/$file"; then
+            printf 'identical %s\n' "$file"
+            continue
+        fi
+        case "$mode:$file" in
+            cold:content-addressed-store/test/stdout)
+                # libtest is run with --test-threads=1; do not reorder its lines.
+                pattern='^(test result: ok\. .*; finished in )[0-9]+\.[0-9]+s$'
+                for side in left right; do
+                    case "$side" in left) src=$left;; right) src=$right;; esac
+                    test "$(grep -Ec "$pattern" "$src/$file")" -eq 1 ||
+                        die "expected one libtest duration in $src/$file"
+                    sed -E "s/$pattern/\\1<DURATION>/" "$src/$file" > "$t/$mode.$side.normalized"
+                done
+                diff -u "$t/$mode.left.normalized" "$t/$mode.right.normalized" >&2 ||
+                    die "$file differs beyond the libtest duration"
+                printf 'duration only %s\n' "$file"
+                normalized=$((normalized + 1));;
+            header-comment:content-addressed-store/header/hlab-cas.h)
+                printf 'edited source export %s\n' "$file";;
+            *) die "unexpected bytes: $left/$file and $right/$file";;
+        esac
+    done < "$t/$mode.files"
+    printf '%s files compared; %s normalized\n' "$files" "$normalized"
+)
+
+start
+for dir in "${engine1%/*}" "${engine2%/*}"; do
+    test "$(find "$dir" -mindepth 1 -maxdepth 1 -type f -printf '%f\n' | sort)" = \
+        "$(printf '%s\n' hlab-build hlab-build-real ld-linux-x86-64.so.2 libc.so.6 libm.so.6)" ||
+        die "unexpected distribution files in $dir"
+done
+compare_outputs "$t/generation-1.out" "$t/generation-2.out" cold > "$t/cold.comparison"
+grep -v '^identical ' "$t/cold.comparison"
+pass 'cold restorations agree, including all five distribution files byte for byte'
+
+# The acceptance verifier itself uses git archive HEAD. Give it a checkout of
+# the pinned revision without any ignored files from the original checkout.
+start
+logged "$t/verification-checkout.log" git clone --quiet --shared --no-checkout -- "$repo" "$t/verifier"
+logged "$t/verification-checkout.log" git -C "$t/verifier" checkout --quiet --detach "$revision"
+pass 'verification checkout at the archived revision'
+
+# The native tests of the language, by name and before any scenario: the engine,
+# the package manager and the runner of the scenarios are written with it, and a
+# scenario is no judge of what its runner is made of (system/test-cli/docs/
+# verification.md, "What comes before the scenarios"). A store of its own makes
+# each of them run here; a suite that fails is a failed action.
+language_tests() {
+    # Each ocaml-test of foundation/sexp-lang/build.sexp: every target but
+    # library and library-modules.
+    printf 'sexp-lang:%s\n' core-order eval host kernel lang-core lang-kernel lang-set lang-string \
+        lang-test lang-walk modules numbers reader values
+}
+start
+stage=language engine=$engine1
+store=$t/S-language index=$t/I-language
+create_store "$engine"
+run_build $(language_tests)
+# As in the package product below, a hit is of a test program that several
+# targets compile: it reuses a key that this build has executed.
+awk '$1 == "executed" {ran[$4] = 1} $1 == "hit" && !($4 in ran) {exit 1}' "$t/$stage.report" ||
+    die "$stage reused a result from outside this build"
+language_tests | sed 's/$/ run/' > "$t/$stage.expected-runs"
+grep ' run$' "$t/$stage.executed" | diff -u "$t/$stage.expected-runs" - ||
+    die "$stage did not run exactly the native tests of the language"
+observed_processes
+# The whole product has nothing left to execute: the list lacks no test.
+stage=language-product
+run_build --product sexp-lang
+observed_processes
+[ ! -s "$t/$stage.executed" ] || die 'a target of the language is not in the list of its tests'
+pass "native tests of the language with restored engine 1: $(wc -l < "$t/language.expected-runs") targets run"
+
+start
+logged "$t/build-suite.log" "$t/verifier/system/build-cli/tests/verify.sh" "$engine1" "$run" "$t/suites"
+pass 'build suite with restored engine 1 (acceptance with the engine it rebuilds)'
+start
+logged "$t/store-suite.log" "$t/verifier/foundation/content-addressed-store/tests/verify.sh" \
+    "$engine1" "$run" "$t/suites"
+pass 'store suite with restored engine 1'
+start
+logged "$t/vectors.log" "$ws/system/build-engine/tests/vectors/check.sh" "$engine1" "$t/suites"
+pass 'action vectors with restored engine 1'
 
 publication_links() {
     grep -E 'link(at)?\(.*"/[^"]*/objects/' "$t/$stage.syscalls" > "$t/$stage.publications" || test "$?" -eq 1
