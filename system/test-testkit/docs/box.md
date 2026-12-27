@@ -443,7 +443,10 @@ Three verbs more. They are a fifth unit for whoever wrote the box and its tests.
 **`modes`:**
 
 - A path is printed as it was given, a `/` at its end included, and with `/NAME` added
-  below it. A path where nothing is has the line `PATH absent`.
+  below it: `sub/` gives the lines of `sub/` and of `sub//c`. A path where nothing is has
+  the line `PATH absent`.
+- **The four digits are the twelve bits of a mode**: the set-user, set-group and sticky bits
+  are the first digit, as in `4711` and `1777`.
 - **A directory that cannot be read has its own line, then the failure** `box: modes PATH:
   Permission denied`, and the status 1, as `list` does: the lines before it were printed.
 - **`modes` is what `same-tree` does not compare**: a test that must see that nothing
@@ -457,8 +460,10 @@ More cases of `test-testkit:box-units`, each from a sentence above:
 | `pause` | `pause 200000` takes at least 200 ms and less than 5 s; `0`, `+1`, `10000001` and `x` have the status 2, and a `write` before them in the same start wrote nothing; `0200000` is taken |
 | `modes` | a tree with a file of each of four modes, a link, whose line is the link's, and a missing path; a path given with its `/`; a directory without rights, with its line, the failure and the status 1 |
 
-**What no case shows**: a host without user namespaces. The gate's host has them, since
-the process backend needs them, and a test cannot take them away.
+**What no case shows**: a host without user namespaces: the gate's host has them, since the
+process backend needs them, and a test cannot take them away. That a binding is not
+recursive, which needs something mounted below `FROM`. A `pause` that a signal cuts. And
+**no case waits the longest `pause`**: the refusal of one microsecond more shows the bound.
 
 ## For the bootstrap's cases: a program found on a path, an exchange, the parent
 
