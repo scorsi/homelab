@@ -45,3 +45,36 @@ between the subject and the location is replaced by `MESSAGE` before the compari
 there is one. The subject, the location and the line of totals are compared. **A message
 that says that the test has parameters is not replaced**, and fails the test: the host must
 reach the call.
+
+## What this scenario does not judge: the language itself
+
+<a id="the-bar"></a>**The scenarios of a workspace are not the bar for the language that their
+runner is written in.** The runner of a request is built from the workspace of the request,
+and it evaluates every test with the library of that workspace: a mistake of `src/` is in
+the runner too.
+
+- A mistake that makes a failure pass blinds every scenario, those of the other projects
+  included. It was shown: with an `apply` that swallows the errors of what it calls, this
+  scenario passes, and still passes when each of its ten statuses is replaced by one that
+  no host gives.
+- A mistake that breaks the runner fails the request before any assertion is reached. The
+  request is red, and says nothing of what the cases would have seen.
+
+So there are two bars, and each mistake has one:
+
+| What is tested | Its bar | In the gate |
+|---|---|---|
+| **the language**: `src/`, and `modules/` | **the native test targets of this project**, the tests of a library from inside: `numbers`, `values`, `reader`, `eval`, `modules`, `kernel`, `core-order`, `lang-kernel`, `lang-core`, `lang-test`, `lang-string`, `lang-set`, `lang-walk`, `host` | built and run [before any scenario is asked for](../../../system/test-cli/docs/verification.md#what-comes-before-the-scenarios); one that fails stops the gate there |
+| **the host of the library's tests**, `tests/lang_test.ml`: what it does with the parameters of a test | this scenario | with the other scenarios |
+
+- **A mistake of the language that no native target fails is a case that those targets
+  lack**, whatever a scenario does with it. One is known: a definition whose `:arglists` has
+  one parameter vector and loses it passes the fourteen targets. The case is of
+  `tests/corpus/eval/03-def.cases`: the metadata of such a definition holds its `:arglists`
+  whole, for a vector of no parameter, of one and of two.
+- These native tests are no second form of the script that this scenario replaces. They
+  were there before it, they test the library and not its host of tests, and they are the
+  ground that every scenario stands on: here the test product would be judging itself.
+- **`tests/lang-host-parameters.sh` leaves when both hold**: the gate runs the fourteen
+  targets before its scenarios; and each mistake of the list that is in `src/` fails one of
+  them, the others failing an assertion of this scenario and not a runner that broke.
