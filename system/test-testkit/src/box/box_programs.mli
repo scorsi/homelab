@@ -26,5 +26,8 @@ val limit_address_space : t -> int -> unit
 val limit_data : t -> int -> unit
 val set_mask : t -> int -> unit  (* MODE, as a number *)
 
+(* Bind FROM onto ONTO in each program started from now on. Any failure is that of its start. *)
+val bound : t -> string -> string -> unit
+
 (* End and collect every program that no [wait] collected. *)
 val finish : t -> unit
