@@ -21,7 +21,7 @@ the place of the shell scripts of this directory, one scenario for each script o
 | `test-cli:runner`, `test-testkit:box` | **Targets, which are public**: a test file without a build file has no target of its own and sees no export to a product. |
 | a package of the workspace | Allowed, as for every scenario. None of these scenarios needs one. |
 | the copy of the workspace, `:request :workspace` | Where everything of `bootstrap/` is: the scripts, the pins, the fixtures. |
-| the build configuration, `:request :build-configuration` | For its line `environment PATH`: the programs of the host that the scripts need. |
+| the build configuration, `:request :build-config` | For its line `environment PATH`: the programs of the host that the scripts need. |
 
 A scenario never names a path of the workspace: what it reads of `bootstrap/` is in the copy.
 
@@ -33,7 +33,7 @@ One environment, `host`, with a deadline of 60,000 ms for a command:
 |---|---|---|
 | `box/` | [the box](../../system/test-testkit/docs/box.md) | `test-testkit:box` |
 | `repo/` | the workspace of the request | `:request :workspace` |
-| `host-config` | the build configuration of the request | `:request :build-configuration` |
+| `host-config` | the build configuration of the request | `:request :build-config` |
 
 - **The script under test is that of the copy**, started as `/bin/sh
   ROOT/repo/bootstrap/tools/NAME.sh ARGUMENT...`: an argument vector. It finds its checkout
@@ -47,6 +47,16 @@ One environment, `host`, with a deadline of 60,000 ms for a command:
   which is `ROOT/repo`, as the scripts require.
 - No command is a line of `/bin/sh`: a command is a script under test, a verb of the box,
   or a program that a script left.
+- A scenario has a soft deadline of 60,000 ms and a grace of 5,000 ms, the limits `:depth
+  512`, `:memory-bytes 67108864` and `:processor-ms 5000`, and 268,435,456 bytes for its
+  runner: those of `pins`, which the others take unless their section says otherwise.
+- **A fixture is named from `bootstrap/tests/fixtures/`**: `pins/a.tar.xz`.
+
+**A row fails in its own words.** The message of each assertion is the first column of its
+row. A file that a row reads and that is not there fails that row, with its message and the
+path, and is no error of the reading; the status of a command is asserted, with its row,
+before anything that the command left is read. A reader of a failure knows which sentence
+of this document is false without reading the test.
 
 ## The support namespace
 
@@ -88,13 +98,16 @@ The pin of Zig of a generation is `[["archive" "archive.tar.xz" "a.tar.xz"]]`, o
 Three tests. Each starts with `write-pin` of `PIN` with `a`.
 
 **`generations`**: `ROOT/next` is written as a pin with `b`. A stand-in `cp` has the plan
-`once ROOT/exchanged`, `exchange ROOT/next PIN`, `end`, `exec-in HOST cp`: the first copy
-that the script makes exchanges the two pins, after the script entered the active one. Then
-`fetch.sh ROOT/work zig-x86_64-linux`, with the `PATH` of the stand-in, then `HOST`.
+`when-argument archive.sha256`, `exchange ROOT/next PIN`, `mark ROOT/exchanged`, `end`,
+`exec-in HOST cp`: **the copy that takes the snapshot, and no other**, exchanges the two
+pins, after the script entered the active one. A plan that exchanged at the first copy,
+whichever it was, passed with a snapshot that went around the stand-in: a later copy made
+the exchange. Then `fetch.sh ROOT/work zig-x86_64-linux`, with the `PATH` of the stand-in,
+then `HOST`.
 
 | Shows | By |
 |---|---|
-| the pin was exchanged while it was read | `ROOT/exchanged` is there; `PIN/archive.sha256` now names `DIGEST-B` |
+| the pin was exchanged by the copy that read it | `ROOT/exchanged` is there; `PIN/archive.sha256` now names `DIGEST-B` |
 | **a run has one generation of a pin, the one that was active when it started** | status 0; `RUN/pins/zig-x86_64-linux/archive.sha256` names `DIGEST-A`, and `archive.url` beside it the URL of `a.tar.xz`; `RUN/zig/distribution/generation` is `A` |
 | what was fetched is kept under its digest | `ROOT/work/cache/sha256/DIGEST-A` has the bytes of `a.tar.xz` |
 
