@@ -57,8 +57,9 @@ One environment, `host`, with a deadline of 60,000 ms for a command:
 | `(start-case e)` | Asks the box for its root, once, and reads `host-config`. A map: `:root`; `:repo`, `ROOT/repo`; `:bootstrap`, `ROOT/repo/bootstrap`; `:fixtures`, `ROOT/repo/bootstrap/tests/fixtures`; `:work`, `ROOT/work`; `:host`, the value of `environment PATH`. It fails the test when the configuration has not exactly one such line. |
 | `(file-url path)` | `file://` and the path. **It fails the test when the path holds a byte that is not a letter, a digit or one of `._~/-`**: the script's helper encoded such a byte, and no root of an environment holds one. |
 | `(script e case path name arguments)` | Starts `/bin/sh` on the script `name` of `tools/` with these arguments, with `PATH` set to `path` and nothing else. A map of its status and of its two streams. |
-| `(run-directory result)` | The directory `RUN` of the line `Zig: RUN/zig/run.sh` of the standard output of a fetch. It fails the test when no line has that form. |
-| `(write-pin e directory fixture)` | Writes into `directory` the two files of a pin of one artifact: `archive.sha256`, the bytes of `FIXTURES/pins/FIXTURE.sha256`, and `archive.url`, one line, the URL of `FIXTURES/pins/FIXTURE.tar.xz`. The directory is created when it is not there; files that are there are replaced. |
+| `(run-directory result)` | The directory `RUN` of the line `Zig: RUN/zig/run.sh` of the standard output of a fetch that passed. It fails the test when no line has that form. |
+| `(only-run e work)` | The one directory `run.*` of a work directory, for a command that failed and printed none. It fails the test when there is none, or two. |
+| `(write-pin e directory artifacts)` | Writes into `directory` the files of a pin. `artifacts` is a vector of `[ARTIFACT FILE FIXTURE]`: for each, `ARTIFACT.sha256` is one line, the digest of the fixture, two spaces and `FILE`, the name that the script gives what it fetches; `ARTIFACT.url` is one line, the URL of the fixture. The directory is created when it is not there, and **emptied when it is**: a pin holds what the test wrote and nothing of the repository's. |
 | `(stand-in e case name lines)` | Makes `ROOT/path/`, with the launcher of the box as `name`, its four other files and the plan of these lines; called again for another name, it adds it. It gives `ROOT/path`. |
 
 `PIN` is `ROOT/repo/bootstrap/pins/zig-x86_64-linux`: the scripts take the names of the four
@@ -68,18 +69,23 @@ in the copy.
 ## `pins`
 
 What `pins-check.sh` did: a pin that is exchanged while a fetch reads it, and a pin that
-changes between two fetches. The script called the functions of `tools/common.sh`; the
-scenario goes through `tools/fetch.sh`, which calls the same two, `snapshot_pin` and
-`fetch_archive`, for the pin of Zig, and unpacks what it fetched.
+changes between two fetches. The script called the functions of `tools/common.sh`, with a
+pin of three artifacts that no command knows. **The scenario goes through `tools/fetch.sh`**,
+which calls the same two functions, `snapshot_pin` and `fetch_archive`: once for the pin of
+Zig, which has one artifact, and, when it is asked for Rust, for the pin of the C runtime
+too, which has three.
 
-**Fixtures**, in `tests/fixtures/pins/`, committed and never made again by a test:
+**Fixtures**, in `tests/fixtures/pins/`, committed and never made again by a test. Each has
+beside it `NAME.digest`: its SHA-256, 64 digits and a line feed.
 
 | File | Is |
 |---|---|
-| `a.tar.xz`, `b.tar.xz` | Two archives of one directory, `fixture/`, with one file, `generation`, whose content is `A` and a line feed, or `B`. Made once by hand, with `tar -cJf`. |
-| `a.sha256`, `b.sha256` | One line each: the SHA-256 of the archive, two spaces, `archive.tar.xz`. `DIGEST-A` and `DIGEST-B` below are those digests. |
+| `a.tar.xz`, `b.tar.xz` | Two archives of one directory, `fixture/`, with one file, `generation`, whose content is `A` and a line feed, or `B`. Made once by hand, with `tar -cJf`. `DIGEST-A` and `DIGEST-B` are their digests. |
+| `a-libc6`, `a-zlib1g`, `a-libgcc-s1`, and the three of `b-` | Six files of one line, `A:libc6` and so on: they stand for packages, and are never unpacked. |
 
-Two tests. Each starts with `write-pin` of `PIN` with `a`.
+The pin of Zig of a generation is `[["archive" "archive.tar.xz" "a.tar.xz"]]`, or with `b`.
+
+Three tests. Each starts with `write-pin` of `PIN` with `a`.
 
 **`generations`**: `ROOT/next` is written as a pin with `b`. A stand-in `cp` has the plan
 `once ROOT/exchanged`, `exchange ROOT/next PIN`, `end`, `exec-in HOST cp`: the first copy
@@ -88,9 +94,28 @@ that the script makes exchanges the two pins, after the script entered the activ
 
 | Shows | By |
 |---|---|
-| the pin was exchanged while it was read | `ROOT/exchanged` is there; `PIN/archive.sha256` now has the bytes of `b.sha256` |
-| **a run has one generation of a pin, the one that was active when it started** | status 0; `RUN/pins/zig-x86_64-linux/archive.sha256` has the bytes of `a.sha256`, and `archive.url` beside it the URL of `a.tar.xz`; `RUN/zig/distribution/generation` is `A` |
+| the pin was exchanged while it was read | `ROOT/exchanged` is there; `PIN/archive.sha256` now names `DIGEST-B` |
+| **a run has one generation of a pin, the one that was active when it started** | status 0; `RUN/pins/zig-x86_64-linux/archive.sha256` names `DIGEST-A`, and `archive.url` beside it the URL of `a.tar.xz`; `RUN/zig/distribution/generation` is `A` |
 | what was fetched is kept under its digest | `ROOT/work/cache/sha256/DIGEST-A` has the bytes of `a.tar.xz` |
+
+**`several-artifacts`**: the exchange falls between two artifacts of one pin. `GLIBC` is
+`ROOT/repo/bootstrap/pins/glibc-runtime-x86_64-linux`.
+
+- The pin of Rust is written with `archive`, as `archive.tar.xz`, from `a.tar.xz`, and
+  `rust-std`, as `rust-std.tar.xz`, from `b.tar.xz`: it is fetched and never unpacked.
+- `GLIBC` is written with `libc6`, `zlib1g` and `libgcc-s1`, as `libc6.deb` and so on, from
+  the three files of `a-`; `ROOT/next`, the same from those of `b-`.
+- The stand-in `cp` has the plan `when-argument libc6.sha256`, `exchange ROOT/next GLIBC`,
+  `mark ROOT/exchanged`, `end`, `exec-in HOST cp`: one copy of the script has that
+  argument, the first of the three of that pin.
+- Then `fetch.sh ROOT/work rust-x86_64-linux zig-x86_64-linux`, with the `PATH` of the
+  stand-in, then `HOST`. `RUN` is `only-run` of `ROOT/work`.
+
+| Shows | By |
+|---|---|
+| the pin was exchanged after its first artifact was reached | `ROOT/exchanged` is there; `GLIBC/zlib1g.sha256` now names the digest of `b-zlib1g` |
+| **every artifact of a pin is of one generation** | in `RUN/pins/glibc-runtime-x86_64-linux/`, the three `.sha256` name the digests of `a-libc6`, `a-zlib1g` and `a-libgcc-s1`, and the three `.url` their URLs; `RUN/libc6.deb`, `RUN/zlib1g.deb` and `RUN/libgcc-s1.deb` have the bytes of those three |
+| the script went through its fetches, and stopped where it first asks the compiler | status 1; the last line of standard error is `unreadable Debian package: libc6.deb`: the Zig of the fixture has no program, and `RUN/zig/distribution/generation` is `A` |
 
 **`new-key`**: `fetch.sh ROOT/work zig-x86_64-linux` with `HOST`; then `write-pin` of `PIN`
 with `b`; then the same command again.
@@ -101,9 +126,11 @@ with `b`; then the same command again.
 | **a changed pin has a new key in the cache** | `ROOT/work/cache/sha256/DIGEST-B` has the bytes of `b.tar.xz` |
 | the old entry is left as it was | `ROOT/work/cache/sha256/DIGEST-A` still has the bytes of `a.tar.xz` |
 
-**What the script showed and the scenario does not**: a pin of three artifacts. The pin of
-Zig has one, with two files, and the exchange falls before the copy of both. A mixed
-generation of several artifacts is shown by nothing here.
+**What the script showed and the scenario does not**: a second snapshot of one pin in one
+run, which must not be the first one kept. The script called `snapshot_pin` twice itself.
+No command of the bootstrap does: each takes one snapshot of each pin, in a run directory
+that is new. A mistake there changes nothing that a command does, so a test of the
+commands cannot see it. **It waits for the owner**, and `pins-check.sh` stays until then.
 
 ## What is to come
 
