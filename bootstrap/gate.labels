@@ -54,10 +54,12 @@ content-addressed-store:crash
 content-addressed-store:published-table
 content-addressed-store:source-replay
 content-addressed-store:special-files
+package-systemtest:candidate
 package-systemtest:configuration
 package-systemtest:engine-handoff
 package-systemtest:install
 package-systemtest:install-refusals
+package-systemtest:installed-pair
 package-systemtest:package-declarations
 package-systemtest:tool
 package-systemtest:vectors
