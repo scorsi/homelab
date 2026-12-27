@@ -495,15 +495,34 @@
 (def appears-ms 10000)
 (def program-build-ms 90000)
 
+(defn- row-error [row cause]
+  (error (ex-category cause) (str row ": " (ex-message cause)) (ex-data cause) cause))
+
+(defn with-row
+  "Calls observe without arguments, adding the row's words to any error it raises."
+  [row observe]
+  (try (observe)
+       (catch :default cause (throw (row-error row cause)))))
+
 (defn together
   "The result of one start of the box with these verbs, which exited with status 0. A step is a
-  vector, a verb and its arguments, each a string or an integer."
-  [e steps timeout]
-  (t/succeeded
-    (t/run e (command (into ["box/box"]
-                            (apply concat
-                                   (interpose [";"] (map (fn [step] (mapv str step)) steps)))))
-           timeout)))
+  vector, a verb and its arguments, each a string or an integer. Rows are [verb operand row]
+  triples for diagnostics of specific verbs (use wait for the timeout of run)."
+  ([e steps timeout]
+   (t/succeeded
+     (t/run e (command (into ["box/box"]
+                             (apply concat
+                                    (interpose [";"] (map (fn [step] (mapv str step)) steps)))))
+            timeout)))
+  ([e steps timeout rows]
+   (try (together e steps timeout)
+        (catch :test/failure cause
+          (let [stderr (get-in (ex-data cause) [:result :stderr])
+                row (when (string? stderr)
+                      (some (fn [[verb operand row]]
+                              (when (starts-with? stderr (str "box: " verb " " operand ": ")) row))
+                            rows))]
+            (throw (if row (row-error row cause) cause)))))))
 
 (defn program
   "What the program that the box started as name, a path, left, in the shape of a result: :exit, or
