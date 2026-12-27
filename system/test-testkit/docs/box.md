@@ -480,23 +480,41 @@ program. They are a sixth unit for whoever wrote the box and its tests.
 
 - **A stand-in must not find itself**: a test gives as `PATHS` the directories of the host,
   without the one that holds the stand-in.
-- No directory of `PATHS` holds such a file: the stand-in's own failure, with the status
-  125, `NAME: exec-in NAME: not found in PATHS`, or `run-in` likewise. A directory of the
-  list that is not there is passed over.
-- `exchange` needs the two paths on one file system, and a failure is the stand-in's own:
-  `NAME: exchange A: ` and the system's message.
-- `signal-parent` that cannot send is the stand-in's own failure, `NAME: signal-parent
-  SIGNAL: ` and the message. The parent is the one at the instant of the line: a stand-in
-  whose parent ended has another, and a test does not write such a plan.
+- **How the program is found**: in each directory in turn, `DIRECTORY/NAME`, links
+  followed, is taken when it is a regular file that the stand-in may execute. One that is
+  not there, that cannot be looked at, that is no regular file, that may not be executed or
+  whose links loop is passed over, as a directory that is not there. A space in `NAME` is
+  of the name.
+- **Once found, it is the program of `exec` or of `run`, and no other is tried**: a file
+  that the system cannot execute is the failure of `exec`, "Exec format error", with the
+  path that was found.
+- None is found: the stand-in's own failure, with the status 125, `STAND-IN: exec-in NAME:
+  not found in PATHS`, `STAND-IN` being the name of the stand-in, or `run-in` likewise.
+- **`run-in` is `run` in everything else**: after a status 0 the plan goes on; after a
+  status 7 the stand-in ends with 7, and after an end by `SIGTERM` with 143, and nothing
+  that follows is done.
+- **`exchange`**: both paths are absolute; `B` is the rest of the line, its spaces kept. A
+  `/` at the end of either is taken away, so a symbolic link at a last name is exchanged
+  itself, not what it leads to. It is one call of the system. The two paths are on one file
+  system, and a failure is the stand-in's own, which names `A`: `STAND-IN: exchange A: `
+  and the system's message, with the status 125.
+- **`signal-parent`** sends to the parent that the stand-in has at the instant of the line:
+  one whose first parent ended has another, and a test does not write such a plan. A
+  parent outside the process namespace of the stand-in is "No such process"; no case shows
+  it. A failure is the stand-in's own, `STAND-IN: signal-parent SIGNAL: ` and the message.
 - **The reasons of a plan that is refused**, more than those of the earlier parts: `not
   directories, a space and a name`, for `exec-in` and `run-in`, a relative directory, an
-  empty one and a name with a `/` included; `not two paths`, for `exchange`. `exec-in` ends
-  a plan as `exec` does.
+  empty one and a name with a `/` included; `not two paths`, for `exchange`, a relative
+  one included; `unknown signal: TEXT`, for `signal-parent` with another signal than the
+  two. A plan is checked whole before any line is done, so nothing before a refused line
+  was done. `exec-in` ends a plan as `exec` does.
 
-More cases of `test-testkit:box-units`: a stand-in that becomes a program found in the
-second directory of two, with the `argument` lines before its own arguments; the first of
-two that both hold it; a name that no directory holds, with the status 125 and its text;
-`run-in`, after which the plan goes on; two directories exchanged, each with the files of
-the other; `exchange` with a path where nothing is; a stand-in started by a program that
-waits, which is ended by `SIGKILL` and whose own status says so; a plan refused for each
-reason.
+More cases of `test-testkit:box-units`, each from a sentence above:
+
+| Line | Cases |
+|---|---|
+| `exec-in` | the program is in the second directory of two, and gets the `argument` lines before the stand-in's own arguments; both hold it, and the first is taken; the first holds a directory of that name, then a file without the execute right, then a link that loops, and the second is taken each time; a link to the program is followed; a name with a space; no directory holds it, with the status 125 and its text; a file found that is no program, with "Exec format error" and its path, though a later directory holds a good one |
+| `run-in` | the plan goes on after it; a program that exits with 7, and one that ends itself by `SIGTERM`: the statuses 7 and 143, and a `mark` after it not done |
+| `exchange` | two directories, each with the files of the other after it; a link as `A`, which is exchanged as a link; a `/` at the end of each; a `B` with a space; a path where nothing is, with the text that names `A` and the status 125 |
+| `signal-parent` | a stand-in started by a program that waits: `SIGKILL`, and the status of that program says so; `SIGTERM` likewise; the stand-in goes on to its `exit` |
+| a refused plan | one for each reason; a `mark` before the refused line left nothing |
