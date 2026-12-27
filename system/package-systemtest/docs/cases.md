@@ -63,10 +63,14 @@ shared. `e` is a started environment; `ROOT` is its root.
 starts. The tracer records, with `--calls`: `creat`, `mkdir`, `mkdirat`, `mknod`, `mknodat`,
 `link`, `linkat`, `symlink`, `symlinkat`, `rename`, `renameat`, `renameat2`, `unlink`,
 `unlinkat`, `rmdir`, `truncate`, `chmod`, `fchmod`, `fchmodat`, `fchmodat2`, `open`, `openat`
-and `openat2`. A name of this list that the tracer's table lacks is asked of the tracer's
-author, not left out.
+and `openat2`, with [`--writing-opens`](../../test-testkit/docs/tracer.md#writing-opens): the
+openings that only read are not in the trace, which is then small enough to be read back
+whole, whatever the command read. A name of this list that the tracer's table lacks is
+asked of the tracer's author, not left out.
 
 - **A call of the first twenty counts, whatever it returned.**
+- **The judge judges an opening itself, and does not rest on the tracer's choice**: the same
+  rule is in both, and a trace made without the option is judged the same.
 - **An opening counts when its flags ask to write, to create or to truncate**: one of
   `O_WRONLY`, `O_RDWR`, `O_CREAT`, `O_TRUNC`, `O_APPEND`, `O_TMPFILE`; for `openat2`, in the
   first of [its three numbers](../../test-testkit/docs/tracer.md#output), and when they are
@@ -101,14 +105,22 @@ Objects that the tool writes, and no engine. `LABEL` is `build-cli:hlab-build`.
 the store. Four tests.
 
 **`judge`**: the judge of writes, on a command that is known. One start of the box under the
-tracer does `write ROOT/NAME/control x`, `mkdir ROOT/NAME/control.d`, `rename` of the first
-into the second, `mode 700` of it there, `remove` of the directory; another does `list
-ROOT/NAME`.
+tracer does `write ROOT/NAME/control x`, `append ROOT/NAME/control y 1` and `mkdir
+ROOT/NAME/control.d`; a second does that `mkdir` again, and fails; a third does `rename` of
+the first into the second, `mode 700` of it there, `remove` of the directory; another does
+`list ROOT/NAME`.
 
 | Shows | By |
 |---|---|
-| the judge sees each kind of write | the first trace has, among the calls counted, an opening that creates `control`, the `mkdir`, a rename to `control.d/control`, a change of mode, and the removals |
-| it counts nothing for a command that only looks | the second has no call counted, the terminal of the launcher included |
+| the judge sees each kind of write | the traces have, among the calls counted, an opening that creates `control`, the `mkdir`, a rename to `control.d/control`, a change of mode, and the removals |
+| **an opening that writes without creating counts** | the opening of `append`, on a file that is there: the script's `>> /dev/null` |
+| **a call that failed counts** | the second `mkdir`, whose `exit` has an error |
+| it counts nothing for a command that only looks | the trace of `list` has no call counted. **Nothing is asserted of the terminal**: a host whose `/bin/sh` does not open it has no such opening, and the test passes there too |
+
+**What the script showed and this does not**: that the opening of the terminal is passed
+over only in its exact form. The script gave its own judge six lines written by hand; the
+judge here is given real calls alone, and no command of an environment opens a terminal
+otherwise. The exemption is one sentence of four conditions, read as such.
 
 **`invalid-node`**: for each problem, a new store, `T`, and `tool candidate` with that case;
 the store verifies (`verify STORE check`); then an installation that is refused, traced.
@@ -126,7 +138,8 @@ directory with `bin/hlab-build`.
 tree-entry-bound`; the store verifies. An installation that is refused, traced: standard
 error is `error node NODE: the tree holds more than 1048576 entries`. **The count is judged
 before anything is written**: the tree ends with a link, which a materialization would meet
-last.
+last. The trace is that of the whole judge: the command opens some three thousand objects
+to count, and none of those openings is recorded.
 
 **`missing-or-corrupt`**: for each problem, a new store, `T`, and `tool candidate valid`,
 which gives `CANDIDATE` and `PACKAGE`. An installation of it to another root succeeds first,
@@ -191,7 +204,7 @@ for `LABEL` twice.
 | Shows | By |
 |---|---|
 | **what the engine is given** | the lines of `DIR/seen`: `artifacts`; the two configurations, the workspace, the store, the index, the scratch and the trace of the command, each after its option, in that order; `--consumer build-cli`; `--emit` and a path `PRIVATE/hlab-package.XXXXXX/build-cli.report`, six characters for the `X`; then the labels `build-cli:hlab-build` and `build-cli:second`: sorted, each once |
-| it is given nothing of its caller | no `environment` line; `input 0` |
+| it is given nothing of its caller | no `environment` line names the variable of the caller; `input 0`. **The lines `environment` are not counted**: the launcher of the tool is a script of `/bin/sh`, whose shell adds its own, `PWD` and `SHLVL` on this host, before the tool starts |
 | the directory of the report is the command's own | `report-directory 700` |
 | the streams of the engine are those of the command | standard output is `engine probe stdout`; standard error is `engine probe stderr`, then `error build hlab-build artifacts for project build-cli exited with status 9`; status 1 |
 | nothing is left | `PRIVATE` is empty; the store is the same tree |
@@ -202,7 +215,10 @@ does not come from the mask of the caller**.
 
 **`replaced-directory`**, for an engine that exits with 0 and for one that exits with 9: the
 plan is `replace-private DIR/aside`, `report empty-outputs`, `exit` and the status; the work
-directory is one that the case makes for it, and the revision names the case.
+directory is one that the case makes for it, and the revision names the case. **The package
+file of `repo/system/build-cli` is replaced, as in `protocol`**, by one package without
+command: the one of the repository asks for the command `hlab-build`, which a report without
+artifact cannot give.
 
 | Shows | By |
 |---|---|
@@ -212,7 +228,8 @@ directory is one that the case makes for it, and the revision names the case.
 | preparing it again finds everything | with the plan `report empty-outputs`, `exit 0` and the revision of the first: status 0, and the store is the same tree |
 
 **`wrong-report`**: for each problem, the plan is `report` of that case and `exit 0`, or
-`signal SIGTERM` for the last.
+`signal SIGTERM` and `exit 0` for the last: a plan ends with `exit`, which is not reached.
+The package file is that of `protocol`.
 
 | Problem | Standard error, one line |
 |---|---|
