@@ -300,6 +300,19 @@
    :tests ["directory-listing-errors"]
    :environments case-traced-environments})
 
+
+; Allows a cold compile followed by the 78 refusal layouts, or two cold compiles beside the index.
+(defscenario write-paths
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms compiling-case-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.write-paths"
+   :tests ["refused" "order" "dangling" "beside"]
+   :environments case-environments})
+
 (defscenario index-size
   {:runner runner
    :backend backend
