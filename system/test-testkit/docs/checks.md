@@ -668,17 +668,19 @@ by hand: the ones that need the network or a tool that the gate's host need not 
 
 - **A list is lines `PROJECT:SCENARIO`**, in bytewise order, each once, with no other line.
   Every line ends with a line feed, the last included; an empty file is a list of nothing.
-- **The scenarios of the workspace are read in its test files**, `LAYER/PROJECT/test.sexp`
-  beside a `build.sexp`, under the four layers, with no link followed: a line that starts
-  with `(defscenario ` and a name. **The project is the name of its directory**, which the
-  layout makes that of the build file: the suite does not read the build file. It evaluates
+- **The scenarios of the workspace are read in its test files**, with no link followed: a
+  line that starts with `(defscenario ` and a name. A test file is `LAYER/NAME/test.sexp`,
+  under the four layers, of whichever layer; or `NAME/test.sexp`, for a directory of the
+  root that is no layer, as `bootstrap/test.sexp`. **A test file [needs no build
+  file](../../test-engine/docs/test-files.md#a-test-file-needs-no-build-file), and the suite
+  looks for none**: the first part of a label is the name of the directory. It evaluates
   nothing and links nothing of the product.
 - **A line that starts with `(defscenario ` and gives no name of a scenario fails the second
   case**: metadata before the name, or a name that is none. A scenario that a test file would
   declare otherwise, by a macro of its own, is not seen, and the project writes none so; a
   line of that form inside a string of several lines would be counted, and none is written.
-- A `test.sexp`, or the `build.sexp` beside it, that is no regular file fails the second
-  case. **So does a workspace without any scenario.**
+- A `test.sexp` that is no regular file fails the second case. **So does a workspace
+  without any scenario**, and a name that two directories with a test file have.
 - A line of a list that is no label, or that is out of order or repeated, is of the first
   case; a label that is in both lists is of the second.
 
