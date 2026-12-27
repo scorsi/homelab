@@ -79,3 +79,30 @@
           :srcs ["fixtures/inspector/definitions/module.sexp"
                  "fixtures/inspector/definitions/unmatched-bracket.sexp"
                  "fixtures/inspector/definitions/unclosed-string.sexp"]}))
+
+(deftarget inspector-action-inputs
+  (files {:kind :data
+          :role "fixture"
+          :srcs ["fixtures/inspector/action/valid.action"
+                 "fixtures/inspector/action/short-header.action"
+                 "fixtures/inspector/action/wrong-version.action"
+                 "fixtures/inspector/action/truncated-toolchain.action"
+                 "fixtures/inspector/action/trailing.action"
+                 "fixtures/inspector/action/unknown-atom.action"
+                 "fixtures/inspector/action/empty-steps.action"
+                 "fixtures/inspector/action/environment-order.action"
+                 "fixtures/inspector/action/environment-duplicate.action"
+                 "fixtures/inspector/action/inputs-order.action"
+                 "fixtures/inspector/action/consumed-order.action"
+                 "fixtures/inspector/action/bad-executable.action"
+                 "fixtures/inspector/action/relative-scratch-root.action"
+                 "fixtures/inspector/action/parent-cwd.action"
+                 "fixtures/inspector/action/nul-path.action"
+                 "fixtures/inspector/action/path-collision.action"
+                 "fixtures/inspector/action/duplicate-output-path.action"
+                 "fixtures/inspector/action/output-step-range.action"
+                 "fixtures/inspector/action/non-executable-program.action"
+                 "fixtures/inspector/action/produced-is-mount.action"
+                 "fixtures/inspector/action/no-earlier-step.action"
+                 "fixtures/inspector/action/trailing-before-cross-check.action"
+                 "fixtures/inspector/action/undeclared-mount.action"]}))
