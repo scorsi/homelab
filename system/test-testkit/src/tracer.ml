@@ -1,12 +1,13 @@
 (* The command line of the tracer (docs/tracer.md, "Command line"). *)
 
 let usage =
-  "usage: tracer --output FILE [--calls NAME,NAME...] [--bytes N] [--rule RULE]... [--control]\n\
-  \              -- PROGRAM [ARGUMENT...]"
+  "usage: tracer --output FILE [--calls NAME,NAME...] [--writing-opens] [--bytes N] [--rule RULE]...\n\
+  \              [--control] -- PROGRAM [ARGUMENT...]"
 
 type options = {
   output : string option;
   calls : string list option;
+  writing_opens : bool;
   bytes : int option;
   rules : Reader.rule list;  (* the last first *)
   control : bool;
@@ -28,6 +29,9 @@ let rec read options = function
   | "--calls" :: names :: rest ->
     once "--calls" options.calls;
     read { options with calls = Some (String.split_on_char ',' names) } rest
+  | "--writing-opens" :: rest ->
+    if options.writing_opens then failwith "--writing-opens is given twice";
+    read { options with writing_opens = true } rest
   | "--bytes" :: count :: rest ->
     once "--bytes" options.bytes;
     read { options with bytes = Some (decimal count) } rest
@@ -43,12 +47,15 @@ let rec read options = function
   | word :: _ -> failwith ("unknown argument: " ^ word)
 
 let main words =
-  let none = { output = None; calls = None; bytes = None; rules = []; control = false } in
+  let none =
+    { output = None; calls = None; writing_opens = false; bytes = None; rules = []; control = false }
+  in
   let options, program, arguments = read none words in
   match options.output with
   | None -> failwith "--output is required"
   | Some output ->
-    Engine.run ~output ~calls:options.calls ~bytes:(Option.value ~default:0 options.bytes)
+    let run = if options.writing_opens then Engine.run_writing_opens else Engine.run in
+    run ~output ~calls:options.calls ~bytes:(Option.value ~default:0 options.bytes)
       ~rules:(List.rev options.rules)
       ~control:(if options.control then Some Unix.stdin else None) ~program ~arguments
 
