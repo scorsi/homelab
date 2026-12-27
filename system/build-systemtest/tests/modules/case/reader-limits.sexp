@@ -1,13 +1,14 @@
 (ns build.case.reader-limits
   (:require [build.cases :as k]
             [build.scenario-support :refer [operation-timeout-ms]]
-            [sexp-lang.string :refer [includes? replace-first split starts-with?]]
+            [sexp-lang.string :refer [replace-first split starts-with?]]
             [sexp-lang.test :refer [deftest is]]
             [test.scenario :as t :refer [step]]))
 
 (def data-limit 67108864)
 (def foreign-size 268435456)
 (def summary-v1 "48424c440601")
+; Fourteen bytes: six of header and two four-byte empty-list counts.
 (def empty-summary (str summary-v1 "0000000000000000"))
 (def foreign-prefix "48424c44060200000000")
 (def foreign-report "reason summary-format 2 1\n")
@@ -69,12 +70,13 @@
     (for [kind ["summary" "bundle"]]
       (let [small (k/program e (str dir "/small-" kind))
             bulk (k/program e (str dir "/bulk-" kind))
+            stderr (get bulk :stderr)
             bulk-error (str "error graph " dir "/bulk." kind ": ")
             small-error (str "error graph " dir "/small." kind ": ")]
-        (is (= 1 (get bulk :exit)) (str "counts " kind ": for bulk, status 1: " (get bulk :stderr)))
-        (is (includes? (get bulk :stderr) bulk-error)
-            (str "counts " kind ": standard error holds " bulk-error (get bulk :stderr)))
-        (is (= (get small :stderr) (replace-first (get bulk :stderr) bulk-error small-error))
+        (is (= 1 (get bulk :exit)) (str "counts " kind ": for bulk, status 1: " stderr))
+        (is (and (string? stderr) (starts-with? stderr bulk-error))
+            (str "counts " kind ": standard error holds " bulk-error stderr))
+        (is (= (get small :stderr) (replace-first stderr bulk-error small-error))
             (str "counts " kind ": standard error is what small printed with the name changed; "
                  "a count is refused before a list of its length is made"))
         (is (= "" (get bulk :stdout)) (str "counts " kind ": standard output is empty"))))
@@ -131,15 +133,17 @@
                          (= 10 (reduce + 0 lengths)))
                     (str "prefix: the reads of foreign.summary return ten bytes in all: " reads))
                 (first (first reads))))]
+        ; The prefix check already bounds reads to ten bytes. Fail only the first read.
         (step log "fault"
           (let [rule (str "0:read:" occurrence ":error=EIO")
                 {:keys [run lines]} (k/traced e c "fault" ["read"] [rule] trace-arguments
                                              operation-timeout-ms)
-                [target index returned] (first (foreign-reads lines foreign))]
+                [target index returned] (first (foreign-reads lines foreign))
+                stderr (get run :stderr)]
             (is (and (= occurrence target) (= ["error" "EIO"] returned)
                      (= [(str "rule 0 " index " " rule)]
                         (filterv (fn [line] (starts-with? line "rule ")) lines)))
                 (str "fault: the rule was applied on the first read of foreign.summary: " rule))
-            (is (= 1 (get run :exit)) (str "fault: status 1: " (get run :stderr)))
-            (is (includes? (get run :stderr) (str "error graph " foreign ": "))
-                (str "fault: standard error holds error graph " foreign ": " (get run :stderr)))))))))
+            (is (= 1 (get run :exit)) (str "fault: status 1: " stderr))
+            (is (and (string? stderr) (starts-with? stderr (str "error graph " foreign ": ")))
+                (str "fault: standard error holds error graph " foreign ": " stderr))))))))
