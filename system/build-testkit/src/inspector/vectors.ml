@@ -79,12 +79,12 @@ let hash tool bytes =
     close_in from_tool;
     let _, status = Unix.waitpid [] child in
     let is_digit = function '0' .. '9' | 'a' .. 'f' -> true | _ -> false in
-    if status <> Unix.WEXITED 0 then failed "hash-blob failed";
-    if String.length answer <> 68
+    if status <> Unix.WEXITED 0
+       || String.length answer <> 68
        || not (String.starts_with ~prefix:"b3:" answer)
        || answer.[67] <> '\n'
        || not (String.for_all is_digit (String.sub answer 3 64))
-    then failed "hash-blob printed no digest";
+    then failed "hash-blob failed";
     String.init 32 (fun index ->
         Char.chr (int_of_string ("0x" ^ String.sub answer (3 + (2 * index)) 2)))
   with Unix.Unix_error (error, _, _) -> failed (Unix.error_message error)
