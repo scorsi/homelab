@@ -173,8 +173,8 @@ run_build() {
     set -- env -i "$engine" build --config "$config" --workspace "$ws" --store "$store" \
         --index "$index" --scratch "$scratch" --trace "$t/traces/$stage" --out "$t/$stage.out" "$@"
     case "$stage" in
-        # A test of the tracer traces its own children, which one tracer alone may
-        # do: the stage test-product, which runs it, is not traced.
+        # Some tests trace their own children, which one tracer alone may do: the
+        # stage test-product, which runs them, is not traced.
         generation-1|generation-2|test-product) ;;
         *) set -- strace -f -qq -y -s 4096 --decode-pids=pidns \
             -e trace=execve,execveat,clone,clone3,fork,vfork,chdir,fchdir,link,linkat \
@@ -455,8 +455,13 @@ pass 'package acceptance suite with restored engine 1 and hlab-package, injectio
 # the package stage, which hold what test-engine links. `--product test` covers
 # every target of test-engine, test-runner, test-backend-process, test-cli and
 # test-testkit. Two builds make it. The first, traced, requests every target but
-# test-testkit:tracer-units, whose test traces its own children and cannot be
-# traced itself. The second is the product, and has that target left to execute.
+# the untraced ones, whose tests trace their own children and cannot be traced
+# themselves. The second is the product, and has those targets left to execute.
+untraced_targets() {
+    # The test targets of test-testkit whose sources start the engine of its
+    # tracer: tests/box_test.ml and tests/tracer_test.ml.
+    printf 'test-testkit:%s\n' box-units tracer-units
+}
 test_product() {
     # The complete product: LABEL KIND NAME for each deftarget of the five build
     # files, by label. The kind is the rule with the field that decides what it
@@ -552,22 +557,28 @@ check_test_product_targets() {
 start
 stage=test-observed engine=$engine1
 store=$t/S-package index=$t/I-package
-run_build $(test_product_targets | grep -vx test-testkit:tracer-units)
+run_build $(test_product_targets | grep -vxF -e "$(untraced_targets)")
 [ -s "$t/$stage.executed" ] || die "$stage executed nothing"
 observed_processes
 stage=test-product
 run_build --product test
 check_test_product_targets
-awk '$1 != "test-testkit:tracer-units" {exit 1}' "$t/$stage.executed" ||
-    die "$stage executed more than the target that the traced build leaves out"
-# The actions of that target, by its build file and the OCaml rule: an ocaml-test
-# with one C stub and three module sources. Their names have an underscore, so
-# their actions have their places in the order of the paths: 0 and 1 for
-# src/tracing/tracing_process.ml and .mli, 2 for tests/tracer_test.ml.
-printf 'test-testkit:tracer-units %s\n' discover link ml-0 ml-2 mli-1 run stub-0 \
-    > "$t/$stage.expected-untraced"
-grep '^test-testkit:tracer-units ' "$t/$stage.actions" | diff -u "$t/$stage.expected-untraced" - ||
-    die "$stage reports other actions of the target that is not traced"
+untraced_targets > "$t/$stage.untraced"
+cut -d ' ' -f 1 "$t/$stage.executed" | sort -u | diff -u - "$t/$stage.untraced" ||
+    die "$stage did not execute exactly the targets that the traced build leaves out"
+# The actions of those targets, by their build file and the OCaml rule: two
+# ocaml-test. The names of their sources have an underscore, so their compilations
+# have their places in the order of the paths. box-units has the seven modules of
+# src/box/, .ml then .mli, and tests/box_test.ml. tracer-units has
+# src/tracing/tracing_process.ml and .mli, tests/tracer_test.ml, and one C stub.
+{
+    printf 'test-testkit:box-units %s\n' discover link run ml-0 mli-1 ml-2 mli-3 ml-4 mli-5 \
+        ml-6 mli-7 ml-8 mli-9 ml-10 mli-11 ml-12 mli-13 ml-14
+    printf 'test-testkit:tracer-units %s\n' discover link run ml-0 mli-1 ml-2 stub-0
+} | sort > "$t/$stage.expected-untraced"
+awk 'NR == FNR {untraced[$1] = 1; next} $1 in untraced' "$t/$stage.untraced" "$t/$stage.actions" |
+    diff -u "$t/$stage.expected-untraced" - ||
+    die "$stage reports other actions of the targets that are not traced"
 # Each hit must reuse a key of the package stage or one that these two builds
 # have already executed.
 cat "$t/test-observed.report" "$t/$stage.report" > "$t/$stage.reports"
@@ -581,7 +592,7 @@ cat "$t/test-observed.executed" "$t/$stage.executed" | grep ' run$' | sort |
     diff -u "$t/$stage.expected-runs" - || die "$stage did not run exactly the unit suites of the product"
 test_command=$t/$stage.out/test-cli/command/test-command
 test -x "$test_command" || die 'test-command was not restored'
-pass "test product built by engine 1: $(cat "$t/test-observed.executed" "$t/$stage.executed" | wc -l) executions, all traced but the $(wc -l < "$t/$stage.executed") of the target that traces, $(wc -l < "$t/$stage.expected-runs") unit suites run"
+pass "test product built by engine 1: $(cat "$t/test-observed.executed" "$t/$stage.executed" | wc -l) executions, all traced but the $(wc -l < "$t/$stage.executed") of the targets that trace, $(wc -l < "$t/$stage.expected-runs") unit suites run"
 
 start
 stage=test-product-warm
