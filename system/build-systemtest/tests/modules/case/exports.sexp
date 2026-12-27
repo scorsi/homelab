@@ -2,7 +2,7 @@
   (:require [build.cases :as k]
             [build.scenario-support :refer [operation-timeout-ms]]
             [sexp-lang.string :refer [join last-index-of replace-first split split-lines starts-with?]]
-            [sexp-lang.test :refer [deftest is]]
+            [sexp-lang.test :refer [deftest is testing]]
             [test.scenario :as t :refer [step]]))
 
 (def header-label "content-addressed-store:header")
@@ -61,22 +61,25 @@
 
 (defn- warm-build [e c]
   ; Keep the shell case's write barrier as well as comparing the tree after restoration.
-  (let [store (get c :store)
-        roots [(str store "/objects") (str store "/tmp")]
-        modes (for [line (split-lines (get (k/box e (into ["modes"] roots)) :stdout))
-                    :let [separator (last-index-of line " ")]]
-                [(subs line 0 separator) (subs line (inc separator))])
-        clear-write {"0" "0" "1" "1" "2" "0" "3" "1" "4" "4" "5" "5" "6" "4" "7" "5"}]
-    (try
-      (k/together e (for [[path mode] modes]
-                      ["mode" (str (subs mode 0 1)
-                                   (apply str (for [i (range 1 4)]
-                                                (get clear-write (subs mode i (inc i))))))
-                       path])
-                  operation-timeout-ms)
-      (header-build e c "warm")
-      (finally
-        (k/together e (for [[path mode] modes] ["mode" mode path]) operation-timeout-ms)))))
+  (testing "warm: STORE/objects, STORE/tmp and every directory below them lose their write bits"
+    (let [store (get c :store)
+          roots [(str store "/objects") (str store "/tmp")]
+          read-modes (fn [] (get (k/box e (into ["modes"] roots)) :stdout))
+          modes (for [line (split-lines (read-modes))
+                      :let [separator (last-index-of line " ")]]
+                  [(subs line 0 separator) (subs line (inc separator))])
+          clear-write {"0" "0" "1" "1" "2" "0" "3" "1" "4" "4" "5" "5" "6" "4" "7" "5"}
+          locked (for [[path mode] modes]
+                   [path (str (subs mode 0 1)
+                              (apply str (for [i (range 1 4)]
+                                           (get clear-write (subs mode i (inc i))))))])]
+      (try
+        (k/together e (for [[path mode] locked] ["mode" mode path]) operation-timeout-ms)
+        (is (= (apply str (for [[path mode] locked] (str path " " mode "\n"))) (read-modes))
+            "the modes have no write bits before the build")
+        (header-build e c "warm")
+        (finally
+          (k/together e (for [[path mode] modes] ["mode" mode path]) operation-timeout-ms))))))
 
 (defn- expect-status [run status message]
   (is (= status (get run :exit)) (str message ": " (get run :stderr))))
@@ -159,8 +162,9 @@
         (k/box e ["rename" saved-catalog catalog])
         (k/box e ["replace" config-with-rust config])
         (let [before (plan e c "archive-before" archive-label)
+              _ (is (= 0 (get before :exit))
+                    (str "edited: the archive plan before the header edit: status 0: " (get before :stderr)))
               key (k/key-of before "action" archive-label "compile")]
-          (expect-status before 0 "edited: archive plan before the header edit: status 0")
           (is (some? key) "edited: the archive plan has a compilation key")
           (replace-text e c header "\n#define HLAB_CAS_ABI_VERSION 5u\n"
                         "\n#define HLAB_CAS_ABI_VERSION 6u\n")
@@ -173,7 +177,8 @@
                 "edited: another reference"))
           (let [after (plan e c "archive-after" archive-label)
                 action "/content-addressed-store/archive/compile.action"]
-            (expect-status after 0 "edited: archive plan after the header edit: status 0")
+            (is (= 0 (get after :exit))
+                (str "edited: the archive plan after the header edit: status 0: " (get after :stderr)))
             (is (= key (k/key-of after "action" archive-label "compile"))
                 "edited: the same key: a header is no input of the archive")
             (is (same-file? e (str (plan-directory c "archive-before") action)
