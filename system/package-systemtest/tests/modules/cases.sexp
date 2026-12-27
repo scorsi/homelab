@@ -536,3 +536,32 @@
     (is (= stderr (get run :stderr)) (str row ": the exact diagnostic"))
     (is (= [] (get judgement :calls)) (str row ": the judge of writes counts no call"))
     run))
+
+; 11. The installed pair and the fixture builds of group 3.
+
+(defn candidate-using
+  "Runs one named package-manager and engine pair, with the case paths and a trace named by tag."
+  [e c tag packager engine options labels timeout]
+  (let [trace (str (get c :traces) "/" tag)
+        paths (assoc c :trace trace)
+        run (t/run e (command (into [packager] (candidate-with-options paths engine options labels)))
+                   timeout)]
+    {:run run :trace (trace-text e c trace)}))
+
+(defn fixture-actions?
+  "Checks action labels against the fixture, matching trace requests and results by their keys."
+  [built labels]
+  (let [stdout (get-in built [:run :stdout])
+        trace (get built :trace)]
+    (and (string? stdout) (string? trace)
+         (let [events (map (fn [line] (split line " ")) (split-lines stdout))
+               traced (map (fn [line] (split line " ")) (split-lines trace))
+               reported (for [[verb label] events
+                              :when (contains? #{"hit" "executed" "failed" "rejected" "skipped" "output"} verb)]
+                          label)
+               acted (for [[verb _ _ key] events :when (contains? #{"executed" "failed" "rejected"} verb)]
+                       key)
+               requests (for [[verb key] traced :when (= "request" verb)] key)
+               results (for [[verb key] traced :when (= "result" verb)] key)]
+           (and (every? (fn [label] (contains? labels label)) reported)
+                (= (sort acted) (sort requests) (sort results)))))))
