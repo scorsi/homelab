@@ -459,3 +459,39 @@ More cases of `test-testkit:box-units`, each from a sentence above:
 
 **What no case shows**: a host without user namespaces. The gate's host has them, since
 the process backend needs them, and a test cannot take them away.
+
+## For the bootstrap's cases: a program found on a path, an exchange, the parent
+
+Four plan lines more, for a stand-in that is put first on a `PATH` in the place of `cp` or of
+`mv`: it does one thing at the instant when a script calls that program, and then is the
+program. They are a sixth unit for whoever wrote the box and its tests.
+
+| Line | Does |
+|---|---|
+| `exec-in PATHS NAME` | As `exec`, for the first file `NAME` that the stand-in may execute in the directories of `PATHS`, in their order. `PATHS` is absolute directories separated by `:`, up to the first space; `NAME` is the rest, a name without `/`. |
+| `run-in PATHS NAME` | As `run`, for the program found so. |
+| `exchange A B` | Exchanges what is at the two paths, in one step: both are there before and after, and nothing sees one without the other. `A` is up to the first space. |
+| `signal-parent SIGNAL` | Sends the signal, `SIGTERM` or `SIGKILL`, to the process that started the stand-in, and goes on. |
+
+- **A stand-in must not find itself**: a test gives as `PATHS` the directories of the host,
+  without the one that holds the stand-in.
+- No directory of `PATHS` holds such a file: the stand-in's own failure, with the status
+  125, `NAME: exec-in NAME: not found in PATHS`, or `run-in` likewise. A directory of the
+  list that is not there is passed over.
+- `exchange` needs the two paths on one file system, and a failure is the stand-in's own:
+  `NAME: exchange A: ` and the system's message.
+- `signal-parent` that cannot send is the stand-in's own failure, `NAME: signal-parent
+  SIGNAL: ` and the message. The parent is the one at the instant of the line: a stand-in
+  whose parent ended has another, and a test does not write such a plan.
+- **The reasons of a plan that is refused**, more than those of the earlier parts: `not
+  directories, a space and a name`, for `exec-in` and `run-in`, a relative directory, an
+  empty one and a name with a `/` included; `not two paths`, for `exchange`. `exec-in` ends
+  a plan as `exec` does.
+
+More cases of `test-testkit:box-units`: a stand-in that becomes a program found in the
+second directory of two, with the `argument` lines before its own arguments; the first of
+two that both hold it; a name that no directory holds, with the status 125 and its text;
+`run-in`, after which the plan goes on; two directories exchanged, each with the files of
+the other; `exchange` with a path where nothing is; a stand-in started by a program that
+waits, which is ended by `SIGKILL` and whose own status says so; a plan refused for each
+reason.
