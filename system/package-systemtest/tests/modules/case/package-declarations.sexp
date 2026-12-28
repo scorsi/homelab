@@ -1,6 +1,6 @@
 (ns package.case.package-declarations
   "Package declarations and candidate publication without building an engine."
-  (:require [package.cases :refer [box candidate candidate-arguments create-store keep-tree kept?
+  (:require [package.cases :refer [box candidate candidate-arguments create-store for-row keep-tree kept?
                                     listing node operation-timeout-ms references relative root
                                     stand-in-engine start-case untouched-engine write-configs]]
             [sexp-lang.test :refer [deftest is]]
@@ -43,9 +43,13 @@
 (deftest macro-error [case log]
   (t/with-environment [e case {} operation-timeout-ms]
     (let [c (prepare e "macro-error")
+          store (get c :store)
           path (write-package e "(defpackage witness\n  {:build [] :commands [\"witness\"] :requires []})\n")
           engine (untouched-engine e c)
           row "a refusal of the native is reported at the call of the macro"
+          store-row (str row ": the store is the same tree")
+          private-row (str row ": PRIVATE is empty")
+          _ (for-row store-row (fn [] (keep-tree e store)))
           run (candidate e c engine [] [witness] operation-timeout-ms)]
       (step log row
         (is (= 1 (get run :exit)) (str row ": status 1"))
@@ -56,7 +60,9 @@
                     "  expanding defpackage (" path ":2:1)\n"
                     "  evaluating " path "\n")
                (get run :stderr))
-            row)))))
+            row)
+        (is (for-row store-row (fn [] (kept? e store))) store-row)
+        (is (for-row private-row (fn [] (private-empty? e c))) private-row)))))
 
 (deftest own-mark [case log]
   (t/with-environment [e case {} operation-timeout-ms]
