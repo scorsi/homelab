@@ -164,6 +164,10 @@
                                                                  "/staged/check/stderr"))
                                               operation-timeout-ms)))
                       "fixed.out/staged/check/stderr is not empty")
+                  (is (= "start\n"
+                         (try (t/read-file e (relative c (str work "/starts")) operation-timeout-ms)
+                              (catch :test/no-file _ nil)))
+                      "a run starts its executable once")
                   fixed))]
           (step log "compile-only"
             (box e ["write" (str package "/compile-only.txt") "another unused compile input\n"])
