@@ -1934,6 +1934,170 @@ library of the hidden root, and does not start there.
   entry of it.
 - Its deadline is the 60,000 ms of a case that starts no compiler.
 
+## `handoff`
+
+What `bootstrap/tests/handoff-replay.sh` asserted of the engine once it had one: **an
+engine builds the repository's build product and the store, the engine that this build
+restores builds them again, and the two builds are the same; a third build on the second
+store executes nothing; and seven edits each execute the actions, and affect the targets,
+that they must.** One scenario, of one test, `handoff`: each part needs the stores of the
+part before, and a test starts from nothing.
+
+**Where this scenario lives awaits the owner's word**: with the engine's cases, as here, or
+with the bootstrap's. This section is written to move as it is: it names the support by its
+definitions, and nothing of it depends on the sections around it.
+
+### What it is given
+
+The environment `case` of the engine's cases: the built engine, `built/hlab-build`; the
+box; the inspector; the store's test tool; the copy of the workspace, `repo/`; the build
+configuration of the request, `host-config`. The case is `pinned-toolchains` of `build.cases`
+with `rust`, `c` and `ocaml`: the workspace is `repo/`, and the launches are counted by the
+stand-in at `env`.
+
+| Name | Is |
+|---|---|
+| `G1` | `built/hlab-build`: the engine that the request built |
+| `G2` | `DIR/g1.out/build-cli/hlab-build/hlab-build`: the engine that the first build restores |
+| `LABELS` | `--product build`, and nine labels: `content-addressed-store:archive`, `:caller`, `:header`, `:lib`, `:test`, `:ocaml-binding`, `:ocaml-binding-test`, `content-addressed-store-testkit:ownership` and `content-addressed-store-testkit:tool`. The engine takes one `--product`: the store's product is asked by its targets |
+| `S1`, `I1`; `S2`, `I2` | two stores and two indexes, `DIR/s1`, `DIR/i1`, `DIR/s2`, `DIR/i2`, each new when its build starts |
+| `F` | `repo/system/build-systemtest/fixtures/handoff/`: the lists of the edits |
+
+- **One scratch directory serves every build of the test**, that of the case: the path of
+  the scratch is in every key, and what an action writes may hold it.
+- **Every build is held to what every build is held to**: its launches are its requests,
+  what it reports as run is what it requested, no hit was requested, no compiler of the
+  host ran. The C sources that the OCaml launcher compiles are counted by their paths in
+  an action: before the first build, `observe-arguments` of the support is given
+  `work/ocaml/store_stubs.c`, `work/src/platform_stubs.c` and `work/tests/ownership.c`;
+  `work/tests/caller.c` is counted already.
+- **The support gains one definition**: `(build-by e case engine tag options labels
+  timeout)`, which is `build` by the engine at the path `engine`, held and returning as
+  `build` does. A build on another store, index or workspace is `build-by` with the case
+  given other `:store`, `:index` or `:ws`.
+- A build is given 600,000 ms: a cold build of the product took under two minutes in the
+  replay, alone. **The deadline of the scenario is its own, 1,200,000 ms**: two such builds,
+  three warm ones, seven edits of which one compiles the library of the engine again,
+  sixteen comparisons of graphs. Its evaluations have a processor limit of 120,000 ms:
+  three summaries of the repository, of 190,000 bytes each, are read by the test.
+- **A report**, below, is the standard output of a build; its **actions** are the pairs of
+  a label and an action of its `executed` and `hit` lines, sorted; its **executions** those
+  of its `executed` lines, sorted.
+
+### The generations
+
+| Step | Does | Shows |
+|---|---|---|
+| `first` | `build-by` `G1`, of `LABELS`, on `S1` and `I1`, to `g1.out` | status 0; the report has one `executed` line at least and no `hit`, `failed`, `skipped` or `rejected` line: **a new store is all executions** |
+| `distribution` | `list` of `g1.out/build-cli/hlab-build` | five files and nothing else: `hlab-build`, `hlab-build-real`, `ld-linux-x86-64.so.2`, `libc.so.6`, `libm.so.6` |
+| `seed` | `same-tree` of `g1.out/build-cli/hlab-build` and of `built` | `same`: **the engine that an engine built is, byte for byte, the engine that built it**. `built` is what the request built, by the engine that it was given: at the gate, the bootstrap's |
+| `second` | `build-by` `G2`, of `LABELS`, on `S2` and `I2`, to `g2.out` | `G2` is an executable file; status 0; all executions, as `first`; **the actions of its report are those of `first`** |
+| `agree` | `same-tree` of `g1.out` and of `g2.out` | `same`; or one line and no other, `differ: content-addressed-store/test/stdout`, and then **the two files differ by a duration alone**: each has one line, and one only, that starts with `test result: ok. ` and ends with `; finished in `, digits, a dot, digits and `s`, and with what follows `finished in ` taken out of that line the two texts are equal |
+| `control` | `same-tree` of `g1.out/build-cli` and of `g1.out/build-engine`; the comparison of `agree`, given the `stdout` of the store's test and a copy of it in which one name of a test is another | it does not print `same`; the comparison names the line of the test: **neither judge takes what differs** |
+
+- The keys of the two reports are not compared: nothing of the replay held them, and an
+  output that is not restored is seen through `agree` alone.
+- `agree` compares what `same-tree` compares: names, kinds, bytes, the owner-execute bit of
+  each file. The replay looked at that bit file by file.
+
+### The warm store
+
+Before `warm`, `S2/objects`, `S2/tmp` and every directory below them lose their write bits,
+by `mode`; after `whole-store` the modes are put back. **A build that would publish an
+object, one that is there included, fails on such a store**: the replay read the links
+into the store in a trace.
+
+| Step | Does | Shows |
+|---|---|---|
+| `warm` | `build-by` `G2`, of `LABELS`, on `S2` and `I2`, to `warm.out` | status 0; no request; no `executed` line; each `hit` line has the label, the action and the key of an `executed` line of `second`, and they are as many; `same-tree` of `g2.out` and of `warm.out` prints `same`, with no allowance: **what is restored from a store is what was stored** |
+| `no-export` | the same without `content-addressed-store:header`, to `no-export.out` | status 0; no request; the actions of its report are those of `warm`: a source that is exported is no action, and asking for it publishes nothing |
+| `whole-store` | `build-by` `G2`, of `--product content-addressed-store` alone, to `store.out` | status 0; no request; `same-tree` of `g2.out/content-addressed-store` and of `store.out/content-addressed-store` prints `same`, and so for `content-addressed-store-testkit`: **the nine labels are the whole product** |
+
+### The seven edits
+
+Each edit has a workspace of its own, `DIR/EDIT/ws`, a copy of `repo/`, and an index of its
+own, `DIR/EDIT/index`, a copy of `I2`; the store is `S2`, which every edit shares. `BASE`
+is `DIR/base.summary`, the summary of `repo/` by `G2`, made once, status 0.
+
+**What every edit shows**, in this order, each in the words given here and the name of the
+edit:
+
+| Step | Does | Shows |
+|---|---|---|
+| `changed` | The change of the table below, in the copy | the file is other bytes than its file of `repo/`: the edit took |
+| `affected` | `G2 summarize` of the copy, to `DIR/EDIT.summary`; `G2 affected --base ROOT/repo --head DIR/EDIT/ws`; `G2 affected --base-summary BASE --head-summary DIR/EDIT.summary` | status 0, three times; **the two reports are the same text, which is the list of the edit**: the lines of `F/EDIT.affected`, then, for the edits that the table marks, [the lines of the test product](#the-lines-of-the-test-product) |
+| `declared`, for the two edits of a convention | `declared` of the support, of the two summaries | the labels of `F/EDIT.declared`, each after `declared ` |
+| `built` | `build-by` `G2`, of `LABELS`, in the copy, on `S2` and the index of the edit, to `EDIT.out` | status 0; no `failed`, `skipped` or `rejected` line; **its executions are the lines of `F/EDIT.executed`**; its actions are those of `second`: an edit changes which actions run, not which there are; **each `hit` line has the key of the `executed` line of `second` of that label and that action**: nothing is reused but what the second generation made |
+
+| Edit | The change | Test product | Shows besides |
+|---|---|---|---|
+| `test-source` | in `foundation/content-addressed-store/tests/unit.rs`, `let expected = hash(&data);` becomes `let expected = std::hint::black_box(hash(&data));` | no | |
+| `manifest-comment` | `system/build-rules-c/build.sexp` gains, at its end, an empty line and the line `; Handoff replay: no declaration changes.` | no | its two lists are empty: **a comment in a build file executes nothing and affects nothing** |
+| `interface` | `system/build-engine/src/files_rules.mli` gains, at its end, an empty line and the line `val schemas : Declaration.schema list` | no | `interface.out/build-engine/library/files_rules.cmi` has other bytes than its file of `g2.out`, by `same-bytes?` |
+| `header-comment` | `foundation/content-addressed-store/include/hlab-cas.h` gains, at its end, an empty line and the line `/* Handoff replay: unchanged C semantics. */` | yes | [the three stubs](#the-three-stubs) have the references of `second`; `same-tree` of `g2.out` and of `header-comment.out` prints one line, `differ: content-addressed-store/header/hlab-cas.h`, the source that was edited: **a comment compiles the stubs again and stops there** |
+| `header-semantic` | in the same file, the line `#define HLAB_CAS_ABI_VERSION 5u` becomes `#define HLAB_CAS_ABI_VERSION ((const volatile uint32_t){5u})` | yes | the stub of `content-addressed-store:ocaml-binding` has another reference than in `second`; those of `build-engine:boundary` and of `build-engine:library` have theirs |
+| `rust-test-convention` | in `system/build-rules-rust/modules/rust.sexp`, `(assoc crate-fields :optimize "0" :flags [])` becomes `(assoc crate-fields :optimize "1" :flags [])`; the copy of that module under `system/build-engine/tests/repository-inputs/`, at the same path, is given the same bytes | no | |
+| `ocaml-library-convention` | in `system/build-rules-ocaml/modules/ocaml.sexp`, on the line after the line `  {:srcs src-modules`, `:flags compile-flags` becomes `:flags ["-g"]`; the copy under `repository-inputs/` likewise | yes | |
+
+- A change that does not find its text fails `changed`: the test requires that the text to
+  replace is there, once.
+- **The two copies under `repository-inputs/`** are what a test of the engine compares with
+  the modules of the repository: without them that test fails, and the edit would execute
+  more than its list.
+- `control`, once, after the edits: the comparison of `built`, given the executions of
+  `test-source` and the list of `manifest-comment`, says that they differ; and that of
+  `affected` likewise.
+
+#### The lists
+
+`F` holds, for each edit, `EDIT.executed` and `EDIT.affected`, and, for the two
+conventions, `EDIT.declared`. **They are the lists of the replay, moved as they are**, from
+its three functions at `68d262bb`: `expected_actions` (lines 808 to 989), sorted bytewise;
+`expected_historical_affected` (1070 to 1106) and `expected_convention_changes` (999 to
+1068), the lines that start with `affected ` in `.affected` and those that start with
+`declared ` in `.declared`, each in the order in which the replay has them.
+
+| Edit | `.executed` | `.affected` | `.declared` |
+|---|---:|---:|---:|
+| `test-source` | 2 | 1 | |
+| `manifest-comment` | 0 | 0 | |
+| `interface` | 24 | 9 | |
+| `header-comment` | 4 | 21 | |
+| `header-semantic` | 17 | 21 | |
+| `rust-test-convention` | 4 | 3 | 1 |
+| `ocaml-library-convention` | 100 | 34 | 12 |
+
+- A line of `.executed` is a label, one space, an action; a line of `.affected` is
+  `affected ` and a label; a file ends with a line feed, and an empty list is an empty
+  file. The counts of the table are asserted: a list that lost a line in the move fails.
+- <a id="the-lines-of-the-test-product"></a>**The lines of the test product** are computed,
+  as the replay computed them: `affected ` and each label of the projects of the product
+  `test` in `BASE`, but those of the project `test-testkit`, sorted bytewise. They come
+  after the lines of the file, and the whole is then in the order of the report: the test
+  compares texts, and sorts nothing of the engine's.
+- **A list is the repository's, and changes with it**: a target that is added to the graph
+  under one of these edits changes a file of `F`, as it changed the replay.
+
+#### The three stubs
+
+The objects that the C stubs of three targets compile to are no output that is restored:
+their references are in the index. For each of `build-engine:boundary`,
+`build-engine:library` and `content-addressed-store:ocaml-binding`: the key of the line of
+the report, `executed` or `hit`, whose action is `stub-0`; `inspector index-entry` of the
+entry of that key in the index of the build; one output, whose name starts with `c-stub-`
+and ends with `.o`, plain; its reference. After `second`, the three are read once, from
+`I2`: three references, which the two edits of the header compare with.
+
+### What of the replay this scenario does not show
+
+- **The builds of the package and of the test products**, their launches and their warm
+  builds: they are steps of the gate, outside any scenario. The lists of the edits still
+  cover their targets, through `affected`.
+- The first generation of the replay was built by the bootstrap's engine and the second by
+  the one that it built. Here the first is built by the engine that the request built,
+  and the step `seed` ties it to the engine before it.
+- The time of each step, which the replay printed: a scenario measures nothing.
+
 ## The order of the groups
 
 | Group | Cases of the original script | Needs, beyond the groups before it |
@@ -2010,7 +2174,7 @@ but the row of `hidden-runs.sh`, which waits for what it says:
 |---|---|
 | `system/build-cli/tests/acceptance/run.sh`, its `README.md` | removed |
 | `system/build-cli/tests/acceptance/decode-artifacts.pl` | removed: the decoder is `inspector report`. The package manager's script read one report with it, and it left [with that script](../../package-systemtest/docs/cases.md#what-is-left-of-the-script-check-by-check) |
-| `system/build-cli/tests/acceptance/decode-summary.pl` | **stays until the replay is gone**: the seven edits of the handoff replay read two summaries with it. It leaves with the replay, when [`handoff`](../../test-cli/docs/gate.md#what-of-the-replay-is-a-scenario-handoff) compares them by `inspector summary` |
+| `system/build-cli/tests/acceptance/decode-summary.pl` | **stays until the replay is gone**: the seven edits of the handoff replay read two summaries with it. It leaves with the replay, when [`handoff`](#handoff) compares them by `inspector summary` |
 | `system/build-cli/tests/acceptance/fixtures/`, and `mmap-write.rs` beside it | `system/build-systemtest/fixtures/acceptance/`, the program at its root. `fixtures` of `build.cases` is the one place that names the directory: [`live-mmap`](#live-mmap) takes the program from it, and no case writes the path |
 | `system/build-cli/tests/verify.sh` | removed: it built the product `build` and started the script with the engine that it restored. The replay's line "build suite" goes with it, and its count of `PASS` lines is one less. What that suite showed of an engine that was built by the one before it is the replay's own generations |
 | `system/build-cli/tests/hidden-runs.sh` | removed when [`hidden-runs`](#hidden-runs) has its two rows of the first engine, the gate's second request hides the entries of the run one by one, and the two planted mistakes, of the rule and of the bootstrap's recipe, have each failed both |
