@@ -4,7 +4,7 @@
                                    kept? listing object-path operation-timeout-ms path-of-length
                                    references refused-before-writing relative root start-case
                                    store-tool tool untouched-engine]]
-            [sexp-lang.string :refer [split-lines starts-with?]]
+            [sexp-lang.string :refer [split-lines]]
             [sexp-lang.test :refer [deftest is]]
             [test.scenario :as t :refer [step]]))
 
@@ -52,17 +52,21 @@
           "an installation reads the store and writes nothing there")
       (step log "control"
         (let [other (str (get c :dir) "/other")
-              writable (str (get c :dir) "/writable")
-              _ (box e ["mkdir" other ";" "copy" target writable])
+              _ (box e ["mkdir" other])
               tree (import e c other)
               reference (for-row "control: installed? names the reference"
-                          (fn [] (installed? e c target tree)))
-              mode (for-row "control: installed? names a mode for the copy"
-                     (fn [] (installed? e c writable (get c :tree))))]
+                          (fn [] (installed? e c target tree)))]
           (is (= (str "tree reference: expected " tree ", found " (get c :tree)) reference)
               "control: installed? names the reference")
-          (is (and (string? mode) (starts-with? mode (str "mode of " writable ": ")))
-              "control: installed? names a mode for the copy"))))))
+          (for [[name expected wrong] [["first" "0444" "0644"] ["hlab-build" "0555" "0755"]]]
+            (let [path (str target "/" name)
+                  row (str "control: installed? names the mode of " name)]
+              (for-row row (fn [] (box e ["mode" wrong path])))
+              (try
+                (is (= (str "mode of " path ": expected " expected ", found " wrong)
+                       (for-row row (fn [] (installed? e c target (get c :tree)))))
+                    row)
+                (finally (for-row row (fn [] (box e ["mode" expected path]))))))))))))
 
 (deftest empty-install [case log]
   (t/with-environment [e case {} operation-timeout-ms]
