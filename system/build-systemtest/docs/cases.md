@@ -1887,6 +1887,41 @@ Three tests.
 | `reports` | Copies the fixture `ocaml-discovery/system/ocaml-witness` to `W/work`. Runs the pinned OCaml compiler, `-depend -modules work/a.ml work/a.mli work/b.ml work/c.ml work/internal/types.ml`, in `W`, and keeps its standard output; then again with `let x = 17` for `let x = 1` in `work/a.ml` | two reports of the compiler itself |
 | `boundary` | The vector workspace in `W`, and a new store `W/store`. Runs `OUT/build-engine/boundary/test W RUN/rust/run.sh PATH V/expected.tsv repo/system/build-engine/tests/fixtures/ocaml-discovery.sexp.in` and the two reports, with an empty environment | status 0: the engine's boundary test passes with the real compilers behind its backends |
 
+### `hidden-runs`
+
+What `system/build-cli/tests/hidden-runs.sh` did: **the engine evaluates and plans where the
+root of the pinned toolchains is not**. The script renamed every entry of the bootstrap run
+away; here the test configuration of the request has a line `hidden-path RUN`, and an
+environment then has an empty directory there
+([`process.md`](../../test-backend-process/docs/process.md#hidden-paths)).
+
+**It is asked for by the gate's second request alone**, [the one whose configuration hides
+the root](../../test-cli/docs/gate.md#the-hidden-request): its first row fails where the
+toolchains are seen. Its label is in `bootstrap/on-demand.labels`, with the scenarios that
+the first request does not ask for, and in `bootstrap/hidden.labels`.
+
+The environment `case`; [the vector workspace](#group-e-the-engines-own-formats-and-its-tests-on-the-real-toolchains),
+`W`, whose toolchain is a fixture that nothing starts. One test. **It starts three
+programs and no other, the engine, the box and the inspector**: each is a relocatable
+distribution. The store's test tool is linked with the C library of the hidden root, and
+does not start there.
+
+| Step | Does | Shows |
+|---|---|---|
+| `hidden` | `list RUN`, the root that `host-config` names | one line, `RUN directory`: **an empty directory is where the toolchains were**. In a request that shows them this row fails, in its words, and nothing after it is looked at: a pass of this scenario is of a hidden root |
+| `evaluated` | `evaluate --emit W/hidden.bundle` | status 0; a bundle that is not empty |
+| `planned` | `plan --scratch /homelab-action-vector-scratch --emit-actions W/hidden.actions vectors:lib` | status 0; the line `action vectors:lib compile KEY`, the key of the row `base`, `vectors:lib`, `compile` of `V/expected.tsv`; `hidden.actions/vectors/lib/compile.action` has the bytes of that row, which the test writes with `write-bytes`: **a plan without the toolchains is the known answer**, the one that [`vectors`](#vectors) holds the engine to where they are seen |
+| `from-bundle` | the plan again, with `--declarations W/hidden.bundle`, to `W/bundle.actions` | status 0; the standard output of `planned`; the two directories of actions are the same tree |
+| `control` | `same-bytes?` of the action and of the bundle | it says no |
+
+- **Not carried**: the script compared the bundle and the plan with those of a first run, in
+  which the toolchains were seen. Two requests share nothing. The plan is held to the
+  committed table instead, and the bundle to the plan that it gives; that an evaluation
+  opens no file of a toolchain is [`evaluate-effects`](#evaluate-effects).
+- The script ran the engine of the bootstrap run, which it left in place; the scenario
+  runs the engine that the request built, `built/hlab-build`.
+- Its deadline is the 60,000 ms of a case that starts no compiler.
+
 ## The order of the groups
 
 | Group | Cases of the original script | Needs, beyond the groups before it |
@@ -1897,7 +1932,7 @@ Three tests.
 | 4 | `store`, `c-abi`, `exports`, `consumers`, `store-layout`, `read-only-toolchains`, `describe`, `evaluate-effects`, `reader-limits` | the count at `env`; `inspector data` and `definitions`; the tracer; bytes and a limit of data, of the box |
 | 5 | `products`, `crate-chain`, `toolchain-scope`, `toolchains`, `catalog-errors`, `common-language`, `summarize`, `affected-summary`, `artifacts`, `data-files` | `inspector report`, `summary` and `bundle`; the arguments that a stand-in was given; a root of the Rust toolchain that a case may change |
 | 6 | `ocaml-discovery`, `ocaml-compilation`, `ocaml-native` | the pinned OCaml compiler as an oracle, started in the layout of an action |
-| E | `vectors`, and the scenario `boundary-real` | `inspector action`, `reencode-action` and `vectors` |
+| E | `vectors`, and the scenarios `boundary-real` and `hidden-runs` | `inspector action`, `reencode-action` and `vectors`; a request whose configuration hides the toolchains |
 
 Every group has its section above, and the contracts that it needs are in
 [`box.md`](../../test-testkit/docs/box.md) and in [the inspector's
@@ -1953,6 +1988,21 @@ on-demand list is for those, and gains nothing here.
 4. The fixtures stay under `system/build-cli/tests/acceptance/fixtures/` until the last
    group is gone. They then move to `system/build-systemtest/fixtures/acceptance/`, and
    `build.cases` is the one place that names their directory.
+
+### What leaves with the last group
+
+Groups 5 and 6 are the last of the script, and group E is gone. With them, in one removal:
+
+| Leaves, or moves | To |
+|---|---|
+| `system/build-cli/tests/acceptance/run.sh`, its `README.md`, `decode-summary.pl`, `decode-artifacts.pl` | removed: the two decoders are `inspector summary` and `report` |
+| `system/build-cli/tests/acceptance/fixtures/`, and `mmap-write.rs` beside it | `system/build-systemtest/fixtures/acceptance/`, the program at its root. `fixtures` of `build.cases` is the one place that names the directory: [`live-mmap`](#live-mmap) takes the program from it, and no case writes the path |
+| `system/build-cli/tests/verify.sh` | removed: it built the product `build` and started the script with the engine that it restored. The replay's line "build suite" goes with it, and its count of `PASS` lines is one less. What that suite showed of an engine that was built by the one before it is the replay's own generations |
+| `system/build-cli/tests/hidden-runs.sh` | removed when [`hidden-runs`](#hidden-runs) is asked for by the gate's second request, and one planted mistake has failed both |
+| `system/build-engine/tests/vectors/`: the workspace, `config.in`, `expected.tsv`, and the three programs in `/bin/sh` | **stays**: fixtures, whose bytes are in the vectors |
+| the sentences that name the script: this document, lines of its head and of "What a case is given"; `system/build-cli/README.md`; `system/build-testkit/README.md`, "What is to come"; `system/test-cli/docs/verification.md`, its first section; `bootstrap/README.md`, the command of the build suite | corrected with the removal |
+
+`system/build-cli/tests/` is then empty, and goes.
 
 ### Removed groups
 

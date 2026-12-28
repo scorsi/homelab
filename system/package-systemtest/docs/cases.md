@@ -786,6 +786,51 @@ the test put a directory `left` afterwards, that entry.
   one directory. The tree here has a directory below its root, so that an installation
   lists and makes one.
 
+## What is left of the script, check by check
+
+The thirteen `pass` lines that `system/package-cli/tests/acceptance/run.sh` still has, each
+with the row that takes its place or the reason why none does. After the verifications of
+the last column the directory leaves whole, with `injection-matrix.sh`, `inject-install.sh`,
+`read-injection-sites.pl`, `decode-node.pl` and `make-invalid-candidate.pl`.
+
+| The script's check | Here | Still to verify |
+|---|---|---|
+| the closure of the candidate of `build-cli:hlab-build`; its candidate node; its package node | [`candidate`, `first-candidate`](#candidate), on the fixture. **Not carried for the repository's package**: its nodes are in the store of the test command, which no command of a scenario reaches | nothing |
+| the engine's report of the repository's distribution: kinds, roles, no ABI, flags | **Not carried here**: the report is the engine's. [`build-systemtest:artifacts`, `distribution`](../../build-systemtest/docs/cases.md#artifacts), holds the report of a relocatable program to the same five rows, by the same rule | nothing |
+| the candidate of `package-cli:hlab-package`: three nodes, three trees, seven blobs; it repeats | `candidate`, `second-candidate`, on the fixture | nothing |
+| a flat package of the second refuses the first shared path | `candidate`, `flat` | the mistake `X-flat-private`, on the row that was added |
+| an installation from the closure alone, with its modes; the installation of the second candidate is the union | `candidate`, the two installations; and, for the repository's two packages, [`installed-pair`, `root`](#installed-pair) | nothing |
+| the installed engine evaluates as the built one, the checkout, the workspace, the bootstrap run and the store masked | **Not carried here**: [`build-systemtest:installed-evaluates`](../../build-systemtest/README.md#installed-evaluates). What was masked is at no path of an environment | nothing |
+| the installed package manager reports its usage; the installed pair builds the fixture's candidate, the same masked | `installed-pair`, `usage` and `fixture-candidate` | nothing |
+| `defpackage` reports a refusal of the native at its call | [`package-declarations`, `macro-error`](#package-declarations) | the mistake `X-evaluation-published` |
+| a long platform of a producer reaches the check of the candidate's platform | `candidate`, `refused-by-the-engine`, `long-platform` | the mistakes `X-platform-published` and `X-platform-private` |
+| the matrix of failed calls | [`install-faults`](#install-faults) | **its own list**, below |
+
+**What verifies `install-faults` against `injection-matrix.sh`**: a list of mistakes planted
+in the package manager, each run under the script's matrix, which needs the host's `strace`,
+and under the scenario. One for each line of the two verdicts, and for the first opening:
+
+| Mistake | The line that must find it |
+|---|---|
+| a staging directory is made before the trees are read | a tree read: no `mkdir` |
+| a tree that cannot be read is taken for an empty one | a tree read: status 1, `error store` |
+| the failure of a write of a file is not looked at | the root is published whole, or nothing is left |
+| the failure of a change of mode is not looked at | the root has the documented modes |
+| the failure of the rename that publishes leaves the staging directory, and no line names it | nothing is left that is not reported |
+| the line `cannot remove` is not written for what stays | the same |
+| a `getdents64` that fails is the end of the directory | a `getdents64`: status 1, `Input/output error` |
+| a failure of the report on standard output removes the root | the one exception: the root is whole |
+| the directory that was just made stays when its first opening fails | the first opening |
+| with two packages in one directory, a failure in the second leaves the files of the first | `shared-directory`: nothing is left |
+| `candidate`: a node is written again before a call that fails | the store is the same tree |
+| `candidate`: the private directory stays, unreported | an entry is left only when reported |
+| `candidate`: a failed call gives the status 2, or 0 with another output | the status, and the output of the normal run |
+| `candidate`: a `getdents64` that fails is the end of the index | status 1, `Input/output error` |
+
+- A mistake that the script's matrix finds and the scenario does not keeps the script; one
+  that the scenario alone finds is noted, the reopenings through `/proc/self/fd` first.
+- The two steps `control` of the scenario are the list's last two rows, for its own judges.
+
 ## Where the scenarios are asked for
 
 **All seven of this part are of the gate's list**: none needs a program that the gate's
