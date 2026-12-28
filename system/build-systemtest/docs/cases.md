@@ -163,10 +163,35 @@ and a case that looks elsewhere says so in its row.
 1. **The launches are the requests**: the lines added to `LAUNCHES` are as many as the
    `request` lines of the trace whose action is not `test-run`, which starts an executable
    of the store and no launcher.
-2. **What the report says ran is what was requested**: the keys of its `executed`, `failed`
-   and `rejected` lines are those of the `request` lines, each once.
+2. **What the report says ran is what was requested, in the order in which it was
+   requested**: the keys of its `executed`, `failed` and `rejected` lines, in the order of
+   the report, are the keys of the `request` lines, in the order of the trace.
 3. **No hit was requested**: no key of a `hit` line is in a `request` line.
 4. **No compiler of the host ran**: `ROOT/NAME/host-tool-ran` is absent.
+5. **The trace is requests, each with its result**: its lines go by two, `request KEY NAME`
+   and then `result KEY ok` or `result KEY error CODE` with the same key, and it has no
+   other line; the result is `ok` for the key of an `executed` or of a `rejected` line, and
+   an error for the key of a `failed` line.
+6. **A build that passes reports nothing that failed**: when its status is 0, its report
+   has no `failed`, `skipped` or `rejected` line.
+
+- **Rules 2, 5 and 6 are what `bootstrap/tests/handoff-replay.sh` asked of each of its
+  builds, and no case did.** [The engine runs one action at a time, with one request and
+  one result each](../../build-engine/docs/execution.md#steps), and reports in the order of
+  the events. That was shown on fixtures alone: the four lines of `SHARED` in
+  [`scratch`](#scratch), the two results of [`failure`](#failure), and the traces that the
+  engine's own test compares whole. The three rules hold it of every build of every case,
+  those of the repository included.
+- **Rule 1 knows one kind by its name, `test-run`, and holds every other to one start of a
+  compiler.** The replay refused a request of a kind that it did not know, because it had
+  a table of the starts of each kind; the support has none. A kind that it never met is
+  counted as the others are, and one that starts no compiler, or two, fails the rule. A
+  kind under another name passes, rightly: the name selects nothing.
+- A `rejected` attempt has `ok` in the trace: its action ran and passed, and the build then
+  refused what it gave.
+- **A build that is ended inside an action** has a request without its result. Such a build
+  is given neither to `build` nor to `held-to`: a case that kills the engine starts it by
+  `engine` and reads the trace itself, as [`crash`](#crash) does.
 
 ### An independent compilation
 
@@ -342,9 +367,17 @@ The fixture `test-stages`; `P` is `ws/foundation/staged`, and every build asks f
 | `failing-run` | build `bad` | status 1; two requests; `compile` executed and `run` failed; nothing under `bad.out` |
 | `stored-executable` | Keeps the two files of `scratch/action/out`, `stdout` and `stderr`. Reads the entry of the compile key with `inspector index-entry`, and the object of its one output with the test tool. Reproduces with the pinned compiler alone: `test.rs` and `compile-only.txt`, and `-Clinker=TOOLCHAIN/link -Clinker-flavor=gcc --edition=2024 --crate-name=staged --test --target=TARGET -Copt-level=0 test.rs -o ../test` | the entry has the key of its name and one output, `test`, executable; **the object has the bytes of the independent executable** |
 | `independent-run` | Makes `scratch/action/work` again with `runtime.txt` alone, and runs `../test --test-threads=1` there, in the environment of an action | a status that is not 0, which standard error of the build names, `exited with status N`; the kept `stdout` is that of this run but for the duration on its line `test result:`; the kept `stderr` is equal |
-| `runtime-only` | Writes `ready` and a line feed to `P/runtime.txt`; build `fixed` | status 0; `compile` hit with the first key; one request; `run` executed with another key than the failed one; `scratch/action/work/compile-only.txt` is absent; `fixed.out/staged/check/stderr` is not empty |
+| `runtime-only` | Writes `ready` and a line feed to `P/runtime.txt`; build `fixed` | status 0; `compile` hit with the first key; one request; `run` executed with another key than the failed one; `scratch/action/work/compile-only.txt` is absent; `fixed.out/staged/check/stderr` is not empty; `scratch/action/work/starts` is the one line `start`: **a run starts its executable once** |
 | `compile-only` | Writes another content to `P/compile-only.txt`; build `recompiled` | status 0; one request; `compile` executed with a new key, **whose entry has the same reference**; `run` hit with the key that `fixed` executed; `scratch/action/work/runtime.txt` is absent; `fixed.out/staged/check` and `recompiled.out/staged/check` are the same tree |
 | `compile-failure` | Writes a `test.rs` that does not compile; build `broken` | status 1; `compile` failed; one request: no run; nothing under `broken.out` |
+
+- **The test of the fixture counts its own starts**: the first thing that
+  `read_runtime_data` does is to add the line `start` to the file `starts` of its working
+  directory, which it creates when it is not there. A scratch is made again for each
+  action, so what is there after `fixed` is of its one execution, the run. **No other row
+  sees how many times a program that is no compiler is started**: the count of [what every
+  build is held to](#what-every-build-is-held-to) is of launchers, and a run that is
+  started twice leaves the same captures.
 
 ### `crash`
 
@@ -1977,9 +2010,12 @@ stand-in at `env`.
 
 - **One scratch directory serves every build of the test**, that of the case: the path of
   the scratch is in every key, and what an action writes may hold it.
-- **Every build is held to what every build is held to**: its launches are its requests,
-  what it reports as run is what it requested, no hit was requested, no compiler of the
-  host ran. The C sources that the OCaml launcher compiles are counted by their paths in
+- **Every build is held to [what every build is held
+  to](#what-every-build-is-held-to)**: its launches are its requests; what it reports as
+  run is what it requested, in that order; no hit was requested; no compiler of the host
+  ran; its trace is requests, each with its result; and, when it passes, it reports no
+  `failed`, `skipped` or `rejected` line. **No row below says the last again**: the
+  support asserts it once, of the three warm builds as of the others. The C sources that the OCaml launcher compiles are counted by their paths in
   an action: before the first build, `observe-arguments` of the support is given
   `work/ocaml/store_stubs.c`, `work/src/platform_stubs.c` and `work/tests/ownership.c`;
   `work/tests/caller.c` is counted already.
@@ -2000,7 +2036,7 @@ stand-in at `env`.
 
 | Step | Does | Shows |
 |---|---|---|
-| `first` | `build-by` `G1`, of `LABELS`, on `S1` and `I1`, to `g1.out` | status 0; the report has one `executed` line at least and no `hit`, `failed`, `skipped` or `rejected` line: **a new store is all executions** |
+| `first` | `build-by` `G1`, of `LABELS`, on `S1` and `I1`, to `g1.out` | status 0; the report has one `executed` line at least and no `hit` line: **a new store is all executions**; `g1.out/content-addressed-store/test/stdout` has one line, and one only, that starts with `test result: ok. `: **a test of the repository was run**, which the count of the compilers does not say |
 | `distribution` | `list` of `g1.out/build-cli/hlab-build` | five files and nothing else: `hlab-build`, `hlab-build-real`, `ld-linux-x86-64.so.2`, `libc.so.6`, `libm.so.6` |
 | `seed` | `same-tree` of `g1.out/build-cli/hlab-build` and of `built` | `same`: **the engine that an engine built is, byte for byte, the engine that built it**. `built` is what the request built, by the engine that it was given: at the gate, the bootstrap's |
 | `second` | `build-by` `G2`, of `LABELS`, on `S2` and `I2`, to `g2.out` | `G2` is an executable file; status 0; all executions, as `first`; **the actions of its report are those of `first`** |
@@ -2025,6 +2061,14 @@ into the store in a trace.
 | `no-export` | the same without `content-addressed-store:header`, to `no-export.out` | status 0; no request; the actions of its report are those of `warm`: a source that is exported is no action, and asking for it publishes nothing |
 | `whole-store` | `build-by` `G2`, of `--product content-addressed-store` alone, to `store.out` | status 0; no request; `same-tree` of `g2.out/content-addressed-store` and of `store.out/content-addressed-store` prints `same`, and so for `content-addressed-store-testkit`: **the nine labels are the whole product** |
 
+- **The store without write bits and the rows say two things.** The store shows that
+  nothing is published; "no request" and "no `executed` line" are what the build says of
+  itself, in its trace and in its report, and the comparison of `whole-store` is of what
+  is restored. A mistake that publishes fails on the store first, so none of the planted
+  ones reached those assertions: they stay, and each is shown by its negation.
+- That none of the three reports a `failed`, a `skipped` or a `rejected` line is rule 6 of
+  what every build is held to. The replay asked it of each.
+
 ### The seven edits
 
 Each edit has a workspace of its own, `DIR/EDIT/ws`, a copy of `repo/`, and an index of its
@@ -2039,7 +2083,7 @@ edit:
 | `changed` | The change of the table below, in the copy | the file is other bytes than its file of `repo/`: the edit took |
 | `affected` | `G2 summarize` of the copy, to `DIR/EDIT.summary`; `G2 affected --base ROOT/repo --head DIR/EDIT/ws`; `G2 affected --base-summary BASE --head-summary DIR/EDIT.summary` | status 0, three times; **the two reports are the same text, which is the list of the edit**: the lines of `F/EDIT.affected`, then, for the edits that the table marks, [the lines of the test product](#the-lines-of-the-test-product) |
 | `declared`, for the two edits of a convention | `declared` of the support, of the two summaries | the labels of `F/EDIT.declared`, each after `declared ` |
-| `built` | `build-by` `G2`, of `LABELS`, in the copy, on `S2` and the index of the edit, to `EDIT.out` | status 0; no `failed`, `skipped` or `rejected` line; **its executions are the lines of `F/EDIT.executed`**; its actions are those of `second`: an edit changes which actions run, not which there are; **each `hit` line has the key of the `executed` line of `second` of that label and that action**: nothing is reused but what the second generation made |
+| `built` | `build-by` `G2`, of `LABELS`, in the copy, on `S2` and the index of the edit, to `EDIT.out` | status 0; **its executions are the lines of `F/EDIT.executed`**; its actions are those of `second`: an edit changes which actions run, not which there are; **each `hit` line has the key of the `executed` line of `second` of that label and that action**: nothing is reused but what the second generation made |
 
 | Edit | The change | Test product | Shows besides |
 |---|---|---|---|
@@ -2053,6 +2097,10 @@ edit:
 
 - A change that does not find its text fails `changed`: the test requires that the text to
   replace is there, once.
+- **Each of the three things that `built` shows fails in its own words**, after `built
+  EDIT: `: `its executions are the lines of F/EDIT.executed`; `its actions are those of
+  second`; `each hit has the key that second executed for that label and that action`.
+  None starts with the words of another.
 - **The two copies under `repository-inputs/`** are what a test of the engine compares with
   the modules of the repository: without them that test fails, and the edit would execute
   more than its list.
@@ -2109,6 +2157,30 @@ and ends with `.o`, plain; its reference. After `second`, the three are read onc
   the one that it built. Here the first is built by the engine that the request built,
   and the step `seed` ties it to the engine before it.
 - The time of each step, which the replay printed: a scenario measures nothing.
+- <a id="the-starts-of-a-build"></a>**The starts of a build, one by one.** The replay
+  traced the builds of the edits and the three warm ones with `strace`, and compared
+  every start of a launcher and of a test executable, in their order, with what the
+  requests say; an archive of a library with C stubs was two starts, the compiler and
+  then the archiver. This scenario counts the starts of the compilers, of every build,
+  the two cold ones included, which the replay did not trace.
+  - **What the count gives, for a build that passes**: each request started its own
+    compiler, and once. Nothing else makes the outputs that the engine requires of an
+    action, so none started less; the number is that of the requests, so none started
+    more. A request with the launcher of another toolchain does not pass.
+  - **What it does not see**: a start that is no compiler's, so a test executable that is
+    run a second time, or the archiver of a library with C stubs that is run a second
+    time; and it compares no order.
+  - **Those are shown on fixtures**: a run starts its executable once, in
+    [`test-stages`](#test-stages); the archive of a library with a stub has the bytes that
+    the compiler and then the archiver give, in [`ocaml-native`](#ocaml-native); a
+    compiler runs after its request and before its result, in [`scratch`](#scratch). On
+    the repository, `first` shows that a test ran, and the engine that it restores, which
+    builds `second`, is linked with the stubs of such a library, the engine's own.
+  - **That they are not shown on the repository's own build awaits the owner's word.** The
+    other way is to trace the builds of two edits, `test-source` and `header-semantic`,
+    with the project's tracer, which has carried no build by the pinned compilers yet.
+- **A request of a kind that the judge does not know**: the replay refused it. Here it is
+  counted, by rule 1 of what every build is held to, which has no table of kinds.
 
 ## The order of the groups
 

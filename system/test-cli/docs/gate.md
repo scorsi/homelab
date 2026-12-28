@@ -119,7 +119,9 @@ it](#where-handoff-lives). It is of `gate.labels`.
 **What replaces the replay's own tracer**: the launches of a build were counted with
 `strace`; they are counted by [the stand-in at
 `env`](../../build-systemtest/docs/cases.md#the-count-at-env), as for every case on the
-pinned toolchains.
+pinned toolchains. **The count is of the starts of the compilers**: [what it gives and
+what it does not see](../../build-systemtest/docs/cases.md#the-starts-of-a-build) is with
+the rows, and in the table below.
 
 ## What the replay showed that the gate does not
 
@@ -128,8 +130,11 @@ pinned toolchains.
 | the count of launches of the builds of the package and of the test products | **lost** | those builds are the gate's own step 6, outside any scenario; the count is a property of the engine, shown in `handoff` on the build product and the store |
 | a warm build of the package and of the test products: all hits, the same files | **lost** for those two products | the same property, shown in `handoff` |
 | the two products built in two requests, since two of their tests trace themselves | gone with its cause | nothing traces the gate's builds |
-| the bootstrap left nothing in `HOME` nor in `TMPDIR`; a compiler of the host was never started | the scenario `bootstrap:chain`, [on demand](#the-scenarios-on-demand) | the gate starts the bootstrap so, and looks at nothing |
-| `git status` of the checkout is the same after | the refusal to start on a checkout with changes; the gate writes under `WORK` alone | a comparison is no launch |
+| the bootstrap left nothing in `HOME` nor in `TMPDIR`; a compiler of the host was never started | the scenario `bootstrap:chain`, which is written and [on demand](#the-scenarios-on-demand): **no landing runs it** | the gate gives the bootstrap an empty `HOME`, an empty `TMPDIR` and the tripwires, and looks at none of them after |
+| a clean checkout before; the same `git status` and the same `HEAD` after | before, the refusal to start on a checkout with changes. After, **nothing at a landing**; a row of [`gate-order`](../../../bootstrap/tests/README.md#gate-order), on demand | **gone with its cause, but for one thing.** The replay ran in the checkout, and judged the files there: a change during its run changed what it judged. The gate reads the checkout with `git` alone, before step 1, and every step runs in the archive of that one revision, under `WORK`. What is left is that the gate itself writes nothing in the checkout, which `gate-order` shows on its stand-ins |
+| each `request` of a trace followed by its `result`; the requests in the order of the report; no `skipped` line in a build that passes | rules 2, 5 and 6 of [what every build is held to](../../build-systemtest/docs/cases.md#what-every-build-is-held-to) | asked of every build of every case of the engine, where the replay asked it of its own |
+| a request of a kind that the replay did not know is refused | rule 1 of the same, which counts it | the support has no table of kinds to protect |
+| every start of a launcher and of a test executable, in order, in the builds of the edits and in the warm ones | the count of the starts of the compilers, in every build of `handoff`; and on fixtures, `test-stages`, `ocaml-native` and `scratch` | **lost on the repository's own build, if the owner accepts it**: that a test executable, or the archiver of a library with C stubs, is not started a second time, and the order of the starts. [The reasons](../../build-systemtest/docs/cases.md#the-starts-of-a-build) are with the rows |
 | the evidence directory, with the time of each step | `WORK/STEP.log`, one for each step, and the lines of the test command in two of them | kept as files; the gate's own lines say a status and no more |
 | the suite of the build product and the acceptance of the package manager, in shell | the scenarios of `build-systemtest` and of `package-systemtest` | the two scripts are removed, and the replay no longer starts them |
 
@@ -149,7 +154,7 @@ of it.
 |---|---|---|
 | [`build-systemtest:hidden-runs`](../../build-systemtest/docs/cases.md#hidden-runs) | it fails where the toolchains are seen | by step 9, at each run |
 | [`bootstrap:gate-order`](../../../bootstrap/tests/README.md#gate-order) | it needs `git` and `ln` on the `PATH` of the build configuration, and the gate's has the bootstrap's prerequisites alone | by hand, by whoever changes the gate |
-| `bootstrap:zig-real`, `rust-real`, `ocaml-real`, `rust-update`, `chain`, [specified and not written](../../../bootstrap/tests/README.md#the-scenarios-on-real-archives) | each needs the network, and `chain` more than an hour | by hand, when a pin changes |
+| `bootstrap:zig-real`, `rust-real`, `ocaml-real`, `rust-update`, `chain`, [written](../../../bootstrap/tests/README.md#the-scenarios-on-real-archives) | each needs the network, and `chain` more than an hour | by hand, when a pin changes |
 
 - **`gate-order` is asked with a build configuration of its own**: that of the gate, whose
   `environment PATH` names a directory that has `git` and `ln` besides the prerequisites.

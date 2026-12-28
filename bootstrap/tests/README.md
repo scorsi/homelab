@@ -4,8 +4,8 @@
 `bootstrap/toolchains/`, asked of the test command by the labels `bootstrap:NAME`. They take
 the place of the shell scripts of this directory, one scenario for each script or pair.
 
-**`pins`, `zig-fetch` and `gate-order` are written; `zig-update` waits for `minisign`; the
-scenarios on real archives are specified and not written.** The scripts under test stay
+**`pins`, `zig-fetch`, `gate-order` and the five scenarios on real archives are written;
+`zig-update` waits for `minisign`.** The scripts under test stay
 in shell; a test of them is not written in shell.
 
 - `bootstrap/` holds no build file: it is no project, and [a test file needs
@@ -353,8 +353,8 @@ its own deadline. `HOME` and `TMP` are two empty directories of the case, given 
 command as `HOME` and `TMPDIR`, with `LC_ALL=C` and the `PATH` `TOOLS` of `prerequisites`.
 `ROOT/repo` is kept before the first command of each.
 
-**Not verified**: that a command of an environment reaches the network. The first of them
-that is written says.
+A command of an environment reaches the network: the process backend shares that of the
+host, and the scripts fetch with the `curl` of the configured `PATH`.
 
 Three rows are those of each, and are not repeated below:
 
@@ -479,6 +479,11 @@ stored with the two programs there is a hit where they are not.
   request](../../system/test-cli/docs/gate.md#the-hidden-request) has them: the stand-in of
   `build.sh` makes a run directory with three entries, and the test requires a line for
   two of them.
+- **The checkout after the gate**, in `order-and-arguments`: `git status --porcelain
+  --untracked-files=all` of the checkout prints nothing, and `git rev-parse HEAD` prints the
+  revision of before the gate. The gate writes under `WORK` alone. It is what the replay
+  asked of its own run at its end, and what no landing shows: the gate looks at the
+  checkout before its first step and not after its last.
 - **Not checked**: the values of the three limits, and the names of the files of `WORK`.
 - **What is lost by asking on demand**: the gate does not check its own order at each run.
 
