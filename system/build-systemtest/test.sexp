@@ -157,6 +157,18 @@
    :tests ["plan" "encoder" "decoded"]
    :environments case-environments})
 
+; The gate's hidden request: two plans and one evaluation, without invoking a toolchain.
+(defscenario hidden-runs
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms soft-deadline-ms
+   :grace-ms grace-ms
+   :limits evaluation-limits
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.hidden-runs"
+   :tests ["hidden-runs"]
+   :environments case-environments})
+
 ; These five tests evaluate and summarize workspaces without compiling.
 (defscenario summarize
   {:runner runner
