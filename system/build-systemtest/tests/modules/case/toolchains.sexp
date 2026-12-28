@@ -11,15 +11,15 @@
 (defn- text [e c path]
   (t/read-file e (k/relative c path) operation-timeout-ms))
 
-(defn- driver-plan [c]
-  (str (get c :toolchain) "/rust/driver.sh.plan"))
+(defn- driver-path [c]
+  (str (get c :toolchain) "/rust/driver.sh"))
 
 (defn- driver-log [c]
   (str (get c :dir) "/drivers-ran"))
 
-(defn- install-driver [e c name waits?]
+(defn- install-driver [e c driver name waits?]
   (let [barrier (str (get c :dir) "/" name)]
-    (k/box e ["write" (driver-plan c)
+    (k/box e ["write" (str driver ".plan")
               (str "append " (driver-log c) " " name "\n"
                    (when waits? (str "mark " barrier "-ready\nwait " barrier "-release 60000\n"))
                    "exec " (get c :toolchain) "/rust/driver-real.sh\n")])))
@@ -67,6 +67,7 @@
           _ (k/add-fixture e empty "toolchains")
           c (k/private-rust-root e empty)
           tc (get c :toolchain)
+          driver (driver-path c)
           probe (str tc "/rust/distribution/identity-probe")
           cache (str (get c :scratch) "/action/work/.zig-cache/global")
           sentinel (str cache "/previous-action")
@@ -77,7 +78,7 @@
           planned (step log "planned"
                     (k/with-row "planned: status 0"
                       (fn []
-                        (install-driver e c "app-old" true)
+                        (install-driver e c driver "app-old" true)
                         (plan e c "before"))))
           initial (step log "initial"
                     (k/with-row "initial: a file of the installed tree that is no member changes no key and stops no build"
@@ -107,20 +108,26 @@
             (step log "offline"
               (k/with-row "offline: a toolchain is the files that the catalog declares for it"
                 (fn []
-                  (install-driver e c "app-new" false)
-                  (is (launcher-kept? e c) "offline: TC/rust/run.sh has the bytes of RUN/rust/run.sh")
-                  (let [before (k/launch-count e c)
-                        p (plan e c "offline")
-                        [new-app new-control] (compile-keys p "action")]
-                    (is (and (some? new-app) (not= (first old) new-app))
-                        "offline: the key of p:app is there and is another")
-                    (is (= (second old) new-control) "offline: the key of p:control is the same")
-                    (is (k/same-bytes? e (compile-action planned "control") (compile-action p "control"))
-                        "offline: the compile.action of p:control has the bytes of that of planned")
-                    (is (= before (k/launch-count e c)) "offline: no launch")
-                    (is (= old-drivers (text e c (driver-log c)))
-                        "offline: drivers-ran is one line: a plan starts nothing")
-                    p))))
+                  (let [before (k/launch-count e c)]
+                    ; Trailing bytes change the measured ELF file without changing how it runs.
+                    (k/box e ["append" driver "# driver edited offline\n" "1"])
+                    (let [[driver-app driver-control] (compile-keys (plan e c "driver-only") "action")]
+                      (is (and (some? driver-app) (not= (first old) driver-app))
+                          "offline: the key of p:app is there and is another after editing driver.sh alone")
+                      (is (= (second old) driver-control) "offline: the key of p:control is the same")
+                      (install-driver e c driver "app-new" false)
+                      (is (launcher-kept? e c) "offline: TC/rust/run.sh has the bytes of RUN/rust/run.sh")
+                      (let [p (plan e c "offline")
+                            [new-app new-control] (compile-keys p "action")]
+                        (is (and (some? new-app) (not= driver-app new-app) (not= (first old) new-app))
+                            "offline: the key of p:app is there and is another after editing the declared plan")
+                        (is (= (second old) new-control) "offline: the key of p:control is the same")
+                        (is (k/same-bytes? e (compile-action planned "control") (compile-action p "control"))
+                            "offline: the compile.action of p:control has the bytes of that of planned")
+                        (is (= before (k/launch-count e c)) "offline: no launch")
+                        (is (= old-drivers (text e c (driver-log c)))
+                            "offline: drivers-ran is one line: a plan starts nothing")
+                        p))))))
             new-keys (assoc old 0 (first (compile-keys offline "action")))]
         (step log "changed"
           (k/with-row "changed: p:app executed under the key of offline"
@@ -165,15 +172,20 @@
         (step log "live-driver"
           (k/with-row "live-driver: status 1, inputs-changed, p:app rejected"
             (fn []
-              (install-driver e c "app-live" true)
-              (let [key (first (compile-keys (plan e c "live") "action"))
+              (let [waiter (str driver ".wait")
+                    ; Have the driver exec the stand-in that waits, freeing its own ELF
+                    ; file for an in-place edit after the barrier.
+                    _ (k/box e ["copy" driver waiter])
+                    _ (install-driver e c waiter "app-live" true)
+                    _ (k/box e ["write" (str driver ".plan") (str "exec " waiter "\n")])
+                    key (first (compile-keys (plan e c "live") "action"))
                     index (get c :index)
                     _ (is (and (some? key) (not= key (first new-keys)))
                           "live-driver: the waiting driver has a new p:app key")
                     ; Publication can create the key's shard before validating inputs.
                     _ (k/box e ["mkdir" (str index "/entries/" (subs key 0 2))])
                     _ (k/keep-tree e index)
-                    b (at-barrier e c "live" "app-live" ["append" (driver-plan c) "# driver edited while linking\n" "1"]
+                    b (at-barrier e c "live" "app-live" ["append" driver "# driver edited while linking\n" "1"]
                                   "live-driver: the driver is edited while linking")
                     run (get b :run)
                     out (get b :out)]
