@@ -83,16 +83,31 @@
 (defn- rule-for [call occurrence]
   (str "0:" call ":" occurrence ":error=EIO"))
 
+(defn- returned-tree-indexes [lines prefix]
+  ; A restarted call's exit belongs to its original enter, not to a new occurrence.
+  (loop [remaining (seq lines) entered nil interrupted nil indexes #{}]
+    (if-let [line (first remaining)]
+      (let [[event _ index status value] (split line " " 5)
+            entered (case event "enter" index "again" interrupted entered)
+            exit? (= event "exit")
+            interrupted (if (and exit? (= status "error") (starts-with? value "ERESTART"))
+                          entered interrupted)
+            path (when (and exit? (= status "ok") (ends-with? value "\">")) (path-of value))]
+        (recur (next remaining) entered interrupted
+               (if (and path (tree-object? prefix path)) (conj indexes entered) indexes)))
+      indexes)))
+
 (defn- discover [lines prefixes store install?]
   (let [places (for [line lines
                      :let [[event place] (split line " " 3)]
                      :when (= event "process")]
                  place)
-        tree-prefix (str store "/objects/tree/")]
+        tree-prefix (str store "/objects/tree/")
+        returned-trees (returned-tree-indexes lines tree-prefix)]
     (is (= ["0"] (vec places)) "the normal run has the place 0 alone")
     (reduce
       (fn [{:keys [counts staging initial-open] :as found} line]
-        (let [[event _ _ call args] (split line " " 5)]
+        (let [[event _ index call args] (split line " " 5)]
           (if (not= event "enter")
             found
             (let [occurrence (inc (get counts call 0))
@@ -104,9 +119,10 @@
                       created (when (contains? mkdir-calls call) (created-path call fields))
                       starts (and (not staging) created
                                   (some (fn [prefix] (starts-with? created prefix)) prefixes))
-                      tree (some (fn [field] (when-let [path (path-of field)]
-                                                (tree-object? tree-prefix path)))
-                                 fields)
+                      tree (or (and (contains? opening-calls call) (contains? returned-trees index))
+                               (some (fn [field] (when-let [path (path-of field)]
+                                                 (tree-object? tree-prefix path)))
+                                     fields))
                       tree-read (and tree (contains? tree-read-calls call))
                       site {:call call :rule (rule-for call occurrence)
                             :tree-read? tree-read :preflight-tree-read? (and install? (not staging) tree-read)
