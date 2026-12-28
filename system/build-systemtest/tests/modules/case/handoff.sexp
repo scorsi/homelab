@@ -442,6 +442,19 @@
             (extra-edit-checks e head name baseline built affected lists)
             {:executions (execution-lines built) :affected affected :lists lists}))))))
 
+(defn- check-test-product [e summary]
+  (let [row "test-product: the targets of the product test are the lines of F/test-product.targets"]
+    (k/with-row row
+      (fn []
+        (is (= (text-of (list-file e "test-product" "targets" 36 row))
+               (text-of (sort (for [{:keys [name product targets]} (get summary :projects)
+                                    :when (= "test" product)
+                                    target targets
+                                    :let [label (str name ":" target)
+                                          rule (second (split (first (get-in summary [:targets label :declaration])) "\""))]]
+                                (str label " " rule)))))
+            row)))))
+
 (defn- check-edits [e c log engine second]
   (let [path (str (get c :dir) "/base.summary")
         row "affected: BASE is the summary of repo/ by G2, status 0"
@@ -454,6 +467,7 @@
                           :keys (action-keys (get-in second [:report :executed]))
                           :stubs (stub-references e c second "second: the three stubs have references")
                           :test-product (test-product-lines summary)}))))
+        _ (step log "test-product" (check-test-product e (get baseline :summary)))
         outcomes (into {} (for [edit edits] [(get edit :name) (run-edit e c log engine baseline edit)]))]
     (step log "control"
       (let [source (get outcomes "test-source")
