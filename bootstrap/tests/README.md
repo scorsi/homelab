@@ -171,6 +171,8 @@ More definitions of `bootstrap.cases`, by its owner, before the scenarios below:
 | `(no-host-compiler e c row)` | Asserts, with the message of the row, that `ROOT/host-ran` is not there: no tripwire was started. |
 | `(host-program e c name)` | The absolute path of the first executable file `name` in the directories of `HOST`. It fails the test, saying that the build configuration of the request has no such program, when there is none. |
 | `(keep-tree e path)`, `(kept? e path)` | As [those of the engine's cases](../../system/build-systemtest/docs/cases.md#what-the-group-adds): a copy, and the lines of `modes`, compared after. |
+| `(kept-as-recorded? e path)` | As `kept?`, without the lines of `modes`: whether `same-tree` finds the kept copy and the tree the same. It is what Git records of a tree: names, kinds, bytes, the targets of links, the owner-execute bit of each file. |
+| `(kept-outside? e path below)` | As `kept?`, the lines of `modes` of `below` and of what is under it left out of the comparison: `below` is a path that the test wrote, and a line is of it when it starts with that path and a space or a `/`. |
 | `(file-of e c path row)`, `(bytes-of e c path row)` | The text, or the bytes in hexadecimal, of a file that a row reads: [one that is not there fails the row](#what-a-scenario-is-given), with its message and the path. |
 
 - **A fetch that is killed** has `:signal` 9 in its result, and no `:exit`.
@@ -395,9 +397,25 @@ rust-x86_64-linux GPGV ARCHIVE-URL STD-URL`.
 
 | Shows | By |
 |---|---|
-| **the update of the pinned release gives the pin of the repository** | with the two URLs of `PINS`: status 0; `PINS` is the same |
-| an archive that was changed is refused | a mirror in the case: the two archives and their `.asc`, fetched by `curl` of `HOST`, the one program of the host that a test of this file starts itself. One byte of a copy of the first becomes `01`, at 4096; the update with it and its `.asc`: status 1; `signature verification failed`; `PINS` is the same |
-| an archive of another release is refused | the first archive and its `.asc` under the name of version `0.0.1`: status 1; `archive is not`; `PINS` is the same |
+| **the update of the pinned release gives the pin of the repository** | with the two URLs of `PINS`: status 0; **`PINS` is the same as Git records a tree**, by `kept-as-recorded?`: the names, the kinds, the bytes, and the owner-execute bit of each file |
+| an archive that was changed is refused | a mirror in the case: the two archives and their `.asc`, fetched by `curl` of `HOST`, the one program of the host that a test of this file starts itself. One byte of a copy of the first becomes `01`, at 4096; the update with it and its `.asc`: status 1; `signature verification failed`; `PINS`, kept anew before the command, is the same, **every mode included** |
+| an archive of another release is refused | the first archive and its `.asc` under the name of version `0.0.1`: status 1; `archive is not`; `PINS`, kept anew before the command, is the same, every mode included |
+
+- **An update that passes gives the pin other modes, and the first row does not ask for
+  them.** `update.sh` works under a file mode mask of `077`, set by `setup_run` of
+  `tools/common.sh`; `publish_pin` makes a new directory beside the pin with `mktemp -d`,
+  copies the files of the pin into it, and exchanges it with the pin. The pin of the
+  repository, `0755` with files of `0644` in a checkout, is `0700` with files of `0600`
+  after it, with the same bytes. Git records the owner-execute bit of a file and no other
+  bit: `git status` is empty after such an update, which is what the script that this
+  scenario replaces looked at. Nothing forbids those modes; they are **a behaviour of the
+  script that is observed, and reported to the owner**, not a row.
+- **A refused update is held to every bit**: it must not reach `publish_pin`, and a pin
+  whose modes it changed was touched. The pin is kept again before each of the two, since
+  the first row left it with other modes.
+- **The row of the checkout**, [common to the five](#the-scenarios-on-real-archives), is
+  for this scenario: `ROOT/repo` is the same as Git records a tree, and the modes of its
+  entries are the same but those of `PINS` and of what is below it, by `kept-outside?`.
 
 **`chain`**, one test, 5,400,000 ms: `build.sh ROOT/work zig-x86_64-linux rust-x86_64-linux
 ocaml-x86_64-linux`. `WS` is a copy of `ROOT/repo` made before it.

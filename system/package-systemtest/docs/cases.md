@@ -720,8 +720,14 @@ calls of that name: the rule that fails it is `0:CALL:N:error=EIO`.
 - A marker of a site is looked for where a path starts: an argument that starts with the
   absolute prefix, which the test wrote.
 - The normal run must have: a staging `mkdir`; one `getdents64` at least; for an
-  installation, one tree read at least; and the place `0` alone. The message of the test
-  gives the three counts.
+  installation, one tree read at least, **and one site at least that is a `write` or a
+  `writev` on the descriptor 1**, the report; and the place `0` alone. The message of the
+  test gives the four counts.
+- **Why the report must be a site**: rule 3 of an installation is met by that site alone,
+  and no step `control` gives it a run that is wrong. With the site there, the rule
+  cannot go unexercised without a sign: a package manager that takes the root away fails
+  it, and a judge that did not know the write for the report would give the run to rule
+  5, which a root that is there fails. Without the site, both would pass.
 
 **The verdict of an installation**, a definition of the namespace that gives the first
 thing that is not so, for a run to `P/root` from a candidate whose tree is `T`:
