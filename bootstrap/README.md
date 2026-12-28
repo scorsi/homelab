@@ -41,8 +41,9 @@ The bootstrap builds only the seed library and engine, not the test executables.
 [build verifier](../system/build-cli/README.md#verification) with that engine to build the
 repository's manifest targets and replay their restored test artifacts.
 
-`bootstrap/tests/build-replay.sh "$work"` replays the chain from a clean checkout on a restricted
-`PATH`, checks containment, and has the produced `hlab-build` evaluate the checkout's `build.sexp` files.
+The [`bootstrap:chain` scenario](tests/README.md#chain), asked on demand with network access,
+replays the chain on a restricted `PATH`, checks containment, and has the produced `hlab-build`
+evaluate the checkout's `build.sexp` files.
 
 ## Replay the engine handoff
 
@@ -424,9 +425,9 @@ bootstrap/tools/update.sh "$work" rust-x86_64-linux "$gpgv" \
 git diff --exit-code -- bootstrap/pins
 ```
 
-`bootstrap/tests/rust-update-replay.sh "$work" "$gpgv"` reproduces the pin, then checks that a
-tampered archive and a genuine archive offered under another release name are refused with the pin
-unchanged.
+The [`bootstrap:rust-update` scenario](tests/README.md#rust-update), asked on demand with network
+access and `gpgv`, reproduces the pin, then checks that a tampered archive and a genuine archive
+offered under another release name are refused with the pin unchanged.
 
 ### C runtime and OCaml
 
@@ -464,12 +465,17 @@ The gate's [`bootstrap:pins` scenario](tests/README.md#pins) replaces `tests/pin
 | Command | Checks |
 |---|---|
 | `tests/zig-check.sh WORK MINISIGN` | Local fixtures: missing arguments and prerequisites, URL fallback, cache reuse, tampered archives and signatures, interrupted cache and pin publication. A fixture compiler must not run. |
-| `tests/zig-replay.sh WORK` | The real Zig archive on a restricted `PATH`; a corrupted cache is refused. |
-| `tests/rust-replay.sh WORK` | Rust compiles, links and runs a program and a test on a restricted `PATH`. |
-| `tests/ocaml-replay.sh WORK` | OCaml compiles and runs a native program on a restricted `PATH`. |
-| `tests/build-replay.sh WORK` | The whole chain from a clean checkout, with containment checks. |
 | `tests/handoff-replay.sh WORK` | Three-generation handoff, restored suites, the package and test products and their acceptance suites, warm reuse and targeted invalidation. |
-| `tests/rust-update-replay.sh WORK GPGV` | The Rust pin reproduction and its refusals. |
+
+The following scenarios use real archives and are asked on demand with network access:
+
+| Scenario | Checks |
+|---|---|
+| [`bootstrap:zig-real`](tests/README.md#zig-real) | The real Zig archive on a restricted `PATH`; a corrupted cache is refused. |
+| [`bootstrap:rust-real`](tests/README.md#rust-real) | Rust compiles, links and runs a program and a test on a restricted `PATH`. |
+| [`bootstrap:ocaml-real`](tests/README.md#ocaml-real) | OCaml compiles and runs a native program on a restricted `PATH`. |
+| [`bootstrap:chain`](tests/README.md#chain) | The whole chain, with containment checks. |
+| [`bootstrap:rust-update`](tests/README.md#rust-update) | The Rust pin reproduction and its refusals; requires `gpgv`. |
 
 Restricted `PATH` holds only the prerequisites and failing `zig`, `rustc`, `ocamlopt`, `cc` and
 `gcc`; none may run. Cache locations, unused `HOME`/`TMPDIR` and Git status are observable

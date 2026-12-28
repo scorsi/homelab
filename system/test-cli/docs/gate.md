@@ -163,13 +163,10 @@ of it.
   with `git` there is a hit where `git` is not, and the missing program is never looked
   for. The same holds of the network, and of a verifier of signatures. Step 8 and step 9
   have a new directory at each run for that reason.
-- Five scripts of `bootstrap/tests/` are what the scenarios on real archives will
-  replace: `zig-replay.sh`, `rust-replay.sh`, `ocaml-replay.sh`, `rust-update-replay.sh`,
-  `build-replay.sh`. The gate does not go without what they show: its step 2 fetches,
-  verifies and unpacks the same pins, and fails where a pin is wrong. What it does not
-  look at is what those scenarios assert of the run.
-- **Not verified**: that a command of an environment reaches the network. The first of
-  the five that is written says.
+- The [five bootstrap scenarios on real archives](../../../bootstrap/tests/README.md#the-scenarios-on-real-archives)
+  replace the shell replays and are asked on demand, with network access. Step 2 of the gate
+  still fetches, verifies and unpacks the same pins, and fails where a pin is wrong. The
+  scenarios make further assertions about the run.
 
 ## What the host must have
 

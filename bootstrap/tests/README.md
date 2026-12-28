@@ -379,14 +379,14 @@ Three rows are those of each, and are not repeated below:
   directory of its own, which the rows of `zig-real` already tell from the first.
 - `rust-update` has no such row: the script that it replaces counted none.
 
-**`zig-real`**, one test, 600,000 ms: `fetch.sh ROOT/work zig-x86_64-linux`.
+<a id="zig-real"></a>**`zig-real`**, one test, 600,000 ms: `fetch.sh ROOT/work zig-x86_64-linux`.
 
 | Shows | By |
 |---|---|
 | the fetch of the pinned release passes | status 0; `RUN/zig/run.sh` and `RUN/zig/distribution/zig` are executable |
 | a damaged entry of the cache is refused, and nothing is unpacked | the first byte of `ROOT/work/cache/sha256/D` becomes `00`, by `patch`, `D` being the digest of the pin; the fetch again: status 1; `archive checksum mismatch`; `ROOT/work` has one `run.*` that holds a `zig`, the first |
 
-**`rust-real`**, one test, 1,800,000 ms: `fetch.sh ROOT/work rust-x86_64-linux
+<a id="rust-real"></a>**`rust-real`**, one test, 1,800,000 ms: `fetch.sh ROOT/work rust-x86_64-linux
 zig-x86_64-linux`; then `RUN/rust/run.sh --edition=2024 --target=x86_64-unknown-linux-gnu`,
 with `--crate-type=bin` and with `--test`, on `tests/fixtures/real/hello.rs`, copied into
 the case, each with `-o`.
@@ -397,7 +397,7 @@ the case, each with `-o`.
 | the compiler makes a program that runs with nothing | the program, started with an empty environment, prints `Hello, Rust!` |
 | and a test that passes | the test, likewise, prints a line that starts with `test result: ok. 1 passed` |
 
-**`ocaml-real`**, one test, 1,800,000 ms: `fetch.sh ROOT/work ocaml-x86_64-linux
+<a id="ocaml-real"></a>**`ocaml-real`**, one test, 1,800,000 ms: `fetch.sh ROOT/work ocaml-x86_64-linux
 zig-x86_64-linux`; then `RUN/ocaml/run.sh -o hello hello.ml`, on
 `tests/fixtures/real/hello.ml`.
 
@@ -406,7 +406,7 @@ zig-x86_64-linux`; then `RUN/ocaml/run.sh -o hello hello.ml`, on
 | the fetch passes and leaves the launcher | status 0; `RUN/ocaml/run.sh` is executable |
 | the compiler makes a program that runs with nothing | the program, started with an empty environment, prints `Hello, OCaml!` |
 
-**`rust-update`**, one test, 1,800,000 ms; it starts `gpgv`, by `host-program`. `PINS` is
+<a id="rust-update"></a>**`rust-update`**, one test, 1,800,000 ms; it starts `gpgv`, by `host-program`. `PINS` is
 `ROOT/repo/bootstrap/pins/rust-x86_64-linux`, kept before. An update is `update.sh WORK
 rust-x86_64-linux GPGV ARCHIVE-URL STD-URL`.
 
@@ -432,7 +432,7 @@ rust-x86_64-linux GPGV ARCHIVE-URL STD-URL`.
   for this scenario: `ROOT/repo` is the same as Git records a tree, and the modes of its
   entries are the same but those of `PINS` and of what is below it, by `kept-outside?`.
 
-**`chain`**, one test, 5,400,000 ms: `build.sh ROOT/work zig-x86_64-linux rust-x86_64-linux
+<a id="chain"></a>**`chain`**, one test, 5,400,000 ms: `build.sh ROOT/work zig-x86_64-linux rust-x86_64-linux
 ocaml-x86_64-linux`. `WS` is a copy of `ROOT/repo` made before it.
 
 | Shows | By |
@@ -488,11 +488,20 @@ stored with the two programs there is a hit where they are not.
 |---|---|---|
 | `pins-check.sh` | `pins`; its second snapshot of one pin is [dropped](#pins) | gate |
 | `zig-check.sh`, `zig-interrupt.sh` | `zig-fetch`, for what needs no signature. **They stay** for what signs: [`zig-update` is not written](#zig-update) | gate; none |
-| `zig-replay.sh`, `rust-replay.sh`, `ocaml-replay.sh` | `zig-real`, `rust-real`, `ocaml-real` | on demand: the network |
-| `rust-update-replay.sh` | `rust-update` | on demand: `gpgv`, the network |
-| `build-replay.sh` | `chain` | on demand: the network, and more than an hour |
+| `zig-replay.sh` (removed) | [`zig-real`](#zig-real) | on demand: network |
+| `rust-replay.sh` (removed) | [`rust-real`](#rust-real) | on demand: network |
+| `ocaml-replay.sh` (removed) | [`ocaml-real`](#ocaml-real) | on demand: network |
+| `rust-update-replay.sh` (removed) | [`rust-update`](#rust-update) | on demand: `gpgv` and network |
+| `build-replay.sh` (removed) | [`chain`](#chain) | on demand: network, and more than an hour |
 | `third-party/tests/fetch-check.sh` | none: [it stays as it is](#third-partyfetchsh-no-scenario), outside the migration | |
 | `file-url.sh`, `restrict-path.sh` | none: `file-url` and `restricted-path` of the support | |
+
+The five real-archive replays were removed after this comparison:
+
+| Probes | Verified revision | Both | Script alone | Scenario alone | Neither |
+|---|---|---:|---:|---:|---:|
+| 22 planted mistakes | `e18d51f0` | 20 | 0 | 2 | 0 |
+| An extra empty run directory under each of `zig-real`, `rust-real`, `ocaml-real` and `chain` | `06ec3ddb` | 2 (`rust-real`, `chain`) | 0 | 2 (`zig-real`, `ocaml-real`) | 0 |
 
 **What the scripts showed and these scenarios do not**: that `git status` of the checkout
 is empty before and after. A scenario has a copy, with no repository: it compares the copy
