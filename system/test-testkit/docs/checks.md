@@ -45,7 +45,8 @@ checks SUITE ARGUMENT... WORK [CASE...]
   suite has, for the arguments that it was given, are not that many, the suite fails
   whole, as one that cannot say what its cases are: status 1, the line `checks: SUITE has
   N cases, and its table says M` on standard error, no count line, and no case run,
-  whatever `CASE` names. A command line that is wrong is still status 2, and comes first;
+  whatever `CASE` names. **`WORK` is not there after**: nothing was written in it, and
+  there is no evidence to keep, so no line `evidence: WORK` either. A command line that is wrong is still status 2, and comes first;
   a suite without any case is still the failure above, in its words.
 - **A case does not leave a suite without a line that says so.** Whoever adds or removes a
   case, or a line of a table of sites, changes the number of the suite in the same

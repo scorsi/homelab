@@ -2157,17 +2157,18 @@ scenario has the summary of the repository, `BASE`, and holds the product to a l
 
 | Step | Does | Shows |
 |---|---|---|
-| `test-product` | Reads in `BASE` the projects whose product is `test`, and for each of their targets the text that the summary gives as its implementation | the lines `LABEL IMPLEMENTATION`, sorted bytewise, are the lines of `F/test-product.targets`, which are 36: **a target neither leaves the test product nor comes to it without a line of the list** |
+| `test-product` | Reads in `BASE` the projects whose product is `test`, and for each of their targets the rule that the summary gives on its line `rule` | the lines `LABEL RULE`, sorted bytewise, are the lines of `F/test-product.targets`, which are 36: **a target neither leaves the test product nor comes to it without a line of the list** |
 
 - **The list is the replay's**, `test_product` of `bootstrap/tests/handoff-replay.sh` at
   `36bdc501`, lines 496 to 531: its 36 labels, of the five projects `test-backend-process`,
   `test-cli`, `test-engine`, `test-runner` and `test-testkit`. The replay gave each a kind
-  of its own writing; the file has the implementation that the summary prints. Whoever
-  writes it holds it to the replay's: the same 36 labels; the 23 that the replay calls
-  `test-internal` or `test-restorable` have the implementation of an OCaml test, its 7
-  binaries that of a binary, its 6 libraries that of a library.
-- **The implementation is in the line**, so that a test which becomes a library, and no
-  longer runs, is seen as a target that left.
+  of its own writing; the file has the rule that the summary prints, and is held to the
+  replay's: the same 36 labels; the 23 that the replay calls `test-internal` or
+  `test-restorable` are `ocaml-test`, its 7 binaries `ocaml-binary`, its 6 libraries
+  `ocaml-library`.
+- **The rule is in the line**, so that a test which becomes a library, and no longer
+  runs, is seen as a target that left. The line `implementation` of the summary would not
+  do: it names the backend, `ocaml 2` for the 36, whatever the rule.
 - [The lines of the test product](#the-lines-of-the-test-product) of the edits are read in
   `BASE` as before: they are the labels of this list but those of `test-testkit`.
 - The step fails in its own words, `test-product: the targets of the product test are the
