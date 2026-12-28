@@ -1196,20 +1196,31 @@ waits, `mark DIR/N-ready` and `wait DIR/N-release 60000`; then `exec
 TC/rust/driver-real.sh`. The name is the operand of the `append` line and nothing else of
 the plan.
 
+**The driver is two declared files, and each is edited alone**: `driver.sh`, the file that
+the compiler starts, and its plan. An edit of `driver.sh` is bytes added at its end, which
+change what the engine measures and nothing of what the file does. The script edited
+`driver.sh`; a case that edited the plan alone passed with a toolchain whose identity had
+lost `driver.sh`.
+
 | Step | Does | Shows |
 |---|---|---|
 | `planned` | The driver is `app-old`, which waits. `plan`, to `before.actions` | status 0 |
 | `initial` | One command: `start DIR/initial --` the build; `await-file DIR/app-old-ready 90000`; `append PROBE` a line; `write DIR/app-old-release ""`; `wait DIR/initial 90000` | status 0; three requests: the two compilations and the run of the control; `DIR/drivers-ran` is the line `app-old`: the declared driver linked; the keys executed for `p:app` and for the `compile` of `p:control` are those of `planned`: **a file of the installed tree that is no member changes no key and stops no build**; the `run` of `p:control` executed |
 | `warm` | the build | no request; the three actions hit under the keys of `initial` |
-| `offline` | The driver becomes `app-new`, which does not wait. `plan`, to `offline.actions` | `TC/rust/run.sh` has the bytes of `RUN/rust/run.sh`; status 0; the key of `p:app` is there and is another; that of `p:control` is the same, and its `compile.action` has the bytes of that of `planned`: **a toolchain is the files that the catalog declares for it**; no launch; `DIR/drivers-ran` is one line: a plan starts nothing |
+| `offline` | `driver.sh` gains a line at its end, and nothing else changes: `plan`, to `driver-only.actions`. Then the plan of the driver becomes that of `app-new`, which does not wait: `plan`, to `offline.actions` | after `driver.sh` alone: **the key of `p:app` is there and is another**, and that of `p:control` is the same. After the plan: `TC/rust/run.sh` has the bytes of `RUN/rust/run.sh`; status 0; the key of `p:app` is another again, neither of the two before; that of `p:control` is the same, and its `compile.action` has the bytes of that of `planned`: **a toolchain is the files that the catalog declares for it**; no launch; `DIR/drivers-ran` is one line: a plan starts nothing |
 | `changed` | the build | `p:app` executed under the key of `offline`; the two actions of `p:control` hit under their keys; one request; `DIR/drivers-ran` is `app-old`, `app-new`; `OUT/p/app/app` prints `linked with the measured toolchain`; `scratch/action/work/.zig-cache/global` is a directory, and `TC/zig/global-cache` is absent: the caches of the linker are of the action |
 | `control` | | `same-bytes?` says no of the `compile.action` of `p:app` in `planned` and in `offline`; and `kept?` says no of the index once `changed` has added an entry to it |
 | `again` | Writes `scratch/action/work/.zig-cache/global/previous-action`; the build | the three hit under the same keys; no request; `DIR/drivers-ran` is two lines |
-| `live-driver` | The driver becomes `app-live`, which waits. `plan` gives the key of `p:app` under it, and the test makes the directory `entries/HH` of that key: **the engine may make it before it rejects an action, and an empty directory is no entry**. Then the index is [kept](#what-the-group-adds). One command: `start DIR/live --` the build; `await-file DIR/app-live-ready 90000`; `append TC/rust/driver.sh.plan` the line `# driver edited while linking`; `write DIR/app-live-release ""`; `wait DIR/live 90000` | status 1; `inputs-changed`; `p:app` rejected; one request and one launch; `scratch/action/work/.zig-cache/global/previous-action` is absent: an action starts in a new directory; nothing under its output; the index is the same tree; `TC/rust/run.sh` still has the bytes of `RUN/rust/run.sh` |
+| `live-driver` | A second stand-in, `TC/rust/driver.sh.wait`, a copy of `driver.sh`, has the plan of `app-live`, which waits; the plan of `driver.sh` is `exec TC/rust/driver.sh.wait`: the driver has become another program when it waits, and its own file can be written. `plan` gives the key of `p:app` under it, and the test makes the directory `entries/HH` of that key: **the engine may make it before it rejects an action, and an empty directory is no entry**. Then the index is [kept](#what-the-group-adds). One command: `start DIR/live --` the build; `await-file DIR/app-live-ready 90000`; `append TC/rust/driver.sh` a line, `# driver edited while linking`: **the file of the driver itself**; `write DIR/app-live-release ""`; `wait DIR/live 90000` | status 1; `inputs-changed`; `p:app` rejected; one request and one launch; `scratch/action/work/.zig-cache/global/previous-action` is absent: an action starts in a new directory; nothing under its output; the index is the same tree; `TC/rust/run.sh` still has the bytes of `RUN/rust/run.sh` |
 
 The builds that a verb of the box starts are [held as the others
 are](#what-the-group-adds), by `held-to`. The script's last check, that no compiler of
 the host ran, is the fourth thing that every build is held to.
+
+**Not shown here**: that a toolchain is measured again before a result is published. The
+edit of `live-driver` raises an event of the file system, and the event alone refuses the
+attempt. [`live-mmap`, `driver`](#live-mmap) changes a declared file of a toolchain through
+a mapping, which raises none: that row is the one of the second measurement.
 
 ### `catalog-errors`
 
@@ -1286,6 +1297,12 @@ file of `client`, `M` the directory `modules` of `provider`. Each is refused who
 | `private-name` | `api.sexp` is `(ns bench.api {:export :public})` and `(def ^:private secret 1)`; `(:require [bench.api :refer [secret]])` | `error evaluation-analysis C:2:32: secret is private to bench.api` |
 | `import-cycle` | `api.sexp` is `(ns bench.api {:export :public}` and `  (:require [bench.middle]))`; `middle.sexp` is `(ns bench.middle` and `  (:require [bench.api]))`; `(:require [bench.api])` | `error evaluation-load M/middle.sexp:2:13: cyclic require: bench.api -> bench.middle -> bench.api` |
 | `artifact-cycle` | the fixture `crate-chain` instead, no project added: its target `a` links `"crate-chain:b"`; the build asks for `crate-chain:a` | `error graph cycle in target graph`: a cycle of artifacts is another error than a cycle of requires |
+
+**Not a row here**: a private name that is written with its namespace, `api/secret` for a
+namespace required as `api`, in the place of the `:refer` of `private-name`. It is the
+language's to refuse, and [the bar of the language is its native
+tests](../../../foundation/sexp-lang/docs/scenarios.md#the-bar): the case is one of
+`foundation/sexp-lang`.
 
 **`library-error`**: the fixture `producer`. `client` requires `bench.middle`;
 `middle.sexp` is public and requires `bench.leaf`; `leaf.sexp` is the four lines of the
@@ -1412,6 +1429,7 @@ build file of `self-head` ends with a comment line more.
 |---|---|---|
 | `existing` | `DIR/existing.summary` is `existing data` and a line feed; `summarize`, to it | status 2; a `usage` error; the file has its bytes |
 | `unknown-dependency`, `cycle`, `missing-input` | on a copy of `ws/`: `a` links `"crate-chain:unknown"`; `a` links `"crate-chain:b"`; `b.rs` is moved away | status 1; a `graph` error; no summary |
+| `missing-source` | on a copy of `ws/`: `b` has one literal source more, `"absent.rs"`, where nothing is | status 1; a `graph` error; no summary: **a source that is not the root of its crate is required as the root is**. `missing-input` takes away `b.rs`, which is the root |
 | `no-time`, `no-memory` | the configuration without that limit | status 1; `error evaluation-limit-missing configuration requires every evaluation limit`; no summary |
 
 **`bundle-exports`**: an empty workspace with `foundation/p/header.h`. Three bundles,
@@ -1570,7 +1588,7 @@ line feed. `R` is `DIR/TAG.report` of a command.
 | `refused` | the seven commands of the second table | each: status 1; `R` is absent; no request; the diagnostic is `error graph ` and the text |
 | `command-line` | The command for `artifact-owner:alpha` without each of `--config`, `--workspace`, `--store`, `--index`, `--scratch`, `--trace`, `--consumer`, `--emit`, then without label; then with `--consumer Bad` | each: status 2; `R` is absent; no request; a `usage` error. Without label the diagnostic is `error usage expected a target label`; with `Bad`, `error usage invalid consumer name` |
 | `aliases` | `DIR/scratch-alias` and `DIR/traces-alias` are links to `DIR/scratch` and to `DIR/traces`. Four commands, whose `--emit` is `DIR/scratch/report`; the file of their own trace; `DIR/scratch-alias/report`; `DIR/traces-alias/NAME.trace`, their trace by the link | each: status 2; nothing at `--emit`; no trace. The first: `error usage --scratch DIR/scratch overlaps --emit DIR/scratch/report`; the second: `error usage --emit EMIT is the file of --trace`; the two others: a `usage` error |
-| `graph-first` | A project `graph-fault`, in `foundation/`, whose one target, a `rust-binary`, links `"absent:target"`. `artifacts --consumer absent` of `artifact-owner:alpha` | status 1; `R` is absent; no request; `error graph graph-fault:broken: unknown project absent in absent:target`: **the graph of the whole workspace is resolved before the consumer is looked at** |
+| `graph-first` | A project `graph-fault`, in `foundation/`, whose one target, a `rust-binary`, links `"absent:target"`. `artifacts --consumer absent` of `artifact-owner:alpha` | status 1; `R` is absent; no request; `error graph graph-fault:broken: unknown project absent in absent:target`: **the graph of the whole workspace is resolved before the consumer is looked at**. **A cycle is of the graph too**: with `graph-fault` gone and a project `cycle-fault` in its place, whose two `rust-library`, `one` and `two`, link each other, the same command has status 1, no report, no request, and `error graph cycle in target graph`, not the unknown consumer |
 
 `emit-paths`, `S` and `I` being `DIR/store` and `DIR/index`, which `sorted` left;
 `DIR/index-link` and `DIR/store-link` are links to them, `DIR/occupied` is `kept` and a
@@ -1846,6 +1864,17 @@ Three tests.
 | nothing of an action is left unread | `inspector reencode-action` gives the bytes back |
 | the fields are those of the fixture | the lines of the action of `vectors:lib` in `base` are those that the test holds: the script's "documented decoded fields" are the reference |
 | what the format refuses is refused | nine files made from two vectors by one change each, with the reason of each: a byte less, `truncated`; a byte more, `trailing bytes`; another version, `expected Action v2 header`; an atom tag that is none, `unknown argument atom tag`; no step, `empty step list`; two variables swapped, and one twice, `environment not strictly sorted by name`; two inputs swapped, `inputs not strictly sorted by path`; an executable byte of 2, `unknown executable flag` |
+
+- **The assertions of `encoder` and of `decoded` are equalities**, with the table and with
+  the reason of each refusal, whole: they are no judges, and [have no
+  control](#three-rules).
+- **The two rows of `plan` after the first follow from it**: every row of the table is
+  compared with its bytes, and the table has those equalities. They say what the table
+  means; under a mistake the first row fails before them.
+- **Not carried**: the byte offset that the Perl decoder gave before a reason, `FILE: offset
+  N`, which the script required. The inspector [states
+  none](../../build-testkit/README.md#an-action-and-the-known-answer-table): a reason is what
+  a test compares, and an offset was a help to whoever read a failure.
 
 ### `boundary-real`
 

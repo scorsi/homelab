@@ -306,6 +306,13 @@ that no engine is needed; the plan is `record DIR/seen`, `exit 0`; `--work` is
 - A `candidate` of this part of the group that needs no engine is given
   `untouched-engine`, and "the engine was not started" is a row: the script's `no_actions`
   read a trace that only an engine writes.
+- <a id="after-a-refusal"></a>**After every `candidate` that is refused, the store is the same
+  tree and `PRIVATE` is empty**: the store is kept before the command, and both are rows
+  of every refusal of groups 2 and 3, whether its section repeats them or not. The script
+  made the two checks after each. Two things are not refusals of this kind: [a standard
+  output that fails](#package-declarations) comes after the publication, and leaves the
+  candidate; and a run of [`install-faults`](#install-faults) may leave what it reports.
+  A refusal of `work-directory` is held to more: no call that writes.
 
 ### `package-declarations`
 
@@ -318,7 +325,8 @@ repository does not have and the test writes; `P` is `(ns package (:require [pac
 was not started; standard error is four lines: `error evaluation-invalid B:2:1: witness:
 field :commands: command witness of a built package does not start with hlab-`; `  in
 package (B:2:1)`; `  expanding defpackage (B:2:1)`; `  evaluating B`: **a refusal of the
-native is reported at the call of the macro**.
+native is reported at the call of the macro**; the store is the same tree, and `PRIVATE` is
+empty.
 
 **`own-mark`**: `B` is `P` and `(defpackage ^{:package/package false} witness {:build []
 :commands [] :requires []})`. `candidate` of `build-engine:witness`: status 0; the engine
@@ -414,7 +422,10 @@ where nothing is. Three tests.
 
 Each: status 2; standard error is `error usage --work W is inside --OPTION PROTECTED`, the
 paths as given; **the judge of writes counts no call**; the trace of the case is not
-there. Eight commands, which an assertion counts.
+there. Eight commands, which an assertion counts. **`control`**: the verdict of such a refusal is a
+definition that is given a status, a standard error and the calls of a trace; given the
+status and the line of a refusal with the calls of a traced `box write DIR/x x`, it names
+the call: a verdict that stopped asking the judge its answer would pass it.
 
 **`first-option`**: where the work directory is inside two, the first option in the order
 `workspace`, `store`, `index`, `scratch` is named. With `--index STORE/objects` and `--work
@@ -443,7 +454,7 @@ two references that the tool printed. Six tests.
 | the installation says what it installed | status 0; standard output is `package build-cli:hlab-build PACKAGE`, then `installed CANDIDATE` |
 | the root is the tree, with the documented modes | `installed?` finds nothing: `0555` for the root and for `hlab-build`, `0444` for `first` |
 | an installation reads the store and writes nothing there | the store, kept, is the same tree |
-| `control` | `installed?` names the reference when it is asked for the tree of another directory; and names a mode for a copy of the root, which the box makes with its own modes |
+| `control` | Three wrong things, each under what is otherwise right: `installed?` asked for the tree of another directory; the root after `mode 644` of its `first`, then put back; the root after `mode 755` of its `hlab-build`, then put back: it names the reference; then the mode of `first`; then that of `hlab-build`: **a judge that looked at the root's mode alone, or took `0644` for a file that is not executable, passes none of the last two** |
 
 **`empty-install`**: a candidate of packages without tree: `candidate` of `build-engine:ref-order`,
 as in [`package-declarations`](#package-declarations), then `install` of it to
@@ -602,7 +613,8 @@ still requires `A`. After `real-candidate` of `A` and an `engine-build` of the t
 store is kept. `real-candidate` of `B`: status 1; standard error is `error package packages
 sample-tool:hlab-sample-tool and sample:hlab-sample both provide ld-linux-x86-64.so.2`; no
 line of standard output starts with `package ` or `candidate `; no action; the store is
-the same tree: **two packages of one root provide no path twice, equal bytes or not**.
+the same tree, and `PRIVATE` is empty: **two packages of one root provide no path twice,
+equal bytes or not**.
 
 **`vocabulary`**: a project `package-extra`, of the product `package`, in `system/` of the
 workspace, with `modules/acceptance-layout.sexp`: `(ns package.acceptance-layout {:export
@@ -634,6 +646,11 @@ the step writes; and, last, a platform.
 | `private-target` | `other` builds `[(flat "sample:inner")]`; `real-candidate` of `other:witness` | status 1; standard error is `error graph consumer other: dependency sample:inner is not exported`, then `error build hlab-build artifacts for project other exited with status 1`; standard output is empty; no action |
 | `product-target` | it builds `[(flat "sample:shared")]` | the same, with `error graph consumer other: dependency sample:shared has product visibility (sample, not other)` |
 | `long-platform` | A project `long-platform`, in `system/`: an `ocaml-binary`, `sample`, of one source, with `:distribution :none`, and a package `sample` that builds it flat. In the catalog of the workspace, the target of `ocaml` is 65 `x`. `engine/hlab-build artifacts --consumer long-platform` of `long-platform:sample`; then `real-candidate` of it | the engine: status 0, and a report that is not empty: a token that is valid for it. The candidate: status 1; `error package long-platform:sample: target long-platform:sample was produced by toolchain ocaml for platform ` and the 65 `x`, `, not x86_64-unknown-linux-gnu`; no action |
+
+After each of the three, [the store is the same tree and `PRIVATE` is
+empty](#after-a-refusal): for `long-platform` the store is kept after the engine's own
+command, which built the program, so that a candidate published before the refusal of its
+platform is seen.
 
 ### `installed-pair`
 
@@ -694,7 +711,10 @@ calls of that name: the rule that fails it is `0:CALL:N:error=EIO`.
   of a staging directory on, `PARENT/.root.hlab-package-work.` or
   `PARENT/.root.hlab-package-root.` for an installation to `PARENT/root`, and
   `PRIVATE/hlab-package.` for a candidate; and, for an installation, every one before it
-  whose arguments name a file of `STORE/objects/tree/`. Among these, a **tree read** is an
+  whose arguments name a file of `STORE/objects/tree/`, **or whose result is a descriptor
+  that leads to one**: the store opens an object a second time through `/proc/self/fd/N`,
+  and the argument of that opening names no object; the `N<PATH>` of its `exit` line
+  does. Among these, a **tree read** is an
   `open`, `openat`, `openat2`, `read`, `readv`, `pread64`, `preadv` or `preadv2` of an
   object of a tree.
 - A marker of a site is looked for where a path starts: an argument that starts with the
