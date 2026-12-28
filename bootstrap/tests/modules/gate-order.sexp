@@ -467,6 +467,13 @@
       (box e ["write" (str (get c :record) "/capture") ""])
       (restored e c work nil true)
       (is (= 0 (get (gate e c work) :exit)) green)
+      ;; before check-workspace, which would see a new file of the checkout first
+      (is (= "" (get (git e c (get c :git) ["status" "--porcelain" "--untracked-files=all"])
+                     :stdout))
+          "the checkout after the gate: git status --porcelain --untracked-files=all prints nothing")
+      (is (= (str (get c :revision) "\n")
+             (get (git e c (get c :git) ["rev-parse" "HEAD"]) :stdout))
+          "the checkout after the gate: git rev-parse HEAD prints the revision of before the gate")
       (let [starts (entries e c)]
         (is (= order (mapv identity-of starts)) steps)
         (check-workspace e c work)
