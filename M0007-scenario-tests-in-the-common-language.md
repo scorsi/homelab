@@ -1088,6 +1088,98 @@ run the entire gate or replay on that branch. `2a2e42a2` removes `hidden-runs.sh
 The rows for `handoff` are specified there (`d4481483`, `82edbe33`;
 `2a2e42a2:system/build-systemtest/docs/cases.md`); the scenario is not in that tree.
 
+### Handoff on demand and the first engine with its toolchains hidden — `main` `15774ae0`
+
+Partial evidence for the migration and the gate. `68d262bb..15774ae0` is 12 commits.
+Platform: `shosai`, NixOS, Linux 6.18.66 x86-64, 2026-12-28.
+
+**Ran by the orchestrator**:
+
+- Before the replay, on `15774ae0`, `hlab-build build …` ran `test-engine:projects` 110,
+  `:plan` 143, `:request` 54, `test-testkit:box-units` 63 and `:tracer-units` 42, all
+  with zero failures. The ownership program passed by hand and `checks labels` passed
+  three checks. With an engine built from that tree and directories under
+  `vOf5-N-error-hidden-pass.Rr8`, four `test-command run …` requests exited 0:
+  the hidden request, one pass in 20 s; `bootstrap:gate-order`, five passes in 23 s
+  with `git` and `ln` on the configured `PATH`; `build-systemtest:handoff`, one pass
+  in 445 s; and the 70 gate labels, 203 passes in 1,638 s.
+- `sh bootstrap/tests/handoff-replay.sh WORK` from a detached checkout of `15774ae0`
+  exited 0 with 35 `PASS` lines (14:03:12–15:14:25), with fault comparisons and other
+  requests running alongside it. No attempt failed. The ownership program passed.
+  The ten compiled suites each had zero failures: `acceptance` 19, `supervision` 260,
+  `passes` 157, `small` 17, `runner` 22, `isolation` 264, `vectors` 6, `formats` 12,
+  `tracer` 13 and `labels` 3. The gate request passed 203 runs of 70 scenarios
+  (1,450,111 ms); the hidden request passed one run (4,831 ms). This was the first
+  full replay with the per-entry hidden layout. Its generated test configuration
+  was not retained; the separately run pre-gate configuration records the seven
+  hidden entries, including `.ocaml-work` and excluding `build-engine`.
+
+**Exists** (`15774ae0`):
+
+- At the eighth landing `hidden-runs.sh` remained on `main`; since the ninth it
+  is removed (`2a2e42a2`). The replay and `gate.sh` both write one `hidden-path`
+  per entry of the bootstrap run except `build-engine`, in byte order, including
+  dot files (`0474373e`). The `hidden` row requires that layout and the scenario
+  runs the bootstrap engine in `seed-evaluated` and `seed-planned` (`8b5772be`);
+  `gate-order` checks the resulting configuration (`8d849053`). On `8b5772be`,
+  `claude-sonnet-5-6` ran the hidden request against the two loader faults:
+  the first engine failed to start at `seed-evaluated` and failed the shell
+  script; the workspace-built launcher fault failed at `evaluated`. Negating
+  the `seed-evaluated` exit-status and byte comparisons also failed separately.
+- `build-systemtest:handoff`, by `gpt-6.2-sol`, covers the two generations, warm
+  store and seven edits in one test, with a 1,200,000 ms soft deadline and
+  16 committed lists (`08bf8d89`, `89b57f07`, `4a5c4d62`). Its author reports
+  `test-command run … build-systemtest:handoff` passing in 244.5 s, then hitting
+  in 2.2 s. The report shows 137 launches for 137 requests **other than test runs**
+  in each generation. Generation keys agreed in the log; that equality is not an
+  assertion. The scenario is on demand (`15774ae0:bootstrap/on-demand.labels`).
+  The verifier's list has 56 probes (26 in the behavior being tested, 30 in the
+  expected lists); the comparison against the scenario was still in progress.
+  The replay remains the judge of a landing.
+- At the eighth landing the shell matrix and `install-faults` both missed `M06`
+  and `M08`; since the ninth their scenario detects them (`c867c70e`). Both
+  installation tests have a `removals` run and require the complete root after
+  a failed report on standard output. `claude-sonnet-5-6` ran
+  `test-command run … package-systemtest:install-faults` at `c867c70e`: three
+  baseline passes, both installation tests fail separately under each fault,
+  and the control confirms `removals` fails when nothing stays. The other
+  16 faults were not rerun.
+- `84017b35` and `82edbe33` document `gate-order` on demand with fresh passes,
+  `ln` among the host prerequisites and byte ordering of the hidden paths.
+  `main` tracks 40 `.sh` and `.pl` files and 3,056 lines (41 and 3,115 at
+  `68d262bb`; 97 and 21,593 at `2a81122`).
+
+**Integration branch only, not on `main`** (`m0007/next2` at `6f990472`, eight
+commits ahead):
+
+- Five on-demand scenarios use the pinned archives over the network:
+  `bootstrap:zig-real`, `rust-real`, `ocaml-real`, `rust-update` and `chain`
+  (`d05ceb2a`, `6ae5d02d`, `e18d51f0`, `06ec3ddb`). The author's
+  `test-command run …` requests passed in roughly 20–50 s each and hit on repeat.
+  An environment's command reached the host network using `curl` from the
+  configured path. `claude-sonnet-5-6` compared the scenarios and the five
+  replay scripts at `e18d51f0`: of 22 faults, 20 were found by both, two by
+  scenarios alone and none by the scripts alone or by neither. The additional
+  empty-`run.*` probe initially passed `rust-real` and failed `rust-replay.sh`.
+  After the new row (`ecf78a54`, `06ec3ddb`), it failed all four scenarios that
+  check run directories; the Rust and chain scripts also detected it, while
+  the Zig and OCaml scripts did not.
+- `6f990472` removes `zig-replay.sh`, `rust-replay.sh`, `ocaml-replay.sh`,
+  `rust-update-replay.sh` and `build-replay.sh` (205 lines).
+  `restrict-path.sh` stays for the handoff replay, Zig and third-party checks;
+  `file-url.sh` stays for the Zig and third-party checks. The integration tree
+  tracks 35 `.sh` and `.pl` files and 2,851 lines. The handoff replay and its
+  `decode-summary.pl` are still present.
+- A successful Rust update in the verifier's run left the pin directory at
+  `0700` and its files at `0600`. The existing publication uses a staging
+  directory under umask `077` (`6f990472:bootstrap/tools/common.sh`).
+  The update code is unchanged; the new scenario's successful-update row
+  compares the tree attributes Git records, including the executable bit,
+  rather than these permissions (`1dfffd1d`, `e18d51f0`).
+- `40b216f5` requires a standard-output report-write site in each installation
+  matrix. Its author reports three baseline passes; excluding those sites
+  failed both installation tests. This added safeguard is not on `main`.
+
 ## Divergences
 
 The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST-ADR-0002` on
@@ -1495,6 +1587,19 @@ The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST
   visible. Its two first-engine rows pass if the test silently substitutes the
   workspace-built engine; the path identifies which engine is run
   (`2a2e42a2:system/build-systemtest/docs/cases.md:1925-1945`).
+- **Ninth-landing follow-up**: at the eighth landing this hidden-runs coverage
+  was on the integration branch only; since the ninth it is on `main`. The same
+  two omissions and the engine-substitution limit still apply. The designer
+  explicitly left out the first engine's `plan --declarations`; the owner may
+  ask for that row (`15774ae0:system/build-systemtest/docs/cases.md:1925-1945`).
+- At the eighth landing neither matrix exposed `M06` or `M08`; since the ninth
+  both faults fail `install-faults`. The ninth-landing matrix could still
+  discover no report-write site without reporting that omission. The explicit
+  site check remains on the integration branch (`40b216f5`).
+- The integration branch's real-archive scenarios need the network and are on
+  demand. No landing run asks for them (`6f990472:bootstrap/on-demand.labels`).
+- Still awaiting the owner: fail or skip the ownership case without subordinate
+  IDs, and align or leave the two remaining parts of TEST-ADR-0001.
 
 ## Unblocks
 
