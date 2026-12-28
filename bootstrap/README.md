@@ -161,6 +161,8 @@ build_test test-product-warm --product test
     --package-config "$e/gate/package-manager-config" --store "$e/S-package" --index "$e/I-package" \
     --passes "$e/gate/passes" --scratch "$e/scratch" --trace "$e/traces/gate" \
     --work "$e/gate/work" --out "$e/gate/out" $(cat "$workspace/bootstrap/gate.labels")
+# then the same request for hidden.labels, with $e/hidden in the place of $e/gate:
+# hidden/test-config is gate/test-config and one line more, `hidden-path $run`
 
 build_products "$engine2" "$e/S2" "$e/I2" warm
 ```
@@ -251,8 +253,8 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   - `labels` checks that each scenario of the workspace, in a `test.sexp` of a project's directory
     or of a directory of the root as `bootstrap/`, is in one of two lists: `gate.labels`, of
     the scenarios that the gate asks for, and `on-demand.labels`, of those that are asked for by
-    hand, for a need of the network or of a tool that the host of the gate need not have. A new
-    scenario is added to one of them.
+    hand, for a need of the network or of a tool that the host of the gate need not have, or by
+    the second request below. A new scenario is added to one of them.
 - A suite of `test-testkit:checks` has passed when it ends with status 0 and the last line of its
   standard output is `N passed, 0 failed`, `N` being the number of cases that its document gives
   and that the script states: a suite that lost a case fails. The status of a shell suite is
@@ -265,6 +267,11 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   those of the build tool and of the package manager. Those of the store
   took the place of all of its shell suite but the one check that its ownership program makes. The
   labels `bootstrap:NAME` are of the [scenarios of the bootstrap](./tests/README.md).
+- A second request asks for the scenarios of `hidden.labels`, which must run without the
+  toolchains: its test configuration is that of the first with one line more, `hidden-path RUN`,
+  and its work directory and passes are its own ([the hidden
+  request](../system/test-cli/docs/gate.md#the-hidden-request)). Such a scenario fails where it
+  sees the toolchains, so its label is in `on-demand.labels` and not in `gate.labels`.
 - The warm build uses `engine2` and the second store and index. No action may execute, restored
   files must match exactly, and the set of object names must be unchanged. Counting objects
   alone cannot detect a deduplicated write, so a syscall trace of the store's publication links

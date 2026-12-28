@@ -489,8 +489,7 @@ pass 'package product warm: all hits and identical restoration'
 
 # The acceptance suite of hlab-package, from the verification checkout: like the
 # other verifiers, it archives HEAD. Its system call fault matrix is never
-# skipped here. Among its cases, hlab-build gives the same bundles, summaries,
-# actions and outputs with and without package files.
+# skipped here.
 start
 logged "$t/package-acceptance.log" "$t/verifier/system/package-cli/tests/acceptance/run.sh" \
     "$engine1" "$hlab_package" "$run" \
@@ -745,11 +744,32 @@ testkit_suites | cut -d ' ' -f 1 | diff -u - "$t/external/suites" ||
 # one for each run, told by its label. The answer is the status, with a run of
 # each label and none that is not a pass; what the runs of a scenario are is not
 # stated a second time here.
-start
-gate=$t/gate
-mkdir "$gate" "$gate/work"
+ask_scenarios() {
+    # NAME: the labels of bootstrap/NAME.labels, with the configurations that are
+    # in $t/NAME, and a work directory, passes and an output of its own there.
+    start
+    request=$t/$1 labels=$ws/bootstrap/$1.labels
+    mkdir "$request/work"
+    if env -i "$test_command" run --config "$request/test-config" --workspace "$ws" --revision "$revision" \
+            --hlab-build "$engine1" --build-config "$config" \
+            --hlab-package "$hlab_package" --package-config "$request/package-manager-config" \
+            --store "$t/S-package" --index "$t/I-package" --passes "$request/passes" --scratch "$scratch" \
+            --trace "$t/traces/$1" --work "$request/work" --out "$request/out" \
+            $(cat "$labels") > "$request/stdout" 2> "$request/stderr" &&
+        awk 'NR == FNR {asked[$1] = 1; labels++; next}
+            $2 in asked {if ($1 != "pass") bad = 1; else if (!($2 in passed)) {passed[$2] = 1; seen++}}
+            END {exit bad || !labels || seen != labels}' "$labels" "$request/stdout"
+    then
+        pass "$1 scenarios: $(grep -c '^pass ' "$request/stdout") runs of the $(wc -l < "$labels") scenarios of $1.labels passed"
+    else
+        grep -Ev '^(executed|hit) ' "$request/stdout" | tail -n 40 >&2
+        tail -n 40 "$request/stderr" >&2
+        die "a scenario of $1.labels did not pass: see $request"
+    fi
+}
+mkdir "$t/gate" "$t/hidden"
 for file in test-config package-manager-config; do
-    cat > "$gate/$file" <<EOF
+    cat > "$t/gate/$file" <<EOF
 $file 1
 eval-time-limit-ms 60000
 eval-memory-limit-bytes 1073741824
@@ -757,25 +777,16 @@ eval-depth-limit 10000
 language-library foundation/sexp-lang
 EOF
 done
-echo 'capability unprivileged-namespaces present' >> "$gate/test-config"
-gate_passed() {
-    awk 'NR == FNR {asked[$1] = 1; labels++; next}
-        $2 in asked {if ($1 != "pass") bad = 1; else if (!($2 in passed)) {passed[$2] = 1; seen++}}
-        END {exit bad || !labels || seen != labels}' "$ws/bootstrap/gate.labels" "$gate/stdout"
-}
-if env -i "$test_command" run --config "$gate/test-config" --workspace "$ws" --revision "$revision" \
-        --hlab-build "$engine1" --build-config "$config" \
-        --hlab-package "$hlab_package" --package-config "$gate/package-manager-config" \
-        --store "$t/S-package" --index "$t/I-package" --passes "$gate/passes" --scratch "$scratch" \
-        --trace "$t/traces/gate" --work "$gate/work" --out "$gate/out" \
-        $(cat "$ws/bootstrap/gate.labels") > "$gate/stdout" 2> "$gate/stderr" && gate_passed
-then
-    pass "gate scenarios: $(grep -c '^pass ' "$gate/stdout") runs of the $(wc -l < "$ws/bootstrap/gate.labels") scenarios of gate.labels passed"
-else
-    grep -Ev '^(executed|hit) ' "$gate/stdout" | tail -n 40 >&2
-    tail -n 40 "$gate/stderr" >&2
-    die "a scenario of the gate did not pass: see $gate"
-fi
+echo 'capability unprivileged-namespaces present' >> "$t/gate/test-config"
+ask_scenarios gate
+
+# What must run without the toolchains (system/test-cli/docs/gate.md, "The hidden
+# request"): the same configuration with their root hidden from the commands of
+# the scenarios. A scenario of this list fails where it sees them, so it is in
+# on-demand.labels and not in gate.labels.
+cp "$t/gate/package-manager-config" "$t/hidden/"
+{ cat "$t/gate/test-config"; printf 'hidden-path %s\n' "$run"; } > "$t/hidden/test-config"
+ask_scenarios hidden
 
 start
 stage=warm engine=$engine2

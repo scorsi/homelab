@@ -397,8 +397,8 @@ What changes in the lists of the script, by its own rules:
 | the generations, `--product build` | `build-systemtest` is of the product `build`: its `files` targets are requested, execute no action and restore their files, so the lists of executed actions do not change and the compared outputs gain those files. |
 | the edits | An edit that the script makes to a source of the engine or of the store reruns no test of the `test` product, which the edits do not request. |
 
-**The script prints 36 `PASS` lines**: 23 outside the test product, that of [the native tests
+**The script prints 37 `PASS` lines**: 23 outside the test product, that of [the native tests
 of the language](#what-comes-before-the-scenarios) among them, one for each of steps 1 to 3
-and 5, and one for each of the nine suites of step 4,
-which names it. The 23 change as the suites of the other products become scenarios of step
-5: each such change states its count.
+and 5, one for [the hidden request](gate.md#the-hidden-request), which follows step 5, and one
+for each of the nine suites of step 4, which names it. The 23 change as the suites of the
+other products become scenarios of step 5: each such change states its count.
