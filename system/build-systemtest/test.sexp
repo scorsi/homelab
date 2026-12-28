@@ -686,3 +686,16 @@
    :namespace "build.case.boundary-real"
    :tests ["boundary-real"]
    :environments case-environments})
+
+; Two cold generations, three warm builds and seven edits. Reading three repository summaries
+; also needs a larger evaluation processor budget than the other cases.
+(defscenario handoff
+  {:runner runner
+   :backend backend
+   :soft-deadline-ms 1200000
+   :grace-ms grace-ms
+   :limits (assoc evaluation-limits :processor-ms 120000)
+   :runner-memory-bytes runner-memory-bytes
+   :namespace "build.case.handoff"
+   :tests ["handoff"]
+   :environments case-environments})
