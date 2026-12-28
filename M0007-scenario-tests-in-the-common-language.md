@@ -1180,6 +1180,80 @@ commits ahead):
   matrix. Its author reports three baseline passes; excluding those sites
   failed both installation tests. This added safeguard is not on `main`.
 
+### Replay and gate launcher run side by side — `main` `36bdc501`
+
+Partial evidence for the migration and the gate. `15774ae0..36bdc501` is nine commits.
+Platform: `shosai`, NixOS, Linux 6.18.66 x86-64, 2026-12-28.
+
+**Ran by the orchestrator**: both commands started from the same detached checkout at
+`36bdc501`, with separate work directories and up to three verifier runs alongside.
+The orchestrator skipped the separate pre-gate check this time and told the owner.
+
+- `sh bootstrap/tests/handoff-replay.sh WORK` exited 0 with 35 `PASS` lines
+  (16:40:04–18:15:22). The ten compiled suites each had zero failures:
+  `acceptance` 19, `supervision` 260, `passes` 157, `small` 17, `runner` 22,
+  `isolation` 264, `vectors` 6, `formats` 12, `tracer` 13 and `labels` 3.
+  The gate request passed 204 runs of 71 scenarios (2,457,673 ms). The hidden
+  request passed one run (4,750 ms); its retained configuration has six
+  `hidden-path` lines, none for `build-engine`.
+- `sh bootstrap/gate.sh WORK` exited 0 in 4,833 s (16:40:06–18:00:39). All nine
+  steps reported `passed`: `workspace`, `bootstrap`, `language`, `store`, `build`,
+  `package-and-test`, `checks`, `scenarios`, `hidden`. The ordinary scenario log
+  has 204 passes, including `build-systemtest:handoff`; the hidden log has one.
+- Both runs were on a loaded machine. The replay still judges a landing;
+  the launcher takes over when the replay is removed.
+
+**Exists** (`36bdc501`):
+
+- At the ninth landing `build-systemtest:handoff` was on demand; since the tenth
+  it is in `36bdc501:bootstrap/gate.labels` (71 labels) and out of
+  `36bdc501:bootstrap/on-demand.labels`. The replay still runs its own generations
+  and also asks for the scenario (`36bdc501:bootstrap/tests/handoff-replay.sh`).
+- At the ninth landing the five real-archive scripts remained on `main` and their
+  scenarios were on the integration branch only; since the tenth the scenarios
+  are on `main` and the scripts are removed (`6f990472`, 205 lines). The removed
+  files were `zig-replay.sh`, `rust-replay.sh`, `ocaml-replay.sh`,
+  `rust-update-replay.sh` and `build-replay.sh` under
+  `15774ae0:bootstrap/tests/`. Their replacements `bootstrap:zig-real`, `rust-real`,
+  `ocaml-real`, `rust-update` and `chain` stay on demand. `restrict-path.sh`
+  remains in use by the handoff replay, Zig and third-party checks; `file-url.sh`
+  is used by the Zig and third-party checks.
+- `rust-update` compares a successful update by the attributes Git records,
+  including the executable bit (`1dfffd1d`, `e18d51f0`). A successful
+  `update.sh` in the verification left a pin directory of `0700` and files of
+  `0600`; the update code did not change.
+- At the ninth landing the report-write site check was on the integration branch
+  only; since the tenth `install-faults` requires each installation matrix to
+  include a `write` or `writev` on descriptor 1 (`40b216f5`,
+  `36bdc501:system/package-systemtest/tests/modules/case/install-faults.sexp:151-160`).
+- The tree tracks 35 `.sh` and `.pl` files and 2,851 lines (40 and 3,056 at
+  `15774ae0`; 97 and 21,593 at `2a81122`). The remaining shell and Perl tests
+  in the migration are `36bdc501:bootstrap/tests/handoff-replay.sh` and its
+  `36bdc501:system/build-cli/tests/acceptance/decode-summary.pl`.
+
+**Fault comparisons**:
+
+- Two `claude-sonnet-5-6` verifiers compared the replay and
+  `test-command run … build-systemtest:handoff`. The list was written from
+  `d4481483`, before the scenario existed. The replay's shortened copy kept the
+  assertions under comparison: its clean baseline exited 0 with 17 `PASS` lines
+  in 612 s. A narrower copy for the list probes reran only the edits, reusing
+  the clean run's earlier state; its baseline passed and two probes from the
+  first group still failed it. The scenario at `15774ae0` passed its cold
+  baseline in 543 s with the other verifier running alongside it.
+- **Handoff result:** all 56 probes were detected by both sides (26 behavior,
+  30 expected-list); none by one side alone or by neither. The scenario rejected
+  the 30 list changes both when the count changed and when the comparison was
+  reached with the count held equal. Eight negated assertions each failed.
+  A warm hit under a foreign key failed at the scenario's `warm` row; the
+  shortened replay first detected it in the edits.
+- The real-archive comparison reported at the ninth landing used `e18d51f0`:
+  of 22 faults, 20 were found by both, two by scenarios alone and none by
+  the scripts alone or by neither. The additional empty `run.*` probe initially
+  passed `rust-real` and failed its shell counterpart. The follow-up at
+  `06ec3ddb` found it in all four scenarios that fetch or build; the Rust and
+  chain scripts found it and the Zig and OCaml scripts did not.
+
 ## Divergences
 
 The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST-ADR-0002` on
@@ -1453,6 +1527,12 @@ The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST
 - **Still awaiting the owner's word, 2026-12-28**: fail or skip the ownership
   case on a host without subordinate IDs, and align or leave the two remaining
   parts of TEST-ADR-0001 named above.
+- **Clean runs at landings, owner's direction, 2026-12-28**:
+  « ok continue comme tu fais là ». Keep running from a clean state at each
+  landing, rather than at each new test. Keeping the pass index between
+  landings was noted as an idea for a later milestone, with no decision.
+  The owner reported the push at 16:43; the local remote-tracking reflog records
+  `origin/main` moving to `15774ae0` at 16:41:06.
 
 ## Known limitations
 
@@ -1600,6 +1680,24 @@ The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST
   demand. No landing run asks for them (`6f990472:bootstrap/on-demand.labels`).
 - Still awaiting the owner: fail or skip the ownership case without subordinate
   IDs, and align or leave the two remaining parts of TEST-ADR-0001.
+- **Five replay assertions remain open at `36bdc501`** and hold its removal.
+  No `handoff` row carries them and the gate design does not declare them lost:
+  1. Pair each trace `request` with its non-interleaved `result … ok` for the
+     same key.
+  2. Require request keys in the order of the `executed` lines.
+  3. Refuse an unknown request kind.
+  4. Check launches in order and by launcher, including the mounted executable's
+     start for a test run and the archiver's second start for an archive with C stubs.
+  5. Refuse a `skipped` line in each of the three warm-build checks.
+
+  See `36bdc501:bootstrap/tests/handoff-replay.sh:137-301` and
+  `36bdc501:system/test-cli/docs/gate.md:119-134`.
+- The real-archive scenarios and `gate-order` remain on demand and are not
+  asked by either landing command. The real-archive scenarios need network
+  access (`36bdc501:bootstrap/on-demand.labels`).
+- A separate comparison of five faults under both the replay and `gate.sh`
+  was in progress at the landing. Its purpose is to check that the launcher
+  fails at the expected step. No verdict from that comparison is recorded here.
 
 ## Unblocks
 
