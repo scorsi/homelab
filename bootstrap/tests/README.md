@@ -364,6 +364,21 @@ Three rows are those of each, and are not repeated below:
 | nothing was written in the home or in the temporary directory of the caller | `HOME` and `TMP` are empty |
 | **the checkout is as it was** | `ROOT/repo` is the same after the last command |
 
+**One row more is that of the four that fetch or build**, `zig-real`, `rust-real`,
+`ocaml-real` and `chain`, right after their first command, which passes:
+
+| Shows | By |
+|---|---|
+| **the command leaves one run directory, the one that it names** | `only-run` of `ROOT/work` gives a directory, and it is `RUN`, the one whose path the command printed or whose launcher the test starts: `ROOT/work` holds no second `run.*`, an empty one included |
+
+- **Every `run.*` is counted**, not those alone that hold a launcher: two of the scripts
+  counted so because they looked for the launcher by a pattern, and a second directory
+  that is empty passed them. `only-run` fails the row for none and for two, in the words
+  of the row.
+- It is asked after the first command alone: a command that is started again makes a
+  directory of its own, which the rows of `zig-real` already tell from the first.
+- `rust-update` has no such row: the script that it replaces counted none.
+
 **`zig-real`**, one test, 600,000 ms: `fetch.sh ROOT/work zig-x86_64-linux`.
 
 | Shows | By |
