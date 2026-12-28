@@ -18,6 +18,7 @@ build-systemtest:evaluate-effects
 build-systemtest:exports
 build-systemtest:failure
 build-systemtest:fresh-environments
+build-systemtest:handoff
 build-systemtest:index-size
 build-systemtest:inspector
 build-systemtest:installed-evaluates
