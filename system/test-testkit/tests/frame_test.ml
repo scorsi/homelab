@@ -204,7 +204,11 @@ let () =
         in
         assert (status = 1);
         assert (read out = "");
-        assert (read err = Printf.sprintf "checks: s has 2 cases, and its table says %d\n" number);
+        (* The whole of standard error: there is no line `evidence: WORK` either. *)
+        let line = Printf.sprintf "checks: s has 2 cases, and its table says %d\n" number in
+        if read err <> line then
+          failwith ("no line evidence: WORK either; the frame said: " ^ read err);
+        if not (absent work) then failwith "WORK is not there after";
         assert (not !ran))
         [ []; [ "a" ] ])
       [ 3; 1 ]);
