@@ -140,8 +140,8 @@ files of `system/package-manager/tests/vectors/`.
 manager is given that path as `--hlab-build`. A test copies the launcher `tool` under that
 name, in a directory with the four other files of the distribution, and writes beside it
 `hlab-build.plan`, as for [a stand-in of the
-box](../test-testkit/docs/box.md#standing-for-another-program). The shell suite still uses
-`stand-in-engine.pl` for the refusal of an artifact report without outputs.
+box](../test-testkit/docs/box.md#standing-for-another-program). The `package-declarations`
+scenario uses this stand-in for the refusal of an artifact report without outputs.
 
 It expects what the package manager gives an engine: `artifacts`, then options, each with
 its value, then labels. `REPORT` is the value of `--emit`. The lines of the plan are done in

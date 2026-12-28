@@ -788,10 +788,26 @@ on-demand list, as the script's own matrix could be left out with `--skip-inject
 |---|---|---:|---:|---|---:|---:|
 | [Group 1](#group-1-what-was-not-built): missing or corrupt objects, invalid nodes, tree entry bound, vectors and the write judge's hand-written samples | Control and prefix rerun on `d026b8bc` | 50 | 0 | 1: `J-link` | 0 | 10; the separate vector script also went |
 | [Engine handoff](#engine-handoff): absent work directory, process protocol, private mode, replaced directory and bad reports | Missing rows rerun on `d026b8bc` | 68, including the stdout variant | 0 | 0 | 0 | 9 |
+| [Rest of group 2](#what-the-rest-of-the-group-adds) and [group 3](#group-3-a-real-engine-on-packages-of-a-fixture), except the checks below | `4682bd4c` | 94 | 4 (retained) | 1: `K-twice` | 0 | 27 |
 
 The handoff scenario compares environment variable names with a control. It does not distinguish
 values supplied by the caller for names that the launcher would add itself.
 
-The shell keeps the checks of group 2 that are not scenarios yet, the remaining real-candidate
-and installation checks, and the injection matrix, until their scenarios are written and verified. It still traces a real control command for its
-own write judge, which the remaining preflight checks use.
+The shell keeps:
+
+- The long-platform, macro-error and flat-layout refusals. Between them, the store and private
+  directory checks catch four defects that the scenarios did not catch.
+- The real distribution's artifact report (kinds, roles, absent ABIs and flags), and the nodes,
+  closures and installations of the repository's two candidates. The fixture scenarios do
+  not read those nodes or check the installed modes of the repository's own distributions.
+  The injection matrix also needs the closure of the real engine candidate.
+- The standalone engine evaluation and the installed pair under bind mounts that mask the
+  checkout, workspace, bootstrap run and building store. The installed-pair scenario uses
+  separate environments and does not compare the installed engine's evaluation with the
+  built engine's under those masks. The shell keeps the real installed roots and fixture
+  needed by those checks.
+- The injection matrix, while `install-faults` awaits verification.
+
+The removed `package-files` shell check deleted package files that the build declares as fixture
+inputs. Its scenario checks the same property in a fixture workspace where those files can be
+removed.

@@ -41,10 +41,11 @@ Run `hlab-build build --product package` with the
 
 ## Verification
 
-The [shell acceptance suite](tests/acceptance/) still checks real candidates and installations,
-package declarations and vocabulary, configuration and work paths, and the syscall fault matrix.
-The [package scenarios](../package-systemtest/docs/cases.md#removed-shell-checks) cover invalid and
-missing installation inputs, the package vectors, the test tool and the engine handoff protocol.
+The [shell acceptance suite](tests/acceptance/) checks the repository's real candidates and
+installations, the installed tools with their original inputs masked, and the syscall fault
+matrix. It also checks the store and private directory after refusing a long platform token,
+a macro evaluation error or a flat layout collision. The
+[package scenarios](../package-systemtest/docs/cases.md#removed-shell-checks) cover the other checks.
 To run the shell suite, use restored executables, the
 absolute bootstrap run directory (`RUN`), the store's test tool and a private directory (`WORK`)
 outside the checkout and `RUN`, from the checkout root:
