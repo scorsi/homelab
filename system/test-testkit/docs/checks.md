@@ -31,10 +31,31 @@ checks SUITE ARGUMENT... WORK [CASE...]
 - **A suite that runs no case fails**: its list of cases is empty. Status 1, the count line
   `0 passed, 0 failed`, `checks: SUITE ran no case` on standard error, and `WORK` removed. A
   selection cannot be empty: a `CASE` that the suite does not have is a usage error.
-- **Each section below gives the count of its suite, as `N cases`**, for a start without a
-  `CASE`. Whoever starts a suite holds it to that number: the last line of its standard
-  output must be `N passed, 0 failed`. A status of 0 alone is not the answer of a gate: a
-  suite that lost cases would give it.
+- <a id="the-table-of-counts"></a>**The number of cases of each suite is one table of the
+  repository**: the list of the suites in `src/checks.ml`, each with its number, which is
+  written as a number and never computed from the cases.
+
+  | `acceptance` | `supervision` | `passes` | `small` | `runner` | `isolation` | `vectors` | `formats` | `tracer` | `labels` |
+  |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+  | 19 | 260 | 157 | 17 | 22 | 264 | 6 | 12 | 13 | 3 |
+
+  The numbers here and the `N cases` of each section below repeat that table and decide
+  nothing. They are those of a start without a `CASE`, and none depends on the host.
+- **The frame holds a suite to its number before anything runs.** When the cases that the
+  suite has, for the arguments that it was given, are not that many, the suite fails
+  whole, as one that cannot say what its cases are: status 1, the line `checks: SUITE has
+  N cases, and its table says M` on standard error, no count line, and no case run,
+  whatever `CASE` names. A command line that is wrong is still status 2, and comes first;
+  a suite without any case is still the failure above, in its words.
+- **A case does not leave a suite without a line that says so.** Whoever adds or removes a
+  case, or a line of a table of sites, changes the number of the suite in the same
+  commit. A number that follows a suite which lost a case is a line of that change, and
+  its reviewer reads it: that line is what the rule gives, and no more. A case that is
+  replaced by another, the number kept, is not seen.
+- **Why the frame, and not whoever starts the suite**: the gate is a launcher, and reads no
+  output. The script that it replaced compared the last line of each suite with a number
+  of its own, since a status of 0 alone is also given by a suite that lost cases. The
+  status now says both.
 - **A `WORK` that cannot be removed after every case passed is a failure**: status 1, after
   the count line, with the reason on standard error. **The frame removes a tree of any
   depth**: it enters each directory and removes its entries by their names, so no path that
@@ -60,8 +81,9 @@ checks SUITE ARGUMENT... WORK [CASE...]
   a family in it. Nothing else is written there.
 - **Standard error**: for a case that failed, what was expected and what was seen, and the
   file of the evidence that shows it.
-- **Exit status**: 0 when at least one case ran and every case passed; 1 when one failed or
-  none ran; 2 for a command line that is wrong, with the usage on standard error and no case run. **The status is the whole
+- **Exit status**: 0 when the suite has the cases of [its table](#the-table-of-counts), at
+  least one ran and every case passed; 1 when one failed, when none ran, or when the suite
+  has not the number of its table; 2 for a command line that is wrong, with the usage on standard error and no case run. **The status is the whole
   contract** for whoever starts the suite.
 - A case that cannot be set up fails: a missing capability of the host is no reason to skip.
 - **A case passes on what the suite observed**, each expectation checked: a difference that is

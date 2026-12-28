@@ -20,10 +20,11 @@ command exits with status 0**, after its nine lines `STEP passed`.
 - **It asserts nothing.** It starts programs in an order, each with its arguments, keeps
   what each wrote in a file of `WORK`, and stops at the first status that is not 0. It
   compares no file, reads no output, counts no line. **Whatever the replay asserted is a
-  scenario, a native test or a suite of `checks`, or is [written below as
+  scenario, a native test or a suite of `checks`, or is [written below, as changed or as
   lost](#what-the-replay-showed-that-the-gate-does-not).**
 - **The status of each program is its verdict**: a build whose test fails exits with 1; a
-  suite of `checks` exits with 0 when every case passed; the test command exits with 0
+  suite of `checks` exits with 0 when it has [the cases of its
+  table](../../test-testkit/docs/checks.md#the-table-of-counts) and every one passed; the test command exits with 0
   when [every run asked is a pass](cli.md#errors-and-exit-status). The gate gives the test
   command a new directory of passes, so no run is a hit.
 - **It refuses to start** on what it cannot judge: a checkout with changes that are not
@@ -133,6 +134,11 @@ the rows, and in the table below.
 | each `request` of a trace followed by its `result`; the requests in the order of the report; no `skipped` line in a build that passes | rules 2, 5 and 6 of [what every build is held to](../../build-systemtest/docs/cases.md#what-every-build-is-held-to) | asked of every build of every case of the engine, where the replay asked it of its own |
 | a request of a kind that the replay did not know is refused | rule 1 of the same, which counts it | the support has no table of kinds to protect |
 | every start of a launcher and of a test executable, in order, in the builds of the edits and in the warm ones | the count of the starts of the compilers, in every build of `handoff`; and on fixtures, `test-stages`, `ocaml-native` and `scratch` | the count does not see a second start of a test executable, or of the archiver of a library with C stubs, nor the order of the starts. [What became of them on the repository's own build](../../build-systemtest/docs/cases.md#the-starts-of-a-build), and the reasons, are with the rows |
+| the last line of each suite of `checks`, `N passed, 0 failed`, with `N` from a table of the replay | [the frame of `checks`](../../test-testkit/docs/checks.md#the-table-of-counts) holds each suite to the number of its table, and fails it whole otherwise | the gate reads no output: the status says it. A case leaves a suite with a line of that table, which a reviewer reads; the replay's table was such a line too |
+| the 36 targets of the test product, by name; what each restores; that the unit suite of each test ran | the step [`test-product`](../../build-systemtest/docs/cases.md#the-targets-of-the-test-product) of `handoff`: the 36, each with its implementation, against the summary of the repository | a target that leaves a build file fails the eighth step, not the sixth. That a product is built whole and its tests run is the engine's, in `products`. **Not looked at on the test product**: the archives of its six libraries and the streams of its tests, whose rules are shown in `distribution` and `ocaml-native`; what the gate starts is missed when it is not restored |
+| the tests of the language, run by the engine that the first engine built, on a store of their own; the store's tests and the ownership program, built by it too | **changed**: step 3 and step 4 are `E0`'s, the first engine, on the gate's one store, which is new | the tests are the same programs and judge the same; what differs is who compiled them. `E0` is held to the engine that the repository builds by the two rows of [`hidden-runs`](../../build-systemtest/docs/cases.md#hidden-runs), and the store's tests are built and run by that engine and by the one after it in `handoff`. The language's tests are built by `E0` alone |
+| the one line of the ownership program, compared | **changed**: its status | the program [prints that line and exits with 0 on one path, and does not skip](../../../foundation/content-addressed-store/docs/scenarios.md#the-one-native-case-ownership) |
+| the host looked at before anything was built: x86-64, Linux 6.9, the namespaces, a bind mount in one, subordinate ids, `seccomp` filters, Yama | **changed**: [each is found by the step that needs it](#what-the-host-must-have) | what is lost is the early word: a host that lacks one fails at that step, after those before it, with the words of the program that failed and not with `missing prerequisite` |
 | the evidence directory, with the time of each step | `WORK/STEP.log`, one for each step, and the lines of the test command in two of them | kept as files; the gate's own lines say a status and no more |
 | the suite of the build product and the acceptance of the package manager, in shell | the scenarios of `build-systemtest` and of `package-systemtest` | the two scripts were removed before the replay was |
 
@@ -180,8 +186,9 @@ archive; `ln`, with which the second step makes the `PATH` of the prerequisites;
 `newuidmap` and `newgidmap`, for the ownership program; `flock`, for a test executable of
 the test product.
 
-**What it does not look for, and a step fails without**: unprivileged user, PID, IPC and
-mount namespaces, subordinate ids for the user, and the right of a process to trace its
+**What it does not look for, and a step fails without**: an x86-64 host, which the
+bootstrap asks for when it fetches, in step 2; unprivileged user, PID, IPC and
+mount namespaces, a bind mount in such a mount namespace, subordinate ids for the user, and the right of a process to trace its
 children, for the process backend, for `checks` and for the scenarios that place the
 tracer; Linux 6.9 or later and unprivileged `seccomp` filters, for `checks supervision`.
 Where the kernel has Yama, `/proc/sys/kernel/yama/ptrace_scope` is 0 or 1.

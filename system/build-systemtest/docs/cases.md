@@ -2006,7 +2006,7 @@ stand-in at `env`.
 | `G2` | `DIR/g1.out/build-cli/hlab-build/hlab-build`: the engine that the first build restores |
 | `LABELS` | `--product build`, and nine labels: `content-addressed-store:archive`, `:caller`, `:header`, `:lib`, `:test`, `:ocaml-binding`, `:ocaml-binding-test`, `content-addressed-store-testkit:ownership` and `content-addressed-store-testkit:tool`. The engine takes one `--product`: the store's product is asked by its targets |
 | `S1`, `I1`; `S2`, `I2` | two stores and two indexes, `DIR/s1`, `DIR/i1`, `DIR/s2`, `DIR/i2`, each new when its build starts |
-| `F` | `repo/system/build-systemtest/fixtures/handoff/`: the lists of the edits |
+| `F` | `repo/system/build-systemtest/fixtures/handoff/`: the lists of the edits, and [the targets of the test product](#the-targets-of-the-test-product) |
 
 - **One scratch directory serves every build of the test**, that of the case: the path of
   the scratch is in every key, and what an action writes may hold it.
@@ -2147,6 +2147,42 @@ the report, `executed` or `hit`, whose action is `stub-0`; `inspector index-entr
 entry of that key in the index of the build; one output, whose name starts with `c-stub-`
 and ends with `.o`, plain; its reference. After `second`, the three are read once, from
 `I2`: three references, which the two edits of the header compare with.
+
+### The targets of the test product
+
+The gate builds the test product in its sixth step, outside any scenario, and reads
+nothing of that build. **A unit suite whose target left its build file would no longer
+run, and nothing would say so**: the replay named the 36 targets of the product. This
+scenario has the summary of the repository, `BASE`, and holds the product to a list.
+
+| Step | Does | Shows |
+|---|---|---|
+| `test-product` | Reads in `BASE` the projects whose product is `test`, and for each of their targets the text that the summary gives as its implementation | the lines `LABEL IMPLEMENTATION`, sorted bytewise, are the lines of `F/test-product.targets`, which are 36: **a target neither leaves the test product nor comes to it without a line of the list** |
+
+- **The list is the replay's**, `test_product` of `bootstrap/tests/handoff-replay.sh` at
+  `36bdc501`, lines 496 to 531: its 36 labels, of the five projects `test-backend-process`,
+  `test-cli`, `test-engine`, `test-runner` and `test-testkit`. The replay gave each a kind
+  of its own writing; the file has the implementation that the summary prints. Whoever
+  writes it holds it to the replay's: the same 36 labels; the 23 that the replay calls
+  `test-internal` or `test-restorable` have the implementation of an OCaml test, its 7
+  binaries that of a binary, its 6 libraries that of a library.
+- **The implementation is in the line**, so that a test which becomes a library, and no
+  longer runs, is seen as a target that left.
+- [The lines of the test product](#the-lines-of-the-test-product) of the edits are read in
+  `BASE` as before: they are the labels of this list but those of `test-testkit`.
+- The step fails in its own words, `test-product: the targets of the product test are the
+  lines of F/test-product.targets`, with the two texts; the count is asserted, as for the
+  lists of the edits.
+- **What the list does not show, and what does.** That a build of a product builds every
+  target of its projects and runs each test is the engine's: [`products`](#products), the
+  step `product`. What a target of each kind restores is the rule's:
+  `distribution`, [`ocaml-native`](#ocaml-native). Of the test product itself, what the
+  gate then starts is missed at once when it is not restored: its seven binaries, and the
+  six tests that it gives to `checks`. **The archives of its six libraries and the two
+  streams of each test are looked at by nothing.**
+- **The tests of the language and of the package manager** are named by
+  `F/ocaml-library-convention.affected`, fourteen and six, each with its library: the
+  replay named them in two lists of its own.
 
 ### What of the replay this scenario does not show
 
