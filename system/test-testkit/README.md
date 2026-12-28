@@ -111,9 +111,8 @@ the contract between them.
 
 - **Built by the engine**, as every target: `hlab-build build … test-testkit:tracer
   test-testkit:checks` restores the two executables, each with its four siblings.
-- **Started by whoever holds the gate of `main`**: today the handoff replay, in the step that
-  runs the external suites of the test product; later `bootstrap/gate.sh`. Each subcommand is
-  started once, with its arguments, and its exit status is its whole answer.
+- **Started by [the gate](../test-cli/docs/gate.md)**, `bootstrap/gate.sh`, in its step `checks`.
+  Each subcommand is started once, with its arguments, and its exit status is its whole answer.
 - **Never by a run**: no `test.sexp` names these targets as what a scenario runs. **The
   tracer and the box are the two that a scenario places in an environment**, as tools, by a
   content: those of other products, since the test product is [not tested by

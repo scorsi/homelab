@@ -11,7 +11,8 @@ restores them. Both are implemented, in `src/`, and declared by `build.sexp`.
   request from end to end, the output directory, the lines it prints, its errors and exit
   statuses.
 - [`docs/verification.md`](docs/verification.md): the acceptance suite, the known-bad corpus and
-  the step of the handoff replay.
+  the suites of the test product that the gate starts.
+- [`docs/gate.md`](docs/gate.md): the gate, by which a landing is judged.
 
 ## The two executables
 

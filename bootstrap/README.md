@@ -36,289 +36,57 @@ internal steps:
   stubs and the store's static library. It writes `build-engine/hlab-build` and its pinned C
   runtime in `build-engine/lib` within the run directory and prints the engine's path.
 
-The bootstrap builds only the seed library and engine, not the test executables. Use the
-[commands of the store](../foundation/content-addressed-store/README.md#build-and-check) and the
-[build verifier](../system/build-cli/README.md#verification) with that engine to build the
-repository's manifest targets and replay their restored test artifacts.
+The bootstrap builds only the seed library and engine, not the test executables. [The gate](#run-the-gate)
+builds the repository's products with that engine, and runs their tests; the [commands of the
+store](../foundation/content-addressed-store/README.md#build-and-check) build and check the store alone.
 
 The [`bootstrap:chain` scenario](tests/README.md#chain), asked on demand with network access,
 replays the chain on a restricted `PATH`, checks containment, and has the produced `hlab-build`
 evaluate the checkout's `build.sexp` files.
 
-## Replay the engine handoff
+## Run the gate
 
-From a clean checkout on x86_64 Linux, choose an absolute, private `work` directory outside
-the checkout and run:
+**A landing is judged by this command.** From a clean checkout on x86-64 Linux, choose a fresh,
+absolute, private `work` directory outside the checkout and run:
 
 ```sh
-bootstrap/tests/handoff-replay.sh "$work"
+sh bootstrap/gate.sh "$work"
 ```
 
-In addition to the bootstrap prerequisites, the replay uses Git, GNU file and text utilities
-(including `find`, `diff` and `cmp`), Perl, `flock`, `strace` with tracing of child
-processes, also into new namespaces, permitted, and `mount`, `umount` and `unshare` with
-unprivileged user, PID, IPC and private mount namespaces available for the `process` backend and the
-suites of the test product, and subordinate user and group IDs with `newuidmap` and `newgidmap` for
-the store's ownership program. Before it builds anything, the replay checks that the programs named
-here are present, and tries the rest: each kind of namespace, a bind mount in a private one, `strace` with the options that it is given,
-following a child into new namespaces, and an unprivileged `seccomp` filter, which
-`checks supervision` sets. The replay's own build observations use `strace` and Perl. The suites of
-the test product start neither: they have a tracer of their own, and need the namespaces and the permission to trace a child.
-`flock` is for a test executable of that product that they start.
-`checks supervision` needs Linux 6.9 or later, to signal a process group by a descriptor.
-A process must be allowed to trace its children: where the kernel has Yama,
-`/proc/sys/kernel/yama/ptrace_scope` is 0 or 1. The suites of `checks` trace what they start, and
-so do the scenarios that place the tracer. Allow
-several GiB for toolchains, stores, outputs and suite fixtures. The bootstrap may fetch pinned
-archives; it verifies them even when reusing `WORK/bootstrap/cache`.
+**The revision passes when the command exits with status 0**, after its nine lines: `workspace`,
+`bootstrap`, `language`, `store`, `build`, `package-and-test`, `checks`, `scenarios` and `hidden`,
+each followed by `passed`. Status 1 names the first step that failed, and its log; status 2 is a
+refusal before any step starts.
+
+- The gate builds from `HEAD`, in an archive of that revision, and keeps both streams of each step
+  in `WORK/STEP.log`. Its [design](../system/test-cli/docs/gate.md) says what each step starts and
+  why it is there, and [what the host must
+  have](../system/test-cli/docs/gate.md#what-the-host-must-have).
+- It builds the repository from its pins and runs its native tests; starts the [suites of the test
+  product](../system/test-cli/docs/verification.md#the-suites-of-the-test-product); then asks the
+  test command for the scenarios of `gate.labels`, and in a [second
+  request](../system/test-cli/docs/gate.md#the-hidden-request) for those of `hidden.labels`, which
+  must run without the toolchains.
+- That the engine rebuilds itself and the store identically, reuses all of it, and executes after an
+  edit what the edit requires and nothing else, is one of those scenarios,
+  [`build-systemtest:handoff`](../system/build-systemtest/docs/cases.md#handoff).
+- **A new scenario is added to one of two lists**: `gate.labels`, or `on-demand.labels`, of those
+  that are asked for by hand or by the second request. The suite `labels` fails on one that is in
+  neither.
+- Whoever changes `gate.sh` asks for the scenario [`bootstrap:gate-order`](tests/README.md#gate-order)
+  by hand: the gate does not check its own order.
+
+Allow several GiB for toolchains, stores, outputs and suite fixtures. The bootstrap may fetch pinned
+archives; a new `WORK` may hold the `bootstrap/cache` of an earlier run, which it verifies again.
 
 Nothing may change a directory that leads to the toolchains while the gate runs: the engine then
 stops with `error inputs-changed DIRECTORY`. The daily cleaning of `/tmp` does it to a gate that
 works under `/tmp`; such a failure names a directory above the work directory, and the gate is run
 again.
 
-The script prints the evidence directory (`WORK/handoff-replay.*`), records the revision and
-platform, and archives `HEAD` into a fresh workspace. It uses `restrict-path.sh` to run the seed
-bootstrap with only the base tools and failing compiler tripwires on `PATH`. The following
-commands describe the build sequence. In them, `e` is the printed evidence directory, `run` is
-the printed bootstrap run, and `workspace` is the archive at `"$e/workspace"`. The script
-writes `"$e/config"` with `build-engine-config 3`, the three explicit evaluation limits,
-`language-library foundation/sexp-lang`, `toolchain-root` entries for `rust`, `ocaml` and `c`
-pointing to `run`, and the restricted action `PATH` and `LC_ALL=C`.
-
-```sh
-# These are the commands performed by the script; use new output/store paths
-# if repeating them by hand. Store parents must exist; index paths start absent.
-init_store() {
-    "$1" store-create --store "$2" --layout-version 1 --algorithm b3 --encoding none
-}
-build_products() {
-    env -i "$1" build --config "$e/config" --workspace "$workspace" \
-        --store "$2" --index "$3" --scratch "$e/scratch" \
-        --trace "$e/traces/$4" --out "$e/$4.out" --product build \
-        content-addressed-store:archive content-addressed-store:caller content-addressed-store:header \
-        content-addressed-store:lib content-addressed-store:test \
-        content-addressed-store-testkit:ownership content-addressed-store-testkit:tool \
-        content-addressed-store:ocaml-binding content-addressed-store:ocaml-binding-test
-}
-
-engine0=$run/build-engine/hlab-build
-init_store "$engine0" "$e/S1"
-build_products "$engine0" "$e/S1" "$e/I1" generation-1
-engine1=$e/generation-1.out/build-cli/hlab-build/hlab-build
-
-init_store "$engine1" "$e/S2"
-build_products "$engine1" "$e/S2" "$e/I2" generation-2
-engine2=$e/generation-2.out/build-cli/hlab-build/hlab-build
-
-build_language() {
-    stage=$1; shift
-    env -i "$engine1" build --config "$e/config" --workspace "$workspace" \
-        --store "$e/S-language" --index "$e/I-language" --scratch "$e/scratch" \
-        --trace "$e/traces/$stage" --out "$e/$stage.out" "$@"
-}
-init_store "$engine1" "$e/S-language"
-build_language language sexp-lang:TARGET...  # the fourteen test targets of the language
-build_language language-product --product sexp-lang
-
-(cd "$e/ownership/work" && env -i PATH="$PATH" LC_ALL=C \
-    "$e/generation-2.out/content-addressed-store-testkit/ownership/ownership")
-
-build_package() {
-    env -i "$engine1" build --config "$e/config" --workspace "$workspace" \
-        --store "$e/S-package" --index "$e/I-package" --scratch "$e/scratch" \
-        --trace "$e/traces/$1" --out "$e/$1.out" --product package
-}
-init_store "$engine1" "$e/S-package"
-build_package package
-build_package package-warm
-
-build_test() {
-    stage=$1; shift
-    env -i "$engine1" build --config "$e/config" --workspace "$workspace" \
-        --store "$e/S-package" --index "$e/I-package" --scratch "$e/scratch" \
-        --trace "$e/traces/$stage" --out "$e/$stage.out" "$@"
-}
-build_test test-observed LABEL...  # each target of the product but box-units and tracer-units
-build_test test-product --product test
-build_test test-product-warm --product test
-"$e/test-product.out/test-testkit/checks/checks" acceptance "$engine1" \
-    "$e/package.out/package-cli/hlab-package/hlab-package" \
-    "$e/test-product.out/test-cli/command/test-command" "$run" \
-    "$e/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool" \
-    "$e/test-product.out/test-testkit/tracer/tracer" "$workspace" "$e/external/work/acceptance"
-# then the external suites of the test product, subcommands of the restored
-# test-testkit:checks, then the scenarios of the gate:
-"$e/test-product.out/test-cli/command/test-command" run --config "$e/gate/test-config" \
-    --workspace "$workspace" --revision REVISION --hlab-build "$engine1" --build-config "$e/config" \
-    --hlab-package "$e/package.out/package-cli/hlab-package/hlab-package" \
-    --package-config "$e/gate/package-manager-config" --store "$e/S-package" --index "$e/I-package" \
-    --passes "$e/gate/passes" --scratch "$e/scratch" --trace "$e/traces/gate" \
-    --work "$e/gate/work" --out "$e/gate/out" $(cat "$workspace/bootstrap/gate.labels")
-# then the same request for hidden.labels, with $e/hidden in the place of $e/gate:
-# hidden/test-config adds a hidden-path line for each entry of $run except build-engine.
-
-build_products "$engine2" "$e/S2" "$e/I2" warm
-```
-
-- The seed (`engine0`) builds the two products from manifests, including the tests and its own
-  replacement. `build` itself restores each requested output into the new `--out`; it is not an
-  installation step. The CLI currently accepts one `--product`, so the replay explicitly names
-  the nine targets of the store's product, those of the store and the two of its testkit. A
-  subsequent `--product content-addressed-store` build checks that this list covered the whole
-  product.
-- The restored launcher and its four siblings (`hlab-build-real`, `ld-linux-x86-64.so.2`,
-  `libc.so.6`, `libm.so.6`) form `engine1`. It rebuilds the same targets with an independent, empty
-  store and absent index. The engine's reports and request/result trace must show that every
-  action ran, with no hits. The workspace, toolchain roots and absolute scratch path are held
-  fixed: action keys include the scratch path, and some non-distribution artifacts may depend
-  on it. The boundary test keeps scratch-dependent fixture reports in its own work directory.
-  Each execution recreates its private action directory.
-- The replay compares all restored files from the two builds, including all five distribution
-  files, without rewriting artifact bytes. If `content-addressed-store/test/stdout` differs, it
-  compares a copy with only the final Rust libtest `finished in N.NNs` value normalized. The
-  Rust runner uses one test thread; no test lines are reordered. Original logs and an inventory
-  of comparison results remain in the evidence directory. Nothing runs the
-  [witness](../system/build-testkit/README.md) that a generation restores: it is checked by this
-  comparison alone, and what its launcher does is shown on the bundles that the scenarios and
-  `checks acceptance` build for themselves.
-- `engine1` then builds the fourteen native test targets of the language, by name, from an empty
-  store of its own: each must run and pass, and a build of the whole product `sexp-lang` must have
-  nothing left to execute. They [come before every
-  scenario](../system/test-cli/docs/verification.md#what-comes-before-the-scenarios), whose runner
-  evaluates its tests with that language and cannot judge it.
-- The external suites of the test product and the edits below read a separate checkout of the
-  archived revision (`verifier`).
-- The [cases of the engine's command line](../system/build-systemtest/docs/cases.md) run in the
-  gate request below, on the `hlab-build` that `engine1` builds from the archived revision.
-  The engine's action vectors and its boundary test on the real compilers are the scenarios
-  `build-systemtest:vectors` and `build-systemtest:boundary-real` of the same request.
-- The Rust, C and OCaml tests of the store ran in both generations. Its [ownership
-  program](../foundation/content-addressed-store/docs/scenarios.md#the-one-native-case-ownership),
-  which `engine1` built in the second, is then run outside an action, with the `PATH` of the
-  host: it must end with status 0 and print one line, that import ignores owner and group. A
-  host that cannot give a process a second owner fails the step.
-- `engine1` then builds the `package` product from an empty store of its own: the library
-  `system/package-manager`, its six unit suites, each of which must run and pass, the tool of `system/package-testkit`, and
-  `package-cli:hlab-package`. The only hits reuse an action that the same build has executed, as
-  the compilation of the test support that the suites share. A second request executes nothing
-  and restores identical files.
-- The [package scenarios](../system/package-systemtest/docs/cases.md) run in the gate request below:
-  the refusals, candidates and installations of `hlab-package`, its failed system calls, and the
-  root that the restored `hlab-package` installs from the repository's own two packages.
-- `engine1` then builds the `test` product on the store and index of the package stage, in two
-  requests: every target but `test-testkit:box-units` and `test-testkit:tracer-units`, under `strace`,
-  then the product, which
-  has only those two left to execute. Their tests trace their own children, and a process has one
-  tracer at most: the launches of those targets are not counted, and a process that they started
-  without a request would not be seen. Their requests, their reported actions and their hits are
-  checked as those of the other targets. Every unit suite of the five
-  projects must run and pass, and a hit may only reuse an action of the package stage or of these
-  requests. The product and its repetition must each restore exactly the targets that the five
-  build files declare, each a directory with the files that its rule exports, by their type and
-  executable flag; the repetition executes nothing and restores identical files.
-- The [test acceptance suite](../system/test-cli/docs/verification.md#the-acceptance-suite) is
-  the subcommand `acceptance` of the restored `test-testkit:checks`. It is given `engine1`, the
-  restored `hlab-package`, `test-command`, store test tool and tracer, the bootstrap run, and the
-  workspace that they were built from. Its nineteen cases, the known-bad corpus among them, take
-  about twenty minutes.
-- The [external suites of the `test` product](../system/test-cli/docs/verification.md#the-handoff-replay)
-  follow, one step each and none skipped. The nine are subcommands of the same
-  [`test-testkit:checks`](../system/test-testkit/docs/checks.md), which build nothing: they take
-  the executables restored with the product, and read data in the verification checkout:
-  - `supervision` fails each call of its matrix in turn, and kills the program, the supervisor,
-    the holder and the command at its steps; it looks for what is left behind.
-  - `passes` fails each call of its matrix on the index of passes and kills the process there; it
-    also checks the modes and mounts in the index.
-  - `small` fails or delays a read of the workspace, and reads one with a mount under a `modules/`
-    directory; it fails chosen calls of a request, and one read of the output of `hlab-package`.
-  - `runner` kills the runner during its load and at each kind of operation, fails or delays its
-    writes, and delays a call of its load.
-  - `isolation` checks what a command of the `process` backend sees, fails each call of its matrix
-    in turn, and kills the processes of the backend and the runner.
-  - `vectors` encodes the binary vectors again and compares them with the committed files, and
-    `formats` reads the committed vectors with the readers of the suites.
-  - `tracer` checks the tracer that these suites use, by its command line.
-  - `labels` checks that each scenario of the workspace, in a `test.sexp` of a project's directory
-    or of a directory of the root as `bootstrap/`, is in one of two lists: `gate.labels`, of
-    the scenarios that the gate asks for, and `on-demand.labels`, of those that are asked for by
-    hand, for a need of the network or of a tool that the host of the gate need not have, or by
-    the second request below. A new scenario is added to one of them.
-- A suite of `test-testkit:checks` has passed when it ends with status 0 and the last line of its
-  standard output is `N passed, 0 failed`, `N` being the number of cases that its document gives
-  and that the script states: a suite that lost a case fails. The status of a shell suite is
-  its whole contract: the replay keeps its log but reads no line in it.
-- The restored `test-command` is then asked for every scenario of `gate.labels`, in one request,
-  with `engine1`, the restored `hlab-package` and an index of passes of its own. It must end with
-  status 0 and print a `pass` line for each scenario, and no line of another class. It is not
-  started under `strace`: a scenario of the list places the tracer, and a process has one tracer.
-  Some of the scenarios take the place of cases of the shell suites that the replay still runs:
-  those of the build tool and of the package manager. Those of the store
-  took the place of all of its shell suite but the one check that its ownership program makes. The
-  labels `bootstrap:NAME` are of the [scenarios of the bootstrap](./tests/README.md).
-- A second request asks for the scenarios of `hidden.labels`, which must run without the
-  toolchains: its test configuration adds one `hidden-path` line per entry of `RUN` except
-  `build-engine`, in byte order, including dot files; its work directory and passes are its own
-  ([the hidden request](../system/test-cli/docs/gate.md#the-hidden-request)). Such a scenario fails where it
-  sees the toolchains, so its label is in `on-demand.labels` and not in `gate.labels`.
-- The warm build uses `engine2` and the second store and index. No action may execute, restored
-  files must match exactly, and the set of object names must be unchanged. Counting objects
-  alone cannot detect a deduplicated write, so a syscall trace of the store's publication links
-  must show no attempt, including for the explicitly requested `hlab-cas.h` source export.
-- Seven edits follow, one stage each: `test-source`, `manifest-comment`, `interface`,
-  `header-comment`, `header-semantic`, `rust-test-convention` and `ocaml-library-convention`.
-  Each edit starts from a separate archive and copies of the warm store and index. The Rust test
-  edit recompiles and reruns that test; a manifest comment runs nothing; exposing an existing
-  name in an OCaml interface rebuilds the interface and its dependent compile, archive, link
-  and test actions. A header comment recompiles its C consumers; unchanged stub objects allow
-  archives, links and test runs to hit. A volatile read of the same ABI version changes the
-  relevant generated code without introducing an incompatible ABI; affected archives, links
-  and test runs execute again. The edits request the build product and the store's targets, not
-  the `package` and `test` products: which of their targets an edit affects is checked by the
-  `affected` lists below.
-- The last two edits change a convention that build files share, in a module of the build
-  vocabulary, and no build file. `rust-test-convention` changes the optimization level that
-  `build.rust` gives to Rust tests: the store's test is compiled and run again.
-  `ocaml-library-convention` changes the compiler flags that `build.ocaml` gives to OCaml
-  libraries: the units and archives of the six libraries that `--product build` builds, the
-  store's OCaml binding among them, are compiled again, with the programs and tests that
-  contain them, but neither the dependency discovery nor the C stubs. Both edits also update
-  the copy of the module that the engine's tests read, so the `boundary` and `host` tests run
-  again.
-- For each edit, `engine2` writes the graph summary of the edited workspace, and the replay checks
-  that `affected` on the two summaries and `affected` on the two workspaces both give the expected
-  list. For convention edits it also checks which targets' declarations changed with an independent
-  decoder. The OCaml convention's affected list includes the language tests and the `package` and
-  `test` products, their tests included, which are outside `--product build`.
-- For each edit, the replay compares the exact action set against its expected set. It
-  independently checks `strace` process launches of the pinned launchers and top-level mounted
-  test executables against the requests. A launch that succeeds counts, whether the engine, a
-  thread of it or a process in between makes it, and by whatever path it names the executable.
-  A test may start its own executable again: a start by a process
-  that already runs the mounted test executable, or that descends from one, does not count. A
-  test does not invoke a compiler launcher: that would count, and fail the check. The
-  archive of an OCaml library with C stubs, the engine's, the store's binding, the package
-  manager's, the test engine's, the `process` backend's or the tracing library of the testkit,
-  invokes the OCaml launcher twice. The
-  requests for the `package` and `test` products are checked in the same way.
-
-This demonstrates a process-level handoff on the running host, not the offline recovery VM or
+The gate demonstrates a process-level handoff on the running host, not the offline recovery VM or
 power-loss resilience. A restricted `PATH` is not a filesystem sandbox and the engine is not
 a sandbox. See the [Zig host metadata probes](../system/build-engine/docs/execution.md#known-limitation-zigs-embedded-clang-probes-the-host).
-
-## Run the bootstrap gate
-
-From a clean checkout on x86_64 Linux, choose a fresh, absolute, private `work` directory
-outside the checkout and run:
-
-```sh
-bootstrap/gate.sh "$work"
-```
-
-The [gate design](../system/test-cli/docs/gate.md) lists the nine steps and host requirements.
-The gate builds from `HEAD`, prints one line for each completed step and keeps both streams in
-`WORK/STEP.log`. Status 0 means every step passed; status 1 names the first failed step and its
-log; status 2 is a refusal before any step starts. The handoff replay remains the pre-merge check.
 
 ## Fetch one toolchain
 
@@ -465,7 +233,7 @@ The gate's [`bootstrap:pins` scenario](tests/README.md#pins) replaces `tests/pin
 | Command | Checks |
 |---|---|
 | `tests/zig-check.sh WORK MINISIGN` | Local fixtures: missing arguments and prerequisites, URL fallback, cache reuse, tampered archives and signatures, interrupted cache and pin publication. A fixture compiler must not run. |
-| `tests/handoff-replay.sh WORK` | Three-generation handoff, restored suites, the package and test products and their acceptance suites, warm reuse and targeted invalidation. |
+| `gate.sh WORK` | [The gate](#run-the-gate): every product, every native test, the suites of the test product and the scenarios. |
 
 The following scenarios use real archives and are asked on demand with network access:
 

@@ -1,8 +1,8 @@
 # Verification
 
 What checks the test product from outside it (HOMELAB-ADR-0008): the acceptance suite of the
-command, with its known-bad corpus, and the step of the handoff replay. The checks themselves
-are listed where each part is specified:
+command, with its known-bad corpus, and the [suites](#the-suites-of-the-test-product) that [the
+gate](gate.md) starts. The checks themselves are listed where each part is specified:
 [runs](../../test-engine/docs/runs.md#checks),
 [test files](../../test-engine/docs/test-files.md#checks),
 [planning](../../test-engine/docs/planning.md#checks),
@@ -93,7 +93,7 @@ cases of [criterion 9](#where-each-criterion-is-shown) name.
 - **The limit**: no listing covers the host. A file that the product would create at a path
   that no option names is seen only in a traced request, and only for the three processes
   whose paths the tracer resolves; what the runner, the backend and a command create is in
-  the tables of calls that [the external suites](#the-handoff-replay) check call by call.
+  the tables of calls that [the external suites](#the-suites-of-the-test-product) check call by call.
   `--store`, `--index` and `--scratch` are the engine's and the store's, and are not listed.
 
 Errors 04 and 04b of the review (a process left in a session of its own) are found by the
@@ -183,7 +183,7 @@ failing).
 
 For each criterion of the milestone M0007: the case of this suite and what the harness
 observes by itself, then the cases of the lower suites that show the same thing at their
-level, which the [handoff replay](#the-handoff-replay) runs. A lower case is named where the
+level, which [the gate](gate.md) runs. A lower case is named where the
 command level need not repeat it, and says why.
 
 | # | Case, and what the harness observes | Lower suites | Not shown from outside |
@@ -238,77 +238,52 @@ event of the report.
   error, and is a failure like another.
 - Each run of the corpus but `passes` leaves the index of passes as it was.
 
-## The handoff replay
+## The suites of the test product
 
-**The replay is the gate until [the gate](gate.md) is written**: that document says what
-takes its place, step by step, and what of it becomes the scenario `handoff`.
+**[The gate](gate.md) judges a landing**: that document has its steps, their order and what the host
+must have. This section has what its seventh step starts: the suites of
+[`test-testkit:checks`](../../test-testkit/docs/checks.md), each once, on the executables that its
+sixth step restored. The unit suites of the product ran in that build.
 
-`bootstrap/tests/handoff-replay.sh` gains, after the acceptance of `hlab-package`, what it has
-for the package product, with the restored engine 1 and the restored `hlab-package`:
-
-1. **Build the `test` product**: `run_build --product test`, on the store and the index of the
-   package stage, which hold what `test-engine` links. Every target of `test-engine`,
-   `test-runner`, `test-backend-process`, `test-cli` and `test-testkit` is built and every
-   unit suite run; the expected runs are the test targets of their build files, written as
-   the script writes those of `package-manager`.
-   - **It is two requests.** `test-testkit:box-units` and `test-testkit:tracer-units` trace
-     their own children, and a process has one tracer: they cannot run under the `strace` of
-     the replay. The first request, traced, names every target of the product but those two.
-     The second, not traced, is the product, and executes those two alone.
-   - **The launches of those targets are not counted**: the limit of the replay's count of
-     launches for this product. What they run is the tracer on their own fixtures, whose
-     processes are what the tests judge. Their requests and their reported actions are checked.
-2. **A second build of the product executes nothing** and restores the same files.
-3. **Run the acceptance suite** of this document, on the clean extraction of the revision,
-   which is its `WORKSPACE`, with the engine, `hlab-package`, the `test-command` that step 1
-   restored, the toolchains and the store's test tool. It has no injection matrix: those are
-   the suites of step 4. It takes about twenty minutes.
-4. **Run the external suites of the product**, each from the verification checkout, in the
-   order of the table below. None is skipped: a suite that cannot run fails the replay.
-5. **Ask the test command for the scenarios of the gate**, once, with the labels of the
-   gate's list: the restored `test-command`, engine 1 as `--hlab-build`, `hlab-package`, the
-   clean extraction as the workspace, and a test configuration that hides nothing of the
-   toolchains, since some of these scenarios build. **Each run that was asked for must have
-   its line, and that line must be a `pass`**: the engine's own lines are [on the same
-   output](cli.md#standard-output-and-standard-error) and are not judged. It comes after
-   steps 3 and 4: the scenarios of the other products rest on a test product that its own
-   outside checks have just passed. The scenarios are those of every test file of the
-   workspace that `gate.labels` names, [wherever a test file may
-   lie](../../test-engine/docs/test-files.md#a-test-file-needs-no-build-file): in the projects
-   of `foundation/` and of `system/`, and in `bootstrap/`, which has no build file.
+- The first is `checks acceptance`, with the arguments [above](#the-acceptance-suite). Its
+  `WORKSPACE` is the clean extraction of the revision, and its `HLAB-BUILD` the engine that the gate
+  built from it. It has no injection matrix: those are the other suites. It takes about twenty
+  minutes.
+- The others follow in the order of the table below. None is skipped: a suite that cannot run
+  fails the gate.
 
 <a id="what-comes-before-the-scenarios"></a>**What comes before the scenarios.** The runner
-of step 5 is built from the workspace that the scenarios judge, and it evaluates each test
-with the language of that workspace. A scenario is therefore no judge of what its runner is
-made of: a mistake there can make every assertion pass. Two things are judged from outside
+of the gate's eighth step is built from the workspace that the scenarios judge, and it evaluates
+each test with the language of that workspace. A scenario is therefore no judge of what its runner
+is made of: a mistake there can make every assertion pass. Two things are judged from outside
 the scenarios, and before them:
 
-| What the runner is made of | Judged by | Where in the replay |
+| What the runner is made of | Judged by | Where in the gate |
 |---|---|---|
-| the language, `foundation/sexp-lang` | its fourteen native test targets, every target of its build file that is a test | **asked for by name, in a build of their own**, before the products: on an empty store, so that each runs. Their expected runs are written as those of the other products, and a build of the whole product `sexp-lang` must then execute nothing: no test target is left out |
-| the test product | its unit suites, the acceptance suite and the external suites | steps 1, 3 and 4 |
+| the language, `foundation/sexp-lang` | its fourteen native test targets, every target of its build file that is a test | step 3, a build of the product `sexp-lang` on a store that is new, so that each runs |
+| the test product | its unit suites, the acceptance suite and the external suites | steps 6 and 7 |
 
-- A failure of either stops the replay before step 5: the scenarios are not asked of a
+- A failure of either stops the gate before step 8: the scenarios are not asked of a
   runner that is known to be wrong.
 - **A scenario that passes says nothing of the language**, and one of
   `foundation/sexp-lang` is the bar for [the host of its tests
   alone](../../../foundation/sexp-lang/docs/scenarios.md#the-bar).
-- **One build that fails hides every verdict of step 5**: the test command plans a request
+- **One build that fails hides every verdict of step 8**: the test command plans a request
   whole before any run starts (TEST-ADR-0002), so a target that a scenario names and that
-  does not build ends the request without a line for any label. It is meant: the replay is
+  does not build ends the request without a line for any label. It is meant: the gate is
   red, and the engine's diagnostic names the target. The scenarios are asked again once it
   builds.
 
-**One check of another product is run by the replay itself, outside the engine and outside
+**One check of another product is run by the gate itself, outside the engine and outside
 the test command**: the store's [ownership
 program](../../../foundation/content-addressed-store/docs/scenarios.md#the-one-native-case-ownership),
-which the engine builds with the store's product and which the replay starts in an empty
+which the engine builds with the store's product and which the gate starts in an empty
 directory with `PATH` and `LC_ALL=C` alone. It needs `unshare`, `newuidmap` and
 `newgidmap` of the host, which neither the `PATH` of a build action nor an environment
 has. It is no scenario for that reason alone, and becomes one when an environment can
 give a command a second owner: later, outside the milestone M0007.
 
-**A green replay shows the fault matrices of the product**: that nothing is left behind a run
+**A green gate shows the fault matrices of the product**: that nothing is left behind a run
 and that a kill at any point is survived (criteria 9 and 10 of the milestone M0007) rest on
 these suites, and nothing else runs them again when the code changes.
 
@@ -330,73 +305,31 @@ these suites, and nothing else runs them again when the code changes.
 - `TRACER` and `checks` are the restored `test-testkit:tracer` and `test-testkit:checks`, and
   [`RUNNER-TEST`](../../test-testkit/docs/checks.md#runner) is `OUT/test-runner/runner/test`.
 - [`PROBE`](../../test-testkit/docs/checks.md#passes) is the restored `test-engine:passes-probe`,
-  and `TABLES` is `system/test-testkit/tables` of the verification checkout.
+  and `TABLES` is `system/test-testkit/tables` of the clean workspace.
 - [`ISOLATION-TEST` and `RELOCATABLE-PROBE`](../../test-testkit/docs/checks.md#isolation) are
   `OUT/test-backend-process/isolation/test` and the directory
   `OUT/test-backend-process/relocatable-probe`; `TOOLCHAINS`, `WORKSPACE` and `STORE` are the
   root of the pinned toolchains and the workspace and the store that those were built from and
   in.
-- `PROJECTS-TEST`, `REQUEST-TEST` and `PLAN-TEST` are the executables that step 1 restored for
-  the targets `test-engine:projects`, `test-engine:request` and `test-engine:plan`, whose rule [exports
-  the test executable](../../build-engine/docs/rules.md#ocaml-archives-links-and-tests) under
+- `PROJECTS-TEST`, `REQUEST-TEST` and `PLAN-TEST` are the executables that the gate's step 6 restored
+  for the targets `test-engine:projects`, `test-engine:request` and `test-engine:plan`, whose rule
+  [exports the test executable](../../build-engine/docs/rules.md#ocaml-archives-links-and-tests) under
   the name `test`: `OUT/test-engine/TARGET/test`.
-- `SOURCES` is `system/test-engine` of the verification checkout for `small`, and `system`
+- `SOURCES` is `system/test-engine` of the clean workspace for `small`, and `system`
   for `vectors` and `formats`.
 - `WORK` is, for each suite, a path of its own at which nothing exists: the suite creates it.
-  All lie under the work directory of the replay, and every path is absolute.
-- A suite passes when it exits with status 0; the replay keeps its output in a log, as it does
-  for the acceptance suites.
+  All lie under the work directory of the gate, and every path is absolute.
+- A suite passes when it exits with status 0; the gate keeps the output of all of them in
+  `WORK/checks.log`.
 
 **Each suite of the testkit is a subcommand of
-[`checks`](../../test-testkit/docs/checks.md), which builds nothing**: step 1 restores
+[`checks`](../../test-testkit/docs/checks.md), which builds nothing**: the gate's step 6 restores
 `test-testkit:tracer`, `test-testkit:checks` and the test executables that they drive, and
-this step starts each subcommand once. They replaced the shell suites of the product, whose
+its step 7 starts each subcommand once. They replaced the shell suites of the product, whose
 [removals](../../test-testkit/docs/checks.md#removals) have each the table of their
-verifier. None is left in shell. Step 3 is `checks acceptance`, with the arguments
-[above](#the-acceptance-suite).
+verifier. None is left in shell.
 
-- The test product needs no `strace` and no Perl of the host: the
-  [tracer](../../test-testkit/docs/tracer.md) is the project's own. The replay keeps them
-  for its own observation of the builds.
-
-**What these suites need of the host**, which the replay checks with its other prerequisites,
-before anything is built:
-
-| Need | Checked by |
-|---|---|
-| `strace`, `perl`, `unshare`, `mount`, `umount`, `flock`, on x86-64 Linux | their presence, and `uname -m` |
-| unprivileged user, process and IPC namespaces | `unshare -Urpfi true` |
-| an unprivileged private mount namespace, in which a bind mount can be made and removed | `unshare -Urm --propagation private true`, then a `mount --bind` of a directory on itself and its `umount`, in such a namespace |
-| `strace` that follows a child into such namespaces | `strace -f` of `unshare -Urpfi true` |
-| unprivileged `seccomp` filters, for one case of `checks supervision` | a process that sets one and sees its read fail |
-| a process may trace its children, for the tracer of the suites and of the scenarios that place it | `/proc/sys/kernel/yama/ptrace_scope` holds 0 or 1, or is not there |
-| Linux 6.9 or later, for `checks supervision`, which signals a process group by a descriptor | `uname -r` |
-
-**A limit of the gate: nothing may change a directory that leads to the toolchains while it
-runs.** The engine stops, `error inputs-changed DIRECTORY`, when such a directory changes in
-its mode, its owner, its times or its place, and the daily cleaning of `/tmp` by the system
-does that to `/tmp` itself: a gate whose work directory lies under it failed once so. It is
-a failure of the host and not of the revision: the line names a directory above the work
-directory, and the gate is run again. A work directory that no service of the host cleans
-does not meet it.
-
-The script has the exact commands. The capability of the host that the `process` backend
-needs is the second and the third rows. `strace` and Perl serve the replay's own observation
-of the builds; [`test-testkit`](../../test-testkit/README.md#how-it-is-built-and-run) needs
-neither, and says what it needs.
-
-What changes in the lists of the script, by its own rules:
-
-| List | Change |
-|---|---|
-| `observed_processes`, the archives that launch two processes | Each library of the product that has C stubs is one more: `test-engine:library`, `test-backend-process:library`, and `test-runner:library` if it has stubs. |
-| `expected_convention_changes`, `ocaml-library-convention` | The libraries of the product that use `library-fields` are `declared`; every target of the product that links one is `affected`. |
-| `expected_historical_affected`, the two header edits | `test-engine:library` links the store's binding: it, the targets that link it and the two executables of `test-cli` are `affected`. |
-| the generations, `--product build` | `build-systemtest` is of the product `build`: its `files` targets are requested, execute no action and restore their files, so the lists of executed actions do not change and the compared outputs gain those files. |
-| the edits | An edit that the script makes to a source of the engine or of the store reruns no test of the `test` product, which the edits do not request. |
-
-**The script prints 35 `PASS` lines**: 21 outside the test product, that of [the native tests
-of the language](#what-comes-before-the-scenarios) among them, one for each of steps 1 to 3
-and 5, one for [the hidden request](gate.md#the-hidden-request), which follows step 5, and one
-for each of the nine suites of step 4, which names it. The 21 change as the suites of the
-other products become scenarios of step 5: each such change states its count.
+- They need no `strace` and no Perl of the host: the
+  [tracer](../../test-testkit/docs/tracer.md) is the project's own.
+  [`test-testkit`](../../test-testkit/README.md#how-it-is-built-and-run) says what they need, and
+  [the gate](gate.md#what-the-host-must-have) what the whole of it does.

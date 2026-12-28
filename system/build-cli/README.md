@@ -29,7 +29,7 @@ The [cases of the command line](../build-systemtest/docs/cases.md), with the act
 boundary test with real toolchains, and the [relocatable distribution
 check](../build-systemtest/README.md#distribution) are scenarios of `build-systemtest`. The [test
 command](../test-cli/docs/cli.md) runs them on the `hlab-build` that it builds from the workspace;
-the [handoff replay](../../bootstrap/README.md#replay-the-engine-handoff) asks for them.
+the [gate](../../bootstrap/README.md#run-the-gate) asks for them.
 
 That the first engine, the one the bootstrap builds, evaluates and plans with a fixture toolchain
 when the rest of its run directory is hidden is the scenario

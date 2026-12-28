@@ -16,8 +16,8 @@ user, here first: [what is to come](#what-is-to-come) names those that are known
 **A change to what a verb that exists takes, does or prints is a change of every scenario
 that uses the box.** `box-units` does not show what it breaks: the scenarios do. Before
 such a change is joined, the scenarios of the gate's list are asked again, on the tree as it
-will be: step 5 of [the handoff
-replay](../../test-cli/docs/verification.md#the-handoff-replay), which is the test command
+will be: step 8 of [the
+gate](../../test-cli/docs/gate.md#what-it-does-in-order), which is the test command
 for the labels of `bootstrap/gate.labels`. It was learned from one: an argument that became
 the end of a verb was the whole text that a joined case wrote. A verb that is added changes
 nothing for them.

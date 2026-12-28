@@ -331,8 +331,8 @@ The three files that the engine writes for another reader, each read from its se
 [`formats.md`](../build-engine/docs/formats.md): a [graph
 summary](../build-engine/docs/formats.md#graph-summary), a [declaration
 bundle](../build-engine/docs/formats.md#declaration-bundle) and an [artifact
-report](../build-engine/docs/formats.md#artifact-report). They take the place of
-`decode-summary.pl` and `decode-artifacts.pl`.
+report](../build-engine/docs/formats.md#artifact-report). They took the place of
+two Perl decoders.
 
 - **Every field of the file is printed, one thing a line, each in one writing**: two files
   are the same bytes exactly when they print the same lines, the `places` lines of a
@@ -477,9 +477,8 @@ capability "NAME" "PATH"
 
 Nothing: the two verbs that this section named, `report` and `summary`, are above, with
 `bundle`, which the case `summarize` needs to compare a summary with what was evaluated.
-With them the inspector replaced every Perl decoder of the engine's shell tests, which left with
-[the last of their cases](../build-systemtest/docs/cases.md#what-leaves-with-the-last-group). One
-stays, `decode-summary.pl`, for the handoff replay.
+With them the inspector replaced every Perl decoder of the engine's shell tests, which are
+[removed](../build-systemtest/docs/cases.md#what-leaves-with-the-last-group).
 A new verb is named here first, and specified in this document before it is written.
 
 TEST-ADR-0001 gives a testkit one main artifact. This one has two targets, a specimen and a
@@ -496,8 +495,8 @@ Each line names the criterion of the milestone M0007 that it serves.
   line feed, with a `"` and with a byte above `0x7f` (`M0007 11`);
 - with `libm.so.6` moved away, the launcher gives the status and the line of the table
   (`M0007 11`);
-- the handoff replay builds the target with the product `build`: its lists of executed actions
-  gain those of this target, and the comparison of two generations its five files (`M0007 12`);
+- the scenario [`handoff`](../build-systemtest/docs/cases.md#handoff) builds the target with the
+  product `build`, twice, and compares its five files between the two generations (`M0007 12`);
 - the inspector scenario checks `same` for a file and its copy, and `differ at` for both a
   changed byte and the end of a shorter file. It checks all six lines of the ELF report, the
   presence of each of the four optional properties, and both refusals. It checks a needle at

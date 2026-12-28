@@ -462,7 +462,7 @@ criteria, the known-bad corpus.
   the lines of its form, fails the case. A list of tests in the harness went out of date
   each time a scenario gained one. The other scenarios of the project are asked for by the
   gate, from its list.
-- The command suite does not repeat the [distribution checks of the handoff replay and the
+- The command suite does not repeat the [distribution checks of the build product and the
   build rule corpus](../../build-systemtest/README.md#distribution). The unexpected-exception
   handler of the command has no deterministic trigger in its interface and is not exercised.
 

@@ -8,15 +8,14 @@ foundations up to the applications its owner uses every day. It succeeds the
 interprets build declarations, executes actions and reuses validated results from the
 [content-addressed store](./foundation/content-addressed-store/README.md). The first
 `hlab-build` from the bootstrap rebuilds both products, itself included, and the restored
-engine rebuilds them again ([handoff replay](./bootstrap/README.md#replay-the-engine-handoff)).
+engine rebuilds them again ([`handoff`](./system/build-systemtest/docs/cases.md#handoff)).
 Decisions live on `adr`, documentation on `docs`, and acceptance evidence on `milestones`.
 
 The [bootstrap](./bootstrap/README.md#build-the-bootstrap-chain) builds the first `hlab-build`.
 Use it to build the manifests and check the [store](./foundation/content-addressed-store/README.md#build-and-check)
 and the [build product](./system/build-cli/README.md#verification).
-The [handoff replay](./bootstrap/README.md#replay-the-engine-handoff) checks that the restored
-engine can build both products, including itself, on a fresh store and action index, then builds
-the `package` and `test` products with it and runs the scenarios of the gate.
+A landing is judged by the [gate](./bootstrap/README.md#run-the-gate), one command: it builds every
+product from the pins, runs their native tests, and asks for the scenarios.
 
 ## Layout
 

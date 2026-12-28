@@ -1,18 +1,16 @@
 # The gate
 
-What the gate of `main` is once `bootstrap/tests/handoff-replay.sh` is gone: one command
-that builds the repository from its pins, runs every native test, and asks the test command
-for the scenarios. **The command is written, `bootstrap/gate.sh`, and passes; a landing is
-still judged by [the replay](verification.md#the-handoff-replay)** until the scenario
-[`handoff`](#what-of-the-replay-is-a-scenario-handoff) is written and the two have been
-green together once.
+The gate of `main`: one command that builds the repository from its pins, runs every native
+test, and asks the test command for the scenarios. **A landing is judged by it, and by it
+alone.** It took the place of `bootstrap/tests/handoff-replay.sh`, which is removed: "the
+replay" below is that script.
 
 ```sh
-bootstrap/gate.sh WORK
+sh bootstrap/gate.sh WORK
 ```
 
 `WORK` is an absolute, private directory outside the checkout. **The gate is green when the
-command exits with status 0.**
+command exits with status 0**, after its nine lines `STEP passed`.
 
 ## What the command is, and is not
 
@@ -58,7 +56,7 @@ what an earlier one built.
 | 4 | the store | `E0 build --product content-addressed-store`; then **the restored ownership program, outside any action**, in an empty directory, with the `PATH` of the host | the store's native tests; and [the one check of the store](../../../foundation/content-addressed-store/docs/scenarios.md#the-one-native-case-ownership) that needs programs which no action and no environment has |
 | 5 | the build product | `E0 build --product build` | its native tests; it restores `E1`, the test tools of the product and the inspector |
 | 6 | the package and the test products | `E1 build --product package`; `E1 build --product test` | their native tests, by the engine that the repository builds; they restore `hlab-package`, the test command, its runner, `checks`, the tracer and the box |
-| 7 | **the suites of the test product** | the restored `test-testkit:checks`, once for each of its suites, with [the arguments of its table](verification.md#the-handoff-replay): `acceptance`, `supervision`, `passes`, `small`, `runner`, `isolation`, `vectors`, `formats`, `tracer`, `labels` | the test product judged from outside, before it judges the others: a scenario is asked of a test command that these have passed |
+| 7 | **the suites of the test product** | the restored `test-testkit:checks`, once for each of its suites, with [the arguments of its table](verification.md#the-suites-of-the-test-product): `acceptance`, `supervision`, `passes`, `small`, `runner`, `isolation`, `vectors`, `formats`, `tracer`, `labels` | the test product judged from outside, before it judges the others: a scenario is asked of a test command that these have passed |
 | 8 | **the scenarios** | the restored test command, once, for the labels of `bootstrap/gate.labels`, with `E1` as `--hlab-build`, the restored `hlab-package`, the clean workspace, and a test configuration that hides nothing of the toolchains | every scenario of the gate's list |
 | 9 | [the hidden request](#the-hidden-request) | the test command again, for the labels of `bootstrap/hidden.labels` | what must run without the toolchains |
 
@@ -85,13 +83,13 @@ empty directory, or an empty file, where each was, and the first engine alone is
 
 - **Every entry counts, and the lines have an order**: an entry whose name starts with a
   dot is hidden as the others are, and the lines are in the bytewise order of the names of
-  the entries. The gate, the replay and `gate-order` hold both.
-- **Why not `RUN` whole**: the script that this request replaces showed that the engine
+  the entries. The gate and `gate-order` hold both.
+- **Why not `RUN` whole**: the script that this request replaced showed that the engine
   which the bootstrap builds runs with the rest of its run directory away. A scenario has
   that engine at no other place than in `RUN`. The gate lists the entries of the
   directory to write the lines; it reads nothing else of it.
 - It asks for the labels of `bootstrap/hidden.labels`:
-  [`build-systemtest:hidden-runs`](../../build-systemtest/docs/cases.md#hidden-runs) today.
+  [`build-systemtest:hidden-runs`](../../build-systemtest/docs/cases.md#hidden-runs), and no other.
 - **A scenario of that list fails where the toolchains are seen**, by a row of its own: it
   cannot be in `gate.labels`. It is in `on-demand.labels`, whose scenarios are those that
   step 8 does not ask for: by hand, or by this step.
@@ -116,7 +114,7 @@ it](#where-handoff-lives). It is of `gate.labels`.
 | warm | a third build, all hits, nothing published, by a trace of the links into the store | the same, on a store that lost its write bits |
 | edits | seven edits, each with the actions that it must execute and the targets that it must affect | the same seven, with the replay's lists as fixtures |
 
-**What replaces the replay's own tracer**: the launches of a build were counted with
+**What replaced the replay's own tracer**: the launches of a build were counted with
 `strace`; they are counted by [the stand-in at
 `env`](../../build-systemtest/docs/cases.md#the-count-at-env), as for every case on the
 pinned toolchains. **The count is of the starts of the compilers**: [what it gives and
@@ -134,9 +132,9 @@ the rows, and in the table below.
 | a clean checkout before; the same `git status` and the same `HEAD` after | before, the refusal to start on a checkout with changes. After, **nothing at a landing**; a row of [`gate-order`](../../../bootstrap/tests/README.md#gate-order), on demand | **gone with its cause, but for one thing.** The replay ran in the checkout, and judged the files there: a change during its run changed what it judged. The gate reads the checkout with `git` alone, before step 1, and every step runs in the archive of that one revision, under `WORK`. What is left is that the gate itself writes nothing in the checkout, which `gate-order` shows on its stand-ins |
 | each `request` of a trace followed by its `result`; the requests in the order of the report; no `skipped` line in a build that passes | rules 2, 5 and 6 of [what every build is held to](../../build-systemtest/docs/cases.md#what-every-build-is-held-to) | asked of every build of every case of the engine, where the replay asked it of its own |
 | a request of a kind that the replay did not know is refused | rule 1 of the same, which counts it | the support has no table of kinds to protect |
-| every start of a launcher and of a test executable, in order, in the builds of the edits and in the warm ones | the count of the starts of the compilers, in every build of `handoff`; and on fixtures, `test-stages`, `ocaml-native` and `scratch` | **lost on the repository's own build, if the owner accepts it**: that a test executable, or the archiver of a library with C stubs, is not started a second time, and the order of the starts. [The reasons](../../build-systemtest/docs/cases.md#the-starts-of-a-build) are with the rows |
+| every start of a launcher and of a test executable, in order, in the builds of the edits and in the warm ones | the count of the starts of the compilers, in every build of `handoff`; and on fixtures, `test-stages`, `ocaml-native` and `scratch` | the count does not see a second start of a test executable, or of the archiver of a library with C stubs, nor the order of the starts. [What became of them on the repository's own build](../../build-systemtest/docs/cases.md#the-starts-of-a-build), and the reasons, are with the rows |
 | the evidence directory, with the time of each step | `WORK/STEP.log`, one for each step, and the lines of the test command in two of them | kept as files; the gate's own lines say a status and no more |
-| the suite of the build product and the acceptance of the package manager, in shell | the scenarios of `build-systemtest` and of `package-systemtest` | the two scripts are removed, and the replay no longer starts them |
+| the suite of the build product and the acceptance of the package manager, in shell | the scenarios of `build-systemtest` and of `package-systemtest` | the two scripts were removed before the replay was |
 
 **And one thing that the gate does not show of itself: its own order.** That the nine steps
 are started in this order, with these arguments, and that a step that fails ends it, is
@@ -169,7 +167,7 @@ of it.
   for. The same holds of the network, and of a verifier of signatures. Step 8 and step 9
   have a new directory at each run for that reason.
 - The [five bootstrap scenarios on real archives](../../../bootstrap/tests/README.md#the-scenarios-on-real-archives)
-  replace the shell replays and are asked on demand, with network access. Step 2 of the gate
+  replaced the shell replays and are asked on demand, with network access. Step 2 of the gate
   still fetches, verifies and unpacks the same pins, and fails where a pin is wrong. The
   scenarios make further assertions about the run.
 
@@ -185,11 +183,18 @@ the test product.
 **What it does not look for, and a step fails without**: unprivileged user, PID, IPC and
 mount namespaces, subordinate ids for the user, and the right of a process to trace its
 children, for the process backend, for `checks` and for the scenarios that place the
-tracer; Linux 6.9 or later, for `checks supervision`.
+tracer; Linux 6.9 or later and unprivileged `seccomp` filters, for `checks supervision`.
+Where the kernel has Yama, `/proc/sys/kernel/yama/ptrace_scope` is 0 or 1.
 
-**`strace` and Perl are asked for by the replay alone**, for its count of launches and for
-`decode-summary.pl`: the two shell suites that started them are removed, and both leave
-the host's list with the replay.
+**Neither `strace` nor Perl is asked for**: the replay and the shell suites that started them
+are removed.
+
+**Nothing may change a directory that leads to the toolchains while the gate runs.** The
+engine stops, `error inputs-changed DIRECTORY`, when such a directory changes in its mode,
+its owner, its times or its place, and the daily cleaning of `/tmp` by the system does that
+to `/tmp` itself. It is a failure of the host and not of the revision: the line names a
+directory above the work directory, and the gate is run again. A work directory that no
+service of the host cleans does not meet it.
 
 ## Where `handoff` lives
 

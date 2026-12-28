@@ -304,8 +304,8 @@ the field away for one build and puts it back.
   wrap a toolchain that it sees read-only where the host has it. That count belongs to the
   tests of the engine's execution, which need a stand-in root for every build that they make;
   this scenario compares the report with the trace. **The count of launches is checked by
-  the handoff replay**, for every stage that it traces, and by the [cases of the command
-  line](docs/cases.md), for the builds that they make behind a stand-in.
+  the [cases of the command line](docs/cases.md)**, for the builds that they make behind a stand-in,
+  [`handoff`](docs/cases.md#handoff) for those of the repository.
 - Each `is` has a message of its own, and the arguments of each step are a definition of the
   namespace, as for the test `distribution`: a fault is put in one step from outside.
 - **The two tests have one scenario**, the one that the criterion names: a request for
@@ -346,8 +346,8 @@ witness-real file plain
   `transferring control` record identifies the witness process. The launcher's `/bin/sh` can
   initialize host libraries before it executes the loader; those earlier records describe the
   shell, even when it has the same process number as the witness.
-- **A limit**: the bundle of the witness that the first generation of the handoff replay
-  restores is compared with that of the second, byte for byte, and started by no test. The
+- **A limit**: the bundle of the witness that the first generation of
+  [`handoff`](docs/cases.md#handoff) restores is compared with that of the second, byte for byte, and started by no test. The
   scenarios start bundles that are built for them, by the engine of the request.
 - The companion scenario `witness-starts` reads the launcher and checks that its first line
   names `/bin/sh`. It runs the witness by both a relative and an absolute path, without loader diagnostics, with no

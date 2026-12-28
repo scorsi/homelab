@@ -2176,9 +2176,8 @@ and ends with `.o`, plain; its reference. After `second`, the three are read onc
     compiler runs after its request and before its result, in [`scratch`](#scratch). On
     the repository, `first` shows that a test ran, and the engine that it restores, which
     builds `second`, is linked with the stubs of such a library, the engine's own.
-  - **That they are not shown on the repository's own build awaits the owner's word.** The
-    other way is to trace the builds of two edits, `test-source` and `header-semantic`,
-    with the project's tracer, which has carried no build by the pinned compilers yet.
+  - **On the repository's own build, the second start of a test executable or of such an
+    archiver, and the order of the starts, are dropped by the owner's word.**
 - **A request of a kind that the judge does not know**: the replay refused it. Here it is
   counted, by rule 1 of what every build is held to, which has no table of kinds.
 
@@ -2252,20 +2251,22 @@ on-demand list is for those, and gains nothing here.
 ### What leaves with the last group
 
 Groups 5 and 6 were the last of the script, and group E was gone. With them, in one removal, all
-but `hidden-runs.sh`, which left after them, and the decoder that the replay reads:
+but `hidden-runs.sh`, which left after them, and the decoder that the handoff replay read, which left
+with the replay:
 
 | Leaves, or moves | To |
 |---|---|
 | `system/build-cli/tests/acceptance/run.sh`, its `README.md` | removed |
 | `system/build-cli/tests/acceptance/decode-artifacts.pl` | removed: the decoder is `inspector report`. The package manager's script read one report with it, and it left [with that script](../../package-systemtest/docs/cases.md#what-is-left-of-the-script-check-by-check) |
-| `system/build-cli/tests/acceptance/decode-summary.pl` | **stays until the replay is gone**: the seven edits of the handoff replay read two summaries with it. It leaves with the replay, when [`handoff`](#handoff) compares them by `inspector summary` |
+| `system/build-cli/tests/acceptance/decode-summary.pl` | removed with the handoff replay, whose edits read two summaries with it: [`handoff`](#handoff) compares them by `inspector summary` |
+| `bootstrap/tests/handoff-replay.sh` | removed: what it asserted of the engine is [`handoff`](#handoff), and [what of the rest is carried, and what is lost](../../test-cli/docs/gate.md#what-the-replay-showed-that-the-gate-does-not), is with the gate that took its place |
 | `system/build-cli/tests/acceptance/fixtures/`, and `mmap-write.rs` beside it | `system/build-systemtest/fixtures/acceptance/`, the program at its root. `fixtures` of `build.cases` is the one place that names the directory: [`live-mmap`](#live-mmap) takes the program from it, and no case writes the path |
-| `system/build-cli/tests/verify.sh` | removed: it built the product `build` and started the script with the engine that it restored. The replay's line "build suite" goes with it, and its count of `PASS` lines is one less. What that suite showed of an engine that was built by the one before it is the replay's own generations |
+| `system/build-cli/tests/verify.sh` | removed: it built the product `build` and started the script with the engine that it restored. What that suite showed of an engine that was built by the one before it is [the generations](#the-generations) of `handoff` |
 | `system/build-cli/tests/hidden-runs.sh` | removed: [`hidden-runs`](#hidden-runs) has its two rows of the first engine, the gate's second request hides the entries of the run one by one, and the two planted mistakes, of the rule of a relocatable program and of the bootstrap's recipe, each failed the script and the scenario. Not carried, with their reasons there: the comparison with a run that saw the toolchains, and the plan from a bundle by the first engine |
 | `system/build-engine/tests/vectors/`: the workspace, `config.in`, `expected.tsv`, and the three programs in `/bin/sh` | **stays**: fixtures, whose bytes are in the vectors |
 | the sentences that name the script: this document, lines of its head and of "What a case is given"; `system/build-cli/README.md`; `system/build-testkit/README.md`, "What is to come"; `system/test-cli/docs/verification.md`, its first section; `bootstrap/README.md`, the command of the build suite | corrected with the removal |
 
-`system/build-cli/tests/` holds that one decoder, and goes with it.
+`system/build-cli/tests/` is gone.
 
 ### Removed groups
 
@@ -2277,6 +2278,8 @@ but `hidden-runs.sh`, which left after them, and the decoder that the replay rea
 | [4](#group-4-the-repository-itself-and-what-the-engine-reads) | `59e741fe973a62fef377afad8f33369614bafae0` for six cases; `ad60e1de48adf7a67811c9a6edde73feb65598fb` for `store` and `c-abi` | 71 | 0 | 0 | 1: `de-native-order` | 164 |
 | [5](#group-5-products-catalogs-and-what-the-engine-writes-for-another-program) | `4682bd4cf380c7fb0b1a993830b433b210e16613`; the five mistakes of the last corrections, and the eleven that `toolchains` alone fails, on `42398884f9dad1482e7cf2c6309fa122e49cfad1` | 220 | 0 | 3: `tc-no-remeasure`, `su-missing-input-skipped`, `ar-consumer-graph-first-swapped` | 1: `cl-private-name-visible` | 918 |
 | [6](#group-6-ocaml-with-the-pinned-compiler-as-the-oracle) | `4682bd4cf380c7fb0b1a993830b433b210e16613` | 68 | 0 | 0 | 0 | 185 |
+| [The handoff replay](#handoff), as `handoff` was first written: 26 mistakes in what is tested, 30 in the lists of the edits | `15774ae0` | 56 | 0 | 0 | 0 | 35, the whole script |
+| The same, on the rules and the rows added since | `b7f4689c` | 7 | 2: `mounted-twice`, `archiver-twice` | 0 | 0 | |
 
 For `limits-source-size`, the bounded read mistakenly accepted an oversized source.
 The evaluation budget still refused it with the same diagnostic, so neither test could
@@ -2294,3 +2297,9 @@ For `cl-private-name-visible`, a private name written with its namespace is a ru
 language: the native tests `sexp-lang:modules` now find the mistake, and no scenario does.
 The three that a scenario alone finds in group 5 are found since `missing-source` and
 `graph-first` have their rows, and by the test `driver` of `live-mmap`, of group 3.
+
+For the handoff replay, `handoff` also failed at each of its eleven negated assertions, eight and
+then three. `mounted-twice` and `archiver-twice` start a test executable, or the archiver of a
+library with C stubs, a second time, to no effect on what is built: [the starts of a
+build](#the-starts-of-a-build) says what became of them. The first is found on a fixture, by
+[`test-stages`](#test-stages).

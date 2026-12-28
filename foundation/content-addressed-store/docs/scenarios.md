@@ -157,7 +157,7 @@ shell suite, which is removed.
 | Rule | `rust-binary`, of `src/ownership.rs` in the testkit; output `ownership` |
 | Links | `content-addressed-store:lib`: it calls the library, and starts no tool |
 | Built | by the engine, with the product: every build of `--product content-addressed-store` |
-| **Run** | **by the gate, outside a build action**, with the `PATH` of the host: the [handoff replay](../../../bootstrap/README.md#replay-the-engine-handoff) starts the restored program in an empty directory, with `PATH` and `LC_ALL=C` alone, and requires the status 0 and the one line `PASS import ignores owner and group` |
+| **Run** | **by the gate, outside a build action**, with the `PATH` of the host: the [gate](../../../bootstrap/README.md#run-the-gate) starts the restored program in an empty directory, with `PATH` and `LC_ALL=C` alone, and requires the status 0. It prints one line, `PASS import ignores owner and group` |
 
 - **Why a program, and not a test of the build**: the rule of a Rust test runs what it
   compiles, in an action, and the `PATH` of an action of the gate has neither `unshare`
