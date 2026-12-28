@@ -32,7 +32,7 @@ let removed name fill =
     { name = "s"; arguments = [];
       cases = fun _ -> [ { Suite.name = "fill"; run = fun ~shared:_ directory -> fill directory } ] }
   in
-  assert (Suite.main [ suite ] [ "s"; work ] = 0);
+  assert (Suite.main [ suite, 1 ] [ "s"; work ] = 0);
   assert (absent work)
 
 let give_back path = try Unix.chmod path 0o700 with Unix.Unix_error (Unix.ENOENT, _, _) -> ()
@@ -80,7 +80,7 @@ let remove_with_mount ~bound ~work ~log =
       (try
          let out = Unix.openfile log [ O_WRONLY; O_CREAT; O_TRUNC ] 0o600 in
          Unix.dup2 out Unix.stderr;
-         exit (Suite.main [ suite ] [ "s"; work ])
+         exit (Suite.main [ suite, 1 ] [ "s"; work ])
        with _ -> exit 99)
   | child -> snd (Unix.waitpid [] child)
 
@@ -175,16 +175,39 @@ let () =
     and err = Filename.concat here "empty.err" in
     let suite : Suite.t = { name = "s"; arguments = []; cases = fun _ -> [] } in
     let read path = In_channel.with_open_bin path In_channel.input_all in
-    let status = captured ~out ~err (fun () -> Suite.main [ suite ] [ "s"; work ]) in
+    let status = captured ~out ~err (fun () -> Suite.main [ suite, 1 ] [ "s"; work ]) in
     assert (status = 1);
     assert (read out = "0 passed, 0 failed\n");
     assert (read err = "checks: s ran no case\n");
     assert (absent work);
     (* A name that is chosen is no case of it: the command line is wrong. *)
-    let status = captured ~out ~err (fun () -> Suite.main [ suite ] [ "s"; work; "c" ]) in
+    let status = captured ~out ~err (fun () -> Suite.main [ suite, 1 ] [ "s"; work; "c" ]) in
     assert (status = 2);
     assert (read out = "");
     assert (absent work));
+  case "a suite that has not the number of its table fails whole" (fun () ->
+    let work = Filename.concat here "counted"
+    and out = Filename.concat here "counted.out"
+    and err = Filename.concat here "counted.err" in
+    let ran = ref false in
+    let run ~shared:_ _ = ran := true in
+    let suite : Suite.t =
+      { name = "s"; arguments = [];
+        cases = fun _ -> [ { Suite.name = "a"; run }; { Suite.name = "b"; run } ] }
+    in
+    let read path = In_channel.with_open_bin path In_channel.input_all in
+    (* A case less than the table says, then a case more. *)
+    List.iter (fun number ->
+      List.iter (fun chosen ->
+        let status =
+          captured ~out ~err (fun () -> Suite.main [ suite, number ] ([ "s"; work ] @ chosen))
+        in
+        assert (status = 1);
+        assert (read out = "");
+        assert (read err = Printf.sprintf "checks: s has 2 cases, and its table says %d\n" number);
+        assert (not !ran))
+        [ []; [ "a" ] ])
+      [ 3; 1 ]);
   case "the exception of the frame prints its reason" (fun () ->
     assert (Printexc.to_string (Suite.Failed "the reason") = "the reason");
     match Suite.fail ~expected:"a" ~seen:"b" ~evidence:"/e" with

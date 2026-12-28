@@ -105,7 +105,7 @@ let expect ?(failing = []) ?(says = []) entries listed =
   let out = here // "out" and err = here // "err" in
   let status =
     captured ~out ~err (fun () ->
-      Suite.main [ Labels.suite ] [ "labels"; root; gate; on_demand; here // "work" ])
+      Suite.main [ Labels.suite, 3 ] [ "labels"; root; gate; on_demand; here // "work" ])
   in
   let failed = List.length failing in
   let expected =

@@ -27,5 +27,6 @@ val fail : expected:string -> seen:string -> evidence:string -> 'a
    error, one that comes before the end included. *)
 val entries : string -> string list
 
-(* Run the command line that follows the program's name; the exit status. *)
-val main : t list -> string list -> int
+(* Run the command line that follows the program's name; the exit status. Each suite comes with
+   the number of its cases: one that has another number fails whole, before any case runs. *)
+val main : (t * int) list -> string list -> int

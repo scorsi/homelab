@@ -19,7 +19,7 @@ let synopsis suite =
 
 let usage suites message =
   Printf.eprintf "checks: %s\nusage:\n" message;
-  List.iter (fun suite -> Printf.eprintf "  %s\n" (synopsis suite)) suites;
+  List.iter (fun (suite, _) -> Printf.eprintf "  %s\n" (synopsis suite)) suites;
   2
 
 (* The name of a case's directory: a name of the documents may hold a slash. *)
@@ -72,7 +72,7 @@ let split count list =
   if List.length list < count then None
   else Some (List.filteri (fun i _ -> i < count) list, List.filteri (fun i _ -> i >= count) list)
 
-let run suites suite rest =
+let run suites (suite, number) rest =
   match split (List.length suite.arguments + 1) rest with
   | None -> usage suites ("too few arguments for " ^ suite.name)
   | Some (paths, chosen) ->
@@ -97,6 +97,12 @@ let run suites suite rest =
                   Printf.printf "0 passed, 0 failed\n%!";
                   Printf.eprintf "checks: %s ran no case\n%!" suite.name;
                   1
+              | () when List.length cases <> number ->
+                  (* A case that left the suite, or came to it, without its number. *)
+                  Unix.rmdir work;
+                  Printf.eprintf "checks: %s has %d cases, and its table says %d\n%!" suite.name
+                    (List.length cases) number;
+                  1
               | () ->
                   run_cases work
                     (if chosen = [] then cases
@@ -105,7 +111,7 @@ let run suites suite rest =
 let main suites = function
   | [] -> usage suites "no suite"
   | name :: rest ->
-      match List.find_opt (fun suite -> suite.name = name) suites with
+      match List.find_opt (fun (suite, _) -> suite.name = name) suites with
       | None -> usage suites ("unknown suite: " ^ name)
       | Some suite ->
           try run suites suite rest
