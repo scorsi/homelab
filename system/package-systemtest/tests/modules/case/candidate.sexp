@@ -213,6 +213,10 @@
             (is (= expected (vec (butlast lines))) (str row ": B's own fields"))
             (is (= "tree" (first (last lines))) (str row ": B has no requires line"))))))))
 
+(defn- private-empty? [e c row]
+  (let [work (get c :private)]
+    (= [[work "directory"]] (p/for-row row (fn [] (p/listing e [work]))))))
+
 (deftest flat [case-engine log]
   (t/with-environment [e case-engine {} operation-ms]
     (let [c (prepare e "flat")
@@ -232,7 +236,8 @@
                (get run :stderr)) row)
         (is (= [] (get (publication run row) :lines)) (str row ": nothing published on stdout"))
         (is (p/no-action? built) (str row ": no action"))
-        (is (p/kept? e store) (str row ": the store is the same tree"))))))
+        (is (p/kept? e store) (str row ": the store is the same tree"))
+        (is (private-empty? e c (str row ": PRIVATE is empty")) (str row ": PRIVATE is empty"))))))
 
 (defn- other-project [e c placements]
   (let [dir (str (get c :ws) "/system/other")]
@@ -353,12 +358,14 @@
 
 (deftest refused-by-the-engine [case-engine log]
   (t/with-environment [e case-engine {} operation-ms]
-    (let [c (prepare e "refused-by-the-engine")]
+    (let [c (prepare e "refused-by-the-engine")
+          store (get c :store)]
       (for [[tag target reason] [["private-target" "inner" "is not exported"]
                                  ["product-target" "shared" "has product visibility (sample, not other)"]]]
         (step log tag
           (other-project e c (str "[(flat \"sample:" target "\")]"))
           (let [row (str "sample:" target " " reason)
+                _ (p/for-row (str row ": the store is the same tree") (fn [] (p/keep-tree e store)))
                 built (candidate-run e c tag ["other:witness"] row)
                 run (get built :run)]
             (is (= 1 (get run :exit)) (str row ": status 1"))
@@ -366,17 +373,23 @@
                         "error build hlab-build artifacts for project other exited with status 1\n")
                    (get run :stderr)) row)
             (is (= "" (get run :stdout)) (str row ": stdout is empty"))
-            (is (p/no-action? built) (str row ": no action")))))
+            (is (p/no-action? built) (str row ": no action"))
+            (let [store-row (str row ": the store is the same tree")
+                  private-row (str row ": PRIVATE is empty")]
+              (is (p/for-row store-row (fn [] (p/kept? e store))) store-row)
+              (is (private-empty? e c private-row) private-row)))))
       (step log "long-platform"
         (let [row "a token that is valid for the engine reaches the package platform check"
               token (apply str (repeat 65 "x"))
               label "long-platform:sample"
               report (str (get c :dir) "/long.report")
-              trace (str (get c :traces) "/long-engine")]
+              trace (str (get c :traces) "/long-engine")
+              store-row (str row ": the store is the same tree")
+              private-row (str row ": PRIVATE is empty")]
           (p/for-row row (fn [] (long-platform e c token row)))
           (let [run (t/run e (assoc t/plain-fields :arguments
                                     ["engine/hlab-build" "artifacts" "--config" (get c :build-config)
-                                     "--workspace" (get c :ws) "--store" (get c :store)
+                                     "--workspace" (get c :ws) "--store" store
                                      "--index" (get c :index) "--scratch" (get c :scratch)
                                      "--trace" trace "--consumer" "long-platform" "--emit" report label])
                            build-ms)]
@@ -384,10 +397,13 @@
             (checked-actions {:run run :trace (t/read-file e (p/relative c trace) operation-ms)} row)
             (is (pos? (count (p/for-row row (fn [] (t/read-bytes e (p/relative c report) operation-ms)))))
                 (str row ": the report is not empty")))
+          (p/for-row store-row (fn [] (p/keep-tree e store)))
           (let [built (candidate-run e c "long-refused" [label] row)
                 run (get built :run)]
             (is (= 1 (get run :exit)) (str row ": the candidate is refused"))
             (is (= (str "error package " label ": target " label
                         " was produced by toolchain ocaml for platform " token ", not " platform "\n")
                    (get run :stderr)) row)
-            (is (p/no-action? built) (str row ": no action"))))))))
+            (is (p/no-action? built) (str row ": no action"))
+            (is (p/for-row store-row (fn [] (p/kept? e store))) store-row)
+            (is (private-empty? e c private-row) private-row)))))))
