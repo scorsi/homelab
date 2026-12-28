@@ -1,7 +1,7 @@
 (ns package.case.work-directory
   (:require [package.cases :refer [box candidate candidate-arguments create-store for-row listing
                                    operation-timeout-ms refused-before-writing root small-workspace
-                                   start-case write-configs]]
+                                   start-case traced write-configs]]
             [sexp-lang.string :refer [split starts-with?]]
             [sexp-lang.test :refer [deftest is]]
             [test.scenario :as t :refer [step]]))
@@ -41,7 +41,18 @@
           (protect e c tag work option protected "the judge of writes counts no call")
           (is (= [[trace "absent"]]
                  (for-row "the trace of the case is not there" (fn [] (listing e [trace]))))
-              "the trace of the case is not there"))))))
+              "the trace of the case is not there")))
+      (step log "control"
+        (let [row "the verdict of a refusal with a write names the call"
+              written (for-row row
+                        (fn [] (traced e c "control" ["box/box" "write" (str (get c :dir) "/x") "x"]
+                                       operation-timeout-ms)))
+              stderr (str "error usage --work " ws " is inside --workspace " ws "\n")
+              refusal (assoc written :run {:exit 2 :stderr stderr})
+              failure (is (thrown? :test/failure (refused-before-writing refusal 2 stderr row)) row)]
+          (is (= [[] (get written :calls)]
+                 (mapv (fn [key] (get (ex-data failure) key)) [:expected :actual]))
+              row))))))
 
 (deftest first-option [case log]
   (t/with-environment [e case {} operation-timeout-ms]

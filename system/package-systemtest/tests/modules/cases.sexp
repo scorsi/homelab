@@ -528,14 +528,16 @@
          (starts-with? stderr prefix) (ends-with? stderr (str suffix "\n")))))
 
 (defn refused-before-writing
-  "Traces packager and checks status, exact stderr and the absence of counted writes."
-  [e c tag arguments status stderr row]
-  (let [judgement (for-row row (fn [] (traced-packager e c tag arguments operation-timeout-ms)))
-        run (get judgement :run)]
-    (is (= status (get run :exit)) (str row ": status " status ": " (get run :stderr)))
-    (is (= stderr (get run :stderr)) (str row ": the exact diagnostic"))
-    (is (= [] (get judgement :calls)) (str row ": the judge of writes counts no call"))
-    run))
+  "Checks a traced result, or traces packager and then checks it."
+  ([judgement status stderr row]
+   (let [run (get judgement :run)]
+     (is (= status (get run :exit)) (str row ": status " status ": " (get run :stderr)))
+     (is (= stderr (get run :stderr)) (str row ": the exact diagnostic"))
+     (is (= [] (get judgement :calls)) (str row ": the judge of writes counts no call"))
+     run))
+  ([e c tag arguments status stderr row]
+   (let [judgement (for-row row (fn [] (traced-packager e c tag arguments operation-timeout-ms)))]
+     (refused-before-writing judgement status stderr row))))
 
 ; 11. The installed pair and the fixture builds of group 3.
 
