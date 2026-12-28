@@ -50,10 +50,6 @@ exact_error() {
     printf '%s\n' "$2" > "$t/$1.expected-error"
     diff -u "$t/$1.expected-error" "$t/$1.err" || die "$1: diagnostic differs"
 }
-suffix_error() {
-    [ "$(wc -l < "$t/$1.err")" -eq 1 ] || die "$1: expected one diagnostic"
-    case "$(cat "$t/$1.err")" in "$2 "*"$3") ;; *) cat "$t/$1.err" >&2; die "$1: expected $2 and suffix $3";; esac
-}
 no_work() { test -z "$(ls -A "$t/private")" || die "left a candidate work directory"; }
 no_actions() {
     ! grep -Eq '^(request|result) ' "$t/traces/$1" || die "$1: trace has execution"
@@ -114,28 +110,14 @@ eval-depth-limit 10000
 language-library foundation/sexp-lang
 EOF
 
-candidate() {
+candidate() (
     candidate_tag=$1 config=$2; shift 2
-    candidate_with_engine "$candidate_tag" "$config" "$engine" "$@"
-}
-candidate_with_engine() (
-    candidate_tag=$1 config=$2 builder=$3; shift 3
     : > "$t/traces/$candidate_tag"
     record_candidate "$candidate_tag" env -i "$package" candidate --config "$config" --workspace "$ws" \
-        --revision "$revision" --platform "$platform" --hlab-build "$builder" --build-config "$t/build-config" \
+        --revision "$revision" --platform "$platform" --hlab-build "$engine" --build-config "$t/build-config" \
         --store "$store" --index "$index" --scratch "$scratch" --trace "$t/traces/$candidate_tag" \
         --work "$t/private" "$@"
 )
-stand_in() {
-    wrapper=$t/stand-in-$1
-    {
-        printf '#!%s\n' "$(command -v perl)"
-        printf "unshift @ARGV, '%s';\n" "$1"
-        cat "$here/stand-in-engine.pl"
-    } > "$wrapper"
-    chmod u+x "$wrapper"
-    printf '%s\n' "$wrapper"
-}
 decode_node() { perl "$here/decode-node.pl" "$cas" "$store" "$1"; }
 build() {
     build_tag=$1; shift
@@ -148,7 +130,8 @@ build() {
 candidate_ref() { awk '$1 == "candidate" && NF == 2 {print $2}' "$t/$1.out"; }
 package_ref() { awk -v label="$2" '$1 == "package" && $2 == label && NF == 3 {print $3}' "$t/$1.out"; }
 
-# Exercise the declarations from the archive before replacing either of them.
+# Keep the checks of the repository's own distributions and the closure
+# used by the injection matrix.
 test -f "$ws/system/build-cli/package.sexp"
 test -f "$ws/system/package-cli/package.sexp"
 candidate first "$t/package-config" "$label"
@@ -265,12 +248,6 @@ test "$(grep -c '^tree,' "$t/real-package.closure")" -eq 3
 test "$(grep -c '^blob,' "$t/real-package.closure")" -eq 7
 pass 'the real hlab-package candidate names only hlab-package and holds three nodes, three trees and seven blobs from the restored distributions'
 
-candidate real-package-warm "$t/package-config" "$real_label"
-status real-package-warm 0
-no_actions real-package-warm
-grep -E '^(package|candidate) ' "$t/real-package-warm.out" | diff -u "$t/real-package.expected" -
-pass 'the real hlab-package candidate repeats without executing an action or changing any reference'
-
 (
     ws=$t/flat-workspace
     mkdir "$ws"
@@ -291,70 +268,6 @@ pass 'the real hlab-package candidate repeats without executing an action or cha
 )
 pass 'flattening hlab-package refuses the first shared runtime path and leaves the warm store unchanged'
 
-cat > "$ws/system/package-cli/package.sexp" <<'EOF'
-(ns package (:require [package.core :refer [defpackage]]))
-(defpackage hlab-package
-  {:build [{:target "hlab-package" :directory "bin" :outputs :all}]
-   :commands ["hlab-package"] :requires []})
-EOF
-candidate two-artifact-packages "$t/package-config" package-cli:hlab-package "$label"
-status two-artifact-packages 0
-build_node=$(package_ref two-artifact-packages "$label")
-package_node=$(package_ref two-artifact-packages package-cli:hlab-package)
-decode_node "$(candidate_ref two-artifact-packages)" > "$t/two-artifact-packages.candidate-node"
-{
-    printf 'candidate\t%s\t%s\n' "$platform" "$revision"
-    printf 'named\t%s\t%s\n' "$label" "$build_node" package-cli:hlab-package "$package_node"
-} > "$t/two-artifact-packages.candidate-node.expected"
-diff -u "$t/two-artifact-packages.candidate-node.expected" "$t/two-artifact-packages.candidate-node" ||
-    die 'candidate does not reference both packages'
-decode_node "$build_node" > "$t/two-artifact-packages.build-node"
-diff -u "$t/first.package-node.expected" "$t/two-artifact-packages.build-node" ||
-    die 'build-cli:hlab-build node differs in the two-package candidate'
-decode_node "$package_node" > "$t/two-artifact-packages.package-node"
-{
-    printf 'package\tpackage-cli:hlab-package\tbuilt\t%s\n' "$platform"
-    printf 'command\tbin/hlab-package\n'
-    printf 'artifact\tbin/hlab-package\n'
-    printf 'beside\t%s\n' hlab-package-real ld-linux-x86-64.so.2 libc.so.6 libm.so.6
-    printf 'capability\tposix-shell\t/bin/sh\n'
-} > "$t/two-artifact-packages.package-node.expected"
-sed '/^tree[[:space:]]/d' "$t/two-artifact-packages.package-node" |
-    diff -u "$t/two-artifact-packages.package-node.expected" - ||
-    die 'package-cli:hlab-package node differs in the two-package candidate'
-pass 'both published package nodes retain their distinct artifact requirements'
-
-(
-    # Use a fresh instance so even a write that repeats on every invocation is visible.
-    store=$t/refused-plan-store
-    create_store "$store"
-    candidate_with_engine refused-plan "$t/package-config" "$(stand_in empty-outputs)" "$label"
-    status refused-plan 1
-    exact_error refused-plan 'error package build-cli:hlab-build: command hlab-build is no executable file of the package tree'
-    test ! -s "$t/refused-plan.out" || die 'refused plan printed a candidate'
-    no_actions refused-plan
-)
-pass 'a report that passes handoff but fails layout planning publishes no objects'
-
-candidate warm "$t/package-config" "$label" "$label"
-status warm 0
-no_actions warm
-tail -n 2 "$t/warm.out" | diff -u "$t/first.expected" -
-pass 'repeated candidate deduplicates labels, makes no request and prints the same references'
-
-extra_namespace="$t/external space/system/extra-vocabulary"
-mkdir -p "$extra_namespace"
-printf '(ns build {:project "extra-vocabulary" :product "extra"})\n' > "$extra_namespace/build.sexp"
-{
-    printf 'namespace-project %s\n' "$extra_namespace"
-    sort -r "$t/package-config"
-} > "$t/reordered-config"
-candidate reordered "$t/reordered-config" "$label"
-status reordered 0
-no_actions reordered
-tail -n 2 "$t/reordered.out" | diff -u "$t/first.expected" -
-pass 'configuration lines may be reordered and an external namespace path may contain spaces'
-
 copy_closure() {
     create_store "$1"
     while IFS= read -r item; do
@@ -372,7 +285,6 @@ copy_closure "$closure" "$t/closure"
 object_list "$closure" > "$t/closure.before"
 test "$(wc -l < "$t/closure.before")" -eq 8
 installed=$t/installed
-mkdir "$t/destination"
 record install env -i "$package" install --store "$closure" --candidate "$ref" --root "$installed"
 status install 0
 printf 'package %s %s\ninstalled %s\n' "$label" "$pkgref" "$ref" | diff -u - "$t/install.out"
@@ -511,181 +423,8 @@ fixture_ref=$(candidate_ref building-fixture)
 test -n "$fixture_ref" && test "$(candidate_ref installed-fixture)" = "$fixture_ref"
 pass 'the installed packager reports its usage error and the installed pair builds the same fixture candidate with the original inputs masked'
 
-# A preflight refusal precedes even a transient staging directory. With
-# tracing enabled, reject mutating path calls and opens for writing, whatever
-# their result and whatever process of the tree makes them.
-#
-# One open is exempt. The shell that runs the relocatable launcher script
-# opens its controlling terminal when it starts (it fails with ENXIO without a
-# terminal and succeeds with one). Only that literal path with exactly these
-# flags is exempt: a terminal is a character device, so opening it creates,
-# renames, removes and changes nothing, and neither a flag that creates or
-# truncates nor any other path or call is covered.
-write_calls() {
-    awk '
-        { sub(/^[0-9]+ +/, "") }
-        /^openat\(AT_FDCWD, "\/dev\/tty", O_RDWR\|O_NONBLOCK(\)| <unfinished)/ { next }
-        /^(creat|mkdir(at)?|mknod(at)?|link(at)?|symlink(at)?|rename(at2?)?|unlink(at)?|rmdir|truncate|[fl]?chmod(at2?)?)\(/ ||
-        (/^open(at2?)?\(/ && /(, |flags=)(O_[A-Z0-9_]+\|)*O_(WRONLY|RDWR|CREAT|TRUNC|APPEND|TMPFILE)[|,})]/)
-    ' "$1"
-}
-preflight() (
-    tag=$1; shift
-    if [ "$inject" = yes ]; then
-        record "$tag" strace -f -qq -o "$t/$tag.file-calls" -e trace=%file,fchmod "$@"
-        write_calls "$t/$tag.file-calls" > "$t/$tag.creates"
-        test ! -s "$t/$tag.creates" || die "$tag attempted a filesystem write before refusing"
-    else
-        record "$tag" "$@"
-    fi
-)
-if [ "$inject" = yes ]; then
-    # The judge sees each kind of write of a shell that also probes its terminal.
-    strace -f -qq -o "$t/control.file-calls" -e trace=%file,fchmod sh -c '
-        : > "$1"; mkdir "$1.d"; mv "$1" "$1.d/f"; chmod 700 "$1.d/f"; rm "$1.d/f"; rmdir "$1.d"
-        : >> /dev/null' sh "$t/control"
-    write_calls "$t/control.file-calls" > "$t/control.creates"
-    for seen in '^open.*/control", O_[A-Z_|]*O_CREAT' '^mkdir.*/control\.d"' '^rename.*/control\.d/f"' \
-        'chmod.*/control\.d/f"' '^unlink.*/control\.d/f"' '^(rmdir\(|unlinkat\().*/control\.d"' \
-        '^open.*"/dev/null"'; do
-        grep -Eq -- "$seen" "$t/control.creates" || die "the write judge misses $seen"
-    done
-    ! grep -q '"/dev/tty"' "$t/control.creates" || die 'the write judge counts the terminal probe'
-fi
-record exists env -i "$package" install --store "$closure" --candidate "$ref" --root "$installed"
-status exists 1
-exact_error exists "error install $installed exists"
-test "$("$cas" import "$t/import" "$installed")" = "$tree"
-pass 'an existing installation is not replaced'
-
-full_root=$t/destination/full-stdout-root
-record stdout-failure sh -c 'exec "$@" > /dev/full' sh \
-    env -i "$package" install --store "$closure" --candidate "$ref" --root "$full_root"
-status stdout-failure 1
-suffix_error stdout-failure 'error system' 'No space left on device'
-test "$("$cas" import "$t/import" "$full_root")" = "$tree"
-test "$(ls -A "$t/destination")" = full-stdout-root
-pass 'failure writing standard output follows publication and leaves the complete root'
-
-pipe_root=$t/pipe-root
-record broken-pipe perl -e '
-    pipe(my $reader, my $writer) or die $!;
-    close $reader or die $!;
-    open STDOUT, ">&", $writer or die $!;
-    close $writer or die $!;
-    exec @ARGV or die $!;
-' env -i "$package" install --store "$closure" --candidate "$ref" --root "$pipe_root"
-status broken-pipe 1
-exact_error broken-pipe 'error system Broken pipe'
-test "$("$cas" import "$t/import" "$pipe_root")" = "$tree"
-test "$(stat -c '%a' "$pipe_root")" = 555
-pass 'a pipe closed before install starts gives Broken pipe and leaves a complete root'
-
-ln -s "$closure/objects" "$t/destination-alias"
-ln -s "$closure" "$t/store-alias"
-find "$closure" -printf '%y %p\n' | sort > "$t/store-paths.before"
-for problem in direct destination-alias store-alias; do
-    input_store=$closure
-    case "$problem" in
-        direct) destination=$closure/root;;
-        destination-alias) destination=$t/destination-alias/root;;
-        store-alias) input_store=$t/store-alias; destination=$closure/objects/root;;
-    esac
-    preflight "store-$problem" env -i "$package" install --store "$input_store" --candidate "$ref" --root "$destination"
-    status "store-$problem" 1
-    exact_error "store-$problem" "error install $destination is inside the store $input_store"
-    test ! -e "$destination" && test ! -L "$destination"
-done
-find "$closure" -printf '%y %p\n' | sort | diff -u "$t/store-paths.before" -
-pass 'install rejects a destination in the store, including either path supplied through a symlink'
-
-# The leaf is four bytes; the work suffix contributes 27 including the slash
-# and leading dot. Use as many short components as necessary, not one long name.
-directory_at_length() {
-    perl -e '
-      my ($path, $want) = @ARGV;
-      while ($want - length($path) > 201) { $path .= "/" . ("d" x 199); }
-      my $last = $want - length($path) - 1;
-      die "bad path length\n" unless $last >= 1 && $last <= 200;
-      print $path, "/", "p" x $last;
-    ' "$1" "$2"
-}
-long_parent=$(directory_at_length "$t/long-allowed" 4053)
-mkdir -p "$long_parent"
-record long-parent env -i "$package" install --store "$closure" --candidate "$ref" --root "$long_parent/root"
-status long-parent 0
-test "$("$cas" import "$t/import" "$long_parent/root")" = "$tree"
-test "$(stat -c '%a' "$long_parent/root/hlab-build")" = 555
-test "$(stat -c '%a' "$long_parent/root/libc.so.6")" = 444
-pass 'a resolved parent that gives the exact 4084-byte staging path installs the complete tree'
-
-leaf_229=$(perl -e 'print "l" x 229')
-record max-leaf env -i "$package" install --store "$closure" --candidate "$ref" --root "$t/$leaf_229"
-status max-leaf 0
-test "$("$cas" import "$t/import" "$t/$leaf_229")" = "$tree"
-long_refused=$(directory_at_length "$t/long-refused" 4054)
-mkdir -p "$long_refused" "$t/leaf-refused"
-for bound in leaf staging-path; do
-    case "$bound" in
-        leaf) refused_root=$t/leaf-refused/${leaf_229}l;;
-        staging-path) refused_root=$long_refused/root;;
-    esac
-    preflight "too-long-$bound" env -i "$package" install --store "$closure" --candidate "$ref" --root "$refused_root"
-    status "too-long-$bound" 1
-    exact_error "too-long-$bound" "error install $refused_root: File name too long"
-    test -z "$(ls -A "${refused_root%/*}")"
-done
-pass 'the 229-byte leaf is usable, and both excessive staging bounds refuse before writing'
-
-ln -s "$long_refused" "$t/long-link"
-preflight too-long-resolved env -i "$package" install --store "$closure" --candidate "$ref" --root "$t/long-link/root"
-status too-long-resolved 1
-exact_error too-long-resolved "error install $t/long-link/root: File name too long"
-test -z "$(ls -A "$long_refused")"
-pass 'the staging bound applies to the parent once its symbolic links are followed'
-
-# The last blob of the tree is absent, so the files before it are written under
-# a parent whose staging paths exceed the system's bound, and must be removed.
-broken=$t/long-failure-store
-copy_closure "$broken" "$t/closure"
-last_ref=blob,$(wc -c < "$installed/libm.so.6"),$("$cas" hash-blob < "$installed/libm.so.6")
-rm -- "$(object "$broken" "$last_ref")"
-long_failed=$(directory_at_length "$t/long-failed" 4053)
-mkdir -p "$long_failed"
-record long-failure env -i "$package" install --store "$broken" --candidate "$ref" --root "$long_failed/root"
-status long-failure 1
-test ! -s "$t/long-failure.out"
-suffix_error long-failure 'error store' "missing $last_ref at \"libm.so.6\" of package $label"
-test -z "$(ls -A "$long_failed")"
-pass 'a failed installation under a long parent removes everything that it wrote'
-
+# Keep the refusals whose after-state is not yet asserted by the scenarios.
 other_package=$ws/system/build-engine/package.sexp
-cat > "$other_package" <<'EOF'
-(ns package (:require [package.core :refer [defpackage flat]]))
-(defpackage witness {:build [(flat "package-manager:node-formats")] :commands [] :requires []})
-EOF
-candidate private-target "$t/package-config" build-engine:witness
-status private-target 1
-printf '%s\n' 'error graph consumer build-engine: dependency package-manager:node-formats is not exported' \
-    'error build hlab-build artifacts for project build-engine exited with status 1' > "$t/private-target.expected"
-diff -u "$t/private-target.expected" "$t/private-target.err"
-test ! -s "$t/private-target.out"
-no_actions private-target
-pass 'candidate refuses a target of another project that is not exported'
-
-cat > "$other_package" <<'EOF'
-(ns package (:require [package.core :refer [defpackage flat]]))
-(defpackage witness {:build [(flat "package-cli:hlab-package")] :commands [] :requires []})
-EOF
-candidate product-target "$t/package-config" build-engine:witness
-status product-target 1
-printf '%s\n' 'error graph consumer build-engine: dependency package-cli:hlab-package has product visibility (package, not build)' \
-    'error build hlab-build artifacts for project build-engine exited with status 1' > "$t/product-target.expected"
-diff -u "$t/product-target.expected" "$t/product-target.err"
-test ! -s "$t/product-target.out"
-no_actions product-target
-pass 'candidate refuses a target exported only to another product'
-
 cat > "$other_package" <<'EOF'
 (ns package (:require [package.core :refer [defpackage]]))
 (defpackage witness
@@ -701,180 +440,6 @@ printf '%s\n' "$expected" \
     "  evaluating $other_package" > "$t/macro-error.expected"
 diff -u "$t/macro-error.expected" "$t/macro-error.err"
 pass 'defpackage reports a native field failure at the macro call'
-
-cat > "$other_package" <<'EOF'
-(ns package (:require [package.core :refer [defpackage]]))
-(defpackage ^{:package/package false} witness {:build [] :commands [] :requires []})
-EOF
-candidate unrelated-before "$t/package-config" build-engine:witness
-status unrelated-before 0
-no_actions unrelated-before
-pass 'defpackage sets its own mark after the written metadata'
-
-cat >> "$other_package" <<'EOF'
-(defpackage zeta-runtime {:build [] :commands [] :requires []})
-(defpackage alpha-runtime {:build [] :commands [] :requires []})
-(defpackage ref-order {:build [] :commands [] :requires [zeta-runtime alpha-runtime]})
-EOF
-candidate ref-order "$t/package-config" build-engine:ref-order
-status ref-order 0
-no_actions ref-order
-alpha=$(package_ref ref-order build-engine:alpha-runtime)
-zeta=$(package_ref ref-order build-engine:zeta-runtime)
-holder=$(package_ref ref-order build-engine:ref-order)
-test -n "$alpha" && test -n "$zeta" && test "$alpha" != "$zeta"
-decode_node "$alpha" | grep -Fx "$(printf 'package\tbuild-engine:alpha-runtime\tbuilt\tx86_64-unknown-linux-gnu')"
-decode_node "$zeta" | grep -Fx "$(printf 'package\tbuild-engine:zeta-runtime\tbuilt\tx86_64-unknown-linux-gnu')"
-decode_node "$holder" | grep '^requires' > "$t/ref-order.references"
-printf 'requires\tbuild-engine:alpha-runtime\t%s\nrequires\tbuild-engine:zeta-runtime\t%s\n' "$alpha" "$zeta" \
-    > "$t/ref-order.references.expected"
-diff -u "$t/ref-order.references.expected" "$t/ref-order.references" || die 'published package references do not follow the required labels'
-pass 'the published package references follow the bytewise order of required labels'
-
-mkdir "$t/empty-install"
-empty_root=$t/empty-install/root
-record install-empty env -i "$package" install --store "$store" \
-    --candidate "$(candidate_ref ref-order)" --root "$empty_root"
-status install-empty 0
-test -d "$empty_root" && test ! -L "$empty_root" || die 'empty installation did not publish a directory'
-test -z "$(ls -A "$empty_root")" || die 'empty installation root contains entries'
-test "$(stat -c '%a' "$empty_root")" = 555 || die 'empty installation root mode differs from 0555'
-test "$(ls -A "$t/empty-install")" = root || die 'empty installation left staging entries'
-pass 'installing only empty packages publishes an empty root with mode 0555 and no staging entries'
-
-# Standard output fails after the candidate is in the store: a status and a
-# diagnostic, and the candidate stays.
-for output in full-device closed-pipe; do
-    set -- env -i "$package" candidate --config "$t/package-config" --workspace "$ws" \
-        --revision "$output" --platform "$platform" --hlab-build /unused-engine \
-        --build-config "$t/build-config" --store "$store" --index "$index" --scratch "$scratch" \
-        --trace "$t/traces/$output" --work "$t/private" build-engine:ref-order
-    object_list "$store" > "$t/$output.objects.before"
-    case "$output" in
-        full-device)
-            message='No space left on device'
-            record "$output" sh -c 'exec "$@" > /dev/full' sh "$@";;
-        closed-pipe)
-            message='Broken pipe'
-            record "$output" perl -e '
-                pipe(my $reader, my $writer) or die $!;
-                close $reader or die $!;
-                open STDOUT, ">&", $writer or die $!;
-                close $writer or die $!;
-                exec @ARGV or die $!;
-            ' "$@";;
-    esac
-    object_list "$store" > "$t/$output.objects.after"
-    status "$output" 1
-    exact_error "$output" "error system $message"
-    no_work
-    ! cmp -s "$t/$output.objects.before" "$t/$output.objects.after" || die "$output: nothing was published"
-    record_candidate "$output-again" "$@"
-    status "$output-again" 0
-    test -n "$(candidate_ref "$output-again")"
-    diff -u "$t/$output.objects.after" "$t/$output-again.objects.after"
-    pass "candidate reports a $output on standard output and leaves the candidate in the store"
-done
-
-# Test through an explicit package.* function whose result is observable in
-# the normalized declaration, without assuming the implementation of flat.
-package_file=$ws/system/build-cli/package.sexp
-vocabulary=$ws/system/package-manager/modules
-test ! -e "$vocabulary/acceptance-layout.sexp"
-cat > "$package_file" <<'EOF'
-(ns package (:require [package.core :refer [defpackage]] [package.acceptance-layout :refer [layout]]))
-(defpackage ^{:export :public} hlab-build
-  {:build [(layout "hlab-build")] :commands ["hlab-build"] :requires []})
-EOF
-write_layout() {
-    printf '(ns package.acceptance-layout {:export :public})\n(defn layout [target] %s)\n' "$1" \
-        > "$vocabulary/acceptance-layout.sexp"
-}
-write_layout '{:target target :directory "." :outputs :all}'
-candidate layout-before "$t/package-config" "$label"
-status layout-before 0
-no_actions layout-before
-test "$(candidate_ref layout-before)" = "$ref"
-write_layout '(let [directory "."] {:outputs :all :directory directory :target target})'
-candidate layout-equal "$t/package-config" "$label"
-status layout-equal 0
-no_actions layout-equal
-test "$(candidate_ref layout-equal)" = "$ref"
-write_layout '{:target target :directory "bin" :outputs :all}'
-candidate layout-different "$t/package-config" "$label"
-status layout-different 0
-no_actions layout-different
-changed_ref=$(candidate_ref layout-different)
-test -n "$changed_ref" && test "$changed_ref" != "$ref"
-changed_tree=$("$cas" closure "$store" "$changed_ref" | sed -n '3p')
-test "$changed_tree" != "$tree"
-candidate unrelated-after "$t/package-config" build-engine:witness
-status unrelated-after 0
-no_actions unrelated-after
-test "$(candidate_ref unrelated-before)" = "$(candidate_ref unrelated-after)"
-pass 'vocabulary edits reuse all actions; only the layout change changes the relevant candidate'
-
-state() {
-    state_tag=$1
-    for command in evaluate summarize; do
-        env -i "$engine" "$command" --config "$t/build-config" --workspace "$ws" --emit "$t/$state_tag.$command"
-    done
-    build "$state_tag" "$label"
-    no_actions "$state_tag"
-}
-state with-package-files
-find "$ws" -name package.sexp -type f -delete
-state without-package-files
-for command in evaluate summarize; do cmp "$t/with-package-files.$command" "$t/without-package-files.$command"; done
-diff -r "$t/with-package-files.restored" "$t/without-package-files.restored"
-pass 'adding or removing package files leaves bundles, summaries, actions and outputs unchanged'
-
-# Every required configuration line is checked independently. Namespace-project
-# is optional; the valid invocation above deliberately has none.
-for key in package-manager-config eval-time-limit-ms eval-memory-limit-bytes eval-depth-limit language-library; do
-    invalid=$t/config-missing-$key
-    sed "/^$key /d" "$t/package-config" > "$invalid"
-    candidate "config-$key" "$invalid" "$label"
-    status "config-$key" 2
-    expected=$key
-    [ "$key" != package-manager-config ] || expected='package-manager-config 1'
-    exact_error "config-$key" "error config $invalid: missing $expected"
-    no_actions "config-$key"
-done
-for malformed in version duplicate blank time-zero memory-overflow depth-overflow namespace-relative \
-    library-parent unknown nul utf8 final-lf; do
-    invalid=$t/config-$malformed
-    number=6
-    case "$malformed" in
-        version) number=1; sed '1s/ 1$/ 2/' "$t/package-config" > "$invalid" ;;
-        final-lf) printf 'package-manager-config 1' > "$invalid" ;;
-        time-zero) number=2; sed '2s/ 60000$/ 0/' "$t/package-config" > "$invalid" ;;
-        memory-overflow) number=3; sed '3s/ 1073741824$/ 18446744073709551616/' "$t/package-config" > "$invalid" ;;
-        depth-overflow) number=4; sed '4s/ 10000$/ 10001/' "$t/package-config" > "$invalid" ;;
-        library-parent) number=5; sed '5s| foundation/sexp-lang$| ../bad|' "$t/package-config" > "$invalid" ;;
-        *) cp "$t/package-config" "$invalid"
-           case "$malformed" in
-               duplicate) printf 'language-library foundation/sexp-lang\n' ;;
-               blank) printf '\n' ;;
-               namespace-relative) printf 'namespace-project system/package-manager\n' ;;
-               unknown) printf 'other value\n' ;;
-               nul) printf 'namespace-project /some\000where\n' ;;
-               utf8) printf 'namespace-project /some\377where\n' ;;
-           esac >> "$invalid" ;;
-    esac
-    expected="malformed or duplicate line $number"
-    [ "$malformed" != final-lf ] || expected='missing final LF'
-    candidate "malformed-$malformed" "$invalid" "$label"
-    status "malformed-$malformed" 2
-    exact_error "malformed-$malformed" "error config $invalid: $expected"
-    no_actions "malformed-$malformed"
-done
-pass 'every required configuration line has no default, malformed configuration is refused before work'
-candidate unreadable-config "$t/does-not-exist" "$label"
-status unreadable-config 2
-suffix_error unreadable-config 'error config' 'No such file or directory'
-no_actions unreadable-config
-pass 'a missing configuration file is refused as a configuration error'
 
 # The catalog token is valid for hlab-build even if it is too long to name
 # a candidate platform. The report must reach the package's platform check.
@@ -909,63 +474,6 @@ exact_error long-platform \
     "error package long-platform:sample: target long-platform:sample was produced by toolchain ocaml for platform $long_platform, not x86_64-unknown-linux-gnu"
 no_actions long-platform
 pass 'a valid long producer platform reaches the candidate platform check'
-
-mkdir "$scratch/occupied"
-ln -s "$scratch/occupied" "$t/work-alias"
-for option in workspace store index scratch; do
-    case "$option" in
-        workspace) protected=$ws; work_inside=$ws/system;;
-        store) protected=$store; work_inside=$store/objects;;
-        index) protected=$index; work_inside=$index/entries;;
-        scratch) protected=$scratch; work_inside=$t/work-alias;;
-    esac
-    for location in "$protected" "$work_inside"; do
-        test -d "$location"
-        if [ "$location" = "$protected" ]; then relation=equal; else relation=inside; fi
-        tag="work-$option-$relation"
-        ls -A -- "$location" > "$t/$tag.entries.before"
-        object_list "$store" > "$t/$tag.objects.before"
-        preflight "$tag" env -i "$package" candidate --config "$t/package-config" --workspace "$ws" \
-            --revision "$revision" --platform "$platform" --hlab-build /unused-engine --build-config "$t/build-config" \
-            --store "$store" --index "$index" --scratch "$scratch" --trace "$t/traces/$tag" \
-            --work "$location" long-platform:sample
-        status "$tag" 2
-        exact_error "$tag" "error usage --work $location is inside --$option $protected"
-        ls -A -- "$location" | diff -u "$t/$tag.entries.before" -
-        object_list "$store" | diff -u "$t/$tag.objects.before" -
-        test ! -e "$t/traces/$tag"
-    done
-done
-pass 'candidate rejects work equal to or inside each of the four protected directories'
-
-# A path inside two protected directories is reported for the first option.
-for first in store index; do
-    case "$first" in
-        store) set -- "$store" "$store/objects" "$scratch"; location=$store/objects; protected=$store;;
-        index) set -- "$store" "$index" "$index"; location=$index/entries; protected=$index;;
-    esac
-    preflight "work-first-$first" env -i "$package" candidate --config "$t/package-config" --workspace "$ws" \
-        --revision "$revision" --platform "$platform" --hlab-build /unused-engine --build-config "$t/build-config" \
-        --store "$1" --index "$2" --scratch "$3" --trace "$t/traces/work-first-$first" \
-        --work "$location" long-platform:sample
-    status "work-first-$first" 2
-    exact_error "work-first-$first" "error usage --work $location is inside --$first $protected"
-done
-pass 'candidate names the first option in order among those that hold the work directory'
-
-# --work may hold the protected directories: only the private directory is written.
-printf '%s\n' '(ns package (:require [package.core :refer [defpackage]]))' \
-    '(defpackage witness {:build [] :commands [] :requires []})' > "$other_package"
-candidate work-holds-none "$t/package-config" build-engine:witness
-status work-holds-none 0
-record_candidate work-holds-all env -i "$package" candidate --config "$t/package-config" --workspace "$ws" \
-    --revision "$revision" --platform "$platform" --hlab-build /unused-engine --build-config "$t/build-config" \
-    --store "$store" --index "$index" --scratch "$scratch" --trace "$t/traces/work-holds-all" \
-    --work "$t" build-engine:witness
-status work-holds-all 0
-diff -u "$t/work-holds-none.out" "$t/work-holds-all.out"
-test -z "$(find "$t" -maxdepth 1 -name 'hlab-package.*')"
-pass 'candidate accepts a work directory that holds the protected directories'
 
 if [ "$inject" = yes ]; then
     pair=$t/pair-store
