@@ -11,7 +11,7 @@
   before the gate starts. Each records its name and its arguments in one log."
   (:require [bootstrap.cases :as cases :refer [box command-timeout-ms host-program stand-in
                                               start-case]]
-            [sexp-lang.string :refer [ends-with? join split split-lines starts-with?]]
+            [sexp-lang.string :refer [ends-with? includes? join split split-lines starts-with?]]
             [sexp-lang.test :refer [deftest is]]
             [test.scenario :as t]))
 
@@ -95,10 +95,13 @@
   [(str "when-argument " argument) "exit 1" "end"])
 
 (defn- environment-lines
-  "The lines that end a stand-in by copying its environment to PATH; VERBS follow."
+  "The lines that end a stand-in by copying its environment to PATH; VERBS follow, each
+  a vector of the verb and its first arguments."
   [c path verbs]
   (concat ["argument copy" "argument /proc/self/environ" (str "argument " path)]
-          (mapcat (fn [verb] ["argument ;" (str "argument " verb)]) verbs)
+          (mapcat (fn [verb]
+                    (into ["argument ;"] (map (fn [word] (str "argument " word)) verb)))
+                  verbs)
           [(str "exec " (get c :root) "/box/box")]))
 
 ;; ---- the checkout --------------------------------------------------------------------
@@ -135,8 +138,12 @@
       (place e c tools "build.sh"
              (concat (recording c "build.sh")
                      [(str "when-file " record "/fail-build") "exit 1" "end"
-                      (str "when-file " record "/capture")]
-                     (environment-lines c (str record "/env-build") ["mkdir"])
+                      (str "when-file " record "/capture")
+                      ;; with build-engine, three entries in the run directory: a dot file
+                      ;; and a directory, which `mkdir` makes before the arguments given
+                      (str "mark " home "/gate-work/" run-name "/.stamp")]
+                     (environment-lines c (str record "/env-build")
+                                        [["mkdir" (str home "/gate-work/" run-name "/zig")]])
                      ["end" "exit 0"]))
       (git e c git-program ["init" "-q"])
       (git e c git-program ["add" "-A"])
@@ -389,7 +396,10 @@
         shared "the hidden request: the same test command, on the same store"
         own "with a work directory and a directory of passes of its own"
         hides-nothing "a test configuration that hides nothing of the toolchains"
-        hides "its configuration is that of step 8 with one line more, hidden-path RUN"]
+        entries "the run directory of the bootstrap has build-engine and two entries more"
+        hides (str "its test configuration is that of step 8 with one line hidden-path more"
+                   " for each entry of RUN but build-engine")
+        run (str work "/" run-name)]
     (is (= gate-labels (get scenarios :labels)) labels)
     (is (= hidden-labels (get hidden :labels)) labels)
     (each! [request [scenarios hidden]]
@@ -418,7 +428,17 @@
       (is (not (some (fn [line] (starts-with? line "hidden-path "))
                      (split-lines first-config)))
           hides-nothing)
-      (is (= (str first-config "hidden-path " work "/" run-name "\n") second-config)
+      ;; the direct entries of RUN, so that the two lines cannot be met by an empty run
+      (is (= [".stamp" "build-engine" "zig"]
+             (filterv (fn [name] (not (includes? name "/")))
+                      (map (fn [line]
+                             (subs (first (split line " ")) (inc (count run))))
+                           (rest (split-lines (listed e run))))))
+          entries)
+      (is (= (str first-config
+                  "hidden-path " run "/.stamp\n"
+                  "hidden-path " run "/zig\n")
+             second-config)
           hides))))
 
 (defn- logged-lines
