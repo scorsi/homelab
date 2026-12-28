@@ -9,11 +9,11 @@
 (defn- name-of [url]
   (last (split url "/")))
 
-(defn- update [e c work verifier archive standard]
+(defn- update-pin [e c work verifier archive standard]
   (bootstrap e c "update" [work "rust-x86_64-linux" verifier archive standard]
              command-timeout-ms))
 
-(defn- refused [e c pin result diagnostic row]
+(defn- refused [e pin result diagnostic row]
   (is (= 1 (get result :exit)) row)
   (let [stderr (get result :stderr)
         line (when (string? stderr) (last (split-lines stderr)))]
@@ -39,7 +39,7 @@
           renamed (str mirror "/rustc-0.0.1-x86_64-unknown-linux-gnu.tar.xz")
           local-std (file-url (str mirror "/" (name-of standard)))]
       (keep-tree e pin)
-      (is (= 0 (get (update e c (str work "/same") verifier archive standard) :exit))
+      (is (= 0 (get (update-pin e c (str work "/same") verifier archive standard) :exit))
           reproduced)
       (is (kept? e pin) reproduced)
       (box e ["mkdir" mirror damaged])
@@ -53,10 +53,10 @@
       (box e ["copy" original tampered ";" "copy" (str original ".asc") (str tampered ".asc")
               ";" "patch" tampered "4096" "01"])
       (keep-tree e pin)
-      (refused e c pin (update e c (str work "/changed") verifier (file-url tampered) local-std)
+      (refused e pin (update-pin e c (str work "/changed") verifier (file-url tampered) local-std)
                "signature verification failed" modified)
       (box e ["copy" original renamed ";" "copy" (str original ".asc") (str renamed ".asc")])
       (keep-tree e pin)
-      (refused e c pin (update e c (str work "/other") verifier (file-url renamed) local-std)
+      (refused e pin (update-pin e c (str work "/other") verifier (file-url renamed) local-std)
                "archive is not " different)
       (contained e c))))
