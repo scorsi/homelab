@@ -162,7 +162,9 @@
     "unknown-dependency" (substitute e c (str project "/build.sexp") ":links []"
                                      ":links [\"crate-chain:unknown\"]")
     "cycle" (substitute e c (str project "/build.sexp") ":links []" ":links [\"crate-chain:b\"]")
-    "missing-input" (k/box e ["rename" (str project "/b.rs") (str (get c :dir) "/missing-input.rs")])))
+    "missing-input" (k/box e ["rename" (str project "/b.rs") (str (get c :dir) "/missing-input.rs")])
+    "missing-source" (substitute e c (str project "/build.sexp") ":srcs [\"b.rs\""
+                                 ":srcs [\"b.rs\" \"absent.rs\"")))
 
 (deftest refusals [case log]
   (t/with-environment [e case {} operation-timeout-ms]
@@ -178,9 +180,10 @@
                 (is (= [2 "usage" "existing data\n"]
                        [(get run :exit) (k/error-code run) (read-text e c path)])
                     existing-row))))))
-      (for [tag ["unknown-dependency" "cycle" "missing-input"]]
+      (for [tag ["unknown-dependency" "cycle" "missing-input" "missing-source"]]
         (step log tag
-          (let [row (str tag ": status 1; a graph error; no summary")
+          (let [row (str tag ": status 1; a graph error; no summary"
+                         (when (= tag "missing-source") ": a source that is not the root of its crate is required as the root is"))
                 head (str (get c :dir) "/ws-" tag)
                 project (str head "/foundation/crate-chain")]
             (k/with-row row
