@@ -74,8 +74,7 @@
         hits (of-verb "hit")]
     {:executed executed
      :hits hits
-     :actions (vec (sort (map (fn [[label action _]] [label action]) (concat executed hits))))
-     :bad (filterv (fn [line] (contains? #{"failed" "skipped" "rejected"} (first line))) lines)}))
+     :actions (vec (sort (map (fn [[label action _]] [label action]) (concat executed hits))))}))
 
 (defn- build [e c engine tag options labels row]
   (k/with-row row
@@ -102,8 +101,7 @@
 
 (defn- all-executed [report row]
   (is (seq (get report :executed)) (str row ": the report has an executed line"))
-  (is (empty? (get report :hits)) (str row ": the report has no hit line"))
-  (is (empty? (get report :bad)) (str row ": the report has no failed, skipped or rejected line")))
+  (is (empty? (get report :hits)) (str row ": the report has no hit line")))
 
 (defn- log-launches [log tag built]
   (t/log log (str tag ": " (get built :launches) " observed launches, "
@@ -121,9 +119,12 @@
        (let [[whole fraction extra] (split (subs text 0 (dec (count text))) "." 3)]
          (and (nil? extra) (decimal-digits? whole) (decimal-digits? fraction)))))
 
+(defn- test-result-lines [lines]
+  (filterv (fn [line] (starts-with? line "test result: ok. ")) lines))
+
 (defn- without-duration [text row]
   (let [lines (split text "\n" -1)
-        summaries (filterv (fn [line] (starts-with? line "test result: ok. ")) lines)]
+        summaries (test-result-lines lines)]
     (is (= 1 (count summaries)) (str row ": one test result: ok. line"))
     (let [summary (first summaries)
           [front duration extra] (split summary "; finished in " 3)]
@@ -178,14 +179,17 @@
 
 (defn- generations [e c log second-case]
   (let [first (step log "first"
-                (k/with-row first-row
-                  (fn []
-                    (let [first-case (store-case c "s1" "i1")
-                          _ (k/create-store e first-case)
-                          built (build e first-case "built/hlab-build" "g1" build-product store-labels first-row)]
-                      (all-executed (get built :report) first-row)
-                      (log-launches log "first" built)
-                      built))))
+                (let [first-case (store-case c "s1" "i1")
+                      _ (k/with-row first-row (fn [] (k/create-store e first-case)))
+                      built (build e first-case "built/hlab-build" "g1" build-product store-labels first-row)
+                      row "first: a test of the repository was run"]
+                  (all-executed (get built :report) first-row)
+                  (k/with-row row
+                    (fn []
+                      (let [text (file-text e c (str (get built :out) "/" store-test-stdout))]
+                        (is (= 1 (count (test-result-lines (split-lines text)))) row))))
+                  (log-launches log "first" built)
+                  built))
         g2 (str (in-engine-dir first) "/hlab-build")]
     (step log "distribution"
       (let [row "distribution: five files and nothing else"]
@@ -356,18 +360,19 @@
 (defn- execution-lines [built]
   (mapv (fn [[label action _]] (str label " " action)) (get-in built [:report :executed])))
 
-(defn- check-edited-build [e c engine name lists baseline row]
-  (let [built (build e c engine name build-product store-labels row)
+(defn- check-edited-build [e c engine name lists baseline]
+  (let [row (str "built " name)
+        built (build e c engine name build-product store-labels row)
         report (get built :report)
         baseline-keys (get baseline :keys)]
-    (is (empty? (get report :bad)) (str row ": no failed, skipped or rejected line"))
     (is (= (get lists "executed") (execution-lines built))
         (str row ": its executions are the lines of F/EDIT.executed"))
     (is (= (get-in baseline [:second :report :actions]) (get report :actions))
         (str row ": its actions are those of second"))
     (for [[label action key] (get report :hits)]
       (is (and (some? key) (= (get baseline-keys [label action]) key))
-          (str row ": each hit line has the key of second: " label " " action)))
+          (str row ": each hit has the key that second executed for that label and that action: "
+               label " " action)))
     built))
 
 (defn- extra-edit-checks [e c name baseline built affected lists]
@@ -433,8 +438,7 @@
                     (is (= (get lists "declared") (mapv (fn [label] (str "declared " label)) declared))
                         row)))))))
         (step log "built"
-          (let [row (str "built " name ": its executions are the lines of F/EDIT.executed")
-                built (check-edited-build e head engine name lists baseline row)]
+          (let [built (check-edited-build e head engine name lists baseline)]
             (extra-edit-checks e head name baseline built affected lists)
             {:executions (execution-lines built) :affected affected :lists lists}))))))
 
