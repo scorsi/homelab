@@ -1,6 +1,6 @@
 (ns package.case.install-faults
   (:require [package.cases :as p]
-            [sexp-lang.string :refer [ends-with? includes? split split-lines starts-with?]]
+            [sexp-lang.string :refer [ends-with? includes? join split split-lines starts-with?]]
             [sexp-lang.test :refer [deftest is]]
             [test.scenario :as t :refer [step]]))
 
@@ -22,6 +22,7 @@
 (def tree-read-calls (into opening-calls ["read" "readv" "pread64" "preadv" "preadv2"]))
 (def io-suffix ": Input/output error")
 (def tree-read-row "a tree that cannot be read is refused before any staging")
+(def report-row "P/root is there and whole")
 (def published-row "the root is published whole")
 (def residue-row "nothing is left that is not reported")
 (def install-open-row "a directory that was just made is removed")
@@ -202,6 +203,11 @@
             (and (= event "enter") (contains? mkdir-calls call))))
         lines))
 
+(defn- published-mismatch [e c root entries row]
+  (or (when (not= [[root "directory"]] entries) (str row ": the parent holds root alone"))
+      (when-let [mismatch (p/for-row row (fn [] (p/installed? e c root (get c :tree))))]
+        (str row ": " mismatch))))
+
 (defn- installation-verdict [e c parent site {:keys [run lines]}]
   (let [{:keys [exit stdout stderr]} run
         index (applied-index lines (get site :rule))
@@ -216,12 +222,13 @@
                        (diagnostic? stderr "error store " (fn [line] (includes? line "Input/output error")))
                        (not (made-directory? lines)) (empty? entries))
           tree-read-row)
-        (or (= exit 0)
-            (and (= exit 1) (= "directory" kind) (failed-stdout-write? lines index)
-                 (diagnostic? stderr "error system Input/output error"
-                              (fn [line] (= line "error system Input/output error")))))
-        (or (when (not= [[root "directory"]] entries) (str published-row ": the parent holds root alone"))
-            (when-let [mismatch (p/installed? e c root (get c :tree))] (str published-row ": " mismatch)))
+        (failed-stdout-write? lines index)
+        (or (when-not (and (= exit 1) (string? stderr)
+                           (some (fn [line] (= line "error system Input/output error"))
+                                 (split-lines stderr)))
+              (str report-row ": the report fails with status 1 and error system Input/output error"))
+            (published-mismatch e c root entries report-row))
+        (= exit 0) (published-mismatch e c root entries published-row)
         (not= exit 1) (str residue-row ": status 1")
         kind (str residue-row ": a root was left")
         :else (first-unreported entries stderr "install" exit residue-row))
@@ -292,6 +299,35 @@
                 :else ["exit_group"])]
     (outcome e c tag calls site (install-arguments c parent))))
 
+(defn- removals [e c log]
+  (let [parent (install-parent e c "removals")
+        trace (str (get c :dir) "/removals.trace")
+        calls ["unlink" "unlinkat" "rmdir"]
+        row "one rule at least was applied"
+        arguments (concat ["tracer/tracer" "--output" trace "--calls"
+                           (join "," (into calls ["mkdir" "mkdirat" "renameat2"]))]
+                          (mapcat (fn [call] ["--rule" (rule-for call "1+")]) calls)
+                          ["--" (str (p/root e) "/packager/hlab-package")]
+                          (install-arguments c parent))
+        run (p/for-row row
+              (fn [] (t/run e (assoc t/plain-fields :arguments (vec arguments)) operation-ms)))
+        lines (p/for-row row (fn [] (split-lines (t/read-file e (p/relative c trace) operation-ms))))
+        {:keys [exit stdout stderr]} run
+        entries (p/for-row "something stays" (fn [] (children e parent)))]
+    (t/log log (str "removals: status " exit ", stdout " (pr-str stdout) ", entries " (pr-str entries)))
+    (for [line (concat lines (when (string? stderr) (split-lines stderr)))]
+      (t/log log line))
+    (is (and (= "tracer 1" (first lines)) (some (fn [line] (starts-with? line "end 0 ")) lines)
+             (some (fn [line] (starts-with? line "rule 0 ")) lines))
+        row)
+    (is (and (= 1 exit) (= "" stdout) (not (contains? (into {} entries) (str parent "/root"))))
+        "the installation is refused")
+    (is (seq entries) "something stays")
+    (let [row "what stays is named"
+          mismatch (first-unreported entries stderr "install" exit row)]
+      (is (nil? mismatch) (or mismatch row))
+      (for [[path _] entries] (t/log log (str row ": " path))))))
+
 (defn- installation-matrix [e c log row]
   (let [parent (install-parent e c "normal")
         clean (outcome e c "normal" nil {} (install-arguments c parent))
@@ -300,6 +336,7 @@
               published-row)
         prefixes [(str parent "/.root.hlab-package-work.") (str parent "/.root.hlab-package-root.")]
         {:keys [sites initial-open]} (matrix log clean prefixes (get c :store) true)]
+    (step log "removals" (removals e c log))
     (for [[number site] (map vector (range (count sites)) sites)]
       (let [tag (str "site-" number)
             parent (install-parent e c tag)
