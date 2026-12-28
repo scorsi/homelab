@@ -1,6 +1,6 @@
 (ns package.case.configuration
   (:require [package.cases :refer [box candidate diagnostic-line? empty-package-case engine-not-started
-                                   for-row operation-timeout-ms relative untouched-engine]]
+                                   for-row keep-tree kept? listing operation-timeout-ms relative untouched-engine]]
             [sexp-lang.string :refer [join split-lines]]
             [sexp-lang.test :refer [deftest is]]
             [test.scenario :as t :refer [step]]))
@@ -19,12 +19,21 @@
 (defn- read-config [e c engine path]
   (candidate e c engine ["--config" path] ["build-engine:witness"] operation-timeout-ms))
 
+(defn- after-refusal [e c row]
+  (let [store-row (str row ": the store is the same tree")
+        private-row (str row ": PRIVATE is empty")
+        work (get c :private)]
+    (is (for-row store-row (fn [] (kept? e (get c :store)))) store-row)
+    (is (= [[work "directory"]] (for-row private-row (fn [] (listing e [work])))) private-row)))
+
 (defn- refused [e c engine path reason row]
+  (for-row row (fn [] (keep-tree e (get c :store))))
   (let [run (for-row row (fn [] (read-config e c engine path)))]
     (is (= 2 (get run :exit)) (str row ": status 2"))
     (is (= (str "error config " path ": " reason "\n") (get run :stderr)) row)
     (engine-not-started e c)
-    (is (= "" (get run :stdout)) (str row ": standard output is empty"))))
+    (is (= "" (get run :stdout)) (str row ": standard output is empty"))
+    (after-refusal e c row)))
 
 (deftest missing [case log]
   (t/with-environment [e case {} operation-timeout-ms]
@@ -79,7 +88,9 @@
     (let [c (empty-package-case e "unreadable" witness)
           engine (untouched-engine e c)
           path (config-path c "absent")
-          run (for-row "unreadable configuration" (fn [] (read-config e c engine path)))]
+          row "unreadable configuration"
+          _ (for-row row (fn [] (keep-tree e (get c :store))))
+          run (for-row row (fn [] (read-config e c engine path)))]
       (is (= 2 (get run :exit)) "unreadable configuration: status 2")
       (is (diagnostic-line? run "error config " ": No such file or directory")
           "unreadable configuration: one line with the system's reason")
@@ -88,7 +99,8 @@
               doubled (assoc run :stderr (str stderr stderr))]
           (is (not (diagnostic-line? doubled "error config " ": No such file or directory"))
               "control: matching first and last text does not make two lines one")))
-      (engine-not-started e c))))
+      (engine-not-started e c)
+      (after-refusal e c row))))
 
 (deftest reordered [case log]
   (t/with-environment [e case {} operation-timeout-ms]
