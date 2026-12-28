@@ -317,6 +317,20 @@ This demonstrates a process-level handoff on the running host, not the offline r
 power-loss resilience. A restricted `PATH` is not a filesystem sandbox and the engine is not
 a sandbox. See the [Zig host metadata probes](../system/build-engine/docs/execution.md#known-limitation-zigs-embedded-clang-probes-the-host).
 
+## Run the bootstrap gate
+
+From a clean checkout on x86_64 Linux, choose a fresh, absolute, private `work` directory
+outside the checkout and run:
+
+```sh
+bootstrap/gate.sh "$work"
+```
+
+The [gate design](../system/test-cli/docs/gate.md) lists the nine steps and host requirements.
+The gate builds from `HEAD`, prints one line for each completed step and keeps both streams in
+`WORK/STEP.log`. Status 0 means every step passed; status 1 names the first failed step and its
+log; status 2 is a refusal before any step starts. The handoff replay remains the pre-merge check.
+
 ## Fetch one toolchain
 
 ```sh
