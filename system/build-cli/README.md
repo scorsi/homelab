@@ -31,8 +31,7 @@ check](../build-systemtest/README.md#distribution) are scenarios of `build-syste
 command](../test-cli/docs/cli.md) runs them on the `hlab-build` that it builds from the workspace;
 the [handoff replay](../../bootstrap/README.md#replay-the-engine-handoff) asks for them.
 
-Separately, on a dedicated [bootstrap](../../bootstrap/README.md) run, set `run` to its absolute
-directory (`RUN`) and `work` to a private absolute directory outside the checkout and `RUN`, and use
-`system/build-cli/tests/hidden-runs.sh "$run" "$work"` to check that the seed can plan using a
-fixture toolchain when the rest of `RUN` is hidden. It temporarily hides every top-level entry in `RUN` except `build-engine`, which holds the seed and
-its runtime. The check restores the entries on exit and keeps its evidence in `WORK`.
+That the first engine, the one the bootstrap builds, evaluates and plans with a fixture toolchain
+when the rest of its run directory is hidden is the scenario
+[`build-systemtest:hidden-runs`](../build-systemtest/docs/cases.md#hidden-runs), asked in a second
+request that hides every entry of the run directory except `build-engine`.
