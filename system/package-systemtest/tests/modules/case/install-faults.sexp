@@ -9,7 +9,7 @@
   #{"access" "chmod" "close" "connect" "dup2" "execve" "fchmod" "fchmodat" "fcntl" "fstat"
     "fsync" "getdents64" "ioctl" "linkat" "lseek" "mkdir" "newfstatat" "openat" "pread64"
     "read" "readlink" "recvmsg" "renameat2" "rmdir" "sendto" "statx" "umask" "unlink" "unlinkat"
-    "write"})
+    "write" "writev"})
 (def set-aside
   #{"arch_prctl" "brk" "exit_group" "getpgrp" "getpid" "getppid" "getrandom" "getresgid"
     "getresuid" "mmap" "mprotect" "poll" "prlimit64" "rseq" "rt_sigaction" "rt_sigprocmask"
@@ -18,6 +18,9 @@
 (def operation-ms p/operation-timeout-ms)
 (def mkdir-calls #{"mkdir" "mkdirat"})
 (def stdout-calls #{"write" "writev"})
+(defn- stdout-write? [call fd]
+  (and (contains? stdout-calls call) (starts-with? fd "1<")))
+
 (def opening-calls (into #{} p/opening-calls))
 (def tree-read-calls (into opening-calls ["read" "readv" "pread64" "preadv" "preadv2"]))
 (def io-suffix ": Input/output error")
@@ -127,6 +130,7 @@
                       tree-read (and tree (contains? tree-read-calls call))
                       site {:call call :rule (rule-for call occurrence)
                             :tree-read? tree-read :preflight-tree-read? (and install? (not staging) tree-read)
+                            :stdout-write? (stdout-write? call (first fields))
                             :directory-read? (= call "getdents64")}
                       found (if (and (not initial-open) (directory-open? call fields staging))
                               (assoc found :initial-open site)
@@ -143,13 +147,17 @@
   (let [{:keys [sites staging initial-open]} (discover (get traced :lines) prefixes store install?)
         read-key (if install? :preflight-tree-read? :tree-read?)
         reads (count (filter (fn [site] (get site read-key)) sites))
-        listings (count (filter (fn [site] (get site :directory-read?)) sites))]
+        listings (count (filter (fn [site] (get site :directory-read?)) sites))
+        reports (count (filter (fn [site] (get site :stdout-write?)) sites))]
     (is staging "the normal run has a staging mkdir")
     (is (pos? (count sites)) "the normal run has injection sites")
     (is (pos? reads) "the normal run has at least one tree read")
     (is (pos? listings) "the normal run has at least one getdents64")
+    (when install?
+      (is (pos? reports) "one site at least that is a write or a writev on the descriptor 1"))
     (is (some? initial-open) "the normal run opens its newly made staging directory")
-    (t/log log (str (count sites) " sites; " reads " tree reads; " listings " getdents64"))
+    (t/log log (str (count sites) " sites; " reads " tree reads; " listings " getdents64; "
+                    reports " writes on descriptor 1"))
     {:sites sites :initial-open initial-open}))
 
 (defn- outcome [e c tag calls {:keys [rule]} args]
@@ -171,7 +179,7 @@
     (some (fn [line]
             (when (starts-with? line prefix)
               (let [[call fd] (split (subs line (count prefix)) " " 3)]
-                (and (contains? stdout-calls call) (starts-with? fd "1<")))))
+                (stdout-write? call fd))))
           lines)))
 
 (defn- diagnostic? [stderr prefix match-tail?]
