@@ -83,6 +83,9 @@ the run directory of the bootstrap, the root of the toolchains: an environment t
 empty directory, or an empty file, where each was, and the first engine alone is left,
 `RUN/build-engine/hlab-build` with its C runtime beside it.
 
+- **Every entry counts, and the lines have an order**: an entry whose name starts with a
+  dot is hidden as the others are, and the lines are in the bytewise order of the names of
+  the entries. The gate, the replay and `gate-order` hold both.
 - **Why not `RUN` whole**: the script that this request replaces showed that the engine
   which the bootstrap builds runs with the rest of its run directory away. A scenario has
   that engine at no other place than in `RUN`. The gate lists the entries of the
@@ -104,8 +107,8 @@ compared them, built again on a warm store, and made seven edits. That is one sc
 starts from nothing. Three scenarios would build the product four times in all.
 
 **Its rows are [with the engine's
-cases](../../build-systemtest/docs/cases.md#handoff)**, where this document recommends that
-it live; [the owner has the word](#for-the-owner). It is of `gate.labels`.
+cases](../../build-systemtest/docs/cases.md#handoff)**, where [the owner left
+it](#where-handoff-lives). It is of `gate.labels`.
 
 | Part | What the replay did | In the scenario |
 |---|---|---|
@@ -186,8 +189,17 @@ tracer; Linux 6.9 or later, for `checks supervision`.
 `decode-summary.pl`: the two shell suites that started them are removed, and both leave
 the host's list with the replay.
 
-## For the owner
+## Where `handoff` lives
 
-| # | Point | Answer |
-|---|---|---|
-| 1 | **Where `handoff` lives.** It tests that the engine builds the repository and itself the same, twice: the build product's system tests, where `built/`, the inspector and the support of the cases are. In `bootstrap/test.sexp` it would have the installed engine alone, no inspector, and a support written a second time: a test file without a build file names public targets. | **`build-systemtest`**, or `bootstrap` |
+**In `build-systemtest`, by the owner's decision of 2026-12-28, with a reservation**: he
+leaves it there and is not sure that it is the right place. The other place was
+`bootstrap/test.sexp`.
+
+- It tests that the engine builds the repository and itself the same, twice: the build
+  product's system tests are where the built engine, the inspector and the support of the
+  cases are.
+- In the bootstrap's test file, which names public targets alone, it would have the
+  installed engine in the place of the built one, no inspector, and a support written a
+  second time.
+- **The place may be looked at again**: the section of its rows is written to move as it
+  is.
