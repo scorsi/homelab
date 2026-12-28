@@ -791,7 +791,8 @@ the test put a directory `left` afterwards, that entry.
 The thirteen `pass` lines that `system/package-cli/tests/acceptance/run.sh` still has, each
 with the row that takes its place or the reason why none does. After the verifications of
 the last column the directory leaves whole, with `injection-matrix.sh`, `inject-install.sh`,
-`read-injection-sites.pl`, `decode-node.pl` and `make-invalid-candidate.pl`.
+`read-injection-sites.pl`, `decode-node.pl`, `decode-artifacts.pl` and
+`make-invalid-candidate.pl`.
 
 | The script's check | Here | Still to verify |
 |---|---|---|

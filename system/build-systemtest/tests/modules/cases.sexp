@@ -11,7 +11,7 @@
 ; loaded host.
 (def build-timeout-ms 60000)
 
-(def fixtures "repo/system/build-cli/tests/acceptance/fixtures/")
+(def fixtures "repo/system/build-systemtest/fixtures/acceptance/")
 
 ; 1. The tools of the environment.
 

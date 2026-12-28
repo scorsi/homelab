@@ -477,9 +477,10 @@ capability "NAME" "PATH"
 
 Nothing: the two verbs that this section named, `report` and `summary`, are above, with
 `bundle`, which the case `summarize` needs to compare a summary with what was evaluated.
-With them the inspector replaces every Perl decoder of
-`system/build-cli/tests/acceptance/` and of `system/build-engine/tests/`, which stay until
-[their cases are scenarios](../build-systemtest/docs/cases.md#the-order-of-the-groups).
+With them the inspector replaced every Perl decoder of the engine's shell tests, which left with
+[the last of their cases](../build-systemtest/docs/cases.md#what-leaves-with-the-last-group). Two
+stay for other readers: `decode-summary.pl` for the handoff replay, and `decode-artifacts.pl` for
+the shell suite of the package manager.
 A new verb is named here first, and specified in this document before it is written.
 
 TEST-ADR-0001 gives a testkit one main artifact. This one has two targets, a specimen and a

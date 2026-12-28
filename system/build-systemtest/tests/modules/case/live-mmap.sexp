@@ -53,7 +53,7 @@
 
 (defn- compile-writer [e c]
   (let [writer (str (get c :dir) "/mmap-write")
-        run (reproduce e c :pinned "repo/system/build-cli/tests/acceptance" ["mmap-write.rs"]
+        run (reproduce e c :pinned cases/fixtures ["mmap-write.rs"]
                        ["--edition=2024" "--target=x86_64-unknown-linux-gnu"
                         "mmap-write.rs" "-o" writer])]
     (is (= 0 (get run :exit)) (str "mmap-write compiles with the pinned compiler: " (get run :stderr)))

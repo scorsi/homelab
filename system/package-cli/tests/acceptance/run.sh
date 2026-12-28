@@ -163,7 +163,7 @@ record distribution-report env -i "$engine" artifacts --config "$t/build-config"
     --consumer build-cli --emit "$t/distribution.report" "$label"
 status distribution-report 0
 no_actions distribution-report
-perl "$repo/system/build-cli/tests/acceptance/decode-artifacts.pl" "$t/distribution.report" > "$t/distribution.report.txt"
+perl "$here/decode-artifacts.pl" "$t/distribution.report" > "$t/distribution.report.txt"
 awk -F '\t' 'BEGIN {OFS=FS} $1=="artifact" {print $3,$4,$5,$6,$7}' "$t/distribution.report.txt" \
     > "$t/distribution.metadata"
 {

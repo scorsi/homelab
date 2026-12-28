@@ -13,10 +13,9 @@ for tool in git find diff cmp strace perl unshare mount umount flock; do
 done
 # What the suites need of the host; none is skipped. strace and perl are for the
 # replay's own observation of the builds and for the suite of the product package,
-# which is in shell. That of the product build is too: it needs perl, and strace
-# for an observation that it leaves out by default. The suites of the test
-# product start neither: they have a tracer of their own, and need what the probe
-# of strace shows, that a process may trace its children, into new namespaces.
+# which is in shell. The suites of the test product start neither: they have a
+# tracer of their own, and need what the probe of strace shows, that a process
+# may trace its children, into new namespaces.
 # flock is for a test executable that they start.
 [ "$(uname -m)" = x86_64 ] || die 'missing prerequisite: an x86-64 host'
 # checks supervision signals a process group by a descriptor.
@@ -426,9 +425,6 @@ observed_processes
 [ ! -s "$t/$stage.executed" ] || die 'a target of the language is not in the list of its tests'
 pass "native tests of the language with restored engine 1: $(wc -l < "$t/language.expected-runs") targets run"
 
-start
-logged "$t/build-suite.log" "$t/verifier/system/build-cli/tests/verify.sh" "$engine1" "$run" "$t/suites"
-pass 'build suite with restored engine 1 (acceptance with the engine it rebuilds)'
 start
 # The one check of the store that is no scenario and no action: import ignores
 # the owner and the group of a file. The program, which engine 1 built in the

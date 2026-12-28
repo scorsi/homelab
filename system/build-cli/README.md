@@ -25,25 +25,14 @@ Run `hlab-build build --product build` with the [required build options](docs/cl
 
 ## Verification
 
-Use the [bootstrap](../../bootstrap/README.md) to build the first `hlab-build`. Set `run` to the
-absolute bootstrap run directory (`RUN`) and `work` to a private absolute directory outside
-the checkout and `RUN`. From the checkout root:
+The [cases of the command line](../build-systemtest/docs/cases.md), with the action vectors and the
+boundary test with real toolchains, and the [relocatable distribution
+check](../build-systemtest/README.md#distribution) are scenarios of `build-systemtest`. The [test
+command](../test-cli/docs/cli.md) runs them on the `hlab-build` that it builds from the workspace;
+the [handoff replay](../../bootstrap/README.md#replay-the-engine-handoff) asks for them.
 
-```sh
-system/build-cli/tests/verify.sh "$run/build-engine/hlab-build" "$run" "$work"
-```
-
-The verifier builds `--product build` and `content-addressed-store-testkit:tool` with a fresh store
-and index, then runs the remaining [acceptance suite](tests/acceptance/) against the rebuilt engine
-and restored `cas-test-tool`.
-Acceptance uses Perl to inspect index entries, archives the checkout's committed `HEAD` and
-retains its own compiler and counters. The
-[removed groups of cases](../build-systemtest/docs/cases.md#removed-groups), the [action vectors and
-the boundary test with real
-toolchains](../build-systemtest/docs/cases.md#group-e-the-engines-own-formats-and-its-tests-on-the-real-toolchains) and the
-[relocatable distribution check](../build-systemtest/README.md#distribution) run as scenarios.
-
-Separately, on a dedicated bootstrap run, use `system/build-cli/tests/hidden-runs.sh "$run" "$work"`
-to check that the seed can plan using a fixture toolchain when the rest of `RUN` is hidden. It
-temporarily hides every top-level entry in `RUN` except `build-engine`, which holds the seed and
+Separately, on a dedicated [bootstrap](../../bootstrap/README.md) run, set `run` to its absolute
+directory (`RUN`) and `work` to a private absolute directory outside the checkout and `RUN`, and use
+`system/build-cli/tests/hidden-runs.sh "$run" "$work"` to check that the seed can plan using a
+fixture toolchain when the rest of `RUN` is hidden. It temporarily hides every top-level entry in `RUN` except `build-engine`, which holds the seed and
 its runtime. The check restores the entries on exit and keeps its evidence in `WORK`.

@@ -304,8 +304,8 @@ the field away for one build and puts it back.
   wrap a toolchain that it sees read-only where the host has it. That count belongs to the
   tests of the engine's execution, which need a stand-in root for every build that they make;
   this scenario compares the report with the trace. **The count of launches is checked by
-  the handoff replay**, for every stage that it traces, and by the acceptance suite of
-  `hlab-build`, for every build that it makes, until that suite is migrated.
+  the handoff replay**, for every stage that it traces, and by the [cases of the command
+  line](docs/cases.md), for the builds that they make behind a stand-in.
 - Each `is` has a message of its own, and the arguments of each step are a definition of the
   namespace, as for the test `distribution`: a fault is put in one step from outside.
 - **The two tests have one scenario**, the one that the criterion names: a request for

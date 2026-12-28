@@ -1,6 +1,6 @@
 # Command line
 
-The acceptance suite drives only this interface.
+The [scenarios of the command line](../../build-systemtest/docs/cases.md) drive only this interface.
 Every option shown is required unless marked optional. Paths given on the command line are
 absolute. An option given twice, an unknown option or a relative path is a `usage` error.
 
@@ -496,7 +496,7 @@ language counts them. A missing configuration limit has no build file or positio
 
 ## Test faults
 
-`--test-fault` exists for the acceptance suite only.
+`--test-fault` exists for the scenarios of the command line only.
 
 - `watch-loss-after-request=N`: after the `N`th execution request returns, behave as if watch
   coverage had been lost.

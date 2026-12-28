@@ -1105,4 +1105,5 @@ What the corpus checks:
 The other behaviours of the host (the index, the resolver, visibility and layers, collection,
 the declaration sets of build files, diagnostics and their chain, provenance) are checked by
 `system/build-engine/tests/host_test.ml`, the target `build-engine:host`, on workspaces that it
-writes; the command line is checked by the acceptance suite of `build-cli`.
+writes; the command line is checked by the [scenarios of
+`build-systemtest`](../../build-systemtest/docs/cases.md).

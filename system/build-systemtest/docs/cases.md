@@ -1,10 +1,10 @@
 # The cases of the engine's command line
 
-The scenarios that take the place of `system/build-cli/tests/acceptance/run.sh`, group by
-group. **Each case of the script becomes one scenario of the same name**, whose tests are the
-parts of the case. The script keeps a case until its scenario [fails where the script
-fails](#when-a-group-leaves-the-script); this document is then what says what the case
-shows, and the row of the script's README goes with the case.
+The scenarios that took the place of `system/build-cli/tests/acceptance/run.sh`, group by
+group. **Each case of the script became one scenario of the same name**, whose tests are the
+parts of the case. The script kept a case until its scenario [failed where the script
+failed](#when-a-group-leaves-the-script), and [is removed](#what-leaves-with-the-last-group):
+this document is what says what each case shows.
 
 Every group is specified here; [the order of the groups](#the-order-of-the-groups) says
 what each needs.
@@ -31,10 +31,9 @@ one definition that each scenario names.
   the command. What an installed engine does is
   [`installed-evaluates`](../README.md#installed-evaluates).
 - **`repo/` gives three things**: the fixtures, under
-  `repo/system/build-cli/tests/acceptance/fixtures/`, where they stay until the last group
-  leaves the script; the language library and the vocabulary projects, which a fixture
-  workspace names by their absolute paths; and, for the cases that build the repository
-  itself, the workspace.
+  `repo/system/build-systemtest/fixtures/acceptance/`; the language library and the
+  vocabulary projects, which a fixture workspace names by their absolute paths; and, for the
+  cases that build the repository itself, the workspace.
 - **`host-config` gives two**: the root of the pinned Rust toolchain, the value of its line
   `toolchain-root rust`, called `RUN` below; and the `PATH` of an action, the value of its
   line `environment PATH`.
@@ -600,7 +599,7 @@ build that is rejected leaves nothing under its output, an empty directory inclu
 
 An empty workspace with a project `p`: a `rust-binary` `app` of `main.rs`, which prints `O`.
 `waiting-toolchain`, which is the toolchain of every build of the case. The test compiles
-`repo/system/build-cli/tests/acceptance/mmap-write.rs` once, with the pinned compiler alone:
+`mmap-write.rs` of the fixtures once, with the pinned compiler alone:
 a program that maps a file, changes one `O` to `N` through the mapping when `ready` is
 there, creates `release`, and keeps the mapping until `done` is there. **Which `O`**: the
 first of the file; or, given a sixth argument, a prefix, the byte right after that prefix,
@@ -1985,17 +1984,19 @@ on-demand list is for those, and gains nothing here.
    whatever nothing else of the script calls**, and their rows leave the script's README.
    The script is run once more on what is left: it must pass, with a count of `PASS` lines
    that the removal states.
-4. The fixtures stay under `system/build-cli/tests/acceptance/fixtures/` until the last
-   group is gone. They then move to `system/build-systemtest/fixtures/acceptance/`, and
+4. The fixtures stayed under `system/build-cli/tests/acceptance/fixtures/` until the last
+   group was gone. They are now in `system/build-systemtest/fixtures/acceptance/`, and
    `build.cases` is the one place that names their directory.
 
 ### What leaves with the last group
 
-Groups 5 and 6 are the last of the script, and group E is gone. With them, in one removal:
+Groups 5 and 6 were the last of the script, and group E was gone. With them, in one removal, all
+but the row of `hidden-runs.sh`, which waits for what it says:
 
 | Leaves, or moves | To |
 |---|---|
-| `system/build-cli/tests/acceptance/run.sh`, its `README.md`, `decode-artifacts.pl` | removed: the decoder is `inspector report` |
+| `system/build-cli/tests/acceptance/run.sh`, its `README.md` | removed |
+| `system/build-cli/tests/acceptance/decode-artifacts.pl` | `inspector report` takes its place here. The package manager's script reads one report with it: it is beside that script, in `system/package-cli/tests/acceptance/`, and [leaves with that directory](../../package-systemtest/docs/cases.md#what-is-left-of-the-script-check-by-check) |
 | `system/build-cli/tests/acceptance/decode-summary.pl` | **stays until the replay is gone**: the seven edits of the handoff replay read two summaries with it. It leaves with the replay, when [`handoff`](../../test-cli/docs/gate.md#what-of-the-replay-is-a-scenario-handoff) compares them by `inspector summary` |
 | `system/build-cli/tests/acceptance/fixtures/`, and `mmap-write.rs` beside it | `system/build-systemtest/fixtures/acceptance/`, the program at its root. `fixtures` of `build.cases` is the one place that names the directory: [`live-mmap`](#live-mmap) takes the program from it, and no case writes the path |
 | `system/build-cli/tests/verify.sh` | removed: it built the product `build` and started the script with the engine that it restored. The replay's line "build suite" goes with it, and its count of `PASS` lines is one less. What that suite showed of an engine that was built by the one before it is the replay's own generations |
@@ -2003,7 +2004,8 @@ Groups 5 and 6 are the last of the script, and group E is gone. With them, in on
 | `system/build-engine/tests/vectors/`: the workspace, `config.in`, `expected.tsv`, and the three programs in `/bin/sh` | **stays**: fixtures, whose bytes are in the vectors |
 | the sentences that name the script: this document, lines of its head and of "What a case is given"; `system/build-cli/README.md`; `system/build-testkit/README.md`, "What is to come"; `system/test-cli/docs/verification.md`, its first section; `bootstrap/README.md`, the command of the build suite | corrected with the removal |
 
-`system/build-cli/tests/` then holds that one decoder, and goes with it.
+`system/build-cli/tests/` then holds that one decoder, and goes with it; until then,
+`hidden-runs.sh` too.
 
 ### Removed groups
 
@@ -2013,6 +2015,8 @@ Groups 5 and 6 are the last of the script, and group E is gone. With them, in on
 | [2](#group-2-what-runs-and-what-is-reused) | `2056be2e0df2cf2a38d579d348e7b2677db68e82` | 26 | 0 | 3: `producer-host-compiler`, `stages-failure-directory`, `crash-exit-code` | 1: `producer-cold` | 145 |
 | [3](#group-3-paths-and-what-runs-together) | `0fd4c535c152ab9cd139195fc37f30e4d49b6888` | 75 | 0 | 1: `live-empty-child-on-rejection` | 0 | 959 |
 | [4](#group-4-the-repository-itself-and-what-the-engine-reads) | `59e741fe973a62fef377afad8f33369614bafae0` for six cases; `ad60e1de48adf7a67811c9a6edde73feb65598fb` for `store` and `c-abi` | 71 | 0 | 0 | 1: `de-native-order` | 164 |
+| [5](#group-5-products-catalogs-and-what-the-engine-writes-for-another-program) | `4682bd4cf380c7fb0b1a993830b433b210e16613`; the five mistakes of the last corrections, and the eleven that `toolchains` alone fails, on `42398884f9dad1482e7cf2c6309fa122e49cfad1` | 220 | 0 | 3: `tc-no-remeasure`, `su-missing-input-skipped`, `ar-consumer-graph-first-swapped` | 1: `cl-private-name-visible` | 918 |
+| [6](#group-6-ocaml-with-the-pinned-compiler-as-the-oracle) | `4682bd4cf380c7fb0b1a993830b433b210e16613` | 68 | 0 | 0 | 0 | 185 |
 
 For `limits-source-size`, the bounded read mistakenly accepted an oversized source.
 The evaluation budget still refused it with the same diagnostic, so neither test could
@@ -2025,3 +2029,8 @@ optimization level still produced the same archive bytes. Both tests caught the 
 For `de-native-order`, changing the registration order is unobservable because `describe`
 sorts the natives by name. `de-def-omitted` replaced `de-def-removed`: it omits the same
 definition in the description without making the workspace fail to plan the scenario.
+
+For `cl-private-name-visible`, a private name written with its namespace is a rule of the
+language: the native tests `sexp-lang:modules` now find the mistake, and no scenario does.
+The three that a scenario alone finds in group 5 are found since `missing-source` and
+`graph-first` have their rows, and by the test `driver` of `live-mmap`, of group 3.
