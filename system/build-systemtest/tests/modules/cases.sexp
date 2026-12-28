@@ -412,20 +412,35 @@
 
 (defn- check-build
   "What every build is held to."
-  [e c tag run requests launches]
+  [e c tag run trace requests launches]
   (let [requested (map first requests)
-        done (actions run)
-        keys-of (fn [wanted?]
-                  (keep (fn [[verb _ _ key]] (when (wanted? (= verb "hit")) key)) done))
+        by-hit (group-by (fn [[verb]] (= verb "hit")) (actions run))
+        attempts (get by-hit false)
+        key-of (fn [[_ _ _ key]] key)
         launched (remove (fn [[_ trace-name]] (= trace-name "test-run")) requests)
-        ran (str (get c :dir) "/host-tool-ran")]
+        ran (str (get c :dir) "/host-tool-ran")
+        lines (split trace "\n" -1)
+        lines (if (= "" (peek lines)) (pop lines) lines)
+        trace-row (str tag ": the trace is requests, each with its result")]
     (is (= (count launched) launches)
         (str tag ": the launcher was started once for each request that is not a test run"))
-    (is (= (sort requested) (sort (keys-of not)))
-        (str tag ": what the report says ran is what was requested, each once"))
-    (is (not-any? (fn [key] (contains? (into #{} requested) key)) (keys-of identity))
+    (is (= (vec requested) (mapv key-of attempts))
+        (str tag ": what the report says ran is what was requested, in the order in which it was requested\n" trace))
+    (is (not-any? (fn [key] (contains? (into #{} requested) key)) (map key-of (get by-hit true)))
         (str tag ": no hit was requested"))
-    (is (absent? e ran) (str tag ": no compiler of the host ran"))))
+    (is (absent? e ran) (str tag ": no compiler of the host ran"))
+    (is (= (* 2 (count attempts)) (count lines)) (str trace-row "\n" trace))
+    (for [[[request result] [verb _ _ key]] (map vector (partition 2 lines) attempts)]
+      (let [[_ _ name :as request-fields] (split request " " -1)
+            [_ _ _ code :as result-fields] (split result " " -1)
+            expected (if (= "failed" verb) ["result" key "error" code] ["result" key "ok"])]
+        (is (and (some? name) (not= "" name) (= ["request" key name] request-fields)
+                 (or (not= "failed" verb) (and (some? code) (not= "" code)))
+                 (= expected result-fields))
+            (str trace-row "\n" request "\n" result))))
+    (when (= 0 (get run :exit))
+      (is (= [] (vec (report-lines run #{"failed" "skipped" "rejected"})))
+          (str tag ": a build that passes reports nothing that failed\n" trace)))))
 
 (defn- trace-path [c tag]
   (str (get c :traces) "/" tag ".trace"))
@@ -442,7 +457,7 @@
   (let [trace (read-or-empty e c (trace-path c tag))
         requests (requests-of trace)
         launches (- (launch-count e c) before)]
-    (check-build e c tag run requests launches)
+    (check-build e c tag run trace requests launches)
     {:run run :trace trace :requests (mapv first requests) :launches launches :out out}))
 
 (defn build-by
