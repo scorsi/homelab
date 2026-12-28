@@ -5,8 +5,8 @@ on stores that a test made.
 
 The project is the system-test project of the product `package` (TEST-ADR-0001, "Projects of
 tests"). It holds a test file, scenario namespaces and fixtures, and no compiled code. Its
-scenarios take the place of the acceptance script of `hlab-package`,
-`system/package-cli/tests/acceptance/run.sh`, group by group.
+scenarios took the place of the acceptance script of `hlab-package`, which [is
+removed](docs/cases.md#removed-shell-checks).
 
 ## What the project holds
 

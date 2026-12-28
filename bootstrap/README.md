@@ -56,15 +56,13 @@ bootstrap/tests/handoff-replay.sh "$work"
 In addition to the bootstrap prerequisites, the replay uses Git, GNU file and text utilities
 (including `find`, `diff` and `cmp`), Perl, `flock`, `strace` with tracing of child
 processes, also into new namespaces, permitted, and `mount`, `umount` and `unshare` with
-unprivileged user, PID, IPC and private mount namespaces available for the acceptance suites,
-subordinate user and group IDs with `newuidmap` and `newgidmap` for the store's ownership program,
-the `process` backend and the external suites of the test product. Before it builds anything,
-the replay checks that the programs named here are present, and tries the rest: each kind of
-namespace, a bind mount in a private one, and `strace` with the options that it is given,
-following a child into new namespaces and failing one of its calls, and an unprivileged
-`seccomp` filter, which `checks supervision` sets. The replay's own build observations and the
-package acceptance suite use `strace` and Perl. The suites of the test product start neither:
-they have a tracer of their own, and need the namespaces and the permission to trace a child.
+unprivileged user, PID, IPC and private mount namespaces available for the `process` backend and the
+suites of the test product, and subordinate user and group IDs with `newuidmap` and `newgidmap` for
+the store's ownership program. Before it builds anything, the replay checks that the programs named
+here are present, and tries the rest: each kind of namespace, a bind mount in a private one, `strace` with the options that it is given,
+following a child into new namespaces, and an unprivileged `seccomp` filter, which
+`checks supervision` sets. The replay's own build observations use `strace` and Perl. The suites of
+the test product start neither: they have a tracer of their own, and need the namespaces and the permission to trace a child.
 `flock` is for a test executable of that product that they start.
 `checks supervision` needs Linux 6.9 or later, to signal a process group by a descriptor.
 A process must be allowed to trace its children: where the kernel has Yama,
@@ -133,9 +131,6 @@ build_package() {
 init_store "$engine1" "$e/S-package"
 build_package package
 build_package package-warm
-"$e/verifier/system/package-cli/tests/acceptance/run.sh" "$engine1" \
-    "$e/package.out/package-cli/hlab-package/hlab-package" "$run" \
-    "$e/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool" "$e/suites"
 
 build_test() {
     stage=$1; shift
@@ -191,7 +186,8 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   nothing left to execute. They [come before every
   scenario](../system/test-cli/docs/verification.md#what-comes-before-the-scenarios), whose runner
   evaluates its tests with that language and cannot judge it.
-- The verifiers run from a separate checkout of the archived revision (`verifier`).
+- The external suites of the test product and the edits below read a separate checkout of the
+  archived revision (`verifier`).
 - The [cases of the engine's command line](../system/build-systemtest/docs/cases.md) run in the
   gate request below, on the `hlab-build` that `engine1` builds from the archived revision.
   The engine's action vectors and its boundary test on the real compilers are the scenarios
@@ -206,13 +202,9 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   `package-cli:hlab-package`. The only hits reuse an action that the same build has executed, as
   the compilation of the test support that the suites share. A second request executes nothing
   and restores identical files.
-- The [package acceptance suite](../system/package-cli/README.md#verification) runs from the
-  verification checkout with `engine1`, the restored `hlab-package`, the bootstrap run and the
-  restored store test tool, its system call fault matrix included. It checks candidates and
-  installation, and runs the installed tools with the checkout, workspace, bootstrap run and
-  building store hidden. The [package scenarios](../system/package-systemtest/docs/cases.md#removed-shell-checks)
-  in the gate cover the removed checks, including that `hlab-build` gives the same bundles,
-  summaries, actions and outputs with and without package files.
+- The [package scenarios](../system/package-systemtest/docs/cases.md) run in the gate request below:
+  the refusals, candidates and installations of `hlab-package`, its failed system calls, and the
+  root that the restored `hlab-package` installs from the repository's own two packages.
 - `engine1` then builds the `test` product on the store and index of the package stage, in two
   requests: every target but `test-testkit:box-units` and `test-testkit:tracer-units`, under `strace`,
   then the product, which

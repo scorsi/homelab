@@ -626,4 +626,4 @@ that are written from it, not from the implementation (SEXP-LANG-ADR-0002).
 The other behaviours of the host (the index, the resolver, visibility and layers, the first
 form, the collection, the declarations of package files, diagnostics and their chain) are
 checked on workspaces that the host's test suite writes; the command line is checked by the
-acceptance suite.
+[scenarios of `package-systemtest`](../../package-systemtest/docs/cases.md).

@@ -37,8 +37,7 @@ tool vectors CAS-TEST-TOOL DIRECTORY
 - **The exit status** is 0 when the verb did what it says; 1 for what it refuses, with
   `tool: ` and the reason on standard error; 2 for a command line that is none of its verbs,
   with one line for each verb on standard error, in the order above.
-- The package scenarios use this tool. The remaining shell suite still uses `decode-node.pl`
-  and uses `make-invalid-candidate.pl` for the shared-directory injection fixture.
+- The package scenarios use this tool.
 
 ## `node`: what a node holds
 

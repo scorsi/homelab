@@ -1996,7 +1996,7 @@ but the row of `hidden-runs.sh`, which waits for what it says:
 | Leaves, or moves | To |
 |---|---|
 | `system/build-cli/tests/acceptance/run.sh`, its `README.md` | removed |
-| `system/build-cli/tests/acceptance/decode-artifacts.pl` | `inspector report` takes its place here. The package manager's script reads one report with it: it is beside that script, in `system/package-cli/tests/acceptance/`, and [leaves with that directory](../../package-systemtest/docs/cases.md#what-is-left-of-the-script-check-by-check) |
+| `system/build-cli/tests/acceptance/decode-artifacts.pl` | removed: the decoder is `inspector report`. The package manager's script read one report with it, and it left [with that script](../../package-systemtest/docs/cases.md#what-is-left-of-the-script-check-by-check) |
 | `system/build-cli/tests/acceptance/decode-summary.pl` | **stays until the replay is gone**: the seven edits of the handoff replay read two summaries with it. It leaves with the replay, when [`handoff`](../../test-cli/docs/gate.md#what-of-the-replay-is-a-scenario-handoff) compares them by `inspector summary` |
 | `system/build-cli/tests/acceptance/fixtures/`, and `mmap-write.rs` beside it | `system/build-systemtest/fixtures/acceptance/`, the program at its root. `fixtures` of `build.cases` is the one place that names the directory: [`live-mmap`](#live-mmap) takes the program from it, and no case writes the path |
 | `system/build-cli/tests/verify.sh` | removed: it built the product `build` and started the script with the engine that it restored. The replay's line "build suite" goes with it, and its count of `PASS` lines is one less. What that suite showed of an engine that was built by the one before it is the replay's own generations |

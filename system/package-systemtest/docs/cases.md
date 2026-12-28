@@ -1,8 +1,8 @@
 # The cases of the package manager's command line
 
-The scenarios that take the place of `system/package-cli/tests/acceptance/run.sh`. **The
-script is one run from top to bottom**, in which checks can use what the checks before them
-left: many share the candidate of the engine, built once. A scenario's test
+The scenarios that took the place of `system/package-cli/tests/acceptance/run.sh`, which [is
+removed](#removed-shell-checks). **The script was one run from top to bottom**, in which checks
+could use what the checks before them left: many shared the candidate of the engine, built once. A scenario's test
 starts from nothing, so the cut is by **what a check needs before it**, not by the order of
 the script:
 
@@ -13,10 +13,10 @@ the script:
 | 3 | a real engine, installed from its public package, and [packages of a fixture](#group-3-a-real-engine-on-packages-of-a-fixture) that it builds in a test; a root installed from the repository's own packages | a real candidate and its nodes; an installation from its closure; the installed pair; the vocabulary | here |
 | 4 | the tracer | the injection matrix, `install-faults` | here |
 
-The script keeps a check until its scenario [fails where the script
-fails](../../build-systemtest/docs/cases.md#when-a-group-leaves-the-script), by the same
-rule as the engine's cases. A check has no name in the script: a removal names the `pass`
-lines that go.
+The script kept a check until its scenario [failed where the script
+failed](../../build-systemtest/docs/cases.md#when-a-group-leaves-the-script), by the same
+rule as the engine's cases. A check had no name in the script: a removal names the `pass`
+lines that went.
 
 **The three rules of every case hold here**, as [the engine's cases have
 them](../../build-systemtest/docs/cases.md#three-rules):
@@ -788,13 +788,13 @@ the test put a directory `left` afterwards, that entry.
 
 ## What is left of the script, check by check
 
-The thirteen `pass` lines that `system/package-cli/tests/acceptance/run.sh` still has, each
-with the row that takes its place or the reason why none does. After the verifications of
-the last column the directory leaves whole, with `injection-matrix.sh`, `inject-install.sh`,
+The last thirteen `pass` lines of `system/package-cli/tests/acceptance/run.sh`, each
+with the row that takes its place or the reason why none does. The verifications of the last
+column were made, [with these results](#removed-shell-checks), and the directory left whole, with `injection-matrix.sh`, `inject-install.sh`,
 `read-injection-sites.pl`, `decode-node.pl`, `decode-artifacts.pl` and
 `make-invalid-candidate.pl`.
 
-| The script's check | Here | Still to verify |
+| The script's check | Here | What was still to verify |
 |---|---|---|
 | the closure of the candidate of `build-cli:hlab-build`; its candidate node; its package node | [`candidate`, `first-candidate`](#candidate), on the fixture. **Not carried for the repository's package**: its nodes are in the store of the test command, which no command of a scenario reaches | nothing |
 | the engine's report of the repository's distribution: kinds, roles, no ABI, flags | **Not carried here**: the report is the engine's. [`build-systemtest:artifacts`, `distribution`](../../build-systemtest/docs/cases.md#artifacts), holds the report of a relocatable program to the same five rows, by the same rule | nothing |
@@ -854,25 +854,23 @@ on-demand list, as the script's own matrix could be left out with `--skip-inject
 |---|---|---:|---:|---|---:|---:|
 | [Group 1](#group-1-what-was-not-built): missing or corrupt objects, invalid nodes, tree entry bound, vectors and the write judge's hand-written samples | Control and prefix rerun on `d026b8bc` | 50 | 0 | 1: `J-link` | 0 | 10; the separate vector script also went |
 | [Engine handoff](#engine-handoff): absent work directory, process protocol, private mode, replaced directory and bad reports | Missing rows rerun on `d026b8bc` | 68, including the stdout variant | 0 | 0 | 0 | 9 |
-| [Rest of group 2](#what-the-rest-of-the-group-adds) and [group 3](#group-3-a-real-engine-on-packages-of-a-fixture), except the checks below | `4682bd4c` | 94 | 4 (retained) | 1: `K-twice` | 0 | 27 |
+| [Rest of group 2](#what-the-rest-of-the-group-adds) and [group 3](#group-3-a-real-engine-on-packages-of-a-fixture), except the checks below | `4682bd4c` | 94 | 4 (retained, next row) | 1: `K-twice` | 0 | 27 |
+| [The rest of the script](#what-is-left-of-the-script-check-by-check) but its matrix: the four retained mistakes, `X-platform-published`, `X-platform-private`, `X-flat-private` and `X-evaluation-published`, on the rows that were added | `60e15a35` | 4 | 0 | 0 | 0 | 12 |
+| [Group 4](#group-4-an-installation-and-a-candidate-under-failed-calls): the matrix of failed calls | `60e15a35` | 16 | 0 | 0 | 2: `M06`, `M08` | 4: the script's last, and the three of the matrix itself |
 
 The handoff scenario compares environment variable names with a control. It does not distinguish
 values supplied by the caller for names that the launcher would add itself.
 
-The shell keeps:
+For `M06`, an installation that does not write `cannot remove` for what stays: one failed call
+leaves nothing that this line alone would name. For `M08`, a failed report on standard output that
+removes the root: the matrix and `install-faults` accept a refused run that leaves nothing. The row
+`output` of [`install`](#install) finds that mistake.
 
-- The long-platform, macro-error and flat-layout refusals. Between them, the store and private
-  directory checks catch four defects that the scenarios did not catch.
-- The real distribution's artifact report (kinds, roles, absent ABIs and flags), and the nodes,
-  closures and installations of the repository's two candidates. The fixture scenarios do
-  not read those nodes or check the installed modes of the repository's own distributions.
-  The injection matrix also needs the closure of the real engine candidate.
-- The standalone engine evaluation and the installed pair under bind mounts that mask the
-  checkout, workspace, bootstrap run and building store. The installed-pair scenario uses
-  separate environments and does not compare the installed engine's evaluation with the
-  built engine's under those masks. The shell keeps the real installed roots and fixture
-  needed by those checks.
-- The injection matrix, while `install-faults` awaits verification.
+**Not carried, for the repository's own two packages**: the bytes of their candidate and package
+nodes and their closures, the modes of their installed files, and the engine's report of the
+distribution of `hlab-build`. The table [above](#what-is-left-of-the-script-check-by-check) gives
+the reasons, and the rows that show the same on a fixture. The comparison of the installed engine
+with the built one under bind mounts that mask its inputs is not carried either.
 
 The removed `package-files` shell check deleted package files that the build declares as fixture
 inputs. Its scenario checks the same property in a fixture workspace where those files can be

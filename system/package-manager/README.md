@@ -98,5 +98,5 @@ implementation.
 | candidate plan | Every refusal of [candidates](docs/candidates.md#checks) on declarations and reports built by hand. |
 | installation | [Installation](docs/installation.md) against stores that the suite fills through the binding. |
 
-The [acceptance suite](../package-cli/README.md#verification) of the command line runs the
-library through `hlab-package`.
+The [scenarios](../package-cli/README.md#verification) of the command line run the library through
+`hlab-package`.

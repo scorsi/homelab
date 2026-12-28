@@ -41,21 +41,9 @@ Run `hlab-build build --product package` with the
 
 ## Verification
 
-The [shell acceptance suite](tests/acceptance/) checks the repository's real candidates and
-installations, the installed tools with their original inputs masked, and the syscall fault
-matrix. It also checks the store and private directory after refusing a long platform token,
-a macro evaluation error or a flat layout collision. The
-[package scenarios](../package-systemtest/docs/cases.md#removed-shell-checks) cover the other checks.
-To run the shell suite, use restored executables, the
-absolute bootstrap run directory (`RUN`), the store's test tool and a private directory (`WORK`)
-outside the checkout and `RUN`, from the checkout root:
-
-```sh
-system/package-cli/tests/acceptance/run.sh "$hlab_build" "$hlab_package" "$run" "$cas_test_tool" "$work"
-```
-
-Build the store's test tool as `content-addressed-store-testkit:tool`. The suite archives the
-checkout's committed `HEAD` and uses Perl, user and mount namespaces (`unshare -Urm`) and, for
-its system call fault matrix, `strace`; `--skip-injections` omits that matrix. The
-[handoff replay](../../bootstrap/README.md#replay-the-engine-handoff) runs the remaining shell
-suite with the matrix, then requests the package scenarios in the gate.
+The [scenarios of `package-systemtest`](../package-systemtest/docs/cases.md) check the command: its
+refusals, the candidates and installations of a fixture's packages, the failed system calls of both,
+and a root installed from the repository's own two packages, whose installed `hlab-package` prepares
+a candidate with the installed `hlab-build`. The [test command](../test-cli/docs/cli.md) runs them on
+the `hlab-package` that it builds from the workspace; the [handoff
+replay](../../bootstrap/README.md#replay-the-engine-handoff) asks for them.

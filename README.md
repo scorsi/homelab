@@ -12,13 +12,11 @@ engine rebuilds them again ([handoff replay](./bootstrap/README.md#replay-the-en
 Decisions live on `adr`, documentation on `docs`, and acceptance evidence on `milestones`.
 
 The [bootstrap](./bootstrap/README.md#build-the-bootstrap-chain) builds the first `hlab-build`.
-Use it to build the manifests and replay the restored artifacts with the
-[store verifier](./foundation/content-addressed-store/README.md#build-and-check) and the
-[build product verifier](./system/build-cli/README.md#verification).
+Use it to build the manifests and check the [store](./foundation/content-addressed-store/README.md#build-and-check)
+and the [build product](./system/build-cli/README.md#verification).
 The [handoff replay](./bootstrap/README.md#replay-the-engine-handoff) checks that the restored
 engine can build both products, including itself, on a fresh store and action index, then builds
-the `package` product with it and runs the
-[package acceptance suite](./system/package-cli/README.md#verification).
+the `package` and `test` products with it and runs the scenarios of the gate.
 
 ## Layout
 

@@ -12,10 +12,9 @@ for tool in git find diff cmp strace perl unshare mount umount flock; do
     command -v "$tool" >/dev/null || die "missing prerequisite: $tool"
 done
 # What the suites need of the host; none is skipped. strace and perl are for the
-# replay's own observation of the builds and for the suite of the product package,
-# which is in shell. The suites of the test product start neither: they have a
-# tracer of their own, and need what the probe of strace shows, that a process
-# may trace its children, into new namespaces.
+# replay's own observation of the builds. The suites of the test product start
+# neither: they have a tracer of their own, and need what the probe of strace
+# shows, that a process may trace its children, into new namespaces.
 # flock is for a test executable that they start.
 [ "$(uname -m)" = x86_64 ] || die 'missing prerequisite: an x86-64 host'
 # checks supervision signals a process group by a descriptor.
@@ -29,18 +28,10 @@ unshare -Urm --propagation private true ||
 # A bind mount of a directory over itself, seen by that namespace alone.
 unshare -Urm --propagation private sh -c 'mount --bind "$1" "$1" && umount "$1"' sh "$repo/bootstrap" ||
     die 'missing prerequisite: bind mounts in an unprivileged private mount namespace'
-# The tracer, with the options that the replay and the suites give it: it follows
-# a child into new namespaces, and fails a call of a child. The shell gives 7
-# when its child failed; a tracer that refuses an option gives a status of its own.
-probe_tracer() {
-    strace -f -qq -yy --kill-on-exit --decode-pids=pidns -o /dev/null \
-        -e trace=unshare "$@"
-}
-probe_tracer unshare -Urpfi true ||
+# strace, with the options that the replay gives it to observe a build: it follows
+# a child into new namespaces.
+strace -f -qq -y -s 4096 --decode-pids=pidns -e trace=unshare -o /dev/null unshare -Urpfi true ||
     die 'missing prerequisite: strace of a child that creates namespaces'
-probed=0
-probe_tracer -e inject=unshare:error=EIO:when=1 sh -c 'unshare -Ur true 2>/dev/null || exit 7' || probed=$?
-[ "$probed" -eq 7 ] || die 'missing prerequisite: strace that fails a call of a child'
 # An unprivileged seccomp filter, which checks supervision sets to fail one read:
 # a process sets one that fails getppid (110) with EIO (5), and calls it. 157 is
 # prctl, 38 PR_SET_NO_NEW_PRIVS, and 22, 2 PR_SET_SECCOMP with a filter.
@@ -387,8 +378,9 @@ compare_outputs "$t/generation-1.out" "$t/generation-2.out" cold > "$t/cold.comp
 grep -v '^identical ' "$t/cold.comparison"
 pass 'cold restorations agree, including all five distribution files byte for byte'
 
-# The acceptance verifier itself uses git archive HEAD. Give it a checkout of
-# the pinned revision without any ignored files from the original checkout.
+# The external suites and the edits read their tables, their sources and one
+# program in a checkout of the pinned revision, without any ignored files from
+# the original checkout.
 start
 logged "$t/verification-checkout.log" git clone --quiet --shared --no-checkout -- "$repo" "$t/verifier"
 logged "$t/verification-checkout.log" git -C "$t/verifier" checkout --quiet --detach "$revision"
@@ -482,15 +474,6 @@ test ! -s "$t/$stage.executed"
 cmp "$t/package.actions" "$t/$stage.actions"
 compare_outputs "$t/package.out" "$t/$stage.out" package-warm > "$t/$stage.comparison"
 pass 'package product warm: all hits and identical restoration'
-
-# The acceptance suite of hlab-package, from the verification checkout: like the
-# other verifiers, it archives HEAD. Its system call fault matrix is never
-# skipped here.
-start
-logged "$t/package-acceptance.log" "$t/verifier/system/package-cli/tests/acceptance/run.sh" \
-    "$engine1" "$hlab_package" "$run" \
-    "$t/generation-1.out/content-addressed-store-testkit/tool/cas-test-tool" "$t/suites"
-pass 'package acceptance suite with restored engine 1 and hlab-package, injection matrix included'
 
 # The test product, built by the restored engine 1 on the store and the index of
 # the package stage, which hold what test-engine links. `--product test` covers
