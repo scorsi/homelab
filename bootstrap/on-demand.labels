@@ -1,2 +1,3 @@
 bootstrap:gate-order
+build-systemtest:handoff
 build-systemtest:hidden-runs
