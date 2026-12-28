@@ -1,0 +1,9 @@
+affected build-cli:hlab-build
+affected build-engine:boundary
+affected build-engine:host
+affected build-engine:library
+affected build-engine:native
+affected build-engine:summary
+affected build-rules-c:library
+affected build-rules-ocaml:library
+affected build-rules-rust:library

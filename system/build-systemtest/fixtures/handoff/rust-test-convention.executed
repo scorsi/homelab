@@ -1,0 +1,4 @@
+build-engine:boundary run
+build-engine:host run
+content-addressed-store:test compile
+content-addressed-store:test run

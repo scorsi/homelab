@@ -1,0 +1,12 @@
+declared build-engine:library
+declared build-rules-c:library
+declared build-rules-ocaml:library
+declared build-rules-rust:library
+declared content-addressed-store:ocaml-binding
+declared package-manager:library
+declared sexp-lang:library
+declared test-backend-process:library
+declared test-engine:library
+declared test-runner:conformance
+declared test-runner:fake-backend
+declared test-runner:library
