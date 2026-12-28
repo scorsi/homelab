@@ -331,10 +331,28 @@
         (k/with-row "graph-first: the graph of the whole workspace is resolved before the consumer is looked at"
           (fn []
             (binary-project e c "foundation/graph-fault" "graph-fault" "broken" ["absent:target"] "fn main() {}\n")
-            (let [tag "graph-first"
-                  run (k/engine e c (k/artifacts-command c tag ["--consumer" "absent"] alpha nil) operation-timeout-ms)]
-              (check-refusal e c tag tag 1 run)
-              (diagnostic tag "error graph graph-fault:broken: unknown project absent in absent:target" run))))))))
+             (let [tag "graph-first"
+                   run (k/engine e c (k/artifacts-command c tag ["--consumer" "absent"] alpha nil) operation-timeout-ms)]
+               (check-refusal e c tag tag 1 run)
+               (diagnostic tag "error graph graph-fault:broken: unknown project absent in absent:target" run))))
+        (let [row "graph-first: A cycle is of the graph too"]
+          (k/with-row row
+            (fn []
+              (k/box e ["remove" (str (get c :ws) "/foundation/graph-fault")])
+              (let [project
+                    (create-project e c "foundation/cycle-fault"
+                      (str "(ns build {:project \"cycle-fault\" :product \"cycle-fault\"}\n"
+                           "  (:require [build.core :refer [deftarget]] [build.rust :refer [rust-library]]))\n"
+                           (apply str (for [[name other] [["one" "two"] ["two" "one"]]]
+                                        (str "(deftarget " name " (rust-library {:edition \"2024\" :optimize \"0\" :crate "
+                                             (pr-str name) " :flags [] :features [] :cfgs [] :root \"lib.rs\" :srcs [\"lib.rs\"]"
+                                             " :links [\"cycle-fault:" other "\"]}))\n")))))
+                    tag "graph-cycle"]
+                (k/box e ["write" (str project "/lib.rs") "pub fn witness() {}\n"])
+                (let [run (k/engine e c (k/artifacts-command c tag ["--consumer" "absent"] alpha nil)
+                                    operation-timeout-ms)]
+                  (check-refusal e c tag row 1 run)
+                  (diagnostic row "error graph cycle in target graph" run))))))))))
 
 (deftest action-failure [case log]
   (t/with-environment [e case {} operation-timeout-ms]
