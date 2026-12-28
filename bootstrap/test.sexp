@@ -29,3 +29,33 @@
          :namespace "bootstrap.gate-order"
          :tests ["prerequisites" "order-and-arguments" "failure-before-the-suites"
                  "failure-from-the-suites" "refusals"]))
+
+(defscenario zig-real
+  (assoc pins
+         :namespace "bootstrap.zig-real"
+         :soft-deadline-ms 600000
+         :tests ["pinned-release"]))
+
+(defscenario rust-real
+  (assoc pins
+         :namespace "bootstrap.rust-real"
+         :soft-deadline-ms 1800000
+         :tests ["program-and-test"]))
+
+(defscenario ocaml-real
+  (assoc pins
+         :namespace "bootstrap.ocaml-real"
+         :soft-deadline-ms 1800000
+         :tests ["program"]))
+
+(defscenario rust-update
+  (assoc pins
+         :namespace "bootstrap.rust-update"
+         :soft-deadline-ms 1800000
+         :tests ["reproduce-pin"]))
+
+(defscenario chain
+  (assoc pins
+         :namespace "bootstrap.chain"
+         :soft-deadline-ms 5400000
+         :tests ["engine-zero"]))
