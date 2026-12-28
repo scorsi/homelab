@@ -42,17 +42,20 @@
   (let [entry (kind e path)]
     (and (string? entry) (starts-with? entry "file executable "))))
 
-(defn contained [e c]
-  (no-host-compiler e c "no compiler of the host was started")
-  (let [env (get c :environment)
-        row "nothing was written in the home or in the temporary directory of the caller"]
-    (for [path [(get env "HOME") (get env "TMPDIR")]]
-      (let [listing (get (box e ["list" path]) :stdout)]
-        (is (and (string? listing)
-                 (= ["directory"] (mapv (fn [line] (subs line (inc (count path))))
-                                        (split-lines listing))))
-            row))))
-  (is (kept? e (get c :repo)) "the checkout is as it was"))
+(defn contained
+  ([e c]
+   (contained e c (fn [] (kept? e (get c :repo)))))
+  ([e c checkout-same?]
+   (no-host-compiler e c "no compiler of the host was started")
+   (let [env (get c :environment)
+         row "nothing was written in the home or in the temporary directory of the caller"]
+     (for [path [(get env "HOME") (get env "TMPDIR")]]
+       (let [listing (get (box e ["list" path]) :stdout)]
+         (is (and (string? listing)
+                  (= ["directory"] (mapv (fn [line] (subs line (inc (count path))))
+                                         (split-lines listing))))
+             row))))
+   (is (checkout-same?) "the checkout is as it was")))
 
 (defn- only-first-zig? [e c run]
   (let [work (get c :work)

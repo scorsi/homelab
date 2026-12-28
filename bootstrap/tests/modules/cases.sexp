@@ -209,20 +209,41 @@
           (str "the modes of " path " were recorded")))
     nil))
 
-(defn kept?
-  "Compares the kept tree and original modes, removes the saved state, and returns a boolean."
-  [e path]
+(defn- compare-kept [e path mode-view]
   (let [copy (str path ".kept")
-        record (str path ".kept-modes")
-        c {:root (root e)}]
+        record (str path ".kept-modes")]
     (try
-      (and (= (t/read-file e (relative c (str record ".out")) command-timeout-ms)
-              (get (box e ["modes" path]) :stdout))
-           (starts-with? (get (box e ["list" path]) :stdout) (str path " directory\n"))
+      (and (or (nil? mode-view)
+               (let [c {:root (root e)}
+                     before (t/read-file e (relative c (str record ".out")) command-timeout-ms)
+                     after (get (box e ["modes" path]) :stdout)]
+                 (and (string? after) (= (mode-view before) (mode-view after)))))
+           (let [listing (get (box e ["list" path]) :stdout)]
+             (and (string? listing) (starts-with? listing (str path " directory\n"))))
            (= "same\n" (get (box e ["same-tree" copy path]) :stdout)))
       (finally
         (box e ["remove" copy (str record ".out") (str record ".err")
                 (str record ".pid") (str record ".status")])))))
+
+(defn kept?
+  "Compares the kept tree and all original modes, then removes the saved state."
+  [e path]
+  (compare-kept e path identity))
+
+(defn kept-as-recorded?
+  "Compares the kept tree as Git records it, then removes the saved state."
+  [e path]
+  (compare-kept e path nil))
+
+(defn kept-outside?
+  "Compares the kept tree and its original modes outside BELOW, then removes the saved state."
+  [e path below]
+  (compare-kept e path
+                (fn [modes]
+                  (remove (fn [line]
+                            (or (starts-with? line (str below " "))
+                                (starts-with? line (str below "/"))))
+                          (split-lines modes)))))
 
 (defn- read-for-row [read e c path row]
   (try

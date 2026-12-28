@@ -1,6 +1,6 @@
 (ns bootstrap.rust-update
   (:require [bootstrap.cases :refer [box command-timeout-ms file-of file-url host-program
-                                     keep-tree kept?]]
+                                     keep-tree kept-as-recorded? kept-outside? kept?]]
             [bootstrap.zig-real :refer [bootstrap command contained real-case]]
             [sexp-lang.string :refer [split split-lines starts-with?]]
             [sexp-lang.test :refer [deftest is]]
@@ -41,7 +41,7 @@
       (keep-tree e pin)
       (is (= 0 (get (update-pin e c (str work "/same") verifier archive standard) :exit))
           reproduced)
-      (is (kept? e pin) reproduced)
+      (is (kept-as-recorded? e pin) reproduced)
       (box e ["mkdir" mirror damaged])
       (for [url [archive (str archive ".asc") standard (str standard ".asc")]]
         (let [path (str mirror "/" (name-of url))
@@ -59,4 +59,4 @@
       (keep-tree e pin)
       (refused e pin (update-pin e c (str work "/other") verifier (file-url renamed) local-std)
                "archive is not " different)
-      (contained e c))))
+      (contained e c (fn [] (kept-outside? e (get c :repo) pin))))))
