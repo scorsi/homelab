@@ -760,11 +760,27 @@ echo 'capability unprivileged-namespaces present' >> "$t/gate/test-config"
 ask_scenarios gate
 
 # What must run without the toolchains (system/test-cli/docs/gate.md, "The hidden
-# request"): the same configuration with their root hidden from the commands of
-# the scenarios. A scenario of this list fails where it sees them, so it is in
-# on-demand.labels and not in gate.labels.
+# request"): the same configuration with each entry of the bootstrap run hidden
+# except build-engine. A scenario of this list fails where it sees the
+# toolchains, so it is in on-demand.labels and not in gate.labels.
 cp "$t/gate/package-manager-config" "$t/hidden/"
-{ cat "$t/gate/test-config"; printf 'hidden-path %s\n' "$run"; } > "$t/hidden/test-config"
+(
+    cat "$t/gate/test-config"
+    # In C order, initial bytes from 1 through '-' precede the dot entries.
+    first_byte=$(printf '\001')
+    set -- "$run"/.*
+    for entry in "$run"/*; do
+        case ${entry##*/} in
+            ["$first_byte"-\-]*) printf 'hidden-path %s\n' "$entry";;
+            *) set -- "$@" "$entry";;
+        esac
+    done
+    for entry do
+        case ${entry##*/} in .|..|build-engine) continue;; esac
+        [ -e "$entry" ] || [ -L "$entry" ] || continue
+        printf 'hidden-path %s\n' "$entry"
+    done
+) > "$t/hidden/test-config"
 ask_scenarios hidden
 
 start

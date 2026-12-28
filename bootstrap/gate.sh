@@ -159,8 +159,23 @@ scenarios() {
 
 hidden() {
     mkdir "$work/hidden"
-    cp "$work/scenarios/test-config" "$work/hidden/test-config"
-    printf 'hidden-path %s\n' "$run" >> "$work/hidden/test-config"
+    {
+        cat "$work/scenarios/test-config"
+        # In C order, initial bytes from 1 through '-' precede the dot entries.
+        first_byte=$(printf '\001')
+        set -- "$run"/.*
+        for entry in "$run"/*; do
+            case ${entry##*/} in
+                ["$first_byte"-\-]*) printf 'hidden-path %s\n' "$entry";;
+                *) set -- "$@" "$entry";;
+            esac
+        done
+        for entry do
+            case ${entry##*/} in .|..|build-engine) continue;; esac
+            [ -e "$entry" ] || [ -L "$entry" ] || continue
+            printf 'hidden-path %s\n' "$entry"
+        done
+    } > "$work/hidden/test-config"
     request hidden hidden
 }
 

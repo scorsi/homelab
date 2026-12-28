@@ -155,7 +155,7 @@ build_test test-product-warm --product test
     --passes "$e/gate/passes" --scratch "$e/scratch" --trace "$e/traces/gate" \
     --work "$e/gate/work" --out "$e/gate/out" $(cat "$workspace/bootstrap/gate.labels")
 # then the same request for hidden.labels, with $e/hidden in the place of $e/gate:
-# hidden/test-config is gate/test-config and one line more, `hidden-path $run`
+# hidden/test-config adds a hidden-path line for each entry of $run except build-engine.
 
 build_products "$engine2" "$e/S2" "$e/I2" warm
 ```
@@ -256,9 +256,9 @@ build_products "$engine2" "$e/S2" "$e/I2" warm
   took the place of all of its shell suite but the one check that its ownership program makes. The
   labels `bootstrap:NAME` are of the [scenarios of the bootstrap](./tests/README.md).
 - A second request asks for the scenarios of `hidden.labels`, which must run without the
-  toolchains: its test configuration is that of the first with one line more, `hidden-path RUN`,
-  and its work directory and passes are its own ([the hidden
-  request](../system/test-cli/docs/gate.md#the-hidden-request)). Such a scenario fails where it
+  toolchains: its test configuration adds one `hidden-path` line per entry of `RUN` except
+  `build-engine`, in byte order, including dot files; its work directory and passes are its own
+  ([the hidden request](../system/test-cli/docs/gate.md#the-hidden-request)). Such a scenario fails where it
   sees the toolchains, so its label is in `on-demand.labels` and not in `gate.labels`.
 - The warm build uses `engine2` and the second store and index. No action may execute, restored
   files must match exactly, and the set of object names must be unchanged. Counting objects
