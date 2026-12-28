@@ -1,11 +1,11 @@
 (ns build.case.hidden-runs
   (:require [build.cases :as k]
             [build.scenario-support :refer [operation-timeout-ms]]
-            [sexp-lang.string :refer [split split-lines]]
+            [sexp-lang.string :refer [includes? split split-lines starts-with?]]
             [sexp-lang.test :refer [deftest is]]
             [test.scenario :as t :refer [step]]))
 
-(def hidden-row "hidden: an empty directory is where the toolchains were")
+(def hidden-row "hidden: what is left of the run is the first engine alone")
 (def evaluated-row "evaluated: status 0; a bundle that is not empty")
 (def planned-row "planned: a plan without the toolchains is the known answer")
 (def bundle-row "from-bundle: the standard output of planned; the two directories of actions are the same tree")
@@ -30,14 +30,28 @@
 
 (deftest hidden-runs [case log]
   (t/with-environment [e case {} operation-timeout-ms]
-    (step log "hidden"
-      (k/with-row hidden-row
-        (fn []
-          (let [root (k/pinned-root e)
-                stdout (get (k/box e ["list" root]) :stdout)
-                hidden? (= (str root " directory\n") stdout)]
-            (is hidden? hidden-row)))))
-    (let [[c bundle]
+    (let [seed (step log "hidden"
+                 (k/with-row hidden-row
+                   (fn []
+                     (let [root (k/pinned-root e)
+                           engine (str root "/build-engine")
+                           seed (str engine "/hlab-build")
+                           entries (k/listing e [root])
+                           by-path (into {} entries)
+                           required (map (fn [leaf] (str root "/" leaf))
+                                         ["build-engine" "zig" "rust" "ocaml" "glibc-runtime"])]
+                       (is (and (= "directory" (get by-path root))
+                                (every? (fn [path] (= "directory" (get by-path path))) required)
+                                (contains? by-path seed)
+                                (every? (fn [[path kind]]
+                                          (or (= path root) (= path engine)
+                                              (starts-with? path (str engine "/"))
+                                              (and (not (includes? (subs path (inc (count root))) "/"))
+                                                   (contains? #{"directory" "file plain 0" "file executable 0"} kind))))
+                                        entries))
+                           hidden-row)
+                       seed))))
+          [c bundle]
           (step log "evaluated"
             (k/with-row evaluated-row
               (fn []
@@ -71,6 +85,28 @@
                   (is (= (get-in original [:run :stdout]) (get-in p [:run :stdout])) bundle-row)
                   (is (= "same\n" (get (k/box e ["same-tree" actions other]) :stdout)) bundle-row)
                   other))))]
+      (let [workspace-options ["--config" (get c :config) "--workspace" (get c :ws)]
+            seed-bundle (str (get c :dir) "/seed.bundle")
+            seed-actions (str (get c :dir) "/seed.actions")]
+        (step log "seed-evaluated"
+          (k/with-row "seed-evaluated"
+            (fn []
+              (is (starts-with? (get (into {} (k/listing e [seed])) seed) "file executable ")
+                  "seed-evaluated")
+              (let [args (into (into [seed "evaluate"] workspace-options) ["--emit" seed-bundle])
+                    run (t/run e (assoc t/plain-fields :arguments args) operation-timeout-ms)]
+                (is (= 0 (get run :exit)) "seed-evaluated")
+                (is (k/same-bytes? e bundle seed-bundle) "seed-evaluated")))))
+        (step log "seed-planned"
+          (k/with-row "seed-planned"
+            (fn []
+              (let [args (into (into [seed "plan"] workspace-options)
+                               ["--scratch" vector-scratch "--emit-actions" seed-actions "vectors:lib"])
+                    run (t/run e (assoc t/plain-fields :arguments args) operation-timeout-ms)]
+                (is (= 0 (get run :exit)) "seed-planned")
+                (is (= (get-in original [:run :stdout]) (get run :stdout)) "seed-planned")
+                (is (= "same\n" (get (k/box e ["same-tree" actions seed-actions]) :stdout))
+                    "seed-planned"))))))
       (step log "control"
         (k/with-row "control: same-bytes? of the action and of the bundle says no"
           (fn []
