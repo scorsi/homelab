@@ -86,7 +86,9 @@
   [e work]
   (let [prefix (str work "/run.")
         suffix " directory"
-        lines (split-lines (get (box e ["list" work]) :stdout))
+        listing (get (box e ["list" work]) :stdout)
+        _ (is (string? listing) (str work " has a readable box listing"))
+        lines (split-lines listing)
         runs (keep (fn [line]
                      (when (and (starts-with? line prefix) (ends-with? line suffix))
                        (let [path (subs line 0 (- (count line) (count suffix)))]

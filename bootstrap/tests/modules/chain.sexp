@@ -1,7 +1,7 @@
 (ns bootstrap.chain
   (:require [bootstrap.cases :refer [box command-timeout-ms]]
-            [bootstrap.zig-real :refer [bootstrap command contained executable? kind real-case
-                                        run-path]]
+            [bootstrap.zig-real :refer [bootstrap checked-run command contained executable? kind
+                                        real-case]]
             [sexp-lang.string :refer [split split-lines starts-with?]]
             [sexp-lang.test :refer [deftest is]]
             [test.scenario :as t]))
@@ -29,7 +29,7 @@
                                           "ocaml-x86_64-linux"]
                               5400000)]
         (is (= 0 (get result :exit)) passed)
-        (let [run (run-path result products)
+        (let [run (checked-run e c result ["zig" "rust" "ocaml"])
               library (str run "/libcontent_addressed_store.a")
               engine (str run "/build-engine/hlab-build")
               policy (str run "/glibc-runtime/env.sh")

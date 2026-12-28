@@ -1,7 +1,7 @@
 (ns bootstrap.zig-real
   "Fetches pinned Zig; shares the environment and containment checks of the real replays."
   (:require [bootstrap.cases :refer [box command-timeout-ms file-of keep-tree kept?
-                                     no-host-compiler prerequisites relative restricted-path
+                                     no-host-compiler only-run prerequisites relative restricted-path
                                      run-directory start-case]]
             [sexp-lang.string :refer [ends-with? split split-lines starts-with?]]
             [sexp-lang.test :refer [deftest is]]
@@ -25,7 +25,7 @@
            (into ["/bin/sh" (str (get c :bootstrap) "/tools/" file ".sh")] arguments)
            timeout-ms))
 
-(defn run-path [result row]
+(defn- run-path [result row]
   ;; The reported location is an input to the filesystem checks. A recursive
   ;; list of these distributions can exceed the runner's stream limit.
   (try
@@ -41,6 +41,33 @@
 (defn executable? [e path]
   (let [entry (kind e path)]
     (and (string? entry) (starts-with? entry "file executable "))))
+
+(defn checked-run [e c result toolchains]
+  (let [row "the command leaves one run directory, the one that it names"
+        work (get c :work)
+        prefix (str work "/run.")
+        run (run-path result row)]
+    (is (and (starts-with? run prefix)
+             (nil? (index-of (subs run (count prefix)) "/")))
+        row)
+    ;; Park only the named run's large distributions. Leave every run.*
+    ;; directory itself in place, so only-run counts even an empty second one.
+    (let [moves (keep (fn [toolchain]
+                        (let [from (str run "/" toolchain "/distribution")
+                              entry (kind e from)]
+                          (when (or (nil? entry) (= "directory" entry))
+                            [from (str (get c :root) "/saved-" toolchain)])))
+                      toolchains)]
+      (for [[from to] moves] (box e ["rename" from to]))
+      (try
+        (is (= run (try
+                     (only-run e work)
+                     (catch :test/failure _
+                       (is false row))))
+            row)
+        (finally
+          (for [[from to] moves] (box e ["rename" to from])))))
+    run))
 
 (defn contained
   ([e c]
@@ -86,7 +113,7 @@
           rejected "a damaged entry of the cache is refused, and nothing is unpacked"
           result (bootstrap e c "fetch" arguments command-timeout-ms)]
       (is (= 0 (get result :exit)) fetched)
-      (let [run (run-path result fetched)
+      (let [run (checked-run e c result ["zig"])
             manifest (str (get c :bootstrap) "/pins/zig-x86_64-linux/archive.sha256")]
         (is (and (executable? e (str run "/zig/run.sh"))
                  (executable? e (str run "/zig/distribution/zig")))

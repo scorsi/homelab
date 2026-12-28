@@ -1,6 +1,6 @@
 (ns bootstrap.rust-real
   (:require [bootstrap.cases :refer [box command-timeout-ms]]
-            [bootstrap.zig-real :refer [bootstrap command contained executable? real-case run-path]]
+            [bootstrap.zig-real :refer [bootstrap checked-run command contained executable? real-case]]
             [sexp-lang.string :refer [split-lines starts-with?]]
             [sexp-lang.test :refer [deftest is]]
             [test.scenario :as t]))
@@ -13,7 +13,7 @@
           result (bootstrap e c "fetch" [work "rust-x86_64-linux" "zig-x86_64-linux"]
                             command-timeout-ms)]
       (is (= 0 (get result :exit)) fetched)
-      (let [launcher (str (run-path result fetched) "/rust/run.sh")
+      (let [launcher (str (checked-run e c result ["zig" "rust"]) "/rust/run.sh")
             source (str work "/hello.rs")]
         (is (executable? e launcher) fetched)
         (box e ["copy" (str (get c :fixtures) "/real/hello.rs") source])
