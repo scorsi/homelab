@@ -4,8 +4,8 @@
 `bootstrap/toolchains/`, asked of the test command by the labels `bootstrap:NAME`. They take
 the place of the shell scripts of this directory, one scenario for each script or pair.
 
-**`pins` and `zig-fetch` are written; `zig-update` waits for `minisign`; the scenarios on
-real archives are specified and not written.** The scripts under test stay
+**`pins`, `zig-fetch` and `gate-order` are written; `zig-update` waits for `minisign`; the
+scenarios on real archives are specified and not written.** The scripts under test stay
 in shell; a test of them is not written in shell.
 
 - `bootstrap/` holds no build file: it is no project, and [a test file needs
@@ -417,6 +417,37 @@ code, which the package manager will manage, and it goes with that. **No scenari
 written for `third-party/fetch.sh`**, and its test script,
 `third-party/tests/fetch-check.sh`, stays in shell, untouched, outside the migration of the
 tests. Nothing in this directory is for it: no fixture, no stand-in, no label.
+
+## `gate-order`
+
+What nothing else shows of [`bootstrap/gate.sh`](../../system/test-cli/docs/gate.md): that
+it starts its nine steps in their order, each with its arguments, and stops at the first
+that fails. **It runs the gate on stand-ins**: `build.sh`, the two engines, the ownership
+program, `checks` and the test command are stand-ins of the box, each of which records how
+it was started; nothing is built. It is written.
+
+**On demand, with a build configuration of its own.** The gate reads the checkout with
+`git` and makes its `PATH` with `ln`; the `PATH` of the gate's build configuration has the
+bootstrap's prerequisites alone. The scenario is asked with a configuration whose
+`environment PATH` names a directory that has `git` and `ln` besides, [and with a
+directory of passes that is
+new](../../system/test-cli/docs/gate.md#a-new-directory-of-passes): a pass that was
+stored with the two programs there is a hit where they are not.
+
+| Test | Shows |
+|---|---|
+| `prerequisites` | `git` and `ln` are on the `PATH` of the build configuration: under the gate's own configuration it fails, with the name of the one that is not, and says to ask with such a configuration |
+| `order-and-arguments` | the gate exits with status 0; the starts are those of [the table](../../system/test-cli/docs/gate.md#what-it-does-in-order), each once and in that order; the bootstrap has a `PATH` of the prerequisites and of the five tripwires, an empty `HOME` and `TMPDIR`; the build configuration has its ten lines; every build and the two requests have one store, one index, one scratch and that configuration; the ownership program is started in an empty directory, with the `PATH` of the host; the ten suites have their arguments, each a work directory of its own; the two requests have the labels of their lists, the second engine, a work directory and a directory of passes of their own, which is not there before; **the test configuration of the second is that of the first and its `hidden-path` lines**; what each program wrote is in a file of `WORK`; no tripwire was started |
+| `failure-before-the-suites`, `failure-from-the-suites` | a stand-in that exits with 1, at each step in turn: the gate exits with status 1, and nothing after that step is started |
+| `refusals` | a checkout with a file that is not tracked, then with one that is staged, then with a tracked file that is modified; a `WORK` that is the checkout, and one inside it; each program of the host taken away in turn: status 2, one line, nothing started. And the control: the same checkout, `PATH` and `WORK`, with nothing wrong, start, and every step follows |
+
+- **The `hidden-path` lines** are one for each entry of the run directory of the bootstrap
+  but `build-engine`, as [the hidden
+  request](../../system/test-cli/docs/gate.md#the-hidden-request) has them: the stand-in of
+  `build.sh` makes a run directory with three entries, and the test requires a line for
+  two of them.
+- **Not checked**: the values of the three limits, and the names of the files of `WORK`.
+- **What is lost by asking on demand**: the gate does not check its own order at each run.
 
 ## What becomes of each script
 

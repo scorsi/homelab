@@ -467,7 +467,10 @@ on a workspace (TEST-ADR-0002, "Contents").
   message.
 - **Its bytes are no part of a key**, as the host paths are not: they say where the toolchains
   of this host lie and what the engine may spend, not what is tested. A scenario whose verdict
-  would depend on a line of it tests the host.
+  would depend on a line of it tests the host. **Its pass is then of that host**: the
+  key holds neither those bytes nor what the directories that they name hold, and a pass
+  that was stored is a hit where the host has changed. Such a scenario is asked with a
+  directory of passes that is new.
 - **A build configuration that lies inside the workspace is also a file of the copy**: the
   copy holds each regular file, and keys it, that one as any other. What is no part of a key
   is the content `:request :build-config`. Whoever wants a key that does not move with the

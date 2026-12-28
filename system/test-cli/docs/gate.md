@@ -2,8 +2,10 @@
 
 What the gate of `main` is once `bootstrap/tests/handoff-replay.sh` is gone: one command
 that builds the repository from its pins, runs every native test, and asks the test command
-for the scenarios. **This document is the design; the command is not written.** Until it
-is, the gate is [the replay](verification.md#the-handoff-replay).
+for the scenarios. **The command is written, `bootstrap/gate.sh`, and passes; a landing is
+still judged by [the replay](verification.md#the-handoff-replay)** until the scenario
+[`handoff`](#what-of-the-replay-is-a-scenario-handoff) is written and the two have been
+green together once.
 
 ```sh
 bootstrap/gate.sh WORK
@@ -29,6 +31,18 @@ command exits with status 0.**
 - **It refuses to start** on what it cannot judge: a checkout with changes that are not
   committed, since it builds what `HEAD` holds; a `WORK` inside the checkout; a program of
   [the host](#what-the-host-must-have) that is missing. A refusal is status 2 and one line.
+- **`WORK` is new for each run.** The gate makes its directories there and fails at its
+  first step where one exists. The one thing that a new `WORK` may hold is
+  `bootstrap/cache`, the archives that an earlier run fetched, which the bootstrap
+  verifies again: no `bootstrap/run.*`, since the gate takes the one run directory that
+  is there for the toolchains and the first engine, and reads no log to find it.
+- **It prints one line for each step**, `STEP passed`, or `STEP failed: see WORK/STEP.log`
+  on standard error, and then exits with status 1. The line is the status of the step,
+  said again; what the step wrote is in `WORK/STEP.log`. The steps are named `workspace`,
+  `bootstrap`, `language`, `store`, `build`, `package-and-test`, `checks`, `scenarios`,
+  `hidden`.
+- **It looks for the programs of the host before it starts, and for nothing else**: what
+  the kernel must allow is found by the program that needs it.
 
 ## What it does, in order
 
@@ -48,10 +62,13 @@ what an earlier one built.
 | 8 | **the scenarios** | the restored test command, once, for the labels of `bootstrap/gate.labels`, with `E1` as `--hlab-build`, the restored `hlab-package`, the clean workspace, and a test configuration that hides nothing of the toolchains | every scenario of the gate's list |
 | 9 | [the hidden request](#the-hidden-request) | the test command again, for the labels of `bootstrap/hidden.labels` | what must run without the toolchains |
 
-- **The build configuration is one file, written by step 2's side**: the three limits, the
+- **The build configuration is one file, written by step 2's side**: the three limits,
+  60,000 ms, 1,073,741,824 bytes and a depth of 10,000, which were the replay's, the
   language library, a `toolchain-root` for each of `rust`, `ocaml` and `c`, the `PATH` of
   the prerequisites and `LC_ALL=C`. The builds of the gate and the two requests are given
   the same.
+- `HEAD` is resolved once: the archive of step 1 and the `--revision` of the two requests
+  are of that one revision.
 - **`labels` is the suite that keeps step 8 whole**: every scenario of every test file is in
   `gate.labels` or in `on-demand.labels`.
 - A step that fails ends the gate: the scenarios are not asked of a language, of a store or
@@ -61,9 +78,15 @@ what an earlier one built.
 
 Step 9 is a second request, to the same test command, on the same store, with a work
 directory and a directory of passes of its own. **Its test configuration is that of step 8
-with one line more, `hidden-path RUN`**, `RUN` being the root of the toolchains: an
-environment then has an empty directory there.
+with one line `hidden-path` more for each entry of `RUN` but `build-engine`**, `RUN` being
+the run directory of the bootstrap, the root of the toolchains: an environment then has an
+empty directory, or an empty file, where each was, and the first engine alone is left,
+`RUN/build-engine/hlab-build` with its C runtime beside it.
 
+- **Why not `RUN` whole**: the script that this request replaces showed that the engine
+  which the bootstrap builds runs with the rest of its run directory away. A scenario has
+  that engine at no other place than in `RUN`. The gate lists the entries of the
+  directory to write the lines; it reads nothing else of it.
 - It asks for the labels of `bootstrap/hidden.labels`:
   [`build-systemtest:hidden-runs`](../../build-systemtest/docs/cases.md#hidden-runs) today.
 - **A scenario of that list fails where the toolchains are seen**, by a row of its own: it
@@ -78,94 +101,90 @@ environment then has an empty directory there.
 The replay built the build product and the store twice, by two generations of the engine,
 compared them, built again on a warm store, and made seven edits. That is one scenario,
 **`handoff`**, of one test: its three parts need the stores of the part before, and a test
-starts from nothing.
+starts from nothing. Three scenarios would build the product four times in all.
 
-**Where it lives is [the owner's to say](#for-the-owner)**; this section writes it as
-`build-systemtest:handoff`, with the environment `case` and [`pinned-toolchains`
-](../../build-systemtest/docs/cases.md#what-the-group-adds-1) for `rust`, `c` and `ocaml`.
-The workspace is `repo/`; `G1` is `built/hlab-build`, the engine that the request built;
-the labels of a build are `--product build` and the nine targets of the store that the
-replay names.
+**Its rows are [with the engine's
+cases](../../build-systemtest/docs/cases.md#handoff)**, where this document recommends that
+it live; [the owner has the word](#for-the-owner). It is of `gate.labels`.
 
-| Part | Step | Does | Shows |
-|---|---|---|---|
-| generations | `first` | `G1` builds, on a new store, to `g1.out` | status 0; every action executed, none hit; the launches are the requests |
-| | `seed` | | `g1.out/build-cli/hlab-build` and `built` are the same tree, five files: **the engine that an engine built is the engine that built it**. `built` is what step 5 of the gate built, by `E0`: the request hits it |
-| | `second` | `G2`, the engine of `g1.out`, builds the same, on a second new store, to `g2.out` | status 0; all executed; the labels, the actions and the keys of its report are those of `first` |
-| | `agree` | `same-tree` of the two outputs | the same tree, **but** the `stdout` of a Rust test, whose line `test result:` may differ by its duration and by nothing else: each difference is looked at |
-| warm | `warm` | The second store is kept, and loses its write bits [as in `exports`](../../build-systemtest/docs/cases.md#exports); `G2` builds again | status 0; no request; every action hit under its key of `second`; the output is the same tree as `g2.out`, with no allowance; the store is the same tree: **nothing is published again** |
-| | `no-export` | the same without the label of the header | status 0; no request |
-| | `whole-store` | `G2` builds `--product content-addressed-store` | no request: the nine labels are the whole product |
-| edits | each of the seven, on a copy of `repo/` and a copy of the second index | `summarize`; `affected` on the two workspaces and on the two summaries; a build by `G2` | the two reports of `affected` are the same text, which is that of the edit; the `executed` lines are, sorted, those of the edit; every hit has a key of `second`; the labels and the actions are those of `second`; the launches are the requests |
-
-The seven edits are the replay's: `test-source`, `manifest-comment`, `interface`,
-`header-comment`, `header-semantic`, `rust-test-convention`, `ocaml-library-convention`.
-
-- **The lists of each edit are the replay's own**, moved as they are: the fixed ones as
-  files of `fixtures/handoff/`, one of `executed` lines and one of `affected` lines for
-  each edit; those that the replay computed from the build files, "every target of the
-  test product but those of `test-testkit`", are computed from the projects that
-  [`inspector summary`](../../build-testkit/README.md#a-summary-a-bundle-and-a-report)
-  prints.
-- For the two edits of a convention the test compares, with the report, the labels whose
-  declaration changed, by `declared` of the support: what the replay read with
-  `decode-summary.pl`.
-- What three edits show besides: `interface`, that `build-engine/library/files_rules.cmi`
-  is other bytes; `header-comment`, that the three stub objects have their references,
-  read in the entries of the index, and that the output is the same tree as `g2.out`;
-  `header-semantic`, that the store's stub has another reference and the two others
-  theirs.
-- **The store is shared by the edits, the index is not**: an entry that one edit made is
-  not a hit of the next. The workspace of an edit is a copy, since `affected` needs the
-  two; a key holds no path of a workspace.
-- **Its deadline is its own, 1,200,000 ms**: two generations of some two minutes each in
-  the replay, three warm builds, seven edits of which one compiles the library of the
-  engine again, sixteen comparisons of graphs. It is in `gate.labels`.
+| Part | What the replay did | In the scenario |
+|---|---|---|
+| generations | two cold builds, by the first engine and by the one that it built; the same actions; the same files | two cold builds inside the environment, by the engine that the request built and by the one that this build restores; and the first is compared with what the request itself built |
+| warm | a third build, all hits, nothing published, by a trace of the links into the store | the same, on a store that lost its write bits |
+| edits | seven edits, each with the actions that it must execute and the targets that it must affect | the same seven, with the replay's lists as fixtures |
 
 **What replaces the replay's own tracer**: the launches of a build were counted with
 `strace`; they are counted by [the stand-in at
 `env`](../../build-systemtest/docs/cases.md#the-count-at-env), as for every case on the
-pinned toolchains. The publication links of a warm build were read in a trace; a store
-without its write bits refuses them.
+pinned toolchains.
 
 ## What the replay showed that the gate does not
 
 | The replay | Becomes | Why |
 |---|---|---|
-| the count of launches of the builds of the package and of the test products | **lost** | those builds are the gate's own steps 6, outside any scenario; the count is a property of the engine, shown in `handoff` on the build product and the store |
+| the count of launches of the builds of the package and of the test products | **lost** | those builds are the gate's own step 6, outside any scenario; the count is a property of the engine, shown in `handoff` on the build product and the store |
 | a warm build of the package and of the test products: all hits, the same files | **lost** for those two products | the same property, shown in `handoff` |
 | the two products built in two requests, since two of their tests trace themselves | gone with its cause | nothing traces the gate's builds |
-| the bootstrap left nothing in `HOME` nor in `TMPDIR`; a compiler of the host was never started | the scenario `bootstrap:chain`, [on demand](#the-scenarios-on-real-archives) | the gate starts the bootstrap so, and looks at nothing |
+| the bootstrap left nothing in `HOME` nor in `TMPDIR`; a compiler of the host was never started | the scenario `bootstrap:chain`, [on demand](#the-scenarios-on-demand) | the gate starts the bootstrap so, and looks at nothing |
 | `git status` of the checkout is the same after | the refusal to start on a checkout with changes; the gate writes under `WORK` alone | a comparison is no launch |
-| the evidence directory, with the time of each step | the files of `WORK`, one for each step, and the lines of the test command | kept as files; no line `PASS` is made up by the gate |
-| the suite of the build product and the acceptance of the package manager, in shell | the scenarios of `build-systemtest` and of `package-systemtest` | their scripts are removed before the replay is |
+| the evidence directory, with the time of each step | `WORK/STEP.log`, one for each step, and the lines of the test command in two of them | kept as files; the gate's own lines say a status and no more |
+| the suite of the build product and the acceptance of the package manager, in shell | the scenarios of `build-systemtest` and of `package-systemtest` | the two scripts are removed, and the replay no longer starts them |
 
-## The scenarios on real archives
+**And one thing that the gate does not show of itself: its own order.** That the nine steps
+are started in this order, with these arguments, and that a step that fails ends it, is
+the scenario [`bootstrap:gate-order`](../../../bootstrap/tests/README.md#gate-order), which
+runs the gate on stand-ins. It is [on demand](#the-scenarios-on-demand): the gate does not
+ask for it, so a change of `bootstrap/gate.sh` that breaks the order is seen when someone
+asks. **Whoever changes `bootstrap/gate.sh` asks for it**, and a green gate says nothing
+of it.
 
-Five scripts of `bootstrap/tests/` fetch and unpack the pinned archives themselves, or
-build the whole chain: `zig-replay.sh`, `rust-replay.sh`, `ocaml-replay.sh`,
-`rust-update-replay.sh`, `build-replay.sh`. Their scenarios are [specified with the
-bootstrap's](../../../bootstrap/tests/README.md#the-scenarios-on-real-archives):
-`zig-real`, `rust-real`, `ocaml-real`, `rust-update`, `chain`.
+## The scenarios on demand
 
-- **They are on demand, never of the gate**: each needs the network, and `chain` more than
-  an hour. They are in `on-demand.labels`, and are asked for by hand when a pin changes.
-- The gate does not go without what they show: its step 2 fetches, verifies and unpacks
-  the same pins, and fails where a pin is wrong. What it does not look at is what those
-  scenarios assert of the run.
+`bootstrap/on-demand.labels` holds the scenarios that step 8 does not ask for. Three kinds:
+
+| Scenario | Why not of step 8 | Asked for |
+|---|---|---|
+| [`build-systemtest:hidden-runs`](../../build-systemtest/docs/cases.md#hidden-runs) | it fails where the toolchains are seen | by step 9, at each run |
+| [`bootstrap:gate-order`](../../../bootstrap/tests/README.md#gate-order) | it needs `git` and `ln` on the `PATH` of the build configuration, and the gate's has the bootstrap's prerequisites alone | by hand, by whoever changes the gate |
+| `bootstrap:zig-real`, `rust-real`, `ocaml-real`, `rust-update`, `chain`, [specified and not written](../../../bootstrap/tests/README.md#the-scenarios-on-real-archives) | each needs the network, and `chain` more than an hour | by hand, when a pin changes |
+
+- **`gate-order` is asked with a build configuration of its own**: that of the gate, whose
+  `environment PATH` names a directory that has `git` and `ln` besides the prerequisites.
+  `test-command run … --build-config CONFIG … bootstrap:gate-order`, the other options
+  being those of step 8. Under the gate's own configuration its first test fails, with
+  the names of the two programs. The gate, its configuration and its prerequisites do not
+  change for it.
+- <a id="a-new-directory-of-passes"></a>**A scenario on demand is asked with a directory of
+  passes that is new.** A key holds nothing of the host: not the bytes of the build
+  configuration, and not what the directories of its `PATH` hold. A pass that was stored
+  with `git` there is a hit where `git` is not, and the missing program is never looked
+  for. The same holds of the network, and of a verifier of signatures. Step 8 and step 9
+  have a new directory at each run for that reason.
+- Five scripts of `bootstrap/tests/` are what the scenarios on real archives will
+  replace: `zig-replay.sh`, `rust-replay.sh`, `ocaml-replay.sh`, `rust-update-replay.sh`,
+  `build-replay.sh`. The gate does not go without what they show: its step 2 fetches,
+  verifies and unpacks the same pins, and fails where a pin is wrong. What it does not
+  look at is what those scenarios assert of the run.
 - **Not verified**: that a command of an environment reaches the network. The first of
   the five that is written says.
 
 ## What the host must have
 
-What step 2 needs, [as the bootstrap says](../../../bootstrap/README.md); Git; unprivileged
-user, PID, IPC and mount namespaces, and the right of a process to trace its children, for
-the process backend, for `checks` and for the scenarios that place the tracer; `unshare`,
-`newuidmap` and `newgidmap` with subordinate ids, for the ownership program; `flock`, for a
-test executable of the test product; Linux 6.9 or later, for `checks supervision`.
+**The programs that the gate looks for before it starts**, and refuses without: those of
+the bootstrap, `sh`, `dirname`, `realpath`, `mkdir`, `mktemp`, `curl`, `sha256sum`, `mv`,
+`rm`, `cp`, `cat`, `chmod`, `tar`, `xz`, `env`, `uname`; `git`, for the checkout and the
+archive; `ln`, with which the second step makes the `PATH` of the prerequisites; `unshare`,
+`newuidmap` and `newgidmap`, for the ownership program; `flock`, for a test executable of
+the test product.
 
-**`strace` and Perl are no longer asked for**: the last programs that started them were the
-replay and the two shell suites.
+**What it does not look for, and a step fails without**: unprivileged user, PID, IPC and
+mount namespaces, subordinate ids for the user, and the right of a process to trace its
+children, for the process backend, for `checks` and for the scenarios that place the
+tracer; Linux 6.9 or later, for `checks supervision`.
+
+**`strace` and Perl are asked for by the replay alone**, for its count of launches and for
+`decode-summary.pl`: the two shell suites that started them are removed, and both leave
+the host's list with the replay.
 
 ## For the owner
 

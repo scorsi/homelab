@@ -730,16 +730,35 @@ thing that is not so, for a run to `P/root` from a candidate whose tree is `T`:
 2. **for a tree read**: status 1; standard output is empty; a line of standard error starts
    with `error store ` and holds `Input/output error`; the trace has no `mkdir` and no
    `mkdirat`; `P` is empty: a tree that cannot be read is refused before any staging;
-3. otherwise, **the root is published whole** when the status is 0, or when the status is
-   1, `P/root` is a directory, the failed call is a `write` or a `writev` on the descriptor
-   1 and standard error has the line `error system Input/output error`, the one exception
-   to "no root on an error": then `installed?` of `P/root` for `T` finds nothing, and `P`
-   holds `root` alone;
-4. **or nothing is left that is not reported**: status 1; nothing is at `P/root`; each
+3. **for a `write` or a `writev` on the descriptor 1**, the report: status 1; standard
+   error has the line `error system Input/output error`; **`P/root` is there and whole**,
+   by `installed?` for `T`; `P` holds `root` alone. It is the one exception to "no root on
+   an error", and it is required: a failed report that took the root away left nothing,
+   which the next rule would take;
+4. otherwise, **the root is published whole** when the status is 0: `installed?` of
+   `P/root` for `T` finds nothing, and `P` holds `root` alone;
+5. **or nothing is left that is not reported**: status 1; nothing is at `P/root`; each
    entry of `P` has a line of standard error that starts with `error install cannot remove
    ` and that path, `: `;
-5. for a `getdents64`: status 1, and a line of standard error starts with `error install `
+6. for a `getdents64`: status 1, and a line of standard error starts with `error install `
    and ends with `: Input/output error`.
+
+**Rule 5 is met by no site**: after one failed call an installation removes what it made,
+and that removal passes, so nothing stays for a line to name. Each matrix of an
+installation has **one run more, `removals`, with three rules and no site**:
+`0:unlink:1+:error=EIO`, `0:unlinkat:1+:error=EIO` and `0:rmdir:1+:error=EIO`, so that
+every removal of the command fails, the one at its end and the one that follows the
+refusal.
+
+| Shows | By |
+|---|---|
+| one rule at least was applied | the trace has a `rule` line |
+| the installation is refused | status 1; standard output is empty; nothing is at `P/root` |
+| **something stays** | `P` holds one entry at least: without it the next row says nothing, and the test fails here, in these words |
+| **what stays is named** | rule 5: each entry of `P` has its line `error install cannot remove ` |
+
+A rule that is never applied is no failure of the run: which of the three calls the
+command makes is not of this document.
 
 **`installation`**: the candidate of [`install`](#install), on a tree of a directory with
 `bin/hlab-one`, executable, and `data`, plain. Every site has its verdict, and none names
@@ -813,14 +832,14 @@ and under the scenario. One for each line of the two verdicts, and for the first
 
 | Mistake | The line that must find it |
 |---|---|
-| a staging directory is made before the trees are read | a tree read: no `mkdir` |
+| a staging directory is made before the trees are read | a tree read: no `mkdir`; and the normal run, which must have a tree read before its first staging `mkdir` |
 | a tree that cannot be read is taken for an empty one | a tree read: status 1, `error store` |
 | the failure of a write of a file is not looked at | the root is published whole, or nothing is left |
 | the failure of a change of mode is not looked at | the root has the documented modes |
 | the failure of the rename that publishes leaves the staging directory, and no line names it | nothing is left that is not reported |
-| the line `cannot remove` is not written for what stays | the same |
+| the line `cannot remove` is not written for what stays | the run `removals`: what stays is named. No site finds it |
 | a `getdents64` that fails is the end of the directory | a `getdents64`: status 1, `Input/output error` |
-| a failure of the report on standard output removes the root | the one exception: the root is whole |
+| a failure of the report on standard output removes the root | rule 3: for a write on the descriptor 1, the root is there and whole |
 | the directory that was just made stays when its first opening fails | the first opening |
 | with two packages in one directory, a failure in the second leaves the files of the first | `shared-directory`: nothing is left |
 | `candidate`: a node is written again before a call that fails | the store is the same tree |

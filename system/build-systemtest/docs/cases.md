@@ -1300,8 +1300,8 @@ file of `client`, `M` the directory `modules` of `provider`. Each is refused who
 **Not a row here**: a private name that is written with its namespace, `api/secret` for a
 namespace required as `api`, in the place of the `:refer` of `private-name`. It is the
 language's to refuse, and [the bar of the language is its native
-tests](../../../foundation/sexp-lang/docs/scenarios.md#the-bar): the case is one of
-`foundation/sexp-lang`.
+tests](../../../foundation/sexp-lang/docs/scenarios.md#the-bar): `sexp-lang:modules` has the
+case, `private-by-the-full-name`, and fails under that mistake, as `sexp-lang:host` does.
 
 **`library-error`**: the fixture `producer`. `client` requires `bench.middle`;
 `middle.sexp` is public and requires `bench.leaf`; `leaf.sexp` is the four lines of the
@@ -1399,6 +1399,8 @@ blank line and `// base`, and has the mode `644`; `ws/toolchains.sexp` is the li
 | `base` | `summarize`, to `base.summary` | status 0: **a summary needs no catalog** |
 | `relocated` | `ws/` is copied to `DIR/second workspace`; `summarize` of it | status 0; the bytes of `base.summary`: a summary holds nothing of where the workspace lies |
 | `from-bundle` | `evaluate` of `ws/`, to `declarations.bundle`; the build file of the copy becomes `not a build file`; `summarize --declarations` of the copy | status 0, twice; the bytes of `base.summary`: with a bundle no build file is evaluated |
+| `seed-evaluated` | `SEED evaluate --emit W/seed.bundle`, with the configuration and the workspace of `evaluated` | `SEED` is an executable file; status 0; `seed.bundle` has the bytes of `hidden.bundle` |
+| `seed-planned` | `SEED plan`, with the arguments of `planned`, to `W/seed.actions` | status 0; the standard output of `planned`; the directory of actions is the same tree as `hidden.actions`: **the engine that the bootstrap built plans, with a fixture toolchain, where nothing of its run is left but itself** |
 | each of the four edits below, on a copy of `ws/`, `H` | `summarize` of `H`; `affected --base ws --head H` | status 0, twice; `changed` of the two summaries is the one label of the row; `closure` from it is the labels of the row; **standard output of `affected` is `affected ` and each label of that closure, and nothing else** |
 | `control` | `same-bytes?` of `base.summary` and of the summary of `bytes`; `changed` of `base.summary` and itself; `closure` of the two summaries of `bytes` from `crate-chain:a` | the bytes differ; no label; the five labels of the project: **each judge says no, and says more for more** |
 
@@ -1889,10 +1891,14 @@ Three tests.
 ### `hidden-runs`
 
 What `system/build-cli/tests/hidden-runs.sh` did: **the engine evaluates and plans where the
-root of the pinned toolchains is not**. The script renamed every entry of the bootstrap run
-away; here the test configuration of the request has a line `hidden-path RUN`, and an
-environment then has an empty directory there
-([`process.md`](../../test-backend-process/docs/process.md#hidden-paths)).
+pinned toolchains are not, the one that the workspace builds and the one that the bootstrap
+built**. The script renamed every entry of the bootstrap run away but `build-engine`; here
+the test configuration of the request has a line `hidden-path` for each of those entries,
+and an environment then has an empty directory, or an empty file, where each was
+([`process.md`](../../test-backend-process/docs/process.md#hidden-paths)). `SEED` is
+`RUN/build-engine/hlab-build`, the first engine, which no content of an environment is:
+it is at its path in the root that `host-config` names, when that root is a run directory
+of the bootstrap.
 
 **It is asked for by the gate's second request alone**, [the one whose configuration hides
 the root](../../test-cli/docs/gate.md#the-hidden-request): its first row fails where the
@@ -1900,14 +1906,14 @@ toolchains are seen. Its label is in `bootstrap/on-demand.labels`, with the scen
 the first request does not ask for, and in `bootstrap/hidden.labels`.
 
 The environment `case`; [the vector workspace](#group-e-the-engines-own-formats-and-its-tests-on-the-real-toolchains),
-`W`, whose toolchain is a fixture that nothing starts. One test. **It starts three
-programs and no other, the engine, the box and the inspector**: each is a relocatable
-distribution. The store's test tool is linked with the C library of the hidden root, and
-does not start there.
+`W`, whose toolchain is a fixture that nothing starts. One test. **It starts four programs
+and no other: the engine, the box and the inspector, each a relocatable distribution, and
+`SEED`**, which has its C runtime beside it. The store's test tool is linked with the C
+library of the hidden root, and does not start there.
 
 | Step | Does | Shows |
 |---|---|---|
-| `hidden` | `list RUN`, the root that `host-config` names | one line, `RUN directory`: **an empty directory is where the toolchains were**. In a request that shows them this row fails, in its words, and nothing after it is looked at: a pass of this scenario is of a hidden root |
+| `hidden` | `list RUN`, the root that `host-config` names | `RUN/zig`, `RUN/rust`, `RUN/ocaml` and `RUN/glibc-runtime` are directories; outside `RUN/build-engine` the list has no line below one of the entries of `RUN`, and no file that is not of size 0: **what is left of the run is the first engine alone**. In a request that shows the toolchains this row fails, in its words, and nothing after it is looked at; so it does where `RUN` is hidden whole, or is no run of the bootstrap: a pass of this scenario is of that one layout |
 | `evaluated` | `evaluate --emit W/hidden.bundle` | status 0; a bundle that is not empty |
 | `planned` | `plan --scratch /homelab-action-vector-scratch --emit-actions W/hidden.actions vectors:lib` | status 0; the line `action vectors:lib compile KEY`, the key of the row `base`, `vectors:lib`, `compile` of `V/expected.tsv`; `hidden.actions/vectors/lib/compile.action` has the bytes of that row, which the test writes with `write-bytes`: **a plan without the toolchains is the known answer**, the one that [`vectors`](#vectors) holds the engine to where they are seen |
 | `from-bundle` | the plan again, with `--declarations W/hidden.bundle`, to `W/bundle.actions` | status 0; the standard output of `planned`; the two directories of actions are the same tree |
@@ -1917,8 +1923,15 @@ does not start there.
   which the toolchains were seen. Two requests share nothing. The plan is held to the
   committed table instead, and the bundle to the plan that it gives; that an evaluation
   opens no file of a toolchain is [`evaluate-effects`](#evaluate-effects).
-- The script ran the engine of the bootstrap run, which it left in place; the scenario
-  runs the engine that the request built, `built/hlab-build`.
+- **The script ran the engine of the bootstrap alone**; the scenario runs both. The engine
+  that the request built is held to the committed table; the first engine is held to what
+  that one gave, since the two are one source built by two recipes. A mistake of the
+  recipe of `bootstrap/steps/hlab-build.sh`, a first engine linked with the loader of the
+  toolchains, fails `seed-evaluated`; one of the rule of a relocatable program fails
+  `evaluated`.
+- The scenario is of the gate: it needs a root of the toolchains that is a run directory
+  of the bootstrap, with the first engine in it, and a request that hides every other
+  entry of it.
 - Its deadline is the 60,000 ms of a case that starts no compiler.
 
 ## The order of the groups
@@ -2000,7 +2013,7 @@ but the row of `hidden-runs.sh`, which waits for what it says:
 | `system/build-cli/tests/acceptance/decode-summary.pl` | **stays until the replay is gone**: the seven edits of the handoff replay read two summaries with it. It leaves with the replay, when [`handoff`](../../test-cli/docs/gate.md#what-of-the-replay-is-a-scenario-handoff) compares them by `inspector summary` |
 | `system/build-cli/tests/acceptance/fixtures/`, and `mmap-write.rs` beside it | `system/build-systemtest/fixtures/acceptance/`, the program at its root. `fixtures` of `build.cases` is the one place that names the directory: [`live-mmap`](#live-mmap) takes the program from it, and no case writes the path |
 | `system/build-cli/tests/verify.sh` | removed: it built the product `build` and started the script with the engine that it restored. The replay's line "build suite" goes with it, and its count of `PASS` lines is one less. What that suite showed of an engine that was built by the one before it is the replay's own generations |
-| `system/build-cli/tests/hidden-runs.sh` | removed when [`hidden-runs`](#hidden-runs) is asked for by the gate's second request, and one planted mistake has failed both |
+| `system/build-cli/tests/hidden-runs.sh` | removed when [`hidden-runs`](#hidden-runs) has its two rows of the first engine, the gate's second request hides the entries of the run one by one, and the two planted mistakes, of the rule and of the bootstrap's recipe, have each failed both |
 | `system/build-engine/tests/vectors/`: the workspace, `config.in`, `expected.tsv`, and the three programs in `/bin/sh` | **stays**: fixtures, whose bytes are in the vectors |
 | the sentences that name the script: this document, lines of its head and of "What a case is given"; `system/build-cli/README.md`; `system/build-testkit/README.md`, "What is to come"; `system/test-cli/docs/verification.md`, its first section; `bootstrap/README.md`, the command of the build suite | corrected with the removal |
 
