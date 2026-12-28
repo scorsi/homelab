@@ -1006,6 +1006,88 @@ load and passed alone; `vectors` was first a cache hit and passed with a new sto
 The names contained letters, digits, dots, underscores and hyphens; names containing
 spaces and other punctuation were reviewed by reading only.
 
+### Shell acceptance suites leave the replay — `main` `68d262bb`
+
+Partial evidence for the migration and the gate. `a41b5f3a..68d262bb` is 18 commits.
+Platform: `shosai`, NixOS, Linux 6.18.66 x86-64, 2026-12-28.
+
+**Ran by the orchestrator**:
+
+- Before the replay, the orchestrator reports that `hlab-build build …` on `68d262bb`
+  ran `test-engine:projects` 110, `:plan` 143, `:request` 54, `test-testkit:box-units` 63
+  and `:tracer-units` 42, all with zero failures. The ownership program passed by hand.
+  Using an engine built from that tree and directories under
+  `vOf5-N-error-hidden-pass.Qq7`, `test-command run …` exited 0 with 203 passes for
+  the 70 gate labels in 954 s. The separate request with `hidden-path RUN` exited 0
+  with one pass.
+- `sh bootstrap/tests/handoff-replay.sh WORK` on `68d262bb` exited 0 with 35 `PASS`
+  lines (12:17:14–13:00:53), while other agents ran small requests. There was no
+  failed attempt. The two shell acceptance steps were gone and the hidden request
+  was new. The ownership program reported `PASS import ignores owner and group`.
+  The ten compiled suites each had zero failures: `acceptance` 19, `supervision` 260,
+  `passes` 157, `small` 17, `runner` 22, `isolation` 264, `vectors` 6, `formats` 12,
+  `tracer` 13 and `labels` 3. The gate request passed 203 runs of 70 scenarios
+  (866,687 ms); the hidden request passed one run of one scenario (2,688 ms).
+
+**Exists** (`68d262bb`):
+
+- `bec977e2` removed `system/build-cli/tests/acceptance/run.sh`, its `README.md`
+  and `system/build-cli/tests/verify.sh` (2,684 lines), moved 60 fixture files
+  unchanged to `system/build-systemtest/fixtures/acceptance/`, and removed the
+  replay's build-suite step. `68d262bb` removed all of `system/package-cli/tests/`
+  (seven files, 1,083 lines), the package acceptance step and its preflight
+  probe for an injected syscall failure. The replay still uses `strace` to
+  count launches and observe publication links. The removal author,
+  `claude-opus-5-6`, ran `test-command run …` before and after each removal:
+  the same 127 passing scenario/test names across the 49 build gate labels
+  and the same 44 across the 11 package labels. The raw build pass lines
+  have different run keys.
+- `build-systemtest:hidden-runs` (`5a5fbef8`, `2b2762a7`) runs in a second request
+  with an extra `hidden-path` line (`60e15a35`). `bootstrap/gate.labels` still
+  has 70 labels; `bootstrap/hidden.labels` has one; `bootstrap/on-demand.labels`
+  names `bootstrap:gate-order` and `build-systemtest:hidden-runs`. The old
+  `system/build-cli/tests/hidden-runs.sh` remains on `main`.
+- `68d262bb:bootstrap/gate.sh` is a nine-step launcher that uses the programs'
+  exit statuses and makes no assertions of its own. Its author, `gpt-6.2-sol`,
+  recorded one full run of `bootstrap/gate.sh WORK` on a development checkout:
+  exit 0 in 48 min 52 s. The orchestrator did not rerun it. The replay remains
+  the judge of a landing pending verification of `handoff`.
+  `bootstrap:gate-order` (`c0880580`, `claude-sonnet-5-6`) has five on-demand
+  tests; the author reports five passes and four failures when two steps were
+  swapped. It needs real `git` and `ln` on the build configuration's `PATH`.
+- `toolchains` now edits `driver.sh` itself (`999ff22c`); `summarize` checks a
+  missing non-root source (`8b091314`); `artifacts` checks that an artifact cycle
+  is reported before an unknown consumer (`9725d2a7`). Package scenarios add
+  configuration refusal checks, a control for individual installed file modes,
+  a control for the work-directory refusal verdict and reopened tree objects
+  in the matrices (`9ff1520f`, `025d2f46`, `f41b9da0`, `bac33ba8`).
+- The tree tracks 41 `.sh` and `.pl` files and 3,115 lines (49 and 6,656 at
+  `a41b5f3a`; 97 and 21,593 at `2a81122`). That is 1,238 lines of replay, 244 of
+  `decode-summary.pl` for the replay's edits, 90 of `hidden-runs.sh`, 230 across
+  five real-archive checks and two helpers, 170 in `zig-check.sh` and
+  `zig-interrupt.sh`, 172 in untouched `third-party/` scripts, and 971 in the
+  bootstrap proper, `gate.sh` and four shell fixtures.
+
+**Fault comparisons.** `claude-sonnet-5-6` ran the scenarios through
+`test-command run …`, independently of the scenario authors.
+
+| Comparison | Revision and result |
+|---|---|
+| `install-faults` and the shell injection matrix | Matrix at `75e4b388`, scenario at `60e15a35`: 18 faults, 16 detected by both, none by one side alone, two by neither (`M06`, `M08`). |
+| Six package scenarios, after adding the refusal checks | At `60e15a35` all four former shell-only probes fail the new checks. Three weakened judges also fail their controls. This was a targeted rerun, not a repeat of all 99 faults. |
+| Group 5 follow-up | At `42398884`, `tc-driver-left-out-of-identity` (original probe), `su-missing-input-skipped` and `ar-consumer-graph-first-swapped` fail their scenarios; `tc-no-remeasure` fails `live-mmap`; `cl-private-name-visible` fails the native `sexp-lang:modules` target. Eleven other `toolchains` faults still fail it. The shell cases were not rerun. |
+| `hidden-runs` versus `hidden-runs.sh` | At `68d262bb`, both catch the workspace-built engine's launcher using a hidden runtime loader. A second probe, in the bootstrap's first engine, fails the script alone; the landed scenario starts only the workspace-built engine. |
+
+**Integration branch only, not on `main`** (`m0007/next2` at `2a2e42a2`, seven commits
+ahead): the hidden request hides each bootstrap run entry except `build-engine`
+(`0474373e`). `hidden-runs` adds `seed-evaluated` and `seed-planned` (`8b5772be`), and
+`gate-order` checks the new arguments (`8d849053`). The verifier ran the second request
+at `8b5772be`: the clean run passed, both loader probes failed, and negating the
+`seed-evaluated` status or byte comparison failed separately. The verifier did not
+run the entire gate or replay on that branch. `2a2e42a2` removes `hidden-runs.sh`.
+The rows for `handoff` are specified there (`d4481483`, `82edbe33`;
+`2a2e42a2:system/build-systemtest/docs/cases.md`); the scenario is not in that tree.
+
 ## Divergences
 
 The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST-ADR-0002` on
@@ -1265,6 +1347,20 @@ The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST
   ownership case; and whether to align or leave the two remaining parts of
   TEST-ADR-0001, “once for each project whose tests are asked” and its `related` line
   (`0e39532a:TEST-ADR-0001-test-runs-classes-and-reuse.md`).
+- **Location of `handoff`, owner's decision, 2026-12-28**:
+  « ok laisse le dans build-systemtest je ne suis pas sûr cependant que ce soit la bonne place »
+  Keep it in `build-systemtest`; the owner reserves the option to reconsider the
+  location. The specification is written so it can move. The designer estimates
+  that a move to `bootstrap` would duplicate about 350 lines of support and lose
+  the inspector checks unless `build-testkit:inspector` became public
+  (`82edbe33:system/build-systemtest/docs/cases.md`).
+- **Gate launcher and order checks, orchestrator's decisions, 2026-12-28**:
+  `bootstrap/gate.sh` is a shell launcher of the bootstrap. Keep `gate-order`
+  on demand rather than adding `git` and `ln` to the gate's configured `PATH`.
+  The owner was told and did not object.
+- **Still awaiting the owner's word, 2026-12-28**: fail or skip the ownership
+  case on a host without subordinate IDs, and align or leave the two remaining
+  parts of TEST-ADR-0001 named above.
 
 ## Known limitations
 
@@ -1377,6 +1473,28 @@ The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST
   remain deferred; the five bootstrap scripts using real archives have yet to
   migrate. The step 8 gate and its `handoff` scenario are design only on the
   integration branch (`75e4b388:system/test-cli/docs/gate.md`), absent at `a41b5f3a`.
+- **Follow-up at `68d262bb`**: both acceptance scripts are gone, and the gate
+  launcher exists; `hidden-runs.sh` is removed only on `m0007/next2`. The gate does
+  not check its own step order on every run. When asking for `gate-order`, use a
+  new directory of passes: a stored pass can hide a missing host program
+  (`84017b35:system/test-cli/docs/gate.md`).
+- For the repository's own two packages, the replacement does not carry the
+  node and closure checks, exact `0555`/`0444` installed modes, the engine's
+  report of the `hlab-build` distribution, or the built-versus-installed
+  engine comparison with inputs masked by bind mounts. Related checks use
+  fixture packages or a separate scenario environment
+  (`68d262bb:system/package-systemtest/docs/cases.md:869-873`).
+- Neither fault matrix exposes `M06` (omitting the installation cleanup
+  diagnostic) or `M08` (a failed report removes the installed root). One failed
+  call leaves no unreported entry for `M06`; either matrix accepts the absent
+  root for `M08`, which the separate `install` scenario catches. The new rules
+  for both are specified only on the integration branch
+  (`84017b35:system/package-systemtest/docs/cases.md`).
+- The integration-branch `hidden-runs` does not carry the first engine's
+  `plan --declarations` or the comparison against a run with toolchains
+  visible. Its two first-engine rows pass if the test silently substitutes the
+  workspace-built engine; the path identifies which engine is run
+  (`2a2e42a2:system/build-systemtest/docs/cases.md:1925-1945`).
 
 ## Unblocks
 
