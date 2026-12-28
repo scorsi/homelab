@@ -1995,14 +1995,15 @@ Groups 5 and 6 are the last of the script, and group E is gone. With them, in on
 
 | Leaves, or moves | To |
 |---|---|
-| `system/build-cli/tests/acceptance/run.sh`, its `README.md`, `decode-summary.pl`, `decode-artifacts.pl` | removed: the two decoders are `inspector summary` and `report` |
+| `system/build-cli/tests/acceptance/run.sh`, its `README.md`, `decode-artifacts.pl` | removed: the decoder is `inspector report` |
+| `system/build-cli/tests/acceptance/decode-summary.pl` | **stays until the replay is gone**: the seven edits of the handoff replay read two summaries with it. It leaves with the replay, when [`handoff`](../../test-cli/docs/gate.md#what-of-the-replay-is-a-scenario-handoff) compares them by `inspector summary` |
 | `system/build-cli/tests/acceptance/fixtures/`, and `mmap-write.rs` beside it | `system/build-systemtest/fixtures/acceptance/`, the program at its root. `fixtures` of `build.cases` is the one place that names the directory: [`live-mmap`](#live-mmap) takes the program from it, and no case writes the path |
 | `system/build-cli/tests/verify.sh` | removed: it built the product `build` and started the script with the engine that it restored. The replay's line "build suite" goes with it, and its count of `PASS` lines is one less. What that suite showed of an engine that was built by the one before it is the replay's own generations |
 | `system/build-cli/tests/hidden-runs.sh` | removed when [`hidden-runs`](#hidden-runs) is asked for by the gate's second request, and one planted mistake has failed both |
 | `system/build-engine/tests/vectors/`: the workspace, `config.in`, `expected.tsv`, and the three programs in `/bin/sh` | **stays**: fixtures, whose bytes are in the vectors |
 | the sentences that name the script: this document, lines of its head and of "What a case is given"; `system/build-cli/README.md`; `system/build-testkit/README.md`, "What is to come"; `system/test-cli/docs/verification.md`, its first section; `bootstrap/README.md`, the command of the build suite | corrected with the removal |
 
-`system/build-cli/tests/` is then empty, and goes.
+`system/build-cli/tests/` then holds that one decoder, and goes with it.
 
 ### Removed groups
 

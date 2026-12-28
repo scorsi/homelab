@@ -241,6 +241,9 @@ event of the report.
 
 ## The handoff replay
 
+**The replay is the gate until [the gate](gate.md) is written**: that document says what
+takes its place, step by step, and what of it becomes the scenario `handoff`.
+
 `bootstrap/tests/handoff-replay.sh` gains, after the acceptance of `hlab-package`, what it has
 for the package product, with the restored engine 1 and the restored `hlab-package`:
 
