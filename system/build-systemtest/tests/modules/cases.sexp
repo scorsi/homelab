@@ -445,16 +445,26 @@
     (check-build e c tag run requests launches)
     {:run run :trace trace :requests (mapv first requests) :launches launches :out out}))
 
+(defn build-by
+  "Builds with the engine at path, held to the same rules and returning the same map as build.
+   A caller may check the raw status before any report or trace is read."
+  ([e c path tag options labels timeout]
+   (build-by e c path tag options labels timeout identity))
+  ([e c path tag options labels timeout check-status]
+   (let [out (str (get c :dir) "/" tag ".out")
+         before (launch-count e c)
+         fixed (apply concat (build-options c (get c :config) (trace-path c tag) out))
+         arguments (vec (concat [path "build"] fixed options labels))
+         run (t/run e (command arguments) timeout)]
+     (check-status run)
+     (finished-build e c tag run out before))))
+
 (defn build
   "A build of the labels, held to what every build is held to: the map of :run, its result; :trace,
-  the text of its trace; :requests, the keys that it requested; :launches, how many times it started
-  the launcher; :out, its output directory."
+   the text of its trace; :requests, the keys that it requested; :launches, how many times it started
+   the launcher; :out, its output directory."
   [e c tag options labels timeout]
-  (let [out (str (get c :dir) "/" tag ".out")
-        before (launch-count e c)
-        fixed (apply concat (build-options c (get c :config) (trace-path c tag) out))
-        run (engine e c (into (into (into ["build"] fixed) options) labels) timeout)]
-    (finished-build e c tag run out before)))
+  (build-by e c "built/hlab-build" tag options labels timeout))
 
 (defn entry-path
   "The path of the index entry of a key."
