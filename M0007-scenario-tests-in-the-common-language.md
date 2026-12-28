@@ -847,6 +847,165 @@ Three of its 76 diffs were ported to the scenario revision.
   (`6b67c600:system/package-systemtest/docs/cases.md`); they were not implemented
   in the scenarios at `ad60e1de`. The corresponding shell checks remain there.
 
+### Remaining build and package cases, and the store's native ownership program — `main` `a41b5f3a`
+
+Partial evidence for the migration and the gate. `ad60e1de..a41b5f3a` is 135 commits.
+Platform: `shosai`, NixOS, Linux 6.18.66 x86-64.
+
+**The first replay failed.** On 2026-12-28 the orchestrator ran
+`sh bootstrap/tests/handoff-replay.sh WORK` at `11d652fd` (09:12:46–09:40:32). It exited 1
+at package acceptance after **11 `PASS` lines**, including the package build and its warm
+repeat. The package shell suite deleted every `package.sexp` in its workspace copy.
+The new candidate fixture also contains files of that name, declared as inputs, so the
+engine refused `system/package-systemtest` with `missing or non-regular input
+fixtures/packaged/system/sample/package.sexp`
+(`11d652fd:system/package-cli/tests/acceptance/run.sh:826`,
+`11d652fd:system/package-systemtest/build.sexp`). The package verifier reported that
+the unmodified suite failed before the replay reached that step; the orchestrator let
+the replay reach the failure. **The orchestrator's pre-gate check had not run the
+shell suites still called by the replay.** Those suites are now included in the
+pre-gate checks. `d3501a80` removed the offending check along with the shell checks
+retired after the six package comparisons. Before the second attempt, the orchestrator
+ran the remaining package acceptance suite, with the package manager built from the
+joined tree and the injection matrix included: exit 0, 16 `PASS` lines.
+
+**Other runs by the orchestrator**:
+
+- Before the first replay, on `11d652fd`, `test-command run …` with an engine built
+  from that revision asked for all 70 labels under
+  `vOf5-ON-error-hit-pass-absent.Zz9`: exit 0, 203 passes. The request spanned the
+  workstation's suspension (about 23:10 on 2026-12-27 to 09:00 on 2026-12-28) and
+  resumed on its own. The orchestrator also reports `hlab-build build …` checks for
+  `test-engine:projects` 110, `:plan` 143, `:request` 54, `test-testkit:box-units` 63
+  and `:tracer-units` 42, and a pass running the ownership program by hand.
+- The second `sh bootstrap/tests/handoff-replay.sh WORK`, on `a41b5f3a` on 2026-12-28,
+  exited 0 with 36 `PASS` lines (09:43:29–10:39:56), with one verifier's requests
+  alongside it. The language step ran all 14 native targets. The ownership program
+  passed after restoration from generation 2, which restored engine 1 built. The ten
+  compiled suites each had zero failures: `acceptance` 19, `supervision` 260,
+  `passes` 157, `small` 17, `runner` 22, `isolation` 264, `vectors` 6, `formats` 12,
+  `tracer` 13 and `labels` 3. The scenario request passed 203 runs of the 70 labels in
+  `a41b5f3a:bootstrap/gate.labels` (previously 123 runs of 48), in about 878 s.
+  The replay has one fewer `PASS` line because the separate action-vectors step was removed.
+
+**Exists** (`a41b5f3a`):
+
+- The build acceptance suite's cases and its format and boundary tests have scenario
+  counterparts. There are 49 declarations in `a41b5f3a:system/build-systemtest/test.sexp`.
+  Group 5 adds `products`, `crate-chain`, `toolchain-scope`, `toolchains`, `catalog-errors`,
+  `common-language`, `summarize`, `affected-summary`, `artifacts` and `data-files`;
+  group 6 adds `ocaml-discovery`, `ocaml-compilation` and `ocaml-native`; group E adds
+  `vectors` and `boundary-real`. The scenario authors used `gpt-6.2-sol`. The inspector
+  gained `summary`, `bundle` and `report` (`1d30ec19`, `0600e9c3`); the box gained
+  the plan line `arguments` (`f0dbc75f`).
+- `dec46739` removed group 4's eight shell cases (518 lines net) and both Perl judges,
+  `check-description.pl` and `check-read-effects.pl`. `11d652fd` removed seven format and
+  boundary test files (1,212 lines) under `ad60e1de:system/build-engine/tests/`:
+  `vectors/check.sh`, `vectors/setup.sh`, `vectors/encode.pl`, `actions/check.sh`,
+  `actions/decode.pl`, `actions/README.md` and `boundary-real.sh`. The same commit
+  removed the shell `vectors` case and the replay's action-vectors step. The 13 cases
+  of groups 5 and 6 remain in `a41b5f3a:system/build-cli/tests/acceptance/run.sh`
+  (2,591 lines). Group 6's comparison finished before the first replay; group 5's
+  finished during the second.
+- The package shell suite's cases have scenario counterparts, with distinct coverage
+  limits noted below. There are 11 declarations in
+  `a41b5f3a:system/package-systemtest/test.sexp`: new are `package-declarations`,
+  `configuration`, `work-directory`, `install`, `candidate`, `installed-pair` and
+  `install-faults`. The installed engine is placed in the scenario environments as a
+  package, without changing its export (`6144ac47`, `a41b5f3a:system/package-systemtest/test.sexp`).
+  `44057c5e`, `2437e8c6` and `d3501a80` removed covered checks from
+  `a41b5f3a:system/package-cli/tests/acceptance/run.sh`; the first also removed the
+  package manager's `vectors/check.sh` and `vectors/encode.pl`. The removal authors
+  report 62 → 43 → 16 `PASS` lines with the matrix, with the kept lines identical
+  in those comparisons.
+- The last store shell check became a native Rust program, declared as `rust-binary`
+  in `a41b5f3a:foundation/content-addressed-store-testkit/build.sexp`; the replay builds
+  it and runs it separately from any action with the host's `PATH`
+  (`a41b5f3a:bootstrap/tests/handoff-replay.sh:435-448`). The action `PATH` does not
+  provide `unshare`, `newuidmap` or `newgidmap`, and a `rust-test` target would run the
+  test as an action. `26c68635` removed the store's `process.sh` and `verify.sh`;
+  `412d1992` removed `lang-host-parameters.sh`. No shell test remains in `foundation/`.
+  `6ca093bf` removed `bootstrap/tests/pins-check.sh` after the owner's answer on `m09`.
+- The scenario documents carry the three rules: find a marker in its field; give each
+  judge a control; report a failed row in its own words. `with-row` is in the build
+  scenario support (`f0a0d79a`); the group 4 controls and exact diagnostic comparisons
+  are on `main` (`becc4316`, `93c26aba`, `4aa3a92d`, `c87fac07`, `b5995777`, `ddfc4649`).
+  The package after-refusal checks for the four misses below are on `main` as
+  `390b03f4` and `a41b5f3a`. The corresponding three shell refusals remain pending
+  a repeat of that comparison. The general rule and additional rows are written on
+  `m0007/next2` (`fba59688`).
+- The tree tracks 49 `.sh` and `.pl` files with 6,656 lines (64 files and 10,245 lines
+  at `ad60e1de`; 97 files and 21,593 lines at `2a81122`). Of the 27 non-test files
+  counted separately, 22 files and 750 lines are the bootstrap proper, one file
+  and 67 lines are `third-party/fetch.sh`, and four files and 39 lines are shell fixtures.
+
+**Fault comparisons.** `claude-sonnet-5-6` ran both sides of the following comparisons,
+independently of the scenario authors. The lists were prepared before or without
+opening the scenarios. Scenarios were requested with `test-command run …` against
+workspace copies with one fault at a time.
+
+| Replacement | Shell base | Scenario base | Faults | Both | Shell only | Scenario only | Neither |
+|---|---|---|---:|---:|---:|---:|---:|
+| Build group 6, three scenarios | `91d013a6` | `4682bd4c` | 68 | 68 | 0 | 0 | 0 |
+| Build group 5, ten scenarios (adapted comparison) | `91d013a6` | `4682bd4c` | 224 | 220 | 0 | 0 | 4 |
+| Build group E, two scenarios | `4682bd4c` | `4682bd4c` | 40 | 37 | 0 | 2 | 1 |
+| Six package scenarios | `4682bd4c`, with scratch repair | `4682bd4c` | 99 | 94 | 4 | 1 | 0 |
+
+- Build groups 5 and 6 gave 918 and 185 baseline shell passes, exit 0; their combined
+  scenario baseline gave 42 passes, exit 0. Four equivalent or ineffective group 5
+  probes and two equivalent group 6 probes were excluded. In group 5 the original
+  `tc-driver-left-out-of-identity` is **shell-only**: the shell edits `driver.sh`;
+  the scenario at `a41b5f3a` edits `driver.sh.plan`. Both detected the replacement
+  probe that omits both files. Thus the adapted table counts 220 on both sides; with
+  the original probe in that slot it is 219 both and one shell-only. The fix that
+  edits `driver.sh` itself, and its author's reported rerun of the original probe,
+  are on the integration branch (`999ff22c`, from `74795aa9`).
+- Group E's shell baselines passed: 11 lines for `vectors/check.sh`, 27 for
+  `actions/check.sh`, exit 0 for `boundary-real.sh` and the repository host test.
+  The scenarios gave three passes for `vectors` and one for `boundary-real`. Only
+  the scenario caught `iv-env` and `iv-identity`; neither found `br-ocaml-report`
+  (dropping `Unix` from a dependency report did not change these inputs' result).
+  One fault counted on both sides, `br-test-arg`, stopped the shell test build
+  before its boundary script ran.
+- The package comparison used a scratch copy of `run.sh` that kept fixture
+  `package.sexp` files and stopped before the injection matrix: 39 baseline
+  passes. The six scenario baselines gave 27 passes. Only the shell found
+  `X-platform-published`, `X-platform-private`, `X-flat-private` and
+  `X-evaluation-published`, concerning store contents or the private directory
+  after a refusal. Only the scenario caught `K-twice`, a package line printed twice.
+  The 99-fault comparison predates the after-refusal checks on `main` and excludes
+  `install-faults`. The author of the after-refusal checks reports a targeted
+  regression that failed `refused-by-the-engine` on the store comparison; this
+  did not rerun the four shell-only probes.
+- For `install-faults`, its author reports three passing matrices on the
+  implementation revision (`f0c3dfc1`, joined as `ee4b7444`) with
+  `test-command run … package-systemtest:install-faults`: 198 installation sites,
+  344 shared-directory sites and 233 candidate sites, 775 total. The author also
+  reports a failing negation for each matrix. The scenario discovers its sites
+  from the clean trace; the count is not fixed in
+  `a41b5f3a:system/package-systemtest/tests/modules/case/install-faults.sexp`.
+  The comparison against faults of the shell injection matrix had not yet run.
+  A row to include openings through `/proc/self/fd` by the descriptor's destination
+  is on the integration branch (`fba59688:system/package-systemtest/docs/cases.md`).
+- `claude-sonnet-5-6` compared `P6` at `ae400a15`: the restored `ownership` binary
+  outside a build action with the host's `PATH`, and `sh process.sh STORE_TOOL WORK`,
+  both exited 0 unmodified and 1 with the fault. The failure was at `1:0`; a variant
+  omitting the owner changes and their read-back passed with the fault.
+- For the language, the verifier built the 14 native targets on individual edited
+  copies of `127ac41b`: seven of `L1`–`L10` failed a native target then; `L4`, `L5`
+  and `L7` failed only `host-parameters`. `d2225219` had added the native check for
+  `L3` at the sixth landing; `cd33e9cc` added three more native checks. Their author
+  and the orchestrator independently reported `hlab-build build … sexp-lang:eval`
+  passing on the clean revision and failing with `L4`, `L5` and `L7` separately.
+  This gives native detection for all ten across the two comparisons.
+
+**Path-name check.** `claude-sonnet-5-6` also ran all 48 labels of `1baa6a67` with
+`test-command run …` in eight groups under directories named for their markers:
+123 tests passed after two reruns. `store` first exceeded its 60 s inner bound under
+load and passed alone; `vectors` was first a cache hit and passed with a new store.
+The names contained letters, digits, dots, underscores and hyphens; names containing
+spaces and other punctuation were reviewed by reading only.
+
 ## Divergences
 
 The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST-ADR-0002` on
@@ -1065,6 +1224,47 @@ The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST
   the owner's word on the location; the designer now recommends `bootstrap`.
 - **Rust artifact bytes depend on the scratch path, for the owner**, 2026-12-27:
   address it now or later. The designer recommends later; this is outside the milestone.
+- **Store ownership check, owner's answer, 2026-12-27**: `native`. Keep one Rust
+  program for this check in the store's testkit; the replay runs it outside an action
+  and the shell script is removed (`a41b5f3a:foundation/content-addressed-store/docs/scenarios.md`).
+- **Repeated pin snapshots (`m09`), owner's answer, 2026-12-27**: `drop`.
+  The direct check of two snapshots in one run is dropped and `pins-check.sh`
+  is removed (`6ca093bf`).
+- **The language's independent test bar, owner's answer, 2026-12-27**: `yes`.
+  The 14 native targets run before any scenario; the old shell check leaves after
+  the ten planted language faults all fail native targets
+  (`b9b969ba:foundation/sexp-lang/docs/scenarios.md`, `412d1992`).
+- **`minisign`, owner's answer, 2026-12-27**: `later`. The signature scenario
+  `zig-update` is deferred, and `zig-check.sh` and `zig-interrupt.sh` stay.
+- **Optional `strace` checks of `ocaml-native`, owner's answer, 2026-12-27**: `drop`.
+  The scenario does not carry the three optional shell observations
+  (`1b0b5bda:system/build-systemtest/docs/cases.md`).
+- **Rust outputs and scratch, owner's answer, 2026-12-27**: `later`. This is a
+  finding for the build product outside M0007 (`c3ea5b04:system/test-cli/docs/cli.md`).
+- **Three ADR revisions, owner's answer, 2026-12-27**: « Tu peux edit directement les ADRs concernés. »
+  Apply the drafted changes directly: a test file can stand on its own; build target
+  resolution uses the test file's directory and applicable visibility; scenario
+  inputs have the test file's layer allowance. Applied on `adr` at `0e39532a` in
+  TEST-ADR-0002, TEST-ADR-0001 and HOMELAB-ADR-0010. This answer does not cover the
+  other in-place revisions of December 25 flagged in the ADR index.
+- **Third-party fetch, owner's answer, 2026-12-27**:
+  « Pour la partie third-party: à ignorer, ça va disparaitre à terme. »
+  « Oui, on n'y touche pas, c'est du code temporaire qui sera ensuite géré par le package manager »
+  Leave the temporary third-party code and `third-party/tests/fetch-check.sh` as they
+  are until the package manager takes over; this test is outside the migration
+  (`96656322:bootstrap/tests/README.md`).
+- **A second owner in the test system, owner's answer, 2026-12-27**:
+  « Plus tard je pense à noter dans le rapport de la milestone. »
+  A later milestone gives the test environment the tools and second owner needed
+  to make the ownership check a scenario.
+- **Continuation, owner's direction, 2026-12-27**: « Je te laisse avancer en autonomie. »
+  Continue the work autonomously.
+- **Waiting for the owner's word, 2026-12-28**: whether step 8's `handoff` scenario
+  lives in `build-systemtest` (the designer's recommendation) or `bootstrap`;
+  whether a host that cannot map subordinate IDs fails as written or skips the
+  ownership case; and whether to align or leave the two remaining parts of
+  TEST-ADR-0001, “once for each project whose tests are asked” and its `related` line
+  (`0e39532a:TEST-ADR-0001-test-runs-classes-and-reuse.md`).
 
 ## Known limitations
 
@@ -1145,6 +1345,38 @@ The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST
   a false cache hit (`ad60e1de:system/build-engine/src/action.ml:156`). The correction
   to the claim of identical bytes is on the integration branch, in the test command's
   CLI documentation (`ea7a8413:system/test-cli/docs/cli.md`).
+- The Rust ownership program runs outside a build action. The program fails, and
+  the gate refuses to proceed, if the host cannot map subordinate IDs. By the
+  owner's decision, a later milestone gives a test environment a second owner and
+  the required `unshare`, `newuidmap` and `newgidmap`; the ownership check then
+  becomes a scenario. `P6` stops at the owner-only iteration, so nothing yet shows
+  that the group-only iteration would detect a fault
+  (`a41b5f3a:foundation/content-addressed-store/docs/scenarios.md:179-200`).
+- With the independent native tests in the gate and the new evaluator checks,
+  `lang-host-parameters.sh` was removed at `a41b5f3a`. The limit remains: the
+  scenarios cannot independently verify their own language implementation
+  (`a41b5f3a:foundation/sexp-lang/docs/scenarios.md:49-80`).
+- Four group 5 faults went undetected by either side: no second measurement of
+  the toolchain before publication; accepting a missing literal source other than
+  the crate root; allowing a private name when qualified; and reporting an
+  unknown consumer before an artifact cycle. The designer assigned coverage on
+  the integration branch, including a scenario for the mapped edit and a native
+  language check for the qualified name. Those checks have not been added at
+  `a41b5f3a` (`fba59688:system/build-systemtest/docs/cases.md`).
+- A control shows that its judge rejects the wrong result it is given. Five narrower
+  changes to group 4 judges still passed in the verifier's follow-up; two of those
+  changes were addressed by exact diagnostic comparisons in `c-abi` and
+  `read-only-toolchains` (`ddfc4649`). The follow-up's other three gaps concern a
+  byte difference at the start of a file, absent documentation, and a missing
+  opening of the first required file.
+- The scenario part of the gate took about a quarter of an hour (878 s for 203 runs).
+  Suspending the workstation mid-run makes elapsed durations unusable and can
+  trip a wall-clock deadline. No retained verdict was such a timeout; the verifiers
+  repeated the individual probes that spanned the suspension.
+- The two acceptance scripts and `hidden-runs.sh` still exist. Signature checks
+  remain deferred; the five bootstrap scripts using real archives have yet to
+  migrate. The step 8 gate and its `handoff` scenario are design only on the
+  integration branch (`75e4b388:system/test-cli/docs/gate.md`), absent at `a41b5f3a`.
 
 ## Unblocks
 
