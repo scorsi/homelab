@@ -49,9 +49,9 @@ related: [HOMELAB-ADR-0005, HOMELAB-ADR-0006, HOMELAB-ADR-0008, HOMELAB-ADR-0009
 - **What says that a revision is good is `hlab-test`, run on it**; what says that a milestone is
   complete is the review of its entry (HOMELAB-ADR-0008). Nothing else judges either.
 - **A check of a product is a scenario.** Written natively, and no more: the unit tests of code
-  in its own language; what tests the common language itself, its native test targets and the
-  corpora that they read; and the test system's judgment of itself from outside, which a
-  scenario cannot give.
+  in its own language, and what tests the common language itself, its native test targets and the
+  corpora that they read. The test product is judged as the others are: by scenarios, which the
+  installed `hlab-test` runs on the test command that the workspace builds.
 
 ## Rejected alternatives
 
@@ -62,6 +62,7 @@ related: [HOMELAB-ADR-0005, HOMELAB-ADR-0006, HOMELAB-ADR-0008, HOMELAB-ADR-0009
   of a toolchain drift, and a seed is used exactly when nothing can give it a toolchain.
 - No seed, the chain starting from a kept binary: no pinned source would explain it.
 - The language's tests as scenarios: the judge would be made of what it judges.
+- A native harness that judges the test product from outside: a second thing that tests.
 
 ## Consequences
 
@@ -69,11 +70,11 @@ related: [HOMELAB-ADR-0005, HOMELAB-ADR-0006, HOMELAB-ADR-0008, HOMELAB-ADR-0009
   pass is not kept. A run from nothing is an act for a doubt, not the routine.
 - Trust in the chain of engines rests on a scenario, an engine that builds itself to the same
   bytes. What holds until each duty is in its system is temporary, and is in the register.
+- The test product is judged by an earlier one of itself: judge and judged share one origin.
 
 ## Open questions
 
-- How a request names a test native to a language, and how the test system's judgment of itself
-  is asked without a launcher: each with the milestone that needs it.
+- How a request names a test native to a language: with the milestone that needs it.
 
 ## Verification
 

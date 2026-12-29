@@ -166,7 +166,8 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
 
 ## Verification
 
-- A known-bad corpus yields each class, read by a harness that links nothing of the product.
+- A known-bad corpus yields each class, read by scenarios that the installed `hlab-test` runs on
+  the test command that the workspace builds.
 - Ask twice with nothing changed: the second request starts no test program. Change one input of
   one run: that run alone is made again. Change a line of a build configuration: the runs that
   are given it are made again, and no other. Omit a line of the configuration: an error.
