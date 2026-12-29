@@ -24,6 +24,18 @@ infrastructure (M0015) is another subject.
   specification. The orchestrator commits a unit once verified, on its own, and its report says who ran
   what.
 
+## What is wanted, before what exists
+
+- Before replacing a check by another, ask the owner whether what it checks is still wanted. A
+  script, a criterion and a step carry the frame in which they were written.
+- A removal rule of the form "nothing that the old one sees alone" keeps the old frame whole. State
+  what is wanted of the new thing, and remove the old one on that.
+- When a frozen criterion names a tool that is going, do not read it as another tool: report it.
+- A temporary arrangement of the register is not a design to complete. Ask which system has the
+  duty in the end, and build nothing that the end removes.
+- The owner's words outrank the documents. Record them verbatim, and correct the documents that
+  cross them in the same pass, the accepted ones by a proposal.
+
 ## Models and efforts
 
 A model reference reads `provider/model#effort`. Tests and reviews go to a model family other than the
