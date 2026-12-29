@@ -1170,9 +1170,9 @@ let materialization_error code message = function
   | Error (actual_code, actual_message) ->
     text (code ^ " " ^ message) (actual_code ^ " " ^ actual_message)
 
-let workspace_content ~entries directory =
-  Printf.sprintf "{:directory %S :request :workspace :projects [] :entries [%s] :fixtures []}"
-    directory (list_text entries)
+let workspace_content ?(projects = []) ?(fixtures = []) ~entries directory =
+  Printf.sprintf "{:directory %S :request :workspace :projects [%s] :entries [%s] :fixtures [%s]}"
+    directory (list_text projects) (list_text entries) (list_text fixtures)
 
 let configuration_content path =
   Printf.sprintf "{:path %S :request :build-config}" path
@@ -1648,6 +1648,143 @@ let put f path bytes =
   make_directories (Filename.dirname path);
   write path bytes
 
+let toolchains_content = {|{:directory "checkout" :request :toolchains}|}
+
+let named_content_inputs f =
+  let fixture = "system/omega/fixtures/sample" in
+  let selected = ["selected/nested/file"; fixture; "toolchains.sexp";
+                  "bootstrap/pins/first/MANIFEST.sha256"; "bootstrap/pins/second/MANIFEST.sha256"] in
+  List.iter (fun path -> put f path path)
+    (selected @ ["beside"; "system/omega/fixtures/other"; "bootstrap/tools/seed";
+                 "bootstrap/pins/first/source.url"]);
+  ignore (request_fixture f
+    [workspace_content "checkout" ~entries:["selected"] ~fixtures:["sample"]; toolchains_content]);
+  store f (fun _ ->
+    script f [normal_report "omega"];
+    let run = request_plan f in
+    let expected = sorted
+      (List.map (fun path -> "environments/box/checkout" / path) selected
+       @ ["declaration.sexp"; "modules/omega/cases.sexp"; "modules/sexp-lang/core.sexp";
+          "modules/sexp-lang/test.sexp"; "runner/run"; "runner/sidecar"]) in
+    text (list_text expected) (list_text (List.map (fun (file : Plan.file) -> file.path) run.files)))
+
+let content_refusals () =
+  let copy ?(fixtures = []) entries = workspace_content ~entries ~fixtures "checkout" in
+  let fixture = copy ~fixtures:["sample"] [] in
+  let fixtures = "system/omega/fixtures" in
+  let put_fixture f = put f (fixtures / "sample") "sample" in
+  let move_omega f =
+    Unix.rename (f.request.workspace / "system/omega") (f.directory / "moved") in
+  let link f path = Unix.symlink "missing" (f.request.workspace / path) in
+  let catalog f = put f "toolchains.sexp" "catalog" in
+  let overlap = copy ~fixtures:["sample"] ["system"] in
+  let bad_name = "data/bad-\xff" in
+  let special path = "the workspace holds " ^ path ^ ", which is neither a file nor a directory" in
+  let not_regular path = "the workspace holds " ^ path ^ ", which is not a regular file" in
+  let bad_vector key = key ^ ": expected a vector of names, each once" in
+  let planning ?(prepare = ignore) ?(after_load = ignore) ?(number = 1) name contents message =
+    name, contents, prepare, after_load, (fun f ->
+      later_error f (Printf.sprintf "environment \"box\": content %d: %s" number message)) in
+  let invalid name fields message =
+    let content = "{:directory \"checkout\" :request :workspace " ^ fields ^ "}" in
+    name, [content], ignore, ignore, (fun f ->
+      let file = scenario_file f "omega" in
+      "error evaluation-invalid " ^ at file 2 14
+      ^ ": scenario later: field :environments: environment \"box\": content 1: " ^ message
+      ^ "\n  evaluating " ^ file ^ "\n") in
+  let rows = [
+    planning ~after_load:(fun f ->
+        Unix.rename (f.request.workspace / "system/plain") (f.directory / "moved"))
+      "indexed project disappeared"
+      [workspace_content ~projects:["plain"] ~entries:["absent"] "checkout"]
+      "the workspace has no directory system/plain";
+    planning ~after_load:(fun f ->
+        let project = f.request.workspace / "system/plain" in
+        let moved = f.directory / "moved" in
+        Unix.rename project moved;
+        Unix.symlink moved project)
+      "indexed project is a link"
+      [workspace_content ~projects:["plain"] ~entries:[] "checkout"] (special "system/plain");
+    planning "absent root entry, before a missing fixture directory"
+      [copy ~fixtures:["sample"] ["z-absent"; "a-absent"]]
+      {|the root of the workspace has no entry "z-absent"|};
+    planning ~after_load:move_omega "test-file directory disappeared" [fixture]
+      "the workspace has no directory system/omega";
+    planning "absent fixtures directory" [fixture] "system/omega has no fixtures directory";
+    planning ~prepare:(fun f -> put f fixtures "file") "fixtures is a file" [fixture]
+      "system/omega/fixtures is not a directory";
+    planning ~prepare:(fun f -> link f fixtures) "fixtures is a link" [fixture]
+      "system/omega/fixtures is not a directory";
+    planning ~prepare:(fun f -> mkdir (f.request.workspace / fixtures))
+      "absent name in fixtures" [fixture] {|system/omega/fixtures has no entry "sample"|};
+    planning ~after_load:(fun f ->
+        move_omega f;
+        Unix.symlink (f.directory / "moved") (f.request.workspace / "system/omega"))
+      "link before fixtures" [fixture] "system/omega is not a directory";
+    planning ~prepare:(fun f -> link f "named-link") "named link"
+      [copy ["named-link"]] (special "named-link");
+    planning ~prepare:(fun f -> Unix.mkfifo (f.request.workspace / "named-pipe") 0o600)
+      "named FIFO" [copy ["named-pipe"]] (special "named-pipe");
+    planning ~prepare:put_fixture ~number:2 "all lookups precede overlaps"
+      [overlap; copy ["absent"]] {|the root of the workspace has no entry "absent"|};
+    planning ~prepare:(fun f -> put_fixture f; link f "system/omega/special")
+      "fixture overlap precedes nested kind checks" [overlap]
+      {|"sample" lies in "system", which the content names too|};
+    planning "project inside a named entry"
+      [workspace_content ~projects:["plain"] ~entries:["system"] "checkout"]
+      {|"plain" lies in "system", which the content names too|};
+    planning ~prepare:(fun f ->
+        put f bad_name "file";
+        mkdir (f.request.workspace / "specials");
+        link f "specials/link") ~number:2
+      "all nested kind checks precede path checks"
+      [copy ["data"]; copy ["specials"]] (special "specials/link");
+    planning ~prepare:(fun f -> put f bad_name "file") "unusable environment path"
+      [copy ["data"]] ("the workspace holds " ^ bad_name ^ ", which is no path of an environment");
+    invalid "missing list" ":projects [] :entries []"
+      "expected :path, :target and :artifact; or :directory and :target; \
+       or :directory, :packages and :platform; or :directory, :request, :projects, :entries and \
+       :fixtures; or :directory and :request; or :path and :request";
+    invalid "wrong list types, in list order" ":fixtures {} :entries {} :projects {}"
+      (bad_vector ":projects");
+    invalid "entry named twice" {|:projects [] :entries ["data" "data"] :fixtures []|}
+      (bad_vector ":entries");
+    invalid "empty copy" ":projects [] :entries [] :fixtures []"
+      "a copy of the workspace names nothing";
+    planning "absent catalog before absent pin directories" [toolchains_content]
+      "the workspace has no toolchains.sexp";
+    planning ~prepare:(fun f -> link f "toolchains.sexp") "catalog is a link" [toolchains_content]
+      (not_regular "toolchains.sexp");
+    planning ~prepare:catalog "absent pins hierarchy" [toolchains_content]
+      "the workspace has no directory bootstrap/pins";
+    planning ~prepare:(fun f -> catalog f; put f "bootstrap/pins" "file")
+      "pins is a file" [toolchains_content] "bootstrap/pins is not a directory";
+    planning ~prepare:(fun f ->
+        catalog f;
+        make_directories (f.request.workspace / "bootstrap/pins/pin");
+        link f "bootstrap/pins/pin/MANIFEST.sha256")
+      "pin manifest is a link" [toolchains_content]
+      (not_regular "bootstrap/pins/pin/MANIFEST.sha256");
+  ] in
+  test "workspace and toolchains contents give only named inputs or a located refusal" (fun () ->
+    let failures = List.filter_map (fun (name, contents, prepare, after_load, expected) ->
+      match temporary "content-refusal-" (fun directory ->
+        let f = setup directory in
+        ignore (request_fixture f contents);
+        prepare f;
+        script f [normal_report "omega"];
+        let base = runner () in
+        (* Move an indexed directory only after its scenario and namespace have been read. *)
+        let runner_side = {base with module_path = (fun ns ->
+          if ns = "omega.cases" then after_load f;
+          base.module_path ns)} in
+        let result, _, _ = capture f (fun () -> plan ~runner_side f ["omega:later"]) in
+        refusal (expected f) result) with
+      | () -> None
+      | exception Failure message -> Some (name ^ ": " ^ message)) rows in
+    temporary "named-content-" (fun directory -> named_content_inputs (setup directory));
+    if failures <> [] then failwith (String.concat "\n" failures))
+
 let test_file_of f directory = f.request.workspace / directory / "test.sexp"
 
 let without_build_file ?(requires = "") ?namespace f directory forms =
@@ -1959,6 +2096,7 @@ let () =
       (fun f -> store f (request_snapshot "." f));
     request_key_changes ();
     workspace_refusals ();
+    content_refusals ();
     request_collisions ();
     store_refusals ();
     install_refusals ();
