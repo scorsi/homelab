@@ -164,7 +164,36 @@ Install `hlab-test`. Run it in the workspace; run it again; edit one fixture and
   `hlab-package` installed both commands under `~/.local/state/hlab/installed/1`. The second identical
   `hlab-build build` request for `--product build` exited 0: 132 hits, no executions. Not verified by another agent.
 
-No acceptance criterion has evidence yet.
+- **Second advance of `main`** (`37cd339d` to `be443d59`, six commits): `claude-opus-5-6` made
+  `:asked` required and made runs by name skip pass lookup and publication (`3fa9bb27`), then
+  added the reference of the supplied build configuration's bytes to version 2 of the run key
+  (`2416f396`). `gpt-6.2-sol` wrote the version 2 known-answer vectors and the harness's
+  independent readers from the specification without reading the test product's sources (`06a91120`).
+  A separate `gpt-6.2-sol` session wrote the tests (`3d0504f4`, `729273e5`, `be443d59`):
+  63 lines added, 22 removed, no new fixture or case. A static review by `gpt-6.2-sol` at high
+  effort found no blocking or major issues and five minor ones. The implementer applied the
+  corrections and squashed them into its two commits; only the orchestrator read the corrections.
+
+  Before changing the joined tree (`c63d1343`), the test writer built all five products with
+  their native tests and ran four `test-testkit:checks` suites on `shosai`: `vectors` 6/6,
+  `formats` 12/12, `small` 17/17 and `acceptance` 19/19. The product's key and the independent
+  vectors agreed. Three one-off defect plants each failed the intended assertion: accepting a
+  missing `:asked`, recording a pass for a run by name, and omitting the configuration bytes
+  from the key. The plants are not kept as tests.
+
+  The orchestrator ran `sh bootstrap/gate.sh WORK` from a clean checkout of `be443d59` on
+  `shosai` (NixOS, Linux 6.18.66, x86-64), from 2026-12-29 13:52:22 to 14:43:52 CET, under
+  the load of other builds. Exit status 0, nine lines ending in `passed`; the scenario step
+  passed 204 runs, 10 by name, and the hidden request ran `hidden-runs` by name. The journal
+  showed no suspend or system temporary-directory cleanup during the run.
+
+  This is evidence toward criteria 3, 7 and 8: the existing command refuses a scenario without
+  `:asked` and never keeps a run by name. The new `hlab-test` and the request without a label
+  were not yet built. Changing one build configuration line reran the run given that file
+  (`be443d59:system/test-testkit/src/acceptance/runs.ml:891-907`), evidence toward criterion 6
+  on a harness fixture rather than on the repository.
+
+No acceptance criterion has been met yet.
 
 ## Divergences
 
@@ -225,10 +254,19 @@ No acceptance criterion has evidence yet.
   The orchestrator's reading for this milestone is to add few tests and keep them cheap. Planted defects
   are run once for the evidence and are not kept as tests; removing an existing check stays the owner's
   decision, and the orchestrator will give him each scenario's cost and what it alone checks at the end.
-  At `37cd339d`, the orchestrator counted about 74,000 lines of `src/` and `modules/` under `foundation/`
-  and `system/`, versus about 144,000 lines of tests, fixtures and testkits. In the 37-minute run that
-  judged the first advance (Evidence), the scenario step took about 18.5 minutes for 204 runs, and the
-  harness suites about 9.5 minutes, estimated from the step logs (`37cd339d:bootstrap/gate.sh:182-197`).
+  At `37cd339d`, the orchestrator's crude count found about 74,000 lines of `src/` and `modules/`
+  under `foundation/` and `system/` versus about 144,000 lines of tests, fixtures and testkits;
+  it counted testkit sources with the product code. In the 37-minute run that judged the first
+  advance (Evidence), the scenario step took about 18.5 minutes for 204 runs, and the harness
+  suites about 9.5 minutes, estimated from the step logs (`37cd339d:bootstrap/gate.sh:182-197`).
+
+  In a separate audit commissioned by the owner on 2026-12-29, `gpt-6.3-astra` counted from the
+  code at `9cf947da`: 31,640 lines of product code and operational scripts versus 77,130 of
+  tests and tooling, a ratio of 2.44 (34,875 lines for native tests and local supports, 18,540 for
+  test modules in the common language, 21,892 for testkits and 1,823 for declarations). The test product alone had
+  9,638 lines of code versus 35,386 of tests and tooling. Of 215 scenario tests, 211 declare
+  a whole-workspace copy. The audit is the owner's, outside the work of this milestone;
+  its findings are being read against the milestone, and no decision has been made yet.
 - **The store's ownership program**, 2026-12-29: « 4. Qu'est-ce qui bloque l'automatisation du programme d'ownership ? Et le backend nspawn résoudrait ça? Sinon on delay pour le moment, avec une note qu'il faudra le porter plus tard. »
   The orchestrator's reading is to defer automation and have whoever changes what it checks run
   it by hand; it is to be ported later to a backend whose environment can give a file a second
