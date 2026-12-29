@@ -31,13 +31,6 @@
          :tests ["inputs" "update-inputs" "fallback-and-isolation" "cache-reuse"
                  "all-urls-fail" "rejected-before-extraction" "interrupted-cache"]))
 
-;; On demand (bootstrap/on-demand.labels): it needs git and ln on the configured PATH.
-(defscenario gate-order
-  (assoc pins
-         :namespace "bootstrap.gate-order"
-         :tests ["prerequisites" "order-and-arguments" "failure-before-the-suites"
-                 "failure-from-the-suites" "refusals"]))
-
 (defscenario zig-real
   (assoc pins
          :namespace "bootstrap.zig-real"

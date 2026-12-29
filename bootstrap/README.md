@@ -40,7 +40,7 @@ The bootstrap builds only the seed library and engine, not the test executables.
 builds the repository's products and runs their native tests; the [commands of the
 store](../foundation/content-addressed-store/README.md#build-and-check) build and check the store alone.
 
-The [`bootstrap:chain` scenario](tests/README.md#chain), asked on demand with network access,
+The [`bootstrap:chain` scenario](tests/README.md#chain), asked by name, with network access,
 replays the chain on a restricted `PATH`, checks containment, and has the produced `hlab-build`
 evaluate the checkout's `build.sexp` files.
 
@@ -160,7 +160,7 @@ bootstrap/tools/update.sh "$work" rust-x86_64-linux "$gpgv" \
 git diff --exit-code -- bootstrap/pins
 ```
 
-The [`bootstrap:rust-update` scenario](tests/README.md#rust-update), asked on demand with network
+The [`bootstrap:rust-update` scenario](tests/README.md#rust-update), asked by name, with network
 access and `gpgv`, reproduces the pin, then checks that a tampered archive and a genuine archive
 offered under another release name are refused with the pin unchanged.
 
@@ -202,7 +202,7 @@ The [`bootstrap:pins` scenario](tests/README.md#pins) replaces `tests/pins-check
 |---|---|
 | `tests/zig-check.sh WORK MINISIGN` | Local fixtures: missing arguments and prerequisites, URL fallback, cache reuse, tampered archives and signatures, interrupted cache and pin publication. A fixture compiler must not run. |
 
-The following scenarios use real archives and are asked on demand with network access:
+The following scenarios use real archives and are asked by name, with network access:
 
 | Scenario | Checks |
 |---|---|

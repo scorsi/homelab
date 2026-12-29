@@ -4,7 +4,7 @@
 `bootstrap/toolchains/`, asked of the test command by the labels `bootstrap:NAME`. They take
 the place of the shell scripts of this directory, one scenario for each script or pair.
 
-**`pins`, `zig-fetch`, `gate-order` and the five scenarios on real archives are written;
+**`pins`, `zig-fetch` and the five scenarios on real archives are written;
 `zig-update` waits for `minisign`.** The scripts under test stay
 in shell; a test of them is not written in shell.
 
@@ -12,8 +12,8 @@ in shell; a test of them is not written in shell.
   none](../../system/test-engine/docs/test-files.md#a-test-file-needs-no-build-file).
 - The namespaces are `bootstrap.NAME`, at `tests/modules/NAME.sexp`; the fixtures are under
   `tests/fixtures/`.
-- A scenario is in the gate when its label is in `bootstrap/gate.labels`; the others are in
-  `bootstrap/on-demand.labels`, and are asked for by hand.
+- **Every scenario here is `:asked :by-name`**: it is about the seed, which no test starts
+  from, and it is asked when its label is given.
 
 ## What a scenario may name
 
@@ -42,7 +42,7 @@ One environment, `host`, with a deadline of 60,000 ms for a command:
   test changes freely.
 - **Its `PATH` is stated by the test**: `HOST`, the value of the line `environment PATH` of
   `host-config`, alone or after a directory of stand-ins. Nothing else is in its
-  environment. A compiler of the host is no part of `HOST` on the gate's host; a scenario
+  environment. A compiler of the host need be no part of `HOST`; a scenario
   that must see that none was started puts stand-ins of their names first, which count.
 - **The work directory is `ROOT/work`**, or a directory below it: outside the checkout,
   which is `ROOT/repo`, as the scripts require.
@@ -184,7 +184,7 @@ More definitions of `bootstrap.cases`, by its owner, before the scenarios below:
 ## `zig-fetch`
 
 What `zig-check.sh` and `zig-interrupt.sh` did that needs no signature: every check of
-`tools/fetch.sh` on a fixture, and the arguments of `tools/update.sh`. In the gate.
+`tools/fetch.sh` on a fixture, and the arguments of `tools/update.sh`.
 
 **Nothing runs these checks today.** `zig-check.sh` stops after its second `PASS` line
 since `cc0c2c7e`: the copy of the tree that it makes for itself leaves out
@@ -279,7 +279,7 @@ SIGKILL`, `exit 0` for **after**. The fetch moves one thing, the entry of the ca
 
 What the two scripts did with a signature. **It is not written**: by the owner's decision
 of 2026-12-27, `minisign` comes to the workstation later, and the scenario with it. What
-follows is its specification, for then: on demand, since `update.sh` starts `minisign`, by
+follows is its specification, for then: by name, since `update.sh` starts `minisign`, by
 `host-program`.
 
 **A known limit: nothing checks the signature of a pin today.**
@@ -288,7 +288,7 @@ follows is its specification, for then: on demand, since `update.sh` starts `min
   that signs. Neither runs to its end: both are given a `minisign`, which the host has
   not, and `zig-check.sh` [stops after its second `PASS` line](#zig-fetch) besides. Nothing
   starts them.
-- What they checked without a signature is [`zig-fetch`](#zig-fetch), in the gate.
+- What they checked without a signature is [`zig-fetch`](#zig-fetch).
 - An update of a pin is verified by hand, by whoever makes it, with the tool that the
   update procedure is given: the test of that procedure is what waits.
 
@@ -348,7 +348,7 @@ another content, so that no file of it is one of `NEXT`.
 
 ## The scenarios on real archives
 
-**On demand**: they fetch what the pins of the repository name, from the network. Each has
+**By name**, as every scenario here: they fetch what the pins of the repository name, from the network. Each has
 its own deadline. `HOME` and `TMP` are two empty directories of the case, given to every
 command as `HOME` and `TMPDIR`, with `LC_ALL=C` and the `PATH` `TOOLS` of `prerequisites`.
 `ROOT/repo` is kept before the first command of each.
@@ -451,53 +451,17 @@ written for `third-party/fetch.sh`**, and its test script,
 `third-party/tests/fetch-check.sh`, stays in shell, untouched, outside the migration of the
 tests. Nothing in this directory is for it: no fixture, no stand-in, no label.
 
-## `gate-order`
-
-What nothing else shows of [`bootstrap/gate.sh`](../../system/test-cli/docs/gate.md): that
-it starts its nine steps in their order, each with its arguments, and stops at the first
-that fails. **It runs the gate on stand-ins**: `build.sh`, the two engines, the ownership
-program, `checks` and the test command are stand-ins of the box, each of which records how
-it was started; nothing is built. It is written.
-
-**On demand, with a build configuration of its own.** The gate reads the checkout with
-`git` and makes its `PATH` with `ln`; the `PATH` of the gate's build configuration has the
-bootstrap's prerequisites alone. The scenario is asked with a configuration whose
-`environment PATH` names a directory that has `git` and `ln` besides, [and with a
-directory of passes that is
-new](../../system/test-cli/docs/gate.md#a-new-directory-of-passes): a pass that was
-stored with the two programs there is a hit where they are not.
-
-| Test | Shows |
-|---|---|
-| `prerequisites` | `git` and `ln` are on the `PATH` of the build configuration: under the gate's own configuration it fails, with the name of the one that is not, and says to ask with such a configuration |
-| `order-and-arguments` | the gate exits with status 0; the starts are those of [the table](../../system/test-cli/docs/gate.md#what-it-does-in-order), each once and in that order; the bootstrap has a `PATH` of the prerequisites and of the five tripwires, an empty `HOME` and `TMPDIR`; the build configuration has its ten lines; every build and the two requests have one store, one index, one scratch and that configuration; the ownership program is started in an empty directory, with the `PATH` of the host; the ten suites have their arguments, each a work directory of its own; the two requests have the labels of their lists, the second engine, a work directory and a directory of passes of their own, which is not there before; **the test configuration of the second is that of the first and its `hidden-path` lines**; what each program wrote is in a file of `WORK`; no tripwire was started |
-| `failure-before-the-suites`, `failure-from-the-suites` | a stand-in that exits with 1, at each step in turn: the gate exits with status 1, and nothing after that step is started |
-| `refusals` | a checkout with a file that is not tracked, then with one that is staged, then with a tracked file that is modified; a `WORK` that is the checkout, and one inside it; each program of the host taken away in turn: status 2, one line, nothing started. And the control: the same checkout, `PATH` and `WORK`, with nothing wrong, start, and every step follows |
-
-- **The `hidden-path` lines** are one for each entry of the run directory of the bootstrap
-  but `build-engine`, as [the hidden
-  request](../../system/test-cli/docs/gate.md#the-hidden-request) has them: the stand-in of
-  `build.sh` makes a run directory with three entries, and the test requires a line for
-  two of them.
-- **The checkout after the gate**, in `order-and-arguments`: `git status --porcelain
-  --untracked-files=all` of the checkout prints nothing, and `git rev-parse HEAD` prints the
-  revision of before the gate. The gate writes under `WORK` alone. It is what the replay
-  asked of its own run at its end, and what no landing shows: the gate looks at the
-  checkout before its first step and not after its last.
-- **Not checked**: the values of the three limits, and the names of the files of `WORK`.
-- **What is lost by asking on demand**: the gate does not check its own order at each run.
-
 ## What becomes of each script
 
-| Script | Scenario | List |
+| Script | Scenario | Needs |
 |---|---|---|
-| `pins-check.sh` | `pins`; its second snapshot of one pin is [dropped](#pins) | gate |
-| `zig-check.sh`, `zig-interrupt.sh` | `zig-fetch`, for what needs no signature. **They stay** for what signs: [`zig-update` is not written](#zig-update) | gate; none |
-| `zig-replay.sh` (removed) | [`zig-real`](#zig-real) | on demand: network |
-| `rust-replay.sh` (removed) | [`rust-real`](#rust-real) | on demand: network |
-| `ocaml-replay.sh` (removed) | [`ocaml-real`](#ocaml-real) | on demand: network |
-| `rust-update-replay.sh` (removed) | [`rust-update`](#rust-update) | on demand: `gpgv` and network |
-| `build-replay.sh` (removed) | [`chain`](#chain) | on demand: network, and more than an hour |
+| `pins-check.sh` | `pins`; its second snapshot of one pin is [dropped](#pins) | no network |
+| `zig-check.sh`, `zig-interrupt.sh` | `zig-fetch`, for what needs no signature. **They stay** for what signs: [`zig-update` is not written](#zig-update) | no network; `minisign` |
+| `zig-replay.sh` (removed) | [`zig-real`](#zig-real) | network |
+| `rust-replay.sh` (removed) | [`rust-real`](#rust-real) | network |
+| `ocaml-replay.sh` (removed) | [`ocaml-real`](#ocaml-real) | network |
+| `rust-update-replay.sh` (removed) | [`rust-update`](#rust-update) | `gpgv` and network |
+| `build-replay.sh` (removed) | [`chain`](#chain) | network, and more than an hour |
 | `third-party/tests/fetch-check.sh` | none: [it stays as it is](#third-partyfetchsh-no-scenario), outside the migration | |
 | `file-url.sh`, `restrict-path.sh` | none: `file-url` and `restricted-path` of the support | |
 
