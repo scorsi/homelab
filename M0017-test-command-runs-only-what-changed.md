@@ -226,7 +226,72 @@ Install `hlab-test`. Run it in the workspace; run it again; edit one fixture and
   what the scenario names were absent from its environment. This advance does not yet provide
   evidence for criteria 12 and 14; the scenario-by-scenario narrowing has not landed on `main`.
 
-No acceptance criterion has been met yet.
+- **Fourth advance of `main`** (`fadf5f8d` to `dad48ab6`, 23 commits):
+  - `claude-opus-5-6` wrote the `hlab-test run --config FILE [LABEL...]` request and configuration
+    (`7a212c4f`), the package (`6d65f2c5`), `hidden-runs` without the seed rows (`6e0446ed`), and
+    the harness changes for the new command (`d033880a`). The author built the five products, ran
+    `small`, `passes`, `supervision` and `acceptance`, and checked passes and hits on named requests.
+    `gpt-6.2-sol` reviewed the switch statically at high effort in two rounds.
+  - `claude-sonnet-5-6` removed the script and three lists (`627dde61`), `gate-order` (`dcb930a2`),
+    `checks labels` (`010b9706`) and the script's notes (`6cfe9669`), updated the checkout rule
+    (`2a1d68cf`) and separated the runner's vector inputs (`8ba49117`). The author built `test`
+    with its native tests and ran `bootstrap:pins`; the join and the verifier checked the removals.
+  - `claude-sonnet-5-6` wrote the three audit corrections (`b6d4324b`, `0092c1d7`, `dfcb6839`)
+    and ran the affected builds and scenarios. `gpt-6.2-sol` reviewed them and reran the three
+    experiments independently.
+  - `gpt-6.2-sol` narrowed the store, language and package scenario copies, and `claude-opus-5-6`
+    narrowed the build scenario copies (`c93fff46` through `b6d584ad`). The authors ran their
+    named scenarios and built all five products; `claude-sonnet-5-6` reviewed the store, language
+    and package changes, and `gpt-6.2-sol` reviewed the build changes, statically.
+  - `claude-opus-5-6` joined the changes and made `handoff` ask for the store's new
+    `canonical-table` target (`94051ef1`). The join built the five products at each of its 22
+    commits and ran `small`, `acceptance`, `handoff`, seven other named scenarios and both
+    configurations of `hidden-runs`. `claude-sonnet-5-6` wrote the work-directory conditions
+    (`dad48ab6`); that last commit changed three documents and was read only by its author.
+
+  `gpt-6.2-sol`, who wrote none of the changes, judged `94051ef1` without the script on
+  `shosai` (NixOS, Linux 6.18.66, x86-64). The verifier used `hlab-package` to install all three
+  commands from a candidate of that revision into a new root. In a clean checkout, the installed
+  `hlab-test run --config FILE` without a label exited 0 with `planned 194` and 194 `pass` in
+  19 min 37 s. The pass index was new; the store and action index were kept. The immediate
+  repeat exited 0 with 194 `hit` in 7.1 s, no build action executed and no test program started,
+  as the process trace showed. Both requests printed eight `by-name` lines.
+
+  The verifier asked for `build-systemtest:hidden-runs` by name twice with the toolchain roots
+  hidden: both requests ran and passed, and the pass index remained unchanged, with no entry for
+  the scenario. The ordinary host configuration exited 1 at the first row. The three omitted
+  configuration lines (`hlab-build`, `package-config`, `passes`), unknown `--workspace` option,
+  non-workspace working directory and configuration that did not hide itself each gave status 2
+  when tried separately. Removing `:asked` gave status 1 with a located refusal. Tracing showed
+  no child process started and no run directory created for any of the seven refusals.
+
+  By hand on that revision, the verifier ran `hlab-build build --product` for `sexp-lang`,
+  `content-addressed-store`, `build`, `package` and `test`, including their native test targets.
+  All passed, with some actions reused. The verifier also ran the nine `test-testkit:checks`
+  suites: `acceptance`, `supervision`, `passes`, `small`, `runner`, `isolation`, `vectors`,
+  `formats` and `tracer`, with 770 cases passed. The verifier's removal checks (section 9 of
+  the verification report) found no tracked script, label lists or old notes, no `gate-order`
+  or `checks labels` references, and a
+  status-2 unknown-suite refusal from `checks labels`. The join's searches found only the
+  `test-command` namespace and test barriers named `gate`; neither set of searches found a
+  document that still says a script judges a revision (`627dde61`, `dcb930a2`, `010b9706`, `6cfe9669`).
+
+  This is evidence toward both parts of criterion 1 and criteria 2, 3, 7, 8, 9 and 10.
+  Criteria 4, 5, 6, 11, 12 and 13 are being replayed separately; criterion 14's list is under Divergences.
+  Only the switch reviewer reread the post-review corrections. Its second review left findings
+  the orchestrator chose not to correct, as recorded under Divergences.
+- **Fifth advance of `main`** (`dad48ab6` to `d1d69008`): `gpt-6.2-sol` narrowed the seed's
+  scenario copies and made their declaration fields explicit (`b5db9240`, `d1d69008`);
+  `claude-sonnet-5-6` accepted the changes after static review. The author ran `bootstrap:pins`
+  and `bootstrap:zig-fetch` by name (3 and 7 passes). Four network replays were narrowed to
+  `bootstrap` by reading, without running them; `chain` kept its wide copy.
+  The orchestrator judged a clean checkout of `d1d69008` on `shosai` with the installed
+  `hlab-test run --config FILE`: status 0 in 11 s, `planned 194`, 193 `hit` and one `pass`.
+  The one rerun, `build-systemtest:consumers`, alone copies `test-cli` and `test-engine`, where
+  `dad48ab6` changed three documents. There were no additional manual builds or suites for the
+  judgement of this revision, which changes one test file and two documents.
+
+The separate review determines which acceptance criteria are met; this entry records the evidence.
 
 ## Divergences
 
@@ -236,7 +301,7 @@ No acceptance criterion has been met yet.
   installed there (Evidence); reinstalling there when a landing changes a command is the orchestrator's reading.
 - **No implied whole workspace**, 2026-12-29: « « Tout le workspace » peut-il rester une forme implicite: non, explicite. »
   Contents name projects, root entries and fixtures (`d88cf1de:TEST-ADR-0002-scenarios-declarations-planning-and-runner.md:92-100`).
-  Criterion 14 reads as “name every layer or every project”; see the empty list below.
+  Criterion 14 reads as “name every layer or every project”; see its list below.
 - **A fixture is named**, 2026-12-29: « oui s'il le faut il faut étendre et edit in-place l'adr TEST-ADR-0002, car c'est une erreur dedans plus qu'un amend. »
   TEST-ADR-0002 was revised in place to let a scenario name a fixture from its test file's `fixtures/` directory
   (`d88cf1de:TEST-ADR-0002-scenarios-declarations-planning-and-runner.md:92-100`).
@@ -259,6 +324,21 @@ No acceptance criterion has been met yet.
 - **The switch is early**, 2026-12-29: « La bascule tôt, à l'étape 3 plutôt qu'à la fin ? Oui ok. »
   The script goes at the landing that changes the request; the `hlab-test` built there judges
   the landing from nothing, with the five builds and nine suites run by hand.
+- **The switch landed early, and how a revision is judged since**: from `dad48ab6`,
+  `bootstrap/gate.sh` is gone. A revision is judged by `hlab-test` on kept indexes, with
+  the builds and suites run by hand as each advance's report records.
+- **What the code does not guarantee when another process changes the work directory during a request**:
+  the specification promised that nothing would be removed or written outside the locked work
+  directory. Two static review rounds by `gpt-6.2-sol` left four cases where another process's
+  change between a check and a later use can go unnoticed:
+  - Cleanup can still empty a stale run directory that has been moved outside the work directory.
+  - The staging file and run outputs are accessed by path, so their writes or cleanup can go elsewhere.
+  - A protected configuration file absent at the check can later be read at a path the configuration does not hide.
+  - The build and package commands can receive work paths that were not rechecked for that invocation.
+
+  The orchestrator told the owner on 2026-12-29 that M0017 would not harden the code further;
+  the owner may reverse that decision. “What a request relies on” states the conditions and
+  remaining limits (`dad48ab6:system/test-cli/docs/cli.md:302-322`). Recorded here for M0019.
 - **`handoff` and criterion 4**, 2026-12-29: « 3. handoff, c'est quoi ? Ok, il faut faire en sorte (comme tous les tests en fait) que ça ne se lance que quand c'est nécessaire. »
   `handoff` checks that the build engine reproduces itself byte for byte while building the
   build product and store, and checks reuse (`9cf947da:system/build-systemtest/tests/modules/case/handoff.sexp`).
@@ -267,9 +347,10 @@ No acceptance criterion has been met yet.
   system changes, subject to the known limitations below. The design names eight projects:
   `build-cli`, `build-engine`, `build-rules-c`, `build-rules-ocaml`, `build-rules-rust`, `sexp-lang`,
   `content-addressed-store` and `content-addressed-store-testkit`, plus the toolchains content and the
-  named `handoff` fixture (`9c5a2a95:system/build-systemtest/docs/cases.md:2028-2054`). No scenario is
-  to name a layer or copy every project: criterion 14's list is empty, its sentence on `handoff`
-  no longer holds, and criterion 4 needs no exception for `handoff` on the build and package systemtest edits.
+  named `handoff` fixture (`9c5a2a95:system/build-systemtest/docs/cases.md:2028-2054`). No scenario
+  asked with the workspace is to name a layer or copy every project. Criterion 14's sentence on
+  `handoff` no longer holds, and criterion 4 needs no exception for `handoff` on the build and
+  package systemtest edits.
   Also on 2026-12-29: « oui ok pour les six choses que handoff cesse de vérifier. » The owner accepted
   these removals and the remaining coverage (`9c5a2a95:system/build-systemtest/docs/cases.md:2205-2223`):
   - The 36 test product targets held by name: shown nowhere else; for the test product's own scenarios in M0018.
@@ -291,8 +372,8 @@ No acceptance criterion has been met yet.
   no longer holds (`fd2a7603:M0017-test-command-runs-only-what-changed.md:381`).
 - **What is corrected now from the audit**: under the owner's instruction above, the orchestrator
   chose three small corrections. `claude-sonnet-5-6` wrote them and `gpt-6.2-sol` independently
-  reran each experiment once and found no false red on the present inputs. They have not landed
-  on `main`; they join the next advance and add no test, fixture, target or scenario:
+  reran each experiment once and found no false red on the present inputs. They landed in the
+  fourth advance (Evidence) and add no test, fixture, target or scenario:
   - An empty vector file or corpus now fails with the file named. An emptied vector file had
     left `sexp-lang:values` passing; the untouched `printer` group passed all 1,467 cases before
     and after. The package manager's corpus already failed when empty; its error now names the file.
@@ -323,6 +404,29 @@ No acceptance criterion has been met yet.
 - **Working in parallel**, 2026-12-29: « Essaie de parallèliser au plus pour accélerer un peu la cadance stp »
   Narrowing the copies started alongside the switch, with one agent responsible for each test
   file and one check per scenario using the command available that day. It lands after the switch.
+- **`artifacts` asks as another consumer**: it asks as `build-engine` instead of `build-systemtest`,
+  so the copy need not hold the whole `build-systemtest` project
+  (`dad48ab6:system/build-systemtest/tests/modules/case/artifacts.sexp:29-51`). Scenarios in that
+  test file that name product-visible artifacts still show that a systemtest project can ask for
+  them, for example `witness-starts` (`dad48ab6:system/build-systemtest/test.sexp:115-121`).
+  The orchestrator reported this change to the owner.
+- **Criterion 14's list**: after narrowing, no scenario asked with the workspace names a layer
+  or copies the whole repository. One scenario still names every entry:
+  - `bootstrap:chain` is asked by name, needs the network and was not run in M0017. It bootstraps
+    an engine that evaluates the workspace; a narrower set of inputs was not verified
+    (`d1d69008:bootstrap/tests/README.md:452-459`).
+
+  Criterion 14's sentence on `handoff` no longer holds.
+- **What each scenario costs**: selected first-pass wall times on the loaded host, including
+  preparation, heaviest first. The complete tables are in the build, package and foundation
+  narrowing reports.
+  - `handoff` 501 s (394 s in the join), `live-mmap` 399 s, `read-only-toolchains` 310 s, store `callers` 301 s.
+  - `crate-chain` 154 s, `boundary-real` 139 s, `toolchains` 129 s, `store` 121 s.
+  - `install-faults` 115 s, `candidate` 89–98 s, store `corruption` 93 s.
+
+  Sums of individual requests by test file: `build-systemtest` about 44 min (51 scenarios);
+  `package-systemtest` about 306 s (11); `content-addressed-store` about 420 s (7);
+  `sexp-lang` about 14 s (1). These sums are not the wall time of a workspace request.
 - **The store's ownership program**, 2026-12-29: « 4. Qu'est-ce qui bloque l'automatisation du programme d'ownership ? Et le backend nspawn résoudrait ça? Sinon on delay pour le moment, avec une note qu'il faudra le porter plus tard. »
   The orchestrator's reading is to defer automation and have whoever changes what it checks run
   it by hand; it is to be ported later to a backend whose environment can give a file a second
@@ -393,6 +497,16 @@ No acceptance criterion has been met yet.
 - The native test `test-testkit:host-units` can fail when it does not encounter the race it
   waits for, as seen once under load (Evidence). If that is the only failure, rerun the request.
   Recorded here for M0019.
+- Another process changing paths during a request can defeat checks for stale-run cleanup,
+  staging and output writes, configuration hiding, and paths passed to the build and package commands
+  (`dad48ab6:system/test-cli/docs/cli.md:302-322`).
+- Editing a project's document reruns scenarios that copy it, as `consumers` did at the fifth advance.
+- The engine resolves the whole copy's build graph first, so the copy must include projects
+  its build files link to even if the scenario builds none of them
+  (`dad48ab6:system/build-systemtest/docs/cases.md:1778`; `b6d584ad`).
+- A key can depend on the resolved scratch path through the bytes of a Rust tool. Changing
+  scratch reruns every scenario holding the changed tool; a run whose artifacts are byte-identical
+  can still hit (`dad48ab6:system/test-cli/docs/cli.md:556-569`).
 
 ## Carried from M0007
 
