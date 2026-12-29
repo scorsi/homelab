@@ -18,7 +18,14 @@ let node_a = node "80" "fe"
 let node_b = node "81" "23"
 let file path executable reference = File { path; executable; reference }
 let root path packages = Root { path; packages }
-let given path = Given { path }
+(* The configuration of the vectors that have one (system/test-testkit/src/vectors/vectors_key.ml). *)
+let configuration = Store.hash_bytes
+  "build-engine-config 3\n\
+   eval-time-limit-ms 60000\n\
+   eval-memory-limit-bytes 1073741824\n\
+   eval-depth-limit 10000\n\
+   language-library foundation/sexp-lang\n"
+let given path = Given { path; reference = configuration }
 let declaration = file "declaration.sexp" false data
 let installed = root "environments/e/root" [node_a; node_b]
 let main = file "runner/main" true runner

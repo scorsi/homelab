@@ -1,7 +1,7 @@
 type input =
   | File of { path : string; executable : bool; reference : Cas_ref.blob }
   | Root of { path : string; packages : Cas_ref.node list }
-  | Given of { path : string }
+  | Given of { path : string; reference : Cas_ref.blob }
 
 type run = {
   program : string;
@@ -29,13 +29,13 @@ let of_hex text =
 
 let magic = "HTST"
 let run_kind = 1
-let run_version = 1
+let run_version = 2
 let file_tag = 1
 let root_tag = 2
 let given_tag = 3
 let prefix = "homelab-test-run-key\000"
 
-let path_of = function File {path; _} | Root {path; _} | Given {path} -> path
+let path_of = function File {path; _} | Root {path; _} | Given {path; _} -> path
 
 (* Whether the size in the 42 bytes of a reference is a number of the product. *)
 let has_size wire = Option.is_some (Int64.unsigned_to_int (String.get_int64_le wire 1))
@@ -43,9 +43,8 @@ let has_size wire = Option.is_some (Int64.unsigned_to_int (String.get_int64_le w
 let wire_of_node node = Cas_ref.any_wire (Cas_ref.Node node)
 
 let has_sizes = function
-  | File {reference; _} -> has_size (Cas_ref.wire reference)
+  | File {reference; _} | Given {reference; _} -> has_size (Cas_ref.wire reference)
   | Root {packages; _} -> List.for_all (fun node -> has_size (wire_of_node node)) packages
-  | Given _ -> true
 
 (* What the decoder looks at once every input is read, and the encoder before it writes. *)
 
@@ -84,7 +83,10 @@ let write_input out = function
       write_bstr out path;
       write_list out
         (fun out node -> Buffer.add_string out (wire_of_node node)) packages
-  | Given {path} -> Buffer.add_uint8 out given_tag; write_bstr out path
+  | Given {path; reference} ->
+      Buffer.add_uint8 out given_tag;
+      write_bstr out path;
+      Buffer.add_string out (Cas_ref.wire reference)
 
 let encode run =
   let refuse what = invalid_arg ("Test_key.encode: " ^ what) in
@@ -171,6 +173,11 @@ let read_reference r =
   require (has_size wire) "number too large";
   Cas_ref.any_of_wire wire
 
+let read_blob r =
+  match read_reference r with
+  | Some (Cas_ref.Blob reference) -> reference
+  | Some (Cas_ref.Tree _ | Cas_ref.Node _) | None -> refuse "invalid reference"
+
 let read_result_file ascend r =
   let name = bstr r in
   require (String.is_valid_utf_8 name) "invalid UTF-8";
@@ -183,9 +190,8 @@ let read_input ascend r =
   | tag when tag = file_tag ->
       let path = read_path r in
       let executable = flag r in
-      (match read_reference r with
-       | Some (Cas_ref.Blob reference) -> File {path; executable; reference}
-       | Some (Cas_ref.Tree _ | Cas_ref.Node _) | None -> refuse "invalid reference")
+      let reference = read_blob r in
+      File {path; executable; reference}
   | tag when tag = root_tag ->
       let path = read_path r in
       let packages = list r (fun r ->
@@ -193,7 +199,10 @@ let read_input ascend r =
           | Some (Cas_ref.Node node) -> node
           | Some (Cas_ref.Blob _ | Cas_ref.Tree _) | None -> refuse "invalid reference") in
       Root {path; packages}
-  | tag when tag = given_tag -> Given {path = read_path r}
+  | tag when tag = given_tag ->
+      let path = read_path r in
+      let reference = read_blob r in
+      Given {path; reference}
   | tag -> refuse "unknown input tag %d" tag
 
 let read_run r =

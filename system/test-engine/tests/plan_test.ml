@@ -885,10 +885,11 @@ let expected_key ~given files roots results =
   let root (r : Plan.root) =
     let refs = List.map (fun ref_ -> Cas_ref.any_wire (Cas_ref.Node ref_)) r.packages in
     r.directory, "\002" ^ bstr r.directory ^ array refs in
-  let given = List.map (fun path -> path, "\003" ^ bstr path) given in
+  let given = List.map (fun (path, bytes) ->
+    path, "\003" ^ bstr path ^ Cas_ref.wire (Store.hash_bytes bytes)) given in
   let inputs = List.map file files @ List.map root roots @ given |> List.sort compare |> List.map snd in
   let bytes =
-    "homelab-test-run-key\000HTST\001\001" ^ bstr "runner/run" ^ array [] ^ array []
+    "homelab-test-run-key\000HTST\001\002" ^ bstr "runner/run" ^ array [] ^ array []
     ^ uint 8 344 ^ uint 8 987654 ^ "\001" ^ array (List.map bstr (sorted results)) ^ array inputs in
   Blake3_digest.wire (Store.blake3 bytes)
   |> String.to_seq |> Seq.map (fun c -> Printf.sprintf "%02x" (Char.code c)) |> List.of_seq |> String.concat ""
@@ -1246,7 +1247,7 @@ let request_snapshot directory f handle =
   let expected_files = artifact_file ("environments/box" / injected) false (contents_ref ())
     :: List.map as_artifact source_files in
   let configuration_path = "environments/box/host/config" in
-  let expected = expected_plan ~given:[configuration_path] f
+  let expected = expected_plan ~given:[configuration_path, build_config_bytes] f
       (expected_scenario f "omega" "later" 2 [] ["good"]) "good" "[\"box\"]" expected_files [] in
   let configuration = bytes_file configuration_path build_config_bytes in
   let order (a : Plan.file) (b : Plan.file) = String.compare a.path b.path in
@@ -1323,7 +1324,7 @@ let request_key_changes () =
      "workspace addition changes the run key", (fun f _ -> write (f.request.workspace / "added") "new file");
      "workspace removal changes the run key", (fun _ path -> Unix.unlink path);
      "workspace owner-execute change changes the run key", (fun _ path -> Unix.chmod path 0o744)];
-  with_fixture "build configuration alone does not change the run key or cause a workspace copy" (fun f ->
+  with_fixture "build configuration alone changes the run key and causes no workspace copy" (fun f ->
     ignore (request_fixture f [configuration_content "config"]);
     Unix.symlink "missing" (f.request.workspace / "a-link");
     script f (List.init 4 (fun _ -> normal_report "omega"));
@@ -1331,7 +1332,7 @@ let request_key_changes () =
       let before = request_plan f in
       write f.request.build_config changed_config_bytes;
       let after = request_plan f in
-      check "the configuration change changed the key" (Test_key.equal (key_of before) (key_of after));
+      check "the configuration change kept the key" (not (Test_key.equal (key_of before) (key_of after)));
       let declare contents =
         declarations f "omega" [scenario ~env:(environment contents) "later" "omega.cases"] in
       declare [configuration_content "other/config"];

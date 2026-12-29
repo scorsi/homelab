@@ -608,7 +608,7 @@ let read_request request asked =
 
 type held =
   | Placed of { executable : bool; reference : Cas_ref.blob }
-  | Unkeyed of string  (* a file whose bytes, given here, the key of a run leaves out *)
+  | Given of string  (* a file that the request gives, by its bytes *)
   | Installed of { platform : string; packages : string list }
 
 (* Something at a path of an environment. *)
@@ -633,7 +633,7 @@ let placed (artifact : A.artifact) =
 
 let place report given scenario environment number = function
   | F.Build_config {path} ->
-      [{at = path; held = Unkeyed given.build_configuration}]
+      [{at = path; held = Given given.build_configuration}]
   | F.Workspace {directory} ->
       List.map (fun {from; is_executable; blob} ->
           {at = within directory from;
@@ -665,7 +665,7 @@ let check_places scenario environment items =
           (1 + Option.value (Hashtbl.find_opt counts path) ~default:0)) paths;
     fun path -> Option.value (Hashtbl.find_opt counts path) ~default:0 in
   let files, roots = List.partition_map (fun {at; held} ->
-      match held with Placed _ | Unkeyed _ -> Left at | Installed _ -> Right at) items in
+      match held with Placed _ | Given _ -> Left at | Installed _ -> Right at) items in
   let paths = List.sort_uniq String.compare (files @ roots) in
   let files_at = count files and roots_at = count roots in
   let needed_at = count (List.concat_map directories paths) in
@@ -794,7 +794,7 @@ let ask_package_manager request resolved =
       List.concat_map (fun (_, items) ->
           List.filter_map (function
               | {held = Installed {platform; packages}; _} -> Some (platform, packages)
-              | {held = Placed _ | Unkeyed _; _} -> None) items) environments) resolved in
+              | {held = Placed _ | Given _; _} -> None) items) environments) resolved in
   let compare_pairs (a, a_labels) (b, b_labels) =
     match String.compare a b with
     | 0 -> List.compare String.compare a_labels b_labels
@@ -820,33 +820,32 @@ let plan_scenario runner candidates {one = {scenario; _}; loaded; artifacts; pro
     let directory = "environments" / name in
     let path = if at = "." then directory else directory / at in
     match held with
-    | Placed {executable; reference} -> Either.Left (`Keyed (stored path executable reference))
-    | Unkeyed text -> Either.Left (`Unkeyed (bytes path text))
+    | Placed {executable; reference} -> Either.Left (Either.Left (stored path executable reference))
+    | Given text -> Either.Left (Either.Right (bytes path text))
     | Installed {platform; packages} ->
         let candidate, packages = List.assoc (platform, packages) candidates in
         Either.Right {directory = path; candidate; packages} in
   let contents, roots =
     List.partition_map Fun.id
       (List.concat_map (fun (name, items) -> List.map (place name) items) environments) in
-  let contents, unkeyed =
-    List.partition_map (function
-        | `Keyed file -> Either.Left file
-        | `Unkeyed file -> Either.Right file) contents in
+  let contents, given = List.partition_map Fun.id contents in
   let shared =
     List.map (fun (held : A.artifact) ->
         stored ("runner" / held.name) held.executable held.reference) artifacts
     @ List.map (fun (name, source) -> bytes (runner.module_path name) source) loaded.closure
     @ contents in
+  let reference_of file = match file.source with
+    | Artifact reference -> reference
+    | Bytes bytes -> storing (fun () -> Store.hash_bytes bytes) in
   let input file =
-    let reference = match file.source with
-      | Artifact reference -> reference
-      | Bytes bytes -> storing (fun () -> Store.hash_bytes bytes) in
-    Test_key.File {path = file.path; executable = file.executable; reference} in
+    Test_key.File
+      {path = file.path; executable = file.executable; reference = reference_of file} in
   let shared_inputs () =
     List.map input shared
     @ List.map (fun {directory; packages; _} -> Test_key.Root {path = directory; packages})
       roots
-    @ List.map (fun (file : file) -> Test_key.Given {path = file.path}) unkeyed in
+    @ List.map (fun (file : file) ->
+          Test_key.Given {path = file.path; reference = reference_of file}) given in
   let names = List.map fst environments in
   let result_files =
     "report"
@@ -873,7 +872,7 @@ let plan_scenario runner candidates {one = {scenario; _}; loaded; artifacts; pro
               soft_deadline_ms = scenario.soft_deadline_ms; test}) in
       {scenario; test; capability = capability_of runner scenario; program; deadline_ms;
        memory_bytes; result_files;
-       files = List.sort by_path (declaration :: unkeyed @ shared); roots;
+       files = List.sort by_path (declaration :: given @ shared); roots;
        key = key declaration}) scenario.tests
 
 let plan ~runner ~capabilities index request labels =

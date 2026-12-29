@@ -345,7 +345,7 @@ What a run takes in, written under [`Test_work.inputs`](runs.md#the-run-director
 | `environments/E/DIRECTORY/NAME` | as the artifact | each artifact of the target of a directory content | a file, by its reference |
 | `environments/E/DIRECTORY/…` | as installed | the files of a root | a root, by the references of its package nodes |
 | `environments/E/DIRECTORY/PATH` | as the file | each file of [the copy of the workspace](#what-the-request-gives) | a file, by its reference |
-| `environments/E/PATH` | no | [the build configuration of the request](#what-the-request-gives) | **its path, and nothing of its bytes** |
+| `environments/E/PATH` | no | [the build configuration of the request](#what-the-request-gives) | a file that the request gives, by the reference of its bytes |
 
 "In the key" is of a run of a scenario `:with-workspace`: a run of a scenario `:by-name` is
 given the same inputs and has no key.
@@ -468,19 +468,27 @@ on a workspace (TEST-ADR-0002, "Contents").
 - It is the bytes of the file that `--build-config` names, read once for a request, at P5, and
   written as they were read. A failure to read it is `error system PATH: ` and the system's
   message.
-- **Its bytes are no part of a key**, as the host paths are not: they say where the toolchains
-  of this host lie and what the engine may spend, not what is tested. A scenario whose verdict
-  would depend on a line of it tests the host. **Its pass is then of that host**: the
-  key holds neither those bytes nor what the directories that they name hold, and a pass
-  that was stored is a hit where the host has changed. Such a scenario is asked with a
-  directory of passes that is new.
+- **Its bytes are in the key of a run that is given it**, by their reference
+  (`Store.hash_bytes`): an input of [the third kind](reuse.md#the-key-of-a-run). Nothing is
+  put in the store for them. A run that is given the configuration is made again when one line
+  of it changes: a pass of such a run is of the hosts that have that configuration
+  (TEST-ADR-0001, "Reuse").
+- **A run that is not given it is made again only if the change reaches one of its inputs.**
+  The same file is given to `hlab-build` and, through it, to `hlab-package`: a line that
+  changes what they produce, a `toolchain-root` or an `environment` line that leaves an
+  artifact or a package node with another reference, changes the key of every run that takes
+  that artifact in. A line that leaves every reference as it was, a limit of the evaluation
+  for one, changes the keys of the runs that are given the file, and no other when the file
+  is outside the workspace.
+- **What the lines name is not in the key**: what a toolchain root holds, and what the
+  directories of an `environment PATH` hold. The first is its installer's to keep, as for a
+  build; a scenario whose verdict depends on the second beyond the base system is
+  [`:by-name`](test-files.md#how-a-scenario-is-asked).
 - **A build configuration that lies inside the workspace is also a file of the copy**: the
-  copy holds each regular file, and keys it, that one as any other. What is no part of a key
-  is the content `:request :build-config`. Whoever wants a key that does not move with the
-  host keeps the configuration outside the workspace.
-- **That a run has it, and at which path, is in the key**: it is an input of the run of [the
-  third kind](reuse.md#the-key-of-a-run). A scenario that loses the content, or places it
-  elsewhere, is another run: a pass of the one is no pass of the other.
+  copy holds each regular file, and keys it, that one as any other. Kept there, a change
+  of it runs again every scenario that has a copy, given the configuration or not.
+- **That a run has it, and at which path, is in the key too.** A scenario that loses the
+  content, or places it elsewhere, is another run.
 - It names paths of the host: the roots of the toolchains, and what its `environment` lines
   hold. [They are visible in an environment](../../test-backend-process/docs/process.md#a-command),
   read-only, unless a `hidden-path` of the test configuration covers them.

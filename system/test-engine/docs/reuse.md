@@ -24,7 +24,7 @@ unused bytes.
 - `list<T>` is `count:u32 | T...`. "Sorted" means strictly increasing by the unsigned bytes of
   the named field, which therefore has no duplicates.
 - Every structure starts with a header: the four ASCII bytes `HTST`, `kind:u8`, `version:u8`.
-  The (kind, version) pairs are `(1, 1)` run and `(2, 1)` pass entry.
+  The (kind, version) pairs are `(1, 2)` run and `(2, 1)` pass entry.
 - **A number is at most [the largest of the product](formats.md#conventions)**,
   4,611,686,018,427,387,903, whatever the width of its field: a `u64` above it is refused.
 - **A decoder reads field by field**: a field that lacks bytes is `truncated`, whatever the
@@ -36,14 +36,14 @@ unused bytes.
 ## The key of a run
 
 ```
-run      := header(1, 1) | program:bstr | arguments:list<bstr> | environment:list<variable>
+run      := header(1, 2) | program:bstr | arguments:list<bstr> | environment:list<variable>
           | deadline_ms:u64 | memory_bytes:u64 | states_class:u8
           | result_files:list<str>                       sorted
           | inputs:list<input>                           sorted by path
 variable := name:bstr | value:bstr                       in the order of the run
 input    := 1:u8 | path:bstr | executable:u8 | ref       (a file)
           | 2:u8 | path:bstr | packages:list<ref>        (a root)
-          | 3:u8 | path:bstr                             (a file that the request gives)
+          | 3:u8 | path:bstr | ref                       (a file that the request gives)
 
 key      := BLAKE3-256(prefix | run)
 ```
@@ -61,24 +61,33 @@ written as 64 lowercase hexadecimal digits. It is not a store reference.
   and the references of the candidate's package nodes, of the kind node, in the order in which
   `hlab-package` gives them. It stands for every file under that path: **no input lies under
   the path of a root**, neither a file nor another root.
-- **A file that the request gives** is an input by its path alone: the [build
-  configuration](planning.md#what-the-request-gives) of the request, whose bytes are the
-  host's. **That it is there, and where, is what the run takes in**: a scenario that gains the
-  content, loses it or moves it has another key, and one whose host changes a toolchain root
-  or a limit has the same. It is never the program, and none lies under a root.
-- The kind and the version of the structure do not change for the third tag: a run without
-  such an input has the bytes that it had, and no entry was written before it by anything that
-  left the milestone.
+- **A file that the request gives** is an input by its path under the inputs and the blob
+  reference of its bytes, as the command read them (`Store.hash_bytes`): the [build
+  configuration](planning.md#what-the-request-gives) of the request. It has no executable
+  flag: it is never executable. **A run that is given the configuration is made again when
+  one byte of it changes**: a limit of the engine, an `environment` line, the path of a
+  toolchain root. Such a pass is of the hosts that have that configuration (TEST-ADR-0001,
+  "Reuse"). It is never the program, and none lies under a root.
+- **Version 2 is the only version.** Version 1 had the third tag without its reference; a
+  decoder refuses it, `unknown run version 1`. No entry holds the encoding of a run: it holds
+  the key that it was kept under, and a lookup uses the key that was computed for its request.
+  The version is among the bytes that are hashed, so every key differs from the key that
+  version 1 gave the same run: **each pass that was kept under version 1 is a miss, once**,
+  and its entry is left for whoever [evicts](#eviction).
+- **A run of a scenario `:by-name` has no key**: none is computed, looked up or written
+  ([a run](../../test-cli/docs/cli.md#a-run-by-name)).
 - The program is the path of a file input whose flag is `1`.
 - **The encoding judges neither the paths nor the packages**: a path is a `bstr` of any bytes,
   and a root may have no package. That a path is an [input path](runs.md#the-test-run) is
   checked by `Test_run.make`, and that a candidate has packages by
   [planning](planning.md#asking-the-package-manager), for the runs that they make.
 - `deadline_ms` and `memory_bytes` are numbers of the product: at most the largest.
-- **The key holds no path of the host, no time and nothing of the host.** The `host-paths` input
+- **The key holds no path of the request, no time and no revision.** The `host-paths` input
   of a scenario run is left out of `inputs`, and no statement of a host capability is in it:
   where a run can happen is no part of what it is. Neither are the labels: a target that is
-  rebuilt to the same bytes keeps its references, and the key with them.
+  rebuilt to the same bytes keeps its references, and the key with them. **What a key holds
+  of the host is the bytes of a build configuration that the run is given**, and nothing
+  else.
 
 For the run of a test of a scenario, what TEST-ADR-0002 says the key covers is in these fields:
 
@@ -90,8 +99,24 @@ For the run of a test of a scenario, what TEST-ADR-0002 says the key covers is i
 | the contents | the file inputs `environments/…` |
 | a candidate | the root input, with the references of its package nodes |
 | a copy of the workspace of the request | one file input `environments/…` for each of its files |
-| the build configuration of the request | an input of the third tag: its path, and nothing of its bytes |
-| the toolchains of the host | **nothing**: see [what the request gives](planning.md#what-the-request-gives) |
+| the build configuration of the request | an input of the third tag: its path and the reference of its bytes |
+| the toolchains of the host | **nothing** by themselves: the catalog and the pins, when the run has a copy |
+
+### What a key holds and what it does not
+
+**A kept pass is a claim that the run would pass again.** It is true only if the key holds
+every input that the verdict depends on (HOMELAB-ADR-0011): each input is in the key, or the
+pass is not kept.
+
+| Input of a verdict | Where it is |
+|---|---|
+| what the run is given: the runner, the closure, the declaration, the contents | the key, by references |
+| the files of the workspace that a scenario reads | the key, by [the copy](planning.md#what-the-request-gives) |
+| the build configuration that a run is given | the key, by the reference of its bytes |
+| what the test configuration hides | **no key**: a scenario whose verdict depends on it is `:by-name` |
+| the host: the network, what the directories of the `PATH` of an action hold beyond the base system, a setting of the kernel | **no key**: a scenario whose verdict depends on one is `:by-name`. The base shell and utilities are trusted, as they are for a build (BUILD-ADR-0003) |
+| what a toolchain root holds beyond its pins | **no key**, until toolchains are packages: its installer keeps it, as for a build action (TEST-ADR-0002, "Toolchains"). A change of a root is followed by a run from nothing: a store, an index of the engine and an index of passes that are new |
+| the test command, `hlab-build` and `hlab-package` | **no key, by decision**: a key is the encoding of what a run takes in, as an action key is. A tool that was wrong leaves passes that are wrong, and a run from nothing is what a doubt asks for (TEST-ADR-0001, "Consequences") |
 
 ### Reading a run
 
@@ -104,7 +129,7 @@ For the run of a test of a scenario, what TEST-ADR-0002 says the key covers is i
 | 3 | Each number is at most the largest. | `number too large` |
 | 4 | Each flag is `0` or `1`. | `invalid flag` |
 | 5 | Each name of a result file is UTF-8, then follows its predecessor. | `invalid UTF-8`, `result files are not in order` |
-| 6 | Each input has a known tag, 1, 2 or 3; its path follows that of its predecessor; its references are of its kind, a blob for a file and nodes for a root. | `unknown input tag N`, `inputs are not in order`, `invalid reference` |
+| 6 | Each input has a known tag, 1, 2 or 3; its path follows that of its predecessor; its references are of its kind, a blob for a file and for a file that the request gives, nodes for a root. | `unknown input tag N`, `inputs are not in order`, `invalid reference` |
 | 7 | The program is an executable file input. | `program is not an executable input` |
 | 8 | No input lies under a root. | `an input lies under a root` |
 | 9 | No byte is left. | `trailing bytes` |
@@ -407,10 +432,17 @@ both orders, with different keys; each message of [the two](#reading-a-run)
 [tables](#pass-entry), among them a header of four wrong bytes and one of three right ones, a
 number at the largest and at one more, a count larger than the bytes that remain, an input
 under a root before a truncation, a root under a root, a run with a file that the request
-gives, the same without it and the same with it at another path, with three keys, such a file
-under a root, a reference whose kind and whose size
-are both wrong, and each of the four faults of check 5 of an entry; an entry with and without
-a statement.
+gives, the same with another reference there, the same without it and the same with it at
+another path, with four keys, such a file under a root, such a file whose reference is a tree
+and one that is cut in its reference, a run whose header has the version 1, a reference whose
+kind and whose size are both wrong, and each of the four faults of check 5 of an entry; an
+entry with and without a statement.
+
+**What the author of the vectors is given, and no more**: [the conventions](#conventions),
+[the layout of a run](#the-key-of-a-run), [the checks of a decoder](#reading-a-run) with
+their order and their messages, [the layout of an entry](#pass-entry), the form of the four
+files above and this list. The vectors are written without `src/`, and none comes from the
+product.
 
 ## Checks
 
@@ -421,6 +453,11 @@ M0007 (`M0007 n`) or a line of the Verification of TEST-ADR-0001 (`ADR-1`).
 - the key of a run changes with each field and each input, and does not change with the
   workspace's place, the store's, the work directory's, the host paths, a capability statement,
   the order in which labels are asked or the time (`ADR-1` "No key changes", `M0007 6`);
+- the key of a run that is given the build configuration changes with one byte of it, and that
+  of a run that is not given it does not (`M0017 6`, `ADR-1` "Change a line of a build
+  configuration");
+- a run of version 1 is refused by the decoder, and an entry that was kept under its key is
+  never found;
 - an artifact rebuilt to identical bytes gives the same key; one byte changed in an input, the
   key of the runs that have that input and of no other (`ADR-1` "Rebuild an artifact to
   identical bytes", `M0007 4`);

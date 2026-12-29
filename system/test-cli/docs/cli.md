@@ -351,6 +351,7 @@ those runs are made again when it changes, whatever its row says.
 | a field of a scenario, but `:asked` | the runs of that scenario |
 | a source of an artifact that a scenario places, or of a package of its candidate, that changes its bytes | the runs of the scenarios that place it |
 | a source that leaves every artifact as it was | none |
+| a byte of the build configuration | the runs that are [given it](../../test-engine/docs/planning.md#what-the-request-gives); and no other when the file is outside the workspace and the change leaves every artifact and every package node with its reference, as a limit of the evaluation does |
 | the runner rebuilt to other bytes | every run |
 | the work directory, the output directory, a hidden path, a capability stated present again | none |
 | an entry of the index of passes removed, or one of its blobs | that run |

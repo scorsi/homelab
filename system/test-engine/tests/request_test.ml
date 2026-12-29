@@ -248,7 +248,7 @@ let encoded_key ?(roots = []) ?module_bytes f project scenario name tests =
     path, "\002" ^ bstr path ^ array (List.map (fun p -> Cas_ref.any_wire (Cas_ref.Node p)) packages) in
   let inputs = List.map input files @ List.map root roots |> List.sort compare |> List.map snd in
   let bytes =
-    "homelab-test-run-key\000HTST\001\001" ^ bstr "runner/run" ^ array [] ^ array []
+    "homelab-test-run-key\000HTST\001\002" ^ bstr "runner/run" ^ array [] ^ array []
     ^ uint 8 4500 ^ uint 8 134217728 ^ "\001"
     ^ array (List.map bstr ["environment-box.stderr"; "environment-box.stdout"; "report"])
     ^ array inputs in
