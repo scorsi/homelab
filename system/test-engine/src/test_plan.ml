@@ -372,7 +372,7 @@ let prepare_requests work =
 let targets_of (scenario : F.scenario) =
   let target = function
     | F.File {target; _} | F.Directory {target; _} -> Some target
-    | F.Root _ | F.Workspace _ | F.Build_config _ -> None in
+    | F.Root _ | F.Workspace _ | F.Toolchains _ | F.Build_config _ -> None in
   scenario.runner
   :: List.concat_map (fun (_, contents) -> List.filter_map target contents) scenario.environments
 
@@ -451,19 +451,20 @@ let ask_engine request asked =
 (* A file of the workspace, by its path from the root. *)
 type copied = { from : string; is_executable : bool; blob : Cas_ref.blob }
 
-(* A copy of an environment: the label of its scenario, the name of its environment and its number
-   there, from 1. *)
+(* A content that takes files of the workspace: the label of its scenario, the name of its
+   environment and its number there, from 1. *)
 type place = string * string * int
 
-(* What the contents of the request place: the files of each copy, and the build configuration,
-   empty when no scenario asked has it. *)
+(* What the contents of the request place: the files of each content that takes some of the
+   workspace, and the build configuration, empty when no scenario asked has it. *)
 type given = { copies : (place, copied list) Hashtbl.t; build_configuration : string }
 
 let has_build_config (scenario : F.scenario) =
   List.exists (fun (_, contents) ->
       List.exists (function
           | F.Build_config _ -> true
-          | F.File _ | F.Directory _ | F.Root _ | F.Workspace _ -> false) contents) scenario.environments
+          | F.File _ | F.Directory _ | F.Root _ | F.Workspace _ | F.Toolchains _ -> false)
+        contents) scenario.environments
 
 (* A path in a directory of an environment, [.] being the environment. *)
 let within directory path = if directory = "." then path else directory / path
@@ -572,13 +573,15 @@ let names_in root opened path =
 (* What a copy names, as it is written, then as it is found. *)
 type 'a names = { projects : 'a list; entries : 'a list; fixtures : 'a list }
 
+type wanted = Copy of string names | Toolchains
+
 (* A content that takes files of the workspace, and its number in its environment. *)
 type taker = {
   by : asked;
   environment : string;
   number : int;
   directory : string;
-  names : string names;
+  wanted : wanted;
 }
 
 let takers_of asked =
@@ -586,10 +589,12 @@ let takers_of asked =
       List.concat_map (fun (environment, contents) ->
           List.filter_map Fun.id
             (List.mapi (fun i content ->
+                 let taker directory wanted =
+                   Some {by; environment; number = i + 1; directory; wanted} in
                  match content with
                  | F.Workspace {directory; projects; entries; fixtures} ->
-                     Some {by; environment; number = i + 1; directory;
-                           names = {projects; entries; fixtures}}
+                     taker directory (Copy {projects; entries; fixtures})
+                 | F.Toolchains {directory} -> taker directory Toolchains
                  | F.File _ | F.Directory _ | F.Root _ | F.Build_config _ -> None) contents))
         by.scenario.environments) asked
 
@@ -645,6 +650,50 @@ let find_fixture root top taker name =
       if path = wanted then refuse_taker taker "%s has no entry %s" fixtures (quoted name)
       else if path = fixtures then refuse_taker taker "%s has no fixtures directory" where
       else refuse_taker taker "the workspace has no directory %s" path)
+
+(* TEMPORARY: the toolchain declaration and the pins are at the two paths that the catalog format of
+   the build engine fixes (system/build-engine/docs/formats.md, "Toolchain catalog"):
+   [toolchains.sexp] and [bootstrap/pins/PIN/MANIFEST.sha256]. This is the one place of the test
+   product that holds them. The convention, with the content [:request :toolchains], leaves with
+   [toolchains.sexp] when toolchains are packages. *)
+let catalog = "toolchains.sexp"
+let pins = "bootstrap/pins"
+let is_manifest name = String.ends_with ~suffix:".sha256" name && name <> ".sha256"
+
+(* The catalog and the pins. Nothing else of the directories that lead to them is looked at. *)
+let find_toolchains root top taker =
+  let regular path seen =
+    if not (is_regular seen.mode) then
+      refuse_taker taker "the workspace holds %s, which is not a regular file" path;
+    File seen in
+  let catalog = match look root top catalog with
+    | Some seen -> regular catalog seen
+    | None -> refuse_taker taker "the workspace has no %s" catalog in
+  let manifests opened pin =
+    List.filter_map (fun name ->
+        if not (is_manifest name) then None
+        else
+          let path = below pin name in
+          Some (regular path (look_listed root opened path))) (names_in root opened pin) in
+  let pin opened name =
+    let path = below pins name in
+    match look root opened path with
+    | Some seen when is_directory seen.mode ->
+        Some (Directory (seen, open_seen root opened path seen (fun opened _ ->
+            manifests opened path)))
+    | Some _ | None -> None in
+  let rec enter parent inside = function
+    | [] -> List.filter_map (pin parent) (names_in root parent inside)
+    | name :: rest ->
+        let path = below inside name in
+        match look root parent path with
+        | None -> refuse_taker taker "the workspace has no directory %s" pins
+        | Some seen when not (is_directory seen.mode) ->
+            refuse_taker taker "%s is not a directory" path
+        | Some seen ->
+            [Directory (seen, open_seen root parent path seen (fun opened _ ->
+                 enter opened path rest))] in
+  catalog :: enter top "" (String.split_on_char '/' pins)
 
 let refuse_named_twice taker {projects; entries; fixtures} =
   let refuse_inside holders named =
@@ -736,7 +785,10 @@ let distinct values =
   List.rev (List.fold_left (fun kept value ->
       if List.memq value kept then kept else value :: kept) [] values)
 
-(* Reads what the contents of the scenarios name of the workspace into the store, once, and gives
+(* What a content takes, once it is found: names to be listed, or whole trees. *)
+type found = Named of named names | Whole of tree list
+
+(* Reads what the contents of the scenarios take of the workspace into the store, once, and gives
    the files of each content. Every refusal of a kind is looked for over every content before the
    next one. *)
 let read_workspace index request asked =
@@ -748,13 +800,23 @@ let read_workspace index request asked =
        let check path = check_outside_workspace request path first.by.scenario in
        let top = open_root request ~check in
        using top (fun top ->
-           let find taker =
-             let projects = List.map (find_project index root top taker) taker.names.projects in
-             let entries = List.map (find_entry root top taker) taker.names.entries in
-             let fixtures = List.map (find_fixture root top taker) taker.names.fixtures in
-             {projects; entries; fixtures} in
+           (* Found once: what the first content of the kind meets is what each of them has. *)
+           let toolchains = ref None in
+           let find taker = match taker.wanted, !toolchains with
+             | Copy {projects; entries; fixtures}, _ ->
+                 let projects = List.map (find_project index root top taker) projects in
+                 let entries = List.map (find_entry root top taker) entries in
+                 let fixtures = List.map (find_fixture root top taker) fixtures in
+                 Named {projects; entries; fixtures}
+             | Toolchains, Some trees -> Whole trees
+             | Toolchains, None ->
+                 let trees = find_toolchains root top taker in
+                 toolchains := Some trees;
+                 Whole trees in
            let found = List.map (fun taker -> taker, find taker) takers in
-           List.iter (fun (taker, names) -> refuse_named_twice taker names) found;
+           List.iter (function
+               | taker, Named names -> refuse_named_twice taker names
+               | _, Whole _ -> ()) found;
            let listings = Hashtbl.create 64 in
            let listing named =
              match Hashtbl.find_opt listings named.reached with
@@ -763,14 +825,17 @@ let read_workspace index request asked =
                  let listing = list_named root top named in
                  Hashtbl.add listings named.reached listing;
                  listing in
-           let listed = List.map (fun (taker, {projects; entries; fixtures}) ->
-               let trees, others = List.split (List.map listing (projects @ entries @ fixtures)) in
-               (match List.sort String.compare (List.concat others) with
-                | [] -> ()
-                | path :: _ ->
-                    refuse_taker taker
-                      "the workspace holds %s, which is neither a file nor a directory" path);
-               taker, trees) found in
+           let listed = List.map (function
+               | taker, Whole trees -> taker, trees
+               | taker, Named {projects; entries; fixtures} ->
+                   let trees, others =
+                     List.split (List.map listing (projects @ entries @ fixtures)) in
+                   (match List.sort String.compare (List.concat others) with
+                    | [] -> ()
+                    | path :: _ ->
+                        refuse_taker taker
+                          "the workspace holds %s, which is neither a file nor a directory" path);
+                   taker, trees) found in
            let taken = List.map (fun (taker, trees) ->
                let files = files_of trees in
                List.iter (fun path ->
@@ -833,6 +898,10 @@ let place report given (scenario : F.scenario) environment number = function
       List.map (fun {from; is_executable; blob} ->
           {at = within directory from;
            held = Placed {executable = is_executable; reference = blob}})
+        (Hashtbl.find given.copies (scenario.label, environment, number))
+  | F.Toolchains {directory} ->
+      List.map (fun {from; blob; _} ->
+          {at = within directory from; held = Placed {executable = false; reference = blob}})
         (Hashtbl.find given.copies (scenario.label, environment, number))
   | F.File {path; target; artifact = name} ->
       let is_it (artifact : A.artifact) = String.equal artifact.name name in

@@ -74,6 +74,8 @@ let content_text = function
   | F.Workspace {directory; projects; entries; fixtures} ->
     Printf.sprintf "{:directory %s :entries %s :fixtures %s :projects %s :request :workspace}"
       (quote directory) (vector quote entries) (vector quote fixtures) (vector quote projects)
+  | F.Toolchains {directory} ->
+    Printf.sprintf "{:directory %s :request :toolchains}" (quote directory)
   | F.Build_config {path} ->
     Printf.sprintf "{:path %s :request :build-config}" (quote path)
 
@@ -254,8 +256,8 @@ let request_contents work =
      "request workspace at dot can share the environment with the build config",
        {|{:directory "." :request :workspace :projects ["kit"] :entries [] :fixtures []} {:path "config" :request :build-config}|},
        [F.Workspace {directory = "."; projects = ["kit"]; entries = []; fixtures = []}; F.Build_config {path = "config"}]];
-  let shape = "expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory, :request, :projects, :entries and :fixtures; or :path and :request" in
-  let request = "expected :request :workspace with :directory and its three lists, or :request :build-config with :path" in
+  let shape = "expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory, :request, :projects, :entries and :fixtures; or :directory and :request; or :path and :request" in
+  let request = "expected :request :workspace with :directory and its three lists, :request :toolchains with :directory, or :request :build-config with :path" in
   List.iter (fun (name, contents, message) ->
     test name (fun () ->
       (* A valid first content distinguishes the content number from a fixed 1. *)

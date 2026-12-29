@@ -73,7 +73,7 @@ that is named twice is refused where it is met, and a refusal of the reader has 
     that are visible to it.
   - **When none does**, no target of the workspace is its own: **the targets that its
     scenarios name are public**. Nothing else is narrower for it: its scenarios name the
-    packages of the workspace and the two contents of the request [as every scenario
+    packages of the workspace and the three contents of the request [as every scenario
     does](planning.md#asking-the-package-manager), since a package that is named is
     checked for no visibility. What they place of their own directory comes from [a copy
     of the workspace](planning.md#what-the-request-gives) that names it: its fixtures, or,
@@ -481,7 +481,7 @@ evaluated, which is when a request that names it is planned.
 
 ### Contents
 
-A content is a map of one of five shapes. Its paths are environment paths, from the root of
+A content is a map of one of six shapes. Its paths are environment paths, from the root of
 the environment.
 
 | Shape | Keys | Places |
@@ -490,6 +490,7 @@ the environment.
 | a directory | `:directory`, `:target` | Every artifact of the target of the label `:target`, in `:directory`, each under its own name with its own executable flag. |
 | a root | `:directory`, `:packages`, `:platform` | The root that `hlab-package` installs from the candidate of the packages of `:packages`, a vector of one or more labels, each once, for `:platform`, as the directory `:directory`. |
 | the workspace | `:directory`, `:request`, `:projects`, `:entries`, `:fixtures` | With `:request` being `:workspace`: [a copy of what the content names of the workspace of the request](#what-a-copy-names), as the directory `:directory`: each regular file of it, at its path from the root of the workspace, with its owner-execute bit. |
+| the toolchains | `:directory`, `:request` | With `:request` being `:toolchains`: [the toolchain declaration and the pins of the workspace of the request](#the-toolchains-of-a-workspace), at their paths from its root, under the directory `:directory`. |
 | the build configuration | `:path`, `:request` | With `:request` being `:build-config`: the bytes of the [build configuration of the request](planning.md#what-the-request-gives), at `:path`. |
 
 - `:path` is never `.`. `:directory` may be `.`, the root of the environment; **a root at `.`
@@ -502,7 +503,7 @@ the environment.
   name, a file or a tree, by [a copy](#what-a-copy-names).
 - **A scenario names no path of the workspace**: what an environment holds comes from the build
   graph, from a candidate, or from the request, by names.
-- **The two contents of the request** are for a scenario that makes a tool of the homelab
+- **The three contents of the request** are for a scenario that makes a tool of the homelab
   work on a workspace, as one that makes the engine build (TEST-ADR-0002, "Contents",
   "Toolchains"). Other contents may place files inside the directory of a copy, at paths that
   the copy does not hold: a fixture project beside the real ones.
@@ -536,6 +537,9 @@ names nothing is written `[]`, and a content whose three lists are empty is refu
   its rows. It then holds the fixtures, the scenario namespaces and the documents of every
   project of them. A layer that is added, and an entry of the root that is added, is in no
   copy until a content names it.
+- **A run that makes the engine build with the toolchains of the host is given the catalog
+  and the pins by a content of their own**, `:request :toolchains`, below: a copy does not
+  name them.
 - <a id="the-seed-is-in-no-copy"></a>**No scenario that is asked with the workspace names
   the entry `bootstrap`.** The seed makes a first engine and is outside the test path
   (HOMELAB-ADR-0011): its scripts, its test file, its scenario namespaces and its fixtures
@@ -544,6 +548,44 @@ names nothing is written `[]`, and a content whose three lists are empty is refu
   the name.
 - What is named is read as it is in the workspace: a file that the version control ignores,
   inside a project or an entry that is named, is copied with the rest.
+
+#### The toolchains of a workspace
+
+`{:directory DIR :request :toolchains}` places what the engine reads of a workspace to hold
+the toolchains of the host to their pins (TEST-ADR-0002, "Toolchains"), and nothing else:
+
+| Placed at | Is |
+|---|---|
+| `DIR/toolchains.sexp` | the toolchain declaration: the catalog, a regular file at the root of the workspace |
+| `DIR/bootstrap/pins/PIN/MANIFEST.sha256` | each pin of the workspace: each regular file whose name ends with `.sha256`, in each directory of `bootstrap/pins/` |
+
+- **Why a run needs them.** The engine that a scenario starts builds in `DIR` as its
+  workspace, and it uses a toolchain only when the pins of that workspace vouch for the root
+  that its configuration names: it reads the catalog there, and each pin that the catalog
+  names for a toolchain that a target uses, and compares it with the copy that the installer
+  left in the root (BUILD-ADR-0002). Without one of the files it refuses to build:
+  `error toolchain PATH: No such file or directory`. The files are for the engine; that the
+  key of the run holds them follows, and is why a change of a pin runs it again.
+- **<a id="a-temporary-convention"></a>Temporary: the two paths are a convention that the
+  test product holds only until toolchains are packages.** They are the paths that the
+  engine's own format fixes
+  ([toolchain catalog](../../build-engine/docs/formats.md#toolchain-catalog): the catalog at
+  `toolchains.sexp`, "the form `bootstrap/pins/PIN/MANIFEST.sha256`"). The catalog is
+  interim, and the pins are files that the package system owns and the seed only reads
+  (HOMELAB-ADR-0011; register of decisions, 2026-12-14, 2026-12-15, 2026-12-29). When a
+  toolchain is a package, a scenario states the toolchains that it needs and they reach an
+  environment as a root does; this content, its two paths and the catalog leave together.
+  The code that holds the two paths says so where it holds them.
+- **Nothing else under `bootstrap/` is listed, opened or placed**: of `bootstrap/` the command
+  opens `pins`, lists it and each directory in it, and reads the files of that one form. The
+  seed's scripts, the files that name where an archive is fetched, a file of another name:
+  none is read.
+- No scenario names a path for it, and none names a toolchain: the content is the same for
+  every scenario that has it. Its files are inputs of the run, each in its key by its
+  reference, as [those of a copy](planning.md#what-the-request-gives) are.
+- It may share its directory with a copy, which then names neither the entry
+  `toolchains.sexp` nor the entry `bootstrap`: [a path that two contents place is
+  refused](planning.md#checks).
 
 ### Checks
 
@@ -588,8 +630,8 @@ an environment from 1.
 | `:environments` | not a map whose keys are strings and whose values are vectors | `expected a map from names of environments to vectors of contents` |
 | `:environments` | a key that is no name | `"NAME" is not the name of an environment` |
 | `:environments` | the key `log` or `clock` | `"NAME" is a name that the runner hands itself` |
-| `:environments` | a content that is not a map of one of the five shapes | `environment "NAME": content N: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory, :request, :projects, :entries and :fixtures; or :path and :request` |
-| `:environments` | `:request` that is not `:workspace` beside `:directory` and the three lists, or not `:build-config` beside `:path` | `environment "NAME": content N: expected :request :workspace with :directory and its three lists, or :request :build-config with :path` |
+| `:environments` | a content that is not a map of one of the six shapes | `environment "NAME": content N: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory, :request, :projects, :entries and :fixtures; or :directory and :request; or :path and :request` |
+| `:environments` | `:request` that is not `:workspace` beside `:directory` and the three lists, not `:toolchains` beside `:directory` alone, or not `:build-config` beside `:path` | `environment "NAME": content N: expected :request :workspace with :directory and its three lists, :request :toolchains with :directory, or :request :build-config with :path` |
 | `:environments` | `:projects`, `:entries` or `:fixtures`, in that order, that is not a vector of strings, each once | `environment "NAME": content N: KEY: expected a vector of names, each once` |
 | `:environments` | a string of `:projects` that is no name; of `:entries` or of `:fixtures` that is no entry name: the first, the lists in that order | `environment "NAME": content N: "TEXT" is not the name of a project`, `… of an entry of the root`, `… of a fixture` |
 | `:environments` | a copy whose three lists are empty | `environment "NAME": content N: a copy of the workspace names nothing` |
@@ -603,7 +645,7 @@ an environment from 1.
 - The environments are checked in canonical order of their names, and the contents of one in
   their order.
 - **A content whose `:path`, `:directory`, `:target`, `:artifact` or `:platform` is no string
-  is of none of the five shapes**: `"TEXT"` shows a string only. For `:packages`, a value that
+  is of none of the six shapes**: `"TEXT"` shows a string only. For `:packages`, a value that
   is no vector of strings is the text of `:packages`.
 - In `:limits`, an integer above the largest is not in its range: the one text of the field.
 - What needs the build graph is checked by [planning](planning.md#checks): that a target

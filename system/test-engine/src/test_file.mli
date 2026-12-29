@@ -3,7 +3,7 @@
     build graph. *)
 
 (** A content of an environment. A label is [PROJECT:NAME]; [target] and each of [packages] is
-    one. The last two come from the request and name no target. *)
+    one. The last three come from the request and name no target. *)
 type content =
   | File of { path : string; target : string; artifact : string }
   | Directory of { directory : string; target : string }
@@ -17,6 +17,9 @@ type content =
     }
       (** [:request :workspace]: a copy of what the three lists name of the workspace of the
           request, each in the order written. At least one names something. *)
+  | Toolchains of { directory : string }
+      (** [:request :toolchains]: the toolchain declaration and the pins of the workspace of the
+          request *)
   | Build_config of { path : string }
       (** [:request :build-config]: the build configuration of the request *)
 

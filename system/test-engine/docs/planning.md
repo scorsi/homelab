@@ -345,6 +345,7 @@ What a run takes in, written under [`Test_work.inputs`](runs.md#the-run-director
 | `environments/E/DIRECTORY/NAME` | as the artifact | each artifact of the target of a directory content | a file, by its reference |
 | `environments/E/DIRECTORY/…` | as installed | the files of a root | a root, by the references of its package nodes |
 | `environments/E/DIRECTORY/PATH` | as the file | each file of [the copy of the workspace](#what-the-request-gives) | a file, by its reference |
+| `environments/E/DIRECTORY/toolchains.sexp`, `environments/E/DIRECTORY/bootstrap/pins/PIN/MANIFEST.sha256` | no | [the toolchains of the workspace](#what-the-request-gives): the catalog and each pin | a file, by its reference |
 | `environments/E/PATH` | no | [the build configuration of the request](#what-the-request-gives) | a file that the request gives, by the reference of its bytes |
 
 "In the key" is of a run of a scenario `:with-workspace`: a run of a scenario `:by-name` is
@@ -397,7 +398,7 @@ given the same inputs and has no key.
 
 ### What the request gives
 
-Two contents come from the request itself, for a scenario that makes a tool of the homelab work
+Three contents come from the request itself, for a scenario that makes a tool of the homelab work
 on a workspace (TEST-ADR-0002, "Contents").
 
 **The copy of the workspace**, `:request :workspace`:
@@ -469,7 +470,8 @@ on a workspace (TEST-ADR-0002, "Contents").
 - <a id="what-a-copy-would-take"></a>**Before any name is looked up**, one refusal, of the code
   `test`, for the whole request: `--store`, `--index`, `--scratch` or the directory of
   `--trace` is the workspace or lies inside it, in that order. It is located at the
-  `defscenario` of the first scenario asked that has a copy, in bytewise order of labels, and its text after
+  `defscenario` of the first scenario asked that has a copy or [the
+  toolchains](#the-toolchains-of-the-workspace), in bytewise order of labels, and its text after
   `scenario NAME: ` is `the workspace holds --NAME PATH, which a copy would take`, whatever
   the contents name. `PATH` is the path that the option resolved to, the directory of the trace
   for `--trace`.
@@ -547,6 +549,38 @@ on a workspace (TEST-ADR-0002, "Contents").
   - **After a failure the files already put stay in the store**, as what the engine built
     stays; nothing else of the copy is left.
 
+<a id="the-toolchains-of-the-workspace"></a>**The toolchains of the workspace**, `:request :toolchains`:
+
+- It holds [the catalog and the pins](test-files.md#the-toolchains-of-a-workspace):
+  `toolchains.sexp` of the root, and each regular file `bootstrap/pins/PIN/MANIFEST.sha256`,
+  at those paths under the directory of the content. **The two paths are a convention that
+  the command holds until toolchains are packages**, and the one place of its code that
+  knows a name under the root.
+- **It is read as [a copy is](#how-a-copy-is-read)**, component by component, with no link
+  followed, with the files of the copies, once for a request; its files are put in the
+  store and are inputs of the run, each in its key by its reference.
+- **Of `bootstrap/` the command opens `pins`, and nothing else**: it lists `bootstrap/pins`
+  and each directory in it, and opens there the regular files whose name ends with `.sha256`
+  and is longer than that. An entry of another name is not opened; an entry of
+  `bootstrap/pins` that is no directory, or that is gone when it is looked at, is passed
+  over, and a directory is read whatever its name, `.git` included, as the catalog may name
+  it; no other entry of `bootstrap` is looked at.
+- Refusals, of the code `test`, located as [those of a copy](#what-the-request-gives), looked
+  for with its rows 1 to 9, from the root down:
+
+  | Case | Text after `SCENARIO: scenario NAME: environment "E": content N: ` |
+  |---|---|
+  | the root holds no `toolchains.sexp` | `the workspace has no toolchains.sexp` |
+  | `toolchains.sexp` is no regular file | `the workspace holds toolchains.sexp, which is not a regular file` |
+  | the root holds no `bootstrap`, or `bootstrap` no `pins` | `the workspace has no directory bootstrap/pins` |
+  | `bootstrap`, `bootstrap/pins` is there and is no directory | `PATH is not a directory` |
+  | an entry `MANIFEST.sha256` of a directory of `bootstrap/pins` is no regular file | `the workspace holds PATH, which is not a regular file` |
+
+- **A workspace whose `bootstrap/pins` holds no pin is no refusal of the command**: the
+  catalog is placed alone, and the engine refuses what it names. That a pin is the one that
+  the catalog names, that it is well formed and that the root has its copy are the engine's
+  to say, in its words.
+
 **The build configuration**, `:request :build-config`:
 
 - It is the bytes of the file that `--build-config` names, read once for a request, at P5, and
@@ -577,10 +611,10 @@ on a workspace (TEST-ADR-0002, "Contents").
   hold. [They are visible in an environment](../../test-backend-process/docs/process.md#a-command),
   read-only, unless a `hidden-path` of the test configuration covers them.
 
-**The toolchains are in no content.** They are the host's, as for a build: the configuration
-above locates them, an environment sees them where the host has them, and no key holds
-anything of them but what a copy carries of the catalog and the pins, which the engine that
-builds there checks against the roots.
+**The toolchains themselves are in no content.** They are the host's, as for a build: the
+configuration above locates them, an environment sees them where the host has them, and no
+key holds anything of them but what the content `:request :toolchains` carries, the catalog
+and the pins, which the engine that builds there checks against the roots.
 
 A failure of materialization ends the request, after the run directory is removed:
 

@@ -14,6 +14,7 @@ type content =
       entries : string list;
       fixtures : string list;
     }
+  | Toolchains of { directory : string }
   | Build_config of { path : string }
 
 type asked = With_workspace | By_name
@@ -133,7 +134,7 @@ let content budget ~where value =
   let is_requested request name =
     if not (V.equal budget request (keyword name)) then
       refuse "expected :request :workspace with :directory and its three lists, \
-              or :request :build-config with :path" in
+              :request :toolchains with :directory, or :request :build-config with :path" in
   let names key value = match strings budget value with
     | Some names when is_each_once names -> names
     | Some _ | None -> refuse (Printf.sprintf ":%s: expected a vector of names, each once" key) in
@@ -161,6 +162,10 @@ let content budget ~where value =
         refuse "a copy of the workspace names nothing";
       is_directory directory;
       Workspace {directory; projects; entries; fixtures}
+  | ["directory", V.String directory; "request", request] ->
+      is_requested request "toolchains";
+      is_directory directory;
+      Toolchains {directory}
   | ["path", V.String path; "request", request] ->
       is_requested request "build-config";
       check is_file_path path " is not a path of a file";
@@ -177,6 +182,7 @@ let content budget ~where value =
       refuse "expected :path, :target and :artifact; or :directory and :target; \
               or :directory, :packages and :platform; \
               or :directory, :request, :projects, :entries and :fixtures; \
+              or :directory and :request; \
               or :path and :request"
 
 let environments budget value =

@@ -100,7 +100,7 @@ For the run of a test of a scenario, what TEST-ADR-0002 says the key covers is i
 | a candidate | the root input, with the references of its package nodes |
 | a copy of the workspace of the request | one file input `environments/…` for each file of what the content names, and none for any other file of the workspace |
 | the build configuration of the request | an input of the third tag: its path and the reference of its bytes |
-| the toolchains of the host | **nothing** by themselves: the catalog and the pins, when a copy of the run holds them |
+| the toolchains of the host | **nothing** by themselves: the catalog and the pins, when a content gives them to the run |
 
 ### What a key holds and what it does not
 
