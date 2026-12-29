@@ -888,15 +888,23 @@ let reuse c =
   let no_build c earlier tag runs = let r = change c earlier tag runs in no_actions r; r in
   let says r scenario test message =
     logged (directory_of_run r ~label:(corpus scenario) ~test) message in
+  let tests = c.project / "test.sexp" and probe = c.project / "probe.ml" in
+  edit tests ~from:{|:artifact "sample"}]}|}
+    ~into:{|:artifact "sample"} {:path "build-config" :request :build-config}]}|};
   let first = ask c "first" everything in
   let traced = { c with traced = true } in
   let same = no_build traced first "same" [] in
   steps traced same [Child "build"; Child "package"];
   same_tree "the output of the hits" first.output same.output;
 
-  let tests = c.project / "test.sexp" and probe = c.project / "probe.ml" in
+  let artifact_report = c.work / "requests/corpus-systemtest.report" in
+  let before = read artifact_report in
+  edit c.build_config ~from:"eval-time-limit-ms 60000" ~into:"eval-time-limit-ms 60001";
+  let r = no_build c same "build-config-byte" [artifact] in
+  (* The report includes the references of all requested artifacts. *)
+  same_file ~expected:before artifact_report;
   append tests "\n; same declarations\n";
-  let r = no_build c same "comment" [] in
+  let r = no_build c r "comment" [] in
   edit (c.project / "tests/modules/helper.sexp") ~from:"before edit" ~into:"after edit";
   let r = no_build c r "helper" [helper] in
   says r "reuse-helper" "check-helper" "after edit";

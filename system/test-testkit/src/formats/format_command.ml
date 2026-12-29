@@ -41,6 +41,8 @@ let is_key key =
   String.length key = 64
   && String.for_all (function '0' .. '9' | 'a' .. 'f' -> true | _ -> false) key
 
+let is_run_key key = is_key key || key = "by-name"
+
 (* LABEL TEST and what follows them. *)
 let label_and_test text =
   match Format_text.cut ' ' text with
@@ -58,9 +60,10 @@ let output_line line =
       | None -> Other line
       | Some (label, test, rest) -> (
           match List.assoc_opt word verbs, String.split_on_char ' ' rest with
-          | Some verb, [ key ] when is_key key -> Run { verb; label; test; key }
+          | Some verb, [ key ] when is_run_key key && (verb <> Hit || key <> "by-name") ->
+              Run { verb; label; test; key }
           | None, [ key; capability ]
-            when word = "unavailable" && is_key key && Format_text.is_name capability ->
+            when word = "unavailable" && is_run_key key && Format_text.is_name capability ->
               Unavailable { label; test; key; capability }
           | _ -> Other line))
   | None -> Other line

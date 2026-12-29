@@ -536,11 +536,11 @@ let check_files c tag ~killed ~status arguments runs places before after ~eviden
       after.work_files;
     let unannounced = if c.closed_output then c.unannounced else [] in
     let passed = List.filter_map (function
-      | Format_command.Run { verb = Pass; key; _ } -> Some key
+      | Format_command.Run { verb = Pass; key; _ } when key <> "by-name" -> Some key
       | _ -> None) runs in
     if after.pass_files = [] then begin
-      if List.exists (function
-           | Format_command.Run { verb = (Hit | Pass); _ } -> true | _ -> false) runs
+      if passed <> [] || List.exists (function
+           | Format_command.Run { verb = Hit; _ } -> true | _ -> false) runs
       then failed ~evidence ~expected:"an index of passes" "none"
     end else begin
       let known =
