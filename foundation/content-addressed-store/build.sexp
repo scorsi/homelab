@@ -52,6 +52,9 @@
                       "tests/canonical.tsv" "tests/blake3-official.tsv"])
        :run-srcs []})))
 
+(deftarget canonical-table
+  (files {:kind :data :role "canonical-table" :srcs ["tests/canonical.tsv" "docs/canonical.md"]}))
+
 (deftarget caller
   (c-test
     {:srcs ["tests/caller.c"]

@@ -30,10 +30,12 @@ One environment, `store`:
 |---|---|---|
 | `store-tool/cas-test-tool` | the store's test tool | `content-addressed-store-testkit:tool` |
 | `box/` | the box | `test-testkit:box` |
-| `repo/` | the workspace of the request without the seed: its layers and the files of its root, and the toolchain declaration with the pins | `:request :workspace` and `:request :toolchains` |
 
 `callers` has two more, targets of this project: `caller/`, from `caller`, and `binding/`,
 from `ocaml-binding-test`, each with its `test` and the two streams of its run by the engine.
+`published-table` gets `canonical.tsv` and `canonical.md` under `canonical/`, from
+`content-addressed-store:canonical-table`. Only `source-replay` gets a workspace copy, at `repo/`.
+No scenario receives the toolchain declaration and pins.
 
 **The support namespace** is `content-addressed-store.cases`, in `tests/modules/cases.sexp`:
 a case with its directory and its store; the test tool, alone or as the program of a
@@ -54,6 +56,8 @@ empty one.
 
 ## `corruption`
 
+**Copies**: none; each test makes its input files.
+
 Three tests, on a tree of one file.
 
 | Test | Does | Shows |
@@ -67,6 +71,8 @@ And, in the first: `cas-test-tool hash-blob` of an empty input is
 
 ## `concurrency`
 
+**Copies**: none; the racers work on files and trees made by the tests.
+
 Two tests. **The processes start together**: each is a stand-in `racer`, whose plan is `wait
 DIR/start 10000` and `exec` of the test tool; one command starts the eight, writes
 `DIR/start`, and waits for each.
@@ -78,6 +84,8 @@ DIR/start 10000` and `exec` of the test tool; one command starts the eight, writ
 
 ## `special-files`
 
+**Copies**: none; the test makes the tree and binds `/dev/null` into it.
+
 One test. `import` of a tree in which a character device stands for a file: the test tool is
 started with `/dev/null` bound on `device-source/nested/device`, by [`bound` of the
 box](../../../system/test-testkit/docs/box.md#for-the-stores-cases-a-bound-file-a-pause-and-modes).
@@ -87,6 +95,8 @@ It fails; its standard error holds `special files cannot be imported:` and the p
 the store that is no scenario](#the-one-native-case-ownership).
 
 ## `crash`
+
+**Copies**: none; the test makes the forest and the acknowledged blob.
 
 One test: a kill during a publication, 32 times. The tree is 192 directories of one file.
 The reference of the first, `d0`, is learned by importing it alone into a store of its own;
@@ -107,6 +117,8 @@ import of the tree; `await-file T 5000`; `pause` of the delay; `signal DIR/imp S
 
 ## `source-replay`
 
+**Copies**: projects `["content-addressed-store"]` for its `src/` tree and `src/lib.rs`; entries `[]`; fixtures `[]`.
+
 Two tests, on `SRC`, `repo/foundation/content-addressed-store/src`.
 
 | Test | Does | Shows |
@@ -116,7 +128,9 @@ Two tests, on `SRC`, `repo/foundation/content-addressed-store/src`.
 
 ## `published-table`
 
-One test. The table of `repo/foundation/content-addressed-store/docs/canonical.md` that
+**Copies**: none; the two canonical files are artifacts of `content-addressed-store:canonical-table`.
+
+One test. The table of `docs/canonical.md` that
 starts with `| Object | Canonical hex | Id |` has one row for each line of
 `tests/canonical.tsv`, in its order, with its three fields: a line of the fixture that has
 not exactly three fails it. A row whose hex is `-` has no byte: an empty file is written
@@ -126,6 +140,8 @@ row. The scenario reads the two files and cuts them with `split-lines` and `spli
 language; the box and the test tool have what the rest needs, and no verb is added.
 
 ## `callers`
+
+**Copies**: none; the executables and their recorded streams are artifacts.
 
 Two tests replace the caller replays formerly run by the store's shell verifier.
 

@@ -5,12 +5,11 @@
             [sexp-lang.test :refer [deftest is]]
             [test.scenario :as t :refer [step]]))
 
-(def project "repo/foundation/content-addressed-store/")
 (def header "| Object | Canonical hex | Id |")
 (def separator "|---|---|---|")
 
 (defn- fixture-rows [e]
-  (let [text (t/read-file e (str project "tests/canonical.tsv") operation-timeout-ms)
+  (let [text (t/read-file e "canonical/canonical.tsv" operation-timeout-ms)
         parts (split (replace text "\r\n" "\n") "\n" -1)
         ; A final LF terminates a line. Any further blank line, or tab, is still significant.
         lines (if (= "" (peek parts)) (pop parts) parts)]
@@ -22,7 +21,7 @@
           lines)))
 
 (defn- table-rows [e]
-  (let [lines (split-lines (t/read-file e (str project "docs/canonical.md") operation-timeout-ms))
+  (let [lines (split-lines (t/read-file e "canonical/canonical.md" operation-timeout-ms))
         table (drop-while (fn [line] (not= header line)) lines)]
     (is (= header (first table)) "the published table starts with | Object | Canonical hex | Id |")
     (is (= separator (second table)) "the published table has its Markdown separator")
