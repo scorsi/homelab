@@ -176,7 +176,8 @@ Six directories are of a request: the workspace, and those of the lines `store`,
 `passes`, `scratch` and `work`. **The command removes what it finds at `WORK/run` and at
 `WORK/out`, and creates the index of passes**: before it does either, it shows that none of
 that can be in a directory which is another's, and that nothing which the configuration
-names can be removed with them.
+names can be removed with them. This, like the rest of what the rules show, holds under
+[what a request relies on](#what-a-request-relies-on).
 
 | # | Rule | Text of the `config` error |
 |---|---|---|
@@ -209,15 +210,19 @@ names can be removed with them.
   it was given.
   - **The command writes where the rules looked**: the index of passes is opened, and made,
     at the path that `passes` resolved to, and the work directory is the path that `work`
-    resolved to under the lock.
+    resolved to under the lock. Part of what is written there goes [by
+    pathname](#what-a-request-relies-on).
   - `store`, `index` and `scratch` are given to `hlab-build` and to `hlab-package` as the
     lines write them: with no link that leads nowhere, the engine resolves them to where the
     rules looked. The constraints between them are the two programs', which report them when
     they are run.
 - <a id="a-name-in-the-work-directory"></a>**What is removed in `work` takes a name away as well
-  as a file.** For rule 5, and for a line that rule 3 asks to be outside `work`, a path of which
-  a component is an entry in `work`, or that goes through a link which is one, is inside
-  `work`, wherever it leads: a link kept in `WORK/out` would be gone when the line is used.
+  as a file.** For rule 5, and for a line that rule 3 asks to be outside `work`, a path that
+  goes through a symbolic link which lies inside `work` is inside `work`, wherever it leads: a
+  link kept in `WORK/out` would be gone when the line is used. Rule 4 treats a link kept in
+  `passes` the same way, for the three lines that it asks to be outside it. **A limit**: a
+  directory in `work` that a path enters and leaves again by `..` is not seen, although
+  removing it breaks the path.
 - **The things of rule 5 are looked at one at a time**, in the order of the rule, and rule 6 comes
   once every one is outside `work`. A `hidden-path` that cannot be resolved covers nothing for
   rule 6; what is wrong with it is told with [the host
@@ -240,8 +245,10 @@ names can be removed with them.
   - <a id="what-was-verified-stays-so"></a>**What was verified is what is hidden from the runs.**
     The file that `--config` names must still be the one that was read, by its device and its
     number, when the rule is looked at: otherwise `FILE changed since it was read`. Once planning
-    has ended, before the first run, each of the five must still lead to the same file, and be
-    covered by the very list of [host paths](../../test-engine/docs/planning.md#the-host-paths)
+    has ended, before the first run, each of the five that was there when the rules looked must
+    still lead to the same file, one that was not must still be absent [where it led
+    then](#what-a-request-relies-on), and each must be covered by the very list of [host
+    paths](../../test-engine/docs/planning.md#the-host-paths)
     that the runs are given: otherwise `FILE changed since it was checked`, `FILE: KEYWORD PATH
     changed since it was checked`, or the text of rule 6. Each is a `config` error, and the
     list is never made longer. **A limit**: another name of one of those files, a hard link or a
@@ -276,7 +283,7 @@ there:
   |---|---|---|
   | 1 | **Look**, with nothing locked: [the six rules](#the-paths-of-a-request); then what the work directory holds. | a `config` error; nothing was locked |
   | 2 | **Take the lock**, `Test_work.acquire`, which waits while another command holds it. **Look again**, on the path that the work directory resolved to: the six rules, then what it holds. The look is [the request's check, which `acquire` makes once the lock is held and before it removes anything](../../test-engine/docs/runs.md#the-callers-check). | a `config` error; the lock is released, and **`run`, `out` and `trace` are as they were found**: no removal is tried, when the request ends either |
-  | 3 | **Clear**: `acquire` removes the run directory that a killed command left, and looks a third time when it had to wait for a supervisor; then the request removes `WORK/out` and `WORK/trace`. **Each removal is made by the open directory that is locked**, and not by its path; a path under `WORK` is given to a program only while it leads there, `error work WORK changed while its lock was held` otherwise. | the text of [a removal](../../test-engine/docs/runs.md#removal), code `work`, or `error system` |
+  | 3 | **Clear**: `acquire` removes the run directory that a killed command left, and looks a third time when it had to wait for a supervisor; then the request removes `WORK/out` and `WORK/trace`. **`run`, `out`, `trace` and `requests` are removed from the open directory that is locked**, and not by their path. The path of `WORK` is looked at again before some later uses of it, `error work WORK changed while its lock was held` when it no longer leads there; [what those looks leave](#what-a-request-relies-on). | the text of [a removal](../../test-engine/docs/runs.md#removal), code `work`, or `error system` |
 
   What the work directory may hold is the five entries of the table: another, the first in
   bytewise order, is `FILE: work PATH holds NAME, which the test command did not make`.
@@ -289,7 +296,30 @@ there:
 - A work directory is therefore a directory made for the purpose, empty the first time.
 - **What the removals may reach is shown apart from everything else by rules 3 and 5, under
   the lock**: no directory of a host, no workspace, and nothing that the configuration names
-  is `WORK`, lies in it, or, for a directory, holds it.
+  is `WORK`, lies in it, or, for a directory, holds it, [but for the limit
+  stated](#a-name-in-the-work-directory).
+
+#### What a request relies on
+
+**The work directory, its entries and the paths that the configuration names belong to the
+request while it runs.** The command checks them when it takes the lock, again after it waited,
+and before it first removes or hands them over. **A change that another process makes between
+such a check and a later use is not seen.** It leaves this:
+
+- A run directory of a killed command that is moved out of `WORK` while the request waits for
+  its supervisor is still emptied, where it is then: the look after the wait is at `WORK`, not
+  at `run`. `run` may also have been given mode `0700` when that look refuses.
+- The file through which a copy is read, `WORK/requests/workspace-file`, is truncated, written
+  and removed by its pathname. The output of a run, its directories and its files, is written
+  by pathname too, and a directory that is already there above that of a run is used as it is.
+- A file of rule 5 that did not exist when the rules looked is looked for again only where it
+  led then: one that a change makes reachable elsewhere may be read while no hidden path
+  covers it.
+- The paths under `WORK` that are given to `hlab-build` and `hlab-package` are not checked at
+  each start. The path of `WORK` is looked at before the first run of the engine, before the
+  first `candidate`, and before each run is materialized, not before a further start of the
+  engine or before each `install`. `WORK/package` is looked at before the first `candidate`
+  only, and `WORK/trace` and `WORK/requests` are not looked at again.
 
 #### Two commands at once
 
@@ -660,8 +690,9 @@ suite](verification.md).
 - **a configuration that does not hide its own files is refused, for each of the five things
   in turn**: the file itself, the two files, the directory of each executable, each with its
   text and status 2; a line that names the
-  thing, a line that names a directory above it and a line that reaches it through a link each
-  cover it; a line that leads nowhere does not. With every one covered, a probe inside an
+  directory of an executable, a line that names a directory above a thing and a line that
+  reaches one through a link each cover it; a line that leads nowhere does not. With every one
+  covered, a probe inside an
   environment finds each of them empty (`ADR-1` "finds the host paths empty");
 - a request without a label asks every scenario `:with-workspace` and no other, prints one
   line `by-name` for each other scenario, and is refused in a workspace that has none to ask

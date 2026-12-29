@@ -81,7 +81,8 @@ Three rules hold for every call of every process:
    has waited for a supervisor, before it removes anything. The
    test command gives [its second look](../../test-cli/docs/cli.md#the-work-directory) at the
    paths of the request and at what the directory holds; a caller that has nothing to check
-   gives a function that accepts.
+   gives a function that accepts. Neither look is at `RUN`: one that is moved out of `WORK`
+   during the wait is [still emptied](../../test-cli/docs/cli.md#what-a-request-relies-on).
 6. A [stale run directory](#stale-run-directories) is removed.
 
 Refusals, in this order. Each is the error of `acquire`; nothing was created.

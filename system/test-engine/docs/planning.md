@@ -557,7 +557,9 @@ on a workspace (TEST-ADR-0002, "Contents").
     what the store hashes is what the command read, without following a link. The file is
     written again for each file of the workspace, one at a time, and removed when the read
     ends, however it ends: the cost is that the bytes of a file are written twice, not a
-    second workspace on the disk. A failure to write it or to remove it is `error system` with
+    second workspace on the disk. It is written and removed [by its
+    pathname](../../test-cli/docs/cli.md#what-a-request-relies-on). A failure to write it or to
+    remove it is `error system` with
     its path; after another failure, that one alone is told.
   - A failure of the store is `error store` and its message, a failure to read the command's
     own file included: `error store put file: ` and what follows. **`store-corrupt` is what
