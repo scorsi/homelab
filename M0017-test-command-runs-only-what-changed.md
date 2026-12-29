@@ -1,11 +1,11 @@
 ---
 id: M0017
 title: The test command, run on the workspace, runs again only what changed
-status: proposed
+status: opened
 products: [TEST, BUILD, PACKAGE]
 adrs: [HOMELAB-ADR-0003, HOMELAB-ADR-0008, HOMELAB-ADR-0011, PACKAGE-ADR-0001, TEST-ADR-0001, TEST-ADR-0002]
 created: 2026-12-29
-opened:
+opened: 2026-12-29
 closed:
 reference-revision:
 ---
