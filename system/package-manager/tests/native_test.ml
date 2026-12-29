@@ -84,7 +84,7 @@ let corpus path =
       cases rest
     | _ -> failwith "malformed native corpus case"
   in
-  check "nonempty native corpus" (lines <> []);
+  check (path ^ ": no case") (lines <> []);
   cases lines
 
 let text_memory_limit () =

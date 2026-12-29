@@ -1294,14 +1294,16 @@ let sets g =
 
 let read_vectors path =
   let text = In_channel.with_open_bin path In_channel.input_all in
-  List.filter_map
+  let vectors = List.filter_map
     (fun line ->
       if line = "" || line.[0] = '#' then None
       else
         match String.index_opt line '\t' with
         | Some i -> Some (String.sub line 0 i, String.sub line (i + 1) (String.length line - i - 1))
         | None -> failwith (Printf.sprintf "%s: a line without a tab: %S" path line))
-    (String.split_on_char '\n' text)
+    (String.split_on_char '\n' text) in
+  if vectors = [] then failwith (path ^ ": no vector");
+  vectors
 
 let bytes_of_hex path hex =
   if hex = "-" then ""
