@@ -270,9 +270,20 @@ scenarios removes this section). Nothing starts them for a person, nothing order
 [`hlab-test`](cli.md) does not run them: a revision that changes the test product is good
 when they pass and `hlab-test` does.
 
-- They run on what `hlab-build build --product test` restores into its `--out`, `OUT` below,
-  with the installed engine of [the host](host.md): the unit suites of the product run in that
-  build.
+- They run on what four builds of the clean worktree restore, with the installed engine of
+  [the host](host.md), each into an `--out` of its own. `hlab-build build --product test`
+  restores what the test product builds, its `--out` being `OUT` below, and the unit suites of
+  the product run in that build. **It restores none of the three executables of other products
+  that the suites ask for**: each comes from the build of its product, at this path under that
+  build's `--out`.
+
+  | Executable | `--product` | Path |
+  |---|---|---|
+  | `HLAB-BUILD` | `build` | `build-cli/hlab-build/hlab-build` |
+  | `HLAB-PACKAGE` | `package` | `package-cli/hlab-package/hlab-package` |
+  | `CAS-TEST-TOOL` | `content-addressed-store` | `content-addressed-store-testkit/tool/cas-test-tool` |
+
+  `HLAB-TEST` is `OUT/test-cli/hlab-test/hlab-test`.
 - **`WORKSPACE` and `SOURCES` are a clean worktree of the revision under test**, as `git
   worktree add` gives it, **never a checkout whose root holds what its version control
   ignores**: `acceptance` copies `WORKSPACE` whole for each case, and would copy that with it.

@@ -16,9 +16,11 @@ in `src/`, and declared by `build.sexp`.
 - [`docs/verification.md`](docs/verification.md): the acceptance suite, the known-bad corpus and
   the suites of the test product.
 
-**`hlab-test`, run on a workspace, says whether its revision is good** (HOMELAB-ADR-0011): it
-runs again what changed, and only that. Nothing stands beside it: no script, no launcher and
-no list of scenarios.
+**`hlab-test run --config FILE`, at the root of a workspace, says whether its revision is
+good** (HOMELAB-ADR-0011): it runs again what changed, and only that. No script, launcher or
+list of scenarios stands beside it. A review says whether a milestone is complete. Until the
+native tests are test runs, a build of each product runs its native tests, and the suites of
+the harness are commands run by hand. [`docs/host.md`](docs/host.md) says what a host needs.
 
 ## The two executables
 

@@ -584,7 +584,8 @@ a scenario `:by-name` that is named is made each time, whatever changed.
 | `:asked` of a scenario, from `:by-name` to `:with-workspace` | its runs, once: no pass of it was kept while it was by name. A pass that was kept for the same key before, and is still in the index, is a hit |
 | a source of an artifact that a scenario places, or of a package of its candidate, that changes its bytes | the runs of the scenarios that place it |
 | a source that leaves every artifact as it was, in a project that no copy names | none |
-| a file of a project, of an entry of the root or of a fixture that [a copy names](../../test-engine/docs/planning.md#what-the-request-gives): a source, a document, a file that Git ignores | the runs of the scenarios whose copy names it, and no other |
+| a file of a project, of an entry of the root or of a fixture that [a copy names](../../test-engine/docs/planning.md#what-the-request-gives): a source, a native test, a document, a file that Git ignores | the runs of the scenarios whose copy names it, and no other; a comment in a source is enough, even when every artifact keeps its bytes |
+| the code of the store | nearly every run: the engine, the package manager and the store's test tool link the store, and nearly every scenario places one of them. A change that leaves the engine with the same bytes may still change the tool |
 | a file of the workspace that no copy names, no closure holds and no artifact is built from: a document of the root | none |
 | a byte of the build configuration | the runs that are [given it](../../test-engine/docs/planning.md#what-the-request-gives); and no other when no copy holds the file and the change leaves every artifact and every package node with its reference, as a limit of the evaluation does |
 | the runner rebuilt to other bytes | every run |
