@@ -39,8 +39,17 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
   test runs itself: scenarios, and the tests native to a language, whose executables the build
   engine compiles (BUILD-ADR-0003) and which state no class. The build engine knows no class, no
   host capability and no test file, and runs no test.
+- **Request**: `hlab-test run --config FILE [LABEL...]`, started at the root of a workspace,
+  which is the workspace that it tests, as it is, committed or not. Without a label it asks for
+  every scenario that is asked with the workspace (TEST-ADR-0002); with labels, for those. It
+  states no source revision.
+- **Configuration**: one file, named by that one option and looked for nowhere. It states every
+  choice of a host, each on a line: the `hlab-build` and the `hlab-package` to run, each with its
+  configuration; the store, the action index, the index of passes and the scratch, all kept
+  between requests; the work directory; the limits of planning; each host capability; each path
+  to hide. A required line that is missing is an error: nothing has a default.
 - **One resolution**: the test command contains no build engine and no rule backend. It runs
-  `hlab-build`, named explicitly, as a process, once for each project whose tests are asked: the
+  the configured `hlab-build` as a process, once for each project whose tests are asked: the
   engine resolves the labels for the test file of that directory: with the exports and the
   visibility of its project when it is one, public exports alone otherwise, and the layers that
   HOMELAB-ADR-0010 allows a test file, builds what is missing and reports each artifact with its
@@ -60,8 +69,8 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
     inputs, each an artifact by reference or bytes that the test command read; its exact
     environment; its deadline; the host capabilities it requires.
   - Out: one class, the program's two streams and the result files that the run declares.
-- **Supervision**: each run has a run directory of its own, under a work directory that the
-  request names, in which the test command materializes the inputs from the store. A run reads
+- **Supervision**: each run has a run directory of its own, under the work directory of the
+  configuration, in which the test command materializes the inputs from the store. A run reads
   nothing else of the request, and of the host what the host provides to every run, as its
   toolchains (TEST-ADR-0002): what the request gave it is what its key covers, and nothing is
   measured again.
@@ -86,15 +95,20 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
   versioned text format laid out in a format document. A kind of test program states one or not.
   With one, a missing or malformed statement, or one that disagrees with how the program ended,
   is an infrastructure error. Without one, exit status 0 is a pass and any other end a failure.
-- **Reuse**: only a pass is recorded. Its key is a hash of a canonical encoding of everything a
-  run takes in: the names, executable flags and references of the artifacts, the bytes of the
-  other inputs, the arguments, the environment and the deadline. It holds no path, no time and
-  nothing of the host.
-  - The streams and result files of a pass are blobs of the store instance that the request
-    names, the one the artifacts are read from, written through the store's own library
+- **Reuse**: only a pass is recorded, and a request runs what no kept pass covers. The key of a
+  run is a hash of a canonical encoding of everything it takes in: the names, executable flags and
+  references of the artifacts, the bytes of the other inputs, the arguments, the environment and
+  the deadline. It holds no path of the request, no time and no revision: a pass recorded on a
+  workspace with uncommitted changes is a hit wherever a run takes in the same bytes.
+  - A build configuration of the host that a run is given (TEST-ADR-0002) is among those bytes:
+    such a pass is of the hosts that have that configuration.
+  - A run of a scenario that is asked by name only (TEST-ADR-0002) is made each time: no pass of
+    it is looked up, and none is recorded.
+  - The streams and result files of a pass are blobs of the configured store instance, the one
+    the artifacts are read from, written through the store's own library
     (CONTENT-ADDRESSED-STORE-ADR-0004).
   - The record that a key passed is an entry of an evictable index that the test product owns,
-    in a directory that the request names; it holds those references. A hit needs the entry and
+    in the configured directory; it holds those references. A hit needs the entry and
     its blobs: anything missing is a miss, corruption is an error, never a miss.
   - A run of any other class records nothing and fails the request; its streams and result
     files go to the output directory of the request, where those of a pass are restored.
@@ -108,7 +122,8 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
   - A statement enters no key, and a recorded pass is reused whatever is stated: it says where
     a run can happen, not what it showed.
 - **Host paths**: what is tested must not see the paths of the request (workspace, store,
-  indexes, work directories) nor those that the configuration states. They enter no key.
+  indexes, work directories) nor those that the configuration states. They enter no key: a scenario whose verdict depends on
+  what is hidden is asked by name only.
 
 ## Rejected alternatives
 
@@ -121,6 +136,10 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
 - A store instance of its own for results: a second instance to create, protect and collect.
 - A store node as the record of a pass: lookup is by key, and the record must stay evictable.
 - Recording a run that did not pass: a broken host would be remembered as a result.
+- A configuration found at a fixed place of the workspace: an implied place is a default, and the
+  file holds the paths of one host, which a repository shared by hosts and worktrees cannot.
+- A source revision stated by the request: a workspace with changes has none, and no key holds it.
+- A new index of passes for each request: nothing is ever reused.
 - Probing the host for a capability: the same request would do different things silently.
 - An absent capability that skips the run and lets the request succeed: it passes without its test.
 - An absent capability that refuses a recorded pass: the pass was shown on the same inputs.
@@ -133,6 +152,8 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
 
 - `hlab-build` gains neither a rule nor a format, and its seed lists nothing new.
 - Losing the index of passes costs runs, not correctness; nothing collects its blobs yet.
+- A pass is trusted on its key: a tool of the request that was wrong leaves passes that are wrong.
+  A request on a new index of passes, store and action index is what a doubt asks for.
 - A test that passes one time in two runs again until it passes; once recorded, that is hidden.
 - The index of projects and the namespace resolver exist a third time, from the same documents.
 
@@ -146,6 +167,9 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
 ## Verification
 
 - A known-bad corpus yields each class, read by a harness that links nothing of the product.
+- Ask twice with nothing changed: the second request starts no test program. Change one input of
+  one run: that run alone is made again. Change a line of a build configuration: the runs that
+  are given it are made again, and no other. Omit a line of the configuration: an error.
 - Fail a run, then ask again with unchanged inputs: it runs again. Pass it, then ask again: a
   hit, with no process started. Remove a blob of the pass: a miss. Corrupt the entry: an error.
   Rebuild an artifact to identical bytes: a hit. Change one byte of an input: that run alone.

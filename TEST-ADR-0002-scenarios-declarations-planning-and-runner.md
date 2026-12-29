@@ -45,15 +45,22 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
   limits. `defscenario` binds a value of the test vocabulary to a definition that the host
   collects; nothing else declares. A scenario is no target, and `hlab-build` reads no test
   file. A request names scenarios by label, `NAME:SCENARIO`, `NAME` being the name of the
-  directory.
+  directory, or names none (TEST-ADR-0001).
 - **Scenarios**: a scenario states, as data and without default, the runner by label, its
   backend, a namespace, the tests of it that it holds by name, the environments by name with
-  their contents, the deadlines and the limits. It never names a workspace path. A shared value
-  is a definition referenced explicitly.
+  their contents, the deadlines, the limits and how it is asked. It never names a workspace
+  path. A shared value is a definition referenced explicitly.
+- **How a scenario is asked**: its field `:asked` has one of two values.
+  - `:with-workspace`: it is of every request that names no label, and may be named. Its passes
+    are kept and reused (TEST-ADR-0001).
+  - `:by-name`: it is asked by its label alone, is run each time, and no pass of it is kept. A
+    scenario states it when its verdict depends on what no key holds: the network, a program
+    or a setting of the host, what the configuration hides. A review checks the choice.
 - **Namespaces**: the test command resolves what a test file or a scenario loads with its own
   index of projects and its own resolver, under the allowance and the visibility of test files
   (HOMELAB-ADR-0010): `foundation/`, `system/`, and the layer of the scenario's project or lower.
-- **Planning**: before any run of a request starts, the test command evaluates the test files,
+- **Planning**: before any run of a request starts, the test command evaluates the test files of
+  the labels, or every test file of the workspace when the request names none,
   loads each scenario namespace with the runner's native interface and no capability, asks
   `hlab-build` for every label, and refuses the request on the first of:
   - a refusal of the language, located at its form: a name that does not resolve, an operation
@@ -79,12 +86,13 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
 - **Contents**: an environment's files are artifacts placed at stated paths, or a root that
   `hlab-package` installs from a candidate of named packages. The test command runs it, named
   explicitly, as a process, to prepare the candidate while planning and to install it into the
-  run directory; it contains no package manager. A candidate's source revision is stated by the
-  request and its platform by the scenario.
+  run directory; it contains no package manager. A candidate's platform is stated by the
+  scenario. Its source revision is the word `workspace`, stated by the test command: it is
+  prepared from the workspace as it is, which may be no revision, and is never delivered.
   - A scenario that makes a tool of the homelab work on a workspace may place two things of the
-    request: a copy of its workspace, whose files are inputs of the run, and its build
-    configuration, which locates the toolchains: where a run has it is in its key, and its
-    bytes, which are the host's, are not. It still names no path.
+    request: a copy of its workspace, whose files are inputs of the run, and the build
+    configuration of the request, which locates the toolchains: its bytes are in the key of
+    the run. It still names no path.
 - **Toolchains**: until toolchains are packages, those of the host are part of what an
   environment has, as they are for the build engine and the package manager: a configuration
   locates them, no scenario declares them, and none is a host capability. An environment sees
@@ -128,6 +136,10 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
 - Scenarios declared in build files: `hlab-build` would know the test vocabulary.
 - A test file that names tests by value: evaluating a declaration would load what runs.
 - A dry run of the procedure against recording capabilities: its path depends on what runs.
+- A list of the scenarios to ask, kept beside the test files: a scenario could be in no list.
+- One field for how a scenario is asked and another for whether its pass is kept: a scenario by
+  name whose pass is kept would be a hit on what no key holds.
+- The build configuration out of the key: a pass would be a hit after a limit or a root changed.
 - Operations handed as function values in a map: no name and no arity is known before the call.
 - An environment laid out as the package lays it out: a second statement of the package file.
 - Scenarios as OCaml programs: each is compiled, and a helper edit rebuilds every one.
@@ -139,9 +151,12 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
 - The engine and the package manager provide no native namespace of `test`: a declaration file
   of theirs that requires a namespace using the operations is refused before evaluation.
 - The test command and the runner come from one revision: planning uses the command's interface.
+  A workspace that changes that interface is tested by the `hlab-test` that it builds, installed
+  first.
 - With `process`, the host's kernel and file system are shared: paths are hidden, not absent.
-- A pass of a run that built is reused while the copy of its workspace is unchanged: what a
-  toolchain root holds beyond its pins is its installer's to keep, as for a build.
+- A pass of a run that built is reused while the copy of its workspace and its build
+  configuration are unchanged: what a toolchain root holds beyond its pins is its installer's to
+  keep, as for a build. A scenario that copies the workspace runs again when any file changes.
 
 ## Open questions
 
@@ -152,6 +167,9 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
 
 ## Verification
 
+- A request without a label asks every scenario `:with-workspace` and no other. A scenario
+  `:by-name`, named twice, runs twice, and the index of passes holds no entry of it. A
+  `defscenario` without `:asked` is refused, located.
 - A request with a scenario that names an unknown target or an undefined test, a `deftest` that
   no scenario holds, a parameter that names nothing, an unknown operation or a call with a wrong
   count is refused, located; a listing shows that no run directory and no process was made.

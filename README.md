@@ -13,12 +13,12 @@ service exists. Naming, ownership and lifecycle rules are set by
 | [HOMELAB-ADR-0001](./HOMELAB-ADR-0001-architecture-decision-records.md) | Architecture decision records | accepted | structural |
 | [HOMELAB-ADR-0002](./HOMELAB-ADR-0002-vision-scope-and-non-goals.md) | Vision, scope and non-goals | accepted | structural |
 | [HOMELAB-ADR-0003](./HOMELAB-ADR-0003-project-model-identity-and-visibility.md) | Project model, naming, identity and visibility | accepted | structural |
-| [HOMELAB-ADR-0004](./HOMELAB-ADR-0004-repository-layout.md) | Repository layout — layer, project (revised 2026-12-29, pending the owner's review) | accepted | structural |
-| [HOMELAB-ADR-0005](./HOMELAB-ADR-0005-languages-and-toolchains.md) | Languages, toolchains and cross-language interfaces (revised 2026-12-29, pending the owner's review) | accepted | structural |
-| [HOMELAB-ADR-0006](./HOMELAB-ADR-0006-bootstrap.md) | Bootstrap of the repository and offline recovery (revised 2026-12-29, pending the owner's review) | accepted | structural |
+| [HOMELAB-ADR-0004](./HOMELAB-ADR-0004-repository-layout.md) | Repository layout — layer, project | accepted | structural |
+| [HOMELAB-ADR-0005](./HOMELAB-ADR-0005-languages-and-toolchains.md) | Languages, toolchains and cross-language interfaces | accepted | structural |
+| [HOMELAB-ADR-0006](./HOMELAB-ADR-0006-bootstrap.md) | Bootstrap of the repository and offline recovery | accepted | structural |
 | [HOMELAB-ADR-0007](./HOMELAB-ADR-0007-secrets-principles.md) | Secrets — principles | accepted | structural |
-| [HOMELAB-ADR-0008](./HOMELAB-ADR-0008-definition-of-done.md) | Definition of Done for milestones (revised 2026-12-29, pending the owner's review) | accepted | structural |
-| [HOMELAB-ADR-0009](./HOMELAB-ADR-0009-third-party-source-dependencies.md) | Third-party source dependencies (revised 2026-12-29, pending the owner's review) | accepted | structural |
+| [HOMELAB-ADR-0008](./HOMELAB-ADR-0008-definition-of-done.md) | Definition of Done for milestones | accepted | structural |
+| [HOMELAB-ADR-0009](./HOMELAB-ADR-0009-third-party-source-dependencies.md) | Third-party source dependencies | accepted | structural |
 | [HOMELAB-ADR-0010](./HOMELAB-ADR-0010-imports-and-artifact-dependencies.md) | Imports, declaration files and artifact dependencies | accepted | structural |
 | [HOMELAB-ADR-0011](./HOMELAB-ADR-0011-three-systems-and-the-seed.md) | One system builds, one tests, one provides; the bootstrap is a seed | proposed | structural |
 | [CONTENT-ADDRESSED-STORE-ADR-0001](./CONTENT-ADDRESSED-STORE-ADR-0001-object-model.md) | Object model, identity and canonical encoding | accepted | architectural |
@@ -29,10 +29,10 @@ service exists. Naming, ownership and lifecycle rules are set by
 | [SEXP-LANG-ADR-0002](./SEXP-LANG-ADR-0002-modules-libraries-and-host-interface.md) | Common language: modules, standard library and host interface | accepted | architectural |
 | [BUILD-ADR-0001](./BUILD-ADR-0001-build-language-and-evaluation.md) | Build files in the common language | accepted | architectural |
 | [BUILD-ADR-0002](./BUILD-ADR-0002-planning-and-result-reuse.md) | Plan actions and validate result reuse | accepted | architectural |
-| [BUILD-ADR-0003](./BUILD-ADR-0003-action-execution.md) | Execute actions inside the build engine (revised 2026-12-29, pending the owner's review) | accepted | architectural |
+| [BUILD-ADR-0003](./BUILD-ADR-0003-action-execution.md) | Execute actions inside the build engine | accepted | architectural |
 | [PACKAGE-ADR-0001](./PACKAGE-ADR-0001-packages-candidates-and-installation.md) | Packages, candidates and installation | accepted | architectural |
-| [TEST-ADR-0001](./TEST-ADR-0001-test-runs-classes-and-reuse.md) | Test runs — contract, result classes and reuse (revised 2026-12-25 and 2026-12-29, pending the owner's review) | accepted | architectural |
-| [TEST-ADR-0002](./TEST-ADR-0002-scenarios-declarations-planning-and-runner.md) | Scenarios — declarations, planning and the runner (revised 2026-12-25, pending the owner's review) | accepted | architectural |
+| [TEST-ADR-0001](./TEST-ADR-0001-test-runs-classes-and-reuse.md) | Test runs — contract, result classes and reuse (revised 2026-12-29 for the request, its configuration and reuse, pending the owner's review) | accepted | architectural |
+| [TEST-ADR-0002](./TEST-ADR-0002-scenarios-declarations-planning-and-runner.md) | Scenarios — declarations, planning and the runner (revised 2026-12-29 for `:asked`, the build configuration and the revision, pending the owner's review) | accepted | architectural |
 
 ## Register of minor decisions
 
