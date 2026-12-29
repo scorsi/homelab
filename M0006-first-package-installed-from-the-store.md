@@ -377,6 +377,11 @@ and revised in place since (`adr` `c3209d7`).
 
 ## Known limitations
 
+- At this milestone's revisions the handoff replay needed `strace`. Since
+  the twelfth landing of [M0007](./M0007-scenario-tests-in-the-common-language.md),
+  the replay is removed and `sh bootstrap/gate.sh WORK` alone judges a
+  landing, without `strace` (`29e5155f:system/test-cli/docs/gate.md:196-197`).
+
 - `--revision` of `candidate` is recorded in the candidate node and verified by nothing.
 - Two relocatable distributions laid out flat collide on the loader and the two shared
   libraries: the `hlab-package` package lives in a directory of its own.

@@ -102,6 +102,10 @@ None identified against the applicable decisions.
 
 ## Known limitations
 
+- Since the twelfth landing of [M0007](./M0007-scenario-tests-in-the-common-language.md),
+  `sh bootstrap/gate.sh WORK` alone judges a landing. The handoff replay cited
+  in the later evidence was removed (`30f3076b`).
+
 - There is no rule for OCaml: the build engine cannot rebuild itself, so the bootstrap handoff
   criterion of HOMELAB-ADR-0006 is not met.
 - Every requested output is restored into `--out` on every build, even on a full hit. Rust static

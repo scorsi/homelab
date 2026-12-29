@@ -1254,6 +1254,106 @@ The orchestrator skipped the separate pre-gate check this time and told the owne
   `06ec3ddb` found it in all four scenarios that fetch or build; the Rust and
   chain scripts found it and the Zig and OCaml scripts did not.
 
+### Last landing judged with the replay — `main` `599ffe02`
+
+On 2026-12-28 on `shosai` (NixOS, Linux 6.18.66 x86-64), the orchestrator ran both
+commands from the same detached checkout at `599ffe02`, seven commits after
+`36bdc501`, with separate work directories and verifier runs alongside.
+
+- `sh bootstrap/tests/handoff-replay.sh WORK` exited 0 with 35 `PASS` lines
+  (21:30:14–22:59:58). Its gate request passed 204 runs of 71 scenarios
+  (2,373,161 ms); the hidden request passed one run (5,277 ms).
+- `sh bootstrap/gate.sh WORK` exited 0 with nine `passed` lines (4,406 s,
+  21:30:16–22:43:42), with 204 gate passes and one hidden pass. The step logs'
+  last-write times, in gate order, were 21:30:16, 21:30:42, 21:36:33, 21:37:52,
+  21:38:52, 21:45:33, 22:04:28, 22:43:36 and 22:43:42.
+- Both ran the ten compiled suites with zero failures and the same counts as
+  at the twelfth landing below. Both finished before the overnight suspension
+  (December 28 23:35:26 to December 29 08:35:11, host journal).
+
+**Changes exercised by those runs**:
+
+- The build scenario support checks ordered report keys, paired trace
+  requests and results, and clean reports on successful builds (`7f764a05`).
+  Its author's comparison of the 50 build labels recorded 128 passes before
+  and after. `handoff`'s `first` checks that a repository test ran (`b7f4689c`).
+  The new `test-stages` fixture row checks that a run starts its executable
+  once (`880cb194`). Separately, `gate-order` gained a check of unchanged
+  checkout status and `HEAD` on stand-ins (`0e7de52f`).
+- `checks` refuses a suite with the wrong number of cases before starting any
+  case (`a8452090`). `handoff`'s `test-product` checks the summary of the
+  repository's test product against the list of 36 targets by name and rule:
+  23 `ocaml-test`, seven `ocaml-binary`, six `ocaml-library` (`599ffe02`).
+
+**Independent fault comparisons** (NixOS x86-64):
+
+- On `36bdc501`, the verifier ran `sh bootstrap/gate.sh WORK` and
+  `sh bootstrap/tests/handoff-replay.sh WORK` in fresh work directories.
+  The replay detected all five faults. The gate exited 1 at `language`,
+  `store`, `checks`, `scenarios` and `scenarios` (`handoff`, row `seed`),
+  respectively, and started no later step. One fault was tried for each
+  listed kind; none was planted in `bootstrap` or `hidden`.
+- The earlier 56-fault comparison used a cut copy of the replay and
+  `test-command run … build-systemtest:handoff`; the eleventh-landing verifier
+  followed up at `b7f4689c` with the cut replay, `handoff` and `test-stages`.
+  Ten of the follow-up table's eleven rows behaved as expected. The replay
+  caught the extra archiver start at `interface`, before `header-semantic`.
+  Only the replay detected the two harmless extra starts on the repository
+  build; `test-stages` separately detected the second test-executable start
+  on its fixture. Three negated checks failed as expected; three edit probes
+  reused the earlier replay verdicts.
+- Against `599ffe02`, the verifier ran `sh bootstrap/gate.sh WORK` for seven
+  faults, with selected comparisons against the older replay at `36bdc501`.
+  Five rows behaved as expected. The gate found `site-removed` earlier, at
+  `package-and-test` (`test-testkit:sites-units`); a direct call to
+  `checks supervision` also refused the count. The older replay stopped
+  earlier than expected for `target-removed` (unknown `test-engine:run-key`);
+  the gate detected it in `handoff` at `scenarios`. The gate caught a case
+  removed from a suite; removing it together with its declared count passed.
+  The verifier reran `target-added` and the older replay's `case-removed`
+  after those runs spanned the suspension.
+
+### The gate alone judges the landing — `main` `29e5155f`
+
+On 2026-12-29 on the same host, the orchestrator ran `sh bootstrap/gate.sh WORK`
+from a detached checkout at `29e5155f`, four commits after `599ffe02`.
+It exited 0 with nine `passed` lines (3,017 s, 08:42:58–09:33:15). In order,
+the step logs' last-write times were `workspace` 08:42:58, `bootstrap` 08:43:40,
+`language` 08:48:48, `store` 08:49:44, `build` 08:50:25, `package-and-test`
+08:55:47, `checks` 09:10:03, `scenarios` 09:33:12 and `hidden` 09:33:15.
+The ten suites each had zero failures: `acceptance` 19, `supervision` 260,
+`passes` 157, `small` 17, `runner` 22, `isolation` 264, `vectors` 6,
+`formats` 12, `tracer` 13 and `labels` 3. The two requests logged 204 gate
+passes and one hidden pass.
+
+Alongside the gate, the orchestrator's `hlab-build build …` of the tools and
+`test-testkit:units` exited 0 (one unit test passed). `checks labels` passed
+three cases. `test-command run … bootstrap:gate-order` exited 0 with five
+passes in 38 s, on demand, with `git` and `ln` on the configured `PATH` and a
+new pass directory.
+
+**Exists at `29e5155f`**:
+
+- At the tenth landing the replay still judged the landing; it did so through
+  the eleventh landing, beside the gate. Since the twelfth, the judge is
+  `sh bootstrap/gate.sh WORK` alone. `30f3076b` removed
+  `bootstrap/tests/handoff-replay.sh` (1,254 lines) and
+  `system/build-cli/tests/acceptance/decode-summary.pl` (244 lines), the last
+  file under `system/build-cli/tests/`. The gate needs neither `strace` nor Perl
+  (`29e5155f:system/test-cli/docs/gate.md:180-197`). `restrict-path.sh` and
+  `file-url.sh` still serve `zig-check.sh` and `third-party/tests/fetch-check.sh`.
+- The test frame checks that a suite with the wrong count leaves no work
+  directory (`efa6d1a4`). The gate documentation records what changed or is no
+  longer shown (`8d07d7b8`, `29e5155f`).
+- The tree tracks 33 shell files and 1,353 lines, with no Perl files: 27 files
+  and 1,142 lines under `bootstrap/`, two and 172 under `third-party/`, four
+  fixture scripts and 39 lines under `system/`. At `2a81122` the shell and
+  Perl totals were 97 files and 21,593 lines.
+- The `test.sexp` files declare 51 build, 11 package, seven store, one language
+  and eight bootstrap scenarios. The `bootstrap/` label files have 71 gate
+  labels, one hidden label and seven on-demand labels. `hidden-runs` appears
+  in the last two lists and is run by the gate's separate hidden request.
+
 ## Divergences
 
 The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST-ADR-0002` on
@@ -1534,7 +1634,133 @@ The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST
   The owner reported the push at 16:43; the local remote-tracking reflog records
   `origin/main` moving to `15774ae0` at 16:41:06.
 
+- **Repository launch observations, owner's decision, 2026-12-29**:
+  « drop, mais log ». Drop the replay's observation of start order and of
+  harmless second starts of a test executable or the archiver of a library
+  with C stubs on the repository build. `handoff` counts compiler starts;
+  `test-stages` checks a single executable start on a fixture, `ocaml-native`
+  checks the fixture archive's bytes, and `scratch` checks an action's place
+  between its request and result. The proposed check of two builds under the
+  project's tracer remains work for a later milestone
+  (`29e5155f:system/build-systemtest/docs/cases.md:2197-2220`).
+
+- **Changes in what the landing observes**: the first engine builds and runs
+  the language and store tests in steps 3 and 4, rather than a restored engine
+  as in the replay; `handoff` separately exercises the store tests with later
+  engines. The gate takes the ownership program's exit status as its verdict
+  without comparing its output line. Kernel and host capabilities are
+  discovered by the step that needs them, rather than in a preflight
+  (`29e5155f:system/test-cli/docs/gate.md:139-141`).
+
 ## Known limitations
+
+### At the twelfth landing
+
+At the tenth landing five trace and report assertions were
+open; since the twelfth, their disposition is recorded in
+`29e5155f:system/test-cli/docs/gate.md:134-136` and in
+`29e5155f:system/build-systemtest/docs/cases.md#what-every-build-is-held-to`:
+
+1. Rule 5 requires adjacent request and result lines with the same key:
+   `ok` for an executed or rejected action and `error CODE` for a failed one.
+2. Rule 2 checks request order against the report, including failed and
+   rejected attempts as well as `executed` lines.
+3. Rule 1 counts unknown kinds with the other non-`test-run` requests;
+   there is no explicit refusal based on an inventory of known kinds.
+4. `handoff` counts compiler starts and checks that a repository test ran.
+   Start order and harmless extra starts on the repository build were
+   dropped by the owner's decision above. An extra start that disturbs
+   a test can still fail the test, as the follow-up comparison showed.
+5. Rule 6 refuses `skipped`, `failed` and `rejected` lines in all successful
+   builds checked by the support, including the three warm checks.
+
+- **Restored engine and native language tests.** The gate runs them only with
+  the first engine (`29e5155f:system/test-cli/docs/gate.md:139`).
+- **Ownership output.** The gate checks the program's status without comparing
+  its output line (`29e5155f:system/test-cli/docs/gate.md:140`).
+- **Host preflight.** The gate checks for prerequisite programs up front,
+  but missing kernel capabilities are found by the step that needs them
+  (`29e5155f:system/test-cli/docs/gate.md:141,180-194`).
+- **Package and test product launch counts.** The gate's own builds of those
+  products are not traced for counts (`29e5155f:system/test-cli/docs/gate.md:129`).
+- **Package and test product warm builds.** The gate does not show all hits
+  and identical files on a warm build of either product. `handoff` shows
+  warm behavior on the build product and store (`29e5155f:system/test-cli/docs/gate.md:130`).
+- **Test product libraries.** The archives of its six libraries are not
+  compared (`29e5155f:system/test-cli/docs/gate.md:138`).
+- **Test product test streams.** The streams of its tests are not compared
+  (`29e5155f:system/test-cli/docs/gate.md:138`).
+- **Suite membership.** The count check cannot detect a substitution that
+  preserves the count, or a removal paired with a reduction in the table;
+  the replay's count check had the same limit
+  (`29e5155f:system/test-testkit/docs/checks.md:34-49`; count probe above).
+- **Gate order and checkout preservation.** A passing landing does not
+  independently check the launcher's order or the final checkout status
+  and `HEAD`. `gate-order` checks both on stand-ins and is run on demand
+  with `git` and `ln` on the configured `PATH`
+  (`29e5155f:system/test-cli/docs/gate.md:133,145-174`).
+- **Real archives.** A landing does not run the five on-demand scenarios
+  that need the network. The gate's bootstrap still verifies the pinned
+  archives it uses (`29e5155f:system/test-cli/docs/gate.md:153-178`).
+- **Bootstrap leftovers.** A landing does not check for files left in `HOME`
+  or `TMPDIR` or inspect whether a host compiler tripwire ran. `bootstrap:chain`
+  covers these on demand (`29e5155f:system/test-cli/docs/gate.md:132`).
+- **Pass reuse.** On-demand requests need a new pass directory: the key does
+  not reflect the presence of host tools or the network. Keeping the gate's
+  pass index across landings remains an idea for a later milestone, with no
+  decision (`29e5155f:system/test-cli/docs/gate.md:169-174`; owner's direction
+  on clean runs above).
+- **Host mounts.** `checks isolation` compares the whole mount table. When
+  `systemd-tmpfiles-clean` changed it during two comparison runs on December
+  28 (18:56:34–18:56:51, host journal), two cases failed in each run; on rerun
+  both passed `checks`. The replay was exposed to the same false failure
+  (five-fault comparison above;
+  `29e5155f:system/test-testkit/docs/checks.md#isolation`).
+- **Toolchain ancestor directories.** System cleanup can also change a
+  directory above the toolchains and cause `inputs-changed`
+  (`29e5155f:system/test-cli/docs/gate.md:199-204`).
+- **First-engine declaration planning.** `hidden-runs` does not carry
+  `plan --declarations` (`29e5155f:system/build-systemtest/docs/cases.md#hidden-runs`).
+- **Visible-toolchain comparison.** `hidden-runs` does not compare the
+  first engine's runs with and without toolchains visible
+  (`29e5155f:system/build-systemtest/docs/cases.md#hidden-runs`).
+- **First-engine identity.** The `hidden-runs` rows can pass if the
+  workspace-built engine is silently substituted
+  (`29e5155f:system/build-systemtest/docs/cases.md#hidden-runs`).
+- **Repository package nodes and closures.** The scenario checks these on
+  fixture packages, without inspecting the nodes and closures of the
+  repository's own two packages
+  (`29e5155f:system/package-systemtest/docs/cases.md:894-898`).
+- **Repository installed modes.** Exact `0555`/`0444` modes are shown on
+  fixtures, without checking them for the repository's own two installed
+  packages (`29e5155f:system/package-systemtest/docs/cases.md:894-898`).
+- **Repository distribution report.** The engine's report of the
+  `hlab-build` distribution is not checked for the repository's own package
+  (`29e5155f:system/package-systemtest/docs/cases.md:894-898`).
+- **Masked inputs of the installed engine.** The replacement does not
+  compare the repository's built and installed engines with inputs masked
+  by bind mounts (`29e5155f:system/package-systemtest/docs/cases.md:894-898`).
+- **Published pin modes.** A successful Rust `update.sh` left the pin
+  directory at `0700` and files at `0600`. The success row checks attributes
+  Git records rather than those modes
+  (`e18d51f0:bootstrap/tests/modules/rust-update.sexp`).
+- **Zig pin signatures.** Signature coverage is deferred with `minisign`;
+  `zig-check.sh` and `zig-interrupt.sh` stay in shell and neither is run by
+  the gate. The former still omits `c-run.sh` from its tree copy
+  (`29e5155f:bootstrap/tests/README.md#zig-update`).
+- **Third-party fetch.** Its shell test is outside this migration by the
+  owner's decision, recorded above (`29e5155f:bootstrap/tests/README.md`).
+- **Ownership isolation.** The native ownership program runs outside a
+  build action. A test environment with a second owner is deferred
+  (`29e5155f:foundation/content-addressed-store/docs/scenarios.md#the-one-native-case-ownership`).
+- **Ownership without subordinate IDs.** The program fails as written.
+  Whether to fail or skip on such a host still awaits the owner
+  (`29e5155f:system/test-cli/docs/gate.md:189-194`; Divergences above).
+- **TEST-ADR-0001.** Aligning or leaving the “once for each project whose
+  tests are asked” wording and the `related` line still awaits the owner
+  (`0e39532a:TEST-ADR-0001-test-runs-classes-and-reuse.md`; Divergences above).
+
+### Earlier verification limits and follow-ups
 
 - The process backend shares the host kernel and filesystem; host paths are masked, not absent.
 - Timing assertions are reproducible in their inputs, not deterministic in their outcome.
@@ -1675,29 +1901,17 @@ The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST
 - At the eighth landing neither matrix exposed `M06` or `M08`; since the ninth
   both faults fail `install-faults`. The ninth-landing matrix could still
   discover no report-write site without reporting that omission. The explicit
-  site check remains on the integration branch (`40b216f5`).
+  site check was on the integration branch at the ninth landing and has been
+  on `main` since the tenth (`40b216f5`).
 - The integration branch's real-archive scenarios need the network and are on
-  demand. No landing run asks for them (`6f990472:bootstrap/on-demand.labels`).
-- Still awaiting the owner: fail or skip the ownership case without subordinate
-  IDs, and align or leave the two remaining parts of TEST-ADR-0001.
-- **Five replay assertions remain open at `36bdc501`** and hold its removal.
-  No `handoff` row carries them and the gate design does not declare them lost:
-  1. Pair each trace `request` with its non-interleaved `result … ok` for the
-     same key.
-  2. Require request keys in the order of the `executed` lines.
-  3. Refuse an unknown request kind.
-  4. Check launches in order and by launcher, including the mounted executable's
-     start for a test run and the archiver's second start for an archive with C stubs.
-  5. Refuse a `skipped` line in each of the three warm-build checks.
-
-  See `36bdc501:bootstrap/tests/handoff-replay.sh:137-301` and
-  `36bdc501:system/test-cli/docs/gate.md:119-134`.
+  demand. Since the tenth landing they are on `main`, still on demand
+  (`36bdc501:bootstrap/on-demand.labels`).
 - The real-archive scenarios and `gate-order` remain on demand and are not
   asked by either landing command. The real-archive scenarios need network
   access (`36bdc501:bootstrap/on-demand.labels`).
 - A separate comparison of five faults under both the replay and `gate.sh`
-  was in progress at the landing. Its purpose is to check that the launcher
-  fails at the expected step. No verdict from that comparison is recorded here.
+  was in progress at the tenth landing. Its verdicts are recorded in the
+  eleventh-landing evidence above.
 
 ## Unblocks
 

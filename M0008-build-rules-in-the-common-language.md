@@ -106,6 +106,10 @@ None yet.
 
 ## Divergences
 
+Since the twelfth landing of [M0007](./M0007-scenario-tests-in-the-common-language.md),
+the handoff replay named in criterion 7 has been replaced as the landing
+judge by `sh bootstrap/gate.sh WORK` (`29e5155f:system/test-cli/docs/gate.md:3-13`).
+
 None identified, provided the Zig and rule ADRs are accepted.
 
 ## Known limitations

@@ -128,6 +128,11 @@ None identified against the applicable decisions.
 
 ## Known limitations
 
+- The handoff replay cited in the later evidence describes the earlier
+  verification. Since the twelfth landing of
+  [M0007](./M0007-scenario-tests-in-the-common-language.md), a landing is judged
+  by `sh bootstrap/gate.sh WORK` alone (`29e5155f:system/test-cli/docs/gate.md:3-13`).
+
 - `SIGKILL` tests do not simulate power loss. Durability across power failure is argued from the
   publication protocol, not proven.
 - Linux x86_64 only. Behaviour on case-insensitive filesystems is not tested.

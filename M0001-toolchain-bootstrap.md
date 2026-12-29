@@ -134,6 +134,11 @@ None identified against the applicable decisions.
 
 ## Known limitations
 
+- Since the twelfth landing of [M0007](./M0007-scenario-tests-in-the-common-language.md),
+  `sh bootstrap/gate.sh WORK` alone judges a landing. The five real-archive
+  shell replays cited in the evidence were replaced by on-demand scenarios
+  (`29e5155f:system/test-cli/docs/gate.md:153-178`).
+
 - No clean Linux machine or VM is available. The bootstrap is checked on the owner's workstation, with a
   `PATH` restricted to the prerequisites.
 - Updates rely on verification tools (`minisign`, `gpg`, `gpgv`) and a Debian keyring provided by the

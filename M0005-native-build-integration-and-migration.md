@@ -479,6 +479,11 @@ namespace of a rules project may depend on `build.native` or on a `build.*` name
 
 ## Known limitations
 
+- The handoff replay and its Perl decoder in the evidence describe the
+  verification at those revisions. Since the twelfth landing of
+  [M0007](./M0007-scenario-tests-in-the-common-language.md), both are removed
+  (`30f3076b`) and `sh bootstrap/gate.sh WORK` alone judges a landing.
+
 - The link flags a Rust static archive requires stay a named convention value; carrying them on the
   artifact is an engine change for later.
 - A change to the language converts all build files in the same change.
