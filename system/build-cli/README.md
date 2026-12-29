@@ -31,7 +31,6 @@ check](../build-systemtest/README.md#distribution) are scenarios of `build-syste
 command](../test-cli/docs/cli.md) runs them on the `hlab-build` that it builds from the workspace;
 the [gate](../../bootstrap/README.md#run-the-gate) asks for them.
 
-That the first engine, the one the bootstrap builds, evaluates and plans with a fixture toolchain
-when the rest of its run directory is hidden is the scenario
-[`build-systemtest:hidden-runs`](../build-systemtest/docs/cases.md#hidden-runs), asked in a second
-request that hides every entry of the run directory except `build-engine`.
+That the engine evaluates and plans, with a fixture toolchain, where no toolchain is seen is the
+scenario [`build-systemtest:hidden-runs`](../build-systemtest/docs/cases.md#hidden-runs), asked by
+its name with a configuration that hides the toolchain roots.

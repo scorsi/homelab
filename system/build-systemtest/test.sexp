@@ -177,7 +177,7 @@
    :tests ["plan" "encoder" "decoded"]
    :environments case-environments})
 
-; The gate's hidden request: two plans and one evaluation, without invoking a toolchain.
+; Asked with a configuration that hides the toolchain roots: two plans and one evaluation.
 (defscenario hidden-runs
   {:asked :by-name
    :runner runner
