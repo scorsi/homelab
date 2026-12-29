@@ -4,9 +4,9 @@
             [build.ocaml :refer [ocaml-binary compile-flags]]
             [build.rust :refer [archive-link-flags]]))
 
-(deftarget command
+(deftarget hlab-test
   (ocaml-binary
-    {:output "test-command"
+    {:output "hlab-test"
      :distribution :relocatable
      :srcs ["src/arguments.ml" "src/arguments.mli"
             "src/configuration.ml" "src/configuration.mli"

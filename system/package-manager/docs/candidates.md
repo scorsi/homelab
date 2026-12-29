@@ -43,6 +43,14 @@ identifier that the version control in use gives it, a Git commit today.
 - It is recorded in the [candidate node](formats.md#candidate-node) and nowhere else. A package
   node holds no revision: two candidates prepared at two revisions whose packages are built
   from the same bytes reference the same package nodes.
+- <a id="the-word-workspace"></a>**`workspace` is the revision of a candidate that is prepared
+  from a workspace as it is**, which may be no snapshot: the word that the [test
+  command](../../test-engine/docs/planning.md#asking-the-package-manager) states for the
+  candidate of a root (TEST-ADR-0002, "Contents"). It is of the form above and is accepted as
+  any revision is: `candidate` and `install` do nothing else for it. **Such a candidate is
+  never delivered**: it is installed into the directory of a run, and whoever composes a host
+  refuses the word. No version control gives a snapshot that name: a candidate that is to be
+  delivered states the identifier of its snapshot.
 
 ## The package graph
 

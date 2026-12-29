@@ -1,7 +1,7 @@
 test-backend-process:isolation ocaml-test
 test-backend-process:library ocaml-library
 test-backend-process:relocatable-probe ocaml-binary
-test-cli:command ocaml-binary
+test-cli:hlab-test ocaml-binary
 test-cli:runner ocaml-binary
 test-engine:artifact-report ocaml-test
 test-engine:classification ocaml-test
