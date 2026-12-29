@@ -1,6 +1,6 @@
 ---
 id: M0018
-title: The test command runs the native tests; the build engine runs none
+title: The test command runs every test, the native ones and those of the test product itself
 status: proposed
 products: [TEST, BUILD]
 adrs: [HOMELAB-ADR-0005, HOMELAB-ADR-0008, HOMELAB-ADR-0011, BUILD-ADR-0002, BUILD-ADR-0003, TEST-ADR-0001, TEST-ADR-0002]
@@ -10,7 +10,7 @@ closed:
 reference-revision:
 ---
 
-# M0018 — The test command runs the native tests; the build engine runs none
+# M0018 — The test command runs every test, the native ones and those of the test product itself
 
 **Order**: this entry comes after M0017 and before M0008. The index lists it at its place.
 
@@ -18,9 +18,12 @@ reference-revision:
 
 The build system compiles the tests native to a language, and the test system runs them
 (HOMELAB-ADR-0011): `hlab-test`, run on the workspace, runs the scenarios and the native
-tests, and runs again only those whose inputs changed. Nothing of them is rewritten. The ten
-suites with which the test product is judged from outside are run the same way. After this
-milestone **one command says whether a revision is good**, and a build runs no test.
+tests, and runs again only those whose inputs changed. Nothing of them is rewritten.
+
+**The test product is judged as the others are**: by scenarios, which the installed
+`hlab-test` runs on the test command that the workspace builds. The harness that judged it
+from outside, `test-testkit:checks`, leaves; its cases become scenarios. After this milestone
+one command says whether a revision is good, and a build runs no test.
 
 ## Scope
 
@@ -34,16 +37,20 @@ In:
   the workspace as it finds the scenarios; a request may name one.
 - **The key of such a run** holds the executable and each declared input by reference, as
   for a scenario.
-- **The ten suites of `test-testkit:checks`** are native tests. They judge the test product
-  from outside: a program that links nothing of it starts the test command and reads what it
-  did, on a known-bad corpus and on matrices of faults. The installed `hlab-test` runs each
-  suite, with the test command that the workspace builds, its runner, the tracer and the
-  tables as inputs. What is judged is the built command, not the one that runs. When a
-  workspace changes the interface between the command and its runner, the installed command
-  runs the suites first, and the built one is installed after they pass.
+- **A new project, `system/test-systemtest`**: the system tests of the product `test`, as
+  `build-systemtest` and `package-systemtest` are for theirs. Its scenarios place the test
+  command and the runner that the workspace builds in an environment, start that command
+  there, and read what it did.
+- **The cases of the suites of `test-testkit:checks`** become scenarios of that project: the
+  known-bad corpus that yields each class, the matrices of faults that the tracer drives
+  (supervision, passes, isolation), the runner, the formats and their known-answer vectors,
+  the tracer. A matrix is a scenario whose tests walk its table of sites, as
+  `package-systemtest:install-faults` does.
+- **`test-testkit:checks` is removed**, with its frame, its table of numbers and its unit
+  tests. `test-testkit` keeps what scenarios place: the tracer and the box.
 - The temporary row of the register on test actions is removed; the documents follow.
 
-Out: rewriting a native test as a scenario; the store's ownership check (M0009).
+Out: rewriting a native unit test as a scenario; the store's ownership check (M0009).
 
 ## Prerequisites
 
@@ -58,8 +65,30 @@ At opening, in TEST-ADR-0001 and in the documents of the build product:
 - whether a native test states how it is asked, as a scenario does with `:asked`;
 - what a test target reports with its executable: its arguments, its environment and the
   inputs that it declares for its run;
-- what of the host a suite of `checks` needs, stated as a capability: user, PID and mount
-  namespaces, the right to trace its children.
+- what a scenario that starts the test command inside an environment needs of the host, as a
+  capability: user, PID and mount namespaces inside those of its run, and the right of a
+  process there to trace its children.
+
+## Steps
+
+Each step ends on a revision that `hlab-test` passes, and can be landed alone.
+
+1. **The native tests.** The rules report a test's executable and its inputs; `hlab-test` finds
+   and runs them; a build runs none. Criteria 1 to 4 and 9.
+2. **The first scenario of `system/test-systemtest`**: the smallest suite, `small`, 17 cases.
+   It shows that the test command that the workspace builds runs inside an environment. **If
+   it does not, the orchestrator tells the owner before anything else is written.**
+3. **The suites one by one**, each in a landing of its own: `runner` (22), `formats` (12) and
+   `vectors` (6), `tracer` (13), `acceptance` (19), then the three matrices, `passes` (157),
+   `supervision` (260), `isolation` (264). For each: its scenarios; the planted mistakes that
+   the suite found, replayed on the scenarios (criterion 7); then the suite is removed from
+   `checks`, with its number.
+4. **The harness leaves**: `test-testkit:checks`, its frame and its unit tests, when its last
+   suite is gone. Criterion 8.
+
+After step 1 one command runs every test but those of the test product. If the milestone must
+be cut, it is cut after step 2 or between two suites: what is not done stays a suite of
+`checks`, run by hand, and goes to an entry of its own.
 
 ## Acceptance criteria
 
@@ -72,19 +101,23 @@ At opening, in TEST-ADR-0001 and in the documents of the build product:
 4. After an edit of one test's source, that test is compiled and run again, and every other
    run is a hit. After an edit of an input that a test declares for its run, it runs again
    without being compiled.
-5. The ten suites are runs of `hlab-test`, each held to its number of cases, which the frame of
-   `checks` reads in `system/test-testkit/src/checks.ml`. With nothing of the test product
-   changed, each is a hit.
-6. A workspace whose test command passes every run fails the suites, run by the installed
+5. Each case of the nine suites is a row of a scenario of `system/test-systemtest`, or is
+   listed in this entry as dropped, with its reason. The entry gives, for each suite, the
+   cases carried and the cases dropped.
+6. A workspace whose test command passes every run fails those scenarios, run by the installed
    command.
-7. The language's native targets and their corpora are unchanged, and are run by `hlab-test`.
+7. For each suite, the planted mistakes that it found, which
+   `system/test-testkit/docs/checks.md` lists, are found by its scenarios before it is removed.
+8. `test-testkit:checks`, its frame and its table of numbers do not exist. No program outside
+   the test command starts a test or holds an assertion.
+9. The language's native targets and their corpora are unchanged, and are run by `hlab-test`.
 
 ## Invariants
 
 | Invariant | Source | Check |
 |---|---|---|
-| The test system alone tests | HOMELAB-ADR-0011 | Criteria 1 and 2 |
-| The framework is checked from outside | HOMELAB-ADR-0008 | Criteria 5 and 6 |
+| The test system alone tests | HOMELAB-ADR-0011 | Criteria 1, 2 and 8 |
+| The test product is judged by an installed one | HOMELAB-ADR-0011 | Criterion 6 |
 | A failing run never invalidates a compilation | BUILD-ADR-0003 | Criterion 3 |
 | A kept pass is trusted on its key alone | HOMELAB-ADR-0011 | Criterion 4 |
 
@@ -94,7 +127,8 @@ The installed build engine builds; `hlab-test` tests. The seed is unchanged.
 
 ## Demonstration
 
-`hlab-test run` in the workspace; edit one unit test; run again.
+`hlab-test run` in the workspace; edit one unit test; run again. Then a workspace whose test
+command passes everything: the installed command fails it.
 
 ## Evidence
 
@@ -106,12 +140,22 @@ None identified.
 
 ## Known limitations
 
-- Whether the ten suites pass under the supervisor of a run, with the namespaces that they
-  make and the tracer that they start, is known only by running them.
+- **The size.** The nine suites hold about 770 cases: 19, 260, 157, 17, 22, 264, 6, 12 and
+  13. 681 of them are three matrices of faults, driven by the tracer, with tables of sites.
+  The harness is about 17,000 lines of OCaml, the tracer and the box apart. Steps 3 and 4 are the larger part of this
+  entry by far, and are ordered so that it can be cut.
+- **Judge and judged share one origin** (HOMELAB-ADR-0011): the installed `hlab-test` is an
+  earlier test product. When a workspace changes the interface between the command and its
+  runner, the `hlab-test` that it builds is installed first (TEST-ADR-0002), and that revision
+  is then judged by itself: a review reads such a change.
+- Whether the test command runs inside an environment of the process backend, with the
+  namespaces that it makes and the tracer that a matrix places, is known only by running it:
+  step 2.
 - The suite `isolation` compares the whole mount table of the host: it fails when
-  `systemd-tmpfiles-clean` runs during it, and is run again.
-- Until this entry is done, a build of a product runs its native tests, and the ten suites are
-  ten commands: a temporary row of the register of decisions.
+  `systemd-tmpfiles-clean` runs during it, and is run again. Its scenarios say what they
+  compare inside an environment instead.
+- Until this entry is done, a build of a product runs its native tests, and the suites that
+  are left are commands run by hand: a temporary row of the register of decisions.
 
 ## Unblocks
 

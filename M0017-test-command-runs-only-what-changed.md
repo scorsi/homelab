@@ -50,6 +50,13 @@ In:
   enters its key by its bytes. `build-systemtest:hidden-runs`, whose verdict depends on what
   the test configuration hides, and every scenario that needs the network or a program of
   the host, are `:by-name`.
+- **A scenario copies what it reads of the workspace, not the whole of it.** The content of an
+  environment that copies the workspace names the projects and the entries of the root that
+  it copies (TEST-ADR-0002). Nothing is implied: a scenario that needs the whole workspace
+  says so, with its reason. Each scenario that has such a content is read again and states
+  its own: those that build a target of the repository, its project and what that project
+  depends on; those that work on a fixture, the fixture and the projects whose namespaces it
+  loads. The key of a run holds the files that are copied, and no other.
 - **What goes**: `bootstrap/gate.sh`; the scenario `bootstrap:gate-order`; the lists
   `gate.labels`, `on-demand.labels` and `hidden.labels` and the suite `checks labels`; the
   rows `seed-evaluated` and `seed-planned` of `hidden-runs`. Every scenario left in
@@ -57,27 +64,28 @@ In:
 
 Out:
 
-- **The native tests and the suites of `checks` run by `hlab-test`**: M0018. Until then a build
-  of a product runs its native tests (register, temporary), and the ten suites are ten
-  commands, run by whoever changes the test product.
+- **The native tests run by `hlab-test`, and the test product judged by scenarios**: M0018.
+  Until then a build of a product runs its native tests (register, temporary), and the
+  suites of `test-testkit:checks` are commands, run by whoever changes the test product.
 - **What the toolchain roots hold, as an input of a key**: with toolchains as packages, M0011.
   Until then a change of a toolchain root is followed by a run from nothing.
-- **A narrower copy of the workspace**: 45 scenarios of the build product copy the whole
-  workspace, so any change of any file runs them again. Right, and wider than "what
-  changed". Narrowing it is M0019, unless the owner puts it here.
+- A selection of what a scenario copies that the test command would compute from the build
+  graph: a scenario states it.
 - The pins, the fetch and the update: M0010 and M0011.
 
 ## Prerequisites
 
 - M0007 closed.
-- HOMELAB-ADR-0011 accepted.
-- TEST-ADR-0001 and TEST-ADR-0002 as revised on 2026-12-29, reviewed by the owner: the request
-  and its configuration file, `:asked`, the build configuration in a key, no source revision.
+- HOMELAB-ADR-0011, accepted on 2026-12-29.
+- TEST-ADR-0001 and TEST-ADR-0002 as revised on 2026-12-29: the request and its configuration
+  file, `:asked`, the build configuration in a key, no source revision, and what a copy of
+  the workspace holds.
 
 ## Contracts
 
 Settled by the two records: the request, the configuration and its lines, `:asked` and what
-`:by-name` means for reuse, what a key holds, the revision of a candidate of a test.
+`:by-name` means for reuse, what a key holds, the revision of a candidate of a test, and
+that a content names what it copies of the workspace.
 
 Left to the documents of the product, in this milestone:
 
@@ -87,6 +95,8 @@ Left to the documents of the product, in this milestone:
 - the new version of the encoding of a key, with the bytes of a build configuration, and its
   known-answer vectors: every pass kept under the old version is a miss once;
 - the package of `hlab-test`, declared in `system/test-cli` as `hlab-build` is in its project.
+- the form in which a content names the projects and the entries of the root that it copies,
+  and the refusal of one that names nothing.
 
 ## Acceptance criteria
 
@@ -99,7 +109,7 @@ Left to the documents of the product, in this milestone:
 4. **One scenario's input changes**: after an edit of a namespace or of a fixture that one
    scenario loads, the runs of that scenario are made again and every other run is a hit.
 5. **The engine changes**: after an edit of a source of the build engine, every run whose
-   inputs hold an artifact built from it, or a copy of the workspace, is made again, and no
+   inputs hold an artifact built from it, or a copy of that source, is made again, and no
    run that holds neither.
 6. **The build configuration changes**: after a change of one line of it, every run that is
    given the configuration is made again, and no other.
@@ -115,13 +125,20 @@ Left to the documents of the product, in this milestone:
     on the reference revision. On indexes that were kept, a defect planted in the build
     engine, one in the package manager and one in the store, each of which a scenario finds,
     makes `hlab-test` exit with 1: the runs that hold the changed artifact are made again.
+12. **A source that some scenarios copy**: after an edit of one source of a project, the
+    scenarios whose contents hold that project are run again, and every other run is a hit.
+    After an edit of a file that no scenario copies, a document for one, every run is a hit.
+13. A scenario that reads a file outside what it copies fails: the file is not in its
+    environment. No scenario passes on a file that its key does not hold.
+14. The scenarios that still copy the whole workspace are listed in this entry, each with its
+    reason; `build-systemtest:handoff`, which builds the build product and the store, is one.
 
 ## Invariants
 
 | Invariant | Source | Check |
 |---|---|---|
-| A kept pass is trusted on its key alone | HOMELAB-ADR-0011 | Criteria 4 to 8 |
-| A required choice is never implied | `AGENTS.md`, "No defaults" | Criteria 2 and 3 |
+| A kept pass is trusted on its key alone | HOMELAB-ADR-0011 | Criteria 4 to 8, 12 and 13 |
+| A required choice is never implied | `AGENTS.md`, "No defaults" | Criteria 2, 3 and 14 |
 | The seed is outside the test path | HOMELAB-ADR-0011 | Criterion 10 |
 | Only a pass is recorded | TEST-ADR-0001 | Criterion 11 |
 
@@ -140,13 +157,17 @@ None yet.
 
 ## Divergences
 
-None identified, provided HOMELAB-ADR-0011 is accepted.
+None identified.
 
 ## Known limitations
 
-- Between this entry and M0018 the native tests are five builds and the suites of `checks`
-  ten commands: one command does not yet say everything.
-- A change of any file runs again every scenario that copies the workspace.
+- Between this entry and M0018 the native tests are five builds, and the suites of
+  `test-testkit:checks`, nine once `labels` is gone, as many commands: one command does not
+  yet say everything.
+- **The copies are the larger part of this entry by count**: each scenario that copies the
+  workspace is read again, 45 of the 51 of the build product and some of each other test
+  file. What a scenario reads is stated by hand, and found wrong only when the scenario
+  fails. A scenario that builds the engine depends on most of `system/`: its gain is small.
 - Nothing collects the files of a pass that is no longer indexed: the store grows.
 - A tool that was wrong leaves passes that are wrong. A run from nothing is the answer, asked
   by a person.
@@ -195,7 +216,9 @@ What the owner decided or deferred in M0007 that a later milestone must know.
 | The build engine cannot clear a scratch directory that holds a directory without write permission | outside the milestone, 2026-12-25 | not placed: a defect of the engine, for the owner |
 | The native tests | « Oui, (a) puis (b) parfait », 2026-12-29: run by the build today, by the test command then | M0018 |
 | The scenarios of the bootstrap | « Oui à la demande seulement », 2026-12-29 | here: `:by-name`; they leave in M0011 but the seed's |
-| What stays native | the language's native targets and their `.cases` corpora, 2026-12-27 and 2026-12-29; the test product judged from outside | HOMELAB-ADR-0011 |
+| What stays native | the language's native targets and their `.cases` corpora, 2026-12-27 and 2026-12-29; the unit tests of code in its own language | HOMELAB-ADR-0011 |
+| The harness that judges the test product from outside | « Pour la disparition du harnais, dans M0018 », 2026-12-29 | M0018: its cases become scenarios |
+| The scenarios that copy the whole workspace | « je dirais de mettre M0019 dans M0017 plutôt sinon on va encore tout ralentir », 2026-12-29 | here: criteria 12 to 14 |
 
 ## Unblocks
 

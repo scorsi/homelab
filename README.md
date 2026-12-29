@@ -25,8 +25,7 @@ the `adr` branch.
 | [M0006](./M0006-first-package-installed-from-the-store.md) | The package manager installs hlab-build from the store | BUILD, CONTENT-ADDRESSED-STORE, PACKAGE | closed |
 | [M0007](./M0007-scenario-tests-in-the-common-language.md) | Scenario tests in the common language | BUILD, TEST, SEXP-LANG, CONTENT-ADDRESSED-STORE, PACKAGE | closed |
 | [M0017](./M0017-test-command-runs-only-what-changed.md) | The test command, run on the workspace, runs again only what changed | TEST, BUILD, PACKAGE | proposed |
-| [M0018](./M0018-native-tests-run-by-the-test-command.md) | The test command runs the native tests; the build engine runs none | TEST, BUILD | proposed |
-| [M0019](./M0019-scenarios-copy-what-they-read.md) | A scenario copies what it reads of the workspace, not the whole of it | TEST, BUILD | proposed |
+| [M0018](./M0018-native-tests-run-by-the-test-command.md) | The test command runs every test, the native ones and those of the test product itself | TEST, BUILD | proposed |
 | [M0008](./M0008-build-rules-in-the-common-language.md) | Build rules written in the common language, starting with Zig | BUILD | proposed |
 | [M0009](./M0009-shell-free-distributions-and-rootfs-tests.md) | Shell-free relocatable distributions and isolated rootfs tests | BUILD, PACKAGE, TEST | proposed |
 | [M0010](./M0010-third-party-recipes.md) | Third-party recipes under packages/ | BUILD, PACKAGE | proposed |
@@ -36,3 +35,4 @@ the `adr` branch.
 | [M0014](./M0014-generations-update-and-rollback.md) | Generations survive an interrupted update and roll back offline | GENERATION, CONTENT-ADDRESSED-STORE, IMAGE, MACHINE | proposed |
 | [M0015](./M0015-first-service-without-orchestrator.md) | A first service packaged, tested and deployed without the orchestrator | PACKAGE, TEST, GENERATION | proposed |
 | [M0016](./M0016-own-vmm-boots-the-test-image.md) | The own virtual machine monitor boots the test image | MACHINE, TEST | proposed |
+| [M0019](./M0019-scenarios-copy-what-they-read.md) | Merged into M0017 on 2026-12-29 by the owner's decision; nothing is to be done under it | TEST, BUILD | proposed |
