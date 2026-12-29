@@ -6,8 +6,7 @@ namespaces of their own.
 The project is the `process` backend of the product `test` (TEST-ADR-0002): a library that
 implements the [contract of a backend](../test-runner/docs/backends.md) of
 [`test-runner`](../test-runner/README.md), which [`test-cli`](../test-cli) links into the
-runner. Nothing is implemented yet, and the project has no build file: its targets come with its
-first source.
+runner. It is implemented, in `src/`, and declared by `build.sexp`.
 
 - [`docs/process.md`](docs/process.md): the host capability, how an environment is started, what
   a command gets and sees, how host paths are hidden, and the checks that the tests make.

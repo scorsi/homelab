@@ -7,8 +7,8 @@ The project is a library of the product `test` (TEST-ADR-0001, TEST-ADR-0002);
 [`test-cli`](../test-cli) assembles it, with the backends, into the runner: a [test
 program](../test-engine/docs/runs.md) of [`test-engine`](../test-engine/README.md), which
 supervises it. It also holds the `test.*` namespaces, under `modules/`, and the contract that
-every backend implements. Nothing is implemented yet, and the project has no build file: its
-targets come with its first source.
+every backend implements. It is implemented, in `src/` and `modules/`, and declared by
+`build.sexp`.
 
 - [`docs/runner.md`](docs/runner.md): the runner as a test program, its inputs, its sequence,
   what a test is handed, deadlines, limits, the classes it states, and the checks that the tests
